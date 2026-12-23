@@ -1360,7 +1360,7 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
 - **The seams of a game in Zig,** highest first:
   1. **Pop,** built as any game is, with cog a package, and run wherever the C examples run: the desktop hosts, Chromium, the Android emulator and the iOS Simulator.
   2. **`zig build check-zig`,** new, which builds and bundles Pop from a copy holding the package's files alone, for each of the ten targets.
-  3. **The binding's tests,** one Zig file over the headless implementations, with no window.
+  3. **The binding's tests,** one Zig file over the headless implementations, with no window, and a program of its own for `exportMain`.
   4. **`check-headers`,** which translates `cog.h` and compiles every declaration of cog's and every function of the binding.
   - The changed loop is covered by gfx's text tests as they are.
 - **Before the release:** the full suite runs natively on the owner's machines, and `docs/checklist.md` runs per platform, as on v0.1.0.

@@ -177,6 +177,8 @@ const test_programs = [_]Sources{
     .{ .dir = "mcp", .windowed = true, .files = &.{ "builtin/audio_tests.c", "builtin/capture_tests.c", "builtin/input_tests.c", "builtin/protocol_tests.c", "builtin/server_tests.c", "builtin/time_tests.c", "builtin/tool_tests.c", "builtin/ui_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/hold_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
+    // The binding's tests, in Zig, for a game in Zig.
+    .{ .dir = "zig", .files = &.{"zig_tests.c"}, .zig = "bindings/zig/cog_tests.zig" },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &wickwalk_files },
 };
 
@@ -214,6 +216,8 @@ const Sources = struct {
     /// A test program's game: the files under `examples/<dir>/` it is
     /// built with, all but the game's `main.c`, compiled as an example is.
     game: []const []const u8 = &.{},
+    /// A Zig file a test program is built with, as a game in Zig is.
+    zig: ?[]const u8 = null,
     /// Options added to Chromium's command line for a test program on the
     /// web, such as `--autoplay-policy=no-user-gesture-required`.
     chromium_args: []const []const u8 = &.{},
@@ -574,6 +578,7 @@ fn addTests(b: *std.Build, o: Options, tests: TestOptions, cog: *std.Build.Step.
             step.dependOn(&run.step);
             program_step.dependOn(&run.step);
         }
+        if (p.zig != null) addZigMainTest(b, o, libcog, &.{ step, program_step });
     }
     if (cogtool) |exe| {
         const program_step = testProgramStep(b, cogtool_tests);
@@ -793,6 +798,7 @@ fn testModule(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources) *
     }
     if (p.library) |file| if (OsDir.native.builds(o.target.result) and !OsDir.ios.builds(o.target.result))
         mod.addEmbedPath(buildCarriedLibrary(b, o, file));
+    if (p.zig) |file| mod.addObject(buildZigObject(b, o, file));
     mod.addObjectFile(libraries.cog);
     if (libraries.wgpu) |wgpu| mod.linkLibrary(wgpu);
     linkWgpuNeeds(mod, o.target.result);
@@ -1208,7 +1214,7 @@ fn wgpuZip(t: std.Target) ?[]const u8 {
 /// `zig build check-headers`: the public headers against api.md, compiled as C11, alone and as C++, math's
 /// bodies as C++, and against the libraries, which must export exactly their functions, whose composed builtins
 /// and other implementations fill every field of every api at its header's version, and whose stubs return zero values
-/// while they are stubs, and translated to Zig.
+/// while they are stubs, and translated to Zig, the Zig binding compiled over them.
 fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, update_api_diff: bool) void {
     const step = b.step("check-headers", "Check the public headers against api.md, C11, C++, Zig and the libraries");
     const api_check = apiCheck(b);
@@ -1238,6 +1244,8 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 
     // cog.h translates to Zig, and every declaration of cog's in it compiles, but those Zig cannot use.
     step.dependOn(&makeTranslationObject(b, o).step);
+    // The Zig binding's every function compiles against it: its tests, which leave none out, and exportMain's program.
+    for ([_][]const u8{ "bindings/zig/cog_tests.zig", zig_main_test }) |file| step.dependOn(&buildZigObject(b, o, file).step);
 
     // Every function's address links against each library, every api is composed at its header's version with every
     // field filled, and every stub returns its zero value.
@@ -1303,6 +1311,58 @@ fn translateHeaders(b: *std.Build, o: Options) *std.Build.Module {
     // iOS's headers Zig does not carry either.
     if (o.target.result.os.tag == .ios) translation.addSystemIncludePath(o.apple_sdk.?.sub(b, "usr/include"));
     return b.createModule(.{ .root_source_file = translation.getOutput(), .target = o.target, .optimize = o.optimize, .link_libc = true });
+}
+
+/// The module `cog` a game in Zig imports, for the target: the binding over cog.h's translation (architecture.md, A game
+/// in Zig).
+fn makeBindingModule(b: *std.Build, o: Options) *std.Build.Module {
+    const mod = b.createModule(makeZigOptions(b, o, "bindings/zig/cog.zig"));
+    mod.addImport("c", translateHeaders(b, o));
+    return mod;
+}
+
+/// The options of a game's Zig module, `file` its root. On the web the stack protector would import WASI, as cogLibrary's.
+fn makeZigOptions(b: *std.Build, o: Options, file: []const u8) std.Build.Module.CreateOptions {
+    return .{
+        .root_source_file = b.path(file),
+        .target = o.target,
+        .optimize = o.optimize,
+        .link_libc = true,
+        .stack_protector = if (OsDir.web.builds(o.target.result)) false else null,
+    };
+}
+
+/// A Zig source over the binding, compiled as a game's is: to an object, linked as a C game's are, so Zig puts no start
+/// code of its own around its main.
+fn buildZigObject(b: *std.Build, o: Options, file: []const u8) *std.Build.Step.Compile {
+    const mod = b.createModule(makeZigOptions(b, o, file));
+    mod.addImport("cog", makeBindingModule(b, o));
+    const object = b.addObject(.{ .name = std.fs.path.stem(file), .root_module = mod });
+    useNdk(o, object);
+    return object;
+}
+
+/// The Zig binding's program with a main of its own, exportMain's.
+const zig_main_test = "bindings/zig/main_test.zig";
+
+/// `zig_main_test`, linked against `libcog` as a game is.
+fn buildZigMainTest(b: *std.Build, o: Options, libcog: std.Build.LazyPath) *std.Build.Step.Compile {
+    const mod = exampleModule(b, o, libcog, "bindings/zig", &.{});
+    mod.addObject(buildZigObject(b, o, zig_main_test));
+    const exe = targetExe(b, o, "zig-main-test", mod);
+    if (OsDir.web.builds(o.target.result)) exe.wasi_exec_model = .reactor;
+    return exe;
+}
+
+/// The run of `zig_main_test`, which `steps` depend on, on the host alone: elsewhere it is built, its run skipped.
+fn addZigMainTest(b: *std.Build, o: Options, libcog: std.Build.LazyPath, steps: []const *std.Build.Step) void {
+    const run = b.addRunArtifact(buildZigMainTest(b, o, libcog));
+    run.expectExitCode(0);
+    // With no line endings, which Windows writes its own way.
+    run.expectStdErrMatch("INFO: started");
+    run.expectStdErrMatch("WARN: game: update 1");
+    run.skip_foreign_checks = true;
+    for (steps) |step| step.dependOn(&run.step);
 }
 
 /// The program translation_check writes of every declaration of cog's in cog.h's translation, compiled for the target
@@ -2646,7 +2706,7 @@ fn lessThan(_: void, a: []const u8, b: []const u8) bool {
 
 /// `zig build check-web`, for wasm32-wasi in Debug and ReleaseSmall whatever
 /// `-Dtarget` and `-Doptimize` say: a reactor linked from libcog.a as a game
-/// links game.wasm imports nothing from WASI, libcog.a leaves out the vendored
+/// links game.wasm imports nothing from WASI, nor does a game over the Zig binding, libcog.a leaves out the vendored
 /// code the browser stands in for, and cog.js joins a test tree's scripts in
 /// order. Needs llvm-nm or an nm that reads wasm.
 fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
@@ -2678,6 +2738,11 @@ fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
         imports.addArg("imports");
         imports.addFileArg(cc.addOutputFileArg(b.fmt("reactor-{t}.wasm", .{optimize})));
         step.dependOn(&imports.step);
+        // Nor does a game in Zig, whose log and panics go through the binding.
+        const zig_imports = b.addRunArtifact(checker);
+        zig_imports.addArg("imports");
+        zig_imports.addFileArg(buildZigMainTest(b, o, libcog).getEmittedBin());
+        step.dependOn(&zig_imports.step);
 
         // Members and symbols, local ones included: vendored code links
         // internally. Only Debug's unstripped library keeps local names; both
