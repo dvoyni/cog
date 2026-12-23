@@ -39,18 +39,20 @@ static double next_try_at;
 static const char *get_status_text(int status) {
     switch (status) {
     case 100: return "Continue";
+    case 200: return "OK";
+    case 202: return "Accepted";
     case 400: return "Bad Request";
     case 403: return "Forbidden";
+    case 404: return "Not Found";
     case 405: return "Method Not Allowed";
     case 411: return "Length Required";
     case 413: return "Content Too Large";
-    case 431: return "Request Header Fields Too Large";
-    default: return "Not Implemented";
+    default: return "Request Header Fields Too Large";
     }
 }
 
-// Has the connection send an answer, after which it ends where is_ending says.
-static void put_answer(agent_connection *connection, int status, cog_bytes body) {
+// Has the connection send an answer, whose body is JSON or empty, after which it ends where is_ending says.
+static void put_answer(agent_connection *connection, int status, cog_mcp_text body) {
     char head[256];
     int head_size = snprintf(head, sizeof head, "HTTP/1.1 %d %s\r\n", status, get_status_text(status));
     if (status != 100) // which has no body, and the answer still to come
@@ -66,23 +68,21 @@ static void put_answer(agent_connection *connection, int status, cog_bytes body)
     if (body.size) memcpy(connection->output + head_size, body.ptr, body.size);
 }
 
-// Answers a POST by its body, a message of the protocol's. None is known yet, which HTTP's 501 says.
-static void answer_post(agent_connection *connection, cog_bytes) {
-    put_answer(connection, 501, (cog_bytes){});
-}
-
 // Answers the request the input begins with, where enough of it has come; false where there is nothing to send.
 static bool answer_request(agent_connection *connection) {
     cog_mcp_request request = cog_mcp_request_read(connection->input, connection->input_size);
     if (request.refusal) {
         // Where the next request begins may not be known, so the connection ends.
         connection->is_ending = true;
-        put_answer(connection, request.refusal, (cog_bytes){});
+        put_answer(connection, request.refusal, (cog_mcp_text){});
         return true;
     }
     if (request.is_whole) {
         connection->is_ending = request.ends_connection;
-        answer_post(connection, request.body);
+        cog_mcp_json_writer answer = {};
+        int status = cog_mcp_protocol_answer(&request, &answer);
+        put_answer(connection, status, (cog_mcp_text){answer.ptr, answer.size});
+        core_api->free(answer.ptr);
         connection->input_size -= request.size;
         memmove(connection->input, connection->input + request.size, connection->input_size);
         connection->is_told_to_continue = false;
@@ -90,7 +90,7 @@ static bool answer_request(agent_connection *connection) {
     }
     if (!request.awaits_continue || connection->is_told_to_continue) return false;
     connection->is_told_to_continue = true;
-    put_answer(connection, 100, (cog_bytes){});
+    put_answer(connection, 100, (cog_mcp_text){});
     return true;
 }
 

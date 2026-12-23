@@ -1,0 +1,41 @@
+// The game MCP's tests call: core, headless platform and MCP, run in a child of the test's by cog_test_run.
+
+#pragma once
+
+#include "allocations.h"
+#include "client.h"
+
+static uint16_t port; // the child's
+
+// Defines a TEST named name whose body runs in a child, in cog_test_run, with MCP listening on a free port of a game of
+// core and headless platform alone, whose log may say nothing but that.
+#define TEST_WITH_MCP(name)                                                                                            \
+    static void name##_body(void);                                                                                     \
+    static int name##_run(void *) {                                                                                    \
+        if (platform_api->test_step()) name##_body();                                                                  \
+        return 0;                                                                                                      \
+    }                                                                                                                  \
+    TEST_CHILD(name##_child) {                                                                                         \
+        port = find_free_port();                                                                                       \
+        compose_with_mcp();                                                                                            \
+        CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, name##_run, nullptr));                                        \
+    }                                                                                                                  \
+    TEST(name) {                                                                                                       \
+        struct test_child child;                                                                                       \
+        SPAWN(name##_child, &child);                                                                                   \
+        CHECK_EQ_STR("", child.output);                                                                                \
+        CHECK_EQ_INT(0, child.exit_code);                                                                              \
+    }                                                                                                                  \
+    static void name##_body(void)
+
+static void compose_with_mcp(void) {
+#if !defined(_WIN32)
+    signal(SIGPIPE, SIG_DFL); // as a game has it, whatever the runner left
+#endif
+    cog_core_builtin_register();
+    cog_platform_headless_register();
+    cog_api_register(COG_CORE_API, test_allocations_core, nullptr);
+    test_get_apis();
+    core_api->set_log_level(COG_LOG_WARN);
+    cog_mcp_builtin_register(port, "the tests' game", "It has no rules.");
+}

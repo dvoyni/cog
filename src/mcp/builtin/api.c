@@ -6,10 +6,20 @@
 
 cog_mcp_registration cog_mcp_registered;
 
-static char *copy_text(const char *text) {
-    if (!text) return nullptr;
-    size_t size = strlen(text) + 1;
-    return memcpy(core_api->alloc(size), text, size);
+// What an agent is told of any game, before the game's own instructions.
+static const char own_instructions[] =
+    "This is a game that is running now. Its tools look at it and play it, each answering what it did or saw.\n"
+    "\"update\" in an answer is how many updates the game has run: two answers with one number describe one moment.\n"
+    "The game moves on between two calls. Where it has tools to pause and step it, pause it first; then look, act and "
+    "step, and look again.\n";
+
+// The two texts one after the other, from core_api->alloc.
+static char *join_texts(const char *first, const char *second) {
+    size_t first_size = strlen(first), second_size = strlen(second) + 1;
+    char *joined = core_api->alloc(first_size + second_size);
+    memcpy(joined, first, first_size);
+    memcpy(joined + first_size, second, second_size);
+    return joined;
 }
 
 static void run_frame(void *) {
@@ -34,7 +44,10 @@ void cog_mcp_builtin_register(uint16_t port, const char *name, const char *instr
     }
     cog_mcp_registration earlier = cog_mcp_registered;
     cog_mcp_registered = (cog_mcp_registration){
-        .port = port ? port : 7654, .name = copy_text(name), .instructions = copy_text(instructions)};
+        .port = port ? port : 7654,
+        .name = join_texts(name, ""),
+        .instructions = join_texts(own_instructions, instructions ? instructions : ""),
+    };
     core_api->free(earlier.name);
     core_api->free(earlier.instructions);
     if (!earlier.name) cog_plugin_register_lifetime(&lifetime, nullptr);

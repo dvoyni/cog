@@ -11,52 +11,18 @@
 
 #if !defined(__wasm__)
 
-#include "allocations.h"
 #include "mcp/builtin/mcp.h"
-#include "mcp/client.h"
-
-static uint16_t port; // the child's
-
-// Defines a TEST named name whose body runs in a child, in cog_test_run, with MCP listening on a free port of a game of
-// core and headless platform alone, whose log may say nothing but that.
-#define TEST_WITH_MCP(name)                                                                                            \
-    static void name##_body(void);                                                                                     \
-    static int name##_run(void *) {                                                                                    \
-        if (platform_api->test_step()) name##_body();                                                                  \
-        return 0;                                                                                                      \
-    }                                                                                                                  \
-    TEST_CHILD(name##_child) {                                                                                         \
-        port = find_free_port();                                                                                       \
-        compose_with_mcp();                                                                                            \
-        CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, name##_run, nullptr));                                        \
-    }                                                                                                                  \
-    TEST(name) {                                                                                                       \
-        struct test_child child;                                                                                       \
-        SPAWN(name##_child, &child);                                                                                   \
-        CHECK_EQ_STR("", child.output);                                                                                \
-        CHECK_EQ_INT(0, child.exit_code);                                                                              \
-    }                                                                                                                  \
-    static void name##_body(void)
-
-static void compose_with_mcp(void) {
-#if !defined(_WIN32)
-    signal(SIGPIPE, SIG_DFL); // as a game has it, whatever the runner left
-#endif
-    cog_core_builtin_register();
-    cog_platform_headless_register();
-    cog_api_register(COG_CORE_API, test_allocations_core, nullptr);
-    test_get_apis();
-    core_api->set_log_level(COG_LOG_WARN);
-    cog_mcp_builtin_register(port, "the tests' game", "It has no rules.");
-}
+#include "mcp/game.h"
 
 #define POST(headers, body) "POST /mcp HTTP/1.1\r\nHost: localhost\r\n" headers "\r\n" body
-#define FROM_HOST(host) "POST /mcp HTTP/1.1\r\n" host "\r\n"
+#define PING "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"
+#define PING_LENGTH "Content-Length: 40\r\n"
+static_assert(sizeof PING - 1 == 40);
+#define FROM_HOST(host) "POST /mcp HTTP/1.1\r\n" host PING_LENGTH "\r\n" PING
 
-static const char whole[] = POST("Content-Length: 2\r\n", "{}");
-
-// What a POST the server takes is answered with, until it knows a message.
-constexpr int taken = 501;
+// A POST the server takes, and what it answers.
+static const char whole[] = POST(PING_LENGTH, PING);
+constexpr int taken = 200;
 
 static const struct {
     const char *what, *request;
@@ -64,10 +30,11 @@ static const struct {
     bool is_last; // the connection ends after it
 } answers[] = {
     {"a POST", whole, taken},
-    {"no body", POST("", ""), taken},
-    {"an agent's headers", POST("Accept: application/json, text/event-stream\r\ncontent-length:\t2 \r\n", "{}"), taken},
-    {"the last request", POST("Connection: Keep-Alive, Close\r\n", ""), taken, true},
-    {"HTTP/1.0", "POST / HTTP/1.0\r\nHost: localhost\r\n\r\n", taken, true},
+    {"no body", POST("", ""), 400},
+    {"an agent's headers", POST("Accept: application/json, text/event-stream\r\ncontent-length:\t40 \r\n", PING),
+     taken},
+    {"the last request", POST("Connection: Keep-Alive, Close\r\n" PING_LENGTH, PING), taken, true},
+    {"HTTP/1.0", "POST / HTTP/1.0\r\nHost: localhost\r\n" PING_LENGTH "\r\n" PING, taken, true},
     {"a GET", "GET /mcp HTTP/1.1\r\nHost: localhost\r\n\r\n", 405, true},
     {"a DELETE", "DELETE /mcp HTTP/1.1\r\nHost: localhost\r\n\r\n", 405, true},
     {"127.0.0.1", FROM_HOST("Host: 127.0.0.1:7654\r\n"), taken},
@@ -138,17 +105,17 @@ TEST_WITH_MCP(a_request_cut_off_or_broken_at_any_byte_harms_nothing) {
 // A head and a body that never end are refused, however much of them comes, and the largest body is taken.
 TEST_WITH_MCP(a_request_may_be_as_large_as_the_limits_and_no_larger) {
     static char bytes[cog_mcp_most_head + cog_mcp_most_body];
-    memset(bytes, 'x', sizeof bytes);
+    memset(bytes, ' ', sizeof bytes);
     client agent;
     CHECK(open_client(&agent, port));
-    int head_size = sprintf(bytes, POST("Content-Length: %zu\r\n", ""), cog_mcp_most_body);
-    bytes[head_size] = 'x';
+    int head_size = sprintf(bytes, POST("Content-Length: %zu\r\n", PING), cog_mcp_most_body) - (int)strlen(PING);
+    bytes[head_size + (int)strlen(PING)] = ' ';
     CHECK_EQ_INT(taken, ask(&agent, bytes, (size_t)head_size + cog_mcp_most_body));
 
     // The body is sent once the server says so, as curl does with a large one.
-    static const char head[] = POST("Content-Length: 2\r\nExpect: 100-continue\r\n", "");
+    static const char head[] = POST(PING_LENGTH "Expect: 100-continue\r\n", "");
     CHECK_EQ_INT(100, ask(&agent, head, sizeof head - 1));
-    CHECK_EQ_INT(taken, ask(&agent, "{}", 2));
+    CHECK_EQ_INT(taken, ask(&agent, PING, strlen(PING)));
 
     memset(bytes, 'x', sizeof bytes);
     head_size = sprintf(bytes, "POST / HTTP/1.1\r\nX-Note: ");
@@ -233,7 +200,7 @@ static int free_port_and_ask(void *) {
     now += 0.5;
     if (!platform_api->test_step() || !open_client(&agent, port)) return 3;
     // The server closes this one first, so the system keeps the port's connection for a while.
-    static const char last[] = POST("Connection: close\r\n", "");
+    static const char last[] = POST("Connection: close\r\n" PING_LENGTH, PING);
     if (ask(&agent, last, sizeof last - 1) != taken || ask(&agent, whole, sizeof whole - 1) != -1) return 4;
     close_socket(agent.socket);
     // The game suspended, then the game started again on its port: each time, it listens from the next frame.
@@ -283,9 +250,17 @@ TEST_CHILD(registers_with_no_name) {
     CHECK(!cog_mcp_registered.name);
     char name[] = "the tests' game";
     cog_mcp_builtin_register(0, name, nullptr);
-    name[0] = 0; // the game's own again
+    name[0] = 'T'; // the game's own again
     CHECK_EQ_INT(7654, cog_mcp_registered.port);
     CHECK_EQ_STR("the tests' game", cog_mcp_registered.name);
+
+    // What cog says of any game comes before what the game says of itself.
+    char own[1024];
+    snprintf(own, sizeof own, "%s", cog_mcp_registered.instructions);
+    cog_mcp_builtin_register(0, name, "It has no rules.");
+    CHECK(*own);
+    CHECK_EQ_INT(0, strncmp(own, cog_mcp_registered.instructions, strlen(own)));
+    CHECK_EQ_STR("It has no rules.", cog_mcp_registered.instructions + strlen(own));
 }
 
 TEST(mcp_is_registered_over_core_alone_with_a_name_it_copies) {

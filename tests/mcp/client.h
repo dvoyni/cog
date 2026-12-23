@@ -65,6 +65,7 @@ typedef struct client {
     client_socket socket;
     char received[4096];   // terminated
     size_t received_size;
+    char body[4096];       // the last answer's, terminated
     bool is_ended;         // the server closed it
 } client;
 
@@ -106,16 +107,25 @@ static inline void receive_some(client *agent) {
     agent->is_ended |= size == 0;
 }
 
-// The status of the answer received, 0 where it has not all come, taking it off what was received. No answer here has
-// a body.
+// The status of the answer received, 0 where it has not all come, taking it off what was received and keeping its body;
+// -1 where the body is not said to be JSON.
 static inline int take_answer(client *agent) {
     char *end = strstr(agent->received, "\r\n\r\n");
     int status;
     if (!end || sscanf(agent->received, "HTTP/1.1 %d ", &status) != 1) return 0;
+    *end = 0; // what follows is found in the head alone
+    const char *length = strstr(agent->received, "\r\nContent-Length: ");
+    size_t body_size = length ? strtoul(length + sizeof "\r\nContent-Length: " - 1, nullptr, 10) : 0;
+    bool is_json = strstr(agent->received, "\r\nContent-Type: application/json") != nullptr;
+    *end = '\r';
     end += 4;
-    agent->received_size -= (size_t)(end - agent->received);
-    memmove(agent->received, end, agent->received_size + 1);
-    return status;
+    size_t head_size = (size_t)(end - agent->received);
+    if (agent->received_size < head_size + body_size) return 0;
+    memcpy(agent->body, end, body_size);
+    agent->body[body_size] = 0;
+    agent->received_size -= head_size + body_size;
+    memmove(agent->received, end + body_size, agent->received_size + 1);
+    return is_json == (body_size > 0) ? status : -1;
 }
 
 // Steps the game until the answer has come, and gives its status, or -1 where the connection ends without one.
