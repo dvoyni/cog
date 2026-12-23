@@ -257,6 +257,7 @@ void platform_test_touch_down(uint64_t id, cog_vec2 position);
 void platform_test_touch_move(uint64_t id, cog_vec2 position);
 void platform_test_touch_up(uint64_t id);
 void platform_test_gamepad_connect(uint32_t slot, cog_gamepad_family family);
+uint32_t platform_test_gamepad_connect_free_slot(cog_gamepad_family family);
 void platform_test_gamepad_disconnect(uint32_t slot);
 void platform_test_gamepad_button_down(uint32_t slot, cog_gamepad_button button);
 void platform_test_gamepad_button_up(uint32_t slot, cog_gamepad_button button);
@@ -370,14 +371,16 @@ uint32_t cog_input_gamepad_connect(const char *name, cog_gamepad_family family, 
                                    void *device);
 // Whether a slot is free, so that a backend need not describe a pad left out.
 bool cog_input_has_free_gamepad_slot(void);
-// As cog_input_gamepad_connect, into slot: for tests. False, doing nothing, when slot has a pad already.
-bool cog_input_gamepad_connect_slot(uint32_t slot, const char *name, cog_gamepad_family family,
-                                    cog_gamepad_rumble_fn rumble, void *device);
-// Each false, doing nothing, when slot has no pad.
+// Connects into slot a pad no system has, a test's or an agent's, named "" and without motors. False, doing nothing,
+// when slot has a pad already.
+bool cog_input_gamepad_inject(uint32_t slot, cog_gamepad_family family);
+// Whether slot's pad is such a one: a backend knows its own by their slots, so an injection leaves those alone.
+bool cog_input_is_gamepad_injected(uint32_t slot);
+// Each does nothing when slot has no pad, set_family giving false.
 bool cog_input_gamepad_set_family(uint32_t slot, cog_gamepad_family family);
-bool cog_input_gamepad_disconnect(uint32_t slot);
-bool cog_input_gamepad_button(uint32_t slot, cog_gamepad_button button, bool down);
-bool cog_input_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value); // raw: sticks -1..1, triggers 0..1
+void cog_input_gamepad_disconnect(uint32_t slot);
+void cog_input_gamepad_button(uint32_t slot, cog_gamepad_button button, bool down);
+void cog_input_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value); // raw: sticks -1..1, triggers 0..1
 
 // Whether slot, button or axis is in its range; if not, fails call.
 bool cog_gamepad_slot_ok(const char *call, uint32_t slot);

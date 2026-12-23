@@ -887,7 +887,7 @@ A library a plugin needs, such as a store's, loaded by its file's name, never a 
 
 ### Tests
 
-What a test's body, which `cog_test_run` calls (see Tests, at the end), drives the engine with, one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these fields, so games may test their own code with them. On iOS `platform_api->quit` does nothing, so `platform_api->test_step` never returns false. On the web each step waits for the browser's next animation frame, and for the files and image decodes its background jobs ask for, so one the browser never answers hangs the test. It waits through JSPI, which Chrome and Edge have since 137, and in a browser without JSPI the first step traps. The calls that inject input, keys, text, a composition, the mouse, the wheel, touch and gamepads, work in a real game too, under `cog_run` (see Injected input, in Input in architecture.md): on the main thread while the loop runs, outside an update, failing otherwise. A press and a release with no update between them read pressed and released but not down, as a player's quick tap does, so what moves while a key is down needs an update or more between them. The rest are called from the test's body, on the thread `cog_test_run` calls it on, failing otherwise, except `platform_api->test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key; it asks the registry's gfx, by its `lose_device`, and does nothing without gfx.
+What a test's body, which `cog_test_run` calls (see Tests, at the end), drives the engine with, one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these fields, so games may test their own code with them. On iOS `platform_api->quit` does nothing, so `platform_api->test_step` never returns false. On the web each step waits for the browser's next animation frame, and for the files and image decodes its background jobs ask for, so one the browser never answers hangs the test. It waits through JSPI, which Chrome and Edge have since 137, and in a browser without JSPI the first step traps. The calls that inject input, keys, text, a composition, the mouse, the wheel, touch and gamepads, work in a real game too, under `cog_run` (see Injected input, in Input in architecture.md): on the main thread while the loop runs, outside an update, failing otherwise. A press and a release with no update between them read pressed and released but not down, as a player's quick tap does, so what moves while a key is down needs an update or more between them. A gamepad is injected into a slot without one, by its number or, by `platform_api->test_gamepad_connect_free_slot`, at the struct's end, into the first free, and its buttons, axes and disconnection work on an injected one alone: the slot of a real pad fails, since its backend would go on taking it for connected. The rest are called from the test's body, on the thread `cog_test_run` calls it on, failing otherwise, except `platform_api->test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key; it asks the registry's gfx, by its `lose_device`, and does nothing without gfx.
 
 ```c
     // Tests: cog_test_run's body drives the engine with these, in place of cog_run's loop.
@@ -915,7 +915,7 @@ What a test's body, which `cog_test_run` calls (see Tests, at the end), drives t
     void (*test_touch_move)(uint64_t id, cog_vec2 position);
     void (*test_touch_up)(uint64_t id);
     void (*test_gamepad_connect)(uint32_t slot, cog_gamepad_family family);   // into a slot without a pad: named "", without motors
-    void (*test_gamepad_disconnect)(uint32_t slot);            // this and the three below: of a slot with a pad
+    void (*test_gamepad_disconnect)(uint32_t slot);            // this and the three below: of an injected pad, not a real one
     void (*test_gamepad_button_down)(uint32_t slot, cog_gamepad_button button);
     void (*test_gamepad_button_up)(uint32_t slot, cog_gamepad_button button);
     void (*test_gamepad_axis)(uint32_t slot, cog_gamepad_axis axis, float value);
@@ -975,7 +975,7 @@ The loop itself, appended at the struct's end in 1.1.0. `cog_run` and `cog_test_
 
 ### The loop paused and stepped
 
-The loop's updates stopped, run a few at a time and let go on, by a game or by an agent, appended at the struct's end in 2.1.0. See Pausing and stepping, in Main loop in architecture.md. While paused, `platform_api->loop_time` stands still, and each update of a step moves it by exactly one update's length, 1 / the update rate, whatever the frame took; `platform_api->clock` and `core_api->get_time` go on, so a game that is to be paused moves by its updates or by `platform_api->loop_time`, and what it moves by the wall clock is not stopped. Input is kept for the next update that runs, so a key can pause the loop but can neither step nor resume it: a game does that from what still runs, as its render callback, a window event's callback, a plugin's `frame` or another thread. A pause asked while a step runs leaves the step to end. A suspend leaves the loop paused, and calls `platform_api->on_app_suspend` but no update callback.
+The loop's updates stopped, run a few at a time and let go on, by a game or by an agent, appended at the struct's end in 2.1.0, as is a test's call that connects a gamepad (see Tests). See Pausing and stepping, in Main loop in architecture.md. While paused, `platform_api->loop_time` stands still, and each update of a step moves it by exactly one update's length, 1 / the update rate, whatever the frame took; `platform_api->clock` and `core_api->get_time` go on, so a game that is to be paused moves by its updates or by `platform_api->loop_time`, and what it moves by the wall clock is not stopped. Input is kept for the next update that runs, so a key can pause the loop but can neither step nor resume it: a game does that from what still runs, as its render callback, a window event's callback, a plugin's `frame` or another thread. A pause asked while a step runs leaves the step to end. A suspend leaves the loop paused, and calls `platform_api->on_app_suspend` but no update callback.
 
 ```c
     // The loop paused: its updates stop, and nothing else does, so the window, drawing, loading and the plugins'
@@ -989,6 +989,10 @@ The loop's updates stopped, run a few at a time and let go on, by a game or by a
     COG_THREADSAFE bool (*is_loop_paused)(void);   // true while a step runs too
     COG_THREADSAFE uint32_t (*loop_get_steps_left)(void);   // the updates of a step not yet begun; 0 once the last has
     COG_THREADSAFE bool (*has_update_callback)(void);   // whether on_update gave one; with none no update runs, so none is waited for
+
+    // An injected gamepad, called where test_gamepad_connect may be, into the first slot without a pad: that slot, or
+    // COG_GAMEPAD_COUNT where each has one.
+    uint32_t (*test_gamepad_connect_free_slot)(cog_gamepad_family family);
 } cog_platform_api;
 ```
 
@@ -1020,10 +1024,10 @@ void cog_platform_builtin_register(void);
 // single-thread mode a background budget above 0 bounds no frame. Requires core.
 void cog_platform_headless_register(void);
 
-// Registers platform's tools for an agent, which pause the loop, step it and resume it, and press keys and use the
-// mouse: platform_pause, platform_step, platform_resume and platform_input (see MCP in architecture.md). Called before
-// cog_run, after cog_mcp_builtin_register, without which it ends the process with a fatal log.
-// cog_plugin_register_builtin_mcp_tools calls it where platform is registered.
+// Registers platform's tools for an agent, which pause the loop, step it and resume it, send input and tell what is
+// held: platform_pause, platform_step, platform_resume, platform_input and platform_input_state (see MCP in
+// architecture.md). Called before cog_run, after cog_mcp_builtin_register, without which it ends the process with a
+// fatal log. cog_plugin_register_builtin_mcp_tools calls it where platform is registered.
 void cog_platform_mcp_register(void);
 ```
 

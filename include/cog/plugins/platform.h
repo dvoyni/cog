@@ -283,7 +283,7 @@ typedef struct cog_platform_api {
     void (*test_touch_move)(uint64_t id, cog_vec2 position);
     void (*test_touch_up)(uint64_t id);
     void (*test_gamepad_connect)(uint32_t slot, cog_gamepad_family family);   // into a slot without a pad: named "", without motors
-    void (*test_gamepad_disconnect)(uint32_t slot);            // this and the three below: of a slot with a pad
+    void (*test_gamepad_disconnect)(uint32_t slot);            // this and the three below: of an injected pad, not a real one
     void (*test_gamepad_button_down)(uint32_t slot, cog_gamepad_button button);
     void (*test_gamepad_button_up)(uint32_t slot, cog_gamepad_button button);
     void (*test_gamepad_axis)(uint32_t slot, cog_gamepad_axis axis, float value);
@@ -339,6 +339,10 @@ typedef struct cog_platform_api {
     COG_THREADSAFE bool (*is_loop_paused)(void);   // true while a step runs too
     COG_THREADSAFE uint32_t (*loop_get_steps_left)(void);   // the updates of a step not yet begun; 0 once the last has
     COG_THREADSAFE bool (*has_update_callback)(void);   // whether on_update gave one; with none no update runs, so none is waited for
+
+    // An injected gamepad, called where test_gamepad_connect may be, into the first slot without a pad: that slot, or
+    // COG_GAMEPAD_COUNT where each has one.
+    uint32_t (*test_gamepad_connect_free_slot)(cog_gamepad_family family);
 } cog_platform_api;
 
 #define COG_PLATFORM_API         "cog.platform"
@@ -364,10 +368,10 @@ COG_API void cog_platform_builtin_register(void);
 // single-thread mode a background budget above 0 bounds no frame. Requires core.
 COG_API void cog_platform_headless_register(void);
 
-// Registers platform's tools for an agent, which pause the loop, step it and resume it, and press keys and use the
-// mouse: platform_pause, platform_step, platform_resume and platform_input (see MCP in architecture.md). Called before
-// cog_run, after cog_mcp_builtin_register, without which it ends the process with a fatal log.
-// cog_plugin_register_builtin_mcp_tools calls it where platform is registered.
+// Registers platform's tools for an agent, which pause the loop, step it and resume it, send input and tell what is
+// held: platform_pause, platform_step, platform_resume, platform_input and platform_input_state (see MCP in
+// architecture.md). Called before cog_run, after cog_mcp_builtin_register, without which it ends the process with a
+// fatal log. cog_plugin_register_builtin_mcp_tools calls it where platform is registered.
 COG_API void cog_platform_mcp_register(void);
 
 static inline const cog_platform_api *cog_platform_api_get(void) {
