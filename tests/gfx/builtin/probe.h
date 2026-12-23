@@ -70,13 +70,12 @@ static inline uint8_t srgb_byte(double value) {
     return test_check(false, file, line, message);
 }
 
-// Steps until the next render's read of its target has landed, however many steps that takes: false, failing the test,
-// if it fails or the engine quits first. Where the window is occluded, and never drawn, prints run.h's never_drawn
-// instead of failing, as SPAWN_DRAWN asks.
-static inline bool probe_step_until_read(const char *file, int line) {
-    probe.wanted = true;
+// Steps until *readback, which a render may have yet to start, has landed, however many steps that takes: false,
+// failing the test, if it fails or the engine quits first. Where the window is occluded, and never drawn, prints
+// run.h's never_drawn instead of failing, as SPAWN_DRAWN asks.
+static inline bool probe_step_until_landed(const cog_gfx_readback *readback, const char *file, int line) {
     cog_gfx_readback_state state = COG_GFX_READBACK_PENDING;
-    while (!probe.readback.id || (state = gfx_api->readback_poll(probe.readback)) == COG_GFX_READBACK_PENDING) {
+    while (!readback->id || (state = gfx_api->readback_poll(*readback)) == COG_GFX_READBACK_PENDING) {
         if (!platform_api->test_step()) return probe_fail(file, line, "the engine quit before the target was read");
         if (cog_gfx_window_occluded) {
             printf("%s\n", never_drawn);
@@ -86,6 +85,12 @@ static inline bool probe_step_until_read(const char *file, int line) {
     if (state == COG_GFX_READBACK_FAILED)
         return probe_fail(file, line, "the target's readback failed");
     return true;
+}
+
+// Steps until the next render's read of its target has landed, as probe_step_until_landed does.
+static inline bool probe_step_until_read(const char *file, int line) {
+    probe.wanted = true;
+    return probe_step_until_landed(&probe.readback, file, line);
 }
 
 // Checks the read's bytes: their count, and those at each point. False, failing the test, if any differ.

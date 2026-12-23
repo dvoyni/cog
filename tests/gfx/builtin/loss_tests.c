@@ -372,15 +372,21 @@ static void failing_a_pending_readback(void) {
     // Its copy held back unmapped, the readback is still pending as the device is lost.
     cog_gfx_readbacks_held = true;
     reading.wanted = true;
+    // A frame asked for and closed before it is drawn is not copied, as the one staging buffer below shows.
+    gfx_api->readback_close(gfx_api->read_frame());
     CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_GFX_READBACK_PENDING, gfx_api->readback_poll(reading.readback));
     CHECK_EQ_UINT(1, cog_gfx_staging_buffer_count());
+    // And a frame asked for that none has drawn yet.
+    cog_gfx_readback frame_readback = gfx_api->read_frame();
     platform_api->test_lose_device();
     CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_GFX_READBACK_FAILED, gfx_api->readback_poll(reading.readback));
     CHECK_EQ_UINT(0, cog_gfx_staging_buffer_count());
     CHECK_EQ_UINT(0, gfx_api->readback_get_data(reading.readback).size);
     gfx_api->readback_close(reading.readback);
+    CHECK_EQ_INT(COG_GFX_READBACK_FAILED, gfx_api->readback_poll(frame_readback));
+    gfx_api->readback_close(frame_readback);
 }
 
 BODY(failing_a_pending_readback)

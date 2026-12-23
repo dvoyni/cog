@@ -657,9 +657,15 @@ typedef struct cog_gfx_api {
     // inside it.
     cog_gfx_readback (*read_texture)(cog_gfx_texture texture, const cog_gfx_texture_region *region);
     cog_gfx_readback (*read_buffer)(cog_gfx_buffer buffer, uint64_t offset, uint64_t size);
+    // The main thread's, inside the render callback or out of it: the window's next finished frame, whole, as
+    // read_texture gives the target once all of the frame is drawn, in the screen's format. PENDING until a frame is
+    // drawn, however long none is. An update runs on a worker, and queues it with platform_api->loop_queue. On a
+    // worker, and on headless gfx, which draws nothing, it returns 0, the reason logged.
+    cog_gfx_readback (*read_frame)(void);
 
     COG_THREADSAFE cog_gfx_readback_state (*readback_poll)(cog_gfx_readback readback);   // FAILED for one pending when the device was lost
     COG_THREADSAFE cog_bytes (*readback_get_data)(cog_gfx_readback readback);   // rows tightly packed; valid until closed
+    COG_THREADSAFE cog_size (*readback_get_size)(cog_gfx_readback readback);   // a texture's region's or a frame's, in pixels; {0, 0} until READY, and for a buffer's
     COG_THREADSAFE void (*readback_close)(cog_gfx_readback readback);   // frees the data, or abandons a pending read
 
     // What other plugins reach of gfx, as cog's scene and ui do, so a renderer in scene's place does the same.

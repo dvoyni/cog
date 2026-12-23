@@ -8,8 +8,9 @@
 #include "cog.h"
 
 static struct {
-    WGPUCommandEncoder encoder; // the frame's, while rendering
-    WGPURenderPassEncoder pass; // the pass encoded's, NULL outside one
+    WGPUCommandEncoder encoder;   // the frame's, while rendering
+    const cog_gfx_object *screen; // the frame's target
+    WGPURenderPassEncoder pass;   // the pass encoded's, NULL outside one
 } frame;
 
 WGPUCommandEncoder cog_gfx_frame_encoder(void) {
@@ -20,6 +21,7 @@ WGPUCommandEncoder cog_gfx_frame_encoder(void) {
 
 cog_gfx_texture cog_gfx_frame_begin(const cog_gfx_object *screen, cog_gfx_texture target) {
     cog_gfx_follow_screen(cog_gfx_mip_size(&screen->texture, 0));
+    frame.screen = screen;
     frame.encoder = wgpuDeviceCreateCommandEncoder(cog_gfx_device(), nullptr);
     cog_gfx_set_rendering(true);
     return target;
@@ -29,6 +31,8 @@ bool cog_gfx_frame_end(bool submit) {
     cog_gfx_set_rendering(false);
     cog_gfx_end_open_pass();
     if (submit) {
+        // All of the frame is drawn.
+        cog_gfx_encode_frame_reads(frame.screen);
         WGPUCommandBuffer commands = wgpuCommandEncoderFinish(frame.encoder, nullptr);
         // Submitted at once, the mips of the layers written so far go before the frame's draws.
         cog_gfx_generate_written_mips();

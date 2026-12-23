@@ -1,9 +1,9 @@
 // Headless gfx's frames, with no GPU (architecture.md, Headless gfx): each in a child composing headless gfx over the
 // other builtins, a target in RGBA8_SRGB with no device behind it, none while its surface is dropped; readbacks pending
-// until their frame's present, then failed, silently, closed before it or not; frames that leave nothing behind; a loss
-// taken by the next frame's acquire, which renders nothing; a real window opened and never drawn into, whose frames
-// under cog_run the loop sleeps between on Linux and Windows; and a scene whose draws scene's inspection hook sees the
-// same as on builtin gfx.
+// until their frame's present, then failed, silently, closed before it or not, and a whole frame's failed at its call;
+// frames that leave nothing behind; a loss taken by the next frame's acquire, which renders nothing; a real window
+// opened and never drawn into, whose frames under cog_run the loop sleeps between on Linux and Windows; and a scene
+// whose draws scene's inspection hook sees the same as on builtin gfx.
 
 #include "allocations.h"
 #include "cog.h"
@@ -134,6 +134,28 @@ TEST(on_headless_gfx_a_readback_is_pending_until_its_frames_present_then_failed_
     struct test_child child;
     SPAWN(reads_back_nothing, &child);
     check_child(&child);
+}
+
+static void reading_a_frame(void) {
+    cog_gfx_readback readback = gfx_api->read_frame();
+    CHECK_EQ_UINT(0, readback.id);
+    CHECK_EQ_INT(COG_GFX_READBACK_FAILED, gfx_api->readback_poll(readback));
+    CHECK_EQ_INT(0, gfx_api->readback_get_size(readback).w);
+}
+
+BODY(reading_a_frame)
+
+TEST_CHILD(reads_no_frame) {
+    compose_headless_gfx();
+    run_offscreen(render_counting, body_reading_a_frame);
+}
+
+TEST(on_headless_gfx_a_frame_asked_for_fails_at_the_call_saying_why) {
+    struct test_child child;
+    SPAWN(reads_no_frame, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_STR("ERROR: gfx_api->read_frame: headless gfx draws nothing, so there is no frame to read\n",
+                 after_version(&child));
 }
 
 // ---- Frames that leave nothing behind

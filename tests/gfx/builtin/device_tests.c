@@ -314,14 +314,21 @@ static void drop_and_make_the_surface(void) {
     WGPUDevice device = cog_gfx_device();
     cog_gfx_drop_surface();
     uint64_t renders_before = window_renders;
+    cog_gfx_readback frame_readback = gfx_api->read_frame();
     for (int i = 0; i < 3; i++) platform_api->test_step();
     CHECK_EQ_UINT(renders_before, window_renders);
+    // A frame asked for waits as long as none is drawn, and reads the first that is.
+    CHECK_EQ_INT(COG_GFX_READBACK_PENDING, gfx_api->readback_poll(frame_readback));
     cog_gfx_window window;
     find_window_source(&window);
     cog_gfx_open_window(&window);
     window_clear = (cog_vec4){0, 1, 0, 1};
     PROBE(WINDOW_CLEARED(0, 255, 0));
     CHECK_EQ_PTR(device, cog_gfx_device());
+    if (!probe_step_until_landed(&frame_readback, __FILE__, __LINE__)) return;
+    const uint8_t green[] = {0, 255, 0, 255};
+    CHECK(memcmp(gfx_api->readback_get_data(frame_readback).ptr, green, sizeof green) == 0);
+    gfx_api->readback_close(frame_readback);
 }
 
 static int dropping_and_making_the_surface(void *) {
