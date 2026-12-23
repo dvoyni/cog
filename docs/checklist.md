@@ -2,7 +2,7 @@
 
 What tests cannot judge, ticked by hand on real hardware before each release ([Testing in architecture.md](architecture.md#testing)). Each section is one place the release runs: a system, or a browser on a system, as Targets names them. For each release its sections are copied whole into the release's issue, each a task list, and ticked there; [macOS, notarized](#macos-notarized) is copied only once the owner has a paid Apple Developer Program membership, which it needs, and [The iPhone](#the-iphone) runs outside v0.1.0's release gate, under [#1672](https://github.com/dvoyni/cog/issues/1672), and is copied only once it runs, when the owner tests on an iPhone. An item that fails gets an issue of its own, and is ticked once fixed and run again.
 
-Each section opens with how to run it, then its items, each saying what to do and what should be seen. The examples' items come from the comment each example's `main.c` opens with, the `ui` example's from its `example.c`, and the release game's, wickwalk's, from its controls. The commands run in a fresh clone of the release candidate's commit, `<commit>`, with Zig 0.17.1 first on `PATH`; its CI run, `<run id>`, has passed every job, which `gh run list --repo dvoyni/cog --workflow ci.yml --commit <commit>` shows, and its zips are that run's artifacts: `zips-linux` for Windows, Linux, Android and the web, `zips-macos` for macOS and iOS. The examples' folders, which `zig build examples` writes into `zig-out/examples/`, give each bundle its files, and the host's `cogtool`, which `zig build` puts in `zig-out/bin`, makes the bundles.
+Each section opens with how to run it, then its items, each saying what to do and what should be seen. The examples' items come from the comment each example's `main.c` opens with, the `ui` example's from its `example.c`, Pop's from its `main.zig`, and the release game's, wickwalk's, from its controls. The commands run in a fresh clone of the release candidate's commit, `<commit>`, with Zig 0.17.1 first on `PATH`; its CI run, `<run id>`, has passed every job, which `gh run list --repo dvoyni/cog --workflow ci.yml --commit <commit>` shows, and its zips are that run's artifacts: `zips-linux` for Windows, Linux, Android and the web, `zips-macos` for macOS and iOS. The examples' folders, which `zig build examples` writes into `zig-out/examples/`, give each bundle its files, and the host's `cogtool`, which `zig build` puts in `zig-out/bin`, makes the bundles.
 
 - [macOS](#macos)
 - [macOS, notarized](#macos-notarized)
@@ -1528,6 +1528,15 @@ On the owner's Mac, with the iPhone attached, Developer Mode on, and a free Appl
    done
    ```
 
+   And Pop, the example in Zig, by its own build, with the id the profile is for in place of its own:
+
+   ```sh
+   sed -i '' 's/com.dvoyni.cog.pop/<id>/' bindings/zig/example/build.zig
+   (cd bindings/zig/example && zig build bundle -Dtarget=aarch64-ios -Doptimize=ReleaseFast \
+     -Dprofile=<profile> -Dsign="Apple Development: <name> (<team id>)")
+   cp -R bindings/zig/example/zig-out/pop-bundle/Pop.app bundles/ios/pop.app
+   ```
+
 3. Install and launch each in turn, its log in the terminal:
 
    ```sh
@@ -1539,7 +1548,7 @@ On the owner's Mac, with the iPhone attached, Developer Mode on, and a free Appl
 
 **Each example and the release game running**
 
-- [ ] Each app, as it installs over the last, shows on the home screen by its name with cog's icon.
+- [ ] Each app but Pop, as it installs over the last, shows on the home screen by its name with cog's icon.
 - [ ] Launch minimal (step 3): the terminal shows `cog 0.1.0` and no error, and the app stays open with nothing drawn, since an iOS app cannot quit itself.
 - [ ] Launch files (step 3), and read the terminal: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `fs_api->read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Start it again: the run number is one more.
 - [ ] Launch slice (step 3): a sprite and a line of text show, and a short tone is heard once as it starts. The terminal holds no error.
@@ -1554,6 +1563,7 @@ On the owner's Mac, with the iPhone attached, Developer Mode on, and a free Appl
 - [ ] Launch lifecycle (step 3) and watch for 30 seconds: every five seconds the device is lost, the `devices lost` count at the bottom rises, and everything on screen comes back as it was: the managed texture with its yellow band, the unmanaged texture, the two gem sprites, the ring sprite and every line of text. The terminal has `device lost and made again: loss <n>` for each, and no error.
 - [ ] Launch ui (step 3): it shows three panels at its left: `Inventory (5)`, five rows, each a swatch, an item's name and its count, `x1`, above Add, Loot and Shuffle and a bin reading `Drop a row in the bin`; `Form`, a name field, a password field and a notes field, each showing its placeholder dimmed, a `Volume` slider at `50%`, a ticked `Music` checkbox and `Nothing happened yet`; and `Tiles`, a scroll area of numbered tiles with a scrollbar along its bottom and its right. At its top right, in a viewport of its own, `A screen in a viewport` stands above a `Pressed 0 times` button; at its bottom right, a panel turned in 3D, `A panel in 3D` above `Turn it`. The terminal holds no error.
 - [ ] Launch wickwalk (step 3): it plays in landscape, its title menu over the dimmed yard, `Wickwalk` above Play and Settings, with no Quit, since an iOS app never quits. Tap Play: the menu goes, leaving the yard named "The Lantern Yard" at one top corner of the floor and `Score 0` at the other, the lamplighter, five dark lanterns, drifting wisps and standing stones lit by the moon. A stick shows in the lower left of the safe area and a button in its lower right, and the bottom wall reads `Left stick: walk  Right button: throw spark`.
+- [ ] Launch pop (step 3): it plays in landscape, and the home screen has it as `Pop`, with an icon of its own, four discs on a dark square. Twelve discs in four colours drift about and turn back at the screen's edges, over the line `Click the discs`; a panel at the top left reads `Score 0` and `Best 0` above `Start over`. Tap a disc: it goes with a short pop, higher for a small disc than for a large one, another disc comes, and the score and the best go up by one. Tap `Start over`: the score is 0 and the best stays. Launch it again: the best is as it was. The terminal holds no error.
 
 **Input**
 
@@ -1647,6 +1657,13 @@ On a desktop host with the NDK, the Android SDK with its build-tools, a JDK and 
    done
    ```
 
+   And Pop, the example in Zig, by its own build, one APK of both CPUs:
+
+   ```sh
+   (cd bindings/zig/example && zig build bundle -Dtarget=aarch64-linux-android -Doptimize=ReleaseFast -Dndk=<NDK>)
+   cp bindings/zig/example/zig-out/pop-bundle/Pop.apk bundles/android/pop.apk
+   ```
+
 3. Install each, start it from the launcher, or with `am start`, and read its log:
 
    ```sh
@@ -1659,7 +1676,7 @@ On a desktop host with the NDK, the Android SDK with its build-tools, a JDK and 
 
 **Each example and the release game running**
 
-- [ ] Each APK installs, and the launcher shows it by its name with cog's icon.
+- [ ] Each APK installs, and the launcher shows it by its name with cog's icon, but for Pop's own.
 - [ ] Start minimal from the launcher: the app closes at once, back to the launcher, and logcat shows `cog 0.1.0` and no error.
 - [ ] Start files from the launcher, and read logcat: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `fs_api->read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Start it again: the run number is one more.
 - [ ] Start slice from the launcher: a sprite and a line of text show, and a short tone is heard once as it starts. Logcat holds no error.
@@ -1674,6 +1691,7 @@ On a desktop host with the NDK, the Android SDK with its build-tools, a JDK and 
 - [ ] Start lifecycle from the launcher and watch for 30 seconds: every five seconds the device is lost, the `devices lost` count at the bottom rises, and everything on screen comes back as it was: the managed texture with its yellow band, the unmanaged texture, the two gem sprites, the ring sprite and every line of text. Logcat has `device lost and made again: loss <n>` for each, and no error.
 - [ ] Start ui from the launcher: it shows three panels at its left: `Inventory (5)`, five rows, each a swatch, an item's name and its count, `x1`, above Add, Loot and Shuffle and a bin reading `Drop a row in the bin`; `Form`, a name field, a password field and a notes field, each showing its placeholder dimmed, a `Volume` slider at `50%`, a ticked `Music` checkbox and `Nothing happened yet`; and `Tiles`, a scroll area of numbered tiles with a scrollbar along its bottom and its right. At its top right, in a viewport of its own, `A screen in a viewport` stands above a `Pressed 0 times` button; at its bottom right, a panel turned in 3D, `A panel in 3D` above `Turn it`. Logcat holds no error.
 - [ ] Start wickwalk from the launcher: it plays in landscape, its title menu over the dimmed yard, `Wickwalk` above Play, Settings and Quit. Tap Play: the menu goes, leaving the yard named "The Lantern Yard" at one top corner of the floor and `Score 0` at the other, the lamplighter, five dark lanterns, drifting wisps and standing stones lit by the moon. A stick shows in the lower left of the safe area and a button in its lower right, and the bottom wall reads `Left stick: walk  Right button: throw spark`.
+- [ ] Start Pop from the launcher: it plays in landscape, and the launcher has it as `Pop`, with an icon of its own, four discs on a dark square. Twelve discs in four colours drift about and turn back at the screen's edges, over the line `Click the discs`; a panel at the top left reads `Score 0` and `Best 0` above `Start over`. Tap a disc: it goes with a short pop, higher for a small disc than for a large one, another disc comes, and the score and the best go up by one. Tap `Start over`: the score is 0 and the best stays. Close it, and start it again: the best is as it was. Logcat holds no error.
 
 **Input**
 

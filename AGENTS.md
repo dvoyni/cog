@@ -66,6 +66,6 @@ When it runs:
 
 - **A sub-ticket under an umbrella** runs only the test programs of the modules it touches and of those built on them, on this machine alone, as `zig build test-<module> ...` does: core, math or the harness's `tests/test.c` all of them; platform its own, gfx's, audio's, scene's, ui's, mcp's and wickwalk's; gfx its own, scene's, ui's, mcp's and wickwalk's; audio its own, scene's, mcp's and wickwalk's; ecs its own, scene's, ui's, mcp's and wickwalk's; scene its own, ui's, mcp's and wickwalk's; ui its own, mcp's and wickwalk's; tween its own; storefront its own, but for `steam/`, which is tested by hand alone; network its own; mcp its own and wickwalk's, `zig build test-mcp test-wickwalk`; `cogtool` its own. A change to a header or `api.md` adds `zig build check-headers`, and one to `build.zig` the steps it changes.
 - **An umbrella, or a ticket with no parent,** runs the full suite once, before its PR: `tests/suite.sh` on Linux and on a Mac at the same time.
-- **A sub-ticket that changes `bindings/zig/`** runs `zig build test-zig`, `zig build check-headers` and `zig build check-zig`, each from the ticket that adds it on.
+- **A sub-ticket that changes `bindings/zig/`** runs `zig build test-zig`, `zig build check-headers` and `zig build check-zig`.
 
 What a Mac cannot run, the Linux and Windows tests on their own machines and the zips' links with gcc, MSVC and `zig cc` on Linux, CI runs on every push.
