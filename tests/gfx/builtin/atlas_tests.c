@@ -340,7 +340,8 @@ TEST(sprites_past_the_first_pages_room_go_on_a_page_added_and_once_every_page_is
 
 TEST(a_sprite_keeps_its_desc_and_reads_its_place_as_a_uv_rectangle_on_layer_0) {
     cog_gfx_atlas atlas = rgba8_atlas(64);
-    cog_gfx_sprite_desc desc = {.flags = COG_GFX_SPRITE_WRAP, .pivot = {0, -0.5f}, .nine_slice = {1, 2, 3, 4}};
+    cog_gfx_sprite_desc desc = {
+        .flags = COG_GFX_SPRITE_WRAP, .pivot = {0, -0.5f}, .nine_slice = {1, 2, 3, 4}, .size = {8, 7}};
     cog_gfx_sprite sprite =
         gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels_4x4), (cog_size){4, 4}, &desc);
     cog_gfx_sprite_info info = gfx_api->sprite_get_info(sprite);

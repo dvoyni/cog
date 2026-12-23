@@ -179,13 +179,13 @@ typedef struct cog_animation_state {
 // unless it has a material of its own, which stays, and cog_sprite_data; on its removal, it takes them away, a material
 // of its own staying. Whatever its material, scene binds the sprite's atlas in group 3. A sprite not placed yet,
 // decoding or its id loading, leaves the entity no mesh until the first update after it is placed. A 9-slice sprite
-// stretches to its size, its borders at their pixel size, shrunk alike to meet where the size is less than both
-// together; a COG_GFX_SPRITE_WRAP one repeats at its pixel size, only its edges and centre between its corners when it
+// stretches to its size, its borders at their design size, shrunk alike to meet where the size is less than both
+// together; a COG_GFX_SPRITE_WRAP one repeats at its design size, only its edges and centre between its corners when it
 // is 9-slice too; others scale. The pivot, from the sprite's desc, is where the entity is. A mesh the game sets holds
 // until a change of cog_sprite changes what it shows.
 typedef struct cog_sprite {
     cog_gfx_sprite sprite;
-    cog_vec2       size;    // world units; {0, 0} = the sprite's pixel size
+    cog_vec2       size;    // world units; {0, 0} = the sprite's design size, its info's desc.size
     cog_color      color;   // multiplies the sprite: white shows it as it is, and {0} shows nothing
 } cog_sprite;
 
@@ -236,13 +236,13 @@ typedef struct cog_bounds {
 // sprite is placed.
 typedef struct cog_sprite_data {
     cog_rect   uv;           // its place on its page, 0..1
-    cog_insets nine_slice;   // pixels
+    cog_insets nine_slice;   // design pixels
     cog_vec2   size;         // world units
     cog_vec2   pivot;        // from its centre, in sprite sizes, +Y up
     uint32_t   page;         // the layer of its atlas's texture
-    uint32_t   flags;        // COG_GFX_SPRITE_*; bit 31: size is the sprite's pixel size, and a flipbook's frames' own
+    uint32_t   flags;        // COG_GFX_SPRITE_*; bit 31: size is the sprite's design size, and a flipbook's frames' own
     cog_color  color;
-    uint32_t   reserved;
+    uint16_t   design_size[2];   // whole pixels, width then height
 } cog_sprite_data;
 
 // A text's CogText in "cog:wgsl/text", which the text shader reads, on each entity carrying cog_text whose text has
@@ -280,7 +280,8 @@ COG_STATIC_ASSERT(sizeof(cog_sprite) == 24 && offsetof(cog_sprite, size) == 8 &&
 COG_STATIC_ASSERT(sizeof(cog_sprite_data) == 64 && offsetof(cog_sprite_data, nine_slice) == 16 &&
                   offsetof(cog_sprite_data, size) == 32 && offsetof(cog_sprite_data, pivot) == 40 &&
                   offsetof(cog_sprite_data, page) == 48 && offsetof(cog_sprite_data, flags) == 52 &&
-                  offsetof(cog_sprite_data, color) == 56, "cog_sprite_data's layout");
+                  offsetof(cog_sprite_data, color) == 56 && offsetof(cog_sprite_data, design_size) == 60,
+                  "cog_sprite_data's layout");
 COG_STATIC_ASSERT(sizeof(cog_text) == 24 && offsetof(cog_text, color) == 8 && offsetof(cog_text, outline_color) == 12 &&
                   offsetof(cog_text, outline_width) == 16, "cog_text's layout");
 COG_STATIC_ASSERT(sizeof(cog_text_data) == 64 && offsetof(cog_text_data, outline_color) == 16 &&
@@ -370,7 +371,7 @@ typedef struct cog_scene_api {
     //   cog_sprite {frames[0], {0, 0}, white} on the entity, then scene_api->animation_play(scene, entity, run, true, 0);
     // While it plays, the sprite shader takes page, UV, size and pivot from the current frame; color and 9-slice still
     // come from its cog_sprite, and a custom material's fields from its instance component. Size {0, 0} = each frame's
-    // pixel size. Flipbooks cut: fade_seconds is ignored. Culling uses the largest frame. The frame at a point in game
+    // design size. Flipbooks cut: fade_seconds is ignored. Culling uses the largest frame. The frame at a point in game
     // logic: scene_api->animation_get_flipbook_frame(run, scene_api->animation_get_time(scene, entity)).
     // durations: seconds per frame; NULL = 1 / fps for every frame. Returns at once and waits for frames not placed yet,
     // decoding or their id loading; one that fails, or frames then found in several atlases, fail the animation, logged

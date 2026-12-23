@@ -103,9 +103,15 @@ TEST(an_icon_is_as_tall_as_the_fonts_line_and_as_wide_as_its_shape_at_any_line_h
     cog_gfx_sprite square = make_sprite(atlas, 16, 16), wide = make_sprite(atlas, 16, 8);
     gfx_api->icon_register("shape/square", square);
     gfx_api->icon_register("shape/wide", wide);
+    // A square image packed for a design size three times as wide as tall.
+    static const uint8_t pixels[8 * 8 * 4];
+    gfx_api->icon_register("shape/designed",
+                           gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 8},
+                                                 &(cog_gfx_sprite_desc){.size = {48, 16}}));
     const float advance = char_width(), high = line_height();
     CHECK_EQ_FLOAT(advance + high, measure("5\\i{shape/square}", &marked).size.x, 1e-4);
     CHECK_EQ_FLOAT(advance + 2 * high, measure("5\\i{shape/wide}", &marked).size.x, 1e-4);
+    CHECK_EQ_FLOAT(advance + 3 * high, measure("5\\i{shape/designed}", &marked).size.x, 1e-4);
     for (float times = 0.5f; times <= 2; times *= 2) {
         cog_gfx_text_style style = marked;
         style.line_height = times;

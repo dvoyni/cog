@@ -374,7 +374,8 @@ static void find_icon(marker_target *n, const char *name, size_t length, cog_gfx
         *atlas = info.atlas;
     else
         *loading = true;
-    if (info.size.w && info.size.h) n->shape = (float)info.size.w / (float)info.size.h;
+    cog_size design = info.desc.size;
+    if (design.w && design.h) n->shape = (float)design.w / (float)design.h;
 }
 
 // Looks up into *n the font named by the length bytes of name, as find_icon looks up an icon.

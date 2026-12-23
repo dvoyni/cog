@@ -697,11 +697,11 @@ typedef struct scene_flipbook_frame {
     float end; // seconds into the flipbook at which its frame ends: the sum of its own duration and those before it
     uint32_t page;
     cog_rect uv;
-    cog_vec2 size; // pixels
     cog_vec2 pivot;
+    uint16_t design_size[2]; // as cog_sprite_data's
 } scene_flipbook_frame;
 
-static_assert(sizeof(scene_flipbook_frame) == 40);
+static_assert(sizeof(scene_flipbook_frame) == 36);
 
 // The frame of the count in frames shown at time seconds in, as cog:wgsl/sprite finds it: the first whose end lies past
 // time, else the last.
@@ -756,14 +756,14 @@ void scene_sprites_update(scene_sprites *sprites, cog_command_buffer buffer);
 void scene_sprites_derive(cog_scene scene, const char *call);
 
 // bounds, a sprite entity's mesh's, placed as the sprite shaders place the mesh for sprite: scaled to its size around
-// its pivot, or, while playing plays a flipbook, around every frame's, each at its own pixel size where sprite takes
+// its pivot, or, while playing plays a flipbook, around every frame's, each at its own design size where sprite takes
 // it, so the largest frame counts. playing may be NULL.
 cog_box scene_sprite_bounds(const cog_sprite_data *sprite, const cog_animation_state *playing, cog_box bounds,
                             const char *call);
 
-// A flag of CogSprite, cog_sprite_data's bit 31: its size is its sprite's pixel size, given as {0, 0}, so each frame
+// A flag of CogSprite, cog_sprite_data's bit 31: its size is its sprite's design size, given as {0, 0}, so each frame
 // of a flipbook it plays keeps its own.
-constexpr uint32_t scene_sprite_pixel_size = 1u << 31;
+constexpr uint32_t scene_sprite_design_size = 1u << 31;
 
 // Texts (text.c; api.md, scene; architecture.md, Scene, Text): the queries, the glyph meshes and the waiting entities
 // a scene keeps to derive what its world's cog_text components need, made with the scene and freed with it, its glyph

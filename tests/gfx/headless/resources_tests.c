@@ -311,8 +311,8 @@ TEST(on_headless_gfx_a_mesh_gives_its_bounds_and_is_picked_at_the_next_frame) {
 static void print_sprite(const char *name, cog_gfx_sprite sprite) {
     cog_resource_state state = settle(sprite.id, COG_GFX_RESOURCE_SPRITE);
     cog_gfx_sprite_info info = gfx_api->sprite_get_info(sprite);
-    printf("%s: state %d, %d x %d, page %" PRIu32 " at %g %g %g %g\n", name, state, info.size.w, info.size.h,
-           info.layer, info.uv.x, info.uv.y, info.uv.w, info.uv.h);
+    printf("%s: state %d, %d x %d for %d x %d, page %" PRIu32 " at %g %g %g %g\n", name, state, info.size.w,
+           info.size.h, info.desc.size.w, info.desc.size.h, info.layer, info.uv.x, info.uv.y, info.uv.w, info.uv.h);
 }
 
 static void print_texture(const char *name, cog_gfx_texture texture) {
@@ -341,6 +341,11 @@ static void print_atlases(void) {
     for (size_t i = 0; i < COUNT(sprites); i++) print_sprite("sprite", sprites[i]);
     print_sprite("image sprite",
                  gfx_api->atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(rgba_png), nullptr));
+    print_sprite("image sprite of a design size",
+                 gfx_api->atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(rgba_png),
+                                             &(cog_gfx_sprite_desc){.size = {9, 7}}));
+    cog_size design = gfx_api->image_get_design_size(COG_BYTES(quadrants_jpg));
+    printf("a file's design size: %d x %d\n", design.w, design.h);
     print_sprite("transformed sprite",
                  gfx_api->atlas_insert_image_transformed(core_api->new_resource_id(), atlas, COG_BYTES(rgba_png),
                                                          make_clear, &atlas, nullptr));

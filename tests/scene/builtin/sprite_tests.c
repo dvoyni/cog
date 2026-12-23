@@ -58,9 +58,9 @@ static const cog_sprite_data *data_of(cog_world world, cog_entity entity) {
     return ecs_api->entity_read(world, entity, scene_api->sprite_data_component());
 }
 
-TEST(an_update_gives_a_sprite_entity_the_quad_the_sprite_material_and_its_cog_sprite_data_its_pixel_size_for_size_0) {
+TEST(an_update_gives_a_sprite_entity_the_quad_the_sprite_material_and_its_cog_sprite_data_its_design_size_for_size_0) {
     cog_gfx_atlas atlas = make_atlas();
-    cog_gfx_sprite_desc desc = {.pivot = {0, -0.5f}, .nine_slice = {1, 2, 3, 4}};
+    cog_gfx_sprite_desc desc = {.pivot = {0, -0.5f}, .nine_slice = {1, 2, 3, 4}, .size = {7, 12}};
     uint8_t pixels[4 * 6 * 4] = {};
     cog_gfx_sprite sprite =
         gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 6}, &desc);
@@ -77,12 +77,14 @@ TEST(an_update_gives_a_sprite_entity_the_quad_the_sprite_material_and_its_cog_sp
     CHECK(data);
     CHECK(memcmp(&info.uv, &data->uv, sizeof info.uv) == 0);
     CHECK(memcmp(&desc.nine_slice, &data->nine_slice, sizeof desc.nine_slice) == 0);
-    CHECK_EQ_FLOAT(4, data->size.x, 0);
-    CHECK_EQ_FLOAT(6, data->size.y, 0);
+    CHECK_EQ_FLOAT(7, data->size.x, 0);
+    CHECK_EQ_FLOAT(12, data->size.y, 0);
+    CHECK_EQ_UINT(7, data->design_size[0]);
+    CHECK_EQ_UINT(12, data->design_size[1]);
     CHECK_EQ_FLOAT(0, data->pivot.x, 0);
     CHECK_EQ_FLOAT(-0.5f, data->pivot.y, 0);
     CHECK_EQ_UINT(info.layer, data->page);
-    CHECK_EQ_UINT(scene_sprite_pixel_size, data->flags);
+    CHECK_EQ_UINT(scene_sprite_design_size, data->flags);
     CHECK(memcmp(&(cog_color){255, 255, 255, 255}, &data->color, sizeof data->color) == 0);
     // A size given is kept, at the next update.
     write_sprite(world, entity, sprite, (cog_vec2){32, 8});

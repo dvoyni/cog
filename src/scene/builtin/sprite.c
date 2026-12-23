@@ -18,7 +18,7 @@
 // keeps, a material of its own staying, and its scene_atlas.
 //
 // A sprite entity playing a flipbook keeps its cog_sprite_data: cog:wgsl/sprite takes the current frame's page, UV,
-// size and pivot from the flipbook's table, the size only where the data's flags hold scene_sprite_pixel_size, and
+// size and pivot from the flipbook's table, the size only where the data's flags hold scene_sprite_design_size, and
 // the entity's bounds cover every frame.
 
 #include "gfx/api.h"
@@ -99,18 +99,20 @@ static bool strip(cog_command_buffer buffer, cog_entity entity, derived has) {
     return any;
 }
 
-// The CogSprite of the placed sprite of info, at size, {0, 0} its pixel size, in color.
+// The CogSprite of the placed sprite of info, at size, {0, 0} its design size, in color.
 static cog_sprite_data data_of(const cog_gfx_sprite_info *info, cog_vec2 size, cog_color color) {
-    bool pixel_size = size.x == 0 && size.y == 0;
-    if (pixel_size) size = (cog_vec2){(float)info->size.w, (float)info->size.h};
+    cog_size design = info->desc.size;
+    bool design_size = size.x == 0 && size.y == 0;
+    if (design_size) size = (cog_vec2){(float)design.w, (float)design.h};
     return (cog_sprite_data){
         .uv = info->uv,
         .nine_slice = info->desc.nine_slice,
         .size = size,
         .pivot = info->desc.pivot,
         .page = info->layer,
-        .flags = info->desc.flags | (pixel_size ? scene_sprite_pixel_size : 0),
+        .flags = info->desc.flags | (design_size ? scene_sprite_design_size : 0),
         .color = color,
+        .design_size = {(uint16_t)design.w, (uint16_t)design.h},
     };
 }
 
@@ -229,11 +231,12 @@ cog_box scene_sprite_bounds(const cog_sprite_data *sprite, const cog_animation_s
                             const char *call) {
     uint32_t count = 0;
     const scene_flipbook_frame *frames = playing ? scene_flipbook_of(playing, &count, call) : nullptr;
-    bool pixel_size = sprite->flags & scene_sprite_pixel_size;
+    bool design_size = sprite->flags & scene_sprite_design_size;
     cog_box placed = {{INFINITY, INFINITY, bounds.min.z}, {-INFINITY, -INFINITY, bounds.max.z}};
     // The sprite's own place, or every frame's, so the largest counts.
     for (uint32_t i = 0; i < (frames ? count : 1); i++) {
-        cog_vec2 size = frames && pixel_size ? frames[i].size : sprite->size;
+        const uint16_t *own = frames && design_size ? frames[i].design_size : nullptr;
+        cog_vec2 size = own ? (cog_vec2){own[0], own[1]} : sprite->size;
         cog_vec2 pivot = frames ? frames[i].pivot : sprite->pivot;
         widen(bounds.min.x, bounds.max.x, size.x, pivot.x, &placed.min.x, &placed.max.x);
         widen(bounds.min.y, bounds.max.y, size.y, pivot.y, &placed.min.y, &placed.max.y);
