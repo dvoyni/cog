@@ -87,3 +87,21 @@ _Avoid_: popup, HUD
 **Gamepad family**:
 Whose button art a gamepad's player most likely expects: Xbox's, PlayStation's, Switch's or Steam's, or unknown where cog cannot tell. It says nothing of who made the pad, nor of where its buttons are.
 _Avoid_: gamepad type, brand, vendor
+
+## Text
+
+**Icon**:
+A picture registered under a name, which a text shows among its letters where its string names it.
+_Avoid_: inline picture, inline image, sprite, emoji
+
+**Font run**:
+A part of a text whose letters come from another font than the text's own.
+_Avoid_: span, language span, font switch
+
+**Marker**:
+What a text's string holds to show an icon, to start or end a font run, to keep a space unbroken, or to show a backslash, read only where the text asks for it.
+_Avoid_: tag, escape sequence, BBCode
+
+**Markup**:
+A string's markers together, which a text asks to have read.
+_Avoid_: rich text, formatting

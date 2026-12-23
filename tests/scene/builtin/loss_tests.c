@@ -1,12 +1,12 @@
 // Device loss (architecture.md, Resources, Device loss; Scene): what scene holds on the CPU stays as it was, a
 // material, its bindings and an entity's instance component, with no call from the game, while the embedded shader the
-// material is made from is lost and requested again; and a scene of every kind of entity, each in a child, draws
-// as before once everything reads ready again after a loss, and after a second loss taken during the recovery from the
-// first, the same draws on headless and the same pixels on builtin gfx: meshes under the default material, a lit and an
-// unlit entity, an entity of a custom material whose fields the game wrote, sprites from two atlases, one tinted, the
-// built-in white sprite in red, a text entity, a camera rendering to a texture another entity shows, and debug lines
-// and text. Its text entity never draws part of its glyphs meanwhile, its glyph mesh made again in its handle once they
-// are back, and nothing is logged.
+// material is made from is lost and requested again; and a scene of every kind of entity, each in a child, draws as
+// before once everything reads ready again after a loss, and after a second loss taken during the recovery from the
+// first, the same draws on headless and the same pixels on builtin gfx: meshes under the default material, a lit and
+// an unlit entity, an entity of a custom material whose fields the game wrote, sprites from two atlases, one tinted,
+// the built-in white sprite in red, a text entity with an icon, a camera rendering to a texture another entity shows,
+// and debug lines and text. Its text entity never draws part of its glyphs meanwhile, its glyph mesh made again in its
+// handle once they are back, and nothing is logged.
 
 #include "gfx/builtin/base/base.h"
 #include "scene/builtin/scene.h"
@@ -147,8 +147,8 @@ static uint32_t material_count;
 // fields its instance component holds.
 static cog_entity yellow_text;
 static cog_entity tinted, custom;
-static const char text[] = "Hi";
-static const cog_gfx_text_style text_style = {.size = 40};
+static const char text[] = "Hi\\i{gem}";
+static const cog_gfx_text_style text_style = {.size = 40, .markup = true};
 static const float custom_fields[4] = {0.25f, 0.5f, 1, 1};
 
 // A quad entity, a root, drawing at x, y, side pixels a side, in layers, with material.
@@ -221,7 +221,8 @@ static void build_scene(void) {
     cog_entity red =
         sprite_entity(scene_world, gfx_api->sprite_get("cog:sprites/white"), (cog_vec2){30, 20}, -120, -60);
     write_sprite_color(scene_world, red, (cog_color){255, 0, 0, 255});
-    // A yellow text, an entity outside the tree.
+    // A yellow text with a green icon, an entity outside the tree.
+    gfx_api->icon_register("gem", gfx_api->sprite_get("loss/linear#green"));
     yellow_text = text_entity(
         scene_world,
         gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), text, &text_style),
@@ -439,6 +440,12 @@ static void reading_again(bool twice) {
     CHECK(probe_near(pixel_in(before, AT(-120, -60)), (uint8_t[])RED, 0));
     CHECK(probe_near(pixel_in(before, AT(60, 40)),
                      (uint8_t[]){255, srgb_byte(custom_fields[1]), srgb_byte(custom_fields[0]), 255}, 1));
+    // The text's icon green.
+    cog_gfx_text_glyph glyphs[8];
+    CHECK_EQ_UINT(3, text_glyphs(glyphs));
+    cog_rect icon = glyphs[2].rect;
+    CHECK(probe_near(pixel_in(before, AT((int32_t)(-200 + icon.x + icon.w / 2), (int32_t)(-50 + icon.y + icon.h / 2))),
+                     (uint8_t[])GREEN, 0));
     lose_and_recover(twice);
     // In the first frame once everything reads ready.
     CHECK(read_whole_target(after));

@@ -1125,7 +1125,8 @@ static float ratio_width(ui_item *item, const axis *along, cog_gfx_text text, co
         bool fits = exact > low && exact <= high && exact >= ratio * height_at(text, info->style, exact, item->pixels);
         width = fits ? exact : high;
     }
-    item->ratio = (ui_ratio){.room = room, .width = width};
+    item->ratio = (ui_ratio){
+        .room = room, .width = width, .unwrapped_width = info->unwrapped_size.x, .word_width = info->word_width};
     return width;
 }
 
@@ -1174,7 +1175,11 @@ static void count_text(ui_item *item, const axis *along, uint32_t axis_index, bo
             info = info_of(item, text, axis_index);
             item->wrapped = width;
         }
-        if (ratio > 0) item->ratio.revision = info.revision;
+        // A text whose icon's shape arrived since its width was chosen, on another thread, has it chosen again by the
+        // next update.
+        bool unchanged =
+            info.unwrapped_size.x == item->ratio.unwrapped_width && info.word_width == item->ratio.word_width;
+        if (ratio > 0) item->ratio.revision = unchanged ? info.revision : 0;
         length = at_least = round_up(info.size.y * scale, along->whole);
         item->baseline = info.size.y > 0 ? round_up(info.baseline * scale, along->whole) : -1;
     }

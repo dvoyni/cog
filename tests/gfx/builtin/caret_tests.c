@@ -6,7 +6,8 @@
 // point; and all at the text's origin before it is ready, while an update keeps answering on the layout drawn; a
 // composition drawn and answering inserted in the text, which its info never holds. A masked text of characters the
 // font lacks: a mask glyph for each, a line break's included, measured as the mask's, its carets and string the real
-// string's, logging nothing.
+// string's, logging nothing. A text with markup: a caret before and after each marker, none inside it, and a composition
+// set inside one drawn before it.
 
 #include "gfx/builtin/gfx.h"
 #include "cog.h"
@@ -353,6 +354,33 @@ static void check_composition(void) {
     gfx_api->text_destroy(accent);
 }
 
+// "5\_\\g" with markup: four characters, at offsets 0, 1, 3 and 5, and the end at 6.
+static void check_markers(void) {
+    cog_gfx_text_style style = {.size = 10, .pivot = {-0.5f, 0.5f}, .markup = true};
+    cog_gfx_text text = ready_text("5\\_\\\\g", &style);
+    static const uint32_t starts[] = {0, 1, 3, 5, 6};
+    for (uint32_t offset = 0; offset <= 6; offset++) {
+        uint32_t column = 0;
+        while (column < 4 && starts[column + 1] <= offset) column++;
+        cog_rect caret = gfx_api->text_get_caret(text, offset);
+        CHECK_EQ_FLOAT((float)column * advance * 10, caret.x, 1e-4);
+        CHECK_EQ_UINT(starts[column], gfx_api->text_get_offset_at(text, (cog_vec2){caret.x, caret.y + caret.h / 2}));
+        CHECK(line_is(text, offset, 0, 6, 0));
+    }
+    // A composition set inside one goes before it, as inside any character, and is read with the string.
+    gfx_api->text_set_composition(text, 2, "x\\\\");
+    settle(text);
+    CHECK(draws_as(text, "5x\\\\\\_\\\\g"));
+    CHECK_EQ_STR("5\\_\\\\g", gfx_api->text_get_info(text).string);
+    gfx_api->text_destroy(text);
+    // Broken beside one, the line ends where the marker starts.
+    style.max_width = 2 * advance * 10;
+    text = ready_text("ab\\_cd", &style);
+    CHECK(line_is(text, 1, 0, 2, 0));
+    CHECK(line_is(text, 3, 2, 5, 1));
+    gfx_api->text_destroy(text);
+}
+
 static int body_carets(void *) {
     cog_gfx_font font = gfx_api->font_get("cog:fonts/default");
     const cog_gfx_face *face = cog_gfx_font_get_face(font).face;
@@ -366,6 +394,7 @@ static int body_carets(void *) {
     check_a_break_inside_a_word();
     check_a_break_beside_an_ideograph();
     check_composition();
+    check_markers();
     return 0;
 }
 

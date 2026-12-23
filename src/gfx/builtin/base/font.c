@@ -13,7 +13,8 @@
 // lives while its handle holds it and while a glyph rasterized from it lives, a fallback's in another font's atlas
 // included; it holds its file, unless embedded, its face, and its atlas, which its destroy destroys with the glyphs'
 // sprites. After a device loss its atlas makes each glyph's sprite again in its place, in the background, through the
-// same glyph job, so the font rasterizes every glyph it had again by itself.
+// same glyph job, so the font rasterizes every glyph it had again by itself. A font named for runs of others' texts
+// gives its glyphs as a fallback does, and has the texts naming it follow it as it is made, fails or is destroyed.
 
 #include "gfx/builtin/base/base.h"
 #include "cog.h"
@@ -47,7 +48,7 @@ typedef struct font font;
 
 struct font {
     cog_gfx_font_face how;        // published, first: its face, NULL if the file could not be read, and how it rasterizes
-    uint64_t handle;              // its own, once put
+    uint64_t handle;              // the one it is put into, or was refused by
     void *file;                   // a copy, NULL for the embedded font's, which is never freed
     cog_gfx_font_metrics metrics;
     cog_gfx_atlas atlas;          // part of the font
@@ -96,6 +97,14 @@ static void set_fallback(uint64_t handle, uint64_t to) {
     fallbacks.list[fallbacks.count++] = (fallback){handle, to};
 }
 
+// fallback_of, taking the lock.
+static uint64_t locked_fallback_get(uint64_t handle) {
+    core_api->mutex_lock(&lock);
+    uint64_t to = fallback_of(handle);
+    core_api->mutex_unlock(&lock);
+    return to;
+}
+
 static void unref_font(font *f) {
     if (__atomic_sub_fetch(&f->refs, 1, __ATOMIC_ACQ_REL)) return;
     if (f->how.face) cog_gfx_face_close((cog_gfx_face *)f->how.face);
@@ -107,11 +116,13 @@ static void unref_font(font *f) {
 
 static void destroy_font(void *object) {
     font *f = object;
-    // An id's handle stays its own, chains and all, and may hold its font again; another's is gone for good.
-    bool gone = !core_api->resource_managed(f->handle);
+    // An id's handle stays its own, chains and all, and may hold its font again; another's is gone for good, but where
+    // it refused f, holding another font.
+    bool gone = !core_api->resource_managed(f->handle) &&
+                !core_api->resource_object(f->handle, &cog_gfx_font_resource, nullptr, nullptr, nullptr);
     core_api->mutex_lock(&lock);
     f->destroyed = true;
-    if (gone && f->handle) {
+    if (gone) {
         uint64_t to = fallback_of(f->handle);
         set_fallback(f->handle, 0);
         for (uint32_t i = 0; i < fallbacks.count;) {
@@ -125,6 +136,7 @@ static void destroy_font(void *object) {
     }
     core_api->mutex_unlock(&lock);
     core_api->resource_destroy(f->atlas.id, &cog_gfx_atlas_resource, "gfx_api->font_destroy");
+    cog_gfx_texts_follow(f->handle);
     unref_font(f);
 }
 
@@ -167,11 +179,15 @@ static cog_gfx_font create(cog_resource res, cog_bytes file, const cog_gfx_font_
         f->atlas = cog_gfx_atlas_create_part(core_api->new_resource_id(),
                                              &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_R8, .filter = filter}, call);
     }
-    // Refused or dropped, the font is destroyed, and its atlas with it.
+    // Its handle is set before it is put, READY at once and so read by any thread. Refused or dropped, the font is
+    // destroyed, and its atlas with it, and f is read no more.
+    f->handle = res.id;
     cog_resource_state state = f->how.face ? COG_RESOURCE_READY : COG_RESOURCE_PENDING;
-    // Its handle is set before anything can fall back to it, which takes the handle returned.
-    uint64_t handle = f->handle = core_api->resource_put(res, &cog_gfx_font_resource, f, state, call);
-    if (handle && !f->how.face) core_api->resource_failed(handle, f, "%s", why);
+    uint64_t handle = core_api->resource_put(res, &cog_gfx_font_resource, f, state, call);
+    if (handle && state == COG_RESOURCE_PENDING) core_api->resource_failed(handle, f, "%s", why);
+    // The default font is made with its embedding's lock held, which a text may wait for holding the texts': one naming
+    // it already looks again by itself, as at an id that failed.
+    if (handle && !embedded) cog_gfx_texts_follow(handle);
     return (cog_gfx_font){handle};
 }
 
@@ -360,30 +376,40 @@ static font *hold(font *f) {
     return held ? f : nullptr;
 }
 
-// The font of f's chain whose glyph codepoint is, the first that has it, held, with its glyph index in *glyph: f
-// itself with its missing glyph, 0, when none has it. Fallbacks that are destroyed, still loading or failed have
-// none; reading one stale fails call.
-static font *glyph_from(font *f, uint32_t codepoint, uint32_t *glyph, const char *call) {
-    *glyph = cog_gfx_face_glyph_index(f->how.face, codepoint);
-    for (uint64_t in = f->handle; !*glyph;) {
-        core_api->mutex_lock(&lock);
-        in = fallback_of(in);
-        core_api->mutex_unlock(&lock);
-        if (!in) break;
-        font *from = hold(core_api->resource_object(in, &cog_gfx_font_resource, call, nullptr, nullptr));
-        if (!from) continue;
-        if (from->how.face && (*glyph = cog_gfx_face_glyph_index(from->how.face, codepoint))) return from;
-        unref_font(from);
+// The first font of the chain from the font in handle on that has codepoint, held, with its glyph index in *glyph:
+// NULL, and 0, where none has. Those that are destroyed, still loading or failed have none; reading one stale fails
+// call.
+static font *find_in_chain(uint64_t handle, uint32_t codepoint, uint32_t *glyph, const char *call) {
+    *glyph = 0;
+    while (handle) {
+        font *from = hold(core_api->resource_object(handle, &cog_gfx_font_resource, call, nullptr, nullptr));
+        if (from) {
+            if (from->how.face && (*glyph = cog_gfx_face_glyph_index(from->how.face, codepoint))) return from;
+            unref_font(from);
+        }
+        handle = locked_fallback_get(handle);
     }
+    return nullptr;
+}
+
+// The font codepoint's glyph comes from in a run of f's text, held, with its glyph index in *glyph: the first that has
+// it of run's chain, silently none for 0 and for a font that is gone, then of f's own, and f itself with its missing
+// glyph, 0, when none has it.
+static font *find_glyph_font(font *f, cog_gfx_font run, uint32_t codepoint, uint32_t *glyph, const char *call) {
+    font *from = find_in_chain(run.id, codepoint, glyph, nullptr);
+    if (!from && !(*glyph = cog_gfx_face_glyph_index(f->how.face, codepoint)))
+        from = find_in_chain(locked_fallback_get(f->handle), codepoint, glyph, call);
+    if (from) return from;
     __atomic_add_fetch(&f->refs, 1, __ATOMIC_ACQ_REL);
     return f;
 }
 
-cog_gfx_font_char cog_gfx_font_place_char(cog_gfx_font font, uint32_t codepoint, cog_vec2 pen, const char *call) {
+cog_gfx_font_char cog_gfx_font_place_char(cog_gfx_font font, cog_gfx_font run, uint32_t codepoint, cog_vec2 pen,
+                                          const char *call) {
     struct font *f = font_of(font, call, nullptr);
     if (!f || !f->how.face) return (cog_gfx_font_char){};
     uint32_t glyph;
-    struct font *from = glyph_from(f, codepoint, &glyph, call);
+    struct font *from = find_glyph_font(f, run, codepoint, &glyph, call);
     cog_gfx_glyph_raster box;
     cog_gfx_font_char placed = {.sprite = glyph_sprite(f, from, glyph, call, &box),
                                 .font = {from->handle},
@@ -408,10 +434,11 @@ float cog_gfx_font_kern(cog_gfx_font font, cog_gfx_font_char left, cog_gfx_font_
     if (!left.font.id || left.font.id != right.font.id) return 0;
     struct font *f = font_of(font, call, nullptr);
     if (!f || !f->how.face) return 0;
-    // The font's own pair reads its face as placing does; a fallback's is held while read.
-    struct font *from = left.font.id == font.id
-                            ? f
-                            : hold(core_api->resource_object(left.font.id, &cog_gfx_font_resource, call, nullptr, nullptr));
+    // The font's own pair reads its face as placing does; a fallback's or a run's is held while read, silently none
+    // where it went since it was placed.
+    struct font *from = left.font.id == font.id ? f
+                                                : hold(core_api->resource_object(left.font.id, &cog_gfx_font_resource,
+                                                                                 nullptr, nullptr, nullptr));
     if (!from) return 0;
     float kern = from->how.face ? cog_gfx_face_kern(from->how.face, left.glyph, right.glyph) : 0;
     if (from != f) unref_font(from);
@@ -428,6 +455,8 @@ void gfx_font_preload(cog_gfx_font font, const char *text) {
     // Each character asked for once starts its glyph's rasterizing; control characters, such as line breaks, have none.
     while (*text) {
         uint32_t codepoint = cog_gfx_next_codepoint(&text);
-        if (codepoint >= 0x20 && !cog_gfx_font_place_char(font, codepoint, (cog_vec2){}, "gfx_api->font_preload").font.id) return;
+        if (codepoint >= 0x20 &&
+            !cog_gfx_font_place_char(font, (cog_gfx_font){}, codepoint, (cog_vec2){}, "gfx_api->font_preload").font.id)
+            return;
     }
 }
