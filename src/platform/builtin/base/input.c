@@ -50,6 +50,7 @@ typedef struct gamepad_state {
 typedef struct gamepad_backend {
     cog_gamepad_rumble_fn rumble; // NULL for a pad without motors
     void *device;
+    bool is_injected; // no system's, but a test's or an agent's
 } gamepad_backend;
 
 // The ordered events, and their typed text in their order, each piece terminated; both from core_api->alloc.
@@ -466,13 +467,12 @@ static void record_connection(uint32_t slot, bool connected) {
 }
 
 // Connects a pad into slot, which has none, under the lock.
-static void fill_slot(uint32_t slot, const char *name, cog_gamepad_family family, cog_gamepad_rumble_fn rumble,
-                      void *device) {
+static void fill_slot(uint32_t slot, const char *name, cog_gamepad_family family, gamepad_backend backend) {
     gamepad_state *pad = &input.recorded.gamepads[slot];
     pad->connected = true;
     copy_name(pad->name, name);
     pad->family = family;
-    input.backends[slot] = (gamepad_backend){rumble, device};
+    input.backends[slot] = backend;
 }
 
 bool cog_input_has_free_gamepad_slot(void) {
@@ -483,14 +483,20 @@ bool cog_input_has_free_gamepad_slot(void) {
     return slot < COG_GAMEPAD_COUNT;
 }
 
-bool cog_input_gamepad_connect_slot(uint32_t slot, const char *name, cog_gamepad_family family,
-                                    cog_gamepad_rumble_fn rumble, void *device) {
+bool cog_input_gamepad_inject(uint32_t slot, cog_gamepad_family family) {
     core_api->mutex_lock(&input.lock);
     bool free_slot = !input.recorded.gamepads[slot].connected;
-    if (free_slot) fill_slot(slot, name, family, rumble, device);
+    if (free_slot) fill_slot(slot, "", family, (gamepad_backend){.is_injected = true});
     core_api->mutex_unlock(&input.lock);
     if (free_slot) record_connection(slot, true);
     return free_slot;
+}
+
+bool cog_input_is_gamepad_injected(uint32_t slot) {
+    core_api->mutex_lock(&input.lock);
+    bool is_injected = input.backends[slot].is_injected;
+    core_api->mutex_unlock(&input.lock);
+    return is_injected;
 }
 
 uint32_t cog_input_gamepad_connect(const char *name, cog_gamepad_family family, cog_gamepad_rumble_fn rumble,
@@ -498,13 +504,13 @@ uint32_t cog_input_gamepad_connect(const char *name, cog_gamepad_family family, 
     core_api->mutex_lock(&input.lock);
     uint32_t slot = 0;
     while (slot < COG_GAMEPAD_COUNT && input.recorded.gamepads[slot].connected) slot++;
-    if (slot < COG_GAMEPAD_COUNT) fill_slot(slot, name, family, rumble, device);
+    if (slot < COG_GAMEPAD_COUNT) fill_slot(slot, name, family, (gamepad_backend){rumble, device});
     core_api->mutex_unlock(&input.lock);
     if (slot < COG_GAMEPAD_COUNT) record_connection(slot, true);
     return slot;
 }
 
-bool cog_input_gamepad_disconnect(uint32_t slot) {
+void cog_input_gamepad_disconnect(uint32_t slot) {
     core_api->mutex_lock(&input.lock);
     gamepad_state *pad = &input.recorded.gamepads[slot];
     bool connected = pad->connected;
@@ -518,7 +524,6 @@ bool cog_input_gamepad_disconnect(uint32_t slot) {
     }
     core_api->mutex_unlock(&input.lock);
     if (connected) record_connection(slot, false);
-    return connected;
 }
 
 bool cog_input_gamepad_set_family(uint32_t slot, cog_gamepad_family family) {
@@ -530,22 +535,18 @@ bool cog_input_gamepad_set_family(uint32_t slot, cog_gamepad_family family) {
     return connected;
 }
 
-bool cog_input_gamepad_button(uint32_t slot, cog_gamepad_button button, bool down) {
+void cog_input_gamepad_button(uint32_t slot, cog_gamepad_button button, bool down) {
     core_api->mutex_lock(&input.lock);
     gamepad_state *pad = &input.recorded.gamepads[slot];
-    bool connected = pad->connected;
-    if (connected) press(&pad->buttons[button], down);
+    if (pad->connected) press(&pad->buttons[button], down);
     core_api->mutex_unlock(&input.lock);
-    return connected;
 }
 
-bool cog_input_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value) {
+void cog_input_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value) {
     core_api->mutex_lock(&input.lock);
     gamepad_state *pad = &input.recorded.gamepads[slot];
-    bool connected = pad->connected;
-    if (connected) pad->axes[axis] = value;
+    if (pad->connected) pad->axes[axis] = value;
     core_api->mutex_unlock(&input.lock);
-    return connected;
 }
 
 // The keys a layout labels: the letters, digits, Space and punctuation.

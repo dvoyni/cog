@@ -245,47 +245,56 @@ void platform_test_touch_up(uint64_t id) {
     if (is_input_allowed("platform_api->test_touch_up")) cog_input_touch_up(id);
 }
 
-// Whether the injection may run, for a slot in range.
-static bool gamepad_slot_ok(const char *call, uint32_t slot) {
-    return is_input_allowed(call) && cog_gamepad_slot_ok(call, slot);
+static bool is_gamepad_family_valid(const char *call, cog_gamepad_family family) {
+    if ((unsigned)family < COG_GAMEPAD_FAMILY_COUNT) return true;
+    core_api->fail_at_call(call, "family %d is not a cog_gamepad_family", (int)family);
+    return false;
 }
 
-// Fails call unless the backend's call, done, found the slot as it should: false when it had a pad already, to
-// connect, or had none.
-static void check_slot(const char *call, uint32_t slot, bool done, bool connecting) {
-    if (!done) core_api->fail_at_call(call, connecting ? "slot %u has a gamepad already" : "slot %u has no gamepad", slot);
+// Whether call may inject into slot's pad, itself injected. A real one is its backend's alone, which would not know it
+// gone or its state changed. If not, fails call.
+static bool is_gamepad_injection_allowed(const char *call, uint32_t slot) {
+    if (!is_input_allowed(call) || !cog_gamepad_slot_ok(call, slot)) return false;
+    if (cog_input_is_gamepad_injected(slot)) return true;
+    core_api->fail_at_call(call, "slot %u has no injected gamepad", slot);
+    return false;
 }
 
 void platform_test_gamepad_connect(uint32_t slot, cog_gamepad_family family) {
     static const char call[] = "platform_api->test_gamepad_connect";
-    if (!gamepad_slot_ok(call, slot)) return;
-    if ((unsigned)family >= COG_GAMEPAD_FAMILY_COUNT)
-        core_api->fail_at_call(call, "family %d is not a cog_gamepad_family", (int)family);
-    else
-        check_slot(call, slot, cog_input_gamepad_connect_slot(slot, "", family, nullptr, nullptr), true);
+    if (!is_input_allowed(call) || !cog_gamepad_slot_ok(call, slot) || !is_gamepad_family_valid(call, family)) return;
+    if (!cog_input_gamepad_inject(slot, family)) core_api->fail_at_call(call, "slot %u has a gamepad already", slot);
+}
+
+uint32_t platform_test_gamepad_connect_free_slot(cog_gamepad_family family) {
+    static const char call[] = "platform_api->test_gamepad_connect_free_slot";
+    if (!is_input_allowed(call) || !is_gamepad_family_valid(call, family)) return COG_GAMEPAD_COUNT;
+    uint32_t slot = 0;
+    while (slot < COG_GAMEPAD_COUNT && !cog_input_gamepad_inject(slot, family)) slot++;
+    return slot;
 }
 
 void platform_test_gamepad_disconnect(uint32_t slot) {
     static const char call[] = "platform_api->test_gamepad_disconnect";
-    if (gamepad_slot_ok(call, slot)) check_slot(call, slot, cog_input_gamepad_disconnect(slot), false);
+    if (is_gamepad_injection_allowed(call, slot)) cog_input_gamepad_disconnect(slot);
 }
 
 void platform_test_gamepad_button_down(uint32_t slot, cog_gamepad_button button) {
     static const char call[] = "platform_api->test_gamepad_button_down";
-    if (gamepad_slot_ok(call, slot) && cog_gamepad_button_ok(call, button))
-        check_slot(call, slot, cog_input_gamepad_button(slot, button, true), false);
+    if (is_gamepad_injection_allowed(call, slot) && cog_gamepad_button_ok(call, button))
+        cog_input_gamepad_button(slot, button, true);
 }
 
 void platform_test_gamepad_button_up(uint32_t slot, cog_gamepad_button button) {
     static const char call[] = "platform_api->test_gamepad_button_up";
-    if (gamepad_slot_ok(call, slot) && cog_gamepad_button_ok(call, button))
-        check_slot(call, slot, cog_input_gamepad_button(slot, button, false), false);
+    if (is_gamepad_injection_allowed(call, slot) && cog_gamepad_button_ok(call, button))
+        cog_input_gamepad_button(slot, button, false);
 }
 
 void platform_test_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value) {
     static const char call[] = "platform_api->test_gamepad_axis";
-    if (gamepad_slot_ok(call, slot) && cog_gamepad_axis_ok(call, axis))
-        check_slot(call, slot, cog_input_gamepad_axis(slot, axis, value), false);
+    if (is_gamepad_injection_allowed(call, slot) && cog_gamepad_axis_ok(call, axis))
+        cog_input_gamepad_axis(slot, axis, value);
 }
 
 void platform_test_app_suspend(void) {

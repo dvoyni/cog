@@ -1,6 +1,7 @@
-// platform_input, called by the tests' own client: lists of keys, the mouse and waits as the game sees them, update by
-// update, on a paused game and on a running one, on test_step and on cog_run's frames, by one agent or two, and what a
-// wrong list and one given up leave (architecture.md, MCP: cog's tools).
+// platform_input and platform_input_state, called by the tests' own client: lists of input and waits as the game sees
+// them, update by update, on a paused game and on a running one, on test_step and on cog_run's frames, by one agent or
+// two, what a wrong list, one given up and a lost focus leave, and what is told as held (architecture.md, MCP: cog's
+// tools).
 
 #define _DEFAULT_SOURCE // the sockets', under -std=c23
 
@@ -28,8 +29,39 @@ static void note(const char *word) {
     snprintf(seen + length, sizeof seen - length, "%s", word);
 }
 
-// W's flags as pressed, down and released, the left button's in capitals and the right one's as numbers, and where the
-// mouse moved to.
+// What the update has of a wheel, text, a composition, fingers and the gamepad in slot 0.
+static void see_more_input(void) {
+    char text[128];
+    cog_vec2 wheel = platform_api->get_mouse_wheel();
+    if (wheel.x || wheel.y) {
+        snprintf(text, sizeof text, "wheel %g,%g ", wheel.x, wheel.y);
+        note(text);
+    }
+    note(text_input_api->get_text_input());
+    cog_text_composition composition = text_input_api->get_text_composition();
+    if (*composition.text) {
+        snprintf(text, sizeof text, "%s[%u-%u] ", composition.text, composition.selection_start,
+                 composition.selection_end);
+        note(text);
+    }
+    uint32_t count;
+    const cog_touch *touches = platform_api->get_touches(&count);
+    for (uint32_t i = 0; i < count; i++) {
+        snprintf(text, sizeof text, "%s%g,%g ", touches[i].released ? "up" : "touch", touches[i].position.x,
+                 touches[i].position.y);
+        note(text);
+    }
+    if (platform_api->is_gamepad_button_pressed(0, COG_GAMEPAD_EAST)) note("east ");
+    if (platform_api->is_gamepad_button_released(0, COG_GAMEPAD_EAST)) note("no east ");
+    float value = platform_api->gamepad_get_axis(0, COG_GAMEPAD_RIGHT_TRIGGER);
+    if (value) {
+        snprintf(text, sizeof text, "trigger %g ", value);
+        note(text);
+    }
+}
+
+// W's flags as pressed, down and released, the left button's in capitals and the right one's as numbers, where the
+// mouse moved to, and the rest in words.
 static void see_input(void *) {
     char moved[32] = "";
     cog_vec2 position = platform_api->get_mouse_position(), delta = platform_api->get_mouse_delta();
@@ -48,13 +80,10 @@ static void see_input(void *) {
         {platform_api->is_mouse_button_pressed(COG_MOUSE_RIGHT), "1"},
         {platform_api->is_mouse_button_released(COG_MOUSE_RIGHT), "3"},
     };
-    bool has_seen = *seen;
-    for (size_t i = 0; i < sizeof words / sizeof *words; i++) {
-        if (!words[i].is_so) continue;
-        note(words[i].word);
-        has_seen = true;
-    }
-    if (has_seen) note("|");
+    for (size_t i = 0; i < sizeof words / sizeof *words; i++)
+        if (words[i].is_so) note(words[i].word);
+    see_more_input();
+    if (*seen) note("|");
     w_updates += platform_api->is_key_down(COG_KEY_W);
     updates++;
 }
@@ -95,6 +124,7 @@ static void send_steps(client *from, const char *steps) {
 
 #define KEY(kind, key) "{\"kind\":\"key_" kind "\",\"key\":\"" key "\"}"
 #define WAIT(updates) "{\"kind\":\"wait\",\"updates\":" updates "}"
+#define GAMEPAD(kind, button) "{\"kind\":\"gamepad_button_" kind "\",\"gamepad_button\":\"" button "\"}"
 #define AT(kind, x, y) "{\"kind\":\"" kind "\",\"x\":" x ",\"y\":" y "}"
 
 // ---- one list
@@ -114,6 +144,19 @@ static const struct {
     {AT("mouse_move", "30", "40") ",{\"kind\":\"mouse_down\"}," WAIT("1") "," AT("mouse_move", "50", "60")
          ",{\"kind\":\"mouse_up\",\"button\":\"left\"}",
      1, "30,40 PD|50,60 R|"},
+    {"{\"kind\":\"wheel\",\"notches_up\":-2},{\"kind\":\"wheel\",\"notches_up\":0,\"notches_right\":0.5}", 0,
+     "wheel 0.5,-2 |"},
+    {"{\"kind\":\"composition\",\"text\":\"né\"}," WAIT("1") ","
+     "{\"kind\":\"composition\",\"text\":\"née\",\"selection_start\":1,\"selection_end\":3}," WAIT("1") ","
+     "{\"kind\":\"text\",\"text\":\"née\"},{\"kind\":\"composition\",\"text\":\"\"}",
+     2, "né[3-3] |née[1-3] |née|"},
+    // The first finger drives the mouse.
+    {AT("touch_down", "5", "6") ",{\"kind\":\"touch_down\",\"finger\":9,\"x\":7,\"y\":8}," WAIT("1") ","
+     AT("touch_move", "9", "6") ",{\"kind\":\"touch_up\",\"finger\":9}," WAIT("1") ",{\"kind\":\"touch_up\"}",
+     2, "5,6 PDtouch5,6 touch7,8 |9,6 Dtouch9,6 up7,8 |Rup9,6 |"},
+    {GAMEPAD("down", "east") ",{\"kind\":\"gamepad_axis\",\"axis\":\"right_trigger\",\"value\":0.5}," WAIT("1") ","
+     GAMEPAD("up", "east") "," WAIT("1") ",{\"kind\":\"gamepad_disconnect\"}",
+     2, "east trigger 0.5 |no east trigger 0.5 ||"},
     {"", 0, ""},
 };
 
@@ -169,7 +212,14 @@ static const struct {
     {AT("mouse_down", "1", "2"), "steps[1].x is not for a mouse_down"},
     {WAIT("0"), "steps[1].updates must be a whole number from 1 to 4294967295"},
     {WAIT("1.5"), "steps[1].updates must be a whole number from 1 to 4294967295"},
-    {AT("mouse_move", "0", "-1e39"), "steps[1] is too far away"},
+    {AT("mouse_move", "0", "-1e39"), "steps[1].y must be a number from "},
+    {"{\"kind\":\"text\"}", "steps[1].text is missing, which a text takes"},
+    {"{\"kind\":\"touch_up\",\"finger\":10}", "steps[1].finger must be a whole number from 0 to 9"},
+    {"{\"kind\":\"composition\",\"text\":\"a\",\"selection_end\":-1}",
+     "steps[1].selection_end must be a whole number from 0 to 4294967295"},
+    {"{\"kind\":\"gamepad_axis\",\"axis\":\"left_x\",\"value\":-1.5}", "steps[1].value must be a number from -1 to 1"},
+    {"{\"kind\":\"gamepad_axis\",\"axis\":\"left_trigger\",\"value\":-1}",
+     "steps[1].value must be a number from 0 to 1"},
     {KEY("down", "w"), "steps[1].key is \"w\", which is none of "}, // MCP's own, and so what follows
     {"{\"kind\":\"jump\"}", "steps[1].kind is \"jump\", which is none of "},
 };
@@ -188,6 +238,58 @@ TEST_WITH_TOOLS(a_list_with_a_wrong_step_is_refused_whole_and_presses_nothing, r
     }
     step();
     CHECK_EQ_STR("", seen);
+}
+
+// ---- what is held
+
+// Checks what platform_input_state tells, but for its update.
+static void check_state(const char *expected) {
+    send_call(&agent, "platform_input_state", "");
+    CHECK_EQ_INT(200, wait_for_answer(&agent));
+    bool has_failed;
+    char full[512];
+    snprintf(full, sizeof full, "{%s,\"update\":%llu}", expected, (unsigned long long)updates);
+    CHECK_EQ_STR(full, read_result(&agent, &has_failed));
+}
+
+#define OTHER_AXES ",\"left_y\":0,\"right_x\":0,\"right_y\":0,\"left_trigger\":0,\"right_trigger\":0}"
+#define PLAYERS_PAD "{\"slot\":0,\"name\":\"Player's\",\"buttons\":[],\"axes\":{\"left_x\":0" OTHER_AXES "}"
+#define AGENTS_PAD(buttons)                                                                                            \
+    "{\"slot\":1,\"name\":\"\",\"buttons\":[" buttons "],\"axes\":{\"left_x\":0.3" OTHER_AXES "}"
+
+TEST_WITH_TOOLS(what_is_held_is_told_as_the_last_update_saw_it_and_let_go_with_the_focus, register_game) {
+    CHECK(open_client(&agent, port));
+    platform_api->loop_pause();
+    cog_input_gamepad_connect("Player's", COG_GAMEPAD_FAMILY_UNKNOWN, nullptr, nullptr);
+    send_steps(&agent, KEY("down", "W") "," KEY("down", "KP_ENTER") ",{\"kind\":\"mouse_down\",\"button\":\"right\"},"
+                       AT("touch_down", "5", "6") "," GAMEPAD("down", "south")
+                       ",{\"kind\":\"gamepad_axis\",\"axis\":\"left_x\",\"value\":0.3}");
+    read_update(&agent, true);
+    check_state("\"keys\":[],\"mouse\":{\"x\":0,\"y\":0,\"buttons\":[]},\"fingers\":[],\"gamepads\":[]");
+    run_update();
+    check_state("\"keys\":[\"W\",\"KP_ENTER\"],\"mouse\":{\"x\":5,\"y\":6,\"buttons\":[\"left\",\"right\"]},"
+                "\"fingers\":[{\"x\":5,\"y\":6}],\"gamepads\":[" PLAYERS_PAD "," AGENTS_PAD("\"south\"") "]");
+    platform_api->test_window_focus(false);
+    run_update();
+    check_state("\"keys\":[],\"mouse\":{\"x\":5,\"y\":6,\"buttons\":[]},\"fingers\":[],"
+                "\"gamepads\":[" PLAYERS_PAD "," AGENTS_PAD("") "]");
+}
+
+TEST_WITH_TOOLS(a_list_that_needs_a_gamepad_with_no_slot_free_says_so_and_lets_go_of_what_it_holds, register_game) {
+    CHECK(open_client(&agent, port));
+    // The agent's own is given up first, for another to take its slot.
+    send_steps(&agent, GAMEPAD("down", "south") ",{\"kind\":\"gamepad_disconnect\"},{\"kind\":\"gamepad_disconnect\"}");
+    read_update(&agent, false);
+    for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++)
+        CHECK_EQ_UINT(slot, platform_api->test_gamepad_connect_free_slot(COG_GAMEPAD_FAMILY_UNKNOWN));
+    send_steps(&agent, KEY("down", "W") "," GAMEPAD("down", "south"));
+    CHECK_EQ_INT(200, wait_for_answer(&agent));
+    bool has_failed;
+    CHECK_EQ_STR("steps[1] needs a gamepad, and no slot is free for yours: the game has 4 connected",
+                 read_result(&agent, &has_failed));
+    CHECK(has_failed);
+    step();
+    CHECK(!platform_api->is_key_down(COG_KEY_W));
 }
 
 // ---- a wait the loop is paused or resumed in, two lists, and one given up
@@ -253,8 +355,10 @@ TEST_WITH_TOOLS(a_wait_behind_a_step_given_up_is_no_longer_for_a_step_begun_afte
 TEST_WITH_TOOLS(a_list_given_up_runs_no_further_and_lets_go_of_what_it_holds, register_game) {
     for (int is_paused = 0; is_paused < 2; is_paused++) {
         if (is_paused) platform_api->loop_pause();
-        begin_holding(&agent, KEY("tap", "SPACE") "," KEY("down", "W") ",{\"kind\":\"mouse_down\"}," WAIT("1000000") ","
-                              AT("click", "7", "7"));
+        begin_holding(&agent, KEY("tap", "SPACE") "," KEY("down", "W") ",{\"kind\":\"mouse_down\"},"
+                              AT("touch_down", "3", "4") ",{\"kind\":\"composition\",\"text\":\"n\"},"
+                              GAMEPAD("down", "east") ",{\"kind\":\"gamepad_axis\",\"axis\":\"right_trigger\",\"value\":1},"
+                              WAIT("1000000") "," AT("click", "7", "7"));
         close_socket(agent.socket);
         if (is_paused) {
             while (platform_api->loop_get_steps_left()) step();
@@ -269,6 +373,8 @@ TEST_WITH_TOOLS(a_list_given_up_runs_no_further_and_lets_go_of_what_it_holds, re
         CHECK(platform_api->is_key_released(COG_KEY_W));
         CHECK(platform_api->is_mouse_button_released(COG_MOUSE_LEFT));
         CHECK(!strstr(seen, "7,7"));
+        const char *last_seen = strstr(seen, "rR");
+        CHECK_EQ_STR("rRup3,4 no east |", last_seen ? last_seen : seen);
     }
 }
 

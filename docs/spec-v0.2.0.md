@@ -1068,6 +1068,7 @@ COG_API void cog_mcp_builtin_register(uint16_t port, const char *name, const cha
     COG_THREADSAFE bool (*is_loop_paused)(void);             // true while a step runs too
     COG_THREADSAFE uint32_t (*loop_get_steps_left)(void);    // updates of a step still to run
     COG_THREADSAFE bool (*has_update_callback)(void);        // with none no update runs, so none is waited for
+    uint32_t (*test_gamepad_connect_free_slot)(cog_gamepad_family family);   // injected into the first slot without a pad: it, or COG_GAMEPAD_COUNT
 ```
 
 **`cog.gfx`** gains these, and `gfx.h` declares `cog_gfx_mcp_register(void)`:
@@ -1104,7 +1105,7 @@ typedef struct cog_ui_name { const char *name; } cog_ui_name;   // the game's ow
     cog_scene (*get_scene)(cog_ui ui);
 ```
 
-**`platform_input`'s steps,** each an object whose `kind` is one of: `key_down`, `key_up`, `key_tap`, `mouse_down`, `mouse_up`, `mouse_move`, `click`, `wheel`, `text`, `composition`, `touch_down`, `touch_move`, `touch_up`, `gamepad_button_down`, `gamepad_button_up`, `gamepad_axis`, `gamepad_disconnect` and `wait`. A key is named as its constant without `COG_KEY_`, in `key`; a mouse button in `button`, the left one where left out; a position is `x` and `y`, and a wait's updates `updates`. A step without a field its kind needs, or with one it does not take, is wrong.
+**`platform_input`'s steps,** each an object whose `kind` is one of: `key_down`, `key_up`, `key_tap`, `mouse_down`, `mouse_up`, `mouse_move`, `click`, `wheel`, `text`, `composition`, `touch_down`, `touch_move`, `touch_up`, `gamepad_button_down`, `gamepad_button_up`, `gamepad_axis`, `gamepad_disconnect` and `wait`. A key is named as its constant without `COG_KEY_`, in `key`; a mouse button in `button`, the left one where left out; a position is `x` and `y`, and a wait's updates `updates`. A wheel's turn is `notches_up` and, 0 where left out, `notches_right`; a text and a composition are `text`, a composition's selection `selection_start` and `selection_end`, in bytes, its end where left out; a finger is `finger`, 0 to 9, 0 where left out; a gamepad's button is `gamepad_button`, named as its constant without `COG_GAMEPAD_` in small letters, and its axis `axis`, named likewise, with `value`. A step without a field its kind needs, or with one it does not take, is wrong.
 
 ### Build order
 
