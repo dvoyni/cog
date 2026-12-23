@@ -32,16 +32,6 @@ static inline bool is_cut_between_pieces_told(void) {
 #endif
 }
 
-// Why this system runs no test of the server's WebSockets yet: cog has no client for them. The ticket that writes one
-// takes its system out of here.
-static inline const char *why_no_websockets(void) {
-#if !defined(__ANDROID__)
-    return nullptr;
-#else
-    return "cog opens no WebSocket on this system yet";
-#endif
-}
-
 // Ends the test where there is no server to talk to: skipped, saying so, but failed on GitHub Actions, which has Node.
 #define REQUIRE_SERVER()                                                                                               \
     do {                                                                                                               \
@@ -123,14 +113,6 @@ static inline bool start_java_vm(void) {
 // Defines a TEST named name whose body runs in a child, as CHILD_WITH_SERVER's does, with the server there.
 #define TEST_WITH_SERVER(name)                                                                                         \
     TEST(name) {                                                                                                       \
-        RUN_CHILD_WITH_SERVER(name##_child);                                                                           \
-    }                                                                                                                  \
-    CHILD_WITH_SERVER(name##_child)
-
-// The same for one of WebSockets.
-#define TEST_WITH_WEBSOCKETS(name)                                                                                     \
-    TEST(name) {                                                                                                       \
-        if (why_no_websockets()) SKIP("%s", why_no_websockets());                                                      \
         RUN_CHILD_WITH_SERVER(name##_child);                                                                           \
     }                                                                                                                  \
     CHILD_WITH_SERVER(name##_child)

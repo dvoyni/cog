@@ -60,7 +60,7 @@ static void check_server_received(const char *expected, const char *name) {
 // ---- messages
 
 // Around the sizes at which a frame's length takes 2 and 8 bytes more, and larger than any one read or write.
-TEST_WITH_WEBSOCKETS(messages_of_every_size_go_both_ways_as_text_and_as_binary) {
+TEST_WITH_SERVER(messages_of_every_size_go_both_ways_as_text_and_as_binary) {
     static const size_t sizes[] = {0, 1, 125, 126, 127, 65535, 65536, 3 * 1024 * 1024};
     constexpr size_t count = sizeof sizes / sizeof *sizes;
     unsigned char *binary = malloc(sizes[count - 1]), *text = malloc(sizes[count - 1]);
@@ -91,7 +91,7 @@ TEST_WITH_WEBSOCKETS(messages_of_every_size_go_both_ways_as_text_and_as_binary) 
     free(text);
 }
 
-TEST_WITH_WEBSOCKETS(a_message_in_pieces_arrives_whole_and_the_ping_between_them_is_not_told) {
+TEST_WITH_SERVER(a_message_in_pieces_arrives_whole_and_the_ping_between_them_is_not_told) {
     cog_websocket websocket = open_at("/websocket/pieces");
     check_text_message("four oh four", websocket);
     check_message("\0\1", 2, false, websocket);
@@ -99,13 +99,13 @@ TEST_WITH_WEBSOCKETS(a_message_in_pieces_arrives_whole_and_the_ping_between_them
     network_api->websocket_close(websocket);
 }
 
-TEST_WITH_WEBSOCKETS(a_servers_ping_is_answered_and_the_game_is_told_nothing) {
+TEST_WITH_SERVER(a_servers_ping_is_answered_and_the_game_is_told_nothing) {
     cog_websocket websocket = open_at("/websocket/ping");
     check_text_message("pong are you there", websocket);
     network_api->websocket_close(websocket);
 }
 
-TEST_WITH_WEBSOCKETS(several_websockets_at_once_each_get_their_own_messages) {
+TEST_WITH_SERVER(several_websockets_at_once_each_get_their_own_messages) {
     cog_websocket websockets[8];
     char text[16];
     for (int i = 0; i < 8; i++) websockets[i] = open_at("/websocket/echo");
@@ -134,7 +134,7 @@ static cog_websocket open_with_1000_unread(const char *path) {
         &(cog_websocket_desc){.url = format_server_url("ws", path), .max_unread = 1000});
 }
 
-TEST_WITH_WEBSOCKETS(past_max_unread_it_closes_with_1006_what_waited_still_to_be_read) {
+TEST_WITH_SERVER(past_max_unread_it_closes_with_1006_what_waited_still_to_be_read) {
     static const unsigned char bytes[1001];
     cog_websocket websocket = open_with_1000_unread("/websocket/echo");
     // As much as may wait, twice over, but never at once.
@@ -158,7 +158,7 @@ TEST_WITH_WEBSOCKETS(past_max_unread_it_closes_with_1006_what_waited_still_to_be
 }
 
 // The server reads nothing until it is released, so what is sent stays here once what is between is full.
-TEST_WITH_WEBSOCKETS(past_16_mb_unsent_a_send_returns_false_until_some_has_gone_out) {
+TEST_WITH_SERVER(past_16_mb_unsent_a_send_returns_false_until_some_has_gone_out) {
     constexpr size_t limit = 16 * 1024 * 1024, size = 1024 * 1024;
     unsigned char *bytes = calloc(1, size);
     CHECK(bytes);
@@ -180,7 +180,7 @@ TEST_WITH_WEBSOCKETS(past_16_mb_unsent_a_send_returns_false_until_some_has_gone_
 
 // ---- the end
 
-TEST_WITH_WEBSOCKETS(a_servers_close_gives_its_code_after_the_message_sent_just_before_it) {
+TEST_WITH_SERVER(a_servers_close_gives_its_code_after_the_message_sent_just_before_it) {
     cog_websocket websocket = open_at("/websocket/close/4001/banned");
     check_text_message("the last word", websocket);
     check_closed(4001, websocket);
@@ -195,13 +195,13 @@ TEST_WITH_WEBSOCKETS(a_servers_close_gives_its_code_after_the_message_sent_just_
     check_closed(1005, websocket);
 }
 
-TEST_WITH_WEBSOCKETS(a_drop_gives_1006_after_the_message_sent_just_before_it) {
+TEST_WITH_SERVER(a_drop_gives_1006_after_the_message_sent_just_before_it) {
     cog_websocket websocket = open_at("/websocket/drop");
     check_text_message("the last word", websocket);
     check_closed(1006, websocket);
 }
 
-TEST_WITH_WEBSOCKETS(one_that_never_opens_gives_1006) {
+TEST_WITH_SERVER(one_that_never_opens_gives_1006) {
     check_closed(1006, open_at("/forbidden"));
     check_closed(1006, network_api->websocket_open(&(cog_websocket_desc){.url = "ws://127.0.0.1:1/"}));
     check_closed(1006, network_api->websocket_open(&(cog_websocket_desc){.url = "ws://no-such-host.invalid/"}));
@@ -219,7 +219,7 @@ constexpr int bad_text_code = 1002;
 constexpr int bad_text_code = 1007;
 #endif
 
-TEST_WITH_WEBSOCKETS(text_that_is_not_utf_8_closes_it_and_the_server_is_told) {
+TEST_WITH_SERVER(text_that_is_not_utf_8_closes_it_and_the_server_is_told) {
     cog_websocket websocket = open_at("/websocket/badtext/bad");
     wait_while(COG_WEBSOCKET_CONNECTING, websocket);
     wait_while(COG_WEBSOCKET_OPEN, websocket);
@@ -232,7 +232,7 @@ TEST_WITH_WEBSOCKETS(text_that_is_not_utf_8_closes_it_and_the_server_is_told) {
 
 // ---- a close by the game
 
-TEST_WITH_WEBSOCKETS(closing_one_lets_what_was_sent_go_out_and_then_closes_with_1000) {
+TEST_WITH_SERVER(closing_one_lets_what_was_sent_go_out_and_then_closes_with_1000) {
     // While it connects, and once it is open.
     cog_websocket websocket = open_at("/websocket/note/connecting");
     CHECK(send_text(websocket, "one"));
@@ -250,7 +250,7 @@ TEST_WITH_WEBSOCKETS(closing_one_lets_what_was_sent_go_out_and_then_closes_with_
 }
 
 // The server reads nothing until the game has closed it, so most of what was sent is still on its way then.
-TEST_WITH_WEBSOCKETS(closing_one_lets_large_messages_go_out_to_a_server_that_reads_late) {
+TEST_WITH_SERVER(closing_one_lets_large_messages_go_out_to_a_server_that_reads_late) {
     constexpr size_t size = 5 * 1024 * 1024;
     unsigned char *bytes = calloc(1, size);
     CHECK(bytes);

@@ -10,13 +10,13 @@
 JNIEnv *cog_java_attach(const char **out_reason) {
     JavaVM *vm = cog_android_java_vm_get();
     if (!vm) {
-        *out_reason = "the process has no Java VM, whose client sends it";
+        *out_reason = "the process has no Java VM, whose client it needs";
         return nullptr;
     }
     JNIEnv *env;
     JavaVMAttachArgs attach = {.version = JNI_VERSION_1_6, .name = "cog network"};
     if ((*vm)->AttachCurrentThread(vm, &env, &attach) == JNI_OK) return env;
-    *out_reason = "a thread cannot attach to the Java VM, whose client sends it";
+    *out_reason = "a thread cannot attach to the Java VM, whose client it needs";
     return nullptr;
 }
 
@@ -32,6 +32,30 @@ jmethodID cog_java_get_method(JNIEnv *env, const char *class_name, const char *n
     jmethodID method = (*env)->GetMethodID(env, class, name, signature);
     (*env)->DeleteLocalRef(env, class);
     return method;
+}
+
+jobject cog_java_make_object(JNIEnv *env, const char *class_name, const char *signature, ...) {
+    jmethodID constructor = cog_java_get_method(env, class_name, "<init>", signature);
+    jclass class = constructor ? (*env)->FindClass(env, class_name) : nullptr;
+    if (!class) return nullptr;
+    va_list args;
+    va_start(args, signature);
+    jobject made = (*env)->NewObjectV(env, class, constructor, args);
+    va_end(args);
+    (*env)->DeleteLocalRef(env, class);
+    return made;
+}
+
+jobject cog_java_call_static_object(JNIEnv *env, const char *class_name, const char *name, const char *signature, ...) {
+    jclass class = (*env)->ExceptionCheck(env) ? nullptr : (*env)->FindClass(env, class_name);
+    jmethodID method = class ? (*env)->GetStaticMethodID(env, class, name, signature) : nullptr;
+    if (!method) return nullptr;
+    va_list args;
+    va_start(args, signature);
+    jobject result = (*env)->CallStaticObjectMethodV(env, class, method, args);
+    va_end(args);
+    (*env)->DeleteLocalRef(env, class);
+    return (*env)->ExceptionCheck(env) ? nullptr : result;
 }
 
 jobject cog_java_call_object(JNIEnv *env, jobject object, const char *class_name, const char *name,

@@ -15,7 +15,7 @@ static void wait_until_open(cog_websocket websocket) {
     CHECK_EQ_INT(COG_WEBSOCKET_OPEN, network_api->websocket_get_state(websocket));
 }
 
-TEST_WITH_WEBSOCKETS(on_the_web_the_bytes_unsent_are_the_browsers_own_count) {
+TEST_WITH_SERVER(on_the_web_the_bytes_unsent_are_the_browsers_own_count) {
     static const unsigned char bytes[1024 * 1024];
     test_web_run_script("window.WebSocket = class extends WebSocket {"
                         "  constructor(url) { super(url); window.opened = this; }"
@@ -34,7 +34,7 @@ TEST_WITH_WEBSOCKETS(on_the_web_the_bytes_unsent_are_the_browsers_own_count) {
     network_api->websocket_close(websocket);
 }
 
-TEST_WITH_WEBSOCKETS(on_the_web_text_keeps_the_byte_order_mark_it_begins_with) {
+TEST_WITH_SERVER(on_the_web_text_keeps_the_byte_order_mark_it_begins_with) {
     static const char text[] = "\xef\xbb\xbfmarked";
     cog_websocket websocket = open_at("/websocket/echo");
     // Handed to the browser as it opens, and once it is OPEN.
@@ -49,7 +49,7 @@ TEST_WITH_WEBSOCKETS(on_the_web_text_keeps_the_byte_order_mark_it_begins_with) {
 }
 
 // Past what a signed number holds, as a size_t comes to cog.js.
-TEST_WITH_WEBSOCKETS(on_the_web_a_message_is_whole_under_the_largest_max_unread) {
+TEST_WITH_SERVER(on_the_web_a_message_is_whole_under_the_largest_max_unread) {
     cog_websocket websocket = network_api->websocket_open(
         &(cog_websocket_desc){.url = format_server_url("ws", "/websocket/echo"), .max_unread = SIZE_MAX});
     CHECK(network_api->websocket_send(websocket, (cog_bytes){"whole", 5}, true));
@@ -61,7 +61,7 @@ TEST_WITH_WEBSOCKETS(on_the_web_a_message_is_whole_under_the_largest_max_unread)
 }
 
 // An address cog's checks take and the browser's do not, whose error names it.
-TEST_WITH_WEBSOCKETS(on_the_web_an_address_the_browser_refuses_gives_1006_logged_without_its_query) {
+TEST_WITH_SERVER(on_the_web_an_address_the_browser_refuses_gives_1006_logged_without_its_query) {
     cog_websocket websocket =
         network_api->websocket_open(&(cog_websocket_desc){.url = "ws://256.0.0.1/play?token=secret"});
     CHECK_EQ_INT(COG_WEBSOCKET_CLOSED, network_api->websocket_get_state(websocket));
@@ -82,7 +82,7 @@ static void close_websocket(void *, cog_log_level level, const char *) {
     closed_as_it_ends = (cog_websocket){};
 }
 
-TEST_WITH_WEBSOCKETS(on_the_web_a_websocket_closed_as_its_end_is_logged_ends_once) {
+TEST_WITH_SERVER(on_the_web_a_websocket_closed_as_its_end_is_logged_ends_once) {
     core_api->on_log(close_websocket, nullptr);
     closed_as_it_ends = open_at("/websocket/close/4001/banned");
     while (closed_as_it_ends.id) platform_api->test_step();

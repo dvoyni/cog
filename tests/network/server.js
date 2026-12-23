@@ -352,6 +352,11 @@ const websockets = {
   },
   // A message, then the connection is cut.
   drop: (socket) => socket.end(makeFrame(0x81, "the last word")),
+  // Cut once it is released.
+  async "drop-released"(socket, name) {
+    await getHappening("released", name).promise;
+    socket.destroy();
+  },
   // Text that is not UTF-8. What comes back is noted.
   badtext(socket, name) {
     socket.write(makeFrame(0x81, Buffer.from([0x61, 0xff])));

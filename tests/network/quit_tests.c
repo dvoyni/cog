@@ -54,12 +54,11 @@ CHILD_WITH_SERVER(asks_what_a_quit_told) {
 }
 
 TEST(a_quit_lets_what_websockets_sent_go_out_and_says_goodbye) {
-    if (why_no_websockets()) SKIP("%s", why_no_websockets());
     RUN_CHILD_WITH_SERVER(quits_with_websockets);
     RUN_CHILD_WITH_SERVER(asks_what_a_quit_told);
 }
 
-TEST_WITH_WEBSOCKETS(a_suspend_leaves_a_websocket_alone_and_what_came_meanwhile_is_read_after_the_resume) {
+TEST_WITH_SERVER(a_suspend_leaves_a_websocket_alone_and_what_came_meanwhile_is_read_after_the_resume) {
     cog_websocket websocket = open_at("/websocket/echo-released/suspend");
     send_two(websocket);
     platform_api->test_app_suspend();
