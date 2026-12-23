@@ -361,6 +361,11 @@ COG_API void cog_platform_builtin_register(void);
 // background budget above 0 bounds no frame. Requires core.
 COG_API void cog_platform_headless_register(void);
 
+// Registers platform's tools for an agent, which pause the loop, step it and resume it: platform_pause, platform_step
+// and platform_resume (see MCP in architecture.md). Called before cog_run, after cog_mcp_builtin_register, without which
+// it ends the process with a fatal log. cog_plugin_register_builtin_mcp_tools calls it where platform is registered.
+COG_API void cog_platform_mcp_register(void);
+
 static inline const cog_platform_api *cog_platform_api_get(void) {
     return (const cog_platform_api *)cog_api_get(COG_PLATFORM_API, COG_PLATFORM_API_VERSION);
 }

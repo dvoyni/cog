@@ -114,6 +114,11 @@ COG_THREADSAFE void cog_plugin_register_loader(const char *pattern, bool read_fi
 // Registers every builtin in dependency order, and nothing more: the game's first call in main(), or it registers the
 // builtins it wants one by one.
 void cog_plugin_register_builtins(void);
+
+// Registers the tools for an agent of each of cog's modules the game registered, each as its cog_<module>_mcp_register
+// does, leaving out those of a module it did not. Called before cog_run, after the composition and
+// cog_mcp_builtin_register, without which the first tool ends the process with a fatal log.
+void cog_plugin_register_builtin_mcp_tools(void);
 ```
 
 `cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's and storefront's, `standalone`. Core's register function registers the `"*"` loader, and gfx's and audio's theirs. A NULL name, constructor, lifetime or pattern, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
@@ -986,7 +991,7 @@ The loop's updates stopped, run a few at a time and let go on, by a game or by a
 
 ### Its name, version and getter
 
-Its name, version and getter, `cog_run`, and its plugins' register functions, each registering text input's api too, builtin's, which `cog_plugin_register_builtins` calls after core's, and headless's, called in builtin's place (see Headless in architecture.md). `cog_platform_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+Its name, version and getter, `cog_run`, and its plugins' register functions, each registering text input's api too, builtin's, which `cog_plugin_register_builtins` calls after core's, and headless's, called in builtin's place (see Headless in architecture.md); and the register function of its tools for an agent. `cog_platform_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_PLATFORM_API         "cog.platform"
@@ -1011,9 +1016,14 @@ void cog_platform_builtin_register(void);
 // frames runs one update, so on the web a rate above the display's slows the game down; in single-thread mode a
 // background budget above 0 bounds no frame. Requires core.
 void cog_platform_headless_register(void);
+
+// Registers platform's tools for an agent, which pause the loop, step it and resume it: platform_pause, platform_step
+// and platform_resume (see MCP in architecture.md). Called before cog_run, after cog_mcp_builtin_register, without which
+// it ends the process with a fatal log. cog_plugin_register_builtin_mcp_tools calls it where platform is registered.
+void cog_platform_mcp_register(void);
 ```
 
-**Requires:** core. **Uses if present:** gfx and scene, which `cog_run` and `cog_test_run` reach through the registry, each by what its section's What `cog_run` calls gives: without gfx they run with no window opening, but for headless's virtual one, and nothing rendered, and a windowed `cog_test_run` runs offscreen; without scene the default render draws nothing and there are no debug shapes. `cog_run` and `cog_test_run` require core and platform, and stop at once where either is missing: without core, a line on the console names it; without platform, a fatal log.
+**Requires:** core. **Uses if present:** gfx and scene, which `cog_run` and `cog_test_run` reach through the registry, each by what its section's What `cog_run` calls gives: without gfx they run with no window opening, but for headless's virtual one, and nothing rendered, and a windowed `cog_test_run` runs offscreen; without scene the default render draws nothing and there are no debug shapes. `cog_run` and `cog_test_run` require core and platform, and stop at once where either is missing: without core, a line on the console names it; without platform, a fatal log. `cog_platform_mcp_register`, and nothing else of platform's, requires MCP.
 
 ## fs
 
