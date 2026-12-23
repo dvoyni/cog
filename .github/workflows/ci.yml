@@ -2,12 +2,15 @@
 # it tests and running the harness. setup-zig installs build.zig.zon's
 # minimum_zig_version, the one Zig build.zig accepts. Linux and macOS build
 # the zips between them and upload them, Linux the tools zips too; a v* tag
-# publishes them as a release once every job has passed.
+# publishes them as a release once every job has passed. macOS's jobs run
+# for such a tag, whose zips they build, and where the workflow is started by
+# hand; a push or a pull request skips them, which passes its checks.
 name: ci
 
 on:
   push:
   pull_request:
+  workflow_dispatch: # by hand, on any branch: every job, macOS's too
 
 permissions:
   contents: read
@@ -551,7 +554,10 @@ jobs:
           path: zig-build.log
           if-no-files-found: ignore
 
+  # GitHub often has no macOS runner for hours, so tests/suite.sh on a Mac stands
+  # in for this job until a release (AGENTS.md, The suite).
   macos:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
