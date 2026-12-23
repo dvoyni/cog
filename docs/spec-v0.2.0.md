@@ -1,9 +1,9 @@
 # cog v0.2.0 spec
 
 What v0.2.0 builds, framed for implementation.
-- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Scene](architecture.md#scene), [UI](architecture.md#ui), [Tween](architecture.md#tween), [Storefront](architecture.md#storefront), [Network](architecture.md#network), [Headless](architecture.md#headless) and [Plugins](architecture.md#plugins) sections above all.
+- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene), [UI](architecture.md#ui), [Tween](architecture.md#tween), [Storefront](architecture.md#storefront), [Network](architecture.md#network), [Headless](architecture.md#headless) and [Plugins](architecture.md#plugins) sections above all.
 - The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. Until a ticket lands, the [API surface](#the-api-surface) below says what api.md will hold.
-- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween, and so is every decision of the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806), which makes each module a plugin, and so is every decision of the map [cog: implementations, each api's plugins side by side in src/<module>/<impl>/, builtin the first, and plugin headers under include/cog/plugins/](https://github.com/dvoyni/cog/issues/1845), which lays each api's implementations side by side, the builtin the first, and so is every decision of the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), which adds the second, and so is every decision of the map [cog: storefront, what a game tells the store it is sold on and asks of it, Steam's plugin the first](https://github.com/dvoyni/cog/issues/1895), which gives a plugin several apis and a lifetime, moves files, the language, links and text input out of platform's api, and adds storefront, and so is every decision of the map [cog: network, HTTPS requests and a WebSocket from a game, native and on the web](https://github.com/dvoyni/cog/issues/1902), which adds network. The first is built and merged; this spec now frames the others, and keeps the first's parts as the record of what was built.
+- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween, and so is every decision of the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806), which makes each module a plugin, and so is every decision of the map [cog: implementations, each api's plugins side by side in src/<module>/<impl>/, builtin the first, and plugin headers under include/cog/plugins/](https://github.com/dvoyni/cog/issues/1845), which lays each api's implementations side by side, the builtin the first, and so is every decision of the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), which adds the second, and so is every decision of the map [cog: storefront, what a game tells the store it is sold on and asks of it, Steam's plugin the first](https://github.com/dvoyni/cog/issues/1895), which gives a plugin several apis and a lifetime, moves files, the language, links and text input out of platform's api, and adds storefront, and so is every decision of the map [cog: rich text, pictures and other fonts inside a text, wrapped and measured with it](https://github.com/dvoyni/cog/issues/1897), which adds icons and font runs to a text, and so is every decision of the map [cog: network, HTTPS requests and a WebSocket from a game, native and on the web](https://github.com/dvoyni/cog/issues/1902), which adds network. The first is built and merged; this spec now frames the others, and keeps the first's parts as the record of what was built.
 - This spec restates none of it. It adds:
   - the user stories;
   - the API surface api.md is built to;
@@ -45,6 +45,11 @@ A game sold on Steam cannot ship on cog.
 - A plugin has no start, frame or end of its own, so one that must be called each frame cannot be written, and audio's and gfx's are calls in their apis that the loop makes by name.
 - A plugin cannot bring a file. Steam's library may not be in cog's repository or zips, and nothing says where a game puts it, how it is found while the game is developed, or how `cogtool` ships and signs it.
 
+A text is one font and one colour, so a sentence cannot hold a picture.
+- A price with its coin, or a tutorial's sentence naming the gamepad's button, is laid out by hand from several texts and sprites, in each language apart, and no longer wraps as a sentence.
+- A Japanese player's name inside a Chinese sentence shows Chinese forms, since the first font of the chain that has a character gives it.
+- [feuds-26](https://github.com/dvoyni/feuds-26), to be written again on cog, has icons in 22 of its 487 English strings, in each of 12 languages, and in every price its code writes. The Go engine had both, by markup in the string.
+
 A game that talks to a server has nothing in cog to do it with.
 - feuds, to be written again on cog, keeps one WebSocket open for its whole session, and posts its logs, some of them as the player quits. On cog each game would bring its own client for each of six systems, a TLS library and its certificates among them.
 - In a browser a page has no sockets, so there it could be done only in JavaScript of the game's own.
@@ -73,6 +78,7 @@ cog v0.2.0: scene as a simple ECS.
 - **A plugin is a function** the game calls, with its own parameters. It registers one or more apis, and a lifetime where it needs one, which the main loop runs.
 - **Files, the language, links and text input are apis of their own,** `cog.fs`, `cog.locale`, `cog.browser` and `cog.text_input`, which platform's plugin implements and another may take over one by one.
 - **A plugin's files** sit in a folder the game registers by a plain path and hands to `cogtool bundle`: libraries loaded by name, other files read like any of the game's.
+- **Rich text.** A text whose style asks for `markup` shows icons among its letters, `\i{food}`, and runs of letters in another font, `\l{ja}…\l{}`, each named by one call. It is laid out, wrapped, measured and drawn as one text, in scene and in ui, and in one draw.
 
 - **Network.** A game sends HTTPS requests and holds WebSockets open through `cog.network`, by handles it polls as it polls a file, on every system over that system's own client: WinHTTP, `NSURLSession`, Android's Java classes, libcurl loaded at run time, `fetch` and the browser's `WebSocket`. No TLS library is in cog, and a game that uses none of it pays nothing at run time. A request may ask quitting and suspending to wait for it. On headless it is always offline.
 
@@ -373,30 +379,52 @@ Plugins' lifetimes and files:
 225. As a game developer for macOS, I want the libraries signed before the app, and Valve's entitlements where Steam's plugin is used, so that the app starts with the overlay.
 226. As cog's owner, I want nothing of Valve's in cog's repository or zips, so that cog keeps to its licence.
 
+Rich text:
+
+227. As a game developer, I want to name a picture with one call and show it in a text by `\i{food}`, so that a price or a tutorial's sentence holds its icon in one string.
+228. As a translator, I want an icon's name in the string, ended by its brace whatever letter follows, so that I place it where my language needs it, with no space after it.
+229. As a game developer, I want an icon to be as tall as its line and as wide as its picture's shape, so that it fits beside the letters at any size with nothing to give.
+230. As a player, I want a number and its icon never parted by a line's end, so that a price reads as one.
+231. As a game developer, I want `\_` for a space no line breaks at, so that whoever edits the string sees it.
+232. As a player, I want icons in their own colours, fading with their text and never outlined, so that they look as they were drawn.
+233. As a game developer, I want a text with icons to stay one draw, so that a list of a hundred priced rows draws as many times as without them.
+234. As a game developer, I want to register a name again and see every text showing it change, so that the button's picture follows the gamepad in use.
+235. As a game developer, I want a text to lay itself out again when its icon's shape arrives, so that I load pictures in any order and ui's rows fit.
+236. As a player, I want a text to show only once its icons and glyphs are all there, so that I never see half a sentence.
+237. As a game developer, I want a run of a text in another font, `\l{ja}名前\l{}`, so that a Japanese name shows Japanese forms inside a Chinese sentence.
+238. As a game developer, I want a character a run's font lacks taken from the text's own font, so that a name with a symbol in it shows whole.
+239. As a game developer, I want markers read only where a text's style asks, so that no text I forgot turns a player's typing into icons.
+240. As a game developer, I want a player's own words safe in a string with markup once their backslashes are doubled, so that a name never shows an icon.
+241. As a game developer, I want a marker that cannot be shown to show as written, with one error logged, so that a mistake is seen and the rest of the text still reads.
+242. As a game developer writing a text shader, I want one function that gives a fragment's colour from the right atlas, so that my gradient text shows icons too.
+243. As a game developer, I want the string I read back to be the one I wrote, markers included, so that my tests and an agent see which icon a label shows.
+244. As a game developer, I want carets to step over an icon as one character, with offsets in my own string, so that a point on a text maps back to what I wrote.
+245. As cog's owner, I want a text without markup to cost what it did, so that only what uses icons pays for them.
+
 Network:
 
-227. As a game developer, I want to send an HTTPS request with a method, headers and a body of my own, and poll it by its handle, so that no update waits for a server.
-228. As a game developer, I want the same calls to do the same on desktop, on phones and in the browser, so that I write my game's network code once.
-229. As a game developer, I want a mistake in a request refused at the call on every system alike, a header browsers forbid among them, so that I find on my desktop what the web would refuse.
-230. As a game developer, I want any answer, a 404 too, told apart from none at all, so that I know whether the server spoke.
-231. As a game developer, I want why a request failed in the log, so that I can tell a wrong address from a bad certificate.
-232. As a game developer, I want a limit on an answer's size and on a request's time, with defaults, so that no server can run my game out of memory or keep it waiting for ever.
-233. As a game developer, I want to cancel a request, so that a screen the player left asks for nothing.
-234. As a game developer, I want a request sent as the player quits or leaves the app to arrive, by asking for a few seconds, so that the last log or save is not lost.
-235. As a player, I want the game's window gone and its sound silent at once when I quit, so that I never wait for its network.
-236. As a game developer, I want a WebSocket that takes and gives whole messages, text or binary, from any thread, so that I write no framing.
-237. As a game developer, I want what a server said just before it closed to be read after the close, with its code, so that I can tell the player why.
-238. As a game developer, I want a limit on the messages waiting and on those unsent, so that a flood or a slow line cannot run my game out of memory.
-239. As a game developer, I want the docs to show how to notice a dead link and dial again, so that I copy a pattern that works on the web too.
-240. As a player on a phone, I want a game back from the background to connect again, so that I go on playing.
-241. As a game developer, I want the docs to say what each system asks of me, a permission, a manifest's or an `Info.plist`'s key, CORS, so that a refusal is no riddle.
-242. As a player, I want certificates checked by my system, its fixes included, so that my game is as safe as my browser.
-243. As a player behind a proxy, I want the game on Windows to use my system's settings, so that it connects at all.
-244. As a game developer, I want a game that uses no network to load, start and allocate nothing for it, and to be able to leave it out of my build, so that I pay for none of it.
-245. As a game developer, I want headless network always offline and the same each run, so that no test of mine reaches a server.
-246. As a developer of a dedicated server, I want the real network beside headless platform, gfx and audio, so that my server calls other services.
-247. As cog's owner, I want one set of tests against one server on localhost for every system, so that the clients cannot drift apart and CI depends on no server outside but one.
-248. As cog's owner, I want no TLS library in cog, so that a flaw in one is never a cog release.
+246. As a game developer, I want to send an HTTPS request with a method, headers and a body of my own, and poll it by its handle, so that no update waits for a server.
+247. As a game developer, I want the same calls to do the same on desktop, on phones and in the browser, so that I write my game's network code once.
+248. As a game developer, I want a mistake in a request refused at the call on every system alike, a header browsers forbid among them, so that I find on my desktop what the web would refuse.
+249. As a game developer, I want any answer, a 404 too, told apart from none at all, so that I know whether the server spoke.
+250. As a game developer, I want why a request failed in the log, so that I can tell a wrong address from a bad certificate.
+251. As a game developer, I want a limit on an answer's size and on a request's time, with defaults, so that no server can run my game out of memory or keep it waiting for ever.
+252. As a game developer, I want to cancel a request, so that a screen the player left asks for nothing.
+253. As a game developer, I want a request sent as the player quits or leaves the app to arrive, by asking for a few seconds, so that the last log or save is not lost.
+254. As a player, I want the game's window gone and its sound silent at once when I quit, so that I never wait for its network.
+255. As a game developer, I want a WebSocket that takes and gives whole messages, text or binary, from any thread, so that I write no framing.
+256. As a game developer, I want what a server said just before it closed to be read after the close, with its code, so that I can tell the player why.
+257. As a game developer, I want a limit on the messages waiting and on those unsent, so that a flood or a slow line cannot run my game out of memory.
+258. As a game developer, I want the docs to show how to notice a dead link and dial again, so that I copy a pattern that works on the web too.
+259. As a player on a phone, I want a game back from the background to connect again, so that I go on playing.
+260. As a game developer, I want the docs to say what each system asks of me, a permission, a manifest's or an `Info.plist`'s key, CORS, so that a refusal is no riddle.
+261. As a player, I want certificates checked by my system, its fixes included, so that my game is as safe as my browser.
+262. As a player behind a proxy, I want the game on Windows to use my system's settings, so that it connects at all.
+263. As a game developer, I want a game that uses no network to load, start and allocate nothing for it, and to be able to leave it out of my build, so that I pay for none of it.
+264. As a game developer, I want headless network always offline and the same each run, so that no test of mine reaches a server.
+265. As a developer of a dedicated server, I want the real network beside headless platform, gfx and audio, so that my server calls other services.
+266. As cog's owner, I want one set of tests against one server on localhost for every system, so that the clients cannot drift apart and CI depends on no server outside but one.
+267. As cog's owner, I want no TLS library in cog, so that a flaw in one is never a cog release.
 
 ## Implementation Decisions
 
@@ -493,6 +521,15 @@ architecture.md holds every decision. The list below frames the build and says w
   The research behind it is [Steam's library](https://github.com/dvoyni/cog/issues/1907), in `docs/research/storefront.md` on `research/storefront`, and [the overlay over cog's window](https://github.com/dvoyni/cog/issues/1908), on `prototype/steam-overlay`.
 - **It takes back three decisions of the plugins map:** that a plugin is only functions and the registry runs nothing, that a module has one api, and the names `cog_plugin_register`, `cog_plugin_get` and `cog_<module>_<implementation>_plugin`. Where the parts above and below say so, they are the record of what was built before it.
 - **What moves moves whole,** and is not copied: the ticket that moves a part of platform's api removes it there and switches every caller, in the modules, the tests, the examples and `bench/`. Its behaviour is unchanged, and its code stays under `src/platform/`.
+- **Rich text** is Fonts' Markup in [Graphics](architecture.md#graphics-gfx), and Text and Materials in [Scene](architecture.md#scene), from the map [cog: rich text, pictures and other fonts inside a text, wrapped and measured with it](https://github.com/dvoyni/cog/issues/1897), whose words, icon, font run, marker and markup, are [CONTEXT.md](../CONTEXT.md)'s:
+  - [how much, and when](https://github.com/dvoyni/cog/issues/1914): icons and font runs, in v0.2.0;
+  - [names and markers](https://github.com/dvoyni/cog/issues/1915): the style's `markup`; one list of icons and one of fonts, live when registered again; `\i{food}`, `\l{ja}…\l{}` and `\\`; a mistake shown as written;
+  - [a picture in the layout](https://github.com/dvoyni/cog/issues/1916): its size, its place, breaking as a Latin letter, square until its picture loads; `\_`;
+  - [one text from several atlases](https://github.com/dvoyni/cog/issues/1917): one draw from the font's atlas and one of icons; what an icon takes of the text's colour; when a text shows; where a run's missing characters come from;
+  - [carets, masks, compositions and ui's fields](https://github.com/dvoyni/cog/issues/1918).
+
+  The research behind it is [what takes one font and one atlas today, and how other engines do it](https://github.com/dvoyni/cog/issues/1913), in `docs/research/rich-text.md` on `research/rich-text`.
+- **gfx reads the markers and lays icons and runs out,** in `src/gfx/builtin/base/`, so headless gfx has it all; scene draws them. ui gains nothing: it reads a text's measures as before.
 
 - **Network** is [Network](architecture.md#network), with [Headless network](architecture.md#headless-network) and [Window events and lifecycle](architecture.md#window-events-and-lifecycle), from the map [cog: network, HTTPS requests and a WebSocket from a game, native and on the web](https://github.com/dvoyni/cog/issues/1902), whose words are [CONTEXT.md](../CONTEXT.md)'s:
   - [which client, on which system](https://github.com/dvoyni/cog/issues/1920): one api and one builtin over each system's own client, no fallback on Linux, no TLS library, only what every system can do, nothing at run time until the first call;
@@ -830,6 +867,15 @@ Two names could not only lose their prefix: `file_path_problem` and `file_path_o
 
 **`cog.audio` 2.0.0** loses `start`, `stop`, `suspend` and `resume`, and **`cog.gfx` 2.0.0** `wait_for_gpu`, to their plugins' lifetimes. A field gone is a new major (see [Versions](architecture.md#versions)).
 
+Rich text adds, each with the ticket that builds it:
+
+- **gfx:**
+  - the text style's `markup`, a bool, false by default;
+  - `gfx_api->icon_register(name, sprite)`, sprite 0 removing the name;
+  - `gfx_api->font_register(name, font)`, font 0 removing the name;
+  - no new call to measure, find carets or escape: `gfx_api->text_get_info`, its `revision` moving for what a text's markers name too, the caret calls and `gfx_api->font_layout_text` answer for icons and runs.
+- **scene:** in group 3, a text's icons' atlas and its sampler beside `cog_atlas` and `cog_atlas_sampler`, declared by `cog:wgsl/text`, and that include's one function that samples the right atlas and gives the colour.
+
 Network adds one api, in `cog/plugins/network.h`. The struct below is the proposed surface, whole, so that each ticket builds to settled names; a ticket that must differ changes this section with its header and api.md. A comment is there where the name does not say it all.
 
 **`cog.network`,** `network.h`, with `cog_network_builtin_register(void)` and `cog_network_headless_register(void)`:
@@ -958,6 +1004,15 @@ Storefront's order, on `main`, after headless's. The docs come first; then two l
 6. **`cogtool`,** needing the docs alone: `--plugin-files` for Windows, Linux and the web, then for macOS, Android and iOS; then, with Steam's plugin there, the game that uses it known, its library required and its entitlements written.
 7. **Shown:** the `storefront` example with its README's steps, and the checklist's Steam section; then the short pass by hand, with the owner.
 
+Rich text's order, on `main`, needing nothing of storefront's or network's, each step on the one before but where it says:
+
+1. **The docs.**
+2. **Markers read** where a text's style asks: `\\`, `\_`, and what cannot be shown as written, with no name to register yet.
+3. **`icon_register`,** and an icon laid out, measured and broken as a letter.
+4. **Icons drawn** with their text, from two atlases in one draw, in the `text` example too.
+5. **A text following its icons,** loading, failed, destroyed or registered again, which needs step 3 alone, so it may run beside step 4.
+6. **`font_register`** and font runs, after step 5, following as icons do.
+
 Network's order, on `main`, after storefront's, on whose lifetimes and register functions it stands. The docs come first; then:
 
 1. **Requests in the api and on headless,** the builtin's sending stubbed on every system.
@@ -1051,6 +1106,12 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   5. **standalone's program,** `tests/storefront/`, and `check-plugins`, whose programs that leave storefront out hold none of it.
   6. **`tests/cogtool/`,** for `--plugin-files`: where each file goes, each refusal, and a game that uses Steam's plugin, with a stand-in file by the library's name, never Valve's.
   - Steam's plugin itself has no automatic test, and no stand-in for its library: it is tested by hand, with `examples/storefront`, by the checklist's "Steam" section.
+- **Rich text's seams,** highest first, none of them new:
+  1. **The suite as it is,** for texts without `markup`: they lay out, measure, answer their carets and batch as before, on a string full of backslashes and braces too.
+  2. **gfx's text tests** through the api, on headless where no pixel is read: each marker, measures, breaks, carets, what shows as written and its one error a string, and a text following a name registered again, a sprite whose size arrives, one that fails and one destroyed.
+  3. **Scene's tests:** pixels read back for an icon's colours, alpha and missing outline in SDF, bitmap and pixel fonts, a clip, a custom text shader with the new function and one without, and a device loss; draws counted through the inspection hook.
+  4. **ui's tests:** a row laid out again around an icon whose shape arrives, with no call from the game.
+  5. **The `text` example** shows icons, a run in a second font and a custom material over icons, which `checklist.md`'s text item says to look at.
 - **Network's seams,** highest first, the server alone new:
   1. **`tests/network/`,** one program through `cog.network` against `tests/network/server.js` on localhost, the same tests on every system: a system's ticket is done when they pass there. What the server received tells what a quit and a suspend did.
   2. **`cog_test_run` on headless,** for headless network's own: refusals at the call, and every request and WebSocket failing at the next frame.
@@ -1116,6 +1177,13 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - reading Steam's callbacks, so an upload that fails after Steam accepted it is not reported;
   - `bin/` in a carried folder, reading a file in pieces, unloading a library, and loading one on the web and iOS;
   - a Mac app signed with a Developer ID and run from Steam, until the owner has one: the two entitlements are written and unproven.
+- **For rich text,** as the map [cog: rich text, pictures and other fonts inside a text, wrapped and measured with it](https://github.com/dvoyni/cog/issues/1897) rules out:
+  - inline colours, sizes and styles, which the [Roadmap](architecture.md#roadmap) keeps for later;
+  - colour emoji typed as ordinary text, which a game registers as icons instead;
+  - a size, an offset or a tint for an icon, a second form of a marker, and a call that escapes a string;
+  - icons of several atlases in one text;
+  - markers in a text field, in `gfx_api->font_preload` and in debug text;
+  - right-to-left text and shaping, which are localization's, as is reading strings that hold markers into its tables.
 
 - **For network,** as the map [cog: network, HTTPS requests and a WebSocket from a game, native and on the web](https://github.com/dvoyni/cog/issues/1902) rules out:
   - listening for connections, UDP, peer to peer and WebRTC;
@@ -1137,4 +1205,4 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - the Go engine's mux at `6986f91c`, `plugins/mux/`, whose words, blending, easings and sequences tween takes;
   - the Go engine's kernel at `6986f91c`, `kernel/plugin.go` and its ADRs 0006–0008, whose composition and chained bindings plugins take, without sockets;
   - the Go engine's storefront at `6986f91c`, `plugins/storefront/` and `plugins/steamworkshop/`, whose rules and Steam's quirks storefront takes, and its `libs/plugin/`, whose folders' layout carried files take.
-- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way, and so do **the plugins map**, **the implementations map**, **the headless map**, **the storefront map** and **the network map**.
+- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way, and so do **the plugins map**, **the implementations map**, **the headless map**, **the storefront map**, **the rich text map** and **the network map**.

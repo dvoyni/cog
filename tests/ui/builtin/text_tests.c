@@ -30,6 +30,7 @@ static struct {
 } texts[TEXTS];
 static uint32_t text_count;
 static uint32_t writes; // the stand-in updates that changed a text
+static const char *arriving; // the string the next write finds in its text, as if set meanwhile, NULL for none
 
 // How many lines string takes wrapped at width, at least one character a line: Go's lineCount.
 static uint32_t line_count(const char *string, float width) {
@@ -77,6 +78,11 @@ static cog_gfx_text_info stand_in_info(cog_gfx_text text) {
 }
 
 static void stand_in_update(cog_gfx_text text, const char *string, const cog_gfx_text_style *style) {
+    if (arriving) {
+        snprintf(texts[text.id - 1].string, sizeof texts[0].string, "%s", arriving);
+        texts[text.id - 1].revision++;
+        arriving = nullptr;
+    }
     bool new_string = string && strcmp(string, texts[text.id - 1].string);
     bool new_style = style && memcmp(style, &texts[text.id - 1].style, sizeof *style);
     if (new_string) snprintf(texts[text.id - 1].string, sizeof texts[0].string, "%s", string);
@@ -458,6 +464,22 @@ STAND_IN_TEST(layout_wraps_a_paragraph_to_its_aspect_and_searches_again_only_onc
     lay_out(&t, root, screen);
     CHECK(writes > searched);
     check_rect((cog_rect){0, 0, 120, 40}, t.items[paragraph].box.rect);
+}
+
+// A text whose measures change while its width is searched, as where an icon's shape arrives on another thread, is
+// searched again by the next layout, and then no more.
+STAND_IN_TEST(layout_searches_an_aspects_width_again_where_the_text_changed_meanwhile) {
+    tree t = {};
+    uint32_t root = add(&t, NONE, column);
+    uint32_t paragraph = add_wrapped(&t, root, words(20), (cog_ui_element){.aspect = 3});
+    arriving = words(100);
+    lay_out(&t, root, screen);
+    CHECK(!arriving);
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 240, 80}, t.items[paragraph].box.rect);
+    uint32_t searched = writes;
+    lay_out(&t, root, screen);
+    CHECK_EQ_UINT(searched, writes);
 }
 
 // The width it picks stays within its maximum and its room, whatever ratio that leaves it.

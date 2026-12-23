@@ -53,7 +53,7 @@ static cog_gfx_font font_of(const unsigned char *file, size_t size, cog_gfx_font
 
 // codepoint placed at pen by font, a test's call.
 static cog_gfx_font_char place(cog_gfx_font font, uint32_t codepoint, cog_vec2 pen) {
-    return cog_gfx_font_place_char(font, codepoint, pen, "test");
+    return cog_gfx_font_place_char(font, (cog_gfx_font){}, codepoint, pen, "test");
 }
 
 // ---- renderings, with no adapter
@@ -347,6 +347,15 @@ TEST(a_fallback_closing_a_cycle_does_nothing_and_sets_the_last_error) {
     CHECK_EQ_UINT(chain.symbols.id, place(chain.symbols, 'K', (cog_vec2){}).font.id);
     CHECK_EQ_UINT(chain.symbols.id, place(chain.cjk, knight, (cog_vec2){}).font.id);
     CHECK_EQ_UINT(chain.symbols.id, place(chain.latin, knight, (cog_vec2){}).font.id);
+    destroy_chain();
+}
+
+TEST(a_font_refused_by_a_handle_that_holds_one_leaves_that_ones_fallback) {
+    EXPECT_ERROR("gfx_api->font_create: resource 0x");
+    make_chain(COG_GFX_FONT_SDF);
+    CHECK_EQ_UINT(0, gfx_api->font_create((cog_resource){chain.latin.id}, COG_BYTES(noto_sans_sc), nullptr).id);
+    CHECK_EQ_UINT(chain.cjk.id, place(chain.latin, ri, (cog_vec2){}).font.id);
+    CHECK_EQ_UINT(chain.latin.id, place(chain.latin, 'K', (cog_vec2){}).font.id);
     destroy_chain();
 }
 

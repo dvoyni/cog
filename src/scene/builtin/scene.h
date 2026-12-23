@@ -99,13 +99,17 @@ typedef struct scene_component_ids {
 
 // The atlas an entity's sprite or text draws from, as render binds it in group 3 for the entity's batch
 // (architecture.md, Scene, Sprites and Text): its texture as cog_atlas, and the embedded sampler of its filter,
-// clamping to its edges, as cog_atlas_sampler, nearest for pixel art and pixel fonts.
+// clamping to its edges, as cog_atlas_sampler, nearest for pixel art and pixel fonts; and for a text, that of its icons
+// the same way, as cog_icon_atlas and cog_icon_atlas_sampler, 0 for a sprite.
 typedef struct scene_atlas {
     cog_gfx_texture texture;
     cog_gfx_sampler sampler;
+    cog_gfx_texture icon_texture;
+    cog_gfx_sampler icon_sampler;
 } scene_atlas;
 
-// atlas's scene_atlas, read inline from its object: all 0 for 0, and for a stale atlas, failing call. The update's.
+// atlas's scene_atlas, with no icons', read inline from its object: all 0 for 0, and for a stale atlas, failing call.
+// The update's.
 scene_atlas scene_atlas_of(cog_gfx_atlas atlas, const char *call);
 
 // Whether targets have a colour target.

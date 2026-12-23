@@ -45,10 +45,11 @@ void ui_delete_backward(cog_ui ui, cog_entity entity);
 bool ui_test_click(cog_ui ui, cog_entity entity);
 
 // The width an element wrapping its text to its aspect chose, kept between updates while the same entity is at the
-// same place in the flat array, with what it was chosen for: the text's revision after ui's last write and the room.
+// same place in the flat array, with what it was chosen for: the text's revision after ui's last write, its whole line
+// and widest word, and the room.
 typedef struct ui_ratio {
-    uint64_t revision; // 0 before any choice
-    float room, width;
+    uint64_t revision; // 0 before any choice, and where the text's measures changed meanwhile, on another thread
+    float room, width, unwrapped_width, word_width;
 } ui_ratio;
 
 // An element's values along one axis, as layout reads them once a layout, each finite and known.
