@@ -3796,14 +3796,78 @@ void cog_network_headless_register(void);
 
 ## mcp
 
-The plugin's header, in `cog/plugins/mcp.h`, which includes `cog/plugins/core.h`.
+MCP is an api, `cog_mcp_api`, got as `mcp_api` from the registry by `cog_mcp_api_get()`, in `cog/plugins/mcp.h`, which includes `cog/plugins/core.h`. A call's log lines name it by its field, `mcp_api->tool_register: ...`.
 
 Through MCP an agent, a person's AI assistant or a script, attaches to the running game over HTTP on the same machine. No builtin composition has it: a game registers it itself, after its composition and under a build flag of its own, since an agent has no place in what players get, and a static game that does not register it carries none of it. It works over any composition, a headless one too. Behaviour is in architecture.md, MCP.
 
 ```c
-// Registers MCP's plugin, which cog_plugin_register_builtins does not: a game calls it after its composition, in the
-// builds it wants agents in. From the first frame it listens on 127.0.0.1 alone, and on the web it logs one line and
-// does nothing.
+// A call an agent made of a tool, or one item of a list among its arguments, which is read the same way. Good until the
+// tool has answered.
+typedef struct cog_mcp_call { uint32_t id, arguments; } cog_mcp_call;
+
+typedef enum cog_mcp_type { COG_MCP_NUMBER, COG_MCP_STRING, COG_MCP_BOOL, COG_MCP_CHOICE, COG_MCP_LIST } cog_mcp_type;
+
+typedef struct cog_mcp_parameter {   // a table of them, and what it points at, outlives the tool
+    const char                     *name;              // 1 to 63 bytes, each parameter's of a table its own
+    cog_mcp_type                    type;
+    const char                     *description;       // for the agent; may be NULL
+    bool                            is_required;
+    const char *const              *choices;           // COG_MCP_CHOICE's names
+    uint32_t                        choice_count;
+    const struct cog_mcp_parameter *parameters;        // COG_MCP_LIST's, those of each of its objects; 8 such lists deep at most
+    uint32_t                        parameter_count;
+} cog_mcp_parameter;
+
+typedef struct cog_mcp_tool_desc {   // copied at the call, its name and description too, but not its parameters
+    const char              *name;            // its plugin's first, such as "ui_elements": 1 to 128 of A-Z, a-z, 0-9, _, - and .
+    const char              *description;     // what an agent reads to choose it
+    const cog_mcp_parameter *parameters;
+    uint32_t                 parameter_count;
+    bool (*call)(void *payload, void *state, cog_mcp_call call);   // true: answered; false: again next frame
+    void (*cancel)(void *payload, void *state);                    // the call was given up; may be NULL
+    void                    *payload;
+    size_t                   state_size;      // bytes kept for each call, zeroed as it begins; 0 = none
+    bool                     is_read_only;    // changes nothing, so an agent may repeat it
+} cog_mcp_tool_desc;
+
+typedef struct cog_mcp_api {
+    // Offers a tool to agents, or replaces the one of that name. Called before cog_run; later, or with a desc that is
+    // wrong, it does nothing and sets the last error.
+    void (*tool_register)(const cog_mcp_tool_desc *desc);
+
+    // Arguments, by name; the default where the agent gave none. A name or a type the tool's table lacks sets the last
+    // error, and reads as one not given.
+    bool (*call_has_argument)(cog_mcp_call call, const char *name);
+    double (*call_get_number)(cog_mcp_call call, const char *name, double default_value);
+    const char *(*call_get_string)(cog_mcp_call call, const char *name, const char *default_value);   // valid until the call ends
+    bool (*call_get_bool)(cog_mcp_call call, const char *name, bool default_value);
+    uint32_t (*call_get_choice)(cog_mcp_call call, const char *name, uint32_t default_index);   // its place in choices
+    uint32_t (*call_get_count)(cog_mcp_call call, const char *name);                            // a list's items
+    cog_mcp_call (*call_get_item)(cog_mcp_call call, const char *name, uint32_t index);
+
+    // The answer, an object already open. name is NULL inside a list, and nowhere else; what does not fit where it is
+    // written is left out and sets the last error.
+    void (*call_write_number)(cog_mcp_call call, const char *name, double value);        // null for NaN and the infinities
+    void (*call_write_string)(cog_mcp_call call, const char *name, const char *value);   // null for NULL
+    void (*call_write_bool)(cog_mcp_call call, const char *name, bool value);
+    void (*call_begin_object)(cog_mcp_call call, const char *name);
+    void (*call_end_object)(cog_mcp_call call);
+    void (*call_begin_list)(cog_mcp_call call, const char *name);
+    void (*call_end_list)(cog_mcp_call call);
+    void (*call_write_json)(cog_mcp_call call, const char *name, const char *json);   // name NULL in an object: an object whose fields join its own
+    bool (*call_fail)(cog_mcp_call call, const char *text);                           // the tool's error, in the answer's place; returns true, to return at once
+
+    uint64_t (*call_get_update)(cog_mcp_call call);   // how many updates have run
+} cog_mcp_api;
+
+#define COG_MCP_API         "cog.mcp"
+#define COG_MCP_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_mcp_api *cog_mcp_api_get(void);   // the registered MCP at this header's version, or NULL
+
+// Registers MCP's plugin, under COG_MCP_API, which cog_plugin_register_builtins does not: a game calls it after its
+// composition, in the builds it wants agents in, and its tools after it. From the first frame it listens on 127.0.0.1
+// alone; on the web it logs one line and no tool is ever called.
 // port: 0 = 7654. name: which game answers. instructions: what the game is, for an agent; may be NULL. Both are
 // copied; a NULL or empty name does nothing and sets the last error. Requires core, registered before it.
 void cog_mcp_builtin_register(uint16_t port, const char *name, const char *instructions);
@@ -3817,7 +3881,16 @@ What a game's author must know:
 - **On Android** the game's manifest asks for `android.permission.INTERNET`, which `cogtool bundle android --permission android.permission.INTERNET` writes; without it no port is listened on, and a computer reaches the port through `adb forward tcp:7654 tcp:7654`.
 - **While the app is suspended** nothing answers, and the first frame after listens again.
 
-**Requires:** core. **Uses if present:** none. No builtin calls MCP.
+A tool's author must know:
+
+- **All of it is for the main thread,** where a tool runs, between updates, so it may read and change what an update may (see When a tool runs in architecture.md). A string got from a call may be read on another thread until the call ends.
+- **A game gets `mcp_api` after it registers MCP** and under the same flag, since `cog_mcp_api_get` gives NULL where none is registered. cog's own tools, registered then, end the game with a fatal log naming `cog.mcp`. On the web tools are registered as elsewhere and never called.
+- **What a tool reads is there and right:** a required argument that is missing, one of another type, a choice that is none, a number no double holds, a string with a U+0000 in it and an argument the table does not name are refused before the tool runs, in words the agent reads. A `null` counts as not given. What only the tool can know, such as whether a unit has that id, or whether a number is whole or in range, it checks itself and answers with `call_fail`.
+- **`"update"` is MCP's,** written last in every answer, so a tool writes no field of that name. A list or an object still open as the tool answers is closed.
+- **A 64-bit id is written as a string,** since a JSON number may lose its last digits.
+- **`call_write_json` checks what it is given,** and leaves out a text that is not one JSON value.
+
+**Requires:** core. **Uses if present:** none. No builtin calls MCP. A tool of cog's requires it.
 
 ## Tests
 

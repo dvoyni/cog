@@ -177,14 +177,6 @@ static const struct {
     {"half a surrogate pair", HOST, "\"\xed\xa0\x80\"", 400, BROKEN},
 };
 
-static int post(client *agent, const char *headers, const char *body, size_t body_size) {
-    char request[4096];
-    int head_size =
-        snprintf(request, sizeof request, "POST /mcp HTTP/1.1\r\n%sContent-Length: %zu\r\n\r\n", headers, body_size);
-    memcpy(request + head_size, body, body_size);
-    return ask(agent, request, (size_t)head_size + body_size);
-}
-
 TEST_WITH_MCP(a_message_is_answered_as_its_era_asks) {
     int number = core_api->get_version();
     char version[32];

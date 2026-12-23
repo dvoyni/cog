@@ -22,8 +22,17 @@ static char *join_texts(const char *first, const char *second) {
     return joined;
 }
 
+static void start(void *) {
+    cog_mcp_end_registering();
+}
+
 static void run_frame(void *) {
     cog_mcp_server_run_frame();
+}
+
+static void run_calls(void *, uint64_t updates) {
+    cog_mcp_calls_run(updates);
+    cog_mcp_server_send_call_answers();
 }
 
 // iOS takes a listening socket away from an app it suspends, so the next frame, once it is back, listens anew.
@@ -35,7 +44,8 @@ static void shut_down(void *) {
     cog_mcp_server_close();
 }
 
-static const cog_plugin_lifetime lifetime = {.frame = run_frame, .suspend = suspend, .shutdown = shut_down};
+static const cog_plugin_lifetime lifetime = {
+    .init = start, .frame = run_frame, .between_updates = run_calls, .suspend = suspend, .shutdown = shut_down};
 
 void cog_mcp_builtin_register(uint16_t port, const char *name, const char *instructions) {
     if (!name || !*name) {
@@ -45,10 +55,12 @@ void cog_mcp_builtin_register(uint16_t port, const char *name, const char *instr
     cog_mcp_registration earlier = cog_mcp_registered;
     cog_mcp_registered = (cog_mcp_registration){
         .port = port ? port : 7654,
-        .name = join_texts(name, ""),
+        .name = cog_mcp_copy_text(name),
         .instructions = join_texts(own_instructions, instructions ? instructions : ""),
     };
     core_api->free(earlier.name);
     core_api->free(earlier.instructions);
-    if (!earlier.name) cog_plugin_register_lifetime(&lifetime, nullptr);
+    if (earlier.name) return;
+    cog_mcp_register_api();
+    cog_plugin_register_lifetime(&lifetime, nullptr);
 }
