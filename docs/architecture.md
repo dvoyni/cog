@@ -2034,7 +2034,7 @@ Games build with their own toolchains, so cog's build stops at the zips. `cogtoo
 
 ## A game in Zig
 
-A game written in Zig asks for cog in its own `build.zig`, imports it as one module, `cog`, and builds for every target cog has. Decided in the map [cog: a game in Zig, its headers translated and checked, and cog a package its build asks for](https://github.com/dvoyni/cog/issues/1906). `bindings/zig/README.md` is the guide for a game's author. A game in Zig has been tried on Linux and on the web; whether one runs on macOS, iOS and Android is not yet known.
+A game written in Zig asks for cog in its own `build.zig`, imports it as one module, `cog`, and builds for every target cog has. Decided in the map [cog: a game in Zig, its headers translated and checked, and cog a package its build asks for](https://github.com/dvoyni/cog/issues/1906). `bindings/zig/README.md` is the guide for a game's author. A game in Zig has been tried on Linux, on macOS and on the web; whether one runs on iOS and Android is not yet known.
 
 ### The binding
 
@@ -2094,7 +2094,7 @@ fn start() void {
 - **From source alone.** A game's `build.zig.zon` names cog by a git tag, pinned by its hash, or by the path of a local checkout, and the game's build builds what its target and mode need, wgpu-native for its target alone fetched with it. On Linux x86_64 that downloads about 18 MB and takes about 4 s in a release mode. The releases' zips are for games in other languages. A game for an Apple target needs a Mac, and one for Android the NDK, as cog's own build does.
 - **Static, and whole.** No option links cog dynamically, since static works on every target and dynamic on neither iOS nor the web, and none leaves a module out, since the linker drops what a game does not register.
 - **Exactly cog's Zig** (see Build). cog's `build.zig` stops a game's build with any other, saying which it needs, so a game upgrades Zig as it upgrades cog.
-- **The headers are translated** by the build's own `b.addTranslateC`. It takes no libc file, so for a target whose headers Zig does not carry it reads the host's, and fails. For Android they are translated for the same CPU's Linux, on every host. For iOS it is given the SDK's headers; whether that works on a Mac is not yet known, nor whether translating for macOS in iOS's place does, which is likely. If iOS needs it, a check shows that cog's structs have the same sizes there.
+- **The headers are translated** by the build's own `b.addTranslateC`. It takes no libc file, so for a target whose headers Zig does not carry it reads the host's, and fails. For Android they are translated for the same CPU's Linux, on every host. For iOS and its Simulator they are translated on a Mac with the SDK's headers given.
 
 ### `addGame`
 
@@ -2154,6 +2154,7 @@ const bundle = cog.addBundle(b, .{
 - **Every other flag is the game's,** written as `cogtool` documents it, `--files` and `--simulator` among them, with no second set of names. An argument is a `text`, or a `file` or a `folder` given as the build's path, which the build watches: a change in it bundles again. `cogtool` runs in the game's root, so a relative path in a `text` is read from there.
 - **`games`** takes several builds of one game where the platform bundles them together, as an APK does one for each ABI.
 - **On Windows** it first runs `cogtool` with `--resources` and links the icon and the version it writes into the game's program, then bundles that. The program holds one of each, so there a game bundled twice does not link.
+- **On macOS** a build that names no target is for the Mac it runs on, as any Zig build is, so its program asks for that Mac's own version of macOS, whatever the bundle's `Info.plist` says. What ships is built with `-Dtarget=aarch64-macos`, which asks for cog's oldest (see Targets).
 - **A game that leaves `--files` out** is bundled without its files, and nothing says so.
 
 ## Testing

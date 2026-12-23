@@ -10,9 +10,10 @@ const cog = @import("cog");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const sdk = b.option([]const u8, "sdk", "Apple's SDK to build for macOS against, instead of the one xcrun finds");
     const is_smoke = b.option(bool, "smoke", "Build Pop to quit once it has drawn everything it loads, as cog's checks run it") orelse false;
 
-    const game = cog.addGame(b, b.dependency("cog", .{ .target = target, .optimize = optimize }), .{
+    const game = cog.addGame(b, b.dependency("cog", .{ .target = target, .optimize = optimize, .sdk = sdk }), .{
         .name = "pop",
         .root_source_file = b.path("src/main.zig"),
         .files = b.path("files"),
@@ -28,6 +29,7 @@ pub fn build(b: *std.Build) void {
         .games = &.{game},
         .arguments = &.{
             .{ .text = "--name" },    .{ .text = "Pop" },
+            .{ .text = "--id" },      .{ .text = "cog.example.pop" },
             .{ .text = "--version" }, .{ .text = "0.1.0" },
             .{ .text = "--icon" },    .{ .file = b.path("icon.png") },
             .{ .text = "--files" },   .{ .folder = game.files },

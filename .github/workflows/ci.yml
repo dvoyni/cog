@@ -568,10 +568,10 @@ jobs:
           nohup caffeinate -dimsu > /dev/null 2>&1 &
           echo "CAFFEINATE_PID=$!" >> "$GITHUB_ENV"
       - name: Debug
-        run: zig build install test check-headers check-wgpu check-vendor check-plugins examples run-minimal run-files 2>&1 | tee -a zig-build.log
+        run: zig build install test check-headers check-wgpu check-vendor check-plugins examples run-minimal run-files run-pop 2>&1 | tee -a zig-build.log
       - name: ReleaseFast
         if: ${{ !cancelled() }}
-        run: zig build install test check-headers check-wgpu check-vendor check-plugins run-files -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+        run: zig build install test check-headers check-wgpu check-vendor check-plugins run-files run-pop -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
       # Every example builds in both thread modes, and the files example,
       # which opens no window, runs to its end in each.
       - name: Single-thread
@@ -583,14 +583,14 @@ jobs:
       - name: Package
         if: ${{ !cancelled() }}
         run: zig build check-zig 2>&1 | tee -a zig-build.log
-      # check-headers runs its programs, which dyld refuses for iOS and the
-      # Simulator outside an app or simctl, so the macOS steps above check them.
+      # check-headers builds its programs for iOS and the Simulator without
+      # running them, since dyld refuses them outside an app or simctl.
       - name: Zips
         if: ${{ !cancelled() }}
         run: |
           for target in aarch64-macos aarch64-ios aarch64-ios-simulator; do
             for optimize in Debug ReleaseFast; do
-              zig build zip check-zip check-vendor check-plugins examples -Dtarget="$target" -Doptimize="$optimize" 2>&1 | tee -a zig-build.log
+              zig build zip check-zip check-headers check-vendor check-plugins check-zig examples -Dtarget="$target" -Doptimize="$optimize" 2>&1 | tee -a zig-build.log
             done
           done
       # The minimal example, built for the Simulator and bundled by the host's

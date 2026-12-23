@@ -1073,9 +1073,12 @@ const AppleSdk = struct {
         if ((seen.fetchPut(b.allocator, step, {}) catch @panic("OOM")) != null) return;
         for (step.dependencies.items) |dep| sdk.useInStep(b, t, dep, seen);
         const compile = step.cast(std.Build.Step.Compile) orelse return;
+        const mt = (compile.root_module.resolved_target orelse return).result;
+        if (mt.os.tag == t.os.tag and mt.abi == t.abi) sdk.useInCompile(b, compile);
+    }
+
+    fn useInCompile(sdk: AppleSdk, b: *std.Build, compile: *std.Build.Step.Compile) void {
         const mod = compile.root_module;
-        const mt = (mod.resolved_target orelse return).result;
-        if (mt.os.tag != t.os.tag or mt.abi != t.abi) return;
         const frameworks = sdk.sub(b, "System/Library/Frameworks");
         mod.addFrameworkPath(frameworks);
         mod.addSystemFrameworkPath(frameworks);
@@ -1239,10 +1242,10 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
         step.dependOn(&headerObject(b, o, b.fmt("c11_{s}", .{name}), b.path("tests/headers/c11.c"), &(.{ "-std=c11", alone } ++ strict)).step);
         step.dependOn(&headerObject(b, o, b.fmt("cxx_{s}", .{name}), b.path("tests/headers/cxx.cpp"), &(.{ "-std=c++11", alone } ++ strict)).step);
     }
-    step.dependOn(&headerProgram(b, o, "c11", b.path("tests/headers/c11.c"), &(.{"-std=c11"} ++ strict), .{ .static = static }).step);
-    step.dependOn(&headerProgram(b, o, "math_alone", b.path("tests/headers/math_alone.c"), &(.{"-std=c11"} ++ strict), .none).step);
-    step.dependOn(&headerProgram(b, o, "cxx", b.path("tests/headers/cxx.cpp"), &(.{"-std=c++11"} ++ strict), .{ .static = static }).step);
-    step.dependOn(&headerProgram(b, o, "math_cxx", b.path("tests/headers/math_cxx.cpp"), &(.{"-std=c++11"} ++ strict), .none).step);
+    step.dependOn(headerProgram(b, o, "c11", b.path("tests/headers/c11.c"), &(.{"-std=c11"} ++ strict), .{ .static = static }));
+    step.dependOn(headerProgram(b, o, "math_alone", b.path("tests/headers/math_alone.c"), &(.{"-std=c11"} ++ strict), .none));
+    step.dependOn(headerProgram(b, o, "cxx", b.path("tests/headers/cxx.cpp"), &(.{"-std=c++11"} ++ strict), .{ .static = static }));
+    step.dependOn(headerProgram(b, o, "math_cxx", b.path("tests/headers/math_cxx.cpp"), &(.{"-std=c++11"} ++ strict), .none));
 
     // cog.h translates to Zig, and every declaration of cog's in it compiles, but those Zig cannot use.
     step.dependOn(&makeTranslationObject(b, o).step);
@@ -1267,10 +1270,10 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 
     // A game registering its components in main() gets the ids after scene's, which keep theirs, with each library.
     const components = b.path("tests/headers/components.c");
-    step.dependOn(&headerProgram(b, o, "components_static", components, &(.{"-std=c11"} ++ strict), .{ .static = static }).step);
+    step.dependOn(headerProgram(b, o, "components_static", components, &(.{"-std=c11"} ++ strict), .{ .static = static }));
     const lib = dynamic orelse return;
     addCallsRuns(b, o, step, "calls_dynamic", calls_c, .{ .dynamic = lib });
-    step.dependOn(&headerProgram(b, o, "components_dynamic", components, &(.{"-std=c11"} ++ strict), .{ .dynamic = lib }).step);
+    step.dependOn(headerProgram(b, o, "components_dynamic", components, &(.{"-std=c11"} ++ strict), .{ .dynamic = lib }));
 
     // The dynamic library exports exactly the headers' functions, and on
     // Android the entry point NativeActivity calls. Windows' DLL exports are
@@ -1409,11 +1412,13 @@ pub fn addGame(b: *std.Build, dependency: *std.Build.Dependency, options: GameOp
     const package = packages.get(cog) orelse std.process.fatal("cog.addGame: the dependency given is not cog", .{});
     const o = package.options;
     if (!buildsGames(o.target.result))
-        std.process.fatal("cog.addGame builds a game for Linux, Windows and the web alone so far, not for {s}", .{targetName(b, o.target.result)});
+        std.process.fatal("cog.addGame builds a game for Linux, macOS, Windows and the web alone so far, not for {s}", .{targetName(b, o.target.result)});
 
     const web = OsDir.web.builds(o.target.result);
     const object = buildZigObject(b, o, if (web) "game" else options.name, options.root_source_file, makeBindingModule(cog, o));
     const program = linkZigObject(b, cog, o, package.libcog, object);
+    // cog's build gives Apple's SDK to its own steps alone, which are made before the game's.
+    if (o.apple_sdk) |sdk| for ([_]*std.Build.Step.Compile{ object, program }) |compile| sdk.useInCompile(cog, compile);
     const files = b.addWriteFiles();
     if (options.files) |folder| _ = files.addCopyDirectory(folder, "", .{});
     if (options.data) |folder| _ = files.addCopyFile(packData(b, folder, cogtoolExe(cog, b.graph.host, .fast)), "data.pack");
@@ -1531,7 +1536,7 @@ fn makeCogFolder(b: *std.Build, o: Options) std.Build.LazyPath {
 
 /// Whether `addGame` builds a game for `t`.
 fn buildsGames(t: std.Target) bool {
-    return OsDir.linux.builds(t) or OsDir.windows.builds(t) or OsDir.web.builds(t);
+    return OsDir.linux.builds(t) or OsDir.macos.builds(t) or OsDir.windows.builds(t) or OsDir.web.builds(t);
 }
 
 /// The Zig binding's program with a main of its own, exportMain's.
@@ -1544,13 +1549,13 @@ fn buildZigMainTest(b: *std.Build, o: Options, libcog: std.Build.LazyPath) *std.
 
 /// The run of `zig_main_test`, which `steps` depend on, on the host alone: elsewhere it is built, its run skipped.
 fn addZigMainTest(b: *std.Build, o: Options, libcog: std.Build.LazyPath, steps: []const *std.Build.Step) void {
-    const run = b.addRunArtifact(buildZigMainTest(b, o, libcog));
+    const exe = buildZigMainTest(b, o, libcog);
+    const run = b.addRunArtifact(exe);
     run.expectExitCode(0);
     // With no line endings, which Windows writes its own way.
     run.expectStdErrMatch("INFO: started");
     run.expectStdErrMatch("WARN: game: update 1");
-    run.skip_foreign_checks = true;
-    for (steps) |step| step.dependOn(&run.step);
+    for (steps) |step| step.dependOn(skipForeignRun(run, exe));
 }
 
 /// The program translation_check writes of every declaration of cog's in cog.h's translation, compiled for the target
@@ -1632,28 +1637,32 @@ fn headerObject(b: *std.Build, o: Options, name: []const u8, file: std.Build.Laz
 
 /// Builds a check program against the headers, linked against a cog library if one is given, and runs it on the
 /// host, where it must succeed and print nothing.
-fn headerProgram(b: *std.Build, o: Options, name: []const u8, file: std.Build.LazyPath, flags: []const []const u8, link: GameLink) *std.Build.Step.Run {
-    return silentRun(b, targetExe(b, o, name, gameModule(b, o, file, flags, link)));
+fn headerProgram(b: *std.Build, o: Options, name: []const u8, file: std.Build.LazyPath, flags: []const []const u8, link: GameLink) *std.Build.Step {
+    return silentRun(b, targetExe(b, o, name, gameModule(b, o, file, flags, link)), &.{});
 }
 
 /// api_check's calls program, run twice, the builtins and MCP composed and then each other implementation with no
 /// builtin there, but for a plugin that takes parameters.
 fn addCallsRuns(b: *std.Build, o: Options, step: *std.Build.Step, name: []const u8, file: std.Build.LazyPath, link: GameLink) void {
     const exe = targetExe(b, o, name, gameModule(b, o, file, &.{"-std=c23"}, link));
-    step.dependOn(&silentRun(b, exe).step);
-    const others = silentRun(b, exe);
-    others.addArg("others");
-    step.dependOn(&others.step);
+    for ([_][]const []const u8{ &.{}, &.{"others"} }) |arguments| step.dependOn(silentRun(b, exe, arguments));
 }
 
-/// A run of exe that must exit with 0 and print nothing, skipped where the host cannot run it.
-fn silentRun(b: *std.Build, exe: *std.Build.Step.Compile) *std.Build.Step.Run {
+/// A run of exe with `arguments` that must exit with 0 and print nothing, skipped where the host cannot run it.
+fn silentRun(b: *std.Build, exe: *std.Build.Step.Compile, arguments: []const []const u8) *std.Build.Step {
     const run = b.addRunArtifact(exe);
+    run.addArgs(arguments);
     run.expectExitCode(0);
     run.expectStdOutEqual("");
     run.expectStdErrEqual("");
+    return skipForeignRun(run, exe);
+}
+
+/// The step of `run`, `exe`'s, its run skipped where the host cannot run it. For iOS that is the program's own step, since
+/// macOS starts an iOS program, which dyld then ends, so Zig does not take it for one the host cannot run.
+fn skipForeignRun(run: *std.Build.Step.Run, exe: *std.Build.Step.Compile) *std.Build.Step {
     run.skip_foreign_checks = true;
-    return run;
+    return if (OsDir.ios.builds(exe.rootModuleTarget())) &exe.step else &run.step;
 }
 
 /// `zig build check-vendor`: the vendored C libraries leave no global symbol
@@ -3046,7 +3055,6 @@ fn addPackageCheck(b: *std.Build, o: Options, copy: std.Build.LazyPath) void {
     const build_target = addPackageBuild(b, copy, b.fmt("cog's package for {s}", .{targetName(b, t)}), "out");
     addTargetArgs(b, o, build_target);
     if (o.ndk) |ndk| build_target.addArg(b.fmt("-Dndk={s}", .{ndk.root}));
-    if (o.apple_sdk) |sdk| build_target.addArg(b.fmt("-Dsdk={s}", .{sdk.path}));
     step.dependOn(&build_target.step);
 
     if (buildsGames(t)) {
@@ -3065,7 +3073,9 @@ fn addPackageCheck(b: *std.Build, o: Options, copy: std.Build.LazyPath) void {
     if (buildsGames(t) and !OsDir.web.builds(t)) {
         const pop = addPopBuild(b, o, copy, b.fmt("pop-{t}", .{o.optimize}));
         pop.build.addArg("-Dsmoke");
-        for ([_]std.Build.LazyPath{ pop.folder, pop.bundle }, [_][]const u8{ "run pop", "run pop, bundled" }) |folder, name| {
+        // On macOS the bundle holds the app, and the app its program.
+        const bundled = if (OsDir.macos.builds(t)) pop.bundle.path(b, "Pop.app/Contents/MacOS") else pop.bundle;
+        for ([_]std.Build.LazyPath{ pop.folder, bundled }, [_][]const u8{ "run pop", "run pop, bundled" }) |folder, name| {
             const run = std.Build.Step.Run.create(b, name);
             run.addFileArg(folder.path(b, b.fmt("pop{s}", .{t.exeFileExt()})));
             useExamplesHome(run);
@@ -3073,7 +3083,7 @@ fn addPackageCheck(b: *std.Build, o: Options, copy: std.Build.LazyPath) void {
             run_step.dependOn(&run.step);
         }
     } else {
-        run_step.dependOn(&b.addFail("run-pop runs Pop on a Linux or Windows host: leave out -Dtarget").step);
+        run_step.dependOn(&b.addFail("run-pop runs Pop on a Linux, macOS or Windows host: leave out -Dtarget").step);
     }
 
     // cogtool comes with a desktop host's build.
@@ -3120,10 +3130,11 @@ fn addPackagePath(b: *std.Build, copy: *std.Build.Step.WriteFile, path: []const 
     }
 }
 
-/// Gives `run`, a `zig build` of a copy, this build's `-Dtarget` and `-Doptimize`.
+/// Gives `run`, a `zig build` of a copy, this build's `-Dtarget`, `-Doptimize` and Apple's SDK.
 fn addTargetArgs(b: *std.Build, o: Options, run: *std.Build.Step.Run) void {
     if (!o.target.query.isNative()) run.addArg(b.fmt("-Dtarget={s}", .{o.target.query.zigTriple(b.allocator) catch @panic("OOM")}));
     run.addArg(b.fmt("-Doptimize={t}", .{o.optimize}));
+    if (o.apple_sdk) |sdk| run.addArg(b.fmt("-Dsdk={s}", .{sdk.path}));
 }
 
 /// Adds a run of `zig build` in `folder`, of a copy of cog's package, named for
