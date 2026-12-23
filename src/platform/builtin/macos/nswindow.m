@@ -375,6 +375,13 @@ void cog_macos_minimize_window(bool minimized) {
         [window deminiaturize:nil];
 }
 
+void cog_macos_show_window(bool shown) {
+    if (shown)
+        [window orderFrontRegardless];
+    else
+        [window orderOut:nil];
+}
+
 uint32_t cog_macos_screen_count(void) {
     return (uint32_t)NSScreen.screens.count;
 }

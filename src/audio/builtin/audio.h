@@ -39,8 +39,12 @@ void cog_audio_mix_end_voices_on(const cog_audio_bus *bus);
 // audio_api->test_render renders.
 bool cog_audio_is_without_device(void);
 
+// audio_api->has_output: whether the mix has a device to play on, as far as it knows, since the first voice opens it.
+bool cog_audio_has_output(void);
+
 // Renders the mix's next frames into samples, on the one thread rendering it: its output's, or without one the
-// thread that started it. Silence while the app is suspended, the voices holding their places. The frames written.
+// thread that started it. Silence while the app is suspended, or the loop paused, the voices holding their places. The
+// frames written.
 uint32_t cog_audio_render(float *samples, uint32_t frames);
 
 // The main thread's, as the loop suspends and resumes: the mix holds while suspended, its output closed, and goes on
@@ -48,10 +52,34 @@ uint32_t cog_audio_render(float *samples, uint32_t frames);
 void cog_audio_suspend(void);
 void cog_audio_resume(void);
 
+// ---- The hold (hold.c): while the loop is paused and no step runs, the mix fades to silence and then moves nothing
+// on, so every voice and bus holds its place and its fade, the calls queued meanwhile waiting as at a suspend; as the
+// loop goes on, or steps, it fades in again from there. The rendering thread's.
+
+// How long each fade lasts: too short to hear as one, and long enough to leave no click.
+constexpr float cog_audio_hold_fade_seconds = 0.005f;
+
+// Asks platform whether the loop holds the sound now, once a render, or on the web's live mix once a frame. It does not
+// for the render after a step's last update either, by the loop's time having moved since the call before, so stepping
+// one update at a time is heard, and what each update played starts.
+bool cog_audio_update_hold(void);
+
+// Begins the fade as held changes, in a mix at rate, and gives how many of a render's frames the mix plays: all of
+// them, or, held, those left of the fade to silence.
+uint32_t cog_audio_begin_hold_fade(bool held, uint32_t frames, uint32_t rate);
+
+// Applies the fade to the played frames of samples, interleaved stereo, and makes the rest of its frames silence.
+void cog_audio_apply_hold_fade(float *samples, uint32_t played, uint32_t frames);
+
 #if defined(__wasm__)
-// The frame's work, the main thread's: the calls applied, and each streamed voice's queue kept at about half a second.
-// Nothing opens the AudioContext before the first voice is played, and offline it does nothing.
+// The frame's work, the main thread's: the calls applied, and each streamed voice's queue kept at about half a second,
+// unless the loop holds the sound. Nothing opens the AudioContext before the first voice is played, and offline it does
+// nothing.
 void cog_audio_web_run_frame(void);
+
+// base's hook: how far voice has played into its sound, which cog.js knows: a streamed one's live as its worklet last
+// told, up to 0.1 s ago.
+float cog_audio_web_get_place(const cog_audio_voice *voice);
 
 // The web's AudioContext's time in seconds, which its voices play by: 0 before the first voice is played opens it.
 double cog_audio_web_time(void);

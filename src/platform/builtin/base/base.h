@@ -27,15 +27,18 @@
 // 1. cog_hooks.begin_frame: pending window changes, the window made if needed, events processed and input recorded.
 // 2. The work queued with platform_loop_queue, in order; the plugins' frame; then, where the main thread runs
 //    background work (cog_job_is_background_on_main), its items within the budget, by cog_hooks.clock.
-// 3. Unless an update is running or the window is minimised: the target from cog_hooks.acquire, the render callback
-//    given it, then cog_hooks.present. With no target, as when windowless, nothing renders.
+// 3. Unless an update is running: the target from cog_hooks.acquire, or, while the window is minimised, from gfx's
+//    acquire_unseen, which gives one only for a frame gfx_api->read_frame asked for; the render callback given it, then
+//    cog_hooks.present. With no target, as when windowless, nothing renders. Then the plugins' between_updates, given
+//    how many updates have run.
 // 4. Unless an update is running: the updates due by cog_hooks.clock, in one job on a worker, or inline where there
 //    are no workers, the events recorded before it delivered at its start, each update given the input snapshot, the
 //    debug shapes' clear and the resource progress event first and followed by the high-priority items it left. With
-//    no update callback, a job runs only to deliver events.
+//    no update callback, a job runs only to deliver events. While paused, one update of a step's, if any is left, and
+//    else, at the updates' rate, a job only to deliver events.
 //
 // A frame asked to suspend runs the last update in place of steps 3 and 4, and from then on frames run neither until
-// the resume, nor the plugins' frame (see cog_loop_suspend).
+// the resume, nor the plugins' frame and between_updates (see cog_loop_suspend).
 //
 // Update k falls due at k steps of 1/rate seconds after the loop started, counted from there rather than from summed
 // sleeps, so late frames and slow updates are caught up; beyond max_lag's worth of updates, those owed are dropped.
@@ -47,7 +50,7 @@
 typedef struct cog_loop_hooks {
     double (*clock)(void);              // the loop's time, in seconds: core_api->get_time unless replaced
     void (*begin_frame)(void);          // step 1
-    cog_gfx_texture (*acquire)(void);   // step 3: this frame's target, or 0 to render nothing this frame
+    cog_gfx_texture (*acquire)(void);   // step 3, not minimised: this frame's target, or 0 to render nothing this frame
     void (*present)(void);              // step 3, after the render callback: submits and presents
     void (*hide_window)(void);          // cog_loop_stop's, once the last update has ended: a desktop's window, if open
 } cog_loop_hooks;
@@ -94,11 +97,15 @@ bool cog_loop_has_waited_for_display(void);
 // frames each wait for their update.
 void cog_loop_wait_for_update(void);
 
+// From any thread: whether input may be injected here: on the main thread while the loop runs, and in no update, which
+// may run there too, as it does where there are no workers.
+bool cog_loop_is_ready_for_input(void);
+
 // platform_api->test_step's frame, its steps in the order a test reads them: step 1, the queued work and the plugins'
 // frame; the updates due before cog_hooks.clock's time, not one falling at it, started and waited for, so a step
 // advancing over n slots runs n; the work they queued; the background items within the budget; then, unless the engine
-// has quit, render and present, drawing what the updates left. False once the engine has quit, returned once the writes
-// in flight have completed; it then runs nothing else.
+// has quit, render and present, drawing what the updates left, and the plugins' between_updates. False once the engine
+// has quit, returned once the writes in flight have completed; it then runs nothing else.
 bool cog_loop_step(void);
 
 // For a driver without a display to pace it: when the next frame has something to do, by cog_hooks.clock, and the
@@ -128,10 +135,11 @@ void cog_loop_stop(void);
 // The app's lifecycle (architecture.md, Window events and lifecycle), as each system reports it.
 //
 // cog_loop_suspend, the main thread's, asks the next frame or step to suspend, unless suspended or asked already. That
-// frame waits for a running update, then runs one last update in place of those due, the events recorded delivered at
-// its start with suspend last, waits for it and for the writes in flight, as cog_file_wait_for_writes does, and runs
-// the plugins' suspend. From then on frames run no update and no render, and the events recorded wait for the resume. A
-// system whose app stops once its callback returns runs that frame from the callback.
+// frame waits for a running update, then runs one last update in place of those due, or none while paused, the events
+// recorded delivered at its start with suspend last, waits for it and for the writes in flight, as
+// cog_file_wait_for_writes does, and runs the plugins' suspend. From then on frames run no update and no render, and
+// the events recorded wait for the resume. A system whose app stops once its callback returns runs that frame from the
+// callback.
 void cog_loop_suspend(void);
 
 // The main thread's: once suspended, runs the plugins' resume, records resume ahead of the events waiting, and counts
@@ -142,12 +150,23 @@ void cog_loop_resume(void);
 // From any thread, as the system warns that memory is low: the next frame records the low-memory event, as queued work.
 void cog_loop_low_memory(void);
 
-// The main thread's, or an update's: cog_hooks.clock's time less the time spent suspended, which the scene clocks
-// advance by from update to update.
+// The main thread's, or an update's: cog_hooks.clock's time less the time spent suspended or paused, each update of a
+// step moving it by its length. The scene clocks advance by it from update to update, and ui goes by it.
 double platform_loop_time(void);
 
 // The main thread's: the frames and steps begun so far, each counted as it begins.
 uint64_t platform_loop_frames(void);
+
+// The loop paused, stepped and resumed, from any thread (architecture.md, Main loop, Pausing and stepping). It is the
+// updates' pause alone, which a suspend neither makes nor ends.
+void platform_loop_pause(void);
+void platform_loop_step(uint32_t updates);
+void platform_loop_resume(void);
+bool platform_is_loop_paused(void);
+uint32_t platform_loop_get_steps_left(void);
+
+// From any thread: whether platform_api->on_update gave the loop a callback, without which no update runs.
+bool platform_has_update_callback(void);
 
 // ---- The machine's info (architecture.md, Platform info and device): base/info.c's, over each system's info file
 
@@ -212,8 +231,9 @@ void cog_test_end(void);
 int cog_test_body(cog_test_fn body, void *payload);
 
 // platform_api's test calls: the step, the device loss asked of the registry's gfx, from any thread and under cog_run
-// too, the injected events, and the check of the body, each failing its field's call, as platform_api->test_step,
-// outside the body; and whether the desc asked for no_audio, false under cog_run.
+// too, injected input, on the main thread under cog_run too (see cog_loop_is_ready_for_input), the other injected
+// events, and the check of the body, each failing its field's call, as platform_api->test_step, where it may not run;
+// and whether the desc asked for no_audio, false under cog_run.
 bool platform_test_body_ok(const char *call);
 bool platform_is_test_without_audio(void);
 bool platform_test_step(void);
@@ -237,6 +257,7 @@ void platform_test_touch_down(uint64_t id, cog_vec2 position);
 void platform_test_touch_move(uint64_t id, cog_vec2 position);
 void platform_test_touch_up(uint64_t id);
 void platform_test_gamepad_connect(uint32_t slot, cog_gamepad_family family);
+uint32_t platform_test_gamepad_connect_free_slot(cog_gamepad_family family);
 void platform_test_gamepad_disconnect(uint32_t slot);
 void platform_test_gamepad_button_down(uint32_t slot, cog_gamepad_button button);
 void platform_test_gamepad_button_up(uint32_t slot, cog_gamepad_button button);
@@ -350,14 +371,16 @@ uint32_t cog_input_gamepad_connect(const char *name, cog_gamepad_family family, 
                                    void *device);
 // Whether a slot is free, so that a backend need not describe a pad left out.
 bool cog_input_has_free_gamepad_slot(void);
-// As cog_input_gamepad_connect, into slot: for tests. False, doing nothing, when slot has a pad already.
-bool cog_input_gamepad_connect_slot(uint32_t slot, const char *name, cog_gamepad_family family,
-                                    cog_gamepad_rumble_fn rumble, void *device);
-// Each false, doing nothing, when slot has no pad.
+// Connects into slot a pad no system has, a test's or an agent's, named "" and without motors. False, doing nothing,
+// when slot has a pad already.
+bool cog_input_gamepad_inject(uint32_t slot, cog_gamepad_family family);
+// Whether slot's pad is such a one: a backend knows its own by their slots, so an injection leaves those alone.
+bool cog_input_is_gamepad_injected(uint32_t slot);
+// Each does nothing when slot has no pad, set_family giving false.
 bool cog_input_gamepad_set_family(uint32_t slot, cog_gamepad_family family);
-bool cog_input_gamepad_disconnect(uint32_t slot);
-bool cog_input_gamepad_button(uint32_t slot, cog_gamepad_button button, bool down);
-bool cog_input_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value); // raw: sticks -1..1, triggers 0..1
+void cog_input_gamepad_disconnect(uint32_t slot);
+void cog_input_gamepad_button(uint32_t slot, cog_gamepad_button button, bool down);
+void cog_input_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value); // raw: sticks -1..1, triggers 0..1
 
 // Whether slot, button or axis is in its range; if not, fails call.
 bool cog_gamepad_slot_ok(const char *call, uint32_t slot);

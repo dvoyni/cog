@@ -12,6 +12,7 @@ struct cog_gfx_readback_object {
     uint32_t refs;
     cog_gfx_readback_state state; // PENDING until it lands
     cog_bytes data;               // the rows, tightly packed, once READY; its own
+    cog_size size;                // the pixels', once drawn; {0, 0} for a buffer's and once FAILED
 };
 
 static cog_handles readbacks = {.name = "readback"};
@@ -19,8 +20,7 @@ static cog_handles readbacks = {.name = "readback"};
 // Guards every readback, so a poll or get never reads one its close freed.
 static cog_mutex lock;
 
-// A new pending readback, in a new handle given in handle.
-static cog_gfx_readback_object *start_readback(cog_gfx_readback *handle) {
+cog_gfx_readback_object *cog_gfx_readback_start(cog_gfx_readback *handle) {
     cog_gfx_readback_object *readback = core_api->alloc(sizeof *readback);
     *readback = (cog_gfx_readback_object){.state = COG_GFX_READBACK_PENDING, .refs = 2};
     handle->id = core_api->handle_make(&readbacks, readback);
@@ -50,7 +50,9 @@ cog_gfx_readback gfx_read_texture(cog_gfx_texture handle, const cog_gfx_texture_
     }
     if (state != COG_RESOURCE_READY || !texture->gpu) return (cog_gfx_readback){};
     cog_gfx_readback readback;
-    cog_gfx_hooks.encode_texture_read(texture, &plan, start_readback(&readback), call);
+    cog_gfx_readback_object *object = cog_gfx_readback_start(&readback);
+    cog_gfx_readback_set_size(object, plan.region.size);
+    cog_gfx_hooks.encode_texture_read(texture, &plan, object, call);
     return readback;
 }
 
@@ -73,7 +75,7 @@ cog_gfx_readback gfx_read_buffer(cog_gfx_buffer handle, uint64_t offset, uint64_
     }
     if (state != COG_RESOURCE_READY || !buffer->gpu) return (cog_gfx_readback){};
     cog_gfx_readback readback;
-    cog_gfx_hooks.encode_buffer_read(buffer, offset, size, start_readback(&readback), call);
+    cog_gfx_hooks.encode_buffer_read(buffer, offset, size, cog_gfx_readback_start(&readback), call);
     return readback;
 }
 
@@ -86,11 +88,26 @@ static void drop_and_unlock(cog_gfx_readback_object *readback) {
     core_api->free(readback);
 }
 
+void cog_gfx_readback_set_size(cog_gfx_readback_object *readback, cog_size size) {
+    core_api->mutex_lock(&lock);
+    COG_ASSERT(readback->state == COG_GFX_READBACK_PENDING);
+    readback->size = size;
+    core_api->mutex_unlock(&lock);
+}
+
 void cog_gfx_readback_land(cog_gfx_readback_object *readback, cog_bytes data) {
     core_api->mutex_lock(&lock);
     readback->data = data;
+    if (!data.ptr) readback->size = (cog_size){};
     readback->state = data.ptr ? COG_GFX_READBACK_READY : COG_GFX_READBACK_FAILED;
     drop_and_unlock(readback);
+}
+
+bool cog_gfx_readback_is_closed(cog_gfx_readback_object *readback) {
+    core_api->mutex_lock(&lock);
+    bool closed = readback->refs == 1;
+    core_api->mutex_unlock(&lock);
+    return closed;
 }
 
 // The readback handle holds, under the lock, or NULL with the lock let go, failing call for a stale handle.
@@ -117,6 +134,14 @@ cog_bytes gfx_readback_get_data(cog_gfx_readback handle) {
     cog_bytes data = readback->data;
     core_api->mutex_unlock(&lock);
     return data;
+}
+
+cog_size gfx_readback_get_size(cog_gfx_readback handle) {
+    cog_gfx_readback_object *readback = lock_readback(handle, "gfx_api->readback_get_size");
+    if (!readback) return (cog_size){};
+    cog_size size = readback->size;
+    core_api->mutex_unlock(&lock);
+    return size;
 }
 
 void gfx_readback_close(cog_gfx_readback handle) {

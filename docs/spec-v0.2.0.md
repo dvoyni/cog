@@ -1,9 +1,9 @@
 # cog v0.2.0 spec
 
 What v0.2.0 builds, framed for implementation.
-- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene), [UI](architecture.md#ui), [Tween](architecture.md#tween), [Storefront](architecture.md#storefront), [Network](architecture.md#network), [Headless](architecture.md#headless) and [Plugins](architecture.md#plugins) sections above all.
+- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene), [UI](architecture.md#ui), [Tween](architecture.md#tween), [Storefront](architecture.md#storefront), [Network](architecture.md#network), [MCP](architecture.md#mcp), [Headless](architecture.md#headless) and [Plugins](architecture.md#plugins) sections above all.
 - The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. Until a ticket lands, the [API surface](#the-api-surface) below says what api.md will hold.
-- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween, and so is every decision of the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806), which makes each module a plugin, and so is every decision of the map [cog: implementations, each api's plugins side by side in src/<module>/<impl>/, builtin the first, and plugin headers under include/cog/plugins/](https://github.com/dvoyni/cog/issues/1845), which lays each api's implementations side by side, the builtin the first, and so is every decision of the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), which adds the second, and so is every decision of the map [cog: storefront, what a game tells the store it is sold on and asks of it, Steam's plugin the first](https://github.com/dvoyni/cog/issues/1895), which gives a plugin several apis and a lifetime, moves files, the language, links and text input out of platform's api, and adds storefront, and so is every decision of the map [cog: rich text, pictures and other fonts inside a text, wrapped and measured with it](https://github.com/dvoyni/cog/issues/1897), which adds icons and font runs to a text, and so is every decision of the map [cog: network, HTTPS requests and a WebSocket from a game, native and on the web](https://github.com/dvoyni/cog/issues/1902), which adds network. The first is built and merged; this spec now frames the others, and keeps the first's parts as the record of what was built.
+- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween, and so is every decision of the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806), which makes each module a plugin, and so is every decision of the map [cog: implementations, each api's plugins side by side in src/<module>/<impl>/, builtin the first, and plugin headers under include/cog/plugins/](https://github.com/dvoyni/cog/issues/1845), which lays each api's implementations side by side, the builtin the first, and so is every decision of the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), which adds the second, and so is every decision of the map [cog: storefront, what a game tells the store it is sold on and asks of it, Steam's plugin the first](https://github.com/dvoyni/cog/issues/1895), which gives a plugin several apis and a lifetime, moves files, the language, links and text input out of platform's api, and adds storefront, and so is every decision of the map [cog: rich text, pictures and other fonts inside a text, wrapped and measured with it](https://github.com/dvoyni/cog/issues/1897), which adds icons and font runs to a text, and so is every decision of the map [cog: network, HTTPS requests and a WebSocket from a game, native and on the web](https://github.com/dvoyni/cog/issues/1902), which adds network, and so is every decision of the map [cog: MCP in C, an agent looking at a running game and driving it](https://github.com/dvoyni/cog/issues/1904), which adds MCP. The first is built and merged; this spec now frames the others, and keeps the first's parts as the record of what was built.
 - This spec restates none of it. It adds:
   - the user stories;
   - the API surface api.md is built to;
@@ -55,6 +55,11 @@ A game that talks to a server has nothing in cog to do it with.
 - In a browser a page has no sockets, so there it could be done only in JavaScript of the game's own.
 - Quitting ends the process under a request in flight, and nothing lets the game ask for a moment more.
 
+An agent, a person's AI assistant or a script, that works on a game cannot see it run.
+- It builds the game and reads its log, and a person has to look at the window, press the keys and tell it what happened.
+- What a game shows moves on while an agent thinks, and nothing stops a game's time or moves it by an update.
+- A trailer or a check that plays a real game is a program written against that game. The Go engine had MCP; cog lost it in the port to C.
+
 ## Solution
 
 cog v0.2.0: scene as a simple ECS.
@@ -81,6 +86,7 @@ cog v0.2.0: scene as a simple ECS.
 - **Rich text.** A text whose style asks for `markup` shows icons among its letters, `\i{food}`, and runs of letters in another font, `\l{ja}…\l{}`, each named by one call. It is laid out, wrapped, measured and drawn as one text, in scene and in ui, and in one draw.
 
 - **Network.** A game sends HTTPS requests and holds WebSockets open through `cog.network`, by handles it polls as it polls a file, on every system over that system's own client: WinHTTP, `NSURLSession`, Android's Java classes, libcurl loaded at run time, `fetch` and the browser's `WebSocket`. No TLS library is in cog, and a game that uses none of it pays nothing at run time. A request may ask quitting and suspending to wait for it. On headless it is always offline.
+- **MCP.** A game registers one plugin more, in the builds it wants it in, and an agent on the same machine attaches to it while it runs: it pauses the game and steps it by updates, sends it input, sees its frame, finds its ui's elements and hears of its voices, and calls the tools the game adds in a table and a function each. A game that does not register it carries none of it.
 
 ## User Stories
 
@@ -426,6 +432,34 @@ Network:
 266. As cog's owner, I want one set of tests against one server on localhost for every system, so that the clients cannot drift apart and CI depends on no server outside but one.
 267. As cog's owner, I want no TLS library in cog, so that a flaw in one is never a cog release.
 
+MCP:
+
+268. As an agent, I want to send keys, text, the mouse, touch and gamepads as a list of steps with waits counted in updates, so that I play the game as a player does and the same list plays the same.
+269. As an agent, I want to pause the game, step it by a number of updates and resume it, so that nothing moves while I think.
+270. As an agent, I want the finished frame as a picture, in the answer or in a file, so that I see what a player sees.
+271. As an agent, I want that picture while my own window covers the game's, so that nobody has to arrange windows for me.
+272. As an agent, I want ui's elements by name or by text, each with its rectangle and whether a click reaches it, so that I click a button without guessing from a picture.
+273. As an agent, I want to wait for an element to appear, so that I do not ask again and again while a screen loads.
+274. As an agent, I want what plays and what ended lately, so that I can tell whether a sound was played though I hear none.
+275. As an agent, I want the update's number in every answer, so that I know which answers describe one moment.
+276. As an agent, I want a wrong argument refused in words that say what is right, so that my next call is good.
+277. As an agent, I want a game restarted on its port to answer my next call, so that I rebuild it and go on.
+278. As a game developer, I want to add MCP in two lines under a flag of my own, so that it is in my builds and never in my players'.
+279. As a game developer, I want to offer a tool by a table of parameters and one function, so that an agent asks my game in its own words.
+280. As a game developer, I want a tool to run while no update does, so that it reads and changes the game with no lock.
+281. As a game developer, I want a tool to take several frames, so that it can wait for what the game is doing.
+282. As a game developer, I want to write my tools in my own language and hand over finished JSON, so that I need nothing of C's.
+283. As a game developer, I want to name an element for an agent, at the cost of a pointer, so that my scripts work in every language the game speaks.
+284. As a game developer, I want to pause and step the loop from my own code, so that I can study a moment without an agent, and close the game's window meanwhile.
+285. As a game developer, I want my game's own screenshot in one call from anywhere on the main thread, so that I need no render callback for it.
+286. As a game developer, I want two games, or two copies of one, on ports of their own, and a taken port to stop nothing, so that I run them side by side.
+287. As a game developer, I want an agent to reach my game on an Android device or in the Simulator, so that it checks what a phone shows.
+288. As a game developer, I want a guide to connecting my agent, so that I read no protocol.
+289. As a player, I want nothing on my machine to listen for anyone, so that a game is only a game.
+290. As a game developer, I want web pages refused, so that no site I visit plays my game while I work on it.
+291. As cog's owner, I want MCP to name no other module, and each to offer its own tools, so that a module left out takes its tools with it.
+292. As cog's owner, I want MCP tested by a client written into its test program, so that the suite needs no agent and no server outside.
+
 ## Implementation Decisions
 
 architecture.md holds every decision. The list below frames the build and says where to read.
@@ -540,6 +574,18 @@ architecture.md holds every decision. The list below frames the build and says w
   The research behind it is [each system's own client, and what a TLS library adds](https://github.com/dvoyni/cog/issues/1919), in `docs/research/network.md` on `research/network`, with what was measured and tried beside it.
 - **network is a module,** `src/network/`, registered after gfx and before audio, with a `builtin/`, its `base/`, and a `headless/`. No builtin calls it. Its waits are in its plugin's lifetime, so the main loop gains only the hiding of the window on desktop.
 - **What only a build can find out** is left to its ticket, and the docs say it once it is known: whether Apple sends the `Authorization` it is given and holds a program with no bundle to App Transport Security, whether Android sends a POST again by itself, whether WinHTTP's receive timeout holds after a WebSocket's upgrade, and what network adds to a game's size.
+
+- **MCP** is [MCP](architecture.md#mcp), with [Main loop](architecture.md#main-loop), [Input](architecture.md#input) and [Plugins](architecture.md#plugins), from the map [cog: MCP in C, an agent looking at a running game and driving it](https://github.com/dvoyni/cog/issues/1904), whose words are [CONTEXT.md](../CONTEXT.md)'s:
+  - [which tools, and when](https://github.com/dvoyni/cog/issues/1925): input, time, a picture, ui's elements and voices, with a game's own, in v0.2.0 after network;
+  - [the plugin and its server](https://github.com/dvoyni/cog/issues/1926): registered by the game alone, HTTP on 127.0.0.1 from the main thread, both eras of the protocol, no token, nothing in a game without it;
+  - [a tool](https://github.com/dvoyni/cog/issues/1927): a desc with a table of parameters and one function, run between updates, called again next frame until it answers, in JSON;
+  - [input and time](https://github.com/dvoyni/cog/issues/1928): the loop itself pauses, steps and resumes, sound held; input through the calls tests have;
+  - [what an agent sees](https://github.com/dvoyni/cog/issues/1929): `gfx_capture`, `ui_elements` and `audio_voices`;
+  - [tests, the example and the guide](https://github.com/dvoyni/cog/issues/1930).
+
+  The research behind it is [the smallest server the protocol allows, and what Go's tools gave](https://github.com/dvoyni/cog/issues/1924), in `docs/research/mcp.md` on `research/mcp`.
+- **mcp is a module,** `src/mcp/`, with a `builtin/` alone, which requires core alone. Each module's tools are its own, in `src/<module>/mcp.c`, over its public api, linked only where the game registers them.
+- **What only a build can find out** is left to its ticket, and the docs say it once it is known: whether VS Code or Cursor sends an `Origin`.
 
 ### The API surface
 
@@ -931,6 +977,136 @@ typedef struct cog_network_api {
 #define COG_NETWORK_API_VERSION COG_VERSION_NUM(1, 0, 0)
 ```
 
+MCP adds one api, in `cog/plugins/mcp.h`, a field to a plugin's lifetime, and calls to platform's, gfx's, audio's and ui's apis. The structs below are the proposed surface, whole, so that each ticket builds to settled names; a ticket that must differ changes this section with its header and api.md. A comment is there where the name does not say it all.
+
+**The registry,** `cog/plugin.h`:
+
+```c
+    // cog_plugin_lifetime, after frame: once each frame in which no update is running, after the render.
+    // updates: how many the game has run.
+    void (*between_updates)(void *payload, uint64_t updates);
+
+// cog_plugin_phase gains COG_PLUGIN_BETWEEN_UPDATES; the call gains updates, which that phase alone reads.
+COG_API void cog_plugin_run_phase(cog_plugin_phase phase, uint64_t updates);
+
+// Registers the tools of each of cog's modules the game registered. After the composition and MCP.
+COG_API void cog_plugin_register_builtin_mcp_tools(void);
+```
+
+**`cog.mcp`,** `mcp.h`. All of it is for the main thread:
+
+```c
+// A call an agent made of a tool, or one item of a list among its arguments, which is read the same way.
+typedef struct cog_mcp_call { uint32_t id, arguments; } cog_mcp_call;
+
+typedef enum cog_mcp_type { COG_MCP_NUMBER, COG_MCP_STRING, COG_MCP_BOOL, COG_MCP_CHOICE, COG_MCP_LIST } cog_mcp_type;
+
+typedef struct cog_mcp_parameter {   // a table of them, and what it points at, outlives the tool
+    const char                     *name;
+    cog_mcp_type                    type;
+    const char                     *description;
+    bool                            is_required;
+    const char *const              *choices;           // COG_MCP_CHOICE's names
+    uint32_t                        choice_count;
+    const struct cog_mcp_parameter *parameters;        // COG_MCP_LIST's, those of each of its objects; 8 such lists deep at most
+    uint32_t                        parameter_count;
+} cog_mcp_parameter;
+
+typedef struct cog_mcp_tool_desc {   // copied at the call, its name and description too, but not its parameters
+    const char              *name;            // its plugin's first, such as "ui_elements"
+    const char              *description;     // what an agent reads to choose it
+    const cog_mcp_parameter *parameters;
+    uint32_t                 parameter_count;
+    bool (*call)(void *payload, void *state, cog_mcp_call call);   // true: answered; false: again next frame
+    void (*cancel)(void *payload, void *state);                    // once, where the call is given up; may be NULL
+    void                    *payload;
+    size_t                   state_size;      // bytes kept for each call, zeroed as it begins; 0 = none, state NULL
+    bool                     is_read_only;    // changes nothing, so an agent may repeat it
+} cog_mcp_tool_desc;
+
+typedef struct cog_mcp_api {
+    void (*tool_register)(const cog_mcp_tool_desc *desc);   // before cog_run; the same name again replaces it
+
+    // Arguments, by name; the default where the agent gave none.
+    bool (*call_has_argument)(cog_mcp_call call, const char *name);
+    double (*call_get_number)(cog_mcp_call call, const char *name, double default_value);
+    const char *(*call_get_string)(cog_mcp_call call, const char *name, const char *default_value);   // valid until the call ends
+    bool (*call_get_bool)(cog_mcp_call call, const char *name, bool default_value);
+    uint32_t (*call_get_choice)(cog_mcp_call call, const char *name, uint32_t default_index);   // its place in choices
+    uint32_t (*call_get_count)(cog_mcp_call call, const char *name);                            // a list's items
+    cog_mcp_call (*call_get_item)(cog_mcp_call call, const char *name, uint32_t index);
+
+    // The answer, an object already open. name is NULL inside a list.
+    void (*call_write_number)(cog_mcp_call call, const char *name, double value);
+    void (*call_write_string)(cog_mcp_call call, const char *name, const char *value);
+    void (*call_write_bool)(cog_mcp_call call, const char *name, bool value);
+    void (*call_begin_object)(cog_mcp_call call, const char *name);
+    void (*call_end_object)(cog_mcp_call call);
+    void (*call_begin_list)(cog_mcp_call call, const char *name);
+    void (*call_end_list)(cog_mcp_call call);
+    void (*call_write_json)(cog_mcp_call call, const char *name, const char *json);   // name NULL in an object: an object whose fields join its own
+    void (*call_write_picture)(cog_mcp_call call, cog_bytes png);                     // copied; beside the object
+    bool (*call_fail)(cog_mcp_call call, const char *text);                           // the tool's error; returns true, to return at once
+
+    uint64_t (*call_get_update)(cog_mcp_call call);   // how many updates have run
+    void (*call_keep_update)(cog_mcp_call call);      // the answer's "update" is the number now, not at its end
+} cog_mcp_api;
+
+#define COG_MCP_API         "cog.mcp"
+#define COG_MCP_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+// port: 0 = 7654. name: which game answers. instructions: what the game is, for an agent; may be NULL. Both are copied.
+COG_API void cog_mcp_builtin_register(uint16_t port, const char *name, const char *instructions);
+```
+
+**`cog.platform`** gains these, its `test_*` calls that inject input work under `cog_run` on the main thread, and `platform.h` declares `cog_platform_mcp_register(void)`:
+
+```c
+    COG_THREADSAFE void (*loop_pause)(void);
+    COG_THREADSAFE void (*loop_step)(uint32_t updates);      // one a frame drawn, then paused; pauses a loop that runs
+    COG_THREADSAFE void (*loop_resume)(void);
+    COG_THREADSAFE bool (*is_loop_paused)(void);             // true while a step runs too
+    COG_THREADSAFE uint32_t (*loop_get_steps_left)(void);    // updates of a step still to run
+    COG_THREADSAFE bool (*has_update_callback)(void);        // with none no update runs, so none is waited for
+    uint32_t (*test_gamepad_connect_free_slot)(cog_gamepad_family family);   // injected into the first slot without a pad: it, or COG_GAMEPAD_COUNT
+```
+
+**`cog.gfx`** gains these, and `gfx.h` declares `cog_gfx_mcp_register(void)`:
+
+```c
+    cog_gfx_readback (*read_frame)(void);   // the window's next finished frame, from anywhere on the main thread
+    cog_gfx_texture (*acquire_unseen)(void);   // cog_run's: a minimised window's target, offscreen, 0 unless a frame was asked for
+    COG_THREADSAFE cog_size (*readback_get_size)(cog_gfx_readback readback);   // {0, 0} until drawn
+```
+
+**`cog.audio`** 2.1.0 gains these at its end, and `audio.h` declares `cog_audio_mcp_register(void)`:
+
+```c
+typedef struct cog_voice_info {
+    cog_sound sound;
+    cog_bus   bus;
+    float     place;    // seconds into the sound
+    float     volume;   // the voice's own
+    bool      is_playing, is_looping, is_paused;
+} cog_voice_info;
+
+    COG_THREADSAFE uint32_t (*get_voices)(cog_voice *out_voices, uint32_t capacity);   // fills up to capacity; returns how many there are
+    COG_THREADSAFE bool (*voice_get_info)(cog_voice voice, cog_voice_info *out_info);  // false for a voice that is gone
+    COG_THREADSAFE bool (*has_output)(void);                                           // whether there is a device to play on
+```
+
+**`cog.ui`** gains these, and `ui.h` declares `cog_ui_mcp_register(void)`:
+
+```c
+typedef struct cog_ui_name { const char *name; } cog_ui_name;   // the game's own text, which outlives the element
+
+    cog_component (*name_component)(void);
+    const cog_ui *(*get_uis)(uint32_t *count);   // in the order made; valid until the next create or destroy
+    cog_scene (*get_scene)(cog_ui ui);
+```
+
+**`platform_input`'s steps,** each an object whose `kind` is one of: `key_down`, `key_up`, `key_tap`, `mouse_down`, `mouse_up`, `mouse_move`, `click`, `wheel`, `text`, `composition`, `touch_down`, `touch_move`, `touch_up`, `gamepad_button_down`, `gamepad_button_up`, `gamepad_axis`, `gamepad_disconnect` and `wait`. A key is named as its constant without `COG_KEY_`, in `key`; a mouse button in `button`, the left one where left out; a position is `x` and `y`, and a wait's updates `updates`. A wheel's turn is `notches_up` and, 0 where left out, `notches_right`; a text and a composition are `text`, a composition's selection `selection_start` and `selection_end`, in bytes, its end where left out; a finger is `finger`, 0 to 9, 0 where left out; a gamepad's button is `gamepad_button`, named as its constant without `COG_GAMEPAD_` in small letters, and its axis `axis`, named likewise, with `value`. A step without a field its kind needs, or with one it does not take, is wrong.
+
 ### Build order
 
 The order is [Testing and migration](https://github.com/dvoyni/cog/issues/1691)'s three stages. The tickets' blocking edges follow it.
@@ -1022,6 +1198,15 @@ Network's order, on `main`, after storefront's, on whose lifetimes and register 
 5. **WebSockets in the api and on headless,** any time after requests are; then **on Linux,** with cog's framing in `base/`; then their limits and what a quit does to them.
 6. **WebSockets on Windows, on Apple's systems, on Android and on the web,** each once the limits and that system's requests are there, in any order.
 7. **Shown:** the `network` example and the checklist's item, and what network adds to a game's size measured on each system.
+
+MCP's order, on `main`, after network's. The docs come first; then, each step once those it names are there:
+
+1. **With the docs alone,** in any order: the lifetime's `between_updates`; the loop paused, stepped and resumed; the plugin and its server; and `gfx_api->read_frame`.
+2. **An agent connects,** in both eras, once the server is there; then **tools** registered and called, which need `between_updates` too; then a tool that waits, and a call given up.
+3. **Audio's sound held** while the loop is paused, once it can be.
+4. **The tools,** once a tool can wait: time's, which bring `cog_plugin_register_builtin_mcp_tools` and need the paused loop; then keys and the mouse; then text, the wheel, touch and gamepads. Beside them `gfx_capture`, once `read_frame` is there, `ui_elements` and `audio_voices`.
+5. **A covered or a minimised window's frame,** once `read_frame` is there.
+6. **Shown:** `wickwalk` with `-Dmcp`, its first level played through MCP, once keys and the mouse, `gfx_capture` and `ui_elements` are there; then, last of all, the guide, real agents playing, and what MCP adds to a game's size measured.
 
 ### The proof
 
@@ -1118,6 +1303,12 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   3. **`check-plugins`,** for a program that leaves network out, and a headless one that holds none of its builtin outside `base/`.
   4. **The `network` example's smoke runs,** which press no button, and its item in the checklist, by hand.
   - `https://api.github.com` is the one server outside, for a good certificate.
+- **MCP's seams,** highest first, the client alone new:
+  1. **`tests/mcp/`,** one program that calls the game over localhost with a client of its own and steps it by `cog_test_run`, on headless but for a picture: the protocol as agents really send it, a table of requests, and the tools along one played scenario.
+  2. **Each module's own program,** for what it gains whoever calls it: the registry's for `between_updates`, platform's for the paused loop and injected input, gfx's for `read_frame`, audio's for the held sound and its voices, ui's for names and the list of uis.
+  3. **wickwalk's program,** whose first level is played through MCP alone, on headless.
+  4. **`check-plugins`,** whose programs register no MCP and hold none of it, nor of any module's tools.
+  - Real agents are tried by hand, by whoever builds it, and none runs in the suite. No test waits for a time to pass.
 - **Before the release:** the full suite runs natively on the owner's machines, and `docs/checklist.md` runs per platform, as on v0.1.0.
 - **Prior art:**
   - the Go engine's ecs tests at `6986f91c`;
@@ -1133,7 +1324,7 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
 - **Thread safety for world calls** beyond submitting buffers and draining, and any guard against misuse.
 - **Changing v0.1.0,** which shipped the node API as it is.
 - Everything the [Roadmap](architecture.md#roadmap) places in v0.3.0 or later:
-  - localization, MCP and profiling;
+  - localization and profiling;
   - the model helper, glTF, skeletal animation, the deferred pipeline and particles;
   - shadows and the rest.
 
@@ -1195,6 +1386,16 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - transfers that go on while iOS has the app suspended;
   - scripted answers on headless.
 
+- **For MCP,** as the map [cog: MCP in C, an agent looking at a running game and driving it](https://github.com/dvoyni/cog/issues/1904) rules out:
+  - an agent editing a game's files or assets;
+  - a game in a browser, where a page cannot listen;
+  - tools that read and write a world, which need components serialized, [a ticket of its own](https://github.com/dvoyni/cog/issues/1995);
+  - profiling's numbers as tools, which come with v0.3.0's profiling;
+  - sprites and texts drawn in the world, which a game's own tools tell of in its words;
+  - stdio, a bridge, sessions, streams, a token, and a search for a free port;
+  - a JPEG or a scaled picture, and a list of ended voices kept by audio;
+  - a real iPhone, which is not checked.
+
 ## Further Notes
 
 - **Prior art:**
@@ -1204,5 +1405,6 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - the Go engine's UI at `6986f91c`, `libs/ui/` and `plugins/ui/`, whose rules and tests UI ports;
   - the Go engine's mux at `6986f91c`, `plugins/mux/`, whose words, blending, easings and sequences tween takes;
   - the Go engine's kernel at `6986f91c`, `kernel/plugin.go` and its ADRs 0006–0008, whose composition and chained bindings plugins take, without sockets;
-  - the Go engine's storefront at `6986f91c`, `plugins/storefront/` and `plugins/steamworkshop/`, whose rules and Steam's quirks storefront takes, and its `libs/plugin/`, whose folders' layout carried files take.
-- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way, and so do **the plugins map**, **the implementations map**, **the headless map**, **the storefront map**, **the rich text map** and **the network map**.
+  - the Go engine's storefront at `6986f91c`, `plugins/storefront/` and `plugins/steamworkshop/`, whose rules and Steam's quirks storefront takes, and its `libs/plugin/`, whose folders' layout carried files take;
+  - the Go engine's MCP at `6986f91c`, `plugins/mcp/`, whose tools and hard-won rules MCP takes, without its reflection.
+- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way, and so do **the plugins map**, **the implementations map**, **the headless map**, **the storefront map**, **the rich text map**, **the network map** and **the MCP map**.

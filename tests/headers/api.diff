@@ -335,6 +335,21 @@
 +}
 +#endif
 +#endif // COG_PUBLIC_NETWORK_H
+=== cog/plugins/mcp.h
+@@
++// cog/plugins/mcp.h: MCP's api: the tools a running game offers an agent, a person's AI assistant or a script, that
++// attaches to it. Transcribed from docs/api.md, mcp; a change here changes api.md in the same commit.
++#ifndef COG_PUBLIC_MCP_H
++#define COG_PUBLIC_MCP_H
++#include "core.h"
++#ifdef __cplusplus
++extern "C" {
++#endif
+@@
++#ifdef __cplusplus
++}
++#endif
++#endif // COG_PUBLIC_MCP_H
 === cog/test.h
 @@
 +// cog/test.h: drives the engine one frame at a time, in place of cog_run's loop. Transcribed from docs/api.md, Tests;

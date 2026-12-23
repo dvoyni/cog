@@ -1,10 +1,11 @@
 // The web's voices and buses on WebAudio, as the AudioContext plays them in its own time: a voice ending by itself, a
 // loop stopped, a voice paused, a bus paused and destroyed, a sound destroyed, a failed sound played, and streamed
-// voices, through their worklets, ending by themselves, stopped, paused and pitched (api.md, audio; architecture.md,
-// Audio). Each engine test runs in a child, a page of its own, offscreen; the levels and fades are checked in the mix
-// rendered offline, by the tests shared with native. The context's time runs on whatever the test's steps do, so each
-// check waits for it with no time limit, and a voice's end is checked against the least time it can take, one render
-// quantum early at most, since that is how far the context's time moves at once.
+// voices, through their worklets, ending by themselves, stopped, paused and pitched; and the context held while the loop
+// is paused, with no click in what it plays (api.md, audio; architecture.md, Audio). Each engine test runs in a child,
+// a page of its own, offscreen; the levels and fades are checked in the mix rendered offline, by the tests shared with
+// native. The context's time runs on whatever the test's steps do, so each check waits for it with no time limit, and
+// a voice's end is checked against the least time it can take, one render quantum early at most, since that is how far
+// the context's time moves at once.
 
 #include "audio/builtin/audio.h"
 #include "cog.h"
@@ -13,6 +14,7 @@
 #include "test.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -302,6 +304,153 @@ TEST(a_streamed_voice_set_to_pitch_2_plays_the_rest_of_its_sound_in_half_the_tim
     struct test_child child;
     SPAWN(webaudio_pitches_a_stream, &child);
     check_child(&child);
+}
+
+// Where a voice is follows the context's time, live, from its start round its loop, and stands while it is paused. A
+// streamed one's is told by its worklet, behind it.
+
+static float get_place(cog_voice voice) {
+    cog_voice_info info = {.place = -1}; // no voice's
+    audio_api->voice_get_info(voice, &info);
+    return info.place;
+}
+
+static void check_place(void) {
+    CHECK(audio_api->has_output());
+    cog_sound sound = create_waveform_sound(1);
+    open_audio(sound);
+    double before = cog_audio_web_time();
+    cog_voice voice = audio_api->sound_play(sound, &(cog_voice_desc){.loop = true});
+    CHECK_EQ_FLOAT(0, get_place(voice), 0);
+    float place;
+    while ((place = get_place(voice)) < 0.25f) platform_api->test_step();
+    CHECK(place <= cog_audio_web_time() - before + 1e-3);
+    audio_api->voice_set_paused(voice, true);
+    platform_api->test_step();
+    double paused = cog_audio_web_time();
+    step_until(paused + 0.2);
+    place = get_place(voice);
+    step_until(paused + 0.4);
+    CHECK_EQ_FLOAT(place, get_place(voice), 0);
+    CHECK(place <= paused - before + 1e-3);
+    audio_api->voice_set_paused(voice, false);
+    while (get_place(voice) >= place) platform_api->test_step();
+    CHECK(audio_api->has_output());
+}
+
+TEST_CHILD(webaudio_tells_a_place) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_checking(check_place);
+}
+
+TEST_CHILD(webaudio_tells_a_streams_place) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_streaming(check_place);
+}
+
+TEST(a_playing_voices_place_moves_with_the_context_and_stands_while_paused) {
+    struct test_child child;
+    SPAWN(webaudio_tells_a_place, &child);
+    check_child(&child);
+    SPAWN(webaudio_tells_a_streams_place, &child);
+    check_child(&child);
+}
+
+// ---- The paused loop holds the context: its output fades to silence, the context stops, and it goes on from there as
+// the loop does, with no jump at either end larger than the sound's own and a frame of a fade together. A worklet
+// between cog.js's output and the page's hears every frame played.
+
+static const char hear_the_output[] =
+    "const processor = `registerProcessor('hear-jumps', class extends AudioWorkletProcessor {"
+    "  constructor() { super(); this.largest = 0; this.port.onmessage = () => this.port.postMessage(this.largest); }"
+    "  process([input]) {"
+    "    for (const sample of input[0] ?? []) {"
+    "      if (this.last !== undefined) this.largest = Math.max(this.largest, Math.abs(sample - this.last));"
+    "      this.last = sample;"
+    "    }"
+    "    return true;"
+    "  }"
+    "});`;"
+    "const Made = AudioContext;"
+    "window.AudioContext = class extends Made {"
+    "  constructor(options) {"
+    "    super(options);"
+    "    this.tap = this.createGain();"
+    "    this.tap.connect(super.destination);"
+    "    this.audioWorklet.addModule(URL.createObjectURL(new Blob([processor], {type: 'text/javascript'})))"
+    "      .then(() => {"
+    "        window.cogEar = new AudioWorkletNode(this, 'hear-jumps', {numberOfOutputs: 0});"
+    "        cogEar.port.onmessage = ({data}) => { window.cogLargestJump = data; };"
+    "        this.tap.connect(cogEar);"
+    "      });"
+    "  }"
+    "  get destination() { return this.tap; }"
+    "  async suspend() { await super.suspend(); window.cogStopped = true; }"
+    "};";
+
+static void step_until_true(const char *script) {
+    while (!test_web_run_script(script)) platform_api->test_step();
+}
+
+static void update_nothing(void *) {}
+
+static void check_holding_the_loop(void) {
+    test_web_run_script(hear_the_output);
+    platform_api->on_update(update_nothing, nullptr);
+    // 100 Hz, looping with no jump of its own.
+    constexpr double turn = 2 * 3.14159265358979323846 * 100 / rate;
+    for (uint32_t i = 0; i < rate; i++) samples[i] = (float)sin(turn * i);
+    cog_voice voice = audio_api->sound_play(created_from(wav_of(samples, rate, 1), streamed),
+                                            &(cog_voice_desc){.loop = true});
+    platform_api->test_step();
+    step_until_true("return !!window.cogEar;");
+    for (uint32_t i = 0; i < 8; i++) {
+        step_until(cog_audio_web_time() + 0.02 + 0.003 * i);
+        // Held at once, after one update more, or after several.
+        test_web_run_script("window.cogStopped = false;");
+        platform_api->loop_step(i % 4);
+        step_until_true("return cogStopped;");
+        // Its time, which the page may read a little late, stands still.
+        double held_at;
+        do {
+            held_at = cog_audio_web_time();
+            for (uint32_t step = 0; step < 3; step++) CHECK(platform_api->test_step());
+        } while (cog_audio_web_time() != held_at);
+        CHECK(audio_api->voice_is_playing(voice));
+        if (i % 2) platform_api->loop_step(1);
+        else platform_api->loop_resume();
+        step_until(held_at + 0.005);
+        platform_api->loop_resume();
+    }
+    step_until(cog_audio_web_time() + 0.05);
+    test_web_run_script("cogEar.port.postMessage(0);");
+    step_until_true("return window.cogLargestJump !== undefined;");
+    // A mono voice's gain at the centre is sin(π/4), and the hold's fade is 240 frames.
+    const double most = sin(3.14159265358979323846 / 4) * (sin(turn) + 1.0 / 240);
+    double largest = test_web_run_script("return Math.ceil(cogLargestJump * 1e6);") / 1e6;
+    CHECK(largest > 0 && largest <= most);
+}
+
+TEST_CHILD(webaudio_holds_with_the_loop) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_checking(check_holding_the_loop);
+}
+
+TEST_CHILD(webaudio_holds_a_stream_with_the_loop) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_streaming(check_holding_the_loop);
+}
+
+TEST(the_paused_loop_stops_the_context_and_its_end_goes_on_with_no_click_at_either_end) {
+    struct test_child child;
+    SPAWN(webaudio_holds_with_the_loop, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    SPAWN(webaudio_holds_a_stream_with_the_loop, &child);
+    CHECK_EQ_INT(0, child.exit_code);
 }
 
 #endif

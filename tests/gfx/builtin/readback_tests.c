@@ -2,8 +2,9 @@
 // data kept until closed, reads refused outside the render callback, inside a pass and for stale textures, handle 0,
 // and the probe helper's failures; regions of a mip, an array layer, a cube face, a 3D slice and the screen, every
 // uncompressed colour format and a DEPTH32F depth, a read between two passes, buffer ranges, polled from a job too,
-// the textures, regions and ranges refused, and a pending read abandoned (api.md, Readback; architecture.md, Graphics,
-// Readback, and Testing). Engine tests run in a child each.
+// the textures, regions and ranges refused, and a pending read abandoned; and whole frames, offscreen and the window's,
+// asked for outside the render callback and inside it, while minimised, and refused on a worker (api.md, Readback; architecture.md,
+// Graphics, Readback, and Testing). Engine tests run in a child each.
 
 #include "gfx/builtin/gfx.h"
 #include "gfx/builtin/gpu.h"
@@ -125,6 +126,7 @@ TEST(the_windows_target_cleared_to_red_reads_back_exactly_in_the_screen_formats_
 static cog_gfx_readback started;
 static cog_gfx_readback_state state_at_start;
 static cog_bytes data_at_start = {.size = 1};
+static cog_size size_at_start;
 
 static void render_reading_once(void *, cog_gfx_texture target) {
     if (started.id) return;
@@ -133,6 +135,7 @@ static void render_reading_once(void *, cog_gfx_texture target) {
     started = gfx_api->read_texture(target, &(cog_gfx_texture_region){});
     state_at_start = gfx_api->readback_poll(started);
     data_at_start = gfx_api->readback_get_data(started);
+    size_at_start = gfx_api->readback_get_size(started);
 }
 
 static const uint8_t green[4] = {0, 255, 0, 255};
@@ -143,10 +146,13 @@ static void check_polled(void) {
     CHECK_EQ_INT(COG_GFX_READBACK_PENDING, state_at_start);
     CHECK_EQ_PTR(nullptr, data_at_start.ptr);
     CHECK_EQ_UINT(0, data_at_start.size);
+    CHECK_EQ_INT(4, size_at_start.w); // drawn, so known already
     // Offscreen, the step that started it waited for the GPU.
     CHECK_EQ_INT(COG_GFX_READBACK_READY, gfx_api->readback_poll(started));
     cog_bytes data = gfx_api->readback_get_data(started);
     CHECK_EQ_UINT(4 * 3 * 4, data.size);
+    CHECK_EQ_INT(4, gfx_api->readback_get_size(started).w);
+    CHECK_EQ_INT(3, gfx_api->readback_get_size(started).h);
     // Kept, unchanged, over later frames until closed.
     for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     cog_bytes later = gfx_api->readback_get_data(started);
@@ -446,6 +452,7 @@ static void check_regions(void) {
     CHECK(read_gave(part_slice, part, 3 * 4 * 4));
     const uint8_t red[] = {0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255};
     CHECK(read_gave(screen, red, sizeof red));
+    CHECK_EQ_INT(2, gfx_api->readback_get_size(reads[screen].readback).w);
     close_reads();
 }
 
@@ -577,6 +584,7 @@ static void check_buffer(void) {
     CHECK(platform_api->test_step());
     CHECK(read_gave(range, contents + 8, 20));
     CHECK(read_gave(whole, contents, sizeof contents));
+    CHECK_EQ_INT(0, gfx_api->readback_get_size(reads[whole].readback).w); // no pixels
     job_read in_job = {.readback = reads[range].readback};
     cog_job job = core_api->job_run(read_in_job, &in_job, 1, COG_JOB_HIGH);
     // Where there are workers, one runs it, the main thread waiting on its being done.
@@ -767,4 +775,129 @@ TEST(a_pending_read_closed_frees_its_staging_buffer_once_its_copy_completes_and_
     const char *logs = after_version(&child);
     CHECK(past_stale(&logs, "ERROR: gfx_api->readback_poll: readback 0x"));
     CHECK_EQ_STR("", logs);
+}
+
+// Whole frames: one asked for in the body and one inside the render callback, before anything is drawn, each reading
+// what read_texture gives of the target once the callback has drawn all it draws but the pass it leaves begun.
+
+static struct {
+    bool wanted;                      // the next render starts both
+    cog_gfx_readback frame_readback;  // read_frame's, asked for as the render starts
+    cog_gfx_readback target_readback; // read_texture's of the target, as the render ends
+} started_reads;
+
+static void render_framed(void *, cog_gfx_texture target) {
+    if (started_reads.wanted) started_reads.frame_readback = gfx_api->read_frame();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 1, 1}}});
+    gfx_api->pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 0, 1}}});
+    gfx_api->pass_end();
+    if (started_reads.wanted) started_reads.target_readback = gfx_api->read_texture(target, nullptr);
+    started_reads.wanted = false;
+    // Left begun, for the frame's end to end.
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .keep = true}});
+}
+
+// Returns from the checks, the test failed unless the window is occluded, where readback does not land READY.
+#define STEP_UNTIL_LANDED(readback)                                                                                    \
+    do {                                                                                                               \
+        if (!probe_step_until_landed(&(readback), __FILE__, __LINE__)) return;                                         \
+    } while (0)
+
+static void check_frames(void) {
+    cog_gfx_readback frame_readback = gfx_api->read_frame();
+    CHECK(frame_readback.id != 0);
+    CHECK_EQ_INT(COG_GFX_READBACK_PENDING, gfx_api->readback_poll(frame_readback));
+    CHECK_EQ_INT(0, gfx_api->readback_get_size(frame_readback).w);
+    started_reads.wanted = true;
+    STEP_UNTIL_LANDED(frame_readback);
+    STEP_UNTIL_LANDED(started_reads.frame_readback);
+    STEP_UNTIL_LANDED(started_reads.target_readback);
+    CHECK_EQ_UINT(0, cog_gfx_staging_buffer_count());
+    cog_size size = gfx_api->readback_get_size(started_reads.target_readback);
+    cog_bytes want = gfx_api->readback_get_data(started_reads.target_readback);
+    CHECK(size.w > 0 && size.h > 0);
+    const uint8_t red[] = {SCREEN_BYTES(255, 0, 0)};
+    CHECK(every_pixel(started_reads.target_readback, (size_t)size.w * (size_t)size.h * 4, red));
+    cog_gfx_readback frames[] = {frame_readback, started_reads.frame_readback};
+    for (int i = 0; i < 2; i++) {
+        cog_size got = gfx_api->readback_get_size(frames[i]);
+        cog_bytes data = gfx_api->readback_get_data(frames[i]);
+        CHECK(got.w == size.w && got.h == size.h && data.size == want.size);
+        CHECK(memcmp(data.ptr, want.ptr, want.size) == 0);
+        gfx_api->readback_close(frames[i]);
+    }
+    gfx_api->readback_close(started_reads.target_readback);
+    // With no render callback of the game's, the default one's frame is read as well.
+    platform_api->on_render(nullptr, nullptr);
+    frame_readback = gfx_api->read_frame();
+    STEP_UNTIL_LANDED(frame_readback);
+    CHECK_EQ_INT(size.w, gfx_api->readback_get_size(frame_readback).w);
+    gfx_api->readback_close(frame_readback);
+}
+
+// A width whose rows a copy pads.
+OFFSCREEN_CHILD(reads_frames, render_framed, 70, 33, check_frames)
+
+TEST(a_frame_asked_for_anywhere_reads_the_whole_target_as_the_frame_ends_whatever_renders_it) {
+    struct test_child child;
+    SPAWN(reads_frames, &child);
+    check_child(&child);
+}
+
+static uint64_t frames_drawn;
+
+static void render_counted(void *, cog_gfx_texture target) {
+    frames_drawn++;
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 0, 1}}});
+    gfx_api->pass_end();
+}
+
+static void check_minimised_frame(void) {
+    platform_api->test_window_minimize(true);
+    for (int i = 0; i < 2; i++) CHECK(platform_api->test_step());
+    CHECK_EQ_UINT(0, frames_drawn);
+    cog_gfx_readback frame_readback = gfx_api->read_frame();
+    for (int i = 0; i < 2; i++) CHECK(platform_api->test_step());
+    CHECK_EQ_UINT(1, frames_drawn);
+    const uint8_t red[] = {SCREEN_BYTES(255, 0, 0)};
+    CHECK(every_pixel(frame_readback, 5 * 3 * 4, red));
+    gfx_api->readback_close(frame_readback);
+}
+
+OFFSCREEN_CHILD(reads_a_minimised_frame, render_counted, 5, 3, check_minimised_frame)
+
+TEST(a_minimised_run_renders_only_the_frame_asked_for) {
+    struct test_child child;
+    SPAWN(reads_a_minimised_frame, &child);
+    check_child(&child);
+}
+
+TEST_CHILD(reads_the_windows_frames) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_framed, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_check_frames, nullptr));
+}
+
+TEST(a_windows_frame_asked_for_reads_what_the_window_shows) {
+    SKIP_WITHOUT_WINDOW_SERVER();
+    struct test_child child;
+    SPAWN_DRAWN(reads_the_windows_frames, &child);
+    check_child(&child);
+}
+
+static bool read_frame_in_job(void *payload, uint32_t) {
+    *(cog_gfx_readback *)payload = gfx_api->read_frame();
+    return true;
+}
+
+TEST(a_frame_asked_for_on_a_worker_returns_0_and_is_logged) {
+    if (!core_api->job_get_worker_count()) SKIP("single-thread mode has no worker");
+    EXPECT_ERROR("gfx_api->read_frame: valid only on the main thread");
+    cog_gfx_readback readback = {1};
+    cog_job job = core_api->job_run(read_frame_in_job, &readback, 1, COG_JOB_HIGH);
+    while (!core_api->job_is_done(job)) {}
+    core_api->job_release(job);
+    CHECK_EQ_UINT(0, readback.id);
 }

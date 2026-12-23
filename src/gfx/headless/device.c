@@ -115,6 +115,11 @@ void cog_gfx_headless_encode_buffer_read(const cog_gfx_object *, uint64_t, uint6
     add_pending_read(readback);
 }
 
+cog_gfx_readback cog_gfx_headless_read_frame(void) {
+    core_api->fail_at_call("gfx_api->read_frame", "headless gfx draws nothing, so there is no frame to read");
+    return (cog_gfx_readback){};
+}
+
 // ---- frames
 
 static struct {
@@ -165,12 +170,17 @@ cog_gfx_texture cog_gfx_headless_acquire(void) {
     return target.handle;
 }
 
+cog_gfx_texture cog_gfx_headless_acquire_unseen(void) {
+    return (cog_gfx_texture){};
+}
+
 void cog_gfx_headless_present_offscreen(void) {
     if (!cog_gfx_rendering()) return;
     cog_gfx_set_rendering(false);
     cog_gfx_end_open_pass();
     cog_gfx_generate_written_mips();
-    for (uint32_t i = 0; i < pending_reads.count; i++) cog_gfx_readback_land(pending_reads.items[i], (cog_bytes){});
+    for (uint32_t i = 0; i < pending_reads.count; i++)
+        cog_gfx_readback_land(pending_reads.items[i], (cog_bytes){});
     pending_reads.count = 0;
 }
 

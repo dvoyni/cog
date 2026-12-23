@@ -38,6 +38,9 @@ void cog_gfx_headless_encode_texture_read(const cog_gfx_object *texture, const c
 void cog_gfx_headless_encode_buffer_read(const cog_gfx_object *buffer, uint64_t offset, uint64_t size,
                                          cog_gfx_readback_object *readback, const char *call);
 
+// The api's, failing its call, since there is no frame to read.
+cog_gfx_readback cog_gfx_headless_read_frame(void);
+
 // The api's facts of the device: every format is supported, and its vendor and name are "". From any thread.
 bool cog_gfx_headless_is_format_supported(cog_gfx_format format);
 const char *cog_gfx_headless_adapter_vendor(void);
@@ -58,6 +61,7 @@ void cog_gfx_headless_open_window(const cog_gfx_window *window);
 void cog_gfx_headless_open_offscreen(cog_size (*pixels)(void));
 void cog_gfx_headless_drop_surface(void);
 cog_gfx_texture cog_gfx_headless_acquire(void); // the window's and the offscreen target's
+cog_gfx_texture cog_gfx_headless_acquire_unseen(void); // always 0, since no frame is asked for
 bool cog_gfx_headless_present_window(void);
 void cog_gfx_headless_present_offscreen(void);
 cog_size cog_gfx_headless_target_size(void);

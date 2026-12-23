@@ -111,13 +111,13 @@ static void check_position(cog_vec3 local, cog_vec2 in_world, cog_entity entity)
 
 // ---- ui reaching platform through the registry
 
-// Each update reading the clock, for its fields' carets, through the counting platform.
+// Each update reading the loop's time, for its fields' carets, through the counting platform.
 static void updating_through_a_counting_platform(void) {
     cog_entity camera = make_ui(0);
     element(camera, (cog_ui_element){.width = 200, .height = 100});
-    int64_t read = TEST_PLATFORM_CALLS(clock);
+    int64_t read = TEST_PLATFORM_CALLS(loop_time);
     CHECK(platform_api->test_step());
-    CHECK(TEST_PLATFORM_CALLS(clock) > read);
+    CHECK(TEST_PLATFORM_CALLS(loop_time) > read);
 }
 
 BODY(updating_through_a_counting_platform)
@@ -129,7 +129,7 @@ TEST_CHILD(ui_updates_through_a_counting_platform) {
     run_offscreen(body_updating_through_a_counting_platform);
 }
 
-TEST(a_platform_wrapped_after_the_builtins_sees_uis_clock_reads_reach_it) {
+TEST(a_platform_wrapped_after_the_builtins_sees_uis_reads_of_the_loops_time_reach_it) {
     struct test_child child;
     SPAWN(ui_updates_through_a_counting_platform, &child);
     check_child(&child);
@@ -865,6 +865,9 @@ TEST_CHILD(ui_registers_its_components_at_its_first_create) {
     CHECK(ecs_api->component_info(ui_api->box_component(), &name, &size));
     CHECK_EQ_STR("cog_ui_box", name);
     CHECK_EQ_UINT(sizeof(cog_ui_box), size);
+    CHECK(ecs_api->component_info(ui_api->name_component(), &name, &size));
+    CHECK_EQ_STR("cog_ui_name", name);
+    CHECK_EQ_UINT(sizeof(cog_ui_name), size);
     // A second ui takes the same ids.
     cog_component element = ui_api->element_component();
     ui_api->destroy(ui_api->create(s));
@@ -877,7 +880,7 @@ TEST(ui_components_are_registered_at_the_first_create) {
     check_child(&child);
 }
 
-// ---- the object: one per scene, and the calls on a stale one
+// ---- the object: one per scene, the list of them, and the calls on a stale one
 
 TEST(ui_create_refuses_a_second_ui_over_a_scene) {
     cog_world w = ecs_api->world_create();
@@ -894,4 +897,35 @@ TEST(ui_create_refuses_a_second_ui_over_a_scene) {
     ui_api->destroy(second);
     scene_api->destroy(s);
     ecs_api->world_destroy(w);
+}
+
+TEST(ui_lists_the_uis_there_are_in_the_order_made_each_with_its_scene) {
+    uint32_t others, count;
+    ui_api->get_uis(&others); // another test's, where one was left
+    cog_world worlds[3];
+    cog_scene scenes[3];
+    cog_ui uis[3];
+    for (int i = 0; i < 3; i++) {
+        worlds[i] = ecs_api->world_create();
+        scenes[i] = scene_api->create(worlds[i]);
+        uis[i] = ui_api->create(scenes[i]);
+    }
+    const cog_ui *listed = ui_api->get_uis(&count);
+    CHECK_EQ_UINT(others + 3, count);
+    for (int i = 0; i < 3; i++) {
+        CHECK_EQ_UINT(uis[i].id, listed[others + i].id);
+        CHECK_EQ_UINT(scenes[i].id, ui_api->get_scene(uis[i]).id);
+    }
+    ui_api->destroy(uis[1]);
+    listed = ui_api->get_uis(&count);
+    CHECK_EQ_UINT(others + 2, count);
+    CHECK_EQ_UINT(uis[0].id, listed[others].id);
+    CHECK_EQ_UINT(uis[2].id, listed[others + 1].id);
+    EXPECT_ERROR("ui_api->get_scene: ");
+    CHECK_EQ_UINT(0, ui_api->get_scene(uis[1]).id);
+    for (int i = 0; i < 3; i++) {
+        if (i != 1) ui_api->destroy(uis[i]);
+        scene_api->destroy(scenes[i]);
+        ecs_api->world_destroy(worlds[i]);
+    }
 }

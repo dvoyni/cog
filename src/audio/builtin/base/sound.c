@@ -45,6 +45,12 @@ cog_audio_sound *cog_audio_sound_take(uint64_t handle, const char *call, cog_res
     return nullptr;
 }
 
+bool cog_audio_sound_is_gone(uint64_t handle) {
+    cog_resource_state state;
+    core_api->resource_object(handle, &sound_resource, nullptr, &state, nullptr);
+    return state == COG_RESOURCE_FAILED;
+}
+
 // Reads sound's file with cog's decoders: its format, and all of its frames if decode_frames holds. False, with why,
 // if it does not.
 static bool read_file(cog_audio_sound *sound, bool decode_frames, char why[cog_audio_why_size]) {

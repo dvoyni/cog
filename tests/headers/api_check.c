@@ -8,8 +8,8 @@
 //       `static inline`, whitespace and blank lines. The sections and the headers must map one to one. Fails unless
 //       the diff is the expected one; --update writes it instead.
 //   api_check calls <include dir> <output .c> [<module>/<implementation> <stubs.c>]...
-//       Writes a program that takes the address of every function in the headers, composes the builtins, and gets
-//       every api a header declares as `typedef struct cog_<module>_api { ... } cog_<module>_api;`, beside its
+//       Writes a program that takes the address of every function in the headers, composes the builtins and MCP, and
+//       gets every api a header declares as `typedef struct cog_<module>_api { ... } cog_<module>_api;`, beside its
 //       COG_<MODULE>_API, COG_<MODULE>_API_VERSION and cog_<module>_api_get. It fails unless each is registered at
 //       exactly its header's version, its getter returns it, and every field is non-NULL. Run with the argument
 //       "others", it checks the same of each other implementation whose plugin a header declares,
@@ -566,7 +566,7 @@ typedef struct {
 } stub_list;
 
 // The checks of module_api as implementation fills it, registered first by register_plugin, called with zero arguments,
-// or NULL where cog_plugin_register_builtins has registered it: at its header's version, every field filled, and its
+// or NULL where the program's composition has registered it: at its header's version, every field filled, and its
 // stubs, those no header declares, called through the fields they fill.
 static void write_api_checks(FILE *out, const functions *fs, const api *module_api, const char *implementation,
                              const function *register_plugin, const stub_list *stubs) {
@@ -594,11 +594,13 @@ static void write_api_checks(FILE *out, const functions *fs, const api *module_a
     free(path);
 }
 
-// The implementation of module whose register function name is, cog_<module>_<implementation>_register; NULL for none.
+// The implementation of module whose register function name is, cog_<module>_<implementation>_register; NULL for none,
+// as for cog_<module>_mcp_register, which registers the module's tools for agents.
 static char *find_registered_implementation(const char *name, const char *module) {
     buffer prefix = {};
     append(&prefix, "cog_%s_", module);
     bool registers = starts_with(name, prefix.text) && ends_with(name, "_register") &&
+                     !ends_with(name, "_mcp_register") &&
                      strlen(name) > prefix.length + strlen("_register");
     char *implementation =
         registers ? dup_range(name + prefix.length, strlen(name) - prefix.length - strlen("_register")) : nullptr;
@@ -680,6 +682,7 @@ static int run_calls(int argc, char **argv) {
           "    if (argc < 2) {\n",
           out);
     if (fs.api_count) fputs("    cog_plugin_register_builtins();\n", out);
+    if (contains(&fs.names, "cog_mcp_builtin_register")) fputs("    cog_mcp_builtin_register(0, \"calls\", nullptr);\n", out);
     for (size_t a = 0; a < fs.api_count; a++)
         write_api_checks(out, &fs, &fs.apis[a], get_default_implementation(&fs, fs.apis[a].module), nullptr, &stubs);
     fputs("    } else if (strcmp(argv[1], \"others\") == 0) {\n", out);

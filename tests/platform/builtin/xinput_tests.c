@@ -376,7 +376,8 @@ TEST(xinputs_buttons_sticks_and_triggers_map_to_the_standard_layout_with_y_turne
     check_child(&child);
 }
 
-// Rumble: both motors set, then set back to 0 once its duration has passed in steps, or as the pad goes.
+// Rumble: both motors set, then set back to 0 once its duration has passed in steps, the loop paused or not, or as
+// the pad goes.
 
 static uint16_t motors_seen[4][2];
 
@@ -393,6 +394,8 @@ static int body_rumbling(void *) {
     platform_api->gamepad_rumble(1, 0.25f, 1, 10);
     platform_api->test_step(); // the rumbles handed over: 0.25 s from here
     note_motors(0, 1);
+    core_api->set_log_level(COG_LOG_WARN); // the pause's line
+    platform_api->loop_pause(); // which holds no rumble
     platform_api->test_step(); // 0.125 s
     note_motors(1, 1);
     platform_api->test_step(); // 0.25 s

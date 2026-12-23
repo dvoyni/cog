@@ -8,7 +8,8 @@
 // and named "": so the next step's update sees it, and an injected resize resizes the surface, or offscreen the target,
 // which follow the size reported. Offscreen, the target stands for the window: its size is reported as the window's,
 // focused, at scale 1, all of it safe. The app's suspend, resume and low
-// memory go to the loop, as each system's own code sends them.
+// memory go to the loop, as each system's own code sends them. Input is injected under cog_run too, on the main thread,
+// as an agent plays; the rest from cog_test_run's body alone.
 //
 // Time in a test is the loop's clock, which reads the frame time times the steps begun, so the updates each step runs
 // repeat exactly. Background work is the main thread's, workers or not, one round a step, and with a clock that stands
@@ -175,19 +176,27 @@ void platform_test_window_close(void) {
     if (in_body("platform_api->test_window_close")) cog_event_record((cog_event){COG_EVENT_CLOSE});
 }
 
+// Whether call may inject input: on the main thread while the loop runs, cog_run's or cog_test_run's, outside an
+// update. If not, fails it.
+static bool is_input_allowed(const char *call) {
+    if (cog_loop_is_ready_for_input()) return true;
+    core_api->fail_at_call(call, "valid only on the main thread while the loop runs, outside an update");
+    return false;
+}
+
 void platform_test_key_down(cog_key key) {
     static const char call[] = "platform_api->test_key_down";
-    if (in_body(call) && cog_key_ok(call, key)) cog_input_key(key, true);
+    if (is_input_allowed(call) && cog_key_ok(call, key)) cog_input_key(key, true);
 }
 
 void platform_test_key_up(cog_key key) {
     static const char call[] = "platform_api->test_key_up";
-    if (in_body(call) && cog_key_ok(call, key)) cog_input_key(key, false);
+    if (is_input_allowed(call) && cog_key_ok(call, key)) cog_input_key(key, false);
 }
 
 void platform_test_text(const char *utf8) {
     static const char call[] = "platform_api->test_text";
-    if (!in_body(call)) return;
+    if (!is_input_allowed(call)) return;
     if (!utf8) {
         core_api->fail_at_call(call, "utf8 is NULL");
         return;
@@ -197,7 +206,7 @@ void platform_test_text(const char *utf8) {
 
 void platform_test_composition(const char *utf8, uint32_t start, uint32_t end) {
     static const char call[] = "platform_api->test_composition";
-    if (!in_body(call)) return;
+    if (!is_input_allowed(call)) return;
     if (!utf8) {
         core_api->fail_at_call(call, "utf8 is NULL");
         return;
@@ -206,77 +215,86 @@ void platform_test_composition(const char *utf8, uint32_t start, uint32_t end) {
 }
 
 void platform_test_mouse_move(cog_vec2 position) {
-    if (in_body("platform_api->test_mouse_move")) cog_input_mouse_move(position);
+    if (is_input_allowed("platform_api->test_mouse_move")) cog_input_mouse_move(position);
 }
 
 void platform_test_mouse_button_down(cog_mouse_button button) {
     static const char call[] = "platform_api->test_mouse_button_down";
-    if (in_body(call) && cog_mouse_button_ok(call, button)) cog_input_mouse_button(button, true);
+    if (is_input_allowed(call) && cog_mouse_button_ok(call, button)) cog_input_mouse_button(button, true);
 }
 
 void platform_test_mouse_button_up(cog_mouse_button button) {
     static const char call[] = "platform_api->test_mouse_button_up";
-    if (in_body(call) && cog_mouse_button_ok(call, button)) cog_input_mouse_button(button, false);
+    if (is_input_allowed(call) && cog_mouse_button_ok(call, button)) cog_input_mouse_button(button, false);
 }
 
 void platform_test_mouse_wheel(cog_vec2 notches) {
-    if (in_body("platform_api->test_mouse_wheel"))
+    if (is_input_allowed("platform_api->test_mouse_wheel"))
         cog_input_mouse_wheel(notches, cog_input_wheel_turned_a_fraction(notches));
 }
 
 void platform_test_touch_down(uint64_t id, cog_vec2 position) {
-    if (in_body("platform_api->test_touch_down")) cog_input_touch_down(id, position);
+    if (is_input_allowed("platform_api->test_touch_down")) cog_input_touch_down(id, position);
 }
 
 void platform_test_touch_move(uint64_t id, cog_vec2 position) {
-    if (in_body("platform_api->test_touch_move")) cog_input_touch_move(id, position);
+    if (is_input_allowed("platform_api->test_touch_move")) cog_input_touch_move(id, position);
 }
 
 void platform_test_touch_up(uint64_t id) {
-    if (in_body("platform_api->test_touch_up")) cog_input_touch_up(id);
+    if (is_input_allowed("platform_api->test_touch_up")) cog_input_touch_up(id);
 }
 
-// Whether the injection may run: in the body, for a slot in range.
-static bool gamepad_slot_ok(const char *call, uint32_t slot) {
-    return in_body(call) && cog_gamepad_slot_ok(call, slot);
+static bool is_gamepad_family_valid(const char *call, cog_gamepad_family family) {
+    if ((unsigned)family < COG_GAMEPAD_FAMILY_COUNT) return true;
+    core_api->fail_at_call(call, "family %d is not a cog_gamepad_family", (int)family);
+    return false;
 }
 
-// Fails call unless the backend's call, done, found the slot as it should: false when it had a pad already, to
-// connect, or had none.
-static void check_slot(const char *call, uint32_t slot, bool done, bool connecting) {
-    if (!done) core_api->fail_at_call(call, connecting ? "slot %u has a gamepad already" : "slot %u has no gamepad", slot);
+// Whether call may inject into slot's pad, itself injected. A real one is its backend's alone, which would not know it
+// gone or its state changed. If not, fails call.
+static bool is_gamepad_injection_allowed(const char *call, uint32_t slot) {
+    if (!is_input_allowed(call) || !cog_gamepad_slot_ok(call, slot)) return false;
+    if (cog_input_is_gamepad_injected(slot)) return true;
+    core_api->fail_at_call(call, "slot %u has no injected gamepad", slot);
+    return false;
 }
 
 void platform_test_gamepad_connect(uint32_t slot, cog_gamepad_family family) {
     static const char call[] = "platform_api->test_gamepad_connect";
-    if (!gamepad_slot_ok(call, slot)) return;
-    if ((unsigned)family >= COG_GAMEPAD_FAMILY_COUNT)
-        core_api->fail_at_call(call, "family %d is not a cog_gamepad_family", (int)family);
-    else
-        check_slot(call, slot, cog_input_gamepad_connect_slot(slot, "", family, nullptr, nullptr), true);
+    if (!is_input_allowed(call) || !cog_gamepad_slot_ok(call, slot) || !is_gamepad_family_valid(call, family)) return;
+    if (!cog_input_gamepad_inject(slot, family)) core_api->fail_at_call(call, "slot %u has a gamepad already", slot);
+}
+
+uint32_t platform_test_gamepad_connect_free_slot(cog_gamepad_family family) {
+    static const char call[] = "platform_api->test_gamepad_connect_free_slot";
+    if (!is_input_allowed(call) || !is_gamepad_family_valid(call, family)) return COG_GAMEPAD_COUNT;
+    uint32_t slot = 0;
+    while (slot < COG_GAMEPAD_COUNT && !cog_input_gamepad_inject(slot, family)) slot++;
+    return slot;
 }
 
 void platform_test_gamepad_disconnect(uint32_t slot) {
     static const char call[] = "platform_api->test_gamepad_disconnect";
-    if (gamepad_slot_ok(call, slot)) check_slot(call, slot, cog_input_gamepad_disconnect(slot), false);
+    if (is_gamepad_injection_allowed(call, slot)) cog_input_gamepad_disconnect(slot);
 }
 
 void platform_test_gamepad_button_down(uint32_t slot, cog_gamepad_button button) {
     static const char call[] = "platform_api->test_gamepad_button_down";
-    if (gamepad_slot_ok(call, slot) && cog_gamepad_button_ok(call, button))
-        check_slot(call, slot, cog_input_gamepad_button(slot, button, true), false);
+    if (is_gamepad_injection_allowed(call, slot) && cog_gamepad_button_ok(call, button))
+        cog_input_gamepad_button(slot, button, true);
 }
 
 void platform_test_gamepad_button_up(uint32_t slot, cog_gamepad_button button) {
     static const char call[] = "platform_api->test_gamepad_button_up";
-    if (gamepad_slot_ok(call, slot) && cog_gamepad_button_ok(call, button))
-        check_slot(call, slot, cog_input_gamepad_button(slot, button, false), false);
+    if (is_gamepad_injection_allowed(call, slot) && cog_gamepad_button_ok(call, button))
+        cog_input_gamepad_button(slot, button, false);
 }
 
 void platform_test_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value) {
     static const char call[] = "platform_api->test_gamepad_axis";
-    if (gamepad_slot_ok(call, slot) && cog_gamepad_axis_ok(call, axis))
-        check_slot(call, slot, cog_input_gamepad_axis(slot, axis, value), false);
+    if (is_gamepad_injection_allowed(call, slot) && cog_gamepad_axis_ok(call, axis))
+        cog_input_gamepad_axis(slot, axis, value);
 }
 
 void platform_test_app_suspend(void) {

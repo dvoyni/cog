@@ -30,7 +30,7 @@
 
 // ui's components (api.md, ui; architecture.md, UI), registered at the first ui_api->create in the process: 0 before.
 static cog_component element_component, box_component, state_component, looks_component, neighbours_component,
-    scroll_component;
+    name_component, scroll_component;
 
 // ui's mark on an entity it derived a cog_sprite or a cog_text on, which it takes away with them once the element
 // shows nothing or loses cog_ui_element, so an entity without it keeps the game's own. Its own, which cog.h leaves out,
@@ -63,6 +63,10 @@ cog_component ui_neighbours_component(void) {
     return neighbours_component;
 }
 
+cog_component ui_name_component(void) {
+    return name_component;
+}
+
 cog_component ui_scroll_component(void) {
     return scroll_component;
 }
@@ -87,14 +91,15 @@ static bool register_components(const char *call) {
     if (!looks_component) looks_component = ecs_api->component_register("cog_ui_looks", sizeof(cog_ui_looks));
     if (!neighbours_component)
         neighbours_component = ecs_api->component_register("cog_ui_neighbours", sizeof(cog_ui_neighbours));
+    if (!name_component) name_component = ecs_api->component_register("cog_ui_name", sizeof(cog_ui_name));
     if (!shown_component) shown_component = ecs_api->component_register("cog_ui_shown", sizeof(ui_shown));
     if (!scroll_component) scroll_component = ecs_api->component_register("cog_ui_scroll", sizeof(cog_ui_scroll));
     bool fields = ui_field_register();
     if (element_component && box_component && state_component && looks_component && neighbours_component &&
-        shown_component && scroll_component && fields)
+        name_component && shown_component && scroll_component && fields)
         return true;
-    core_api->fail_at_call(call, "cog_ui_element, cog_ui_box, cog_ui_state, cog_ui_looks, cog_ui_neighbours, cog_ui_shown, "
-                           "cog_ui_scroll, cog_ui_field or cog_ui_selection is a component's name already");
+    core_api->fail_at_call(call, "cog_ui_element, cog_ui_box, cog_ui_state, cog_ui_looks, cog_ui_neighbours, cog_ui_name, "
+                           "cog_ui_shown, cog_ui_scroll, cog_ui_field or cog_ui_selection is a component's name already");
     return false;
 }
 
@@ -115,9 +120,9 @@ void *ui_grow(void *items, uint32_t *capacity, uint32_t count, size_t size) {
 
 static cog_handles objects = {.name = "ui"};
 
-// The live objects, which a scene's is found among.
+// The live objects, in the order made, which a scene's is found among.
 static struct {
-    ui_object **objects;
+    cog_ui *uis;
     uint32_t count, capacity;
 } created;
 
@@ -130,9 +135,9 @@ cog_ui ui_create(cog_scene scene) {
     cog_world world = scene_api->get_world(scene, "ui_api->create");
     if (!world.id || !register_components("ui_api->create")) return (cog_ui){};
     for (uint32_t i = 0; i < created.count; i++) {
-        if (created.objects[i]->scene.id == scene.id) {
+        if (find_ui(created.uis[i], nullptr)->scene.id == scene.id) {
             core_api->fail_at_call("ui_api->create", "scene 0x%016" PRIx64 " has a ui already, ui 0x%016" PRIx64, scene.id,
-                             created.objects[i]->handle.id);
+                             created.uis[i].id);
             return (cog_ui){};
         }
     }
@@ -152,8 +157,8 @@ cog_ui ui_create(cog_scene scene) {
     u->elements = ecs_api->query_create(
         world, (const cog_term[]){{element_component, COG_TERM_READONLY}, {ui_scene.node, COG_TERM_READONLY}},
         2);
-    created.objects = ui_grow(created.objects, &created.capacity, created.count + 1, sizeof *created.objects);
-    created.objects[created.count++] = u;
+    created.uis = ui_grow(created.uis, &created.capacity, created.count + 1, sizeof *created.uis);
+    created.uis[created.count++] = u->handle;
     return u->handle;
 }
 
@@ -163,8 +168,8 @@ void ui_destroy(cog_ui id) {
     if (!u) return;
     ui_give_cursor_back(u);
     uint32_t i = 0;
-    while (created.objects[i] != u) i++;
-    memmove(&created.objects[i], &created.objects[i + 1], (--created.count - i) * sizeof *created.objects);
+    while (created.uis[i].id != id.id) i++;
+    memmove(&created.uis[i], &created.uis[i + 1], (--created.count - i) * sizeof *created.uis);
     // A world destroyed took the buffer and the queries with it.
     if (ecs_api->world_head(u->world, nullptr)) {
         ecs_api->command_buffer_discard(u->buffer);
@@ -184,6 +189,16 @@ void ui_destroy(cog_ui id) {
     core_api->free(u->focus.keepers);
     core_api->free(u->drag.areas);
     core_api->free(u);
+}
+
+const cog_ui *ui_get_uis(uint32_t *count) {
+    if (count) *count = created.count;
+    return created.uis;
+}
+
+cog_scene ui_get_scene(cog_ui id) {
+    const ui_object *u = find_ui(id, "ui_api->get_scene");
+    return u ? u->scene : (cog_scene){};
 }
 
 const void *ui_read(const ui_object *u, cog_entity entity, cog_component component) {
@@ -822,7 +837,7 @@ void ui_update(cog_ui id) {
     ui_field_settle(u);
     ui_focus_settle(u);
     ui_settle_into_view(u);
-    written |= ui_field_place(u, platform_api->clock());
+    written |= ui_field_place(u, platform_api->loop_time());
     written |= ui_settle_states(u);
     for (uint32_t r = 0; r < u->root_count; r++) {
         const ui_root *root = &u->roots[r];

@@ -707,11 +707,14 @@ typedef struct cog_gfx_api {
     // drop_surface, which lets go of the surface and keeps the device, only the new surface; acquire_window gives the
     // frame's target, 0 to render nothing, and present_window submits and presents it, returning whether that waited
     // for the display: after one that did not, the loop on Linux and Windows sleeps until the next frame has something
-    // to do, while elsewhere the display's ticks pace the frames and nothing reads it. open_offscreen makes the device
-    // and a target of pixels' size for an offscreen cog_test_run, which acquire_offscreen gives and present_offscreen
-    // submits, its readbacks landed. Where the device cannot be made, the engine cannot go on: the reason is logged and
-    // the process exits with code 1. has_device says whether the device is made. adapter_vendor and adapter_name
-    // are "" until the device exists, then fixed.
+    // to do, while elsewhere the display's ticks pace the frames and nothing reads it. While the window is minimised a
+    // frame calls acquire_unseen in place of its acquire: a target drawn offscreen, at the window's size, where
+    // read_frame asked for a frame, and else 0; what follows is as ever, but that present_window shows it nowhere and
+    // returns false. acquire_window gives such a target itself where the system gives no picture to draw into.
+    // open_offscreen makes the device and a target of pixels' size for an offscreen cog_test_run, which
+    // acquire_offscreen gives and present_offscreen submits, its readbacks landed. Where the device cannot be made, the
+    // engine cannot go on: the reason is logged and the process exits with code 1. has_device says whether the device
+    // is made. adapter_vendor and adapter_name are "" until the device exists, then fixed.
     void (*open_window)(const cog_gfx_window *window);
     void (*drop_surface)(void);
     cog_gfx_texture (*acquire_window)(void);
@@ -724,10 +727,22 @@ typedef struct cog_gfx_api {
     COG_THREADSAFE const char *(*adapter_name)(void);
     // From any thread: the device is lost at the next acquire, as a real loss; platform_api->test_lose_device asks it.
     COG_THREADSAFE void (*lose_device)(void);
+
+    // A whole frame read back.
+    // The main thread's, inside the render callback or out of it: the window's next finished frame, whole, as
+    // read_texture gives the target once all of the frame is drawn, in the screen's format. While the window is
+    // minimised, or the system gives no picture to draw into, as macOS while it is covered, that one frame is drawn
+    // offscreen at the window's size, so the render callback runs though nothing shows it. PENDING until a frame is
+    // drawn, however long none is, as while the app is suspended. An update runs on a worker, and queues it with
+    // platform_api->loop_queue. On a worker, and on headless gfx, which draws nothing, it returns 0, the reason logged.
+    cog_gfx_readback (*read_frame)(void);
+    COG_THREADSAFE cog_size (*readback_get_size)(cog_gfx_readback readback);   // a texture's region's or a frame's, in pixels, from its drawing on, PENDING still; {0, 0} before, once FAILED and for a buffer's
+    // The loop's, as acquire_window: a minimised window's frame.
+    cog_gfx_texture (*acquire_unseen)(void);
 } cog_gfx_api;
 
 #define COG_GFX_API         "cog.gfx"
-#define COG_GFX_API_VERSION COG_VERSION_NUM(2, 0, 0)
+#define COG_GFX_API_VERSION COG_VERSION_NUM(2, 1, 0)
 
 static inline const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
 
@@ -754,6 +769,12 @@ COG_API void cog_gfx_builtin_register(void);
 // and READY at the next frame, with a window or without one, and shaders and pipelines once preprocessed and reflected.
 // In a real window it draws nothing and its presents never wait for the display. Requires core and platform.
 COG_API void cog_gfx_headless_register(void);
+
+// Registers gfx's tool for an agent, gfx_capture, which gives it the window's next finished frame as a PNG. A game
+// calls it after it registers MCP and gfx, whichever gfx it is, under the same flag as MCP, or
+// cog_plugin_register_builtin_mcp_tools for every module's; a static game that calls neither links none of it, the
+// PNG's encoder included. Requires core, gfx and MCP.
+COG_API void cog_gfx_mcp_register(void);
 
 static inline const cog_gfx_api *cog_gfx_api_get(void) {
     return (const cog_gfx_api *)cog_api_get(COG_GFX_API, COG_GFX_API_VERSION);

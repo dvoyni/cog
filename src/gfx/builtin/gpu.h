@@ -173,9 +173,10 @@ extern uint32_t cog_gfx_gpu_buffers_made, cog_gfx_gpu_buffers_released;
 // ---- Frames and passes (gpu_frame.c)
 
 // Starts a frame drawing into target, whose texture, screen's, is acquired, the textures following the screen made at
-// its size first: the render callback runs until cog_gfx_frame_end, which ends a pass it left begun, submits the
-// frame's commands, if submit, after the uniform memory its data bindings wrote and the mips of the layers written,
-// and maps its readbacks' copies unless a test holds them: true if it mapped any.
+// its size first: the render callback runs until cog_gfx_frame_end, which ends a pass it left begun, and, if submit,
+// copies the target for each frame asked for, submits the frame's commands, after the uniform memory its data bindings
+// wrote and the mips of the layers written, and maps its readbacks' copies unless a test holds them: true if it mapped
+// any.
 cog_gfx_texture cog_gfx_frame_begin(const cog_gfx_object *screen, cog_gfx_texture target);
 bool cog_gfx_frame_end(bool submit);
 
@@ -241,11 +242,19 @@ void cog_gfx_mips_lose(void);
 // staging buffer is mapped.
 bool cog_gfx_readbacks_map(void);
 
-// A device loss's: lands the readbacks whose copies a test held back, unmapped, FAILED.
+// Whether a frame gfx_api->read_frame asked for has yet to be drawn.
+bool cog_gfx_is_frame_asked(void);
+
+// Encodes, as the frame ends, a copy of the whole of screen, its target, for each frame gfx_api->read_frame has asked
+// for: nothing where none is.
+void cog_gfx_encode_frame_reads(const cog_gfx_object *screen);
+
+// A device loss's: lands FAILED the frames asked for and not yet drawn, and the readbacks whose copies a test held
+// back, unmapped.
 void cog_gfx_readbacks_abandon(void);
 
-// For tests: the staging buffers readbacks' copies hold now, each from its read until its copy is mapped and lands, or
-// fails, whether its readback was closed or not.
+// The staging buffers readbacks' copies hold now, each from its read until its copy is mapped and lands, or fails,
+// whether its readback was closed or not.
 uint32_t cog_gfx_staging_buffer_count(void);
 
 #endif // COG_GFX_GPU_H

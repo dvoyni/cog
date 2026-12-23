@@ -116,8 +116,8 @@ TEST(a_slot_of_4_or_more_and_a_button_or_axis_out_of_range_read_false_or_0_and_s
                  child.output);
 }
 
-TEST(a_gamepad_injection_outside_cog_test_run_fails) {
-    EXPECT_ERROR("platform_api->test_gamepad_connect: valid only in cog_test_run's body");
+TEST(a_gamepad_injection_with_no_loop_running_fails) {
+    EXPECT_ERROR("platform_api->test_gamepad_connect: valid only on the main thread while the loop runs");
     platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
 }
 
@@ -308,6 +308,30 @@ static void note_last_error(void) {
     if (updates_seen < most_updates) snprintf(seen[updates_seen++], sizeof seen[0], "%s", core_api->get_last_error());
 }
 
+// A real pad's slot is left to its backend. Slot 2 has an injected one.
+static void inject_beside_a_real_pad(void) {
+    uint32_t real_slot = cog_input_gamepad_connect("Real", COG_GAMEPAD_FAMILY_UNKNOWN, nullptr, nullptr);
+    CHECK_EQ_UINT(0, real_slot);
+    cog_input_gamepad_button(real_slot, COG_GAMEPAD_SOUTH, true);
+    platform_api->test_gamepad_disconnect(real_slot);
+    platform_api->test_gamepad_button_down(real_slot, COG_GAMEPAD_EAST);
+    platform_api->test_gamepad_button_up(real_slot, COG_GAMEPAD_SOUTH);
+    platform_api->test_gamepad_axis(real_slot, COG_GAMEPAD_LEFT_X, 1);
+    CHECK_EQ_UINT(1, platform_api->test_gamepad_connect_free_slot(COG_GAMEPAD_FAMILY_UNKNOWN));
+    CHECK_EQ_UINT(3, platform_api->test_gamepad_connect_free_slot(COG_GAMEPAD_FAMILY_UNKNOWN));
+    CHECK_EQ_UINT(COG_GAMEPAD_COUNT, platform_api->test_gamepad_connect_free_slot(COG_GAMEPAD_FAMILY_UNKNOWN));
+    platform_api->test_step();
+    CHECK_EQ_STR("Real", platform_api->gamepad_get_name(real_slot));
+    CHECK(platform_api->is_gamepad_button_down(real_slot, COG_GAMEPAD_SOUTH));
+    CHECK(!platform_api->is_gamepad_button_pressed(real_slot, COG_GAMEPAD_EAST));
+    CHECK_EQ_FLOAT(0, platform_api->gamepad_get_axis(real_slot, COG_GAMEPAD_LEFT_X), 0);
+
+    // An injected one in a slot a real one had is no longer the backend's.
+    cog_input_gamepad_disconnect(real_slot);
+    CHECK_EQ_UINT(real_slot, platform_api->test_gamepad_connect_free_slot(COG_GAMEPAD_FAMILY_UNKNOWN));
+    platform_api->test_gamepad_disconnect(real_slot);
+}
+
 static int body_refused(void *) {
     platform_api->test_gamepad_connect(2, COG_GAMEPAD_FAMILY_UNKNOWN);
     platform_api->test_gamepad_connect(2, COG_GAMEPAD_FAMILY_UNKNOWN);
@@ -320,6 +344,7 @@ static int body_refused(void *) {
     note_last_error();
     platform_api->test_gamepad_connect(3, COG_GAMEPAD_FAMILY_COUNT);
     note_last_error();
+    inject_beside_a_real_pad();
     return 0;
 }
 
@@ -330,22 +355,26 @@ TEST_CHILD(injects_into_wrong_slots) {
     test_get_apis();
     RUN_OFFSCREEN(nothing, body_refused);
     CHECK_EQ_STR("platform_api->test_gamepad_connect: slot 2 has a gamepad already", seen[0]);
-    CHECK_EQ_STR("platform_api->test_gamepad_button_down: slot 3 has no gamepad", seen[1]);
+    CHECK_EQ_STR("platform_api->test_gamepad_button_down: slot 3 has no injected gamepad", seen[1]);
     CHECK_EQ_STR("platform_api->test_gamepad_axis: axis 6 is not a cog_gamepad_axis", seen[2]);
     CHECK_EQ_STR("platform_api->test_gamepad_disconnect: slot 4 is not a gamepad slot, 0 to 3", seen[3]);
     CHECK_EQ_STR("platform_api->test_gamepad_connect: family 5 is not a cog_gamepad_family", seen[4]);
 }
 
-TEST(an_injection_into_a_slot_with_a_pad_already_or_into_one_without_fails) {
+TEST(an_injection_into_a_slot_with_a_pad_already_into_one_without_or_into_a_real_pad_s_fails) {
     static_assert(COG_GAMEPAD_AXIS_COUNT == 6, "the message below names the count");
     struct test_child child;
     SPAWN(injects_into_wrong_slots, &child);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK_EQ_STR("ERROR: platform_api->test_gamepad_connect: slot 2 has a gamepad already\n"
-                 "ERROR: platform_api->test_gamepad_button_down: slot 3 has no gamepad\n"
+                 "ERROR: platform_api->test_gamepad_button_down: slot 3 has no injected gamepad\n"
                  "ERROR: platform_api->test_gamepad_axis: axis 6 is not a cog_gamepad_axis\n"
                  "ERROR: platform_api->test_gamepad_disconnect: slot 4 is not a gamepad slot, 0 to 3\n"
-                 "ERROR: platform_api->test_gamepad_connect: family 5 is not a cog_gamepad_family\n",
+                 "ERROR: platform_api->test_gamepad_connect: family 5 is not a cog_gamepad_family\n"
+                 "ERROR: platform_api->test_gamepad_disconnect: slot 0 has no injected gamepad\n"
+                 "ERROR: platform_api->test_gamepad_button_down: slot 0 has no injected gamepad\n"
+                 "ERROR: platform_api->test_gamepad_button_up: slot 0 has no injected gamepad\n"
+                 "ERROR: platform_api->test_gamepad_axis: slot 0 has no injected gamepad\n",
                  after_version(&child));
 }
 

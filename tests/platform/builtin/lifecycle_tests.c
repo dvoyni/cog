@@ -558,10 +558,20 @@ static void count_plugin_frame(void *) {
     plugin_frames++;
 }
 
+static uint32_t between_updates_calls;
+static uint64_t updates_given;
+
+static void count_between_updates(void *, uint64_t updates_run) {
+    between_updates_calls++;
+    updates_given = updates_run;
+}
+
 TEST_CHILD(suspends_and_resumes_frames) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.frame = count_plugin_frame}, nullptr);
+    static const cog_plugin_lifetime counting_lifetime = {.frame = count_plugin_frame,
+                                                          .between_updates = count_between_updates};
+    cog_plugin_register_lifetime(&counting_lifetime, nullptr);
     mount_saves();
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     platform_api->on_update(count_frame_update, nullptr);
@@ -579,6 +589,7 @@ TEST_CHILD(suspends_and_resumes_frames) {
     CHECK_EQ_UINT(2, plugin_frames);
     CHECK_EQ_UINT(0, frame_at(5));
     CHECK_EQ_UINT(2, plugin_frames);
+    CHECK_EQ_UINT(1, between_updates_calls);
     CHECK_EQ_FLOAT(suspended_at, platform_loop_time(), 1e-9);
     now = 10;
     cog_loop_resume();
@@ -587,6 +598,9 @@ TEST_CHILD(suspends_and_resumes_frames) {
     CHECK_EQ_UINT(1, frame_at(10 + 2.0 / 60));
     CHECK_EQ_FLOAT(suspended_at + 2.0 / 60, platform_loop_time(), 1e-9);
     CHECK_EQ_UINT(4, plugin_frames);
+    CHECK_EQ_UINT(3, between_updates_calls);
+    // The first frame's, the suspend's last and the one after the resume.
+    CHECK_EQ_UINT(3, updates_given);
     cog_loop_stop();
 }
 

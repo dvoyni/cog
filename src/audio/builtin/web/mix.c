@@ -3,7 +3,7 @@
 // thread, which applies audio's queued calls each frame, in audio's lifetime (architecture.md, Audio and Threads on
 // web; audio.h). Without a device, as a test with no_audio asks, cog.js renders it offline instead, one
 // OfflineAudioContext per cog_audio_render, which applies the calls first, as natively, and ends the voices that ended
-// in its frames (architecture.md, Testing). The master bus is a gain node into the context's output, and every other
+// in its frames (architecture.md, Testing). The master bus is a gain node into the mix's output, and every other
 // bus a gain node into its parent's; a voice of a decoded sound is a buffer source of its sound's AudioBuffer
 // (web/sound.c) into a gain node, then a channel splitter with a gain node per side and a merger, into its bus's,
 // and a voice of a streamed sound an AudioWorkletNode fed from here into the same: no panner nodes, since cog
@@ -23,11 +23,16 @@
 // depends on the browser's pace. A pitch changed live applies at once to the frames queued, which the worklet plays at
 // the new pitch over the one they were resampled at. A held voice is fed nothing, its worklet holding what it was fed,
 // and its node ends once its worklet has played the last frame of a sound that does not loop.
+//
+// While the paused loop holds the sound (hold.c), nothing is applied or fed: live, cog.js fades the context's output to
+// silence and stops the context, whose time holds every node where it is; offline, each render plays what is left of
+// the fade alone.
 
 #include "audio/builtin/audio.h"
 #include "cog.h"
 #include "core/api.h"
 
+#include <math.h>
 #include <string.h>
 
 // cog.js's nodes, by the number each make gives, from 1.
@@ -52,10 +57,14 @@
 [[clang::import_module("cog"), clang::import_name("audio_suspend")]] void cog_web_audio_suspend(void);
 [[clang::import_module("cog"), clang::import_name("audio_resume")]] void cog_web_audio_resume(void);
 
+// Fades the AudioContext's output to silence over the mix's frames and then stops the context, its time and so every
+// node standing still, or starts it again and fades in. A fade begins once the one before it ends.
+[[clang::import_module("cog"), clang::import_name("audio_hold")]] void cog_web_audio_hold(bool held, double frames);
+
 // The mix's time, in seconds: the AudioContext's, or the frames rendered offline.
 [[clang::import_module("cog"), clang::import_name("audio_time")]] double cog_web_audio_time(void);
 
-// A bus's gain node at volume, connected to parent's, or to the context's output for 0.
+// A bus's gain node at volume, connected to parent's, or to the mix's output for 0.
 [[clang::import_module("cog"), clang::import_name("audio_bus_make")]] uint32_t
 cog_web_audio_bus_make(uint32_t parent, float volume);
 
@@ -83,6 +92,10 @@ cog_web_audio_voice_set_rate(uint32_t voice, float rate);
 
 // Whether the voice's source has ended: played to its end, or stopped.
 [[clang::import_module("cog"), clang::import_name("audio_voice_ended")]] bool cog_web_audio_voice_ended(uint32_t voice);
+
+// How many seconds of its sound the voice has played, those of a loop's earlier rounds perhaps among them. A streamed
+// one's is live alone, as its worklet last told.
+[[clang::import_module("cog"), clang::import_name("audio_voice_place")]] double cog_web_audio_voice_place(uint32_t voice);
 
 // Fades the bus's or voice's gain from where it is to volume, linearly over the mix's frames; at once for 0.
 [[clang::import_module("cog"), clang::import_name("audio_node_fade")]] void
@@ -135,7 +148,9 @@ static struct {
     bool offline; // from cog_audio_start without a device to cog_audio_stop
     double rate;  // the context's, once open
     bool open;
+    bool lacks_webaudio; // found as it opened
     bool suspended; // with the app: offline, the mix renders silence, nothing moved on
+    bool held;      // by the paused loop, handed to the AudioContext
     cog_audio_voice *queued; // the last queued first
     cog_audio_voice *voices; // started, or waiting for their sound
     mixed_bus *buses;           // made
@@ -311,15 +326,20 @@ static void feed(cog_audio_voice *voice, uint32_t frames) {
 
 void cog_audio_web_run_frame(void) {
     if (mix.offline) return;
+    bool loop_held = cog_audio_update_hold();
     if (!mix.open) {
-        if (!mix.queued) return;
+        if (loop_held || !mix.queued) return;
         mix.rate = cog_web_audio_open();
         mix.open = true;
         if (!mix.rate) {
             core_api->log(COG_LOG_WARN, "audio: the browser has no WebAudio, so no sound");
+            mix.lacks_webaudio = true;
             mix.rate = 48000;
         }
     }
+    if (loop_held != mix.held)
+        cog_web_audio_hold(mix.held = loop_held, round((double)cog_audio_hold_fade_seconds * mix.rate));
+    if (loop_held) return;
     apply_calls();
     // Fed once less than 0.4 s is left, so each voice's frames go in a few chunks a second, not one a frame.
     const uint32_t queue = (uint32_t)mix.rate / 2, low = (uint32_t)mix.rate * 2 / 5;
@@ -328,6 +348,7 @@ void cog_audio_web_run_frame(void) {
         uint32_t queued = cog_web_audio_stream_queued(((const mixed_voice *)voice->playing)->node);
         if (queued < low) feed(voice, queue - queued);
     }
+    cog_audio_voices_show(mix.voices);
 }
 
 // Without a device, as a test with no_audio asks, the mix is rendered offline, only by cog_audio_render, which applies
@@ -352,7 +373,9 @@ void cog_audio_stop(void) {
     cog_audio_buses_stop();
     if (mix.open) cog_web_audio_close();
     mix.open = false;
+    mix.lacks_webaudio = false;
     mix.suspended = false;
+    mix.held = false;
     core_api->free(mix.feed_samples);
     mix.feed_samples = nullptr;
     mix.feed_capacity = 0;
@@ -373,22 +396,41 @@ bool cog_audio_is_without_device(void) {
     return mix.offline;
 }
 
+bool cog_audio_has_output(void) {
+    return !mix.offline && !mix.lacks_webaudio;
+}
+
+float cog_audio_web_get_place(const cog_audio_voice *voice) {
+    const mixed_voice *mixed = voice->playing;
+    if (!mixed) return 0;
+    // Offline, each render plays all it was fed, so the voice is where it was read to.
+    if (mix.offline && voice->stream) return voice->seen_place;
+    double place = cog_web_audio_voice_place(mixed->node);
+    double length = (double)voice->sound->frame_count / voice->sound->sample_rate;
+    return (float)(voice->loop ? fmod(place, length) : fmin(place, length));
+}
+
 // Renders the offline mix's next frames, its calls applied first and its streamed voices fed those frames, and ends
-// the voices that ended in them; silence while suspended, with nothing moved on. Nothing without no_audio, which
-// audio_api->test_render refuses before.
+// the voices that ended in them; silence while suspended, with nothing moved on, and, once faded, while the loop holds
+// the sound, the calls waiting from the start of its fade. Nothing without no_audio, which audio_api->test_render
+// refuses before.
 uint32_t cog_audio_render(float *samples, uint32_t frames) {
     if (!mix.offline) return 0;
     if (mix.suspended) {
         memset(samples, 0, (size_t)frames * 2 * sizeof *samples);
         return frames;
     }
-    apply_calls();
-    if (frames) {
+    bool loop_held = cog_audio_update_hold();
+    if (!loop_held) apply_calls();
+    uint32_t played = cog_audio_begin_hold_fade(loop_held, frames, (uint32_t)mix.rate);
+    if (played) {
         for (cog_audio_voice *voice = mix.voices; voice; voice = voice->next)
-            if (wants_frames(voice)) feed(voice, frames);
-        cog_web_audio_render(samples, frames);
+            if (wants_frames(voice)) feed(voice, played);
+        cog_web_audio_render(samples, played);
     }
+    cog_audio_apply_hold_fade(samples, played, frames);
     end_where(ended_by_now);
+    cog_audio_voices_show(mix.voices);
     return frames;
 }
 

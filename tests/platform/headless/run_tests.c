@@ -1,7 +1,8 @@
 // Headless platform under cog_run (architecture.md, Headless platform): one update a frame, however late, over a clock
-// that moves one step each; frames never before their time in wall time, the lag past the most allowed dropped; the
-// virtual window, made by its first setter, rendered into builtin and headless gfx's target; and the signals and the
-// console's events that close the game, its writes finished. Each runs in a child, as cog_run runs once a process.
+// that moves one step each, paused too; frames never before their time in wall time, the lag past the most
+// allowed dropped; the virtual window, made by its first setter, rendered into builtin and headless gfx's target; and
+// the signals and the console's events that close the game, its writes finished. Each runs in a child, as cog_run runs once a
+// process.
 //
 // What is timed is only that a frame never comes too soon, which holds on however slow a machine.
 
@@ -84,6 +85,93 @@ TEST(on_headless_platform_cog_run_s_frames_run_one_update_each_and_move_the_cloc
     SPAWN(runs_one_update_a_frame, &child);
     check_child(&child);
 }
+
+// A plugin's frame that steps the loop its second update paused, and resumes it, by the frames.
+static void step_and_resume(void *) {
+    if (platform_api->loop_frames() == 5) platform_api->loop_step(2);
+    if (platform_api->loop_frames() == 9) platform_api->loop_resume();
+}
+
+static void update_pausing_at_the_second(void *) {
+    if (updates == 1) platform_api->loop_pause();
+    note_update();
+}
+
+TEST_CHILD(runs_paused_frames) {
+    compose_without_gfx();
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.frame = step_and_resume}, nullptr);
+    platform_api->set_update_rate(100, 0);
+    run_for(6, update_pausing_at_the_second);
+    static const struct {
+        uint64_t frame;
+        double time; // in updates
+    } expected[] = {{1, 0}, {2, 1}, {5, 2}, {6, 3}, {9, 3}, {10, 4}};
+    for (uint64_t i = 0; i < updates; i++) {
+        CHECK_EQ_UINT(expected[i].frame, seen[i].frame);
+        CHECK_EQ_FLOAT(expected[i].time / 100, seen[i].time, 1e-9);
+        CHECK_EQ_FLOAT((double)(expected[i].frame - 1) / 100, seen[i].clock, 1e-9);
+    }
+}
+
+TEST(on_headless_platform_paused_frames_go_on_with_the_clock_and_run_a_step_s_updates_alone) {
+    SKIP_QUITTING_ON_IOS();
+    struct test_child child;
+    SPAWN(runs_paused_frames, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
+// ---- injected input
+
+// The window's and the app's calls stay a test's, on the main thread too.
+static void inject_input(void *, uint64_t updates_run) {
+    if (updates_run != 1) return;
+    platform_api->test_key_down(COG_KEY_W);
+    platform_api->test_text("w");
+    platform_api->test_mouse_move((cog_vec2){3, 4});
+    platform_api->test_mouse_button_down(COG_MOUSE_RIGHT);
+    platform_api->test_mouse_button_up(COG_MOUSE_RIGHT);
+    platform_api->test_mouse_wheel((cog_vec2){0, 1});
+    platform_api->test_touch_down(9, (cog_vec2){5, 6});
+    platform_api->test_gamepad_connect(2, COG_GAMEPAD_FAMILY_XBOX);
+    platform_api->test_gamepad_button_down(2, COG_GAMEPAD_SOUTH);
+    platform_api->test_window_focus(false);
+}
+
+static void update_reading_input(void *) {
+    uint32_t touches;
+    platform_api->get_touches(&touches);
+    bool is_sent = updates == 1; // before this one
+    CHECK_EQ_INT(is_sent, platform_api->is_key_pressed(COG_KEY_W));
+    CHECK_EQ_STR(is_sent ? "w" : "", text_input_api->get_text_input());
+    CHECK_EQ_INT(is_sent, platform_api->is_mouse_button_pressed(COG_MOUSE_RIGHT));
+    CHECK_EQ_INT(is_sent, platform_api->is_mouse_button_released(COG_MOUSE_RIGHT));
+    CHECK_EQ_FLOAT(is_sent, platform_api->get_mouse_wheel().y, 0);
+    CHECK_EQ_FLOAT(updates ? 5 : 0, platform_api->get_mouse_position().x, 0); // the finger drives the mouse
+    CHECK_EQ_UINT(updates > 0, touches);
+    CHECK_EQ_INT(is_sent, platform_api->is_gamepad_button_pressed(2, COG_GAMEPAD_SOUTH));
+    if (updates == 2) platform_api->test_key_up(COG_KEY_W);
+    if (updates == 3) CHECK(platform_api->is_key_down(COG_KEY_W));
+    note_update();
+}
+
+TEST_CHILD(injects_input) {
+    compose_without_gfx();
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.between_updates = inject_input}, nullptr);
+    run_for(4, update_reading_input);
+}
+
+TEST(under_cog_run_input_is_injected_between_updates_and_refused_in_one_and_the_window_s_events_are_a_test_s_alone) {
+    SKIP_QUITTING_ON_IOS();
+    struct test_child child;
+    SPAWN(injects_input, &child);
+    CHECK_EQ_STR("ERROR: platform_api->test_window_focus: valid only in cog_test_run's body, outside callbacks and jobs\n"
+                 "ERROR: platform_api->test_key_up: valid only on the main thread while the loop runs, outside an "
+                 "update\n",
+                 after_version(&child));
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
+// ---- its pace
 
 static double late_until;
 

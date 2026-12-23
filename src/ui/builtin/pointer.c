@@ -5,8 +5,9 @@
 //
 // ui follows the mouse alone, which the first finger drives. Each press and release is tested where it happened, as
 // Go's ApplyInput at 6986f91c tests them, and what is hovered, whether a hold has become a long press or a drag, and
-// the dwell once the update's events are taken. Times are the loop's clock, core_api->get_time() under cog_run and the steps'
-// under cog_test_run, read once at each ui_api->input, so every event of an update happens at one time.
+// the dwell once the update's events are taken. Times are the loop's, platform_api->loop_time, which stands still while
+// the loop is paused and the app suspended, read once at each ui_api->input, so every event of an update happens at one
+// time.
 
 #include "ecs/api.h"
 #include "platform/api.h"
@@ -401,7 +402,7 @@ void ui_input(cog_ui id) {
     if (!u) return;
     u->interaction_count = 0;
     ui_pointer *pointer = &u->pointer;
-    double now = platform_api->clock();
+    double now = platform_api->loop_time();
     float passed = u->timed ? (float)(now - u->time) : 0;
     ui_field_begin(u);
     ui_focus_begin(u, now);
@@ -657,6 +658,7 @@ void ui_set_settings(cog_ui id, const cog_ui_settings *settings) {
 
 bool ui_test_click(cog_ui id, cog_entity entity) {
     static const char call[] = "ui_api->test_click";
+    if (!platform_api->test_body_ok(call)) return false;
     ui_object *u = ui_usable(id, call);
     if (!u) return false;
     cog_rect rect = ui_get_window_rect(id, entity);

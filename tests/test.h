@@ -152,7 +152,7 @@ const char *test_arg(int i);
 // api, in cog.h's order: X(tween) declares `tween_api`, a `const struct
 // cog_tween_api *`, which test_get_apis fills with cog_tween_api_get().
 #define TEST_APIS(X) X(core) X(platform) X(fs) X(locale) X(browser) X(text_input) X(gfx) X(audio) X(ecs) X(scene) X(ui) \
-    X(tween) X(storefront) X(network)
+    X(tween) X(storefront) X(network) X(mcp)
 
 #define TEST_API_DECLARE(module) extern const struct cog_##module##_api *module##_api;
 TEST_APIS(TEST_API_DECLARE)

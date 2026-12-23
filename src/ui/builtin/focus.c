@@ -319,7 +319,7 @@ static void release_press(ui_object *u) {
     if (hold.clicks % 2 == 0) ui_tell(u, hold.entity, COG_UI_DOUBLE_CLICK, COG_MOUSE_LEFT, f->press_at);
     f->last_click = hold;
     f->clicked = true;
-    ui_field_focus_clicked(u, item, platform_api->clock());
+    ui_field_focus_clicked(u, item, platform_api->loop_time());
 }
 
 // ---- the actions

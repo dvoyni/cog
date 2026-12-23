@@ -17,7 +17,7 @@ One of the plugins that can stand behind an API, any of which may take its place
 _Avoid_: backend, driver, variant
 
 **Builtin**:
-The implementation of each API that `cog_plugin_register_builtins` registers; a game registers any other in its place.
+The implementation of each API that `cog_plugin_register_builtins` registers, but for MCP's, which a game registers itself; a game registers any other in its place.
 _Avoid_: default plugin, core plugin
 
 **Base**:
@@ -37,7 +37,7 @@ What a plugin gives the registry for each API it implements: given the implement
 _Avoid_: plugin constructor, factory, ctor, binding
 
 **Lifetime**:
-What a plugin does as the main loop starts, at each frame, as the app suspends and resumes, and as the loop ends. It is the plugin's, never an API's: every plugin registered lives its own, whoever implements its APIs by then.
+What a plugin does as the main loop starts, at each frame, between updates, as the app suspends and resumes, and as the loop ends. It is the plugin's, never an API's: every plugin registered lives its own, whoever implements its APIs by then.
 _Avoid_: lifecycle, hooks, update
 
 **Carried file**:
@@ -141,3 +141,35 @@ _Avoid_: socket, channel, session, link
 **Drop**:
 A WebSocket ending with neither side having closed it, as when the network goes away. One that dies in silence has dropped too, though nothing says so until the game notices the quiet.
 _Avoid_: disconnect, timeout, loss
+
+## Loop
+
+**Pause**:
+The loop running no updates until it is resumed, while the window, the drawing and the loading go on and the sound is held. The game's to ask for, or an agent's.
+_Avoid_: suspend, freeze, stop
+
+**Suspend**:
+The system putting the whole app away, as a phone does: neither updates nor drawing run.
+_Avoid_: pause, background, sleep
+
+**Step**:
+Some updates run while the loop is paused, after which it is paused still. The loop's time moves by exactly those updates.
+_Avoid_: tick, advance
+
+## MCP
+
+**MCP**:
+cog's plugin through which agents attach to a running game, there only where the game registers it. It offers no tool of its own and knows none of the plugins that do.
+_Avoid_: broker, server, remote control
+
+**Agent**:
+A program outside the game that attaches to it while it runs, to look at it and play it: a person's AI assistant, or a script that speaks the same protocol.
+_Avoid_: client, bot, user
+
+**Tool**:
+Something a running game lets an agent call by name, offered by the plugin whose work it shows or drives, cog's or the game's own. It answers in JSON.
+_Avoid_: command, endpoint, capability
+
+**Element name**:
+A text the game may give a ui element so that an agent finds it whatever the language. A player never sees it, and several elements may share one.
+_Avoid_: id, tag, label

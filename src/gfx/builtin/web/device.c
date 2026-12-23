@@ -368,6 +368,11 @@ cog_gfx_texture cog_gfx_acquire_offscreen(void) {
     return cog_gfx_frame_begin(gpu.screen, gpu.screen_handle);
 }
 
+// A hidden page runs no frames, so only an offscreen test's window reads minimised with a frame to draw.
+cog_gfx_texture cog_gfx_acquire_unseen(void) {
+    return cog_gfx_is_frame_asked() ? cog_gfx_acquire_offscreen() : (cog_gfx_texture){};
+}
+
 // Submits the frame's commands, and if it read back, waits for the copies' maps and lands them, so a test's readbacks
 // land in the step that started them, as natively.
 void cog_gfx_present_offscreen(void) {

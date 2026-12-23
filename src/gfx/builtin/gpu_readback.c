@@ -1,8 +1,8 @@
 // Readbacks' copies through webgpu.h on every system (api.md, Readback; architecture.md, Graphics, Readback): a
-// texture's region or a buffer's range, checked by base, copied by the frame's commands into a staging buffer, mapped
-// once the frame is submitted, its rows packed as it lands in its readback. Natively the map's answer comes as the
-// device is polled, and on the web from wgpuInstanceProcessEvents, at a later frame's acquire. All of it is the main
-// thread's.
+// texture's region or a buffer's range, checked by base, or the frame's whole target once all of it is drawn, copied by
+// the frame's commands into a staging buffer, mapped once the frame is submitted, its rows packed as it lands in its
+// readback. Natively the map's answer comes as the device is polled, and on the web from wgpuInstanceProcessEvents, at
+// a later frame's acquire. All of it is the main thread's.
 
 #include "gfx/builtin/gfx.h"
 #include "gfx/builtin/gpu.h"
@@ -130,7 +130,65 @@ void cog_gfx_encode_buffer_read(const cog_gfx_object *buffer, uint64_t offset, u
     wgpuCommandEncoderCopyBufferToBuffer(cog_gfx_frame_encoder(), buffer->gpu, offset, c->buffer, 0, size);
 }
 
+// ---- Whole frames
+
+// A frame gfx_api->read_frame asked for, until one is drawn to its end.
+typedef struct asked_frame {
+    cog_gfx_readback_object *readback;
+    struct asked_frame *next;
+} asked_frame;
+
+// Those asked for: they outlast the frames that acquire no target, as while a surface is dropped.
+static asked_frame *asked_frames;
+
+static const char read_frame_call[] = "gfx_api->read_frame";
+
+cog_gfx_readback gfx_read_frame(void) {
+    if (core_api->job_get_thread_index() != 0) {
+        core_api->fail_at_call(read_frame_call,
+                               "valid only on the main thread: queue it with platform_api->loop_queue");
+        return (cog_gfx_readback){};
+    }
+    cog_gfx_readback readback;
+    asked_frame *frame = core_api->alloc(sizeof *frame);
+    *frame = (asked_frame){.readback = cog_gfx_readback_start(&readback), .next = asked_frames};
+    asked_frames = frame;
+    return readback;
+}
+
+bool cog_gfx_is_frame_asked(void) {
+    return asked_frames;
+}
+
+// Takes the readback of a frame asked for off the list, which holds one.
+static cog_gfx_readback_object *take_asked_frame(void) {
+    asked_frame *frame = asked_frames;
+    cog_gfx_readback_object *readback = frame->readback;
+    asked_frames = frame->next;
+    core_api->free(frame);
+    return readback;
+}
+
+void cog_gfx_encode_frame_reads(const cog_gfx_object *screen) {
+    if (!asked_frames) return;
+    cog_gfx_read_plan plan;
+    char why[256];
+    // The whole of a colour target of one sample is never refused.
+    bool resolved = cog_gfx_read_resolve(&screen->texture, nullptr, &plan, why, sizeof why);
+    COG_ASSERT(resolved);
+    while (asked_frames) {
+        cog_gfx_readback_object *readback = take_asked_frame();
+        if (!resolved || cog_gfx_readback_is_closed(readback)) {
+            cog_gfx_readback_land(readback, (cog_bytes){});
+            continue;
+        }
+        cog_gfx_readback_set_size(readback, plan.region.size);
+        cog_gfx_encode_texture_read(screen, &plan, readback, read_frame_call);
+    }
+}
+
 void cog_gfx_readbacks_abandon(void) {
+    while (asked_frames) cog_gfx_readback_land(take_asked_frame(), (cog_bytes){});
     for (copy *c = copies, *next; c; c = next) {
         next = c->next;
         wgpuBufferRelease(c->buffer);

@@ -49,6 +49,9 @@ static const cog_audio_api api = {
     .bus_set_paused = audio_bus_set_paused,
     .set_listener = audio_set_listener,
     .test_render = test_render,
+    .get_voices = audio_get_voices,
+    .voice_get_info = audio_voice_get_info,
+    .has_output = cog_audio_has_output,
 };
 
 // cog's audio, in the place of whatever is there.
@@ -64,6 +67,7 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
         .decode_sound = cog_audio_web_decode_by_browser,
         .take_frames = cog_audio_web_frames_to_buffer,
         .free_buffer = cog_audio_web_free_buffer,
+        .get_place = cog_audio_web_get_place,
 #endif
     };
     *out_version = COG_AUDIO_API_VERSION;

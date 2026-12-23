@@ -118,10 +118,12 @@ static const char no_output[] = "audio: no output, so no sound until one appears
 static void check_playing_with_no_output(void) {
     cog_sound sound = decoded();
     CHECK_EQ_INT(COG_RESOURCE_READY, audio_api->sound_get_state(sound));
+    CHECK(audio_api->has_output()); // none is known to be missing yet
     cog_voice voice = audio_api->sound_play(sound, nullptr);
     CHECK(voice.id);
     CHECK(platform_api->test_step());
     CHECK_EQ_STR("none silent ", fake.heard);
+    CHECK(!audio_api->has_output());
     CHECK_EQ_UINT(1, warnings);
     CHECK_EQ_STR(no_output, last_warning);
     pull(600);
@@ -189,6 +191,7 @@ static void check_an_output_appearing(void) {
     cog_audio_output_changed();
     CHECK(platform_api->test_step());
     CHECK_EQ_STR("none silent closed headphones ", fake.heard);
+    CHECK(audio_api->has_output());
     pull(200);
     CHECK_EQ_UINT(400, first_unlike(200, 100, 1));
     CHECK(audio_api->voice_is_playing(voice));

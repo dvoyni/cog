@@ -23,6 +23,10 @@ static void ignore_bus(cog_audio_bus *) {}
 
 // ---- the api
 
+static bool has_output(void) {
+    return false;
+}
+
 static uint32_t test_render(float *, uint32_t) {
     core_api->fail_at_call("audio_api->test_render", "headless audio mixes nothing");
     return 0;
@@ -51,6 +55,9 @@ static const cog_audio_api api = {
     .bus_set_paused = audio_bus_set_paused,
     .set_listener = audio_set_listener,
     .test_render = test_render,
+    .get_voices = audio_get_voices,
+    .voice_get_info = audio_voice_get_info,
+    .has_output = has_output,
 };
 
 // cog's headless audio, in the place of whatever is there.

@@ -1,6 +1,6 @@
 # Cog API
 
-The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`: each api's, core's, platform's, fs's, locale's, browser's, text input's, gfx's, audio's, ecs's, scene's, ui's, tween's, storefront's and network's, in `include/cog/plugins/`, and the registry's, math's and the tests' beside them in `include/cog/`, each transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, ecs, scene, ui, tween, storefront, network, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`: each api's, core's, platform's, fs's, locale's, browser's, text input's, gfx's, audio's, ecs's, scene's, ui's, tween's, storefront's, network's and MCP's, in `include/cog/plugins/`, and the registry's, math's and the tests' beside them in `include/cog/`, each transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, ecs, scene, ui, tween, storefront, network, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
 
@@ -12,7 +12,7 @@ In `cog/plugin.h`, which includes no other of cog's headers. `cog/plugins/core.h
 
 The registry is where the apis live: an API constructor is given to it under an api's name, and the game and plugins get an api from it by name and version. There is one, cog's own, for the whole process, empty when it starts. A plugin is an ordinary function the game calls, `cog_<module>_<implementation>_register()` for each of cog's, which registers each api it implements with `cog_api_register` and, where it needs one, its lifetime with `cog_plugin_register_lifetime`. See architecture.md, Plugins.
 
-The game composes first, at the top of `main()`, before any other call of cog's: `cog_plugin_register_builtins()`, or the builtins it wants one by one, each by its register function, then its own plugins, in the order they wrap each other in. `cog_api_register` and `cog_plugin_register_lifetime` are called only on the thread running `main()`, before `cog_run` or `cog_test_run`; the apis then never change, so `cog_api_get` works from any thread at any time, and what it returns stays valid until the process ends, through later overrides too. An api has no start, no stop and no frame: what a plugin does as the loop starts, at each frame, as the app suspends and resumes and as the loop ends is its lifetime, which the main loop runs through `cog_plugin_run_phase`, under `cog_run` and `cog_test_run` alike. A game's own platform calls it the same way.
+The game composes first, at the top of `main()`, before any other call of cog's: `cog_plugin_register_builtins()`, or the builtins it wants one by one, each by its register function, then its own plugins, in the order they wrap each other in. `cog_api_register` and `cog_plugin_register_lifetime` are called only on the thread running `main()`, before `cog_run` or `cog_test_run`; the apis then never change, so `cog_api_get` works from any thread at any time, and what it returns stays valid until the process ends, through later overrides too. An api has no start, no stop and no frame: what a plugin does as the loop starts, at each frame, between updates, as the app suspends and resumes and as the loop ends is its lifetime, which the main loop runs through `cog_plugin_run_phase`, under `cog_run` and `cog_test_run` alike. A game's own platform calls it the same way.
 
 The folders of the files the game and its plugins carry are registered through it as well, `cog_plugin_register_files("files")`, from which the game reads its `res` files while it is developed, with nothing copied. See architecture.md, Files a plugin carries.
 
@@ -45,21 +45,27 @@ COG_THREADSAFE const void *cog_api_get(const char *name, uint32_t version);
 typedef struct cog_plugin_lifetime {
     void (*init)(void *payload);       // as the loop starts, before the first window
     void (*frame)(void *payload);      // once each frame, after the work queued to the main thread; not while suspended
+    // Once each frame in which no update is running, after the render and before the next updates start, so it may read
+    // and change what an update may; while minimised too, not while suspended. An update longer than a frame is waited
+    // out: the frames it spans have none. updates: how many the game has run, each one counted.
+    void (*between_updates)(void *payload, uint64_t updates);
     void (*suspend)(void *payload);    // after the suspend's last update and its writes
     void (*resume)(void *payload);     // as the app comes back, before that frame's work
     void (*shutdown)(void *payload);   // after the last update and its writes; never on iOS, whose loop never ends
 } cog_plugin_lifetime;
 
-// Registers a plugin's lifetime, which is copied. init, frame and resume run in the order registered, suspend and
-// shutdown in reverse. Called only on main()'s thread, before cog_run or cog_test_run.
+// Registers a plugin's lifetime, which is copied. init, frame, between_updates and resume run in the order registered,
+// suspend and shutdown in reverse. Called only on main()'s thread, before cog_run or cog_test_run.
 void cog_plugin_register_lifetime(const cog_plugin_lifetime *lifetime, void *payload);
 
 typedef enum cog_plugin_phase {
-    COG_PLUGIN_INIT, COG_PLUGIN_FRAME, COG_PLUGIN_SUSPEND, COG_PLUGIN_RESUME, COG_PLUGIN_SHUTDOWN
+    COG_PLUGIN_INIT, COG_PLUGIN_FRAME, COG_PLUGIN_BETWEEN_UPDATES, COG_PLUGIN_SUSPEND, COG_PLUGIN_RESUME,
+    COG_PLUGIN_SHUTDOWN
 } cog_plugin_phase;
 
 // Runs phase of every lifetime registered. A platform's loop calls this, on the main thread; a game does not.
-void cog_plugin_run_phase(cog_plugin_phase phase);
+// updates: how many the game has run, which COG_PLUGIN_BETWEEN_UPDATES alone reads.
+void cog_plugin_run_phase(cog_plugin_phase phase, uint64_t updates);
 
 // Registers a folder of the files a plugin or the game carries, by a plain path relative to the current folder at the
 // call, "files", the same in every language. It holds all/, <os>/ and <os>-<cpu>/, named as cog's zips are, such as
@@ -108,6 +114,11 @@ COG_THREADSAFE void cog_plugin_register_loader(const char *pattern, bool read_fi
 // Registers every builtin in dependency order, and nothing more: the game's first call in main(), or it registers the
 // builtins it wants one by one.
 void cog_plugin_register_builtins(void);
+
+// Registers the tools for an agent of each of cog's modules the game registered, each as its cog_<module>_mcp_register
+// does, leaving out those of a module it did not. Called before cog_run, after the composition and
+// cog_mcp_builtin_register, without which the first tool ends the process with a fatal log.
+void cog_plugin_register_builtin_mcp_tools(void);
 ```
 
 `cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's and storefront's, `standalone`. Core's register function registers the `"*"` loader, and gfx's and audio's theirs. A NULL name, constructor, lifetime or pattern, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
@@ -876,7 +887,7 @@ A library a plugin needs, such as a store's, loaded by its file's name, never a 
 
 ### Tests
 
-What a test's body, which `cog_test_run` calls (see Tests, at the end), drives the engine with, one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these fields, so games may test their own code with them. On iOS `platform_api->quit` does nothing, so `platform_api->test_step` never returns false. On the web each step waits for the browser's next animation frame, and for the files and image decodes its background jobs ask for, so one the browser never answers hangs the test. It waits through JSPI, which Chrome and Edge have since 137, and in a browser without JSPI the first step traps. All are called from the test's body, on the thread `cog_test_run` calls it on, failing otherwise, except `platform_api->test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key; it asks the registry's gfx, by its `lose_device`, and does nothing without gfx.
+What a test's body, which `cog_test_run` calls (see Tests, at the end), drives the engine with, one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these fields, so games may test their own code with them. On iOS `platform_api->quit` does nothing, so `platform_api->test_step` never returns false. On the web each step waits for the browser's next animation frame, and for the files and image decodes its background jobs ask for, so one the browser never answers hangs the test. It waits through JSPI, which Chrome and Edge have since 137, and in a browser without JSPI the first step traps. The calls that inject input, keys, text, a composition, the mouse, the wheel, touch and gamepads, work in a real game too, under `cog_run` (see Injected input, in Input in architecture.md): on the main thread while the loop runs, outside an update, failing otherwise. A press and a release with no update between them read pressed and released but not down, as a player's quick tap does, so what moves while a key is down needs an update or more between them. A gamepad is injected into a slot without one, by its number or, by `platform_api->test_gamepad_connect_free_slot`, at the struct's end, into the first free, and its buttons, axes and disconnection work on an injected one alone: the slot of a real pad fails, since its backend would go on taking it for connected. The rest are called from the test's body, on the thread `cog_test_run` calls it on, failing otherwise, except `platform_api->test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key; it asks the registry's gfx, by its `lose_device`, and does nothing without gfx.
 
 ```c
     // Tests: cog_test_run's body drives the engine with these, in place of cog_run's loop.
@@ -888,6 +899,9 @@ What a test's body, which `cog_test_run` calls (see Tests, at the end), drives t
     COG_THREADSAFE void (*test_lose_device)(void);   // the device is lost at the next step, or the next frame under cog_run, as a real loss
 
     // Injected events: queued as if the system sent them; the next step's update sees them. No real gamepad is read.
+    // Those of input, down to test_gamepad_axis, work under cog_run too, on the main thread while the loop runs, outside
+    // an update: in the render callback or a plugin's lifetime. They mix with the player's, and the next update to run
+    // sees them, paused or not.
     void (*test_key_down)(cog_key key);                        // of a key already down: the system's repeat
     void (*test_key_up)(cog_key key);
     void (*test_text)(const char *utf8);                       // typed text, as an IME commits it
@@ -901,7 +915,7 @@ What a test's body, which `cog_test_run` calls (see Tests, at the end), drives t
     void (*test_touch_move)(uint64_t id, cog_vec2 position);
     void (*test_touch_up)(uint64_t id);
     void (*test_gamepad_connect)(uint32_t slot, cog_gamepad_family family);   // into a slot without a pad: named "", without motors
-    void (*test_gamepad_disconnect)(uint32_t slot);            // this and the three below: of a slot with a pad
+    void (*test_gamepad_disconnect)(uint32_t slot);            // this and the three below: of an injected pad, not a real one
     void (*test_gamepad_button_down)(uint32_t slot, cog_gamepad_button button);
     void (*test_gamepad_button_up)(uint32_t slot, cog_gamepad_button button);
     void (*test_gamepad_axis)(uint32_t slot, cog_gamepad_axis axis, float value);
@@ -919,7 +933,7 @@ What a test's body, which `cog_test_run` calls (see Tests, at the end), drives t
 
 ### What other plugins reach
 
-What cog's gfx, audio, scene, ui and core take of platform, public so that a game's plugin in their place takes the same (architecture.md, Plugins: No privileged reaches): the main thread's queue, which resource uploads and whatever else belongs on the main thread go through; the loop's time, less the time spent suspended, which scene's clocks advance by, and its frame count; the loop's clock, which ui's carets and double clicks read and a test's steps replace; the window's size as the system last reported it, which the surface follows; the size check the window's setters make; recording an event, delivered with the system's in order at the start of the next update, as gfx's device loss is; the system log's output, which core's default log output writes through where the system keeps a log of its own; the check that a call runs in a test's body, which audio's `test_render` makes; and whether that test asked for no sound card, which audio asks as its mix starts.
+What cog's gfx, audio, scene, ui and core take of platform, public so that a game's plugin in their place takes the same (architecture.md, Plugins: No privileged reaches): the main thread's queue, which resource uploads and whatever else belongs on the main thread go through; the loop's time, less the time spent suspended or paused, which scene's clocks advance by and ui's glides, carets and double clicks go by, and its frame count; the loop's clock, which goes on while the loop is paused and a test's steps replace; the window's size as the system last reported it, which the surface follows; the size check the window's setters make; recording an event, delivered with the system's in order at the start of the next update, as gfx's device loss is; the system log's output, which core's default log output writes through where the system keeps a log of its own; the check that a call runs in a test's body, which audio's `test_render` makes; and whether that test asked for no sound card, which audio asks as its mix starts.
 
 ```c
     // What other plugins reach of platform, as cog's gfx, audio, scene and ui do, so a plugin in their place does the
@@ -927,7 +941,8 @@ What cog's gfx, audio, scene, ui and core take of platform, public so that a gam
     // before it, with a copy of size bytes from data, aligned for any C type, which lives until fn returns. Work queued
     // before cog_run runs in its first frame, before the first update and render.
     COG_THREADSAFE void (*loop_queue)(void (*fn)(void *data), const void *data, size_t size);
-    double (*loop_time)(void);   // the main thread's or an update's: the loop's clock less the time spent suspended
+    // The loop's clock less the time spent suspended or paused, each update of a step moving it by its length.
+    COG_THREADSAFE double (*loop_time)(void);
     uint64_t (*loop_frames)(void);   // the main thread's: the frames, or cog_test_run's steps, begun so far
     COG_THREADSAFE double (*clock)(void);   // the loop's clock, in seconds: core_api->get_time, or the steps' time under cog_test_run
     cog_size (*window_reported_size)(void);   // the main thread's: the window's size as the system last reported it, not the snapshot's
@@ -939,8 +954,8 @@ What cog's gfx, audio, scene, ui and core take of platform, public so that a gam
     // console: logcat in an Android app, in the console's place, which it returns true for; the unified log on iOS. False
     // where the console still gets the line, which core's default output then writes it to.
     COG_THREADSAFE bool (*log_write)(cog_log_level level, const char *line);
-    // Whether call runs where the tests' calls may, in cog_test_run's body, outside callbacks and jobs; if not, fails
-    // call. Checked by what a plugin gives tests, as audio's test_render.
+    // Whether call runs where the tests' calls but input's may, in cog_test_run's body, outside callbacks and jobs; if
+    // not, fails call. Checked by what a plugin gives tests, as audio's test_render.
     bool (*test_body_ok)(const char *call);
     // Whether cog_test_run's desc asked for no_audio, from its start on; false under cog_run. What plays sound asks it
     // as the loop starts, and then opens no audio device.
@@ -956,16 +971,38 @@ The loop itself, appended at the struct's end in 1.1.0. `cog_run` and `cog_test_
     // platform's, and a plugin wrapping them sees each arrive. cog_run and cog_test_run call these; a game does not.
     void (*run)(void);
     int (*test_run)(const cog_test_desc *desc, cog_test_fn body, void *payload);
+```
+
+### The loop paused and stepped
+
+The loop's updates stopped, run a few at a time and let go on, by a game or by an agent, appended at the struct's end in 2.1.0, as is a test's call that connects a gamepad (see Tests). See Pausing and stepping, in Main loop in architecture.md. While paused, `platform_api->loop_time` stands still, and each update of a step moves it by exactly one update's length, 1 / the update rate, whatever the frame took; `platform_api->clock` and `core_api->get_time` go on, so a game that is to be paused moves by its updates or by `platform_api->loop_time`, and what it moves by the wall clock is not stopped. Input is kept for the next update that runs, so a key can pause the loop but can neither step nor resume it: a game does that from what still runs, as its render callback, a window event's callback, a plugin's `frame` or another thread. A pause asked while a step runs leaves the step to end. A suspend leaves the loop paused, and calls `platform_api->on_app_suspend` but no update callback.
+
+```c
+    // The loop paused: its updates stop, and nothing else does, so the window, drawing, loading and the plugins'
+    // lifetimes go on, and the window's and the app's events are still delivered. Asked while an update runs, it holds
+    // once that one ends. Each pause and each resume logs a line; one of a loop paused already, or running, does nothing.
+    COG_THREADSAFE void (*loop_pause)(void);
+    // Pauses a loop that runs, then has updates run, one a frame drawn, added to those left of a step before, the loop
+    // paused still after them; with no update callback there is none to run, so it is over at once.
+    COG_THREADSAFE void (*loop_step)(uint32_t updates);
+    COG_THREADSAFE void (*loop_resume)(void);   // drops what is left of a step; no update is owed for the time paused
+    COG_THREADSAFE bool (*is_loop_paused)(void);   // true while a step runs too
+    COG_THREADSAFE uint32_t (*loop_get_steps_left)(void);   // the updates of a step not yet begun; 0 once the last has
+    COG_THREADSAFE bool (*has_update_callback)(void);   // whether on_update gave one; with none no update runs, so none is waited for
+
+    // An injected gamepad, called where test_gamepad_connect may be, into the first slot without a pad: that slot, or
+    // COG_GAMEPAD_COUNT where each has one.
+    uint32_t (*test_gamepad_connect_free_slot)(cog_gamepad_family family);
 } cog_platform_api;
 ```
 
 ### Its name, version and getter
 
-Its name, version and getter, `cog_run`, and its plugins' register functions, each registering text input's api too, builtin's, which `cog_plugin_register_builtins` calls after core's, and headless's, called in builtin's place (see Headless in architecture.md). `cog_platform_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+Its name, version and getter, `cog_run`, and its plugins' register functions, each registering text input's api too, builtin's, which `cog_plugin_register_builtins` calls after core's, and headless's, called in builtin's place (see Headless in architecture.md); and the register function of its tools for an agent. `cog_platform_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_PLATFORM_API         "cog.platform"
-#define COG_PLATFORM_API_VERSION COG_VERSION_NUM(2, 0, 0)
+#define COG_PLATFORM_API_VERSION COG_VERSION_NUM(2, 1, 0)
 
 const cog_platform_api *cog_platform_api_get(void);   // the registered platform at this header's version, or NULL
 
@@ -980,15 +1017,21 @@ void cog_platform_builtin_register(void);
 
 // Registers headless platform's plugin, called in the builtin's place, never after it, and under the same names: a
 // platform that has no window system, for a server, a tool or a test with none. Its window is virtual, 1280×720 until
-// set, and its frames render into gfx's offscreen target; its input is only what a test injects; its files, platform
-// info and language are the machine's own; its links open nothing. On desktop, under cog_run, SIGINT, SIGTERM and the
-// Windows console's close do what a window's close button does: on_window_close's callback, or a quit. Each of cog_run's
-// frames runs one update, so on the web a rate above the display's slows the game down; in single-thread mode a
-// background budget above 0 bounds no frame. Requires core.
+// set, and its frames render into gfx's offscreen target; its input is only what is injected, by a test or by an agent;
+// its files, platform info and language are the machine's own; its links open nothing. On desktop, under cog_run,
+// SIGINT, SIGTERM and the Windows console's close do what a window's close button does: on_window_close's callback, or
+// a quit. Each of cog_run's frames runs one update, so on the web a rate above the display's slows the game down; in
+// single-thread mode a background budget above 0 bounds no frame. Requires core.
 void cog_platform_headless_register(void);
+
+// Registers platform's tools for an agent, which pause the loop, step it and resume it, send input and tell what is
+// held: platform_pause, platform_step, platform_resume, platform_input and platform_input_state (see MCP in
+// architecture.md). Called before cog_run, after cog_mcp_builtin_register, without which it ends the process with a
+// fatal log. cog_plugin_register_builtin_mcp_tools calls it where platform is registered.
+void cog_platform_mcp_register(void);
 ```
 
-**Requires:** core. **Uses if present:** gfx and scene, which `cog_run` and `cog_test_run` reach through the registry, each by what its section's What `cog_run` calls gives: without gfx they run with no window opening, but for headless's virtual one, and nothing rendered, and a windowed `cog_test_run` runs offscreen; without scene the default render draws nothing and there are no debug shapes. `cog_run` and `cog_test_run` require core and platform, and stop at once where either is missing: without core, a line on the console names it; without platform, a fatal log.
+**Requires:** core. **Uses if present:** gfx and scene, which `cog_run` and `cog_test_run` reach through the registry, each by what its section's What `cog_run` calls gives: without gfx they run with no window opening, but for headless's virtual one, and nothing rendered, and a windowed `cog_test_run` runs offscreen; without scene the default render draws nothing and there are no debug shapes. `cog_run` and `cog_test_run` require core and platform, and stop at once where either is missing: without core, a line on the console names it; without platform, a fatal log. `cog_platform_mcp_register`, and nothing else of platform's, requires MCP.
 
 ## fs
 
@@ -1954,7 +1997,7 @@ An indexed draw reads the index buffer set, which needs the `INDEX` usage, and a
 
 ### Readback
 
-Copies texture pixels or buffer contents back to the CPU, for screenshots, picking or compute results. Started in the render callback, outside passes; polled from any thread, like files.
+Copies texture pixels or buffer contents back to the CPU, for screenshots, picking or compute results. Started in the render callback, outside passes, but for a whole frame, which `read_frame` asks for from anywhere on the main thread; polled from any thread, like files.
 
 ```c
     // Readback.
@@ -2026,11 +2069,14 @@ The device and the frames, which `cog_run` and `cog_test_run` call as the window
     // drop_surface, which lets go of the surface and keeps the device, only the new surface; acquire_window gives the
     // frame's target, 0 to render nothing, and present_window submits and presents it, returning whether that waited
     // for the display: after one that did not, the loop on Linux and Windows sleeps until the next frame has something
-    // to do, while elsewhere the display's ticks pace the frames and nothing reads it. open_offscreen makes the device
-    // and a target of pixels' size for an offscreen cog_test_run, which acquire_offscreen gives and present_offscreen
-    // submits, its readbacks landed. Where the device cannot be made, the engine cannot go on: the reason is logged and
-    // the process exits with code 1. has_device says whether the device is made. adapter_vendor and adapter_name
-    // are "" until the device exists, then fixed.
+    // to do, while elsewhere the display's ticks pace the frames and nothing reads it. While the window is minimised a
+    // frame calls acquire_unseen in place of its acquire: a target drawn offscreen, at the window's size, where
+    // read_frame asked for a frame, and else 0; what follows is as ever, but that present_window shows it nowhere and
+    // returns false. acquire_window gives such a target itself where the system gives no picture to draw into.
+    // open_offscreen makes the device and a target of pixels' size for an offscreen cog_test_run, which
+    // acquire_offscreen gives and present_offscreen submits, its readbacks landed. Where the device cannot be made, the
+    // engine cannot go on: the reason is logged and the process exits with code 1. has_device says whether the device
+    // is made. adapter_vendor and adapter_name are "" until the device exists, then fixed.
     void (*open_window)(const cog_gfx_window *window);
     void (*drop_surface)(void);
     cog_gfx_texture (*acquire_window)(void);
@@ -2043,6 +2089,24 @@ The device and the frames, which `cog_run` and `cog_test_run` call as the window
     COG_THREADSAFE const char *(*adapter_name)(void);
     // From any thread: the device is lost at the next acquire, as a real loss; platform_api->test_lose_device asks it.
     COG_THREADSAFE void (*lose_device)(void);
+```
+
+### A whole frame read back
+
+The window's next finished frame, read without a render callback of the game's, for a screenshot or an agent (see gfx_capture, below), appended at the struct's end in 2.1.0.
+
+```c
+    // A whole frame read back.
+    // The main thread's, inside the render callback or out of it: the window's next finished frame, whole, as
+    // read_texture gives the target once all of the frame is drawn, in the screen's format. While the window is
+    // minimised, or the system gives no picture to draw into, as macOS while it is covered, that one frame is drawn
+    // offscreen at the window's size, so the render callback runs though nothing shows it. PENDING until a frame is
+    // drawn, however long none is, as while the app is suspended. An update runs on a worker, and queues it with
+    // platform_api->loop_queue. On a worker, and on headless gfx, which draws nothing, it returns 0, the reason logged.
+    cog_gfx_readback (*read_frame)(void);
+    COG_THREADSAFE cog_size (*readback_get_size)(cog_gfx_readback readback);   // a texture's region's or a frame's, in pixels, from its drawing on, PENDING still; {0, 0} before, once FAILED and for a buffer's
+    // The loop's, as acquire_window: a minimised window's frame.
+    cog_gfx_texture (*acquire_unseen)(void);
 } cog_gfx_api;
 ```
 
@@ -2052,7 +2116,7 @@ Its name, version and getter, and its plugins' register functions, builtin's, wh
 
 ```c
 #define COG_GFX_API         "cog.gfx"
-#define COG_GFX_API_VERSION COG_VERSION_NUM(2, 0, 0)
+#define COG_GFX_API_VERSION COG_VERSION_NUM(2, 1, 0)
 
 const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
 
@@ -2079,15 +2143,23 @@ void cog_gfx_builtin_register(void);
 // and READY at the next frame, with a window or without one, and shaders and pipelines once preprocessed and reflected.
 // In a real window it draws nothing and its presents never wait for the display. Requires core and platform.
 void cog_gfx_headless_register(void);
+
+// Registers gfx's tool for an agent, gfx_capture, which gives it the window's next finished frame as a PNG. A game
+// calls it after it registers MCP and gfx, whichever gfx it is, under the same flag as MCP, or
+// cog_plugin_register_builtin_mcp_tools for every module's; a static game that calls neither links none of it, the
+// PNG's encoder included. Requires core, gfx and MCP.
+void cog_gfx_mcp_register(void);
 ```
 
-**Requires:** core, platform, and fs, which a shader's includes are read through. **Uses if present:** none.
+`gfx_capture`, the tool `cog_gfx_mcp_register` registers, gives an agent the window's next finished frame, as `read_frame` reads it, as a PNG of the window's full size: in the answer, or at the absolute `path` the agent gives, written over what is there. See A picture in architecture.md.
+
+**Requires:** core, platform, and fs, which a shader's includes are read through; `gfx_capture` requires MCP too. **Uses if present:** none.
 
 ## audio
 
 The api's header, in `cog/plugins/audio.h`, which includes `cog/plugins/core.h` and `cog/math.h`.
 
-Sounds, voices and buses. Every function is thread-safe and queued; the game never waits on audio. On the web, audio starts at the first click or key press, since browsers allow it only then: voices played before begin at that input, from their start. A hidden tab pauses audio with the app. On iOS, sound mixes with other apps' audio and follows the silent switch, and an interruption, such as a call, pauses it until it ends. See architecture.md. audio is an api, `cog_audio_api`, got as `audio_api` from the registry by `cog_audio_api_get()`, its fields named in this section by that pointer, `audio_api->sound_play`. A call's log lines name it by its field, as `audio_api->sound_create: ...`. Every other module reaches audio through the registry, its loaders included, so a wrapper of audio sees the voices scene's emitters move, the listener scene's listener entity sets and what the sound files load into. The mix starts, stops, suspends and resumes in the plugin's lifetime, not through the api, so an audio in cog's place registers a lifetime of its own. See architecture.md, Plugins.
+Sounds, voices and buses. Every function is thread-safe and queued; the game never waits on audio. On the web, audio starts at the first click or key press, since browsers allow it only then: voices played before begin at that input, from their start. A hidden tab pauses audio with the app, and a paused loop (see The loop paused and stepped, in platform) holds it, each voice going on from its place as the loop resumes or steps. On iOS, sound mixes with other apps' audio and follows the silent switch, and an interruption, such as a call, pauses it until it ends. See architecture.md. audio is an api, `cog_audio_api`, got as `audio_api` from the registry by `cog_audio_api_get()`, its fields named in this section by that pointer, `audio_api->sound_play`. A call's log lines name it by its field, as `audio_api->sound_create: ...`. Every other module reaches audio through the registry, its loaders included, so a wrapper of audio sees the voices scene's emitters move, the listener scene's listener entity sets and what the sound files load into. The mix starts, stops, suspends and resumes in the plugin's lifetime, not through the api, so an audio in cog's place registers a lifetime of its own. See architecture.md, Plugins.
 
 ### Its types and constants
 
@@ -2120,6 +2192,18 @@ typedef struct cog_voice_desc {
 Its struct, by area, starting here.
 
 ```c
+// A voice as the mix last left it, but for is_playing, which is audio_api->voice_is_playing's: a change made since, or
+// while the loop is paused, shows once the mix has taken it.
+typedef struct cog_voice_info {
+    cog_sound sound;
+    cog_bus   bus;
+    float     place;        // seconds into the sound; 0 while it does not play, or waits to begin; on the web a streamed sound's is up to 0.1 s behind, a pause through
+    float     volume;       // its own, the last set, whatever fades and its bus's volume
+    bool      is_playing;   // from its play until it ends, paused or not
+    bool      is_looping;
+    bool      is_paused;    // itself, or by a bus it is under
+} cog_voice_info;
+
 typedef struct cog_audio_api {
     // Sounds. data: an encoded file (Ogg Vorbis, MP3 or WAV), copied.
     // stream: keep it compressed and decode while playing (music); otherwise decode once up front (effects).
@@ -2133,7 +2217,8 @@ typedef struct cog_audio_api {
 ### Voices
 
 ```c
-    // Voices.
+    // Voices. While the loop is paused and no step runs, all that plays holds its place, and the calls made meanwhile,
+    // a play or a stop among them, take effect once the loop goes on or steps.
     COG_THREADSAFE cog_voice (*sound_play)(cog_sound sound, const cog_voice_desc *desc);   // desc may be NULL; a voice of a sound still loading starts once it is ready; 0 if the sound failed or the bus is destroyed
     COG_THREADSAFE cog_voice (*voice_create)(cog_sound sound, const cog_voice_desc *desc);   // as sound_play, but silent until played; it stays when its sound ends, until destroyed
     COG_THREADSAFE void (*voice_play)(cog_voice voice);   // from the start, at its volume, also while playing, cutting what it played; its pitch, pan, position and pause kept
@@ -2170,9 +2255,20 @@ The mix a test with `cog_test_desc`'s `no_audio` pulls, from its body (see Tests
 
 ```c
     // Tests: with cog_test_desc's no_audio, renders the next frames of the mix into samples, interleaved stereo at
-    // 48 kHz, from cog_test_run's body. Silence while the app is suspended, its voices holding their places. Returns
-    // the frames written.
+    // 48 kHz, from cog_test_run's body. Silence while the app is suspended, or the loop paused, its voices holding
+    // their places. Returns the frames written.
     uint32_t (*test_render)(float *samples, uint32_t frames);
+```
+
+### What plays
+
+The voices there are and what each plays, for a game's own list of them or an agent's (see audio_voices, below), appended at the struct's end in 2.1.0.
+
+```c
+    // What there is to hear. A bus or a sound destroyed takes its voices off at once.
+    COG_THREADSAFE uint32_t (*get_voices)(cog_voice *out_voices, uint32_t capacity);   // those there are, in the order made, created ones that are silent too: fills up to capacity, 0 for none, and returns how many there are
+    COG_THREADSAFE bool (*voice_get_info)(cog_voice voice, cog_voice_info *out_info);   // false for a voice that is gone, out_info left as it was
+    COG_THREADSAFE bool (*has_output)(void);   // a device to play on: true until the first voice, which opens it, finds none; false on headless, in a test with no_audio and in native single-thread mode
 } cog_audio_api;
 ```
 
@@ -2182,7 +2278,7 @@ Its name, version and getter, and its plugins' register functions, builtin's, wh
 
 ```c
 #define COG_AUDIO_API         "cog.audio"
-#define COG_AUDIO_API_VERSION COG_VERSION_NUM(2, 0, 0)
+#define COG_AUDIO_API_VERSION COG_VERSION_NUM(2, 1, 0)
 
 const cog_audio_api *cog_audio_api_get(void);   // the registered audio at this header's version, or NULL
 
@@ -2194,9 +2290,16 @@ void cog_audio_builtin_register(void);
 // server, a tool or a test with no sound card, and the same loaders. Sounds decode, and voices start,
 // loop, fade, pause and end as builtin's, moving on by platform_api->loop_time once a frame. Requires core and platform.
 void cog_audio_headless_register(void);
+
+// Registers audio's tool for agents, audio_voices, with MCP: called after MCP's plugin is registered and before cog_run;
+// without MCP registered it ends the game with a fatal log. A game that does not call it links none of it. Requires
+// audio and mcp.
+void cog_audio_mcp_register(void);
 ```
 
-**Requires:** core, platform. **Uses if present:** none.
+`audio_voices`, the tool, tells an agent what plays, each voice with its sound's file, its place and its length, and the last 32 that ended, each with the updates it began and ended at. It keeps those itself, looking once a frame between updates, so a sound shorter than a frame may be missed. See architecture.md, MCP, cog's tools.
+
+**Requires:** core, platform, and for its tool mcp. **Uses if present:** none.
 
 ## ecs
 
@@ -2725,7 +2828,7 @@ typedef struct cog_scene_api {
     // before its world. Once its world is gone, every call on it but scene_api->destroy does nothing and logs.
     cog_scene (*create)(cog_world world);
     void (*destroy)(cog_scene scene);   // leaves its world's entities
-    // The frame's CPU work: advances the clock by the real time since the previous update, or since the scene was made
+    // The frame's CPU work: advances the clock by the loop's time since the previous update, or since the scene was made
     // for its first, times the time scale, moves sound emitters and the listener, and derives what drawing reads; a
     // structural point of the world, through scene's own buffer, but never drains the game's queue. The frame's first draw
     // does the GPU work, drawing what the last update left.
@@ -3118,6 +3221,13 @@ typedef struct cog_ui_looks {
 typedef struct cog_ui_neighbours {
     cog_entity up, down, left, right;
 } cog_ui_neighbours;
+
+// Written by the game beside an element, for an agent to find it by, whatever the language (see MCP): no player sees it,
+// ui does nothing with it, and several elements may share one.
+typedef struct cog_ui_name {
+    const char *name;   // the game's own text, not copied, which outlives the component
+} cog_ui_name;
+
 // On a scroll area, an element with COG_UI_SCROLL_X or _SCROLL_Y, added by ui_api->update as cog_ui_box is: how far its
 // content is scrolled from its start, in its root's units, and how far it can go, which ui writes. The game writes
 // position to jump, ending any glide or coast along that axis; ui holds it within range, a position past the end meaning the
@@ -3395,6 +3505,17 @@ An element clicked from a test's body (see Tests, at the end, and Testing in arc
     // update. False, failing, injecting nothing, where entity is out of sight, or the pointer would hit another target
     // or none there.
     bool (*test_click)(cog_ui ui, cog_entity entity);
+```
+
+### The uis there are
+
+Each ui and its scene, and the component that names an element for an agent (see ui_elements, below), appended at the struct's end in 1.1.0.
+
+```c
+    // Every ui there is, in the order made; valid until the next ui_api->create or ui_api->destroy.
+    const cog_ui *(*get_uis)(uint32_t *count);
+    cog_scene (*get_scene)(cog_ui ui);   // the scene it was made over
+    cog_component (*name_component)(void);   // holds a cog_ui_name; its id, as ui's other components'
 } cog_ui_api;
 ```
 
@@ -3404,16 +3525,23 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 
 ```c
 #define COG_UI_API         "cog.ui"
-#define COG_UI_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_UI_API_VERSION COG_VERSION_NUM(1, 1, 0)
 
 const cog_ui_api *cog_ui_api_get(void);   // the registered ui at this header's version, or NULL
 
 // Registers ui's plugin, which cog_plugin_register_builtins does after scene's: cog's ui, under COG_UI_API, in the
 // place of whatever is there. Requires core, ecs, scene, gfx, platform and text_input.
 void cog_ui_builtin_register(void);
+
+// Registers ui's tool for agents, ui_elements, with MCP: called after MCP's plugin is registered and before cog_run;
+// without MCP registered it ends the game with a fatal log. A game that does not call it links none of it. Requires
+// ui and mcp.
+void cog_ui_mcp_register(void);
 ```
 
-**Requires:** core, ecs, scene, gfx, platform, text_input. **Uses if present:** none.
+`ui_elements`, the tool, tells an agent of the elements that are visible and have a name, a `cog_ui_name`, or a text, or are targets, each with where to click it. It reads names and texts as the last `ui_api->update` left the tree, and gives no text whose style has a `mask`. A name is read where the game keeps it, so it stays valid as long as its element has the component. See architecture.md, MCP, cog's tools.
+
+**Requires:** core, ecs, scene, gfx, platform, text_input, and for its tool mcp. **Uses if present:** none.
 
 ## tween
 
@@ -3762,6 +3890,110 @@ void cog_network_headless_register(void);
 ```
 
 **Requires:** core, and for builtin's plugin platform. **Uses if present:** none. No builtin calls network.
+
+## mcp
+
+MCP is an api, `cog_mcp_api`, got as `mcp_api` from the registry by `cog_mcp_api_get()`, in `cog/plugins/mcp.h`, which includes `cog/plugins/core.h`. A call's log lines name it by its field, `mcp_api->tool_register: ...`.
+
+Through MCP an agent, a person's AI assistant or a script, attaches to the running game over HTTP on the same machine. No builtin composition has it: a game registers it itself, after its composition and under a build flag of its own, since an agent has no place in what players get, and a static game that does not register it carries none of it. It works over any composition, a headless one too. Behaviour is in architecture.md, MCP.
+
+```c
+// A call an agent made of a tool, or one item of a list among its arguments, which is read the same way. The same
+// in each frame the tool is called, and good until it has answered or the call was given up.
+typedef struct cog_mcp_call { uint32_t id, arguments; } cog_mcp_call;
+
+typedef enum cog_mcp_type { COG_MCP_NUMBER, COG_MCP_STRING, COG_MCP_BOOL, COG_MCP_CHOICE, COG_MCP_LIST } cog_mcp_type;
+
+typedef struct cog_mcp_parameter {   // a table of them, and what it points at, outlives the tool
+    const char                     *name;              // 1 to 63 bytes, each parameter's of a table its own
+    cog_mcp_type                    type;
+    const char                     *description;       // for the agent; may be NULL
+    bool                            is_required;
+    const char *const              *choices;           // COG_MCP_CHOICE's names
+    uint32_t                        choice_count;
+    const struct cog_mcp_parameter *parameters;        // COG_MCP_LIST's, those of each of its objects; 8 such lists deep at most
+    uint32_t                        parameter_count;
+} cog_mcp_parameter;
+
+typedef struct cog_mcp_tool_desc {   // copied at the call, its name and description too, but not its parameters
+    const char              *name;            // its plugin's first, such as "ui_elements": 1 to 128 of A-Z, a-z, 0-9, _, - and .
+    const char              *description;     // what an agent reads to choose it
+    const cog_mcp_parameter *parameters;
+    uint32_t                 parameter_count;
+    bool (*call)(void *payload, void *state, cog_mcp_call call);   // true: answered; false: again next frame
+    void (*cancel)(void *payload, void *state);                    // once, where the call is given up; may be NULL
+    void                    *payload;
+    size_t                   state_size;      // bytes kept for each call, zeroed as it begins; 0 = none, state NULL
+    bool                     is_read_only;    // changes nothing, so an agent may repeat it
+} cog_mcp_tool_desc;
+
+typedef struct cog_mcp_api {
+    // Offers a tool to agents, or replaces the one of that name. Called before cog_run; later, or with a desc that is
+    // wrong, it does nothing and sets the last error.
+    void (*tool_register)(const cog_mcp_tool_desc *desc);
+
+    // Arguments, by name; the default where the agent gave none. A name or a type the tool's table lacks sets the last
+    // error, and reads as one not given.
+    bool (*call_has_argument)(cog_mcp_call call, const char *name);
+    double (*call_get_number)(cog_mcp_call call, const char *name, double default_value);
+    const char *(*call_get_string)(cog_mcp_call call, const char *name, const char *default_value);   // valid until the call ends
+    bool (*call_get_bool)(cog_mcp_call call, const char *name, bool default_value);
+    uint32_t (*call_get_choice)(cog_mcp_call call, const char *name, uint32_t default_index);   // its place in choices
+    uint32_t (*call_get_count)(cog_mcp_call call, const char *name);                            // a list's items
+    cog_mcp_call (*call_get_item)(cog_mcp_call call, const char *name, uint32_t index);
+
+    // The answer, an object already open. name is NULL inside a list, and nowhere else; what does not fit where it is
+    // written is left out and sets the last error.
+    void (*call_write_number)(cog_mcp_call call, const char *name, double value);        // null for NaN and the infinities
+    void (*call_write_string)(cog_mcp_call call, const char *name, const char *value);   // null for NULL
+    void (*call_write_bool)(cog_mcp_call call, const char *name, bool value);
+    void (*call_begin_object)(cog_mcp_call call, const char *name);
+    void (*call_end_object)(cog_mcp_call call);
+    void (*call_begin_list)(cog_mcp_call call, const char *name);
+    void (*call_end_list)(cog_mcp_call call);
+    void (*call_write_json)(cog_mcp_call call, const char *name, const char *json);   // name NULL in an object: an object whose fields join its own
+    void (*call_write_picture)(cog_mcp_call call, cog_bytes png);                     // copied; beside the object, wherever it is called, and one at most
+    bool (*call_fail)(cog_mcp_call call, const char *text);                           // the tool's error, in the answer's place; returns true, to return at once
+
+    uint64_t (*call_get_update)(cog_mcp_call call);   // how many updates have run
+    void (*call_keep_update)(cog_mcp_call call);      // the answer's "update" is the number now, not at its end; the last call counts
+} cog_mcp_api;
+
+#define COG_MCP_API         "cog.mcp"
+#define COG_MCP_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_mcp_api *cog_mcp_api_get(void);   // the registered MCP at this header's version, or NULL
+
+// Registers MCP's plugin, under COG_MCP_API, which cog_plugin_register_builtins does not: a game calls it after its
+// composition, in the builds it wants agents in, and its tools after it. From the first frame it listens on 127.0.0.1
+// alone; on the web it logs one line and no tool is ever called.
+// port: 0 = 7654. name: which game answers. instructions: what the game is, for an agent; may be NULL. Both are
+// copied; a NULL or empty name does nothing and sets the last error. Requires core, registered before it.
+void cog_mcp_builtin_register(uint16_t port, const char *name, const char *instructions);
+```
+
+What a game's author must know:
+
+- **A port that is taken stops nothing:** one error names it, it is tried again each second while the game runs on, and a line says once it is listened on. Two games run at once are given two ports, and two copies of one game are told apart by an argument of the game's own.
+- **Called again,** the last call's arguments count.
+- **An agent reads cog's few lines before the instructions,** on how the tools go together, so the game's say only what the game is and how it is played.
+- **On Android** the game's manifest asks for `android.permission.INTERNET`, which `cogtool bundle android --permission android.permission.INTERNET` writes; without it no port is listened on, and a computer reaches the port through `adb forward tcp:7654 tcp:7654`.
+- **While the app is suspended** nothing answers, and the first frame after listens again.
+
+A tool's author must know:
+
+- **All of it is for the main thread,** where a tool runs, between updates, so it may read and change what an update may (see When a tool runs in architecture.md). A string got from a call may be read on another thread until the call ends.
+- **A game gets `mcp_api` after it registers MCP** and under the same flag, since `cog_mcp_api_get` gives NULL where none is registered. cog's own tools, registered then, end the game with a fatal log naming `cog.mcp`. On the web tools are registered as elsewhere and never called.
+- **What a tool reads is there and right:** a required argument that is missing, one of another type, a choice that is none, a number no double holds, a string with a U+0000 in it and an argument the table does not name are refused before the tool runs, in words the agent reads. A `null` counts as not given. What only the tool can know, such as whether a unit has that id, or whether a number is whole or in range, it checks itself and answers with `call_fail`.
+- **A tool that needs more frames returns false** and is called again the next frame, with the same `state`, which is freed once it has answered. What it wrote stays in the answer, and it may go on writing it. It waits for nothing itself, since it runs on the main thread: whatever takes long is a job it looks at each frame.
+- **A call that has not answered is given up** 30 seconds after it came, by the machine's clock, so while the game is paused too; as the agent hangs up; and as the game quits. `cancel` then runs once, on the main thread with no update running, as `call` does, and frees or takes back what the tool holds: the `state` is freed after it, and what was got from the call stays valid until it returns. Where the game quits before the tool was called at all, the `state` it is given is still zeroed. It never runs once the tool has answered. As the game quits it runs in MCP's `shutdown`, so before that of a plugin registered before MCP and after that of one registered later.
+- **`"update"` is MCP's,** written last in every answer, so a tool writes no field of that name. A list or an object still open as the tool answers is closed.
+- **A picture is a PNG,** one an answer, and goes beside the object, whatever list or object is open. Bytes that are no PNG, and a second picture, set the last error. MCP refuses no size, though an agent may: Claude Code takes no answer over 16 MiB, about 12 MB of PNG. A call that fails has no picture.
+- **An answer that describes a moment before its end,** as a picture does the frame it was drawn in, calls `call_keep_update` at that moment, and `"update"` is the number it was then. `call_get_update` goes on giving the number now.
+- **A 64-bit id is written as a string,** since a JSON number may lose its last digits.
+- **`call_write_json` checks what it is given,** and leaves out a text that is not one JSON value.
+
+**Requires:** core. **Uses if present:** none. No builtin calls MCP. A tool of cog's requires it.
 
 ## Tests
 
