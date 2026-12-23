@@ -1478,7 +1478,7 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// display. Neither holds a module's tools for an agent, its `mcp.c`, nor the
 /// PNG encoder gfx's brings. Nor does the release game, built as `examples`
 /// builds it without `-Dmcp`. On Windows neither imports winhttp.dll, network's
-/// client, nor the headless one ws2_32.dll, MCP's sockets.
+/// client; ws2_32.dll, MCP's sockets, they may, since Rust's runtime does.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network and MCP, or platform's, gfx's, network's and audio's devices");
     const checker = b.addExecutable(.{
@@ -1514,8 +1514,6 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     if (o.target.result.os.tag == .windows) {
         no_audio.checkImport(step, "winhttp.dll");
         headless.checkImport(step, "winhttp.dll");
-        // Rust's standard library, which wgpu-native brings, imports it into the other.
-        headless.checkImport(step, "ws2_32.dll");
     }
     if (runsNatively(b, o.target.result)) {
         const run = b.addRunArtifact(headless.program);
