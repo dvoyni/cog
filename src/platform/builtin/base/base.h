@@ -235,7 +235,7 @@ void platform_test_mouse_wheel(cog_vec2 notches);
 void platform_test_touch_down(uint64_t id, cog_vec2 position);
 void platform_test_touch_move(uint64_t id, cog_vec2 position);
 void platform_test_touch_up(uint64_t id);
-void platform_test_gamepad_connect(uint32_t slot);
+void platform_test_gamepad_connect(uint32_t slot, cog_gamepad_family family);
 void platform_test_gamepad_disconnect(uint32_t slot);
 void platform_test_gamepad_button_down(uint32_t slot, cog_gamepad_button button);
 void platform_test_gamepad_button_up(uint32_t slot, cog_gamepad_button button);
@@ -342,13 +342,18 @@ bool cog_mouse_button_ok(const char *call, cog_mouse_button button);
 // as given at the pad's connection.
 typedef void (*cog_gamepad_rumble_fn)(void *device, float low, float high, float seconds);
 
-// Connects a pad named name, UTF-8, cut to its first 127 bytes at a character's boundary, NULL reading as "". rumble
-// drives its motors, NULL for a pad without them. Its slot, or COG_GAMEPAD_COUNT with all four taken, when the pad is
-// left out: it stays out until the backend connects it again, as it may once a slot is freed.
-uint32_t cog_input_gamepad_connect(const char *name, cog_gamepad_rumble_fn rumble, void *device);
+// Connects a pad of family named name, UTF-8, cut to its first 127 bytes at a character's boundary, NULL reading as "".
+// rumble drives its motors, NULL for a pad without them. Its slot, or COG_GAMEPAD_COUNT with all four taken, when the
+// pad is left out: it stays out until the backend connects it again, as it may once a slot is freed.
+uint32_t cog_input_gamepad_connect(const char *name, cog_gamepad_family family, cog_gamepad_rumble_fn rumble,
+                                   void *device);
+// Whether a slot is free, so that a backend need not describe a pad left out.
+bool cog_input_has_free_gamepad_slot(void);
 // As cog_input_gamepad_connect, into slot: for tests. False, doing nothing, when slot has a pad already.
-bool cog_input_gamepad_connect_slot(uint32_t slot, const char *name, cog_gamepad_rumble_fn rumble, void *device);
+bool cog_input_gamepad_connect_slot(uint32_t slot, const char *name, cog_gamepad_family family,
+                                    cog_gamepad_rumble_fn rumble, void *device);
 // Each false, doing nothing, when slot has no pad.
+bool cog_input_gamepad_set_family(uint32_t slot, cog_gamepad_family family);
 bool cog_input_gamepad_disconnect(uint32_t slot);
 bool cog_input_gamepad_button(uint32_t slot, cog_gamepad_button button, bool down);
 bool cog_input_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value); // raw: sticks -1..1, triggers 0..1
@@ -775,6 +780,7 @@ void platform_set_touch_drives_mouse(bool enabled);
 const cog_input_event *platform_get_input_events(uint32_t *count);
 bool platform_is_gamepad_connected(uint32_t slot);
 const char *platform_gamepad_get_name(uint32_t slot);
+cog_gamepad_family platform_gamepad_get_family(uint32_t slot);
 bool platform_is_gamepad_button_down(uint32_t slot, cog_gamepad_button button);
 bool platform_is_gamepad_button_pressed(uint32_t slot, cog_gamepad_button button);
 bool platform_is_gamepad_button_released(uint32_t slot, cog_gamepad_button button);

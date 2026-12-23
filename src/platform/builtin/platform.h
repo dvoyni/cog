@@ -51,6 +51,19 @@ cog_key cog_linux_key_of_evdev_code(uint32_t code);
 constexpr uint32_t cog_linux_evdev_code_count = 128;
 #endif
 
+// ---- Gamepad families (architecture.md, Input)
+
+// From platform/gamepad_family.c. Whether vendor and product are those of the virtual pad Steam Input shows a game in
+// place of the player's own.
+bool cog_is_steam_virtual_gamepad(uint16_t vendor, uint16_t product);
+// The family of a pad by its USB vendor and product, 0 where the system tells none, then by words in name. Steam's
+// virtual pad reads as Xbox's, which it stands in as; cog_steam_gamepad_find_family tells more where Steam does.
+cog_gamepad_family cog_gamepad_find_family(uint16_t vendor, uint16_t product, const char *name);
+// As cog_gamepad_find_family for a pad of the Gamepad API by its id, which is its name and in some browsers holds its
+// vendor and product: Chrome's "... (STANDARD GAMEPAD Vendor: 054c Product: 09cc)", Firefox's "054c-09cc-..." and
+// Safari's "54c-9cc-...".
+cog_gamepad_family cog_gamepad_find_family_of_web_id(const char *id);
+
 // ---- Gamepad mappings (architecture.md, Input)
 
 // Windows and Linux map a raw device to the standard layout through SDL_GameControllerDB, embedded in their libraries
@@ -150,6 +163,18 @@ typedef struct cog_gamepad_layout_state {
 // them: from rest, and reversed.
 cog_gamepad_layout_state cog_gamepad_apply_mapping(const cog_gamepad_mapping *mapping,
                                                    const cog_gamepad_raw_state *raw);
+
+// The pads behind Steam Input's virtual ones, from platform/native/steam_gamepads.c. The family of the pad Steam has in
+// steam_slot, its own number, not cog's, -1 where it is not known: as the file Steam names in SteamVirtualGamepadInfo,
+// read anew, tells it, unknown for a pad cog_gamepad_find_family cannot place; where it tells none, Steam's with
+// SteamDeck=1, else Xbox's.
+cog_gamepad_family cog_steam_gamepad_find_family(int32_t steam_slot);
+// The family of any pad: Steam's virtual one's by steam_slot, another's as cog_gamepad_find_family tells it.
+cog_gamepad_family cog_gamepad_find_family_through_steam(uint16_t vendor, uint16_t product, const char *name,
+                                                         int32_t steam_slot);
+// Whether the file is to be read again for the virtual pads connected, since Steam can put another pad behind one that
+// stays: true once 3 seconds of the engine's time have passed since *checked_at, which it then sets to now.
+bool cog_steam_gamepads_take_check(double *checked_at);
 #endif
 
 #if defined(__APPLE__)
@@ -501,6 +526,9 @@ typedef struct cog_xinput_calls {
     bool (*get_state)(uint32_t index, cog_xinput_gamepad *gamepad);
     // XInputGetCapabilities': whether a pad is at index, its XINPUT_DEVSUBTYPE_* and XINPUT_CAPS_* flags.
     bool (*get_capabilities)(uint32_t index, uint8_t *subtype, uint16_t *flags);
+    // XInputGetCapabilitiesEx's, ordinal 108: whether it tells of a pad at index, its USB vendor and product, and for
+    // Steam Input's virtual pad Steam's slot; false writes nothing.
+    bool (*get_identity)(uint32_t index, uint16_t *vendor, uint16_t *product, int32_t *steam_slot);
     // XInputSetState's: the left motor's speed and the right's, 0 to 65535.
     void (*set_state)(uint32_t index, uint16_t left_motor, uint16_t right_motor);
 } cog_xinput_calls;
@@ -894,6 +922,7 @@ void cog_android_read_gamepad_motion(const cog_android_gamepad_motion *motion);
 typedef struct cog_android_input_device {
     int32_t sources;         // getSources(): AINPUT_SOURCE_* bits
     char name[128];          // getName(), UTF-8, cut at a character's boundary
+    uint16_t vendor, product; // getVendorId() and getProductId(), 0 where Android knows none
     uint32_t vibrator_count; // from API 31 its VibratorManager's vibrators, before 1 where getVibrator() has one
 } cog_android_input_device;
 

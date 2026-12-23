@@ -4,7 +4,6 @@
 
 #include "game.h"
 
-#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -22,27 +21,14 @@ static const button_names xbox_names = {"A", "B", "X", "Menu"}, playstation_name
                                                                                      "Options"},
                           nintendo_names = {"B", "A", "Y", "+"};
 
-// Whether name holds word, ignoring case.
-static bool name_holds(const char *name, const char *word) {
-    size_t length = strlen(word);
-    for (; *name; name++) {
-        size_t i = 0;
-        while (i < length && tolower((unsigned char)name[i]) == tolower((unsigned char)word[i])) i++;
-        if (i == length) return true;
-    }
-    return false;
-}
-
-// The button names of the gamepad last used, by its device's name: Xbox's for one the name does not place.
+// The button names of the gamepad last used, by its family: Xbox's for one cog cannot tell, and for Steam's, which has
+// the same letters.
 static const button_names *gamepad_names(void) {
-    const char *name = platform_api->gamepad_get_name((uint32_t)game.gamepad);
-    static const char *const playstation[] = {"PlayStation", "DualShock", "DualSense", "Sony", "PS3", "PS4", "PS5"};
-    static const char *const nintendo[] = {"Nintendo", "Switch", "Joy-Con", "Pro Controller"};
-    for (size_t i = 0; i < sizeof playstation / sizeof playstation[0]; i++)
-        if (name_holds(name, playstation[i])) return &playstation_names;
-    for (size_t i = 0; i < sizeof nintendo / sizeof nintendo[0]; i++)
-        if (name_holds(name, nintendo[i])) return &nintendo_names;
-    return &xbox_names;
+    switch (platform_api->gamepad_get_family((uint32_t)game.gamepad)) {
+    case COG_GAMEPAD_FAMILY_PLAYSTATION: return &playstation_names;
+    case COG_GAMEPAD_FAMILY_SWITCH: return &nintendo_names;
+    default: return &xbox_names;
+    }
 }
 
 const char *controls_help(void) {

@@ -528,7 +528,7 @@ static void dismissing(void) {
     // The pointer hides the look again; the gamepad's cancel acts at once, and once while held.
     point_to(9, 8);
     CHECK(platform_api->test_step());
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     platform_api->test_gamepad_button_down(0, COG_GAMEPAD_EAST);
     STEP_TOLD(of(d.entity, COG_UI_DISMISS, 9, 8));
     for (int i = 0; i < 8; i++) STEP_TOLD_NONE();

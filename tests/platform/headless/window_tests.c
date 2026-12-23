@@ -259,7 +259,7 @@ static void check_requests(void) {
     platform_api->vibrate(1, 1);
     platform_api->set_keep_awake(false);
     platform_api->set_keep_awake(true);
-    platform_api->test_gamepad_connect(2);
+    platform_api->test_gamepad_connect(2, COG_GAMEPAD_FAMILY_UNKNOWN);
     platform_api->gamepad_rumble(2, 1, 1, 1);
     step();
     CHECK(platform_api->is_gamepad_connected(2));

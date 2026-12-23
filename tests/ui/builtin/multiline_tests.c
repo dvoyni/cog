@@ -475,7 +475,7 @@ static void entering(void) {
         {"Enter held where it submits", COG_UI_FIELD_SUBMIT_ON_ENTER, false, true, false, "abc", true, false},
         {"the press action where Enter submits", COG_UI_FIELD_SUBMIT_ON_ENTER, false, false, true, "abc", true, false},
     };
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     for (uint32_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         make_multiline("abc", 10, (cog_ui_field){.flags = cases[i].flags});
         start_editing();

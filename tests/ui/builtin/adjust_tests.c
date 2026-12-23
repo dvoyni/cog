@@ -81,7 +81,7 @@ static cog_entity make_ui(void) {
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
     scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                              (const void *const[]){&transform, &camera}, 2);
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     return element(scene_camera, (cog_ui_element){.width = target_width, .height = target_height});
 }
 
@@ -1010,7 +1010,7 @@ static void binding_the_stick(void) {
     ui_api->set_bindings(ui, &bindings);
     push_stick(0, 1);
     CHECK_AT(list, 0, 28);
-    platform_api->test_gamepad_connect(1);
+    platform_api->test_gamepad_connect(1, COG_GAMEPAD_FAMILY_UNKNOWN);
     platform_api->test_gamepad_axis(1, COG_GAMEPAD_RIGHT_Y, 1);
     step();
     platform_api->test_gamepad_axis(1, COG_GAMEPAD_RIGHT_Y, 0);

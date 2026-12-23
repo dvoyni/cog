@@ -22,6 +22,7 @@
 #include <dbt.h>
 #include <xinput.h>
 
+#include "platform/builtin/steam_info.h"
 #include "win32_gamepads.h"
 
 // The stand-in XInput's pads, by index, and the calls made to it.
@@ -30,6 +31,9 @@ static struct {
     cog_xinput_gamepad state;
     uint8_t subtype;
     uint16_t flags;
+    bool has_identity; // XInputGetCapabilitiesEx tells the three below
+    uint16_t vendor, product;
+    int32_t steam_slot;
     uint16_t motors[2]; // as set last: left, right
 } fake_pads[XUSER_MAX_COUNT];
 static uint32_t empty_poll_count; // get_state's calls at an index with no pad
@@ -50,13 +54,21 @@ static bool fake_get_capabilities(uint32_t index, uint8_t *subtype, uint16_t *fl
     return true;
 }
 
+static bool fake_get_identity(uint32_t index, uint16_t *vendor, uint16_t *product, int32_t *steam_slot) {
+    if (!fake_pads[index].present || !fake_pads[index].has_identity) return false;
+    *vendor = fake_pads[index].vendor;
+    *product = fake_pads[index].product;
+    *steam_slot = fake_pads[index].steam_slot;
+    return true;
+}
+
 static void fake_set_state(uint32_t index, uint16_t left_motor, uint16_t right_motor) {
     fake_pads[index].motors[0] = left_motor;
     fake_pads[index].motors[1] = right_motor;
 }
 
 static void use_fake_xinput(void) {
-    cog_windows_xinput = (cog_xinput_calls){fake_get_state, fake_get_capabilities, fake_set_state};
+    cog_windows_xinput = (cog_xinput_calls){fake_get_state, fake_get_capabilities, fake_get_identity, fake_set_state};
     use_dinput_without_devices();
 }
 
@@ -189,6 +201,83 @@ TEST_CHILD(xinput_names_pads) {
 TEST(a_pad_is_named_from_its_xinput_subtype_as_glfw_names_it) {
     struct test_child child;
     SPAWN(xinput_names_pads, &child);
+    check_child(&child);
+}
+
+// Families: by the vendor XInput tells, Xbox's where it tells none or one unknown; and of Steam's virtual pads the real
+// pad's, followed while they stay connected as Steam puts another pad at an index.
+
+static void plug_with_identity(uint32_t index, uint16_t vendor, uint16_t product, int32_t steam_slot) {
+    plug(index, XINPUT_DEVSUBTYPE_GAMEPAD, 0);
+    fake_pads[index].has_identity = true;
+    fake_pads[index].vendor = vendor;
+    fake_pads[index].product = product;
+    fake_pads[index].steam_slot = steam_slot;
+}
+
+static void note_families(void) {
+    static const char letters[COG_GAMEPAD_FAMILY_COUNT] = {'?', 'x', 'p', 's', 'v'};
+    char text[COG_GAMEPAD_COUNT + 1] = "";
+    for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++)
+        text[slot] = letters[platform_api->gamepad_get_family(slot)];
+    append(text);
+}
+
+static int body_telling_families(void *) {
+    plug(0, XINPUT_DEVSUBTYPE_GAMEPAD, 0);
+    plug_with_identity(1, 0x054c, 0x05c4, 0);
+    plug_with_identity(2, 0x2dc8, 0x3106, 0);
+    plug_with_identity(3, 0x045e, 0x028e, 0);
+    cog_windows_gamepads_start();
+    platform_api->test_step();
+    note_families();
+    cog_windows_gamepads_stop();
+    return 0;
+}
+
+TEST_CHILD(xinput_tells_families) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    use_steam_info();
+    set_steam_variable("SteamDeck", "1"); // which changes no real pad's
+    run_offscreen(body_telling_families, 0);
+    CHECK_EQ_STR("connect 0; connect 1; connect 2; connect 3; xpxx", seen);
+}
+
+TEST(an_xinput_pads_family_is_its_vendors_and_xboxs_where_xinput_tells_none_or_one_unknown) {
+    struct test_child child;
+    SPAWN(xinput_tells_families, &child);
+    check_child(&child);
+}
+
+static int body_following_steam(void *) {
+    write_steam_info("[slot 0]\nVID=0x054c\nPID=0x0ce6\n[slot 1]\nVID=0x057e\nPID=0x2009\n[slot 2]\nVID=0x2dc8\n");
+    plug_with_identity(0, 0x28de, 0x11ff, 1);
+    plug_with_identity(1, 0x28de, 0x11ff, 0);
+    plug_with_identity(2, 0x28de, 0x11ff, 2);
+    plug_with_identity(3, 0x28de, 0x11ff, 3);
+    cog_windows_gamepads_start();
+    platform_api->test_step();
+    note_families();
+    fake_pads[0].steam_slot = 0;
+    for (int second = 0; second < 4; second++) platform_api->test_step();
+    note_families();
+    cog_windows_gamepads_stop();
+    return 0;
+}
+
+TEST_CHILD(xinput_follows_steam) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    use_steam_info();
+    set_steam_variable("SteamDeck", "1");
+    run_offscreen(body_following_steam, 1);
+    CHECK_EQ_STR("connect 0; connect 1; connect 2; connect 3; spxv ppxv", seen);
+}
+
+TEST(an_xinput_steam_virtual_pads_family_is_the_real_pads_and_follows_another_put_at_its_index) {
+    struct test_child child;
+    SPAWN(xinput_follows_steam, &child);
     check_child(&child);
 }
 
@@ -339,7 +428,8 @@ static int body_unplugging(void *) {
     plug(2, XINPUT_DEVSUBTYPE_GAMEPAD, 0);
     fake_pads[2].state.buttons = XINPUT_GAMEPAD_A;
     cog_windows_gamepads_start();
-    for (uint32_t slot = 1; slot < COG_GAMEPAD_COUNT; slot++) platform_api->test_gamepad_connect(slot);
+    for (uint32_t slot = 1; slot < COG_GAMEPAD_COUNT; slot++)
+        platform_api->test_gamepad_connect(slot, COG_GAMEPAD_FAMILY_UNKNOWN);
     platform_api->test_step();
     plug(3, XINPUT_DEVSUBTYPE_GAMEPAD, XINPUT_CAPS_WIRELESS);
     tell_device_change();

@@ -72,6 +72,7 @@ static const cog_platform_api api = {
     .get_input_events = platform_get_input_events,
     .is_gamepad_connected = platform_is_gamepad_connected,
     .gamepad_get_name = platform_gamepad_get_name,
+    .gamepad_get_family = platform_gamepad_get_family,
     .is_gamepad_button_down = platform_is_gamepad_button_down,
     .is_gamepad_button_pressed = platform_is_gamepad_button_pressed,
     .is_gamepad_button_released = platform_is_gamepad_button_released,
