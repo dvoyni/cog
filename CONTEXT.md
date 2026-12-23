@@ -142,6 +142,20 @@ _Avoid_: socket, channel, session, link
 A WebSocket ending with neither side having closed it, as when the network goes away. One that dies in silence has dropped too, though nothing says so until the game notices the quiet.
 _Avoid_: disconnect, timeout, loss
 
+## Loop
+
+**Pause**:
+The loop running no updates until it is resumed, while the window, the drawing and the loading go on and the sound is held. The game's to ask for, or an agent's.
+_Avoid_: suspend, freeze, stop
+
+**Suspend**:
+The system putting the whole app away, as a phone does: neither updates nor drawing run.
+_Avoid_: pause, background, sleep
+
+**Step**:
+Some updates run while the loop is paused, after which it is paused still. The loop's time moves by exactly those updates.
+_Avoid_: tick, advance
+
 ## MCP
 
 **MCP**:
