@@ -324,7 +324,8 @@ const scenarios = {
       if (url.endsWith("/score")) scoreAsked.resolve(route); // the ranks' is never answered
     });
     const dropped = page.waitForEvent("requestfailed", { predicate: (request) => request.url().endsWith("/ranks"), timeout: 0 });
-    const kept = page.waitForEvent("requestfinished", { predicate: (request) => request.url().endsWith("/score"), timeout: 0 });
+    // The answer, not the request's end: the stopped game reads no further, and Chromium may then tell of no end.
+    const kept = page.waitForEvent("response", { predicate: (response) => response.url().endsWith("/score"), timeout: 0 });
     const hasQuit = () => texts(messages).some((text) => text.startsWith("INFO: answered "));
     while (!hasQuit()) await page.clock.runFor(16);
     const [score] = await Promise.all([scoreAsked.promise, dropped]);
