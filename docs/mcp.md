@@ -19,7 +19,7 @@ cog_plugin_register_builtin_mcp_tools();
 - **The flag** is yours, `-DGAME_MCP` to your compiler here. Leave it out of what players get: a static game built without it carries none of this.
 - **0** takes the usual port, 7654. Two games running at once need two ports.
 - **The name** tells the agent which game answered.
-- **The text** is all an agent knows of your game before it plays. Say what the goal is, which keys and clicks do what, and what takes time: in wickwalk, that the next level comes 90 updates after the last lantern is lit.
+- **The text** is all an agent knows of your game before it plays. Say what the goal is, which keys and clicks do what, and what takes time: in wickwalk, that the level ends 90 updates after the last lantern is lit.
 
 As the game starts it logs `mcp: wickwalk listens for agents on http://127.0.0.1:7654`. Only programs on the same machine reach it, and any of them may: there is no password.
 
@@ -91,7 +91,7 @@ yard_tool_register();
 ## 5. On a phone
 
 - **Android:** give the game the right to open a socket, `cogtool bundle android --permission android.permission.INTERNET` beside your other flags. With the game running, `adb forward tcp:7654 tcp:7654` on the computer, then connect as in step 2. This was tried on the emulator, not on a phone.
-- **The iOS Simulator** shares the Mac's network: connect as in step 2.
+- **The iOS Simulator** shares the Mac's network: connect as in step 2. MCP's own tests pass there, and no agent was tried.
 - **A real iPhone** needs a program that forwards the port, and was never tried.
 
 ## What is missing

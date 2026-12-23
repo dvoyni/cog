@@ -1668,12 +1668,13 @@ What MCP and its tools add, stripped: to a static game's program, by building th
 |---|---|---|---|---|
 | Windows, x86_64 | 108 KB | 52 KB | 91 KB | 106 KB |
 | Windows, arm64 | 103 KB | 44 KB | 89 KB | 102 KB |
+| macOS, arm64 | 100 KB | not measured | not measured | 100 KB |
 | Linux, x86_64 | 108 KB | 52 KB | 90 KB | 113 KB |
 | Linux, arm64 | 105 KB | 45 KB | 88 KB | 110 KB |
 | Android, x86_64 | 123 KB | 55 KB | 101 KB | 122 KB |
 | Android, arm64 | 120 KB | 46 KB | 101 KB | 119 KB |
 
-Those are kilobytes of 1000 bytes. macOS and iOS are not measured.
+Those are kilobytes of 1000 bytes. iOS is not measured.
 
 ## Headless
 
