@@ -105,6 +105,7 @@ static const cog_gfx_api api = {
     .open_window = cog_gfx_headless_open_window,
     .drop_surface = cog_gfx_headless_drop_surface,
     .acquire_window = cog_gfx_headless_acquire,
+    .acquire_unseen = cog_gfx_headless_acquire_unseen,
     .present_window = cog_gfx_headless_present_window,
     .open_offscreen = cog_gfx_headless_open_offscreen,
     .acquire_offscreen = cog_gfx_headless_acquire,

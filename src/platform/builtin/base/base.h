@@ -27,9 +27,10 @@
 // 1. cog_hooks.begin_frame: pending window changes, the window made if needed, events processed and input recorded.
 // 2. The work queued with platform_loop_queue, in order; the plugins' frame; then, where the main thread runs
 //    background work (cog_job_is_background_on_main), its items within the budget, by cog_hooks.clock.
-// 3. Unless an update is running or the window is minimised: the target from cog_hooks.acquire, the render callback
-//    given it, then cog_hooks.present. With no target, as when windowless, nothing renders. Then, minimised or not,
-//    unless an update is running, the plugins' between_updates, given how many updates have run.
+// 3. Unless an update is running: the target from cog_hooks.acquire, or, while the window is minimised, from gfx's
+//    acquire_unseen, which gives one only for a frame gfx_api->read_frame asked for; the render callback given it, then
+//    cog_hooks.present. With no target, as when windowless, nothing renders. Then the plugins' between_updates, given
+//    how many updates have run.
 // 4. Unless an update is running: the updates due by cog_hooks.clock, in one job on a worker, or inline where there
 //    are no workers, the events recorded before it delivered at its start, each update given the input snapshot, the
 //    debug shapes' clear and the resource progress event first and followed by the high-priority items it left. With
@@ -49,7 +50,7 @@
 typedef struct cog_loop_hooks {
     double (*clock)(void);              // the loop's time, in seconds: core_api->get_time unless replaced
     void (*begin_frame)(void);          // step 1
-    cog_gfx_texture (*acquire)(void);   // step 3: this frame's target, or 0 to render nothing this frame
+    cog_gfx_texture (*acquire)(void);   // step 3, not minimised: this frame's target, or 0 to render nothing this frame
     void (*present)(void);              // step 3, after the render callback: submits and presents
     void (*hide_window)(void);          // cog_loop_stop's, once the last update has ended: a desktop's window, if open
 } cog_loop_hooks;

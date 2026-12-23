@@ -3,7 +3,7 @@
 // and the probe helper's failures; regions of a mip, an array layer, a cube face, a 3D slice and the screen, every
 // uncompressed colour format and a DEPTH32F depth, a read between two passes, buffer ranges, polled from a job too,
 // the textures, regions and ranges refused, and a pending read abandoned; and whole frames, offscreen and the window's,
-// asked for outside the render callback and inside it, and refused on a worker (api.md, Readback; architecture.md,
+// asked for outside the render callback and inside it, while minimised, and refused on a worker (api.md, Readback; architecture.md,
 // Graphics, Readback, and Testing). Engine tests run in a child each.
 
 #include "gfx/builtin/gfx.h"
@@ -842,6 +842,34 @@ OFFSCREEN_CHILD(reads_frames, render_framed, 70, 33, check_frames)
 TEST(a_frame_asked_for_anywhere_reads_the_whole_target_as_the_frame_ends_whatever_renders_it) {
     struct test_child child;
     SPAWN(reads_frames, &child);
+    check_child(&child);
+}
+
+static uint64_t frames_drawn;
+
+static void render_counted(void *, cog_gfx_texture target) {
+    frames_drawn++;
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 0, 1}}});
+    gfx_api->pass_end();
+}
+
+static void check_minimised_frame(void) {
+    platform_api->test_window_minimize(true);
+    for (int i = 0; i < 2; i++) CHECK(platform_api->test_step());
+    CHECK_EQ_UINT(0, frames_drawn);
+    cog_gfx_readback frame_readback = gfx_api->read_frame();
+    for (int i = 0; i < 2; i++) CHECK(platform_api->test_step());
+    CHECK_EQ_UINT(1, frames_drawn);
+    const uint8_t red[] = {SCREEN_BYTES(255, 0, 0)};
+    CHECK(every_pixel(frame_readback, 5 * 3 * 4, red));
+    gfx_api->readback_close(frame_readback);
+}
+
+OFFSCREEN_CHILD(reads_a_minimised_frame, render_counted, 5, 3, check_minimised_frame)
+
+TEST(a_minimised_run_renders_only_the_frame_asked_for) {
+    struct test_child child;
+    SPAWN(reads_a_minimised_frame, &child);
     check_child(&child);
 }
 

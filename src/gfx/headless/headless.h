@@ -61,6 +61,7 @@ void cog_gfx_headless_open_window(const cog_gfx_window *window);
 void cog_gfx_headless_open_offscreen(cog_size (*pixels)(void));
 void cog_gfx_headless_drop_surface(void);
 cog_gfx_texture cog_gfx_headless_acquire(void); // the window's and the offscreen target's
+cog_gfx_texture cog_gfx_headless_acquire_unseen(void); // always 0, since no frame is asked for
 bool cog_gfx_headless_present_window(void);
 void cog_gfx_headless_present_offscreen(void);
 cog_size cog_gfx_headless_target_size(void);

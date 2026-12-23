@@ -57,6 +57,12 @@ cog_gfx_texture cog_loop_acquire_window(void) {
     return gfx ? gfx->acquire_window() : (cog_gfx_texture){};
 }
 
+// While the window is minimised, in place of cog_hooks.acquire.
+static cog_gfx_texture acquire_unseen(void) {
+    const cog_gfx_api *gfx = cog_loop_gfx_get();
+    return gfx ? gfx->acquire_unseen() : (cog_gfx_texture){};
+}
+
 // The main thread's, false from each frame's start until its present.
 static bool waited_for_display;
 
@@ -482,11 +488,14 @@ static void render_default(void *, cog_gfx_texture target) {
     if (scene) scene->render_default(target);
 }
 
-// Step 3: the render callback given the frame's target, if there is one and the window is not minimised, then
-// presenting it.
+// Step 3: the render callback given the frame's target, if there is one, then presenting it. While the window is
+// minimised there is one only for a frame gfx_api->read_frame asked for.
 static void render(void) {
-    if (cog_window_reported()->minimized) return;
-    cog_gfx_texture target = cog_hooks.acquire ? cog_hooks.acquire() : (cog_gfx_texture){};
+    cog_gfx_texture target = {};
+    if (cog_window_reported()->minimized)
+        target = acquire_unseen();
+    else if (cog_hooks.acquire)
+        target = cog_hooks.acquire();
     if (!target.id) return;
     core_api->mutex_lock(&loop.lock);
     cog_render_fn fn = loop.render ? loop.render : render_default;
