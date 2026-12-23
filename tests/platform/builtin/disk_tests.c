@@ -101,8 +101,8 @@ static void remove_home(void) {
     remove_tree(home);
 }
 
-// Points the user data folder into the temporary home, so no test writes into the user's own folders: APPDATA at it
-// on Windows, HOME at it with XDG_DATA_HOME unset elsewhere.
+// Points the user data folder into the temporary home, so no test writes into the user's own folders: LOCALAPPDATA at
+// it on Windows, HOME at it with XDG_DATA_HOME unset elsewhere.
 static void use_home(void) {
 #if defined(_WIN32)
     if (!home[0]) {
@@ -116,7 +116,7 @@ static void use_home(void) {
         make_folder(home);
         atexit(remove_home);
     }
-    set_variable("APPDATA", home);
+    set_variable("LOCALAPPDATA", home);
 #else
     if (!home[0]) {
         const char *tmp = getenv("TMPDIR");

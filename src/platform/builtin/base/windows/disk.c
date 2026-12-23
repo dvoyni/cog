@@ -1,7 +1,7 @@
 // The disk file systems on Windows (architecture.md, Files: Disk roots and Rules), behind native/disk.c's backend: the
-// game's files ship in the executable's folder, and the apps' folders sit in %APPDATA%. Paths are UTF-8 to the game
-// and UTF-16 to the system, through the wide-character calls, each absolute one after the "\\?\" prefix, which lifts
-// MAX_PATH's limit. NTFS ignores case by default, so each name the game gave is checked against the one on disk.
+// game's files ship in the executable's folder, and the apps' folders sit in %LOCALAPPDATA%. Paths are UTF-8 to the
+// game and UTF-16 to the system, through the wide-character calls, each absolute one after the "\\?\" prefix, which
+// lifts MAX_PATH's limit. NTFS ignores case by default, so each name the game gave is checked against the one on disk.
 
 #include "platform/builtin/base/base.h"
 #include "cog.h"
@@ -111,18 +111,18 @@ char *cog_disk_files_folder(const char *call) {
 }
 
 char *cog_disk_user_folder(const char *call) {
-    DWORD size = GetEnvironmentVariableW(L"APPDATA", nullptr, 0);
+    DWORD size = GetEnvironmentVariableW(L"LOCALAPPDATA", nullptr, 0);
     wchar_t *value = size > 1 ? core_api->alloc(size * sizeof *value) : nullptr;
-    if (!value || GetEnvironmentVariableW(L"APPDATA", value, size) == 0) {
+    if (!value || GetEnvironmentVariableW(L"LOCALAPPDATA", value, size) == 0) {
         core_api->free(value);
-        core_api->fail_at_call(call, "APPDATA is not set, so the user's data folder is unknown");
+        core_api->fail_at_call(call, "LOCALAPPDATA is not set, so the user's data folder is unknown");
         return nullptr;
     }
     // A relative one is taken from the current folder, as POSIX takes a relative HOME.
     DWORD full_size = GetFullPathNameW(value, 0, nullptr, nullptr);
     wchar_t *full = full_size ? core_api->alloc(full_size * sizeof *full) : nullptr;
     char *folder = full && GetFullPathNameW(value, full_size, full, nullptr) ? narrow_folder(full) : nullptr;
-    if (!folder) core_api->fail_at_call(call, "APPDATA names no folder the disks can use");
+    if (!folder) core_api->fail_at_call(call, "LOCALAPPDATA names no folder the disks can use");
     core_api->free(full);
     core_api->free(value);
     return folder;

@@ -2946,7 +2946,7 @@ fn exampleRun(b: *std.Build, compile: *std.Build.Step.Compile, folder: std.Build
     run.setCwd(.cache_root);
     run.setEnvironmentVariable("HOME", "examples-home");
     // Windows' user data folder.
-    run.setEnvironmentVariable("APPDATA", "examples-home");
+    run.setEnvironmentVariable("LOCALAPPDATA", "examples-home");
     // Linux's user data folder, else under HOME.
     run.removeEnvironmentVariable("XDG_DATA_HOME");
     return run;

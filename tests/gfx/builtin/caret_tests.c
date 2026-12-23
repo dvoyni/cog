@@ -2,11 +2,11 @@
 // it, laid out together with letter spacing after the last, and no caret place between them. Through cog/test.h, on a
 // ready text of the default font, monospaced: carets at the pen between characters, a line high, on their lines;
 // gfx_api->text_get_offset_at giving each place back from its caret and a line's last past its end; each line's first
-// and last offsets and index, wrapped, broken at '\n' and broken inside a word, a mark kept with its code point; and
-// all at the text's origin before it is ready, while an update keeps answering on the layout drawn; a composition
-// drawn and answering inserted in the text, which its info never holds. A masked text of characters the font lacks: a
-// mask glyph for each, a line break's included, measured as the mask's, its carets and string the real string's,
-// logging nothing.
+// and last offsets and index, wrapped, broken at '\n', inside a word and beside an ideograph, a mark kept with its code
+// point; and all at the text's origin before it is ready, while an update keeps answering on the layout drawn; a
+// composition drawn and answering inserted in the text, which its info never holds. A masked text of characters the
+// font lacks: a mask glyph for each, a line break's included, measured as the mask's, its carets and string the real
+// string's, logging nothing.
 
 #include "gfx/builtin/gfx.h"
 #include "cog.h"
@@ -183,6 +183,14 @@ static void check_lines(void) {
     gfx_api->text_destroy(text);
 }
 
+// Checks text's caret at offset, on line at column, size 10, and that a point on it gives offset back.
+static void check_caret(cog_gfx_text text, uint32_t offset, uint32_t line, uint32_t column) {
+    cog_rect caret = gfx_api->text_get_caret(text, offset);
+    CHECK_EQ_FLOAT((float)column * advance * 10, caret.x, 1e-4);
+    CHECK_EQ_FLOAT(-(float)(line + 1) * line_height * 10, caret.y, 1e-4);
+    CHECK_EQ_UINT(offset, gfx_api->text_get_offset_at(text, (cog_vec2){caret.x, caret.y + caret.h / 2}));
+}
+
 // A word too wide for its line, broken between characters: "abcdefgh" at three characters' width is "abc", "def" and
 // "gh", and "abe" with e's accent at three is "ab" and the accented e, its mark kept with it.
 static void check_a_break_inside_a_word(void) {
@@ -196,10 +204,7 @@ static void check_a_break_inside_a_word(void) {
     for (uint32_t offset = 0; offset <= 8; offset++) {
         uint32_t line = offset / 3, column = offset % 3;
         if (offset == 8) line = 2, column = 2;
-        cog_rect caret = gfx_api->text_get_caret(text, offset);
-        CHECK_EQ_FLOAT((float)column * advance * 10, caret.x, 1e-4);
-        CHECK_EQ_FLOAT(-(float)(line + 1) * height, caret.y, 1e-4);
-        CHECK_EQ_UINT(offset, gfx_api->text_get_offset_at(text, (cog_vec2){caret.x, caret.y + caret.h / 2}));
+        check_caret(text, offset, line, column);
     }
     // Past a broken line's end gives the next line's first.
     CHECK_EQ_UINT(3, gfx_api->text_get_offset_at(text, (cog_vec2){1000, -height / 2}));
@@ -221,6 +226,21 @@ static void check_a_break_inside_a_word(void) {
     CHECK_EQ_UINT(3, glyphs[3].byte_offset);
     CHECK(glyphs[3].rect.y < -height && glyphs[3].rect.x < 2 * advance * 10);
     gfx_api->text_destroy(accent);
+}
+
+// "中文a。b" at three characters' width: "中文a" would leave its full stop to start a line, so "a。b", with no break
+// in it, goes on to the next whole, and the line it leaves ends as one broken inside a word does.
+static void check_a_break_beside_an_ideograph(void) {
+    cog_gfx_text_style style = {.size = 10, .max_width = 3 * advance * 10, .pivot = {-0.5f, 0.5f}};
+    cog_gfx_text text = ready_text("中文a。b", &style);
+    static const uint32_t offsets[] = {0, 3, 6, 7, 10, 11};
+    CHECK(line_is(text, 0, 0, 6, 0));
+    CHECK(line_is(text, 3, 0, 6, 0));
+    CHECK(line_is(text, 6, 6, 11, 1));
+    for (uint32_t i = 0; i < 6; i++) check_caret(text, offsets[i], i < 2 ? 0 : 1, i < 2 ? i : i - 2);
+    // Past the first line's end gives the next line's first.
+    CHECK_EQ_UINT(6, gfx_api->text_get_offset_at(text, (cog_vec2){1000, -line_height * 10 / 2}));
+    gfx_api->text_destroy(text);
 }
 
 static void check_before_ready(void) {
@@ -344,6 +364,7 @@ static int body_carets(void *) {
     check_no_place_inside_a_character();
     check_lines();
     check_a_break_inside_a_word();
+    check_a_break_beside_an_ideograph();
     check_composition();
     return 0;
 }
