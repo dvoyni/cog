@@ -99,6 +99,7 @@ static void register_menu(void) {
     cog_scene_builtin_register();
     cog_ui_builtin_register();
     cog_ui_mcp_register();
+    cog_platform_mcp_register();
     test_get_apis();
 }
 
@@ -117,9 +118,7 @@ static void start_game(void) {
 }
 
 static void send_find(const char *arguments) {
-    char body[512];
-    int size = snprintf(body, sizeof body, CALL("\"name\":\"ui_elements\",\"arguments\":{%s}"), arguments);
-    send_post(&agent, HOST, body, (size_t)size);
+    send_call(&agent, "ui_elements", arguments);
 }
 
 // The answer to the call sent, a tool's error as its text.
@@ -262,13 +261,13 @@ TEST_WITH_TOOLS(ui_elements_says_where_an_element_is_and_what_a_click_there_reac
                                      "\"states\":[%s],\"is_reachable\":%s}";
     const char *answer = find("\"name\":\"start\"");
     cog_mcp_text rest, rect = cog_mcp_json_get_field(get_first_element(answer, &rest), "rect");
-    platform_api->test_mouse_move((cog_vec2){(float)(read_number(rect, "x") + read_number(rect, "width") / 2),
-                                             (float)(read_number(rect, "y") + read_number(rect, "height") / 2)});
-    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
-    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
-    CHECK(platform_api->test_step());
-    CHECK_EQ_UINT(1, start_clicks);
     char expected[256];
+    snprintf(expected, sizeof expected, "\"steps\":[{\"kind\":\"click\",\"x\":%g,\"y\":%g}]",
+             read_number(rect, "x") + read_number(rect, "width") / 2,
+             read_number(rect, "y") + read_number(rect, "height") / 2);
+    send_call(&agent, "platform_input", expected);
+    CHECK_EQ_INT(200, wait_for_answer(&agent));
+    CHECK_EQ_UINT(1, start_clicks);
     snprintf(expected, sizeof expected, start_text, "\"hovered\"", "true");
     CHECK_EQ_STR(expected, read_first(find("\"name\":\"start\""), start));
 

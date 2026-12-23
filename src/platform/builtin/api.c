@@ -129,6 +129,7 @@ static const cog_platform_api api = {
     .loop_resume = platform_loop_resume,
     .is_loop_paused = platform_is_loop_paused,
     .loop_get_steps_left = platform_loop_get_steps_left,
+    .has_update_callback = platform_has_update_callback,
 };
 
 static const cog_browser_api browser_api = {

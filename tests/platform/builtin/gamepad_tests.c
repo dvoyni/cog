@@ -116,8 +116,8 @@ TEST(a_slot_of_4_or_more_and_a_button_or_axis_out_of_range_read_false_or_0_and_s
                  child.output);
 }
 
-TEST(a_gamepad_injection_outside_cog_test_run_fails) {
-    EXPECT_ERROR("platform_api->test_gamepad_connect: valid only in cog_test_run's body");
+TEST(a_gamepad_injection_with_no_loop_running_fails) {
+    EXPECT_ERROR("platform_api->test_gamepad_connect: valid only on the main thread while the loop runs");
     platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
 }
 

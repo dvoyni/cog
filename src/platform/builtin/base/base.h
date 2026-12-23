@@ -97,6 +97,10 @@ bool cog_loop_has_waited_for_display(void);
 // frames each wait for their update.
 void cog_loop_wait_for_update(void);
 
+// From any thread: whether input may be injected here: on the main thread while the loop runs, and in no update, which
+// may run there too, as it does where there are no workers.
+bool cog_loop_is_ready_for_input(void);
+
 // platform_api->test_step's frame, its steps in the order a test reads them: step 1, the queued work and the plugins'
 // frame; the updates due before cog_hooks.clock's time, not one falling at it, started and waited for, so a step
 // advancing over n slots runs n; the work they queued; the background items within the budget; then, unless the engine
@@ -161,6 +165,9 @@ void platform_loop_resume(void);
 bool platform_is_loop_paused(void);
 uint32_t platform_loop_get_steps_left(void);
 
+// From any thread: whether platform_api->on_update gave the loop a callback, without which no update runs.
+bool platform_has_update_callback(void);
+
 // ---- The machine's info (architecture.md, Platform info and device): base/info.c's, over each system's info file
 
 // What a system tells of itself, read once. What it does not tell stays "" or 0.
@@ -224,8 +231,9 @@ void cog_test_end(void);
 int cog_test_body(cog_test_fn body, void *payload);
 
 // platform_api's test calls: the step, the device loss asked of the registry's gfx, from any thread and under cog_run
-// too, the injected events, and the check of the body, each failing its field's call, as platform_api->test_step,
-// outside the body; and whether the desc asked for no_audio, false under cog_run.
+// too, injected input, on the main thread under cog_run too (see cog_loop_is_ready_for_input), the other injected
+// events, and the check of the body, each failing its field's call, as platform_api->test_step, where it may not run;
+// and whether the desc asked for no_audio, false under cog_run.
 bool platform_test_body_ok(const char *call);
 bool platform_is_test_without_audio(void);
 bool platform_test_step(void);

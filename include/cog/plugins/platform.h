@@ -267,6 +267,9 @@ typedef struct cog_platform_api {
     COG_THREADSAFE void (*test_lose_device)(void);   // the device is lost at the next step, or the next frame under cog_run, as a real loss
 
     // Injected events: queued as if the system sent them; the next step's update sees them. No real gamepad is read.
+    // Those of input, down to test_gamepad_axis, work under cog_run too, on the main thread while the loop runs, outside
+    // an update: in the render callback or a plugin's lifetime. They mix with the player's, and the next update to run
+    // sees them, paused or not.
     void (*test_key_down)(cog_key key);                        // of a key already down: the system's repeat
     void (*test_key_up)(cog_key key);
     void (*test_text)(const char *utf8);                       // typed text, as an IME commits it
@@ -313,8 +316,8 @@ typedef struct cog_platform_api {
     // console: logcat in an Android app, in the console's place, which it returns true for; the unified log on iOS. False
     // where the console still gets the line, which core's default output then writes it to.
     COG_THREADSAFE bool (*log_write)(cog_log_level level, const char *line);
-    // Whether call runs where the tests' calls may, in cog_test_run's body, outside callbacks and jobs; if not, fails
-    // call. Checked by what a plugin gives tests, as audio's test_render.
+    // Whether call runs where the tests' calls but input's may, in cog_test_run's body, outside callbacks and jobs; if
+    // not, fails call. Checked by what a plugin gives tests, as audio's test_render.
     bool (*test_body_ok)(const char *call);
     // Whether cog_test_run's desc asked for no_audio, from its start on; false under cog_run. What plays sound asks it
     // as the loop starts, and then opens no audio device.
@@ -335,6 +338,7 @@ typedef struct cog_platform_api {
     COG_THREADSAFE void (*loop_resume)(void);   // drops what is left of a step; no update is owed for the time paused
     COG_THREADSAFE bool (*is_loop_paused)(void);   // true while a step runs too
     COG_THREADSAFE uint32_t (*loop_get_steps_left)(void);   // the updates of a step not yet begun; 0 once the last has
+    COG_THREADSAFE bool (*has_update_callback)(void);   // whether on_update gave one; with none no update runs, so none is waited for
 } cog_platform_api;
 
 #define COG_PLATFORM_API         "cog.platform"
@@ -353,16 +357,17 @@ COG_API void cog_platform_builtin_register(void);
 
 // Registers headless platform's plugin, called in the builtin's place, never after it, and under the same names: a
 // platform that has no window system, for a server, a tool or a test with none. Its window is virtual, 1280×720 until
-// set, and its frames render into gfx's offscreen target; its input is only what a test injects; its files, platform
-// info and language are the machine's own; its links open nothing. On desktop, under cog_run, SIGINT, SIGTERM and the
-// Windows console's close do what a window's close button does: on_window_close's callback, or a quit. Each of cog_run's
-// frames runs one update, so on the web a rate above the display's slows the game down; in single-thread mode a
-// background budget above 0 bounds no frame. Requires core.
+// set, and its frames render into gfx's offscreen target; its input is only what is injected, by a test or by an agent;
+// its files, platform info and language are the machine's own; its links open nothing. On desktop, under cog_run,
+// SIGINT, SIGTERM and the Windows console's close do what a window's close button does: on_window_close's callback, or
+// a quit. Each of cog_run's frames runs one update, so on the web a rate above the display's slows the game down; in
+// single-thread mode a background budget above 0 bounds no frame. Requires core.
 COG_API void cog_platform_headless_register(void);
 
-// Registers platform's tools for an agent, which pause the loop, step it and resume it: platform_pause, platform_step
-// and platform_resume (see MCP in architecture.md). Called before cog_run, after cog_mcp_builtin_register, without which
-// it ends the process with a fatal log. cog_plugin_register_builtin_mcp_tools calls it where platform is registered.
+// Registers platform's tools for an agent, which pause the loop, step it and resume it, and press keys and use the
+// mouse: platform_pause, platform_step, platform_resume and platform_input (see MCP in architecture.md). Called before
+// cog_run, after cog_mcp_builtin_register, without which it ends the process with a fatal log.
+// cog_plugin_register_builtin_mcp_tools calls it where platform is registered.
 COG_API void cog_platform_mcp_register(void);
 
 static inline const cog_platform_api *cog_platform_api_get(void) {

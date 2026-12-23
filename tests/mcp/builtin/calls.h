@@ -10,6 +10,13 @@
     "{\"jsonrpc\":\"2.0\",\"id\":" id ",\"method\":\"" method "\",\"params\":{" parameters "}}"
 #define CALL(parameters) REQUEST("1", "tools/call", parameters)
 
+// Sends a call of a tool without waiting for its answer.
+static inline void send_call(client *agent, const char *tool, const char *arguments) {
+    char body[2048];
+    int size = snprintf(body, sizeof body, CALL("\"name\":\"%s\",\"arguments\":{%s}"), tool, arguments);
+    send_post(agent, HOST, body, (size_t)size);
+}
+
 // What an answer says of the call: the tool's object or its error's text, which *has_failed tells, or the body itself
 // where the protocol refused it.
 static inline const char *read_result(const client *agent, bool *has_failed) {
