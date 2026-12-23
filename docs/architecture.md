@@ -163,7 +163,7 @@ Pausing and stepping, decided in [input sent to a game being played, and its tim
 
 - **`platform_api->loop_pause`** stops the updates, and nothing else: the window, its drawing, loading, the plugins' `frame` and `between_updates` and so MCP go on, and sound is held (see Audio). Called while an update runs, it holds once that update ends: what was due after it in the same job does not run. Called while a step runs, it does nothing, so the step ends as asked. **`platform_api->loop_resume`** goes on, dropping what is left of a step, and no update is owed for the time paused.
 - **`platform_api->loop_step(updates)`** runs that many updates and leaves the loop paused, one a frame drawn rather than all at once, since loading takes real time. On a loop that runs it pauses first, and while a step runs its updates are added to those left.
-- **`platform_api->is_loop_paused`** tells whether the loop is paused, while a step runs too, and **`platform_api->loop_get_steps_left`** how many updates of a step are still to run. A pause and a resume each log a line.
+- **`platform_api->is_loop_paused`** tells whether the loop is paused, while a step runs too, and **`platform_api->loop_get_steps_left`** how many updates of a step are still to run; **`platform_api->has_update_callback`** tells whether there is an update to run at all, for what waits for one. A pause and a resume each log a line.
 - **`platform_api->loop_time` stands still while paused,** and each stepped update moves it by exactly one update's length, whatever the frame took, so what is recorded step by step plays at the right speed. scene's clocks and ui read it, so an animation and a glide go on from where they were, after a pause and after a suspend. A tween's timeline moves only as the game steps it. So nothing jumps at a resume.
 - **`platform_api->clock` goes on,** as `core_api->get_time` does, and what is the machine's and not the game's goes by it: a held key's repeats, a rumble's end.
 - **A game that reads the wall clock itself is not stopped by a pause,** and what it moves by it runs too fast in a recording made step by step. A game that is to be paused moves by its updates, or by `platform_api->loop_time`.
@@ -275,7 +275,7 @@ Input is polled from a snapshot taken when each update starts, so values do not 
 
 Injected input:
 
-- The calls a test injects input with, `platform_api->test_key_down` and the rest for keys, text, a composition, the mouse, the wheel, touch and gamepads, work under `cog_run` too, on the main thread, in the render callback or a plugin's lifetime, as `platform_api->test_lose_device` does. An agent plays through them. The window's and the app's, resize, focus, close and the rest, stay a test's alone.
+- The calls a test injects input with, `platform_api->test_key_down` and the rest for keys, text, a composition, the mouse, the wheel, touch and gamepads, work under `cog_run` too, on the main thread while the loop runs, in the render callback or a plugin's lifetime, as `platform_api->test_lose_device` does; from an update, a worker or before the loop starts they fail. An agent plays through them. The window's and the app's, resize, focus, close and the rest, stay a test's alone.
 - **There is one input for all.** What is injected and what the player does mix, in the order they come, and the game does not tell them apart. Losing focus releases everything held, the injected too, which also frees a modifier key whose release another window took.
 - **While the loop is paused** input is kept for the next update that runs, a step's or the first after the resume.
 
@@ -1604,9 +1604,16 @@ Each module's are registered by a function of its own, `cog_platform_mcp_registe
 **Input.**
 
 - **A list of steps in one call:** keys, text, a composition, the mouse, the wheel, fingers and gamepads, down, up and moved, with a click and a key's tap as shortcuts, and waits counted in updates. A step that is wrong refuses the whole list, and nothing is pressed. Positions are window pixels, as in pictures and in ui's rectangles.
-- **While the game runs** the call answers once the update that saw its last input has been drawn.
+  Each names its `kind`, a key by its constant without `COG_KEY_`, and a step without a field its kind needs, or with one it does not take, is wrong too.
+- **While the game runs** the call answers once the update that saw its last input has been drawn. A wait then is that many updates at least: a frame that catches up runs several, and input goes in between frames.
 - **While it is paused,** input with no wait is kept for the next step and the call answers at once, and a wait runs that many updates and leaves the game paused. So "input, step, picture" works, and one list plays the same each time.
 - **A game with no update callback** runs no update to wait for, so the call answers at once.
+- **It answers `is_paused`,** as time's tools do.
+- **Steps with no wait between them reach one update,** a click's and a tap's press and release among them. It is a player's quick tap: `platform_api->is_key_pressed` and `platform_api->is_mouse_button_pressed` read true, ui takes the click, and `platform_api->is_key_down` reads false, so a key is held with a wait between its down and its up. A click needs no update of its own, then, and one with no wait runs none while paused.
+- **What a list leaves down stays down** after its answer, until a later list lets it go or the focus is lost.
+- **Two lists at once,** two agents' or one's, each keep their own order, and mix only at their waits: what is between two waits goes in whole. While paused their waits run one after the other, as two steps do.
+- **A pause or a resume during a wait** takes nothing off it: paused, the call has what is left of it run as a step; resumed, it waits for the game's own updates.
+- **A call given up** sends no more of its list, drops what is left of its wait and lets go of the keys and buttons it put down and had not let go, leaving a paused game paused.
 - **It goes in through the calls tests have** (see Injected input, in Input), mixed with the player's. The agent's gamepad connects into the first free slot at its first use, and disconnects when asked; with no slot free the call says so.
 
 **A picture.**
@@ -2066,6 +2073,7 @@ cog's own tests:
 - **mcp** is tested by one small program, `tests/mcp/`, with a client of its own written into it: it connects, sends, steps the game until the answer is there, and reads it, so it needs no Node, no thread and, but for a picture, no display, and runs on the phones' runners as it is, with nothing forwarded. Requests and their answers are cases in a table, and the tools are tried along one played scenario, running and then paused, rather than each in an engine of its own. A test is there for what could break a game or mislead an agent.
   - **The server:** both eras of the protocol, by the requests Claude Code, Codex and Gemini CLI really send, recorded once; a request broken, or cut off at any byte, harming nothing; a foreign `Host` and any `Origin` refused; a taken port tried again with the game running on; and a game restarted on its port answering. Each run asks the system for a free port and gives it to the register call, so two runs at once never meet.
   - **Time:** a pause, steps and a resume, `platform_api->loop_time` moving by exactly the updates run and nothing jumping.
+  - **Input:** a table of lists, each seen the same, update by update, twice on a paused game and once on a running one; a wrong step pressing nothing; and a click at the middle of the rectangle `ui_elements` gives pressing its button.
   - **Calls:** one given up, by time or by the agent, leaves nothing behind and the next works. The 30 s is a variable of the private header, `src/mcp/builtin/mcp.h`, which its test sets short: no test waits.
   - **Cost:** nothing is allocated while no agent calls.
   - **A picture:** one PNG of a real window, and one while it is minimised. They open a window, so the program runs as platform's and gfx's do, while no other windowed one does.

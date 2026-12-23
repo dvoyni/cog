@@ -11,10 +11,9 @@
 #if !defined(__wasm__)
 
 #include "core/builtin/core.h"
+#include "mcp/builtin/calls.h"
 #include "mcp/game.h"
 #include "platform/builtin/base/base.h"
-
-#define HOST "Host: 127.0.0.1:7654\r\n"
 
 // ---- the game
 
@@ -46,15 +45,6 @@ static void register_game(void) {
 }
 
 // ---- calls
-
-static void send_call(client *agent, const char *tool, const char *arguments) {
-    char body[256];
-    int size = snprintf(body, sizeof body,
-                        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"%s\","
-                        "\"arguments\":{%s}}}",
-                        tool, arguments);
-    send_post(agent, HOST, body, (size_t)size);
-}
 
 // The update an answer describes, checking whether it says the game is paused.
 static uint64_t read_update(const client *agent, bool is_paused) {

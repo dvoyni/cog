@@ -281,8 +281,10 @@ static void check_pause_across_a_suspend(void) {
     platform_api->test_app_resume();
     CHECK_STEPS(2, 1, 1.0 / 60, 0);
     // With no update callback a step is over at once, one under way too.
+    CHECK(platform_api->has_update_callback());
     platform_api->loop_step(3);
     platform_api->on_update(nullptr, nullptr);
+    CHECK(!platform_api->has_update_callback());
     CHECK_EQ_UINT(0, platform_api->loop_get_steps_left());
     platform_api->loop_step(3);
     CHECK_STEPS(1, 0, 0, 0);

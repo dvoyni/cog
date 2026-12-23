@@ -658,6 +658,7 @@ void ui_set_settings(cog_ui id, const cog_ui_settings *settings) {
 
 bool ui_test_click(cog_ui id, cog_entity entity) {
     static const char call[] = "ui_api->test_click";
+    if (!platform_api->test_body_ok(call)) return false;
     ui_object *u = ui_usable(id, call);
     if (!u) return false;
     cog_rect rect = ui_get_window_rect(id, entity);

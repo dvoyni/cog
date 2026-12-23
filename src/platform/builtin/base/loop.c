@@ -118,6 +118,7 @@ static struct {
     bool quit;
     bool updating; // the update job runs
     // The main thread's.
+    bool running;    // from cog_loop_start until cog_loop_stop has run the plugins' shutdown
     double origin;   // when slot 0 fell due, under rate_used
     double rate_used;
     uint64_t counted; // slots run or dropped since origin
@@ -126,6 +127,9 @@ static struct {
     double suspended_at; // by cog_hooks.clock, while suspended
     uint64_t frames;     // frames and steps begun
 } loop;
+
+// Whether this thread runs the updates due: a worker, or the main thread, as where there are no workers.
+static thread_local bool is_in_update;
 
 // One queued piece of work, its data's copy after it, aligned.
 typedef struct queued {
@@ -178,6 +182,13 @@ void platform_on_update(cog_update_fn fn, void *payload) {
     loop.update_payload = payload;
     if (!fn) loop.steps_left = 0;
     core_api->mutex_unlock(&loop.lock);
+}
+
+bool platform_has_update_callback(void) {
+    core_api->mutex_lock(&loop.lock);
+    bool has_callback = loop.update;
+    core_api->mutex_unlock(&loop.lock);
+    return has_callback;
 }
 
 void platform_on_render(cog_render_fn fn, void *payload) {
@@ -251,6 +262,7 @@ static bool take_update(uint32_t index, cog_update_fn *fn, void **payload) {
 // high-priority items it left where there are no workers. A pause meanwhile leaves out those after it. As a job's item,
 // or inline.
 static bool run_updates(void *, uint32_t) {
+    is_in_update = true;
     cog_events_deliver();
     for (uint32_t i = 0; i < loop.due && !quitting(); i++) {
         cog_update_fn fn;
@@ -264,6 +276,7 @@ static bool run_updates(void *, uint32_t) {
         loop.updates_run++;
         cog_job_run_high_items();
     }
+    is_in_update = false;
     __atomic_store_n(&loop.updating, false, __ATOMIC_RELEASE);
     bump_signal();
     return true;
@@ -359,6 +372,7 @@ void cog_loop_start(void) {
     get_rate(&rate, &max_lag);
     loop.origin = cog_hooks.clock();
     loop.rate_used = rate;
+    loop.running = true;
     // A resume before the start may have been by another clock.
     core_api->mutex_lock(&loop.lock);
     loop.resumed_at = loop.origin;
@@ -371,6 +385,7 @@ void cog_loop_stop(void) {
     if (cog_hooks.hide_window) cog_hooks.hide_window();
     cog_file_wait_for_writes();
     cog_plugin_run_phase(COG_PLUGIN_SHUTDOWN, 0);
+    loop.running = false;
     cog_test_end();
 }
 
@@ -503,6 +518,10 @@ static void render(void) {
     core_api->mutex_unlock(&loop.lock);
     fn(payload, target);
     if (cog_hooks.present) cog_hooks.present();
+}
+
+bool cog_loop_is_ready_for_input(void) {
+    return core_api->job_get_thread_index() == 0 && loop.running && !is_in_update;
 }
 
 uint64_t platform_loop_frames(void) {

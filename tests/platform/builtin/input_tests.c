@@ -67,8 +67,8 @@ TEST(cog_get_touches_with_a_null_count_returns_null_and_sets_the_last_error) {
     CHECK_EQ_STR("ERROR: platform_api->get_touches: count is NULL\n", child.output);
 }
 
-TEST(an_input_injection_outside_cog_test_run_fails) {
-    EXPECT_ERROR("platform_api->test_key_down: valid only in cog_test_run's body");
+TEST(an_input_injection_with_no_loop_running_fails) {
+    EXPECT_ERROR("platform_api->test_key_down: valid only on the main thread while the loop runs");
     platform_api->test_key_down(COG_KEY_W);
 }
 
