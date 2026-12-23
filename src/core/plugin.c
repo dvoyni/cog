@@ -107,12 +107,15 @@ void cog_plugin_register_lifetime(const cog_plugin_lifetime *lifetime, void *pay
 }
 
 // Runs phase of one lifetime, unless its field is NULL.
-static void run_phase(const registered_lifetime *registered, cog_plugin_phase phase) {
+static void run_phase(const registered_lifetime *registered, cog_plugin_phase phase, uint64_t updates) {
     const cog_plugin_lifetime *lifetime = &registered->lifetime;
     void (*run)(void *payload) = nullptr;
     switch (phase) {
     case COG_PLUGIN_INIT: run = lifetime->init; break;
     case COG_PLUGIN_FRAME: run = lifetime->frame; break;
+    case COG_PLUGIN_BETWEEN_UPDATES:
+        if (lifetime->between_updates) lifetime->between_updates(registered->payload, updates);
+        return;
     case COG_PLUGIN_SUSPEND: run = lifetime->suspend; break;
     case COG_PLUGIN_RESUME: run = lifetime->resume; break;
     case COG_PLUGIN_SHUTDOWN: run = lifetime->shutdown; break;
@@ -120,14 +123,14 @@ static void run_phase(const registered_lifetime *registered, cog_plugin_phase ph
     if (run) run(registered->payload);
 }
 
-void cog_plugin_run_phase(cog_plugin_phase phase) {
+void cog_plugin_run_phase(cog_plugin_phase phase, uint64_t updates) {
     if ((uint32_t)phase > COG_PLUGIN_SHUTDOWN) {
         core_fail_at_call(__func__, "phase is %d, none of cog_plugin_phase's", (int)phase);
         return;
     }
     bool reversed = phase == COG_PLUGIN_SUSPEND || phase == COG_PLUGIN_SHUTDOWN;
     for (size_t i = 0; i < lifetime_count; i++)
-        run_phase(&lifetimes[reversed ? lifetime_count - 1 - i : i], phase);
+        run_phase(&lifetimes[reversed ? lifetime_count - 1 - i : i], phase, updates);
 }
 
 // ---- folders of carried files

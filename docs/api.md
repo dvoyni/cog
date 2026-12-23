@@ -12,7 +12,7 @@ In `cog/plugin.h`, which includes no other of cog's headers. `cog/plugins/core.h
 
 The registry is where the apis live: an API constructor is given to it under an api's name, and the game and plugins get an api from it by name and version. There is one, cog's own, for the whole process, empty when it starts. A plugin is an ordinary function the game calls, `cog_<module>_<implementation>_register()` for each of cog's, which registers each api it implements with `cog_api_register` and, where it needs one, its lifetime with `cog_plugin_register_lifetime`. See architecture.md, Plugins.
 
-The game composes first, at the top of `main()`, before any other call of cog's: `cog_plugin_register_builtins()`, or the builtins it wants one by one, each by its register function, then its own plugins, in the order they wrap each other in. `cog_api_register` and `cog_plugin_register_lifetime` are called only on the thread running `main()`, before `cog_run` or `cog_test_run`; the apis then never change, so `cog_api_get` works from any thread at any time, and what it returns stays valid until the process ends, through later overrides too. An api has no start, no stop and no frame: what a plugin does as the loop starts, at each frame, as the app suspends and resumes and as the loop ends is its lifetime, which the main loop runs through `cog_plugin_run_phase`, under `cog_run` and `cog_test_run` alike. A game's own platform calls it the same way.
+The game composes first, at the top of `main()`, before any other call of cog's: `cog_plugin_register_builtins()`, or the builtins it wants one by one, each by its register function, then its own plugins, in the order they wrap each other in. `cog_api_register` and `cog_plugin_register_lifetime` are called only on the thread running `main()`, before `cog_run` or `cog_test_run`; the apis then never change, so `cog_api_get` works from any thread at any time, and what it returns stays valid until the process ends, through later overrides too. An api has no start, no stop and no frame: what a plugin does as the loop starts, at each frame, between updates, as the app suspends and resumes and as the loop ends is its lifetime, which the main loop runs through `cog_plugin_run_phase`, under `cog_run` and `cog_test_run` alike. A game's own platform calls it the same way.
 
 The folders of the files the game and its plugins carry are registered through it as well, `cog_plugin_register_files("files")`, from which the game reads its `res` files while it is developed, with nothing copied. See architecture.md, Files a plugin carries.
 
@@ -45,21 +45,27 @@ COG_THREADSAFE const void *cog_api_get(const char *name, uint32_t version);
 typedef struct cog_plugin_lifetime {
     void (*init)(void *payload);       // as the loop starts, before the first window
     void (*frame)(void *payload);      // once each frame, after the work queued to the main thread; not while suspended
+    // Once each frame in which no update is running, after the render and before the next updates start, so it may read
+    // and change what an update may; while minimised too, not while suspended. An update longer than a frame is waited
+    // out: the frames it spans have none. updates: how many the game has run, each one counted.
+    void (*between_updates)(void *payload, uint64_t updates);
     void (*suspend)(void *payload);    // after the suspend's last update and its writes
     void (*resume)(void *payload);     // as the app comes back, before that frame's work
     void (*shutdown)(void *payload);   // after the last update and its writes; never on iOS, whose loop never ends
 } cog_plugin_lifetime;
 
-// Registers a plugin's lifetime, which is copied. init, frame and resume run in the order registered, suspend and
-// shutdown in reverse. Called only on main()'s thread, before cog_run or cog_test_run.
+// Registers a plugin's lifetime, which is copied. init, frame, between_updates and resume run in the order registered,
+// suspend and shutdown in reverse. Called only on main()'s thread, before cog_run or cog_test_run.
 void cog_plugin_register_lifetime(const cog_plugin_lifetime *lifetime, void *payload);
 
 typedef enum cog_plugin_phase {
-    COG_PLUGIN_INIT, COG_PLUGIN_FRAME, COG_PLUGIN_SUSPEND, COG_PLUGIN_RESUME, COG_PLUGIN_SHUTDOWN
+    COG_PLUGIN_INIT, COG_PLUGIN_FRAME, COG_PLUGIN_BETWEEN_UPDATES, COG_PLUGIN_SUSPEND, COG_PLUGIN_RESUME,
+    COG_PLUGIN_SHUTDOWN
 } cog_plugin_phase;
 
 // Runs phase of every lifetime registered. A platform's loop calls this, on the main thread; a game does not.
-void cog_plugin_run_phase(cog_plugin_phase phase);
+// updates: how many the game has run, which COG_PLUGIN_BETWEEN_UPDATES alone reads.
+void cog_plugin_run_phase(cog_plugin_phase phase, uint64_t updates);
 
 // Registers a folder of the files a plugin or the game carries, by a plain path relative to the current folder at the
 // call, "files", the same in every language. It holds all/, <os>/ and <os>-<cpu>/, named as cog's zips are, such as

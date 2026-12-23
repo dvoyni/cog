@@ -47,21 +47,27 @@ COG_API COG_THREADSAFE const void *cog_api_get(const char *name, uint32_t versio
 typedef struct cog_plugin_lifetime {
     void (*init)(void *payload);       // as the loop starts, before the first window
     void (*frame)(void *payload);      // once each frame, after the work queued to the main thread; not while suspended
+    // Once each frame in which no update is running, after the render and before the next updates start, so it may read
+    // and change what an update may; while minimised too, not while suspended. An update longer than a frame is waited
+    // out: the frames it spans have none. updates: how many the game has run, each one counted.
+    void (*between_updates)(void *payload, uint64_t updates);
     void (*suspend)(void *payload);    // after the suspend's last update and its writes
     void (*resume)(void *payload);     // as the app comes back, before that frame's work
     void (*shutdown)(void *payload);   // after the last update and its writes; never on iOS, whose loop never ends
 } cog_plugin_lifetime;
 
-// Registers a plugin's lifetime, which is copied. init, frame and resume run in the order registered, suspend and
-// shutdown in reverse. Called only on main()'s thread, before cog_run or cog_test_run.
+// Registers a plugin's lifetime, which is copied. init, frame, between_updates and resume run in the order registered,
+// suspend and shutdown in reverse. Called only on main()'s thread, before cog_run or cog_test_run.
 COG_API void cog_plugin_register_lifetime(const cog_plugin_lifetime *lifetime, void *payload);
 
 typedef enum cog_plugin_phase {
-    COG_PLUGIN_INIT, COG_PLUGIN_FRAME, COG_PLUGIN_SUSPEND, COG_PLUGIN_RESUME, COG_PLUGIN_SHUTDOWN
+    COG_PLUGIN_INIT, COG_PLUGIN_FRAME, COG_PLUGIN_BETWEEN_UPDATES, COG_PLUGIN_SUSPEND, COG_PLUGIN_RESUME,
+    COG_PLUGIN_SHUTDOWN
 } cog_plugin_phase;
 
 // Runs phase of every lifetime registered. A platform's loop calls this, on the main thread; a game does not.
-COG_API void cog_plugin_run_phase(cog_plugin_phase phase);
+// updates: how many the game has run, which COG_PLUGIN_BETWEEN_UPDATES alone reads.
+COG_API void cog_plugin_run_phase(cog_plugin_phase phase, uint64_t updates);
 
 // Registers a folder of the files a plugin or the game carries, by a plain path relative to the current folder at the
 // call, "files", the same in every language. It holds all/, <os>/ and <os>-<cpu>/, named as cog's zips are, such as
