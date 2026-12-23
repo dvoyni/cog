@@ -1990,9 +1990,11 @@ Copies texture pixels or buffer contents back to the CPU, for screenshots, picki
     cog_gfx_readback (*read_texture)(cog_gfx_texture texture, const cog_gfx_texture_region *region);
     cog_gfx_readback (*read_buffer)(cog_gfx_buffer buffer, uint64_t offset, uint64_t size);
     // The main thread's, inside the render callback or out of it: the window's next finished frame, whole, as
-    // read_texture gives the target once all of the frame is drawn, in the screen's format. PENDING until a frame is
-    // drawn, however long none is. An update runs on a worker, and queues it with platform_api->loop_queue. On a
-    // worker, and on headless gfx, which draws nothing, it returns 0, the reason logged.
+    // read_texture gives the target once all of the frame is drawn, in the screen's format. While the window is
+    // minimised, or the system gives no picture to draw into, as macOS while it is covered, that one frame is drawn
+    // offscreen at the window's size, so the render callback runs though nothing shows it. PENDING until a frame is
+    // drawn, however long none is, as while the app is suspended. An update runs on a worker, and queues it with
+    // platform_api->loop_queue. On a worker, and on headless gfx, which draws nothing, it returns 0, the reason logged.
     cog_gfx_readback (*read_frame)(void);
 
     COG_THREADSAFE cog_gfx_readback_state (*readback_poll)(cog_gfx_readback readback);   // FAILED for one pending when the device was lost
@@ -2057,14 +2059,18 @@ The device and the frames, which `cog_run` and `cog_test_run` call as the window
     // drop_surface, which lets go of the surface and keeps the device, only the new surface; acquire_window gives the
     // frame's target, 0 to render nothing, and present_window submits and presents it, returning whether that waited
     // for the display: after one that did not, the loop on Linux and Windows sleeps until the next frame has something
-    // to do, while elsewhere the display's ticks pace the frames and nothing reads it. open_offscreen makes the device
-    // and a target of pixels' size for an offscreen cog_test_run, which acquire_offscreen gives and present_offscreen
-    // submits, its readbacks landed. Where the device cannot be made, the engine cannot go on: the reason is logged and
-    // the process exits with code 1. has_device says whether the device is made. adapter_vendor and adapter_name
-    // are "" until the device exists, then fixed.
+    // to do, while elsewhere the display's ticks pace the frames and nothing reads it. While the window is minimised a
+    // frame calls acquire_unseen in place of its acquire: a target drawn offscreen, at the window's size, where
+    // read_frame asked for a frame, and else 0; what follows is as ever, but that present_window shows it nowhere and
+    // returns false. acquire_window gives such a target itself where the system gives no picture to draw into.
+    // open_offscreen makes the device and a target of pixels' size for an offscreen cog_test_run, which
+    // acquire_offscreen gives and present_offscreen submits, its readbacks landed. Where the device cannot be made, the
+    // engine cannot go on: the reason is logged and the process exits with code 1. has_device says whether the device
+    // is made. adapter_vendor and adapter_name are "" until the device exists, then fixed.
     void (*open_window)(const cog_gfx_window *window);
     void (*drop_surface)(void);
     cog_gfx_texture (*acquire_window)(void);
+    cog_gfx_texture (*acquire_unseen)(void);
     bool (*present_window)(void);
     void (*open_offscreen)(cog_size (*pixels)(void));
     cog_gfx_texture (*acquire_offscreen)(void);

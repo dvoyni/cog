@@ -242,6 +242,9 @@ void cog_gfx_mips_lose(void);
 // staging buffer is mapped.
 bool cog_gfx_readbacks_map(void);
 
+// Whether a frame gfx_api->read_frame asked for has yet to be drawn.
+bool cog_gfx_is_frame_asked(void);
+
 // Encodes, as the frame ends, a copy of the whole of screen, its target, for each frame gfx_api->read_frame has asked
 // for: nothing where none is.
 void cog_gfx_encode_frame_reads(const cog_gfx_object *screen);
@@ -250,8 +253,8 @@ void cog_gfx_encode_frame_reads(const cog_gfx_object *screen);
 // back, unmapped.
 void cog_gfx_readbacks_abandon(void);
 
-// For tests: the staging buffers readbacks' copies hold now, each from its read until its copy is mapped and lands, or
-// fails, whether its readback was closed or not.
+// The staging buffers readbacks' copies hold now, each from its read until its copy is mapped and lands, or fails,
+// whether its readback was closed or not.
 uint32_t cog_gfx_staging_buffer_count(void);
 
 #endif // COG_GFX_GPU_H

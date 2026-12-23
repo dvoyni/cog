@@ -140,7 +140,7 @@ typedef struct asked_frame {
     struct asked_frame *next;
 } asked_frame;
 
-// Those asked for: they outlast the frames that acquire no target, as a minimised window's.
+// Those asked for: they outlast the frames that acquire no target, as while a surface is dropped.
 static asked_frame *asked_frames;
 
 static const char read_frame_call[] = "gfx_api->read_frame";
@@ -156,6 +156,10 @@ cog_gfx_readback gfx_read_frame(void) {
     *frame = (asked_frame){.readback = cog_gfx_readback_start(&readback), .next = asked_frames};
     asked_frames = frame;
     return readback;
+}
+
+bool cog_gfx_is_frame_asked(void) {
+    return asked_frames;
 }
 
 // Takes the readback of a frame asked for off the list, which holds one.

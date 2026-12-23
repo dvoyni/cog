@@ -279,6 +279,8 @@ void cog_macos_terminate(void);            // as ⌘Q: [NSApp terminate:]
 void cog_macos_resize_window(cog_size size); // the content, in pixels, as the user resizes it: its event comes at once
 // As the minimise button and the Dock's restore: the event comes once AppKit's animation ends, as an AppKit event.
 void cog_macos_minimize_window(bool minimized);
+// Takes the window off the screen or puts it back, so the window server reads it occluded, as one another covers.
+void cog_macos_show_window(bool shown);
 
 // What the NSWindow shows, as AppKit reads it.
 typedef struct cog_macos_window_info {

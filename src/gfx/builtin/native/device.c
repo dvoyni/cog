@@ -29,9 +29,11 @@ static struct {
     bool reconfigure;                // the surface reported outdated
     cog_size (*pixels)(void);
     // The window's target or the offscreen one, a texture resource of the screen's size in its handle: the window's
-    // GPU texture and view are the frame's, NULL between frames; the offscreen ones are kept until it is resized.
+    // GPU texture and view are the frame's, NULL between frames, an unseen frame's too; the offscreen ones are kept
+    // until it is resized.
     cog_gfx_object *screen;
     cog_gfx_texture screen_handle;
+    bool unseen;                // the frame draws offscreen for a readback, the window showing nothing of it
     bool lost;                  // the device was lost, atomically: made again at the next acquire
     bool ending;                // the device is being destroyed: its copies' maps fail silently
 } gpu;
@@ -446,6 +448,17 @@ static void end_frame(bool wait) {
 // nothing. Device loss's section.
 static bool keep_device(void);
 
+// The target of a frame the window shows nothing of: an offscreen one of the window's size where a frame was asked for,
+// else 0. As no frame may follow to land them, it first lands the readbacks whose copies are mapped by now.
+static cog_gfx_texture begin_unseen_frame(void) {
+    if (cog_gfx_staging_buffer_count() && !cog_gfx_readbacks_held) wgpuDevicePoll(gpu.device, false, nullptr);
+    cog_size size = gpu.pixels();
+    if (!cog_gfx_is_frame_asked() || size.w <= 0 || size.h <= 0) return (cog_gfx_texture){};
+    make_offscreen_target(size);
+    gpu.unseen = true;
+    return cog_gfx_frame_begin(gpu.screen, gpu.screen_handle);
+}
+
 cog_gfx_texture cog_gfx_acquire_window(void) {
     if (!gpu.surface || !keep_device() || !fit_surface()) return (cog_gfx_texture){};
     cog_size size = {(int32_t)gpu.config.width, (int32_t)gpu.config.height};
@@ -459,6 +472,9 @@ cog_gfx_texture cog_gfx_acquire_window(void) {
     case WGPUSurfaceGetCurrentTextureStatus_Lost: gpu.reconfigure = true; [[fallthrough]];
     default:
         if (acquired.texture) wgpuTextureRelease(acquired.texture);
+        // The system gives no picture to draw into, and may give none for as long as the window is covered.
+        if (cog_gfx_window_occluded || acquired.status == WGPUSurfaceGetCurrentTextureStatus_Timeout)
+            return begin_unseen_frame();
         return (cog_gfx_texture){};
     }
     WGPUTextureView view = wgpuTextureCreateView(acquired.texture, &(WGPUTextureViewDescriptor){
@@ -481,6 +497,11 @@ cog_gfx_texture cog_gfx_acquire_offscreen(void) {
     return cog_gfx_frame_begin(gpu.screen, gpu.screen_handle);
 }
 
+cog_gfx_texture cog_gfx_acquire_unseen(void) {
+    if (gpu.surface) return keep_device() ? begin_unseen_frame() : (cog_gfx_texture){};
+    return cog_gfx_is_frame_asked() ? cog_gfx_acquire_offscreen() : (cog_gfx_texture){};
+}
+
 cog_size cog_gfx_target_size(void) {
     if (!cog_gfx_rendering()) return (cog_size){};
     WGPUTexture target = gpu.screen->gpu;
@@ -501,10 +522,11 @@ void cog_gfx_present_offscreen(void) {
 bool cog_gfx_present_window(void) {
     if (!cog_gfx_rendering()) return false;
     end_frame(false);
-    bool waited = !device_is_lost() && wgpuSurfacePresent(gpu.surface) == WGPUStatus_Success;
+    bool waited = !gpu.unseen && !device_is_lost() && wgpuSurfacePresent(gpu.surface) == WGPUStatus_Success;
     wgpuTextureViewRelease(gpu.screen->view);
     wgpuTextureRelease(gpu.screen->gpu);
     set_screen(nullptr, nullptr, cog_gfx_mip_size(&gpu.screen->texture, 0));
+    gpu.unseen = false;
     return waited;
 }
 

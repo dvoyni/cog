@@ -585,7 +585,7 @@ architecture.md holds every decision. The list below frames the build and says w
 
   The research behind it is [the smallest server the protocol allows, and what Go's tools gave](https://github.com/dvoyni/cog/issues/1924), in `docs/research/mcp.md` on `research/mcp`.
 - **mcp is a module,** `src/mcp/`, with a `builtin/` alone, which requires core alone. Each module's tools are its own, in `src/<module>/mcp.c`, over its public api, linked only where the game registers them.
-- **What only a build can find out** is left to its ticket, and the docs say it once it is known: whether sound is held and goes on with no click, whether a covered or a minimised window's frame can be drawn offscreen on each system and a Mac's loop comes round while its window is covered, whether VS Code or Cursor sends an `Origin`, and what MCP adds to a game's size.
+- **What only a build can find out** is left to its ticket, and the docs say it once it is known: whether sound is held and goes on with no click, whether VS Code or Cursor sends an `Origin`, and what MCP adds to a game's size.
 
 ### The API surface
 
@@ -1073,6 +1073,7 @@ COG_API void cog_mcp_builtin_register(uint16_t port, const char *name, const cha
 
 ```c
     cog_gfx_readback (*read_frame)(void);   // the window's next finished frame, from anywhere on the main thread
+    cog_gfx_texture (*acquire_unseen)(void);   // cog_run's: a minimised window's target, offscreen, 0 unless a frame was asked for
     COG_THREADSAFE cog_size (*readback_get_size)(cog_gfx_readback readback);   // {0, 0} until READY
 ```
 

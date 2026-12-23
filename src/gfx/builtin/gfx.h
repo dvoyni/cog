@@ -61,14 +61,22 @@ void cog_gfx_drop_surface(void);
 void cog_gfx_wait_for_gpu(void);
 
 // gfx_api's acquire_window and present_window, which cog_run's frames call. Acquiring gives the frame's target, the
-// window's texture, or 0 to render nothing: before the window opens, while it has no area, and when its texture cannot be acquired. A surface
-// outdated, or no longer the window's size, is configured again at the window's size, and the textures following the
-// screen are made again at it, as cog_gfx_follow_screen makes them. Presenting ends a pass the render left open,
-// submits the frame's commands and presents the target. It returns whether that waited for the display: natively true
-// once the surface, in FIFO mode, has presented, and false where nothing was presented, as when the device was lost
-// during the frame; on the web false, since the browser shows the canvas itself.
+// window's texture, or 0 to render nothing: before the window opens, while it has no area, and when its texture cannot
+// be acquired. Where the system gives none to draw into, as macOS while the window is covered, it gives what
+// cog_gfx_acquire_unseen does. A surface outdated, or no longer the window's size, is configured again at the window's
+// size, and the textures following the screen are made again at it, as cog_gfx_follow_screen makes them. Presenting
+// ends a pass the render left open, submits the frame's commands and presents the target. It returns whether that
+// waited for the display: natively true once the surface, in FIFO mode, has presented, and false where nothing was
+// presented, as when the device was lost during the frame or the frame was an unseen one; on the web false, since the
+// browser shows the canvas itself.
 cog_gfx_texture cog_gfx_acquire_window(void);
 bool cog_gfx_present_window(void);
+
+// gfx_api's acquire_unseen, which a frame calls in place of the window's or the offscreen target's acquire while the
+// window is minimised, its present following as after those: where gfx_api->read_frame asked for a frame, an offscreen
+// target of the window's size, let go as it is presented, or the offscreen test's own, and else 0. The window's surface
+// is left as it is. Natively it lands the readbacks whose copies are mapped by now too, since no frame may follow.
+cog_gfx_texture cog_gfx_acquire_unseen(void);
 
 // For cog_test_run offscreen, in place of the window's: makes the GPU instance, adapter and device with no surface,
 // and a render target of pixels' size now in the screen format, BGRA8_SRGB, which the screen format then gives, and
@@ -96,8 +104,8 @@ const char *cog_gfx_adapter_name(void);
 extern const char *cog_gfx_device_failure;
 extern const char *cog_gfx_surface_failure;
 
-// For tests: whether the last acquire found the window occluded, as behind other windows or on a locked screen, where
-// macOS gives no frame to draw. The main thread's.
+// Whether the window's last acquire found it occluded, as behind other windows or on a locked screen, where macOS gives
+// no frame to draw; tests read it too. The main thread's.
 extern bool cog_gfx_window_occluded;
 
 // For tests: while set, the device is made without the texture compression features the adapter has, so

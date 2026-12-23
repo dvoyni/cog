@@ -1,8 +1,9 @@
 // The device and the window's surface under cog_run and windowed test runs: the screen format, the render callback's
 // target cleared by a pass and presented waiting for the display, passes refused outside the render callback, given a
 // stale texture or begun twice, a device or surface that cannot be made, and the surface dropped and made again on the
-// same device, as Android's native window goes and comes (api.md, Handles and formats, Passes; architecture.md,
-// Graphics, Window and Errors), each in a child.
+// same device, as Android's native window goes and comes, and a frame asked for drawn offscreen while the window is
+// minimised or occluded (api.md, Handles and formats, Passes, Readback; architecture.md, Graphics, Window and Errors),
+// each in a child.
 
 #include "gfx/builtin/gfx.h"
 #include "gfx/builtin/gpu.h"
@@ -350,4 +351,101 @@ TEST(a_dropped_surface_renders_nothing_and_a_new_one_renders_on_the_same_device)
     SPAWN_DRAWN(drops_and_makes_the_surface, &child);
     check_child(&child);
 }
+
+// ---- a frame asked for while nothing of the window shows
+
+// Steps until the window reads minimised as asked, and once restored is shown, however long its system takes: minimised
+// for real on macOS and Windows, and by injection on Linux, where only a window manager minimises one.
+static void minimize_window(bool minimized) {
+#if defined(_WIN32)
+    ShowWindow(cog_windows_window(), minimized ? SW_SHOWMINNOACTIVE : SW_SHOWNOACTIVATE);
+#elif TARGET_OS_OSX
+    cog_macos_minimize_window(minimized);
+#else
+    platform_api->test_window_minimize(minimized);
+#endif
+    while (cog_window_reported()->minimized != minimized || (!minimized && cog_gfx_window_occluded))
+        if (!platform_api->test_step()) return;
+}
+
+#if TARGET_OS_OSX
+// Steps until an acquire finds the window occluded as asked, as one another window covers is.
+static void occlude_window(bool occluded) {
+    cog_macos_show_window(!occluded);
+    do {
+        if (!platform_api->test_step()) return;
+    } while (cog_gfx_window_occluded != occluded);
+}
+#endif
+
+static void check_frame_read_unseen(void (*hide)(bool hidden)) {
+    window_clear = (cog_vec4){1, 0, 0, 1};
+    PROBE(WINDOW_CLEARED(0, 0, 255));
+    // One drawn into the window just before it hides still lands.
+    cog_gfx_readback last_shown = gfx_api->read_frame();
+    CHECK(platform_api->test_step());
+    hide(true);
+    while (gfx_api->readback_poll(last_shown) == COG_GFX_READBACK_PENDING) CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_GFX_READBACK_READY, gfx_api->readback_poll(last_shown));
+    gfx_api->readback_close(last_shown);
+    // Nothing is drawn but the one frame asked for, at the window's size.
+    uint64_t renders_before = window_renders;
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
+    CHECK_EQ_UINT(renders_before, window_renders);
+    window_clear = (cog_vec4){0, 0, 1, 1};
+    cog_gfx_readback unseen = gfx_api->read_frame();
+    CHECK(platform_api->test_step());
+    CHECK_EQ_UINT(renders_before + 1, window_renders);
+    CHECK(!cog_loop_has_waited_for_display());
+    while (gfx_api->readback_poll(unseen) == COG_GFX_READBACK_PENDING) CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_GFX_READBACK_READY, gfx_api->readback_poll(unseen));
+    CHECK_EQ_UINT(renders_before + 1, window_renders);
+    cog_size size = gfx_api->readback_get_size(unseen);
+    CHECK_EQ_INT(320, size.w);
+    CHECK_EQ_INT(240, size.h);
+    cog_bytes data = gfx_api->readback_get_data(unseen);
+    CHECK_EQ_UINT(320 * 240 * 4, data.size);
+    const uint8_t blue[] = {SCREEN_BYTES(0, 0, 255)};
+    for (size_t i = 0; i < data.size; i += 4) CHECK(memcmp((const uint8_t *)data.ptr + i, blue, 4) == 0);
+    gfx_api->readback_close(unseen);
+    // The window's own next frame is right.
+    hide(false);
+    window_clear = (cog_vec4){0, 1, 0, 1};
+    PROBE(WINDOW_CLEARED(0, 255, 0));
+    CHECK(cog_loop_has_waited_for_display());
+}
+
+static int reading_an_unseen_frame(void *payload) {
+    check_frame_read_unseen(*(void (**)(bool))payload);
+    return 0;
+}
+
+static void read_a_frame_unseen(void (*hide)(bool hidden)) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_window, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, reading_an_unseen_frame, &hide));
+}
+
+TEST_CHILD(reads_a_minimised_windows_frame) {
+    read_a_frame_unseen(minimize_window);
+}
+
+TEST(a_minimised_window_draws_only_a_frame_asked_for_offscreen_at_its_size_and_its_own_next_frame_is_right) {
+    struct test_child child;
+    SPAWN_DRAWN(reads_a_minimised_windows_frame, &child);
+    check_child(&child);
+}
+
+#if TARGET_OS_OSX
+TEST_CHILD(reads_an_occluded_windows_frame) {
+    read_a_frame_unseen(occlude_window);
+}
+
+TEST(an_occluded_window_draws_only_a_frame_asked_for_offscreen_at_its_size_and_its_own_next_frame_is_right) {
+    struct test_child child;
+    SPAWN_DRAWN(reads_an_occluded_windows_frame, &child);
+    check_child(&child);
+}
+#endif
 #endif

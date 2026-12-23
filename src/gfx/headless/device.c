@@ -170,6 +170,10 @@ cog_gfx_texture cog_gfx_headless_acquire(void) {
     return target.handle;
 }
 
+cog_gfx_texture cog_gfx_headless_acquire_unseen(void) {
+    return (cog_gfx_texture){};
+}
+
 void cog_gfx_headless_present_offscreen(void) {
     if (!cog_gfx_rendering()) return;
     cog_gfx_set_rendering(false);
