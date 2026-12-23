@@ -43,12 +43,16 @@ cogImports.network_request_cancel = (request) => {
   return cancelled !== undefined && endSending(cancelled);
 };
 
-// Copies bytes into memory from cog_web_network_alloc, which request.c frees.
+// Copies bytes into memory from cog_web_network_alloc, which the export given them frees.
 function copyForNetwork(bytes) {
   const pointer = game.exports.cog_web_network_alloc(bytes.length);
   memoryBytes().set(bytes, pointer);
   return pointer;
 }
+
+// Why the browser refused url, by error, which may name the whole of it, whose query no log should hold.
+const describeBrowserError = (error, url) =>
+  `the browser says no more than "${error.message.replaceAll(url, "the url")}"`;
 
 // Takes sending off those under way and stops its fetch, which is nothing to one that has ended. False where the game
 // is not to hear of it: it cancelled the request, or has stopped.
@@ -80,8 +84,7 @@ async function runSending(sending, url, options, timeout) {
     try {
       return await asking();
     } catch (error) {
-      // It may name the whole url, whose query no log should hold.
-      failSending(sending, `the browser says no more than "${error.message.replaceAll(url, "the url")}"`);
+      failSending(sending, describeBrowserError(error, url));
       return null;
     }
   };

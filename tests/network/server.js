@@ -5,7 +5,7 @@
 //
 // The program is the test program, or what runs it on a device or in a browser and passes the port on. One port takes
 // both http:// and https://, told apart by a connection's first byte, the latter with certificate.pem, beside this,
-// which no system trusts.
+// which no system trusts. The web's smoke run, tests/web/smoke.js, starts it for its own game's WebSockets too.
 
 "use strict";
 
@@ -427,4 +427,6 @@ async function main([program, ...programArguments]) {
   });
 }
 
-main(process.argv.slice(2));
+module.exports = { start };
+
+if (require.main === module) main(process.argv.slice(2));

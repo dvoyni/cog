@@ -286,8 +286,9 @@ typedef struct cog_network_base_hooks {
     // client has set websocket OPEN.
     void (*send_websocket)(cog_network_websocket *websocket);
     // The client is to send all that is unsent, connecting first where it still is, then close with code, and end
-    // websocket once the server has answered, or has gone too long without: the link may be dead. A browser takes 1000
-    // and none of the protocol's others. is_closed_by_game is set already, and all the game sent is there to be taken.
+    // websocket once the server has answered, or has gone too long without: the link may be dead. Where the system sees
+    // to all of that by itself, as a browser does, it may end it at once. A browser takes 1000 and none of the
+    // protocol's others. is_closed_by_game is set already, and all the game sent is there to be taken.
     // Called once at the most, from any thread, and never before open_websocket has returned.
     //
     // As in cancel_request, the client may be ending websocket as either of these two runs, or have ended it just now;

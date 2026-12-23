@@ -212,8 +212,8 @@ TEST_WITH_WEBSOCKETS(one_that_never_opens_gives_1006) {
                            .url = format_server_url("wss", "/websocket/echo")}));
 }
 
-// Apple's client closes it itself, for any break of the protocol alike.
-#if defined(__APPLE__)
+// Apple's client and Chromium close it themselves, for any break of the protocol alike.
+#if defined(__APPLE__) || defined(__wasm__)
 constexpr int bad_text_code = 1002;
 #else
 constexpr int bad_text_code = 1007;
