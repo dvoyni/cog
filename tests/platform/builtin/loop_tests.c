@@ -10,7 +10,8 @@
 #include <stdio.h>
 #include <string.h>
 
-// What the callbacks saw, in order: U for an update, R for a render, Q for queued work, as one string.
+// What the callbacks saw, in order: U for an update, R for a render, Q for queued work, B for a plugin's
+// between_updates, as one string.
 static char seen[256];
 static size_t seen_length;
 
@@ -304,6 +305,42 @@ TEST(a_new_rate_counts_its_steps_from_the_next_update_due) {
     check_child(&child);
 }
 
+static void see_between_updates(void *, uint64_t updates_run) {
+    CHECK_EQ_UINT(0, core_api->job_get_thread_index());
+    CHECK_EQ_UINT(updates, updates_run);
+    see('B');
+}
+
+static void register_between_updates(void) {
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.between_updates = see_between_updates}, nullptr);
+}
+
+static cog_gfx_texture acquire_nothing(void) {
+    return (cog_gfx_texture){};
+}
+
+TEST_CHILD(runs_the_plugins_between_updates) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    register_between_updates();
+    use_fakes();
+    platform_api->set_update_rate(120, 0);
+    cog_loop_start();
+    run_frames(1, 3.0 / 120);
+    run_frames(1, 1.0 / 120);
+    cog_hooks.acquire = acquire_nothing;
+    run_frames(1, 1.0 / 120);
+    platform_api->on_update(nullptr, nullptr);
+    run_frames(2, 1.0 / 120);
+    CHECK_EQ_STR("RBURBUUUBUBB", seen);
+}
+
+TEST(a_plugin_s_between_updates_runs_after_each_render_and_without_one_given_every_update_run_the_caught_up_included) {
+    struct test_child child;
+    SPAWN(runs_the_plugins_between_updates, &child);
+    check_child(&child);
+}
+
 static uint32_t held;
 
 static void hold_update(void *) {
@@ -315,6 +352,7 @@ static void hold_update(void *) {
 TEST_CHILD(skips_render_while_an_update_runs) {
     cog_plugin_register_builtins();
     test_get_apis();
+    register_between_updates();
     use_fakes();
     platform_api->on_update(hold_update, nullptr);
     __atomic_store_n(&held, 1, __ATOMIC_SEQ_CST);
@@ -329,10 +367,10 @@ TEST_CHILD(skips_render_while_an_update_runs) {
     cog_wake_all(&held);
     cog_loop_wait_for_update();
     run_frames(1, 1.0 / 60);
-    CHECK_EQ_STR("RURU", seen);
+    CHECK_EQ_STR("RBURBU", seen);
 }
 
-TEST(a_frame_that_finds_an_update_running_skips_render_and_present) {
+TEST(a_frame_that_finds_an_update_running_skips_render_present_and_the_plugins_between_updates) {
 #ifdef COG_SINGLE_THREAD
     SKIP("in single-thread mode the update runs inline, never during a frame");
 #else
