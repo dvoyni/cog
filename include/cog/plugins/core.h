@@ -260,7 +260,7 @@ static inline const cog_core_api *cog_core_api_get(void);   // the registered co
 
 // The object id holds: NULL for 0, a live handle holding nothing and a stale one, failing call for a stale one.
 // *failed, when given, says whether id is 0 or stale. Takes the table's lock inline, reaching core only when another
-// thread holds it or id is stale.
+// thread holds it or id is stale. Zig cannot call it, since it uses the compiler's atomics.
 static inline void *cog_handle_get(cog_handles *handles, uint64_t id, const char *call, bool *failed);
 
 // Registers core's plugin, which cog_plugin_register_builtins does first: cog's core, under COG_CORE_API, in the place

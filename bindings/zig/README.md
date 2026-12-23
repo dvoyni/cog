@@ -1,0 +1,279 @@
+# cog for a game in Zig
+
+cog is a game engine in C. A game in Zig names it as a package, imports it as one module, `cog`, and builds with `zig build` for Windows, Linux, macOS, iOS, Android and the web. This page starts one from an empty folder.
+
+It needs exactly Zig 0.17.1, cog's own version: any other stops the build, naming both. The first build for each system but the web downloads its `wgpu-native`, so it needs the network.
+
+## A first game
+
+1. Make the game's folder and its build files:
+
+   ```sh
+   mkdir hello && cd hello
+   zig init --minimal
+   ```
+
+2. Add cog, in one of two ways. By the git tag of a release, any after v0.1.0, which has no binding for Zig:
+
+   ```sh
+   zig fetch --save git+https://github.com/dvoyni/cog#<tag>
+   ```
+
+   Or by the path of a checkout, relative to the game's folder, written into `build.zig.zon` by hand:
+
+   ```zig
+   .dependencies = .{
+       .cog = .{ .path = "../cog" },
+   },
+   ```
+
+3. Replace `build.zig`:
+
+   ```zig
+   const std = @import("std");
+   const cog = @import("cog");
+
+   pub fn build(b: *std.Build) void {
+       const target = b.standardTargetOptions(.{});
+       const optimize = b.standardOptimizeOption(.{});
+       const game = cog.addGame(b, b.dependency("cog", .{ .target = target, .optimize = optimize }), .{
+           .name = "hello",
+           .root_source_file = b.path("src/main.zig"),
+       });
+       b.installDirectory(.{ .source_dir = game.folder, .install_dir = .prefix, .install_subdir = "hello" });
+
+       const run = std.Build.Step.Run.create(b, "run hello");
+       run.addFileArg(game.folder.path(b, game.program.out_filename));
+       b.step("run", "Run the game").dependOn(&run.step);
+   }
+   ```
+
+4. Write `src/main.zig`:
+
+   ```zig
+   const std = @import("std");
+   const cog = @import("cog");
+   const c = cog.c;
+
+   pub const panic = cog.panic;
+   pub const std_options: std.Options = .{ .logFn = cog.log, .log_level = .info };
+   comptime {
+       cog.exportMain(start);
+   }
+
+   var core: *const cog.Api(c.cog_core_api) = undefined;
+   var platform: *const cog.Api(c.cog_platform_api) = undefined;
+   var gfx: *const cog.Api(c.cog_gfx_api) = undefined;
+   var ecs: *const cog.Api(c.cog_ecs_api) = undefined;
+   var scene: *const cog.Api(c.cog_scene_api) = undefined;
+
+   const Game = struct {
+       world: c.cog_world,
+       scene: c.cog_scene,
+       greeting: c.cog_entity,
+       angle: f32 = 0,
+
+       fn update(game: *Game) void { // 60 times a second
+           if (platform.is_key_pressed(c.COG_KEY_ESCAPE)) platform.quit();
+           game.angle += 0.01;
+           const transform = ecs.entity_write(game.world, game.greeting, scene.transform_component());
+           @as(*c.cog_transform, @ptrCast(@alignCast(transform))).rotation = c.cog_quat_from_euler(0, 0, game.angle);
+           scene.update(game.scene);
+       }
+   };
+
+   // Not a local of start: on the web and on iOS the updates come after cog_run has returned.
+   var game_state: Game = undefined;
+
+   fn start() void {
+       c.cog_plugin_register_builtins();
+       core = cog.getApi("core");
+       platform = cog.getApi("platform");
+       gfx = cog.getApi("gfx");
+       ecs = cog.getApi("ecs");
+       scene = cog.getApi("scene");
+       platform.set_window_title("Hello");
+
+       const world = ecs.world_create();
+       const game_scene = scene.create(world);
+       const transform: c.cog_transform = .{ .rotation = c.cog_quat_identity(), .scale = .{ .x = 1, .y = 1, .z = 1 } };
+       const text = gfx.text_create(core.new_resource_id(), gfx.font_get("cog:fonts/default"), "Hello from Zig", &.{ .size = 64 });
+
+       const buffer = ecs.world_get_command_buffer(world);
+       _ = cog.createEntity(ecs, buffer, .{
+           .{ scene.transform_component(), transform },
+           .{ scene.camera_component(), c.cog_camera{
+               .projection = c.COG_CAMERA_ORTHOGRAPHIC,
+               .clear_color = .{ .r = 24, .g = 24, .b = 40, .a = 255 },
+           } },
+       });
+       const greeting = cog.createEntity(ecs, buffer, .{
+           .{ scene.transform_component(), transform },
+           .{ scene.text_component(), c.cog_text{ .text = text, .color = .{ .r = 250, .g = 200, .b = 80, .a = 255 } } },
+       });
+       ecs.world_submit(world, buffer);
+       _ = ecs.world_drain_buffers(world);
+
+       game_state = .{ .world = world, .scene = game_scene, .greeting = greeting };
+       platform.on_update(cog.makeCallback(Game.update), &game_state);
+       std.log.info("the game starts", .{});
+       c.cog_run();
+   }
+   ```
+
+5. Run it on a desktop. A window shows the words, turning, and Escape closes it:
+
+   ```sh
+   zig build run
+   ```
+
+   `zig build` alone writes the game into `zig-out/hello/`, the folder it ships in.
+
+6. Build it for the web, into a folder of its own, and serve that:
+
+   ```sh
+   zig build -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall --prefix zig-out/web
+   python3 -m http.server --bind 127.0.0.1 --directory zig-out/web/hello
+   ```
+
+   Any static server does. Open `http://localhost:8000` in a [browser with WebGPU](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#targets).
+
+[Pop](example/), a whole small game, has the rest: a component of its own, sprites, a click, sound, a panel with a button, and a save. Its folder is a game's folder; only its path to cog differs.
+
+## Calling cog
+
+- `cog.c` is `cog.h`, translated, under its C names, so [api.md](https://github.com/dvoyni/cog/blob/main/docs/api.md), the [headers](../../include/cog/) and the C examples read the same for you. C's `scene_api->update(scene)` is `scene.update(scene)` on what `cog.getApi("scene")` gives.
+- [`cog.zig`](cog.zig) adds what the translation cannot give: slices from cog's arrays, entities from component and value pairs, callbacks that take your own type. Each function's comment says how to use it.
+- **The main** is a function given to `cog.exportMain`, never a `pub fn main`, whose start code breaks the web and Android.
+- **The panic and the log** are named in the root file, as above, so that both go to cog's log on every system. Without them a debug build does not run on the web.
+- **`log_level`** is named too, since a release build otherwise drops every `std.log` line below an error. For debug lines, name `.debug` and call `core.set_log_level(c.COG_LOG_DEBUG)`.
+- **Other packages** are added to `game.module`, as to any module: `game.module.addImport("name", module)`.
+
+### What cannot be called
+
+| In C | In Zig |
+|---|---|
+| `COG_ASSERT` | `std.debug.assert` |
+| `COG_STATIC_ASSERT` | `std.debug.assert` in a `comptime` block |
+| `COG_BYTES` | `cog.makeBytes`; the macro compiles, but points at a copy |
+| `COG_GFX_SET_GROUP` | `gfx.set_group` |
+| `COG_ARENA_ALLOC`, `COG_ARENA_ALLOC_ARRAY` | `core.arena_alloc` |
+| `cog_world_record` | `ecs.entity_read` |
+| `cog_gfx_sprite_placement`, `cog_handle_get` | Only a plugin replacing a part of cog needs them: call them from a small C file of its own |
+
+## Files
+
+`addGame` takes two folders, either of which may be left out:
+
+```zig
+.files = b.path("files"), // copied beside the program as they are
+.data = b.path("data"),   // packed into data.pack, beside the program
+```
+
+cog reads `files/hint.txt` as `"hint.txt"` with no setup. For `data/pop.wav` to be read as `"pop.wav"`, mount the pack once, in `start`:
+
+```zig
+const fs = cog.getApi("fs");
+fs.mount_read_only(fs.create_pack("data.pack"), "", 10);
+```
+
+On the web, `.page = b.path("index.html")` puts a page of your own in cog's place. It is for the folder you serve alone: a bundle's page is always cog's.
+
+## An agent playing your game
+
+An AI assistant can attach to your game while it runs, look at it and play it, through cog's MCP plugin. It goes under an option of your own, since players' builds should not have it. In `build.zig`, after `addGame`:
+
+```zig
+const options = b.addOptions();
+options.addOption(bool, "has_mcp", b.option(bool, "mcp", "Let an agent on this machine play the game") orelse false);
+game.module.addOptions("options", options);
+```
+
+In `src/main.zig`, `registerMcp` registers it, then cog's own tools, then one of the game's:
+
+```zig
+const options = @import("options");
+
+var mcp: *const cog.Api(c.cog_mcp_api) = undefined;
+
+fn registerMcp() void {
+    c.cog_mcp_builtin_register(0, "hello", "Hello: words that turn. Escape ends it.");
+    c.cog_plugin_register_builtin_mcp_tools();
+    mcp = cog.getApi("mcp");
+    mcp.tool_register(&.{
+        .name = "hello_angle",
+        .description = "How far the words have turned, in radians.",
+        .call = cog.makeCallback(describeAngle),
+        .payload = &game_state,
+        .is_read_only = true,
+    });
+}
+
+fn describeAngle(game: *Game, _: ?*anyopaque, call: c.cog_mcp_call) bool {
+    mcp.call_write_number(call, "angle", game.angle);
+    return true; // answered; false to be called again next frame
+}
+```
+
+Call it in `start`, just before `c.cog_run()`:
+
+```zig
+if (options.has_mcp) registerMcp();
+```
+
+`zig build run -Dmcp` then logs the address it listens on. A build without `-Dmcp` holds none of it. The callback's second argument is the call's own bytes, `state_size` of them, or null where that is 0. On Android the bundle also needs `.{ .text = "--permission" }, .{ .text = "android.permission.INTERNET" }`; on the web no agent can attach. Connecting an agent, and what makes a good tool, are in [An agent playing your game](https://github.com/dvoyni/cog/blob/main/docs/mcp.md).
+
+## Each system
+
+Name the target of whatever you ship. A build that names none is for the machine it runs on, its CPU and its system's version: on a Mac, players with an older macOS could not start it.
+
+| System | `-Dtarget` | What its build needs |
+|---|---|---|
+| Linux | `x86_64-linux-gnu`, `aarch64-linux-gnu` | Nothing more |
+| Windows | `x86_64-windows-gnu`, `aarch64-windows-gnu` | Nothing more |
+| Web | `wasm32-wasi` | Nothing more |
+| macOS | `aarch64-macos` | A Mac with Xcode |
+| iOS | `aarch64-ios`, `aarch64-ios-simulator` | A Mac with Xcode |
+| Android | `aarch64-linux-android`, `x86_64-linux-android` | The NDK, named by `ANDROID_NDK_HOME`; to bundle, also the SDK, named by `ANDROID_HOME`, with build-tools 35 or later and platform 35, and a JDK |
+
+`-Doptimize=ReleaseFast` is the release mode, and `ReleaseSmall` the web's.
+
+## Bundling
+
+`cog.addBundle` makes what players get. Add to `build`:
+
+```zig
+const bundle = cog.addBundle(b, .{
+    .games = &.{game},
+    .arguments = &.{
+        .{ .text = "--name" },    .{ .text = "Hello" },
+        .{ .text = "--id" },      .{ .text = "com.example.hello" },
+        .{ .text = "--version" }, .{ .text = "0.1.0" },
+        .{ .text = "--files" },   .{ .folder = game.files },
+    },
+});
+b.step("bundle", "Bundle the game for players").dependOn(
+    &b.addInstallDirectory(.{ .source_dir = bundle, .install_dir = .prefix, .install_subdir = "bundle" }).step,
+);
+```
+
+Then, with a target from the table:
+
+```sh
+zig build bundle -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseFast --prefix zig-out/windows
+```
+
+The arguments are those of `cogtool bundle`, which [Shipping](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#shipping) lists for each system; `addBundle` fills in the system, the program, `--cog` and `--out`. A file or a folder is given as `.file` or `.folder`, so that a change in it bundles again. `--icon` with a square PNG gives the game an icon in place of cog's. **Without `--files` the bundle lacks your files, and nothing says so.**
+
+| System | The bundle | To know |
+|---|---|---|
+| Linux | A folder, with a `.desktop` entry and icons | |
+| Windows | A folder | The icon and version are linked into the game's program, so a game bundled twice in one build does not link |
+| Web | A folder to serve over HTTPS | |
+| macOS | `Hello.app` | Signed ad hoc without `--sign`; `--notarize` for a download |
+| iOS | `Hello.app` | The Simulator's needs `--simulator`. A device's needs `--sign` and `--profile`, and is unsigned without them |
+| Android | `Hello.apk` | Signed with the debug key without `--keystore`. For both CPUs in one APK, call `addGame` for each and give both in `games` |
+
+[Pop's `build.zig`](example/build.zig) shows Android's two builds and the signing options.
+
+The design, and why it is so, is in [A game in Zig](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#a-game-in-zig). The links into cog's docs go to `main`: read them at your own tag.

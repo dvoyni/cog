@@ -1,9 +1,9 @@
 # cog v0.2.0 spec
 
 What v0.2.0 builds, framed for implementation.
-- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene), [UI](architecture.md#ui), [Tween](architecture.md#tween), [Storefront](architecture.md#storefront), [Network](architecture.md#network), [MCP](architecture.md#mcp), [Headless](architecture.md#headless) and [Plugins](architecture.md#plugins) sections above all.
+- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene), [UI](architecture.md#ui), [Tween](architecture.md#tween), [Storefront](architecture.md#storefront), [Network](architecture.md#network), [MCP](architecture.md#mcp), [A game in Zig](architecture.md#a-game-in-zig), [Headless](architecture.md#headless) and [Plugins](architecture.md#plugins) sections above all.
 - The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. Until a ticket lands, the [API surface](#the-api-surface) below says what api.md will hold.
-- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween, and so is every decision of the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806), which makes each module a plugin, and so is every decision of the map [cog: implementations, each api's plugins side by side in src/<module>/<impl>/, builtin the first, and plugin headers under include/cog/plugins/](https://github.com/dvoyni/cog/issues/1845), which lays each api's implementations side by side, the builtin the first, and so is every decision of the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), which adds the second, and so is every decision of the map [cog: storefront, what a game tells the store it is sold on and asks of it, Steam's plugin the first](https://github.com/dvoyni/cog/issues/1895), which gives a plugin several apis and a lifetime, moves files, the language, links and text input out of platform's api, and adds storefront, and so is every decision of the map [cog: rich text, pictures and other fonts inside a text, wrapped and measured with it](https://github.com/dvoyni/cog/issues/1897), which adds icons and font runs to a text, and so is every decision of the map [cog: network, HTTPS requests and a WebSocket from a game, native and on the web](https://github.com/dvoyni/cog/issues/1902), which adds network, and so is every decision of the map [cog: MCP in C, an agent looking at a running game and driving it](https://github.com/dvoyni/cog/issues/1904), which adds MCP. The first is built and merged; this spec now frames the others, and keeps the first's parts as the record of what was built.
+- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween, and so is every decision of the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806), which makes each module a plugin, and so is every decision of the map [cog: implementations, each api's plugins side by side in src/<module>/<impl>/, builtin the first, and plugin headers under include/cog/plugins/](https://github.com/dvoyni/cog/issues/1845), which lays each api's implementations side by side, the builtin the first, and so is every decision of the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), which adds the second, and so is every decision of the map [cog: storefront, what a game tells the store it is sold on and asks of it, Steam's plugin the first](https://github.com/dvoyni/cog/issues/1895), which gives a plugin several apis and a lifetime, moves files, the language, links and text input out of platform's api, and adds storefront, and so is every decision of the map [cog: rich text, pictures and other fonts inside a text, wrapped and measured with it](https://github.com/dvoyni/cog/issues/1897), which adds icons and font runs to a text, and so is every decision of the map [cog: network, HTTPS requests and a WebSocket from a game, native and on the web](https://github.com/dvoyni/cog/issues/1902), which adds network, and so is every decision of the map [cog: MCP in C, an agent looking at a running game and driving it](https://github.com/dvoyni/cog/issues/1904), which adds MCP, and so is every decision of the map [cog: a game in Zig, its headers translated and checked, and cog a package its build asks for](https://github.com/dvoyni/cog/issues/1906), which lets a game be written in Zig. The first is built and merged; this spec now frames the others, and keeps the first's parts as the record of what was built.
 - This spec restates none of it. It adds:
   - the user stories;
   - the API surface api.md is built to;
@@ -60,6 +60,12 @@ An agent, a person's AI assistant or a script, that works on a game cannot see i
 - What a game shows moves on while an agent thinks, and nothing stops a game's time or moves it by an update.
 - A trailer or a check that plays a real game is a program written against that game. The Go engine had MCP; cog lost it in the port to C.
 
+A game written in Zig cannot be built on cog without working around it.
+- [feuds-26](https://github.com/dvoyni/feuds-26) is to be written again in Zig on cog. One loop in cog's headers stops Zig's translation of them whole, so no Zig game compiles until it patches a copy.
+- The translation alone reads badly: every call through an api unwraps a pointer that is never null, a chunk's column is cast by three builtins at each use, and an empty list from cog panics in a debug build.
+- cog as a Zig package stops while configuring, at folders the package does not carry. Past that it gives no module, no static library and no `cog.js`, and each target's link is the game's to work out.
+- Zig's own start code, panic and log ask the web for WASI, which cog's games may not import.
+
 ## Solution
 
 cog v0.2.0: scene as a simple ECS.
@@ -87,6 +93,7 @@ cog v0.2.0: scene as a simple ECS.
 
 - **Network.** A game sends HTTPS requests and holds WebSockets open through `cog.network`, by handles it polls as it polls a file, on every system over that system's own client: WinHTTP, `NSURLSession`, Android's Java classes, libcurl loaded at run time, `fetch` and the browser's `WebSocket`. No TLS library is in cog, and a game that uses none of it pays nothing at run time. A request may ask quitting and suspending to wait for it. On headless it is always offline.
 - **MCP.** A game registers one plugin more, in the builds it wants it in, and an agent on the same machine attaches to it while it runs: it pauses the game and steps it by updates, sends it input, sees its frame, finds its ui's elements and hears of its voices, and calls the tools the game adds in a table and a function each. A game that does not register it carries none of it.
+- **A game in Zig.** A Zig game names cog in its `build.zig.zon`, calls `cog.addGame` in its `build.zig`, and gets a program that runs on each of cog's targets, with cog built from source beside it. It imports one module, `cog`: `cog.h` translated whole, under its C names, and a small file over it for what the translation cannot say. `cog.addBundle` makes what it ships. cog itself stays C.
 
 ## User Stories
 
@@ -460,6 +467,29 @@ MCP:
 291. As cog's owner, I want MCP to name no other module, and each to offer its own tools, so that a module left out takes its tools with it.
 292. As cog's owner, I want MCP tested by a client written into its test program, so that the suite needs no agent and no server outside.
 
+A game in Zig:
+
+293. As a game developer in Zig, I want to name cog by a tag or by a local folder, so that my build fetches or finds it and builds it with my game.
+294. As a game developer in Zig, I want a few lines of my `build.zig` to give a program on every target, so that I learn no target's link.
+295. As a game developer in Zig, I want one module with cog's own names in it, so that its docs and its C examples read the same for me.
+296. As a game developer in Zig, I want to call an api's functions without unwrapping a pointer, and a panic naming an api I left out, so that my code reads as Zig and a mistake in my composition is plain.
+297. As a game developer in Zig, I want a list, a chunk's column and its ids as slices, an empty list among them, so that I loop over them as over any other.
+298. As a game developer in Zig, I want to make an entity from its components and their values together, so that no two arrays have to be kept in step.
+299. As a game developer in Zig, I want my callbacks to take my own type, so that my state need not be global.
+300. As a game developer in Zig, I want a panic and `std.log` to go to cog's log on every target, so that I read them where I read cog's.
+301. As a game developer in Zig, I want my files copied and my data packed as the game is built, so that it runs from one folder on a desktop and is served from it on the web.
+302. As a game developer in Zig, I want to bundle my game from my build with `cogtool`'s own flags, so that I learn one set of names.
+303. As a game developer in Zig, I want one APK of both CPUs from one build, so that I ship one file.
+304. As a game developer in Zig, I want to add imports to my game's module, so that I use other packages beside cog.
+305. As a game developer in Zig, I want to be told at once that my Zig is not cog's, so that I do not read errors from inside the build.
+306. As a game developer in Zig, I want a guide on one page and an example that builds as my game does, so that I start from something that works.
+307. As a game developer in Zig, I want the docs to say what cannot be called and what to use instead, so that I do not find it by an error.
+308. As a player of a web game in Zig, I want it to load as any of cog's does, so that its language is no matter of mine.
+309. As cog's owner, I want a new function or struct to need no change in the binding, so that it never lags behind the headers.
+310. As cog's owner, I want a header that Zig cannot translate to fail in the commit that writes it, so that no Zig game finds it first.
+311. As cog's owner, I want the package built from its own files alone, so that a missing one is found here and not by a game.
+312. As cog's owner, I want one Zig example run wherever the C ones are, so that each target is known to work.
+
 ## Implementation Decisions
 
 architecture.md holds every decision. The list below frames the build and says where to read.
@@ -574,6 +604,14 @@ architecture.md holds every decision. The list below frames the build and says w
   The research behind it is [each system's own client, and what a TLS library adds](https://github.com/dvoyni/cog/issues/1919), in `docs/research/network.md` on `research/network`, with what was measured and tried beside it.
 - **network is a module,** `src/network/`, registered after gfx and before audio, with a `builtin/`, its `base/`, and a `headless/`. No builtin calls it. Its waits are in its plugin's lifetime, so the main loop gains only the hiding of the window on desktop.
 - **What only a build can find out** is left to its ticket, and the docs say it once it is known: whether Apple sends the `Authorization` it is given and holds a program with no bundle to App Transport Security, whether Android sends a POST again by itself, whether WinHTTP's receive timeout holds after a WebSocket's upgrade, and what network adds to a game's size.
+- **A game in Zig** is [A game in Zig](architecture.md#a-game-in-zig), with [Build](architecture.md#build) and [Testing](architecture.md#testing), from the map [cog: a game in Zig, its headers translated and checked, and cog a package its build asks for](https://github.com/dvoyni/cog/issues/1906), whose word, binding, is [CONTEXT.md](../CONTEXT.md)'s:
+  - [the binding and the headers](https://github.com/dvoyni/cog/issues/1938): `bindings/zig/cog.zig` over the whole translated header, only what every Zig game needs and the translation cannot give; one loop in the headers changed; three functions Zig cannot call;
+  - [cog as a package](https://github.com/dvoyni/cog/issues/1939): from source alone, static, exactly cog's Zig; `addGame` and `addBundle`, public functions of cog's `build.zig`;
+  - [what keeps it working](https://github.com/dvoyni/cog/issues/1940): `check-headers`' translation, `check-zig`, the binding's tests, one example and a guide.
+
+  Where the first says that no inline function declares a variable inside a `for`, it was too wide: only a `for` with neither a condition nor a step loses its variable, so the rule is that an inline function translates, which `check-headers` checks. The research behind it is [how C libraries become Zig packages](https://github.com/dvoyni/cog/issues/1936), in `docs/research/zig-package.md` on `research/zig-package`, and [a small game in Zig](https://github.com/dvoyni/cog/issues/1937), on `prototype/zig-game`.
+- **No api changes for it.** One inline function's loop is written another way, its behaviour the same, and api.md says on each of the three functions that Zig cannot call it. The binding's and the build functions' names are in architecture.md.
+- **What only a build could find out** is known: a Zig game runs on macOS, in the iOS Simulator and on the Android emulator, the headers translate for iOS on a Mac with the SDK's own headers, and architecture.md says what a Zig game weighs on each system.
 
 - **MCP** is [MCP](architecture.md#mcp), with [Main loop](architecture.md#main-loop), [Input](architecture.md#input) and [Plugins](architecture.md#plugins), from the map [cog: MCP in C, an agent looking at a running game and driving it](https://github.com/dvoyni/cog/issues/1904), whose words are [CONTEXT.md](../CONTEXT.md)'s:
   - [which tools, and when](https://github.com/dvoyni/cog/issues/1925): input, time, a picture, ui's elements and voices, with a game's own, in v0.2.0 after network;
@@ -1208,6 +1246,16 @@ MCP's order, on `main`, after network's. The docs come first; then, each step on
 5. **A covered or a minimised window's frame,** once `read_frame` is there.
 6. **Shown:** `wickwalk` with `-Dmcp`, its first level played through MCP, once keys and the mouse, `gfx_capture` and `ui_elements` are there; then, last of all, the guide, real agents playing, and what MCP adds to a game's size measured.
 
+The order of a game in Zig, on `main`, needing nothing but what v0.2.0 has by then. The docs come first; then:
+
+1. **The headers translate,** and `check-headers` keeps them so; beside it, **cog builds from its package's files alone,** with `check-zig`.
+2. **The binding** with its tests, once the headers translate.
+3. **`addGame` on Linux and Windows,** with Pop, once both lines are there.
+4. **`addGame` for the web.**
+5. **`addBundle`** for Linux, Windows and the web.
+6. **Android,** and beside it **macOS, then iOS,** each its program, its bundle and Pop running there.
+7. **The guide,** written from what works by then, the checklist's item, and Pop's size on each system.
+
 ### The proof
 
 The proof is a benchmark in `bench/` ([Repository](architecture.md#repository)), run by `zig build bench-<name>`, outside the suite.
@@ -1302,13 +1350,19 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   2. **`cog_test_run` on headless,** for headless network's own: refusals at the call, and every request and WebSocket failing at the next frame.
   3. **`check-plugins`,** for a program that leaves network out, and a headless one that holds none of its builtin outside `base/`.
   4. **The `network` example's smoke runs,** which press no button, and its item in the checklist, by hand.
-  - `https://api.github.com` is the one server outside, for a good certificate.
+  - `https://api.github.com` is the one server outside, for a WebSocket's handshake over TLS through libcurl.
 - **MCP's seams,** highest first, the client alone new:
-  1. **`tests/mcp/`,** one program that calls the game over localhost with a client of its own and steps it by `cog_test_run`, on headless but for a picture: the protocol as agents really send it, a table of requests, and the tools along one played scenario.
+  1. **`tests/mcp/`,** one program that calls the game over localhost with a client of its own and steps it by `cog_test_run`, on headless: the protocol as agents really send it, a table of requests, and the tools along one played scenario.
   2. **Each module's own program,** for what it gains whoever calls it: the registry's for `between_updates`, platform's for the paused loop and injected input, gfx's for `read_frame`, audio's for the held sound and its voices, ui's for names and the list of uis.
   3. **wickwalk's program,** whose first level is played through MCP alone, on headless.
   4. **`check-plugins`,** whose programs register no MCP and hold none of it, nor of any module's tools.
   - Real agents are tried by hand, by whoever builds it, and none runs in the suite. No test waits for a time to pass.
+- **The seams of a game in Zig,** highest first:
+  1. **Pop,** built as any game is, with cog a package, and run wherever the C examples run: the desktop hosts, Chromium, the Android emulator and the iOS Simulator.
+  2. **`zig build check-zig`,** new, which builds and bundles Pop from a copy holding the package's files alone, for each of the ten targets.
+  3. **The binding's tests,** one Zig file over the headless implementations, with no window, and a program of its own for `exportMain`.
+  4. **`check-headers`,** which translates `cog.h` and compiles every declaration of cog's and every function of the binding.
+  - The changed loop is covered by gfx's text tests as they are.
 - **Before the release:** the full suite runs natively on the owner's machines, and `docs/checklist.md` runs per platform, as on v0.1.0.
 - **Prior art:**
   - the Go engine's ecs tests at `6986f91c`;
@@ -1345,7 +1399,7 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
 - **For plugins,** as the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806) rules out:
   - sockets, Go's typed connection points between plugins;
   - more than one api per module, which storefront's map took back;
-  - language bindings, which come later with their own glue;
+  - language bindings, which come later with their own glue, Zig's by a map of its own (below);
   - cog as several libraries, core with the apis and then one per module, which the registry keeps open;
   - a lifecycle the registry runs, which storefront's map took back as a plugin's own lifetime, serving two majors of an api at once, and a reset of the registry.
 
@@ -1395,6 +1449,12 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - stdio, a bridge, sessions, streams, a token, and a search for a free port;
   - a JPEG or a scaled picture, and a list of ended voices kept by audio;
   - a real iPhone, which is not checked.
+- **For a game in Zig,** as the map [cog: a game in Zig, its headers translated and checked, and cog a package its build asks for](https://github.com/dvoyni/cog/issues/1906) rules out:
+  - bindings for other languages;
+  - writing any of cog in Zig;
+  - hot reload, which the [Roadmap](architecture.md#roadmap) keeps for later, and other habits of Zig's own, which a real game may turn up as tickets of their own;
+  - taking cog from a release's zip, linking it dynamically, and an option that leaves a module out;
+  - counterparts for the macros, small constructors and an allocator in the binding, and a form of the three functions that Zig can call.
 
 ## Further Notes
 
@@ -1407,4 +1467,4 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - the Go engine's kernel at `6986f91c`, `kernel/plugin.go` and its ADRs 0006–0008, whose composition and chained bindings plugins take, without sockets;
   - the Go engine's storefront at `6986f91c`, `plugins/storefront/` and `plugins/steamworkshop/`, whose rules and Steam's quirks storefront takes, and its `libs/plugin/`, whose folders' layout carried files take;
   - the Go engine's MCP at `6986f91c`, `plugins/mcp/`, whose tools and hard-won rules MCP takes, without its reflection.
-- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way, and so do **the plugins map**, **the implementations map**, **the headless map**, **the storefront map**, **the rich text map**, **the network map** and **the MCP map**.
+- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way, and so do **the plugins map**, **the implementations map**, **the headless map**, **the storefront map**, **the rich text map**, **the network map**, **the MCP map** and **the map of a game in Zig**.

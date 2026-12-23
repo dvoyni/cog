@@ -14,8 +14,9 @@
 # another, so that no line's window covers another's. The rest, the zips and
 # the builds for other targets, run beside them, POOL at a time, a quarter of
 # the cores where it is unset. On macOS the Simulator's tests run in both
-# thread modes, one after the other, beside them too, and once every zip is
-# packed, the Simulator app, the zips' links with Apple clang and cog.h as C++.
+# thread modes and then Pop there, one after the other, beside them too, and
+# once every zip is packed, the Simulator app, the zips' links with Apple clang
+# and cog.h as C++.
 #
 #   tests/suite.sh [host]
 #
@@ -107,8 +108,8 @@ fi
 
 # The lines that open windows, one per line: its name, then zig build's arguments.
 {
-  echo "host-debug install test check-headers check-wgpu check-vendor check-plugins check-web examples run-minimal run-files"
-  echo "host-release install test check-headers check-wgpu check-vendor check-plugins run-files -Doptimize=ReleaseFast"
+  echo "host-debug install test check-headers check-wgpu check-vendor check-plugins check-web examples run-minimal run-files run-pop"
+  echo "host-release install test check-headers check-wgpu check-vendor check-plugins run-files run-pop -Doptimize=ReleaseFast"
   echo "host-single-thread test check-headers check-wgpu examples run-files -Dsingle-thread"
   echo "host-small test -Doptimize=ReleaseSmall"
   if $full_linux; then
@@ -123,16 +124,14 @@ fi
 {
   if [ "$part" = full ]; then
     echo "tools tools-zip check-tools-zip"
+    echo "package check-zig"
     targets="x86_64-linux-gnu aarch64-linux-gnu x86_64-windows-gnu aarch64-windows-gnu aarch64-linux-android x86_64-linux-android wasm32-wasi"
     if $full_mac; then targets="$targets aarch64-macos aarch64-ios aarch64-ios-simulator"; fi
     for target in $targets; do
-      release=ReleaseFast headers=check-headers
-      case $target in
-        wasm32-wasi) release=ReleaseSmall ;;
-        *-macos | *-ios*) headers= ;;
-      esac
+      release=ReleaseFast
+      if [ "$target" = wasm32-wasi ]; then release=ReleaseSmall; fi
       for optimize in Debug "$release"; do
-        echo "zip-$target-$optimize zip check-zip $headers check-vendor check-plugins examples -Dtarget=$target -Doptimize=$optimize"
+        echo "zip-$target-$optimize zip check-zip check-headers check-vendor check-plugins check-zig examples -Dtarget=$target -Doptimize=$optimize"
       done
     done
     # Windows' test programs, which only its CI jobs run, built, their runs skipped.
@@ -155,7 +154,8 @@ else
 fi
 if $full_mac; then
   (run_line simulator test -Dtarget=aarch64-ios-simulator
-    run_line simulator-single-thread test -Dtarget=aarch64-ios-simulator -Dsingle-thread) &
+    run_line simulator-single-thread test -Dtarget=aarch64-ios-simulator -Dsingle-thread
+    run_line simulator-pop run-pop -Dtarget=aarch64-ios-simulator) &
 fi
 if [ -s "$out/headless" ]; then xargs -P "$pool" -L 1 bash -c 'run_line "$@"' _ <"$out/headless"; fi
 wait

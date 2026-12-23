@@ -748,7 +748,7 @@ static inline const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx 
 
 // gfx's inline readers, outside the struct, since they run per entity or glyph. object is what core_api->resource_object
 // gave for a handle of the type gfx_api->resource_type gives, NULL for none.
-static inline bool cog_gfx_sprite_placement(const void *object, cog_gfx_sprite_info *info);   // whether the sprite is placed, its info then in *info
+static inline bool cog_gfx_sprite_placement(const void *object, cog_gfx_sprite_info *info);   // whether the sprite is placed, its info then in *info; Zig cannot call it, since it uses the compiler's atomics
 static inline cog_gfx_texture cog_gfx_atlas_texture(const void *object);   // 0 for NULL
 static inline cog_gfx_filter cog_gfx_atlas_filter(const void *object);   // LINEAR for NULL
 static inline cog_gfx_font_face cog_gfx_font_raster(const void *object);   // all 0 for NULL and a font whose file could not be read
@@ -846,7 +846,8 @@ static inline uint32_t cog_gfx_next_character(const char **text) {
     uint32_t codepoint = cog_gfx_next_codepoint(text);
     // A control character, a line break included, keeps no mark, as Unicode's grapheme clusters keep none on one.
     if (codepoint < 0x20) return codepoint;
-    for (const char *at = *text;;) {
+    const char *at = *text;
+    for (;;) {
         uint32_t next = cog_gfx_next_codepoint(&at);
         bool mark = false;
         for (size_t i = 0; next >= 0x300 && !mark && i < sizeof marks / sizeof *marks; i++)

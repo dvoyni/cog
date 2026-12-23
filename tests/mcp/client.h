@@ -24,17 +24,38 @@ typedef int client_socket;
 typedef socklen_t client_address_size;
 #endif
 
+static inline struct sockaddr_in make_address(uint16_t port) {
+    return (struct sockaddr_in){
+        .sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+}
+
+// Waits until what either end has sent is there for the other to receive, so that a request reaches the update it was
+// sent before. A send may return first, as it does on Apple's systems, which deliver what is sent to 127.0.0.1 on a
+// thread of their own, in order: so a datagram sent after it, to a socket's own address, comes last.
+static inline void wait_for_delivery(void) {
+    static bool is_open;
+    static client_socket self;
+    if (!is_open) {
+        struct sockaddr_in address = make_address(0);
+        client_address_size size = sizeof address;
+        self = socket(AF_INET, SOCK_DGRAM, 0);
+        is_open = bind(self, (const struct sockaddr *)&address, sizeof address) == 0 &&
+                  getsockname(self, (struct sockaddr *)&address, &size) == 0 &&
+                  connect(self, (const struct sockaddr *)&address, sizeof address) == 0;
+        CHECK(is_open);
+    }
+    char byte = 0;
+    CHECK(send(self, &byte, 1, 0) == 1 && recv(self, &byte, 1, 0) == 1);
+}
+
+// Closes a socket, whose other end then knows it, so that an agent's leaving reaches the update it left before.
 static inline void close_socket(client_socket socket) {
 #if defined(_WIN32)
     closesocket(socket);
 #else
     close(socket);
 #endif
-}
-
-static inline struct sockaddr_in make_address(uint16_t port) {
-    return (struct sockaddr_in){
-        .sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    wait_for_delivery();
 }
 
 // Listens on a free port of the system's choice, which *port gets.
@@ -68,25 +89,6 @@ typedef struct client {
     char body[32768];      // the last answer's, terminated
     bool is_ended;         // the server closed it
 } client;
-
-// Waits until what either end has sent is there for the other to receive, so that a request reaches the update it was
-// sent before. A send may return first, as it does on Apple's systems, which deliver what is sent to 127.0.0.1 on a
-// thread of their own, in order: so a datagram sent after it, to a socket's own address, comes last.
-static inline void wait_for_delivery(void) {
-    static bool is_open;
-    static client_socket self;
-    if (!is_open) {
-        struct sockaddr_in address = make_address(0);
-        client_address_size size = sizeof address;
-        self = socket(AF_INET, SOCK_DGRAM, 0);
-        is_open = bind(self, (const struct sockaddr *)&address, sizeof address) == 0 &&
-                  getsockname(self, (struct sockaddr *)&address, &size) == 0 &&
-                  connect(self, (const struct sockaddr *)&address, sizeof address) == 0;
-        CHECK(is_open);
-    }
-    char byte = 0;
-    CHECK(send(self, &byte, 1, 0) == 1 && recv(self, &byte, 1, 0) == 1);
-}
 
 // Connects, which the system does by itself once the server listens; false where it does not.
 static inline bool open_client(client *agent, uint16_t port) {

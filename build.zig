@@ -174,9 +174,11 @@ const test_programs = [_]Sources{
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
     .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "android_request_tests.c", "quit_tests.c", "web_request_tests.c", "web_websocket_tests.c", "websocket_tests.c", "builtin/android_websocket_tests.c", "builtin/curl_tests.c", "builtin/framing_tests.c", "builtin/redirect_tests.c", "builtin/request_tests.c", "builtin/session_tests.c", "builtin/websocket_tests.c", "builtin/winhttp_tests.c", "headless/request_tests.c", "headless/websocket_tests.c" } },
-    .{ .dir = "mcp", .windowed = true, .files = &.{ "builtin/audio_tests.c", "builtin/capture_tests.c", "builtin/input_tests.c", "builtin/protocol_tests.c", "builtin/server_tests.c", "builtin/time_tests.c", "builtin/tool_tests.c", "builtin/ui_tests.c" } },
+    .{ .dir = "mcp", .files = &.{ "builtin/audio_tests.c", "builtin/capture_tests.c", "builtin/input_tests.c", "builtin/protocol_tests.c", "builtin/server_tests.c", "builtin/time_tests.c", "builtin/tool_tests.c", "builtin/ui_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/hold_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
+    // The binding's tests, in Zig, for a game in Zig.
+    .{ .dir = "zig", .files = &.{"zig_tests.c"}, .zig = "bindings/zig/cog_tests.zig" },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &wickwalk_files },
 };
 
@@ -214,6 +216,8 @@ const Sources = struct {
     /// A test program's game: the files under `examples/<dir>/` it is
     /// built with, all but the game's `main.c`, compiled as an example is.
     game: []const []const u8 = &.{},
+    /// A Zig file a test program is built with, as a game in Zig is.
+    zig: ?[]const u8 = null,
     /// Options added to Chromium's command line for a test program on the
     /// web, such as `--autoplay-policy=no-user-gesture-required`.
     chromium_args: []const []const u8 = &.{},
@@ -228,7 +232,7 @@ const Sources = struct {
     /// a test program embeds as `<carried_library>`, to write out and load;
     /// not on the web and iOS, which load none.
     library: ?[]const u8 = null,
-    /// Whether a test program opens windows, as platform's, gfx's and mcp's do: it
+    /// Whether a test program opens windows, as platform's and gfx's do: it
     /// runs while no other windowed program does (`runAlongside`), whole.
     windowed: bool = false,
     /// The shards a test program's run on the host or the web is split
@@ -284,9 +288,6 @@ const OsDir = enum {
 };
 
 pub fn build(b: *std.Build) !void {
-    // Every option is declared here, before wgpuNative's lazy dependency: on a
-    // cold cache that ends the first configure to fetch wgpu-native, and Zig
-    // rejects as invalid an option passed that is not declared by then.
     const target = b.resolveTargetQuery(withOldestOs(b.standardTargetOptionsQueryOnly(.{})));
     const optimize = b.standardOptimizeOption(.{});
     const single_thread = b.option(bool, "single-thread", "Build cog in single-thread mode, as the web always is") orelse false;
@@ -306,7 +307,7 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
         .single_thread = single_thread or OsDir.web.builds(t),
         .ndk = androidNdk(b, t, ndk_path),
-        .wgpu = try wgpuNative(b, t),
+        .wgpu = wgpuNative(b, t),
         .apple_sdk = appleSdk(b, t, sdk_path),
     };
 
@@ -314,6 +315,7 @@ pub fn build(b: *std.Build) !void {
     const cog = cogLibrary(b, options, .static);
     const static = staticLibcog(b, options, cog);
     b.getInstallStep().dependOn(&b.addInstallLibFile(static, "libcog.a").step);
+    packages.put(b.allocator, b, .{ .options = options, .libcog = static }) catch @panic("OOM");
 
     // iOS takes a dynamic library only as a signed framework, and the web
     // links nothing dynamically, so only these get one. Android's OS is Linux.
@@ -326,17 +328,25 @@ pub fn build(b: *std.Build) !void {
     const cogtool = if (isToolHost(t)) cogtoolExe(b, target, optimize) else null;
     if (cogtool) |exe| b.installArtifact(exe);
 
-    addTests(b, options, tests, cog, static, dynamic, cogtool);
-    wgpuCheck(b, options, static, dynamic);
-    addHeaderChecks(b, options, static, dynamic, update_api_diff);
-    addVendorChecks(b, options, static, dynamic);
-    addPluginsCheck(b, options, static);
-    addZip(b, options, static, dynamic);
-    addToolsZips(b);
+    if (OsDir.web.builds(t)) b.getInstallStep().dependOn(&b.addInstallLibFile(cogJs(b, "src"), "cog.js").step);
     addDex(b);
-    webBuild(b, options);
-    addExamples(b, options, static, cogtool, mcp);
-    addBench(b, options);
+    // The rest read what cog's package leaves out, the tests' harness among
+    // it, so a game's build has none of them (architecture.md, Repository). A
+    // file tells, since a package Zig fetched may keep a left out folder, empty.
+    if (b.root.access(b.graph.io, "tests/test.c", .{})) {
+        addTests(b, options, tests, cog, static, dynamic, cogtool);
+        wgpuCheck(b, options, static, dynamic);
+        addHeaderChecks(b, options, static, dynamic, update_api_diff);
+        addVendorChecks(b, options, static, dynamic);
+        addPluginsCheck(b, options, static);
+        addZip(b, options, static, dynamic);
+        addToolsZips(b);
+        const package_copy = copyPackage(b);
+        addWebSteps(b, options, package_copy);
+        addExamples(b, options, static, cogtool, mcp, package_copy);
+        addBench(b, options);
+        addPackageCheck(b, options, package_copy);
+    } else |_| {}
     // Last, since it reaches every compile step the ones above made.
     if (options.apple_sdk) |sdk| sdk.useInCompiles(b, t);
 }
@@ -379,6 +389,8 @@ fn withOldestOs(query: std.Target.Query) std.Target.Query {
 
 /// What an Android target takes from the NDK: its sysroot alone.
 const Ndk = struct {
+    /// The NDK's own folder; null where none is found, and then making `libc_file` fails, saying what to install.
+    root: ?[]const u8,
     /// Zig's libc file for the target's API level.
     libc_file: std.Build.LazyPath,
     /// The API level's start files and stub libraries, libandroid's among them.
@@ -392,8 +404,9 @@ const Ndk = struct {
 
 /// Finds the NDK for an Android target through `option`, `-Dndk`, then
 /// `ANDROID_NDK_HOME`, then `ANDROID_NDK_ROOT`, and writes Zig's libc file for
-/// its sysroot (architecture.md, SDKs). Without one the build stops here,
-/// before anything compiles.
+/// its sysroot (architecture.md, SDKs). Without one that file fails, and so
+/// everything built with it, and the build is configured all the same:
+/// `check-zig` passes there, saying it checks nothing.
 fn androidNdk(b: *std.Build, t: std.Target, option: ?[]const u8) ?Ndk {
     if (!t.abi.isAndroid()) return null;
     const root = option orelse env: {
@@ -401,10 +414,11 @@ fn androidNdk(b: *std.Build, t: std.Target, option: ?[]const u8) ?Ndk {
         b.graph.poisonCache();
         const env = &b.graph.environ_map;
         break :env env.get("ANDROID_NDK_HOME") orelse env.get("ANDROID_NDK_ROOT");
-    } orelse std.process.fatal(
-        "Android targets need Android's NDK: install one and set ANDROID_NDK_HOME, or pass -Dndk=<path to the NDK>",
-        .{},
-    );
+    } orelse {
+        const missing = b.addWriteFiles();
+        missing.step.dependOn(&b.addFail("Android targets need Android's NDK: install one and set ANDROID_NDK_HOME, or pass -Dndk=<path to the NDK>").step);
+        return .{ .root = null, .libc_file = missing.add(Ndk.libc_name, ""), .lib_dir = "." };
+    };
     // The NDK ships one host folder for macOS, Intel and Apple silicon alike.
     const host = switch (b.graph.host.result.os.tag) {
         .macos => "darwin-x86_64",
@@ -428,7 +442,7 @@ fn androidNdk(b: *std.Build, t: std.Target, option: ?[]const u8) ?Ndk {
     };
     var file: std.Io.Writer.Allocating = .init(b.allocator);
     libc.render(&file.writer) catch @panic("OOM");
-    return .{ .libc_file = b.addWriteFiles().add(Ndk.libc_name, file.written()), .lib_dir = lib_dir };
+    return .{ .root = root, .libc_file = b.addWriteFiles().add(Ndk.libc_name, file.written()), .lib_dir = lib_dir };
 }
 
 /// Builds `compile` against the NDK's sysroot on Android. Android loads
@@ -565,6 +579,7 @@ fn addTests(b: *std.Build, o: Options, tests: TestOptions, cog: *std.Build.Step.
             step.dependOn(&run.step);
             program_step.dependOn(&run.step);
         }
+        if (p.zig != null) addZigMainTest(b, o, libcog, &.{ step, program_step });
     }
     if (cogtool) |exe| {
         const program_step = testProgramStep(b, cogtool_tests);
@@ -784,6 +799,7 @@ fn testModule(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources) *
     }
     if (p.library) |file| if (OsDir.native.builds(o.target.result) and !OsDir.ios.builds(o.target.result))
         mod.addEmbedPath(buildCarriedLibrary(b, o, file));
+    if (p.zig) |file| mod.addObject(buildBindingObject(b, o, file));
     mod.addObjectFile(libraries.cog);
     if (libraries.wgpu) |wgpu| mod.linkLibrary(wgpu);
     linkWgpuNeeds(mod, o.target.result);
@@ -1056,9 +1072,12 @@ const AppleSdk = struct {
         if ((seen.fetchPut(b.allocator, step, {}) catch @panic("OOM")) != null) return;
         for (step.dependencies.items) |dep| sdk.useInStep(b, t, dep, seen);
         const compile = step.cast(std.Build.Step.Compile) orelse return;
+        const mt = (compile.root_module.resolved_target orelse return).result;
+        if (mt.os.tag == t.os.tag and mt.abi == t.abi) sdk.useInCompile(b, compile);
+    }
+
+    fn useInCompile(sdk: AppleSdk, b: *std.Build, compile: *std.Build.Step.Compile) void {
         const mod = compile.root_module;
-        const mt = (mod.resolved_target orelse return).result;
-        if (mt.os.tag != t.os.tag or mt.abi != t.abi) return;
         const frameworks = sdk.sub(b, "System/Library/Frameworks");
         mod.addFrameworkPath(frameworks);
         mod.addSystemFrameworkPath(frameworks);
@@ -1146,11 +1165,14 @@ const Wgpu = struct {
 /// use. Debug cog takes it too. The web needs none: cog.js stands in. A zip
 /// without NOTICES.txt stops the build, so that no zip of cog ships without
 /// its notices.
-fn wgpuNative(b: *std.Build, t: std.Target) !?Wgpu {
+fn wgpuNative(b: *std.Build, t: std.Target) ?Wgpu {
     if (OsDir.web.builds(t)) return null;
     const zip = wgpuZip(t) orelse
         std.process.fatal("wgpu-native has no release zip for {t}-{t}-{t}", .{ t.cpu.arch, t.os.tag, t.abi });
-    const dep = try b.dependencyLazy(zip, .{});
+    // Where it is not fetched yet, Zig fetches it once this configure ends, throws away what it made and configures
+    // again. So it goes on over a stand-in that nothing builds, since a game's build, which has no error to catch here,
+    // goes on to `addGame`.
+    const dep = b.dependencyLazy(zip, .{}) catch return .{ .library = b.path("build.zig"), .notices = "" };
     const io = b.graph.io;
     var root = dep.builder.root.openDir(io, ".", .{}) catch |err| std.process.fatal("{s}: {t}", .{ zip, err });
     defer root.close(io);
@@ -1199,9 +1221,9 @@ fn wgpuZip(t: std.Target) ?[]const u8 {
 /// `zig build check-headers`: the public headers against api.md, compiled as C11, alone and as C++, math's
 /// bodies as C++, and against the libraries, which must export exactly their functions, whose composed builtins
 /// and other implementations fill every field of every api at its header's version, and whose stubs return zero values
-/// while they are stubs.
+/// while they are stubs, and translated to Zig, the Zig binding compiled over them.
 fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, update_api_diff: bool) void {
-    const step = b.step("check-headers", "Check the public headers against api.md, C11, C++ and the libraries");
+    const step = b.step("check-headers", "Check the public headers against api.md, C11, C++, Zig and the libraries");
     const api_check = apiCheck(b);
 
     // api.md's code blocks and the headers differ only as tests/headers/api.diff records.
@@ -1222,10 +1244,15 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
         step.dependOn(&headerObject(b, o, b.fmt("c11_{s}", .{name}), b.path("tests/headers/c11.c"), &(.{ "-std=c11", alone } ++ strict)).step);
         step.dependOn(&headerObject(b, o, b.fmt("cxx_{s}", .{name}), b.path("tests/headers/cxx.cpp"), &(.{ "-std=c++11", alone } ++ strict)).step);
     }
-    step.dependOn(&headerProgram(b, o, "c11", b.path("tests/headers/c11.c"), &(.{"-std=c11"} ++ strict), .{ .static = static }).step);
-    step.dependOn(&headerProgram(b, o, "math_alone", b.path("tests/headers/math_alone.c"), &(.{"-std=c11"} ++ strict), .none).step);
-    step.dependOn(&headerProgram(b, o, "cxx", b.path("tests/headers/cxx.cpp"), &(.{"-std=c++11"} ++ strict), .{ .static = static }).step);
-    step.dependOn(&headerProgram(b, o, "math_cxx", b.path("tests/headers/math_cxx.cpp"), &(.{"-std=c++11"} ++ strict), .none).step);
+    step.dependOn(headerProgram(b, o, "c11", b.path("tests/headers/c11.c"), &(.{"-std=c11"} ++ strict), .{ .static = static }));
+    step.dependOn(headerProgram(b, o, "math_alone", b.path("tests/headers/math_alone.c"), &(.{"-std=c11"} ++ strict), .none));
+    step.dependOn(headerProgram(b, o, "cxx", b.path("tests/headers/cxx.cpp"), &(.{"-std=c++11"} ++ strict), .{ .static = static }));
+    step.dependOn(headerProgram(b, o, "math_cxx", b.path("tests/headers/math_cxx.cpp"), &(.{"-std=c++11"} ++ strict), .none));
+
+    // cog.h translates to Zig, and every declaration of cog's in it compiles, but those Zig cannot use.
+    step.dependOn(&makeTranslationObject(b, o).step);
+    // The Zig binding's every function compiles against it: its tests, which leave none out, and exportMain's program.
+    for ([_][]const u8{ "bindings/zig/cog_tests.zig", zig_main_test }) |file| step.dependOn(&buildBindingObject(b, o, file).step);
 
     // Every function's address links against each library, every api is composed at its header's version with every
     // field filled, and every stub returns its zero value.
@@ -1245,10 +1272,10 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 
     // A game registering its components in main() gets the ids after scene's, which keep theirs, with each library.
     const components = b.path("tests/headers/components.c");
-    step.dependOn(&headerProgram(b, o, "components_static", components, &(.{"-std=c11"} ++ strict), .{ .static = static }).step);
+    step.dependOn(headerProgram(b, o, "components_static", components, &(.{"-std=c11"} ++ strict), .{ .static = static }));
     const lib = dynamic orelse return;
     addCallsRuns(b, o, step, "calls_dynamic", calls_c, .{ .dynamic = lib });
-    step.dependOn(&headerProgram(b, o, "components_dynamic", components, &(.{"-std=c11"} ++ strict), .{ .dynamic = lib }).step);
+    step.dependOn(headerProgram(b, o, "components_dynamic", components, &(.{"-std=c11"} ++ strict), .{ .dynamic = lib }));
 
     // The dynamic library exports exactly the headers' functions, and on
     // Android the entry point NativeActivity calls. Windows' DLL exports are
@@ -1276,6 +1303,286 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
         exports.addFileArg(wgpu_nm.captureStdOut(.{}));
     };
     step.dependOn(&exports.step);
+}
+
+/// cog.h translated to Zig for the target, the module `c` of a game in Zig (architecture.md, A game in Zig).
+fn translateHeaders(b: *std.Build, o: Options) *std.Build.Module {
+    // The translator takes no libc file, so without Android's headers it reads the host's. cog.h is the same over the
+    // same CPU's Linux, whose headers Zig carries.
+    const target = if (o.target.result.abi.isAndroid())
+        b.resolveTargetQuery(.{ .cpu_arch = o.target.result.cpu.arch, .os_tag = .linux, .abi = .gnu })
+    else
+        o.target;
+    const translation = b.addTranslateC(.{ .root_source_file = b.path("include/cog.h"), .target = target, .optimize = o.optimize });
+    translation.addIncludePath(b.path("include"));
+    // iOS's headers Zig does not carry either.
+    if (o.target.result.os.tag == .ios) translation.addSystemIncludePath(o.apple_sdk.?.sub(b, "usr/include"));
+    return b.createModule(.{ .root_source_file = translation.getOutput(), .target = o.target, .optimize = o.optimize, .link_libc = true });
+}
+
+/// The module `cog` a game in Zig imports, for the target: the binding over cog.h's translation (architecture.md, A game
+/// in Zig).
+fn makeBindingModule(b: *std.Build, o: Options) *std.Build.Module {
+    const mod = b.createModule(makeZigOptions(o, b.path("bindings/zig/cog.zig")));
+    mod.addImport("c", translateHeaders(b, o));
+    return mod;
+}
+
+/// The options of a game's Zig module, `root_source_file` its root. On the web the stack protector would import WASI, as
+/// cogLibrary's.
+fn makeZigOptions(o: Options, root_source_file: std.Build.LazyPath) std.Build.Module.CreateOptions {
+    return .{
+        .root_source_file = root_source_file,
+        .target = o.target,
+        .optimize = o.optimize,
+        .link_libc = true,
+        .stack_protector = if (OsDir.web.builds(o.target.result)) false else null,
+    };
+}
+
+/// A Zig source over `binding`, the module `cog`, compiled to an object, linked as a C game's are, so Zig puts no start
+/// code of its own around its main.
+fn buildZigObject(b: *std.Build, o: Options, name: []const u8, root_source_file: std.Build.LazyPath, binding: *std.Build.Module) *std.Build.Step.Compile {
+    const mod = b.createModule(makeZigOptions(o, root_source_file));
+    mod.addImport("cog", binding);
+    const object = b.addObject(.{ .name = name, .root_module = mod });
+    useNdk(o, object);
+    return object;
+}
+
+/// One of the binding's own Zig files, `file`, compiled as a game's source is.
+fn buildBindingObject(b: *std.Build, o: Options, file: []const u8) *std.Build.Step.Compile {
+    return buildZigObject(b, o, std.fs.path.stem(file), b.path(file), makeBindingModule(b, o));
+}
+
+/// The program a game in Zig is (`addGameProgram`), named as its `object`, which is linked against `libcog` as an example
+/// is. `b` is the game's build, and `cog` cog's own, the same for cog's own programs.
+fn linkZigObject(b: *std.Build, cog: *std.Build, o: Options, libcog: std.Build.LazyPath, object: *std.Build.Step.Compile) *std.Build.Step.Compile {
+    const mod = exampleModule(cog, o, libcog, "", &.{});
+    mod.addObject(object);
+    return addGameProgram(b, o, object.name, mod);
+}
+
+/// What a game ships for the target, built from `mod` (architecture.md, Libraries): a shared library on Android, a
+/// reactor module on the web, else an executable.
+fn addGameProgram(b: *std.Build, o: Options, name: []const u8, mod: *std.Build.Module) *std.Build.Step.Compile {
+    const t = o.target.result;
+    const program = if (OsDir.android.builds(t))
+        b.addLibrary(.{ .name = name, .linkage = .dynamic, .root_module = mod })
+    else
+        b.addExecutable(.{ .name = name, .root_module = mod });
+    useNdk(o, program);
+    if (OsDir.web.builds(t)) program.wasi_exec_model = .reactor;
+    return program;
+}
+
+/// What `addGame` needs of a cog a game depends on.
+const Package = struct {
+    options: Options,
+    libcog: std.Build.LazyPath,
+};
+
+/// What `build` made of each cog a game depends on, by its builder: Zig makes one for each target and mode asked for.
+var packages: std.AutoHashMapUnmanaged(*std.Build, Package) = .empty;
+
+/// What `addGame` is told of a game.
+pub const GameOptions = struct {
+    /// The program's file name, without Windows' `.exe`, and Android's `lib` and `.so`. On the web the program is
+    /// `game.wasm`, and this is the title cog's page has until the game sets the window's.
+    name: []const u8,
+    /// The game's root file, which names its main, its panic and its log (bindings/zig/cog.zig).
+    root_source_file: std.Build.LazyPath,
+    /// A folder whose files ship beside the program as they are.
+    files: ?std.Build.LazyPath = null,
+    /// A folder packed into `data.pack`, which ships beside the program.
+    data: ?std.Build.LazyPath = null,
+    /// On the web, the game's own `index.html` in place of cog's, which runs `game.wasm` with `cog.js` beside it.
+    page: ?std.Build.LazyPath = null,
+};
+
+/// A game in Zig, as `addGame` gives it back.
+pub const Game = struct {
+    /// The game's own module, to add imports to.
+    module: *std.Build.Module,
+    /// The finished program.
+    program: *std.Build.Step.Compile,
+    /// What ships beside the program: `files` as they are and `data.pack`; empty where the game gave neither.
+    files: std.Build.LazyPath,
+    /// The folder the game ships in: the program with those files, and on the web `cog.js` and `index.html`, with cog's
+    /// `favicon.png` beside cog's page. It is run from there, on the web served from there.
+    folder: std.Build.LazyPath,
+};
+
+/// Builds a game in Zig for the target and the mode its build gave `dependency`, cog's (architecture.md, A game in Zig):
+///
+///     const cog = @import("cog");
+///     const game = cog.addGame(b, b.dependency("cog", .{ .target = target, .optimize = optimize }), .{
+///         .name = "pop",
+///         .root_source_file = b.path("src/main.zig"),
+///     });
+pub fn addGame(b: *std.Build, dependency: *std.Build.Dependency, options: GameOptions) Game {
+    const cog = dependency.builder;
+    const package = packages.get(cog) orelse std.process.fatal("cog.addGame: the dependency given is not cog", .{});
+    const o = package.options;
+    const web = OsDir.web.builds(o.target.result);
+    const object = buildZigObject(b, o, if (web) "game" else options.name, options.root_source_file, makeBindingModule(cog, o));
+    const program = linkZigObject(b, cog, o, package.libcog, object);
+    // cog's build gives Apple's SDK to its own steps alone, which are made before the game's.
+    if (o.apple_sdk) |sdk| for ([_]*std.Build.Step.Compile{ object, program }) |compile| sdk.useInCompile(cog, compile);
+    const files = b.addWriteFiles();
+    if (options.files) |folder| _ = files.addCopyDirectory(folder, "", .{});
+    if (options.data) |folder| _ = files.addCopyFile(packData(b, folder, cogtoolExe(cog, b.graph.host, .fast)), "data.pack");
+    const folder = b.addWriteFiles();
+    _ = folder.addCopyDirectory(files.getDirectory(), "", .{});
+    _ = folder.addCopyFile(program.getEmittedBin(), program.out_filename);
+    if (web) {
+        _ = folder.addCopyFile(cogJs(cog, "src"), "cog.js");
+        if (options.page) |page| _ = folder.addCopyFile(page, "index.html") else addWebPage(cog, folder, options.name);
+    }
+    return .{ .module = object.root_module, .program = program, .files = files.getDirectory(), .folder = folder.getDirectory() };
+}
+
+/// Adds to `folder` cog's page for a web game, `index.html`, the one `cogtool bundle web` writes, titled `name`, and the
+/// icon it links, cog's own. `cog` is cog's build.
+fn addWebPage(cog: *std.Build, folder: *std.Build.Step.WriteFile, name: []const u8) void {
+    // Unescaped: a file's name holds no slash, so none ends the title's element.
+    const page = std.mem.replaceOwned(u8, cog.allocator, readRoot(cog, "tools/cogtool/index.html"), "{{name}}", name) catch @panic("OOM");
+    _ = folder.add("index.html", page);
+    _ = folder.addCopyFile(cog.path("tools/cogtool/cog-icon.png"), "favicon.png");
+}
+
+/// An argument of `cogtool bundle`'s, as `addBundle` hands it on.
+pub const BundleArgument = union(enum) {
+    /// A flag or a value as it is. A relative path in one is read from the game's root, and is not watched.
+    text: []const u8,
+    /// A file, which the build watches: a change in it bundles again.
+    file: std.Build.LazyPath,
+    /// A folder, watched as a file is. `cogtool` is given a copy of it.
+    folder: std.Build.LazyPath,
+};
+
+/// What `addBundle` is told of a bundle.
+pub const BundleOptions = struct {
+    /// The game, as `addGame` gives it; several builds of it only where the platform bundles them together, as an APK
+    /// does one for each ABI.
+    games: []const Game,
+    /// `cogtool bundle`'s other flags with their values, as `cogtool` documents them: all but the platform, the
+    /// binaries, `--out`, `--cog` and Windows' `--resources`, which are filled in.
+    arguments: []const BundleArgument,
+};
+
+/// Makes what a game ships to players by running `cogtool bundle`, built for the host, and gives back the folder the
+/// bundle is in (architecture.md, A game in Zig):
+///
+///     const bundle = cog.addBundle(b, .{
+///         .games = &.{game},
+///         .arguments = &.{
+///             .{ .text = "--name" },  .{ .text = "Pop" },
+///             .{ .text = "--icon" },  .{ .file = b.path("icon.png") },
+///             .{ .text = "--files" }, .{ .folder = game.files },
+///         },
+///     });
+///
+/// The files the game ships are bundled only where `--files` gives them: without it the bundle holds the program and
+/// none of `game.files`, and nothing says so. On Windows it links the icon and the version, made from the same
+/// arguments, into the game's own program, which holds one of each: there a game bundled twice does not link.
+pub fn addBundle(b: *std.Build, options: BundleOptions) std.Build.LazyPath {
+    if (options.games.len == 0) std.process.fatal("cog.addBundle: no game is given", .{});
+    // The build that owns the game's module `cog`, the binding, is the cog it was built over.
+    const cog = options.games[0].module.import_table.get("cog").?.owner;
+    const o = packages.get(cog).?.options;
+    const platform = getBundlePlatform(o.target.result);
+    if (options.games.len > 1 and platform != .android)
+        std.process.fatal("cog.addBundle: a bundle for {t} takes one build of the game, given {d}", .{ platform, options.games.len });
+
+    const cogtool = cogtoolExe(cog, b.graph.host, .fast);
+    const cog_folder = makeCogFolder(cog, o);
+    if (platform == .windows) {
+        // An exe's icon and version are linked into it, so they are written first (architecture.md, Shipping).
+        const run = addCogtoolBundle(b, cogtool, platform, cog_folder, options.arguments).run;
+        run.addArg("--resources");
+        const resources = run.addOutputDirectoryArg("resources");
+        options.games[0].program.root_module.addWin32ResourceFile(.{ .file = resources.path(b, "resources.rc") });
+    }
+    const bundle = addCogtoolBundle(b, cogtool, platform, cog_folder, options.arguments);
+    for (options.games) |game| bundle.run.addArtifactArg(game.program);
+    return bundle.folder;
+}
+
+/// Adds a run of `cogtool bundle` for `platform` in the root of `b`, the game's build, with `arguments` and no binary
+/// yet, and gives it with the folder it writes the bundle into.
+fn addCogtoolBundle(b: *std.Build, cogtool: *std.Build.Step.Compile, platform: OsDir, cog_folder: std.Build.LazyPath, arguments: []const BundleArgument) struct { run: *std.Build.Step.Run, folder: std.Build.LazyPath } {
+    const run = b.addRunArtifact(cogtool);
+    run.setCwd(b.path(""));
+    run.addArgs(&.{ "bundle", @tagName(platform), "--out" });
+    const folder = run.addOutputDirectoryArg("bundle");
+    run.addArg("--cog");
+    run.addDirectoryArg(cog_folder);
+    for (arguments) |argument| switch (argument) {
+        .text => |text| run.addArg(text),
+        .file => |file| run.addFileArg(file),
+        // A copy, whose path changes with what it holds (packData).
+        .folder => |source| run.addDirectoryArg(b.addWriteFiles().addCopyDirectory(source, "", .{})),
+    };
+    return .{ .run = run, .folder = folder };
+}
+
+/// The platform `cogtool bundle` packages a program for `t` for, which it names as the folder of `t`'s code is.
+fn getBundlePlatform(t: std.Target) OsDir {
+    for ([_]OsDir{ .windows, .linux, .macos, .ios, .android, .web }) |platform| if (platform.builds(t)) return platform;
+    unreachable;
+}
+
+/// The folder `cogtool bundle` takes as `--cog` for a game linked against libcog.a: what it reads of `o`'s target's
+/// zip, NOTICES.txt, the web's cog.js and Android's classes.dex. `b` is cog's build.
+fn makeCogFolder(b: *std.Build, o: Options) std.Build.LazyPath {
+    const t = o.target.result;
+    const folder = b.addWriteFiles();
+    _ = folder.add("NOTICES.txt", noticesText(b, &notices, t, o.wgpu));
+    if (OsDir.web.builds(t)) _ = folder.addCopyFile(cogJs(b, "src"), "cog.js");
+    if (OsDir.android.builds(t)) _ = folder.addCopyFile(b.path(classes_dex), "classes.dex");
+    return folder.getDirectory();
+}
+
+/// The Zig binding's program with a main of its own, exportMain's.
+const zig_main_test = "bindings/zig/main_test.zig";
+
+/// `zig_main_test`, linked against `libcog` as a game is.
+fn buildZigMainTest(b: *std.Build, o: Options, libcog: std.Build.LazyPath) *std.Build.Step.Compile {
+    return linkZigObject(b, b, o, libcog, buildBindingObject(b, o, zig_main_test));
+}
+
+/// The run of `zig_main_test`, which `steps` depend on, on the host alone: elsewhere it is built, its run skipped.
+fn addZigMainTest(b: *std.Build, o: Options, libcog: std.Build.LazyPath, steps: []const *std.Build.Step) void {
+    const program = buildZigMainTest(b, o, libcog);
+    // Android's is a shared library, which does not run by itself.
+    if (program.kind == .lib) {
+        for (steps) |step| step.dependOn(&program.step);
+        return;
+    }
+    const run = b.addRunArtifact(program);
+    run.expectExitCode(0);
+    // With no line endings, which Windows writes its own way.
+    run.expectStdErrMatch("INFO: started");
+    run.expectStdErrMatch("WARN: game: update 1");
+    for (steps) |step| step.dependOn(skipForeignRun(run, program));
+}
+
+/// The program translation_check writes of every declaration of cog's in cog.h's translation, compiled for the target
+/// to an object that nothing links.
+fn makeTranslationObject(b: *std.Build, o: Options) *std.Build.Step.Compile {
+    const translation = translateHeaders(b, o);
+    const check = b.addRunArtifact(b.addExecutable(.{
+        .name = "translation_check",
+        .root_module = b.createModule(.{ .root_source_file = b.path("tests/headers/translation_check.zig"), .target = b.graph.host, .optimize = .Debug }),
+    }));
+    check.addFileArg(translation.root_source_file.?);
+    const program = check.addOutputFileArg("translation.zig");
+    const module = b.createModule(.{ .root_source_file = program, .target = o.target, .optimize = o.optimize });
+    module.addImport("c", translation);
+    const object = b.addObject(.{ .name = "translation", .root_module = module });
+    useNdk(o, object);
+    return object;
 }
 
 /// The headers under include/cog/, each api's in plugins/, by their paths under include/, in cog.h's order, each a
@@ -1340,28 +1647,32 @@ fn headerObject(b: *std.Build, o: Options, name: []const u8, file: std.Build.Laz
 
 /// Builds a check program against the headers, linked against a cog library if one is given, and runs it on the
 /// host, where it must succeed and print nothing.
-fn headerProgram(b: *std.Build, o: Options, name: []const u8, file: std.Build.LazyPath, flags: []const []const u8, link: GameLink) *std.Build.Step.Run {
-    return silentRun(b, targetExe(b, o, name, gameModule(b, o, file, flags, link)));
+fn headerProgram(b: *std.Build, o: Options, name: []const u8, file: std.Build.LazyPath, flags: []const []const u8, link: GameLink) *std.Build.Step {
+    return silentRun(b, targetExe(b, o, name, gameModule(b, o, file, flags, link)), &.{});
 }
 
 /// api_check's calls program, run twice, the builtins and MCP composed and then each other implementation with no
 /// builtin there, but for a plugin that takes parameters.
 fn addCallsRuns(b: *std.Build, o: Options, step: *std.Build.Step, name: []const u8, file: std.Build.LazyPath, link: GameLink) void {
     const exe = targetExe(b, o, name, gameModule(b, o, file, &.{"-std=c23"}, link));
-    step.dependOn(&silentRun(b, exe).step);
-    const others = silentRun(b, exe);
-    others.addArg("others");
-    step.dependOn(&others.step);
+    for ([_][]const []const u8{ &.{}, &.{"others"} }) |arguments| step.dependOn(silentRun(b, exe, arguments));
 }
 
-/// A run of exe that must exit with 0 and print nothing, skipped where the host cannot run it.
-fn silentRun(b: *std.Build, exe: *std.Build.Step.Compile) *std.Build.Step.Run {
+/// A run of exe with `arguments` that must exit with 0 and print nothing, skipped where the host cannot run it.
+fn silentRun(b: *std.Build, exe: *std.Build.Step.Compile, arguments: []const []const u8) *std.Build.Step {
     const run = b.addRunArtifact(exe);
+    run.addArgs(arguments);
     run.expectExitCode(0);
     run.expectStdOutEqual("");
     run.expectStdErrEqual("");
+    return skipForeignRun(run, exe);
+}
+
+/// The step of `run`, `exe`'s, its run skipped where the host cannot run it. For iOS that is the program's own step, since
+/// macOS starts an iOS program, which dyld then ends, so Zig does not take it for one the host cannot run.
+fn skipForeignRun(run: *std.Build.Step.Run, exe: *std.Build.Step.Compile) *std.Build.Step {
     run.skip_foreign_checks = true;
-    return run;
+    return if (OsDir.ios.builds(exe.rootModuleTarget())) &exe.step else &run.step;
 }
 
 /// `zig build check-vendor`: the vendored C libraries leave no global symbol
@@ -2137,18 +2448,15 @@ fn readRoot(b: *std.Build, path: []const u8) []const u8 {
         std.process.fatal("{s}: {t}", .{ path, err });
 }
 
-/// The web target (architecture.md, Build): cog.js installed beside libcog.a,
 /// `zig build check-web` and `zig build test-web`.
-fn webBuild(b: *std.Build, o: Options) void {
-    if (OsDir.web.builds(o.target.result))
-        b.getInstallStep().dependOn(&b.addInstallLibFile(cogJs(b, "src"), "cog.js").step);
+fn addWebSteps(b: *std.Build, o: Options, package_copy: std.Build.LazyPath) void {
     const checker = b.addExecutable(.{
         .name = "check-web",
         .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
     });
     checker.root_module.addCSourceFile(.{ .file = b.path("tests/build/web.c"), .flags = &c_flags });
     addWebChecks(b, checker);
-    addWebTests(b, o.optimize, checker);
+    addWebTests(b, o.optimize, checker, package_copy);
 }
 
 /// `zig build test-web`, the web's smoke run (architecture.md, Testing), for
@@ -2162,11 +2470,13 @@ fn webBuild(b: *std.Build, o: Options) void {
 /// builds them, into `zig-out/web-tests/program-<name>/` with the harness's
 /// page, and the minimal example and the `window` game bundled by the host's
 /// `cogtool bundle web` into `zig-out/web-tests/bundle-<name>/`; then
-/// `tests/web/smoke.js` runs the games, the examples, named to it, and the
+/// `tests/web/smoke.js` runs the games, the examples, named to it, Pop, the
+/// example in Zig, built over `package_copy`, `copyPackage`'s, into
+/// `zig-out/web-tests/pop/`, with its own bundle in `bundle-pop/`, and the
 /// bundles in Playwright's Chromium, and the programs through
-/// `tests/web/runner.js`. Needs node, and
-/// Playwright where smoke.js says it finds it.
-fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Build.Step.Compile) void {
+/// `tests/web/runner.js`. Needs node, and Playwright where smoke.js says it
+/// finds it.
+fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Build.Step.Compile, package_copy: std.Build.LazyPath) void {
     const step = b.step("test-web", "Run the web's smoke run in Playwright's Chromium (needs node and Playwright)");
     const target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
     const o: Options = .{ .target = target, .optimize = optimize, .single_thread = true, .ndk = null, .wgpu = null, .apple_sdk = null };
@@ -2174,8 +2484,8 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
     const cog_js = cogJs(b, "src");
     const folders = b.addWriteFiles();
 
-    const Game = struct { name: []const u8, root: []const u8, files: []const []const u8, example: bool = false };
-    var games: std.ArrayList(Game) = .empty;
+    const WebGame = struct { name: []const u8, root: []const u8, files: []const []const u8, example: bool = false };
+    var games: std.ArrayList(WebGame) = .empty;
     for (cFiles(b, "tests/web")) |file|
         games.append(b.allocator, .{ .name = file[0 .. file.len - 2], .root = "tests/web", .files = b.dupeStrings(&.{file}) }) catch @panic("OOM");
     const examples = exampleNames(b);
@@ -2184,10 +2494,7 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
         games.append(b.allocator, .{ .name = name, .root = root, .files = cFiles(b, root), .example = true }) catch @panic("OOM");
     }
 
-    // The web cog zip's folder, which the bundles take as --cog.
-    const cog_zip = b.addWriteFiles();
-    _ = cog_zip.addCopyFile(cog_js, "cog.js");
-    _ = cog_zip.add("NOTICES.txt", noticesText(b, &notices, target.result, null));
+    const cog_folder = makeCogFolder(b, o);
     const cogtool = cogtoolExe(b, b.graph.host, .fast);
     for (games.items) |game| {
         const compile = b.addExecutable(.{ .name = game.name, .root_module = exampleModule(b, o, libcog, game.root, game.files) });
@@ -2212,7 +2519,7 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
             bundle.addArgs(&.{ "bundle", "web", "--out" });
             const out = bundle.addOutputDirectoryArg(folder);
             bundle.addArg("--cog");
-            bundle.addDirectoryArg(cog_zip.getDirectory());
+            bundle.addDirectoryArg(cog_folder);
             bundle.addArgs(&.{ "--name", b.fmt("cog's {s} & co", .{game.name}), "--files" });
             // A copy, whose path changes with what it holds (exampleFolder).
             bundle.addDirectoryArg(b.addWriteFiles().addCopyDirectory(b.path("tests/cogtool/fixture"), "", .{}));
@@ -2226,6 +2533,15 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
         const exe = testExe(b, o, .{ .cog = libcog }, b.fmt("program-{s}", .{name}), program, false);
         addHarnessFiles(b, folders, b.fmt("program-{s}", .{name}), exe, cog_js);
     }
+    // The folder addGame makes, its page cog's, and the bundle addBundle does.
+    const pop = addPopBuild(b, o, package_copy, b.fmt("pop-web-{t}", .{optimize}));
+    folders.step.dependOn(&pop.build.step);
+    _ = folders.addCopyDirectory(pop.folder, "pop", .{});
+    _ = folders.addCopyDirectory(pop.bundle, "bundle-pop", .{});
+    const pop_imports = b.addRunArtifact(checker);
+    pop_imports.addArg("imports");
+    pop_imports.addFileArg(folders.getDirectory().path(b, "pop/game.wasm"));
+    step.dependOn(&pop_imports.step);
     const install = b.addInstallDirectory(.{ .source_dir = folders.getDirectory(), .install_dir = .prefix, .install_subdir = "web-tests" });
     step.dependOn(&install.step);
 
@@ -2605,7 +2921,7 @@ fn lessThan(_: void, a: []const u8, b: []const u8) bool {
 
 /// `zig build check-web`, for wasm32-wasi in Debug and ReleaseSmall whatever
 /// `-Dtarget` and `-Doptimize` say: a reactor linked from libcog.a as a game
-/// links game.wasm imports nothing from WASI, libcog.a leaves out the vendored
+/// links game.wasm imports nothing from WASI, nor does a game over the Zig binding, libcog.a leaves out the vendored
 /// code the browser stands in for, and cog.js joins a test tree's scripts in
 /// order. Needs llvm-nm or an nm that reads wasm.
 fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
@@ -2637,6 +2953,11 @@ fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
         imports.addArg("imports");
         imports.addFileArg(cc.addOutputFileArg(b.fmt("reactor-{t}.wasm", .{optimize})));
         step.dependOn(&imports.step);
+        // Nor does a game in Zig, whose log and panics go through the binding.
+        const zig_imports = b.addRunArtifact(checker);
+        zig_imports.addArg("imports");
+        zig_imports.addFileArg(buildZigMainTest(b, o, libcog).getEmittedBin());
+        step.dependOn(&zig_imports.step);
 
         // Members and symbols, local ones included: vendored code links
         // internally. Only Debug's unstripped library keeps local names; both
@@ -2686,7 +3007,7 @@ const example_flags = [_][]const u8{ "-std=c23", "-Wall", "-Wextra", "-Werror" }
 /// Folders are read while configuring, which Zig repeats when one is added or
 /// its files change, so a new example needs no change here. `mcp`, `-Dmcp`,
 /// sets `game_mcp`, wickwalk's own flag, which no other example reads.
-fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?*std.Build.Step.Compile, mcp: bool) void {
+fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?*std.Build.Step.Compile, mcp: bool, package_copy: std.Build.LazyPath) void {
     const t = o.target.result;
     const web = OsDir.web.builds(t);
     const step = b.step("examples", "Build every example for -Dtarget into zig-out/examples");
@@ -2703,14 +3024,7 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
         const mod = exampleModule(b, o, libcog, path, files);
         if (mcp) mod.addCMacro(game_mcp, "1");
 
-        // What a game ships (architecture.md, Libraries): a shared library on
-        // Android, a reactor module beside cog.js on the web, else an executable.
-        const compile = if (t.abi.isAndroid())
-            b.addLibrary(.{ .name = name, .linkage = .dynamic, .root_module = mod })
-        else
-            b.addExecutable(.{ .name = name, .root_module = mod });
-        useNdk(o, compile);
-        if (web) compile.wasi_exec_model = .reactor;
+        const compile = addGameProgram(b, o, name, mod);
         const folder = exampleFolder(b, path, compile, cog_js, packer);
         step.dependOn(&b.addInstallDirectory(.{ .source_dir = folder, .install_dir = dest, .install_subdir = name }).step);
         libraries.append(b.allocator, compile) catch @panic("OOM");
@@ -2722,7 +3036,154 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
             run_step.dependOn(&b.addFail(b.fmt("run-{s} runs the example on the host: leave out -Dtarget", .{name})).step);
         }
     }
-    addApkTest(b, t, libraries.items, packer);
+    addApkTest(b, o, libraries.items, packer, package_copy);
+}
+
+/// A copy of the files build.zig.zon's `.paths` names, those a game's build has of cog, and no others.
+fn copyPackage(b: *std.Build) std.Build.LazyPath {
+    const files = b.addWriteFiles();
+    inline for (@import("build.zig.zon").paths) |path| addPackagePath(b, files, path);
+    return files.getDirectory();
+}
+
+/// Why run-pop fails for a target it does not run on.
+const run_pop_problem = "run-pop runs Pop on a Linux, macOS or Windows host, or in the Simulator: leave out -Dtarget, or give aarch64-ios-simulator";
+
+/// `zig build check-zig` and `zig build run-pop`, over `copy`, `copyPackage`'s (architecture.md, Testing). The first
+/// builds from it libcog.a for `-Dtarget` at `-Doptimize`, Pop and its bundle, and cogtool for the host. The second builds
+/// Pop and its bundle there, Pop told to quit once it has drawn everything it loads, and runs it from each. For the
+/// Simulator, tests/build/simulator_start.sh starts the bundle in a device of its own, until Pop logs that it has drawn.
+///
+/// For an Android target with no NDK the first checks nothing, and says so.
+fn addPackageCheck(b: *std.Build, o: Options, copy: std.Build.LazyPath) void {
+    const step = b.step("check-zig", "Check that cog, and a game in Zig that depends on it, build and bundle from a copy holding cog's package's files alone");
+    const run_step = b.step("run-pop", "Build and bundle Pop, the example in Zig, from cog's package's files alone and run it until it has drawn");
+    const t = o.target.result;
+    if (o.ndk) |ndk| if (ndk.root == null) {
+        std.log.warn("check-zig checks nothing for {s}: there is no Android NDK, which -Dndk or ANDROID_NDK_HOME would name", .{targetName(b, t)});
+        run_step.dependOn(&b.addFail(run_pop_problem).step);
+        return;
+    };
+
+    const build_target = addPackageBuild(b, copy, b.fmt("cog's package for {s}", .{targetName(b, t)}), "out");
+    addTargetArgs(b, o, build_target);
+    step.dependOn(&build_target.step);
+
+    const pop_check = addPopBuild(b, o, copy, "out");
+    pop_check.build.step.dependOn(&build_target.step);
+    step.dependOn(&pop_check.build.step);
+    if (OsDir.windows.builds(t)) {
+        // The bundled exe holds the resources addBundle writes: a key of the version's, which the icon comes with.
+        const key = std.unicode.utf8ToUtf16LeStringLiteral("ProductVersion");
+        const resources = b.addCheckFile(pop_check.bundle.path(b, "pop.exe"), .{ .expected_matches = &.{std.mem.sliceAsBytes(key)} });
+        resources.setName("check the bundled pop.exe's version");
+        resources.step.dependOn(&pop_check.build.step);
+        step.dependOn(&resources.step);
+    }
+    if (isToolHost(t)) {
+        const pop = addPopBuild(b, o, copy, b.fmt("pop-{t}", .{o.optimize}));
+        pop.build.addArg("-Dsmoke");
+        // On macOS the bundle holds the app, and the app its program.
+        const bundled = if (OsDir.macos.builds(t)) pop.bundle.path(b, "Pop.app/Contents/MacOS") else pop.bundle;
+        for ([_]std.Build.LazyPath{ pop.folder, bundled }, [_][]const u8{ "run pop", "run pop, bundled" }) |folder, name| {
+            const run = std.Build.Step.Run.create(b, name);
+            run.addFileArg(folder.path(b, b.fmt("pop{s}", .{t.exeFileExt()})));
+            useExamplesHome(run);
+            run.step.dependOn(&pop.build.step);
+            run_step.dependOn(&run.step);
+        }
+    } else if (OsDir.ios.builds(t) and t.abi == .simulator) {
+        const pop = addPopBuild(b, o, copy, b.fmt("pop-simulator-{t}", .{o.optimize}));
+        pop.build.addArg("-Dsmoke");
+        const run = std.Build.Step.Run.create(b, "run pop, bundled, in the Simulator");
+        run.addFileArg(b.path("tests/build/simulator_start.sh"));
+        run.addDirectoryArg(pop.bundle.path(b, "Pop.app"));
+        // Pop's own line, once a frame has shown everything it loads. An app on iOS does not quit itself.
+        run.addArg("^INFO: everything is drawn$");
+        run.has_side_effects = true;
+        run.step.dependOn(&pop.build.step);
+        run_step.dependOn(&run.step);
+    } else {
+        run_step.dependOn(&b.addFail(run_pop_problem).step);
+    }
+
+    // cogtool comes with a desktop host's build.
+    if (isToolHost(t) and runsNatively(b, t)) return;
+    const build_host = addPackageBuild(b, copy, "cog's package for the host", "out");
+    build_host.step.dependOn(&build_target.step);
+    step.dependOn(&build_host.step);
+}
+
+/// Adds a build of Pop, the example in Zig, for `o`'s target and mode, with `copy`, cog's package's, as its cog, and
+/// gives it with the folder Pop ships in and its bundle's, under the build's `prefix` (`addPackageBuild`).
+fn addPopBuild(b: *std.Build, o: Options, copy: std.Build.LazyPath, prefix: []const u8) struct { build: *std.Build.Step.Run, folder: std.Build.LazyPath, bundle: std.Build.LazyPath } {
+    const build_pop = addPackageBuild(b, copy.path(b, "bindings/zig/example"), b.fmt("Pop over cog's package for {s}", .{targetName(b, o.target.result)}), prefix);
+    addTargetArgs(b, o, build_pop);
+    build_pop.addArgs(&.{ "install", "bundle" });
+    if (OsDir.android.builds(o.target.result)) {
+        // Never the debug key, which would be made in the user's home.
+        build_pop.addPrefixedFileArg("-Dkeystore=", makeTestKeystore(b));
+        build_pop.setEnvironmentVariable("POP_KEYSTORE_PASSWORD", test_keystore_password);
+    }
+    const cache: std.Build.LazyPath = .cache_root;
+    return .{
+        .build = build_pop,
+        .folder = cache.path(b, b.fmt("check-zig/{s}/pop", .{prefix})),
+        .bundle = cache.path(b, b.fmt("check-zig/{s}/pop-bundle", .{prefix})),
+    };
+}
+
+/// Adds the file or the folder at `path` to `copy`, a copy of cog's package, but for what a build run in a folder of it
+/// leaves there, as one run in `bindings/zig/example/` does. Configuring watches the folders for new files.
+fn addPackagePath(b: *std.Build, copy: *std.Build.Step.WriteFile, path: []const u8) void {
+    const io = b.graph.io;
+    const stat = b.root.statFile(io, path) catch |err| switch (err) {
+        // Passed over, as Zig does when it fetches a package, until it is made.
+        error.FileNotFound => return b.dependOnDirectoryContents(b.path("")),
+        else => std.process.fatal("{s}: {t}", .{ path, err }),
+    };
+    if (stat.kind != .directory) {
+        _ = copy.addCopyFile(b.path(path), path);
+        return;
+    }
+    b.dependOnDirectoryContents(b.path(path));
+    var dir = b.root.openDir(io, path, .{ .iterate = true }) catch |err| std.process.fatal("{s}: {t}", .{ path, err });
+    defer dir.close(io);
+    var it = dir.iterate();
+    next: while (it.next(io) catch |err| std.process.fatal("{s}: {t}", .{ path, err })) |entry| {
+        for ([_][]const u8{ ".zig-cache", "zig-out", "zig-pkg" }) |made| if (std.mem.eql(u8, entry.name, made)) continue :next;
+        addPackagePath(b, copy, b.fmt("{s}/{s}", .{ path, entry.name }));
+    }
+}
+
+/// Gives `run`, a `zig build` of a copy, this build's `-Dtarget`, `-Doptimize`, and Apple's SDK or the NDK.
+fn addTargetArgs(b: *std.Build, o: Options, run: *std.Build.Step.Run) void {
+    if (!o.target.query.isNative()) run.addArg(b.fmt("-Dtarget={s}", .{o.target.query.zigTriple(b.allocator) catch @panic("OOM")}));
+    run.addArg(b.fmt("-Doptimize={t}", .{o.optimize}));
+    if (o.apple_sdk) |sdk| run.addArg(b.fmt("-Dsdk={s}", .{sdk.path}));
+    if (o.ndk) |ndk| if (ndk.root) |root| run.addArg(b.fmt("-Dndk={s}", .{root}));
+}
+
+/// Adds a run of `zig build` in `folder`, of a copy of cog's package, named for
+/// `what` it builds. It takes wgpu-native from this checkout's `zig-pkg/`, and
+/// writes nothing into the copy: its cache, and what it installs, in the folder
+/// `prefix`, are in `check-zig/` in this build's cache, which
+/// tests/prune_cache.sh empties with the rest. They are kept from run to run,
+/// so that a changed copy builds only what changed, and apart from the
+/// checkout's, so that none of its files answers for one the copy lacks.
+fn addPackageBuild(b: *std.Build, folder: std.Build.LazyPath, what: []const u8, prefix: []const u8) *std.Build.Step.Run {
+    const run = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "--pkg-dir" });
+    run.addDirectoryArg(b.path("zig-pkg"));
+    const cache: std.Build.LazyPath = .cache_root;
+    run.addArg("--cache-dir");
+    run.addDirectoryArg(cache.path(b, "check-zig/cache"));
+    run.addArg("--prefix");
+    run.addDirectoryArg(cache.path(b, b.fmt("check-zig/{s}", .{prefix})));
+    run.setName(b.fmt("build {s}", .{what}));
+    run.setCwd(folder);
+    run.expectExitCode(0);
+    run.has_side_effects = true;
+    return run;
 }
 
 /// The proofs' benchmarks (spec-v0.2.0.md, The proof), outside the suite,
@@ -2845,11 +3306,7 @@ fn goBench(b: *std.Build, name: []const u8, tag: ?[]const u8, include: std.Build
 /// while configuring, which Zig repeats when one is added or its files change.
 fn exampleNames(b: *std.Build) []const []const u8 {
     const io = b.graph.io;
-    var dir = b.root.openDir(io, "examples", .{ .iterate = true }) catch |err| switch (err) {
-        // cog as another package's dependency comes without its examples.
-        error.FileNotFound => return &.{},
-        else => std.process.fatal("examples: {t}", .{err}),
-    };
+    var dir = b.root.openDir(io, "examples", .{ .iterate = true }) catch |err| std.process.fatal("examples: {t}", .{err});
     defer dir.close(io);
     b.dependOnDirectoryContents(b.path("examples"));
     var names: std.ArrayList([]const u8) = .empty;
@@ -2868,16 +3325,16 @@ fn exampleNames(b: *std.Build) []const []const u8 {
 /// `com.dvoyni.cog.test.<name>`, by `cogtool`, the host's, with the files the
 /// example ships (`addShipped`), cog's launcher icons and the `VIBRATE`
 /// permission, and `INTERNET` for the network example, locked to landscape
-/// and signed with a release key the JDK's `keytool` makes in the build's
-/// cache, its password passed through the environment, and with the home
-/// folder in the cache too, so no key of the user's is touched; then
+/// and signed with `makeTestKeystore`'s key, with the home folder in the
+/// cache, so no key of the user's is touched; and Pop, the example in Zig,
+/// built and bundled for both ABIs from `package_copy`, `copyPackage`'s; then
 /// `tests/android/runner.c` takes the APKs in turn on the device adb sees:
 /// installs one, starts it, waits for cog's start line in logcat, stops it,
 /// fails on any error it logged but those the runner declares for its example,
 /// and uninstalls it (architecture.md, Testing).
-fn addApkTest(b: *std.Build, t: std.Target, libraries: []const *std.Build.Step.Compile, cogtool: *std.Build.Step.Compile) void {
+fn addApkTest(b: *std.Build, o: Options, libraries: []const *std.Build.Step.Compile, cogtool: *std.Build.Step.Compile, package_copy: std.Build.LazyPath) void {
     const step = b.step("test-apk", "Bundle each example as an APK, then install and start each on the device adb sees");
-    if (!t.abi.isAndroid()) {
+    if (!o.target.result.abi.isAndroid()) {
         step.dependOn(&b.addFail("test-apk installs an APK: give an Android -Dtarget, such as x86_64-linux-android").step);
         return;
     }
@@ -2885,11 +3342,7 @@ fn addApkTest(b: *std.Build, t: std.Target, libraries: []const *std.Build.Step.C
     _ = cog.add("NOTICES.txt", "");
     _ = cog.addCopyFile(b.path("src/platform/builtin/android/classes.dex"), "classes.dex");
     const password_variable = "COG_TEST_APK_KEYSTORE_PASSWORD";
-    const password = "test-apk-release";
-    const keytool = b.addSystemCommand(&.{ jdkProgram(b, "keytool"), "-genkeypair", "-storetype", "PKCS12", "-storepass:env", password_variable, "-alias", "release", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10950", "-dname", "CN=cog test-apk,O=cog,C=US", "-keystore" });
-    keytool.setName("make test-apk's release key with keytool");
-    keytool.setEnvironmentVariable(password_variable, password);
-    const keystore = keytool.addOutputFileArg("release.p12");
+    const keystore = makeTestKeystore(b);
     const run = b.addRunArtifact(hostRunnerExe(b, "android"));
     run.setName("install and start the examples' APKs through adb");
     run.addArg("--apk");
@@ -2914,13 +3367,30 @@ fn addApkTest(b: *std.Build, t: std.Target, libraries: []const *std.Build.Step.C
         bundle.addFileArg(keystore);
         if (std.mem.eql(u8, name, "network")) bundle.addArgs(&.{ "--permission", "android.permission.INTERNET" });
         bundle.addArgs(&.{ "--key-alias", "release", "--keystore-password", "env:" ++ password_variable });
-        bundle.setEnvironmentVariable(password_variable, password);
+        bundle.setEnvironmentVariable(password_variable, test_keystore_password);
         bundle.addArtifactArg(library);
         run.addFileArg(out.path(b, b.fmt("{s}.apk", .{name})));
         run.addArg(package);
     }
+    const pop = addPopBuild(b, o, package_copy, b.fmt("pop-apk-{t}", .{o.optimize}));
+    run.addFileArg(pop.bundle.path(b, "Pop.apk"));
+    run.addArg("com.dvoyni.cog.pop");
+    run.step.dependOn(&pop.build.step);
     run.has_side_effects = true;
     step.dependOn(&run.step);
+}
+
+/// The password of the keystore `makeTestKeystore` makes, and of its key.
+const test_keystore_password = "test-apk-release";
+
+/// A keystore with a release key named `release`, which the JDK's `keytool` makes in the build's cache, its password
+/// passed through the environment, to sign the APKs cog's checks bundle, so no key of the user's is touched.
+fn makeTestKeystore(b: *std.Build) std.Build.LazyPath {
+    const password_variable = "COG_TEST_APK_KEYSTORE_PASSWORD";
+    const keytool = b.addSystemCommand(&.{ jdkProgram(b, "keytool"), "-genkeypair", "-storetype", "PKCS12", "-storepass:env", password_variable, "-alias", "release", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10950", "-dname", "CN=cog test-apk,O=cog,C=US", "-keystore" });
+    keytool.setName("make the checked APKs' release key with keytool");
+    keytool.setEnvironmentVariable(password_variable, test_keystore_password);
+    return keytool.addOutputFileArg("release.p12");
 }
 
 /// The JDK's program named `name`: in `JAVA_HOME`'s `bin` where it names
@@ -2979,19 +3449,23 @@ fn addShipped(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, s
     } else |_| {}
     const data = b.fmt("{s}/data", .{path});
     if (b.root.access(io, data, .{})) {
-        const pack = b.addRunArtifact(packer);
-        pack.addArg("pack");
-        // A copy, whose path changes with what it holds: the folder's own, as
-        // an argument, would leave the pack as it was when a file changes.
-        pack.addDirectoryArg(b.addWriteFiles().addCopyDirectory(b.path(data), "", .{}));
-        _ = out.addCopyFile(pack.addOutputFileArg("data.pack"), b.pathJoin(&.{ subfolder, "data.pack" }));
+        _ = out.addCopyFile(packData(b, b.path(data), packer), b.pathJoin(&.{ subfolder, "data.pack" }));
     } else |_| {}
 }
 
-/// Runs an example's program from its folder, which every run repeats. Its
-/// saves go to a home of the build's own in its cache, `examples-home`, kept
-/// from run to run, never to the user's. The storefront example, which saves
-/// nothing, runs as a game under development does, in its source folder
+/// The folder `data` packed into a `data.pack` by `packer`, the host's cogtool.
+fn packData(b: *std.Build, data: std.Build.LazyPath, packer: *std.Build.Step.Compile) std.Build.LazyPath {
+    const pack = b.addRunArtifact(packer);
+    pack.addArg("pack");
+    // A copy, whose path changes with what it holds: the folder's own, as
+    // an argument, would leave the pack as it was when a file changes.
+    pack.addDirectoryArg(b.addWriteFiles().addCopyDirectory(data, "", .{}));
+    return pack.addOutputFileArg("data.pack");
+}
+
+/// Runs an example's program from its folder, which every run repeats, its
+/// saves in the build's cache (`useExamplesHome`). The storefront example,
+/// which saves nothing, runs as a game under development does, in its source folder
 /// `path`, where its `plugin-files/` and `steam_appid.txt` are, and with the
 /// user's home, in which Steam's library finds the running Steam.
 fn exampleRun(b: *std.Build, compile: *std.Build.Step.Compile, folder: std.Build.LazyPath, path: []const u8) *std.Build.Step.Run {
@@ -3001,13 +3475,20 @@ fn exampleRun(b: *std.Build, compile: *std.Build.Step.Compile, folder: std.Build
         run.setCwd(b.path(path));
         return run;
     }
+    useExamplesHome(run);
+    return run;
+}
+
+/// Gives an example's run a home of the build's own in its cache,
+/// `examples-home`, so that its saves are kept there from run to run, never in
+/// the user's.
+fn useExamplesHome(run: *std.Build.Step.Run) void {
     run.setCwd(.cache_root);
     run.setEnvironmentVariable("HOME", "examples-home");
     // Windows' user data folder.
     run.setEnvironmentVariable("LOCALAPPDATA", "examples-home");
     // Linux's user data folder, else under HOME.
     run.removeEnvironmentVariable("XDG_DATA_HOME");
-    return run;
 }
 
 /// The C files in `path`, by name, which configuring watches for new ones.

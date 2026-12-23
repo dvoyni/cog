@@ -227,7 +227,10 @@ char *make_temporary_path(const char *name) {
 
 void apple_sign(const char *path, const char *identity, bool hardened, const char *entitlements) {
     if (!identity) {
-        system_run((const char *const[]){"/usr/bin/codesign", "--force", "--sign", "-", path, nullptr});
+        const char *const argv[] = {"/usr/bin/codesign", "--force", "--sign", "-", path, nullptr};
+        // Quietly, since codesign reports each signature it replaces, and the linker signs every program; where it
+        // fails it runs again to say why.
+        if (!system_run_quietly(argv)) system_run(argv);
         return;
     }
     const char *argv[12] = {"/usr/bin/codesign", "--force", "--sign", identity};

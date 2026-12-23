@@ -298,7 +298,7 @@ As [Testing](architecture.md#testing) and api.md's [Tests](api.md#tests), decide
   - Windows are engine tests under CI's display servers.
   - gfx and scene are checked by probe pixels and the inspection hook.
   - audio is checked from the rendered mix, including the silent run on miniaudio's null backend.
-- **CI** runs the jobs in Testing's table on every push. A `v*` tag publishes the zips only once every job passes. Coverage comes from kcov on the Linux job and goes to Codecov.
+- **CI** runs the jobs in Testing's table on every push, but for macOS's, which run for a `v*` tag or by hand. A `v*` tag publishes the zips only once every job passes. Coverage comes from kcov on the Linux job and goes to Codecov.
 - **Before each release:**
   - the full suite runs natively on the owner's Mac, Windows box and Linux box, and on the Android phone through `adb shell`;
   - the iPhone runs a test app, once the owner tests on one, after v0.1.0, which is released without it;

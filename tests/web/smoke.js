@@ -12,8 +12,10 @@
 // `cogtool bundle web` made in bundle-<name> folders, of the minimal example and the window game, with cogtool's
 // fixture folder as their files, each served and run as a static host serves it. Then each example named after the
 // folder, in a folder of its own with the files it ships, runs 60 frames in the browser that has a device, logging no
-// error. A scenario that has not ended after scenarioTimeout seconds of real time fails, named with the last lines its
-// page wrote, and ends the run, as runner.js's test timeout does for a test.
+// error. Pop, the example in Zig, runs there too, in the folder cog.addGame makes, clicked and reloaded, and in the
+// bundle cog.addBundle makes, until its files are loaded. A scenario that has not ended after scenarioTimeout seconds of
+// real time fails, named with the last lines its page wrote, and ends the run, as runner.js's test timeout does for a
+// test.
 //
 //   node smoke.js <folder of the games' and programs' folders> <example>...
 //
@@ -68,6 +70,14 @@ const scenarioTimeout = 120;
 
 // What the page load last loaded wrote, for a scenario that hangs to be named with.
 let lastPageMessages = [];
+
+// Runs Pop's page, act before each frame's time, until Pop logs text or an error.
+async function runUntilPopLogs(page, messages, text, act = async () => {}) {
+  while (!texts(messages).includes(`INFO: ${text}`) && !getExampleErrors(messages).length) {
+    await act();
+    await page.clock.runFor(16);
+  }
+}
 
 // A page of game's, loaded with the clock paused and main run, and what it wrote to the console from the start:
 // each message's type and text, and every error the page itself threw. withoutWebGpu takes navigator.gpu away,
@@ -157,14 +167,11 @@ const setVisibility = (page, state) => page.evaluate((state) => {
 }, state);
 
 // An example, built as a game with the files it ships, run in the browser that has a device: 60 frames with no error
-// logged, and where it opens a window, 60 drawn once its device has come. The browser's own line for a 404, which it
-// writes to the console as an error, is the read-only disk's not found (architecture.md, Files), as when a read falls
-// through the mounts above it, so it is no error of the example's. An example in exampleEnds runs instead until the
-// line that ends its work, however many frames that takes, and logs the errors it means to and no other.
+// logged, and where it opens a window, 60 drawn once its device has come. An example in exampleEnds runs instead until
+// the line that ends its work, however many frames that takes, and logs the errors it means to and no other.
 async function runExample(browser, origin, failures, name) {
   const { context, page, messages } = await load(browser, origin, name, { watchDevices: true });
-  const notFound = "Failed to load resource: the server responded with a status of 404 (Not Found)";
-  const errors = () => messages.filter((m) => (m.type === "error" || m.type === "pageerror") && m.text !== notFound);
+  const errors = () => getExampleErrors(messages);
   const end = exampleEnds[name];
   if (end) {
     const ended = () => messages.some((m) => m.type === "pageerror" || end.last(m.text));
@@ -186,6 +193,12 @@ async function runExample(browser, origin, failures, name) {
   check(failures, errors().length === 0, `no errors, but: ${errors().map((m) => m.text).join(" | ")}`);
   await context.close();
 }
+
+// The browser's own line for a 404, which it writes to the console as an error, is the read-only disk's not found
+// (architecture.md, Files), as when a read falls through the mounts above it, so it is no error of an example's.
+const notFound = "Failed to load resource: the server responded with a status of 404 (Not Found)";
+const getExampleErrors = (messages) =>
+  messages.filter((m) => (m.type === "error" || m.type === "pageerror") && m.text !== notFound);
 
 // The examples whose work comes to an end of its own, waiting on fetches in real time rather than on frames, so that
 // 60 frames may end it or not: the line that ends it, and the errors it logs on purpose. files walks its file space,
@@ -559,6 +572,37 @@ const scenarios = {
     await page.clock.runFor(1000);
     check(failures, texts(messages).filter((t) => versionPattern.test(t)).length === 1, "the version logged once");
     checkNoErrors(failures, messages);
+    await context.close();
+  },
+
+  // Pop, the example in Zig, in cog.addGame's folder, whose page is cog's as a bundle's is. Clicks at one place in the
+  // window's middle pop the first disc that drifts under it. Each is one press, and none follows the one that popped,
+  // so one disc is popped, and the best score is 1.
+  async "Pop, in Zig, pops a disc clicked and reads its best score back after a reload"(_, origin, failures, _folder,
+    gpuBrowser) {
+    const { context, page, messages } = await load(gpuBrowser, origin, "pop", { bundled: true, watchDevices: true });
+    const isLogged = (text) => texts(messages).includes(`INFO: ${text}`);
+    const runUntilLogged = (text, act) => runUntilPopLogs(page, messages, text, act);
+    await runUntilLogged("hint.txt and pop.wav are loaded");
+    const { width, height } = page.viewportSize();
+    await runUntilLogged("a disc is popped: score 1", () => page.mouse.click(width / 2, height / 2));
+    await runUntilLogged("the best score is saved: 1");
+    check(failures, (await page.evaluate(() => framesDrawn)) > 0, "frames drawn");
+    check(failures, !isLogged("the best score is read back: 1"), "no best score before the reload");
+    await page.reload();
+    await runUntilLogged("the best score is read back: 1");
+    const errors = getExampleErrors(messages).map((m) => m.text);
+    check(failures, errors.length === 0, `no errors, but: ${errors.join(" | ")}`);
+    await context.close();
+  },
+
+  async "Pop's bundle, by cog.addBundle, starts with its files and its own icon"(_, origin, failures, folder, gpuBrowser) {
+    const { context, page, messages } = await load(gpuBrowser, origin, "bundle-pop", { bundled: true, watchDevices: true });
+    await runUntilPopLogs(page, messages, "hint.txt and pop.wav are loaded");
+    const errors = getExampleErrors(messages).map((m) => m.text);
+    check(failures, errors.length === 0, `no errors, but: ${errors.join(" | ")}`);
+    const favicon = (game) => fs.readFileSync(path.join(folder, game, "favicon.png"));
+    check(failures, !favicon("bundle-pop").equals(favicon("bundle-minimal")), "a favicon made from --icon, not cog's");
     await context.close();
   },
 
