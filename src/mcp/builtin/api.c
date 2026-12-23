@@ -32,7 +32,7 @@ static void run_frame(void *) {
 
 static void run_calls(void *, uint64_t updates) {
     cog_mcp_calls_run(updates);
-    cog_mcp_server_send_call_answers();
+    cog_mcp_server_end_calls();
 }
 
 // iOS takes a listening socket away from an app it suspends, so the next frame, once it is back, listens anew.

@@ -3,7 +3,10 @@
 
 #include "mcp/builtin/mcp.h"
 
+#include <stdio.h>
 #include <string.h>
+
+double cog_mcp_call_limit = 30;
 
 static cog_mcp_open_call *first_call; // in the order they came
 static uint32_t last_id;
@@ -19,18 +22,28 @@ cog_mcp_open_call *cog_mcp_call_open(const cog_mcp_tool_desc *tool, const cog_mc
         .request_id = memcpy(core_api->alloc(request_id.size), request_id.ptr, request_id.size),
         .request_id_size = request_id.size,
         .is_newer = is_newer,
+        .state = tool->state_size ? memset(core_api->alloc(tool->state_size), 0, tool->state_size) : nullptr,
+        .opened_at = core_api->get_time(),
     };
+    cog_mcp_json_begin_object(&call->answer, nullptr);
     while (*end) end = &(*end)->next;
     *end = call;
     return call;
 }
 
+static void cancel(cog_mcp_open_call *call) {
+    if (call->tool->cancel) call->tool->cancel(call->tool->payload, call->state);
+    call->has_ended = true;
+}
+
 void cog_mcp_call_close(cog_mcp_open_call *call) {
+    if (!call->has_ended) cancel(call);
     cog_mcp_open_call **link = &first_call;
     while (*link != call) link = &(*link)->next;
     *link = call->next;
     cog_mcp_arguments_free(&call->arguments);
     core_api->free(call->request_id);
+    core_api->free(call->state);
     core_api->free(call->failure);
     core_api->free(call->answer.ptr);
     core_api->free(call);
@@ -216,14 +229,24 @@ static uint64_t call_get_update(cog_mcp_call call) {
 
 // ---- running them
 
+// Ends a call open too long, whose agent is still there to read why.
+static void give_up(cog_mcp_open_call *open) {
+    char why[256];
+    snprintf(why, sizeof why, "%s was given up: it has not answered in %g seconds", open->tool->name,
+             cog_mcp_call_limit);
+    call_fail((cog_mcp_call){.id = open->id}, why);
+    cancel(open);
+}
+
 void cog_mcp_calls_run(uint64_t updates) {
     current_update = updates;
     for (cog_mcp_open_call *open = first_call; open; open = open->next) {
         if (open->has_ended) continue;
         cog_mcp_call call = {.id = open->id};
-        cog_mcp_json_begin_object(&open->answer, nullptr);
-        if (!open->tool->call(open->tool->payload, nullptr, call))
-            call_fail(call, "the tool has not answered, and a call that takes more than one frame is not kept yet");
+        if (!open->tool->call(open->tool->payload, open->state, call)) {
+            if (core_api->get_time() - open->opened_at >= cog_mcp_call_limit) give_up(open);
+            continue;
+        }
         while (open->depth) end_innermost(open);
         // Last, so that it counts should the tool have written one of its own.
         cog_mcp_json_write_integer(&open->answer, "update", (int64_t)updates);

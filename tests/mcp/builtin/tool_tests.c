@@ -1,6 +1,6 @@
 // Tools a game registers, called by the tests' own client: the schema an agent reads, arguments taken and refused,
-// answers written, and what a tool's author gets wrong (architecture.md, MCP: Offering a tool, When a tool runs, and
-// Testing).
+// answers written, a call that takes many frames or is given up, and what a tool's author gets wrong (architecture.md,
+// MCP: Offering a tool, When a tool runs, and Testing).
 
 #define _DEFAULT_SOURCE // the sockets', under -std=c23
 
@@ -47,8 +47,9 @@ static const cog_mcp_parameter echo_parameters[] = {
 
 static int echo_count;
 
-static bool echo(void *payload, void *, cog_mcp_call call) {
+static bool echo(void *payload, void *state, cog_mcp_call call) {
     ++*(int *)payload;
+    if (state) printf("a tool that keeps no state is given one\n");
     mcp_api->call_write_number(call, "id", mcp_api->call_get_number(call, "id", -1));
     if (mcp_api->call_has_argument(call, "text"))
         mcp_api->call_write_string(call, "text", mcp_api->call_get_string(call, "text", nullptr));
@@ -317,6 +318,194 @@ TEST_WITH_TOOLS(a_connection_that_waits_for_an_answer_keeps_its_place, register_
     for (size_t i = 0; i < count; i++) CHECK_EQ_INT(200, wait_for_answer(&agents[i]));
 }
 
+// ---- calls that take many frames, and calls given up
+
+static char history[256]; // each run of the tool below, by its call's number, and each cancel, by C
+static int last_answered; // it answers the calls numbered up to this one
+
+typedef struct wait_state {
+    int runs;
+    char *kept; // for the call's length, as a tool may keep a picture
+} wait_state;
+
+static void write_history(char event) {
+    size_t size = strlen(history);
+    if (size + 1 < sizeof history) history[size] = event;
+}
+
+static bool wait_for_number(void *payload, void *state, cog_mcp_call call) {
+    wait_state *wait = state;
+    int number = (int)mcp_api->call_get_number(call, "number", 0);
+    write_history((char)('0' + number));
+    if (!wait->runs++) {
+        if (wait->kept) printf("the state of call %d is not zeroed\n", number);
+        wait->kept = core_api->alloc(1);
+        mcp_api->call_begin_list(call, "runs"); // and goes on writing in the frames after
+    }
+    mcp_api->call_write_number(call, nullptr, wait->runs);
+    if (number > last_answered) return false;
+    if (payload != history) printf("the payload is another\n");
+    core_api->free(wait->kept);
+    return true;
+}
+
+static void cancel_wait(void *payload, void *state) {
+    if (payload != history) printf("the payload is another\n");
+    core_api->free(((wait_state *)state)->kept);
+    write_history('C');
+}
+
+static bool wait_forever(void *, void *, cog_mcp_call) {
+    return false;
+}
+
+static void register_wait(void) {
+    mcp_api->tool_register(&(cog_mcp_tool_desc){"idle", "", .call = wait_forever});
+    static const cog_mcp_parameter parameters[] = {{.name = "number", .type = COG_MCP_NUMBER, .is_required = true}};
+    mcp_api->tool_register(&(cog_mcp_tool_desc){.name = "wait",
+                                                .description = "Waits.",
+                                                .parameters = parameters,
+                                                .parameter_count = 1,
+                                                .call = wait_for_number,
+                                                .cancel = cancel_wait,
+                                                .payload = history,
+                                                .state_size = sizeof(wait_state)});
+    test_allocations_api.get_time = get_time_now; // which a call is given up by
+    cog_mcp_call_limit = 2;
+}
+
+static void send_wait(client *agent, int number) {
+    char body[128];
+    int size = snprintf(body, sizeof body, CALL("\"name\":\"wait\",\"arguments\":{\"number\":%d}"), number);
+    send_post(agent, HOST, body, (size_t)size);
+}
+
+// Steps the game until the history has the event.
+static void step_until(char event) {
+    while (!strchr(history, event) && platform_api->test_step()) {}
+}
+
+// The runs a call's answer lists, as the text of the list.
+static const char *read_runs(const client *agent) {
+    static char runs[256];
+    bool has_failed;
+    snprintf(runs, sizeof runs, "%s", read_result(agent, &has_failed));
+    char *end = strchr(runs, ']');
+    if (end) end[1] = 0;
+    return runs;
+}
+
+// Three calls at once, in another order than their connections': each frame runs each once, in the order they came,
+// and each is answered as its tool answers, whatever the others do.
+TEST_WITH_TOOLS(a_tool_that_waits_is_called_again_each_frame_until_it_answers, register_wait) {
+    static const int order[] = {2, 3, 1};
+    client agents[3];
+    for (int i = 0; i < 3; i++) CHECK(open_client(&agents[i], port));
+    for (int i = 0; i < 3; i++) {
+        send_wait(&agents[order[i] - 1], order[i]);
+        step_until((char)('0' + order[i]));
+    }
+    // One more on a connection whose call is open waits for that call's answer.
+    send_wait(&agents[0], 1);
+    memset(history, 0, sizeof history);
+    // An update longer than a frame, in whose frames no tool runs, and a suspend, which gives no call up. After it
+    // Windows may not give the port back while its connections are open, an error of no matter here.
+    core_api->set_log_level(COG_LOG_FATAL);
+    cog_mcp_server_run_frame();
+    cog_plugin_run_phase(COG_PLUGIN_SUSPEND, 0);
+    for (int step = 0; step < 2; step++) CHECK(platform_api->test_step());
+    CHECK_EQ_STR("231231", history);
+
+    last_answered = 1;
+    CHECK_EQ_INT(200, wait_for_answer(&agents[0]));
+    CHECK_EQ_STR("{\"runs\":[1,2,3,4]", read_runs(&agents[0]));
+    CHECK_EQ_INT(200, wait_for_answer(&agents[0]));
+    CHECK_EQ_STR("{\"runs\":[1]", read_runs(&agents[0]));
+    CHECK(!strchr(history, 'C'));
+    last_answered = 3;
+    CHECK_EQ_INT(200, wait_for_answer(&agents[1]));
+    CHECK_EQ_INT(200, wait_for_answer(&agents[2]));
+    CHECK(!strchr(history, 'C')); // an answered call is never cancelled
+}
+
+static void hang_up(client *agent) {
+    close_socket(agent->socket);
+}
+
+// An agent that sends no more counts as having hung up, though it might still read.
+static void end_sending(client *agent) {
+    shutdown(agent->socket, 1); // SHUT_WR, and Windows' SD_SEND
+}
+
+static void send_more_and_hang_up(client *agent) {
+    send_wait(agent, 2);
+    close_socket(agent->socket);
+}
+
+static void quit_game(client *) {
+    cog_plugin_run_phase(COG_PLUGIN_SHUTDOWN, 0);
+}
+
+TEST_WITH_TOOLS(a_call_given_up_is_cancelled_once_and_leaves_nothing_behind, register_wait) {
+    static const struct {
+        const char *what;
+        void (*give_up)(client *agent);
+    } ways[] = {{"hung up", hang_up},
+                {"sends no more", end_sending},
+                {"hung up after another request", send_more_and_hang_up},
+                {"the game quits", quit_game}}; // the last, since it stops listening
+    int64_t live = test_allocations.live;
+    client agent;
+    CHECK(open_client(&agent, port));
+
+    // By time: the agent reads why, and calls again on the same connection.
+    send_wait(&agent, 1);
+    step_until('1');
+    now += 1.5;
+    CHECK(platform_api->test_step());
+    CHECK(!strchr(history, 'C'));
+    now += 0.5;
+    CHECK_EQ_INT(200, wait_for_answer(&agent));
+    bool has_failed;
+    CHECK_EQ_STR("wait was given up: it has not answered in 2 seconds", read_result(&agent, &has_failed));
+    CHECK(has_failed);
+
+    // A tool with no cancel, and no time at all.
+    static const char idle[] = CALL("\"name\":\"idle\"");
+    cog_mcp_call_limit = 0;
+    CHECK_EQ_INT(200, post(&agent, HOST, idle, sizeof idle - 1));
+    CHECK_EQ_STR("idle was given up: it has not answered in 0 seconds", read_result(&agent, &has_failed));
+    cog_mcp_call_limit = 2;
+
+    // A script that sends no more still gets an answer that takes one frame.
+    last_answered = 1;
+    client script;
+    CHECK(open_client(&script, port));
+    send_wait(&script, 1);
+    end_sending(&script);
+    CHECK_EQ_INT(200, wait_for_answer(&script));
+    close_socket(script.socket);
+
+    for (size_t i = 0; i < sizeof ways / sizeof *ways; i++) {
+        last_answered = 1;
+        send_wait(&agent, 1);
+        CHECK_EQ_INT(200, wait_for_answer(&agent));
+        CHECK_EQ_STR("{\"runs\":[1]", read_runs(&agent));
+        last_answered = 0;
+        memset(history, 0, sizeof history);
+        client leaving;
+        CHECK(open_client(&leaving, port));
+        send_wait(&leaving, 1);
+        step_until('1');
+        ways[i].give_up(&leaving);
+        step_until('C');
+        size_t size = strlen(history);
+        if (strchr(history, 'C') != history + size - 1 || strchr(history, '2'))
+            printf("%s: %s\n", ways[i].what, history);
+    }
+    CHECK_EQ_INT(live, test_allocations.live); // the server has closed every connection
+}
+
 // ---- what a tool's author gets wrong
 
 #define CHECK_REFUSED(text, ...)                                                                                       \
@@ -374,10 +563,6 @@ static bool write_badly(void *, void *, cog_mcp_call call) {
     return true;
 }
 
-static bool wait_forever(void *, void *, cog_mcp_call) {
-    return false;
-}
-
 static void register_badly(void) {
     core_api->set_log_level(COG_LOG_FATAL); // the errors are checked as they are made
     static const cog_mcp_parameter unit = {
@@ -420,7 +605,6 @@ static void register_badly(void) {
     }
     CHECK_REFUSED("mcp_api->tool_register: desc is NULL", mcp_api->tool_register(nullptr));
     mcp_api->tool_register(&(cog_mcp_tool_desc){"bad", "", &unit, 1, write_badly});
-    mcp_api->tool_register(&(cog_mcp_tool_desc){"late", "", .call = wait_forever});
 }
 
 TEST_WITH_TOOLS(a_tool_that_is_wrong_is_refused_and_one_that_writes_wrongly_still_answers_in_json, register_badly) {
@@ -441,11 +625,6 @@ TEST_WITH_TOOLS(a_tool_that_is_wrong_is_refused_and_one_that_writes_wrongly_stil
     CHECK(cog_mcp_json_get_field(value, "update").ptr && !has_failed);
     CHECK_REFUSED("mcp_api->call_write_bool: the call has ended, or is none",
                   mcp_api->call_write_bool(kept_call, "a", true));
-
-    static const char late[] = CALL("\"name\":\"late\"");
-    CHECK_EQ_INT(200, post(&agent, HOST, late, sizeof late - 1));
-    CHECK_EQ_INT(0, strncmp("the tool has not answered", read_result(&agent, &has_failed), 25));
-    CHECK(has_failed);
 }
 
 #endif
