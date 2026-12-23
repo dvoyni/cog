@@ -919,7 +919,7 @@ What a test's body, which `cog_test_run` calls (see Tests, at the end), drives t
 
 ### What other plugins reach
 
-What cog's gfx, audio, scene, ui and core take of platform, public so that a game's plugin in their place takes the same (architecture.md, Plugins: No privileged reaches): the main thread's queue, which resource uploads and whatever else belongs on the main thread go through; the loop's time, less the time spent suspended, which scene's clocks advance by, and its frame count; the loop's clock, which ui's carets and double clicks read and a test's steps replace; the window's size as the system last reported it, which the surface follows; the size check the window's setters make; recording an event, delivered with the system's in order at the start of the next update, as gfx's device loss is; the system log's output, which core's default log output writes through where the system keeps a log of its own; the check that a call runs in a test's body, which audio's `test_render` makes; and whether that test asked for no sound card, which audio asks as its mix starts.
+What cog's gfx, audio, scene, ui and core take of platform, public so that a game's plugin in their place takes the same (architecture.md, Plugins: No privileged reaches): the main thread's queue, which resource uploads and whatever else belongs on the main thread go through; the loop's time, less the time spent suspended or paused, which scene's clocks advance by and ui's glides, carets and double clicks go by, and its frame count; the loop's clock, which goes on while the loop is paused and a test's steps replace; the window's size as the system last reported it, which the surface follows; the size check the window's setters make; recording an event, delivered with the system's in order at the start of the next update, as gfx's device loss is; the system log's output, which core's default log output writes through where the system keeps a log of its own; the check that a call runs in a test's body, which audio's `test_render` makes; and whether that test asked for no sound card, which audio asks as its mix starts.
 
 ```c
     // What other plugins reach of platform, as cog's gfx, audio, scene and ui do, so a plugin in their place does the
@@ -927,7 +927,9 @@ What cog's gfx, audio, scene, ui and core take of platform, public so that a gam
     // before it, with a copy of size bytes from data, aligned for any C type, which lives until fn returns. Work queued
     // before cog_run runs in its first frame, before the first update and render.
     COG_THREADSAFE void (*loop_queue)(void (*fn)(void *data), const void *data, size_t size);
-    double (*loop_time)(void);   // the main thread's or an update's: the loop's clock less the time spent suspended
+    // The main thread's or an update's: the loop's clock less the time spent suspended or paused, each update of a step
+    // moving it by its length.
+    double (*loop_time)(void);
     uint64_t (*loop_frames)(void);   // the main thread's: the frames, or cog_test_run's steps, begun so far
     COG_THREADSAFE double (*clock)(void);   // the loop's clock, in seconds: core_api->get_time, or the steps' time under cog_test_run
     cog_size (*window_reported_size)(void);   // the main thread's: the window's size as the system last reported it, not the snapshot's
@@ -956,6 +958,23 @@ The loop itself, appended at the struct's end in 1.1.0. `cog_run` and `cog_test_
     // platform's, and a plugin wrapping them sees each arrive. cog_run and cog_test_run call these; a game does not.
     void (*run)(void);
     int (*test_run)(const cog_test_desc *desc, cog_test_fn body, void *payload);
+```
+
+### The loop paused and stepped
+
+The loop's updates stopped, run a few at a time and let go on, by a game or by an agent, appended at the struct's end in 2.1.0. See Pausing and stepping, in Main loop in architecture.md. While paused, `platform_api->loop_time` stands still, and each update of a step moves it by exactly one update's length, 1 / the update rate, whatever the frame took; `platform_api->clock` and `core_api->get_time` go on, so a game that is to be paused moves by its updates or by `platform_api->loop_time`, and what it moves by the wall clock is not stopped. Input is kept for the next update that runs, so a key can pause the loop but can neither step nor resume it: a game does that from what still runs, as its render callback, a window event's callback, a plugin's `frame` or another thread. A pause asked while a step runs leaves the step to end. A suspend leaves the loop paused, and calls `platform_api->on_app_suspend` but no update callback.
+
+```c
+    // The loop paused: its updates stop, and nothing else does, so the window, drawing, loading and the plugins'
+    // lifetimes go on, and the window's and the app's events are still delivered. Asked while an update runs, it holds
+    // once that one ends. Each pause and each resume logs a line; one of a loop paused already, or running, does nothing.
+    COG_THREADSAFE void (*loop_pause)(void);
+    // Pauses a loop that runs, then has updates run, one a frame drawn, added to those left of a step before, the loop
+    // paused still after them; with no update callback there is none to run, so it is over at once.
+    COG_THREADSAFE void (*loop_step)(uint32_t updates);
+    COG_THREADSAFE void (*loop_resume)(void);   // drops what is left of a step; no update is owed for the time paused
+    COG_THREADSAFE bool (*is_loop_paused)(void);   // true while a step runs too
+    COG_THREADSAFE uint32_t (*loop_get_steps_left)(void);   // the updates of a step not yet begun; 0 once the last has
 } cog_platform_api;
 ```
 
@@ -965,7 +984,7 @@ Its name, version and getter, `cog_run`, and its plugins' register functions, ea
 
 ```c
 #define COG_PLATFORM_API         "cog.platform"
-#define COG_PLATFORM_API_VERSION COG_VERSION_NUM(2, 0, 0)
+#define COG_PLATFORM_API_VERSION COG_VERSION_NUM(2, 1, 0)
 
 const cog_platform_api *cog_platform_api_get(void);   // the registered platform at this header's version, or NULL
 
@@ -2725,7 +2744,7 @@ typedef struct cog_scene_api {
     // before its world. Once its world is gone, every call on it but scene_api->destroy does nothing and logs.
     cog_scene (*create)(cog_world world);
     void (*destroy)(cog_scene scene);   // leaves its world's entities
-    // The frame's CPU work: advances the clock by the real time since the previous update, or since the scene was made
+    // The frame's CPU work: advances the clock by the loop's time since the previous update, or since the scene was made
     // for its first, times the time scale, moves sound emitters and the listener, and derives what drawing reads; a
     // structural point of the world, through scene's own buffer, but never drains the game's queue. The frame's first draw
     // does the GPU work, drawing what the last update left.

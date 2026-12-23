@@ -300,7 +300,9 @@ typedef struct cog_platform_api {
     // before it, with a copy of size bytes from data, aligned for any C type, which lives until fn returns. Work queued
     // before cog_run runs in its first frame, before the first update and render.
     COG_THREADSAFE void (*loop_queue)(void (*fn)(void *data), const void *data, size_t size);
-    double (*loop_time)(void);   // the main thread's or an update's: the loop's clock less the time spent suspended
+    // The main thread's or an update's: the loop's clock less the time spent suspended or paused, each update of a step
+    // moving it by its length.
+    double (*loop_time)(void);
     uint64_t (*loop_frames)(void);   // the main thread's: the frames, or cog_test_run's steps, begun so far
     COG_THREADSAFE double (*clock)(void);   // the loop's clock, in seconds: core_api->get_time, or the steps' time under cog_test_run
     cog_size (*window_reported_size)(void);   // the main thread's: the window's size as the system last reported it, not the snapshot's
@@ -323,10 +325,21 @@ typedef struct cog_platform_api {
     // platform's, and a plugin wrapping them sees each arrive. cog_run and cog_test_run call these; a game does not.
     void (*run)(void);
     int (*test_run)(const cog_test_desc *desc, cog_test_fn body, void *payload);
+
+    // The loop paused: its updates stop, and nothing else does, so the window, drawing, loading and the plugins'
+    // lifetimes go on, and the window's and the app's events are still delivered. Asked while an update runs, it holds
+    // once that one ends. Each pause and each resume logs a line; one of a loop paused already, or running, does nothing.
+    COG_THREADSAFE void (*loop_pause)(void);
+    // Pauses a loop that runs, then has updates run, one a frame drawn, added to those left of a step before, the loop
+    // paused still after them; with no update callback there is none to run, so it is over at once.
+    COG_THREADSAFE void (*loop_step)(uint32_t updates);
+    COG_THREADSAFE void (*loop_resume)(void);   // drops what is left of a step; no update is owed for the time paused
+    COG_THREADSAFE bool (*is_loop_paused)(void);   // true while a step runs too
+    COG_THREADSAFE uint32_t (*loop_get_steps_left)(void);   // the updates of a step not yet begun; 0 once the last has
 } cog_platform_api;
 
 #define COG_PLATFORM_API         "cog.platform"
-#define COG_PLATFORM_API_VERSION COG_VERSION_NUM(2, 0, 0)
+#define COG_PLATFORM_API_VERSION COG_VERSION_NUM(2, 1, 0)
 
 static inline const cog_platform_api *cog_platform_api_get(void);   // the registered platform at this header's version, or NULL
 

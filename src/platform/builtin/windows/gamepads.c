@@ -118,7 +118,7 @@ typedef struct xinput_pad {
     cog_xinput_gamepad state;    // as read last
     cog_xinput_gamepad recorded; // as handed to its slot last
     bool rumbling;               // its motors set to more than 0, until rumble_ends
-    double rumble_ends;          // by platform_loop_time
+    double rumble_ends;          // by platform_clock
 } xinput_pad;
 
 static struct {
@@ -258,7 +258,7 @@ static void rumble(void *device, float low, float high, float seconds) {
     xinput_pad *pad = device;
     if (seconds <= 0) low = high = 0;
     set_motors(pad, (uint16_t)(low * 65535), (uint16_t)(high * 65535));
-    pad->rumble_ends = platform_loop_time() + seconds;
+    pad->rumble_ends = platform_clock() + seconds;
 }
 
 // Frees the pad's slot, if it has one, its motors stopped; the pad is gone.
@@ -296,7 +296,7 @@ void cog_windows_read_gamepads(void) {
     }
     cog_windows_dinput_connect_left_out();
     check_families();
-    double now = platform_loop_time();
+    double now = platform_clock();
     for (uint32_t index = 0; index < XUSER_MAX_COUNT; index++) {
         xinput_pad *pad = &gamepads.pads[index];
         if (pad->rumbling && now >= pad->rumble_ends) set_motors(pad, 0, 0);

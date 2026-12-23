@@ -314,7 +314,7 @@ typedef struct cog_scene_api {
     // before its world. Once its world is gone, every call on it but scene_api->destroy does nothing and logs.
     cog_scene (*create)(cog_world world);
     void (*destroy)(cog_scene scene);   // leaves its world's entities
-    // The frame's CPU work: advances the clock by the real time since the previous update, or since the scene was made
+    // The frame's CPU work: advances the clock by the loop's time since the previous update, or since the scene was made
     // for its first, times the time scale, moves sound emitters and the listener, and derives what drawing reads; a
     // structural point of the world, through scene's own buffer, but never drains the game's queue. The frame's first draw
     // does the GPU work, drawing what the last update left.

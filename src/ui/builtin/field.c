@@ -746,7 +746,7 @@ void ui_field_begin(ui_object *u) {
     const ui_focus_state *f = &u->focus;
     if (e->entity.index && !cog_entity_equal(f->told, f->entity) && !cog_entity_equal(f->entity, e->entity))
         stop(u, false);
-    double now = platform_api->clock();
+    double now = platform_api->loop_time();
     const cog_ui_selection *selection =
         e->entity.index && !e->dirty ? ecs_api->entity_read(u->world, e->entity, selection_component) : nullptr;
     if (selection && memcmp(selection, &e->selection, sizeof *selection)) {
@@ -1281,7 +1281,7 @@ void ui_start_editing(cog_ui id, cog_entity entity) {
     const cog_ui_selection *selection = ecs_api->entity_read(u->world, entity, selection_component);
     cog_ui_selection kept =
         selection ? *selection : caret_at((uint32_t)strlen(string_of(text_of(u, u->items[item].entity))));
-    start(u, item, kept, platform_api->clock());
+    start(u, item, kept, platform_api->loop_time());
 }
 
 void ui_stop_editing(cog_ui id) {

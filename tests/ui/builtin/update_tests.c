@@ -111,13 +111,13 @@ static void check_position(cog_vec3 local, cog_vec2 in_world, cog_entity entity)
 
 // ---- ui reaching platform through the registry
 
-// Each update reading the clock, for its fields' carets, through the counting platform.
+// Each update reading the loop's time, for its fields' carets, through the counting platform.
 static void updating_through_a_counting_platform(void) {
     cog_entity camera = make_ui(0);
     element(camera, (cog_ui_element){.width = 200, .height = 100});
-    int64_t read = TEST_PLATFORM_CALLS(clock);
+    int64_t read = TEST_PLATFORM_CALLS(loop_time);
     CHECK(platform_api->test_step());
-    CHECK(TEST_PLATFORM_CALLS(clock) > read);
+    CHECK(TEST_PLATFORM_CALLS(loop_time) > read);
 }
 
 BODY(updating_through_a_counting_platform)
@@ -129,7 +129,7 @@ TEST_CHILD(ui_updates_through_a_counting_platform) {
     run_offscreen(body_updating_through_a_counting_platform);
 }
 
-TEST(a_platform_wrapped_after_the_builtins_sees_uis_clock_reads_reach_it) {
+TEST(a_platform_wrapped_after_the_builtins_sees_uis_reads_of_the_loops_time_reach_it) {
     struct test_child child;
     SPAWN(ui_updates_through_a_counting_platform, &child);
     check_child(&child);

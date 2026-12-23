@@ -1,12 +1,13 @@
 // The main loop's frame, shared by every system: its four steps, updates at a fixed rate in a job, caught up to a lag
-// limit, render between them, the main thread's work queue, and the plugins' lifetimes (api.md, Main loop;
-// architecture.md, Main loop and Threading; base.h).
+// limit, render between them, the pause and its steps, the main thread's work queue, and the plugins' lifetimes
+// (api.md, Main loop and The loop paused and stepped; architecture.md, Main loop and Threading; base.h).
 //
-// The callbacks and the rate are set from any thread under one lock; the rest belongs to the main thread, except the
-// updating flag, which the update job clears as it ends. Update k falls due at origin + k / rate, so the updates due
-// at a frame are the slots passed since the last counted, however late the frame or long the previous update. Changing
-// the rate moves the origin to the next slot under the old rate and counts again from there, and resuming moves it on
-// by the time suspended.
+// The callbacks, the rate, the pause and the loop's time are any thread's, under one lock; the rest belongs to the main
+// thread, except the updating flag, which the update job clears as it ends. Update k falls due at origin + k / rate, so
+// the updates due at a frame are the slots passed since the last counted, however late the frame or long the previous
+// update. Changing the rate moves the origin to the next slot under the old rate and counts again from there, and
+// resuming from a suspend moves it on by the time suspended. While paused, slots pass with no update run, each a time
+// to deliver events at, a step takes one update a frame whatever the slots, and a resume drops the slots before it.
 
 #include "core/builtin/core.h"
 #include "platform/builtin/base/base.h"
@@ -94,12 +95,19 @@ void cog_loop_open_offscreen(cog_size (*pixels)(void)) {
 }
 
 static struct {
-    cog_mutex lock; // guards the callbacks and the rate set
+    cog_mutex lock; // guards what is here down to lifecycle
     cog_update_fn update;
     void *update_payload;
     cog_render_fn render;
     void *render_payload;
     double rate, max_lag; // as set: 0 for the default
+    bool paused;
+    uint32_t steps_left;  // the updates of a step still to run: 0 unless paused, with an update callback
+    double resumed_at;    // by cog_hooks.clock: updates due before it are owed no more
+    double held_time;     // the loop's time while it stands still, paused or suspended
+    double skipped;       // how far the loop's time is behind cog_hooks.clock while it moves
+    // The main thread's to change, which reads it without the lock.
+    enum lifecycle { awake, suspend_asked, suspended } lifecycle;
     // Atomics.
     bool quit;
     bool updating; // the update job runs
@@ -108,10 +116,8 @@ static struct {
     double rate_used;
     uint64_t counted; // slots run or dropped since origin
     uint32_t due;     // the updates the running job runs
-    enum { awake, suspend_asked, suspended } lifecycle;
-    double suspended_at;  // by cog_hooks.clock, while suspended
-    double suspended_for; // the time spent suspended before
-    uint64_t frames;      // frames and steps begun
+    double suspended_at; // by cog_hooks.clock, while suspended
+    uint64_t frames;     // frames and steps begun
 } loop;
 
 // One queued piece of work, its data's copy after it, aligned.
@@ -163,6 +169,7 @@ void platform_on_update(cog_update_fn fn, void *payload) {
     core_api->mutex_lock(&loop.lock);
     loop.update = fn;
     loop.update_payload = payload;
+    if (!fn) loop.steps_left = 0;
     core_api->mutex_unlock(&loop.lock);
 }
 
@@ -217,17 +224,31 @@ static void apply_queue(void) {
     queue.spare_capacity = capacity;
 }
 
+// Takes the job's update number index, from 0, if it still runs, with the callback set now: with none set, none does,
+// and while paused only a job's first, as one update of a step, which moves the loop's time by its length.
+static bool take_update(uint32_t index, cog_update_fn *fn, void **payload) {
+    core_api->mutex_lock(&loop.lock);
+    *fn = loop.update;
+    *payload = loop.update_payload;
+    bool runs = *fn && (!loop.paused || (index == 0 && loop.steps_left));
+    if (runs && loop.paused) {
+        loop.steps_left--;
+        loop.held_time += 1 / loop.rate_used;
+    }
+    core_api->mutex_unlock(&loop.lock);
+    return runs;
+}
+
 // Delivers the events taken, then runs the updates due, each reading the callback anew, so one set meanwhile is the
 // one called, and taking the input snapshot and clearing the debug shapes as it starts; each is followed by the
-// high-priority items it left where there are no workers. As a job's item, or inline.
+// high-priority items it left where there are no workers. A pause meanwhile leaves out those after it. As a job's item,
+// or inline.
 static bool run_updates(void *, uint32_t) {
     cog_events_deliver();
     for (uint32_t i = 0; i < loop.due && !quitting(); i++) {
-        core_api->mutex_lock(&loop.lock);
-        cog_update_fn fn = loop.update;
-        void *payload = loop.update_payload;
-        core_api->mutex_unlock(&loop.lock);
-        if (!fn) break;
+        cog_update_fn fn;
+        void *payload;
+        if (!take_update(i, &fn, &payload)) break;
         cog_input_snapshot();
         const cog_scene_api *scene = loop_scene_get();
         if (scene) scene->debug_update(1 / loop.rate_used);
@@ -254,8 +275,15 @@ double cog_loop_max_lag_get(void) {
     return max_lag;
 }
 
-// How many updates are due at now, counting them as run, with those beyond max_lag's worth dropped. With before, only
-// the slots before now are due, not one falling at it: a test's step runs those of the frame time it advances over.
+// The slots since origin that time has reached, or, with before, those before it.
+static double count_slots(double time, bool before) {
+    double slots = (time - loop.origin) * loop.rate_used;
+    return before ? ceil(slots - slot_tolerance) : floor(slots + slot_tolerance) + 1;
+}
+
+// How many updates are due at now, counting them as run, with those before a resume and those beyond max_lag's worth
+// dropped. With before, only the slots before now are due, not one falling at it: a test's step runs those of the frame
+// time it advances over.
 static uint32_t count_due(double now, bool before) {
     double rate, max_lag;
     get_rate(&rate, &max_lag);
@@ -264,8 +292,11 @@ static uint32_t count_due(double now, bool before) {
         loop.counted = 0;
         loop.rate_used = rate;
     }
-    double slots = (now - loop.origin) * rate;
-    double passed = before ? ceil(slots - slot_tolerance) : floor(slots + slot_tolerance) + 1;
+    core_api->mutex_lock(&loop.lock);
+    double dropped = count_slots(loop.resumed_at, true);
+    core_api->mutex_unlock(&loop.lock);
+    if (dropped > (double)loop.counted) loop.counted = (uint64_t)dropped;
+    double passed = count_slots(now, before);
     uint64_t owed = passed > (double)loop.counted ? (uint64_t)passed - loop.counted : 0;
     uint64_t most = (uint64_t)fmin(UINT32_MAX, fmax(1, floor(max_lag * rate + slot_tolerance)));
     if (owed > most) {
@@ -274,13 +305,6 @@ static uint32_t count_due(double now, bool before) {
     }
     loop.counted += owed;
     return (uint32_t)owed;
-}
-
-static bool has_update(void) {
-    core_api->mutex_lock(&loop.lock);
-    bool has = loop.update;
-    core_api->mutex_unlock(&loop.lock);
-    return has;
 }
 
 // Starts a job running loop.due updates, on a worker, or inline where there is none, with the snapshot and the events
@@ -297,11 +321,16 @@ static void start_job(void) {
     core_api->job_release(core_api->job_run(run_updates, nullptr, 1, COG_JOB_HIGH));
 }
 
-// Step 4: starts the updates due. Without a callback, slots pass with nothing run, but a job still starts to deliver
-// the events recorded.
+// Step 4: starts the updates due, or, paused, one of a step's. Without a callback, and paused with no step, slots pass
+// with nothing run, but a job still starts to deliver the events recorded.
 static void start_updates(bool before) {
-    loop.due = count_due(cog_hooks.clock(), before);
-    if (loop.due && (has_update() || cog_events_recorded())) start_job();
+    // Read before the slots are counted, so that a resume meanwhile leaves none of them owed.
+    core_api->mutex_lock(&loop.lock);
+    bool has_update = loop.update, paused = loop.paused, stepping = loop.steps_left;
+    core_api->mutex_unlock(&loop.lock);
+    uint32_t slots = count_due(cog_hooks.clock(), before);
+    loop.due = paused ? stepping : slots;
+    if ((loop.due && has_update) || (slots && cog_events_recorded())) start_job();
 }
 
 void cog_loop_wait_for_update(void) {
@@ -322,6 +351,10 @@ void cog_loop_start(void) {
     get_rate(&rate, &max_lag);
     loop.origin = cog_hooks.clock();
     loop.rate_used = rate;
+    // A resume before the start may have been by another clock.
+    core_api->mutex_lock(&loop.lock);
+    loop.resumed_at = loop.origin;
+    core_api->mutex_unlock(&loop.lock);
     cog_plugin_run_phase(COG_PLUGIN_INIT);
 }
 
@@ -333,32 +366,97 @@ void cog_loop_stop(void) {
     cog_test_end();
 }
 
+// The loop's time where cog_hooks.clock reads now, under the lock.
+static double get_loop_time(double now) {
+    return loop.paused || loop.lifecycle == suspended ? loop.held_time : now - loop.skipped;
+}
+
+double platform_loop_time(void) {
+    core_api->mutex_lock(&loop.lock);
+    double time = get_loop_time(cog_hooks.clock());
+    core_api->mutex_unlock(&loop.lock);
+    return time;
+}
+
+// Changes whether the loop is paused and where the app's lifecycle is, the loop's time going on from where it is:
+// standing still where either holds it, else moving with the clock. Under the lock.
+static void change_state(bool paused, enum lifecycle lifecycle) {
+    double now = cog_hooks.clock();
+    loop.held_time = get_loop_time(now);
+    loop.skipped = now - loop.held_time;
+    loop.paused = paused;
+    loop.lifecycle = lifecycle;
+}
+
+static void change_lifecycle(enum lifecycle lifecycle) {
+    core_api->mutex_lock(&loop.lock);
+    change_state(loop.paused, lifecycle);
+    core_api->mutex_unlock(&loop.lock);
+}
+
+void platform_loop_pause(void) {
+    platform_loop_step(0);
+}
+
+void platform_loop_step(uint32_t updates) {
+    core_api->mutex_lock(&loop.lock);
+    bool pauses = !loop.paused;
+    if (pauses) change_state(true, loop.lifecycle);
+    uint32_t room = UINT32_MAX - loop.steps_left;
+    if (loop.update) loop.steps_left += updates < room ? updates : room;
+    core_api->mutex_unlock(&loop.lock);
+    if (pauses) core_api->log(COG_LOG_INFO, "the loop is paused");
+}
+
+void platform_loop_resume(void) {
+    core_api->mutex_lock(&loop.lock);
+    bool resumes = loop.paused;
+    if (resumes) {
+        change_state(false, loop.lifecycle);
+        loop.steps_left = 0;
+        loop.resumed_at = cog_hooks.clock();
+    }
+    core_api->mutex_unlock(&loop.lock);
+    if (resumes) core_api->log(COG_LOG_INFO, "the loop is resumed");
+}
+
+bool platform_is_loop_paused(void) {
+    core_api->mutex_lock(&loop.lock);
+    bool paused = loop.paused;
+    core_api->mutex_unlock(&loop.lock);
+    return paused;
+}
+
+uint32_t platform_loop_get_steps_left(void) {
+    core_api->mutex_lock(&loop.lock);
+    uint32_t left = loop.steps_left;
+    core_api->mutex_unlock(&loop.lock);
+    return left;
+}
+
 void cog_loop_suspend(void) {
-    // Atomic, as an update reads it through platform_loop_time.
-    if (loop.lifecycle == awake) __atomic_store_n(&loop.lifecycle, suspend_asked, __ATOMIC_RELAXED);
+    if (loop.lifecycle == awake) change_lifecycle(suspend_asked);
 }
 
 // The frame's step 4 when a suspend was asked: the last update, the slots due counted as run, and the writes it left,
-// waited for.
+// waited for. Paused, no update runs, the events alone delivered.
 static void suspend(bool before) {
     cog_loop_wait_for_update();
     cog_event_record((cog_event){COG_EVENT_SUSPEND});
     count_due(cog_hooks.clock(), before);
-    loop.due = 1;
+    loop.due = platform_is_loop_paused() ? 0 : 1;
     start_job();
     cog_loop_wait_for_update();
     cog_file_wait_for_writes();
-    loop.lifecycle = suspended;
+    change_lifecycle(suspended);
     loop.suspended_at = cog_hooks.clock();
     cog_plugin_run_phase(COG_PLUGIN_SUSPEND);
 }
 
 void cog_loop_resume(void) {
     if (loop.lifecycle != suspended) return;
-    double away = cog_hooks.clock() - loop.suspended_at;
-    loop.origin += away;
-    loop.suspended_for += away;
-    loop.lifecycle = awake;
+    loop.origin += cog_hooks.clock() - loop.suspended_at;
+    change_lifecycle(awake);
     cog_plugin_run_phase(COG_PLUGIN_RESUME);
     cog_event_record_first((cog_event){COG_EVENT_RESUME});
 }
@@ -374,12 +472,6 @@ void cog_loop_low_memory(void) {
 
 double platform_clock(void) {
     return cog_hooks.clock();
-}
-
-double platform_loop_time(void) {
-    // An update runs only while awake or asked to suspend, so it reads suspended_for while nothing writes it.
-    if (__atomic_load_n(&loop.lifecycle, __ATOMIC_RELAXED) == suspended) return loop.suspended_at - loop.suspended_for;
-    return cog_hooks.clock() - loop.suspended_for;
 }
 
 // The render callback where the game sets none: scene's default render, or nothing without scene.

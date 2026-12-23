@@ -109,6 +109,11 @@ static const cog_platform_api api = {
     .is_test_without_audio = platform_is_test_without_audio,
     .run = cog_platform_headless_run,
     .test_run = cog_platform_headless_test_run,
+    .loop_pause = platform_loop_pause,
+    .loop_step = platform_loop_step,
+    .loop_resume = platform_loop_resume,
+    .is_loop_paused = platform_is_loop_paused,
+    .loop_get_steps_left = platform_loop_get_steps_left,
 };
 
 static const cog_browser_api browser_api = {

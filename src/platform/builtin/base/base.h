@@ -32,7 +32,8 @@
 // 4. Unless an update is running: the updates due by cog_hooks.clock, in one job on a worker, or inline where there
 //    are no workers, the events recorded before it delivered at its start, each update given the input snapshot, the
 //    debug shapes' clear and the resource progress event first and followed by the high-priority items it left. With
-//    no update callback, a job runs only to deliver events.
+//    no update callback, a job runs only to deliver events. While paused, one update of a step's, if any is left, and
+//    else, at the updates' rate, a job only to deliver events.
 //
 // A frame asked to suspend runs the last update in place of steps 3 and 4, and from then on frames run neither until
 // the resume, nor the plugins' frame (see cog_loop_suspend).
@@ -128,10 +129,11 @@ void cog_loop_stop(void);
 // The app's lifecycle (architecture.md, Window events and lifecycle), as each system reports it.
 //
 // cog_loop_suspend, the main thread's, asks the next frame or step to suspend, unless suspended or asked already. That
-// frame waits for a running update, then runs one last update in place of those due, the events recorded delivered at
-// its start with suspend last, waits for it and for the writes in flight, as cog_file_wait_for_writes does, and runs
-// the plugins' suspend. From then on frames run no update and no render, and the events recorded wait for the resume. A
-// system whose app stops once its callback returns runs that frame from the callback.
+// frame waits for a running update, then runs one last update in place of those due, or none while paused, the events
+// recorded delivered at its start with suspend last, waits for it and for the writes in flight, as
+// cog_file_wait_for_writes does, and runs the plugins' suspend. From then on frames run no update and no render, and
+// the events recorded wait for the resume. A system whose app stops once its callback returns runs that frame from the
+// callback.
 void cog_loop_suspend(void);
 
 // The main thread's: once suspended, runs the plugins' resume, records resume ahead of the events waiting, and counts
@@ -142,12 +144,20 @@ void cog_loop_resume(void);
 // From any thread, as the system warns that memory is low: the next frame records the low-memory event, as queued work.
 void cog_loop_low_memory(void);
 
-// The main thread's, or an update's: cog_hooks.clock's time less the time spent suspended, which the scene clocks
-// advance by from update to update.
+// The main thread's, or an update's: cog_hooks.clock's time less the time spent suspended or paused, each update of a
+// step moving it by its length. The scene clocks advance by it from update to update, and ui goes by it.
 double platform_loop_time(void);
 
 // The main thread's: the frames and steps begun so far, each counted as it begins.
 uint64_t platform_loop_frames(void);
+
+// The loop paused, stepped and resumed, from any thread (architecture.md, Main loop, Pausing and stepping). It is the
+// updates' pause alone, which a suspend neither makes nor ends.
+void platform_loop_pause(void);
+void platform_loop_step(uint32_t updates);
+void platform_loop_resume(void);
+bool platform_is_loop_paused(void);
+uint32_t platform_loop_get_steps_left(void);
 
 // ---- The machine's info (architecture.md, Platform info and device): base/info.c's, over each system's info file
 

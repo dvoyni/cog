@@ -228,7 +228,7 @@ typedef struct ui_sight {
 
 // A press ui holds on a target: the target and its item in the last layout, a hint that may be stale, how the pointer
 // reaches its root, through the camera it was pressed through, as last found, the button, where in window pixels and
-// when by the steps' or real clock it was pressed, how many clicks, each soon after the one before, its click makes,
+// when by the loop's time it was pressed, how many clicks, each soon after the one before, its click makes,
 // whether the pointer has been past the drag threshold, and whether it was told to be a long press. Whether its target
 // was COG_UI_DRAGGABLE as it was pressed, whether its drag has started, and where in window pixels the pointer was as
 // its drag was last told of, or as it was pressed. Whether it moves a scrollbar's thumb, a left press on a part, with
@@ -277,7 +277,7 @@ typedef struct ui_marked {
 
 // A gamepad's hold of an action, its buttons or its stick held: whether it is held, whether it acts, which a hold made
 // while nothing had focus, or held as focus went, never does until it is held anew, and when it acts again, by the
-// steps' or real clock.
+// loop's time.
 typedef struct ui_action_hold {
     bool held, live;
     double due;
@@ -491,7 +491,7 @@ typedef struct ui_object {
     // The cursor: whether ui shows a shape of its own, the shape it set, and the game's, which it gives back.
     bool showing_cursor;
     cog_cursor shown_cursor, game_cursor;
-    double time; // the clock at the last ui_api->input, which glides step from
+    double time; // the loop's time at the last ui_api->input, which glides step from
     bool timed;  // whether there was one
     ui_glide *glides; // at most one an area along an axis
     uint32_t glide_count, glide_capacity;
@@ -688,8 +688,8 @@ void ui_place_root(ui_object *u, uint32_t root);
 // Marks each item of the subtree at start, cut, out of sight where it is wholly clipped away with all inside it.
 void ui_find_out_of_sight(ui_object *u, uint32_t start);
 
-// Scroll areas (scroll.c). Steps the glides to now, the clock of this ui_api->input, those the player set off on an area
-// the last layout has disabled stopping, and those of an area gone or whose position the game wrote ending.
+// Scroll areas (scroll.c). Steps the glides to now, the loop's time at this ui_api->input, those the player set off on
+// an area the last layout has disabled stopping, and those of an area gone or whose position the game wrote ending.
 void ui_step_glides(ui_object *u, double now);
 
 // Has a turn of the wheel scroll what it was turned over, as the last layout left it.
