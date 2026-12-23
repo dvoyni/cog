@@ -1591,7 +1591,12 @@ Each module's are registered by a function of its own, `cog_platform_mcp_registe
 | `ui_elements` | The ui's elements an agent could name or click |
 | `audio_voices` | What plays, and what ended lately |
 
-**Time.** A step answers once its last update has run and been drawn, with that update's number, so a picture taken next shows it. At 60 updates a second about 1800 fit in a call's 30 seconds.
+**Time.** Each of the three answers `is_paused`, which is true after a pause and after a step.
+
+- **A step answers once its last update has run and been drawn,** with that update's number, so a picture taken next shows it. That is the first `between_updates` after it, in the frame that draws it. At 60 updates a second about 1800 fit in a call's 30 seconds.
+- **Two agents may step at once:** the second's updates come after what is left of the first's, as `platform_api->loop_step` adds them, and each call answers after its own last.
+- **A step given up runs no further:** what is left of it is dropped, the loop still paused, and another agent's step runs its own updates to their end. A pause takes nothing off a step under way.
+- **A resume ends every step,** whoever asks for it, and each answers that the loop is not paused. In a game with no update callback a step is over at once, and so answers at once.
 
 **Input.**
 

@@ -117,6 +117,11 @@ COG_API COG_THREADSAFE void cog_plugin_register_loader(const char *pattern, bool
 // builtins it wants one by one.
 COG_API void cog_plugin_register_builtins(void);
 
+// Registers the tools for an agent of each of cog's modules the game registered, each as its cog_<module>_mcp_register
+// does, leaving out those of a module it did not. Called before cog_run, after the composition and
+// cog_mcp_builtin_register, without which the first tool ends the process with a fatal log.
+COG_API void cog_plugin_register_builtin_mcp_tools(void);
+
 #ifdef __cplusplus
 }
 #endif

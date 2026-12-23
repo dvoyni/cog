@@ -19,15 +19,15 @@ comptime {
 /// an `OsDir` compiles only for that OS or group; any other, for every target.
 const sources = [_]Sources{
     // The registry, outside every implementation.
-    .{ .dir = "core", .files = &.{ "builtins.c", "plugin.c" } },
+    .{ .dir = "core", .files = &.{ "builtin_mcp_tools.c", "builtins.c", "plugin.c" } },
     .{ .dir = "core/builtin", .files = &.{ "api.c", "arena.c", "data.c", "error.c", "handle.c", "job.c", "log.c", "memory.c", "random.c", "resource.c", "sync.c" } },
     .{ .dir = "core/builtin/posix", .files = &.{ "folder.c", "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/builtin/apple", .files = &.{"wait.c"} },
     .{ .dir = "core/builtin/windows", .files = &.{ "folder.c", "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/builtin/android", .files = &.{"java.c"} },
     .{ .dir = "core/builtin/web", .files = &.{ "folder.c", "time.c", "wait.c" } },
-    // cog_run and cog_test_run, outside every implementation.
-    .{ .dir = "platform", .files = &.{"run.c"} },
+    // cog_run and cog_test_run, and the tools for an agent, outside every implementation.
+    .{ .dir = "platform", .files = &.{ "mcp.c", "run.c" } },
     .{ .dir = "platform/builtin", .files = &.{ "api.c", "device.c", "gamepad_family.c" } },
     // What reaches no device, for another implementation too: the loop with the tests' steps, the events, the input, the
     // window's records, the device calls' checks, the machine's info, the web's entry points, and the files with their packs and disks, native/disk.c's backend over each
@@ -171,7 +171,7 @@ const test_programs = [_]Sources{
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
     .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "android_request_tests.c", "quit_tests.c", "web_request_tests.c", "web_websocket_tests.c", "websocket_tests.c", "builtin/android_websocket_tests.c", "builtin/curl_tests.c", "builtin/framing_tests.c", "builtin/redirect_tests.c", "builtin/request_tests.c", "builtin/session_tests.c", "builtin/websocket_tests.c", "builtin/winhttp_tests.c", "headless/request_tests.c", "headless/websocket_tests.c" } },
-    .{ .dir = "mcp", .files = &.{ "builtin/protocol_tests.c", "builtin/server_tests.c", "builtin/tool_tests.c", "builtin/ui_tests.c" } },
+    .{ .dir = "mcp", .files = &.{ "builtin/protocol_tests.c", "builtin/server_tests.c", "builtin/time_tests.c", "builtin/tool_tests.c", "builtin/ui_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/hold_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "menus.c", "sounds.c" } },
@@ -902,14 +902,21 @@ fn cogLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode) *std.Bui
 }
 
 /// A part of cog's sources, its vendored libraries' included: those under one
-/// folder of `src/`, `"audio"` all of `src/audio/`, but those under `except`.
+/// folder of `src/`, `"audio"` all of `src/audio/`, but those under `except`,
+/// or the files of one name, in every folder.
 const SourcesPart = struct {
-    dir: []const u8,
+    dir: []const u8 = "",
     except: ?[]const u8 = null,
+    file: ?[]const u8 = null,
 
-    fn holds(part: SourcesPart, dir: []const u8) bool {
-        if (part.except) |except| if (isWithin(dir, except)) return false;
-        return isWithin(dir, part.dir);
+    /// Those of the part among the files of `s`.
+    fn filesOf(part: SourcesPart, s: Sources) []const []const u8 {
+        if (part.file) |file| {
+            for (s.files, 0..) |f, i| if (std.mem.eql(u8, f, file)) return s.files[i..][0..1];
+            return &.{};
+        }
+        if (part.except) |except| if (isWithin(s.dir, except)) return &.{};
+        return if (isWithin(s.dir, part.dir)) s.files else &.{};
     }
 
     fn isWithin(dir: []const u8, parent: []const u8) bool {
@@ -941,12 +948,13 @@ fn cogPartLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, part
     if (linkage == .dynamic) mod.addCMacro("COG_EXPORTS", "1");
     for (sources ++ vendor_sources) |s| {
         if (!s.buildsFor(t)) continue;
-        if (part) |p| if (!p.holds(s.dir)) continue;
-        mod.addCSourceFiles(.{ .root = b.path(b.fmt("src/{s}", .{s.dir})), .files = s.files, .flags = &c_flags });
+        const files = if (part) |p| p.filesOf(s) else s.files;
+        if (files.len == 0) continue;
+        mod.addCSourceFiles(.{ .root = b.path(b.fmt("src/{s}", .{s.dir})), .files = files, .flags = &c_flags });
     }
     // The web's checks the layout cog.js reads webgpu.h at against the compiler's.
     if (part == null and OsDir.web.builds(t)) mod.addCSourceFile(.{ .file = makeWebgpuLayoutCheck(b), .flags = &c_flags });
-    const name = if (part) |p| b.fmt("cog-{s}", .{std.mem.replaceOwned(u8, b.allocator, p.dir, "/", "-") catch @panic("OOM")}) else "cog";
+    const name = if (part) |p| b.fmt("cog-{s}", .{std.mem.replaceOwned(u8, b.allocator, p.file orelse p.dir, "/", "-") catch @panic("OOM")}) else "cog";
     const lib = b.addLibrary(.{ .name = name, .linkage = linkage, .root_module = mod });
     useNdk(o, lib);
     if (linkage == .dynamic) if (o.wgpu) |wgpu| {
@@ -1459,7 +1467,7 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// of headless platform, gfx, network and audio, `tests/build/headless.c`,
 /// holds none of those the four builtins' files outside `base/` define, nor
 /// any of MCP's or wgpu-native's, and where the target is the host it runs, with no
-/// display. On Windows neither imports winhttp.dll, network's client, nor the
+/// display. Neither holds a module's tools for an agent, its `mcp.c`. On Windows neither imports winhttp.dll, network's client, nor the
 /// headless one ws2_32.dll, MCP's sockets.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network and MCP, or platform's, gfx's, network's and audio's devices");
@@ -1474,6 +1482,7 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     no_audio.checkPart(.{ .dir = "storefront" }, "storefront's", "cog_storefront_standalone_register");
     no_audio.checkPart(.{ .dir = "network" }, "network's", "cog_network_builtin_register");
     no_audio.checkPart(.{ .dir = "mcp" }, "MCP's", "cog_mcp_builtin_register");
+    no_audio.checkPart(.{ .file = "mcp.c" }, "the modules' tools'", "cog_platform_mcp_register");
     step.dependOn(&no_audio.check.step);
 
     const headless = PluginsProgram.add(b, o, static, checker, "headless");
@@ -1482,8 +1491,7 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
         headless.checkPart(.{ .dir = dir, .except = b.fmt("{s}/base", .{dir}) }, b.fmt("builtin {s}'s", .{module}), b.fmt("cog_{s}_builtin_register", .{module}));
     }
     headless.checkPart(.{ .dir = "mcp" }, "MCP's", "cog_mcp_builtin_register");
-    // Each module's tools, whose register function is all that names them.
-    for ([_]PluginsProgram{ no_audio, headless }) |program| program.checkLibrary(static, "an agent's tools'", "cog_ui_mcp_register", "_mcp_register");
+    headless.checkPart(.{ .file = "mcp.c" }, "the modules' tools'", "cog_platform_mcp_register");
     // Its C API, the only way into it, and its own crates name wgpu. The rest of its archive is Rust's runtime, which
     // any program may hold, since a linker takes C's math functions from it.
     if (o.wgpu) |wgpu| headless.checkLibrary(wgpu.library, "wgpu-native's", "wgpuCreateInstance", "wgpu");
