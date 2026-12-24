@@ -105,9 +105,9 @@ typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resourc
 // (e.g. "*.png", "levels/*.json", "ui/logo.png"). The most specific match wins: the most literal characters.
 // Replaces a previous loader for the same pattern, built-in ones included; NULL fn removes it.
 // An id no pattern matches fails, and is logged.
-// Built-in, each reading its file: "*.png" and "*.jpg" make textures (sRGB, full mip chain), "*.ogg", "*.mp3" and
-// "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin" buffers of every usage, and "*" CPU data;
-// gfx's plugin registers gfx's, so a composition without gfx has none of them.
+// Built-in, each reading its file: "*.png" and "*.jpg" make textures (sRGB, full mip chain), "*.ktx2" too (sRGB, the
+// file's mips), "*.ogg", "*.mp3" and "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin" buffers
+// of every usage, and "*" CPU data; gfx's plugin registers gfx's, so a composition without gfx has none of them.
 // read_file: the engine reads the file at path id first; false for generated resources. A file not found or failed,
 // or an id that is no valid path, fails the id without calling the loader.
 // Called from any thread, before cog_run or after; the pattern is copied.

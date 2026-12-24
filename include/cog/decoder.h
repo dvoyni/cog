@@ -96,10 +96,13 @@ typedef struct cog_sound_decoder {
 // Registers every decoder of cog's, each as its own call below does. cog_plugin_register_builtins registers none.
 COG_API void cog_decoder_register_builtins(void);
 
-// Registers one of cog's alone, and a static or web game links no other. On the web an image's is the browser's, and a
-// sound's is cog's own, as natively. Registering one again does nothing.
+// Registers one of cog's alone, and a static or web game links no other. On the web an image's is the browser's, but for
+// KTX2's, which decodes nothing: it gives the file's blocks, BC1, BC4, BC5, BC7 or ASTC 4x4, 6x6 or 8x8, with the mips
+// it holds, and never whether the file says sRGB. Its KTX2 is one 2D image of whole blocks, with no zstd or zlib inside.
+// A sound's is cog's own there, as natively. Registering one again does nothing.
 COG_API void cog_decoder_register_png(void);
 COG_API void cog_decoder_register_jpeg(void);
+COG_API void cog_decoder_register_ktx2(void);
 COG_API void cog_decoder_register_vorbis(void);   // Ogg Vorbis
 COG_API void cog_decoder_register_mp3(void);
 COG_API void cog_decoder_register_wav(void);      // and RIFX, RF64, Wave64 and AIFF
