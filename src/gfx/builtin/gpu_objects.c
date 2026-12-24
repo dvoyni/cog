@@ -17,22 +17,23 @@ uint32_t cog_gfx_gpu_buffers_made, cog_gfx_gpu_buffers_released;
 WGPUFeatureName cog_gfx_format_feature(cog_gfx_format format) {
     switch (format) {
     case COG_GFX_FORMAT_BC1:
-    case COG_GFX_FORMAT_BC3:
+    case COG_GFX_FORMAT_BC1_SRGB:
+    case COG_GFX_FORMAT_BC4:
     case COG_GFX_FORMAT_BC5:
-    case COG_GFX_FORMAT_BC7: return WGPUFeatureName_TextureCompressionBC;
-    case COG_GFX_FORMAT_ETC2_RGB8:
-    case COG_GFX_FORMAT_ETC2_RGBA8: return WGPUFeatureName_TextureCompressionETC2;
-    case COG_GFX_FORMAT_ASTC_4X4: return WGPUFeatureName_TextureCompressionASTC;
+    case COG_GFX_FORMAT_BC7:
+    case COG_GFX_FORMAT_BC7_SRGB: return WGPUFeatureName_TextureCompressionBC;
+    case COG_GFX_FORMAT_ASTC_4X4:
+    case COG_GFX_FORMAT_ASTC_4X4_SRGB:
+    case COG_GFX_FORMAT_ASTC_6X6:
+    case COG_GFX_FORMAT_ASTC_6X6_SRGB:
+    case COG_GFX_FORMAT_ASTC_8X8:
+    case COG_GFX_FORMAT_ASTC_8X8_SRGB: return WGPUFeatureName_TextureCompressionASTC;
     default: return 0;
     }
 }
 
 const char *cog_gfx_feature_name(WGPUFeatureName feature) {
-    switch (feature) {
-    case WGPUFeatureName_TextureCompressionBC: return "texture-compression-bc";
-    case WGPUFeatureName_TextureCompressionETC2: return "texture-compression-etc2";
-    default: return "texture-compression-astc";
-    }
+    return feature == WGPUFeatureName_TextureCompressionBC ? "texture-compression-bc" : "texture-compression-astc";
 }
 
 WGPUTextureFormat cog_gfx_texture_format(cog_gfx_format format) {
@@ -55,12 +56,17 @@ WGPUTextureFormat cog_gfx_texture_format(cog_gfx_format format) {
     case COG_GFX_FORMAT_DEPTH32F: return WGPUTextureFormat_Depth32Float;
     case COG_GFX_FORMAT_DEPTH24_STENCIL8: return WGPUTextureFormat_Depth24PlusStencil8;
     case COG_GFX_FORMAT_BC1: return WGPUTextureFormat_BC1RGBAUnorm;
-    case COG_GFX_FORMAT_BC3: return WGPUTextureFormat_BC3RGBAUnorm;
+    case COG_GFX_FORMAT_BC1_SRGB: return WGPUTextureFormat_BC1RGBAUnormSrgb;
+    case COG_GFX_FORMAT_BC4: return WGPUTextureFormat_BC4RUnorm;
     case COG_GFX_FORMAT_BC5: return WGPUTextureFormat_BC5RGUnorm;
     case COG_GFX_FORMAT_BC7: return WGPUTextureFormat_BC7RGBAUnorm;
-    case COG_GFX_FORMAT_ETC2_RGB8: return WGPUTextureFormat_ETC2RGB8Unorm;
-    case COG_GFX_FORMAT_ETC2_RGBA8: return WGPUTextureFormat_ETC2RGBA8Unorm;
+    case COG_GFX_FORMAT_BC7_SRGB: return WGPUTextureFormat_BC7RGBAUnormSrgb;
     case COG_GFX_FORMAT_ASTC_4X4: return WGPUTextureFormat_ASTC4x4Unorm;
+    case COG_GFX_FORMAT_ASTC_4X4_SRGB: return WGPUTextureFormat_ASTC4x4UnormSrgb;
+    case COG_GFX_FORMAT_ASTC_6X6: return WGPUTextureFormat_ASTC6x6Unorm;
+    case COG_GFX_FORMAT_ASTC_6X6_SRGB: return WGPUTextureFormat_ASTC6x6UnormSrgb;
+    case COG_GFX_FORMAT_ASTC_8X8: return WGPUTextureFormat_ASTC8x8Unorm;
+    case COG_GFX_FORMAT_ASTC_8X8_SRGB: return WGPUTextureFormat_ASTC8x8UnormSrgb;
     default: return WGPUTextureFormat_Undefined;
     }
 }

@@ -438,7 +438,7 @@ TEST(shaders_declaring_a_group_identically_share_its_layout_and_one_differing_in
     check_child(&child);
 }
 
-// ---- float32-filterable
+// ---- The features the device has of its adapter's
 
 // The adapter asked for, once answered.
 typedef struct adapter_answer {
@@ -450,7 +450,7 @@ static void adapter_given(WGPURequestAdapterStatus, WGPUAdapter adapter, WGPUStr
     *(adapter_answer *)to = (adapter_answer){.answered = true, .adapter = adapter};
 }
 
-static void checking_float32_filterable(void) {
+static void checking_features(void) {
     WGPUInstance instance = wgpuCreateInstance(nullptr);
     adapter_answer answer = {};
     wgpuInstanceRequestAdapter(instance, &(WGPURequestAdapterOptions){},
@@ -468,21 +468,27 @@ static void checking_float32_filterable(void) {
     bool offered = wgpuAdapterHasFeature(adapter, WGPUFeatureName_Float32Filterable);
     printf("the adapter %s float32-filterable\n", offered ? "offers" : "does not offer");
     CHECK_EQ_INT(offered, wgpuDeviceHasFeature(cog_gfx_device(), WGPUFeatureName_Float32Filterable));
+    // The compressions of cog's formats too.
+    static const WGPUFeatureName compressions[] = {WGPUFeatureName_TextureCompressionBC,
+                                                   WGPUFeatureName_TextureCompressionASTC};
+    for (int i = 0; i < 2; i++)
+        CHECK_EQ_INT(wgpuAdapterHasFeature(adapter, compressions[i]),
+                     wgpuDeviceHasFeature(cog_gfx_device(), compressions[i]));
     wgpuAdapterRelease(adapter);
     wgpuInstanceRelease(instance);
 }
 
-BODY(checking_float32_filterable)
+BODY(checking_features)
 
-TEST_CHILD(checks_float32_filterable) {
+TEST_CHILD(checks_features) {
     cog_plugin_register_builtins();
     test_get_apis();
-    run_offscreen(body_checking_float32_filterable);
+    run_offscreen(body_checking_features);
 }
 
-TEST(the_device_has_float32_filterable_where_the_adapter_offers_it) {
+TEST(the_device_has_float32_filterable_and_each_texture_compression_where_the_adapter_offers_it) {
     struct test_child child;
-    SPAWN(checks_float32_filterable, &child);
+    SPAWN(checks_features, &child);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK(strncmp(after_version(&child), "the adapter ", 12) == 0);
 }

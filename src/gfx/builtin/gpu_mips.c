@@ -20,7 +20,7 @@ static struct {
     WGPUShaderModule module;
     WGPUBindGroupLayout group;
     WGPUPipelineLayout layout;
-    WGPURenderPipeline pipelines[COG_GFX_FORMAT_ASTC_4X4 + 1]; // by cog_gfx_format, as each is first asked for
+    WGPURenderPipeline pipelines[cog_gfx_last_format + 1]; // by cog_gfx_format, as each is first asked for
 } made;
 
 static void make_layout(WGPUDevice device) {
@@ -124,7 +124,7 @@ bool cog_gfx_generate_mips(cog_gfx_object *texture, uint32_t layer, uint32_t cou
 }
 
 void cog_gfx_mips_lose(void) {
-    for (uint32_t i = 0; i <= COG_GFX_FORMAT_ASTC_4X4; i++)
+    for (uint32_t i = 0; i <= cog_gfx_last_format; i++)
         if (made.pipelines[i]) wgpuRenderPipelineRelease(made.pipelines[i]);
     if (made.layout) wgpuPipelineLayoutRelease(made.layout);
     if (made.group) wgpuBindGroupLayoutRelease(made.group);
