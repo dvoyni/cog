@@ -1065,8 +1065,8 @@ void cog_gfx_readback_set_size(cog_gfx_readback_object *readback, cog_size size)
 // Lands readback with data, from core_api->alloc, which it takes; with no data, FAILED. Gives up the copy's reference.
 void cog_gfx_readback_land(cog_gfx_readback_object *readback, cog_bytes data);
 
-// Registers gfx's loaders, for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and "*.bin": plugin.c's, called by an
-// implementation's register function. Each creates through the registry's gfx.
+// Registers gfx's loaders, for "*.png", "*.jpg", "*.webp", "*.wgsl", "*.ttf", "*.otf" and "*.bin": plugin.c's, called by
+// an implementation's register function. Each creates through the registry's gfx.
 void cog_gfx_register_loaders(void);
 
 // ---- The api (architecture.md, Plugins): the functions of gfx's api that base implements, each named gfx_ and its

@@ -28,6 +28,11 @@ static bool is_jpeg(cog_bytes file) {
     return starts_with(file, (const uint8_t[]){0xff, 0xd8, 0xff}, 3);
 }
 
+static bool is_webp(cog_bytes file) {
+    // RIFF, 4 bytes of size, and WEBP: a WAV starts with RIFF too.
+    return file.size >= 12 && !memcmp(file.ptr, "RIFF", 4) && !memcmp((const char *)file.ptr + 8, "WEBP", 4);
+}
+
 // A format told by its first bytes, and what names it where no registered decoder takes it.
 typedef struct image_format {
     bool (*matches)(cog_bytes file);
@@ -38,6 +43,7 @@ typedef struct image_format {
 static const image_format image_formats[] = {
     [COG_DECODER_IMAGE_PNG] = {is_png, "a PNG", "cog_decoder_register_png"},
     [COG_DECODER_IMAGE_JPEG] = {is_jpeg, "a JPEG", "cog_decoder_register_jpeg"},
+    [COG_DECODER_IMAGE_WEBP] = {is_webp, "a WebP", "cog_decoder_register_webp"},
 };
 
 cog_decoder_image_format cog_decoder_find_image_format(cog_bytes file) {

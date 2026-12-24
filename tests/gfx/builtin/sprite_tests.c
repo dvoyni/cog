@@ -462,33 +462,36 @@ static void check_settled(void) {
     cog_gfx_sprite wrapped = gfx_api->atlas_insert_image(core_api->new_resource_id(), rgba, COG_BYTES(rgb_png),
                                                          &(cog_gfx_sprite_desc){.flags = COG_GFX_SPRITE_WRAP});
     cog_gfx_sprite webp = insert_image(rgba, COG_BYTES(dot_webp));
+    cog_gfx_sprite text = insert_image(rgba, (cog_bytes){"this is no image", 16});
     cog_gfx_sprite truncated = insert_image(rgba, (cog_bytes){rgba_png, sizeof rgba_png / 2});
-    cog_gfx_sprite sprites[] = {png, grey, wrapped, webp, truncated};
+    cog_gfx_sprite sprites[] = {png, grey, wrapped, webp, text, truncated};
     for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 6; i++) {
         CHECK(sprites[i].id != 0);
         CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->sprite_get_state(sprites[i]));
         cog_gfx_sprite_info info = gfx_api->sprite_get_info(sprites[i]);
         CHECK(info.size.w == 0 && info.size.h == 0 && info.uv.w == 0);
     }
     hold_images(false);
-    for (int i = 0; i < 5; i++) CHECK(step_until_settled(sprites[i]));
+    for (int i = 0; i < 6; i++) CHECK(step_until_settled(sprites[i]));
     // An R8 atlas takes a greyscale PNG, and a sprite wraps, decoded alike.
     for (int i = 0; i < 3; i++) {
         CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->sprite_get_state(sprites[i]));
         cog_gfx_sprite_info info = gfx_api->sprite_get_info(sprites[i]);
         CHECK(info.size.w == 4 && info.size.h == 4 && info.uv.w == 4.0f / 64);
     }
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->sprite_get_state(webp));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->sprite_get_state(webp));
+    CHECK_EQ_INT(1, gfx_api->sprite_get_info(webp).size.w);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->sprite_get_state(text));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->sprite_get_state(truncated));
-    CHECK_EQ_INT(0, gfx_api->sprite_get_info(webp).size.w);
+    CHECK_EQ_INT(0, gfx_api->sprite_get_info(text).size.w);
     // Found later: no call failed. Each failure is logged once its sprite reads FAILED.
     CHECK_EQ_STR("", core_api->get_last_error());
     while (heard_count() < 2) CHECK(platform_api->test_step());
     char expected[256];
     snprintf(expected, sizeof expected,
              "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64 ": no registered decoder takes the file",
-             webp.id, rgba.id);
+             text.id, rgba.id);
     CHECK(heard_it(expected));
     snprintf(expected, sizeof expected,
              "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64 ": the PNG does not decode: ", truncated.id, rgba.id);
@@ -506,7 +509,7 @@ TEST_CHILD(sprite_settles_undrawn) {
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {16, 16}}, body_check_settled, nullptr));
 }
 
-TEST(image_sprites_read_pending_with_size_0_until_decoded_then_ready_at_their_size_or_failed_for_a_webp_or_bad_png) {
+TEST(image_sprites_read_pending_with_size_0_until_decoded_then_ready_at_their_size_or_failed_for_text_or_a_bad_png) {
     struct test_child child;
     SPAWN(sprite_settles_undrawn, &child);
     CHECK_EQ_INT(0, child.exit_code);

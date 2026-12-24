@@ -6,4 +6,5 @@
 void cog_decoder_register_builtins(void) {
     cog_decoder_register_png();
     cog_decoder_register_jpeg();
+    cog_decoder_register_webp();
 }

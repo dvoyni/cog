@@ -103,8 +103,8 @@ typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resourc
 // (e.g. "*.png", "levels/*.json", "ui/logo.png"). The most specific match wins: the most literal characters.
 // Replaces a previous loader for the same pattern, built-in ones included; NULL fn removes it.
 // An id no pattern matches fails, and is logged.
-// Built-in, each reading its file: "*.png" and "*.jpg" make textures (sRGB, full mip chain), "*.ogg", "*.mp3" and
-// "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin" buffers of every usage, and "*" CPU data;
+// Built-in, each reading its file: "*.png", "*.jpg" and "*.webp" make textures (sRGB, full mip chain), "*.ogg", "*.mp3"
+// and "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin" buffers of every usage, and "*" CPU data;
 // gfx's plugin registers gfx's, so a composition without gfx has none of them.
 // read_file: the engine reads the file at path id first; false for generated resources. A file not found or failed,
 // or an id that is no valid path, fails the id without calling the loader.
@@ -1884,10 +1884,10 @@ Many images packed into one texture, so what draws from them batches. An atlas h
     // spread, rounded up, which leaves the spread's room past every side of the image. A byte of it is 128 on the edge,
     // 0 the spread or more outside it and 255 the spread or more inside it.
     COG_THREADSAFE void *(*image_make_sdf)(void *payload, const uint8_t *rgba, cog_size size, cog_size *out_size);
-    // The size a PNG or JPEG file was designed for, for a sprite desc's size: its pixels × 72 / its DPI, in whole
-    // pixels, at least 1, each axis by its own DPI. Read from the file's header, a PNG's pHYs or a JPEG's JFIF density,
-    // with no decoding. A file that gives no DPI counts as 72. {0, 0}, silently, for bytes of neither format or cut
-    // short. gfx applies no file's DPI by itself: a game that wants it passes this on.
+    // The size a PNG, JPEG or WebP file was designed for, for a sprite desc's size: its pixels × 72 / its DPI, in whole
+    // pixels, at least 1, each axis by its own DPI. Read with no decoding from a PNG's pHYs, a JPEG's JFIF density or a
+    // WebP's EXIF resolution. A file that gives no DPI counts as 72. {0, 0}, silently, for bytes of none of the three or
+    // cut short. gfx applies no file's DPI by itself: a game that wants it passes this on.
     COG_THREADSAFE cog_size (*image_get_design_size)(cog_bytes file);
     COG_THREADSAFE cog_gfx_sprite (*sprite_get)(const char *id);   // loads on first use; 0 if the id holds another type
     // pixels: in the atlas format, of its info's size, not the design size. An update of a sprite not placed yet, its
@@ -2176,7 +2176,7 @@ uint32_t cog_gfx_next_codepoint(const char **text);
 uint32_t cog_gfx_next_character(const char **text);
 
 // Registers gfx's plugin, which cog_plugin_register_builtins does after platform's: cog's gfx, under COG_GFX_API, in
-// the place of whatever is there, and gfx's loaders for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and "*.bin".
+// the place of whatever is there, and gfx's loaders for "*.png", "*.jpg", "*.webp", "*.wgsl", "*.ttf", "*.otf" and "*.bin".
 // Requires core and platform.
 void cog_gfx_builtin_register(void);
 
@@ -2394,6 +2394,7 @@ void cog_decoder_register_builtins(void);
 // one again does nothing.
 void cog_decoder_register_png(void);
 void cog_decoder_register_jpeg(void);
+void cog_decoder_register_webp(void);
 
 // Registers the game's own, asked in the order registered, before any of cog's. The struct is copied, its name not. One
 // with no name or no read does nothing and sets the last error.
@@ -2404,7 +2405,8 @@ void cog_decoder_register_image(const cog_image_decoder *decoder);
 // NOT_MINE: no registered decoder takes it, why naming the call to add where cog knows the format.
 // After WORKING and DONE the caller releases image; after NOT_MINE and BROKEN it holds nothing but why. The answer and
 // why are the caller's: nothing is logged, and no last error is set. A JPEG's EXIF orientation is applied on the web, by
-// the browser, and not natively, so art is saved without one.
+// the browser, and not natively, so art is saved without one. An animated WebP is BROKEN natively, and on the web may
+// read as its first frame.
 COG_THREADSAFE cog_decoder_answer cog_decoder_read_image(cog_bytes file, cog_decoded_image *image);
 
 // Has a DONE image's data in the game's memory: at once true where it is there, as it always is natively; on the web

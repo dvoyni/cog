@@ -3,7 +3,9 @@
 //
 // To add a decoder of images: its format in cog_decoder_image_format and decoder.c's formats, its file in native/ and in
 // web/, png.c being the shortest example of each, its register call in builtins.c, and its name in build.zig's sources
-// and in its decoder_names, which check-plugins checks.
+// and in its decoder_names, which check-plugins checks. One over a vendored library of several files is as webp.c: the
+// library in vendor.sh and, with the file in native/, in build.zig's vendor_libraries in place of its sources, and a
+// header that names its symbols after cog, webp_config.h.
 
 #ifndef COG_DECODER_H
 #define COG_DECODER_H
@@ -15,6 +17,7 @@ typedef enum cog_decoder_image_format {
     COG_DECODER_IMAGE_UNKNOWN,
     COG_DECODER_IMAGE_PNG,
     COG_DECODER_IMAGE_JPEG,
+    COG_DECODER_IMAGE_WEBP,
 } cog_decoder_image_format;
 
 cog_decoder_image_format cog_decoder_find_image_format(cog_bytes file);

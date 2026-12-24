@@ -56,6 +56,7 @@ COG_API void cog_decoder_register_builtins(void);
 // one again does nothing.
 COG_API void cog_decoder_register_png(void);
 COG_API void cog_decoder_register_jpeg(void);
+COG_API void cog_decoder_register_webp(void);
 
 // Registers the game's own, asked in the order registered, before any of cog's. The struct is copied, its name not. One
 // with no name or no read does nothing and sets the last error.
@@ -66,7 +67,8 @@ COG_API void cog_decoder_register_image(const cog_image_decoder *decoder);
 // NOT_MINE: no registered decoder takes it, why naming the call to add where cog knows the format.
 // After WORKING and DONE the caller releases image; after NOT_MINE and BROKEN it holds nothing but why. The answer and
 // why are the caller's: nothing is logged, and no last error is set. A JPEG's EXIF orientation is applied on the web, by
-// the browser, and not natively, so art is saved without one.
+// the browser, and not natively, so art is saved without one. An animated WebP is BROKEN natively, and on the web may
+// read as its first frame.
 COG_API COG_THREADSAFE cog_decoder_answer cog_decoder_read_image(cog_bytes file, cog_decoded_image *image);
 
 // Has a DONE image's data in the game's memory: at once true where it is there, as it always is natively; on the web

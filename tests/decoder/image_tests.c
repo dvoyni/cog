@@ -1,7 +1,8 @@
-// cog's decoders of images, PNG's and JPEG's, through the public calls alone (api.md, decoder; architecture.md,
-// Decoders): each file's pixels against known ones, natively by stb_image and on the web by the browser, which keeps
-// what it decoded until its pixels are taken; files that do not decode; reads by jobs at once and in cog_test_run's
-// steps; and what a read allocates, given back. Each test runs in a child that registers the decoders itself.
+// cog's decoders of images, PNG's, JPEG's and WebP's, through the public calls alone (api.md, decoder; architecture.md,
+// Decoders): each file's pixels against known ones, natively by stb_image and libwebp and on the web by the browser,
+// which keeps what it decoded until its pixels are taken; files that do not decode; reads by jobs at once and in
+// cog_test_run's steps; and what a read allocates, given back. Each test runs in a child that registers the decoders
+// itself.
 
 #include "allocations.h"
 #include "decoder/reads.h"
@@ -57,6 +58,23 @@ static int colour_tolerance(int alpha) {
 #endif
 }
 
+// Checks the pixel at x, y of image: its alpha exactly, its colour within tolerance and what its alpha takes from it.
+static void check_colour(const cog_decoded_image *image, int x, int y, const uint8_t expected[4], int tolerance) {
+    const uint8_t *pixel = image->data + ((size_t)y * (size_t)image->size.w + (size_t)x) * 4;
+    CHECK_EQ_INT(expected[3], pixel[3]);
+    check_pixel(image, x, y, expected, tolerance + colour_tolerance(expected[3]));
+}
+
+// Checks file's pixels: every alpha there is, straight, over one colour.
+static void check_every_alpha(cog_bytes file) {
+    cog_decoded_image image = {};
+    read_pixels(file, 16, 16, &image);
+    CHECK(image.data);
+    for (int alpha = 0; alpha < 256; alpha++)
+        check_colour(&image, alpha % 16, alpha / 16, (const uint8_t[]){200, 100, 50, (uint8_t)alpha}, 0);
+    cog_decoder_release_image(&image);
+}
+
 TEST_CHILD(reads_png_with_alpha) {
     compose_core();
     cog_decoder_register_png();
@@ -71,17 +89,7 @@ TEST_CHILD(reads_png_with_alpha) {
     }
     cog_decoder_release_image(&image);
 
-    // Every alpha there is, straight, over one colour.
-    read_pixels(COG_BYTES(every_alpha_png), 16, 16, &image);
-    CHECK(image.data);
-    for (int alpha = 0; alpha < 256; alpha++) {
-        const uint8_t *pixel = image.data + alpha * 4;
-        CHECK_EQ_INT(alpha, pixel[3]);
-        CHECK_EQ_FLOAT(200, pixel[0], colour_tolerance(alpha));
-        CHECK_EQ_FLOAT(100, pixel[1], colour_tolerance(alpha));
-        CHECK_EQ_FLOAT(50, pixel[2], colour_tolerance(alpha));
-    }
-    cog_decoder_release_image(&image);
+    check_every_alpha(COG_BYTES(every_alpha_png));
 }
 
 TEST(a_png_reads_as_its_pixels_rows_from_the_top_with_straight_alpha) {
@@ -149,13 +157,57 @@ TEST(a_baseline_and_a_progressive_jpeg_read_as_their_pixels_opaque) {
     SPAWN_SILENT(reads_jpegs);
 }
 
+TEST_CHILD(reads_lossless_webps) {
+    compose_core();
+    cog_decoder_register_webp();
+    check_every_alpha(COG_BYTES(every_alpha_webp));
+
+    cog_decoded_image image = {};
+    read_pixels(COG_BYTES(pattern_webp), 67, 35, &image);
+    for (int y = 0; y < 35; y++)
+        for (int x = 0; x < 67; x++) {
+            uint8_t blue = (uint8_t)(x * 5 ^ y * 9), alpha = (uint8_t)(255 - x - y);
+            check_colour(&image, x, y, (const uint8_t[]){(uint8_t)(x * 3), (uint8_t)(y * 7), blue, alpha}, 0);
+        }
+    cog_decoder_release_image(&image);
+}
+
+TEST(a_lossless_webp_reads_as_its_originals_pixels_rows_from_the_top_with_straight_alpha) {
+    SPAWN_SILENT(reads_lossless_webps);
+}
+
+// Reads file, gradient_webp's pixels under an alpha that falls by alpha_step a column, and checks each pixel.
+static void check_gradient(cog_bytes file, int alpha_step) {
+    cog_decoded_image image = {};
+    read_pixels(file, 70, 38, &image);
+    for (int y = 0; y < 38; y++)
+        for (int x = 0; x < 70; x++) {
+            const uint8_t expected[] = {(uint8_t)(x * 2), (uint8_t)(y * 4), 120, (uint8_t)(255 - x * alpha_step)};
+            // What the compression gives, and a level for how the browser's decoder rounds.
+            check_colour(&image, x, y, expected, 6);
+        }
+    cog_decoder_release_image(&image);
+}
+
+TEST_CHILD(reads_lossy_webps) {
+    compose_core();
+    cog_decoder_register_webp();
+    check_gradient(COG_BYTES(gradient_webp), 0);
+    check_gradient(COG_BYTES(gradient_36_144_dpi_webp), 0);
+    check_gradient(COG_BYTES(soft_webp), 2);
+}
+
+TEST(a_lossy_webp_reads_within_a_few_levels_its_alpha_exact_or_opaque_where_it_has_none) {
+    SPAWN_SILENT(reads_lossy_webps);
+}
+
 // ---- Files that do not decode
 
 static void check_broken(cog_bytes file, const char *why) {
     cog_decoded_image image = {};
     CHECK_EQ_INT(COG_DECODER_BROKEN, read_until_answered(file, &image));
     if (strncmp(image.why, why, strlen(why)) != 0) CHECK_EQ_STR(why, image.why);
-    // The browser's or stb_image's own reason follows.
+    // The browser's or the library's own reason follows.
     CHECK(strlen(image.why) > strlen(why));
     CHECK(!image.data && !image.data_size && !image.browser_image && !image.state && !image.decoder);
     CHECK_EQ_STR("", core_api->get_last_error());
@@ -175,11 +227,56 @@ TEST_CHILD(reads_broken_files) {
     memcpy(wrong, rgba_png, sizeof wrong);
     wrong[25] = 7;
     check_broken(COG_BYTES(wrong), "the PNG does not decode: ");
+    // A lossless WebP's data starts with 0x2f, and a lossy one's holds 9d 01 2a.
+    static const char webp_broken[] = "the WebP does not decode: ";
+    static uint8_t lossless[sizeof pattern_webp], lossy[sizeof gradient_webp];
+    memcpy(lossless, pattern_webp, sizeof lossless);
+    lossless[20] = 0;
+    check_broken(COG_BYTES(lossless), webp_broken);
+    memcpy(lossy, gradient_webp, sizeof lossy);
+    lossy[23] = 0;
+    check_broken(COG_BYTES(lossy), webp_broken);
+    // Cut in its signature's chunk, its header, its colours and its alpha.
+    check_broken((cog_bytes){pattern_webp, 12}, webp_broken);
+    check_broken((cog_bytes){gradient_webp, 26}, webp_broken);
+    check_broken((cog_bytes){pattern_webp, sizeof pattern_webp / 2}, webp_broken);
+    check_broken((cog_bytes){gradient_webp, sizeof gradient_webp / 2}, webp_broken);
+    check_broken((cog_bytes){soft_webp, 50}, webp_broken);
 }
 
 TEST(a_truncated_or_corrupt_file_is_broken_with_the_reason_and_leaves_nothing_to_release) {
     SPAWN_SILENT(reads_broken_files);
 }
+
+#if !defined(__wasm__)
+static void check_reason(cog_bytes file, const char *why) {
+    cog_decoded_image image = {};
+    CHECK_EQ_INT(COG_DECODER_BROKEN, cog_decoder_read_image(file, &image));
+    CHECK_EQ_STR(why, image.why);
+}
+
+TEST_CHILD(tells_why_a_webp_is_broken) {
+    compose_core();
+    cog_decoder_register_webp();
+    // Cut anywhere, copied so that a read past its end is caught.
+    static const cog_bytes files[] = {COG_BYTES(pattern_webp), COG_BYTES(gradient_webp), COG_BYTES(soft_webp)};
+    for (size_t i = 0; i < sizeof files / sizeof *files; i++)
+        for (size_t size = 12; size < files[i].size - 1; size += 7) {
+            uint8_t *cut = memcpy(core_api->alloc(size), files[i].ptr, size);
+            check_reason((cog_bytes){cut, size}, "the WebP does not decode: the file is cut short");
+            core_api->free(cut);
+        }
+    static uint8_t lossless[sizeof pattern_webp];
+    memcpy(lossless, pattern_webp, sizeof lossless);
+    lossless[20] = 0;
+    check_reason(COG_BYTES(lossless), "the WebP does not decode: its data is corrupt");
+    check_reason(COG_BYTES(animated_webp), "the WebP does not decode: it is animated");
+}
+
+TEST(natively_a_webps_reason_tells_a_file_cut_short_from_a_corrupt_and_an_animated_one) {
+    SPAWN_SILENT(tells_why_a_webp_is_broken);
+}
+#endif
 
 // ---- Which decoders are registered
 
@@ -193,12 +290,14 @@ static void check_not_mine(cog_bytes file, const char *why) {
 
 static const char png_missing[] = "no registered decoder takes a PNG: call cog_decoder_register_png";
 static const char jpeg_missing[] = "no registered decoder takes a JPEG: call cog_decoder_register_jpeg";
+static const char webp_missing[] = "no registered decoder takes a WebP: call cog_decoder_register_webp";
 static const char none_takes[] = "no registered decoder takes the file";
 
 TEST_CHILD(reads_with_no_decoder) {
     compose_core();
     check_not_mine(COG_BYTES(rgba_png), png_missing);
     check_not_mine(COG_BYTES(dot_jpg), jpeg_missing);
+    check_not_mine(COG_BYTES(dot_webp), webp_missing);
     check_not_mine((cog_bytes){"this is no image", 16}, none_takes);
 }
 
@@ -217,6 +316,16 @@ TEST_CHILD(reads_with_jpeg_alone) {
     check_not_mine((cog_bytes){dot_jpg, 2}, none_takes);
 }
 
+TEST_CHILD(reads_with_webp_alone) {
+    compose_core();
+    cog_decoder_register_webp();
+    check_not_mine(COG_BYTES(rgba_png), png_missing);
+    check_not_mine(COG_BYTES(dot_jpg), jpeg_missing);
+    check_not_mine((cog_bytes){dot_webp, 11}, none_takes);
+    // A WAV starts with RIFF too.
+    check_not_mine((cog_bytes){"RIFF\x24\0\0\0WAVEfmt ", 16}, none_takes);
+}
+
 TEST_CHILD(reads_with_every_builtin) {
     compose_core();
     cog_decoder_register_builtins();
@@ -227,6 +336,8 @@ TEST_CHILD(reads_with_every_builtin) {
     cog_decoder_release_image(&image);
     CHECK_EQ_INT(COG_DECODER_DONE, read_until_answered(COG_BYTES(dot_jpg), &image));
     cog_decoder_release_image(&image);
+    CHECK_EQ_INT(COG_DECODER_DONE, read_until_answered(COG_BYTES(dot_webp), &image));
+    cog_decoder_release_image(&image);
     check_not_mine((cog_bytes){"this is no image", 16}, none_takes);
     check_not_mine((cog_bytes){}, "the file is empty");
     check_not_mine((cog_bytes){rgba_png, 0}, "the file is empty");
@@ -236,6 +347,7 @@ TEST(a_file_whose_decoder_is_not_registered_is_not_taken_the_reason_naming_the_c
     SPAWN_SILENT(reads_with_no_decoder);
     SPAWN_SILENT(reads_with_png_alone);
     SPAWN_SILENT(reads_with_jpeg_alone);
+    SPAWN_SILENT(reads_with_webp_alone);
 }
 
 TEST(the_builtins_read_every_format_of_cogs_registered_once_or_again) {
@@ -335,7 +447,9 @@ typedef struct job_reads {
 
 static bool read_item(void *payload, uint32_t index) {
     job_reads *reads = payload;
-    cog_bytes file = index % 2 ? COG_BYTES(quadrants_jpg) : COG_BYTES(every_alpha_png);
+    static const cog_bytes files[] = {COG_BYTES(every_alpha_png), COG_BYTES(quadrants_jpg), COG_BYTES(gradient_webp),
+                                      COG_BYTES(every_alpha_webp)};
+    cog_bytes file = files[index % 4];
     reads->answers[index] = cog_decoder_read_image(file, &reads->images[index]);
     return true;
 }
@@ -348,7 +462,8 @@ static void check_job_reads(void) {
         cog_decoded_image *image = &reads.images[i];
         CHECK_EQ_INT(COG_DECODER_DONE, reads.answers[i]);
         CHECK(cog_decoder_take_pixels(image));
-        if (i % 2) check_pixel(image, 12, 4, (uint8_t[]){0, 255, 0, 255}, 4);
+        if (i % 4 == 1) check_pixel(image, 12, 4, (uint8_t[]){0, 255, 0, 255}, 4);
+        else if (i % 4 == 2) check_pixel(image, 60, 30, (uint8_t[]){120, 120, 120, 255}, 6);
         else check_pixel(image, 15, 15, (uint8_t[]){200, 100, 50, 255}, 0);
         cog_decoder_release_image(image);
     }
@@ -378,12 +493,15 @@ TEST_CHILD(reads_through_a_counting_core) {
     cog_decoder_register_builtins();
     CHECK_EQ_INT(0, test_allocations.allocs);
     cog_decoded_image image = {};
-    static const cog_bytes files[] = {COG_BYTES(rgba_png), COG_BYTES(quadrants_jpg)};
-    for (int i = 0; i < 2; i++) {
+    static const struct {
+        cog_bytes file;
+        int width, height;
+    } files[] = {{COG_BYTES(rgba_png), 4, 4}, {COG_BYTES(quadrants_jpg), 16, 16}, {COG_BYTES(soft_webp), 70, 38}};
+    for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
         test_allocations.allocs = 0;
-        read_pixels(files[i], i ? 16 : 4, i ? 16 : 4, &image);
+        read_pixels(files[i].file, files[i].width, files[i].height, &image);
 #if !defined(__wasm__)
-        // stb_image's own buffers too.
+        // stb_image's and libwebp's own buffers too.
         CHECK(test_allocations.allocs > 1);
 #endif
         CHECK_EQ_INT(1, test_allocations_count_live());
@@ -392,9 +510,18 @@ TEST_CHILD(reads_through_a_counting_core) {
     }
     CHECK_EQ_INT(COG_DECODER_BROKEN, read_until_answered((cog_bytes){rgba_png, sizeof rgba_png / 2}, &image));
     CHECK_EQ_INT(0, test_allocations_count_live());
+    CHECK_EQ_INT(COG_DECODER_BROKEN, read_until_answered((cog_bytes){soft_webp, sizeof soft_webp / 2}, &image));
+    CHECK_EQ_INT(0, test_allocations_count_live());
+    // A WebP cut after a canvas of 65535 x 65535 takes no memory for it: none may be there, which would end the game.
+    static const uint8_t canvas[] = "RIFF\x16\0\0\0WEBPVP8X\x0a\0\0\0\0\0\0\0\xfe\xff\0\xfe\xff";
+    static_assert(sizeof canvas == 30);
+    test_allocations.largest = 0;
+    CHECK_EQ_INT(COG_DECODER_BROKEN, read_until_answered(COG_BYTES(canvas), &image));
+    CHECK(test_allocations.largest < 1 << 20);
+    CHECK_EQ_INT(0, test_allocations_count_live());
 
     // Kept by the caller, who frees it.
-    read_pixels(files[0], 4, 4, &image);
+    read_pixels(files[0].file, 4, 4, &image);
     uint8_t *kept = image.data;
     image.data = nullptr;
     cog_decoder_release_image(&image);
