@@ -106,6 +106,12 @@ _Avoid_: logical size, original size, scale, points
 One pixel of a sprite's design size, which its 9-slice borders and its repeats count in.
 _Avoid_: point, unit, logical pixel
 
+## Decoders
+
+**Decoder**:
+What reads one format of image or sound, told by a file's own bytes and never by its name. A game registers those it needs, cog's or its own; on the web cog's hand the file to the browser. It is no plugin: it has no API.
+_Avoid_: codec, loader, importer, reader
+
 ## Text
 
 **Icon**:
