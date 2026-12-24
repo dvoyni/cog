@@ -105,6 +105,7 @@ COG_API void cog_decoder_register_png(void);
 COG_API void cog_decoder_register_jpeg(void);
 COG_API void cog_decoder_register_webp(void);
 COG_API void cog_decoder_register_ktx2(void);
+COG_API void cog_decoder_register_opus(void);     // Ogg Opus, preferred; not in WebM or MP4
 COG_API void cog_decoder_register_vorbis(void);   // Ogg Vorbis
 COG_API void cog_decoder_register_mp3(void);      // on the web not one of Layer I or II, nor of a free format's bitrate
 COG_API void cog_decoder_register_wav(void);      // and RIFX, RF64, Wave64 and AIFF

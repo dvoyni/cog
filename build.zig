@@ -66,8 +66,8 @@ const sources = [_]Sources{
     .{ .dir = "platform/headless/web", .files = &.{"run.c"} },
     // The decoders, no module, those that compile a vendored library in vendor_sources, and those over one of several
     // files in vendor_libraries.
-    .{ .dir = "decoder", .files = &.{ "builtins.c", "decoder.c", "ktx2.c" } },
-    .{ .dir = "decoder/web", .files = &.{ "decode.c", "headers.c", "image.c", "jpeg.c", "mp3.c", "png.c", "sound.c", "stream.c", "vorbis.c", "wav.c", "wav_stream.c", "webp.c" } },
+    .{ .dir = "decoder", .files = &.{ "builtins.c", "decoder.c", "ktx2.c", "ogg.c" } },
+    .{ .dir = "decoder/web", .files = &.{ "decode.c", "headers.c", "image.c", "jpeg.c", "mp3.c", "opus.c", "png.c", "sound.c", "stream.c", "vorbis.c", "wav.c", "wav_stream.c", "webp.c" } },
     .{ .dir = "gfx/builtin/base", .files = &.{ "atlas.c", "buffer.c", "design_size.c", "draw.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "plugin.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/builtin", .files = &.{ "api.c", "error_scopes.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c" } },
     .{ .dir = "gfx/builtin/native", .files = &.{"device.c"} },
@@ -153,13 +153,23 @@ const VendorLibrary = struct {
     /// cog, by its path in cog's folder.
     config: []const u8,
     files: []const []const u8,
+    /// Of one CPU's SIMD: its files, which compile for no other, and the
+    /// options that have every file use it.
+    cpu_files: []const struct { arch: std.Target.Cpu.Arch, files: []const []const u8, flags: []const []const u8 } = &.{},
     /// Its own options, which check-vendor's copy under its own names has too.
     flags: []const []const u8,
 
     /// Adds its files to `mod` with `flags` beside its own.
     fn addFiles(l: VendorLibrary, b: *std.Build, mod: *std.Build.Module, flags: []const []const u8) void {
-        const all = std.mem.concat(b.allocator, []const u8, &.{ flags, l.flags, l.includeFlags(b) }) catch @panic("OOM");
-        mod.addCSourceFiles(.{ .root = b.path(b.fmt("vendor/{s}", .{l.name})), .files = l.files, .flags = all });
+        var cpu_flags: []const []const u8 = &.{};
+        var cpu_files: []const []const u8 = &.{};
+        for (l.cpu_files) |c| if (c.arch == mod.resolved_target.?.result.cpu.arch) {
+            cpu_flags = c.flags;
+            cpu_files = c.files;
+        };
+        const all = std.mem.concat(b.allocator, []const u8, &.{ flags, l.flags, cpu_flags, l.includeFlags(b) }) catch @panic("OOM");
+        const files = std.mem.concat(b.allocator, []const u8, &.{ l.files, cpu_files }) catch @panic("OOM");
+        mod.addCSourceFiles(.{ .root = b.path(b.fmt("vendor/{s}", .{l.name})), .files = files, .flags = all });
     }
 
     /// Adds it to cog's `mod`, its symbols under cog's names, and its caller.
@@ -206,6 +216,47 @@ const vendor_libraries = [_]VendorLibrary{
         // functions libwebp picks at its first decode (webp.c).
         .flags = &.{ "-DWEBP_REDUCE_SIZE", "-DWEBP_REDUCE_CSP", "-DWEBP_DISABLE_STATS", "-U__SSE4_1__", "-U__AVX2__", "-fms-volatile" },
     },
+    .{
+        .name = "libopus",
+        .caller = .{ .dir = "decoder/native", .files = &.{"opus.c"} },
+        .include_dirs = &.{ ".", "include", "celt", "silk" },
+        .licences = &.{"COPYING"},
+        .config = "src/decoder/native/opus_config.h",
+        .files = &.{
+            "src/extensions.c",                "src/opus.c",                        "src/opus_decoder.c",
+            "celt/bands.c",                    "celt/celt.c",                       "celt/celt_decoder.c",
+            "celt/celt_lpc.c",                 "celt/cwrs.c",                       "celt/entcode.c",
+            "celt/entdec.c",                   "celt/entenc.c",                     "celt/kiss_fft.c",
+            "celt/laplace.c",                  "celt/mathops.c",                    "celt/mdct.c",
+            "celt/modes.c",                    "celt/pitch.c",                      "celt/quant_bands.c",
+            "celt/rate.c",                     "celt/vq.c",                         "silk/bwexpander.c",
+            "silk/bwexpander_32.c",            "silk/CNG.c",                        "silk/code_signs.c",
+            "silk/dec_API.c",                  "silk/decode_core.c",                "silk/decode_frame.c",
+            "silk/decode_indices.c",           "silk/decode_parameters.c",          "silk/decode_pitch.c",
+            "silk/decode_pulses.c",            "silk/decoder_set_fs.c",             "silk/gain_quant.c",
+            "silk/init_decoder.c",             "silk/lin2log.c",                    "silk/log2lin.c",
+            "silk/LPC_analysis_filter.c",      "silk/LPC_fit.c",                    "silk/LPC_inv_pred_gain.c",
+            "silk/NLSF2A.c",                   "silk/NLSF_decode.c",                "silk/NLSF_stabilize.c",
+            "silk/NLSF_unpack.c",              "silk/pitch_est_tables.c",           "silk/PLC.c",
+            "silk/resampler.c",                "silk/resampler_down2.c",            "silk/resampler_down2_3.c",
+            "silk/resampler_private_AR2.c",    "silk/resampler_private_down_FIR.c", "silk/resampler_private_IIR_FIR.c",
+            "silk/resampler_private_up2_HQ.c", "silk/resampler_rom.c",              "silk/shell_coder.c",
+            "silk/sort.c",                     "silk/stereo_decode_pred.c",         "silk/stereo_MS_to_LR.c",
+            "silk/sum_sqr_shift.c",            "silk/table_LSF_cos.c",              "silk/tables_gain.c",
+            "silk/tables_LTP.c",               "silk/tables_NLSF_CB_NB_MB.c",       "silk/tables_NLSF_CB_WB.c",
+            "silk/tables_other.c",             "silk/tables_pitch_lag.c",           "silk/tables_pulses_per_block.c",
+        },
+        .cpu_files = &.{
+            .{
+                .arch = .aarch64,
+                .files = &.{ "celt/arm/celt_neon_intr.c", "celt/arm/pitch_neon_intr.c", "silk/arm/LPC_inv_pred_gain_neon_intr.c" },
+                .flags = &.{ "-DOPUS_ARM_MAY_HAVE_NEON", "-DOPUS_ARM_MAY_HAVE_NEON_INTR", "-DOPUS_ARM_PRESUME_NEON", "-DOPUS_ARM_PRESUME_NEON_INTR", "-DOPUS_ARM_PRESUME_AARCH64_NEON_INTR" },
+            },
+            .{ .arch = .x86_64, .files = &.{"celt/x86/pitch_sse.c"}, .flags = &.{ "-DOPUS_X86_MAY_HAVE_SSE", "-DOPUS_X86_PRESUME_SSE" } },
+        },
+        // Its scratch memory is on the stack, and it warns where it is built with no optimization, as Debug is.
+        .flags = &.{ "-DOPUS_BUILD", "-DVAR_ARRAYS", "-DHAVE_LRINT", "-DHAVE_LRINTF", "-DOPUS_WILL_BE_SLOW" },
+    },
 };
 
 /// wayland-scanner's private code in `vendor/wayland/protocols/`, one file per protocol.
@@ -226,7 +277,7 @@ const wayland_protocols = [_][]const u8{
 
 /// cog's decoders, each the name of its file and of its register call
 /// (architecture.md, Decoders).
-const decoder_names = [_][]const u8{ "jpeg", "ktx2", "mp3", "png", "vorbis", "wav", "webp" };
+const decoder_names = [_][]const u8{ "jpeg", "ktx2", "mp3", "opus", "png", "vorbis", "wav", "webp" };
 
 /// The vendor/ folders of Linux's X11, xkbcommon, Wayland and libdecor headers, and of the Wayland protocols' code.
 const linux_include_dirs = [_][]const u8{ "vendor/x11/include", "vendor/xkbcommon/include", "vendor/wayland/include", "vendor/libdecor/include", "vendor/wayland/protocols" };
@@ -1793,7 +1844,10 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     members.append(b.allocator, "allocations") catch @panic("OOM");
     renamed.append(b.allocator, "renamed") catch @panic("OOM");
     for (vendor_sources) |s| for (s.files) |f| members.append(b.allocator, std.fs.path.stem(f)) catch @panic("OOM");
-    for (vendor_libraries) |l| for (l.files) |f| renamed.append(b.allocator, std.fs.path.stem(f)) catch @panic("OOM");
+    for (vendor_libraries) |l| {
+        for (l.files) |f| renamed.append(b.allocator, std.fs.path.stem(f)) catch @panic("OOM");
+        for (l.cpu_files) |c| for (c.files) |f| renamed.append(b.allocator, std.fs.path.stem(f)) catch @panic("OOM");
+    }
     members.appendSlice(b.allocator, renamed.items[1..]) catch @panic("OOM");
     addSymbolCheck(b, step, checker, nm, static, &.{"--undefined-only"}, members.items);
     // Those of several files have every symbol under a name of cog's.
@@ -1893,10 +1947,10 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// PNG encoder gfx's brings. Nor does the release game, built as `examples`
 /// builds it without `-Dmcp`. The first two, which register no decoder, hold
 /// none, and a program for each, `tests/build/decoder.c`, which registers it
-/// alone, holds none of the others'. The web's libcog.a holds no stb_vorbis
-/// and no miniaudio, so none of them may. On Windows neither imports
-/// winhttp.dll, network's client; ws2_32.dll, MCP's sockets, they may, since
-/// Rust's runtime does.
+/// alone, holds none of the others'. The web's libcog.a holds no libwebp,
+/// libopus, stb_vorbis or miniaudio, so none of them may. On Windows neither
+/// imports winhttp.dll, network's client; ws2_32.dll, MCP's sockets, they may,
+/// since Rust's runtime does.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network and MCP, platform's, gfx's, network's and audio's devices, or a decoder");
     const checker = b.addExecutable(.{
@@ -1941,15 +1995,19 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     }
     // And what several decoders share.
     const decoders_dir = if (OsDir.web.builds(o.target.result)) "decoder/web" else "decoder/native";
-    for ([_]PluginsProgram{ no_audio, headless }) |program| program.checkPart(.{ .dir = decoders_dir }, "the decoders'", "cog_decoder_register_png");
+    for ([_]PluginsProgram{ no_audio, headless }) |program| {
+        program.checkPart(.{ .dir = decoders_dir }, "the decoders'", "cog_decoder_register_png");
+        program.checkPart(.{ .file = "ogg.c" }, "the Ogg reader's", "cog_decoder_read_ogg_packet");
+    }
     // Its C API, the only way into it, and its own crates name wgpu. The rest of its archive is Rust's runtime, which
     // any program may hold, since a linker takes C's math functions from it.
     if (o.wgpu) |wgpu| headless.checkLibrary(wgpu.library, "wgpu-native's", "wgpuCreateInstance", "wgpu");
     step.dependOn(&headless.check.step);
-    // On the web the browser decodes sounds, whichever decoders a program registers, and mixes them: the library they link
-    // has none of the libraries that do natively.
-    if (OsDir.web.builds(o.target.result)) for ([_][]const u8{ "stb_vorbis", "ma_" }) |text|
-        addSymbolCheck(b, step, checker, headless.nm, static, &.{"--defined-only"}, &.{ "without", "libcog.a", text });
+    // On the web the browser decodes images and sounds, whichever decoders a program registers, and mixes them: the
+    // library they link has none of the libraries that do natively.
+    if (OsDir.web.builds(o.target.result))
+        for ([_][]const u8{ "cog_webp_", "cog_opus_", "stb_vorbis", "ma_" }) |library|
+            addSymbolCheck(b, step, checker, headless.nm, static, &.{"--defined-only"}, &.{ "without", "libcog.a", library });
     if (o.target.result.os.tag == .windows) {
         no_audio.checkImport(step, "winhttp.dll");
         headless.checkImport(step, "winhttp.dll");

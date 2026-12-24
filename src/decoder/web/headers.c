@@ -1,106 +1,9 @@
 // The headers of sounds' files, read for their rate, their channels and their exact length, with no decoder (web.h;
-// architecture.md, Decoders: On the web): Ogg Vorbis's and Ogg Opus's, MP3's, with a LAME or Xing tag or without, and
-// WAV's kinds. Each tells what cog's native decoder of the format does, of a file cut short too. An Ogg's packets and an
-// MP3's are read here too, for their streams.
+// architecture.md, Decoders: On the web): MP3's, with a LAME or Xing tag or without, and WAV's kinds. Each tells what
+// cog's native decoder of the format does, of a file cut short too. An MP3's packets are read here too, for its stream.
+// An Ogg's file is read by ogg.c, on every target.
 
-#include "core/api.h"
 #include "decoder/web/web.h"
-
-// The number of size bytes at offset, 0 where the file ends before it.
-static uint64_t read_number(cog_bytes file, size_t offset, size_t size, bool is_big_endian) {
-    const uint8_t *bytes = (const uint8_t *)file.ptr + offset;
-    if (offset > file.size || file.size - offset < size) return 0;
-    uint64_t number = 0;
-    for (size_t i = 0; i < size; i++) number = number << 8 | bytes[is_big_endian ? i : size - 1 - i];
-    return number;
-}
-
-static uint32_t read_byte(cog_bytes file, size_t offset) {
-    return (uint32_t)read_number(file, offset, 1, false);
-}
-
-// ---- Ogg
-
-bool cog_decoder_web_read_ogg_header(cog_bytes file, cog_sound_stream *stream) {
-    // The first page holds the first packet alone, from byte 28.
-    const bool is_opus = cog_decoder_holds_at(file, 28, "OpusHead");
-    stream->channels = read_byte(file, is_opus ? 37 : 39);
-    // Opus decodes at 48 kHz, whatever its original's rate was.
-    stream->sample_rate = is_opus ? 48000 : (uint32_t)read_number(file, 40, 4, false);
-    if (!stream->channels || !stream->sample_rate) return false;
-    // The last page after the headers' packets tells where the sound ends, and Opus's header what to skip of its start.
-    const uint32_t header_count = is_opus ? 2 : 3;
-    uint32_t packet_count = 0;
-    uint64_t end = 0;
-    bool has_sound = false;
-    for (size_t page = 0; page < file.size;) {
-        // Past what is damaged, to the next page.
-        if (!cog_decoder_holds_at(file, page, "OggS")) {
-            page++;
-            continue;
-        }
-        const uint32_t segment_count = read_byte(file, page + 26);
-        const bool is_header = packet_count < header_count;
-        size_t size = 27 + segment_count;
-        // A packet ends with a segment of fewer than 255 bytes.
-        for (uint32_t i = 0; i < segment_count; i++) {
-            const uint32_t segment = read_byte(file, page + 27 + i);
-            size += segment;
-            packet_count += segment < 255;
-        }
-        if (size > file.size - page) break;
-        const uint64_t place = read_number(file, page + 6, 8, false);
-        // One no packet ends in tells none.
-        if (!is_header && place != UINT64_MAX) {
-            end = place;
-            has_sound = true;
-        }
-        const bool is_last = read_byte(file, page + 5) & 4;
-        if (is_last) break;
-        page += size;
-    }
-    const uint64_t skipped = is_opus ? read_number(file, 38, 2, false) : 0;
-    if (!has_sound || end < skipped) return false;
-    if (!stream->frame_count) stream->frame_count = end - skipped;
-    return true;
-}
-
-void cog_decoder_web_add_bytes(cog_decoder_web_packets *packets, const void *bytes, size_t size) {
-    if (size > packets->capacity - packets->size) {
-        packets->capacity = 2 * (packets->size + size);
-        packets->bytes = core_api->realloc(packets->bytes, packets->capacity);
-    }
-    memcpy(packets->bytes + packets->size, bytes, size);
-    packets->size += size;
-}
-
-bool cog_decoder_web_read_ogg_packet(cog_bytes file, cog_decoder_web_packets *packets) {
-    for (;;) {
-        // On to the next page that has segments.
-        while (packets->segment == packets->segment_count) {
-            const size_t page = packets->next;
-            if (page == file.size || (packets->is_last_page && page < file.size)) return false;
-            if (!cog_decoder_holds_at(file, page, "OggS")) {
-                packets->is_torn = true;
-                return false;
-            }
-            packets->is_last_page = read_byte(file, page + 5) & 4;
-            packets->segment = 0;
-            packets->segment_count = read_byte(file, page + 26);
-            packets->table = page + 27;
-            packets->next = packets->table + packets->segment_count;
-        }
-        // A packet ends with a segment of fewer than 255 bytes, in this page or a later one.
-        const uint32_t segment = read_byte(file, packets->table + packets->segment++);
-        if (packets->next > file.size || segment > file.size - packets->next) {
-            packets->is_torn = true;
-            return false;
-        }
-        cog_decoder_web_add_bytes(packets, (const uint8_t *)file.ptr + packets->next, segment);
-        packets->next += segment;
-        if (segment < 255) return true;
-    }
-}
 
 // ---- MP3
 
@@ -122,7 +25,7 @@ static bool read_mp3_frame(cog_bytes file, size_t offset, mp3_frame *frame) {
     static const uint8_t bitrates[2][15] = {{0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20},
                                             {0, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40}};
     static const uint16_t sample_rates[] = {44100, 48000, 32000};
-    const uint32_t header = (uint32_t)read_number(file, offset, mp3_header_size, true);
+    const uint32_t header = (uint32_t)cog_decoder_read_number(file, offset, mp3_header_size, true);
     const uint32_t version = header >> 19 & 3; // 3 for MPEG-1, 2 for MPEG-2 and 0 for MPEG-2.5
     const uint32_t bitrate = header >> 12 & 15, sample_rate = header >> 10 & 3;
     // 11 bits set, and the layer's 2, which are 1 for Layer III.
@@ -140,7 +43,8 @@ static bool read_mp3_frame(cog_bytes file, size_t offset, mp3_frame *frame) {
 
 // Whether two frames' headers are of one stream: of the same version and rate.
 static bool are_mp3_frames_alike(cog_bytes file, size_t a, size_t b) {
-    return ((read_number(file, a, mp3_header_size, true) ^ read_number(file, b, mp3_header_size, true)) & 0xfe0c00) == 0;
+    const uint64_t header = cog_decoder_read_number(file, a, mp3_header_size, true);
+    return ((header ^ cog_decoder_read_number(file, b, mp3_header_size, true)) & 0xfe0c00) == 0;
 }
 
 // Whether a frame starts at offset, and not bytes that only look like one's header: count like it follow, or all there
@@ -167,7 +71,7 @@ static bool find_mp3_frame(cog_bytes file, size_t *offset) {
 
 // Moves packets on to its next frame, which starts at offset: false where the file has no more. Where it starts anew it
 // stays before the frame, for a packet of silence of the same header.
-static bool find_next_mp3_packet(cog_bytes file, cog_decoder_web_packets *packets, size_t *offset, mp3_frame *frame) {
+static bool find_next_mp3_packet(cog_bytes file, cog_decoder_packets *packets, size_t *offset, mp3_frame *frame) {
     *frame = (mp3_frame){};
     packets->is_left_out = !packets->is_in_sync || !starts_mp3_frames(file, packets->next, 1);
     if (packets->is_left_out) {
@@ -180,7 +84,7 @@ static bool find_next_mp3_packet(cog_bytes file, cog_decoder_web_packets *packet
     read_mp3_frame(file, *offset, frame);
     packets->next += frame->size;
     // How far back its bits begin: its side information's first 9 bits, or 8. A first frame's may be ones that are gone.
-    const size_t begin = (size_t)read_number(file, frame->side_offset, 2, true) >> (frame->is_mpeg1 ? 7 : 8);
+    const size_t begin = (size_t)cog_decoder_read_number(file, frame->side_offset, 2, true) >> (frame->is_mpeg1 ? 7 : 8);
     packets->is_left_out = begin > packets->reservoir;
     frame->kept_bytes = begin < packets->reservoir ? begin : packets->reservoir;
     packets->reservoir = frame->kept_bytes + packets->next - frame->side_offset - frame->side_size;
@@ -213,8 +117,8 @@ static bool read_mp3_start(cog_bytes file, mp3_start *start) {
     size_t offset = 0;
     if (cog_decoder_holds_at(file, 0, "ID3")) {
         offset = 10;
-        for (int i = 0; i < 4; i++) offset += (size_t)(read_byte(file, 6 + (size_t)i) & 127) << 7 * (3 - i);
-        if (read_byte(file, 5) & 0x10) offset += 10;
+        for (int i = 0; i < 4; i++) offset += (size_t)(cog_decoder_read_byte(file, 6 + (size_t)i) & 127) << 7 * (3 - i);
+        if (cog_decoder_read_byte(file, 5) & 0x10) offset += 10;
     }
     if (!find_mp3_frame(file, &offset)) return false;
     mp3_frame *frame = &start->frame;
@@ -227,13 +131,13 @@ static bool read_mp3_start(cog_bytes file, mp3_start *start) {
     start->is_tagged = cog_decoder_holds_at(file, tag, "Xing") || cog_decoder_holds_at(file, tag, "Info");
     if (!start->is_tagged) return true;
     start->offset += frame->size;
-    const uint32_t fields = read_byte(file, tag + 7);
+    const uint32_t fields = cog_decoder_read_byte(file, tag + 7);
     start->is_counted = fields & 1;
-    start->sample_count = read_number(file, tag + 8, 4, true) * frame->sample_count;
+    start->sample_count = cog_decoder_read_number(file, tag + 8, 4, true) * frame->sample_count;
     tag += 8 + (fields & 1 ? 4 : 0) + (fields & 2 ? 4 : 0) + (fields & 4 ? 100 : 0) + (fields & 8 ? 4 : 0);
-    if (read_byte(file, tag)) {
+    if (cog_decoder_read_byte(file, tag)) {
         // A decoder adds 529 frames of its own at the start, and so ends as many later.
-        const uint32_t ends = (uint32_t)read_number(file, tag + 21, 3, true), padding = ends & 0xfff;
+        const uint32_t ends = (uint32_t)cog_decoder_read_number(file, tag + 21, 3, true), padding = ends & 0xfff;
         start->delay = (ends >> 12) + 529;
         start->padding = padding > 529 ? padding - 529 : 0;
     }
@@ -254,7 +158,7 @@ bool cog_decoder_web_read_mp3_header(cog_bytes file, cog_sound_stream *stream) {
         stream->frame_count = sample_count;
         return true;
     }
-    cog_decoder_web_packets packets = {.next = start.offset};
+    cog_decoder_packets packets = {.next = start.offset};
     size_t offset;
     mp3_frame frame;
     while (find_next_mp3_packet(file, &packets, &offset, &frame))
@@ -263,7 +167,7 @@ bool cog_decoder_web_read_mp3_header(cog_bytes file, cog_sound_stream *stream) {
     return start.is_tagged || stream->frame_count;
 }
 
-bool cog_decoder_web_describe_mp3(cog_bytes file, cog_decoder_web_packets *packets) {
+bool cog_decoder_web_describe_mp3(cog_bytes file, cog_decoder_packets *packets) {
     mp3_start start;
     if (!read_mp3_start(trim_mp3_tags(file), &start)) return false;
     packets->next = start.offset;
@@ -298,13 +202,13 @@ static void silence_mp3_frame(uint8_t *bytes, const mp3_frame *frame, size_t sid
     bytes[mp3_header_size + 1] = (uint8_t)checksum;
 }
 
-bool cog_decoder_web_read_mp3_packet(cog_bytes file, cog_decoder_web_packets *packets) {
+bool cog_decoder_web_read_mp3_packet(cog_bytes file, cog_decoder_packets *packets) {
     size_t offset;
     mp3_frame frame;
     if (!find_next_mp3_packet(trim_mp3_tags(file), packets, &offset, &frame)) return false;
     packets->packet_channels = frame.channels;
     const size_t start = packets->size;
-    cog_decoder_web_add_bytes(packets, (const uint8_t *)file.ptr + offset, frame.size);
+    cog_decoder_add_bytes(packets, (const uint8_t *)file.ptr + offset, frame.size);
     if (packets->is_left_out) silence_mp3_frame(packets->bytes + start, &frame, frame.side_offset - offset);
     return true;
 }
@@ -357,7 +261,7 @@ bool cog_decoder_web_read_wav(cog_bytes file, cog_decoder_web_wav *wav, char why
     size_t chunk = is_wave64 ? 40 : 12;
     while (chunk < file.size && file.size - chunk >= head_size && (is_aiff || !has_data)) {
         const size_t body = chunk + head_size;
-        uint64_t size = read_number(file, chunk + name_size, size_size, is_big_endian);
+        uint64_t size = cog_decoder_read_number(file, chunk + name_size, size_size, is_big_endian);
         if (is_wave64) {
             if (size < head_size) return false;
             size -= head_size;
@@ -366,24 +270,24 @@ bool cog_decoder_web_read_wav(cog_bytes file, cog_decoder_web_wav *wav, char why
         if (size > file.size - body) size = file.size - body;
         if (cog_decoder_holds_at(file, chunk, "ds64")) {
             // An RF64's sizes, too large for its chunks' own.
-            long_data_size = read_number(file, body + 8, 8, false);
-            told_count = read_number(file, body + 16, 8, false);
+            long_data_size = cog_decoder_read_number(file, body + 8, 8, false);
+            told_count = cog_decoder_read_number(file, body + 16, 8, false);
         } else if (!is_aiff && cog_decoder_holds_at(file, chunk, "fmt ")) {
-            wav->encoding = (uint32_t)read_number(file, body, 2, is_big_endian);
-            wav->channels = (uint32_t)read_number(file, body + 2, 2, is_big_endian);
-            wav->sample_rate = (uint32_t)read_number(file, body + 4, 4, is_big_endian);
-            wav->block_size = (uint32_t)read_number(file, body + 12, 2, is_big_endian);
-            wav->bits = (uint32_t)read_number(file, body + 14, 2, is_big_endian);
+            wav->encoding = (uint32_t)cog_decoder_read_number(file, body, 2, is_big_endian);
+            wav->channels = (uint32_t)cog_decoder_read_number(file, body + 2, 2, is_big_endian);
+            wav->sample_rate = (uint32_t)cog_decoder_read_number(file, body + 4, 4, is_big_endian);
+            wav->block_size = (uint32_t)cog_decoder_read_number(file, body + 12, 2, is_big_endian);
+            wav->bits = (uint32_t)cog_decoder_read_number(file, body + 14, 2, is_big_endian);
             if (wav->encoding == COG_DECODER_WAV_EXTENSIBLE)
-                wav->encoding = (uint32_t)read_number(file, body + 24, 2, is_big_endian);
+                wav->encoding = (uint32_t)cog_decoder_read_number(file, body + 24, 2, is_big_endian);
         } else if (cog_decoder_holds_at(file, chunk, "fact") && !is_rf64) {
             // A WAV's is believed of ADPCM alone, whose blocks do not tell where the last ends.
             if (is_wave64 || wav->encoding == COG_DECODER_WAV_ADPCM)
-                told_count = read_number(file, body, size_size, is_big_endian);
+                told_count = cog_decoder_read_number(file, body, size_size, is_big_endian);
         } else if (cog_decoder_holds_at(file, chunk, is_aiff ? "SSND" : "data")) {
             // An AIFF's begin with 8 bytes of where in them they start.
             if (is_aiff && size < 8) return false;
-            const uint64_t start = is_aiff ? 8 + read_number(file, body, 4, true) : 0;
+            const uint64_t start = is_aiff ? 8 + cog_decoder_read_number(file, body, 4, true) : 0;
             wav->data = body + (size_t)start;
             wav->data_size = size > start ? size - start : 0;
             has_data = true;
@@ -393,19 +297,20 @@ bool cog_decoder_web_read_wav(cog_bytes file, cog_decoder_web_wav *wav, char why
             if (!encoding) return false;
             // A-law's and µ-law's may tell the 16 bits they decode to.
             const bool is_law = encoding == COG_DECODER_WAV_ALAW || encoding == COG_DECODER_WAV_MULAW;
-            const uint32_t bits = (uint32_t)read_number(file, body + 6, 2, true), bytes = is_law && bits ? 1 : (bits + 7) / 8;
+            const uint32_t bits = (uint32_t)cog_decoder_read_number(file, body + 6, 2, true);
+            const uint32_t bytes = is_law && bits ? 1 : (bits + 7) / 8;
             // An 80-bit float: 15 bits of exponent, then 64 of the number, its whole part first.
-            const uint32_t exponent = (uint32_t)read_number(file, body + 8, 2, true) - 0x3fff;
-            const uint64_t number = read_number(file, body + 10, 8, true);
+            const uint32_t exponent = (uint32_t)cog_decoder_read_number(file, body + 8, 2, true) - 0x3fff;
+            const uint64_t number = cog_decoder_read_number(file, body + 10, 8, true);
             wav->encoding = encoding;
-            wav->channels = (uint32_t)read_number(file, body, 2, true);
+            wav->channels = (uint32_t)cog_decoder_read_number(file, body, 2, true);
             wav->sample_rate = exponent < 32 ? (uint32_t)(number >> (63 - exponent)) : 0;
             wav->bits = bytes * 8;
             wav->block_size = bytes * wav->channels;
             wav->is_big_endian = !is_compressed || !cog_decoder_holds_at(file, body + 18, "sowt");
             // Only "raw " ones are, where a WAV's always are.
             wav->is_unsigned = is_compressed && bits == 8 && cog_decoder_holds_at(file, body + 18, "raw ");
-            told_count = read_number(file, body + 2, 4, true);
+            told_count = cog_decoder_read_number(file, body + 2, 4, true);
         }
         chunk = body + (size_t)size + (size_t)(-size % alignment);
     }

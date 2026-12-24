@@ -36,6 +36,24 @@ static const uint8_t long_ogg[] = {
 };
 constexpr uint32_t long_ogg_frames = 463050;
 
+// Opus, all by FFmpeg's libopus, each with 312 frames before its sound: sine.opus is 1 s of a 440 Hz sine in stereo;
+// clicks.opus 15001 frames in stereo, a tone a side, 330 and 495 Hz, with a click on frames 2500, 7500 and 12500, its
+// sound's 4 pages, of 5 packets each but the last, ending at 4800, 9600, 14400 and 15313; and voice.opus half a second of
+// a 440 Hz sine in mono, encoded as speech, by the codec's other half.
+static const uint8_t sine_opus[] = {
+#embed "fixtures/sine.opus"
+};
+
+static const uint8_t clicks_opus[] = {
+#embed "../audio/builtin/fixtures/clicks.opus"
+};
+constexpr uint32_t opus_skip = 312, opus_first_page = 121, opus_third_page = 3805, opus_third_page_frame = 9600 - opus_skip;
+
+static const uint8_t voice_opus[] = {
+#embed "fixtures/voice.opus"
+};
+constexpr uint32_t voice_frames = 24000;
+
 constexpr uint32_t sine_rate = 44100, sine_frames = 44100, mp3_delay = 1105, mp3_frames = 46080;
 constexpr double ogg_peak = 0.08839, mp3_peak = 0.125;
 

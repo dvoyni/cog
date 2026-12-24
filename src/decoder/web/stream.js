@@ -13,8 +13,9 @@ class DecoderStream {
   place = null; // of the next frame given, in all that the packets decode to
   wake = () => {}; // settles the promise last asked for
 
-  constructor(config, skipped, packetFrames) {
+  constructor(config, gain, skipped, packetFrames) {
     this.config = config;
+    this.gain = gain; // the factor its samples are given as they are read
     this.skipped = skipped; // how many of the sound's first frames are still to be left out
     this.packetFrames = packetFrames; // how many each packet decodes to, or 0 where nothing asks
     // A page that is no secure context has no AudioDecoder.
@@ -99,7 +100,7 @@ class DecoderStream {
       const count = Math.min(frames - read, piece[0].length - this.pieceStart);
       piece.forEach((channel, i) => {
         for (let frame = 0; frame < count; frame++)
-          samples[(read + frame) * piece.length + i] = channel[this.pieceStart + frame];
+          samples[(read + frame) * piece.length + i] = channel[this.pieceStart + frame] * this.gain;
       });
       read += count;
       this.pieceStart += count;
@@ -114,14 +115,14 @@ class DecoderStream {
   }
 }
 
-cogImports.decoder_stream_start = (codec, numberOfChannels, sampleRate, description, size, skipped, packetFrames) =>
-  keepEntry(new DecoderStream({
-    codec: readTerminatedText(codec),
-    numberOfChannels,
-    sampleRate,
-    // An MP3 has none.
-    ...(size && { description: memoryBytes().slice(description, description + size) }),
-  }, skipped, packetFrames));
+cogImports.decoder_stream_start = (codecText, numberOfChannels, sampleRate, start, size, skipped, packetFrames) => {
+  const config = { codec: readTerminatedText(codecText), numberOfChannels, sampleRate };
+  // An MP3 has none.
+  if (size) config.description = memoryBytes().slice(start, start + size);
+  // Opus's is its OpusHead.
+  const gain = config.codec === "opus" ? takeOpusGain(config.description, 0) : 1;
+  return keepEntry(new DecoderStream(config, gain, skipped, packetFrames));
+};
 
 // One that has failed takes no more. A sound's packets need none before them told, so each is a key one, and no one reads
 // their times.

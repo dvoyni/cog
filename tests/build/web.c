@@ -4,7 +4,7 @@
 //       Fails on any import from WASI, naming each, and where none of cog.js's functions it imports starts with prefix,
 //       or, for without, on any that does.
 //   web left-out <nm --defined-only output>
-//       Fails if libcog.a holds what the browser stands in for: stb_image, stb_vorbis or miniaudio.
+//       Fails if libcog.a holds what the browser stands in for: stb_image, stb_vorbis, libwebp, libopus or miniaudio.
 
 #include <stdint.h>
 #include <stdio.h>
@@ -116,7 +116,7 @@ static int run_imports(const char *path, bool is_wanted, const char *prefix) {
 
 // ---- left-out
 
-static const char *const left_out_prefixes[] = {"stbi_", "stb_vorbis_", "ma_"};
+static const char *const left_out_prefixes[] = {"stbi_", "stb_vorbis_", "cog_webp_", "cog_opus_", "ma_"};
 
 static int run_left_out(const char *symbols_path) {
     size_t size;

@@ -104,7 +104,7 @@ typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resourc
 // Replaces a previous loader for the same pattern, built-in ones included; NULL fn removes it.
 // An id no pattern matches fails, and is logged.
 // Built-in, each reading its file: "*.png", "*.jpg" and "*.webp" make textures (sRGB, full mip chain), "*.ktx2" too
-// (sRGB, the file's mips), "*.ogg", "*.mp3" and "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin"
+// (sRGB, the file's mips), "*.opus", "*.ogg", "*.mp3" and "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin"
 // buffers of every usage, and "*" CPU data; gfx's plugin registers gfx's, so a composition without gfx has none of them.
 // read_file: the engine reads the file at path id first; false for generated resources. A file not found or failed,
 // or an id that is no valid path, fails the id without calling the loader.
@@ -2322,7 +2322,7 @@ The voices there are and what each plays, for a game's own list of them or an ag
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after network's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers audio's loaders, by Resources' rules: `"*.ogg"`, `"*.mp3"` and `"*.wav"` as sounds, streamed when the sound is longer than `COG_SOUND_STREAM_SECONDS`, whatever its format. Each loader gets audio from the registry, so an audio composed in cog's place is the one whose creates it calls; a composition without audio registers none of them, and its sound files load as core's `"*"` loads any file. `cog_audio_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after network's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers audio's loaders, by Resources' rules: `"*.opus"`, `"*.ogg"`, `"*.mp3"` and `"*.wav"` as sounds, streamed when the sound is longer than `COG_SOUND_STREAM_SECONDS`, whatever its format. Each loader gets audio from the registry, so an audio composed in cog's place is the one whose creates it calls; a composition without audio registers none of them, and its sound files load as core's `"*"` loads any file. `cog_audio_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_AUDIO_API         "cog.audio"
@@ -2331,7 +2331,7 @@ Its name, version and getter, and its plugins' register functions, builtin's, wh
 const cog_audio_api *cog_audio_api_get(void);   // the registered audio at this header's version, or NULL
 
 // Registers audio's plugin, which cog_plugin_register_builtins does after network's: cog's audio, under COG_AUDIO_API,
-// in the place of whatever is there, and audio's loaders for "*.ogg", "*.mp3" and "*.wav". Requires core and platform.
+// in the place of whatever is there, and audio's loaders for "*.opus", "*.ogg", "*.mp3" and "*.wav". Requires core and platform.
 void cog_audio_builtin_register(void);
 
 // Registers headless audio's plugin, called in the builtin's place, never after it: an audio that plays nothing, for a
@@ -2449,6 +2449,7 @@ void cog_decoder_register_png(void);
 void cog_decoder_register_jpeg(void);
 void cog_decoder_register_webp(void);
 void cog_decoder_register_ktx2(void);
+void cog_decoder_register_opus(void);     // Ogg Opus, preferred; not in WebM or MP4
 void cog_decoder_register_vorbis(void);   // Ogg Vorbis
 void cog_decoder_register_mp3(void);      // on the web not one of Layer I or II, nor of a free format's bitrate
 void cog_decoder_register_wav(void);      // and RIFX, RF64, Wave64 and AIFF

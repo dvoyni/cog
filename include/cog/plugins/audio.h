@@ -93,7 +93,7 @@ typedef struct cog_audio_api {
 static inline const cog_audio_api *cog_audio_api_get(void);   // the registered audio at this header's version, or NULL
 
 // Registers audio's plugin, which cog_plugin_register_builtins does after network's: cog's audio, under COG_AUDIO_API,
-// in the place of whatever is there, and audio's loaders for "*.ogg", "*.mp3" and "*.wav". Requires core and platform.
+// in the place of whatever is there, and audio's loaders for "*.opus", "*.ogg", "*.mp3" and "*.wav". Requires core and platform.
 COG_API void cog_audio_builtin_register(void);
 
 // Registers headless audio's plugin, called in the builtin's place, never after it: an audio that plays nothing, for a
