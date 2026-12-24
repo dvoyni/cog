@@ -1,7 +1,6 @@
 // Sounds created from any thread into their handles, decoded by the registered decoders, or their format read when
-// streamed, in a background job item, unless the implementation decodes them itself, their states, durations, gets and
-// destroys (api.md, audio and Resources; architecture.md, Audio, Resources and Errors; base.h); and audio's loaders,
-// which create them from files.
+// streamed, in a background job item, their states, durations, gets and destroys (api.md, audio and Resources;
+// architecture.md, Audio, Resources and Errors; base.h); and audio's loaders, which create them from files.
 //
 // A sound starts with two references, its handle's and its read's; each voice of it the mix holds takes another.
 // Taking one by its handle and the handle's destroy giving up its own go under one lock, so a sound looked up is never
@@ -55,26 +54,26 @@ bool cog_audio_sound_is_gone(uint64_t handle) {
 // A sound's read, its background job's, from its create to its answer.
 typedef struct sound_read {
     cog_audio_sound *sound;
-    cog_sound_stream stream;   // its file open for its format
-    bool is_whole;             // the decoders read all of it into decoded, the implementation having left it to them
-    cog_decoded_sound decoded;
+    cog_sound_stream stream;   // a streamed one's file, open for its format
+    cog_decoded_sound decoded; // a decoded one's samples
 } sound_read;
 
-// Opens the sound's file for its format, unless it has it: DONE once it does.
+// Opens a streamed sound's file for its format, and leaves it to the implementation, or to its voices' streams.
 static cog_decoder_answer open_file(sound_read *read, char why[COG_DECODER_WHY_SIZE]) {
     cog_audio_sound *sound = read->sound;
     cog_sound_stream *stream = &read->stream;
-    if (sound->sample_rate) return COG_DECODER_DONE;
     cog_decoder_answer answer = cog_decoder_open_sound((cog_bytes){sound->file, sound->file_size}, stream);
     if (answer == COG_DECODER_DONE) {
         sound->channels = stream->channels;
         sound->sample_rate = stream->sample_rate;
         sound->frame_count = stream->frame_count;
+        cog_decoder_close_stream(stream);
+        if (cog_audio_hooks.take_file) cog_audio_hooks.take_file(sound);
     } else if (answer != COG_DECODER_WORKING) memcpy(why, stream->why, sizeof stream->why);
     return answer;
 }
 
-// Reads the whole sound through the registered decoders, and hands its frames to sound, or to the implementation.
+// Reads the whole of a decoded sound, and hands its samples to sound, or to the implementation.
 static cog_decoder_answer read_whole(sound_read *read, char why[COG_DECODER_WHY_SIZE]) {
     cog_audio_sound *sound = read->sound;
     cog_decoded_sound *decoded = &read->decoded;
@@ -83,33 +82,13 @@ static cog_decoder_answer read_whole(sound_read *read, char why[COG_DECODER_WHY_
         sound->channels = decoded->channels;
         sound->sample_rate = decoded->sample_rate;
         sound->frame_count = decoded->frame_count;
-        sound->frames = decoded->samples;
-        decoded->samples = nullptr;
-        if (cog_audio_hooks.take_frames) cog_audio_hooks.take_frames(sound);
+        if (cog_audio_hooks.take_samples) cog_audio_hooks.take_samples(sound, decoded);
+        else {
+            sound->frames = decoded->samples;
+            decoded->samples = nullptr;
+        }
     } else if (answer != COG_DECODER_WORKING) memcpy(why, decoded->why, sizeof decoded->why);
     return answer;
-}
-
-// Reads the sound's file: DONE once it is ready to play, WORKING while its decoder is, or while the implementation
-// decodes a decoded sound itself, as the browser does on the web, and any other answer, with why, if it does not read.
-// The registered decoders decode only what the implementation leaves to them. They open it first, so a file none of them
-// takes fails the same everywhere, and its duration is the file's own, not the length of a decode at the mix's rate.
-static cog_decoder_answer read_sound(sound_read *read, char why[COG_DECODER_WHY_SIZE]) {
-    cog_audio_sound *sound = read->sound;
-    if (!sound->streamed && (read->is_whole || !cog_audio_hooks.decode_sound)) return read_whole(read, why);
-    cog_decoder_answer answer = open_file(read, why);
-    if (answer != COG_DECODER_DONE) return answer;
-    if (sound->streamed) {
-        cog_decoder_close_stream(&read->stream);
-        if (cog_audio_hooks.take_file) cog_audio_hooks.take_file(sound);
-        return COG_DECODER_DONE;
-    }
-    bool is_decoded = cog_audio_hooks.decode_sound(sound, &read->stream);
-    cog_decoder_close_stream(&read->stream);
-    if (!is_decoded) return COG_DECODER_WORKING;
-    if (sound->buffer) return COG_DECODER_DONE;
-    read->is_whole = true;
-    return read_whole(read, why);
 }
 
 // A background job's item: reads the sound, unless its handle let it go first, and gives up the read's reference,
@@ -120,7 +99,7 @@ static bool read_item(void *payload, uint32_t) {
     cog_audio_sound *sound = read->sound;
     if (!__atomic_load_n(&sound->released, __ATOMIC_ACQUIRE)) {
         char why[COG_DECODER_WHY_SIZE];
-        cog_decoder_answer answer = read_sound(read, why);
+        cog_decoder_answer answer = sound->streamed ? open_file(read, why) : read_whole(read, why);
         if (answer == COG_DECODER_WORKING) return false;
         if (answer == COG_DECODER_DONE) {
             // Before it reads READY, so a mix rendered after that starts its voices.

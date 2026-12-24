@@ -33,31 +33,29 @@ static bool is_ktx2(cog_bytes file) {
     return starts_with(file, (const uint8_t[]){0xab, 'K', 'T', 'X', ' ', '2', '0', 0xbb, '\r', '\n', 0x1a, '\n'}, 12);
 }
 
-static bool holds_at(cog_bytes file, size_t offset, const char *text) {
-    const size_t length = strlen(text);
-    return file.size >= offset + length && !memcmp((const char *)file.ptr + offset, text, length);
-}
-
 // RIFF, 4 bytes of size, and WEBP: a WAV starts with RIFF too.
 static bool is_webp(cog_bytes file) {
-    return holds_at(file, 0, "RIFF") && holds_at(file, 8, "WEBP");
+    return cog_decoder_holds_at(file, 0, "RIFF") && cog_decoder_holds_at(file, 8, "WEBP");
 }
 
 static bool is_vorbis(cog_bytes file) {
-    return holds_at(file, 0, "OggS") && holds_at(file, 28, "\x01vorbis");
+    return cog_decoder_holds_at(file, 0, "OggS") && cog_decoder_holds_at(file, 28, "\x01vorbis");
 }
 
 // An ID3 tag, or a frame's header: 11 bits set, then 2 of the version and 2 of the layer, which is never 0.
 static bool is_mp3(cog_bytes file) {
     const uint8_t *bytes = file.ptr;
-    return holds_at(file, 0, "ID3") ||
+    return cog_decoder_holds_at(file, 0, "ID3") ||
            (file.size >= 2 && bytes[0] == 0xff && (bytes[1] & 0xe0) == 0xe0 && (bytes[1] & 0x06) != 0);
 }
 
 // WAV, and what else miniaudio's decoder of it reads: its big-endian and its 64-bit forms, Wave64 by its GUID, and AIFF.
 static bool is_wav(cog_bytes file) {
-    if (holds_at(file, 8, "WAVE")) return holds_at(file, 0, "RIFF") || holds_at(file, 0, "RIFX") || holds_at(file, 0, "RF64");
-    if (holds_at(file, 0, "FORM")) return holds_at(file, 8, "AIFF") || holds_at(file, 8, "AIFC");
+    if (cog_decoder_holds_at(file, 8, "WAVE"))
+        return cog_decoder_holds_at(file, 0, "RIFF") || cog_decoder_holds_at(file, 0, "RIFX") ||
+               cog_decoder_holds_at(file, 0, "RF64");
+    if (cog_decoder_holds_at(file, 0, "FORM"))
+        return cog_decoder_holds_at(file, 8, "AIFF") || cog_decoder_holds_at(file, 8, "AIFC");
     static const uint8_t wave64[] = {'r',  'i',  'f',  'f',  0x2e, 0x91, 0xcf, 0x11,
                                      0xa5, 0xd6, 0x28, 0xdb, 0x04, 0xc1, 0x00, 0x00};
     return starts_with(file, wave64, sizeof wave64);
@@ -152,12 +150,6 @@ void cog_decoder_register_builtin_sound(cog_registered_sound_decoder *decoder) {
     for (; *end; end = &(*end)->next)
         if (*end == decoder) return;
     *end = decoder;
-}
-
-bool cog_decoder_is_builtin_sound(const cog_sound_stream *stream) {
-    for (const cog_registered_sound_decoder *builtin = *first_builtin_sound; builtin; builtin = builtin->next)
-        if (builtin == stream->decoder) return true;
-    return false;
 }
 
 // ---- What a read that fails says
@@ -304,12 +296,13 @@ bool cog_decoder_rewind_stream(cog_sound_stream *stream) {
     return false;
 }
 
-// ---- Reading whole sounds: a stream read to its end
+// ---- Reading whole sounds: a stream read to its end, or opened for its header and the rest left to the browser
 
-// A whole read's state while it works.
+// A whole read's state while it works, and until its release while the browser keeps the sound.
 typedef struct whole_read {
     cog_sound_stream stream;
-    float *samples;       // room for capacity frames, NULL until the stream is open
+    bool is_open;
+    float *samples;       // room for capacity frames, NULL until any are read
     uint64_t capacity;
     uint64_t frame_count; // those read so far
 } whole_read;
@@ -340,14 +333,27 @@ static bool grow_samples(whole_read *whole) {
     return true;
 }
 
-// Opens the stream, or reads it on, until it is done or the decoder is still working.
-static cog_decoder_answer continue_whole_read(cog_bytes file, whole_read *whole) {
+// What reads whole's sound, open, in the stream's place, or NULL. One of no frames has nothing to decode.
+static const cog_browser_sounds *get_browser(const whole_read *whole) {
+    const cog_registered_sound_decoder *registered = whole->stream.decoder;
+    return whole->stream.frame_count ? registered->browser : nullptr;
+}
+
+// Opens the stream, or reads it on, until it is done or the decoder is still working, or has the browser read the file,
+// its number of the sound in browser_sound.
+static cog_decoder_answer continue_whole_read(cog_bytes file, whole_read *whole, uint32_t *browser_sound) {
     cog_sound_stream *stream = &whole->stream;
-    if (!whole->samples) {
+    if (!whole->is_open) {
         cog_decoder_answer answer = cog_decoder_open_sound(file, stream);
         if (answer != COG_DECODER_DONE) return answer;
-        if (!grow_samples(whole)) return COG_DECODER_BROKEN;
+        whole->is_open = true;
     }
+    const cog_browser_sounds *browser = get_browser(whole);
+    if (browser) {
+        const cog_registered_sound_decoder *registered = stream->decoder;
+        return browser->read(file, registered->decoder.name, browser_sound, stream->why);
+    }
+    if (!whole->samples && !grow_samples(whole)) return COG_DECODER_BROKEN;
     while (whole->frame_count < stream->frame_count) {
         if (whole->frame_count == whole->capacity && !grow_samples(whole)) return COG_DECODER_BROKEN;
         const uint64_t left = whole->capacity - whole->frame_count;
@@ -368,31 +374,53 @@ cog_decoder_answer cog_decoder_read_sound(cog_bytes file, cog_decoded_sound *sou
         whole = core_api->alloc(sizeof *whole);
         *whole = (whole_read){};
     }
-    cog_decoder_answer answer = continue_whole_read(file, whole);
-    *sound = (cog_decoded_sound){};
-    if (answer == COG_DECODER_WORKING) {
-        sound->state = whole;
-        return answer;
-    }
+    uint32_t browser_sound = sound->browser_sound;
+    cog_decoder_answer answer = continue_whole_read(file, whole, &browser_sound);
+    *sound = (cog_decoded_sound){.state = whole, .browser_sound = browser_sound};
+    if (answer == COG_DECODER_WORKING) return answer;
     if (answer == COG_DECODER_DONE) {
         sound->channels = whole->stream.channels;
         sound->sample_rate = whole->stream.sample_rate;
-        sound->frame_count = whole->frame_count;
+        // The browser may add to a sound's ends or drop from them, so its length stays the file's.
+        sound->frame_count = browser_sound ? whole->stream.frame_count : whole->frame_count;
+        if (browser_sound) return answer;
         sound->samples = whole->samples;
         whole->samples = nullptr;
-    } else memcpy(sound->why, whole->stream.why, sizeof sound->why);
-    free_whole_read(whole);
+        free_whole_read(whole);
+        sound->state = nullptr;
+        return answer;
+    }
+    char why[COG_DECODER_WHY_SIZE];
+    memcpy(why, whole->stream.why, sizeof why);
+    cog_decoder_release_sound(sound);
+    memcpy(sound->why, why, sizeof why);
     return answer;
+}
+
+// Lets go of what the browser keeps of sound, decoded or not yet, and of the read's state.
+static void release_read(cog_decoded_sound *sound) {
+    whole_read *whole = sound->state;
+    if (!whole) return;
+    if (sound->browser_sound) get_browser(whole)->release(sound->browser_sound);
+    free_whole_read(whole);
+    sound->browser_sound = 0;
+    sound->state = nullptr;
 }
 
 bool cog_decoder_take_samples(cog_decoded_sound *sound) {
     if (sound->samples) return true;
-    snprintf(sound->why, sizeof sound->why, "there is no sound to take samples from");
-    return false;
+    // A read still working has set no length.
+    if (!sound->browser_sound || !sound->frame_count) {
+        snprintf(sound->why, sizeof sound->why, "there is no sound to take samples from");
+        return false;
+    }
+    if (!get_browser(sound->state)->copy_samples(sound)) return false;
+    release_read(sound);
+    return true;
 }
 
 void cog_decoder_release_sound(cog_decoded_sound *sound) {
-    if (sound->state) free_whole_read(sound->state);
+    release_read(sound);
     core_api->free(sound->samples);
     *sound = (cog_decoded_sound){};
 }

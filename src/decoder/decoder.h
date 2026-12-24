@@ -1,5 +1,5 @@
 // The decoders' private header: what decoder.c, which holds the registered ones and the reads, and cog's own, a file for
-// each format, share (architecture.md, Decoders). No code outside this folder includes it, but audio's web/sound.c.
+// each format, share (architecture.md, Decoders). No code outside this folder includes it.
 //
 // To add a decoder: its format in cog_decoder_image_format or cog_decoder_sound_format and in decoder.c's formats of the
 // same kind, its file in native/ and in web/, png.c being the shortest example of each for an image and wav.c for a
@@ -14,6 +14,13 @@
 #include "cog.h"
 
 #include <stdio.h>
+#include <string.h>
+
+// Whether file holds text, unterminated, at offset.
+static inline bool cog_decoder_holds_at(cog_bytes file, size_t offset, const char *text) {
+    const size_t length = strlen(text);
+    return file.size >= offset + length && !memcmp((const char *)file.ptr + offset, text, length);
+}
 
 // The formats of images cog knows by their first bytes, each with a decoder of cog's, registered or not.
 typedef enum cog_decoder_image_format {
@@ -63,16 +70,28 @@ typedef struct cog_registered_image_decoder {
 // Registers one of cog's, asked after every decoder of the game's; one registered already stays as it is.
 void cog_decoder_register_builtin_image(cog_registered_image_decoder *decoder);
 
+// How the browser reads whole sounds on the web, web/sound.c's: it keeps what it decoded as browser_sound, from the first
+// read until the samples are taken or the release.
+typedef struct cog_browser_sounds {
+    // Reads file, of the format name, as a decoder's read of an image does, setting browser_sound at the first call, and
+    // why where it answers BROKEN.
+    cog_decoder_answer (*read)(cog_bytes file, const char *name, uint32_t *browser_sound, char why[COG_DECODER_WHY_SIZE]);
+    // Copies a DONE sound's samples to samples, allocated here, at the rate the browser decoded them at, which sound
+    // tells from then on with their channels and number. The browser still keeps its own. False, with why, where memory
+    // does not hold them.
+    bool (*copy_samples)(cog_decoded_sound *sound);
+    void (*release)(uint32_t browser_sound);
+} cog_browser_sounds;
+
 // A registered decoder of sounds, likewise.
 typedef struct cog_registered_sound_decoder {
     cog_sound_decoder decoder;
+    // On the web, for cog's own, the browser, which reads a whole sound once decoder has opened it for its header. NULL
+    // where a whole read reads the stream to its end.
+    const cog_browser_sounds *browser;
     struct cog_registered_sound_decoder *next; // the one asked after it: decoder.c's
 } cog_registered_sound_decoder;
 
 void cog_decoder_register_builtin_sound(cog_registered_sound_decoder *decoder);
-
-// Whether one of cog's, not a game's own, opened stream: for audio's web/sound.c alone, which hands the browser cog's
-// formats, until the decoders on the web do so themselves (https://github.com/dvoyni/cog/issues/2045) and it goes.
-bool cog_decoder_is_builtin_sound(const cog_sound_stream *stream);
 
 #endif // COG_DECODER_H

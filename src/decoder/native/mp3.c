@@ -37,6 +37,8 @@ static void close_mp3(void *, cog_sound_stream *stream) {
 static cog_registered_sound_decoder mp3_decoder = {
     .decoder = {.name = "MP3", .open = open_mp3, .read = read_mp3, .rewind = rewind_mp3, .close = close_mp3}};
 
+#if !defined(__wasm__) // web/mp3.c's there
 void cog_decoder_register_mp3(void) {
     cog_decoder_register_builtin_sound(&mp3_decoder);
 }
+#endif

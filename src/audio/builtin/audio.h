@@ -84,23 +84,17 @@ float cog_audio_web_get_place(const cog_audio_voice *voice);
 // The web's AudioContext's time in seconds, which its voices play by: 0 before the first voice is played opens it.
 double cog_audio_web_time(void);
 
-// ---- Decoded sounds on the web (web/sound.c): decoded by the browser's decodeAudioData, off the main thread, into
-// cog.js's AudioBuffer at the mix's rate, from a copy of the file, since the browser cannot decode a view of the game's
-// memory; a file the browser refuses, or one a decoder of the game's own opened, is left to the registered decoders, and
-// cog.js takes the frames they give. api.c puts the first three in base's hooks.
+// ---- Decoded sounds on the web (web/sound.c): cog.js's AudioBuffers, which every voice of a sound plays: the browser's
+// own of a file it decoded, or one made of the samples a decoder of the game's own gave. api.c puts the first two in
+// base's hooks.
 
-// Starts the browser decoding sound's file, open in stream, at the first call, or sees how far it has got: false while
-// it decodes. Once it is done, true, with sound holding the AudioBuffer, or no buffer if the file is left to the
-// registered decoders. sound's format stays the file's, as stream gave it.
-bool cog_audio_web_decode_by_browser(cog_audio_sound *sound, const cog_sound_stream *stream);
+// Gives sound its AudioBuffer, of what decoded holds; none for a sound of no frames.
+void cog_audio_web_take_samples(cog_audio_sound *sound, const cog_decoded_sound *decoded);
 
-// Hands the frames of sound, a decoded sound the registered decoders read, to cog.js as its AudioBuffer, and frees them.
-void cog_audio_web_frames_to_buffer(cog_audio_sound *sound);
-
-// Lets go of sound's AudioBuffer, or the browser's decode of it, as the sound is freed.
+// Lets go of sound's AudioBuffer as the sound is freed.
 void cog_audio_web_free_buffer(cog_audio_sound *sound);
 
-// How many AudioBuffers, or decodes into them, cog.js holds for sounds: for tests.
+// How many AudioBuffers cog.js holds for sounds: for tests.
 uint32_t cog_audio_web_sound_buffer_count(void);
 #endif
 
