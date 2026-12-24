@@ -6,12 +6,12 @@
 // atlas whose id still loads waits in a background job item until the atlas exists, and one whose pixels are made, such
 // as a font's glyph, is placed at once and waits in one for its pixels. A sprite from an image file waits in one with
 // its file until the atlas exists, then is decoded there through cog_gfx_image_decode, running again while its decoder
-// is still working, as the browser is on the web, its channels kept in order into the atlas's format, and placed once its size is
-// known; one inserted with a transform has its pixels, on the web copied back from the browser, go through it in that
-// item, and is placed with what it gives. On the web, without one, its first write copies the browser's decoded image
-// in, its padding from the image's own edges on the GPU. A page added raises the texture's layers, and the next write
-// into it grows its GPU texture under the same object and handle. An atlas or a sprite that is part of another
-// resource is put as its part.
+// is still working, as the browser is on the web, its channels kept in order into the atlas's format, and placed once
+// its size is known; one inserted with a transform has its pixels, on the web copied back from the browser, go through
+// it in that item, and is placed with what it gives. On the web, without one, its first write copies the browser's
+// decoded image in, its padding from the image's own edges on the GPU. A page added raises the texture's layers, and
+// the next write into it grows its GPU texture under the same object and handle. An atlas or a sprite that is part of
+// another resource is put as its part.
 //
 // A sprite's write fills its whole cell: the sprite, and its padding from its own edge pixels, or from its opposite
 // edges when it wraps, so filtering never reads a neighbour. An atlas of N mips aligns its cells to 2^(N-1) pixels and
@@ -100,7 +100,7 @@ struct sprite {
     size_t bytes; // its pixels'
     bool image;   // pixels is an image file, still to decode
     image_transform transform; // its image's
-    cog_decoded_image *decoded; // its image being decoded, then on the web the browser's, until its first write; or NULL
+    cog_decoded_image *decoded; // its image being decoded, then the browser's, until its first write; or NULL
     cog_gfx_sprite_make_fn make; // what makes its pixels, set once
     void *make_payload;
     uint32_t refs; // atomically
@@ -509,11 +509,7 @@ static cog_decoder_answer decode_image(const atlas *a, sprite *s, char *why, siz
     core_api->free(s->pixels);
     s->pixels = nullptr;
     s->image = false;
-    if (answer != COG_DECODER_DONE) {
-        cog_gfx_image_free(s->decoded);
-        s->decoded = nullptr;
-        return answer;
-    }
+    if (answer != COG_DECODER_DONE) return answer;
     cog_size size = s->decoded->size;
     s->pixels = cog_gfx_image_take_data(&s->decoded);
     s->bytes = (size_t)size.w * (size_t)size.h * cog_gfx_pixel_bytes(a->format);
@@ -544,7 +540,7 @@ static void update_written(void *payload, bool, const char *) {
 // Queues the write of s's pixels, tightly packed in its atlas's format, or on the web of the browser's image, which it
 // takes, to its cell, filled around them, with done called once it has run, which gives up a reference to s the
 // caller holds. Every write of a sprite's pixels comes through here.
-static void write_pixels(sprite *s, const void *pixels, cog_decoded_image *browsers,
+static void write_pixels(sprite *s, const void *pixels, cog_decoded_image *in_browser,
                          void (*done)(void *payload, bool ok, const char *why)) {
     atlas *a = s->placed_in;
     cog_gfx_cell cell;
@@ -558,8 +554,8 @@ static void write_pixels(sprite *s, const void *pixels, cog_decoded_image *brows
                            .layer_mips = true,
                            .done = done,
                            .payload = s};
-    if (browsers) {
-        write.bitmap = (cog_gfx_bitmap_write){.image = browsers, .lead = cell.lead, .wrap = wrap};
+    if (in_browser) {
+        write.bitmap = (cog_gfx_bitmap_write){.image = in_browser, .lead = cell.lead, .wrap = wrap};
         cog_gfx_queue_write(&write);
         return;
     }
@@ -575,10 +571,10 @@ static void write_pixels(sprite *s, const void *pixels, cog_decoded_image *brows
 // Queues s's first write, of pixels, or on the web of the browser's image, which it takes, or its refill's after a
 // device loss, then the updates held for it, in order, until none is left, from when on its updates queue as they
 // come. The first write gives up the reference its write or its wait held.
-static void write_first(sprite *s, const void *pixels, cog_decoded_image *browsers) {
+static void write_first(sprite *s, const void *pixels, cog_decoded_image *in_browser) {
     // Its own, while it queues, since the first write may run, and give up its reference, before it is done.
     __atomic_add_fetch(&s->refs, 1, __ATOMIC_ACQ_REL);
-    bool first = pixels || browsers;
+    bool first = pixels || in_browser;
     for (;;) {
         core_api->mutex_lock(&lock);
         if (first) s->filled = true;
@@ -603,7 +599,7 @@ static void write_first(sprite *s, const void *pixels, cog_decoded_image *browse
             updates[i].pixels = nullptr;
             unref_sprite(s);
         }
-        if (first) write_pixels(s, pixels, browsers, sprite_written);
+        if (first) write_pixels(s, pixels, in_browser, sprite_written);
         first = false;
         for (uint32_t i = 0; i < count; i++) {
             if (!updates[i].pixels) continue;
@@ -625,8 +621,13 @@ static void fail_sprite(const sprite *s, const char *why) {
     tell_texts(s);
 }
 
-// Fails s, waiting in a background job item, as fail_sprite does, which gives up its wait's reference.
+// Fails s, waiting in a background job item, as fail_sprite does, letting go of what it waited with first, and gives up
+// its wait's reference.
 static void fail_waiting(sprite *s, const char *why) {
+    core_api->free(s->pixels);
+    s->pixels = nullptr;
+    cog_gfx_image_free(s->decoded);
+    s->decoded = nullptr;
     fail_sprite(s, why);
     unref_sprite(s);
 }
@@ -870,10 +871,10 @@ static bool fill(void *payload, uint32_t) {
     }
     // Taken out of s first: the first write gives up the wait's reference, after which s may be gone.
     void *pixels = s->pixels;
-    cog_decoded_image *browsers = s->decoded;
+    cog_decoded_image *in_browser = s->decoded;
     s->pixels = nullptr;
     s->decoded = nullptr;
-    write_first(s, pixels, browsers);
+    write_first(s, pixels, in_browser);
     core_api->free(pixels);
     return true;
 }
@@ -923,7 +924,9 @@ static bool refill(void *payload, uint32_t) {
             r->image = nullptr;
             core_api->free(pixels);
         } else {
-            fail_waiting(s, why);
+            // Its first insert's pixels are not this job's to let go of.
+            fail_sprite(s, why);
+            unref_sprite(s);
         }
     }
     cog_gfx_image_free(r->image);
@@ -1148,8 +1151,7 @@ cog_gfx_sprite cog_gfx_atlas_insert_part(cog_resource res, cog_gfx_atlas atlas, 
     return insert(res, atlas, (cog_bytes){}, size, desc, make, payload, core_api->resource_put_part, call);
 }
 
-// Inserts a sprite from file, an image, into atlas, through transform where it has one; fails call where it is
-// refused.
+// Inserts a sprite from file, an image, into atlas, through transform where it has one; fails call where it is refused.
 static cog_gfx_sprite insert_image(cog_resource res, cog_gfx_atlas atlas, cog_bytes file, image_transform transform,
                                    const cog_gfx_sprite_desc *desc, const char *call) {
     struct atlas *a;

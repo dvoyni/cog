@@ -12,7 +12,7 @@ In `cog/plugin.h`, which includes no other of cog's headers. `cog/plugins/core.h
 
 The registry is where the apis live: an API constructor is given to it under an api's name, and the game and plugins get an api from it by name and version. There is one, cog's own, for the whole process, empty when it starts. A plugin is an ordinary function the game calls, `cog_<module>_<implementation>_register()` for each of cog's, which registers each api it implements with `cog_api_register` and, where it needs one, its lifetime with `cog_plugin_register_lifetime`. See architecture.md, Plugins.
 
-The game composes first, at the top of `main()`, before any other call of cog's: `cog_plugin_register_builtins()`, or the builtins it wants one by one, each by its register function, then its own plugins, in the order they wrap each other in. `cog_api_register` and `cog_plugin_register_lifetime` are called only on the thread running `main()`, before `cog_run` or `cog_test_run`; the apis then never change, so `cog_api_get` works from any thread at any time, and what it returns stays valid until the process ends, through later overrides too. An api has no start, no stop and no frame: what a plugin does as the loop starts, at each frame, between updates, as the app suspends and resumes and as the loop ends is its lifetime, which the main loop runs through `cog_plugin_run_phase`, under `cog_run` and `cog_test_run` alike. A game's own platform calls it the same way.
+The game composes first, at the top of `main()`, before any other call of cog's: `cog_plugin_register_builtins()`, or the builtins it wants one by one, each by its register function, then its own plugins, in the order they wrap each other in, and beside them the decoders of its images, `cog_decoder_register_builtins()` for all of cog's (see decoder). `cog_api_register` and `cog_plugin_register_lifetime` are called only on the thread running `main()`, before `cog_run` or `cog_test_run`; the apis then never change, so `cog_api_get` works from any thread at any time, and what it returns stays valid until the process ends, through later overrides too. An api has no start, no stop and no frame: what a plugin does as the loop starts, at each frame, between updates, as the app suspends and resumes and as the loop ends is its lifetime, which the main loop runs through `cog_plugin_run_phase`, under `cog_run` and `cog_test_run` alike. A game's own platform calls it the same way.
 
 The folders of the files the game and its plugins carry are registered through it as well, `cog_plugin_register_files("files")`, from which the game reads its `res` files while it is developed, with nothing copied. See architecture.md, Files a plugin carries.
 
@@ -1801,9 +1801,9 @@ typedef struct cog_gfx_api {
     // that is no cube, of one mip and no data, and 0 for a screen_scale below 0. Until there is a screen, its size
     // reads {0, 0}.
     COG_THREADSAFE cog_gfx_texture (*texture_create)(cog_resource res, const cog_gfx_texture_desc *desc);
-    // From an encoded PNG or JPEG file, copied: RGBA8_SRGB (linear: RGBA8), full mip chain. Decoded in the background:
-    // PENDING, of size {0, 0}, until then, and FAILED, logged with its id, if it does not decode. An empty file returns
-    // 0.
+    // From an image file, copied, read by the decoders the game registered: RGBA8_SRGB (linear: RGBA8), full mip chain.
+    // Decoded in the background: PENDING, of size {0, 0}, until then, and FAILED, logged with its id, if it does not
+    // decode, or if no registered decoder takes it, naming the call to add. An empty file returns 0.
     COG_THREADSAFE cog_gfx_texture (*texture_create_image)(cog_resource res, cog_bytes file, bool linear);
     // Writes data, tightly packed and copied, into region (NULL: the whole of mip 0, layer 0). DEPTH16 takes a whole
     // mip at a time; DEPTH32F, DEPTH24_STENCIL8 and MSAA textures take none. An update to a texture still loading, or
@@ -1865,9 +1865,9 @@ Many images packed into one texture, so what draws from them batches. An atlas h
     // atlas may be another id's.
     COG_THREADSAFE cog_gfx_sprite (*atlas_insert)(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
         const cog_gfx_sprite_desc *desc);
-    // file: PNG or JPEG, decoded in the background into an atlas of 8-bit channels (R8, RG8, RGBA8 or BGRA8, sRGB or
-    // not), its channels kept in order (R, RG or RGBA). Placed once decoded: until then its size is 0 and it reads
-    // PENDING.
+    // file: an image, decoded in the background, as texture_create_image's is, into an atlas of 8-bit channels (R8, RG8,
+    // RGBA8 or BGRA8, sRGB or not), its channels kept in order (R, RG or RGBA). Placed once decoded: until then its size
+    // is 0 and it reads PENDING.
     COG_THREADSAFE cog_gfx_sprite (*atlas_insert_image)(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
         const cog_gfx_sprite_desc *desc);
     // atlas_insert_image, but the sprite is what transform makes of the decoded image, in a background job item: its

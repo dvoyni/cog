@@ -417,7 +417,8 @@ static void check_failing(void) {
     while (heard_count() < 4) CHECK(platform_api->test_step());
     CHECK_EQ_INT(4, heard_count());
     char expected[256];
-    snprintf(expected, sizeof expected, "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64 ": no registered decoder takes the file",
+    snprintf(expected, sizeof expected,
+             "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64 ": no registered decoder takes the file",
              garbage.id, atlas.id);
     CHECK(heard_it(expected));
     snprintf(expected, sizeof expected,
@@ -485,7 +486,8 @@ static void check_settled(void) {
     CHECK_EQ_STR("", core_api->get_last_error());
     while (heard_count() < 2) CHECK(platform_api->test_step());
     char expected[256];
-    snprintf(expected, sizeof expected, "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64 ": no registered decoder takes the file",
+    snprintf(expected, sizeof expected,
+             "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64 ": no registered decoder takes the file",
              webp.id, rgba.id);
     CHECK(heard_it(expected));
     snprintf(expected, sizeof expected,

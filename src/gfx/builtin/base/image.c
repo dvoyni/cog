@@ -1,9 +1,9 @@
-// Images through the registered decoders, and textures from them (api.md, Textures; architecture.md, Graphics, Resources
-// and Errors, and Decoders; base.h): a texture's file copied and the texture put into its handle at once, PENDING and
-// decoding, then decoded by a background job item under the background budget, which runs again while its decoder is
-// still working, as the browser is on the web. The upload with its pixels, or with the browser's decoded image, and its
-// mips, a full chain for a texture of its own, follow on the main thread. A prebaked atlas's image is such a texture, the
-// atlas its owner, told as it decodes and once it is uploaded.
+// Images through the registered decoders, and textures from them (api.md, Textures; architecture.md, Graphics,
+// Resources and Errors, and Decoders; base.h): a texture's file copied and the texture put into its handle at once,
+// PENDING and decoding, then decoded by a background job item under the background budget, which runs again while its
+// decoder is still working, as the browser is on the web. The upload with its pixels, or with the browser's decoded
+// image, and its mips, a full chain for a texture of its own, follow on the main thread. A prebaked atlas's image is
+// such a texture, the atlas its owner, told as it decodes and once it is uploaded.
 
 #include "gfx/builtin/base/base.h"
 #include "cog.h"
@@ -35,8 +35,7 @@ cog_decoder_answer cog_gfx_image_decode(cog_bytes file, cog_decoded_image *image
                  cog_gfx_format_name(image->format));
     else if (size.w <= 0 || size.h <= 0)
         snprintf(why, why_size, "it decodes to the size {%" PRId32 ", %" PRId32 "}, a side 0 or less", size.w, size.h);
-    else if ((!image->data && !image->browser_image) || image->data_size / 4 / (size_t)size.w != (size_t)size.h ||
-             image->data_size % (4 * (size_t)size.w))
+    else if ((!image->data && !image->browser_image) || image->data_size != (uint64_t)size.w * (uint64_t)size.h * 4)
         snprintf(why, why_size, "it decodes to %zu bytes, not the pixels of {%" PRId32 ", %" PRId32 "}",
                  image->data ? image->data_size : 0, size.w, size.h);
     else

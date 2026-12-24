@@ -1,7 +1,8 @@
 // Fonts: the distance transform of a known edge, the SDF of "O" from "cog:fonts/default" against its coverage, the
 // default font's metrics against its own tables, files that are not fonts, creates refused with why, a destroyed
-// font, stb_truetype allocating through a core wrapped first, and a glyph asked for from the update, rasterized by a background job item into the font's R8 atlas (api.md,
-// Fonts; architecture.md, Graphics, Fonts). Engine tests run in a child each.
+// font, stb_truetype allocating through a core wrapped first, and a glyph asked for from the update, rasterized by a
+// background job item into the font's R8 atlas (api.md, Fonts; architecture.md, Graphics, Fonts). Engine tests run in a
+// child each.
 
 #include "core/builtin/core.h"
 #include "gfx/builtin/gfx.h"

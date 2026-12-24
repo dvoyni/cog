@@ -408,7 +408,7 @@ static cog_gfx_texture texture_of(cog_gfx_texture_type type, cog_gfx_format form
         return 0;                                                                                                      \
     }                                                                                                                  \
     TEST_CHILD(child) {                                                                                                \
-        test_register_builtins();                                                                                \
+        test_register_builtins();                                                                                      \
         test_get_apis();                                                                                               \
         platform_api->on_render(render, nullptr);                                                                      \
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {w, h}}, body_##checks, nullptr));    \

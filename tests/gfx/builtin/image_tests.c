@@ -223,11 +223,13 @@ static bool cut_line(char *output, const char *start) {
     return true;
 }
 
-TEST(png_and_jpeg_ids_load_ready_while_a_webp_and_text_fail_as_no_png_or_jpeg_and_a_cut_png_as_undecoded_logged) {
+TEST(png_and_jpeg_ids_load_ready_while_a_webp_and_text_fail_as_no_decoders_and_a_cut_png_as_undecoded_logged) {
     struct test_child child;
     SPAWN(image_loads_files, &child);
-    bool webp_logged = cut_line(child.output, "ERROR: \"art/webp.png\": texture: no registered decoder takes the file\n");
-    bool text_logged = cut_line(child.output, "ERROR: \"art/text.png\": texture: no registered decoder takes the file\n");
+    bool webp_logged =
+        cut_line(child.output, "ERROR: \"art/webp.png\": texture: no registered decoder takes the file\n");
+    bool text_logged =
+        cut_line(child.output, "ERROR: \"art/text.png\": texture: no registered decoder takes the file\n");
     bool truncated_logged = cut_line(child.output, "ERROR: \"art/truncated.png\": texture: the PNG does not decode: ");
     // The rest is what failed in the child, if anything did.
     check_child(&child);
@@ -462,7 +464,7 @@ TEST_CHILD(fails_images) {
     run_shown(body_check_failing);
 }
 
-TEST(a_file_no_png_or_jpeg_a_truncated_one_and_one_larger_than_the_device_takes_fail_later_logged_with_their_ids) {
+TEST(a_file_no_decoder_takes_a_truncated_one_and_one_larger_than_the_device_takes_fail_later_logged_with_their_ids) {
     struct test_child child;
     SPAWN(fails_images, &child);
     CHECK_EQ_INT(0, child.exit_code);

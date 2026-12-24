@@ -380,6 +380,7 @@ TEST_CHILD(reads_through_a_counting_core) {
     cog_decoded_image image = {};
     static const cog_bytes files[] = {COG_BYTES(rgba_png), COG_BYTES(quadrants_jpg)};
     for (int i = 0; i < 2; i++) {
+        test_allocations.allocs = 0;
         read_pixels(files[i], i ? 16 : 4, i ? 16 : 4, &image);
 #if !defined(__wasm__)
         // stb_image's own buffers too.
