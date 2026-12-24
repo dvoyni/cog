@@ -851,7 +851,7 @@ void game_start(cog_fs data) {
     game.sounds.clear = sound_clear();
     game.sounds.crackle = sound_crackle();
     game.music_bus = audio_api->bus_create((cog_bus){});
-    game.music = music_get();
+    game.music = audio_api->sound_get(MUSIC);   // over 10 seconds long, so cog streams it
 
     // The game's components and the queries it walks them by.
     game.components.thing = ecs_api->component_register("wickwalk.thing", sizeof(thing));

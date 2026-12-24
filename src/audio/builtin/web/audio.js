@@ -462,9 +462,9 @@ cogImports.audio_node_unmake = (number) => {
 };
 
 // ---- Streamed voices: a streamed sound's voice is an AudioWorkletNode into its gain node, whose processor plays the
-// frames mix.c feeds it, decoded by the registered decoders in game.wasm and resampled to the context's rate, so formats
-// and gapless loops match native (architecture.md, Audio). The single-thread build has no shared memory, so the frames
-// reach the processor as messages through the node's port, as chunks, each tagged with the pitch it was resampled at:
+// frames mix.c feeds it, read by the registered decoders, the browser's but WAV's, and resampled to the context's rate,
+// so formats and gapless loops match native (architecture.md, Audio). The single-thread build has no shared memory, so
+// the frames reach the processor as messages through the node's port, as chunks, each tagged with the pitch it was resampled at:
 // the processor plays them at the voice's pitch over that one, a step of exactly one frame unless it changed since,
 // so the frames come out as fed. Live, it reports the frames it has played, every 4096 or so, by which mix.c keeps
 // about half a second queued, and that it has played the last; offline, each render's worklet is made with the frames

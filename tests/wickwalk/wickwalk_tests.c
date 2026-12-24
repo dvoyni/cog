@@ -101,6 +101,9 @@ static const unsigned char walk_map[] = {
 static const unsigned char music_ogg[] = {
 #embed "../../examples/wickwalk/data/music/night-rounds.ogg"
 };
+static const unsigned char web_music_opus[] = {
+#embed "../../examples/wickwalk/data/music/night-rounds.@web.ogg"
+};
 
 static const struct {
     const char *path;
@@ -790,6 +793,62 @@ TEST_CHILD(wickwalk_plays_music_while_loading) {
 TEST(the_music_plays_on_in_the_mix_while_the_next_level_loads) {
     struct test_child child;
     SPAWN(wickwalk_plays_music_while_loading, &child);
+    check_child(&child);
+}
+
+// ---- the web's version of the music
+
+// The music's length, music.py's LENGTH: its loop has no click only at exactly this many frames.
+constexpr uint32_t MUSIC_FRAMES = 1280000;
+
+// Reads every frame of file, streamed as the game plays it, into samples, interleaved.
+static void read_music(cog_bytes file, float *samples) {
+    cog_sound_stream stream = {};
+    CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_open_sound(file, &stream));
+    CHECK_EQ_INT(48000, stream.sample_rate);
+    CHECK_EQ_INT(2, stream.channels);
+    CHECK_EQ_INT(MUSIC_FRAMES, stream.frame_count);
+    uint32_t read = 0;
+    for (uint32_t got = 1; got && read < MUSIC_FRAMES; read += got) {
+        got = 0;
+        CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_read_stream(&stream, samples + read * 2, MUSIC_FRAMES - read, &got));
+    }
+    CHECK_EQ_INT(MUSIC_FRAMES, read);
+    cog_decoder_close_stream(&stream);
+}
+
+// The mean square of frames of a from start, less b's where b is not NULL.
+static double mean_square(const float *a, const float *b, uint32_t start, uint32_t frames) {
+    double sum = 0;
+    for (uint32_t i = start * 2; i < (start + frames) * 2; i++) {
+        const double difference = a[i] - (b ? b[i] : 0);
+        sum += difference * difference;
+    }
+    return sum / (frames * 2);
+}
+
+static void web_music_matches(void) {
+    static float original[MUSIC_FRAMES * 2], web[MUSIC_FRAMES * 2];
+    read_music(COG_BYTES(music_ogg), original);
+    read_music(COG_BYTES(web_music_opus), web);
+    // Two lossy encodings of the same samples: they differ by far less than the music, as a whole and in the 10 ms at
+    // each end, which the loop joins. One shifted by a millisecond, or faded in, differs by as much as the music.
+    const double music = mean_square(original, nullptr, 0, MUSIC_FRAMES);
+    CHECK(music > 0);
+    CHECK(mean_square(web, original, 0, MUSIC_FRAMES) < music / 10);
+    CHECK(mean_square(web, original, 0, 480) < music / 10);
+    CHECK(mean_square(web, original, MUSIC_FRAMES - 480, 480) < music / 10);
+}
+
+TEST_CHILD(wickwalk_web_music_matches) {
+    test_register_headless();
+    test_get_apis();
+    run_game(web_music_matches);
+}
+
+TEST(the_webs_opus_music_is_the_originals_frame_for_frame_as_long_so_it_loops_with_no_click) {
+    struct test_child child;
+    SPAWN(wickwalk_web_music_matches, &child);
     check_child(&child);
 }
 

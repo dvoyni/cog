@@ -31,8 +31,8 @@
 //   yard is played, under a loading screen following the progress event if it is not ready by then, and the one before
 //   is unloaded once it is ready; a level that fails to load is named on screen, and the game goes on to the one after
 //   it.
-// - Music: a streamed Ogg Vorbis loop on a bus of its own, from data.pack, started once it reads ready, which plays on
-//   through every load.
+// - Music: a streamed loop on a bus of its own, from data.pack, started once it reads ready, which plays on through every
+//   load: Ogg Vorbis, and on the web Ogg Opus, which cog's build packs in its place, under its name.
 // - Two lines of help, drawn in its walls' art pixels so they stay crisp at every zoom and never hide the yard: what to
 //   do along the top wall, right of the lives, and the controls along the bottom one. The level's name and the score
 //   at the floor's top corners, and the prompt and the loading screen in its middle, in the same font as a distance
@@ -64,7 +64,14 @@ const cog_mcp_api *mcp_api;
 
 int main(void) {
     cog_plugin_register_builtins();
-    cog_decoder_register_builtins();
+    // Its effects are WAVs and its music, under one name in every build, Opus on the web and Vorbis elsewhere, so each
+    // build links the decoders of its own and no other.
+    cog_decoder_register_wav();
+#ifdef __wasm__
+    cog_decoder_register_opus();
+#else
+    cog_decoder_register_vorbis();
+#endif
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
     fs_api = cog_fs_api_get();
