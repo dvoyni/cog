@@ -1234,15 +1234,26 @@ TEST(on_the_web_a_vorbis_stream_opens_at_once_works_until_its_first_frames_come_
     SPAWN_SILENT(streams_while_the_browser_works);
 }
 
-// The packets are handed over ahead of the reads, half a second or more, and never all of a long sound's.
+// The packets are handed over ahead of the reads, half a second or more, and never all of a long sound's. The decoder here
+// gives each packet's frames as it is handed over, silent ones, as when a browser does would change how many go.
 TEST_CHILD(streams_ahead) {
     compose_counting_core();
     cog_decoder_register_vorbis();
     test_web_run_script("window.handedPackets = 0;"
-                        "const { decode } = AudioDecoder.prototype;"
-                        "AudioDecoder.prototype.decode = function (packet) {"
-                        "  handedPackets++;"
-                        "  decode.call(this, packet);"
+                        "window.AudioDecoder = class {"
+                        "  state = 'unconfigured';"
+                        "  decodeQueueSize = 0;"
+                        "  constructor({ output }) { this.output = output; }"
+                        "  configure(config) { this.state = 'configured'; this.config = config; }"
+                        "  decode() {"
+                        "    if (!handedPackets++) return;"
+                        "    const { sampleRate, numberOfChannels } = this.config;"
+                        "    const data = new Float32Array(1024 * numberOfChannels);"
+                        "    this.output(new AudioData({ format: 'f32', sampleRate, numberOfFrames: 1024,"
+                        "      numberOfChannels, timestamp: 0, data }));"
+                        "  }"
+                        "  async flush() {}"
+                        "  close() { this.state = 'closed'; }"
                         "};");
     static float out[2 * 4096];
     cog_sound_stream stream = {};
