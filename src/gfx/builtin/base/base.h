@@ -267,8 +267,11 @@ uint32_t cog_gfx_full_chain(uint32_t longest);
 // why_size of 0.
 bool cog_gfx_mips_generated(const cog_gfx_texture_shape *shape, char *why, size_t why_size);
 
-// How a format's texels are laid out in the data written into it: in blocks of block by block pixels, 4 for the
-// compressed formats and 1 for the others, of block_bytes each.
+// The last cog_gfx_format: a format above it is none.
+constexpr cog_gfx_format cog_gfx_last_format = COG_GFX_FORMAT_ASTC_8X8_SRGB;
+
+// How a format's texels are laid out in the data written into it: in blocks of block by block pixels, 4, 6 or 8
+// for the compressed formats and 1 for the others, of block_bytes each. All that gfx knows of a format's blocks.
 typedef struct cog_gfx_format_layout {
     uint32_t block;       // 0 for NONE and no cog_gfx_format
     uint32_t block_bytes; // 0 for DEPTH24_STENCIL8, whose texels only the device knows

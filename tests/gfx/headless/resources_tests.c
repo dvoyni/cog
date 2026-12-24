@@ -71,8 +71,8 @@ static void making(void) {
     cog_gfx_texture texture = create_texture(
         (cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .size = {4, 4}, .data = {pixels, 64}});
     cog_gfx_texture cube = create_texture((cog_gfx_texture_desc){.type = COG_GFX_TEXTURE_CUBE,
-                                                                 .format = COG_GFX_FORMAT_ASTC_4X4,
-                                                                 .size = {8, 8},
+                                                                 .format = COG_GFX_FORMAT_ASTC_6X6,
+                                                                 .size = {12, 12},
                                                                  .mips = COG_GFX_ALL_MIPS});
     cog_gfx_texture target = create_texture(
         (cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA16F, .screen_scale = 0.5f, .render_target = true});
@@ -88,7 +88,7 @@ static void making(void) {
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(target));
     CHECK_EQ_INT(COG_RESOURCE_READY, get_gfx_state(sampler.id, COG_GFX_RESOURCE_SAMPLER));
     CHECK_EQ_INT(4, gfx_api->texture_get_size(texture).w);
-    CHECK_EQ_INT(8, gfx_api->texture_get_size(cube).h);
+    CHECK_EQ_INT(12, gfx_api->texture_get_size(cube).h);
     CHECK_EQ_INT(160, gfx_api->texture_get_size(target).w);
     CHECK_EQ_INT(100, gfx_api->texture_get_size(target).h);
     // No copy of the data is kept, and a buffer of every usage has INDIRECT.
@@ -190,10 +190,10 @@ TEST(on_headless_gfx_files_load_under_cog_run_with_no_window_and_a_screen_sized_
 // ---- The device's facts, and what only a GPU refuses
 
 static void asking_and_passing(void) {
-    for (int format = COG_GFX_FORMAT_NONE + 1; format <= COG_GFX_FORMAT_ASTC_4X4; format++)
+    for (int format = COG_GFX_FORMAT_NONE + 1; format <= COG_GFX_FORMAT_ASTC_8X8_SRGB; format++)
         CHECK(gfx_api->is_format_supported((cog_gfx_format)format));
     CHECK(!gfx_api->is_format_supported(COG_GFX_FORMAT_NONE));
-    CHECK(!gfx_api->is_format_supported((cog_gfx_format)(COG_GFX_FORMAT_ASTC_4X4 + 1)));
+    CHECK(!gfx_api->is_format_supported((cog_gfx_format)(COG_GFX_FORMAT_ASTC_8X8_SRGB + 1)));
     cog_platform_info info = platform_api->get_platform_info();
     CHECK_EQ_STR("", info.gpu_vendor);
     CHECK_EQ_STR("", info.gpu_name);

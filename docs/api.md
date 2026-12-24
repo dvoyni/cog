@@ -1310,8 +1310,10 @@ typedef enum cog_gfx_format {
     COG_GFX_FORMAT_R16F, COG_GFX_FORMAT_RG16F, COG_GFX_FORMAT_RGBA16F,
     COG_GFX_FORMAT_R32F, COG_GFX_FORMAT_RG32F, COG_GFX_FORMAT_RGBA32F, COG_GFX_FORMAT_R32U,
     COG_GFX_FORMAT_DEPTH16, COG_GFX_FORMAT_DEPTH32F, COG_GFX_FORMAT_DEPTH24_STENCIL8,
-    COG_GFX_FORMAT_BC1, COG_GFX_FORMAT_BC3, COG_GFX_FORMAT_BC5, COG_GFX_FORMAT_BC7,        // desktop
-    COG_GFX_FORMAT_ETC2_RGB8, COG_GFX_FORMAT_ETC2_RGBA8, COG_GFX_FORMAT_ASTC_4X4,           // mobile
+    COG_GFX_FORMAT_BC1, COG_GFX_FORMAT_BC1_SRGB, COG_GFX_FORMAT_BC4, COG_GFX_FORMAT_BC5,       // desktop
+    COG_GFX_FORMAT_BC7, COG_GFX_FORMAT_BC7_SRGB,
+    COG_GFX_FORMAT_ASTC_4X4, COG_GFX_FORMAT_ASTC_4X4_SRGB, COG_GFX_FORMAT_ASTC_6X6,            // mobile
+    COG_GFX_FORMAT_ASTC_6X6_SRGB, COG_GFX_FORMAT_ASTC_8X8, COG_GFX_FORMAT_ASTC_8X8_SRGB,
 } cog_gfx_format;
 
 // Buffers
@@ -1345,7 +1347,7 @@ typedef struct cog_gfx_texture_desc {
 typedef struct cog_gfx_texture_region {
     uint32_t mip, layer;   // layer: an array layer, a cube face or a 3D slice
     int32_t  x, y;
-    cog_size size;   // {0, 0} = the whole mip level; compressed: whole 4x4 blocks
+    cog_size size;   // {0, 0} = the whole mip level; compressed: whole blocks of its format, 4, 6 or 8 pixels a side
 } cog_gfx_texture_region;
 
 // Samplers
@@ -1783,10 +1785,11 @@ typedef struct cog_gfx_api {
     // Textures.
     // Returns 0 for a desc WebGPU forbids: a compressed render target, storage or MSAA texture; MSAA other than a 2D
     // render target of one mip; storage in an sRGB, depth or other format no storage texture takes; 3D in a compressed
-    // or depth format; compressed sizes off whole 4x4 blocks. Size {0, 0} follows the screen, the window or a test's
-    // offscreen target, times screen_scale, made again at each resize under the same handle, cleared: only for a render
-    // target that is no cube, of one mip and no data, and 0 for a screen_scale below 0. Until there is a screen, its
-    // size reads {0, 0}.
+    // or depth format; compressed sizes off whole blocks of the format, 4, 6 or 8 pixels a side, though a mip below
+    // the top may end inside one, stored whole. Size {0, 0} follows the screen, the window or a test's offscreen
+    // target, times screen_scale, made again at each resize under the same handle, cleared: only for a render target
+    // that is no cube, of one mip and no data, and 0 for a screen_scale below 0. Until there is a screen, its size
+    // reads {0, 0}.
     COG_THREADSAFE cog_gfx_texture (*texture_create)(cog_resource res, const cog_gfx_texture_desc *desc);
     // From an encoded PNG or JPEG file, copied: RGBA8_SRGB (linear: RGBA8), full mip chain. Decoded in the background:
     // PENDING, of size {0, 0}, until then, and FAILED, logged with its id, if it does not decode. An empty file returns
@@ -2125,7 +2128,7 @@ Its name, version and getter, and its plugins' register functions, builtin's, wh
 
 ```c
 #define COG_GFX_API         "cog.gfx"
-#define COG_GFX_API_VERSION COG_VERSION_NUM(3, 0, 0)
+#define COG_GFX_API_VERSION COG_VERSION_NUM(4, 0, 0)
 
 const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
 

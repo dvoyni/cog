@@ -196,7 +196,7 @@ cog_size cog_gfx_headless_target_size(void) {
 // ---- facts
 
 bool cog_gfx_headless_is_format_supported(cog_gfx_format format) {
-    return format > COG_GFX_FORMAT_NONE && format <= COG_GFX_FORMAT_ASTC_4X4;
+    return format > COG_GFX_FORMAT_NONE && format <= cog_gfx_last_format;
 }
 
 const char *cog_gfx_headless_adapter_vendor(void) {

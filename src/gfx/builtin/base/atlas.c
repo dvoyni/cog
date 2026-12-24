@@ -236,7 +236,7 @@ typedef struct layout {
 static bool valid(const char *call, const cog_gfx_atlas_desc *desc, layout *pages) {
     const char *wrong = !desc                                    ? "desc is NULL"
                         : desc->format == COG_GFX_FORMAT_NONE    ? "format is NONE"
-                        : desc->format > COG_GFX_FORMAT_ASTC_4X4 ? "format is no cog_gfx_format"
+                        : desc->format > cog_gfx_last_format     ? "format is no cog_gfx_format"
                         : !cog_gfx_pixel_bytes(desc->format)     ? "format is compressed or depth, not uncompressed"
                         : desc->filter > COG_GFX_FILTER_NEAREST  ? "filter is no cog_gfx_filter"
                                                                  : nullptr;

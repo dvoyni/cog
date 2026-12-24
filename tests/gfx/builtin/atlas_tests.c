@@ -247,7 +247,7 @@ TEST(an_atlas_of_a_compressed_format_format_none_or_a_page_above_8192_is_refused
     check_atlas_refused(&(cog_gfx_atlas_desc){}, "gfx_api->atlas_create: format is NONE");
     check_atlas_refused(&(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_BC7},
                         "gfx_api->atlas_create: format is compressed or depth, not uncompressed");
-    check_atlas_refused(&(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_ASTC_4X4},
+    check_atlas_refused(&(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_ASTC_6X6_SRGB},
                         "gfx_api->atlas_create: format is compressed or depth, not uncompressed");
     check_atlas_refused(&(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_DEPTH32F},
                         "gfx_api->atlas_create: format is compressed or depth, not uncompressed");
