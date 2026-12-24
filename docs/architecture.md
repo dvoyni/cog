@@ -2301,7 +2301,7 @@ const bundle = cog.addBundle(b, .{
 
 ### What a game in Zig weighs
 
-Pop's program in its release mode, ReleaseFast and the web's ReleaseSmall, stripped, in bytes, cog and `wgpu-native` in it. Android's were measured before the decoders of WebP, KTX2 and Opus, which add about 0.3 MB to the others:
+Pop's program in its release mode, ReleaseFast and the web's ReleaseSmall, stripped, in bytes, cog and `wgpu-native` in it:
 
 | System | arm64 | x86_64 |
 |---|---|---|
@@ -2309,7 +2309,7 @@ Pop's program in its release mode, ReleaseFast and the web's ReleaseSmall, strip
 | Windows, with its icon | 11 766 272 | 13 110 272 |
 | macOS | 7 346 688 | |
 | iOS | 7 272 600 | |
-| Android, `libpop.so` | 11 295 072 | 12 226 072 |
+| Android, `libpop.so` | 11 546 112 | 12 551 128 |
 
 The web's `game.wasm` is 831 160 bytes, 301 906 with gzip.
 
