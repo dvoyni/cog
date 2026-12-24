@@ -9,11 +9,15 @@ class DecoderStream {
   pieces = []; // the frames that wait to be read, each piece its channels' samples
   pieceStart = 0; // where the first piece's frames not read yet begin
   waiting = 0; // how many frames wait
+  packetChannels = []; // each packet's handed over, or 0 where its frames are not the sound's
+  place = null; // of the next frame given, in all that the packets decode to
   wake = () => {}; // settles the promise last asked for
 
-  constructor(config, gain) {
+  constructor(config, gain, skipped, packetFrames) {
     this.config = config;
     this.gain = gain; // the factor its samples are given as they are read
+    this.skipped = skipped; // how many of the sound's first frames are still to be left out
+    this.packetFrames = packetFrames; // how many each packet decodes to, or 0 where nothing asks
     // A page that is no secure context has no AudioDecoder.
     try {
       this.decoder = new AudioDecoder({ output: (audio) => this.keep(audio), error: (error) => this.fail(error) });
@@ -47,20 +51,45 @@ class DecoderStream {
     this.wake();
   }
 
+  failUnlikeHeader() {
+    this.fail("its samples are not as its header tells");
+  }
+
+  // Once it has failed, it keeps no more.
   keep(audio) {
     const { numberOfFrames, numberOfChannels, sampleRate } = audio;
     if (numberOfChannels !== this.config.numberOfChannels || sampleRate !== this.config.sampleRate) {
-      this.fail("its samples are not as its header tells");
-    } else if (numberOfFrames) {
-      this.pieces.push(Array.from({ length: numberOfChannels }, (_, planeIndex) => {
+      this.failUnlikeHeader();
+    } else if (numberOfFrames && this.reason === null) {
+      this.trim(numberOfFrames, Array.from({ length: numberOfChannels }, (_, planeIndex) => {
         const samples = new Float32Array(numberOfFrames);
         audio.copyTo(samples, { planeIndex, format: "f32-planar" });
         return samples;
       }));
-      this.waiting += numberOfFrames;
       this.wake();
     }
     audio.close();
+  }
+
+  // Keeps of the next frames given those that are the sound's.
+  trim(frames, channels) {
+    const { packetFrames } = this;
+    // A browser may drop some of the first packet's by itself, as Safari does an MP3's first 529, and give as many more at
+    // the end: what it dropped is what its first frames lack of a whole packet.
+    this.place ??= packetFrames && (packetFrames - (frames % packetFrames)) % packetFrames;
+    for (let start = 0, end; start < frames; start = end) {
+      end = packetFrames ? Math.min(frames, start + packetFrames - (this.place % packetFrames)) : frames;
+      // Past the last packet it is a browser's own silence.
+      const kept = packetFrames ? this.packetChannels[Math.floor(this.place / packetFrames)] : channels.length;
+      this.place += end - start;
+      if (!kept) continue;
+      // Safari mixes a packet of other channels to the stream's.
+      if (kept !== channels.length) return this.failUnlikeHeader();
+      const first = Math.min(end, start + this.skipped);
+      this.skipped -= first - start;
+      this.pieces.push(channels.map((samples) => samples.subarray(first, end)));
+      this.waiting += end - first;
+    }
   }
 
   // Moves the next frames to samples, interleaved, of those that wait.
@@ -86,18 +115,21 @@ class DecoderStream {
   }
 }
 
-cogImports.decoder_stream_start = (codecText, numberOfChannels, sampleRate, start, size) => {
-  const codec = readTerminatedText(codecText), description = memoryBytes().slice(start, start + size);
+cogImports.decoder_stream_start = (codecText, numberOfChannels, sampleRate, start, size, skipped, packetFrames) => {
+  const config = { codec: readTerminatedText(codecText), numberOfChannels, sampleRate };
+  // An MP3 has none.
+  if (size) config.description = memoryBytes().slice(start, start + size);
   // Opus's is its OpusHead.
-  const gain = codec === "opus" ? takeOpusGain(description, 0) : 1;
-  return keepEntry(new DecoderStream({ codec, numberOfChannels, sampleRate, description }, gain));
+  const gain = config.codec === "opus" ? takeOpusGain(config.description, 0) : 1;
+  return keepEntry(new DecoderStream(config, gain, skipped, packetFrames));
 };
 
 // One that has failed takes no more. A sound's packets need none before them told, so each is a key one, and no one reads
 // their times.
-cogImports.decoder_stream_feed = (number, packet, size) => {
-  const { decoder } = decoderDecodes.get(number);
+cogImports.decoder_stream_feed = (number, packet, size, channels) => {
+  const { decoder, packetChannels } = decoderDecodes.get(number);
   if (decoder?.state !== "configured") return;
+  packetChannels.push(channels);
   decoder.decode(new EncodedAudioChunk({ type: "key", timestamp: 0, data: memoryBytes().subarray(packet, packet + size) }));
 };
 

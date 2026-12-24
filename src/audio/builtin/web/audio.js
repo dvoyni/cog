@@ -179,17 +179,23 @@ async function renderOffline(samples, frames) {
   if (streaming) await context.audioWorklet.addModule(streamProcessorUrl());
   audio.context = context;
   audio.originFrame = start;
+  const processorsMade = [];
   for (const node of audio.nodes.values()) buildNode(node);
   for (const node of audio.nodes.values()) {
     node.output.connect(busInput(node.into));
     scheduleGain(node, start);
-    if (playsStream(node)) makeWorklet(node);
+    if (playsStream(node)) {
+      makeWorklet(node);
+      processorsMade.push(new Promise((resolve) => (node.worklet.port.onmessage = resolve)));
+    }
     if (!node.buffer || node.held) continue;
     node.place = placeAt(node, start);
     node.placeTime = start;
     if (!endedBy(node, start)) startSource(node, start);
   }
   audio.context = null;
+  // Safari may start without a processor that is not made yet, and leave its first frames silent.
+  await Promise.all(processorsMade);
   const buffer = await context.startRendering();
   for (const node of audio.nodes.values()) {
     dropNodes(node);
@@ -489,6 +495,8 @@ function streamProcessor() {
         if (data.held !== undefined) this.held = data.held;
         if (data.stop) this.stopped = true;
       };
+      // Its first report, of none played: that it is made, which renderOffline waits for.
+      this.port.postMessage({ framesPlayed: 0, placePlayed: 0, ended: false });
     }
 
     queueChunk(chunk) {

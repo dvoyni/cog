@@ -47,8 +47,6 @@ static void close_wav(void *, cog_sound_stream *stream) {
 static cog_registered_sound_decoder wav_decoder = {
     .decoder = {.name = "WAV", .open = open_wav, .read = read_wav, .rewind = rewind_wav, .close = close_wav}};
 
-#if !defined(__wasm__) // web/wav.c's there
 void cog_decoder_register_wav(void) {
     cog_decoder_register_builtin_sound(&wav_decoder);
 }
-#endif

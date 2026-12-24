@@ -1,17 +1,17 @@
 // Sounds of every format, decoded and streamed, checked in the rendered mix: a WAV of known samples given back the same
 // either way, sines in WAV, Ogg Vorbis and MP3 at their frequency, durations, a streamed loop's seam, a WAV's, an Ogg
-// Opus's and an Ogg Vorbis's, each Ogg torn midway, streamed voices apart, 300 ms rendered between two steps, a streamed voice's stop
-// with a fade, streamed voices panned and spatial, bytes of no format, a streamed sound destroyed while it plays, and
-// audio's loaders choosing to stream by length, telling a file's format by its bytes whatever its id's extension, failing
-// one that does not decode, registered by audio's plugin alone and reaching audio through the registry (api.md, audio and
-// Resources; architecture.md, Audio, Resources, Plugins and Testing). Every engine test runs without an audio device, in
-// a child each, since cog_test_run runs once per process, and on a fake surface, making no GPU device.
+// Opus's, an Ogg Vorbis's and an MP3's, each Ogg torn midway, streamed voices apart, 300 ms rendered between two steps, a
+// streamed voice's stop with a fade, streamed voices panned and spatial, bytes of no format, a streamed sound destroyed
+// while it plays, and audio's loaders choosing to stream by length, telling a file's format by its bytes whatever its id's
+// extension, failing one that does not decode, registered by audio's plugin alone and reaching audio through the registry
+// (api.md, audio and Resources; architecture.md, Audio, Resources, Plugins and Testing). Every engine test runs without an
+// audio device, in a child each, since cog_test_run runs once per process, and on a fake surface, making no GPU device.
 //
 // The fixtures are a second of a 440 Hz sine at 44.1 kHz, made by FFmpeg's sine source: fixtures/sine.ogg in stereo
 // with its own Vorbis encoder, fixtures/sine.mp3 in mono with LAME at 64 kb/s, which pads it to 46080 frames.
-// fixtures/clicks.opus is libopus's and fixtures/clicks.ogg libvorbis's, as tests/decoder/files.h tells, 15001 frames at
-// 48 kHz each. fixtures/long.ogg and fixtures/long.mp3 are 10.5 seconds of silence made so, the MP3 at 8 kHz, padded to
-// 10.656, and fixtures/long.opus as many by libopus.
+// fixtures/clicks.opus is libopus's, fixtures/clicks.ogg libvorbis's and fixtures/clicks.mp3 LAME's, as
+// tests/decoder/files.h tells, 15001 frames at 48 kHz each. fixtures/long.ogg and fixtures/long.mp3 are 10.5 seconds of
+// silence made so, the MP3 at 8 kHz, padded to 10.656, and fixtures/long.opus as many by libopus.
 
 #include "audio/builtin/audio.h"
 #include "core/builtin/core.h"
@@ -138,10 +138,10 @@ static uint32_t first_apart(const float *a, const float *b, uint32_t count, floa
 // to exact on a 440 Hz sine, and cog resamples a streamed one by linear interpolation, as natively. Between samples h
 // apart, linear interpolation is off a curve by at most h²/8 times its second derivative: off a sine of peak a at f Hz
 // sampled at r Hz, by a·(2πf/r)²/8, about 2e-4 for the mono WAV at 0.35 a side. The renders may differ by that, and
-// by 2e-5 more for the browser's Vorbis and MP3 decoders against stb_vorbis and miniaudio's, about 1e-5 apart on these
-// files. They are compared from 0.1 s to 0.9 s, where they hold the sine alone: the error grows with the square of the
-// frequency, so an encoder's delay and onset before then hold more, and at the sound's ends the sinc's kernel reaches
-// the silence around it. An offset between the two of even a tenth of a frame shows, 2e-3 at the sine's slope.
+// by 2e-5 more for the browser's decoders of Vorbis and MP3, whose whole and streamed samples may be rounded apart. They
+// are compared from 0.1 s to 0.9 s, where they hold the sine alone: the error grows with the square of the frequency, so
+// an encoder's delay and onset before then hold more, and at the sound's ends the sinc's kernel reaches the silence around
+// it. An offset between the two of even a tenth of a frame shows, 2e-3 at the sine's slope.
 static void check_streamed_as_decoded(const float *decoded, const float *streamed) {
 #if defined(__wasm__)
     constexpr double pi = 3.14159265358979323846, decoder_difference = 2e-5;
@@ -217,9 +217,10 @@ TEST(a_streamed_sound_played_with_loop_repeats_with_no_gap_at_the_seam) {
     check_child(&child);
 }
 
-// ---- An Ogg Opus and an Ogg Vorbis, whose last packets hold more than their sound, and Opus's first too, streamed on a
-// loop: their frames round after round, with no gap at a seam and none lost; a second voice at its own place beside it;
-// and the same again in a second run. On the web each voice has a decoder of the browser's, let go of with its voice.
+// ---- An Ogg Opus, an Ogg Vorbis and an MP3 with a tag, whose last packets hold more than their sound, and Opus's and the
+// MP3's first too, streamed on a loop: their frames round after round, with no gap at a seam and none lost; a second voice
+// at its own place beside it; and the same again in a second run. On the web each voice has a decoder of the browser's,
+// let go of with its voice.
 
 static const unsigned char clicks_opus[] = {
 #embed "fixtures/clicks.opus"
@@ -227,6 +228,9 @@ static const unsigned char clicks_opus[] = {
 
 static const unsigned char clicks_ogg[] = {
 #embed "fixtures/clicks.ogg"
+};
+static const unsigned char clicks_mp3[] = {
+#embed "fixtures/clicks.mp3"
 };
 constexpr uint32_t clicks_frames = 15001;
 
@@ -307,9 +311,25 @@ TEST_CHILD(streams_a_vorbis_loop) {
     run_without_device(nullptr, check_looping_vorbis);
 }
 
+static void check_looping_mp3(void) {
+    check_looping((cog_bytes){clicks_mp3, sizeof clicks_mp3});
+}
+
+TEST_CHILD(streams_an_mp3_loop) {
+    test_register_builtins();
+    test_get_apis();
+    run_without_device(nullptr, check_looping_mp3);
+}
+
 TEST(a_streamed_ogg_vorbis_loops_with_no_gap_beside_another_voice_of_it_and_renders_the_same_each_run) {
     struct test_child child;
     SPAWN(streams_a_vorbis_loop, &child);
+    check_child(&child);
+}
+
+TEST(a_streamed_mp3_with_a_tag_loops_with_no_gap_beside_another_voice_of_it_and_renders_the_same_each_run) {
+    struct test_child child;
+    SPAWN(streams_an_mp3_loop, &child);
     check_child(&child);
 }
 

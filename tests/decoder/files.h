@@ -24,6 +24,12 @@ static const uint8_t clicks_ogg[] = {
 };
 constexpr uint32_t clicks_frames = 15001;
 
+// 15001 frames of the same kind at 48 kHz in joint stereo by LAME, of a variable bitrate: a frame of its tag, then 15 of
+// 1152 frames, most of whose bits begin in the frames before.
+static const uint8_t clicks_mp3[] = {
+#embed "../audio/builtin/fixtures/clicks.mp3"
+};
+
 // 10.5 s of silence at 44.1 kHz in stereo by FFmpeg, in 454 packets of 1024 frames after its headers.
 static const uint8_t long_ogg[] = {
 #embed "../audio/builtin/fixtures/long.ogg"

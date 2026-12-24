@@ -1,8 +1,8 @@
 // Sounds on the web (web.h; architecture.md, Decoders): opened by reading their headers alone, and read whole by the
 // browser through cog.js's sound.js, a copy of the file handed to decodeAudioData, which decodes it off the main thread
 // at the mix's rate, while the length and rate told stay the file's own. A stream is read on by its format's web_streams,
-// opened at the first read, and again after a rewind that closed it: WebCodecs' decoder (stream.c), or cog's own, until
-// the browser's takes its place (https://github.com/dvoyni/cog/issues/2047).
+// WebCodecs' decoder (stream.c), or a WAV's reader (wav_stream.c), opened at the first read, so that a sound opened for its
+// header alone starts no decoder, and again after a rewind that closed it.
 
 #include "core/api.h"
 #include "decoder/web/web.h"
@@ -68,16 +68,7 @@ cog_decoder_answer cog_decoder_web_read_stream(void *payload, cog_sound_stream *
     const cog_sound_decoder *decoder = ((const cog_decoder_web_sound_format *)payload)->streams;
     web_stream *opened = stream->state;
     cog_decoder_answer answer = COG_DECODER_DONE;
-    if (!opened->samples.state) {
-        answer = decoder->open(decoder->payload, opened->file, &opened->samples);
-        // out holds the channels the header told, which a damaged file's decoder may not find.
-        if (answer == COG_DECODER_DONE &&
-            (opened->samples.channels != stream->channels || opened->samples.sample_rate != stream->sample_rate)) {
-            snprintf(stream->why, sizeof stream->why, "the %s does not decode: its samples are not as its header tells",
-                     decoder->name);
-            return COG_DECODER_BROKEN;
-        }
-    }
+    if (!opened->samples.state) answer = decoder->open(decoder->payload, opened->file, &opened->samples);
     if (answer == COG_DECODER_DONE) answer = decoder->read(decoder->payload, &opened->samples, out, frames, out_frames);
     if (answer != COG_DECODER_DONE) memcpy(stream->why, opened->samples.why, sizeof stream->why);
     return answer;

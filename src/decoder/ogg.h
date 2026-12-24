@@ -23,7 +23,14 @@ typedef struct cog_decoder_packets {
     size_t table;                    // of an Ogg's page: where its segments' sizes are,
     uint32_t segment, segment_count; // the next of them, and how many there are
     bool is_last_page;
-    bool is_torn;   // set where they end before the file does, at a part that is damaged or cut short
+    bool is_torn; // set where they end before the file does, at a part that is damaged or cut short
+    // Of an MP3 streamed on the web, which web/headers.c splits into its frames, 0 for an Ogg:
+    uint32_t skipped_frames;  // what the sound's first packets decode to before its first frame
+    uint32_t packet_frames;   // what each packet decodes to
+    uint32_t packet_channels; // of the packet read
+    bool is_left_out;         // the packet read is silence of cog's own, and what it decodes to is no part of the sound
+    bool is_in_sync;          // the next frame follows the last
+    size_t reservoir;         // the bytes of the frames before, which a frame's bits may begin in
     uint8_t *bytes; // from core_api->alloc
     size_t size, capacity;
 } cog_decoder_packets;

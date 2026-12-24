@@ -1202,7 +1202,7 @@ On the owner's Mac. The log is the browser's console, in its developer tools. Th
 - [ ] Open the sound example and, before any click, listen: nothing plays. Click the page: the script's sound starts at that click.
 - [ ] Play the sound example in headphones and, mid-loop, unplug the headphones: the sound moves to the machine's speakers and goes on from where it was, with no click, and the console holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
 - [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded and the page has had its first click or key, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
-- [ ] In Safari, wickwalk's music, an Ogg Vorbis file, is heard, decoded in `game.wasm` as every streamed sound is on the web, and the console holds no error.
+- [ ] In Safari, wickwalk's music, an Ogg Vorbis file, is heard, decoded by the browser's `AudioDecoder` as every streamed one is on the web, and the console holds no error.
 - [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
 
 **Loading from a pack**
@@ -1463,7 +1463,7 @@ On a desktop host, with an HTTPS host to copy the bundles to. The log is the bro
 - [ ] Open the sound example and, before any tap, listen: nothing plays. Tap the page: the script's sound starts at that tap.
 - [ ] Play the sound example in headphones and, mid-loop, unplug the headphones, or take AirPods out: the sound moves to the phone's speaker and goes on from where it was, with no click, and the console holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
 - [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded and the page has had its first tap, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
-- [ ] In Safari, wickwalk's music, an Ogg Vorbis file, is heard, decoded in `game.wasm` as every streamed sound is on the web, and the console holds no error.
+- [ ] In Safari, wickwalk's music, an Ogg Vorbis file, is heard, decoded by the browser's `AudioDecoder` as every streamed one is on the web, and the console holds no error.
 - [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
 
 **Loading from a pack**
