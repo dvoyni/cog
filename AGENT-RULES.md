@@ -23,7 +23,7 @@
 
 - A test lasts at most 1 second, in Debug and on the web too, and one that really needs more, such as a device lost and made again with everything it held, at most 2, since the suite's time is its tests'. A longer one is reworked, its waits, sounds and loops cut to what the check needs or its cases split into tests, or dropped. It is a rule for who writes a test, not a limit the harness sets: a slow machine fails none.
 - A test checks behaviour that could break. None checks that something removed is gone, what the compiler or `check-headers` already checks, what another test covers, a constant or a table written out again, or a test's own helper, but the harness's.
-- The builds for other targets, `tests/suite.sh release`, run by hand before a release alone: not for a ticket, not before a PR and not in CI on a pull request, since they took much of every run and seldom told anything the tests had not.
+- CI on a pull request and `tests/suite.sh` build and test in release mode alone. The tests in Debug and the other modes, and the builds for other targets, are `tests/suite.sh release`, run by hand before a release alone: not for a ticket's landing, not before a PR and not in CI on a pull request, since they took most of every run and seldom told anything the rest had not. A builder's own `zig build test-<module>` stays Debug, whose checks find most.
 
 ## Commits
 

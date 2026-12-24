@@ -3,27 +3,30 @@
 # independent ones at once, each with an install prefix of its own under
 # zig-out/suite/, where its log goes too.
 #
-# The lines that open windows run apart. On Linux the four host lines, and in
-# Debug and ReleaseSmall the web's smoke run and its test programs, each get an
-# Xvfb and a session bus of their own and run as CI's do: Vulkan on
-# lavapipe, where VK_DRIVER_FILES names no driver and lavapipe is installed, no
-# implicit Vulkan layers, such as Steam's overlay, and Mesa's EGL alone, since
-# wgpu's GLES backend loads every EGL driver into every test's process and
-# NVIDIA's holds every process on the machine behind one lock in its kernel
-# driver as each opens it. On macOS, with one screen, they run one after
-# another, so that no line's window covers another's. The rest run beside them,
-# POOL at a time, a quarter of the cores where it is unset. On macOS the
-# Simulator's tests run in both thread modes and then Pop there, one after the
-# other, beside them too, and last cog.h compiles as C++.
+# It builds and tests in the mode games ship, ReleaseFast, and ReleaseSmall on the
+# web.
+#
+# The lines that open windows run apart. On Linux the host's, and the web's smoke
+# run and its test programs, each get an Xvfb and a session bus of their own and
+# run as CI's do: Vulkan on lavapipe, where VK_DRIVER_FILES names no driver and
+# lavapipe is installed, no implicit Vulkan layers, such as Steam's overlay, and
+# Mesa's EGL alone, since wgpu's GLES backend loads every EGL driver into every
+# test's process and NVIDIA's holds every process on the machine behind one lock
+# in its kernel driver as each opens it. On macOS, with one screen, they run one
+# after another, so that no line's window covers another's. The rest run beside
+# them, POOL at a time, a quarter of the cores where it is unset. On macOS the
+# Simulator's tests and then Pop there run one after the other, beside them too,
+# and last cog.h compiles as C++.
 #
 #   tests/suite.sh [host|release]
 #
-# host runs the four host lines alone. release runs the builds for other
-# targets, which the suite leaves out, by hand before a release alone: on Linux
-# the tools zips, the zips of every target but Apple's, and Windows' test
-# programs; on macOS the Apple targets' zips, the Simulator app and the zips'
-# links with Apple clang. Prints each line's outcome and time and the end of
-# each failed line's log, and fails where any line failed.
+# host runs the host's own line alone. release runs what the suite leaves out, by
+# hand before a release alone: the tests in Debug, single-thread and natively in
+# ReleaseSmall, on macOS in the Simulator too, and the builds for other targets:
+# on Linux the tools zips, the zips of every target but Apple's, and Windows'
+# test programs; on macOS the Apple targets' zips, the Simulator app and the
+# zips' links with Apple clang. Prints each line's outcome and time and the end
+# of each failed line's log, and fails where any line failed.
 set -u
 cd "$(dirname "$0")/.."
 
@@ -113,26 +116,27 @@ EOF
 fi
 
 # The lines that open windows, one per line: its name, then zig build's arguments.
-if [ "$part" != release ]; then
+if [ "$part" = release ]; then
   echo "host-debug install test check-headers check-wgpu check-vendor check-plugins check-web examples run-minimal run-files run-pop"
-  echo "host-release install test check-headers check-wgpu check-vendor check-plugins run-files run-pop -Doptimize=ReleaseFast"
   echo "host-single-thread test check-headers check-wgpu examples run-files -Dsingle-thread"
   echo "host-small test -Doptimize=ReleaseSmall"
+  if [ "$os" = Linux ]; then
+    echo "web-Debug test-web -Dtarget=wasm32-wasi -Doptimize=Debug"
+    echo "web-tests-Debug test -Dtarget=wasm32-wasi -Doptimize=Debug"
+  fi
+else
+  echo "host-release install test check-headers check-wgpu check-vendor check-plugins check-web examples run-minimal run-files run-pop -Doptimize=ReleaseFast"
   if $full_linux; then
-    for optimize in Debug ReleaseSmall; do
-      echo "web-$optimize test-web -Dtarget=wasm32-wasi -Doptimize=$optimize"
-      echo "web-tests-$optimize test -Dtarget=wasm32-wasi -Doptimize=$optimize"
-    done
+    echo "web-ReleaseSmall test-web -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall"
+    echo "web-tests-ReleaseSmall test -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall"
   fi
 fi >"$out/windowed"
 
 # The rest.
 {
-  if [ "$part" = full ]; then echo "package check-zig"; fi
+  if [ "$part" = full ]; then echo "package check-zig -Doptimize=ReleaseFast"; fi
   if [ "$part" = release ]; then
     if [ "$os" = Darwin ]; then
-      # Its cogtool bundles the Simulator app.
-      echo "cogtool install"
       targets="aarch64-macos aarch64-ios aarch64-ios-simulator"
     else
       echo "tools tools-zip check-tools-zip"
@@ -164,9 +168,11 @@ else
   done <"$out/windowed") &
 fi
 if $full_mac; then
-  (run_line simulator test -Dtarget=aarch64-ios-simulator
-    run_line simulator-single-thread test -Dtarget=aarch64-ios-simulator -Dsingle-thread
-    run_line simulator-pop run-pop -Dtarget=aarch64-ios-simulator) &
+  (run_line simulator test -Dtarget=aarch64-ios-simulator -Doptimize=ReleaseFast
+    run_line simulator-pop run-pop -Dtarget=aarch64-ios-simulator -Doptimize=ReleaseFast) &
+elif [ "$part" = release ] && [ "$os" = Darwin ]; then
+  (run_line simulator-debug test -Dtarget=aarch64-ios-simulator
+    run_line simulator-single-thread test -Dtarget=aarch64-ios-simulator -Dsingle-thread) &
 fi
 if [ -s "$out/headless" ]; then xargs -P "$pool" -L 1 bash -c 'run_line "$@"' _ <"$out/headless"; fi
 wait
@@ -190,7 +196,7 @@ link_apple_zips() {
 # and the links with Apple clang.
 if [ "$part" = release ] && [ "$os" = Darwin ]; then
   simulator_debug=$out/zip-aarch64-ios-simulator-Debug
-  check simulator-app tests/build/simulator_app.sh "$out/cogtool/bin/cogtool" \
+  check simulator-app tests/build/simulator_app.sh "$out/host-debug/bin/cogtool" \
     "$simulator_debug/examples/minimal" "$simulator_debug"/cog-*-ios-aarch64-simulator-debug.zip
   check apple-links link_apple_zips
 fi
