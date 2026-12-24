@@ -1,7 +1,9 @@
 // The headers of sounds' files, read for their rate, their channels and their exact length, with no decoder (web.h;
 // architecture.md, Decoders: On the web): Ogg Vorbis's and Ogg Opus's, MP3's, with a LAME or Xing tag or without, and
-// WAV's kinds. Each tells what cog's native decoder of the format does, of a file cut short too.
+// WAV's kinds. Each tells what cog's native decoder of the format does, of a file cut short too. An Ogg's packets are read
+// here too, for its streams.
 
+#include "core/api.h"
 #include "decoder/web/web.h"
 
 // The number of size bytes at offset, 0 where the file ends before it.
@@ -61,6 +63,43 @@ bool cog_decoder_web_read_ogg_header(cog_bytes file, cog_sound_stream *stream) {
     if (!has_sound || end < skipped) return false;
     if (!stream->frame_count) stream->frame_count = end - skipped;
     return true;
+}
+
+void cog_decoder_web_add_bytes(cog_decoder_web_packets *packets, const void *bytes, size_t size) {
+    if (size > packets->capacity - packets->size) {
+        packets->capacity = 2 * (packets->size + size);
+        packets->bytes = core_api->realloc(packets->bytes, packets->capacity);
+    }
+    memcpy(packets->bytes + packets->size, bytes, size);
+    packets->size += size;
+}
+
+bool cog_decoder_web_read_ogg_packet(cog_bytes file, cog_decoder_web_packets *packets) {
+    for (;;) {
+        // On to the next page that has segments.
+        while (packets->segment == packets->segment_count) {
+            const size_t page = packets->next;
+            if (page == file.size || (packets->is_last_page && page < file.size)) return false;
+            if (!cog_decoder_holds_at(file, page, "OggS")) {
+                packets->is_torn = true;
+                return false;
+            }
+            packets->is_last_page = read_byte(file, page + 5) & 4;
+            packets->segment = 0;
+            packets->segment_count = read_byte(file, page + 26);
+            packets->table = page + 27;
+            packets->next = packets->table + packets->segment_count;
+        }
+        // A packet ends with a segment of fewer than 255 bytes, in this page or a later one.
+        const uint32_t segment = read_byte(file, packets->table + packets->segment++);
+        if (packets->next > file.size || segment > file.size - packets->next) {
+            packets->is_torn = true;
+            return false;
+        }
+        cog_decoder_web_add_bytes(packets, (const uint8_t *)file.ptr + packets->next, segment);
+        packets->next += segment;
+        if (segment < 255) return true;
+    }
 }
 
 // ---- MP3

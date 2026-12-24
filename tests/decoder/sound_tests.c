@@ -277,6 +277,85 @@ TEST(a_stream_gives_the_whole_reads_frames_piece_by_piece_and_again_after_a_rewi
     SPAWN_SILENT(streams_each_format);
 }
 
+// Checks that a stream of file gives whole's samples and then ends.
+static void check_whole_stream(cog_bytes file, const cog_decoded_sound *whole) {
+    static float out[2 * clicks_frames];
+    cog_sound_stream stream = {};
+    CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_open_sound(file, &stream));
+    CHECK_EQ_UINT(whole->frame_count, stream.frame_count);
+    uint32_t at = 0, frames;
+    do {
+        CHECK_EQ_INT(COG_DECODER_DONE, read_stream_until_answered(&stream, out + 2 * at, clicks_frames - at + 1, &frames));
+        at += frames;
+        CHECK(at <= clicks_frames);
+    } while (frames);
+    CHECK_EQ_UINT(clicks_frames, at);
+    for (uint32_t i = 0; i < 2 * clicks_frames; i++) CHECK_EQ_FLOAT(whole->samples[i], out[i], 1e-6);
+    cog_decoder_close_stream(&stream);
+}
+
+TEST_CHILD(streams_vorbis_as_whole) {
+    compose_core();
+    cog_decoder_register_vorbis();
+    cog_decoded_sound whole = {};
+    read_whole_at(COG_BYTES(clicks_ogg), 2, 48000, clicks_frames, &whole);
+    check_whole_stream(COG_BYTES(clicks_ogg), &whole);
+    cog_decoder_release_sound(&whole);
+}
+
+TEST(an_ogg_vorbis_of_long_and_short_blocks_streams_exactly_its_whole_reads_frames) {
+    SPAWN_SILENT(streams_vorbis_as_whole);
+}
+
+// Sets the checksum of the Ogg page of size bytes, a CRC of 0x04c11db7 over it with none.
+static void put_checksum(uint8_t *page, size_t size) {
+    memset(page + 22, 0, 4);
+    uint32_t checksum = 0;
+    for (size_t i = 0; i < size; i++) {
+        checksum ^= (uint32_t)page[i] << 24;
+        for (int bit = 0; bit < 8; bit++) checksum = checksum << 1 ^ (checksum >> 31 ? 0x04c11db7 : 0);
+    }
+    for (int i = 0; i < 4; i++) page[22 + i] = (uint8_t)(checksum >> 8 * i);
+}
+
+TEST_CHILD(streams_a_cut_from_a_longer_vorbis) {
+    compose_core();
+    cog_decoder_register_vorbis();
+    // Each page of its sound tells an end 5000 frames later, as those of a part of a longer sound do.
+    static uint8_t cut[sizeof clicks_ogg];
+    memcpy(cut, clicks_ogg, sizeof cut);
+    for (size_t page = 0; page < sizeof cut;) {
+        size_t size = 27u + cut[page + 26];
+        for (int i = 0; i < cut[page + 26]; i++) size += cut[page + 27 + i];
+        const uint32_t end = cut[page + 6] | (uint32_t)cut[page + 7] << 8;
+        if (end) {
+            cut[page + 6] = (uint8_t)(end + 5000);
+            cut[page + 7] = (uint8_t)((end + 5000) >> 8);
+            put_checksum(cut + page, size);
+        }
+        page += size;
+    }
+    static float out[2 * clicks_frames];
+    cog_sound_stream stream = {};
+    CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_open_sound(COG_BYTES(cut), &stream));
+    CHECK_EQ_UINT(clicks_frames + 5000, stream.frame_count);
+    for (int round = 0; round < 2; round++) {
+        uint32_t at = 0, frames;
+        do {
+            CHECK_EQ_INT(COG_DECODER_DONE, read_stream_until_answered(&stream, out, clicks_frames, &frames));
+            at += frames;
+        } while (frames);
+        // More than its samples, where the browser gives its last packet whole.
+        CHECK(at >= clicks_frames && at < clicks_frames + 2048);
+        CHECK(cog_decoder_rewind_stream(&stream));
+    }
+    cog_decoder_close_stream(&stream);
+}
+
+TEST(an_ogg_vorbis_of_fewer_frames_than_its_header_tells_ends_after_them_and_streams_again_after_a_rewind) {
+    SPAWN_SILENT(streams_a_cut_from_a_longer_vorbis);
+}
+
 // ---- Files that do not decode, or not whole
 
 static void check_broken(cog_bytes file, const char *why) {
@@ -565,7 +644,7 @@ TEST(a_sounds_samples_are_cores_memory_freed_by_its_release_and_a_streams_by_its
     SPAWN_SILENT(reads_sounds_through_a_counting_core);
 }
 
-// ---- On the web, the browser reads a whole sound, and cog's own decoder a stream its header opened
+// ---- On the web, the browser reads a whole sound, and an Ogg Vorbis's stream; cog's own decoder the other streams
 
 #if defined(__wasm__)
 // An MP3 whose first frame, damaged to tell stereo, needs bits of one before it, so that cog's decoder plays the mono
@@ -673,5 +752,214 @@ TEST_CHILD(reads_refused_sounds) {
 
 TEST(on_the_web_a_sound_the_browser_refuses_is_broken_with_its_reason_and_one_of_6_channels_is_not_handed_over) {
     SPAWN_SILENT(reads_refused_sounds);
+}
+
+// ---- The browser's streams
+
+// Writes the Ogg file again with its headers in pages of at most segments_a_page segments, so that they go on from one
+// page to the next, as a large comment's do, which stb_vorbis refuses. Its sound's pages stay as they are, since where
+// each packet ends only a decoder knows.
+static void split_pages(cog_bytes file, uint32_t segments_a_page, cog_bytes *out) {
+    static uint8_t split[4 * sizeof clicks_ogg];
+    const uint8_t *bytes = file.ptr;
+    size_t size = 0;
+    for (size_t page = 0; page < file.size;) {
+        const uint32_t count = bytes[page + 26];
+        const uint8_t *table = bytes + page + 27, *body = table + count;
+        // Where a page of headers ends is 0.
+        const uint32_t most = memcmp(bytes + page + 6, (uint8_t[8]){}, 8) ? count : segments_a_page;
+        for (uint32_t at = 0; at < count;) {
+            const uint32_t some = count - at < most ? count - at : most;
+            uint8_t *written = split + size;
+            uint32_t body_size = 0;
+            bool ends_packet = false;
+            for (uint32_t i = 0; i < some; i++) {
+                body_size += table[at + i];
+                ends_packet |= table[at + i] < 255;
+            }
+            CHECK(size + 27 + some + body_size <= sizeof split);
+            memcpy(written, bytes + page, 27);
+            // It goes on from the page before, or begins the sound.
+            written[5] = (uint8_t)((at && table[at - 1] == 255 ? 1 : 0) | (at ? 0 : bytes[page + 5] & 2));
+            if (at + some == count) written[5] |= bytes[page + 5] & 4;
+            if (!ends_packet) memset(written + 6, 0xff, 8);
+            written[26] = (uint8_t)some;
+            memcpy(written + 27, table + at, some);
+            memcpy(written + 27 + some, body, body_size);
+            put_checksum(written, 27 + some + body_size);
+            size += 27 + some + body_size;
+            body += body_size;
+            at += some;
+        }
+        page = (size_t)(body - bytes);
+    }
+    *out = (cog_bytes){split, size};
+}
+
+TEST_CHILD(streams_split_headers) {
+    compose_core();
+    cog_decoder_register_vorbis();
+    cog_decoded_sound whole = {};
+    read_whole_at(COG_BYTES(clicks_ogg), 2, 48000, clicks_frames, &whole);
+    for (uint32_t segments = 1; segments <= 3; segments += 2) {
+        cog_bytes split;
+        split_pages(COG_BYTES(clicks_ogg), segments, &split);
+        check_whole_stream(split, &whole);
+    }
+    cog_decoder_release_sound(&whole);
+}
+
+TEST(on_the_web_an_ogg_vorbis_whose_headers_go_on_from_page_to_page_streams_the_same_frames) {
+    SPAWN_SILENT(streams_split_headers);
+}
+
+static void open_sine(cog_sound_stream *stream) {
+    CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_open_sound(COG_BYTES(sine_ogg), stream));
+}
+
+TEST_CHILD(streams_while_the_browser_works) {
+    compose_counting_core();
+    cog_decoder_register_vorbis();
+    static float out[2 * sine_frames], again[2 * sine_frames];
+    uint32_t frames;
+    // Open at once, by its header, and working at the first read, whose frames come once the program gives control back.
+    cog_sound_stream stream = {};
+    open_sine(&stream);
+    CHECK_EQ_UINT(0, cog_decoder_web_count());
+    for (int i = 0; i < 2; i++) {
+        CHECK_EQ_INT(COG_DECODER_WORKING, cog_decoder_read_stream(&stream, out, 100, &frames));
+        CHECK_EQ_UINT(0, frames);
+        CHECK_EQ_UINT(1, cog_decoder_web_count());
+    }
+    CHECK_EQ_INT(COG_DECODER_DONE, read_stream_until_answered(&stream, out, 100, &frames));
+    CHECK_EQ_UINT(100, frames);
+    // Back at its start it works again first, and another stream beside it has a decoder of its own.
+    CHECK(cog_decoder_rewind_stream(&stream));
+    CHECK_EQ_INT(COG_DECODER_WORKING, cog_decoder_read_stream(&stream, again, 100, &frames));
+    cog_sound_stream second = {};
+    open_sine(&second);
+    CHECK_EQ_INT(COG_DECODER_WORKING, cog_decoder_read_stream(&second, again, 100, &frames));
+    CHECK_EQ_UINT(2, cog_decoder_web_count());
+    CHECK_EQ_INT(COG_DECODER_DONE, read_stream_until_answered(&stream, again, 100, &frames));
+    CHECK_EQ_UINT(100, frames);
+    CHECK(memcmp(out, again, 100 * 2 * sizeof(float)) == 0);
+    // Closed while it works, and with frames read.
+    cog_decoder_close_stream(&second);
+    CHECK_EQ_UINT(1, cog_decoder_web_count());
+    cog_decoder_close_stream(&stream);
+    CHECK_EQ_UINT(0, cog_decoder_web_count());
+    CHECK_EQ_INT(0, test_allocations_count_live());
+}
+
+TEST(on_the_web_a_vorbis_stream_opens_at_once_works_until_its_first_frames_come_and_lets_its_decoder_go_as_it_closes) {
+    SPAWN_SILENT(streams_while_the_browser_works);
+}
+
+// The packets are handed over ahead of the reads, half a second or more, and never all of a long sound's.
+TEST_CHILD(streams_ahead) {
+    compose_counting_core();
+    cog_decoder_register_vorbis();
+    test_web_run_script("window.handedPackets = 0;"
+                        "const { decode } = AudioDecoder.prototype;"
+                        "AudioDecoder.prototype.decode = function (packet) {"
+                        "  handedPackets++;"
+                        "  decode.call(this, packet);"
+                        "};");
+    static float out[2 * 4096];
+    cog_sound_stream stream = {};
+    CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_open_sound(COG_BYTES(long_ogg), &stream));
+    CHECK_EQ_UINT(long_ogg_frames, stream.frame_count);
+    uint32_t at = 0, frames;
+    do {
+        CHECK_EQ_INT(COG_DECODER_DONE, read_stream_until_answered(&stream, out, 4096, &frames));
+        const uint32_t handed_frames = 1024 * (uint32_t)test_web_run_script("return handedPackets;");
+        if (!at) CHECK(handed_frames >= sine_rate / 2);
+        CHECK(handed_frames <= at + 2 * sine_rate);
+        at += frames;
+    } while (frames);
+    CHECK_EQ_UINT(long_ogg_frames, at);
+    cog_decoder_close_stream(&stream);
+    CHECK_EQ_INT(0, test_allocations_count_live());
+}
+
+TEST(on_the_web_a_vorbis_stream_hands_the_browser_half_a_second_ahead_and_not_a_whole_long_sound) {
+    SPAWN_SILENT(streams_ahead);
+}
+
+// Puts a class over the browser's AudioDecoder in its place, which does decode with each packet, output with what it
+// gives, and flush at the end.
+#define REPLACE_AUDIO_DECODER(decode, output, flush)                                                                   \
+    test_web_run_script("window.AudioDecoder = class extends window.AudioDecoder {"                                    \
+                        "  packets = 0;"                                                                               \
+                        "  constructor({ output, error }) {"                                                           \
+                        "    super({ output: (audio) => { " output " }, error });"                                     \
+                        "    this.error = error;"                                                                      \
+                        "  }"                                                                                          \
+                        "  decode(packet) { " decode " }"                                                              \
+                        "  flush() { " flush " }"                                                                      \
+                        "};")
+
+// Reads a stream of the sine on until it is broken, for a reason that begins with why and holds detail, after frames.
+static void check_breaking(uint32_t frames, const char *detail) {
+    static float out[2 * sine_frames];
+    cog_sound_stream stream = {};
+    open_sine(&stream);
+    cog_decoder_answer answer;
+    uint32_t at = 0, more;
+    while ((answer = read_stream_until_answered(&stream, out, sine_frames, &more)) == COG_DECODER_DONE) {
+        CHECK(more);
+        at += more;
+    }
+    CHECK_EQ_INT(COG_DECODER_BROKEN, answer);
+    CHECK_EQ_UINT(frames, at + more);
+    check_starts("the Ogg Vorbis does not decode: ", stream.why);
+    if (!strstr(stream.why, detail)) CHECK_EQ_STR(detail, stream.why);
+    cog_decoder_close_stream(&stream);
+    CHECK_EQ_UINT(0, cog_decoder_web_count());
+    CHECK_EQ_INT(0, test_allocations_count_live());
+}
+
+TEST_CHILD(streams_with_no_audio_decoder) {
+    compose_counting_core();
+    cog_decoder_register_vorbis();
+    test_web_run_script("delete window.AudioDecoder;");
+    check_breaking(0, "AudioDecoder");
+}
+
+TEST_CHILD(streams_through_a_decoder_that_fails) {
+    compose_counting_core();
+    cog_decoder_register_vorbis();
+    // At its tenth packet, the first giving no frames and the others 1024 each.
+    REPLACE_AUDIO_DECODER("if (++this.packets < 10) super.decode(packet);"
+                          "else if (this.packets === 10) super.flush().then(() => {"
+                          "  this.close();"
+                          "  this.error(new DOMException('refused by the test', 'EncodingError'));"
+                          "});",
+                          "output(audio);", "return new Promise(() => {});");
+    check_breaking(8 * 1024, "refused by the test");
+}
+
+TEST_CHILD(streams_through_a_decoder_that_gives_nothing) {
+    compose_counting_core();
+    cog_decoder_register_vorbis();
+    REPLACE_AUDIO_DECODER("", "output(audio);", "return Promise.resolve();");
+    check_breaking(0, "fewer frames than its header tells");
+}
+
+TEST_CHILD(streams_through_a_decoder_of_one_channel) {
+    compose_counting_core();
+    cog_decoder_register_vorbis();
+    REPLACE_AUDIO_DECODER("super.decode(packet);",
+                          "output(new AudioData({ format: 'f32', sampleRate: 44100, numberOfFrames: 4,"
+                          "  numberOfChannels: 1, timestamp: 0, data: new Float32Array(4) }));",
+                          "return super.flush();");
+    check_breaking(0, "its samples are not as its header tells");
+}
+
+TEST(on_the_web_a_vorbis_stream_the_browser_fails_gives_the_frames_before_and_then_the_reason) {
+    SPAWN_SILENT(streams_with_no_audio_decoder);
+    SPAWN_SILENT(streams_through_a_decoder_that_fails);
+    SPAWN_SILENT(streams_through_a_decoder_that_gives_nothing);
+    SPAWN_SILENT(streams_through_a_decoder_of_one_channel);
 }
 #endif

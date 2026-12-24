@@ -2,12 +2,6 @@
 // clash (architecture.md, Decoders and Libraries). It allocates through cog's allocator (architecture.md, Errors) and
 // decodes from memory only.
 
-#if defined(__wasm__) && !defined(NDEBUG)
-// libc's assert prints through WASI, which game.wasm never imports (architecture.md, Build), so on the web the library's
-// own checks are left out, as in a release build.
-#define NDEBUG
-#endif
-
 #include "cog.h"
 #include "core/api.h"
 #include "decoder/decoder.h"
@@ -22,9 +16,6 @@
 #include <string.h>
 #if defined(_WIN32)
 #include <malloc.h>
-#endif
-#if defined(__wasi__)
-#include <alloca.h> // stb_vorbis includes it only on Linux
 #endif
 
 #define STB_VORBIS_NO_STDIO
@@ -99,8 +90,6 @@ static cog_registered_sound_decoder vorbis_decoder = {.decoder = {.name = "Ogg V
                                                                   .rewind = rewind_vorbis,
                                                                   .close = close_vorbis}};
 
-#if !defined(__wasm__) // web/vorbis.c's there
 void cog_decoder_register_vorbis(void) {
     cog_decoder_register_builtin_sound(&vorbis_decoder);
 }
-#endif

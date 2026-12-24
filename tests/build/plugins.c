@@ -11,6 +11,10 @@
 //       It fails too where a library's list lacks its marker, a function it is known to define, or the program's lacks
 //       cog_api_register, since then it was not read as it should be and the check would see nothing.
 //
+//   plugins without <name> <text> <its symbols>
+//       Fails where a symbol of the program or library name, static functions' included, holds text, as those of a
+//       library cog compiles with internal linkage hold its name; or where its symbols were not read, as above.
+//
 //   plugins imports <program> <its file> <a DLL's name>
 //       Fails where the Windows program's file names the DLL, as its import table does each it imports, or lacks
 //       kernel32.dll's name, which every one imports.
@@ -144,20 +148,37 @@ static int check_imports(const char *program_name, const char *path, const char 
     return 1;
 }
 
+// Reads the program's symbols, all of them: false, said why, where they were not read as they should be.
+static bool read_program(const char *program_name, const char *path, names *program) {
+    if (!read_names(path, "", program)) return false;
+    if (holds(program, "cog_api_register")) return true;
+    fprintf(stderr, "%s: %s's symbols lack cog_api_register: none of them were read; the web's need llvm-nm 19 or later, "
+            "which reads a linked module's name section\n", path, program_name);
+    return false;
+}
+
+static int check_without(const char *program_name, const char *text, const char *path) {
+    names program = {0};
+    if (!read_program(program_name, path, &program)) return 2;
+    for (size_t i = 0; i < program.count; i++) {
+        if (!strstr(program.items[i], text)) continue;
+        fprintf(stderr, "%s holds %s\n", program_name, program.items[i]);
+        return 1;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 5 && !strcmp(argv[1], "without")) return check_without(argv[2], argv[3], argv[4]);
     if (argc == 5 && !strcmp(argv[1], "imports")) return check_imports(argv[2], argv[3], argv[4]);
     if (argc < 7 || (argc - 3) % 4) {
         fprintf(stderr, "usage: plugins <program> <its symbols> [<owner> <marker> <text> <a library's symbols>]...\n"
+                        "       plugins without <name> <text> <its symbols>\n"
                         "       plugins imports <program> <its file> <a DLL's name>\n");
         return 2;
     }
     names program = {0};
-    if (!read_names(argv[2], "", &program)) return 2;
-    if (!holds(&program, "cog_api_register")) {
-        fprintf(stderr, "%s: %s's symbols lack cog_api_register: none of them were read; the web's need llvm-nm 19 or later, "
-                "which reads a linked module's name section\n", argv[2], argv[1]);
-        return 2;
-    }
+    if (!read_program(argv[1], argv[2], &program)) return 2;
     size_t found = 0;
     for (char **group = argv + 3; group < argv + argc; group += 4) {
         const char *owner = group[0], *marker = group[1], *text = group[2], *path = group[3];
