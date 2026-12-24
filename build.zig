@@ -125,8 +125,10 @@ const vendor_sources = [_]Sources{
     .{ .dir = "audio/builtin", .files = &.{"miniaudio.c"}, .except = &.{ .ios, .web } },
     // miniaudio's devices on iOS must compile as Objective-C (architecture.md, Platform code).
     .{ .dir = "audio/builtin/ios", .files = &.{"miniaudio.m"} },
-    // stb_image once for each format, so that a game links those it registers alone.
-    .{ .dir = "decoder/native", .files = &.{ "jpeg.c", "png.c" } },
+    // The decoders, a library once for each format, so that a game links those it registers alone.
+    .{ .dir = "decoder/native", .files = &.{ "jpeg.c", "mp3.c", "png.c", "vorbis.c", "wav.c" } },
+    // The sounds' again, which the web reads by the same libraries.
+    .{ .dir = "decoder/web", .files = &.{ "mp3.c", "vorbis.c", "wav.c" } },
     .{ .dir = "gfx/builtin/base", .files = &.{"stb_truetype.c"} },
     .{ .dir = "gfx/builtin/base/native", .files = &.{"stb_image.c"} },
     .{ .dir = "gfx", .files = &.{"stb_image_write.c"}, .except = &.{.web} },
@@ -154,7 +156,7 @@ const wayland_protocols = [_][]const u8{
 
 /// cog's decoders, each the name of its file and of its register call
 /// (architecture.md, Decoders).
-const decoder_names = [_][]const u8{ "jpeg", "png" };
+const decoder_names = [_][]const u8{ "jpeg", "mp3", "png", "vorbis", "wav" };
 
 /// The vendor/ folders of Linux's X11, xkbcommon, Wayland and libdecor headers, and of the Wayland protocols' code.
 const linux_include_dirs = [_][]const u8{ "vendor/x11/include", "vendor/xkbcommon/include", "vendor/wayland/include", "vendor/libdecor/include", "vendor/wayland/protocols" };
@@ -177,7 +179,7 @@ const test_programs = [_]Sources{
     // On the web, its disks read what is served beside its page.
     .{ .dir = "platform", .windowed = true, .web_files = "platform/served", .library = "platform/builtin/library/carried.c", .files = &.{ "implementation_tests.c", "locale_browser_tests.c", "registry_tests.c", "web_disk_tests.c", "builtin/android_activity_tests.c", "builtin/android_assets_tests.c", "builtin/android_gamepad_tests.c", "builtin/android_input_tests.c", "builtin/android_insets_tests.c", "builtin/android_lifecycle_tests.c", "builtin/android_log_tests.c", "builtin/android_text_tests.c", "builtin/android_window_tests.c", "builtin/cog_test_tests.c", "builtin/compose_tests.c", "builtin/cursor_tests.c", "builtin/device_tests.c", "builtin/dinput_tests.c", "builtin/disk_tests.c", "builtin/display_tests.c", "builtin/evdev_tests.c", "builtin/event_tests.c", "builtin/files_tests.c", "builtin/gamecontroller_tests.c", "builtin/gamepad_family_tests.c", "builtin/gamepad_mapping_tests.c", "builtin/gamepad_tests.c", "builtin/ibus_tests.c", "builtin/input_tests.c", "builtin/ios_keys_tests.c", "builtin/ios_touch_tests.c", "builtin/ios_window_tests.c", "builtin/keys_tests.c", "builtin/library_tests.c", "builtin/lifecycle_tests.c", "builtin/loop_tests.c", "builtin/mouse_tests.c", "builtin/pack_tests.c", "builtin/text_tests.c", "builtin/wayland_keys_tests.c", "builtin/wayland_mouse_tests.c", "builtin/wayland_tests.c", "builtin/web_audio_tests.c", "builtin/web_device_tests.c", "builtin/web_gamepad_tests.c", "builtin/web_keyboard_tests.c", "builtin/web_pointer_tests.c", "builtin/web_window_tests.c", "builtin/win32_keys_tests.c", "builtin/win32_mouse_tests.c", "builtin/win32_tests.c", "builtin/win32_window_tests.c", "builtin/window_tests.c", "builtin/x11_keys_tests.c", "builtin/x11_mouse_tests.c", "builtin/x11_tests.c", "builtin/xinput_tests.c", "headless/run_tests.c", "headless/window_tests.c" } },
     .{ .dir = "gfx", .windowed = true, .files = &.{ "design_size_tests.c", "implementation_tests.c", "builtin/atlas_loss_tests.c", "builtin/atlas_tests.c", "builtin/bindings_tests.c", "builtin/buffer_tests.c", "builtin/caret_tests.c", "builtin/compressed_tests.c", "builtin/compute_tests.c", "builtin/device_tests.c", "builtin/draw_tests.c", "builtin/font_run_tests.c", "builtin/font_tests.c", "builtin/glyph_tests.c", "builtin/icon_tests.c", "builtin/image_sdf_tests.c", "builtin/image_tests.c", "builtin/includes_tests.c", "builtin/indexed_tests.c", "builtin/loaders_tests.c", "builtin/loss_tests.c", "builtin/pass_tests.c", "builtin/pipeline_tests.c", "builtin/preprocessor_tests.c", "builtin/quit_tests.c", "builtin/readback_tests.c", "builtin/reflect_tests.c", "builtin/resources_tests.c", "builtin/sampler_tests.c", "builtin/screen_tests.c", "builtin/shader_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/texture_tests.c", "builtin/web_device_tests.c", "builtin/web_loss_tests.c", "headless/frames_tests.c", "headless/resources_tests.c" } },
-    .{ .dir = "decoder", .files = &.{ "image_tests.c", "register_tests.c" } },
+    .{ .dir = "decoder", .files = &.{ "image_tests.c", "register_tests.c", "sound_register_tests.c", "sound_tests.c" } },
     .{ .dir = "ecs", .files = &.{ "layout_tests.c", "builtin/change_tests.c", "builtin/command_tests.c", "builtin/command_thread_tests.c", "builtin/component_tests.c", "builtin/destroy_tests.c", "builtin/query_tests.c", "builtin/removal_tests.c", "builtin/stamp_tests.c", "builtin/storage_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/design_size_tests.c", "builtin/draw_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/icon_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/loss_tests.c", "builtin/material_tests.c", "builtin/mesh_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "ui", .shards = 3, .files = &.{ "example_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
@@ -1969,7 +1971,7 @@ fn addSymbolCheck(b: *std.Build, step: *std.Build.Step, checker: *std.Build.Step
 /// webgpu.h's included, come last, from its own zip (`Wgpu.notices`).
 const notices = [_]Notice{
     .{ .name = "miniaudio", .files = &.{"vendor/miniaudio/LICENSE"} },
-    // stb_vorbis comes with miniaudio, stb_image with the decoders and gfx, stb_truetype and stb_image_write with gfx.
+    // stb_vorbis comes with the decoders and miniaudio, stb_image with the decoders and gfx, stb_truetype and stb_image_write with gfx.
     .{ .name = "stb", .files = &.{"vendor/stb/LICENSE"} },
     .{ .name = "JetBrains Mono, the default font", .files = &.{"vendor/jetbrains_mono/OFL.txt"} },
     .{ .name = "SDL_GameControllerDB, the gamepad mappings", .files = &.{"vendor/gamecontrollerdb/LICENSE"}, .only = &gamepad_database_systems },

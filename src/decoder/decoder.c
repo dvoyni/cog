@@ -10,6 +10,7 @@
 #include "core/api.h"
 #include "core/builtin/core.h"
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,14 +29,39 @@ static bool is_jpeg(cog_bytes file) {
     return starts_with(file, (const uint8_t[]){0xff, 0xd8, 0xff}, 3);
 }
 
+static bool holds_at(cog_bytes file, size_t offset, const char *text) {
+    const size_t length = strlen(text);
+    return file.size >= offset + length && !memcmp((const char *)file.ptr + offset, text, length);
+}
+
+static bool is_vorbis(cog_bytes file) {
+    return holds_at(file, 0, "OggS") && holds_at(file, 28, "\x01vorbis");
+}
+
+// An ID3 tag, or a frame's header: 11 bits set, then 2 of the version and 2 of the layer, which is never 0.
+static bool is_mp3(cog_bytes file) {
+    const uint8_t *bytes = file.ptr;
+    return holds_at(file, 0, "ID3") ||
+           (file.size >= 2 && bytes[0] == 0xff && (bytes[1] & 0xe0) == 0xe0 && (bytes[1] & 0x06) != 0);
+}
+
+// WAV, and what else miniaudio's decoder of it reads: its big-endian and its 64-bit forms, Wave64 by its GUID, and AIFF.
+static bool is_wav(cog_bytes file) {
+    if (holds_at(file, 8, "WAVE")) return holds_at(file, 0, "RIFF") || holds_at(file, 0, "RIFX") || holds_at(file, 0, "RF64");
+    if (holds_at(file, 0, "FORM")) return holds_at(file, 8, "AIFF") || holds_at(file, 8, "AIFC");
+    static const uint8_t wave64[] = {'r',  'i',  'f',  'f',  0x2e, 0x91, 0xcf, 0x11,
+                                     0xa5, 0xd6, 0x28, 0xdb, 0x04, 0xc1, 0x00, 0x00};
+    return starts_with(file, wave64, sizeof wave64);
+}
+
 // A format told by its first bytes, and what names it where no registered decoder takes it.
-typedef struct image_format {
+typedef struct known_format {
     bool (*matches)(cog_bytes file);
     const char *name; // with its article
     const char *call; // which registers cog's decoder of it
-} image_format;
+} known_format;
 
-static const image_format image_formats[] = {
+static const known_format image_formats[] = {
     [COG_DECODER_IMAGE_PNG] = {is_png, "a PNG", "cog_decoder_register_png"},
     [COG_DECODER_IMAGE_JPEG] = {is_jpeg, "a JPEG", "cog_decoder_register_jpeg"},
 };
@@ -46,22 +72,37 @@ cog_decoder_image_format cog_decoder_find_image_format(cog_bytes file) {
     return COG_DECODER_IMAGE_UNKNOWN;
 }
 
+static const known_format sound_formats[] = {
+    [COG_DECODER_SOUND_VORBIS] = {is_vorbis, "an Ogg Vorbis", "cog_decoder_register_vorbis"},
+    [COG_DECODER_SOUND_MP3] = {is_mp3, "an MP3", "cog_decoder_register_mp3"},
+    [COG_DECODER_SOUND_WAV] = {is_wav, "a WAV", "cog_decoder_register_wav"},
+};
+
+cog_decoder_sound_format cog_decoder_find_sound_format(cog_bytes file) {
+    for (size_t i = COG_DECODER_SOUND_UNKNOWN + 1; i < sizeof sound_formats / sizeof *sound_formats; i++)
+        if (sound_formats[i].matches(file)) return (cog_decoder_sound_format)i;
+    return COG_DECODER_SOUND_UNKNOWN;
+}
+
 // ---- Registering
 
 // The decoders of images in the order they are asked: the game's own, then cog's, which start at *first_builtin.
 static cog_registered_image_decoder *first_image_decoder;
 static cog_registered_image_decoder **first_builtin = &first_image_decoder;
 
+static void *allocate_registered(size_t size, const char *call) {
+    void *registered = malloc(size);
+    if (registered) return registered;
+    core_log(COG_LOG_FATAL, "%s: out of memory: %zu bytes", call, size);
+    abort(); // core_log has aborted already; this tells the compiler so
+}
+
 void cog_decoder_register_image(const cog_image_decoder *decoder) {
     if (!decoder || !decoder->name || !decoder->read) {
         core_fail_at_call(__func__, "%s is NULL", !decoder ? "decoder" : !decoder->name ? "decoder->name" : "decoder->read");
         return;
     }
-    cog_registered_image_decoder *own = malloc(sizeof *own);
-    if (!own) {
-        core_log(COG_LOG_FATAL, "%s: out of memory: %zu bytes", __func__, sizeof *own);
-        abort(); // core_log has aborted already; this tells the compiler so
-    }
+    cog_registered_image_decoder *own = allocate_registered(sizeof *own, __func__);
     *own = (cog_registered_image_decoder){.decoder = *decoder, .next = *first_builtin};
     *first_builtin = own;
     first_builtin = &own->next;
@@ -74,7 +115,55 @@ void cog_decoder_register_builtin_image(cog_registered_image_decoder *decoder) {
     *end = decoder;
 }
 
-// ---- Reading
+// Those of sounds, likewise.
+static cog_registered_sound_decoder *first_sound_decoder;
+static cog_registered_sound_decoder **first_builtin_sound = &first_sound_decoder;
+
+void cog_decoder_register_sound(const cog_sound_decoder *decoder) {
+    const char *missing = !decoder           ? "decoder"
+                          : !decoder->name   ? "decoder->name"
+                          : !decoder->open   ? "decoder->open"
+                          : !decoder->read   ? "decoder->read"
+                          : !decoder->rewind ? "decoder->rewind"
+                                             : nullptr;
+    if (missing) {
+        core_fail_at_call(__func__, "%s is NULL", missing);
+        return;
+    }
+    cog_registered_sound_decoder *own = allocate_registered(sizeof *own, __func__);
+    *own = (cog_registered_sound_decoder){.decoder = *decoder, .next = *first_builtin_sound};
+    *first_builtin_sound = own;
+    first_builtin_sound = &own->next;
+}
+
+void cog_decoder_register_builtin_sound(cog_registered_sound_decoder *decoder) {
+    cog_registered_sound_decoder **end = first_builtin_sound;
+    for (; *end; end = &(*end)->next)
+        if (*end == decoder) return;
+    *end = decoder;
+}
+
+// ---- What a read that fails says
+
+static cog_decoder_answer refuse_empty(char why[COG_DECODER_WHY_SIZE]) {
+    snprintf(why, COG_DECODER_WHY_SIZE, "the file is empty");
+    return COG_DECODER_NOT_MINE;
+}
+
+// No registered decoder takes a file of format, the unknown one's having no call.
+static cog_decoder_answer refuse_format(const known_format *format, char why[COG_DECODER_WHY_SIZE]) {
+    if (format->call)
+        snprintf(why, COG_DECODER_WHY_SIZE, "no registered decoder takes %s: call %s", format->name, format->call);
+    else snprintf(why, COG_DECODER_WHY_SIZE, "no registered decoder takes the file");
+    return COG_DECODER_NOT_MINE;
+}
+
+// The reason of a decoder that gave none.
+static void explain_broken(const char *name, char why[COG_DECODER_WHY_SIZE]) {
+    if (!why[0]) snprintf(why, COG_DECODER_WHY_SIZE, "the %s does not decode", name);
+}
+
+// ---- Reading images
 
 void cog_decoder_release_image(cog_decoded_image *image) {
     const cog_registered_image_decoder *registered = image->decoder;
@@ -88,18 +177,15 @@ void cog_decoder_release_image(cog_decoded_image *image) {
 // What a read gives once a decoder has found the file broken: nothing but why.
 static cog_decoder_answer end_broken(const cog_registered_image_decoder *registered, cog_decoded_image *image) {
     char why[COG_DECODER_WHY_SIZE];
-    if (image->why[0]) memcpy(why, image->why, sizeof why);
-    else snprintf(why, sizeof why, "the %s does not decode", registered->decoder.name);
+    explain_broken(registered->decoder.name, image->why);
+    memcpy(why, image->why, sizeof why);
     cog_decoder_release_image(image);
     memcpy(image->why, why, sizeof why);
     return COG_DECODER_BROKEN;
 }
 
 cog_decoder_answer cog_decoder_read_image(cog_bytes file, cog_decoded_image *image) {
-    if (!file.ptr || !file.size) {
-        snprintf(image->why, sizeof image->why, "the file is empty");
-        return COG_DECODER_NOT_MINE;
-    }
+    if (!file.ptr || !file.size) return refuse_empty(image->why);
     // One still working is asked again, and no other: what it worked on is its own, so it cannot disown it now.
     const bool is_working = image->decoder != nullptr;
     const cog_registered_image_decoder *registered = is_working ? image->decoder : first_image_decoder;
@@ -112,11 +198,7 @@ cog_decoder_answer cog_decoder_read_image(cog_bytes file, cog_decoded_image *ima
         if (answer != COG_DECODER_NOT_MINE) return answer;
     }
     image->decoder = nullptr;
-    const image_format *format = &image_formats[cog_decoder_find_image_format(file)];
-    if (format->call)
-        snprintf(image->why, sizeof image->why, "no registered decoder takes %s: call %s", format->name, format->call);
-    else snprintf(image->why, sizeof image->why, "no registered decoder takes the file");
-    return COG_DECODER_NOT_MINE;
+    return refuse_format(&image_formats[cog_decoder_find_image_format(file)], image->why);
 }
 
 bool cog_decoder_take_pixels(cog_decoded_image *image) {
@@ -132,4 +214,164 @@ bool cog_decoder_take_pixels(cog_decoded_image *image) {
     core_api->free(image->data);
     image->data = nullptr;
     return false;
+}
+
+// ---- Reading sounds on
+
+void cog_decoder_close_stream(cog_sound_stream *stream) {
+    const cog_registered_sound_decoder *registered = stream->decoder;
+    if (registered && registered->decoder.close) registered->decoder.close(registered->decoder.payload, stream);
+    *stream = (cog_sound_stream){};
+}
+
+// Closes a stream its open found broken, which leaves nothing but why.
+static cog_decoder_answer close_broken(const cog_registered_sound_decoder *registered, cog_sound_stream *stream) {
+    char why[COG_DECODER_WHY_SIZE];
+    explain_broken(registered->decoder.name, stream->why);
+    memcpy(why, stream->why, sizeof why);
+    cog_decoder_close_stream(stream);
+    memcpy(stream->why, why, sizeof why);
+    return COG_DECODER_BROKEN;
+}
+
+cog_decoder_answer cog_decoder_open_sound(cog_bytes file, cog_sound_stream *stream) {
+    if (!file.ptr || !file.size) return refuse_empty(stream->why);
+    // One still working is asked again, and no other, as an image's is.
+    const bool is_working = stream->decoder != nullptr;
+    const cog_registered_sound_decoder *registered = is_working ? stream->decoder : first_sound_decoder;
+    for (; registered; registered = registered->next) {
+        stream->decoder = registered;
+        stream->why[0] = '\0';
+        cog_decoder_answer answer = registered->decoder.open(registered->decoder.payload, file, stream);
+        if (answer == COG_DECODER_BROKEN || (is_working && answer == COG_DECODER_NOT_MINE))
+            return close_broken(registered, stream);
+        if (answer == COG_DECODER_NOT_MINE) continue;
+        if (answer == COG_DECODER_DONE && (stream->channels < 1 || stream->channels > 2)) {
+            snprintf(stream->why, sizeof stream->why, "it has %" PRIu32 " channels: a sound has 1 or 2", stream->channels);
+            return close_broken(registered, stream);
+        }
+        return answer;
+    }
+    stream->decoder = nullptr;
+    return refuse_format(&sound_formats[cog_decoder_find_sound_format(file)], stream->why);
+}
+
+cog_decoder_answer cog_decoder_read_stream(cog_sound_stream *stream, float *out, uint32_t frames, uint32_t *out_frames) {
+    *out_frames = 0;
+    const cog_registered_sound_decoder *registered = stream->decoder;
+    if (!registered) {
+        snprintf(stream->why, sizeof stream->why, "the stream is not open");
+        return COG_DECODER_BROKEN;
+    }
+    stream->why[0] = '\0';
+    cog_decoder_answer answer = registered->decoder.read(registered->decoder.payload, stream, out, frames, out_frames);
+    if (answer == COG_DECODER_DONE || answer == COG_DECODER_WORKING) return answer;
+    explain_broken(registered->decoder.name, stream->why);
+    return COG_DECODER_BROKEN;
+}
+
+bool cog_decoder_rewind_stream(cog_sound_stream *stream) {
+    const cog_registered_sound_decoder *registered = stream->decoder;
+    if (!registered) {
+        snprintf(stream->why, sizeof stream->why, "the stream is not open");
+        return false;
+    }
+    stream->why[0] = '\0';
+    if (registered->decoder.rewind(registered->decoder.payload, stream)) return true;
+    if (!stream->why[0])
+        snprintf(stream->why, sizeof stream->why, "the %s does not go back to its start", registered->decoder.name);
+    return false;
+}
+
+// ---- Reading whole sounds: a stream read to its end
+
+// A whole read's state while it works.
+typedef struct whole_read {
+    cog_sound_stream stream;
+    float *samples;       // room for capacity frames, NULL until the stream is open
+    uint64_t capacity;
+    uint64_t frame_count; // those read so far
+} whole_read;
+
+static void free_whole_read(whole_read *whole) {
+    cog_decoder_close_stream(&whole->stream);
+    core_api->free(whole->samples);
+    core_api->free(whole);
+}
+
+// The room a whole read starts with, in frames: over 20 seconds, so few sounds grow it.
+constexpr uint64_t first_capacity = 1 << 20;
+
+// Makes room for more frames, twice as many each time, and never more than the stream told. The length is not trusted
+// with memory at once, since a damaged file may tell any. False, with why, where no memory holds them.
+static bool grow_samples(whole_read *whole) {
+    const size_t frame_size = whole->stream.channels * sizeof(float);
+    uint64_t capacity = whole->capacity ? whole->capacity * 2 : first_capacity;
+    if (capacity > whole->stream.frame_count) capacity = whole->stream.frame_count;
+    // At least one, so that a sound of none has samples too.
+    if (!capacity) capacity = 1;
+    if (capacity > PTRDIFF_MAX / frame_size) {
+        snprintf(whole->stream.why, sizeof whole->stream.why, "it has more frames than memory holds");
+        return false;
+    }
+    whole->samples = core_api->realloc(whole->samples, (size_t)capacity * frame_size);
+    whole->capacity = capacity;
+    return true;
+}
+
+// Opens the stream, or reads it on, until it is done or the decoder is still working.
+static cog_decoder_answer continue_whole_read(cog_bytes file, whole_read *whole) {
+    cog_sound_stream *stream = &whole->stream;
+    if (!whole->samples) {
+        cog_decoder_answer answer = cog_decoder_open_sound(file, stream);
+        if (answer != COG_DECODER_DONE) return answer;
+        if (!grow_samples(whole)) return COG_DECODER_BROKEN;
+    }
+    while (whole->frame_count < stream->frame_count) {
+        if (whole->frame_count == whole->capacity && !grow_samples(whole)) return COG_DECODER_BROKEN;
+        const uint64_t left = whole->capacity - whole->frame_count;
+        uint32_t count;
+        cog_decoder_answer answer =
+            cog_decoder_read_stream(stream, whole->samples + whole->frame_count * stream->channels,
+                                    left < UINT32_MAX ? (uint32_t)left : UINT32_MAX, &count);
+        if (answer != COG_DECODER_DONE) return answer;
+        if (!count) break;
+        whole->frame_count += count;
+    }
+    return COG_DECODER_DONE;
+}
+
+cog_decoder_answer cog_decoder_read_sound(cog_bytes file, cog_decoded_sound *sound) {
+    whole_read *whole = sound->state;
+    if (!whole) {
+        whole = core_api->alloc(sizeof *whole);
+        *whole = (whole_read){};
+    }
+    cog_decoder_answer answer = continue_whole_read(file, whole);
+    *sound = (cog_decoded_sound){};
+    if (answer == COG_DECODER_WORKING) {
+        sound->state = whole;
+        return answer;
+    }
+    if (answer == COG_DECODER_DONE) {
+        sound->channels = whole->stream.channels;
+        sound->sample_rate = whole->stream.sample_rate;
+        sound->frame_count = whole->frame_count;
+        sound->samples = whole->samples;
+        whole->samples = nullptr;
+    } else memcpy(sound->why, whole->stream.why, sizeof sound->why);
+    free_whole_read(whole);
+    return answer;
+}
+
+bool cog_decoder_take_samples(cog_decoded_sound *sound) {
+    if (sound->samples) return true;
+    snprintf(sound->why, sizeof sound->why, "there is no sound to take samples from");
+    return false;
+}
+
+void cog_decoder_release_sound(cog_decoded_sound *sound) {
+    if (sound->state) free_whole_read(sound->state);
+    core_api->free(sound->samples);
+    *sound = (cog_decoded_sound){};
 }

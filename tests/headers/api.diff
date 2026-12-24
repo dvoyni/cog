@@ -236,9 +236,9 @@
 +#endif // COG_PUBLIC_AUDIO_H
 === cog/decoder.h
 @@
-+// cog/decoder.h: the decoders: each reads one format of image, registered by a game, cog's or its own, and read through
-+// by the game itself. Plain exports, no api. Transcribed from docs/api.md, decoder; a change here changes api.md in the
-+// same commit.
++// cog/decoder.h: the decoders: each reads one format of image or sound, registered by a game, cog's or its own, and read
++// through by the game itself. Plain exports, no api. Transcribed from docs/api.md, decoder; a change here changes
++// api.md in the same commit.
 +#ifndef COG_PUBLIC_DECODER_H
 +#define COG_PUBLIC_DECODER_H
 +#include "plugin.h"

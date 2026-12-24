@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "allocations.h"
 #include "cog.h"
 #include "test.h"
 
@@ -20,10 +21,40 @@ static inline cog_decoder_answer read_until_answered(cog_bytes file, cog_decoded
     return answer;
 }
 
+// Reads file whole into sound, asking again while a decoder works.
+static inline cog_decoder_answer read_sound_until_answered(cog_bytes file, cog_decoded_sound *sound) {
+    cog_decoder_answer answer;
+    while ((answer = cog_decoder_read_sound(file, sound)) == COG_DECODER_WORKING) test_wait_for_browser();
+    return answer;
+}
+
+// Reads the next frames of stream, up to frames of them, asking again while its decoder works.
+static inline cog_decoder_answer read_stream_until_answered(cog_sound_stream *stream, float *out, uint32_t frames,
+                                                            uint32_t *out_frames) {
+    cog_decoder_answer answer;
+    while ((answer = cog_decoder_read_stream(stream, out, frames, out_frames)) == COG_DECODER_WORKING)
+        test_wait_for_browser();
+    return answer;
+}
+
 // A child's composition: core alone, which is all a read needs.
 static inline void compose_core(void) {
     cog_core_builtin_register();
     test_get_apis();
+}
+
+// The same, counting what core allocates.
+static inline void compose_counting_core(void) {
+    cog_core_builtin_register();
+    cog_api_register(COG_CORE_API, test_allocations_core, nullptr);
+    test_get_apis();
+}
+
+// One whose jobs and test run do: the headless builtins.
+static inline void compose_headless(void) {
+    test_register_headless();
+    test_get_apis();
+    core_api->set_log_level(COG_LOG_WARN);
 }
 
 // Runs the TEST_CHILD name, which fails the test by writing anything or by its exit code.
