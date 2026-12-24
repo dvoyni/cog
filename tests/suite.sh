@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The full suite (AGENTS.md, The suite): every line of it this host runs, the
+# The suite (AGENTS.md, The suite): every line of it this host runs, the
 # independent ones at once, each with an install prefix of its own under
 # zig-out/suite/, where its log goes too.
 #
@@ -11,17 +11,19 @@
 # wgpu's GLES backend loads every EGL driver into every test's process and
 # NVIDIA's holds every process on the machine behind one lock in its kernel
 # driver as each opens it. On macOS, with one screen, they run one after
-# another, so that no line's window covers another's. The rest, the zips and
-# the builds for other targets, run beside them, POOL at a time, a quarter of
-# the cores where it is unset. On macOS the Simulator's tests run in both
-# thread modes and then Pop there, one after the other, beside them too, and
-# once every zip is packed, the Simulator app, the zips' links with Apple clang
-# and cog.h as C++.
+# another, so that no line's window covers another's. The rest run beside them,
+# POOL at a time, a quarter of the cores where it is unset. On macOS the
+# Simulator's tests run in both thread modes and then Pop there, one after the
+# other, beside them too, and last cog.h compiles as C++.
 #
-#   tests/suite.sh [host]
+#   tests/suite.sh [host|release]
 #
-# host runs the four host lines alone. Prints each line's outcome and time and
-# the end of each failed line's log, and fails where any line failed.
+# host runs the four host lines alone. release runs the builds for other
+# targets, which the suite leaves out, by hand before a release alone: on Linux
+# the tools zips, the zips of every target but Apple's, and Windows' test
+# programs; on macOS the Apple targets' zips, the Simulator app and the zips'
+# links with Apple clang. Prints each line's outcome and time and the end of
+# each failed line's log, and fails where any line failed.
 set -u
 cd "$(dirname "$0")/.."
 
@@ -33,6 +35,10 @@ rm -rf "$out"
 mkdir -p "$out"
 os=$(uname -s)
 part=${1:-full}
+case $part in
+full | host | release) ;;
+*) echo "usage: tests/suite.sh [host|release]" && exit 2 ;;
+esac
 full_linux=false full_mac=false
 if [ "$part" = full ] && [ "$os" = Linux ]; then full_linux=true; fi
 if [ "$part" = full ] && [ "$os" = Darwin ]; then full_mac=true; fi
@@ -107,7 +113,7 @@ EOF
 fi
 
 # The lines that open windows, one per line: its name, then zig build's arguments.
-{
+if [ "$part" != release ]; then
   echo "host-debug install test check-headers check-wgpu check-vendor check-plugins check-web examples run-minimal run-files run-pop"
   echo "host-release install test check-headers check-wgpu check-vendor check-plugins run-files run-pop -Doptimize=ReleaseFast"
   echo "host-single-thread test check-headers check-wgpu examples run-files -Dsingle-thread"
@@ -118,15 +124,22 @@ fi
       echo "web-tests-$optimize test -Dtarget=wasm32-wasi -Doptimize=$optimize"
     done
   fi
-} >"$out/windowed"
+fi >"$out/windowed"
 
 # The rest.
 {
-  if [ "$part" = full ]; then
-    echo "tools tools-zip check-tools-zip"
-    echo "package check-zig"
-    targets="x86_64-linux-gnu aarch64-linux-gnu x86_64-windows-gnu aarch64-windows-gnu aarch64-linux-android x86_64-linux-android wasm32-wasi"
-    if $full_mac; then targets="$targets aarch64-macos aarch64-ios aarch64-ios-simulator"; fi
+  if [ "$part" = full ]; then echo "package check-zig"; fi
+  if [ "$part" = release ]; then
+    if [ "$os" = Darwin ]; then
+      # Its cogtool bundles the Simulator app.
+      echo "cogtool install"
+      targets="aarch64-macos aarch64-ios aarch64-ios-simulator"
+    else
+      echo "tools tools-zip check-tools-zip"
+      # Windows' test programs, which only its CI jobs run, built, their runs skipped.
+      echo "windows-tests test -Dtarget=x86_64-windows-gnu"
+      targets="x86_64-linux-gnu aarch64-linux-gnu x86_64-windows-gnu aarch64-windows-gnu aarch64-linux-android x86_64-linux-android wasm32-wasi"
+    fi
     for target in $targets; do
       release=ReleaseFast
       if [ "$target" = wasm32-wasi ]; then release=ReleaseSmall; fi
@@ -134,8 +147,6 @@ fi
         echo "zip-$target-$optimize zip check-zip check-headers check-vendor check-plugins check-zig examples -Dtarget=$target -Doptimize=$optimize"
       done
     done
-    # Windows' test programs, which only its CI jobs run, built, their runs skipped.
-    if ! $full_mac; then echo "windows-tests test -Dtarget=x86_64-windows-gnu"; fi
   fi
 } >"$out/headless"
 
@@ -177,11 +188,13 @@ link_apple_zips() {
 
 # What needs the zips: the Simulator app, which needs the host's cogtool and the minimal example for the Simulator,
 # and the links with Apple clang.
-if $full_mac; then
+if [ "$part" = release ] && [ "$os" = Darwin ]; then
   simulator_debug=$out/zip-aarch64-ios-simulator-Debug
-  check simulator-app tests/build/simulator_app.sh "$out/host-debug/bin/cogtool" \
+  check simulator-app tests/build/simulator_app.sh "$out/cogtool/bin/cogtool" \
     "$simulator_debug/examples/minimal" "$simulator_debug"/cog-*-ios-aarch64-simulator-debug.zip
   check apple-links link_apple_zips
+fi
+if $full_mac; then
   check cxx clang++ -std=c++11 -Wall -Wextra -Wpedantic -Werror -Iinclude -fsyntax-only tests/headers/cxx.cpp
 fi
 

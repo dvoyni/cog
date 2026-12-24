@@ -1,10 +1,10 @@
 # cog's CI (architecture.md, Testing): each job builds what it tests and runs
 # the harness, Linux's work and Windows' split between jobs that run at once.
 # setup-zig installs build.zig.zon's minimum_zig_version, the one Zig build.zig
-# accepts. Linux and macOS build the zips between them and upload them, Linux
-# the tools zips too; a v* tag publishes them as a release once every job has
-# passed. macOS's jobs run for such a tag, whose zips they build, and where the
-# workflow is started by hand; a push or a pull request skips them, which passes
+# accepts. The jobs that build for other targets, each target's zips and the
+# tools zips, and those that link the zips run for a v* tag, which publishes them
+# as a release once every job has passed, and where the workflow is started by
+# hand, as macOS's do; a push to main or a pull request skips them, which passes
 # its checks.
 #
 # The rule on main requires the checks linux, windows and windows-arm64, each
@@ -112,22 +112,11 @@ jobs:
               xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' $compositor zig build test-platform test-gfx $mode 2>&1 | tee -a zig-build.log
             done
           done
-      # cogtool for every desktop host, each in a tools zip of its own, which
-      # the upload below takes (architecture.md, Libraries).
-      - name: Tools zips
-        if: ${{ !cancelled() }}
-        run: zig build tools-zip check-tools-zip 2>&1 | tee -a zig-build.log
       # cog from a copy holding its package's files alone, as a Zig game's
       # build has it (architecture.md, Testing).
       - name: Package
         if: ${{ !cancelled() }}
         run: zig build check-zig 2>&1 | tee -a zig-build.log
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: zips-tools
-          path: zig-out/*.zip
-          if-no-files-found: error
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -251,6 +240,7 @@ jobs:
   # Android's. check-zig builds cog, and Pop over it, for each target as a Zig
   # game's build has them (architecture.md, Testing).
   linux-zips:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -323,8 +313,31 @@ jobs:
           path: zig-build.log
           if-no-files-found: ignore
 
+  # cogtool for every desktop host, each in a tools zip of its own (architecture.md,
+  # Libraries).
+  linux-tools-zips:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+      - *packages
+      - run: zig build tools-zip check-tools-zip 2>&1 | tee -a zig-build.log
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zips-tools
+          path: zig-out/*.zip
+          if-no-files-found: error
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-linux-tools-zips
+          path: zig-build.log
+          if-no-files-found: ignore
+
   linux:
-    needs: [linux-tests, linux-web, linux-android, linux-coverage, linux-zips]
+    needs: [linux-tests, linux-web, linux-android, linux-coverage]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -634,9 +647,9 @@ jobs:
         if: ${{ !cancelled() && matrix.package }}
         run: zig build ${{ matrix.package }} 2>&1 | tee -a zig-build.log
       # check-tools-zip runs the arm64 cogtool from its tools zip. Git Bash
-      # lacks zip and unzip, and linux-tests checks the zips' listings.
+      # lacks zip and unzip, and linux-tools-zips checks the zips' listings.
       - name: Tools zips
-        if: ${{ !cancelled() && matrix.mode == 'ReleaseSmall' }}
+        if: ${{ !cancelled() && matrix.mode == 'ReleaseSmall' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') }}
         run: |
           choco install zip unzip --no-progress -y
           zig build check-tools-zip 2>&1 | tee -a zig-build.log
@@ -798,9 +811,12 @@ jobs:
   # windows-11-arm. zig cc, a MinGW-ABI toolchain, links them with the
   # README's cc lines, against libcog.a and the DLL, and runs them there too:
   # linux-zips' check-zip links them but cannot run them.
-  # Git Bash leaves cl's /options unconverted, and lacks unzip.
+  # Git Bash leaves cl's /options unconverted, and lacks unzip. Where the zips are
+  # not built its steps are skipped, not the job: a job skipped whole never gives
+  # its matrix's two checks, which the rule on main requires.
   windows-msvc:
     needs: linux-zips
+    if: ${{ !cancelled() && needs.linux-zips.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
@@ -816,18 +832,24 @@ jobs:
     env:
       MSYS2_ARG_CONV_EXCL: '*'
     steps:
-      - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
-      - uses: ilammy/msvc-dev-cmd@v1
+      - if: needs.linux-zips.result == 'success'
+        uses: actions/checkout@v7
+      - if: needs.linux-zips.result == 'success'
+        uses: mlugg/setup-zig@v2
+      - if: needs.linux-zips.result == 'success'
+        uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.msvc_arch }}
-      - uses: actions/download-artifact@v8
+      - if: needs.linux-zips.result == 'success'
+        uses: actions/download-artifact@v8
         with:
           pattern: zips-*-windows-gnu
           path: zips
           merge-multiple: true
-      - run: choco install unzip --no-progress -y
-      - run: |
+      - if: needs.linux-zips.result == 'success'
+        run: choco install unzip --no-progress -y
+      - if: needs.linux-zips.result == 'success'
+        run: |
           for zip in zips/cog-*-${{ matrix.zip_target }}-*.zip; do
             tests/build/zip_links.sh "$zip" cl
             tests/build/zip_links.sh "$zip" cc "zig cc"
@@ -836,7 +858,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, linux-arm64, linux-arm64-wayland, windows, windows-arm64, macos, macos-from-linux, windows-msvc]
+    needs: [linux, linux-arm64, linux-arm64-wayland, windows, windows-arm64, linux-zips, linux-tools-zips, macos, macos-from-linux, windows-msvc]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
