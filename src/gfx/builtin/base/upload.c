@@ -75,7 +75,15 @@ void cog_gfx_object_hold(cog_gfx_object *object) {
 void cog_gfx_object_drop(cog_gfx_object *object) {
     if (__atomic_sub_fetch(&object->refs, 1, __ATOMIC_ACQ_REL)) return;
     free_data(object);
+    core_api->free(object->refusal);
     core_api->free(object);
+}
+
+// Keeps why object was not made, for the writes into it, which fail for the same reason.
+static void keep_refusal(cog_gfx_object *object, const char *why) {
+    const size_t size = strlen(why) + 1;
+    core_api->free(object->refusal);
+    object->refusal = memcpy(core_api->alloc(size), why, size);
 }
 
 // A released object's release, and a device loss's, which loses it: a texture following the screen follows it no
@@ -94,10 +102,12 @@ static bool remake(void *data);
 static bool make(cog_gfx_object *object) {
     char why[cog_gfx_why_size];
     bool made = cog_gfx_screen_sized(object) ? cog_gfx_make_screen_sized(object, why) : cog_gfx_hooks.make(object, why);
-    if (made)
+    if (made) {
         cog_gfx_made_add(&object->made, object->handle, object, object->kept ? remake : unmake);
-    else
+    } else {
+        keep_refusal(object, why);
         core_api->resource_failed(object->handle, object, "%s", why);
+    }
     return made;
 }
 
@@ -187,14 +197,15 @@ static void run_write(cog_gfx_write *write) {
     cog_gfx_object *object = write->object;
     char why[cog_gfx_why_size] = "it was not made";
     bool ok = false;
-    if (!object->gpu)
-        ;
-    else if (object->kind == COG_GFX_KIND_BUFFER)
+    if (!object->gpu) {
+        if (object->refusal) snprintf(why, sizeof why, "%s", object->refusal);
+    } else if (object->kind == COG_GFX_KIND_BUFFER) {
         ok = cog_gfx_hooks.write_buffer(write, why);
-    else
+    } else {
         ok = cog_gfx_hooks.grow_texture(object, why) &&
              (write->mips ? cog_gfx_hooks.generate_mips(object, 0, cog_gfx_mip_layers(&object->texture, 0), why)
                           : !(write->data || write->bitmap.image) || cog_gfx_hooks.write_texture(write, why));
+    }
     if (ok && write->layer_mips) note_written(object, write->layer);
     write->done(write->payload, ok, why);
     cog_gfx_object_drop(object);
@@ -533,35 +544,32 @@ static void run_held_or_wait(cog_gfx_object *texture, cog_gfx_write write) {
     run_or_wait((work){.write = queued_write(&write, false)});
 }
 
-// Uploads an image texture with its pixels, or the browser's image written after it, or writes either over one uploaded
-// before, then generates its mips, if it has more than one, then tells its owner, if any, with a write of nothing, then
-// runs its held updates' writes, each as soon as the device can.
-static void image_queued(void *data) {
-    landed *l = pointer_at(data);
+// Uploads an image texture, unless it was before, and writes its pixels, its blocks, every mip's, or the browser's image
+// into it, then generates its mips, if it has more than one and did not come with them, then tells its owner, if any,
+// with a write of nothing, then runs its held updates' writes, each as soon as the device can.
+static void image_queued(void *queued) {
+    landed *l = pointer_at(queued);
     cog_gfx_object *texture = l->texture;
     cog_size size = l->image->size;
-    uint8_t *pixels = cog_gfx_image_take_data(&l->image);
-    size_t bytes = pixels ? (size_t)size.w * (size_t)size.h * 4 : 0;
+    size_t bytes = l->image->data_size;
+    uint8_t *data = cog_gfx_image_take_data(&l->image);
+    // Where none can be generated, the image came with every one.
+    const bool generated = cog_gfx_mips_generated(&texture->texture, nullptr, 0);
     if (!l->again) {
-        texture->data = pixels;
-        if (bytes) texture->size = bytes;
         // Its own, while its writes queue, as one written over has: the upload gives up the last where the texture was
         // destroyed while it decoded.
         cog_gfx_object_hold(texture);
         run_or_wait((work){.upload = texture});
-    } else if (bytes) {
-        run_held_or_wait(texture, (cog_gfx_write){.size = size,
-                                                  .data = pixels,
-                                                  .bytes = bytes,
-                                                  .done = image_written,
-                                                  .payload = texture});
     }
-    if (l->image)
-        run_held_or_wait(texture, (cog_gfx_write){.size = size,
-                                                  .bitmap = {.image = l->image},
-                                                  .done = image_written,
-                                                  .payload = texture});
-    if (texture->texture.mips > 1)
+    // The image is left where it had no data: the browser's.
+    run_held_or_wait(texture, (cog_gfx_write){.size = size,
+                                              .data = data,
+                                              .bytes = data ? bytes : 0,
+                                              .data_mips = generated ? 1 : texture->texture.mips,
+                                              .bitmap = {.image = l->image},
+                                              .done = image_written,
+                                              .payload = texture});
+    if (texture->texture.mips > 1 && generated)
         run_held_or_wait(texture, (cog_gfx_write){.mips = true, .done = mips_made, .payload = texture});
     if (l->owner.done) run_held_or_wait(texture, (cog_gfx_write){.done = l->owner.done, .payload = l->owner.payload});
     cog_gfx_object_drop(texture);
@@ -569,12 +577,13 @@ static void image_queued(void *data) {
     core_api->free(l);
 }
 
-void cog_gfx_image_decoded(cog_gfx_object *texture, cog_decoded_image *image, uint32_t mips,
+void cog_gfx_image_decoded(cog_gfx_object *texture, cog_decoded_image *image, cog_gfx_format format, uint32_t mips,
                            cog_gfx_image_owner owner) {
     landed *l = core_api->alloc(sizeof *l);
     *l = (landed){.texture = texture, .image = image, .owner = owner};
     core_api->mutex_lock(&holding.lock);
     texture->texture.size = image->size;
+    texture->texture.format = format;
     texture->texture.mips = mips;
     texture->decoding = false;
     // Taken before its upload's reference goes to the main thread, which may let it go, and run with the upload.

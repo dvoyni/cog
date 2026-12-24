@@ -1,5 +1,6 @@
-// The design size a PNG or JPEG file gives (api.md, Atlases; architecture.md, Graphics, Atlases): its pixels and its
-// DPI, read from its header by walking a PNG's chunks up to its pixels, or a JPEG's segments up to its scan.
+// The design size a PNG, JPEG or WebP file gives (api.md, Atlases; architecture.md, Graphics, Atlases): its pixels and
+// its DPI, read with no decoding by walking a PNG's chunks up to its pixels, a JPEG's segments up to its scan, or all of
+// a WebP's chunks, since its EXIF comes after its image.
 
 #include "gfx/builtin/base/base.h"
 #include "cog.h"
@@ -77,6 +78,71 @@ static header read_jpeg(cog_bytes file) {
     return found;
 }
 
+// The integers of a WebP, always little-endian, and of its EXIF, of the byte order its own header names.
+static uint32_t read_integer(const uint8_t *at, int size, bool is_big_endian) {
+    uint32_t value = 0;
+    for (int i = 0; i < size; i++) value |= (uint32_t)at[i] << (8 * (is_big_endian ? size - 1 - i : i));
+    return value;
+}
+
+// Fills found's DPI from the resolution in the first directory of EXIF's data, a TIFF file's header and tags; a damaged
+// one gives none.
+static void read_exif(const uint8_t *exif, size_t size, header *found) {
+    // Some tools keep the prefix a JPEG's has.
+    if (size >= 6 && !memcmp(exif, "Exif\0", 6)) exif += 6, size -= 6;
+    if (size < 8 || (memcmp(exif, "II*", 4) && memcmp(exif, "MM\0*", 4))) return;
+    const bool big = exif[0] == 'M';
+    size_t directory = read_integer(exif + 4, 4, big);
+    if (directory > size - 2) return;
+    size_t count = read_integer(exif + directory, 2, big), room = (size - directory - 2) / 12;
+    // Dots an inch where no unit is given; 1 gives the pixels' aspect alone.
+    uint32_t unit = 2;
+    double resolution[2] = {};
+    for (size_t i = 0; i < count && i < room; i++) {
+        const uint8_t *entry = exif + directory + 2 + i * 12;
+        uint32_t tag = read_integer(entry, 2, big), type = read_integer(entry + 2, 2, big);
+        if (tag == 0x128 && type == 3) unit = read_integer(entry + 8, 2, big);
+        if ((tag != 0x11a && tag != 0x11b) || type != 5) continue;
+        // A fraction, kept apart from its entry.
+        size_t value = read_integer(entry + 8, 4, big);
+        if (value > size - 8) continue;
+        uint32_t over = read_integer(exif + value + 4, 4, big);
+        if (over) resolution[tag - 0x11a] = (double)read_integer(exif + value, 4, big) / over;
+    }
+    double scale = unit == 2 ? 1 : unit == 3 ? centimetres_an_inch : 0;
+    found->dpi_x = resolution[0] * scale;
+    found->dpi_y = resolution[1] * scale;
+}
+
+static header read_webp(cog_bytes file) {
+    const uint8_t *bytes = file.ptr;
+    // What the file says follows its first 8 bytes: one cut short gives nothing, since its EXIF may be what is gone.
+    size_t end = read_integer(bytes + 4, 4, false);
+    if (end > file.size - 8) return (header){};
+    end += 8;
+    header found = {};
+    // Each chunk is its type, its data's length and its data, padded to an even length.
+    for (size_t at = 12; at < end && end - at >= 8;) {
+        const uint8_t *type = bytes + at, *data = bytes + at + 8;
+        size_t length = read_integer(bytes + at + 4, 4, false);
+        if (length > end - at - 8) break;
+        if (!memcmp(type, "VP8X", 4) && length >= 10) {
+            found.w = read_integer(data + 4, 3, false) + 1;
+            found.h = read_integer(data + 7, 3, false) + 1;
+        } else if (!memcmp(type, "VP8 ", 4) && length >= 10) {
+            // The top 2 bits of a side are no part of it.
+            found.w = read_integer(data + 6, 2, false) & 0x3fff;
+            found.h = read_integer(data + 8, 2, false) & 0x3fff;
+        } else if (!memcmp(type, "VP8L", 4) && length >= 5) {
+            uint32_t sides = read_integer(data + 1, 4, false);
+            found.w = (sides & 0x3fff) + 1;
+            found.h = (sides >> 14 & 0x3fff) + 1;
+        } else if (!memcmp(type, "EXIF", 4)) read_exif(data, length, &found);
+        at += 8 + length + (length & 1);
+    }
+    return found;
+}
+
 // The design side of a side of pixels at dpi, 0 for none given.
 static int32_t design_side(uint32_t pixels, double dpi) {
     double side = dpi > 0 ? round(pixels * design_dpi / dpi) : pixels;
@@ -89,6 +155,8 @@ cog_size gfx_image_get_design_size(cog_bytes file) {
     header found = {};
     if (file.size >= sizeof png && !memcmp(file.ptr, png, sizeof png)) found = read_png(file);
     else if (file.size >= sizeof jpeg && !memcmp(file.ptr, jpeg, sizeof jpeg)) found = read_jpeg(file);
+    else if (file.size >= 12 && !memcmp(file.ptr, "RIFF", 4) && !memcmp((const char *)file.ptr + 8, "WEBP", 4))
+        found = read_webp(file);
     if (!found.w || !found.h) return (cog_size){};
     return (cog_size){design_side(found.w, found.dpi_x), design_side(found.h, found.dpi_y)};
 }

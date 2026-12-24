@@ -3,7 +3,7 @@
 # on an unchanged pin leaves `git status` clean. Each folder gets its
 # upstream's files, its licence and a VERSION file naming where they came from.
 #
-# Needs bash, curl, unzip, shasum, python3, and a C compiler with expat's
+# Needs bash, curl, tar, unzip, shasum, python3, and a C compiler with expat's
 # headers and library for wayland-scanner (a Mac has both with Xcode; on
 # Debian, libexpat1-dev). Every download goes into an empty directory of its
 # own under a temporary one, which is removed at the end.
@@ -13,6 +13,9 @@ set -euo pipefail
 MINIAUDIO_REV=877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 # 0.11.26
 STB_REV=21866938dc8288aec83f31bb02e655a0d3847cd7 # stb_image 2.34, stb_truetype 1.28, stb_vorbis 1.25, stb_image_write 1.19
 STB_IMAGE_RESIZE_REV=a4f303e34a92d1410d510cbe85a1781ce4b8c9fd # stb_image_resize2 2.51
+
+LIBWEBP_VERSION=1.6.0
+LIBWEBP_TAR_SHA256=e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
 
 # One of the fork's non-Windows zips: the Windows ones have CRLF line ends.
 WGPU_RELEASE=v29.0.1.1-cog.4
@@ -131,6 +134,30 @@ stb() {
 	cat > "$d/VERSION" <<- EOF
 		stb_image_resize2 2.51
 		https://github.com/nothings/stb_image_resize commit $STB_IMAGE_RESIZE_REV
+	EOF
+}
+
+# The decoder's files alone, as libwebp's Makefile.am lists them for libwebpdecoder, but for its incremental decoder and
+# the files for MIPS, SSE4.1 and AVX2 (src/decoder/native/webp_config.h). They include each other as "src/dec/...", so
+# they keep their folders.
+libwebp() {
+	local d dl=$TMP/libwebp name=libwebp-$LIBWEBP_VERSION files
+	d=$(fresh libwebp)
+	get "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/$name.tar.gz" "$dl/$name.tar.gz"
+	checksum "$dl/$name.tar.gz" $LIBWEBP_TAR_SHA256
+	files=(COPYING PATENTS
+		src/webp/{decode,encode,format_constants,mux_types,types}.h
+		src/dec/{alpha,buffer,frame,io,quant,tree,vp8,vp8l,webp}_dec.c
+		src/dec/{alphai,common,vp8,vp8i,vp8li,webpi}_dec.h
+		src/dsp/{alpha_processing,cpu,dec,dec_clip_tables,filters,lossless,rescaler,upsampling,yuv}.c
+		src/dsp/{alpha_processing,dec,filters,lossless,rescaler,upsampling,yuv}_{neon,sse2}.c
+		src/dsp/{common_sse2,cpu,dsp,lossless,lossless_common,neon,yuv}.h
+		src/utils/{bit_reader,color_cache,filters,huffman,quant_levels_dec,random,rescaler,thread}_utils.{c,h}
+		src/utils/{palette,utils}.{c,h} src/utils/{bit_reader_inl,endian_inl}_utils.h)
+	tar -xzf "$dl/$name.tar.gz" -C "$d" --strip-components=1 "${files[@]/#/$name/}"
+	cat > "$d/VERSION" <<- EOF
+		libwebp $LIBWEBP_VERSION, its decoder's files alone
+		https://storage.googleapis.com/downloads.webmproject.org/releases/webp/$name.tar.gz with SHA-256 $LIBWEBP_TAR_SHA256
 	EOF
 }
 
@@ -404,6 +431,7 @@ test_fonts() {
 
 miniaudio
 stb
+libwebp
 webgpu
 x11
 xkbcommon

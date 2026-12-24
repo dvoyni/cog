@@ -1,6 +1,7 @@
-// A game with its own stb_image, stb_image_write, stb_truetype, stb_vorbis and miniaudio,
-// linked against all of libcog.a, links only if cog's copies left no global
-// symbol behind (architecture.md, Libraries).
+// A game with its own stb_image, stb_image_write, stb_truetype, stb_vorbis and
+// miniaudio, linked against all of libcog.a, links only if cog's copies left no
+// global symbol behind (architecture.md, Libraries). build.zig links all of
+// each of its vendor_libraries beside it, under their own names.
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"

@@ -291,6 +291,19 @@ static inline cog_size cog_gfx_shape_size_get(const cog_gfx_texture_shape *shape
 // The blocks of layout across and down a region of size pixels, rounded up to whole blocks.
 cog_size cog_gfx_blocks(cog_gfx_format_layout layout, cog_size size);
 
+// The bytes of a region of size pixels in layout's blocks, rounded up to whole blocks.
+uint64_t cog_gfx_region_bytes(cog_gfx_format_layout layout, cog_size size);
+
+// Whether a and b are both multiples of layout's blocks' side.
+bool cog_gfx_whole_blocks(cog_gfx_format_layout layout, int32_t a, int32_t b);
+
+// The size of shape's mip rounded up to whole blocks, as it is written: one smaller than a block is still one.
+cog_size cog_gfx_mip_whole_size(const cog_gfx_texture_shape *shape, uint32_t mip);
+
+// The sRGB form of a decoded image's format, RGBA8's or a compressed one's: format itself where it has none, as BC4 and
+// BC5.
+cog_gfx_format cog_gfx_srgb_format(cog_gfx_format format);
+
 // The format's name in messages, as cog_gfx_format names it without its prefix: "RGBA8_SRGB"; "?" for none.
 const char *cog_gfx_format_name(cog_gfx_format format);
 
@@ -310,6 +323,7 @@ typedef struct cog_gfx_object {
     bool all_usages;  // a buffer created with COG_GFX_BUFFER_ALL, made without INDIRECT where the device lacks it
     const void *data; // the contents, copied, until made: NULL for none, a buffer's zero-filled
     size_t size;      // data's bytes; a buffer's size even without data
+    char *refusal;    // why its GPU object was not made, from core_api->alloc: the main thread's; NULL for none
     // The main thread's, once made.
     void *gpu;  // the implementation's buffer, texture or sampler; NULL while it has none
     void *view; // a texture's view
@@ -380,6 +394,7 @@ typedef struct cog_gfx_write {
     cog_size size;    // in pixels, whole blocks in a compressed format, rounded up past the mip's edge
     const void *data; // tightly packed in the texture's format, rows of blocks in a compressed one; NULL writes nothing
     size_t bytes;     // data's
+    uint32_t data_mips; // data holds so many whole mips from mip on, one after another, size the first's; 0 = 1
     cog_gfx_bitmap_write bitmap; // with data NULL, on the web: let go of once the write runs, made or not
     bool mips;        // in place of data: renders every mip below mip 0, of every layer, from the one above
     bool layer_mips;  // with data into mip 0 of a layer below cog_gfx_max_pages: once written, the layer's mips are
@@ -605,7 +620,8 @@ void cog_gfx_draw_reset(void);
 // bitmap), so its pixels reach the game's memory only for an image transform, by cog_decoder_take_pixels.
 
 // Reads file into image, from cog_gfx_image_new, by cog_decoder_read_image: WORKING, when it is called again with the
-// same file and image until it is not; DONE, with RGBA8 pixels of its size; or BROKEN, with why, a phrase, for a file
+// same file and image until it is not; DONE, with RGBA8 pixels of its size, or in a compressed format, never an sRGB
+// form, with the blocks of its size and mips; or BROKEN, with why, a phrase, for a file
 // no registered decoder takes, one that does not decode, and one decoded into anything else. Any thread's.
 cog_decoder_answer cog_gfx_image_decode(cog_bytes file, cog_decoded_image *image, char *why, size_t why_size);
 
@@ -632,24 +648,25 @@ typedef struct cog_gfx_image_owner {
     void *payload;
 } cog_gfx_image_owner;
 
-// A new image texture, of a 2D type of one layer, RGBA8 where linear and else RGBA8_SRGB, decoding, to be put with
-// cog_gfx_put or cog_gfx_put_part.
+// A new image texture, of a 2D type of one layer, RGBA8 where linear and else RGBA8_SRGB until a compressed image gives
+// it its own format, decoding, to be put with cog_gfx_put or cog_gfx_put_part.
 cog_gfx_object *cog_gfx_image_texture_new(cog_gfx_texture_type type, bool linear);
 
 // Decodes file, one cog_gfx_image_file_ok passes, copied, into texture, put, in a background job item, with mips as a
-// desc gives them, more than its full chain failing it. One decoding still is uploaded with it, taking its upload's
+// desc gives them, more than its full chain failing it, or for a compressed image those it came with, whatever mips says. One decoding still is uploaded with it, taking its upload's
 // reference; a kept one that was uploaded, and that a device loss has made again empty, has it written over, of the
-// size it has.
+// size, the format and the mips it has, others failing it.
 void cog_gfx_image_texture_decode(cog_gfx_object *texture, cog_bytes file, uint32_t mips, cog_gfx_image_owner owner);
 
 // An image texture, image.c's, is put into its handle PENDING and decoding, with no upload queued, and its file decoded
 // by a background job item, which then calls one of these, under the background budget.
-// Decoded, it takes its image's size, RGBA8 or RGBA8_SRGB as it was made, and mips, at least 1, and its upload with
-// the pixels, or with a write of the browser's image after it, which it takes, and the generation of its mips, where it
-// has more than one, are queued, then its owner's done, if any, then the updates held for it. Failed, it fails with
+// Decoded, it takes its image's size, format, the sRGB form where it was made so, and mips, at least 1, and its upload,
+// then the write of the pixels, of the blocks of every mip or of the browser's image, which it takes, and the generation
+// of its mips, where it has more than one and is not compressed, are queued, then its owner's done, if any, then the updates held for it. Failed, it fails with
 // why, logged with its id, and the updates held for it are dropped. Each gives up the upload's reference. One written
 // over has its writes and its mips queued the same, and its caller's reference given up.
-void cog_gfx_image_decoded(cog_gfx_object *texture, cog_decoded_image *image, uint32_t mips, cog_gfx_image_owner owner);
+void cog_gfx_image_decoded(cog_gfx_object *texture, cog_decoded_image *image, cog_gfx_format format, uint32_t mips,
+                           cog_gfx_image_owner owner);
 void cog_gfx_image_decoded_again(cog_gfx_object *texture, cog_decoded_image *image, cog_gfx_image_owner owner);
 void cog_gfx_image_failed(cog_gfx_object *texture, const char *why);
 
@@ -1065,8 +1082,8 @@ void cog_gfx_readback_set_size(cog_gfx_readback_object *readback, cog_size size)
 // Lands readback with data, from core_api->alloc, which it takes; with no data, FAILED. Gives up the copy's reference.
 void cog_gfx_readback_land(cog_gfx_readback_object *readback, cog_bytes data);
 
-// Registers gfx's loaders, for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and "*.bin": plugin.c's, called by an
-// implementation's register function. Each creates through the registry's gfx.
+// Registers gfx's loaders, for "*.png", "*.jpg", "*.webp", "*.ktx2", "*.wgsl", "*.ttf", "*.otf" and "*.bin": plugin.c's,
+// called by an implementation's register function. Each creates through the registry's gfx.
 void cog_gfx_register_loaders(void);
 
 // ---- The api (architecture.md, Plugins): the functions of gfx's api that base implements, each named gfx_ and its

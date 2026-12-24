@@ -143,7 +143,8 @@ WGPUTextureDescriptor cog_gfx_texture_descriptor(const cog_gfx_texture_shape *sh
         usage |= WGPUTextureUsage_RenderAttachment;
     if (shape->storage) usage |= WGPUTextureUsage_StorageBinding;
 #if defined(__wasm__)
-    if (shape->images) usage |= WGPUTextureUsage_RenderAttachment;
+    // A compressed image's blocks are written, never rendered.
+    if (shape->images && !cog_gfx_format_layout_of(shape->format).compressed) usage |= WGPUTextureUsage_RenderAttachment;
 #endif
     cog_size size = cog_gfx_mip_size(shape, 0);
     return (WGPUTextureDescriptor){
@@ -285,6 +286,20 @@ void cog_gfx_unmake(cog_gfx_object *object) {
     object->gpu = object->view = nullptr;
 }
 
+// Writes write's data, the whole mips it holds one after another, the first of write's size.
+static void write_data(const cog_gfx_write *write) {
+    const cog_gfx_texture_shape *shape = &write->object->texture;
+    const cog_gfx_format_layout layout = cog_gfx_format_layout_of(shape->format);
+    const uint8_t *data = write->data;
+    for (uint32_t i = 0; i < (write->data_mips ? write->data_mips : 1); i++) {
+        const cog_size size = i ? cog_gfx_mip_whole_size(shape, write->mip + i) : write->size;
+        const size_t bytes = (size_t)cog_gfx_region_bytes(layout, size);
+        write_region(write->object, write->mip + i,
+                     (WGPUOrigin3D){(uint32_t)write->x, (uint32_t)write->y, write->layer}, size, 1, data, bytes);
+        data += bytes;
+    }
+}
+
 bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size]) {
     cog_gfx_catch_errors();
     bool copied = true;
@@ -293,8 +308,7 @@ bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size
         copied = cog_gfx_copy_bitmap(write, why);
     else
 #endif
-        write_region(write->object, write->mip, (WGPUOrigin3D){(uint32_t)write->x, (uint32_t)write->y, write->layer},
-                     write->size, 1, write->data, write->bytes);
+        write_data(write);
     // The catch ends either way.
     return cog_gfx_object_caught(write->object, nullptr, refused_write, why) && copied;
 }

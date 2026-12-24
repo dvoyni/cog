@@ -1,10 +1,11 @@
 // Design sizes (api.md, Atlases; architecture.md, Graphics, Atlases), with no adapter: a sprite's, given at its insert
 // or its image's own, beside its image's own pixels, which its updates take; the ones an insert refuses, whichever of
-// the three it is; and those gfx_api->image_get_design_size reads from a PNG's pHYs and a JPEG's JFIF density, from
-// headers written here with no pixels behind them, so read with no decoding.
+// the three it is; and those gfx_api->image_get_design_size reads from a PNG's pHYs, a JPEG's JFIF density and a
+// WebP's EXIF resolution, from headers written here with no pixels behind them, so read with no decoding.
 
 #include "cog.h"
 #include "gfx/images.h"
+#include "gfx/ktx2.h"
 #include "run.h"
 #include "test.h"
 
@@ -94,6 +95,11 @@ static void put_number(file *f, uint32_t value, int count) {
     while (count--) f->bytes[f->size++] = (uint8_t)(value >> (8 * count));
 }
 
+// value, little-endian, in count bytes.
+static void put_little(file *f, uint32_t value, int count) {
+    for (int i = 0; i < count; i++) f->bytes[f->size++] = (uint8_t)(value >> (8 * i));
+}
+
 static cog_size design_size_of(const file *f) {
     return gfx_api->image_get_design_size((cog_bytes){f->bytes, f->size});
 }
@@ -151,6 +157,82 @@ static file jpeg(cog_size size, uint32_t x, uint32_t y, uint8_t unit) {
     return f;
 }
 
+// A resolution as EXIF holds one: x and y dots a unit, each over 1000, the unit 2 for an inch, 3 for a centimetre and 1
+// for the pixels' aspect alone, or 0 to leave it out.
+typedef struct exif {
+    uint32_t x, y;
+    uint16_t unit;
+    bool is_big_endian;
+    bool has_prefix; // as a JPEG's is, which some tools keep
+} exif;
+
+// The kinds of image a WebP holds: a lossy one, a lossless one, or an extended one, its size its canvas's.
+typedef enum webp_kind { LOSSY, LOSSLESS, EXTENDED } webp_kind;
+
+static void put_exif_number(file *f, const exif *resolution, uint32_t value, int count) {
+    if (resolution->is_big_endian) put_number(f, value, count);
+    else put_little(f, value, count);
+}
+
+// An entry: its tag, its type, its count of 1 and its value, a short of type 3 filled up to 4 bytes.
+static void put_exif_entry(file *f, const exif *resolution, uint32_t tag, uint32_t type, uint32_t value) {
+    put_exif_number(f, resolution, tag, 2);
+    put_exif_number(f, resolution, type, 2);
+    put_exif_number(f, resolution, 1, 4);
+    put_exif_number(f, resolution, value, type == 3 ? 2 : 4);
+    if (type == 3) put_exif_number(f, resolution, 0, 2);
+}
+
+static void put_exif(file *f, const exif *resolution) {
+    if (resolution->has_prefix) put_bytes(f, "Exif\0\0", 6);
+    put_bytes(f, resolution->is_big_endian ? "MM" : "II", 2);
+    put_exif_number(f, resolution, 42, 2);
+    put_exif_number(f, resolution, 8, 4);
+    // The fractions follow the entries, whose values say where, from the header's start.
+    const uint32_t count = resolution->unit ? 4 : 3, values_at = 8 + 2 + count * 12 + 4;
+    put_exif_number(f, resolution, count, 2);
+    // Another's, an orientation.
+    put_exif_entry(f, resolution, 0x112, 3, 1);
+    put_exif_entry(f, resolution, 0x11a, 5, values_at);
+    put_exif_entry(f, resolution, 0x11b, 5, values_at + 8);
+    if (resolution->unit) put_exif_entry(f, resolution, 0x128, 3, resolution->unit);
+    put_exif_number(f, resolution, 0, 4);
+    put_exif_number(f, resolution, resolution->x, 4), put_exif_number(f, resolution, 1000, 4);
+    put_exif_number(f, resolution, resolution->y, 4), put_exif_number(f, resolution, 1000, 4);
+}
+
+// A WebP of size, its image's data cut after its header, and after it resolution, where one is given.
+static file webp(cog_size size, webp_kind kind, const exif *resolution) {
+    file f = {};
+    uint32_t w = (uint32_t)size.w, h = (uint32_t)size.h;
+    put_bytes(&f, "RIFF....WEBP", 12);
+    if (kind == EXTENDED) {
+        put_bytes(&f, "VP8X\x0a\0\0\0\x08\0\0\0", 12);
+        put_little(&f, w - 1, 3), put_little(&f, h - 1, 3);
+    }
+    if (kind == LOSSLESS) {
+        // 5 bytes, and one of padding.
+        put_bytes(&f, "VP8L\x05\0\0\0\x2f", 9);
+        put_little(&f, (w - 1) | (h - 1) << 14 | 1u << 28, 4);
+        put_little(&f, 0, 1);
+    } else {
+        // A side's top 2 bits are how a player would scale it.
+        put_bytes(&f, "VP8 \x0a\0\0\0\x10\0\0\x9d\x01\x2a", 14);
+        put_little(&f, w | 1u << 14, 2), put_little(&f, h | 2u << 14, 2);
+    }
+    if (resolution) {
+        file chunk = {};
+        put_exif(&chunk, resolution);
+        put_bytes(&f, "EXIF", 4), put_little(&f, (uint32_t)chunk.size, 4);
+        put_bytes(&f, chunk.bytes, chunk.size);
+    }
+    size_t end = f.size;
+    f.size = 4;
+    put_little(&f, (uint32_t)end - 8, 4);
+    f.size = end;
+    return f;
+}
+
 TEST(a_files_design_size_is_exact_at_72_36_and_18_dpi_for_every_side_up_to_8192_pixels) {
     static const struct {
         int dpi, times;
@@ -159,8 +241,9 @@ TEST(a_files_design_size_is_exact_at_72_36_and_18_dpi_for_every_side_up_to_8192_
         uint32_t metre = a_metre(made[i].dpi), inch = (uint32_t)made[i].dpi;
         for (int32_t side = 1; side <= 8192; side++) {
             cog_size size = {side, 8193 - side};
-            file files[] = {png(size, metre, metre, 1), jpeg(size, inch, inch, 1)};
-            for (int j = 0; j < 2; j++)
+            file files[] = {png(size, metre, metre, 1), jpeg(size, inch, inch, 1),
+                            webp(size, EXTENDED, &(exif){.x = inch * 1000, .y = inch * 1000, .unit = 2})};
+            for (int j = 0; j < 3; j++)
                 CHECK_SIZE(size.w * made[i].times, size.h * made[i].times, design_size_of(&files[j]));
         }
     }
@@ -177,6 +260,22 @@ TEST(each_side_of_a_file_is_by_its_own_dpi_so_an_odd_side_halved_is_exact) {
     // 100 dots a centimetre, 254 an inch.
     f = jpeg((cog_size){254, 508}, 100, 50, 2);
     CHECK_SIZE(72, 288, design_size_of(&f));
+    // A WebP's in either byte order, and in either of EXIF's units: 14.2 dots a centimetre are 36.068 an inch.
+    for (int big = 0; big < 2; big++) {
+        const uint32_t odd = (uint32_t)lround(51 * 72 / 101.0 * 1000);
+        f = webp((cog_size){51, 30}, EXTENDED, &(exif){.x = odd, .y = 36000, .unit = 2, .is_big_endian = big});
+        CHECK_SIZE(101, 60, design_size_of(&f));
+        f = webp((cog_size){51, 30}, EXTENDED,
+                 &(exif){.x = 36000, .y = 144000, .unit = 2, .is_big_endian = big, .has_prefix = true});
+        CHECK_SIZE(102, 15, design_size_of(&f));
+        f = webp((cog_size){254, 508}, EXTENDED, &(exif){.x = 100000, .y = 50000, .unit = 3, .is_big_endian = big});
+        CHECK_SIZE(72, 288, design_size_of(&f));
+        // With no unit, dots an inch, as EXIF says.
+        f = webp((cog_size){50, 50}, EXTENDED, &(exif){.x = 36000, .y = 72000, .is_big_endian = big});
+        CHECK_SIZE(100, 50, design_size_of(&f));
+    }
+    // A tool's own, after its image.
+    CHECK_SIZE(140, 19, gfx_api->image_get_design_size(COG_BYTES(gradient_36_144_dpi_webp)));
     // Never less than a pixel.
     f = png((cog_size){1, 100}, a_metre(300), a_metre(300), 1);
     CHECK_SIZE(1, 24, design_size_of(&f));
@@ -184,21 +283,66 @@ TEST(each_side_of_a_file_is_by_its_own_dpi_so_an_odd_side_halved_is_exact) {
 
 TEST(a_file_that_gives_no_dpi_or_only_its_pixels_aspect_counts_as_72) {
     const file files[] = {png((cog_size){51, 30}, 0, 0, 0), png((cog_size){51, 30}, 2, 1, 0),
-                          jpeg((cog_size){51, 30}, 0, 0, 0), jpeg((cog_size){51, 30}, 2, 1, 0)};
+                          jpeg((cog_size){51, 30}, 0, 0, 0), jpeg((cog_size){51, 30}, 2, 1, 0),
+                          webp((cog_size){51, 30}, LOSSY, nullptr), webp((cog_size){51, 30}, LOSSLESS, nullptr),
+                          webp((cog_size){51, 30}, EXTENDED, nullptr),
+                          webp((cog_size){51, 30}, EXTENDED, &(exif){.x = 2000, .y = 1000, .unit = 1})};
     for (size_t i = 0; i < sizeof files / sizeof *files; i++) CHECK_SIZE(51, 30, design_size_of(&files[i]));
     // Whole files, a tool's own JPEG among them.
     CHECK_SIZE(4, 2, gfx_api->image_get_design_size(COG_BYTES(grey_4x2_png)));
     CHECK_SIZE(16, 16, gfx_api->image_get_design_size(COG_BYTES(quadrants_jpg)));
+    CHECK_SIZE(67, 35, gfx_api->image_get_design_size(COG_BYTES(pattern_webp)));
+    CHECK_SIZE(70, 38, gfx_api->image_get_design_size(COG_BYTES(gradient_webp)));
+    CHECK_SIZE(70, 38, gfx_api->image_get_design_size(COG_BYTES(soft_webp)));
 }
 
-TEST(bytes_of_neither_format_or_cut_short_have_no_design_size_silently) {
-    CHECK_SIZE(0, 0, gfx_api->image_get_design_size(COG_BYTES(dot_webp)));
+TEST(a_webp_whose_exif_is_damaged_counts_as_72_and_nothing_past_it_is_read) {
+    const exif resolution = {.x = 36000, .y = 36000, .unit = 2};
+    const file whole = webp((cog_size){51, 30}, EXTENDED, &resolution);
+    CHECK_SIZE(102, 60, design_size_of(&whole));
+    // The EXIF is after the RIFF header, the canvas and the image; its header is 8 bytes and its entries' count 2, and
+    // its second entry is the first of the resolution's.
+    const size_t exif_at = 12 + 18 + 18 + 8, entry_at = exif_at + 10 + 12;
+    const struct {
+        size_t at;
+        uint8_t byte;
+    } damages[] = {
+        {exif_at, 'X'},        // no byte order's mark
+        {exif_at + 7, 0xff},   // entries past the end
+        {exif_at + 7, 0x80},
+        {entry_at + 2, 3},     // a type no resolution has
+        {entry_at + 11, 0xff}, // a value past the end
+        {entry_at + 8, 0xff},
+    };
+    for (size_t i = 0; i < sizeof damages / sizeof *damages; i++) {
+        file damaged = whole;
+        damaged.bytes[damages[i].at] = damages[i].byte;
+        uint8_t *copy = memcpy(core_api->alloc(damaged.size), damaged.bytes, damaged.size);
+        CHECK_EQ_INT(51, gfx_api->image_get_design_size((cog_bytes){copy, damaged.size}).w);
+        core_api->free(copy);
+    }
+    // More entries than there are: those that are there count.
+    file damaged = whole;
+    damaged.bytes[exif_at + 9] = 0xff;
+    CHECK_SIZE(102, 60, design_size_of(&damaged));
+    // Over 0, no resolution: its bytes are the last 4 of each value.
+    damaged = whole;
+    memset(damaged.bytes + damaged.size - 12, 0, 4);
+    CHECK_SIZE(51, 60, design_size_of(&damaged));
+}
+
+TEST(bytes_of_no_such_format_or_cut_short_have_no_design_size_silently) {
+    CHECK_SIZE(0, 0, gfx_api->image_get_design_size(COG_BYTES("this is no image")));
+    CHECK_SIZE(0, 0, gfx_api->image_get_design_size((cog_bytes){"RIFF\x24\0\0\0WAVEfmt ", 16}));
+    CHECK_SIZE(0, 0, gfx_api->image_get_design_size(COG_BYTES(quadrants_bc7_ktx2)));
     CHECK_SIZE(0, 0, gfx_api->image_get_design_size((cog_bytes){}));
     CHECK_SIZE(0, 0, gfx_api->image_get_design_size((cog_bytes){nullptr, 100}));
     // Cut anywhere, each is read no further than its end, copied so that a read past it is caught, and gives its size
     // only once that is whole.
-    const file files[] = {png((cog_size){51, 30}, a_metre(36), a_metre(36), 1), jpeg((cog_size){51, 30}, 36, 36, 1)};
-    for (size_t i = 0; i < 2; i++) {
+    const file files[] = {png((cog_size){51, 30}, a_metre(36), a_metre(36), 1), jpeg((cog_size){51, 30}, 36, 36, 1),
+                          webp((cog_size){51, 30}, LOSSY, nullptr), webp((cog_size){51, 30}, LOSSLESS, nullptr),
+                          webp((cog_size){51, 30}, EXTENDED, &(exif){.x = 36000, .y = 36000, .unit = 2})};
+    for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
         bool found = false;
         for (size_t size = 1; size <= files[i].size; size++) {
             uint8_t *cut = memcpy(core_api->alloc(size), files[i].bytes, size);

@@ -96,10 +96,14 @@ typedef struct cog_sound_decoder {
 // Registers every decoder of cog's, each as its own call below does. cog_plugin_register_builtins registers none.
 COG_API void cog_decoder_register_builtins(void);
 
-// Registers one of cog's alone, and a static or web game links no other. On the web an image's is the browser's, and a
-// sound's is cog's own, as natively. Registering one again does nothing.
+// Registers one of cog's alone, and a static or web game links no other. On the web an image's is the browser's, but for
+// KTX2's, which decodes nothing: it gives the file's blocks, BC1, BC4, BC5, BC7 or ASTC 4x4, 6x6 or 8x8, with the mips
+// it holds, and never whether the file says sRGB. Its KTX2 is one 2D image of whole blocks, with no zstd or zlib inside.
+// A sound's is cog's own there, as natively. Registering one again does nothing.
 COG_API void cog_decoder_register_png(void);
 COG_API void cog_decoder_register_jpeg(void);
+COG_API void cog_decoder_register_webp(void);
+COG_API void cog_decoder_register_ktx2(void);
 COG_API void cog_decoder_register_vorbis(void);   // Ogg Vorbis
 COG_API void cog_decoder_register_mp3(void);
 COG_API void cog_decoder_register_wav(void);      // and RIFX, RF64, Wave64 and AIFF
@@ -117,7 +121,8 @@ COG_API void cog_decoder_register_sound(const cog_sound_decoder *decoder);
 // NOT_MINE: no registered decoder takes it, why naming the call to add where cog knows the format.
 // After WORKING and DONE the caller releases image; after NOT_MINE and BROKEN it holds nothing but why. The answer and
 // why are the caller's: nothing is logged, and no last error is set. A JPEG's EXIF orientation is applied on the web, by
-// the browser, and not natively, so art is saved without one.
+// the browser, and not natively, so art is saved without one. An animated WebP is BROKEN natively, and on the web may
+// read as its first frame.
 COG_API COG_THREADSAFE cog_decoder_answer cog_decoder_read_image(cog_bytes file, cog_decoded_image *image);
 
 // Has a DONE image's data in the game's memory: at once true where it is there, as it always is natively; on the web

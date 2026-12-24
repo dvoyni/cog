@@ -3,8 +3,12 @@
 //
 //   symbols <nm --extern-only --defined-only output>
 //       Fails on any global symbol of a library cog compiles with internal
-//       linkage, or of the Wayland protocols' code under the protocols' own
-//       names, which cog renames.
+//       linkage, or of the Wayland protocols' code under its own names,
+//       which cog renames.
+//   symbols renamed <member>... <nm --extern-only --defined-only output of libcog.a>
+//       Fails where an archive member named <member> (with any extension), of
+//       a vendored library of several files, defines a global symbol under a
+//       name that is not cog's.
 //   symbols allocations <member>... <nm --undefined-only output of libcog.a>
 //       Fails where an archive member named <member> (with any extension)
 //       calls malloc's family by name: the vendored libraries allocate through
@@ -62,7 +66,29 @@ static bool is_member(const char *name, int count, char **members) {
     return false;
 }
 
-static int check_allocations(const char *path, int count, char **members) {
+static bool complain_of_allocator(const char *path, const char *member, const char *sym) {
+    for (size_t i = 0; i < sizeof allocators / sizeof *allocators; i++) {
+        if (strcmp(sym, allocators[i]) != 0) continue;
+        fprintf(stderr, "%s: %s calls %s, not cog's allocator\n", path, member, sym);
+        return true;
+    }
+    return false;
+}
+
+static bool complain_of_name(const char *path, const char *member, const char *sym) {
+    // Windows' compiler points at each symbol another file may define, its stack protector's too, by one it names .refptr.
+    // and that symbol's name.
+    if (!strncmp(sym, ".refptr.", 8)) {
+        sym += 8;
+        if (!strcmp(sym, "__stack_chk_guard")) return false;
+    }
+    if (!strncmp(sym, "cog_", 4)) return false;
+    fprintf(stderr, "%s: %s defines %s, not under a name of cog's\n", path, member, sym);
+    return true;
+}
+
+// Fails where complain does of a symbol of one of members.
+static int check_members(const char *path, int count, char **members, bool (*complain)(const char *path, const char *member, const char *sym)) {
     FILE *f = open_or_complain(path);
     if (!f) return 2;
     int found = 0;
@@ -79,13 +105,7 @@ static int check_allocations(const char *path, int count, char **members) {
             continue;
         }
         if (!checked) continue;
-        const char *sym = symbol_of(line);
-        for (size_t i = 0; i < sizeof allocators / sizeof *allocators; i++) {
-            if (!strcmp(sym, allocators[i])) {
-                fprintf(stderr, "%s: %s calls %s, not cog's allocator\n", path, member, allocators[i]);
-                found = 1;
-            }
-        }
+        if (length > 0 && complain(path, member, symbol_of(line))) found = 1;
     }
     fclose(f);
     return found;
@@ -93,7 +113,10 @@ static int check_allocations(const char *path, int count, char **members) {
 
 int main(int argc, char **argv) {
     if (argc == 2) return check_globals(argv[1]);
-    if (argc >= 3 && !strcmp(argv[1], "allocations")) return check_allocations(argv[argc - 1], argc - 3, argv + 2);
+    if (argc >= 3 && !strcmp(argv[1], "allocations"))
+        return check_members(argv[argc - 1], argc - 3, argv + 2, complain_of_allocator);
+    if (argc >= 3 && !strcmp(argv[1], "renamed"))
+        return check_members(argv[argc - 1], argc - 3, argv + 2, complain_of_name);
     fprintf(stderr, "usage: see the top of %s\n", __FILE__);
     return 2;
 }
