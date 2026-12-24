@@ -1,7 +1,8 @@
 // Sounds on the web (web.h; architecture.md, Decoders): opened by reading their headers alone, and read whole by the
 // browser through cog.js's sound.js, a copy of the file handed to decodeAudioData, which decodes it off the main thread
-// at the mix's rate, while the length and rate told stay the file's own. A stream is read on by cog's own decoder, opened
-// at the first read, until WebCodecs' takes its place (https://github.com/dvoyni/cog/issues/2046 and 2047).
+// at the mix's rate, while the length and rate told stay the file's own. A stream is read on by its format's web_streams,
+// opened at the first read, and again after a rewind that closed it: WebCodecs' decoder (stream.c), or cog's own, until
+// the browser's takes its place (https://github.com/dvoyni/cog/issues/2047).
 
 #include "core/api.h"
 #include "decoder/web/web.h"
@@ -55,7 +56,9 @@ cog_decoder_answer cog_decoder_web_open_sound(void *payload, cog_bytes file, cog
     if (cog_decoder_find_sound_format(file) != format->format) return COG_DECODER_NOT_MINE;
     if (!format->read_header(file, stream)) return COG_DECODER_BROKEN;
     web_stream *opened = core_api->alloc(sizeof *opened);
-    *opened = (web_stream){.file = file, .samples.frame_count = stream->frame_count};
+    *opened = (web_stream){.file = file, .samples = {.channels = stream->channels,
+                                                       .sample_rate = stream->sample_rate,
+                                                       .frame_count = stream->frame_count}};
     stream->state = opened;
     return COG_DECODER_DONE;
 }

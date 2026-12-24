@@ -17,6 +17,19 @@ static const uint8_t sine_mp3[] = {
 #embed "../audio/builtin/fixtures/sine.mp3"
 };
 
+// 15001 frames at 48 kHz in stereo by libvorbis, a tone a side with a click every 5000 frames, so that its blocks are long
+// and short; its sound's 5 pages, of 7 packets each but the last, end at 4352, 5696, 9728, 13760 and 15001.
+static const uint8_t clicks_ogg[] = {
+#embed "../audio/builtin/fixtures/clicks.ogg"
+};
+constexpr uint32_t clicks_frames = 15001;
+
+// 10.5 s of silence at 44.1 kHz in stereo by FFmpeg, in 454 packets of 1024 frames after its headers.
+static const uint8_t long_ogg[] = {
+#embed "../audio/builtin/fixtures/long.ogg"
+};
+constexpr uint32_t long_ogg_frames = 463050;
+
 constexpr uint32_t sine_rate = 44100, sine_frames = 44100, mp3_delay = 1105, mp3_frames = 46080;
 constexpr double ogg_peak = 0.08839, mp3_peak = 0.125;
 

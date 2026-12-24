@@ -17,6 +17,15 @@
 // start tells in size; or BROKEN, with the browser's reason in why.
 cog_decoder_answer cog_decoder_web_poll(uint32_t decode, const char *name, int32_t size[2], char why[COG_DECODER_WHY_SIZE]);
 
+// Asks the same, and never waits.
+cog_decoder_answer cog_decoder_web_look(uint32_t decode, const char *name, int32_t size[2], char why[COG_DECODER_WHY_SIZE]);
+
+// core's: whether the game may be suspended until the browser answers, as in cog_test_run.
+COG_JS("may_items_wait") bool cog_decoder_js_may_wait(void);
+
+// Suspends the game, through JSPI, until the decode has ended, or a stream's has got on.
+COG_JS("decoder_wait") void cog_decoder_js_wait(uint32_t decode);
+
 // Lets go of it, decoded or not yet.
 COG_JS("decoder_release") void cog_decoder_web_release(uint32_t decode);
 
@@ -47,7 +56,7 @@ bool cog_decoder_web_take_pixels(cog_decoded_image *image);
 void cog_decoder_web_release_image(void *payload, cog_decoded_image *image);
 
 // ---- Sounds (sound.c): opened by cog's reader of their headers, and read whole by the browser. A stream is read on by
-// cog's own decoder, until the browser's takes its place.
+// the browser too (Streams, below), or by cog's own decoder, until the browser's takes its place.
 
 typedef struct cog_decoder_web_sound_format {
     cog_decoder_sound_format format;
@@ -57,7 +66,8 @@ typedef struct cog_decoder_web_sound_format {
     const cog_sound_decoder *streams;
 } cog_decoder_web_sound_format;
 
-// A decoder of that format, a file's static cog_registered_sound_decoder, web_name its name and web_streams cog's own.
+// A decoder of that format, a file's static cog_registered_sound_decoder, web_name its name and web_streams what reads its
+// streams, whose open is given the frame_count, channels and sample_rate its header told.
 #define COG_DECODER_WEB_SOUND(web_format, web_name, web_read_header, web_streams)                                      \
     {                                                                                                                  \
         .decoder = {.name = web_name,                                                                                  \
@@ -81,5 +91,51 @@ extern const cog_browser_sounds cog_decoder_web_sounds;
 bool cog_decoder_web_read_ogg_header(cog_bytes file, cog_sound_stream *stream);
 bool cog_decoder_web_read_mp3_header(cog_bytes file, cog_sound_stream *stream);
 bool cog_decoder_web_read_wav_header(cog_bytes file, cog_sound_stream *stream);
+
+// ---- Streams (stream.c): a file split into packets by cog, which WebCodecs' AudioDecoder decodes, one for each stream,
+// from its first read, or its first after a rewind, to its close. It is handed packets ahead of the reads, so that half a
+// second waits to be read, and what it gives past the sound's length is left out.
+
+// Where a file's packets are read, and the bytes read: all zero before the first.
+typedef struct cog_decoder_web_packets {
+    size_t next;                     // where the next part of the file to read begins, an Ogg's segment
+    size_t table;                    // of an Ogg's page: where its segments' sizes are,
+    uint32_t segment, segment_count; // the next of them, and how many there are
+    bool is_last_page;
+    bool is_torn;   // set where they end before the file does, at a part that is damaged or cut short
+    uint8_t *bytes; // from core_api->alloc
+    size_t size, capacity;
+} cog_decoder_web_packets;
+
+// Adds size bytes to those read.
+void cog_decoder_web_add_bytes(cog_decoder_web_packets *packets, const void *bytes, size_t size);
+
+// A format WebCodecs decodes: its stream's decoder's payload.
+typedef struct cog_decoder_web_codec {
+    const char *name;  // "Ogg Vorbis"
+    const char *codec; // WebCodecs' own, "vorbis"
+    // Reads the packets before the sound's, and leaves in bytes the description an AudioDecoder of the codec asks for:
+    // false where the file is broken.
+    bool (*describe)(cog_bytes file, cog_decoder_web_packets *packets);
+    // Adds the next packet to bytes: false where there is no more.
+    bool (*read_packet)(cog_bytes file, cog_decoder_web_packets *packets);
+} cog_decoder_web_codec;
+
+// COG_DECODER_WEB_SOUND's web_streams of the format codec, a cog_decoder_web_codec.
+#define COG_DECODER_WEB_STREAMS(codec)                                                                                 \
+    {                                                                                                                  \
+        .payload = &(codec), .open = cog_decoder_web_open_packets, .read = cog_decoder_web_read_packets,               \
+        .rewind = cog_decoder_web_rewind_packets, .close = cog_decoder_web_close_packets                               \
+    }
+
+cog_decoder_answer cog_decoder_web_open_packets(void *payload, cog_bytes file, cog_sound_stream *stream);
+cog_decoder_answer cog_decoder_web_read_packets(void *payload, cog_sound_stream *stream, float *out, uint32_t frames,
+                                                uint32_t *out_frames);
+bool cog_decoder_web_rewind_packets(void *payload, cog_sound_stream *stream);
+void cog_decoder_web_close_packets(void *payload, cog_sound_stream *stream);
+
+// An Ogg's read_packet (headers.c), Vorbis's and Opus's, whose packets may go on from one page to the next. A page that
+// is damaged or cut short ends them, as it does natively.
+bool cog_decoder_web_read_ogg_packet(cog_bytes file, cog_decoder_web_packets *packets);
 
 #endif // COG_DECODER_WEB_H

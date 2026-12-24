@@ -6,15 +6,19 @@
 const decoderBroken = 1, decoderWorking = 2, decoderDone = 3;
 
 // Each by number: its answer, with what it decoded and two numbers telling its size once done, or the browser's reason
-// once broken, which its promise, never rejected, has set as it settles.
+// once broken, which its promise, never rejected, has set as it settles. A stream's is a DecoderStream (stream.js).
 const decoderDecodes = new Map();
 let decoderLastDecode = 0;
 
+function keepEntry(entry) {
+  decoderDecodes.set(++decoderLastDecode, entry);
+  return decoderLastDecode;
+}
+
 // Keeps what decodePromise gives, whose numbers measure tells: the decode's number.
 function keepDecode(decodePromise, measure) {
-  const number = ++decoderLastDecode;
   const entry = { answer: decoderWorking, decoded: null, size: null, reason: "", promise: null };
-  decoderDecodes.set(number, entry);
+  const number = keepEntry(entry);
   entry.promise = decodePromise.then(
     (decoded) => {
       entry.answer = decoderDone;
@@ -40,7 +44,7 @@ cogImports.decoder_poll = (number, size, why, whySize) => {
   return entry.answer;
 };
 
-// An image's bitmap is closed, since the browser would keep its pixels until it collects it.
+// An image's bitmap is closed, since the browser would keep its pixels until it collects it, and a stream's decoder.
 cogImports.decoder_release = (number) => {
   decoderDecodes.get(number).decoded?.close?.();
   decoderDecodes.delete(number);

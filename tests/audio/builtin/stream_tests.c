@@ -1,14 +1,15 @@
 // Sounds of every format, decoded and streamed, checked in the rendered mix: a WAV of known samples given back the same
-// either way, sines in WAV, Ogg Vorbis and MP3 at their frequency, durations, a streamed loop's seam, streamed voices
-// apart, 300 ms rendered between two steps, a streamed voice's stop with a fade, streamed voices panned and spatial,
-// bytes of no format, a streamed sound destroyed while it plays, and audio's loaders choosing to stream by length,
-// telling a file's format by its bytes whatever its id's extension, failing one that does not decode, registered
-// by audio's plugin alone and reaching audio through the registry (api.md, audio and Resources; architecture.md, Audio,
-// Resources, Plugins and Testing). Every engine test runs without an audio device, in a child
-// each, since cog_test_run runs once per process, and on a fake surface, making no GPU device.
+// either way, sines in WAV, Ogg Vorbis and MP3 at their frequency, durations, a streamed loop's seam, a WAV's and an Ogg
+// Vorbis's, an Ogg Vorbis torn midway, streamed voices apart, 300 ms rendered between two steps, a streamed voice's stop
+// with a fade, streamed voices panned and spatial, bytes of no format, a streamed sound destroyed while it plays, and
+// audio's loaders choosing to stream by length, telling a file's format by its bytes whatever its id's extension, failing
+// one that does not decode, registered by audio's plugin alone and reaching audio through the registry (api.md, audio and
+// Resources; architecture.md, Audio, Resources, Plugins and Testing). Every engine test runs without an audio device, in
+// a child each, since cog_test_run runs once per process, and on a fake surface, making no GPU device.
 //
 // The fixtures are a second of a 440 Hz sine at 44.1 kHz, made by FFmpeg's sine source: fixtures/sine.ogg in stereo
 // with its own Vorbis encoder, fixtures/sine.mp3 in mono with LAME at 64 kb/s, which pads it to 46080 frames.
+// fixtures/clicks.ogg is libvorbis's, as tests/decoder/files.h tells, 15001 frames at 48 kHz.
 // fixtures/long.ogg and fixtures/long.mp3 are 10.5 seconds of silence made so, the MP3 at 8 kHz, padded to 10.656.
 
 #include "audio/builtin/audio.h"
@@ -19,6 +20,9 @@
 #include "mix.h"
 #include "run.h"
 #include "test.h"
+#if defined(__wasm__)
+#include "decoder/web/web.h"
+#endif
 
 #include <math.h>
 #include <stdio.h>
@@ -210,6 +214,114 @@ TEST(a_streamed_sound_played_with_loop_repeats_with_no_gap_at_the_seam) {
     struct test_child child;
     SPAWN(streams_a_loop, &child);
     check_child(&child);
+}
+
+// ---- An Ogg Vorbis, whose last packet holds more than its sound, streamed on a loop: its frames round after round, with
+// no gap at a seam and none lost; a second voice at its own place beside it; and the same again in a second run. On the
+// web each voice has a decoder of the browser's, let go of with its voice.
+
+static const unsigned char clicks_ogg[] = {
+#embed "fixtures/clicks.ogg"
+};
+constexpr uint32_t clicks_frames = 15001;
+// Where the third of its sound's pages begins, and its frame.
+constexpr uint32_t clicks_third_page = 4606, clicks_third_page_frame = 5696;
+
+// Reads the clicks, at the mix's rate, into waveform: through a stream, since a browser may drop some of a whole read's.
+// The decoders' own tests check the one against the other.
+static void read_clicks(void) {
+    cog_sound_stream stream = {};
+    CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_open_sound((cog_bytes){clicks_ogg, sizeof clicks_ogg}, &stream));
+    CHECK_EQ_UINT(rate, stream.sample_rate);
+    uint32_t at = 0, frames;
+    do {
+        CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_read_stream(&stream, waveform + at * 2, long_frames - at, &frames));
+        at += frames;
+    } while (frames);
+    CHECK_EQ_UINT(clicks_frames, at);
+    cog_decoder_close_stream(&stream);
+}
+
+static void check_browser_decoders(uint32_t count) {
+#if defined(__wasm__)
+    CHECK_EQ_UINT(count, cog_decoder_web_count());
+#else
+    (void)count;
+#endif
+}
+
+static void check_looping_vorbis(void) {
+    read_clicks();
+    cog_sound sound = created_from((cog_bytes){clicks_ogg, sizeof clicks_ogg}, true);
+    for (int run = 0; run < 2; run++) {
+        check_browser_decoders(0);
+        cog_voice first = audio_api->sound_play(sound, &(cog_voice_desc){.loop = true});
+        render(40000);
+        CHECK_EQ_UINT(80000, first_unlike(0, 0, clicks_frames, 80000));
+        if (!run) memcpy(first_render, rendered, 80000 * sizeof *rendered);
+        else CHECK(memcmp(first_render, rendered, 80000 * sizeof *rendered) == 0);
+        cog_voice second = audio_api->sound_play(sound, nullptr);
+        render(10000);
+        for (uint32_t i = 0; i < 20000; i++)
+            CHECK_EQ_FLOAT(waveform[(80000 + i) % (clicks_frames * 2)] + waveform[i], rendered[i], 1e-6);
+        check_browser_decoders(2);
+        audio_api->voice_stop(first, 0);
+        // The second alone, the first's decoder let go of, to its end.
+        render(1000);
+        for (uint32_t i = 0; i < 2000; i++) CHECK_EQ_FLOAT(waveform[20000 + i], rendered[i], 1e-6);
+        check_browser_decoders(1);
+        render(5000);
+        for (uint32_t i = 0; i < 10000; i++)
+            CHECK_EQ_FLOAT(22000 + i < clicks_frames * 2 ? waveform[22000 + i] : 0, rendered[i], 1e-6);
+        CHECK(!audio_api->voice_is_playing(second));
+    }
+    check_browser_decoders(0);
+}
+
+TEST_CHILD(streams_a_vorbis_loop) {
+    test_register_builtins();
+    test_get_apis();
+    run_without_device(nullptr, check_looping_vorbis);
+}
+
+TEST(a_streamed_ogg_vorbis_loops_with_no_gap_beside_another_voice_of_it_and_renders_the_same_each_run) {
+    struct test_child child;
+    SPAWN(streams_a_vorbis_loop, &child);
+    check_child(&child);
+}
+
+// One torn midway plays up to there, and is silent for the rest of its frames and of its loop's rounds, logged once.
+
+static void check_torn_vorbis(void) {
+    read_clicks();
+    static unsigned char torn[sizeof clicks_ogg];
+    memcpy(torn, clicks_ogg, sizeof torn);
+    torn[clicks_third_page] = 'X';
+    cog_sound sound = created_from((cog_bytes){torn, sizeof torn}, true);
+    CHECK_EQ_FLOAT((double)clicks_frames / rate, audio_api->sound_get_duration(sound), 1e-7);
+    cog_voice voice = audio_api->sound_play(sound, &(cog_voice_desc){.loop = true});
+    render(40000);
+    CHECK_EQ_UINT(clicks_third_page_frame * 2, first_unlike(0, 0, clicks_frames, clicks_third_page_frame * 2));
+    CHECK_EQ_UINT(80000 - clicks_third_page_frame * 2,
+                  first_sound(clicks_third_page_frame * 2, 80000 - clicks_third_page_frame * 2));
+    CHECK(audio_api->voice_is_playing(voice));
+    check_browser_decoders(0);
+}
+
+TEST_CHILD(streams_a_torn_vorbis) {
+    test_register_builtins();
+    test_get_apis();
+    run_without_device(nullptr, check_torn_vorbis);
+}
+
+TEST(a_streamed_ogg_vorbis_torn_midway_is_silent_from_there_on_logged_once) {
+    struct test_child child;
+    SPAWN(streams_a_torn_vorbis, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    const char *output = after_version(&child), *reason = strstr(output, ": the Ogg Vorbis does not decode: ");
+    CHECK(strncmp(output, "ERROR: sound 0x", 15) == 0);
+    CHECK(reason);
+    CHECK_EQ_STR("\n", strchr(reason, '\n'));
 }
 
 // ---- Streamed: READY with nothing decoded, and two voices started apart each at its own place.

@@ -1,7 +1,7 @@
 // The web's reader of sounds' headers (web.h; architecture.md, Decoders: On the web), checked by itself: an Ogg Opus's,
 // whose decoder no test here registers, and natively, where cog's decoders are beside it, each format's rate, channels and
 // exact length against what they tell, of each file whole and cut short at every one of its first bytes and at many of its
-// others. On the web every sound the other tests open is opened by it.
+// others; and an Ogg's packets. On the web every sound the other tests open is opened by it.
 //
 // fixtures/sine.opus is 1 s of a 440 Hz sine in stereo by FFmpeg's libopus, 48000 frames after the 312 its header skips.
 
@@ -83,6 +83,51 @@ TEST(an_oggs_length_is_its_last_whole_pages_that_ends_a_packet_past_damaged_ones
     // What follows the stream's last page is another's.
     size += put_page(file + size, 0, 9000);
     check_opus((cog_bytes){file, size}, 7000 - 312);
+}
+
+TEST_CHILD(reads_ogg_packets) {
+    compose_counting_core();
+    // clicks.ogg's three headers and its sound's packets, and of each file cut short those that are whole in it.
+    static uint8_t bytes[sizeof clicks_ogg];
+    constexpr size_t clicks_packets = 38;
+    static size_t ends[clicks_packets + 1];
+    size_t count = 0, size = 0;
+    cog_decoder_web_packets packets = {};
+    while (cog_decoder_web_read_ogg_packet(COG_BYTES(clicks_ogg), &packets)) {
+        CHECK(count < clicks_packets);
+        CHECK(packets.size > size);
+        size = packets.size;
+        ends[++count] = size;
+    }
+    CHECK_EQ_UINT(clicks_packets, count);
+    CHECK(!packets.is_torn);
+    CHECK_EQ_UINT(30, ends[1]);
+    CHECK(memcmp(packets.bytes, "\1vorbis", 7) == 0);
+    CHECK(memcmp(packets.bytes + ends[1], "\3vorbis", 7) == 0);
+    CHECK(memcmp(packets.bytes + ends[2], "\5vorbis", 7) == 0);
+    CHECK(size <= sizeof bytes);
+    memcpy(bytes, packets.bytes, size);
+    core_api->free(packets.bytes);
+    size_t most = 0;
+    for (size_t cut = 0; cut < sizeof clicks_ogg; cut++) {
+        packets = (cog_decoder_web_packets){};
+        size_t whole = 0;
+        while (cog_decoder_web_read_ogg_packet((cog_bytes){clicks_ogg, cut}, &packets)) {
+            CHECK_EQ_UINT(ends[++whole], packets.size);
+            CHECK(memcmp(bytes, packets.bytes, packets.size) == 0);
+        }
+        CHECK(whole == most || whole == most + 1);
+        // One that ends between two pages holds no torn one.
+        CHECK(packets.is_torn || !cut || packets.next == cut);
+        most = whole;
+        core_api->free(packets.bytes);
+    }
+    CHECK_EQ_UINT(clicks_packets - 1, most);
+    CHECK_EQ_INT(0, test_allocations_count_live());
+}
+
+TEST(an_oggs_packets_are_read_in_order_and_of_one_cut_short_those_that_are_whole) {
+    SPAWN_SILENT(reads_ogg_packets);
 }
 
 // ---- MP3s of silent frames, each a header and zeros, and of a first one with a tag
