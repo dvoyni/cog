@@ -169,11 +169,13 @@ TEST(a_png_and_a_jpeg_of_one_mip_read_pending_with_size_0_while_decoding_then_re
     check_child(&child);
 }
 
-// Through the built-in loaders: an image, and files that fail as their names say, a WebP, text, or a truncated PNG.
+// Through the built-in loaders: images, a WebP under a PNG's id and another under its own, and files that fail as their
+// names say, text or a truncated PNG.
 static const struct file loaded_files[] = {
     BINARY("art/dot.png", dot_png),
     BINARY("art/dot.jpg", dot_jpg),
     BINARY("art/webp.png", dot_webp),
+    BINARY("art/soft.webp", soft_webp),
     {"art/text.png", "this is no image"},
     {"art/truncated.png", (const char *)rgba_png, sizeof rgba_png / 2},
     {},
@@ -181,26 +183,30 @@ static const struct file loaded_files[] = {
 
 static void check_loaded(void) {
     serve(loaded_files, false);
-    static const char *const ids[] = {"art/dot.png", "art/dot.jpg", "art/webp.png", "art/text.png",
-                                      "art/truncated.png"};
-    cog_gfx_texture textures[5];
+    static const char *const ids[] = {"art/dot.png",   "art/dot.jpg",  "art/webp.png",
+                                      "art/soft.webp", "art/text.png", "art/truncated.png"};
+    constexpr int count = 6, loaded = 4;
+    cog_gfx_texture textures[count];
     // A handle at once, PENDING, its decode held.
     __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < count; i++) {
         textures[i] = gfx_api->texture_get(ids[i]);
         CHECK(textures[i].id != 0);
         CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(textures[i]));
     }
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < count; i++) {
         // Stepped until the id settles, which its texture has by then: the id is READY only once its loader's work
         // has ended too.
         while (core_api->get_resource_state(ids[i]) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
-        CHECK_EQ_INT(i < 2 ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, gfx_api->texture_get_state(textures[i]));
-        CHECK_EQ_INT(i < 2 ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, core_api->get_resource_state(ids[i]));
+        CHECK_EQ_INT(i < loaded ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, gfx_api->texture_get_state(textures[i]));
+        CHECK_EQ_INT(i < loaded ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, core_api->get_resource_state(ids[i]));
     }
     CHECK_EQ_INT(1, gfx_api->texture_get_size(textures[0]).w);
     CHECK_EQ_INT(1, gfx_api->texture_get_size(textures[1]).h);
+    CHECK_EQ_INT(1, gfx_api->texture_get_size(textures[2]).w);
+    CHECK_EQ_INT(70, gfx_api->texture_get_size(textures[3]).w);
+    CHECK_EQ_INT(38, gfx_api->texture_get_size(textures[3]).h);
     // Found later: no call failed.
     CHECK_EQ_STR("", core_api->get_last_error());
 }
@@ -223,17 +229,14 @@ static bool cut_line(char *output, const char *start) {
     return true;
 }
 
-TEST(png_and_jpeg_ids_load_ready_while_a_webp_and_text_fail_as_no_decoders_and_a_cut_png_as_undecoded_logged) {
+TEST(png_jpeg_and_webp_files_load_whatever_image_their_id_names_while_text_fails_as_no_decoders_and_a_cut_png_logged) {
     struct test_child child;
     SPAWN(image_loads_files, &child);
-    bool webp_logged =
-        cut_line(child.output, "ERROR: \"art/webp.png\": texture: no registered decoder takes the file\n");
     bool text_logged =
         cut_line(child.output, "ERROR: \"art/text.png\": texture: no registered decoder takes the file\n");
     bool truncated_logged = cut_line(child.output, "ERROR: \"art/truncated.png\": texture: the PNG does not decode: ");
     // The rest is what failed in the child, if anything did.
     check_child(&child);
-    CHECK(webp_logged);
     CHECK(text_logged);
     CHECK(truncated_logged);
 }
@@ -296,6 +299,8 @@ static void check_kinds(void) {
     PROBE({0, 0, BGRA(128, 128, 128, 255), rounding_tolerance}, {3, 3, BGRA(128, 128, 128, 255), rounding_tolerance});
     CHECK(show_image(progressive_jpg, sizeof progressive_jpg));
     PROBE(QUADRANTS);
+    CHECK(show_image(gradient_webp, sizeof gradient_webp));
+    PROBE({0, 0, BGRA(0, 0, 120, 255), 6}, {10, 5, BGRA(20, 20, 120, 255), 6}, {3, 15, BGRA(6, 60, 120, 255), 6});
 }
 
 BODY(check_kinds)
@@ -306,7 +311,7 @@ TEST_CHILD(decodes_each_kind) {
     run_shown(body_check_kinds);
 }
 
-TEST(greyscale_palette_and_16_bit_pngs_and_a_progressive_jpeg_decode_to_rgba_with_opaque_alpha) {
+TEST(greyscale_palette_and_16_bit_pngs_a_progressive_jpeg_and_a_lossy_webp_decode_to_rgba_with_opaque_alpha) {
     struct test_child child;
     SPAWN(decodes_each_kind, &child);
     check_child(&child);

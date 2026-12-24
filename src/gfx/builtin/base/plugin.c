@@ -40,8 +40,9 @@ void cog_gfx_register_loaders(void) {
         const char *pattern;
         cog_resource_loader_fn fn;
     } loaders[] = {
-        {"*.png", load_image}, {"*.jpg", load_image}, {"*.ktx2", load_image}, {"*.wgsl", load_shader},
-        {"*.ttf", load_font},  {"*.otf", load_font},  {"*.bin", load_buffer},
+        {"*.png", load_image},  {"*.jpg", load_image},   {"*.webp", load_image},
+        {"*.ktx2", load_image}, {"*.wgsl", load_shader}, {"*.ttf", load_font},
+        {"*.otf", load_font},   {"*.bin", load_buffer},
     };
     for (size_t i = 0; i < sizeof loaders / sizeof *loaders; i++)
         cog_plugin_register_loader(loaders[i].pattern, true, loaders[i].fn, nullptr);

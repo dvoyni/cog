@@ -64,9 +64,10 @@ const sources = [_]Sources{
     .{ .dir = "platform/headless/posix", .files = &.{"signals.c"} },
     .{ .dir = "platform/headless/windows", .files = &.{"console.c"} },
     .{ .dir = "platform/headless/web", .files = &.{"run.c"} },
-    // The decoders, no module, those over a vendored library in vendor_sources.
+    // The decoders, no module, those that compile a vendored library in vendor_sources, and those over one of several
+    // files in vendor_libraries.
     .{ .dir = "decoder", .files = &.{ "builtins.c", "decoder.c", "ktx2.c" } },
-    .{ .dir = "decoder/web", .files = &.{ "image.c", "jpeg.c", "png.c" } },
+    .{ .dir = "decoder/web", .files = &.{ "image.c", "jpeg.c", "png.c", "webp.c" } },
     .{ .dir = "gfx/builtin/base", .files = &.{ "atlas.c", "buffer.c", "design_size.c", "draw.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "plugin.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/builtin", .files = &.{ "api.c", "error_scopes.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c" } },
     .{ .dir = "gfx/builtin/native", .files = &.{"device.c"} },
@@ -136,6 +137,80 @@ const vendor_sources = [_]Sources{
 };
 const vendor_include_dirs = [_][]const u8{ "vendor/miniaudio", "vendor/stb", "vendor/webgpu" };
 
+/// A vendored library of several files, which internal linkage cannot hide,
+/// since they call each other: each is compiled as it is, its symbols under
+/// names of cog's own (architecture.md, Libraries).
+const VendorLibrary = struct {
+    /// Its folder under `vendor/`.
+    name: []const u8,
+    /// The one file of cog's that calls it: a target or a part of cog's
+    /// sources has the library where it has that file, and a game links it
+    /// with that file, or not at all.
+    caller: Sources,
+    /// Its own include folders, in its folder, which its files and its caller
+    /// alone see.
+    include_dirs: []const []const u8 = &.{"."},
+    /// Its licences, in its folder, for NOTICES.txt.
+    licences: []const []const u8,
+    /// The header included ahead of each file, which names its symbols after
+    /// cog, by its path in cog's folder.
+    config: []const u8,
+    files: []const []const u8,
+    /// Its own options, which check-vendor's copy under its own names has too.
+    flags: []const []const u8,
+
+    /// Adds its files to `mod` with `flags` beside its own.
+    fn addFiles(l: VendorLibrary, b: *std.Build, mod: *std.Build.Module, flags: []const []const u8) void {
+        const all = std.mem.concat(b.allocator, []const u8, &.{ flags, l.flags, l.includeFlags(b) }) catch @panic("OOM");
+        mod.addCSourceFiles(.{ .root = b.path(b.fmt("vendor/{s}", .{l.name})), .files = l.files, .flags = all });
+    }
+
+    /// Adds it to cog's `mod`, its symbols under cog's names, and its caller.
+    /// Each function has a section, so that a linker drops those nothing calls
+    /// on Linux and Windows, as Apple's does unasked.
+    fn addToCog(l: VendorLibrary, b: *std.Build, mod: *std.Build.Module) void {
+        const config = b.root.joinString(b.allocator, l.config) catch @panic("OOM");
+        l.addFiles(b, mod, &(c_flags ++ .{ "-ffunction-sections", "-fdata-sections", "-include", config }));
+        const flags = std.mem.concat(b.allocator, []const u8, &.{ &c_flags, l.includeFlags(b) }) catch @panic("OOM");
+        mod.addCSourceFiles(.{ .root = b.path(b.fmt("src/{s}", .{l.caller.dir})), .files = l.caller.files, .flags = flags });
+    }
+
+    fn includeFlags(l: VendorLibrary, b: *std.Build) []const []const u8 {
+        const flags = b.allocator.alloc([]const u8, l.include_dirs.len) catch @panic("OOM");
+        for (flags, l.include_dirs) |*flag, dir|
+            flag.* = b.fmt("-I{s}", .{b.root.joinString(b.allocator, b.fmt("vendor/{s}/{s}", .{ l.name, dir })) catch @panic("OOM")});
+        return flags;
+    }
+};
+const vendor_libraries = [_]VendorLibrary{
+    .{
+        .name = "libwebp",
+        .caller = .{ .dir = "decoder/native", .files = &.{"webp.c"} },
+        .licences = &.{ "COPYING", "PATENTS" },
+        .config = "src/decoder/native/webp_config.h",
+        .files = &.{
+            "src/dec/alpha_dec.c",           "src/dec/buffer_dec.c",               "src/dec/frame_dec.c",
+            "src/dec/io_dec.c",              "src/dec/quant_dec.c",                "src/dec/tree_dec.c",
+            "src/dec/vp8_dec.c",             "src/dec/vp8l_dec.c",                 "src/dec/webp_dec.c",
+            "src/dsp/alpha_processing.c",    "src/dsp/alpha_processing_neon.c",    "src/dsp/alpha_processing_sse2.c",
+            "src/dsp/cpu.c",                 "src/dsp/dec.c",                      "src/dsp/dec_clip_tables.c",
+            "src/dsp/dec_neon.c",            "src/dsp/dec_sse2.c",                 "src/dsp/filters.c",
+            "src/dsp/filters_neon.c",        "src/dsp/filters_sse2.c",             "src/dsp/lossless.c",
+            "src/dsp/lossless_neon.c",       "src/dsp/lossless_sse2.c",            "src/dsp/rescaler.c",
+            "src/dsp/rescaler_neon.c",       "src/dsp/rescaler_sse2.c",            "src/dsp/upsampling.c",
+            "src/dsp/upsampling_neon.c",     "src/dsp/upsampling_sse2.c",          "src/dsp/yuv.c",
+            "src/dsp/yuv_neon.c",            "src/dsp/yuv_sse2.c",                 "src/utils/bit_reader_utils.c",
+            "src/utils/color_cache_utils.c", "src/utils/filters_utils.c",          "src/utils/huffman_utils.c",
+            "src/utils/palette.c",           "src/utils/quant_levels_dec_utils.c", "src/utils/random_utils.c",
+            "src/utils/rescaler_utils.c",    "src/utils/thread_utils.c",           "src/utils/utils.c",
+        },
+        // RGBA alone, unscaled. A target's CPU that has SSE4.1 and AVX2, as the host's may, is taken for one of SSE2,
+        // whose files alone are here (webp_config.h). Volatile accesses order the others of their thread, for the
+        // functions libwebp picks at its first decode (webp.c).
+        .flags = &.{ "-DWEBP_REDUCE_SIZE", "-DWEBP_REDUCE_CSP", "-DWEBP_DISABLE_STATS", "-U__SSE4_1__", "-U__AVX2__", "-fms-volatile" },
+    },
+};
+
 /// wayland-scanner's private code in `vendor/wayland/protocols/`, one file per protocol.
 const wayland_protocols = [_][]const u8{
     "wayland-protocol.c",
@@ -154,7 +229,7 @@ const wayland_protocols = [_][]const u8{
 
 /// cog's decoders, each the name of its file and of its register call
 /// (architecture.md, Decoders).
-const decoder_names = [_][]const u8{ "jpeg", "ktx2", "mp3", "png", "vorbis", "wav" };
+const decoder_names = [_][]const u8{ "jpeg", "ktx2", "mp3", "png", "vorbis", "wav", "webp" };
 
 /// The vendor/ folders of Linux's X11, xkbcommon, Wayland and libdecor headers, and of the Wayland protocols' code.
 const linux_include_dirs = [_][]const u8{ "vendor/x11/include", "vendor/xkbcommon/include", "vendor/wayland/include", "vendor/libdecor/include", "vendor/wayland/protocols" };
@@ -986,6 +1061,11 @@ fn cogPartLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, part
         if (files.len == 0) continue;
         mod.addCSourceFiles(.{ .root = b.path(b.fmt("src/{s}", .{s.dir})), .files = files, .flags = &c_flags });
     }
+    for (vendor_libraries) |l| {
+        if (!l.caller.buildsFor(t)) continue;
+        if (part) |p| if (p.filesOf(l.caller).len == 0) continue;
+        l.addToCog(b, mod);
+    }
     // The web's checks the layout cog.js reads webgpu.h at against the compiler's.
     if (part == null and OsDir.web.builds(t)) mod.addCSourceFile(.{ .file = makeWebgpuLayoutCheck(b), .flags = &c_flags });
     const name = if (part) |p| b.fmt("cog-{s}", .{std.mem.replaceOwned(u8, b.allocator, p.file orelse p.dir, "/", "-") catch @panic("OOM")}) else "cog";
@@ -1548,7 +1628,7 @@ fn getBundlePlatform(t: std.Target) OsDir {
 fn makeCogFolder(b: *std.Build, o: Options) std.Build.LazyPath {
     const t = o.target.result;
     const folder = b.addWriteFiles();
-    _ = folder.add("NOTICES.txt", noticesText(b, &notices, t, o.wgpu));
+    _ = folder.add("NOTICES.txt", noticesText(b, cogNotices(b, t), t, o.wgpu));
     if (OsDir.web.builds(t)) _ = folder.addCopyFile(cogJs(b, "src"), "cog.js");
     if (OsDir.android.builds(t)) _ = folder.addCopyFile(b.path(classes_dex), "classes.dex");
     return folder.getDirectory();
@@ -1712,9 +1792,15 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     // The vendored libraries allocate through cog's allocator, so their
     // members in libcog.a call no malloc, calloc, realloc or free.
     var members: std.ArrayList([]const u8) = .empty;
+    var renamed: std.ArrayList([]const u8) = .empty;
     members.append(b.allocator, "allocations") catch @panic("OOM");
+    renamed.append(b.allocator, "renamed") catch @panic("OOM");
     for (vendor_sources) |s| for (s.files) |f| members.append(b.allocator, std.fs.path.stem(f)) catch @panic("OOM");
+    for (vendor_libraries) |l| for (l.files) |f| renamed.append(b.allocator, std.fs.path.stem(f)) catch @panic("OOM");
+    members.appendSlice(b.allocator, renamed.items[1..]) catch @panic("OOM");
     addSymbolCheck(b, step, checker, nm, static, &.{"--undefined-only"}, members.items);
+    // Those of several files have every symbol under a name of cog's.
+    addSymbolCheck(b, step, checker, nm, static, &globals, renamed.items);
 
     // SDL_GameControllerDB is in Windows' and Linux's libcog.a, and in no
     // other library. Their dynamic one may drop it while no backend calls it.
@@ -1736,6 +1822,14 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     // Its miniaudio compiles as Objective-C on iOS, as cog's does.
     game.root_module.addCSourceFile(.{ .file = b.path("tests/vendor/clash.c"), .language = if (t.os.tag == .ios) .objective_c else null });
     useNdk(o, game);
+    // Those of several files, under their own names, all of them linked, so that one cog's copy has too clashes.
+    const game_libraries = b.addLibrary(.{
+        .name = "clash-libraries",
+        .linkage = .static,
+        .root_module = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true, .sanitize_c = .off }),
+    });
+    for (vendor_libraries) |l| l.addFiles(b, game_libraries.root_module, &.{});
+    useNdk(o, game_libraries);
 
     // The game's toolchain is zig cc here.
     const clash = targetCc(b, o);
@@ -1746,9 +1840,11 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     const whole = if (t.os.tag == .windows) cogLibrary(b, o, .static).getEmittedBin() else static;
     if (t.os.tag.isDarwin()) {
         clash.addPrefixedFileArg("-Wl,-force_load,", whole);
+        clash.addPrefixedFileArg("-Wl,-force_load,", game_libraries.getEmittedBin());
     } else {
         clash.addArg("-Wl,--whole-archive");
         clash.addFileArg(whole);
+        clash.addFileArg(game_libraries.getEmittedBin());
         clash.addArg("-Wl,--no-whole-archive");
     }
     // There cog's part calls into wgpu-native, taken from its archive as usual.
@@ -1965,8 +2061,9 @@ fn addSymbolCheck(b: *std.Build, step: *std.Build.Step, checker: *std.Build.Step
 
 /// NOTICES.txt's third-party part (architecture.md, Shipping): the licence
 /// of each piece cog's libraries compile or embed, and where it is in them.
-/// A change that compiles or embeds another adds it here. wgpu-native's,
-/// webgpu.h's included, come last, from its own zip (`Wgpu.notices`).
+/// A change that compiles or embeds another adds it here, but for those of
+/// `vendor_libraries`, which `cogNotices` adds. wgpu-native's, webgpu.h's
+/// included, come last, from its own zip (`Wgpu.notices`).
 const notices = [_]Notice{
     .{ .name = "miniaudio", .files = &.{"vendor/miniaudio/LICENSE"} },
     // stb_vorbis comes with the decoders and miniaudio, stb_image with the decoders, stb_truetype and stb_image_write with
@@ -1975,6 +2072,19 @@ const notices = [_]Notice{
     .{ .name = "JetBrains Mono, the default font", .files = &.{"vendor/jetbrains_mono/OFL.txt"} },
     .{ .name = "SDL_GameControllerDB, the gamepad mappings", .files = &.{"vendor/gamecontrollerdb/LICENSE"}, .only = &gamepad_database_systems },
 };
+
+/// `notices` and those of the `vendor_libraries` that cog has for `t`.
+fn cogNotices(b: *std.Build, t: std.Target) []const Notice {
+    var all: std.ArrayList(Notice) = .empty;
+    all.appendSlice(b.allocator, &notices) catch @panic("OOM");
+    for (vendor_libraries) |l| {
+        if (!l.caller.buildsFor(t)) continue;
+        const files = b.allocator.alloc([]const u8, l.licences.len) catch @panic("OOM");
+        for (files, l.licences) |*file, licence| file.* = b.fmt("vendor/{s}/{s}", .{ l.name, licence });
+        all.append(b.allocator, .{ .name = l.name, .files = files }) catch @panic("OOM");
+    }
+    return all.items;
+}
 
 /// The third-party notices inside cogtool, beside cog's licence, which also
 /// covers cog's own icon: the stb libraries its icons are made with.
@@ -2055,7 +2165,7 @@ fn addZip(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.
     if (t.abi.isAndroid()) files.append(a, .{ .path = "classes.dex", .source = b.path(classes_dex) }) catch @panic("OOM");
     const text = b.addWriteFiles();
     files.appendSlice(a, &.{
-        .{ .path = "NOTICES.txt", .source = text.add("NOTICES.txt", noticesText(b, &notices, t, o.wgpu)) },
+        .{ .path = "NOTICES.txt", .source = text.add("NOTICES.txt", noticesText(b, cogNotices(b, t), t, o.wgpu)) },
         .{ .path = "README.md", .source = text.add("README.md", readme(b, t, version, target, build_name, lines.items)) },
     }) catch @panic("OOM");
     const stage = b.addWriteFiles();

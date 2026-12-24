@@ -1,0 +1,281 @@
+// How cog compiles libwebp, its decoder alone, from vendor/libwebp/ as it is (architecture.md, Libraries): build.zig's
+// vendor_libraries includes this ahead of each of its files, and webp.c, the one file that calls it, before its header.
+//
+// It is several files, which call each other, so none of its symbols can be internal to one: each is named after cog
+// here, and so clashes with no copy a game links. check-vendor links such a copy beside cog's and fails on a name left
+// out; llvm-nm --extern-only --defined-only lists them, for x86_64 and arm64 each.
+//
+// Its SIMD is what every CPU of a target has, SSE2 on x86_64 and NEON on arm64, told as it compiles. SSE4.1 and AVX2,
+// which libwebp would look for as it runs, decoded a 1024 x 1024 image about 1% sooner on a Ryzen 9 7950X3D, for 13 to 17
+// KB more. SSE2 decodes a lossy one there in 0.75 of the time of plain C, and NEON on an M2 Pro in 0.6.
+
+#ifndef COG_DECODER_WEBP_CONFIG_H
+#define COG_DECODER_WEBP_CONFIG_H
+
+#include <stddef.h>
+#include <stdlib.h> // before malloc's names are taken
+
+// Not visible outside cog's dynamic library.
+#define WEBP_EXTERN extern
+
+// webp.c's: libwebp allocates through cog's allocator (architecture.md, Errors).
+void *cog_webp_malloc(size_t size);
+void *cog_webp_calloc(size_t count, size_t size);
+void cog_webp_free(void *ptr);
+#define malloc cog_webp_malloc
+#define calloc cog_webp_calloc
+#define free cog_webp_free
+
+// libwebp defines macros of these two names itself, so the compiler renames them.
+#pragma redefine_extname VP8GetSignedValue cog_webp_VP8GetSignedValue
+#pragma redefine_extname VP8GetValue cog_webp_VP8GetValue
+
+#define GetColorPalette cog_webp_GetColorPalette
+#define IsValidColorspace cog_webp_IsValidColorspace
+#define PaletteSort cog_webp_PaletteSort
+#define PrepareMapToPalette cog_webp_PrepareMapToPalette
+#define ReadHuffmanCodesHelper cog_webp_ReadHuffmanCodesHelper
+#define SearchColorNoIdx cog_webp_SearchColorNoIdx
+#define VP8BitReaderSetBuffer cog_webp_VP8BitReaderSetBuffer
+#define VP8CheckSignature cog_webp_VP8CheckSignature
+#define VP8Clear cog_webp_VP8Clear
+#define VP8Decode cog_webp_VP8Decode
+#define VP8DecodeMB cog_webp_VP8DecodeMB
+#define VP8DecompressAlphaRows cog_webp_VP8DecompressAlphaRows
+#define VP8Delete cog_webp_VP8Delete
+#define VP8DitherCombine8x8 cog_webp_VP8DitherCombine8x8
+#define VP8DspInit cog_webp_VP8DspInit
+#define VP8DspInitNEON cog_webp_VP8DspInitNEON
+#define VP8DspInitSSE2 cog_webp_VP8DspInitSSE2
+#define VP8EnterCritical cog_webp_VP8EnterCritical
+#define VP8ExitCritical cog_webp_VP8ExitCritical
+#define VP8FiltersInit cog_webp_VP8FiltersInit
+#define VP8FiltersInitNEON cog_webp_VP8FiltersInitNEON
+#define VP8FiltersInitSSE2 cog_webp_VP8FiltersInitSSE2
+#define VP8GetCPUInfo cog_webp_VP8GetCPUInfo
+#define VP8GetHeaders cog_webp_VP8GetHeaders
+#define VP8GetInfo cog_webp_VP8GetInfo
+#define VP8GetThreadMethod cog_webp_VP8GetThreadMethod
+#define VP8HFilter16 cog_webp_VP8HFilter16
+#define VP8HFilter16i cog_webp_VP8HFilter16i
+#define VP8HFilter8 cog_webp_VP8HFilter8
+#define VP8HFilter8i cog_webp_VP8HFilter8i
+#define VP8InitBitReader cog_webp_VP8InitBitReader
+#define VP8InitClipTables cog_webp_VP8InitClipTables
+#define VP8InitDithering cog_webp_VP8InitDithering
+#define VP8InitFrame cog_webp_VP8InitFrame
+#define VP8InitIoInternal cog_webp_VP8InitIoInternal
+#define VP8InitRandom cog_webp_VP8InitRandom
+#define VP8InitScanline cog_webp_VP8InitScanline
+#define VP8LAddGreenToBlueAndRed cog_webp_VP8LAddGreenToBlueAndRed
+#define VP8LAddGreenToBlueAndRed_C cog_webp_VP8LAddGreenToBlueAndRed_C
+#define VP8LAddGreenToBlueAndRed_SSE cog_webp_VP8LAddGreenToBlueAndRed_SSE
+#define VP8LBitReaderSetBuffer cog_webp_VP8LBitReaderSetBuffer
+#define VP8LBuildHuffmanTable cog_webp_VP8LBuildHuffmanTable
+#define VP8LCheckSignature cog_webp_VP8LCheckSignature
+#define VP8LColorCacheClear cog_webp_VP8LColorCacheClear
+#define VP8LColorCacheCopy cog_webp_VP8LColorCacheCopy
+#define VP8LColorCacheInit cog_webp_VP8LColorCacheInit
+#define VP8LColorIndexInverseTransformAlpha cog_webp_VP8LColorIndexInverseTransformAlpha
+#define VP8LConvertBGRAToBGR cog_webp_VP8LConvertBGRAToBGR
+#define VP8LConvertBGRAToBGR_C cog_webp_VP8LConvertBGRAToBGR_C
+#define VP8LConvertBGRAToRGB cog_webp_VP8LConvertBGRAToRGB
+#define VP8LConvertBGRAToRGB565 cog_webp_VP8LConvertBGRAToRGB565
+#define VP8LConvertBGRAToRGB565_C cog_webp_VP8LConvertBGRAToRGB565_C
+#define VP8LConvertBGRAToRGBA cog_webp_VP8LConvertBGRAToRGBA
+#define VP8LConvertBGRAToRGBA4444 cog_webp_VP8LConvertBGRAToRGBA4444
+#define VP8LConvertBGRAToRGBA4444_C cog_webp_VP8LConvertBGRAToRGBA4444_C
+#define VP8LConvertBGRAToRGBA_C cog_webp_VP8LConvertBGRAToRGBA_C
+#define VP8LConvertBGRAToRGBA_SSE cog_webp_VP8LConvertBGRAToRGBA_SSE
+#define VP8LConvertBGRAToRGB_C cog_webp_VP8LConvertBGRAToRGB_C
+#define VP8LConvertBGRAToRGB_SSE cog_webp_VP8LConvertBGRAToRGB_SSE
+#define VP8LConvertFromBGRA cog_webp_VP8LConvertFromBGRA
+#define VP8LDecodeAlphaHeader cog_webp_VP8LDecodeAlphaHeader
+#define VP8LDecodeAlphaImageStream cog_webp_VP8LDecodeAlphaImageStream
+#define VP8LDecodeHeader cog_webp_VP8LDecodeHeader
+#define VP8LDecodeImage cog_webp_VP8LDecodeImage
+#define VP8LDelete cog_webp_VP8LDelete
+#define VP8LDoFillBitWindow cog_webp_VP8LDoFillBitWindow
+#define VP8LDspInit cog_webp_VP8LDspInit
+#define VP8LDspInitNEON cog_webp_VP8LDspInitNEON
+#define VP8LDspInitSSE2 cog_webp_VP8LDspInitSSE2
+#define VP8LGetInfo cog_webp_VP8LGetInfo
+#define VP8LHtreeGroupsFree cog_webp_VP8LHtreeGroupsFree
+#define VP8LHtreeGroupsNew cog_webp_VP8LHtreeGroupsNew
+#define VP8LHuffmanTablesAllocate cog_webp_VP8LHuffmanTablesAllocate
+#define VP8LHuffmanTablesDeallocate cog_webp_VP8LHuffmanTablesDeallocate
+#define VP8LInitBitReader cog_webp_VP8LInitBitReader
+#define VP8LInverseTransform cog_webp_VP8LInverseTransform
+#define VP8LMapColor32b cog_webp_VP8LMapColor32b
+#define VP8LMapColor8b cog_webp_VP8LMapColor8b
+#define VP8LNew cog_webp_VP8LNew
+#define VP8LPredictor10_C cog_webp_VP8LPredictor10_C
+#define VP8LPredictor11_C cog_webp_VP8LPredictor11_C
+#define VP8LPredictor12_C cog_webp_VP8LPredictor12_C
+#define VP8LPredictor13_C cog_webp_VP8LPredictor13_C
+#define VP8LPredictor2_C cog_webp_VP8LPredictor2_C
+#define VP8LPredictor3_C cog_webp_VP8LPredictor3_C
+#define VP8LPredictor4_C cog_webp_VP8LPredictor4_C
+#define VP8LPredictor5_C cog_webp_VP8LPredictor5_C
+#define VP8LPredictor6_C cog_webp_VP8LPredictor6_C
+#define VP8LPredictor7_C cog_webp_VP8LPredictor7_C
+#define VP8LPredictor8_C cog_webp_VP8LPredictor8_C
+#define VP8LPredictor9_C cog_webp_VP8LPredictor9_C
+#define VP8LPredictors cog_webp_VP8LPredictors
+#define VP8LPredictorsAdd cog_webp_VP8LPredictorsAdd
+#define VP8LPredictorsAdd_C cog_webp_VP8LPredictorsAdd_C
+#define VP8LPredictorsAdd_SSE cog_webp_VP8LPredictorsAdd_SSE
+#define VP8LReadBits cog_webp_VP8LReadBits
+#define VP8LTransformColorInverse cog_webp_VP8LTransformColorInverse
+#define VP8LTransformColorInverse_C cog_webp_VP8LTransformColorInverse_C
+#define VP8LTransformColorInverse_SSE cog_webp_VP8LTransformColorInverse_SSE
+#define VP8LoadFinalBytes cog_webp_VP8LoadFinalBytes
+#define VP8New cog_webp_VP8New
+#define VP8ParseIntraModeRow cog_webp_VP8ParseIntraModeRow
+#define VP8ParseProba cog_webp_VP8ParseProba
+#define VP8ParseQuant cog_webp_VP8ParseQuant
+#define VP8PredChroma8 cog_webp_VP8PredChroma8
+#define VP8PredLuma16 cog_webp_VP8PredLuma16
+#define VP8PredLuma4 cog_webp_VP8PredLuma4
+#define VP8ProcessRow cog_webp_VP8ProcessRow
+#define VP8RemapBitReader cog_webp_VP8RemapBitReader
+#define VP8ResetProba cog_webp_VP8ResetProba
+#define VP8SetError cog_webp_VP8SetError
+#define VP8SimpleHFilter16 cog_webp_VP8SimpleHFilter16
+#define VP8SimpleHFilter16i cog_webp_VP8SimpleHFilter16i
+#define VP8SimpleVFilter16 cog_webp_VP8SimpleVFilter16
+#define VP8SimpleVFilter16i cog_webp_VP8SimpleVFilter16i
+#define VP8Status cog_webp_VP8Status
+#define VP8StatusMessage cog_webp_VP8StatusMessage
+#define VP8Transform cog_webp_VP8Transform
+#define VP8TransformAC3 cog_webp_VP8TransformAC3
+#define VP8TransformDC cog_webp_VP8TransformDC
+#define VP8TransformDCUV cog_webp_VP8TransformDCUV
+#define VP8TransformUV cog_webp_VP8TransformUV
+#define VP8TransformWHT cog_webp_VP8TransformWHT
+#define VP8VFilter16 cog_webp_VP8VFilter16
+#define VP8VFilter16i cog_webp_VP8VFilter16i
+#define VP8VFilter8 cog_webp_VP8VFilter8
+#define VP8VFilter8i cog_webp_VP8VFilter8i
+#define VP8YuvToArgb32_SSE2 cog_webp_VP8YuvToArgb32_SSE2
+#define VP8YuvToBgr32_SSE2 cog_webp_VP8YuvToBgr32_SSE2
+#define VP8YuvToBgra32_SSE2 cog_webp_VP8YuvToBgra32_SSE2
+#define VP8YuvToRgb32_SSE2 cog_webp_VP8YuvToRgb32_SSE2
+#define VP8YuvToRgb56532_SSE2 cog_webp_VP8YuvToRgb56532_SSE2
+#define VP8YuvToRgba32_SSE2 cog_webp_VP8YuvToRgba32_SSE2
+#define VP8YuvToRgba444432_SSE2 cog_webp_VP8YuvToRgba444432_SSE2
+#define VP8kabs0 cog_webp_VP8kabs0
+#define VP8kclip1 cog_webp_VP8kclip1
+#define VP8ksclip1 cog_webp_VP8ksclip1
+#define VP8ksclip2 cog_webp_VP8ksclip2
+#define WebPAllocateDecBuffer cog_webp_WebPAllocateDecBuffer
+#define WebPAlphaReplace cog_webp_WebPAlphaReplace
+#define WebPApplyAlphaMultiply cog_webp_WebPApplyAlphaMultiply
+#define WebPApplyAlphaMultiply4444 cog_webp_WebPApplyAlphaMultiply4444
+#define WebPAvoidSlowMemory cog_webp_WebPAvoidSlowMemory
+#define WebPCheckCropDimensions cog_webp_WebPCheckCropDimensions
+#define WebPConvertARGBToUV cog_webp_WebPConvertARGBToUV
+#define WebPConvertARGBToUV_C cog_webp_WebPConvertARGBToUV_C
+#define WebPConvertARGBToY cog_webp_WebPConvertARGBToY
+#define WebPConvertBGR24ToY cog_webp_WebPConvertBGR24ToY
+#define WebPConvertRGB24ToY cog_webp_WebPConvertRGB24ToY
+#define WebPConvertRGBA32ToUV cog_webp_WebPConvertRGBA32ToUV
+#define WebPConvertRGBA32ToUV_C cog_webp_WebPConvertRGBA32ToUV_C
+#define WebPCopyDecBuffer cog_webp_WebPCopyDecBuffer
+#define WebPCopyDecBufferPixels cog_webp_WebPCopyDecBufferPixels
+#define WebPCopyPixels cog_webp_WebPCopyPixels
+#define WebPCopyPlane cog_webp_WebPCopyPlane
+#define WebPDeallocateAlphaMemory cog_webp_WebPDeallocateAlphaMemory
+#define WebPDecode cog_webp_WebPDecode
+#define WebPDecodeARGB cog_webp_WebPDecodeARGB
+#define WebPDecodeARGBInto cog_webp_WebPDecodeARGBInto
+#define WebPDecodeBGR cog_webp_WebPDecodeBGR
+#define WebPDecodeBGRA cog_webp_WebPDecodeBGRA
+#define WebPDecodeBGRAInto cog_webp_WebPDecodeBGRAInto
+#define WebPDecodeBGRInto cog_webp_WebPDecodeBGRInto
+#define WebPDecodeRGB cog_webp_WebPDecodeRGB
+#define WebPDecodeRGBA cog_webp_WebPDecodeRGBA
+#define WebPDecodeRGBAInto cog_webp_WebPDecodeRGBAInto
+#define WebPDecodeRGBInto cog_webp_WebPDecodeRGBInto
+#define WebPDecodeYUV cog_webp_WebPDecodeYUV
+#define WebPDecodeYUVInto cog_webp_WebPDecodeYUVInto
+#define WebPDequantizeLevels cog_webp_WebPDequantizeLevels
+#define WebPDispatchAlpha cog_webp_WebPDispatchAlpha
+#define WebPDispatchAlphaToGreen cog_webp_WebPDispatchAlphaToGreen
+#define WebPEstimateBestFilter cog_webp_WebPEstimateBestFilter
+#define WebPExtractAlpha cog_webp_WebPExtractAlpha
+#define WebPExtractGreen cog_webp_WebPExtractGreen
+#define WebPFilters cog_webp_WebPFilters
+#define WebPFlipBuffer cog_webp_WebPFlipBuffer
+#define WebPFree cog_webp_WebPFree
+#define WebPFreeDecBuffer cog_webp_WebPFreeDecBuffer
+#define WebPGetColorPalette cog_webp_WebPGetColorPalette
+#define WebPGetDecoderVersion cog_webp_WebPGetDecoderVersion
+#define WebPGetFeaturesInternal cog_webp_WebPGetFeaturesInternal
+#define WebPGetInfo cog_webp_WebPGetInfo
+#define WebPGetLinePairConverter cog_webp_WebPGetLinePairConverter
+#define WebPGetWorkerInterface cog_webp_WebPGetWorkerInterface
+#define WebPGrabDecBuffer cog_webp_WebPGrabDecBuffer
+#define WebPHasAlpha32b cog_webp_WebPHasAlpha32b
+#define WebPHasAlpha8b cog_webp_WebPHasAlpha8b
+#define WebPInitAlphaProcessing cog_webp_WebPInitAlphaProcessing
+#define WebPInitAlphaProcessingNEON cog_webp_WebPInitAlphaProcessingNEON
+#define WebPInitAlphaProcessingSSE2 cog_webp_WebPInitAlphaProcessingSSE2
+#define WebPInitConvertARGBToYUV cog_webp_WebPInitConvertARGBToYUV
+#define WebPInitConvertARGBToYUVNEON cog_webp_WebPInitConvertARGBToYUVNEON
+#define WebPInitConvertARGBToYUVSSE2 cog_webp_WebPInitConvertARGBToYUVSSE2
+#define WebPInitCustomIo cog_webp_WebPInitCustomIo
+#define WebPInitDecBufferInternal cog_webp_WebPInitDecBufferInternal
+#define WebPInitDecoderConfigInternal cog_webp_WebPInitDecoderConfigInternal
+#define WebPInitSamplers cog_webp_WebPInitSamplers
+#define WebPInitSamplersSSE2 cog_webp_WebPInitSamplersSSE2
+#define WebPInitUpsamplers cog_webp_WebPInitUpsamplers
+#define WebPInitUpsamplersNEON cog_webp_WebPInitUpsamplersNEON
+#define WebPInitUpsamplersSSE2 cog_webp_WebPInitUpsamplersSSE2
+#define WebPInitYUV444Converters cog_webp_WebPInitYUV444Converters
+#define WebPInitYUV444ConvertersSSE2 cog_webp_WebPInitYUV444ConvertersSSE2
+#define WebPIoInitFromOptions cog_webp_WebPIoInitFromOptions
+#define WebPMalloc cog_webp_WebPMalloc
+#define WebPMultARGBRow cog_webp_WebPMultARGBRow
+#define WebPMultARGBRow_C cog_webp_WebPMultARGBRow_C
+#define WebPMultARGBRows cog_webp_WebPMultARGBRows
+#define WebPMultRow cog_webp_WebPMultRow
+#define WebPMultRow_C cog_webp_WebPMultRow_C
+#define WebPMultRows cog_webp_WebPMultRows
+#define WebPPackRGB cog_webp_WebPPackRGB
+#define WebPParseHeaders cog_webp_WebPParseHeaders
+#define WebPRescaleNeededLines cog_webp_WebPRescaleNeededLines
+#define WebPRescalerDspInit cog_webp_WebPRescalerDspInit
+#define WebPRescalerDspInitNEON cog_webp_WebPRescalerDspInitNEON
+#define WebPRescalerDspInitSSE2 cog_webp_WebPRescalerDspInitSSE2
+#define WebPRescalerExport cog_webp_WebPRescalerExport
+#define WebPRescalerExportRow cog_webp_WebPRescalerExportRow
+#define WebPRescalerExportRowExpand cog_webp_WebPRescalerExportRowExpand
+#define WebPRescalerExportRowExpand_C cog_webp_WebPRescalerExportRowExpand_C
+#define WebPRescalerExportRowShrink cog_webp_WebPRescalerExportRowShrink
+#define WebPRescalerExportRowShrink_C cog_webp_WebPRescalerExportRowShrink_C
+#define WebPRescalerGetScaledDimensions cog_webp_WebPRescalerGetScaledDimensions
+#define WebPRescalerImport cog_webp_WebPRescalerImport
+#define WebPRescalerImportRow cog_webp_WebPRescalerImportRow
+#define WebPRescalerImportRowExpand cog_webp_WebPRescalerImportRowExpand
+#define WebPRescalerImportRowExpand_C cog_webp_WebPRescalerImportRowExpand_C
+#define WebPRescalerImportRowShrink cog_webp_WebPRescalerImportRowShrink
+#define WebPRescalerImportRowShrink_C cog_webp_WebPRescalerImportRowShrink_C
+#define WebPRescalerInit cog_webp_WebPRescalerInit
+#define WebPResetDecParams cog_webp_WebPResetDecParams
+#define WebPSafeCalloc cog_webp_WebPSafeCalloc
+#define WebPSafeFree cog_webp_WebPSafeFree
+#define WebPSafeMalloc cog_webp_WebPSafeMalloc
+#define WebPSamplerProcessPlane cog_webp_WebPSamplerProcessPlane
+#define WebPSamplers cog_webp_WebPSamplers
+#define WebPSetWorkerInterface cog_webp_WebPSetWorkerInterface
+#define WebPUnfilters cog_webp_WebPUnfilters
+#define WebPUpsamplers cog_webp_WebPUpsamplers
+#define WebPValidateDecoderConfig cog_webp_WebPValidateDecoderConfig
+#define WebPYUV444Converters cog_webp_WebPYUV444Converters
+#define WebPYuv444ToBgra_C cog_webp_WebPYuv444ToBgra_C
+#define WebPYuv444ToRgba_C cog_webp_WebPYuv444ToRgba_C
+#define kVP8Log2Range cog_webp_kVP8Log2Range
+#define kVP8NewRange cog_webp_kVP8NewRange
+
+#endif // COG_DECODER_WEBP_CONFIG_H

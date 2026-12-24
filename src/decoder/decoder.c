@@ -38,6 +38,11 @@ static bool holds_at(cog_bytes file, size_t offset, const char *text) {
     return file.size >= offset + length && !memcmp((const char *)file.ptr + offset, text, length);
 }
 
+// RIFF, 4 bytes of size, and WEBP: a WAV starts with RIFF too.
+static bool is_webp(cog_bytes file) {
+    return holds_at(file, 0, "RIFF") && holds_at(file, 8, "WEBP");
+}
+
 static bool is_vorbis(cog_bytes file) {
     return holds_at(file, 0, "OggS") && holds_at(file, 28, "\x01vorbis");
 }
@@ -68,6 +73,7 @@ typedef struct known_format {
 static const known_format image_formats[] = {
     [COG_DECODER_IMAGE_PNG] = {is_png, "a PNG", "cog_decoder_register_png"},
     [COG_DECODER_IMAGE_JPEG] = {is_jpeg, "a JPEG", "cog_decoder_register_jpeg"},
+    [COG_DECODER_IMAGE_WEBP] = {is_webp, "a WebP", "cog_decoder_register_webp"},
     [COG_DECODER_IMAGE_KTX2] = {is_ktx2, "a KTX2", "cog_decoder_register_ktx2"},
 };
 
