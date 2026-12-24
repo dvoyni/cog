@@ -635,6 +635,9 @@ const scenarios = {
     await runUntilLogged("the best score is saved: 1");
     check(failures, (await page.evaluate(() => framesDrawn)) > 0, "frames drawn");
     check(failures, !isLogged("the best score is read back: 1"), "no best score before the reload");
+    // A reload waits for the frames the GPU still has to draw, which on a busy machine, whose clock here runs ahead of
+    // them, may take longer than Playwright lets it.
+    await page.evaluate(() => Promise.all(devices.map((device) => device.queue.onSubmittedWorkDone())));
     await page.reload();
     await runUntilLogged("the best score is read back: 1");
     const errors = getExampleErrors(messages).map((m) => m.text);
