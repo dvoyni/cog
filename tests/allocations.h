@@ -52,7 +52,7 @@ static void *test_allocations_core(void *, const void *current, uint32_t *out_ve
 
 // A child's composition: the builtins, then the counting core, and the apis filled.
 static inline void test_compose_counting_core(void) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     cog_api_register(COG_CORE_API, test_allocations_core, nullptr);
     test_get_apis();
 }

@@ -36,7 +36,7 @@ static void update_beginning_a_pass(void *) {
 }
 
 TEST_CHILD(begins_a_pass_from_the_update) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_update(update_beginning_a_pass, nullptr);
     cog_run();
@@ -68,7 +68,7 @@ static void update_reading_the_format(void *) {
 }
 
 TEST_CHILD(reads_the_screen_format) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_update(update_reading_the_format, nullptr);
     cog_run();
@@ -131,7 +131,7 @@ static void render_clearing(void *, cog_gfx_texture target) {
 }
 
 TEST_CHILD(clears_the_target) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     on_the_main_thread = true;
     platform_api->on_render(render_clearing, nullptr);
@@ -182,7 +182,7 @@ static void render_stale_then_empty(void *, cog_gfx_texture target) {
 }
 
 TEST_CHILD(begins_a_stale_pass_and_an_empty_one) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_stale_then_empty, nullptr);
     if (!run_drawn(1)) return;
@@ -216,7 +216,7 @@ static void render_twice_begun(void *, cog_gfx_texture target) {
 }
 
 TEST_CHILD(begins_a_pass_twice_and_leaves_it_begun) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_twice_begun, nullptr);
     if (!run_drawn(1)) return;
@@ -239,7 +239,7 @@ static void run_opening_the_window(void) {
 }
 
 TEST_CHILD(fails_to_make_the_device) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_gfx_device_failure = "forced by a test";
     run_opening_the_window();
@@ -254,7 +254,7 @@ TEST(a_device_that_cannot_be_made_logs_why_and_exits_with_1) {
 }
 
 TEST_CHILD(fails_to_make_the_surface) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_gfx_surface_failure = "forced by a test";
     run_opening_the_window();
@@ -338,7 +338,7 @@ static int dropping_and_making_the_surface(void *) {
 }
 
 TEST_CHILD(drops_and_makes_the_surface) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_window, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, dropping_and_making_the_surface, nullptr));
@@ -440,7 +440,7 @@ static int reading_an_unseen_frame(void *payload) {
 }
 
 static void read_a_frame_unseen(void (*hide)(bool hidden)) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_window, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, reading_an_unseen_frame, &hide));

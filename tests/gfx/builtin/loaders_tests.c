@@ -192,7 +192,7 @@ static void loading(void) {
 BODY(loading)
 
 TEST_CHILD(loads_each_kind) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_loading);
 }
@@ -227,7 +227,7 @@ static void loading_renamed_images(void) {
 BODY(loading_renamed_images)
 
 TEST_CHILD(loads_renamed_images) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_loading_renamed_images);
 }
@@ -260,7 +260,7 @@ static void failing_files(void) {
 BODY(failing_files)
 
 TEST_CHILD(fails_files) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_failing_files);
 }
@@ -277,7 +277,7 @@ TEST(a_corrupt_png_a_wgsl_file_that_does_not_compile_and_a_ttf_no_font_fail_thei
     SPAWN(fails_files, &child);
     CHECK_EQ_INT(0, child.exit_code);
     const char *output = after_version(&child);
-    static const char *const logged[] = {"ERROR: \"bad/corrupt.png\": texture: not a PNG or JPEG\n",
+    static const char *const logged[] = {"ERROR: \"bad/corrupt.png\": texture: no registered decoder takes the file\n",
                                          "ERROR: \"bad/broken.wgsl\": shader: ", "ERROR: \"bad/not_a_font.ttf\": font: "};
     char quoted[64];
     for (size_t i = 0; i < COUNT(failing); i++) {
@@ -332,7 +332,7 @@ static void overriding(void) {
 BODY(overriding)
 
 TEST_CHILD(overrides_the_built_ins) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     // As a game's main() registers them, before cog_run.
     cog_plugin_register_loader("*.png", true, load_png, nullptr);
@@ -375,7 +375,7 @@ static void unloading(void) {
 BODY(unloading)
 
 TEST_CHILD(unloads_and_gets_again) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_unloading);
 }

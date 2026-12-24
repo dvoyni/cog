@@ -377,7 +377,7 @@ static void drawing_quadrants(void) {
 BODY(drawing_quadrants)
 
 TEST_CHILD(draws_quadrants) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_quadrants);
@@ -411,7 +411,7 @@ static void blending(void) {
 BODY(blending)
 
 TEST_CHILD(sprite_blends) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_blending);
@@ -479,7 +479,7 @@ static void reading_instance_components(void) {
 BODY(reading_instance_components)
 
 TEST_CHILD(reads_instance_components) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_reading_instance_components);
@@ -531,7 +531,7 @@ static void pivoting(void) {
 BODY(pivoting)
 
 TEST_CHILD(pivots) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_pivoting);
@@ -574,7 +574,7 @@ static void coloring(void) {
 BODY(coloring)
 
 TEST_CHILD(colors) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_coloring);
@@ -602,7 +602,7 @@ static void drawing_white(void) {
 BODY(drawing_white)
 
 TEST_CHILD(draws_white) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_white);
@@ -656,7 +656,7 @@ static void customizing(void) {
 BODY(customizing)
 
 TEST_CHILD(customizes) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_customizing);
@@ -697,7 +697,7 @@ static void filtering(void) {
 BODY(filtering)
 
 TEST_CHILD(filters) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_filtering);
@@ -789,7 +789,7 @@ static void drawing_a_thousand(void) {
 BODY(drawing_a_thousand)
 
 TEST_CHILD(sprite_draws_a_thousand) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_a_thousand);
@@ -825,7 +825,7 @@ static void waiting(void) {
 BODY(waiting)
 
 TEST_CHILD(waits) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_waiting);

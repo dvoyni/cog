@@ -118,7 +118,7 @@ static void check_decoded(void) {
 BODY(check_decoded)
 
 TEST_CHILD(decodes_a_png_and_a_jpeg) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_check_decoded);
 }
@@ -158,7 +158,7 @@ static void check_settled(void) {
 BODY(check_settled)
 
 TEST_CHILD(image_settles_undrawn) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_undrawn(body_check_settled);
 }
@@ -208,7 +208,7 @@ static void check_loaded(void) {
 BODY(check_loaded)
 
 TEST_CHILD(image_loads_files) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_undrawn(body_check_loaded);
 }
@@ -226,8 +226,8 @@ static bool cut_line(char *output, const char *start) {
 TEST(png_and_jpeg_ids_load_ready_while_a_webp_and_text_fail_as_no_png_or_jpeg_and_a_cut_png_as_undecoded_logged) {
     struct test_child child;
     SPAWN(image_loads_files, &child);
-    bool webp_logged = cut_line(child.output, "ERROR: \"art/webp.png\": texture: not a PNG or JPEG\n");
-    bool text_logged = cut_line(child.output, "ERROR: \"art/text.png\": texture: not a PNG or JPEG\n");
+    bool webp_logged = cut_line(child.output, "ERROR: \"art/webp.png\": texture: no registered decoder takes the file\n");
+    bool text_logged = cut_line(child.output, "ERROR: \"art/text.png\": texture: no registered decoder takes the file\n");
     bool truncated_logged = cut_line(child.output, "ERROR: \"art/truncated.png\": texture: the PNG does not decode: ");
     // The rest is what failed in the child, if anything did.
     check_child(&child);
@@ -253,7 +253,7 @@ static void check_linear(void) {
 BODY(check_linear)
 
 TEST_CHILD(decodes_srgb_and_linear) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_check_linear);
 }
@@ -299,7 +299,7 @@ static void check_kinds(void) {
 BODY(check_kinds)
 
 TEST_CHILD(decodes_each_kind) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_check_kinds);
 }
@@ -329,7 +329,7 @@ static void check_chain(void) {
 BODY(check_chain)
 
 TEST_CHILD(decodes_a_chain) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_check_chain);
 }
@@ -408,7 +408,7 @@ static void check_generated(void) {
 BODY(check_generated)
 
 TEST_CHILD(generates_mips) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_check_generated);
 }
@@ -456,7 +456,7 @@ static void check_failing(void) {
 BODY(check_failing)
 
 TEST_CHILD(fails_images) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader("gen/*.png", false, load_failing, nullptr);
     run_shown(body_check_failing);
@@ -466,7 +466,7 @@ TEST(a_file_no_png_or_jpeg_a_truncated_one_and_one_larger_than_the_device_takes_
     struct test_child child;
     SPAWN(fails_images, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(child.output, "ERROR: \"gen/not.png\": texture: not a PNG or JPEG\n"));
+    CHECK(strstr(child.output, "ERROR: \"gen/not.png\": texture: no registered decoder takes the file\n"));
     CHECK(strstr(child.output, "ERROR: \"gen/truncated.png\": texture: the PNG does not decode: "));
     // The device refuses it.
     CHECK(strstr(child.output, "ERROR: \"gen/wide.png\": texture: validation error: "));
@@ -474,6 +474,6 @@ TEST(a_file_no_png_or_jpeg_a_truncated_one_and_one_larger_than_the_device_takes_
     const char *printed = strstr(child.output, "handle 0x");
     CHECK(printed && sscanf(printed, "handle 0x%llx", &handle) == 1);
     char expected[96];
-    snprintf(expected, sizeof expected, "ERROR: texture 0x%016llx: not a PNG or JPEG\n", handle);
+    snprintf(expected, sizeof expected, "ERROR: texture 0x%016llx: no registered decoder takes the file\n", handle);
     CHECK(strstr(child.output, expected));
 }

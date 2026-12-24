@@ -58,7 +58,7 @@ static void *test_fs_calls_fs(void *, const void *current, uint32_t *out_version
 
 // A child's composition: the builtins, then the counting files, and the apis filled.
 static inline void test_compose_counting_fs(void) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     cog_api_register(COG_FS_API, test_fs_calls_fs, nullptr);
     test_get_apis();
 }

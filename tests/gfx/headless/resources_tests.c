@@ -444,7 +444,7 @@ static void describe(cog_test_fn body) {
 }
 
 static void describe_on_builtin(cog_test_fn body) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     describe(body);
 }

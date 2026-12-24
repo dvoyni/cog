@@ -1,6 +1,6 @@
 // Fonts: the distance transform of a known edge, the SDF of "O" from "cog:fonts/default" against its coverage, the
 // default font's metrics against its own tables, files that are not fonts, creates refused with why, a destroyed
-// font, stb_truetype and stb_image allocating through a core wrapped first, and a glyph asked for from the update, rasterized by a background job item into the font's R8 atlas (api.md,
+// font, stb_truetype allocating through a core wrapped first, and a glyph asked for from the update, rasterized by a background job item into the font's R8 atlas (api.md,
 // Fonts; architecture.md, Graphics, Fonts). Engine tests run in a child each.
 
 #include "core/builtin/core.h"
@@ -66,30 +66,11 @@ TEST_CHILD(rasterizes_through_a_counting_core) {
     CHECK_EQ_INT(0, test_allocations_count_live());
 }
 
-#if !defined(__wasm__)
-// stb_image's buffers while decoding, and the pixels it gives; on the web the browser decodes images.
-TEST_CHILD(decodes_through_a_counting_core) {
-    test_compose_counting_core();
-    cog_gfx_image image = {};
-    char why[128];
-    CHECK_EQ_INT(COG_GFX_IMAGE_DECODED, cog_gfx_image_decode((cog_bytes){rgba_png, sizeof rgba_png}, &image, why, sizeof why));
-    CHECK(test_allocations.allocs > 1);
-    CHECK(test_allocations_count_live() > 0);
-    cog_gfx_image_release(&image);
-    CHECK_EQ_INT(0, test_allocations_count_live());
-}
-#endif
-
-TEST(a_core_wrapped_first_sees_stb_truetype_and_stb_image_allocate_and_free_through_it) {
+TEST(a_core_wrapped_first_sees_stb_truetype_allocate_and_free_through_it) {
     struct test_child child;
     SPAWN(rasterizes_through_a_counting_core, &child);
     CHECK_EQ_STR("", child.output);
     CHECK_EQ_INT(0, child.exit_code);
-#if !defined(__wasm__)
-    SPAWN(decodes_through_a_counting_core, &child);
-    CHECK_EQ_STR("", child.output);
-    CHECK_EQ_INT(0, child.exit_code);
-#endif
 }
 
 // ---- "cog:fonts/default", with no adapter
@@ -393,7 +374,7 @@ static int body_a_glyph_from_the_update(void *) {
 }
 
 TEST_CHILD(asks_for_a_glyph_from_the_update) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_a_glyph_from_the_update, nullptr));
 }

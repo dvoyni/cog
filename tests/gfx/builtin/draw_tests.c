@@ -158,7 +158,7 @@ static void drawing_the_quad(void) {
 BODY(drawing_the_quad)
 
 TEST_CHILD(draws_a_textured_quad) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_quad, nullptr);
     run_offscreen(body_drawing_the_quad);
@@ -197,7 +197,7 @@ static void creating_in_the_render_callback(void) {
 BODY(creating_in_the_render_callback)
 
 TEST_CHILD(creates_a_pipeline_in_the_render_callback) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_creating, nullptr);
     run_offscreen(body_creating_in_the_render_callback);
@@ -227,7 +227,7 @@ static void blending_half_alpha(void) {
 BODY(blending_half_alpha)
 
 TEST_CHILD(blends_the_quad) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_quad, nullptr);
     run_offscreen(body_blending_half_alpha);
@@ -286,7 +286,7 @@ static void reading_states(void) {
 BODY(reading_states)
 
 TEST_CHILD(reads_pipeline_states) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_reading_states);
     printf("pipelines 0x%016llx 0x%016llx\n", (unsigned long long)failed_with_shader,
@@ -394,7 +394,7 @@ static void waiting_for_loads(void) {
 BODY(waiting_for_loads)
 
 TEST_CHILD(draws_what_still_loads) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader("held/*.wgsl", true, load_shader, nullptr);
     cog_plugin_register_loader("held/*.tex", true, load_texture, nullptr);
@@ -469,7 +469,7 @@ static void refusing_draws(void) {
 BODY(refusing_draws)
 
 TEST_CHILD(refuses_draws) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_refused, nullptr);
     run_offscreen(body_refusing_draws);

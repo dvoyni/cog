@@ -464,7 +464,7 @@ static int body_inserting_from_a_job(void *) {
 }
 
 TEST_CHILD(inserts_from_a_job) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_inserting_from_a_job, nullptr));
 }
@@ -620,7 +620,7 @@ static int body_growing(void *) {
 }
 
 TEST_CHILD(grows_by_pages) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_growing, nullptr));
 }
@@ -801,7 +801,7 @@ static void check_drawing_pages(void) {
 }
 
 TEST_CHILD(draws_sprites_from_their_pages) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_drawn(check_drawing_pages);
 }
@@ -830,7 +830,7 @@ static void check_filtering(void) {
 }
 
 TEST_CHILD(draws_sprites_filtered) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_drawn(check_filtering);
 }
@@ -857,7 +857,7 @@ static void check_smallest_mip(void) {
 }
 
 TEST_CHILD(draws_sprites_at_the_smallest_mip) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_drawn(check_smallest_mip);
 }
@@ -927,7 +927,7 @@ static void check_wrapping(void) {
 }
 
 TEST_CHILD(draws_wrapped_sprites) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_drawn(check_wrapping);
 }
@@ -976,7 +976,7 @@ static int body_mips_per_frame(void *) {
 }
 
 TEST_CHILD(generates_mips_per_frame) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_mips_per_frame, nullptr));
 }
@@ -1030,7 +1030,7 @@ static int body_managed_and_unmanaged(void *) {
 }
 
 TEST_CHILD(inserts_managed_and_unmanaged_sprites) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader(sprites_id, false, load_sprite, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_managed_and_unmanaged, nullptr));
@@ -1104,7 +1104,7 @@ static int body_waiting_for_the_atlas(void *) {
 }
 
 TEST_CHILD(inserts_into_an_atlas_still_loading) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader("held/*.atlas", true, load_atlas, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_waiting_for_the_atlas, nullptr));

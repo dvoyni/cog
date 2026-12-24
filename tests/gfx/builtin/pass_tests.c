@@ -166,7 +166,7 @@ static void drawing_four_targets(void) {
 BODY(drawing_four_targets)
 
 TEST_CHILD(draws_four_targets) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen((cog_size){20, 20}, render_four, body_drawing_four_targets);
 }
@@ -250,7 +250,7 @@ static void drawing_into_layers(void) {
 BODY(drawing_into_layers)
 
 TEST_CHILD(draws_into_layers) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen((cog_size){16, 2}, render_layers, body_drawing_into_layers);
 }
@@ -339,7 +339,7 @@ static void testing_depth(void) {
 BODY(testing_depth)
 
 TEST_CHILD(tests_depth) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen((cog_size){30, 10}, render_depth, body_testing_depth);
 }
@@ -415,7 +415,7 @@ static void resolving(void) {
 BODY(resolving)
 
 TEST_CHILD(resolves) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen((cog_size){20, 20}, render_resolved, body_resolving);
 }
@@ -463,7 +463,7 @@ static void filling_depth_only(void) {
 BODY(filling_depth_only)
 
 TEST_CHILD(fills_depth_only) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen((cog_size){20, 20}, render_depth_only, body_filling_depth_only);
 }
@@ -513,7 +513,7 @@ static void filling_depth_among_colour(void) {
 BODY(filling_depth_among_colour)
 
 TEST_CHILD(fills_depth_among_colour) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen((cog_size){20, 20}, render_depth_among_colour, body_filling_depth_among_colour);
 }
@@ -566,7 +566,7 @@ static void limiting_rectangles(void) {
 BODY(limiting_rectangles)
 
 TEST_CHILD(limits_rectangles) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen((cog_size){20, 20}, render_rectangles, body_limiting_rectangles);
 }
@@ -625,7 +625,7 @@ static void sampling_what_renders(void) {
 BODY(sampling_what_renders)
 
 TEST_CHILD(samples_what_renders) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen((cog_size){20, 20}, render_sampled, body_sampling_what_renders);
 }
@@ -751,7 +751,7 @@ static void refusing_passes(void) {
 BODY(refusing_passes)
 
 TEST_CHILD(refuses_passes) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen((cog_size){20, 20}, render_refused, body_refusing_passes);
 }

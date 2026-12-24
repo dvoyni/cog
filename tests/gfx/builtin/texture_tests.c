@@ -382,7 +382,7 @@ static void check_every_type_and_format(void) {
 BODY(check_every_type_and_format)
 
 TEST_CHILD(makes_every_type_and_format) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_check_every_type_and_format, nullptr));
 }
@@ -413,7 +413,7 @@ static void check_supported_formats(void) {
 BODY(check_supported_formats)
 
 TEST_CHILD(reads_the_formats_supported) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_check_supported_formats, nullptr));
 }
@@ -478,13 +478,13 @@ BODY(check_bc)
 BODY(check_astc)
 
 TEST_CHILD(makes_bc_textures) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_check_bc, nullptr));
 }
 
 TEST_CHILD(makes_astc_textures) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_check_astc, nullptr));
 }
@@ -523,7 +523,7 @@ static void check_lacking(void) {
 BODY(check_lacking)
 
 TEST_CHILD(makes_textures_the_device_lacks) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_gfx_without_compression = true;
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_check_lacking, nullptr));
@@ -581,7 +581,7 @@ static void check_read_back(void) {
 BODY(check_read_back)
 
 TEST_CHILD(reads_a_texture_back) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_reading, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {4, 4}}, body_check_read_back, nullptr));
@@ -613,7 +613,7 @@ static void check_target(void) {
 BODY(check_target)
 
 TEST_CHILD(reads_the_target_as_a_texture) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_reading_the_target, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {70, 33}}, body_check_target, nullptr));
@@ -679,7 +679,7 @@ static void check_held(void) {
 BODY(check_held)
 
 TEST_CHILD(updates_a_loading_texture) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader(held_id, true, load_held, nullptr);
     platform_api->on_render(render_reading, nullptr);

@@ -587,7 +587,7 @@ bool (*test_gets_metal)(void) = process_gets_metal;
 // What iOS's test runner spawns before running a program in the Simulator: where it fails, a spawned process gets no
 // Metal, and the runner runs the program as an app instead.
 TEST_CHILD(gets_a_metal_device) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK(process_gets_metal());
 }
@@ -687,6 +687,11 @@ void test_get_apis(void) {
     TEST_APIS(TEST_API_GET)
 }
 
+void test_register_builtins(void) {
+    cog_plugin_register_builtins();
+    cog_decoder_register_builtins();
+}
+
 void test_register_headless(void) {
     cog_core_builtin_register();
     cog_platform_headless_register();
@@ -698,6 +703,7 @@ void test_register_headless(void) {
     cog_ui_builtin_register();
     cog_tween_builtin_register();
     cog_storefront_standalone_register();
+    cog_decoder_register_builtins();
 }
 
 // The program's name without its directories, for the counts' line.
@@ -759,7 +765,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     // After the forker starts, so that a forked child, as one started anew, composes its own registry.
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     const char *filter = argc > 1 ? argv[1] : nullptr;
     if (argc > 2) args = argv + 2, arg_count = argc - 2;

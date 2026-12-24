@@ -273,7 +273,7 @@ static void timing(void) {
 BODY(timing)
 
 TEST_CHILD(flipbook_times) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_in_quarters(body_timing);
@@ -326,7 +326,7 @@ static void sizing(void) {
 BODY(sizing)
 
 TEST_CHILD(flipbook_sizes) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_in_quarters(body_sizing);
@@ -367,7 +367,7 @@ static void batching(void) {
 BODY(batching)
 
 TEST_CHILD(flipbook_batches) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_in_quarters(body_batching);
@@ -403,7 +403,7 @@ static void cutting(void) {
 BODY(cutting)
 
 TEST_CHILD(flipbook_cuts) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_in_quarters(body_cutting);
@@ -476,7 +476,7 @@ static void waiting(void) {
 BODY(waiting)
 
 TEST_CHILD(flipbook_waits) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_in_quarters(body_waiting);

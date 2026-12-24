@@ -585,7 +585,7 @@ static void reading_a_label(void) {
 BODY(reading_a_label)
 
 TEST_CHILD(ui_reads_a_label) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_reading_a_label);
 }
@@ -608,7 +608,7 @@ static void reading_a_floating_child(void) {
 BODY(reading_a_floating_child)
 
 TEST_CHILD(ui_reads_a_floating_child) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_reading_a_floating_child);
 }
@@ -630,7 +630,7 @@ static void reading_what_is_clipped_away(void) {
 BODY(reading_what_is_clipped_away)
 
 TEST_CHILD(ui_reads_what_is_clipped_away) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_reading_what_is_clipped_away);
 }
@@ -652,7 +652,7 @@ static void reading_what_is_brought_back(void) {
 BODY(reading_what_is_brought_back)
 
 TEST_CHILD(ui_reads_what_is_brought_back) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_reading_what_is_brought_back);
 }
@@ -672,7 +672,7 @@ static void reading_a_look(void) {
 BODY(reading_a_look)
 
 TEST_CHILD(ui_reads_a_look) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_reading_a_look);
 }

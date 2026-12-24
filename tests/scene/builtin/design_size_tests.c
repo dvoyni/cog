@@ -117,7 +117,7 @@ static void halving_even_sides(void) {
 BODY(halving_even_sides)
 
 TEST_CHILD(halves_even_sides) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_halving_even_sides);
@@ -168,7 +168,7 @@ static void halving_odd_sides(void) {
 BODY(halving_odd_sides)
 
 TEST_CHILD(halves_odd_sides) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_halving_odd_sides);
@@ -201,7 +201,7 @@ static void wrapping_linearly(void) {
 BODY(wrapping_linearly)
 
 TEST_CHILD(wraps_linearly) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_wrapping_linearly);
@@ -272,7 +272,7 @@ static void measuring(void) {
 BODY(measuring)
 
 TEST_CHILD(measures) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_measuring);
@@ -330,7 +330,7 @@ static void lining_a_field_up(void) {
 BODY(lining_a_field_up)
 
 TEST_CHILD(lines_a_field_up) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_lining_a_field_up);

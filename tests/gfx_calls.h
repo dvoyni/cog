@@ -115,7 +115,7 @@ static void *test_gfx_calls_gfx(void *, const void *current, uint32_t *out_versi
 
 // A child's composition: the builtins, then the counting gfx, and the apis filled.
 static inline void test_compose_counting_gfx(void) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     cog_api_register(COG_GFX_API, test_gfx_calls_gfx, nullptr);
     test_get_apis();
 }

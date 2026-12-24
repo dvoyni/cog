@@ -381,6 +381,10 @@ TEST_CHILD(reads_through_a_counting_core) {
     static const cog_bytes files[] = {COG_BYTES(rgba_png), COG_BYTES(quadrants_jpg)};
     for (int i = 0; i < 2; i++) {
         read_pixels(files[i], i ? 16 : 4, i ? 16 : 4, &image);
+#if !defined(__wasm__)
+        // stb_image's own buffers too.
+        CHECK(test_allocations.allocs > 1);
+#endif
         CHECK_EQ_INT(1, test_allocations_count_live());
         cog_decoder_release_image(&image);
         CHECK_EQ_INT(0, test_allocations_count_live());

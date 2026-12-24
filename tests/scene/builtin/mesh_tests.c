@@ -179,7 +179,7 @@ static void drawing_mixed_formats(void) {
 BODY(drawing_mixed_formats)
 
 TEST_CHILD(draws_mixed_formats) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_mixed_formats);
@@ -314,7 +314,7 @@ static void drawing_every_location(void) {
 BODY(drawing_every_location)
 
 TEST_CHILD(draws_every_location) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_every_location);
@@ -385,7 +385,7 @@ static void drawing_index_sizes(void) {
 BODY(drawing_index_sizes)
 
 TEST_CHILD(draws_index_sizes) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_index_sizes);
@@ -431,7 +431,7 @@ static void bounding(void) {
 BODY(bounding)
 
 TEST_CHILD(bounds) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_bounding);
 }
@@ -499,7 +499,7 @@ static void updating(void) {
 BODY(updating)
 
 TEST_CHILD(updates) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_updating);
@@ -584,7 +584,7 @@ static void managing(void) {
 BODY(managing)
 
 TEST_CHILD(mesh_manages) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader("held/*.mesh", true, load_managed, nullptr);
     platform_api->on_render(render_scene, nullptr);
@@ -696,7 +696,7 @@ static void showing_built_ins(void) {
 BODY(showing_built_ins)
 
 TEST_CHILD(shows_built_ins) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_showing_built_ins);

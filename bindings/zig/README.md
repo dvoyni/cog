@@ -87,6 +87,7 @@ It needs exactly Zig 0.17.1, cog's own version: any other stops the build, namin
 
    fn start() void {
        c.cog_plugin_register_builtins();
+       c.cog_decoder_register_builtins();
        core = cog.getApi("core");
        platform = cog.getApi("platform");
        gfx = cog.getApi("gfx");

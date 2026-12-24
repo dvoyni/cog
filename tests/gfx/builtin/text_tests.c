@@ -602,7 +602,7 @@ static int body_laying_out(void *) {
 }
 
 TEST_CHILD(lays_out_from_a_job_and_the_update) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_laying_out, nullptr));
 }
@@ -1013,7 +1013,7 @@ static int body_ready_and_updated(void *) {
 }
 
 TEST_CHILD(texts_ready_and_update) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0,
                  cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_ready_and_updated, nullptr));
@@ -1065,7 +1065,7 @@ static int body_logged_once(void *) {
 }
 
 TEST_CHILD(texts_log_once) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_logged_once, nullptr));
 }
@@ -1143,7 +1143,7 @@ static int body_font_loading(void *) {
 }
 
 TEST_CHILD(texts_wait_for_their_font) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_font_loading, nullptr));
 }
@@ -1216,7 +1216,7 @@ static int body_from_a_job(void *) {
 }
 
 TEST_CHILD(texts_from_a_job) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_from_a_job, nullptr));
 }

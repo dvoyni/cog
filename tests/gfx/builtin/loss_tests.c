@@ -271,7 +271,7 @@ static void reloading_a_loaders_resources(void) {
 BODY(reloading_a_loaders_resources)
 
 TEST_CHILD(reloads_a_loaders_resources) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_reloading_a_loaders_resources);
 }
@@ -335,7 +335,7 @@ static void making_unmanaged_ones_again(void) {
 BODY(making_unmanaged_ones_again)
 
 TEST_CHILD(makes_unmanaged_ones_again) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_making_unmanaged_ones_again);
 }
@@ -392,7 +392,7 @@ static void failing_a_pending_readback(void) {
 BODY(failing_a_pending_readback)
 
 TEST_CHILD(fails_a_pending_readback) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_with(render_reading, body_failing_a_pending_readback, false);
 }
@@ -425,7 +425,7 @@ static void calling_the_lost_event_once(void) {
 BODY(calling_the_lost_event_once)
 
 TEST_CHILD(calls_the_lost_event_once) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_calling_the_lost_event_once);
 }
@@ -464,7 +464,7 @@ static void losing_from_a_job(void) {
 BODY(losing_from_a_job)
 
 TEST_CHILD(loses_from_a_job) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_losing_from_a_job);
 }
@@ -504,7 +504,7 @@ static void keeping_cpu_data(void) {
 BODY(keeping_cpu_data)
 
 TEST_CHILD(keeps_cpu_data) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_keeping_cpu_data);
 }
@@ -587,7 +587,7 @@ static void updating_a_reloading_texture(void) {
 BODY(updating_a_reloading_texture)
 
 TEST_CHILD(updates_a_reloading_texture) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_with(render_picture, body_updating_a_reloading_texture, false);
 }
@@ -616,7 +616,7 @@ static void failing_to_make_the_device_again(void) {
 BODY(failing_to_make_the_device_again)
 
 TEST_CHILD(fails_to_make_the_device_again) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_failing_to_make_the_device_again);
 }
@@ -654,7 +654,7 @@ static void presenting_the_window_again(void) {
 BODY(presenting_the_window_again)
 
 TEST_CHILD(presents_the_window_again) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_with(render_window, body_presenting_the_window_again, true);
 }
@@ -716,7 +716,7 @@ static void drawing_bindings_again(void) {
 BODY(drawing_bindings_again)
 
 TEST_CHILD(draws_bindings_again) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_with(render_tinted, body_drawing_bindings_again, false);
 }
@@ -759,7 +759,7 @@ static void passing_into_a_lost_target(void) {
 BODY(passing_into_a_lost_target)
 
 TEST_CHILD(passes_into_a_lost_target) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_with(render_into_target, body_passing_into_a_lost_target, false);
 }
@@ -865,7 +865,7 @@ static void drawing_strips_again(void) {
 BODY(drawing_strips_again)
 
 TEST_CHILD(draws_strips_again) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_with(render_strips, body_drawing_strips_again, false);
 }
@@ -905,7 +905,7 @@ static void decoding_across_a_loss(void) {
 BODY(decoding_across_a_loss)
 
 TEST_CHILD(decodes_across_a_loss) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_with(render_picture, body_decoding_across_a_loss, false);
 }
@@ -982,7 +982,7 @@ static void updating_a_reloading_buffer(void) {
 BODY(updating_a_reloading_buffer)
 
 TEST_CHILD(updates_a_reloading_buffer) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_with(render_numbers, body_updating_a_reloading_buffer, false);
 }
@@ -1014,7 +1014,7 @@ static void writing_an_atlas_as_the_device_is_lost(void) {
 BODY(writing_an_atlas_as_the_device_is_lost)
 
 TEST_CHILD(writes_an_atlas_as_the_device_is_lost) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_with(render_picture, body_writing_an_atlas_as_the_device_is_lost, false);
 }
@@ -1071,7 +1071,7 @@ static void making_a_screen_sized_target_again(void) {
 BODY(making_a_screen_sized_target_again)
 
 TEST_CHILD(makes_a_screen_sized_target_again) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_making_a_screen_sized_target_again);
 }

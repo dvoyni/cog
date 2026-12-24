@@ -261,7 +261,7 @@ static void under_a_directional_light(void) {
 BODY(under_a_directional_light)
 
 TEST_CHILD(lights_directionally) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_under_a_directional_light);
@@ -308,7 +308,7 @@ static void under_point_and_spot_lights(void) {
 BODY(under_point_and_spot_lights)
 
 TEST_CHILD(lights_by_point_and_spot) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_under_point_and_spot_lights);
@@ -338,7 +338,7 @@ static void in_ambient_light(void) {
 BODY(in_ambient_light)
 
 TEST_CHILD(lights_ambiently) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_in_ambient_light);
@@ -393,7 +393,7 @@ static void adding_up(void) {
 BODY(adding_up)
 
 TEST_CHILD(adds_up) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_adding_up);
@@ -499,7 +499,7 @@ static void texturing(void) {
 BODY(texturing)
 
 TEST_CHILD(textures) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_texturing);
@@ -526,7 +526,7 @@ static void by_default(void) {
 BODY(by_default)
 
 TEST_CHILD(lights_by_default) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_by_default);
@@ -592,7 +592,7 @@ static void customizing(void) {
 BODY(customizing)
 
 TEST_CHILD(lights_custom) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_customizing);

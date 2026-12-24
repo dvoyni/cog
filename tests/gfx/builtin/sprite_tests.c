@@ -307,7 +307,7 @@ static void check_decoded(void) {
 BODY(check_decoded)
 
 TEST_CHILD(decodes_images_into_atlases) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_check_decoded);
 }
@@ -342,7 +342,7 @@ static void check_channels(void) {
 BODY(check_channels)
 
 TEST_CHILD(keeps_channels_in_order) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_check_channels);
 }
@@ -417,7 +417,7 @@ static void check_failing(void) {
     while (heard_count() < 4) CHECK(platform_api->test_step());
     CHECK_EQ_INT(4, heard_count());
     char expected[256];
-    snprintf(expected, sizeof expected, "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64 ": not a PNG or JPEG",
+    snprintf(expected, sizeof expected, "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64 ": no registered decoder takes the file",
              garbage.id, atlas.id);
     CHECK(heard_it(expected));
     snprintf(expected, sizeof expected,
@@ -440,7 +440,7 @@ static void check_failing(void) {
 BODY(check_failing)
 
 TEST_CHILD(fails_images_into_atlases) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_check_failing);
 }
@@ -485,7 +485,7 @@ static void check_settled(void) {
     CHECK_EQ_STR("", core_api->get_last_error());
     while (heard_count() < 2) CHECK(platform_api->test_step());
     char expected[256];
-    snprintf(expected, sizeof expected, "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64 ": not a PNG or JPEG",
+    snprintf(expected, sizeof expected, "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64 ": no registered decoder takes the file",
              webp.id, rgba.id);
     CHECK(heard_it(expected));
     snprintf(expected, sizeof expected,
@@ -499,7 +499,7 @@ static void check_settled(void) {
 BODY(check_settled)
 
 TEST_CHILD(sprite_settles_undrawn) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {16, 16}}, body_check_settled, nullptr));
 }
@@ -547,7 +547,7 @@ static void check_updates(void) {
 BODY(check_updates)
 
 TEST_CHILD(updates_sprites) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_check_updates);
 }
@@ -597,7 +597,7 @@ static void check_freed(void) {
 BODY(check_freed)
 
 TEST_CHILD(frees_sprites_space) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_check_freed);
 }
@@ -704,7 +704,7 @@ static void check_transformed(void) {
 BODY(check_transformed)
 
 TEST_CHILD(transforms_images_into_atlases) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_check_transformed);
 }
@@ -755,7 +755,7 @@ static void check_transforms_failing(void) {
         {make_no_size, COG_BYTES(rgba_png), "its transform gave the size {0, 0}, a side 0 or less"},
         {make_too_large, COG_BYTES(rgba_png), "{63, 1} with its padding is larger than the atlas's page of 64"},
         {gfx_api->image_make_sdf, COG_BYTES(rgba_png), "its transform returned NULL"},
-        {keep_and_make, COG_BYTES(not_an_image), "not a PNG or JPEG"},
+        {keep_and_make, COG_BYTES(not_an_image), "no registered decoder takes the file"},
     };
     constexpr int count = sizeof failing / sizeof *failing;
     cog_gfx_sprite sprites[count];
@@ -797,7 +797,7 @@ static void check_transforms_failing(void) {
 BODY(check_transforms_failing)
 
 TEST_CHILD(fails_transforms) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_check_transforms_failing);
 }
@@ -894,7 +894,7 @@ static void check_transforms_interrupted(void) {
 BODY(check_transforms_interrupted)
 
 TEST_CHILD(interrupts_transforms) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_check_transforms_interrupted);
 }
@@ -904,34 +904,3 @@ TEST(a_transformed_sprite_updated_destroyed_or_its_atlas_destroyed_while_its_tra
     SPAWN(interrupts_transforms, &child);
     check_child(&child);
 }
-
-#if defined(__wasm__)
-// ---- the browser's pixels, in the game's memory only when read
-
-static void check_pixels_left_with_the_browser(void) {
-    cog_gfx_image image = {};
-    char why[128];
-    cog_gfx_image_state state;
-    while ((state = cog_gfx_image_decode(COG_BYTES(every_alpha_png), &image, why, sizeof why)) == COG_GFX_IMAGE_DECODING)
-        CHECK(platform_api->test_step());
-    CHECK_EQ_INT(COG_GFX_IMAGE_DECODED, state);
-    CHECK(image.browser_image && !image.pixels);
-    CHECK(cog_gfx_image_read_pixels(&image, why, sizeof why));
-    CHECK(!image.browser_image && image.pixels);
-    cog_gfx_image_release(&image);
-}
-
-BODY(check_pixels_left_with_the_browser)
-
-TEST_CHILD(leaves_pixels_with_the_browser) {
-    cog_plugin_register_builtins();
-    test_get_apis();
-    run_shown(body_check_pixels_left_with_the_browser);
-}
-
-TEST(a_decoded_images_pixels_stay_the_browsers_until_they_are_read) {
-    struct test_child child;
-    SPAWN(leaves_pixels_with_the_browser, &child);
-    check_child(&child);
-}
-#endif

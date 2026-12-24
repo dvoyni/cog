@@ -51,7 +51,7 @@ static void *test_audio_calls_audio(void *, const void *current, uint32_t *out_v
 
 // A child's composition: the builtins, then the counting audio, and the apis filled.
 static inline void test_compose_counting_audio(void) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     cog_api_register(COG_AUDIO_API, test_audio_calls_audio, nullptr);
     test_get_apis();
 }

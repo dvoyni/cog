@@ -68,7 +68,6 @@ const sources = [_]Sources{
     .{ .dir = "decoder", .files = &.{ "builtins.c", "decoder.c" } },
     .{ .dir = "decoder/web", .files = &.{ "image.c", "jpeg.c", "png.c" } },
     .{ .dir = "gfx/builtin/base", .files = &.{ "atlas.c", "buffer.c", "design_size.c", "draw.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "plugin.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
-    .{ .dir = "gfx/builtin/base/web", .files = &.{"image.c"} },
     .{ .dir = "gfx/builtin", .files = &.{ "api.c", "error_scopes.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c" } },
     .{ .dir = "gfx/builtin/native", .files = &.{"device.c"} },
     .{ .dir = "gfx/builtin/web", .files = &.{ "bitmap.c", "device.c", "webgpu.c" } },
@@ -128,7 +127,6 @@ const vendor_sources = [_]Sources{
     // stb_image once for each format, so that a game links those it registers alone.
     .{ .dir = "decoder/native", .files = &.{ "jpeg.c", "png.c" } },
     .{ .dir = "gfx/builtin/base", .files = &.{"stb_truetype.c"} },
-    .{ .dir = "gfx/builtin/base/native", .files = &.{"stb_image.c"} },
     .{ .dir = "gfx", .files = &.{"stb_image_write.c"}, .except = &.{.web} },
     // The Wayland protocols' code, under names of cog's own rather than internal, since the window's several files
     // call it (wayland.h).
@@ -1969,7 +1967,7 @@ fn addSymbolCheck(b: *std.Build, step: *std.Build.Step, checker: *std.Build.Step
 /// webgpu.h's included, come last, from its own zip (`Wgpu.notices`).
 const notices = [_]Notice{
     .{ .name = "miniaudio", .files = &.{"vendor/miniaudio/LICENSE"} },
-    // stb_vorbis comes with miniaudio, stb_image with the decoders and gfx, stb_truetype and stb_image_write with gfx.
+    // stb_vorbis comes with miniaudio, stb_image with the decoders, stb_truetype and stb_image_write with gfx.
     .{ .name = "stb", .files = &.{"vendor/stb/LICENSE"} },
     .{ .name = "JetBrains Mono, the default font", .files = &.{"vendor/jetbrains_mono/OFL.txt"} },
     .{ .name = "SDL_GameControllerDB, the gamepad mappings", .files = &.{"vendor/gamecontrollerdb/LICENSE"}, .only = &gamepad_database_systems },
@@ -2988,11 +2986,9 @@ fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
         zig_imports.addFileArg(buildZigMainTest(b, o, libcog).getEmittedBin());
         step.dependOn(&zig_imports.step);
 
-        // Members and symbols, local ones included: vendored code links
+        // Symbols, local ones included: vendored code links
         // internally. Only Debug's unstripped library keeps local names; both
         // modes compile the vendored code with the same switches.
-        const members = b.addSystemCommand(&.{ b.graph.zig_exe, "ar", "t" });
-        members.addFileArg(libcog);
         const symbols = b.addRunFile(nm);
         symbols.addArg("--defined-only");
         symbols.addFileArg(libcog);
@@ -3000,7 +2996,6 @@ fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
         _ = symbols.captureStdErr(.{});
         const left_out = b.addRunArtifact(checker);
         left_out.addArg("left-out");
-        left_out.addFileArg(members.captureStdOut(.{}));
         left_out.addFileArg(symbols.captureStdOut(.{}));
         step.dependOn(&left_out.step);
     }

@@ -166,7 +166,7 @@ static void sharing_a_group(void) {
 BODY(sharing_a_group)
 
 TEST_CHILD(shares_a_group) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_shared, nullptr);
     run_offscreen((cog_size){20, 20}, body_sharing_a_group);
@@ -234,7 +234,7 @@ static void drawing_many(void) {
 BODY(drawing_many)
 
 TEST_CHILD(draws_many) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_many, nullptr);
     run_offscreen((cog_size){many_width, many_height}, body_drawing_many);
@@ -363,7 +363,7 @@ static void caching_groups(void) {
 BODY(caching_groups)
 
 TEST_CHILD(caches_groups) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_cached, nullptr);
     run_offscreen((cog_size){20, 20}, body_caching_groups);
@@ -480,7 +480,7 @@ static void refusing(void) {
 BODY(refusing)
 
 TEST_CHILD(refuses_bindings) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_refused, nullptr);
     run_offscreen((cog_size){20, 20}, body_refusing);
@@ -622,7 +622,7 @@ static void binding_types(void) {
 BODY(binding_types)
 
 TEST_CHILD(binds_texture_types) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_typed, nullptr);
     run_offscreen((cog_size){20, 20}, body_binding_types);

@@ -165,7 +165,7 @@ static void drawing_in_each_rendering(void) {
 BODY(drawing_in_each_rendering)
 
 TEST_CHILD(draws_in_each_rendering) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_in_each_rendering);
@@ -211,7 +211,7 @@ static void drawing_small(void) {
 BODY(drawing_small)
 
 TEST_CHILD(draws_small) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_small);
@@ -303,7 +303,7 @@ static void drawing_a_run(void) {
 BODY(drawing_a_run)
 
 TEST_CHILD(draws_a_run) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     scene_inspect(true);
     platform_api->on_render(render_scene, nullptr);
@@ -317,7 +317,7 @@ TEST(a_text_with_a_run_in_another_font_and_an_icon_in_it_is_one_draw_from_its_fo
 }
 
 TEST_CHILD(draws_in_one) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     scene_inspect(true);
     platform_api->on_render(render_scene, nullptr);
@@ -365,7 +365,7 @@ static void gaining_icons(void) {
 BODY(gaining_icons)
 
 TEST_CHILD(gains_icons) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_gaining_icons);
@@ -446,7 +446,7 @@ static void drawing_custom_and_clipped(void) {
 BODY(drawing_custom_and_clipped)
 
 TEST_CHILD(draws_custom_and_clipped) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_custom_and_clipped);
