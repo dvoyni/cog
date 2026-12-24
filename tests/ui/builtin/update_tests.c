@@ -6,7 +6,8 @@
 // a sprite's size and ratio; a hidden element left out with all inside it; a still screen writing, stamping, uploading
 // and allocating nothing in ui on its later updates; an element removed keeping its transform and losing its box;
 // texts in the default font wrapped at their boxes' widths, to a ratio, and at two widths, logged; a row laid out again
-// around an icon whose shape arrives; and ui reaching platform, ecs and scene through the registry.
+// around an icon whose shape arrives, and around a prebaked atlas's sprites; and ui reaching platform, ecs and scene
+// through the registry.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -830,6 +831,46 @@ TEST_CHILD(ui_follows_an_icon) {
 TEST(ui_update_lays_a_row_out_again_around_an_icon_whose_shape_arrives) {
     struct test_child child;
     SPAWN(ui_follows_an_icon, &child);
+    check_child(&child);
+}
+
+// A region of a prebaked atlas is a text's icon, and another an element's sprite, before their image has decoded.
+static void following_regions(void) {
+    cog_entity camera = make_ui(0);
+    cog_entity root = element(camera, (cog_ui_element){.width = 400, .height = 100, .layout = COG_UI_HORIZONTAL});
+    __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
+    cog_gfx_atlas atlas = gfx_api->atlas_create_image(core_api->new_resource_id(), COG_BYTES(rgba_png), nullptr);
+    cog_gfx_sprite wide = gfx_api->atlas_add_region(core_api->new_resource_id(), atlas, (cog_rect){0, 1, 4, 2}, nullptr),
+                   tall = gfx_api->atlas_add_region(core_api->new_resource_id(), atlas, (cog_rect){1, 0, 1, 3}, nullptr);
+    gfx_api->icon_register("region", wide);
+    cog_gfx_font font = gfx_api->font_get("cog:fonts/default");
+    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), font, "\\i{region}",
+                                             &(cog_gfx_text_style){.size = 20, .markup = true});
+    cog_entity label = element(root, (cog_ui_element){.text = text, .flags = COG_UI_AUTO_SIZE});
+    cog_entity picture = element(root, (cog_ui_element){.sprite = tall, .flags = COG_UI_AUTO_SIZE});
+    step_until_measured(text);
+    const float high = gfx_api->font_get_metrics(font).line_height * 20;
+    CHECK_EQ_FLOAT(high, box_of(label).rect.w, 1);
+    CHECK_EQ_FLOAT(0, box_of(picture).rect.w, 0);
+    __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
+    while (gfx_api->sprite_get_state(wide) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
+    CHECK_EQ_FLOAT(2 * high, box_of(label).rect.w, 1);
+    CHECK_EQ_FLOAT(2 * high, box_of(picture).rect.x, 1);
+    CHECK_EQ_FLOAT(1, box_of(picture).rect.w, 0);
+    CHECK_EQ_FLOAT(3, box_of(picture).rect.h, 0);
+}
+
+BODY(following_regions)
+
+TEST_CHILD(ui_follows_regions) {
+    test_compose_headless();
+    run_offscreen(body_following_regions);
+}
+
+TEST(ui_update_lays_a_row_out_again_around_a_prebaked_atlass_icon_and_sprite_once_its_image_decodes) {
+    struct test_child child;
+    SPAWN(ui_follows_regions, &child);
     check_child(&child);
 }
 
