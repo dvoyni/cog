@@ -1,5 +1,4 @@
-// Wickwalk's sounds: its effects, synthesised in code as WAV files of 16-bit mono samples and decoded up front, and its
-// music, read from data.pack and streamed.
+// Wickwalk's effects, synthesised in code as WAV files of 16-bit mono samples and decoded up front.
 
 #include "game.h"
 
@@ -91,14 +90,4 @@ cog_sound sound_clear(void) {
 
 cog_sound sound_crackle(void) {
     return make_sound(CRACKLE_FRAMES, crackle_sample);
-}
-
-// The music's loader: streams its file, small as it is, which the built-in loader would decode up front.
-static void load_music(void *, cog_resource res, const char *, cog_bytes file, bool) {
-    audio_api->sound_create(res, file, true);
-}
-
-cog_sound music_get(void) {
-    cog_plugin_register_loader(MUSIC, true, load_music, nullptr);
-    return audio_api->sound_get(MUSIC);
 }

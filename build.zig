@@ -958,7 +958,7 @@ fn buildCarriedLibrary(b: *std.Build, o: Options, file: []const u8) std.Build.La
 fn webTestRun(b: *std.Build, exe: *std.Build.Step.Compile, p: Sources, packer: *std.Build.Step.Compile) *std.Build.Step.Run {
     const folder = b.addWriteFiles();
     addHarnessFiles(b, folder, "", exe, cogJs(b, "src"));
-    if (p.web_files) |files| addShipped(b, folder, b.fmt("tests/{s}", .{files}), "", packer);
+    if (p.web_files) |files| addShipped(b, folder, b.fmt("tests/{s}", .{files}), "", null, packer);
     const run = b.addSystemCommand(&.{"node"});
     if (p.server) |server| {
         run.addFileArg(b.path(b.fmt("tests/{s}", .{server})));
@@ -1534,6 +1534,9 @@ pub const GameOptions = struct {
     files: ?std.Build.LazyPath = null,
     /// A folder packed into `data.pack`, which ships beside the program.
     data: ?std.Build.LazyPath = null,
+    /// The resource set `data` is packed with, as "web": its version of a file, `song.@web.ogg`, in the original's place
+    /// (architecture.md, Pack files). Without one the originals are packed.
+    resource_set: ?[]const u8 = null,
     /// On the web, the game's own `index.html` in place of cog's, which runs `game.wasm` with `cog.js` beside it.
     page: ?std.Build.LazyPath = null,
 };
@@ -1569,7 +1572,7 @@ pub fn addGame(b: *std.Build, dependency: *std.Build.Dependency, options: GameOp
     if (o.apple_sdk) |sdk| for ([_]*std.Build.Step.Compile{ object, program }) |compile| sdk.useInCompile(cog, compile);
     const files = b.addWriteFiles();
     if (options.files) |folder| _ = files.addCopyDirectory(folder, "", .{});
-    if (options.data) |folder| _ = files.addCopyFile(packData(b, folder, cogtoolExe(cog, b.graph.host, .fast)), "data.pack");
+    if (options.data) |folder| _ = files.addCopyFile(packData(b, folder, options.resource_set, cogtoolExe(cog, b.graph.host, .fast)), "data.pack");
     const folder = b.addWriteFiles();
     _ = folder.addCopyDirectory(files.getDirectory(), "", .{});
     _ = folder.addCopyFile(program.getEmittedBin(), program.out_filename);
@@ -2710,7 +2713,7 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
         _ = folders.addCopyFile(compile.getEmittedBin(), b.fmt("{s}/game.wasm", .{game.name}));
         _ = folders.addCopyFile(cog_js, b.fmt("{s}/cog.js", .{game.name}));
         _ = folders.addCopyFile(b.path("tests/web/index.html"), b.fmt("{s}/index.html", .{game.name}));
-        if (game.example) addShipped(b, folders, game.root, game.name, cogtool);
+        if (game.example) addShipped(b, folders, game.root, game.name, web_resource_set, cogtool);
         // The minimal example and the game asking for a window, bundled
         // with cogtool's fixture folder as their files.
         if (std.mem.eql(u8, game.name, "minimal") or std.mem.eql(u8, game.name, "window")) {
@@ -3194,6 +3197,9 @@ fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
 /// The flag a game registers MCP under, its own (examples/wickwalk/main.c).
 const game_mcp = "GAME_MCP";
 
+/// The resource set the examples' data is packed with for the web (architecture.md, Pack files).
+const web_resource_set = "web";
+
 /// The flags an example compiles with: a game's, held to no warnings.
 const example_flags = [_][]const u8{ "-std=c23", "-Wall", "-Wextra", "-Werror" };
 
@@ -3546,7 +3552,7 @@ fn addApkTest(b: *std.Build, o: Options, libraries: []const *std.Build.Step.Comp
     for (libraries) |library| {
         const name = library.name;
         const files = b.addWriteFiles();
-        addShipped(b, files, b.fmt("examples/{s}", .{name}), "", cogtool);
+        addShipped(b, files, b.fmt("examples/{s}", .{name}), "", null, cogtool);
         const package = b.fmt("com.dvoyni.cog.test.{s}", .{name});
         const bundle = b.addRunArtifact(cogtool);
         bundle.setName(b.fmt("bundle {s}.apk", .{name}));
@@ -3631,14 +3637,14 @@ fn exampleFolder(b: *std.Build, path: []const u8, compile: *std.Build.Step.Compi
     const out = b.addWriteFiles();
     _ = out.addCopyFile(compile.getEmittedBin(), compile.out_filename);
     if (cog_js) |js| _ = out.addCopyFile(js, "cog.js");
-    addShipped(b, out, path, "", packer);
+    addShipped(b, out, path, "", if (cog_js != null) web_resource_set else null, packer);
     return out.getDirectory();
 }
 
 /// Adds to `out`, in its folder `subfolder`, the files shipped from the folder
 /// `path`: its `files/` as they are, and its `data/` packed into `data.pack`
-/// by `packer`, the host's cogtool.
-fn addShipped(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, subfolder: []const u8, packer: *std.Build.Step.Compile) void {
+/// by `packer`, the host's cogtool, with `resource_set`'s versions where given.
+fn addShipped(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, subfolder: []const u8, resource_set: ?[]const u8, packer: *std.Build.Step.Compile) void {
     const io = b.graph.io;
     const files = b.fmt("{s}/files", .{path});
     if (b.root.access(io, files, .{})) {
@@ -3646,14 +3652,16 @@ fn addShipped(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, s
     } else |_| {}
     const data = b.fmt("{s}/data", .{path});
     if (b.root.access(io, data, .{})) {
-        _ = out.addCopyFile(packData(b, b.path(data), packer), b.pathJoin(&.{ subfolder, "data.pack" }));
+        _ = out.addCopyFile(packData(b, b.path(data), resource_set, packer), b.pathJoin(&.{ subfolder, "data.pack" }));
     } else |_| {}
 }
 
-/// The folder `data` packed into a `data.pack` by `packer`, the host's cogtool.
-fn packData(b: *std.Build, data: std.Build.LazyPath, packer: *std.Build.Step.Compile) std.Build.LazyPath {
+/// The folder `data` packed into a `data.pack` by `packer`, the host's cogtool, with `resource_set`'s versions of its
+/// files where a set is given.
+fn packData(b: *std.Build, data: std.Build.LazyPath, resource_set: ?[]const u8, packer: *std.Build.Step.Compile) std.Build.LazyPath {
     const pack = b.addRunArtifact(packer);
     pack.addArg("pack");
+    if (resource_set) |set| pack.addArgs(&.{ "--resource-set", set });
     // A copy, whose path changes with what it holds: the folder's own, as
     // an argument, would leave the pack as it was when a file changes.
     pack.addDirectoryArg(b.addWriteFiles().addCopyDirectory(data, "", .{}));

@@ -178,6 +178,14 @@ const fs = cog.getApi("fs");
 fs.mount_read_only(fs.create_pack("data.pack"), "", 10);
 ```
 
+A build can ship files of its own under the same names, such as music in a smaller format on the web: put `song.@web.ogg` beside `song.ogg` in `data/`, and name the set where it is wanted.
+
+```zig
+.resource_set = if (target.result.os.tag == .wasi) "web" else null, // data.pack holds song.@web.ogg as song.ogg
+```
+
+The game reads `"song.ogg"` in every build, and cog tells the format by the bytes. The set is for `data` alone: for `files`, give `--resource-set` to `addBundle`, below. How versions are named is in [Pack files](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#files).
+
 On the web, `.page = b.path("index.html")` puts a page of your own in cog's place. It is for the folder you serve alone: a bundle's page is always cog's.
 
 ## An agent playing your game
