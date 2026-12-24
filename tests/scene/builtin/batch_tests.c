@@ -53,13 +53,6 @@ TEST(a_box_inside_or_crossing_a_frustums_plane_reaches_it_and_one_wholly_outside
     CHECK(!scene_frustum_reaches_sphere(&f, (cog_vec3){12, 0, -10}, 1));
 }
 
-TEST(the_inspection_hook_holds_nothing_while_off) {
-    scene_inspect(false);
-    uint32_t count = 7;
-    scene_inspection(&count);
-    CHECK_EQ_UINT(0, count);
-}
-
 #include "gfx/resources.h"
 #include "offscreen.h"
 

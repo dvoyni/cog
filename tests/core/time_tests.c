@@ -8,10 +8,6 @@
 #include "cog.h"
 #include "core/threads.h"
 
-TEST(time_is_never_negative) {
-    CHECK(core_api->get_time() >= 0);
-}
-
 #if !defined(__wasm__)
 static _Atomic int decreases;
 

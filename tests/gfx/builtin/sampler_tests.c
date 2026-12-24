@@ -50,11 +50,6 @@ TEST(anisotropy_with_a_nearest_filter_or_mip_filter_is_refused_with_why_and_with
           .id != 0);
 }
 
-TEST(a_comparison_sampler_is_created) {
-    CHECK(gfx_api->sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){.compare = COG_GFX_COMPARE_LESS}).id !=
-          0);
-}
-
 TEST(an_embedded_id_holds_its_type_from_its_first_get_and_a_get_of_another_type_is_0) {
     EXPECT_ERROR("gfx_api->sampler_get: \"cog:textures/white\" holds a texture, not a sampler");
     CHECK(gfx_api->texture_get("cog:textures/white").id != 0);

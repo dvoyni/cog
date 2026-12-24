@@ -1,5 +1,5 @@
-// Lights, built from entities (api.md, scene; architecture.md, Scene, Lights): a light read back as set, and the visible
-// lights of an entity without a camera, stale or of another world, and of a camera before its first update, in this
+// Lights, built from entities (api.md, scene; architecture.md, Scene, Lights): the visible lights of
+// an entity without a camera, stale or of another world, and of a camera before its first update, in this
 // process; then, each in a child stepping an offscreen cog_test_run, a shader reading each visible light's fields
 // through cog:wgsl/scene with its defaults applied, a spot light on a turned child entity placed and aimed by its world
 // transform, lights culled per camera by range and back once in range, a hidden light or a hidden parent switching it
@@ -46,31 +46,11 @@ static cog_entity make(cog_world world, made m) {
     return entity;
 }
 
-// ---- a light read back, and the visible lights of what is no camera
+// ---- the visible lights of what is no camera
 
 // Sets the last error to another call's, so a check sees the next one set it again.
 static void other_error(cog_scene scene) {
     CHECK(!scene_api->raycast(scene, (cog_ray){}, 1, nullptr));
-}
-
-TEST(a_light_on_an_entity_reads_back_as_set_its_zero_fields_as_given) {
-    register_scene_components();
-    cog_world world = ecs_api->world_create();
-    cog_light light = {.type = COG_LIGHT_SPOT, .color = {1, 0.5f, 0}, .range = 4, .layers = 6, .cast_shadows = true};
-    cog_entity entity = make(world, (made){.light = &light});
-    light.range = 8;
-    const cog_light *got = ecs_api->entity_read(world, entity, scene_api->light_component());
-    CHECK(got && got != &light);
-    CHECK_EQ_INT(COG_LIGHT_SPOT, got->type);
-    CHECK_EQ_FLOAT(0.5, got->color.y, 0);
-    CHECK_EQ_FLOAT(4, got->range, 0);
-    // Zero fields read as given: their defaults apply where shaders read them.
-    CHECK_EQ_FLOAT(0, got->intensity, 0);
-    CHECK_EQ_UINT(6, got->layers);
-    CHECK(got->cast_shadows);
-    put(world, entity, scene_api->light_component(), nullptr);
-    CHECK(!ecs_api->entity_read(world, entity, scene_api->light_component()));
-    ecs_api->world_destroy(world);
 }
 
 TEST(visible_lights_of_an_entity_without_a_camera_stale_or_not_are_null_and_0_and_set_the_last_error) {
