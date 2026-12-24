@@ -13,7 +13,8 @@
 // COG_SIMULATOR_APP is set, the program runs as an app instead: <cogtool>, the host's, bundles it for the Simulator
 // with the notices in the folder <cog>, then simctl installs it, launches it with the arguments and its console, which
 // carries its output, and uninstalls it. simctl gives no app's exit code, so the program's last line, the counts it
-// writes as it ends, tells its outcome: it passed where it counts no test failed.
+// writes as it ends, tells its outcome: it passed where it counts no test failed. Several runners run at once, and iOS
+// suspends an app another one covers, so apps take turns, by a lock on a file.
 
 #include <errno.h>
 #include <fcntl.h>
@@ -22,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -135,10 +137,20 @@ static bool launch(console *console, int argument_count, char **arguments) {
     return console->failed == 0;
 }
 
+// Waits until no other runner's app runs, and holds its place until the runner ends, which closes the file.
+static void take_app_turn() {
+    const char *temporary = getenv("TMPDIR");
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/cog-ios-test-runner.lock", temporary && *temporary ? temporary : "/tmp");
+    int file = open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    if (file < 0 || flock(file, LOCK_EX) != 0) fprintf(stderr, "%s: no lock: %s\n", path, strerror(errno));
+}
+
 // Runs the program as an app: bundled into a folder of its own, installed, launched with the arguments and uninstalled,
 // that folder deleted. Gives the runner's exit code.
 static int run_as_app(const char *cogtool, const char *cog, const char *program, int argument_count,
                       char **arguments) {
+    take_app_turn();
     const char *name = base_name(program);
     // An id's words take letters and digits alone.
     char id[PATH_MAX] = "com.dvoyni.cog.test.";

@@ -14,15 +14,15 @@
 # test's process and NVIDIA's holds every process on the machine behind one lock
 # in its kernel driver as each opens it. On macOS, with one screen, they run one
 # after another, so that no line's window covers another's. The rest run beside
-# them, POOL at a time, a quarter of the cores where it is unset. On macOS the
-# Simulator's tests and then Pop there run one after the other, beside them too,
-# and last cog.h compiles as C++.
+# them, POOL at a time, a quarter of the cores where it is unset. On macOS
+# cog.h compiles as C++ last.
 #
 #   tests/suite.sh [host|release]
 #
 # host runs the host's own line alone. release runs what the suite leaves out, by
 # hand before a release alone: the tests in Debug, single-thread and natively in
-# ReleaseSmall, on macOS in the Simulator too, and the builds for other targets:
+# ReleaseSmall, on macOS those in the Simulator, one line after another beside
+# the rest, and Pop there, and the builds for other targets:
 # on Linux the tools zips, the zips of every target but Apple's, and Windows'
 # test programs; on macOS the Apple targets' zips, the Simulator app and the
 # zips' links with Apple clang. Prints each line's outcome and time and the end
@@ -167,12 +167,11 @@ else
     run_line "$name" $arguments </dev/null
   done <"$out/windowed") &
 fi
-if $full_mac; then
-  (run_line simulator test -Dtarget=aarch64-ios-simulator -Doptimize=ReleaseFast
+if [ "$part" = release ] && [ "$os" = Darwin ]; then
+  (run_line simulator-release test -Dtarget=aarch64-ios-simulator -Doptimize=ReleaseFast
+    run_line simulator-debug test -Dtarget=aarch64-ios-simulator
+    run_line simulator-single-thread test -Dtarget=aarch64-ios-simulator -Dsingle-thread
     run_line simulator-pop run-pop -Dtarget=aarch64-ios-simulator -Doptimize=ReleaseFast) &
-elif [ "$part" = release ] && [ "$os" = Darwin ]; then
-  (run_line simulator-debug test -Dtarget=aarch64-ios-simulator
-    run_line simulator-single-thread test -Dtarget=aarch64-ios-simulator -Dsingle-thread) &
 fi
 if [ -s "$out/headless" ]; then xargs -P "$pool" -L 1 bash -c 'run_line "$@"' _ <"$out/headless"; fi
 wait

@@ -780,13 +780,13 @@ fn bundledGame(b: *std.Build, o: Options, name: []const u8, link: GameLink, reso
 /// each under kcov when `merge` is given; on the web, by `tests/web/runner.js`
 /// in Playwright's Chromium, beside its `web_files`, whose data `packer`, the
 /// host's cogtool, packs. Where the host cannot run it, `runner` does on its
-/// device, whole.
+/// device, whole on Android's, in shards in the Simulator.
 fn testRuns(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources, with_cogtool: bool, merge: ?*std.Build.Step.Run, packer: ?*std.Build.Step.Compile, runner: ?DeviceRunner) []const *std.Build.Step.Run {
     const exe = testExe(b, o, libraries, b.fmt("test-{s}", .{p.dir}), p, with_cogtool);
     const web = OsDir.web.builds(o.target.result);
     // Built for a target the host cannot run, such as Windows on Linux, a program is built alone, its run skipped.
     const runs_here = web or runsNatively(b, o.target.result);
-    const runs = b.allocator.alloc(*std.Build.Step.Run, if (runner == null) p.shards else 1) catch @panic("OOM");
+    const runs = b.allocator.alloc(*std.Build.Step.Run, if (runner) |r| (if (r.cogtool != null) p.shards else 1) else p.shards) catch @panic("OOM");
     for (runs, 0..) |*run, i| {
         run.* = if (runner) |r| deviceTestRun(b, exe, p, r) else if (web) webTestRun(b, exe, p, packer.?) else hostTestRun(b, exe, p, libraries.wgpu, merge);
         // An argument, not an environment variable, which would keep the
@@ -796,7 +796,9 @@ fn testRuns(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources, wit
             run.*.addArgs(&.{ "--shard", b.fmt("{d}/{d}", .{ i, runs.len }) });
         }
         // A web program's windows are pages, each in a browser of its own.
-        if (runner == null and (web or !p.windowed or !runs_here)) runAlongside(run.*);
+        // Simulator programs open none, and the runner lets apps there run one at a time.
+        const alongside = if (runner) |r| r.cogtool != null else web or !p.windowed or !runs_here;
+        if (alongside) runAlongside(run.*);
         run.*.skip_foreign_checks = true;
     }
     return runs;
