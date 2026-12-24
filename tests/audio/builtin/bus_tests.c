@@ -122,7 +122,7 @@ static void check_levels(void) {
 }
 
 TEST_CHILD(levels) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_levels);
 }
@@ -151,7 +151,7 @@ static void check_fading_a_bus(void) {
 }
 
 TEST_CHILD(fades_a_bus) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_fading_a_bus);
 }
@@ -192,7 +192,7 @@ static void check_pausing_a_bus(void) {
 }
 
 TEST_CHILD(pauses_a_bus) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_pausing_a_bus);
 }
@@ -235,7 +235,7 @@ static void check_destroying_a_bus(void) {
 }
 
 TEST_CHILD(destroys_a_bus) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_destroying_a_bus);
 }

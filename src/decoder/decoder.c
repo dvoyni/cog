@@ -143,6 +143,12 @@ void cog_decoder_register_builtin_sound(cog_registered_sound_decoder *decoder) {
     *end = decoder;
 }
 
+bool cog_decoder_is_builtin_sound(const cog_sound_stream *stream) {
+    for (const cog_registered_sound_decoder *builtin = *first_builtin_sound; builtin; builtin = builtin->next)
+        if (builtin == stream->decoder) return true;
+    return false;
+}
+
 // ---- What a read that fails says
 
 static cog_decoder_answer refuse_empty(char why[COG_DECODER_WHY_SIZE]) {
@@ -248,6 +254,10 @@ cog_decoder_answer cog_decoder_open_sound(cog_bytes file, cog_sound_stream *stre
         if (answer == COG_DECODER_NOT_MINE) continue;
         if (answer == COG_DECODER_DONE && (stream->channels < 1 || stream->channels > 2)) {
             snprintf(stream->why, sizeof stream->why, "it has %" PRIu32 " channels: a sound has 1 or 2", stream->channels);
+            return close_broken(registered, stream);
+        }
+        if (answer == COG_DECODER_DONE && !stream->sample_rate) {
+            snprintf(stream->why, sizeof stream->why, "it has a sample rate of 0");
             return close_broken(registered, stream);
         }
         return answer;

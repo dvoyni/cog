@@ -456,8 +456,8 @@ cogImports.audio_node_unmake = (number) => {
 };
 
 // ---- Streamed voices: a streamed sound's voice is an AudioWorkletNode into its gain node, whose processor plays the
-// frames mix.c feeds it, decoded by cog's own decoders in game.wasm and resampled to the context's rate, so formats and
-// gapless loops match native (architecture.md, Audio). The single-thread build has no shared memory, so the frames
+// frames mix.c feeds it, decoded by the registered decoders in game.wasm and resampled to the context's rate, so formats
+// and gapless loops match native (architecture.md, Audio). The single-thread build has no shared memory, so the frames
 // reach the processor as messages through the node's port, as chunks, each tagged with the pitch it was resampled at:
 // the processor plays them at the voice's pitch over that one, a step of exactly one frame unless it changed since,
 // so the frames come out as fed. Live, it reports the frames it has played, every 4096 or so, by which mix.c keeps
@@ -660,9 +660,8 @@ cogImports.audio_stream_queued = (number) => {
 
 // ---- Decoded sounds: each one's frames as an AudioBuffer, by the number audio_decode or audio_buffer_make gives, from
 // 1, which outlives the mix's contexts. The browser's decodeAudioData decodes a sound's file off the main thread, at
-// the mix's rate, from a copy, since it cannot decode a view of the game's memory. It leaves to cog's decoders a file
-// it refuses, and one of more than 2 channels, which they mix down to 2 as natively; audio_buffer_make takes the frames
-// they give.
+// the mix's rate, from a copy, since it cannot decode a view of the game's memory. It leaves a file it refuses to the
+// registered decoders; audio_buffer_make takes the frames they give.
 
 const sounds = {
   decoder: null, // the OfflineAudioContext that decodes files, made at the first
@@ -676,8 +675,7 @@ cogImports.audio_decode = (file, size, sampleRate) => {
   const entry = { buffer: null, refused: false };
   sounds.decoder.decodeAudioData(game.exports.memory.buffer.slice(file, file + size)).then(
     (buffer) => {
-      if (buffer.numberOfChannels > 2) entry.refused = true;
-      else entry.buffer = buffer;
+      entry.buffer = buffer;
     },
     () => {
       entry.refused = true;

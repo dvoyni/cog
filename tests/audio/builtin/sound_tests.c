@@ -1,14 +1,12 @@
 // Sounds and voices checked in the rendered mix: a WAV decoded and played sample for sample from the step after its
 // play, then silence; voices ending, their handles reading false; sounds decoded from a job, failing to, destroyed
-// while they play, played while pending, created by a loader, and played once their id failed; the calls refused; and
-// the decoders allocating through a core wrapped first (api.md, audio and Tests; architecture.md, Audio, Resources,
-// Errors and Testing). Every engine test runs without an audio device, in a child each, since cog_test_run runs once
-// per process, and on a fake surface, making no GPU device.
+// while they play, played while pending, created by a loader, and played once their id failed; and the calls refused
+// (api.md, audio and Tests; architecture.md, Audio, Resources, Errors and Testing). Every engine test runs without an
+// audio device, in a child each, since cog_test_run runs once per process, and on a fake surface, making no GPU device.
 
 #include "audio/builtin/audio.h"
 #include "platform/builtin/platform.h"
 #include "cog.h"
-#include "allocations.h"
 #include "mix.h"
 #include "run.h"
 #include "test.h"
@@ -109,7 +107,7 @@ static void check_playing_to_the_end(void) {
 }
 
 TEST_CHILD(plays_to_the_end) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(update_playing, check_playing_to_the_end);
 }
@@ -131,7 +129,7 @@ static void check_playing_twice(void) {
 }
 
 TEST_CHILD(plays_twice) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_playing_twice);
 }
@@ -180,7 +178,7 @@ static void check_creating_from_a_job(void) {
 }
 
 TEST_CHILD(creates_from_a_job) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     hear_errors();
     run_without_device(nullptr, check_creating_from_a_job);
@@ -195,8 +193,9 @@ TEST(a_sound_created_from_a_job_reads_pending_then_ready_and_bytes_of_no_format_
     const char *line = strstr(child.output, "failed: 0x");
     CHECK(line && sscanf(line, "failed: 0x%" SCNx64, &handle) == 1);
     char expected[160];
-    snprintf(expected, sizeof expected, "ERROR: sound 0x%016" PRIx64 ": not Ogg Vorbis, MP3 or WAV\nfailed: 0x%016" PRIx64 "\n",
-             handle, handle);
+    snprintf(expected, sizeof expected,
+             "ERROR: sound 0x%016" PRIx64 ": no registered decoder takes the file\nfailed: 0x%016" PRIx64 "\n", handle,
+             handle);
     CHECK_EQ_STR(expected, after_version(&child));
 }
 
@@ -219,7 +218,7 @@ static void check_playing_a_failed_sound(void) {
 }
 
 TEST_CHILD(plays_a_failed_sound) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     hear_errors();
     run_without_device(nullptr, check_playing_a_failed_sound);
@@ -234,8 +233,8 @@ TEST(a_failed_sound_is_logged_once_with_its_id_and_playing_it_returns_0_and_sets
     CHECK(sscanf(output, "ERROR: sound 0x%" SCNx64, &handle) == 1);
     char expected[200];
     snprintf(expected, sizeof expected,
-             "ERROR: sound 0x%016" PRIx64 ": not Ogg Vorbis, MP3 or WAV\nERROR: audio_api->sound_play: sound "
-             "0x%016" PRIx64 " failed\n",
+             "ERROR: sound 0x%016" PRIx64 ": no registered decoder takes the file\n"
+             "ERROR: audio_api->sound_play: sound 0x%016" PRIx64 " failed\n",
              handle, handle);
     CHECK_EQ_STR(expected, output);
 }
@@ -255,7 +254,7 @@ static void check_playing_a_failed_id(void) {
 }
 
 TEST_CHILD(plays_a_failed_id) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     hear_errors();
     cog_plugin_register_loader("audio/*.wav", false, load_no_wav, nullptr);
@@ -266,7 +265,7 @@ TEST(playing_a_sound_whose_id_failed_returns_0_and_sets_the_last_error) {
     struct test_child child;
     SPAWN(plays_a_failed_id, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: \"audio/no wav.wav\": sound: not Ogg Vorbis, MP3 or WAV\n"
+    CHECK_EQ_STR("ERROR: \"audio/no wav.wav\": sound: no registered decoder takes the file\n"
                  "ERROR: audio_api->sound_play: \"audio/no wav.wav\" failed\n",
                  after_version(&child));
 }
@@ -294,7 +293,7 @@ static void check_destroying_while_playing(void) {
 }
 
 TEST_CHILD(destroys_while_playing) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(update_destroying, check_destroying_while_playing);
 }
@@ -333,7 +332,7 @@ static void check_playing_while_pending(void) {
 }
 
 TEST_CHILD(plays_while_pending) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader("audio/*.wav", false, load_when_let, nullptr);
     run_without_device(nullptr, check_playing_while_pending);
@@ -373,13 +372,13 @@ static void play_on_the_device(bool stream) {
 }
 
 TEST_CHILD(plays_on_the_device) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     play_on_the_device(false);
 }
 
 TEST_CHILD(streams_on_the_device) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     play_on_the_device(true);
 }
@@ -409,7 +408,7 @@ static void check_rendering_with_a_device(void) {
 }
 
 TEST_CHILD(renders_with_a_device) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     checks = check_rendering_with_a_device;
     cog_hooks.acquire = acquire_none;
@@ -421,45 +420,4 @@ TEST(rendering_the_mix_without_no_audio_fails) {
     SPAWN(renders_with_a_device, &child);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK_EQ_STR("ERROR: audio_api->test_render: valid only with cog_test_desc's no_audio\n", after_version(&child));
-}
-
-// ---- the decoders allocating through core
-
-static const unsigned char sine_ogg[] = {
-#embed "fixtures/sine.ogg"
-};
-
-static const unsigned char sine_mp3[] = {
-#embed "fixtures/sine.mp3"
-};
-
-// Opens a reader of file, reads its first frames and closes it, checking that the decoder allocated through the
-// counting core and freed all it allocated.
-static void read_through_the_counting_core(cog_bytes file) {
-    int64_t before = test_allocations.allocs;
-    char why[cog_audio_why_size];
-    cog_audio_format format;
-    cog_audio_reader *reader = cog_audio_reader_open(file.ptr, file.size, &format, why);
-    CHECK(reader);
-    float frames[2 * 256];
-    uint64_t read = 0;
-    CHECK(cog_audio_reader_read(reader, frames, 256, &read, why));
-    CHECK(read > 0);
-    cog_audio_reader_close(reader);
-    CHECK(test_allocations.allocs > before);
-    CHECK_EQ_INT(0, test_allocations_count_live());
-}
-
-TEST_CHILD(decodes_through_a_counting_core) {
-    test_compose_counting_core();
-    read_through_the_counting_core((cog_bytes){sine_ogg, sizeof sine_ogg}); // stb_vorbis
-    read_through_the_counting_core((cog_bytes){sine_mp3, sizeof sine_mp3}); // miniaudio's MP3 decoder
-    read_through_the_counting_core(make_wav());                             // miniaudio's WAV decoder
-}
-
-TEST(a_core_wrapped_first_sees_stb_vorbis_and_miniaudios_decoders_allocate_and_free_through_it) {
-    struct test_child child;
-    SPAWN(decodes_through_a_counting_core, &child);
-    CHECK_EQ_STR("", child.output);
-    CHECK_EQ_INT(0, child.exit_code);
 }

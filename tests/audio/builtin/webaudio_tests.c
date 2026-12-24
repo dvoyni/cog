@@ -1,13 +1,14 @@
 // The web's voices and buses on WebAudio, as the AudioContext plays them in its own time: a voice ending by itself, a
 // loop stopped, a voice paused, a bus paused and destroyed, a sound destroyed, a failed sound played, and streamed
-// voices, through their worklets, ending by themselves, stopped, paused and pitched; and the context held while the loop
-// is paused, with no click in what it plays (api.md, audio; architecture.md, Audio). Each engine test runs in a child,
-// a page of its own, offscreen; the levels and fades are checked in the mix rendered offline, by the tests shared with
-// native. The context's time runs on whatever the test's steps do, so each check waits for it with no time limit, and
-// a voice's end is checked against the least time it can take, one render quantum early at most, since that is how far
-// the context's time moves at once.
+// voices, through their worklets, ending by themselves, stopped, paused, pitched and waiting for their decoder; and the
+// context held while the loop is paused, with no click in what it plays (api.md, audio; architecture.md, Audio). Each
+// engine test runs in a child, a page of its own, offscreen; the levels and fades are checked in the mix rendered
+// offline, by the tests shared with native. The context's time runs on whatever the test's steps do, so each check
+// waits for it with no time limit, and a voice's end is checked against the least time it can take, one render quantum
+// early at most, since that is how far the context's time moves at once.
 
 #include "audio/builtin/audio.h"
+#include "../gated.h"
 #include "cog.h"
 #include "mix.h"
 #include "run.h"
@@ -73,7 +74,7 @@ static void check_playing_to_the_end(void) {
 }
 
 TEST_CHILD(webaudio_plays_to_the_end) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_checking(check_playing_to_the_end);
 }
@@ -100,7 +101,7 @@ static void check_looping_until_stopped(void) {
 }
 
 TEST_CHILD(webaudio_loops_until_stopped) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_checking(check_looping_until_stopped);
 }
@@ -130,7 +131,7 @@ static void check_pausing(void) {
 }
 
 TEST_CHILD(webaudio_pauses) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_checking(check_pausing);
 }
@@ -160,7 +161,7 @@ static void check_pausing_a_bus(void) {
 }
 
 TEST_CHILD(webaudio_pauses_a_bus) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_checking(check_pausing_a_bus);
 }
@@ -196,7 +197,7 @@ static void check_destroying(void) {
 }
 
 TEST_CHILD(webaudio_destroys) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_checking(check_destroying);
 }
@@ -224,7 +225,7 @@ static void check_playing_a_failed_sound(void) {
 }
 
 TEST_CHILD(webaudio_plays_a_failed_sound) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_checking(check_playing_a_failed_sound);
 }
@@ -233,7 +234,7 @@ TEST(playing_a_failed_sound_on_the_web_returns_0_and_sets_the_last_error) {
     struct test_child child;
     SPAWN(webaudio_plays_a_failed_sound, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(after_version(&child), ": not Ogg Vorbis, MP3 or WAV\nERROR: audio_api->sound_play: sound 0x"));
+    CHECK(strstr(after_version(&child), ": no registered decoder takes the file\nERROR: audio_api->sound_play: sound 0x"));
 }
 
 // ---- Streamed voices, each an AudioWorkletNode fed half a second ahead: the same checks, its queue refilled as the
@@ -245,7 +246,7 @@ static void run_streaming(void (*check)(void)) {
 }
 
 TEST_CHILD(webaudio_streams_to_the_end) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_streaming(check_playing_to_the_end);
 }
@@ -257,7 +258,7 @@ TEST(a_one_second_streamed_voice_plays_for_a_second_then_ends_its_handle_going_s
 }
 
 TEST_CHILD(webaudio_streams_a_loop_until_stopped) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_streaming(check_looping_until_stopped);
 }
@@ -269,7 +270,7 @@ TEST(a_looping_streamed_voice_plays_until_stopped_and_ends_once_the_stops_fade_h
 }
 
 TEST_CHILD(webaudio_pauses_a_stream) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_streaming(check_pausing);
 }
@@ -277,6 +278,42 @@ TEST_CHILD(webaudio_pauses_a_stream) {
 TEST(a_streamed_voice_paused_for_half_a_second_ends_half_a_second_later) {
     struct test_child child;
     SPAWN(webaudio_pauses_a_stream, &child);
+    check_child(&child);
+}
+
+// A streamed voice whose decoder is still working stands at its start while the context's time goes on, and plays its
+// sound once its frames come, holding its place again where they stop, a tenth of a second each time.
+
+static void check_waiting_for_frames(void) {
+    let_gated_read(0);
+    cog_sound sound = create_gated(true);
+    settle(sound);
+    cog_voice voice = audio_api->sound_play(sound, nullptr);
+    platform_api->test_step();
+    step_until(cog_audio_web_time() + 0.2);
+    CHECK_EQ_FLOAT(0, get_place(voice), 0);
+    let_gated_read(rate / 10);
+    double before = cog_audio_web_time();
+    step_until(before + 0.5);
+    CHECK(audio_api->voice_is_playing(voice));
+    CHECK(get_place(voice) <= 0.1f);
+    let_gated_read(UINT64_MAX);
+    before = cog_audio_web_time();
+    step_until_ended(voice);
+    CHECK(cog_audio_web_time() - before >= 0.1 - render_quantum);
+    wait_for_gated_closed();
+}
+
+TEST_CHILD(webaudio_waits_for_a_decoder) {
+    register_gated(rate / 5);
+    test_register_builtins();
+    test_get_apis();
+    run_checking(check_waiting_for_frames);
+}
+
+TEST(a_streamed_voice_whose_decoder_is_working_stands_where_it_is_and_plays_on_as_its_frames_come) {
+    struct test_child child;
+    SPAWN(webaudio_waits_for_a_decoder, &child);
     check_child(&child);
 }
 
@@ -295,7 +332,7 @@ static void check_pitching_a_stream(void) {
 }
 
 TEST_CHILD(webaudio_pitches_a_stream) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_streaming(check_pitching_a_stream);
 }
@@ -308,12 +345,6 @@ TEST(a_streamed_voice_set_to_pitch_2_plays_the_rest_of_its_sound_in_half_the_tim
 
 // Where a voice is follows the context's time, live, from its start round its loop, and stands while it is paused. A
 // streamed one's is told by its worklet, behind it.
-
-static float get_place(cog_voice voice) {
-    cog_voice_info info = {.place = -1}; // no voice's
-    audio_api->voice_get_info(voice, &info);
-    return info.place;
-}
 
 static void check_place(void) {
     CHECK(audio_api->has_output());
@@ -339,13 +370,13 @@ static void check_place(void) {
 }
 
 TEST_CHILD(webaudio_tells_a_place) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_checking(check_place);
 }
 
 TEST_CHILD(webaudio_tells_a_streams_place) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_streaming(check_place);
 }
@@ -434,13 +465,13 @@ static void check_holding_the_loop(void) {
 }
 
 TEST_CHILD(webaudio_holds_with_the_loop) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_checking(check_holding_the_loop);
 }
 
 TEST_CHILD(webaudio_holds_a_stream_with_the_loop) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_streaming(check_holding_the_loop);
 }

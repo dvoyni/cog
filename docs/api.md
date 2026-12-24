@@ -2212,7 +2212,7 @@ typedef struct cog_sound { uint64_t id; } cog_sound;   // a resource: audio data
 typedef struct cog_voice { uint64_t id; } cog_voice;   // one instance of a sound, playing or kept to play
 typedef struct cog_bus   { uint64_t id; } cog_bus;     // a mixing group; 0 = master
 
-#define COG_SOUND_STREAM_SIZE (1024 * 1024)   // audio's sound loaders: files larger than this are streamed
+#define COG_SOUND_STREAM_SECONDS 10.0f   // audio's sound loaders: sounds longer than this are streamed
 
 // Voices. A played voice ends by itself unless looping, and its handle is then stale; a created one is the game's own,
 // played whenever it likes, until it destroys it. A voice plays one sound at a time: overlapping sounds are several voices.
@@ -2247,7 +2247,8 @@ typedef struct cog_voice_info {
 } cog_voice_info;
 
 typedef struct cog_audio_api {
-    // Sounds. data: an encoded file (Ogg Vorbis, MP3 or WAV), copied.
+    // Sounds. data: an encoded file, copied, read by the registered decoders; one none takes, or of more than
+    // 2 channels, fails.
     // stream: keep it compressed and decode while playing (music); otherwise decode once up front (effects).
     COG_THREADSAFE cog_sound (*sound_create)(cog_resource res, cog_bytes data, bool stream);
     COG_THREADSAFE float (*sound_get_duration)(cog_sound sound);   // seconds; 0 until it reads READY
@@ -2316,7 +2317,7 @@ The voices there are and what each plays, for a game's own list of them or an ag
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after network's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers audio's loaders, by Resources' rules: `"*.ogg"`, `"*.mp3"` and `"*.wav"` as sounds, streamed when the file is larger than `COG_SOUND_STREAM_SIZE`. Each loader gets audio from the registry, so an audio composed in cog's place is the one whose creates it calls; a composition without audio registers none of them, and its sound files load as core's `"*"` loads any file. `cog_audio_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after network's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers audio's loaders, by Resources' rules: `"*.ogg"`, `"*.mp3"` and `"*.wav"` as sounds, streamed when the sound is longer than `COG_SOUND_STREAM_SECONDS`, whatever its format. Each loader gets audio from the registry, so an audio composed in cog's place is the one whose creates it calls; a composition without audio registers none of them, and its sound files load as core's `"*"` loads any file. `cog_audio_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_AUDIO_API         "cog.audio"
@@ -2469,7 +2470,8 @@ COG_THREADSAFE void cog_decoder_release_image(cog_decoded_image *image);
 
 // Reads a whole sound through the first decoder that takes it, as cog_decoder_read_image reads an image: the same
 // answers, and what the caller releases after each. A file that ends short of the length it told has the frame_count
-// that came. BROKEN too: a sound of more than 2 channels, whichever decoder read it, since cog mixes none down.
+// that came. BROKEN too: a sound of more than 2 channels, whichever decoder read it, since cog mixes none down, or of
+// a sample rate of 0.
 COG_THREADSAFE cog_decoder_answer cog_decoder_read_sound(cog_bytes file, cog_decoded_sound *sound);
 
 // Has a DONE sound's samples in the game's memory: at once true where they are there, as they are from the read on.
@@ -2482,7 +2484,7 @@ COG_THREADSAFE void cog_decoder_release_sound(cog_decoded_sound *sound);
 
 // Opens a sound to be read on in pieces, through the first decoder that takes it. The answers are a read's, but file
 // stays valid until the stream is closed. After WORKING and DONE the caller closes stream; after NOT_MINE and BROKEN,
-// which a sound of more than 2 channels is, there is nothing to close.
+// which a sound of more than 2 channels or of a sample rate of 0 is, there is nothing to close.
 COG_THREADSAFE cog_decoder_answer cog_decoder_open_sound(cog_bytes file, cog_sound_stream *stream);
 
 // Reads the next frames of an open stream into out, which holds frames of them, at least 1, times its channels: how many

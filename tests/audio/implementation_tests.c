@@ -373,7 +373,7 @@ TEST(sounds_give_the_same_durations_states_and_errors_on_builtin_and_on_headless
     struct test_child builtin, headless;
     SPAWN(sounds_on_builtin, &builtin);
     CHECK_EQ_INT(0, builtin.exit_code);
-    CHECK(strstr(after_version(&builtin), "not Ogg Vorbis, MP3 or WAV\n"));
+    CHECK(strstr(after_version(&builtin), ": no registered decoder takes the file\n"));
     CHECK(strstr(after_version(&builtin), errors));
     SPAWN(sounds_on_headless, &headless);
     CHECK_EQ_INT(0, headless.exit_code);
