@@ -401,6 +401,23 @@ SCRATCH_TEST(plugin_files_ship_what_all_the_system_and_its_cpu_hold_beside_the_e
     }
 }
 
+SCRATCH_TEST(a_resource_set_reaches_the_plugin_files_libraries_and_prints_its_count_with_no_files_replaced_too) {
+    inputs in = make_inputs("bundle", nullptr, nullptr);
+    const char *game = fake_elf("game", nullptr, nullptr);
+    CHECK(write_scratch("plugin/linux/lib/libstore.so", "the original"));
+    CHECK(write_scratch("plugin/linux/lib/libstore.@beta.so", "the beta's"));
+    struct test_child child;
+    BUNDLE(&child, "linux", in, "--plugin-files", in_scratch("plugin"), "--resource-set", "beta", game);
+    CHECK_EQ_STR("resource set beta: 1 file replaced\n", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK(has_text(in_folder(in.out, "libstore.so"), "the beta's"));
+    CHECK(!exists(in_folder(in.out, "libstore.@beta.so")));
+    BUNDLE(&child, "linux", in, "--plugin-files", in_scratch("plugin"), "--resource-set", "web", game);
+    CHECK_EQ_STR("resource set web: 0 files replaced\n", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK(has_text(in_folder(in.out, "libstore.so"), "the original"));
+}
+
 SCRATCH_TEST(plugin_files_refuses_a_folder_not_there_with_its_full_path_a_file_and_a_bin_in_what_the_target_takes) {
     inputs in = make_inputs("out", nullptr, nullptr);
     const char *game = fake_elf("game", nullptr, nullptr);
@@ -484,6 +501,8 @@ SCRATCH_TEST(plugin_files_beside_resources_alone_are_checked_in_all_and_windows)
     const char *one = write_scratch("plugin/all/res/font.txt", "one");
     CHECK(write_scratch("plugin/windows-x86_64/lib/steam_api64.dll", "a stand-in"));
     BUNDLE_OK("windows", in, "--resources", resources, "--plugin-files", in_scratch("plugin"));
+    // No file ships, so no count of those a set replaces is printed.
+    BUNDLE_OK("windows", in, "--resources", resources, "--resource-set", "web");
     CHECK(!exists(in.out));
     CHECK(system_remove_tree(resources));
     const char *two = write_scratch("plugin/windows/res/font.txt", "two");

@@ -2,10 +2,10 @@
 // either way, sines in WAV, Ogg Vorbis and MP3 at their frequency, durations, a streamed loop's seam, streamed voices
 // apart, 300 ms rendered between two steps, a streamed voice's stop with a fade, streamed voices panned and spatial,
 // bytes of no format, a streamed sound destroyed while it plays, and audio's loaders choosing to stream by size,
-// failing a large file that does not decode, registered by audio's plugin alone and reaching audio through
-// the registry (api.md, audio and Resources; architecture.md, Audio, Resources, Plugins and Testing). Every engine test
-// runs without an audio device, in a child each, since cog_test_run runs once per process, and on a fake surface,
-// making no GPU device.
+// telling a file's format by its bytes whatever its id's extension, failing a large file that does not decode,
+// registered by audio's plugin alone and reaching audio through the registry (api.md, audio and Resources;
+// architecture.md, Audio, Resources, Plugins and Testing). Every engine test runs without an audio device, in a child
+// each, since cog_test_run runs once per process, and on a fake surface, making no GPU device.
 //
 // The fixtures are a second of a 440 Hz sine at 44.1 kHz, made by FFmpeg's sine source: fixtures/sine.ogg in stereo
 // with its own Vorbis encoder, fixtures/sine.mp3 in mono with LAME at 64 kb/s, which pads it to 46080 frames.
@@ -453,6 +453,46 @@ TEST(audios_loaders_decode_a_100_kb_wav_stream_an_ogg_over_1_mb_and_fail_an_id_w
     SPAWN(loads_sounds, &child);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK_EQ_STR("ERROR: \"effects/broken.mp3\": sound: not Ogg Vorbis, MP3 or WAV\n", after_version(&child));
+}
+
+// ---- An id whose file is of another format than its extension's, as a resource set's version may be: an MP3 through
+// .wav, an Ogg Vorbis through .mp3 and a WAV through .ogg, each its own file's sine.
+
+static void check_loading_renamed_sounds(void) {
+    static const struct {
+        const char *id;
+        double duration; // its file's own, the MP3's with LAME's padding
+    } sounds[] = {{"an_mp3.wav", 46080.0 / mono_wav_rate}, {"an_ogg.mp3", 1}, {"a_wav.ogg", 1}};
+    for (size_t i = 0; i < sizeof sounds / sizeof *sounds; i++) {
+        cog_sound sound = audio_api->sound_get(sounds[i].id);
+        CHECK_EQ_INT(COG_RESOURCE_READY, settle_id(sounds[i].id));
+        CHECK_EQ_FLOAT(sounds[i].duration, audio_api->sound_get_duration(sound), 1e-6);
+        cog_voice voice = audio_api->sound_play(sound, nullptr);
+        CHECK(voice.id);
+        render(rate);
+        CHECK_EQ_FLOAT(sine_hz, frequency_of(0, rate / 10, rate * 9 / 10), 0.01);
+        audio_api->voice_stop(voice, 0);
+    }
+    CHECK_EQ_STR("", core_api->get_last_error());
+}
+
+TEST_CHILD(loads_renamed_sounds) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    serve();
+    served[0].path = "an_mp3.wav";
+    served[0].bytes = (cog_bytes){sine_mp3, sizeof sine_mp3};
+    served[1].path = "an_ogg.mp3";
+    served[1].bytes = (cog_bytes){sine_ogg, sizeof sine_ogg};
+    served[2].path = "a_wav.ogg";
+    served[2].bytes = mono_sine_wav();
+    run_without_device(nullptr, check_loading_renamed_sounds);
+}
+
+TEST(a_sound_loads_through_its_id_whatever_format_the_ids_extension_names) {
+    struct test_child child;
+    SPAWN(loads_renamed_sounds, &child);
+    check_child(&child);
 }
 
 // ---- An Ogg file over COG_SOUND_STREAM_SIZE that does not decode: the loaders stream it, and its id fails, logged

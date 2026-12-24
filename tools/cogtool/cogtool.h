@@ -27,8 +27,9 @@ char *join(const char *base, const char *name);
 
 // ---- the commands, in cogtool.c and bundle.c
 
-// cogtool pack <folder> <out.pack>, cogtool list <pack>, and cogtool bundle with the arguments after "bundle".
-int pack_command(const char *folder, const char *out_path);
+// cogtool pack <folder> <out.pack>, with --resource-set's set or NULL, cogtool list <pack>, and cogtool bundle with the
+// arguments after "bundle".
+int pack_command(const char *folder, const char *out_path, const char *set);
 int list_command(const char *path);
 int bundle_command(int argc, char **args);
 
@@ -45,6 +46,19 @@ typedef struct found_file {
 // every name that starts with a dot, folders' too, as a pack does. Fails naming a path cog's reader refuses, or an
 // entry that is neither a file nor a folder.
 found_file *find_files(const char *folder, size_t *count);
+
+// Fails naming --resource-set where set, its value, is empty or holds a dot, a slash or an @; NULL, for none given,
+// passes.
+void check_resource_set(const char *set);
+
+// The files under folder a pack or a bundle ships, as find_files gives them: those named <name>.@<set>.<extension>, a
+// resource set's versions of the <name>.<extension> beside them, are left out, but for those of set, where not NULL,
+// each of which is read in its original's place, under the original's path, and counted in *replaced_count, added to.
+// Fails naming a version, of any set, with no original beside it, or a name holding ".@" that is not a version's.
+found_file *find_files_to_ship(const char *folder, const char *set, size_t *count, size_t *replaced_count);
+
+// Prints how many files set's versions replaced; nothing where set is NULL.
+void print_replaced_count(const char *set, size_t count);
 
 // Writes the size bytes to out, written at out_path; fails naming it.
 void put_bytes(FILE *out, const char *out_path, const void *bytes, size_t size);
@@ -135,6 +149,8 @@ typedef struct platform platform;
 typedef struct bundle {
     const platform *platform;
     const char *out, *cog, *name, *id, *version, *category, *files; // id, version and files NULL when not given
+    const char *resource_set;                          // NULL when not given
+    size_t replaced_count;                             // of the files it ships, those resource_set's versions replace
     const char *sign, *notarize, *resources, *profile; // a platform's own flags, NULL when not given
     bool simulator;                                    // iOS's --simulator
     // Android's own flags, NULL when not given: the orientation, the target SDK and the release key, its passwords
@@ -166,10 +182,10 @@ bundle bundle_read(int argc, char **args);
 // it lacks.
 const char *id_problem(const char *id);
 
-// The files a bundle ships at its read-only disk root: every file under files, as find_files gives them, none where
-// files is NULL, then the cog zip's NOTICES.txt, from the folder cog. Fails naming both files where files holds a
-// NOTICES.txt of its own, and cog where it holds none.
-found_file *shipped_files(const char *files, const char *cog, size_t *count);
+// The files a bundle ships at its read-only disk root: every file under files, as find_files_to_ship gives them for
+// set, none where files is NULL, then the cog zip's NOTICES.txt, from the folder cog. Fails naming both files where
+// files holds a NOTICES.txt of its own, and cog where it holds none.
+found_file *shipped_files(const char *files, const char *cog, const char *set, size_t *count, size_t *replaced_count);
 
 // The file at source, to be copied to path, with its size; fails naming source where it cannot be read.
 found_file file_at(const char *source, const char *path);

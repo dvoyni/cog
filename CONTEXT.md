@@ -48,6 +48,12 @@ _Avoid_: redistributable, dependency, asset
 Where the APIs, the plugins' lifetimes and the folders of carried files live: an API constructor is given to it under an API's name, and the game and plugins get an API from it by name and version.
 _Avoid_: storage, kernel, plugin store
 
+## Files
+
+**Resource set**:
+A named group of files' versions for one build, each beside its original and shipped in its place under the original's name when `cogtool` is asked for that set. The game never sees which it was given.
+_Avoid_: variant, flavour, asset bundle, profile
+
 ## Storefront
 
 **Store**:
