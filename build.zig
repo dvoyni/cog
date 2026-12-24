@@ -1015,6 +1015,10 @@ fn kcovMerge(b: *std.Build, step: *std.Build.Step, t: std.Target, check: bool) *
 /// The folders whose code kcov counts: cog's own.
 const kcov_folders = "src,include,tools/cogtool";
 
+/// The one of them it leaves out: the web's decoders, whose readers of
+/// headers the decoders' tests run on every system.
+const kcov_left_out = "src/decoder/web";
+
 /// Lines only the tests' children run, on any machine, each told by text no
 /// other line of its file holds: cog_run's loop, since it runs once per
 /// process, and the fatal error that aborts a child.
@@ -1023,7 +1027,7 @@ const child_lines = [_]struct { file: []const u8, text: []const u8 }{
     .{ .file = "src/core/builtin/memory.c", .text = "core_log(COG_LOG_FATAL, \"%s: out of memory: %zu bytes\"" },
 };
 
-/// Runs `exe` under kcov on `kcov_folders`, adding its report to `merge`.
+/// Runs `exe` under kcov on `kcov_folders`, less `kcov_left_out`, adding its report to `merge`.
 /// Like any test run, it runs every time, from a clean report.
 ///
 /// COG_TEST_FORK has the harness fork its children in place of starting
@@ -1044,7 +1048,7 @@ const child_lines = [_]struct { file: []const u8, text: []const u8 }{
 /// Given `server_run`, a run of the server that runs `exe`, kcov is run by it.
 fn kcovRun(b: *std.Build, exe: *std.Build.Step.Compile, merge: *std.Build.Step.Run, server_run: ?*std.Build.Step.Run) *std.Build.Step.Run {
     const run = server_run orelse std.Build.Step.Run.create(b, b.fmt("run {s} under kcov", .{exe.name}));
-    run.addArgs(&.{ "kcov", "--clean", "--skip-solibs", "--include-path=" ++ kcov_folders });
+    run.addArgs(&.{ "kcov", "--clean", "--skip-solibs", "--include-path=" ++ kcov_folders, "--exclude-path=" ++ kcov_left_out });
     run.has_side_effects = true;
     run.setCwd(b.path("."));
     run.setEnvironmentVariable("COG_TEST_FORK", "1");
