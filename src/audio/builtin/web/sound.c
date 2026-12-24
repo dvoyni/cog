@@ -1,10 +1,11 @@
 // Decoded sounds on the web: decoded by the browser's decodeAudioData, off the main thread, into cog.js's AudioBuffer
-// at the mix's rate, which every voice of the sound plays, its format the file's, which cog's own decoders read first;
-// a file the browser refuses, or one of more than 2 channels, is decoded by cog's decoders, which mix it down to 2 as
-// natively, and cog.js takes their frames (architecture.md, Audio and External libraries; audio.h).
+// at the mix's rate, which every voice of the sound plays, its format the file's, which the registered decoders read
+// first; a file the browser refuses, or one a decoder of the game's own opened, is decoded by the registered decoders,
+// and cog.js takes their frames (architecture.md, Audio and Decoders; audio.h).
 
 #include "audio/builtin/audio.h"
 #include "core/api.h"
+#include "decoder/decoder.h"
 
 // The rate the browser decodes at: the mix's, its AudioContext's or offline.
 constexpr uint32_t decode_rate = 48000;
@@ -16,8 +17,8 @@ constexpr uint32_t decode_rate = 48000;
 [[clang::import_module("cog"), clang::import_name("audio_decode")]] uint32_t
 cog_web_audio_decode(const void *file, size_t size, uint32_t sample_rate);
 
-// How far the browser's decode into buffer has got: 0 while it decodes, 1 once it has, and -1 once it has left the file
-// to cog's decoders, buffer let go.
+// How far the browser's decode into buffer has got: 0 while it decodes, 1 once it has, and -1 once it has refused the
+// file, buffer let go.
 [[clang::import_module("cog"), clang::import_name("audio_decoded")]] int32_t cog_web_audio_decoded(uint32_t buffer);
 
 // An AudioBuffer of frame_count frames, more than 0, of channels at sample_rate, from frames, interleaved.
@@ -30,8 +31,10 @@ cog_web_audio_buffer_unmake(uint32_t buffer);
 
 [[clang::import_module("cog"), clang::import_name("audio_buffer_count")]] uint32_t cog_web_audio_buffer_count(void);
 
-bool cog_audio_web_decode_by_browser(cog_audio_sound *sound) {
+bool cog_audio_web_decode_by_browser(cog_audio_sound *sound, const cog_sound_stream *stream) {
     if (!sound->buffer) {
+        // The game's own decoder is asked first, whatever the browser reads.
+        if (!cog_decoder_is_builtin_sound(stream)) return true;
         sound->buffer = cog_web_audio_decode(sound->file, sound->file_size, decode_rate);
         return !sound->buffer;
     }

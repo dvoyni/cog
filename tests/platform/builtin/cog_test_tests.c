@@ -930,7 +930,7 @@ static int body_asking_the_browser(void *) {
 }
 
 TEST_CHILD(web_asks_the_browser_in_every_step) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_asking_the_browser, nullptr));
 }

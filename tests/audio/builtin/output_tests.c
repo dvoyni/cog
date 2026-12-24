@@ -9,6 +9,7 @@
 // since cog_test_run runs once per process, and on a fake surface, making no GPU device.
 
 #include "audio/builtin/audio.h"
+#include "../gated.h"
 #include "cog.h"
 #include "mix.h"
 #include "run.h"
@@ -138,7 +139,7 @@ static void check_playing_with_no_output(void) {
 }
 
 TEST_CHILD(plays_with_no_output) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_on_the_fake(nullptr, check_playing_with_no_output);
 }
@@ -147,6 +148,65 @@ TEST(with_no_output_one_warning_is_logged_and_no_error_and_a_ready_sounds_voice_
     SKIP_ON_WEB(web_has_no_outputs);
     struct test_child child;
     SPAWN(plays_with_no_output, &child);
+    check_child(&child);
+}
+
+// A streamed voice on an output, whose frames a background job decodes ahead: silent while its decoder is working, and
+// on from where it was, without a frame lost, once the job has them. Of 50 given 49 are heard, each once the one after
+// it is there.
+
+// Steps and pulls the mix a frame at a time until it is not silent, and checks that frame as the waveform's `from`.
+static void pull_until_heard(uint32_t from) {
+    do {
+        CHECK(platform_api->test_step());
+        pull(1);
+    } while (!rendered[0]);
+    CHECK_EQ_UINT(2, first_unlike(1, from, 1));
+}
+
+static void check_streaming_on_an_output(void) {
+    for (uint32_t i = 0; i < sound_frames * 2; i++) waveform[i] = waveform_at(i);
+    let_gated_read(0);
+    cog_sound sound = create_gated(true);
+    settle(sound);
+    cog_voice voice = audio_api->sound_play(sound, nullptr);
+    for (uint32_t i = 0; i < 3; i++) {
+        CHECK(platform_api->test_step());
+        pull(100);
+        CHECK_EQ_UINT(200, first_sound(0, 200));
+    }
+    let_gated_read(50);
+    pull_until_heard(0);
+    pull(48);
+    CHECK_EQ_UINT(96, first_unlike(48, 1, 1));
+    pull(100);
+    CHECK_EQ_UINT(200, first_sound(0, 200));
+    let_gated_read(UINT64_MAX);
+    pull_until_heard(49);
+    pull(sound_frames - 50);
+    CHECK_EQ_UINT((sound_frames - 50) * 2, first_unlike(sound_frames - 50, 50, 1));
+    CHECK(!audio_api->voice_is_playing(voice));
+    // Given up while the job waits for its decoder.
+    let_gated_read(0);
+    voice = audio_api->sound_play(sound, nullptr);
+    pull(1);
+    wait_for_gated_opened(3);
+    audio_api->voice_stop(voice, 0);
+    pull(1);
+    wait_for_gated_closed();
+}
+
+TEST_CHILD(streams_on_an_output) {
+    register_gated(sound_frames);
+    test_register_builtins();
+    test_get_apis();
+    run_on_the_fake("speakers", check_streaming_on_an_output);
+}
+
+TEST(on_an_output_a_streamed_voice_is_silent_while_its_decoder_works_and_goes_on_from_its_place) {
+    SKIP_ON_WEB(web_has_no_outputs);
+    struct test_child child;
+    SPAWN(streams_on_an_output, &child);
     check_child(&child);
 }
 
@@ -163,7 +223,7 @@ static void check_playing_on_the_null_backend(void) {
 }
 
 TEST_CHILD(plays_on_the_null_backend) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     fake.real_silent = true;
     run_on_the_fake(nullptr, check_playing_on_the_null_backend);
@@ -206,7 +266,7 @@ static void check_an_output_appearing(void) {
 }
 
 TEST_CHILD(follows_an_output_appearing) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_on_the_fake(nullptr, check_an_output_appearing);
 }
@@ -241,7 +301,7 @@ static void check_a_changed_default(void) {
 }
 
 TEST_CHILD(follows_a_changed_default) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_on_the_fake("speakers", check_a_changed_default);
 }
@@ -270,7 +330,7 @@ static void check_a_notice_as_the_output_closes(void) {
 }
 
 TEST_CHILD(ignores_a_notice_as_the_output_closes) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_on_the_fake("speakers", check_a_notice_as_the_output_closes);
 }
@@ -303,7 +363,7 @@ static void check_a_disconnected_stream(void) {
 }
 
 TEST_CHILD(reopens_a_disconnected_stream) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_on_the_fake("headphones", check_a_disconnected_stream);
 }
@@ -334,7 +394,7 @@ static void check_the_category(void) {
 }
 
 TEST_CHILD(sets_the_category) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_audio_ios_category(category, sizeof category);
     CHECK(strcmp(category, "AVAudioSessionCategoryAmbient") != 0);
@@ -355,7 +415,7 @@ static void check_the_category_on_the_output(void) {
 }
 
 TEST_CHILD(keeps_the_category_on_the_output) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     checks = check_the_category_on_the_output;
     cog_hooks.acquire = acquire_none;
@@ -386,7 +446,7 @@ static void check_interruptions(void) {
 }
 
 TEST_CHILD(follows_interruptions) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     fake.watch = cog_audio_ios_watch;
     run_on_the_fake("speakers", check_interruptions);
@@ -414,7 +474,7 @@ static void check_an_old_output_gone(void) {
 }
 
 TEST_CHILD(keeps_playing_as_the_old_output_goes) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     fake.watch = cog_audio_ios_watch;
     run_on_the_fake("speakers", check_an_old_output_gone);
@@ -482,7 +542,7 @@ static void check_playing_through_a_suspend(void) {
 }
 
 TEST_CHILD(starts_and_stops_on_an_output) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     fake.watch = hear_watching;
     run_on_the_fake("speakers", check_playing_through_a_suspend);
@@ -497,7 +557,7 @@ TEST(the_mix_watches_the_outputs_from_the_loops_start_to_its_stop_which_closes_t
 }
 
 TEST_CHILD(starts_and_stops_without_an_output) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     fake.watch = hear_watching;
     run_with_the_fake("speakers", true, check_playing_through_a_suspend);
@@ -534,7 +594,7 @@ static void check_suspending_on_an_output(void) {
 }
 
 TEST_CHILD(suspends_on_an_output) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_on_the_fake("speakers", check_suspending_on_an_output);
 }
@@ -578,7 +638,7 @@ static void check_suspending(void) {
 }
 
 TEST_CHILD(suspends) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_suspending);
 }
@@ -602,7 +662,7 @@ static void check_losing_focus(void) {
 }
 
 TEST_CHILD(loses_focus) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_losing_focus);
 }

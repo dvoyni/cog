@@ -1,7 +1,7 @@
-// The web's decoded sounds, decoded by the browser's decodeAudioData at the mix's rate, and by cog's own decoders where
-// the browser refuses a file: a sine in WAV, Ogg Vorbis and MP3 pending, then ready with the file's own duration, and
-// playing in the mix; a WAV of known samples played as cog's decoders give it with the browser's decoder refusing; a
-// small Ogg Vorbis id loaded by its built-in loader; and a sound destroyed while it decodes (api.md, audio;
+// The web's decoded sounds, decoded by the browser's decodeAudioData at the mix's rate, and by the registered decoders
+// where the browser refuses a file: a sine in WAV, Ogg Vorbis and MP3 pending, then ready with the file's own duration,
+// and playing in the mix; a WAV of known samples played as cog's decoders give it with the browser's decoder refusing;
+// a small Ogg Vorbis id loaded by its built-in loader; and a sound destroyed while it decodes (api.md, audio;
 // architecture.md, Audio and External libraries). Every engine test runs without an audio device, in a child each, a
 // page of its own, and on a fake surface, making no GPU device.
 
@@ -83,7 +83,7 @@ static void check_decoding_each_format(void) {
 }
 
 TEST_CHILD(decode_each_format) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_decoding_each_format);
 }
@@ -119,7 +119,7 @@ static void check_refused(void) {
 }
 
 TEST_CHILD(decode_refused) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_refused);
 }
@@ -148,7 +148,7 @@ static void check_loading(void) {
 }
 
 TEST_CHILD(decode_loads) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     fs_api->unmount(fs_api->get_default());
     serve(FILES(BINARY("music/small.ogg", sine_ogg)), false);
@@ -181,7 +181,7 @@ static void check_destroying_while_decoding(void) {
 }
 
 TEST_CHILD(decode_destroyed) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_destroying_while_decoding);
 }

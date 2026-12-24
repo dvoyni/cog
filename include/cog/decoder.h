@@ -108,8 +108,9 @@ COG_API void cog_decoder_register_vorbis(void);   // Ogg Vorbis
 COG_API void cog_decoder_register_mp3(void);
 COG_API void cog_decoder_register_wav(void);      // and RIFX, RF64, Wave64 and AIFF
 
-// Registers the game's own, asked in the order registered, before any of cog's. The struct is copied, its name not. One
-// with no name or no read does nothing and sets the last error.
+// Registers the game's own, asked in the order registered, before any of cog's. The struct is copied; its name and what
+// its payload points to are not, and stay valid until the process ends, since a background job may still be reading as
+// cog_run returns. One with no name or no read does nothing and sets the last error.
 COG_API void cog_decoder_register_image(const cog_image_decoder *decoder);
 
 // Registers the game's own decoder of sounds, as cog_decoder_register_image does one of images. One with no name, open,
@@ -136,7 +137,8 @@ COG_API COG_THREADSAFE void cog_decoder_release_image(cog_decoded_image *image);
 
 // Reads a whole sound through the first decoder that takes it, as cog_decoder_read_image reads an image: the same
 // answers, and what the caller releases after each. A file that ends short of the length it told has the frame_count
-// that came. BROKEN too: a sound of more than 2 channels, whichever decoder read it, since cog mixes none down.
+// that came. BROKEN too: a sound of more than 2 channels, whichever decoder read it, since cog mixes none down, or of
+// a sample rate of 0.
 COG_API COG_THREADSAFE cog_decoder_answer cog_decoder_read_sound(cog_bytes file, cog_decoded_sound *sound);
 
 // Has a DONE sound's samples in the game's memory: at once true where they are there, as they are from the read on.
@@ -149,7 +151,7 @@ COG_API COG_THREADSAFE void cog_decoder_release_sound(cog_decoded_sound *sound);
 
 // Opens a sound to be read on in pieces, through the first decoder that takes it. The answers are a read's, but file
 // stays valid until the stream is closed. After WORKING and DONE the caller closes stream; after NOT_MINE and BROKEN,
-// which a sound of more than 2 channels is, there is nothing to close.
+// which a sound of more than 2 channels or of a sample rate of 0 is, there is nothing to close.
 COG_API COG_THREADSAFE cog_decoder_answer cog_decoder_open_sound(cog_bytes file, cog_sound_stream *stream);
 
 // Reads the next frames of an open stream into out, which holds frames of them, at least 1, times its channels: how many

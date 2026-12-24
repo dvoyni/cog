@@ -1,17 +1,19 @@
 // Sounds of every format, decoded and streamed, checked in the rendered mix: a WAV of known samples given back the same
 // either way, sines in WAV, Ogg Vorbis and MP3 at their frequency, durations, a streamed loop's seam, streamed voices
 // apart, 300 ms rendered between two steps, a streamed voice's stop with a fade, streamed voices panned and spatial,
-// bytes of no format, a streamed sound destroyed while it plays, and audio's loaders choosing to stream by size,
-// telling a file's format by its bytes whatever its id's extension, failing a large file that does not decode,
-// registered by audio's plugin alone and reaching audio through the registry (api.md, audio and Resources;
-// architecture.md, Audio, Resources, Plugins and Testing). Every engine test runs without an audio device, in a child
+// bytes of no format, a streamed sound destroyed while it plays, and audio's loaders choosing to stream by length,
+// telling a file's format by its bytes whatever its id's extension, failing one that does not decode, registered
+// by audio's plugin alone and reaching audio through the registry (api.md, audio and Resources; architecture.md, Audio,
+// Resources, Plugins and Testing). Every engine test runs without an audio device, in a child
 // each, since cog_test_run runs once per process, and on a fake surface, making no GPU device.
 //
 // The fixtures are a second of a 440 Hz sine at 44.1 kHz, made by FFmpeg's sine source: fixtures/sine.ogg in stereo
 // with its own Vorbis encoder, fixtures/sine.mp3 in mono with LAME at 64 kb/s, which pads it to 46080 frames.
+// fixtures/long.ogg and fixtures/long.mp3 are 10.5 seconds of silence made so, the MP3 at 8 kHz, padded to 10.656.
 
 #include "audio/builtin/audio.h"
 #include "core/builtin/core.h"
+#include "../gated.h"
 #include "audio_calls.h"
 #include "cog.h"
 #include "mix.h"
@@ -51,10 +53,12 @@ static uint32_t first_unlike(uint32_t at, uint32_t from, uint32_t frames, uint32
 
 // A game file system mounted at the root in the default's place, serving files from memory.
 
-static struct {
+typedef struct served_file {
     const char *path;
     cog_bytes bytes;
-} served[4];
+} served_file;
+
+static served_file served[8];
 
 static void serve_read(void *, cog_fs_request request, const char *path) {
     for (size_t i = 0; i < sizeof served / sizeof *served; i++) {
@@ -100,7 +104,7 @@ static void check_streaming_a_wav(void) {
 }
 
 TEST_CHILD(streams_a_wav) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_streaming_a_wav);
 }
@@ -175,7 +179,7 @@ static void check_sines(void) {
 }
 
 TEST_CHILD(plays_sines) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_sines);
 }
@@ -197,7 +201,7 @@ static void check_streaming_a_loop(void) {
 }
 
 TEST_CHILD(streams_a_loop) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_streaming_a_loop);
 }
@@ -225,7 +229,7 @@ static void check_streamed_voices_apart(void) {
 }
 
 TEST_CHILD(streams_voices_apart) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_streamed_voices_apart);
 }
@@ -251,7 +255,7 @@ static void check_rendering_between_steps(void) {
 }
 
 TEST_CHILD(streams_between_steps) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_rendering_between_steps);
 }
@@ -281,7 +285,7 @@ static void check_stopping_a_stream(void) {
 }
 
 TEST_CHILD(streams_stopped_with_a_fade) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_stopping_a_stream);
 }
@@ -321,7 +325,7 @@ static void check_panning_streams(void) {
 }
 
 TEST_CHILD(streams_panned) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_panning_streams);
 }
@@ -340,7 +344,7 @@ static void check_no_format(void) {
 }
 
 TEST_CHILD(loads_no_format) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     static const char not_audio[] = "neither a page of Ogg, an MP3 frame nor a RIFF WAVE header";
     hear_errors();
@@ -354,7 +358,7 @@ TEST(bytes_that_are_no_ogg_vorbis_mp3_or_wav_read_failed_and_are_logged_with_the
     struct test_child child;
     SPAWN(loads_no_format, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: \"music.ogg\": sound: not Ogg Vorbis, MP3 or WAV\n", after_version(&child));
+    CHECK_EQ_STR("ERROR: \"music.ogg\": sound: no registered decoder takes the file\n", after_version(&child));
 }
 
 // ---- A streamed sound destroyed while its voices play: silent from the next step on, the voices' handles stale.
@@ -385,7 +389,7 @@ static void check_destroying_while_streaming(void) {
 }
 
 TEST_CHILD(destroys_while_streaming) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(update_destroying, check_destroying_while_streaming);
 }
@@ -396,63 +400,72 @@ TEST(destroying_a_streamed_sound_silences_its_voices_and_makes_their_handles_sta
     check_child(&child);
 }
 
-// ---- audio's loaders: a 100 KB WAV decoded, an Ogg Vorbis file over COG_SOUND_STREAM_SIZE streamed, and a file that
-// does not decode, an MP3 cut inside its first frame, failing its id. The large file is copies of the fixture chained,
-// one after another: stb_vorbis reads the first one's header and the last one's length, which is the fixture's.
+// ---- audio's loaders: a sound longer than COG_SOUND_STREAM_SECONDS streamed, in every format, and one of 10 seconds or
+// less decoded, however large its file; one whose decoder is still working as the loader looks streamed, since its length
+// is not known; and a file that does not decode, an MP3 cut inside its first frame, failing its id.
 
-static unsigned char long_ogg[COG_SOUND_STREAM_SIZE + sizeof sine_ogg];
+static const unsigned char long_ogg[] = {
+#embed "fixtures/long.ogg"
+};
+
+static const unsigned char long_mp3[] = {
+#embed "fixtures/long.mp3"
+};
+
+// Silence in 16-bit stereo, 1.3 MB of 10 s, and a sixteenth of a second more.
+constexpr uint32_t low_rate = 32000, ten_frames = 10 * low_rate, longer_frames = ten_frames + low_rate / 16;
+static unsigned char ten_wav[44 + ten_frames * 4], longer_wav[44 + longer_frames * 4];
+
+static const struct {
+    served_file file;
+    double duration; // 0 for one that fails
+    bool streamed;
+} loaded[] = {
+    {{"long.ogg", {long_ogg, sizeof long_ogg}}, 10.5, true},
+    {{"long.mp3", {long_mp3, sizeof long_mp3}}, 10.656, true},
+    {{"longer.wav", {longer_wav, sizeof longer_wav}}, 10.0625, true},
+    {{"ten.wav", {ten_wav, sizeof ten_wav}}, 10, false},
+    {{"sine.ogg", {sine_ogg, sizeof sine_ogg}}, 1, false},
+    {{"working.wav", {gated_file, 1}}, 0.5, true},
+    {{"broken.mp3", {sine_mp3, 100}}, 0, false},
+};
 
 static void check_loading(void) {
-    cog_sound wav = audio_api->sound_get("effects/click.wav"), ogg = audio_api->sound_get("music/theme.ogg");
-    cog_sound bad = audio_api->sound_get("effects/broken.mp3");
-    CHECK_EQ_INT(COG_RESOURCE_READY, settle_id("effects/click.wav"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, settle_id("music/theme.ogg"));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle_id("effects/broken.mp3"));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, audio_api->sound_get_state(bad));
-    CHECK(!sound_of(wav)->streamed);
-#if defined(__wasm__)
-    CHECK(sound_of(wav)->buffer);
-#else
-    CHECK(sound_of(wav)->frames);
-#endif
-    CHECK(sound_of(ogg)->streamed);
-    CHECK(!sound_of(ogg)->frames);
-    CHECK_EQ_FLOAT(25000.0 / rate, audio_api->sound_get_duration(wav), 1e-6);
-    CHECK_EQ_FLOAT(1, audio_api->sound_get_duration(ogg), 1e-6);
-    // Streamed, it plays the fixture's sine.
-    CHECK(audio_api->sound_play(ogg, nullptr).id);
-    render(rate);
-    CHECK_EQ_FLOAT(sine_hz, frequency_of(0, rate / 10, rate * 9 / 10), 0.01);
+    // The sounds of the gated decoder open once the loader has looked.
+    let_gated_open(false);
+    for (size_t i = 0; i < sizeof loaded / sizeof *loaded; i++) {
+        const char *id = loaded[i].file.path;
+        cog_sound sound = audio_api->sound_get(id);
+        if (loaded[i].file.bytes.ptr == gated_file) {
+            // The loader's look, let go of, then the create's.
+            wait_for_gated_opened(2);
+            let_gated_open(true);
+        }
+        CHECK_EQ_INT(loaded[i].duration ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, settle_id(id));
+        CHECK_EQ_FLOAT(loaded[i].duration, audio_api->sound_get_duration(sound), 1e-6);
+        if (loaded[i].duration) CHECK_EQ_INT(loaded[i].streamed, sound_of(sound)->streamed);
+    }
     wait_for_errors(1);
+    wait_for_gated_closed();
 }
 
 TEST_CHILD(loads_sounds) {
-    cog_plugin_register_builtins();
+    register_gated(rate / 2);
+    test_register_builtins();
     test_get_apis();
     hear_errors();
     serve();
-    long_wav();
-    cog_bytes wav = wav_of(waveform, 25000, 1);
-    CHECK(wav.size > 100000 && wav.size < 101000);
-    served[0].path = "effects/click.wav";
-    served[0].bytes = wav;
-    size_t size = 0;
-    while (size <= COG_SOUND_STREAM_SIZE) {
-        memcpy(long_ogg + size, sine_ogg, sizeof sine_ogg);
-        size += sizeof sine_ogg;
-    }
-    served[1].path = "music/theme.ogg";
-    served[1].bytes = (cog_bytes){long_ogg, size};
-    served[2].path = "effects/broken.mp3";
-    served[2].bytes = (cog_bytes){sine_mp3, 100};
+    write_silent_wav(ten_wav, ten_frames, low_rate);
+    write_silent_wav(longer_wav, longer_frames, low_rate);
+    for (size_t i = 0; i < sizeof loaded / sizeof *loaded; i++) served[i] = loaded[i].file;
     run_without_device(nullptr, check_loading);
 }
 
-TEST(audios_loaders_decode_a_100_kb_wav_stream_an_ogg_over_1_mb_and_fail_an_id_whose_file_does_not_decode) {
+TEST(audios_loaders_stream_what_is_longer_than_10_seconds_in_every_format_and_decode_the_rest_whatever_its_size) {
     struct test_child child;
     SPAWN(loads_sounds, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: \"effects/broken.mp3\": sound: not Ogg Vorbis, MP3 or WAV\n", after_version(&child));
+    CHECK_EQ_STR("ERROR: \"broken.mp3\": sound: the MP3 does not decode\n", after_version(&child));
 }
 
 // ---- An id whose file is of another format than its extension's, as a resource set's version may be: an MP3 through
@@ -477,7 +490,7 @@ static void check_loading_renamed_sounds(void) {
 }
 
 TEST_CHILD(loads_renamed_sounds) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     serve();
     served[0].path = "an_mp3.wav";
@@ -493,36 +506,6 @@ TEST(a_sound_loads_through_its_id_whatever_format_the_ids_extension_names) {
     struct test_child child;
     SPAWN(loads_renamed_sounds, &child);
     check_child(&child);
-}
-
-// ---- An Ogg file over COG_SOUND_STREAM_SIZE that does not decode: the loaders stream it, and its id fails, logged
-// with it.
-
-static void check_loading_noise(void) {
-    cog_sound sound = audio_api->sound_get("music/noise.ogg");
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle_id("music/noise.ogg"));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, audio_api->sound_get_state(sound));
-    wait_for_errors(1);
-}
-
-TEST_CHILD(streams_noise_through_the_loaders) {
-    cog_plugin_register_builtins();
-    test_get_apis();
-    hear_errors();
-    serve();
-    // An Ogg page's capture pattern and no page after it: Ogg Vorbis alone is tried, and fails.
-    memset(long_ogg, 'x', sizeof long_ogg);
-    memcpy(long_ogg, "OggS", 4);
-    served[0].path = "music/noise.ogg";
-    served[0].bytes = (cog_bytes){long_ogg, sizeof long_ogg};
-    run_without_device(nullptr, check_loading_noise);
-}
-
-TEST(an_ogg_file_over_cog_sound_stream_size_that_does_not_decode_fails_its_id_logged_with_it) {
-    struct test_child child;
-    SPAWN(streams_noise_through_the_loaders, &child);
-    CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: \"music/noise.ogg\": sound: not Ogg Vorbis, MP3 or WAV\n", after_version(&child));
 }
 
 // ---- registered by audio's plugin

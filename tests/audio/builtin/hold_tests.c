@@ -87,13 +87,13 @@ static void check_holding(void) {
 }
 
 TEST_CHILD(holds_a_decoded_voice) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_holding);
 }
 
 TEST_CHILD(holds_a_streamed_voice) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     is_streamed = true;
     run_without_device(nullptr, check_holding);
@@ -150,7 +150,7 @@ static void check_stepping(void) {
 }
 
 TEST_CHILD(steps_the_sound) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_stepping);
 }
@@ -193,7 +193,7 @@ static void check_the_games_pauses(void) {
 }
 
 TEST_CHILD(keeps_the_games_pauses) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_the_games_pauses);
 }

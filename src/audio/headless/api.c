@@ -62,7 +62,7 @@ static const cog_audio_api api = {
 
 // cog's headless audio, in the place of whatever is there.
 static void *construct_api(void *, const void *, uint32_t *out_version) {
-    // base's decoders decode every sound, on the web too.
+    // The registered decoders decode every sound, on the web too.
     cog_audio_hooks = (cog_audio_base_hooks){
         .add_voice = cog_audio_headless_add_voice,
         .make_bus = cog_audio_headless_make_bus,

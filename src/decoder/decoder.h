@@ -1,5 +1,5 @@
 // The decoders' private header: what decoder.c, which holds the registered ones and the reads, and cog's own, a file for
-// each format, share (architecture.md, Decoders). No code outside this folder includes it.
+// each format, share (architecture.md, Decoders). No code outside this folder includes it, but audio's web/sound.c.
 //
 // To add a decoder: its format in cog_decoder_image_format or cog_decoder_sound_format and in decoder.c's formats of the
 // same kind, its file in native/ and in web/, png.c being the shortest example of each for an image and wav.c for a
@@ -70,5 +70,9 @@ typedef struct cog_registered_sound_decoder {
 } cog_registered_sound_decoder;
 
 void cog_decoder_register_builtin_sound(cog_registered_sound_decoder *decoder);
+
+// Whether one of cog's, not a game's own, opened stream: for audio's web/sound.c alone, which hands the browser cog's
+// formats, until the decoders on the web do so themselves (https://github.com/dvoyni/cog/issues/2045) and it goes.
+bool cog_decoder_is_builtin_sound(const cog_sound_stream *stream);
 
 #endif // COG_DECODER_H
