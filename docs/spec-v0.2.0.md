@@ -1219,8 +1219,8 @@ typedef struct cog_decoded_image {
 typedef struct cog_image_decoder {
     const char *name;               // the format's, "AVIF"
     void       *payload;
-    cog_decoder_answer (*read)(void *payload, cog_bytes file, cog_decoded_image *image);
-    void (*release)(void *payload, cog_decoded_image *image);   // lets state go, once; NULL where it keeps none
+    COG_THREADSAFE cog_decoder_answer (*read)(void *payload, cog_bytes file, cog_decoded_image *image);
+    COG_THREADSAFE void (*release)(void *payload, cog_decoded_image *image);   // lets state go, once; NULL where it keeps none
 } cog_image_decoder;
 
 // What a read of a whole sound gives. All zero before the first call.
@@ -1280,9 +1280,12 @@ What the declarations do not say, settled here since the map's answers left it o
 
 - **Who frees what:**
   - An answer of NOT_MINE or BROKEN from a read or an open leaves nothing to release but `why`: cog has called the decoder's `release` or `close` itself, but after NOT_MINE, for which a decoder leaves the struct as it was.
+  - A decoder that answers BROKEN with an empty `why` is given one, `the AVIF does not decode`. One that answers NOT_MINE after WORKING is taken as BROKEN.
   - After WORKING or DONE the caller releases or closes, once, and may do so while it is WORKING, to give the read up. `data` and `samples` go with the release; a caller that keeps them sets the field NULL first and frees them with `core_api->free`.
   - Releasing a struct that is all zero does nothing, and a release leaves it so.
-- **One struct is one thread's at a time;** different ones are read at once. The list of decoders is the system's `malloc`'s, as the registry's entries are, so registering works before core is registered. Reading needs core.
+- **An empty file** is NOT_MINE, `the file is empty`, and no decoder is asked, so one need not check for it.
+- **Taking the pixels** of an image that is still WORKING, or that holds none, is false, with why. Once they are taken the browser's image is let go.
+- **One struct is one thread's at a time;** different ones are read at once. The list of decoders is the system's `malloc`'s, as the registry's entries are, so registering works before core is registered, and its errors go through core's builtin by name, as the registry's do. Reading needs core.
 - **An image's mips** are of the sizes WebGPU gives them, each side halved and rounded down, at least 1, and of whole blocks, so their places in `data` follow from `size`, `format` and `mip_count`. The blocks are copied out of the file, which may go once the read is done.
 - **A stream's read** gives DONE with 1 to `frames` frames, or with 0 at the end; WORKING with 0; and BROKEN, midway, with those it had before the fault, after which the stream is only closed. `out` holds `frames` × `channels` floats.
 - **A stream's length** is a promise: cog reads no frame past `frame_count`, and one that ends short of it is filled with silence, as audio does today. A whole read that ends short has the `frame_count` that came.
@@ -1302,7 +1305,7 @@ What the declarations do not say, settled here since the map's answers left it o
   | MP3 | `ID3`, or 11 bits set and then a layer that is not 0 |
   | WAV | `RIFF`, 4 bytes of size, `WAVE`; and what miniaudio's decoder takes under that name today: `RIFX`, `RF64`, Wave64 and AIFF |
 
-  `decoder.c` knows these to name the call to add, and names no decoder. An MP3 with other bytes before its first frame, which miniaudio's decoder skips today, is taken no more.
+  `decoder.c` knows these to name the call to add, and names no decoder: each ticket adds a format with its decoder. An MP3 with other bytes before its first frame, which miniaudio's decoder skips today, is taken no more.
 - **KTX2:** `vkFormat` 131 to 134 are BC1, 139 BC4, 141 BC5, 145 and 146 BC7, 157 and 158 ASTC 4×4, 165 and 166 6×6, 171 and 172 8×8, each pair's sRGB one read as the linear. 131 and 132, BC1 without alpha, go up as BC1 with 1 bit of it, WebGPU's only form. `supercompressionScheme` is 0, `layerCount` 0 or 1, `faceCount` 1 and `pixelDepth` 0. A `levelCount` of 0, which asks a loader to make the mips, reads as 1. More mips than a full chain is refused. Refusals are BROKEN, each with its reason.
 
 **`cog.gfx`** changes its enum of formats, and so a type its functions take: a new major, by [Versions](architecture.md#versions).
