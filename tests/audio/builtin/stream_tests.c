@@ -1,6 +1,6 @@
 // Sounds of every format, decoded and streamed, checked in the rendered mix: a WAV of known samples given back the same
-// either way, sines in WAV, Ogg Vorbis and MP3 at their frequency, durations, a streamed loop's seam, a WAV's and an Ogg
-// Vorbis's, an Ogg Vorbis torn midway, streamed voices apart, 300 ms rendered between two steps, a streamed voice's stop
+// either way, sines in WAV, Ogg Vorbis and MP3 at their frequency, durations, a streamed loop's seam, a WAV's, an Ogg
+// Opus's and an Ogg Vorbis's, each Ogg torn midway, streamed voices apart, 300 ms rendered between two steps, a streamed voice's stop
 // with a fade, streamed voices panned and spatial, bytes of no format, a streamed sound destroyed while it plays, and
 // audio's loaders choosing to stream by length, telling a file's format by its bytes whatever its id's extension, failing
 // one that does not decode, registered by audio's plugin alone and reaching audio through the registry (api.md, audio and
@@ -9,8 +9,9 @@
 //
 // The fixtures are a second of a 440 Hz sine at 44.1 kHz, made by FFmpeg's sine source: fixtures/sine.ogg in stereo
 // with its own Vorbis encoder, fixtures/sine.mp3 in mono with LAME at 64 kb/s, which pads it to 46080 frames.
-// fixtures/clicks.ogg is libvorbis's, as tests/decoder/files.h tells, 15001 frames at 48 kHz.
-// fixtures/long.ogg and fixtures/long.mp3 are 10.5 seconds of silence made so, the MP3 at 8 kHz, padded to 10.656.
+// fixtures/clicks.opus is libopus's and fixtures/clicks.ogg libvorbis's, as tests/decoder/files.h tells, 15001 frames at
+// 48 kHz each. fixtures/long.ogg and fixtures/long.mp3 are 10.5 seconds of silence made so, the MP3 at 8 kHz, padded to
+// 10.656, and fixtures/long.opus as many by libopus.
 
 #include "audio/builtin/audio.h"
 #include "core/builtin/core.h"
@@ -62,7 +63,7 @@ typedef struct served_file {
     cog_bytes bytes;
 } served_file;
 
-static served_file served[8];
+static served_file served[9];
 
 static void serve_read(void *, cog_fs_request request, const char *path) {
     for (size_t i = 0; i < sizeof served / sizeof *served; i++) {
@@ -216,22 +217,24 @@ TEST(a_streamed_sound_played_with_loop_repeats_with_no_gap_at_the_seam) {
     check_child(&child);
 }
 
-// ---- An Ogg Vorbis, whose last packet holds more than its sound, streamed on a loop: its frames round after round, with
-// no gap at a seam and none lost; a second voice at its own place beside it; and the same again in a second run. On the
-// web each voice has a decoder of the browser's, let go of with its voice.
+// ---- An Ogg Opus and an Ogg Vorbis, whose last packets hold more than their sound, and Opus's first too, streamed on a
+// loop: their frames round after round, with no gap at a seam and none lost; a second voice at its own place beside it;
+// and the same again in a second run. On the web each voice has a decoder of the browser's, let go of with its voice.
+
+static const unsigned char clicks_opus[] = {
+#embed "fixtures/clicks.opus"
+};
 
 static const unsigned char clicks_ogg[] = {
 #embed "fixtures/clicks.ogg"
 };
 constexpr uint32_t clicks_frames = 15001;
-// Where the third of its sound's pages begins, and its frame.
-constexpr uint32_t clicks_third_page = 4606, clicks_third_page_frame = 5696;
 
-// Reads the clicks, at the mix's rate, into waveform: through a stream, since a browser may drop some of a whole read's.
-// The decoders' own tests check the one against the other.
-static void read_clicks(void) {
+// Reads the clicks of file, at the mix's rate, into waveform: through a stream, since a browser may drop some of a whole
+// read's. The decoders' own tests check the one against the other.
+static void read_clicks(cog_bytes file) {
     cog_sound_stream stream = {};
-    CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_open_sound((cog_bytes){clicks_ogg, sizeof clicks_ogg}, &stream));
+    CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_open_sound(file, &stream));
     CHECK_EQ_UINT(rate, stream.sample_rate);
     uint32_t at = 0, frames;
     do {
@@ -250,9 +253,9 @@ static void check_browser_decoders(uint32_t count) {
 #endif
 }
 
-static void check_looping_vorbis(void) {
-    read_clicks();
-    cog_sound sound = created_from((cog_bytes){clicks_ogg, sizeof clicks_ogg}, true);
+static void check_looping(cog_bytes file) {
+    read_clicks(file);
+    cog_sound sound = created_from(file, true);
     for (int run = 0; run < 2; run++) {
         check_browser_decoders(0);
         cog_voice first = audio_api->sound_play(sound, &(cog_voice_desc){.loop = true});
@@ -278,6 +281,26 @@ static void check_looping_vorbis(void) {
     check_browser_decoders(0);
 }
 
+static void check_looping_opus(void) {
+    check_looping((cog_bytes){clicks_opus, sizeof clicks_opus});
+}
+
+static void check_looping_vorbis(void) {
+    check_looping((cog_bytes){clicks_ogg, sizeof clicks_ogg});
+}
+
+TEST_CHILD(streams_an_opus_loop) {
+    test_register_builtins();
+    test_get_apis();
+    run_without_device(nullptr, check_looping_opus);
+}
+
+TEST(a_streamed_ogg_opus_loops_with_no_gap_beside_another_voice_of_it_and_renders_the_same_each_run) {
+    struct test_child child;
+    SPAWN(streams_an_opus_loop, &child);
+    check_child(&child);
+}
+
 TEST_CHILD(streams_a_vorbis_loop) {
     test_register_builtins();
     test_get_apis();
@@ -290,22 +313,37 @@ TEST(a_streamed_ogg_vorbis_loops_with_no_gap_beside_another_voice_of_it_and_rend
     check_child(&child);
 }
 
-// One torn midway plays up to there, and is silent for the rest of its frames and of its loop's rounds, logged once.
+// One torn midway, at the byte at, plays up to there, and is silent for the rest of its frames and of its loop's rounds,
+// logged once.
 
-static void check_torn_vorbis(void) {
-    read_clicks();
-    static unsigned char torn[sizeof clicks_ogg];
-    memcpy(torn, clicks_ogg, sizeof torn);
-    torn[clicks_third_page] = 'X';
-    cog_sound sound = created_from((cog_bytes){torn, sizeof torn}, true);
+static void check_torn(cog_bytes file, size_t at, uint32_t frame) {
+    read_clicks(file);
+    static unsigned char torn[sizeof clicks_ogg + sizeof clicks_opus];
+    memcpy(torn, file.ptr, file.size);
+    torn[at] = 'X';
+    cog_sound sound = created_from((cog_bytes){torn, file.size}, true);
     CHECK_EQ_FLOAT((double)clicks_frames / rate, audio_api->sound_get_duration(sound), 1e-7);
     cog_voice voice = audio_api->sound_play(sound, &(cog_voice_desc){.loop = true});
     render(40000);
-    CHECK_EQ_UINT(clicks_third_page_frame * 2, first_unlike(0, 0, clicks_frames, clicks_third_page_frame * 2));
-    CHECK_EQ_UINT(80000 - clicks_third_page_frame * 2,
-                  first_sound(clicks_third_page_frame * 2, 80000 - clicks_third_page_frame * 2));
+    CHECK_EQ_UINT(frame * 2, first_unlike(0, 0, clicks_frames, frame * 2));
+    CHECK_EQ_UINT(80000 - frame * 2, first_sound(frame * 2, 80000 - frame * 2));
     CHECK(audio_api->voice_is_playing(voice));
     check_browser_decoders(0);
+}
+
+// Each at the third of its sound's pages, by the frame it begins at, Opus's 312 less than its place.
+static void check_torn_opus(void) {
+    check_torn((cog_bytes){clicks_opus, sizeof clicks_opus}, 3805, 9600 - 312);
+}
+
+static void check_torn_vorbis(void) {
+    check_torn((cog_bytes){clicks_ogg, sizeof clicks_ogg}, 4606, 5696);
+}
+
+TEST_CHILD(streams_a_torn_opus) {
+    test_register_builtins();
+    test_get_apis();
+    run_without_device(nullptr, check_torn_opus);
 }
 
 TEST_CHILD(streams_a_torn_vorbis) {
@@ -314,14 +352,45 @@ TEST_CHILD(streams_a_torn_vorbis) {
     run_without_device(nullptr, check_torn_vorbis);
 }
 
-TEST(a_streamed_ogg_vorbis_torn_midway_is_silent_from_there_on_logged_once) {
-    struct test_child child;
-    SPAWN(streams_a_torn_vorbis, &child);
-    CHECK_EQ_INT(0, child.exit_code);
-    const char *output = after_version(&child), *reason = strstr(output, ": the Ogg Vorbis does not decode: ");
+// Fails unless child ended well and logged one line, of a sound that does not decode for reason.
+static void check_logged_once(const struct test_child *child, const char *reason) {
+    CHECK_EQ_INT(0, child->exit_code);
+    const char *output = after_version(child), *found = strstr(output, reason);
     CHECK(strncmp(output, "ERROR: sound 0x", 15) == 0);
-    CHECK(reason);
-    CHECK_EQ_STR("\n", strchr(reason, '\n'));
+    CHECK(found);
+    CHECK_EQ_STR("\n", strchr(found, '\n'));
+}
+
+TEST(a_streamed_ogg_opus_or_vorbis_torn_midway_is_silent_from_there_on_logged_once) {
+    struct test_child child;
+    SPAWN(streams_a_torn_opus, &child);
+    check_logged_once(&child, ": the Ogg Opus does not decode: ");
+    SPAWN(streams_a_torn_vorbis, &child);
+    check_logged_once(&child, ": the Ogg Vorbis does not decode: ");
+}
+
+// ---- An Ogg Opus decoded, on a loop: its frames round after round too, natively the streamed ones.
+
+static void check_looping_decoded_opus(void) {
+    const cog_bytes file = {clicks_opus, sizeof clicks_opus};
+    read_clicks(file);
+    cog_sound sound = created_from(file, false);
+    CHECK_EQ_FLOAT((double)clicks_frames / rate, audio_api->sound_get_duration(sound), 1e-7);
+    audio_api->sound_play(sound, &(cog_voice_desc){.loop = true});
+    render(40000);
+    CHECK_EQ_UINT(80000, first_unlike(0, 0, clicks_frames, 80000));
+}
+
+TEST_CHILD(loops_a_decoded_opus) {
+    test_register_builtins();
+    test_get_apis();
+    run_without_device(nullptr, check_looping_decoded_opus);
+}
+
+TEST(a_decoded_ogg_opus_loops_with_no_gap_as_its_stream_does) {
+    struct test_child child;
+    SPAWN(loops_a_decoded_opus, &child);
+    check_child(&child);
 }
 
 // ---- Streamed: READY with nothing decoded, and two voices started apart each at its own place.
@@ -448,7 +517,7 @@ TEST(a_streamed_voice_pans_and_spatializes_as_a_decoded_one) {
     check_child(&child);
 }
 
-// ---- Bytes of none of the three formats: the id fails, logged with it.
+// ---- Bytes of none of the formats: the id fails, logged with it.
 
 static void check_no_format(void) {
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(audio_api->sound_get("music.ogg")));
@@ -516,6 +585,10 @@ TEST(destroying_a_streamed_sound_silences_its_voices_and_makes_their_handles_sta
 // less decoded, however large its file; one whose decoder is still working as the loader looks streamed, since its length
 // is not known; and a file that does not decode, an MP3 cut inside its first frame, failing its id.
 
+static const unsigned char long_opus[] = {
+#embed "fixtures/long.opus"
+};
+
 static const unsigned char long_ogg[] = {
 #embed "fixtures/long.ogg"
 };
@@ -533,11 +606,13 @@ static const struct {
     double duration; // 0 for one that fails
     bool streamed;
 } loaded[] = {
+    {{"long.opus", {long_opus, sizeof long_opus}}, 10.5, true},
     {{"long.ogg", {long_ogg, sizeof long_ogg}}, 10.5, true},
     {{"long.mp3", {long_mp3, sizeof long_mp3}}, 10.656, true},
     {{"longer.wav", {longer_wav, sizeof longer_wav}}, 10.0625, true},
     {{"ten.wav", {ten_wav, sizeof ten_wav}}, 10, false},
     {{"sine.ogg", {sine_ogg, sizeof sine_ogg}}, 1, false},
+    {{"clicks.opus", {clicks_opus, sizeof clicks_opus}}, (double)clicks_frames / rate, false},
     {{"working.wav", {gated_file, 1}}, 0.5, true},
     {{"broken.mp3", {sine_mp3, 100}}, 0, false},
 };
@@ -623,7 +698,7 @@ TEST(a_sound_loads_through_its_id_whatever_format_the_ids_extension_names) {
 // ---- registered by audio's plugin
 
 // One id of each of audio's patterns.
-static const char *const of_each_pattern[] = {"a.ogg", "a.mp3", "a.wav"};
+static const char *const of_each_pattern[] = {"a.opus", "a.ogg", "a.mp3", "a.wav"};
 
 TEST_CHILD(matches_without_and_with_audio) {
     cog_core_builtin_register();

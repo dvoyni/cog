@@ -38,6 +38,10 @@ static bool is_webp(cog_bytes file) {
     return cog_decoder_holds_at(file, 0, "RIFF") && cog_decoder_holds_at(file, 8, "WEBP");
 }
 
+static bool is_opus(cog_bytes file) {
+    return cog_decoder_holds_at(file, 0, "OggS") && cog_decoder_holds_at(file, 28, "OpusHead");
+}
+
 static bool is_vorbis(cog_bytes file) {
     return cog_decoder_holds_at(file, 0, "OggS") && cog_decoder_holds_at(file, 28, "\x01vorbis");
 }
@@ -61,18 +65,23 @@ static bool is_wav(cog_bytes file) {
     return starts_with(file, wave64, sizeof wave64);
 }
 
+// What else sounds come in, Opus and AAC among them: a WebM, by its EBML header, and an MP4.
+static bool is_container(cog_bytes file) {
+    return starts_with(file, (const uint8_t[]){0x1a, 0x45, 0xdf, 0xa3}, 4) || cog_decoder_holds_at(file, 4, "ftyp");
+}
+
 // A format told by its first bytes, and what names it where no registered decoder takes it.
 typedef struct known_format {
     bool (*matches)(cog_bytes file);
     const char *name; // with its article
-    const char *call; // which registers cog's decoder of it
+    const char *advice; // what to do about it
 } known_format;
 
 static const known_format image_formats[] = {
-    [COG_DECODER_IMAGE_PNG] = {is_png, "a PNG", "cog_decoder_register_png"},
-    [COG_DECODER_IMAGE_JPEG] = {is_jpeg, "a JPEG", "cog_decoder_register_jpeg"},
-    [COG_DECODER_IMAGE_WEBP] = {is_webp, "a WebP", "cog_decoder_register_webp"},
-    [COG_DECODER_IMAGE_KTX2] = {is_ktx2, "a KTX2", "cog_decoder_register_ktx2"},
+    [COG_DECODER_IMAGE_PNG] = {is_png, "a PNG", "call cog_decoder_register_png"},
+    [COG_DECODER_IMAGE_JPEG] = {is_jpeg, "a JPEG", "call cog_decoder_register_jpeg"},
+    [COG_DECODER_IMAGE_WEBP] = {is_webp, "a WebP", "call cog_decoder_register_webp"},
+    [COG_DECODER_IMAGE_KTX2] = {is_ktx2, "a KTX2", "call cog_decoder_register_ktx2"},
 };
 
 cog_decoder_image_format cog_decoder_find_image_format(cog_bytes file) {
@@ -82,9 +91,11 @@ cog_decoder_image_format cog_decoder_find_image_format(cog_bytes file) {
 }
 
 static const known_format sound_formats[] = {
-    [COG_DECODER_SOUND_VORBIS] = {is_vorbis, "an Ogg Vorbis", "cog_decoder_register_vorbis"},
-    [COG_DECODER_SOUND_MP3] = {is_mp3, "an MP3", "cog_decoder_register_mp3"},
-    [COG_DECODER_SOUND_WAV] = {is_wav, "a WAV", "cog_decoder_register_wav"},
+    [COG_DECODER_SOUND_OPUS] = {is_opus, "an Ogg Opus", "call cog_decoder_register_opus"},
+    [COG_DECODER_SOUND_VORBIS] = {is_vorbis, "an Ogg Vorbis", "call cog_decoder_register_vorbis"},
+    [COG_DECODER_SOUND_MP3] = {is_mp3, "an MP3", "call cog_decoder_register_mp3"},
+    [COG_DECODER_SOUND_WAV] = {is_wav, "a WAV", "call cog_decoder_register_wav"},
+    [COG_DECODER_SOUND_CONTAINER] = {is_container, "a WebM or an MP4", "cog's take Opus in an Ogg file"},
 };
 
 cog_decoder_sound_format cog_decoder_find_sound_format(cog_bytes file) {
@@ -159,10 +170,10 @@ static cog_decoder_answer refuse_empty(char why[COG_DECODER_WHY_SIZE]) {
     return COG_DECODER_NOT_MINE;
 }
 
-// No registered decoder takes a file of format, the unknown one's having no call.
+// No registered decoder takes a file of format, the unknown one's having no name.
 static cog_decoder_answer refuse_format(const known_format *format, char why[COG_DECODER_WHY_SIZE]) {
-    if (format->call)
-        snprintf(why, COG_DECODER_WHY_SIZE, "no registered decoder takes %s: call %s", format->name, format->call);
+    if (format->name)
+        snprintf(why, COG_DECODER_WHY_SIZE, "no registered decoder takes %s: %s", format->name, format->advice);
     else snprintf(why, COG_DECODER_WHY_SIZE, "no registered decoder takes the file");
     return COG_DECODER_NOT_MINE;
 }

@@ -1,4 +1,4 @@
-// cog's decoders of sounds, Ogg Vorbis's, MP3's and WAV's, through the public calls, and on the web cog.js's count
+// cog's decoders of sounds, Ogg Opus's, Ogg Vorbis's, MP3's and WAV's, through the public calls, and on the web cog.js's count
 // of what it keeps (api.md, decoder; architecture.md, Decoders): each format's rate, channels, exact length and samples, whole and in pieces, and again
 // after a rewind; the kinds of WAV; files that do not decode or end short; which call a file without its decoder names;
 // and reads by jobs at once, and what they allocate, given back; and on the web, what the browser is handed, keeps,
@@ -14,6 +14,7 @@
 #endif
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #if defined(__wasm__)
@@ -28,8 +29,9 @@ static void check_starts(const char *start, const char *text) {
 
 // ---- Each format's samples
 
-// Checks that channel of sound is the sine of peak from its 0.05 to its 0.95 s, start frames of the file into it.
-static void check_sine(const cog_decoded_sound *sound, uint32_t channel, uint32_t start, double peak) {
+// Checks that channel of sound is the sine of peak from its 0.05 to its 0.95 s, start frames of the file into it, but for
+// what a lossy format loses of it.
+static void check_sine_within(const cog_decoded_sound *sound, uint32_t channel, uint32_t start, double peak, double loss) {
     constexpr double pi = 3.14159265358979323846;
     const double began = (double)start / sine_rate;
     double worst = 0;
@@ -37,8 +39,11 @@ static void check_sine(const cog_decoded_sound *sound, uint32_t channel, uint32_
         double expected = peak * sin(2 * pi * 440 * ((double)i / sound->sample_rate - began));
         worst = fmax(worst, fabs(expected - sound->samples[(size_t)i * sound->channels + channel]));
     }
-    // What the lossy formats lose of it.
-    CHECK_EQ_FLOAT(0, worst, 0.01);
+    CHECK_EQ_FLOAT(0, worst, loss);
+}
+
+static void check_sine(const cog_decoded_sound *sound, uint32_t channel, uint32_t start, double peak) {
+    check_sine_within(sound, channel, start, peak, 0.01);
 }
 
 // Has sound's samples taken: on the web from the browser, which kept them, and gives them at its own rate.
@@ -87,6 +92,114 @@ TEST_CHILD(reads_vorbis) {
 
 TEST(an_ogg_vorbis_reads_whole_as_its_samples) {
     SPAWN_SILENT(reads_vorbis);
+}
+
+// Sets the checksum of the Ogg page of size bytes, a CRC of 0x04c11db7 over it with none.
+static void put_checksum(uint8_t *page, size_t size) {
+    memset(page + 22, 0, 4);
+    uint32_t checksum = 0;
+    for (size_t i = 0; i < size; i++) {
+        checksum ^= (uint32_t)page[i] << 24;
+        for (int bit = 0; bit < 8; bit++) checksum = checksum << 1 ^ (checksum >> 31 ? 0x04c11db7 : 0);
+    }
+    for (int i = 0; i < 4; i++) page[22 + i] = (uint8_t)(checksum >> 8 * i);
+}
+
+// An Ogg Opus's clicks, each on the frame the original has it, which tells the start is cut where its header says.
+static void check_clicks(const float *samples) {
+    for (uint32_t click = 2500; click < clicks_frames; click += 5000) {
+        uint32_t loudest = click - 1000;
+        for (uint32_t i = click - 1000; i < click + 1000; i++)
+            if (fabsf(samples[2 * i]) > fabsf(samples[2 * loudest])) loudest = i;
+        CHECK_EQ_UINT(click, loudest);
+    }
+}
+
+TEST_CHILD(reads_opus) {
+    compose_core();
+    cog_decoder_register_opus();
+    cog_decoded_sound sound = {};
+    read_whole_at(COG_BYTES(sine_opus), 2, 48000, 48000, &sound);
+    // FFmpeg's decode is 0.0194 off it.
+    check_sine_within(&sound, 0, 0, ogg_peak, 0.02);
+    check_sine_within(&sound, 1, 0, ogg_peak, 0.02);
+    cog_decoder_release_sound(&sound);
+    read_whole_at(COG_BYTES(clicks_opus), 2, 48000, clicks_frames, &sound);
+    CHECK_EQ_UINT(clicks_frames, sound.frame_count);
+    check_clicks(sound.samples);
+    cog_decoder_release_sound(&sound);
+    // Speech's half of the codec, in mono: 440 waves a second, but for its first and last 50 ms.
+    read_whole_at(COG_BYTES(voice_opus), 1, 48000, voice_frames, &sound);
+    int waves = 0;
+    float peak = 0;
+    for (uint32_t i = 2400; i < voice_frames - 2400; i++) {
+        waves += sound.samples[i - 1] < 0 && sound.samples[i] >= 0;
+        peak = fmaxf(peak, fabsf(sound.samples[i]));
+    }
+    CHECK_EQ_FLOAT(440 * 0.4, waves, 1);
+    CHECK_EQ_FLOAT(0.25, peak, 0.05);
+    cog_decoder_release_sound(&sound);
+}
+
+TEST(an_ogg_opus_reads_whole_at_48_khz_as_its_samples_from_its_first_to_its_last) {
+    SPAWN_SILENT(reads_opus);
+}
+
+// Copies clicks.opus to out, its header telling a gain in 1/256 dB.
+static cog_bytes change_gain(uint8_t out[sizeof clicks_opus], int16_t gain) {
+    memcpy(out, clicks_opus, sizeof clicks_opus);
+    out[44] = (uint8_t)gain;
+    out[45] = (uint8_t)(gain >> 8);
+    put_checksum(out, 47);
+    return (cog_bytes){out, sizeof clicks_opus};
+}
+
+// Reads all of a stream of file, of clicks_frames, into out.
+static void read_clicks_stream(cog_bytes file, float out[2 * clicks_frames]) {
+    cog_sound_stream stream = {};
+    CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_open_sound(file, &stream));
+    CHECK_EQ_UINT(clicks_frames, stream.frame_count);
+    // Read twice, since going back keeps the gain.
+    for (int round = 0; round < 2; round++) {
+        uint32_t at = 0, frames;
+        do {
+            CHECK_EQ_INT(COG_DECODER_DONE,
+                         read_stream_until_answered(&stream, out + 2 * at, clicks_frames - at + 1, &frames));
+            at += frames;
+            CHECK(at <= clicks_frames);
+        } while (frames);
+        CHECK_EQ_UINT(clicks_frames, at);
+        CHECK(cog_decoder_rewind_stream(&stream));
+    }
+    cog_decoder_close_stream(&stream);
+}
+
+TEST_CHILD(reads_opus_gains) {
+    compose_core();
+    cog_decoder_register_opus();
+    static uint8_t changed[sizeof clicks_opus];
+    static float plain[2 * clicks_frames], gained[2 * clicks_frames];
+    cog_decoded_sound whole = {};
+    read_whole_at(COG_BYTES(clicks_opus), 2, 48000, clicks_frames, &whole);
+    read_clicks_stream(COG_BYTES(clicks_opus), plain);
+    // 12 dB up, past 1 at the clicks, and 6 down.
+    static const int16_t gains[] = {12 * 256, -6 * 256};
+    for (int i = 0; i < 2; i++) {
+        const cog_bytes file = change_gain(changed, gains[i]);
+        const double factor = pow(10, gains[i] / 256.0 / 20);
+        read_clicks_stream(file, gained);
+        for (uint32_t at = 0; at < 2 * clicks_frames; at++) CHECK_EQ_FLOAT(factor * plain[at], gained[at], 2e-4);
+        cog_decoded_sound sound = {};
+        read_whole_at(file, 2, 48000, clicks_frames, &sound);
+        for (uint32_t at = 0; at < 2 * clicks_frames; at++)
+            CHECK_EQ_FLOAT(factor * whole.samples[at], sound.samples[at], 2e-4);
+        cog_decoder_release_sound(&sound);
+    }
+    cog_decoder_release_sound(&whole);
+}
+
+TEST(an_ogg_opus_has_its_headers_gain_once_whole_and_streamed_and_after_a_rewind) {
+    SPAWN_SILENT(reads_opus_gains);
 }
 
 TEST_CHILD(reads_mp3) {
@@ -267,6 +380,8 @@ static cog_bytes make_long_wav(void) {
 TEST_CHILD(streams_each_format) {
     compose_core();
     cog_decoder_register_builtins();
+    check_stream(COG_BYTES(sine_opus));
+    check_stream(COG_BYTES(voice_opus));
     check_stream(COG_BYTES(sine_ogg));
     check_stream(COG_BYTES(sine_mp3));
     check_stream(tag_mp3());
@@ -277,21 +392,51 @@ TEST(a_stream_gives_the_whole_reads_frames_piece_by_piece_and_again_after_a_rewi
     SPAWN_SILENT(streams_each_format);
 }
 
+// Writes the Ogg file again with its headers in pages of at most segments_a_page segments, so that they go on from one
+// page to the next, as a large comment's do, which stb_vorbis refuses. Its sound's pages stay as they are, since where
+// each packet ends only a decoder knows, unless splits_sound: then the last part of one alone tells an end.
+static void split_pages(cog_bytes file, uint32_t segments_a_page, bool splits_sound, cog_bytes *out) {
+    static uint8_t split[4 * sizeof clicks_ogg];
+    const uint8_t *bytes = file.ptr;
+    size_t size = 0;
+    for (size_t page = 0; page < file.size;) {
+        const uint32_t count = bytes[page + 26];
+        const uint8_t *table = bytes + page + 27, *body = table + count;
+        // Where a page of headers ends is 0.
+        const uint32_t most = !splits_sound && memcmp(bytes + page + 6, (uint8_t[8]){}, 8) ? count : segments_a_page;
+        for (uint32_t at = 0; at < count;) {
+            const uint32_t some = count - at < most ? count - at : most;
+            uint8_t *written = split + size;
+            uint32_t body_size = 0;
+            bool ends_packet = false;
+            for (uint32_t i = 0; i < some; i++) {
+                body_size += table[at + i];
+                ends_packet |= table[at + i] < 255;
+            }
+            CHECK(size + 27 + some + body_size <= sizeof split);
+            memcpy(written, bytes + page, 27);
+            // It goes on from the page before, or begins the sound.
+            written[5] = (uint8_t)((at && table[at - 1] == 255 ? 1 : 0) | (at ? 0 : bytes[page + 5] & 2));
+            if (at + some == count) written[5] |= bytes[page + 5] & 4;
+            if (!ends_packet || (splits_sound && at + some < count)) memset(written + 6, 0xff, 8);
+            written[26] = (uint8_t)some;
+            memcpy(written + 27, table + at, some);
+            memcpy(written + 27 + some, body, body_size);
+            put_checksum(written, 27 + some + body_size);
+            size += 27 + some + body_size;
+            body += body_size;
+            at += some;
+        }
+        page = (size_t)(body - bytes);
+    }
+    *out = (cog_bytes){split, size};
+}
+
 // Checks that a stream of file gives whole's samples and then ends.
 static void check_whole_stream(cog_bytes file, const cog_decoded_sound *whole) {
     static float out[2 * clicks_frames];
-    cog_sound_stream stream = {};
-    CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_open_sound(file, &stream));
-    CHECK_EQ_UINT(whole->frame_count, stream.frame_count);
-    uint32_t at = 0, frames;
-    do {
-        CHECK_EQ_INT(COG_DECODER_DONE, read_stream_until_answered(&stream, out + 2 * at, clicks_frames - at + 1, &frames));
-        at += frames;
-        CHECK(at <= clicks_frames);
-    } while (frames);
-    CHECK_EQ_UINT(clicks_frames, at);
+    read_clicks_stream(file, out);
     for (uint32_t i = 0; i < 2 * clicks_frames; i++) CHECK_EQ_FLOAT(whole->samples[i], out[i], 1e-6);
-    cog_decoder_close_stream(&stream);
 }
 
 TEST_CHILD(streams_vorbis_as_whole) {
@@ -307,24 +452,27 @@ TEST(an_ogg_vorbis_of_long_and_short_blocks_streams_exactly_its_whole_reads_fram
     SPAWN_SILENT(streams_vorbis_as_whole);
 }
 
-// Sets the checksum of the Ogg page of size bytes, a CRC of 0x04c11db7 over it with none.
-static void put_checksum(uint8_t *page, size_t size) {
-    memset(page + 22, 0, 4);
-    uint32_t checksum = 0;
-    for (size_t i = 0; i < size; i++) {
-        checksum ^= (uint32_t)page[i] << 24;
-        for (int bit = 0; bit < 8; bit++) checksum = checksum << 1 ^ (checksum >> 31 ? 0x04c11db7 : 0);
-    }
-    for (int i = 0; i < 4; i++) page[22 + i] = (uint8_t)(checksum >> 8 * i);
+TEST_CHILD(streams_opus_as_whole) {
+    compose_core();
+    cog_decoder_register_opus();
+    cog_decoded_sound whole = {};
+    read_whole_at(COG_BYTES(clicks_opus), 2, 48000, clicks_frames, &whole);
+    check_whole_stream(COG_BYTES(clicks_opus), &whole);
+    // The same split so that its packets go on from page to page.
+    cog_bytes split;
+    split_pages(COG_BYTES(clicks_opus), 1, true, &split);
+    check_whole_stream(split, &whole);
+    cog_decoder_release_sound(&whole);
 }
 
-TEST_CHILD(streams_a_cut_from_a_longer_vorbis) {
-    compose_core();
-    cog_decoder_register_vorbis();
-    // Each page of its sound tells an end 5000 frames later, as those of a part of a longer sound do.
-    static uint8_t cut[sizeof clicks_ogg];
-    memcpy(cut, clicks_ogg, sizeof cut);
-    for (size_t page = 0; page < sizeof cut;) {
+TEST(an_ogg_opus_streams_exactly_its_whole_reads_frames) {
+    SPAWN_SILENT(streams_opus_as_whole);
+}
+
+// Has each page of the sound of an Ogg file of size bytes tell an end 5000 frames later, as those of a part of a longer
+// sound do.
+static void put_later(uint8_t *cut, size_t file_size) {
+    for (size_t page = 0; page < file_size;) {
         size_t size = 27u + cut[page + 26];
         for (int i = 0; i < cut[page + 26]; i++) size += cut[page + 27 + i];
         const uint32_t end = cut[page + 6] | (uint32_t)cut[page + 7] << 8;
@@ -335,6 +483,55 @@ TEST_CHILD(streams_a_cut_from_a_longer_vorbis) {
         }
         page += size;
     }
+}
+
+TEST_CHILD(reads_a_cut_from_a_longer_opus) {
+    compose_core();
+    cog_decoder_register_opus();
+    static uint8_t cut[sizeof clicks_opus];
+    memcpy(cut, clicks_opus, sizeof cut);
+    put_later(cut, sizeof cut);
+    cog_decoded_sound whole = {};
+    read_whole_at(COG_BYTES(clicks_opus), 2, 48000, clicks_frames, &whole);
+    check_whole_stream(COG_BYTES(cut), &whole);
+    cog_decoder_release_sound(&whole);
+    read_whole_at(COG_BYTES(cut), 2, 48000, clicks_frames, &whole);
+    check_clicks(whole.samples);
+    cog_decoder_release_sound(&whole);
+}
+
+TEST(an_ogg_opus_cut_from_a_longer_sound_has_exactly_its_own_frames) {
+    SPAWN_SILENT(reads_a_cut_from_a_longer_opus);
+}
+
+// An Ogg Opus whose sound begins with a packet of no bytes, in a page of its own, streams as without it.
+TEST_CHILD(streams_an_empty_opus_packet) {
+    compose_core();
+    cog_decoder_register_opus();
+    static uint8_t file[sizeof clicks_opus + 28];
+    memcpy(file, clicks_opus, opus_first_page);
+    uint8_t *page = file + opus_first_page;
+    memcpy(page, clicks_opus + opus_first_page, 27);
+    memset(page + 6, 0, 8);
+    page[26] = 1; // of one segment, of 0 bytes
+    put_checksum(page, 28);
+    memcpy(page + 28, clicks_opus + opus_first_page, sizeof clicks_opus - opus_first_page);
+    cog_decoded_sound whole = {};
+    read_whole_at(COG_BYTES(clicks_opus), 2, 48000, clicks_frames, &whole);
+    check_whole_stream(COG_BYTES(file), &whole);
+    cog_decoder_release_sound(&whole);
+}
+
+TEST(an_ogg_opus_packet_of_no_bytes_holds_no_sound) {
+    SPAWN_SILENT(streams_an_empty_opus_packet);
+}
+
+TEST_CHILD(streams_a_cut_from_a_longer_vorbis) {
+    compose_core();
+    cog_decoder_register_vorbis();
+    static uint8_t cut[sizeof clicks_ogg];
+    memcpy(cut, clicks_ogg, sizeof cut);
+    put_later(cut, sizeof cut);
     static float out[2 * clicks_frames];
     cog_sound_stream stream = {};
     CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_open_sound(COG_BYTES(cut), &stream));
@@ -376,6 +573,22 @@ TEST_CHILD(reads_broken_sounds) {
     // Cut inside its headers, and after them, before any sound, so that no page tells its length.
     check_broken((cog_bytes){sine_ogg, 1000}, "the Ogg Vorbis does not decode");
     check_broken((cog_bytes){sine_ogg, 3391}, "the Ogg Vorbis does not decode");
+    check_broken((cog_bytes){sine_opus, 100}, "the Ogg Opus does not decode");
+    check_broken((cog_bytes){sine_opus, 121}, "the Ogg Opus does not decode");
+    static uint8_t changed[sizeof sine_opus];
+    // A first header of 10 bytes, with the next page right after it, and one of a version to come.
+    memcpy(changed, sine_opus, 38);
+    changed[27] = 10;
+    memcpy(changed + 38, sine_opus + 47, sizeof sine_opus - 47);
+    check_broken((cog_bytes){changed, sizeof changed - 9}, "the Ogg Opus does not decode");
+    memcpy(changed, sine_opus, sizeof changed);
+    changed[28 + 8] = 16;
+    check_broken(COG_BYTES(changed), "the Ogg Opus does not decode");
+    changed[28 + 8] = 1;
+    changed[28 + 18] = 1;
+    check_broken(COG_BYTES(changed), "the Ogg Opus maps its channels by family 1: cog plays family 0 alone");
+    changed[28 + 9] = 6;
+    check_broken(COG_BYTES(changed), "it has 6 channels: a sound has 1 or 2");
     check_broken((cog_bytes){sine_mp3, 100}, "the MP3 does not decode");
     check_broken((cog_bytes){"ID3 and then no frames", 22}, "the MP3 does not decode");
     check_broken((cog_bytes){"RIFF1234WAVEand no chunks", 25}, "the WAV does not decode");
@@ -439,6 +652,96 @@ TEST(a_sound_cut_short_or_of_a_damaged_length_reads_as_the_frames_that_are_there
     SPAWN_SILENT(reads_cut_sounds);
 }
 
+// Checks that a stream of file, in stereo, gives whole's first frames alone, then breaks telling why.
+static void check_torn_stream(cog_bytes file, const float *whole, uint32_t whole_frames, const char *why) {
+    static float piece[2 * 1000];
+    cog_sound_stream stream = {};
+    CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_open_sound(file, &stream));
+    CHECK_EQ_UINT(2, stream.channels);
+    uint32_t at = 0;
+    for (cog_decoder_answer answer = COG_DECODER_DONE; answer == COG_DECODER_DONE;) {
+        uint32_t frames;
+        answer = read_stream_until_answered(&stream, piece, 1000, &frames);
+        CHECK(answer == COG_DECODER_BROKEN || (answer == COG_DECODER_DONE && frames > 0));
+        CHECK(at + frames <= whole_frames);
+        CHECK(memcmp(whole + (size_t)at * 2, piece, (size_t)frames * 2 * sizeof(float)) == 0);
+        at += frames;
+    }
+    CHECK_EQ_UINT(whole_frames, at);
+    check_starts(why, stream.why);
+    cog_decoder_close_stream(&stream);
+}
+
+TEST_CHILD(streams_torn_opus) {
+    compose_counting_core();
+    cog_decoder_register_opus();
+    static float whole[2 * clicks_frames];
+    read_clicks_stream(COG_BYTES(clicks_opus), whole);
+    static uint8_t torn[sizeof clicks_opus];
+    // A page before its last one is none any more, or tells that it goes on with a packet the one before did not leave
+    // off: the last still tells the length.
+    for (int i = 0; i < 2; i++) {
+        memcpy(torn, clicks_opus, sizeof torn);
+        if (i) torn[opus_third_page + 5] |= 1;
+        else torn[opus_third_page] = 'X';
+        check_torn_stream(COG_BYTES(torn), whole, opus_third_page_frame, "the Ogg Opus does not decode: ");
+    }
+    CHECK_EQ_INT(0, test_allocations_count_live());
+}
+
+TEST(an_ogg_opus_torn_midway_gives_the_frames_before_and_the_reason) {
+    SPAWN_SILENT(streams_torn_opus);
+}
+
+#if !defined(__wasm__)
+// However a file is cut or damaged, a read of it ends, and leaves nothing: cut at each of its bytes, and each of them
+// changed in turn, those of the headers and of the first page's table, and some of the rest.
+static void read_damaged(cog_bytes file) {
+    static float out[2 * 4096];
+    cog_sound_stream stream = {};
+    if (cog_decoder_open_sound(file, &stream) != COG_DECODER_DONE) return;
+    uint32_t frames;
+    uint64_t at = 0;
+    while (cog_decoder_read_stream(&stream, out, 4096, &frames) == COG_DECODER_DONE && frames) {
+        at += frames;
+        // No packet holds more than 120 ms, and each has a byte of the file's at least.
+        CHECK(at <= (uint64_t)file.size * 5760);
+    }
+    cog_decoder_close_stream(&stream);
+}
+
+TEST_CHILD(reads_damaged_opus) {
+    compose_counting_core();
+    cog_decoder_register_opus();
+    const cog_bytes files[] = {COG_BYTES(voice_opus), COG_BYTES(clicks_opus)};
+    static const size_t steps[] = {7, 97};
+    for (int i = 0; i < 2; i++) {
+        for (size_t at = 1; at < files[i].size; at += at < 170 ? 1 : steps[i]) {
+            uint8_t *copy = malloc(files[i].size);
+            CHECK(copy);
+            memcpy(copy, files[i].ptr, files[i].size);
+            for (int change = 0; change < 3; change++) {
+                const uint8_t was = ((const uint8_t *)files[i].ptr)[at];
+                copy[at] = change == 0 ? 0 : change == 1 ? 0xff : was ^ 0x15;
+                if (copy[at] == was) continue;
+                read_damaged((cog_bytes){copy, files[i].size});
+            }
+            free(copy);
+            copy = malloc(at);
+            CHECK(copy);
+            memcpy(copy, files[i].ptr, at);
+            read_damaged((cog_bytes){copy, at});
+            free(copy);
+        }
+    }
+    CHECK_EQ_INT(0, test_allocations_count_live());
+}
+
+TEST(an_ogg_opus_cut_or_damaged_anywhere_is_read_or_refused_and_leaves_nothing) {
+    SPAWN_SILENT(reads_damaged_opus);
+}
+#endif
+
 TEST_CHILD(streams_a_torn_ogg) {
     compose_core();
     cog_decoder_register_vorbis();
@@ -489,6 +792,7 @@ static void check_not_mine(cog_bytes file, const char *why) {
     CHECK_EQ_STR("", core_api->get_last_error());
 }
 
+static const char opus_missing[] = "no registered decoder takes an Ogg Opus: call cog_decoder_register_opus";
 static const char vorbis_missing[] = "no registered decoder takes an Ogg Vorbis: call cog_decoder_register_vorbis";
 static const char mp3_missing[] = "no registered decoder takes an MP3: call cog_decoder_register_mp3";
 static const char wav_missing[] = "no registered decoder takes a WAV: call cog_decoder_register_wav";
@@ -497,6 +801,7 @@ static const char none_takes[] = "no registered decoder takes the file";
 TEST_CHILD(reads_with_no_sound_decoder) {
     compose_core();
     file_writer writer;
+    check_not_mine(COG_BYTES(sine_opus), opus_missing);
     check_not_mine(COG_BYTES(sine_ogg), vorbis_missing);
     check_not_mine(COG_BYTES(sine_mp3), mp3_missing);
     check_not_mine((cog_bytes){"ID3", 3}, mp3_missing);
@@ -505,9 +810,17 @@ TEST_CHILD(reads_with_no_sound_decoder) {
     check_not_mine(write_aiff(&writer, true), wav_missing);
 }
 
+// Each of the two in an Ogg takes its own alone, told by the first page.
+TEST_CHILD(reads_with_opus_alone) {
+    compose_core();
+    cog_decoder_register_opus();
+    check_not_mine(COG_BYTES(sine_ogg), vorbis_missing);
+}
+
 TEST_CHILD(reads_with_vorbis_alone) {
     compose_core();
     cog_decoder_register_vorbis();
+    check_not_mine(COG_BYTES(sine_opus), opus_missing);
     check_not_mine(COG_BYTES(sine_mp3), mp3_missing);
     check_not_mine(make_long_wav(), wav_missing);
 }
@@ -528,6 +841,7 @@ TEST_CHILD(reads_with_wav_alone) {
 
 TEST(a_sound_whose_decoder_is_not_registered_is_not_taken_the_reason_naming_the_call_where_cog_knows_the_format) {
     SPAWN_SILENT(reads_with_no_sound_decoder);
+    SPAWN_SILENT(reads_with_opus_alone);
     SPAWN_SILENT(reads_with_vorbis_alone);
     SPAWN_SILENT(reads_with_mp3_alone);
     SPAWN_SILENT(reads_with_wav_alone);
@@ -541,10 +855,13 @@ TEST_CHILD(reads_other_files) {
     check_not_mine((cog_bytes){}, "the file is empty");
     check_not_mine((cog_bytes){sine_ogg, 0}, "the file is empty");
     check_not_mine((cog_bytes){"this is no sound", 16}, none_takes);
-    // An Ogg of another sound, an MP3 behind other bytes, an AAC, whose layer is 0, and a WebP.
+    static const char container[] = "no registered decoder takes a WebM or an MP4: cog's take Opus in an Ogg file";
+    check_not_mine((cog_bytes){"\x1a\x45\xdf\xa3\x9f", 5}, container);
+    check_not_mine((cog_bytes){"\0\0\0\x1c" "ftypisom", 12}, container);
+    // Opus in a WebM or an MP4, an Ogg of another sound, an MP3 behind other bytes, an AAC, whose layer is 0, and a WebP.
     static uint8_t other[sizeof sine_ogg];
     memcpy(other, sine_ogg, sizeof other);
-    memcpy(other + 28, "OpusHead", 8);
+    memcpy(other + 28, "\x80theora", 7);
     check_not_mine(COG_BYTES(other), none_takes);
     static uint8_t behind[1 + sizeof sine_mp3];
     memcpy(behind + 1, sine_mp3, sizeof sine_mp3);
@@ -564,17 +881,17 @@ TEST(a_file_of_no_sound_format_of_cogs_is_not_taken_with_every_builtin_registere
 
 // ---- Many at once, and what a read allocates
 
-constexpr uint32_t read_count = 24;
+constexpr uint32_t read_count = 24, format_count = 4;
 
 typedef struct job_reads {
-    cog_bytes files[3];
+    cog_bytes files[format_count];
     cog_decoded_sound sounds[read_count];
     cog_decoder_answer answers[read_count];
 } job_reads;
 
 static bool read_item(void *payload, uint32_t index) {
     job_reads *reads = payload;
-    reads->answers[index] = cog_decoder_read_sound(reads->files[index % 3], &reads->sounds[index]);
+    reads->answers[index] = cog_decoder_read_sound(reads->files[index % format_count], &reads->sounds[index]);
     return true;
 }
 
@@ -583,8 +900,9 @@ static void check_job_reads(void) {
     reads.files[0] = COG_BYTES(sine_ogg);
     reads.files[1] = COG_BYTES(sine_mp3);
     reads.files[2] = make_long_wav();
-    cog_decoded_sound alone[3] = {};
-    for (int i = 0; i < 3; i++) {
+    reads.files[3] = COG_BYTES(sine_opus);
+    cog_decoded_sound alone[format_count] = {};
+    for (uint32_t i = 0; i < format_count; i++) {
         CHECK_EQ_INT(COG_DECODER_DONE, read_sound_until_answered(reads.files[i], &alone[i]));
         CHECK(cog_decoder_take_samples(&alone[i]));
     }
@@ -594,13 +912,13 @@ static void check_job_reads(void) {
         cog_decoded_sound *sound = &reads.sounds[i];
         CHECK_EQ_INT(COG_DECODER_DONE, reads.answers[i]);
         CHECK(cog_decoder_take_samples(sound));
-        const cog_decoded_sound *expected = &alone[i % 3];
+        const cog_decoded_sound *expected = &alone[i % format_count];
         CHECK_EQ_UINT(expected->frame_count, sound->frame_count);
         CHECK(memcmp(expected->samples, sound->samples,
                      sound->frame_count * sound->channels * sizeof(float)) == 0);
         cog_decoder_release_sound(sound);
     }
-    for (int i = 0; i < 3; i++) cog_decoder_release_sound(&alone[i]);
+    for (uint32_t i = 0; i < format_count; i++) cog_decoder_release_sound(&alone[i]);
 }
 
 static int run_job_reads(void *) {
@@ -622,8 +940,8 @@ TEST_CHILD(reads_sounds_through_a_counting_core) {
     compose_counting_core();
     cog_decoder_register_builtins();
     CHECK_EQ_INT(0, test_allocations.allocs);
-    const cog_bytes files[] = {COG_BYTES(sine_ogg), COG_BYTES(sine_mp3), make_long_wav()};
-    for (int i = 0; i < 3; i++) {
+    const cog_bytes files[] = {COG_BYTES(sine_ogg), COG_BYTES(sine_mp3), make_long_wav(), COG_BYTES(sine_opus)};
+    for (int i = 0; i < 4; i++) {
         cog_decoded_sound sound = {};
         CHECK_EQ_INT(COG_DECODER_DONE, read_sound_until_answered(files[i], &sound));
         CHECK(cog_decoder_take_samples(&sound));
@@ -756,46 +1074,6 @@ TEST(on_the_web_a_sound_the_browser_refuses_is_broken_with_its_reason_and_one_of
 
 // ---- The browser's streams
 
-// Writes the Ogg file again with its headers in pages of at most segments_a_page segments, so that they go on from one
-// page to the next, as a large comment's do, which stb_vorbis refuses. Its sound's pages stay as they are, since where
-// each packet ends only a decoder knows.
-static void split_pages(cog_bytes file, uint32_t segments_a_page, cog_bytes *out) {
-    static uint8_t split[4 * sizeof clicks_ogg];
-    const uint8_t *bytes = file.ptr;
-    size_t size = 0;
-    for (size_t page = 0; page < file.size;) {
-        const uint32_t count = bytes[page + 26];
-        const uint8_t *table = bytes + page + 27, *body = table + count;
-        // Where a page of headers ends is 0.
-        const uint32_t most = memcmp(bytes + page + 6, (uint8_t[8]){}, 8) ? count : segments_a_page;
-        for (uint32_t at = 0; at < count;) {
-            const uint32_t some = count - at < most ? count - at : most;
-            uint8_t *written = split + size;
-            uint32_t body_size = 0;
-            bool ends_packet = false;
-            for (uint32_t i = 0; i < some; i++) {
-                body_size += table[at + i];
-                ends_packet |= table[at + i] < 255;
-            }
-            CHECK(size + 27 + some + body_size <= sizeof split);
-            memcpy(written, bytes + page, 27);
-            // It goes on from the page before, or begins the sound.
-            written[5] = (uint8_t)((at && table[at - 1] == 255 ? 1 : 0) | (at ? 0 : bytes[page + 5] & 2));
-            if (at + some == count) written[5] |= bytes[page + 5] & 4;
-            if (!ends_packet) memset(written + 6, 0xff, 8);
-            written[26] = (uint8_t)some;
-            memcpy(written + 27, table + at, some);
-            memcpy(written + 27 + some, body, body_size);
-            put_checksum(written, 27 + some + body_size);
-            size += 27 + some + body_size;
-            body += body_size;
-            at += some;
-        }
-        page = (size_t)(body - bytes);
-    }
-    *out = (cog_bytes){split, size};
-}
-
 TEST_CHILD(streams_split_headers) {
     compose_core();
     cog_decoder_register_vorbis();
@@ -803,7 +1081,7 @@ TEST_CHILD(streams_split_headers) {
     read_whole_at(COG_BYTES(clicks_ogg), 2, 48000, clicks_frames, &whole);
     for (uint32_t segments = 1; segments <= 3; segments += 2) {
         cog_bytes split;
-        split_pages(COG_BYTES(clicks_ogg), segments, &split);
+        split_pages(COG_BYTES(clicks_ogg), segments, false, &split);
         check_whole_stream(split, &whole);
     }
     cog_decoder_release_sound(&whole);
@@ -811,6 +1089,39 @@ TEST_CHILD(streams_split_headers) {
 
 TEST(on_the_web_an_ogg_vorbis_whose_headers_go_on_from_page_to_page_streams_the_same_frames) {
     SPAWN_SILENT(streams_split_headers);
+}
+
+TEST_CHILD(hands_over_no_gain) {
+    compose_core();
+    cog_decoder_register_opus();
+    // Of the OpusHead each is handed: the gain, whose sum stays 0.
+    test_web_run_script("window.handedHeads = window.handedGain = 0;"
+                        "const hear = (head) => {"
+                        "  handedHeads++;"
+                        "  handedGain += Math.abs(new DataView(head.buffer, head.byteOffset + 16, 2).getInt16(0, true));"
+                        "};"
+                        "const { configure } = AudioDecoder.prototype, decode = BaseAudioContext.prototype.decodeAudioData;"
+                        "AudioDecoder.prototype.configure = function (config) {"
+                        "  hear(config.description);"
+                        "  configure.call(this, config);"
+                        "};"
+                        "BaseAudioContext.prototype.decodeAudioData = function (file) {"
+                        "  hear(new Uint8Array(file, 28));"
+                        "  return decode.call(this, file);"
+                        "};");
+    static uint8_t changed[sizeof clicks_opus];
+    static float out[2 * clicks_frames];
+    const cog_bytes file = change_gain(changed, 12 * 256);
+    read_clicks_stream(file, out);
+    cog_decoded_sound sound = {};
+    read_whole_at(file, 2, 48000, clicks_frames, &sound);
+    cog_decoder_release_sound(&sound);
+    CHECK_EQ_INT(3, test_web_run_script("return handedHeads;"));
+    CHECK_EQ_INT(0, test_web_run_script("return handedGain;"));
+}
+
+TEST(on_the_web_no_browser_is_told_an_ogg_opuss_gain_which_safari_ignores_and_others_apply) {
+    SPAWN_SILENT(hands_over_no_gain);
 }
 
 static void open_sine(cog_sound_stream *stream) {

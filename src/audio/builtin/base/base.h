@@ -289,7 +289,7 @@ extern cog_audio_base_hooks cog_audio_hooks;
 
 // ---- Loaders (sound.c).
 
-// Registers audio's loaders, for "*.ogg", "*.mp3" and "*.wav", from the implementation's register function: each
+// Registers audio's loaders, for "*.opus", "*.ogg", "*.mp3" and "*.wav", from the implementation's register function: each
 // creates a sound, streamed where it is longer than COG_SOUND_STREAM_SECONDS, through the registry's audio, so an
 // audio a game composed in cog's place is the one whose creates they call.
 void cog_audio_register_loaders(void);

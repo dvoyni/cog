@@ -35,6 +35,15 @@ function keepDecode(decodePromise, measure) {
   return number;
 }
 
+// Takes out of the copy bytes the gain that the OpusHead at offset tells, in 1/256 dB: the factor to give what the browser
+// decodes, since Safari ignores a gain there, and Chrome and Firefox apply it.
+function takeOpusGain(bytes, offset) {
+  const view = new DataView(bytes.buffer, offset + 16, 2);
+  const gain = view.getInt16(0, true);
+  view.setInt16(0, 0, true);
+  return 10 ** (gain / 256 / 20);
+}
+
 cogImports.decoder_wait = makeSuspendingImport((number) => decoderDecodes.get(number).promise);
 
 cogImports.decoder_poll = (number, size, why, whySize) => {

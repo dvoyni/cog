@@ -193,7 +193,7 @@ static void load_sound(void *, cog_resource res, const char *, cog_bytes file, b
 }
 
 void cog_audio_register_loaders(void) {
-    static const char *const patterns[] = {"*.ogg", "*.mp3", "*.wav"};
+    static const char *const patterns[] = {"*.opus", "*.ogg", "*.mp3", "*.wav"};
     for (size_t i = 0; i < sizeof patterns / sizeof *patterns; i++)
         cog_plugin_register_loader(patterns[i], true, load_sound, nullptr);
 }

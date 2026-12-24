@@ -6,7 +6,8 @@
 // sound, or one file here for every target, as ktx2.c is, its register call in builtins.c, and its name in build.zig's
 // sources and in its decoder_names, which check-plugins checks. One over a vendored library of several files is as
 // webp.c: the library in vendor.sh and, with the file in native/, in build.zig's vendor_libraries in place of its
-// sources, and a header that names its symbols after cog, webp_config.h.
+// sources, and a header that names its symbols after cog, webp_config.h, or opus_config.h, whose library has each
+// CPU's SIMD in files of its own.
 
 #ifndef COG_DECODER_H
 #define COG_DECODER_H
@@ -20,6 +21,19 @@
 static inline bool cog_decoder_holds_at(cog_bytes file, size_t offset, const char *text) {
     const size_t length = strlen(text);
     return file.size >= offset + length && !memcmp((const char *)file.ptr + offset, text, length);
+}
+
+// The number of size bytes, 8 at most, at offset, 0 where the file ends before it.
+static inline uint64_t cog_decoder_read_number(cog_bytes file, size_t offset, size_t size, bool is_big_endian) {
+    if (offset > file.size || file.size - offset < size) return 0;
+    const uint8_t *bytes = (const uint8_t *)file.ptr + offset;
+    uint64_t number = 0;
+    for (size_t i = 0; i < size; i++) number = number << 8 | bytes[is_big_endian ? i : size - 1 - i];
+    return number;
+}
+
+static inline uint32_t cog_decoder_read_byte(cog_bytes file, size_t offset) {
+    return (uint32_t)cog_decoder_read_number(file, offset, 1, false);
 }
 
 // The formats of images cog knows by their first bytes, each with a decoder of cog's, registered or not.
@@ -36,9 +50,11 @@ cog_decoder_image_format cog_decoder_find_image_format(cog_bytes file);
 // Those of sounds, apart, so that a file of either kind is never told to call the other's decoder.
 typedef enum cog_decoder_sound_format {
     COG_DECODER_SOUND_UNKNOWN,
+    COG_DECODER_SOUND_OPUS,
     COG_DECODER_SOUND_VORBIS,
     COG_DECODER_SOUND_MP3,
     COG_DECODER_SOUND_WAV,
+    COG_DECODER_SOUND_CONTAINER, // a WebM or an MP4, which cog has no decoder of
 } cog_decoder_sound_format;
 
 cog_decoder_sound_format cog_decoder_find_sound_format(cog_bytes file);
