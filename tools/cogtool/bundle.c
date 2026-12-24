@@ -2,7 +2,7 @@
 //
 //     cogtool bundle <platform> --out <folder> --cog <folder> --name <name> [--id <id>] [--version <version>]
 //                    [--category <category>] [--icon <png>]... [--files <folder>] [--plugin-files <folder>]...
-//                    [platform's flags] <binary>...
+//                    [--resource-set <set>] [platform's flags] <binary>...
 //
 // The platforms' own flags: macOS's --sign and --notarize, Windows' --resources, iOS's --orientation, --profile, --sign
 // and --simulator, which takes no value, and Android's --orientation, --permission, repeatable, --target-sdk, and the
@@ -73,7 +73,7 @@ static const char *const android_categories[] = {
 
 typedef enum flag {
     flag_out, flag_cog, flag_name, flag_id, flag_version, flag_category, flag_icon, flag_files,
-    flag_plugin_files,
+    flag_plugin_files, flag_resource_set,
     // Some platforms' own.
     flag_sign, flag_notarize, flag_resources, flag_orientation, flag_permission, flag_target_sdk, flag_keystore,
     flag_key_alias, flag_keystore_password, flag_key_password, flag_profile, flag_simulator,
@@ -81,7 +81,7 @@ typedef enum flag {
 
 static const char *const flags[] = {
     "--out",        "--cog",        "--name",       "--id",       "--version",           "--category",
-    "--icon",       "--files",      "--plugin-files",
+    "--icon",       "--files",      "--plugin-files", "--resource-set",
     "--sign",       "--notarize",   "--resources",  "--orientation",
     "--permission", "--target-sdk", "--keystore",   "--key-alias", "--keystore-password", "--key-password",
     "--profile",    "--simulator",
@@ -205,7 +205,7 @@ bundle bundle_read(int argc, char **args) {
         while (f < flag_count && strcmp(args[i], flags[f]) != 0) f++;
         if (f == flag_count)
             fail("%s: not a flag of bundle, whose flags are --out, --cog, --name, --id, --version, --category, --icon, "
-                 "--files and --plugin-files, and some platforms' own",
+                 "--files, --plugin-files and --resource-set, and some platforms' own",
                  args[i]);
         if (f >= flag_sign && !(p->own_flags & 1u << f)) fail("%s: not a flag of bundle %s", args[i], p->name);
         // The one flag without a value.
@@ -235,11 +235,12 @@ bundle bundle_read(int argc, char **args) {
     b.out = values[flag_out], b.cog = values[flag_cog], b.name = values[flag_name];
     b.id = values[flag_id], b.version = values[flag_version], b.files = values[flag_files];
     b.sign = values[flag_sign], b.notarize = values[flag_notarize], b.resources = values[flag_resources];
-    b.profile = values[flag_profile];
+    b.profile = values[flag_profile], b.resource_set = values[flag_resource_set];
     b.orientation = values[flag_orientation], b.target_sdk = values[flag_target_sdk];
     b.keystore = values[flag_keystore], b.key_alias = values[flag_key_alias];
     b.keystore_password = values[flag_keystore_password], b.key_password = values[flag_key_password];
     check_name(b.name);
+    check_resource_set(b.resource_set);
     if (b.id) {
         const char *problem = id_problem(b.id);
         if (problem) fail("--id %s: %s", b.id, problem);
@@ -260,7 +261,7 @@ bundle bundle_read(int argc, char **args) {
     }
     check_folder("--cog", b.cog);
     if (b.files) check_folder("--files", b.files);
-    b.shipped = shipped_files(b.files, b.cog, &b.shipped_count);
+    b.shipped = shipped_files(b.files, b.cog, b.resource_set, &b.shipped_count, &b.replaced_count);
     for (size_t i = 0; i < b.plugin_folder_count; i++) check_plugin_folder(b.plugin_folders[i]);
     ship_plugin_files(&b, "all");
     ship_plugin_files(&b, p->name);
@@ -278,15 +279,17 @@ bundle bundle_read(int argc, char **args) {
 int bundle_command(int argc, char **args) {
     bundle b = bundle_read(argc, args);
     b.platform->write(&b);
+    // None where Windows' resources alone are written, which ships no file.
+    if (b.binary_count) print_replaced_count(b.resource_set, b.replaced_count);
     return 0;
 }
 
 // ---- the files
 
-found_file *shipped_files(const char *files, const char *cog, size_t *count) {
+found_file *shipped_files(const char *files, const char *cog, const char *set, size_t *count, size_t *replaced_count) {
     found_file *found = nullptr;
     *count = 0;
-    if (files) found = find_files(files, count);
+    if (files) found = find_files_to_ship(files, set, count, replaced_count);
     char *notices = join(cog, "NOTICES.txt");
     for (size_t i = 0; i < *count; i++)
         if (strcmp(found[i].path, "NOTICES.txt") == 0)
@@ -344,13 +347,13 @@ static void ship_file(const bundle *b, found_file **files, size_t *count, found_
     (*files)[(*count)++] = file;
 }
 
-// Adds every file under folder, a part's lib/ or res/, to *files as ship_file does, each by its path under place.
-// Nothing where the folder is missing.
-static void ship_files_under(const bundle *b, found_file **files, size_t *count, const char *folder,
+// Adds the files under folder, a part's lib/ or res/, to *files as ship_file does, each by its path under place, those
+// of b's resource set in their originals' places. Nothing where the folder is missing.
+static void ship_files_under(bundle *b, found_file **files, size_t *count, const char *folder,
                              const char *place) {
     if (system_kind(folder) == entry_missing) return;
     size_t found_count;
-    found_file *found = find_files(folder, &found_count);
+    found_file *found = find_files_to_ship(folder, b->resource_set, &found_count, &b->replaced_count);
     for (size_t i = 0; i < found_count; i++) {
         found_file file = found[i];
         file.path = join(place, found[i].path);
