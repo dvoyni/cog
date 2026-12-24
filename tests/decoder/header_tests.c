@@ -1,12 +1,11 @@
-// The web's reader of sounds' headers (web.h; architecture.md, Decoders: On the web), checked by itself: an Ogg Opus's,
-// whose decoder no test here registers, and natively, where cog's decoders are beside it, each format's rate, channels and
-// exact length against what they tell, of each file whole and cut short at every one of its first bytes and at many of its
-// others; and an Ogg's packets. On the web every sound the other tests open is opened by it.
-//
-// fixtures/sine.opus is 1 s of a 440 Hz sine in stereo by FFmpeg's libopus, 48000 frames after the 312 its header skips.
+// The readers of sounds' headers, the web's (web.h; architecture.md, Decoders: On the web) and an Ogg's (ogg.h), checked by
+// themselves: an Ogg Opus's, whose native decoder opens by it too; natively, where cog's decoders are beside it, each other
+// format's rate, channels and exact length against what they tell, of each file whole and cut short at every one of its
+// first bytes and at many of its others; and an Ogg's packets. On the web every sound the other tests open is opened by it.
 
 #include "audio/sounds.h"
 #include "decoder/files.h"
+#include "decoder/ogg.h"
 #include "decoder/reads.h"
 #include "test.h"
 
@@ -19,13 +18,9 @@
 #include "decoder/web/headers.c"
 #endif
 
-static const uint8_t sine_opus[] = {
-#embed "fixtures/sine.opus"
-};
-
 static void check_opus(cog_bytes file, uint64_t frames) {
     cog_sound_stream stream = {};
-    CHECK(cog_decoder_web_read_ogg_header(file, &stream));
+    CHECK(cog_decoder_read_ogg_header(file, &stream));
     CHECK_EQ_UINT(2, stream.channels);
     CHECK_EQ_UINT(48000, stream.sample_rate);
     CHECK_EQ_UINT(frames, stream.frame_count);
@@ -43,16 +38,17 @@ TEST(an_ogg_opus_header_tells_48_khz_and_the_frames_between_what_it_skips_and_it
     check_opus(COG_BYTES(changed), 48312);
     // A length already known is taken as it is.
     cog_sound_stream known = {.frame_count = 7};
-    CHECK(cog_decoder_web_read_ogg_header(COG_BYTES(sine_opus), &known));
+    CHECK(cog_decoder_read_ogg_header(COG_BYTES(sine_opus), &known));
     CHECK_EQ_UINT(7, known.frame_count);
     // One that ends before what it skips, and one of its headers alone, have no sound.
     changed[38] = changed[39] = 0xff;
     cog_sound_stream stream = {};
-    CHECK(!cog_decoder_web_read_ogg_header(COG_BYTES(changed), &stream));
-    CHECK(!cog_decoder_web_read_ogg_header((cog_bytes){sine_opus, 100}, &stream));
+    CHECK(!cog_decoder_read_ogg_header(COG_BYTES(changed), &stream));
+    CHECK(!cog_decoder_read_ogg_header((cog_bytes){sine_opus, 100}, &stream));
 }
 
-// A page of an Ogg Opus: one packet of 1 byte, or where place is of none, 255 bytes of one that goes on.
+// A page of an Ogg Opus: one packet of 1 byte, which tells 480 frames, or where place is of none, 255 bytes of one that
+// goes on.
 static size_t put_page(uint8_t *page, uint8_t flags, uint64_t place) {
     const uint8_t segment = place == UINT64_MAX ? 255 : 1;
     memset(page, 0, 28 + segment);
@@ -66,14 +62,14 @@ static size_t put_page(uint8_t *page, uint8_t flags, uint64_t place) {
 
 TEST(an_oggs_length_is_its_last_whole_pages_that_ends_a_packet_past_damaged_ones_and_not_past_the_streams_end) {
     // The headers, sine.opus's first two pages, then pages of the test's.
-    constexpr size_t header_size = 121;
+    constexpr size_t header_size = opus_first_page;
     static uint8_t file[1024];
     memcpy(file, sine_opus, header_size);
-    size_t size = header_size + put_page(file + header_size, 0, 5000);
-    check_opus((cog_bytes){file, size}, 5000 - 312);
+    size_t size = header_size + put_page(file + header_size, 0, 480);
+    check_opus((cog_bytes){file, size}, 480 - 312);
     // One no packet ends in tells nothing.
     size += put_page(file + size, 0, UINT64_MAX);
-    check_opus((cog_bytes){file, size}, 5000 - 312);
+    check_opus((cog_bytes){file, size}, 480 - 312);
     // A damaged one is passed over.
     const size_t damaged = size;
     size += put_page(file + size, 0, 6000);
@@ -85,6 +81,33 @@ TEST(an_oggs_length_is_its_last_whole_pages_that_ends_a_packet_past_damaged_ones
     check_opus((cog_bytes){file, size}, 7000 - 312);
 }
 
+TEST(an_ogg_opus_starts_where_its_first_page_ends_less_the_frames_its_packets_first_bytes_tell) {
+    // Each packet's 2 first bytes: its mode and length, in 5 bits, how its parts are packed, in 2, then their number.
+    static const struct {
+        uint8_t head, count;
+        uint32_t frames;
+    } packets[] = {{0 << 3, 0, 480},       {1 << 3, 0, 960},       {2 << 3, 0, 1920},      {11 << 3, 0, 2880},
+                   {12 << 3, 0, 480},      {15 << 3, 0, 960},      {16 << 3, 0, 120},      {29 << 3, 0, 240},
+                   {30 << 3, 0, 480},      {31 << 3, 0, 960},      {31 << 3 | 1, 0, 1920}, {31 << 3 | 2, 0, 1920},
+                   {31 << 3 | 3, 6, 5760}, {16 << 3 | 3, 0xc0 | 48, 5760}};
+    constexpr size_t header_size = opus_first_page;
+    static uint8_t file[512];
+    for (size_t i = 0; i < sizeof packets / sizeof *packets; i++) {
+        memcpy(file, sine_opus, header_size);
+        size_t size = header_size;
+        // A page none ends in, the end of its packet and another one, which tell where the first two end, and one more.
+        put_page(file + size, 0, UINT64_MAX);
+        file[size + 28] = packets[i].head, file[size + 29] = packets[i].count;
+        size += 28 + 255;
+        put_page(file + size, 1, 100'000);
+        file[size + 26] = 2, file[size + 27] = 1, file[size + 28] = 2, file[size + 29] = 0xff;
+        file[size + 30] = packets[i].head, file[size + 31] = packets[i].count;
+        size += 32;
+        size += put_page(file + size, 4, 101'000);
+        check_opus((cog_bytes){file, size}, 1000 + 2 * packets[i].frames - 312);
+    }
+}
+
 TEST_CHILD(reads_ogg_packets) {
     compose_counting_core();
     // clicks.ogg's three headers and its sound's packets, and of each file cut short those that are whole in it.
@@ -92,8 +115,8 @@ TEST_CHILD(reads_ogg_packets) {
     constexpr size_t clicks_packets = 38;
     static size_t ends[clicks_packets + 1];
     size_t count = 0, size = 0;
-    cog_decoder_web_packets packets = {};
-    while (cog_decoder_web_read_ogg_packet(COG_BYTES(clicks_ogg), &packets)) {
+    cog_decoder_packets packets = {};
+    while (cog_decoder_read_ogg_packet(COG_BYTES(clicks_ogg), &packets)) {
         CHECK(count < clicks_packets);
         CHECK(packets.size > size);
         size = packets.size;
@@ -110,9 +133,9 @@ TEST_CHILD(reads_ogg_packets) {
     core_api->free(packets.bytes);
     size_t most = 0;
     for (size_t cut = 0; cut < sizeof clicks_ogg; cut++) {
-        packets = (cog_decoder_web_packets){};
+        packets = (cog_decoder_packets){};
         size_t whole = 0;
-        while (cog_decoder_web_read_ogg_packet((cog_bytes){clicks_ogg, cut}, &packets)) {
+        while (cog_decoder_read_ogg_packet((cog_bytes){clicks_ogg, cut}, &packets)) {
             CHECK_EQ_UINT(ends[++whole], packets.size);
             CHECK(memcmp(bytes, packets.bytes, packets.size) == 0);
         }
@@ -252,7 +275,7 @@ static void check_headers(cog_bytes file, size_t first, size_t step, read_header
 TEST_CHILD(compares_oggs) {
     compose_core();
     cog_decoder_register_vorbis();
-    check_headers(COG_BYTES(sine_ogg), 100, 97, cog_decoder_web_read_ogg_header);
+    check_headers(COG_BYTES(sine_ogg), 100, 97, cog_decoder_read_ogg_header);
 }
 
 TEST_CHILD(compares_mp3s) {

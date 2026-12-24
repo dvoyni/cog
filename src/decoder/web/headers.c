@@ -1,105 +1,15 @@
 // The headers of sounds' files, read for their rate, their channels and their exact length, with no decoder (web.h;
-// architecture.md, Decoders: On the web): Ogg Vorbis's and Ogg Opus's, MP3's, with a LAME or Xing tag or without, and
-// WAV's kinds. Each tells what cog's native decoder of the format does, of a file cut short too. An Ogg's packets are read
-// here too, for its streams.
+// architecture.md, Decoders: On the web): MP3's, with a LAME or Xing tag or without, and WAV's kinds. Each tells what
+// cog's native decoder of the format does, of a file cut short too. An Ogg's is read by ogg.c, on every target.
 
-#include "core/api.h"
 #include "decoder/web/web.h"
 
-// The number of size bytes at offset, 0 where the file ends before it.
 static uint64_t read_number(cog_bytes file, size_t offset, size_t size, bool is_big_endian) {
-    const uint8_t *bytes = (const uint8_t *)file.ptr + offset;
-    if (offset > file.size || file.size - offset < size) return 0;
-    uint64_t number = 0;
-    for (size_t i = 0; i < size; i++) number = number << 8 | bytes[is_big_endian ? i : size - 1 - i];
-    return number;
+    return cog_decoder_read_number(file, offset, size, is_big_endian);
 }
 
 static uint32_t read_byte(cog_bytes file, size_t offset) {
-    return (uint32_t)read_number(file, offset, 1, false);
-}
-
-// ---- Ogg
-
-bool cog_decoder_web_read_ogg_header(cog_bytes file, cog_sound_stream *stream) {
-    // The first page holds the first packet alone, from byte 28.
-    const bool is_opus = cog_decoder_holds_at(file, 28, "OpusHead");
-    stream->channels = read_byte(file, is_opus ? 37 : 39);
-    // Opus decodes at 48 kHz, whatever its original's rate was.
-    stream->sample_rate = is_opus ? 48000 : (uint32_t)read_number(file, 40, 4, false);
-    if (!stream->channels || !stream->sample_rate) return false;
-    // The last page after the headers' packets tells where the sound ends, and Opus's header what to skip of its start.
-    const uint32_t header_count = is_opus ? 2 : 3;
-    uint32_t packet_count = 0;
-    uint64_t end = 0;
-    bool has_sound = false;
-    for (size_t page = 0; page < file.size;) {
-        // Past what is damaged, to the next page.
-        if (!cog_decoder_holds_at(file, page, "OggS")) {
-            page++;
-            continue;
-        }
-        const uint32_t segment_count = read_byte(file, page + 26);
-        const bool is_header = packet_count < header_count;
-        size_t size = 27 + segment_count;
-        // A packet ends with a segment of fewer than 255 bytes.
-        for (uint32_t i = 0; i < segment_count; i++) {
-            const uint32_t segment = read_byte(file, page + 27 + i);
-            size += segment;
-            packet_count += segment < 255;
-        }
-        if (size > file.size - page) break;
-        const uint64_t place = read_number(file, page + 6, 8, false);
-        // One no packet ends in tells none.
-        if (!is_header && place != UINT64_MAX) {
-            end = place;
-            has_sound = true;
-        }
-        const bool is_last = read_byte(file, page + 5) & 4;
-        if (is_last) break;
-        page += size;
-    }
-    const uint64_t skipped = is_opus ? read_number(file, 38, 2, false) : 0;
-    if (!has_sound || end < skipped) return false;
-    if (!stream->frame_count) stream->frame_count = end - skipped;
-    return true;
-}
-
-void cog_decoder_web_add_bytes(cog_decoder_web_packets *packets, const void *bytes, size_t size) {
-    if (size > packets->capacity - packets->size) {
-        packets->capacity = 2 * (packets->size + size);
-        packets->bytes = core_api->realloc(packets->bytes, packets->capacity);
-    }
-    memcpy(packets->bytes + packets->size, bytes, size);
-    packets->size += size;
-}
-
-bool cog_decoder_web_read_ogg_packet(cog_bytes file, cog_decoder_web_packets *packets) {
-    for (;;) {
-        // On to the next page that has segments.
-        while (packets->segment == packets->segment_count) {
-            const size_t page = packets->next;
-            if (page == file.size || (packets->is_last_page && page < file.size)) return false;
-            if (!cog_decoder_holds_at(file, page, "OggS")) {
-                packets->is_torn = true;
-                return false;
-            }
-            packets->is_last_page = read_byte(file, page + 5) & 4;
-            packets->segment = 0;
-            packets->segment_count = read_byte(file, page + 26);
-            packets->table = page + 27;
-            packets->next = packets->table + packets->segment_count;
-        }
-        // A packet ends with a segment of fewer than 255 bytes, in this page or a later one.
-        const uint32_t segment = read_byte(file, packets->table + packets->segment++);
-        if (packets->next > file.size || segment > file.size - packets->next) {
-            packets->is_torn = true;
-            return false;
-        }
-        cog_decoder_web_add_bytes(packets, (const uint8_t *)file.ptr + packets->next, segment);
-        packets->next += segment;
-        if (segment < 255) return true;
-    }
+    return cog_decoder_read_byte(file, offset);
 }
 
 // ---- MP3

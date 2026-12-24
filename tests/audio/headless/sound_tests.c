@@ -37,20 +37,21 @@ TEST(a_headless_sound_ready_with_its_length_holds_neither_its_samples_nor_its_fi
 }
 
 TEST_CHILD(registers_builtins_loaders) {
-    static const char *const names[] = {"a.ogg", "a.mp3", "a.wav"}, *const patterns[] = {"*.ogg", "*.mp3", "*.wav"};
-    cog_plugin_loader builtins[3], loader;
+    static const char *const names[] = {"a.opus", "a.ogg", "a.mp3", "a.wav"};
+    static const char *const patterns[] = {"*.opus", "*.ogg", "*.mp3", "*.wav"};
+    cog_plugin_loader builtins[4], loader;
     char tie[256] = "";
     cog_core_builtin_register();
     cog_platform_builtin_register();
     cog_audio_register_loaders(); // as builtin's register function does
-    for (size_t i = 0; i < 3; i++) {
+    for (size_t i = 0; i < 4; i++) {
         CHECK(cog_plugin_match_loader(names[i], &builtins[i], tie, sizeof tie));
         cog_plugin_register_loader(patterns[i], true, nullptr, nullptr);
         CHECK(cog_plugin_match_loader(names[i], &loader, tie, sizeof tie));
         CHECK(loader.fn == cog_data_load);
     }
     cog_audio_headless_register();
-    for (size_t i = 0; i < 3; i++) {
+    for (size_t i = 0; i < 4; i++) {
         CHECK(cog_plugin_match_loader(names[i], &loader, tie, sizeof tie));
         CHECK(loader.fn == builtins[i].fn);
         CHECK(loader.read_file);

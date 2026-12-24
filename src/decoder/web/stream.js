@@ -11,8 +11,9 @@ class DecoderStream {
   waiting = 0; // how many frames wait
   wake = () => {}; // settles the promise last asked for
 
-  constructor(config) {
+  constructor(config, gain) {
     this.config = config;
+    this.gain = gain; // the factor its samples are given as they are read
     // A page that is no secure context has no AudioDecoder.
     try {
       this.decoder = new AudioDecoder({ output: (audio) => this.keep(audio), error: (error) => this.fail(error) });
@@ -70,7 +71,7 @@ class DecoderStream {
       const count = Math.min(frames - read, piece[0].length - this.pieceStart);
       piece.forEach((channel, i) => {
         for (let frame = 0; frame < count; frame++)
-          samples[(read + frame) * piece.length + i] = channel[this.pieceStart + frame];
+          samples[(read + frame) * piece.length + i] = channel[this.pieceStart + frame] * this.gain;
       });
       read += count;
       this.pieceStart += count;
@@ -85,13 +86,12 @@ class DecoderStream {
   }
 }
 
-cogImports.decoder_stream_start = (codec, numberOfChannels, sampleRate, description, size) =>
-  keepEntry(new DecoderStream({
-    codec: readTerminatedText(codec),
-    numberOfChannels,
-    sampleRate,
-    description: memoryBytes().slice(description, description + size),
-  }));
+cogImports.decoder_stream_start = (codecText, numberOfChannels, sampleRate, start, size) => {
+  const codec = readTerminatedText(codecText), description = memoryBytes().slice(start, start + size);
+  // Opus's is its OpusHead.
+  const gain = codec === "opus" ? takeOpusGain(description, 0) : 1;
+  return keepEntry(new DecoderStream({ codec, numberOfChannels, sampleRate, description }, gain));
+};
 
 // One that has failed takes no more. A sound's packets need none before them told, so each is a key one, and no one reads
 // their times.

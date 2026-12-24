@@ -26,7 +26,7 @@ COG_JS("decoder_stream_read") void cog_decoder_js_stream_read(uint32_t decode, f
 
 typedef struct packet_stream {
     cog_bytes file;
-    cog_decoder_web_packets packets;
+    cog_decoder_packets packets;
     uint32_t decode; // the browser's
     uint64_t given;  // the frames read since the start
     bool has_fed_all;
@@ -34,7 +34,7 @@ typedef struct packet_stream {
 
 cog_decoder_answer cog_decoder_web_open_packets(void *payload, cog_bytes file, cog_sound_stream *stream) {
     const cog_decoder_web_codec *codec = payload;
-    cog_decoder_web_packets packets = {};
+    cog_decoder_packets packets = {};
     if (!codec->describe(file, &packets)) {
         core_api->free(packets.bytes);
         return COG_DECODER_BROKEN;
@@ -51,7 +51,7 @@ cog_decoder_answer cog_decoder_web_open_packets(void *payload, cog_bytes file, c
 // more of most sounds.
 static void feed(const cog_decoder_web_codec *codec, packet_stream *opened) {
     constexpr int packets_at_once = 64;
-    cog_decoder_web_packets *packets = &opened->packets;
+    cog_decoder_packets *packets = &opened->packets;
     for (int i = 0; i < packets_at_once; i++) {
         packets->size = 0;
         if (!codec->read_packet(opened->file, packets)) {

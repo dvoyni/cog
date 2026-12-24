@@ -99,12 +99,13 @@ COG_API void cog_decoder_register_builtins(void);
 // Registers one of cog's alone, and a static or web game links no other. On the web an image's is the browser's, but for
 // KTX2's, which decodes nothing: it gives the file's blocks, BC1, BC4, BC5, BC7 or ASTC 4x4, 6x6 or 8x8, with the mips
 // it holds, and never whether the file says sRGB. Its KTX2 is one 2D image of whole blocks, with no zstd or zlib inside.
-// A sound's reads a whole one by the browser there, and a stream of Ogg Vorbis, which needs a secure context; the other
-// formats' streams by cog's own, as natively. Registering one again does nothing.
+// A sound's reads a whole one by the browser there, and a stream of Ogg Opus or Ogg Vorbis, which needs a secure
+// context; the other formats' streams by cog's own, as natively. Registering one again does nothing.
 COG_API void cog_decoder_register_png(void);
 COG_API void cog_decoder_register_jpeg(void);
 COG_API void cog_decoder_register_webp(void);
 COG_API void cog_decoder_register_ktx2(void);
+COG_API void cog_decoder_register_opus(void);     // Ogg Opus, preferred; not in WebM or MP4
 COG_API void cog_decoder_register_vorbis(void);   // Ogg Vorbis
 COG_API void cog_decoder_register_mp3(void);      // on the web not one of Layer I or II, nor of a free format's bitrate
 COG_API void cog_decoder_register_wav(void);      // and RIFX, RF64, Wave64 and AIFF
