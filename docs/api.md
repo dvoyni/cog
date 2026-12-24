@@ -1,6 +1,6 @@
 # Cog API
 
-The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`: each api's, core's, platform's, fs's, locale's, browser's, text input's, gfx's, audio's, ecs's, scene's, ui's, tween's, storefront's, network's and MCP's, in `include/cog/plugins/`, and the registry's, math's and the tests' beside them in `include/cog/`, each transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, ecs, scene, ui, tween, storefront, network, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`: each api's, core's, platform's, fs's, locale's, browser's, text input's, gfx's, audio's, ecs's, scene's, ui's, tween's, storefront's, network's and MCP's, in `include/cog/plugins/`, and the registry's, the decoders', math's and the tests' beside them in `include/cog/`, each transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, decoder, ecs, scene, ui, tween, storefront, network, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
 
@@ -2312,6 +2312,84 @@ void cog_audio_mcp_register(void);
 `audio_voices`, the tool, tells an agent what plays, each voice with its sound's file, its place and its length, and the last 32 that ended, each with the updates it began and ended at. It keeps those itself, looking once a frame between updates, so a sound shorter than a frame may be missed. See architecture.md, MCP, cog's tools.
 
 **Requires:** core, platform, and for its tool mcp. **Uses if present:** none.
+
+## decoder
+
+In `cog/decoder.h`, which includes `cog/plugin.h` and, for `cog_gfx_format`, `cog/plugins/gfx.h`.
+
+The decoders, each of which reads one format of image. They are no api and no plugins: plain exports, with nothing to get from the registry and no version. A game registers those it needs beside its plugins, all of cog's with `cog_decoder_register_builtins()` or one by one, `cog_decoder_register_png()`, and a static or web game then links no other. It may add one of its own, asked before cog's, and it reads files through them itself. A decoder tells a file by its bytes, never by a name. See architecture.md, Decoders.
+
+```c
+typedef enum cog_decoder_answer {
+    COG_DECODER_NOT_MINE,   // the bytes are another format's: the next decoder is asked
+    COG_DECODER_BROKEN,     // its format, but it cannot be read: why holds the reason
+    COG_DECODER_WORKING,    // not yet: the same call is made again later, with the same arguments
+    COG_DECODER_DONE
+} cog_decoder_answer;
+
+#define COG_DECODER_WHY_SIZE 256
+
+// What a read of an image gives. All zero before the first call. One thread's at a time.
+typedef struct cog_decoded_image {
+    cog_size       size;            // the top mip's
+    cog_gfx_format format;          // RGBA8, straight alpha, rows from the top; or a compressed one, never an sRGB form
+    uint32_t       mip_count;       // 1 for RGBA8; what the file holds for a compressed one
+    uint8_t       *data;            // the mips one after another, the largest first, tightly packed, from core_api->alloc;
+                                    // NULL while the browser keeps the image
+    size_t         data_size;
+    uint32_t       browser_image;   // on the web, cog.js's number of the image the browser keeps; else 0. cog's alone sets it
+    void          *state;           // the decoder's own, from its first call to its release
+    const void    *decoder;         // cog's: which decoder reads it
+    char           why[COG_DECODER_WHY_SIZE];   // a phrase, for any answer but WORKING and DONE
+} cog_decoded_image;
+
+// A decoder of images, a game's own. Its functions are called from any thread, for several files at once.
+typedef struct cog_image_decoder {
+    const char *name;               // the format's, "AVIF"
+    void       *payload;
+    // Looks at the file's first bytes, never empty, and answers. NOT_MINE leaves image as it was, and after WORKING is
+    // BROKEN. BROKEN writes why; one left empty reads "the AVIF does not decode". WORKING keeps what it needs in state,
+    // and sets nothing else. DONE fills size to data_size.
+    COG_THREADSAFE cog_decoder_answer (*read)(void *payload, cog_bytes file, cog_decoded_image *image);
+    // Lets state go, once, after any answer but NOT_MINE; cog frees data. NULL where it keeps none.
+    COG_THREADSAFE void (*release)(void *payload, cog_decoded_image *image);
+} cog_image_decoder;
+
+// Registering: called only on main()'s thread, before cog_run or cog_test_run, before or after the plugins.
+
+// Registers every decoder of cog's, each as its own call below does. cog_plugin_register_builtins registers none.
+void cog_decoder_register_builtins(void);
+
+// Registers one of cog's alone, and a static or web game links no other. On the web each is the browser's. Registering
+// one again does nothing.
+void cog_decoder_register_png(void);
+void cog_decoder_register_jpeg(void);
+
+// Registers the game's own, asked in the order registered, before any of cog's. The struct is copied, its name not. One
+// with no name or no read does nothing and sets the last error.
+void cog_decoder_register_image(const cog_image_decoder *decoder);
+
+// Reads a whole image through the first decoder that takes it. file stays valid until the answer is not WORKING, which
+// on the web it is until the browser has answered, but under cog_test_run, which waits for it in place.
+// NOT_MINE: no registered decoder takes it, why naming the call to add where cog knows the format.
+// After WORKING and DONE the caller releases image; after NOT_MINE and BROKEN it holds nothing but why. The answer and
+// why are the caller's: nothing is logged, and no last error is set. A JPEG's EXIF orientation is applied on the web, by
+// the browser, and not natively, so art is saved without one.
+COG_THREADSAFE cog_decoder_answer cog_decoder_read_image(cog_bytes file, cog_decoded_image *image);
+
+// Has a DONE image's data in the game's memory: at once true where it is there, as it always is natively; on the web
+// copied from the browser, which lets its image go, alpha exact and the colours of nearly transparent pixels rounded.
+// False, with why, where the browser does not give it, or image holds none.
+COG_THREADSAFE bool cog_decoder_take_pixels(cog_decoded_image *image);
+
+// Lets go of what a read gave, once, or gives up one still WORKING, and zeroes image. data goes with it: to keep it, set
+// the field NULL first, and free it with core_api->free. An image all zero is left so.
+COG_THREADSAFE void cog_decoder_release_image(cog_decoded_image *image);
+```
+
+A read that may still be working is called again later with the same arguments, usually the next frame: natively only a decoder of the game's own answers so, on the web each of cog's does. A job's item returns false meanwhile, and runs again.
+
+**Requires:** core, for a read. **Uses if present:** none.
 
 ## ecs
 
