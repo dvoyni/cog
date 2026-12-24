@@ -46,7 +46,14 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
+      # A job leaves up to 1.7 GB of cache, and an edit of a shared header 1.3 GB
+      # more. The action's own limit, 2 GiB, past which it saves an empty cache,
+      # would have most runs build from scratch; one much higher would have the
+      # jobs' caches push each other out of the 10 GB GitHub keeps.
+      - &zig
+        uses: mlugg/setup-zig@v2
+        with:
+          cache-size-limit: 3072
       # The gamepad tests make virtual pads through /dev/uinput (architecture.md,
       # Testing): uinput and the event nodes it makes open read-write for the
       # runner's user, the nodes through a udev rule as udev makes them.
@@ -140,7 +147,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
+      - *zig
       - *packages
       # The web's smoke run and the test programs (architecture.md, Testing)
       # in Playwright's Chromium, under Xvfb, where runner.js runs it headed.
@@ -174,7 +181,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
+      - *zig
       - *android-sdk
       # Android's offscreen tests on an x86_64 API 34 emulator with KVM
       # (architecture.md, Testing), through adb shell, for a release in
@@ -227,7 +234,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
+      - *zig
       - *uinput
       - *packages
       - *android-sdk
@@ -363,7 +370,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
+      - *zig
       # The gamepad tests make virtual pads through /dev/uinput (architecture.md,
       # Testing): uinput and the event nodes it makes open read-write for the
       # runner's user, the nodes through a udev rule as udev makes them.
@@ -414,7 +421,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
+      - *zig
       # The gamepad tests make virtual pads through /dev/uinput (architecture.md,
       # Testing): uinput and the event nodes it makes open read-write for the
       # runner's user, the nodes through a udev rule as udev makes them.
@@ -455,7 +462,7 @@ jobs:
       COG_TEST_TRACE: ${{ github.workspace }}/cog-test-trace
     steps:
       - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
+      - *zig
       - name: Trace folder
         shell: pwsh
         run: New-Item -ItemType Directory -Force $env:COG_TEST_TRACE | Out-Null
@@ -563,7 +570,7 @@ jobs:
       COG_TEST_TRACE: ${{ github.workspace }}/cog-test-trace
     steps:
       - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
+      - *zig
       - name: Trace folder
         shell: pwsh
         run: New-Item -ItemType Directory -Force $env:COG_TEST_TRACE | Out-Null
