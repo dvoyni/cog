@@ -1,7 +1,7 @@
 // A prebaked atlas's sprites drawn (api.md, Atlases and scene; architecture.md, Graphics, Atlases, and Scene, Sprites):
 // each in a child stepping an offscreen cog_test_run and read back: a sheet the test packs, its borders baked in, draws
 // its regions, plain, 9-sliced, wrapped, both, pivoted, tinted, of a design size and through a mip, as an atlas cog
-// packs of the same art does, within a level, in one draw, and the same again after a device loss, with no call of the
+// packs of the same art does, within filtering's rounding, in one draw, and the same again after a device loss, with no call of the
 // game's; a flipbook of its regions; and a text with one as its icon, whole again after a loss once the sheet is back.
 
 #include "gfx/png.h"
@@ -11,6 +11,7 @@
 #include "run.h"
 #include "test.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "offscreen.h"
@@ -85,15 +86,27 @@ static void load_sheet(void *, cog_resource res, const char *, cog_bytes, bool) 
 
 static uint8_t target[target_width * target_height * 4];
 
-// Checks that the target's right half, the prebaked's, is its left half, the packed's, and that something is drawn. Off
-// by one level at most: the pages are of two sizes, whose UVs lavapipe rounds apart in a few pixels.
+static float linear_of(uint8_t srgb) {
+    float value = srgb / 255.0f;
+    return value <= 0.04045f ? value / 12.92f : powf((value + 0.055f) / 1.055f, 2.4f);
+}
+
+// Whether two pixels are the same but for filtering's rounding: the pages are of two sizes, so their UVs round apart,
+// and a GPU weighs texels in steps of 1/256 of linear light, up to 13 of 255 levels of a dark sRGB channel.
+static bool filtered_alike(const uint8_t *a, const uint8_t *b) {
+    for (int channel = 0; channel < 3; channel++)
+        if (fabsf(linear_of(a[channel]) - linear_of(b[channel])) > 3 / 256.0f) return false;
+    return true;
+}
+
+// Checks that the target's right half, the prebaked's, is its left half, the packed's, and that something is drawn.
 static void check_halves(void) {
     CHECK(read_whole_target(target));
     constexpr int32_t half = target_width / 2;
     int drawn = 0;
     for (int32_t y = 0; y < target_height; y++) {
         for (int32_t x = 0; x < half; x++) {
-            CHECK(probe_near(pixel_in(target, half + x, y), pixel_in(target, x, y), 1));
+            CHECK(filtered_alike(pixel_in(target, half + x, y), pixel_in(target, x, y)));
             drawn += pixel_in(target, x, y)[0] != 96 || pixel_in(target, x, y)[2] != 0;
         }
     }
