@@ -79,7 +79,7 @@ static void *test_ecs_calls_ecs(void *, const void *current, uint32_t *out_versi
 
 // A child's composition: the builtins, then the counting ecs, and the apis filled.
 static inline void test_compose_counting_ecs(void) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     cog_api_register(COG_ECS_API, test_ecs_calls_ecs, nullptr);
     test_get_apis();
 }

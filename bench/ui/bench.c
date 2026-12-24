@@ -247,6 +247,7 @@ static int body(void *payload) {
 
 int main(void) {
     cog_plugin_register_builtins();
+    cog_decoder_register_builtins();
     layout_compose();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();

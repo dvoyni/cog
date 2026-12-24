@@ -140,7 +140,7 @@ static void sharing_group_0(void) {
 BODY(sharing_group_0)
 
 TEST_CHILD(shares_group_0) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_sharing_group_0);
 }
@@ -166,7 +166,7 @@ static void drawing_a_quad(void) {
 BODY(drawing_a_quad)
 
 TEST_CHILD(draws_a_quad) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_a_quad);
@@ -250,7 +250,7 @@ static void skipping_what_is_not_there(void) {
 BODY(skipping_what_is_not_there)
 
 TEST_CHILD(skips_what_is_not_there) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader("held/*.mesh", true, load_mesh, nullptr);
     platform_api->on_render(render_scene, nullptr);
@@ -284,7 +284,7 @@ static void drawing_indexed(void) {
 BODY(drawing_indexed)
 
 TEST_CHILD(draws_indexed_meshes) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_indexed);
@@ -332,7 +332,7 @@ static void hiding_a_subtree(void) {
 BODY(hiding_a_subtree)
 
 TEST_CHILD(hides_a_subtree) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_hiding_a_subtree);
@@ -363,7 +363,7 @@ static void leaving_out_layers(void) {
 BODY(leaving_out_layers)
 
 TEST_CHILD(leaves_out_layers) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_leaving_out_layers);

@@ -171,7 +171,7 @@ static void drawing_zeros(void) {
 BODY(drawing_zeros)
 
 TEST_CHILD(draws_a_zero_filled_uniform) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render, nullptr);
     run_offscreen(body_drawing_zeros);
@@ -206,7 +206,7 @@ static void drawing_from_one_buffer(void) {
 BODY(drawing_from_one_buffer)
 
 TEST_CHILD(draws_from_one_buffer) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render, nullptr);
     run_offscreen(body_drawing_from_one_buffer);
@@ -303,7 +303,7 @@ static void serving_every_usage(void) {
 BODY(serving_every_usage)
 
 TEST_CHILD(serves_every_usage_from_one_buffer) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_summed, nullptr);
     run_offscreen(body_serving_every_usage);
@@ -339,7 +339,7 @@ static void refusing_indirect(void) {
 BODY(refusing_indirect)
 
 TEST_CHILD(refuses_indirect_without_indirect_buffers) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_summed, nullptr);
     run_offscreen(body_refusing_indirect);
@@ -382,7 +382,7 @@ static void updating_from_a_job(void) {
 BODY(updating_from_a_job)
 
 TEST_CHILD(updates_from_a_job) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render, nullptr);
     run_offscreen(body_updating_from_a_job);
@@ -410,7 +410,7 @@ static void updating_between_draws(void) {
 BODY(updating_between_draws)
 
 TEST_CHILD(updates_between_draws) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render, nullptr);
     run_offscreen(body_updating_between_draws);
@@ -475,7 +475,7 @@ static void getting(void) {
 BODY(getting)
 
 TEST_CHILD(gets_a_buffer) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader(colour_id, true, load_colour, nullptr);
     cog_plugin_register_loader(sampler_id, false, load_sampler, nullptr);
@@ -520,7 +520,7 @@ static void destroying(void) {
 BODY(destroying)
 
 TEST_CHILD(destroys_buffers) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render, nullptr);
     run_offscreen(body_destroying);
@@ -575,7 +575,7 @@ static void holding(void) {
 BODY(holding)
 
 TEST_CHILD(updates_a_loading_buffer) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader(held_id, true, load_held, nullptr);
     platform_api->on_render(render, nullptr);

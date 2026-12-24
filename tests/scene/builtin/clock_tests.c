@@ -118,7 +118,7 @@ static void clocking(void) {
 BODY(clocking)
 
 TEST_CHILD(clocks) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render, nullptr);
     run_in_quarters(body_clocking);
@@ -159,7 +159,7 @@ static void clocking_across_a_pause_and_a_suspend(void) {
 BODY(clocking_across_a_pause_and_a_suspend)
 
 TEST_CHILD(clocks_across_a_pause_and_a_suspend) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render, nullptr);
     run_in_quarters(body_clocking_across_a_pause_and_a_suspend);
@@ -220,7 +220,7 @@ static void drawing_twice(void) {
 BODY(drawing_twice)
 
 TEST_CHILD(draws_twice) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render, nullptr);
     run_in_quarters(body_drawing_twice);
@@ -259,7 +259,7 @@ static void updating(void) {
 BODY(updating)
 
 TEST_CHILD(updates_once) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render, nullptr);
     run_in_quarters(body_updating);
@@ -321,7 +321,7 @@ static void reading_the_scene(void) {
 BODY(reading_the_scene)
 
 TEST_CHILD(reads_the_scene) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_in_quarters(body_reading_the_scene);
@@ -366,7 +366,7 @@ static void moving(void) {
 BODY(moving)
 
 TEST_CHILD(moves) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_update(update, nullptr);
     platform_api->on_render(render_scene, nullptr);

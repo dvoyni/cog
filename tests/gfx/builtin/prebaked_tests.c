@@ -100,7 +100,7 @@ static void run(cog_test_fn body) {
 #define RUNS(child_name, body, test_name)                                                                              \
     BODY(body)                                                                                                         \
     TEST_CHILD(child_name) {                                                                                           \
-        cog_plugin_register_builtins();                                                                                \
+        test_register_builtins();                                                                                      \
         test_get_apis();                                                                                               \
         run(body_##body);                                                                                              \
     }                                                                                                                  \
@@ -420,7 +420,7 @@ static void letting_go(void) {
 BODY(letting_go)
 
 TEST_CHILD(lets_go) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     cog_api_register(COG_CORE_API, test_allocations_core, nullptr);
     test_get_apis();
     run(body_letting_go);

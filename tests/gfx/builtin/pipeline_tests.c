@@ -225,7 +225,7 @@ static void drawing_attributes(void) {
 BODY(drawing_attributes)
 
 TEST_CHILD(draws_attributes) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_attributes);
@@ -284,7 +284,7 @@ static void drawing_primitives(void) {
 BODY(drawing_primitives)
 
 TEST_CHILD(draws_primitives) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_primitives);
@@ -319,7 +319,7 @@ static void culling(void) {
 BODY(culling)
 
 TEST_CHILD(culls) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_culling);
@@ -384,7 +384,7 @@ static void blending(void) {
 BODY(blending)
 
 TEST_CHILD(blends) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_blending);
@@ -447,7 +447,7 @@ static void readying(void) {
 BODY(readying)
 
 TEST_CHILD(readies_pipelines) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_readying);
 }
@@ -475,7 +475,7 @@ static void refusing_a_layout(void) {
 BODY(refusing_a_layout)
 
 TEST_CHILD(refuses_a_layout) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_refusing_a_layout);
 }
@@ -557,7 +557,7 @@ static void refusing_mismatches(void) {
 BODY(refusing_mismatches)
 
 TEST_CHILD(refuses_mismatched_pipelines) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_mismatched, nullptr);
     run_offscreen(body_refusing_mismatches);
@@ -610,7 +610,7 @@ static void getting(void) {
 BODY(getting)
 
 TEST_CHILD(gets_pipelines) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader("pipes/*.pipe", false, load_pipeline, nullptr);
     cog_plugin_register_loader("pipes/*.wgsl", false, load_shader, nullptr);

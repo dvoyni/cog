@@ -362,13 +362,12 @@ constexpr uint32_t cog_gfx_max_page_size = 8192;
 // A write of pixels into a region of one mip of one layer, cube face or 3D slice of a texture, such as a sprite's into
 // its atlas's page, or of bytes into a buffer at an offset. A texture whose layers were raised since it was made grows
 // first, as the hooks' grow_texture grows it.
-// On the web, a texture's write of a decoded image the browser holds, in place of data: the image, copied into the
+// On the web, a texture's write of a decoded image the browser keeps, in place of data: the image, copied into the
 // write's region at lead pixels from its top left, across and down, and the rest of the region filled from its edge
 // pixels, or from its opposite edges where it wraps, as cog_gfx_fill_cell fills a cell; its channels kept in order,
 // R or RG for a format of fewer.
 typedef struct cog_gfx_bitmap_write {
-    uint32_t bitmap; // a cog_gfx_image's browser image, decoded, which the write takes; 0 for none
-    cog_size size;   // the image's
+    cog_decoded_image *image; // DONE and the browser's, from core_api->alloc, which the write takes; NULL for none
     int32_t lead;
     bool wrap;
 } cog_gfx_bitmap_write;
@@ -601,44 +600,24 @@ typedef struct cog_gfx_dispatch_plan {
 // Forgets what draws were given, letting go of what it held: cog_gfx_end_open_pass's.
 void cog_gfx_draw_reset(void);
 
-// Images (api.md, Textures; architecture.md, Graphics and External libraries): a PNG or JPEG file decoded into
-// pixels. Natively stb_image decodes it, in stb_image.c, whose internal linkage keeps every call to it there, at once.
-// On the web the browser decodes it, in web/image.c, off the main thread, and keeps what it decoded, which a write
-// copies into its place on the GPU (cog_gfx_write's bitmap), so its pixels reach the game's memory only for an image
-// transform, which reads them with cog_gfx_image_read_pixels.
-typedef struct cog_gfx_image {
-    cog_size size;
-    // RGBA8, rows from the top, tightly packed, from core_api->alloc; NULL on the web until read.
-    uint8_t *pixels;
-    // On the web, in pixels' place until they are read: cog.js's image, the browser's decode under way until it is
-    // DECODED, then what it decoded; 0 before the decode starts, and natively.
-    uint32_t browser_image;
-} cog_gfx_image;
+// Images (api.md, Textures; architecture.md, Graphics and Decoders): a file read by the decoders the game registered.
+// On the web the browser may keep what it decoded, which a write copies into its place on the GPU (cog_gfx_write's
+// bitmap), so its pixels reach the game's memory only for an image transform, by cog_decoder_take_pixels.
 
-typedef enum cog_gfx_image_state {
-    COG_GFX_IMAGE_DECODING,
-    COG_GFX_IMAGE_DECODED,
-    COG_GFX_IMAGE_FAILED,
-} cog_gfx_image_state;
+// Reads file into image, from cog_gfx_image_new, by cog_decoder_read_image: WORKING, when it is called again with the
+// same file and image until it is not; DONE, with RGBA8 pixels of its size; or BROKEN, with why, a phrase, for a file
+// no registered decoder takes, one that does not decode, and one decoded into anything else. Any thread's.
+cog_decoder_answer cog_gfx_image_decode(cog_bytes file, cog_decoded_image *image, char *why, size_t why_size);
 
-// The kind of image file is by its first bytes: "PNG", "JPEG", or NULL for neither.
-const char *cog_gfx_image_kind(cog_bytes file);
+// An image, all zero, from core_api->alloc.
+cog_decoded_image *cog_gfx_image_new(void);
 
-// Decodes file into *image, all zero before the first call: grey in R, G and B, alpha opaque where the file has none,
-// 16-bit channels in 8, and the pixels as stored, with no premultiplied alpha and no colour space applied. DECODING
-// while the browser still decodes it, on the web alone and not in cog_test_run's steps, which wait for it, when it is
-// called again with the same file and image until it is not; FAILED, with why, a phrase, for a file that is no PNG or
-// JPEG, "not a PNG or JPEG", or that does not decode, such as a truncated one. What image holds is the caller's to let
-// go of with cog_gfx_image_release, or to hand on. Any thread's.
-cog_gfx_image_state cog_gfx_image_decode(cog_bytes file, cog_gfx_image *image, char *why, size_t why_size);
+// Takes the pixels of *image, DONE, for core_api->free, where they are in the game's memory, freeing *image, NULL from
+// then on; NULL, leaving it, where the browser keeps them. Any thread's.
+uint8_t *cog_gfx_image_take_data(cog_decoded_image **image);
 
-// Has image, DECODED, hold its pixels in the game's memory, as natively it does already: on the web they are copied back
-// from the browser, alpha exact and the colours of nearly transparent pixels rounded, and its browser image let go of.
-// False, with why, a phrase, where the browser does not give them. Any thread's.
-bool cog_gfx_image_read_pixels(cog_gfx_image *image, char *why, size_t why_size);
-
-// Lets go of what image holds, its pixels or its browser image, and zeroes it. Any thread's.
-void cog_gfx_image_release(cog_gfx_image *image);
+// Lets go of what image holds, decoded or still being decoded, and frees it; NULL does nothing. Any thread's.
+void cog_gfx_image_free(cog_decoded_image *image);
 
 // Whether file may be given to a create from an image, failing call if not: one empty, or NULL with a size.
 bool cog_gfx_image_file_ok(cog_bytes file, const char *call);
@@ -663,15 +642,15 @@ cog_gfx_object *cog_gfx_image_texture_new(cog_gfx_texture_type type, bool linear
 // size it has.
 void cog_gfx_image_texture_decode(cog_gfx_object *texture, cog_bytes file, uint32_t mips, cog_gfx_image_owner owner);
 
-// An image texture, image.c's, is put into its handle PENDING and decoding, with no upload
-// queued, and its file decoded by a background job item, which then calls one of these, under the background budget.
+// An image texture, image.c's, is put into its handle PENDING and decoding, with no upload queued, and its file decoded
+// by a background job item, which then calls one of these, under the background budget.
 // Decoded, it takes its image's size, RGBA8 or RGBA8_SRGB as it was made, and mips, at least 1, and its upload with
-// the pixels, or with a write of its browser image after it, which it takes, and the generation of its mips, where it
+// the pixels, or with a write of the browser's image after it, which it takes, and the generation of its mips, where it
 // has more than one, are queued, then its owner's done, if any, then the updates held for it. Failed, it fails with
 // why, logged with its id, and the updates held for it are dropped. Each gives up the upload's reference. One written
 // over has its writes and its mips queued the same, and its caller's reference given up.
-void cog_gfx_image_decoded(cog_gfx_object *texture, cog_gfx_image image, uint32_t mips, cog_gfx_image_owner owner);
-void cog_gfx_image_decoded_again(cog_gfx_object *texture, cog_gfx_image image, cog_gfx_image_owner owner);
+void cog_gfx_image_decoded(cog_gfx_object *texture, cog_decoded_image *image, uint32_t mips, cog_gfx_image_owner owner);
+void cog_gfx_image_decoded_again(cog_gfx_object *texture, cog_decoded_image *image, cog_gfx_image_owner owner);
 void cog_gfx_image_failed(cog_gfx_object *texture, const char *why);
 
 // For tests: while set, the background items of image textures and of sprites from images wait, decoding nothing,

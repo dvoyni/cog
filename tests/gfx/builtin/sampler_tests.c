@@ -259,7 +259,7 @@ static void filtering(void) {
 BODY(filtering)
 
 TEST_CHILD(filters) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_filtering);
 }
@@ -282,7 +282,7 @@ static void addressing(void) {
 BODY(addressing)
 
 TEST_CHILD(addresses) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_addressing);
 }
@@ -304,7 +304,7 @@ static void mipmapping(void) {
 BODY(mipmapping)
 
 TEST_CHILD(mipmaps) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_mipmapping);
 }
@@ -337,7 +337,7 @@ static void comparing(void) {
 BODY(comparing)
 
 TEST_CHILD(compares) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_comparing);
 }
@@ -397,7 +397,7 @@ static void embedding(void) {
 BODY(embedding)
 
 TEST_CHILD(embeds) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_embedding);
 }
@@ -436,7 +436,7 @@ static void losing(void) {
 BODY(losing)
 
 TEST_CHILD(loses_and_reloads) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_losing);
 }

@@ -1,4 +1,4 @@
-// The image the browser decoded, base/web/image.c's, copied into a texture's place with copyExternalImageToTexture,
+// The image the browser decoded, the decoders', copied into a texture's place with copyExternalImageToTexture,
 // which webgpu.h has no call for (architecture.md, External libraries; base.h, cog_gfx_bitmap_write): the image itself,
 // then its edges into the padding around it, as cog_gfx_fill_cell fills a cell, each a copy of a rectangle of the image.
 
@@ -30,12 +30,13 @@ static run run_at(int32_t at, int32_t length, int32_t lead, int32_t size, bool w
 
 bool cog_gfx_copy_bitmap(const cog_gfx_write *write, char why[cog_gfx_why_size]) {
     const cog_gfx_bitmap_write *bitmap_write = &write->bitmap;
+    const cog_decoded_image *image = bitmap_write->image;
     char reason[256];
     for (int32_t y = 0; y < write->size.h;) {
-        run down = run_at(y, write->size.h, bitmap_write->lead, bitmap_write->size.h, bitmap_write->wrap);
+        run down = run_at(y, write->size.h, bitmap_write->lead, image->size.h, bitmap_write->wrap);
         for (int32_t x = 0; x < write->size.w;) {
-            run across = run_at(x, write->size.w, bitmap_write->lead, bitmap_write->size.w, bitmap_write->wrap);
-            if (!cog_js_image_copy(cog_gfx_queue(), write->object->gpu, bitmap_write->bitmap, across.source,
+            run across = run_at(x, write->size.w, bitmap_write->lead, image->size.w, bitmap_write->wrap);
+            if (!cog_js_image_copy(cog_gfx_queue(), write->object->gpu, image->browser_image, across.source,
                                    down.source, across.length, down.length, write->layer, write->x + x, write->y + y,
                                    reason, sizeof reason)) {
                 snprintf(why, cog_gfx_why_size, "the browser refused to copy its image in: %s", reason);

@@ -3,7 +3,7 @@
 //   web imports <module.wasm> [with|without <prefix>]
 //       Fails on any import from WASI, naming each, and where none of cog.js's functions it imports starts with prefix,
 //       or, for without, on any that does.
-//   web left-out <ar t output> <nm --defined-only output>
+//   web left-out <nm --defined-only output>
 //       Fails if libcog.a holds what the browser stands in for: stb_image, or miniaudio's device code.
 
 #include <stdint.h>
@@ -116,18 +116,11 @@ static int run_imports(const char *path, bool is_wanted, const char *prefix) {
 
 // ---- left-out
 
-static const char left_out_member[] = "stb_image.o";
 static const char *const left_out_prefixes[] = {"stbi_", "ma_device_", "ma_context_"};
 
-static int run_left_out(const char *members_path, const char *symbols_path) {
+static int run_left_out(const char *symbols_path) {
     size_t size;
     int found = 0;
-    char *members = (char *)read_file(members_path, &size);
-    for (char *line = strtok(members, "\r\n"); line; line = strtok(nullptr, "\r\n")) {
-        const char *base = strrchr(line, '/');
-        base = base ? base + 1 : line;
-        if (strcmp(base, left_out_member) == 0) fprintf(stderr, "libcog.a holds %s\n", line), found = 1;
-    }
     char *symbols = (char *)read_file(symbols_path, &size);
     for (char *line = strtok(symbols, "\r\n"); line; line = strtok(nullptr, "\r\n")) {
         // The symbol is the line's last field.
@@ -137,7 +130,6 @@ static int run_left_out(const char *members_path, const char *symbols_path) {
             if (strncmp(symbol, left_out_prefixes[i], strlen(left_out_prefixes[i])) == 0)
                 fprintf(stderr, "libcog.a holds %s\n", symbol), found = 1;
     }
-    free(members);
     free(symbols);
     return found;
 }
@@ -146,7 +138,7 @@ int main(int argc, char **argv) {
     if (argc == 3 && strcmp(argv[1], "imports") == 0) return run_imports(argv[2], false, nullptr);
     if (argc == 5 && strcmp(argv[1], "imports") == 0 && (!strcmp(argv[3], "with") || !strcmp(argv[3], "without")))
         return run_imports(argv[2], !strcmp(argv[3], "with"), argv[4]);
-    if (argc == 4 && strcmp(argv[1], "left-out") == 0) return run_left_out(argv[2], argv[3]);
+    if (argc == 3 && strcmp(argv[1], "left-out") == 0) return run_left_out(argv[2]);
     fprintf(stderr, "usage: see the top of web.c\n");
     return 2;
 }

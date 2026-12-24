@@ -192,7 +192,7 @@ static int body_losing_as_asked(void *) {
 }
 
 TEST_CHILD(web_loss_as_asked) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_web_loss(body_losing_as_asked);
 }
@@ -222,7 +222,7 @@ static int body_losing_to_the_page(void *) {
 }
 
 TEST_CHILD(web_loss_to_the_page) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_web_loss(body_losing_to_the_page);
 }

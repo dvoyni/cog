@@ -13,6 +13,7 @@ static void update(void *) {
 
 int main(void) {
     cog_plugin_register_builtins();
+    cog_decoder_register_builtins();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
     platform_api->set_window_title("window");

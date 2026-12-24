@@ -363,7 +363,7 @@ static void drawing_a_scene(void) {
 BODY(drawing_a_scene)
 
 TEST_CHILD(draws_a_scene_on_builtin) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(render_scene, body_drawing_a_scene);
 }

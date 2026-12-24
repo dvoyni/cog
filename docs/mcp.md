@@ -8,6 +8,7 @@ In `main()`, after the composition and before `cog_run`:
 
 ```c
 cog_plugin_register_builtins();
+cog_decoder_register_builtins();
 #ifdef GAME_MCP
 cog_mcp_builtin_register(0, "wickwalk",
                          "Wickwalk: walk a yard at night and light its five lanterns. Click Play first. W, A, S and D "

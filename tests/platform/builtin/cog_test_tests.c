@@ -402,7 +402,7 @@ static int body_loading_a_picture(void *) {
 }
 
 TEST_CHILD(loads_a_picture_in_the_steps) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_loading_a_picture, nullptr));
 }

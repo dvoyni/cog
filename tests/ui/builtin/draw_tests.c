@@ -503,7 +503,7 @@ static void reading_a_button(void) {
 BODY(reading_a_button)
 
 TEST_CHILD(ui_reads_a_button) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_reading_a_button);
 }
@@ -524,7 +524,7 @@ static void reading_a_panel(void) {
 BODY(reading_a_panel)
 
 TEST_CHILD(ui_reads_a_panel) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_reading_a_panel);
 }
@@ -552,7 +552,7 @@ static void reading_a_fitted_sprite(void) {
 BODY(reading_a_fitted_sprite)
 
 TEST_CHILD(ui_reads_a_fitted_sprite) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_reading_a_fitted_sprite);
 }
@@ -573,7 +573,7 @@ static void reading_a_pivoted_sprite(void) {
 BODY(reading_a_pivoted_sprite)
 
 TEST_CHILD(ui_reads_a_pivoted_sprite) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_reading_a_pivoted_sprite);
 }
@@ -595,7 +595,7 @@ static void reading_a_tinted_subtree(void) {
 BODY(reading_a_tinted_subtree)
 
 TEST_CHILD(ui_reads_a_tinted_subtree) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_reading_a_tinted_subtree);
 }
@@ -618,7 +618,7 @@ static void reading_nothing_shown(void) {
 BODY(reading_nothing_shown)
 
 TEST_CHILD(ui_reads_nothing_shown) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_reading_nothing_shown);
 }

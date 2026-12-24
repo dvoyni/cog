@@ -289,7 +289,7 @@ bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size
     cog_gfx_catch_errors();
     bool copied = true;
 #if defined(__wasm__)
-    if (write->bitmap.bitmap)
+    if (write->bitmap.image)
         copied = cog_gfx_copy_bitmap(write, why);
     else
 #endif

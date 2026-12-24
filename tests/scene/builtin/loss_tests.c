@@ -465,13 +465,13 @@ BODY(reading_again_after_a_loss)
 BODY(reading_again_after_two_losses)
 
 TEST_CHILD(loss_reads_the_same_pixels) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_loss(render_scene, body_reading_again_after_a_loss);
 }
 
 TEST_CHILD(loss_reads_the_same_pixels_after_two) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_loss(render_scene, body_reading_again_after_two_losses);
 }

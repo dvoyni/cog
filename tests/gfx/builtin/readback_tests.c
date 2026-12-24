@@ -82,7 +82,7 @@ static int body_clearing(void *) {
 }
 
 TEST_CHILD(reads_the_offscreen_target) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_clearing, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {70, 33}}, body_clearing, nullptr));
@@ -108,7 +108,7 @@ static int body_clearing_the_window(void *) {
 }
 
 TEST_CHILD(reads_the_window) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_clearing, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_clearing_the_window, nullptr));
@@ -171,7 +171,7 @@ static int body_polling(void *) {
 }
 
 TEST_CHILD(polls_a_readback) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_reading_once, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {4, 3}}, body_polling, nullptr));
@@ -221,7 +221,7 @@ static int body_reading_the_texture(void *) {
 }
 
 TEST_CHILD(reads_an_rgba8_texture) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_reading_the_texture, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_reading_the_texture, nullptr));
@@ -263,7 +263,7 @@ static int body_stepping_once(void *) {
 }
 
 TEST_CHILD(reads_in_a_pass_and_a_stale_texture) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_refused, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_stepping_once, nullptr));
@@ -300,7 +300,7 @@ static int body_probing_wrong(void *) {
 }
 
 TEST_CHILD(probes_a_wrong_pixel) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_clearing, nullptr);
     cog_test_run(&(cog_test_desc){.offscreen = true, .size = {4, 3}}, body_probing_wrong, nullptr);
@@ -408,7 +408,7 @@ static cog_gfx_texture texture_of(cog_gfx_texture_type type, cog_gfx_format form
         return 0;                                                                                                      \
     }                                                                                                                  \
     TEST_CHILD(child) {                                                                                                \
-        cog_plugin_register_builtins();                                                                                \
+        test_register_builtins();                                                                                      \
         test_get_apis();                                                                                               \
         platform_api->on_render(render, nullptr);                                                                      \
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {w, h}}, body_##checks, nullptr));    \
@@ -874,7 +874,7 @@ TEST(a_minimised_run_renders_only_the_frame_asked_for) {
 }
 
 TEST_CHILD(reads_the_windows_frames) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_framed, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_check_frames, nullptr));

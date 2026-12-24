@@ -183,7 +183,7 @@ static void drawing_a_thousand(void) {
 BODY(drawing_a_thousand)
 
 TEST_CHILD(batch_draws_a_thousand) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_a_thousand);
@@ -262,7 +262,7 @@ static void culling(void) {
 BODY(culling)
 
 TEST_CHILD(batch_culls) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_culling);
@@ -295,7 +295,7 @@ static void leaving_out(void) {
 BODY(leaving_out)
 
 TEST_CHILD(leaves_out) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_leaving_out);
@@ -347,7 +347,7 @@ static void sorting(void) {
 BODY(sorting)
 
 TEST_CHILD(sorts) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_sorting);
@@ -397,7 +397,7 @@ static void separating(void) {
 BODY(separating)
 
 TEST_CHILD(separates) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_separating);
@@ -433,7 +433,7 @@ static void drawing_a_destroyed_mesh(void) {
 BODY(drawing_a_destroyed_mesh)
 
 TEST_CHILD(draws_a_destroyed_mesh) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_a_destroyed_mesh);
@@ -457,7 +457,7 @@ static void drawing_a_destroyed_material(void) {
 BODY(drawing_a_destroyed_material)
 
 TEST_CHILD(draws_a_destroyed_material) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_a_destroyed_material);
@@ -524,7 +524,7 @@ static void drawing_what_loads(void) {
 BODY(drawing_what_loads)
 
 TEST_CHILD(draws_what_loads) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader("held/*.mesh", true, load_mesh, nullptr);
     cog_plugin_register_loader("materials/*.mat", false, load_material, nullptr);
@@ -590,7 +590,7 @@ static void drawing_sprites_in_order(void) {
 BODY(drawing_sprites_in_order)
 
 TEST_CHILD(draws_sprites_in_order) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_sprites_in_order);
@@ -626,7 +626,7 @@ static void reordering_sprites(void) {
 BODY(reordering_sprites)
 
 TEST_CHILD(reorders_sprites) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_reordering_sprites);
@@ -679,7 +679,7 @@ static void ordering_sprites(void) {
 BODY(ordering_sprites)
 
 TEST_CHILD(orders_sprites) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_ordering_sprites);
@@ -725,7 +725,7 @@ static void sorting_tiles(void) {
 BODY(sorting_tiles)
 
 TEST_CHILD(sorts_tiles) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_sorting_tiles);
@@ -766,7 +766,7 @@ static void hiding_a_parent(void) {
 BODY(hiding_a_parent)
 
 TEST_CHILD(hides_a_parent) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_hiding_a_parent);

@@ -337,6 +337,7 @@ static void heading(cog_command_buffer buffer, float x, float y, const char *tex
 
 int main(void) {
     cog_plugin_register_builtins();
+    cog_decoder_register_builtins();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
     text_input_api = cog_text_input_api_get();

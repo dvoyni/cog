@@ -149,7 +149,7 @@ static void drawing_as_packed(void) {
 BODY(drawing_as_packed)
 
 TEST_CHILD(prebaked_draws_as_packed) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_as_packed);
@@ -194,7 +194,7 @@ static void playing_regions(void) {
 BODY(playing_regions)
 
 TEST_CHILD(prebaked_plays) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_playing_regions);
@@ -256,7 +256,7 @@ static void showing_an_icon(void) {
 BODY(showing_an_icon)
 
 TEST_CHILD(prebaked_shows_an_icon) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_showing_an_icon);

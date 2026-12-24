@@ -512,9 +512,9 @@ typedef struct cog_gfx_api {
     // that is no cube, of one mip and no data, and 0 for a screen_scale below 0. Until there is a screen, its size
     // reads {0, 0}.
     COG_THREADSAFE cog_gfx_texture (*texture_create)(cog_resource res, const cog_gfx_texture_desc *desc);
-    // From an encoded PNG or JPEG file, copied: RGBA8_SRGB (linear: RGBA8), full mip chain. Decoded in the background:
-    // PENDING, of size {0, 0}, until then, and FAILED, logged with its id, if it does not decode. An empty file returns
-    // 0.
+    // From an image file, copied, read by the decoders the game registered: RGBA8_SRGB (linear: RGBA8), full mip chain.
+    // Decoded in the background: PENDING, of size {0, 0}, until then, and FAILED, logged with its id, if it does not
+    // decode, or if no registered decoder takes it, naming the call to add. An empty file returns 0.
     COG_THREADSAFE cog_gfx_texture (*texture_create_image)(cog_resource res, cog_bytes file, bool linear);
     // Writes data, tightly packed and copied, into region (NULL: the whole of mip 0, layer 0). DEPTH16 takes a whole
     // mip at a time; DEPTH32F, DEPTH24_STENCIL8 and MSAA textures take none. An update to a texture still loading, or
@@ -566,9 +566,9 @@ typedef struct cog_gfx_api {
     // atlas may be another id's.
     COG_THREADSAFE cog_gfx_sprite (*atlas_insert)(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
         const cog_gfx_sprite_desc *desc);
-    // file: PNG or JPEG, decoded in the background into an atlas of 8-bit channels (R8, RG8, RGBA8 or BGRA8, sRGB or
-    // not), its channels kept in order (R, RG or RGBA). Placed once decoded: until then its size is 0 and it reads
-    // PENDING.
+    // file: an image, decoded in the background, as texture_create_image's is, into an atlas of 8-bit channels (R8, RG8,
+    // RGBA8 or BGRA8, sRGB or not), its channels kept in order (R, RG or RGBA). Placed once decoded: until then its size
+    // is 0 and it reads PENDING.
     COG_THREADSAFE cog_gfx_sprite (*atlas_insert_image)(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
         const cog_gfx_sprite_desc *desc);
     // atlas_insert_image, but the sprite is what transform makes of the decoded image, in a background job item: its

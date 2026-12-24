@@ -416,7 +416,7 @@ static void drawn(void) {
 }
 
 TEST_CHILD(wickwalk_drawn) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_game(drawn);
 }
@@ -470,7 +470,7 @@ static void touched(void) {
 }
 
 TEST_CHILD(wickwalk_touched) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_game(touched);
 }
@@ -567,7 +567,7 @@ static void resizes(void) {
 }
 
 TEST_CHILD(wickwalk_resizes) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_game(resizes);
 }
@@ -624,7 +624,7 @@ static void draws_lit_lantern(void) {
 }
 
 TEST_CHILD(wickwalk_draws_lit_lantern) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_game(draws_lit_lantern);
 }
@@ -720,7 +720,7 @@ static void helps(void) {
 }
 
 TEST_CHILD(wickwalk_helps) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_game(helps);
 }
@@ -782,7 +782,7 @@ static void plays_music_while_loading(void) {
 }
 
 TEST_CHILD(wickwalk_plays_music_while_loading) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_game(plays_music_while_loading);
 }
@@ -866,7 +866,7 @@ static void draws_nothing_unloaded(void) {
 }
 
 TEST_CHILD(wickwalk_draws_nothing_unloaded) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_game(draws_nothing_unloaded);
 }
@@ -980,7 +980,7 @@ static void score_whole(void) {
 }
 
 TEST_CHILD(wickwalk_score_whole) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_game(score_whole);
 }
@@ -1049,7 +1049,7 @@ static void lit_cube(void) {
 }
 
 TEST_CHILD(wickwalk_lit_cube) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_game(lit_cube);
 }
@@ -1253,7 +1253,7 @@ static void draws_touch_button(void) {
 }
 
 TEST_CHILD(wickwalk_draws_touch_button) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_game(draws_touch_button);
 }
@@ -1560,7 +1560,7 @@ static void draws_as_before_loss(void) {
 }
 
 TEST_CHILD(wickwalk_draws_as_before_loss) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_game(draws_as_before_loss);
 }

@@ -125,7 +125,7 @@ static void staying_still(void) {
 BODY(staying_still)
 
 TEST_CHILD(mirror_stays_still) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_counting, nullptr);
     run_offscreen(body_staying_still);
@@ -180,7 +180,7 @@ static void sprite_staying_still(void) {
 BODY(sprite_staying_still)
 
 TEST_CHILD(mirror_sprite_stays_still) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_counting, nullptr);
     run_offscreen(body_sprite_staying_still);
@@ -249,7 +249,7 @@ static void moving_one_of_a_thousand(void) {
 BODY(moving_one_of_a_thousand)
 
 TEST_CHILD(mirror_moves_one) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_counting, nullptr);
     run_offscreen(body_moving_one_of_a_thousand);
@@ -316,7 +316,7 @@ static void losing_the_device(void) {
 BODY(losing_the_device)
 
 TEST_CHILD(mirror_loses_the_device) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_counting, nullptr);
     run_offscreen(body_losing_the_device);
@@ -353,7 +353,7 @@ static void ordering_outside_the_tree(void) {
 BODY(ordering_outside_the_tree)
 
 TEST_CHILD(mirror_orders_outside_the_tree) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_ordering_outside_the_tree);
@@ -414,7 +414,7 @@ static void tinting_each(void) {
 BODY(tinting_each)
 
 TEST_CHILD(mirror_tints_each) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_tinting_each);
@@ -480,7 +480,7 @@ static void changing_one_tint(void) {
 BODY(changing_one_tint)
 
 TEST_CHILD(mirror_changes_one_tint) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_counting_tints, nullptr);
     run_offscreen(body_changing_one_tint);

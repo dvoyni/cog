@@ -93,6 +93,7 @@ static int body(void *payload) {
 int main(void) {
 #if defined(COG_CORE_API)
     cog_plugin_register_builtins();
+    cog_decoder_register_builtins();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
     gfx_api = cog_gfx_api_get();

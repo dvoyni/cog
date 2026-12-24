@@ -29,6 +29,7 @@ Steam's own library is not here, since Valve's licence keeps it out of a public 
 
 ```c
 cog_plugin_register_builtins();
+cog_decoder_register_builtins();
 cog_plugin_register_files("plugin-files");
 cog_storefront_steam_register(480);
 ```

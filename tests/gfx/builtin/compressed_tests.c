@@ -123,13 +123,13 @@ static int body_drawing_astc(void *) {
 }
 
 TEST_CHILD(draws_bc) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_drawing_bc);
 }
 
 TEST_CHILD(draws_astc) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_drawing_astc);
 }

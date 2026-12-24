@@ -1852,7 +1852,7 @@ static void reading_what_slid(void) {
 BODY(reading_what_slid)
 
 TEST_CHILD(ui_reads_what_slid) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_ui(body_reading_what_slid);
 }

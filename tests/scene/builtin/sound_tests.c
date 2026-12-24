@@ -214,7 +214,7 @@ static void following(void) {
 BODY(following)
 
 TEST_CHILD(follows) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_updating(body_following);
 }
@@ -257,7 +257,7 @@ static void removing(void) {
 BODY(removing)
 
 TEST_CHILD(removes) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_updating(body_removing);
 }
@@ -300,7 +300,7 @@ static void taking(void) {
 BODY(taking)
 
 TEST_CHILD(takes) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_updating(body_taking);
 }
@@ -348,7 +348,7 @@ static void ending(void) {
 BODY(ending)
 
 TEST_CHILD(ends) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_updating(body_ending);
 }

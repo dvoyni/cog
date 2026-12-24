@@ -84,9 +84,11 @@ static int32_t design_side(uint32_t pixels, double dpi) {
 }
 
 cog_size gfx_image_get_design_size(cog_bytes file) {
-    const char *kind = file.ptr ? cog_gfx_image_kind(file) : nullptr;
-    if (!kind) return (cog_size){};
-    header found = !strcmp(kind, "PNG") ? read_png(file) : read_jpeg(file);
+    static const uint8_t png[] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, jpeg[] = {0xff, 0xd8, 0xff};
+    if (!file.ptr) return (cog_size){};
+    header found = {};
+    if (file.size >= sizeof png && !memcmp(file.ptr, png, sizeof png)) found = read_png(file);
+    else if (file.size >= sizeof jpeg && !memcmp(file.ptr, jpeg, sizeof jpeg)) found = read_jpeg(file);
     if (!found.w || !found.h) return (cog_size){};
     return (cog_size){design_side(found.w, found.dpi_x), design_side(found.h, found.dpi_y)};
 }

@@ -184,7 +184,7 @@ static int body_creating_from_a_job(void *) {
 }
 
 TEST_CHILD(creates_from_a_job) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_creating_from_a_job, nullptr));
 }
@@ -224,7 +224,7 @@ static int body_creating_from_eight_jobs(void *) {
 }
 
 TEST_CHILD(creates_from_eight_jobs) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_creating_from_eight_jobs, nullptr));
 }
@@ -256,7 +256,7 @@ static int body_rendering_once(void *) {
 }
 
 TEST_CHILD(creates_in_the_render_callback) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_creating, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_rendering_once, nullptr));
@@ -305,7 +305,7 @@ static int body_loading(void *) {
 }
 
 TEST_CHILD(loads_a_texture_and_a_sampler) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader(checker, false, load_checker, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_loading, nullptr));
@@ -338,7 +338,7 @@ static int body_refused_by_the_device(void *) {
 }
 
 TEST_CHILD(creates_a_texture_too_large) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_refused_by_the_device, nullptr));
 }
@@ -373,7 +373,7 @@ static void update_opening_the_window_late(void *) {
 }
 
 TEST_CHILD(creates_before_the_window) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_update(update_opening_the_window_late, nullptr);
     cog_run();

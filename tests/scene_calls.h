@@ -69,7 +69,7 @@ static void *test_scene_calls_scene(void *, const void *current, uint32_t *out_v
 
 // A child's composition: the builtins, then the counting scene, and the apis filled.
 static inline void test_compose_counting_scene(void) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     cog_api_register(COG_SCENE_API, test_scene_calls_scene, nullptr);
     test_get_apis();
 }

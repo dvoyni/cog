@@ -257,7 +257,7 @@ static void drawing_overlays(void) {
 BODY(drawing_overlays)
 
 TEST_CHILD(draws_overlays) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_update(write_overlay, nullptr);
     platform_api->on_render(render_scene, nullptr);
@@ -317,7 +317,7 @@ static void drawing_in_the_world(void) {
 BODY(drawing_in_the_world)
 
 TEST_CHILD(draws_in_the_world) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_update(write_in_world, nullptr);
     platform_api->on_render(render_scene, nullptr);
@@ -363,7 +363,7 @@ static void drawing_hidden_text(void) {
 BODY(drawing_hidden_text)
 
 TEST_CHILD(draws_hidden_text) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_update(write_behind, nullptr);
     platform_api->on_render(render_scene, nullptr);
@@ -435,7 +435,7 @@ static void keeping_between_updates(void) {
 BODY(keeping_between_updates)
 
 TEST_CHILD(text_keeps_between_updates) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->set_update_rate(30, 0);
     platform_api->on_update(write_once, nullptr);
@@ -479,7 +479,7 @@ static void placing_in_the_target(void) {
 BODY(placing_in_the_target)
 
 TEST_CHILD(places_in_the_target) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_update(write_in_viewport, nullptr);
     platform_api->on_render(render_scene, nullptr);
@@ -521,7 +521,7 @@ static void drawing_from_a_job(void) {
 BODY(drawing_from_a_job)
 
 TEST_CHILD(draws_from_a_job) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_update(write_from_job, nullptr);
     platform_api->on_render(render_scene, nullptr);

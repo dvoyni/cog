@@ -138,7 +138,7 @@ static void resizing(void) {
 BODY(resizing)
 
 TEST_CHILD(resizes_targets) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_clearing, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {320, 200}}, body_resizing, nullptr));
@@ -174,7 +174,7 @@ static void destroying(void) {
 BODY(destroying)
 
 TEST_CHILD(destroys_a_target) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {10, 10}}, body_destroying, nullptr));
 }
@@ -250,7 +250,7 @@ static void sampling(void) {
 BODY(sampling)
 
 TEST_CHILD(samples_a_target_across_a_resize) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_sampling, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {20, 20}}, body_sampling, nullptr));
