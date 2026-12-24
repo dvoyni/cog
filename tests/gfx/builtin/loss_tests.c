@@ -84,10 +84,15 @@ static void hear(char heard[64], char letter) {
     if (at + 1 < 64) heard[at] = letter;
 }
 
-// The calls made in order, a letter each: U for an update, L for the lost event, R for a render.
+// The calls made in order, a letter each: U for an update, L for the lost event, R for a render. On the web, where the
+// new device comes after some steps, however many, updates one after another are one U.
 static char calls[64];
 
 static void call(char letter) {
+#if defined(__wasm__)
+    const size_t length = strlen(calls);
+    if (letter == 'U' && length && calls[length - 1] == 'U') return;
+#endif
     hear(calls, letter);
 }
 
@@ -411,13 +416,9 @@ static void calling_the_lost_event_once(void) {
     on_lost = make_unmanaged;
     memset(calls, 0, sizeof calls);
     CHECK(lose_and_wait());
-    // The loss's steps update and render nothing until the new device has come, natively the loss's own alone, so
-    // "ULUR" there; the next delivers the event before its update, then renders.
-    size_t length = strlen(calls);
-    CHECK(length >= 4 && strspn(calls, "U") == length - 3 && strcmp(calls + length - 3, "LUR") == 0);
-#if !defined(__wasm__)
+    // The loss's steps update and render nothing until the new device has come, natively the loss's own alone; the next
+    // delivers the event before its update, then renders.
     CHECK_EQ_STR("ULUR", calls);
-#endif
     for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     CHECK_EQ_UINT(1, losses);
 }

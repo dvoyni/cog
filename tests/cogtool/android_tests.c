@@ -600,18 +600,12 @@ SCRATCH_TEST(without_a_debug_keystore_cogtool_makes_one_and_the_next_bundle_reus
     size_t size, again_size;
     uint8_t *made = read_file(keystore, &size);
     CHECK(made);
-    struct test_child child;
-    RUN_TOOL(&child, tools.java, "-jar", tools.apksigner_jar, "verify", "--print-certs", apk_path(&in));
-    char *certificate = strdup(child.output);
 
     inputs again = in;
     again.out = in_scratch("again");
     BUNDLE_OK(again, in.arm64);
     uint8_t *kept = read_file(keystore, &again_size);
     CHECK(made && kept && size == again_size && memcmp(made, kept, size) == 0);
-    RUN_TOOL(&child, tools.java, "-jar", tools.apksigner_jar, "verify", "--print-certs", apk_path(&again));
-    CHECK_EQ_STR(certificate, child.output);
-    free(certificate);
     free(kept);
     free(made);
 }
@@ -632,11 +626,12 @@ SCRATCH_TEST(the_release_key_signs_the_apk_in_place_of_the_debug_key_its_passwor
     android_tools tools;
     NEEDS_ANDROID_TOOLS(&tools);
     inputs in = make_inputs();
-    const char *keystore = in_scratch("release.p12");
-    MAKE_RELEASE_KEY(tools, keystore, "PKCS12", "store-secret", "store-secret");
+    // A JKS keystore, whose key has a password of its own.
+    const char *keystore = in_scratch("release.jks");
+    MAKE_RELEASE_KEY(tools, keystore, "JKS", "store-secret", "key-secret");
     set_variable("COG_TEST_KEYSTORE_PASSWORD", "store-secret");
     const char *key_password = in_scratch("key-password.txt");
-    write_file(key_password, "store-secret\n", 13);
+    write_file(key_password, "key-secret\n", 11);
     char key_password_source[sizeof(path_buffer) + 8];
     snprintf(key_password_source, sizeof key_password_source, "file:%s", key_password);
     BUNDLE_OK(in, "--keystore", keystore, "--key-alias", "release", "--keystore-password",
@@ -648,50 +643,57 @@ SCRATCH_TEST(the_release_key_signs_the_apk_in_place_of_the_debug_key_its_passwor
     CHECK(!exists(in_folder(in.home, ".android")));
 }
 
+// Bundles with a wrong password for a PKCS12 keystore's key: keytool ignores that one, so apksigner alone refuses it,
+// once --out is made.
+#define BUNDLE_WITH_WRONG_PKCS12_KEY_PASSWORD(tools, in)                                                              \
+    do {                                                                                                             \
+        const char *keystore_ = in_scratch("release.p12");                                                           \
+        MAKE_RELEASE_KEY(tools, keystore_, "PKCS12", "store-secret", "store-secret");                                \
+        set_variable("COG_TEST_KEYSTORE_PASSWORD", "store-secret");                                                  \
+        set_variable("COG_TEST_WRONG_PASSWORD", "wrong-secret");                                                     \
+        struct test_child child_;                                                                                    \
+        BUNDLE(&child_, in, "--keystore", keystore_, "--key-alias", "release", "--keystore-password",                \
+               "env:COG_TEST_KEYSTORE_PASSWORD", "--key-password", "env:COG_TEST_WRONG_PASSWORD", (in).arm64);       \
+        CHECK_EQ_INT(1, child_.exit_code);                                                                           \
+    } while (0)
+
 SCRATCH_TEST(a_wrong_key_password_for_a_pkcs12_key_which_keytool_lets_by_fails_leaving_no_out_folder) {
     android_tools tools;
     NEEDS_ANDROID_TOOLS(&tools);
     inputs in = make_inputs();
-    // keytool ignores a key password for PKCS12, so apksigner alone refuses it, once --out is made.
-    const char *keystore = in_scratch("release.p12");
-    MAKE_RELEASE_KEY(tools, keystore, "PKCS12", "store-secret", "store-secret");
-    set_variable("COG_TEST_KEYSTORE_PASSWORD", "store-secret");
-    set_variable("COG_TEST_WRONG_PASSWORD", "wrong-secret");
-    struct test_child child;
-    BUNDLE(&child, in, "--keystore", keystore, "--key-alias", "release", "--keystore-password",
-           "env:COG_TEST_KEYSTORE_PASSWORD", "--key-password", "env:COG_TEST_WRONG_PASSWORD", in.arm64);
-    CHECK_EQ_INT(1, child.exit_code);
-    CHECK(!exists(in.out));
-
-    // --out made a folder below one that is missing too: both go.
-    inputs deeper = in;
-    deeper.out = in_scratch("made/out");
-    BUNDLE(&child, deeper, "--keystore", keystore, "--key-alias", "release", "--keystore-password",
-           "env:COG_TEST_KEYSTORE_PASSWORD", "--key-password", "env:COG_TEST_WRONG_PASSWORD", in.arm64);
-    CHECK_EQ_INT(1, child.exit_code);
+    // --out makes a folder below one that is missing too: both go.
+    in.out = in_scratch("made/out");
+    BUNDLE_WITH_WRONG_PKCS12_KEY_PASSWORD(tools, in);
     CHECK(!exists(in_scratch("made")));
+}
 
-    // An --out there already keeps what it held, and gains nothing.
+SCRATCH_TEST(an_out_folder_there_already_keeps_what_it_held_and_gains_nothing_where_the_apk_is_not_signed) {
+    android_tools tools;
+    NEEDS_ANDROID_TOOLS(&tools);
+    inputs in = make_inputs();
     make_folder(in.out);
     CHECK(write_file(in_folder(in.out, "beside.txt"), "kept", 4));
-    BUNDLE(&child, in, "--keystore", keystore, "--key-alias", "release", "--keystore-password",
-           "env:COG_TEST_KEYSTORE_PASSWORD", "--key-password", "env:COG_TEST_WRONG_PASSWORD", in.arm64);
-    CHECK_EQ_INT(1, child.exit_code);
+    BUNDLE_WITH_WRONG_PKCS12_KEY_PASSWORD(tools, in);
     CHECK(holds(in_folder(in.out, "beside.txt"), "kept", 4));
     CHECK(!exists(apk_path(&in)));
     CHECK(!exists(in_folder(in.out, GAME_NAME ".apk.tmp")));
 }
 
-SCRATCH_TEST(bundle_android_refuses_a_wrong_keystore_password_an_unknown_alias_or_a_wrong_key_password) {
-    android_tools tools;
-    NEEDS_ANDROID_TOOLS(&tools);
-    inputs in = make_inputs();
-    // A JKS keystore, whose key has a password of its own.
-    const char *keystore = in_scratch("release.jks");
-    MAKE_RELEASE_KEY(tools, keystore, "JKS", "store-secret", "key-secret");
+// Makes a JKS keystore at the path, whose key has a password of its own, and the variables with its passwords and a
+// wrong one.
+static void make_jks_release_key(const android_tools *tools, const char *keystore) {
+    MAKE_RELEASE_KEY(*tools, keystore, "JKS", "store-secret", "key-secret");
     set_variable("COG_TEST_KEYSTORE_PASSWORD", "store-secret");
     set_variable("COG_TEST_KEY_PASSWORD", "key-secret");
     set_variable("COG_TEST_WRONG_PASSWORD", "wrong-secret");
+}
+
+SCRATCH_TEST(bundle_android_refuses_a_wrong_keystore_password_or_an_unknown_alias) {
+    android_tools tools;
+    NEEDS_ANDROID_TOOLS(&tools);
+    inputs in = make_inputs();
+    const char *keystore = in_scratch("release.jks");
+    make_jks_release_key(&tools, keystore);
     BUNDLE_FAILS(in, TEXTS("--keystore", "release.jks: keytool cannot open it with --keystore-password "
                            "env:COG_TEST_WRONG_PASSWORD: the password is wrong"),
                  "--keystore", keystore, "--key-alias", "release", "--keystore-password", "env:COG_TEST_WRONG_PASSWORD",
@@ -699,6 +701,14 @@ SCRATCH_TEST(bundle_android_refuses_a_wrong_keystore_password_an_unknown_alias_o
     BUNDLE_FAILS(in, TEXTS("--key-alias nobody: --keystore", "holds no key by that alias"), "--keystore", keystore,
                  "--key-alias", "nobody", "--keystore-password", "env:COG_TEST_KEYSTORE_PASSWORD", "--key-password",
                  "env:COG_TEST_KEY_PASSWORD", in.arm64);
+}
+
+SCRATCH_TEST(bundle_android_refuses_a_wrong_key_password_or_none_where_the_keys_is_not_the_keystores) {
+    android_tools tools;
+    NEEDS_ANDROID_TOOLS(&tools);
+    inputs in = make_inputs();
+    const char *keystore = in_scratch("release.jks");
+    make_jks_release_key(&tools, keystore);
     BUNDLE_FAILS(in, TEXTS("--key-alias release: keytool cannot read its private key", "--key-password "
                            "env:COG_TEST_WRONG_PASSWORD: the password is wrong"),
                  "--keystore", keystore, "--key-alias", "release", "--keystore-password",
@@ -707,12 +717,6 @@ SCRATCH_TEST(bundle_android_refuses_a_wrong_keystore_password_an_unknown_alias_o
     BUNDLE_FAILS(in, TEXTS("--key-alias release: keytool cannot read its private key", "the keystore's password"),
                  "--keystore", keystore, "--key-alias", "release", "--keystore-password",
                  "env:COG_TEST_KEYSTORE_PASSWORD", in.arm64);
-    // Given both, it signs.
-    BUNDLE_OK(in, "--keystore", keystore, "--key-alias", "release", "--keystore-password",
-              "env:COG_TEST_KEYSTORE_PASSWORD", "--key-password", "env:COG_TEST_KEY_PASSWORD", in.arm64);
-    struct test_child child;
-    RUN_TOOL(&child, tools.java, "-jar", tools.apksigner_jar, "verify", "--print-certs", apk_path(&in));
-    HOLDS_LINE(child.output, "certificate DN: CN=Release Test, O=cog, C=US");
 }
 
 SCRATCH_TEST(a_library_loading_libcog_so_has_the_cog_zips_beside_it_in_the_apk) {

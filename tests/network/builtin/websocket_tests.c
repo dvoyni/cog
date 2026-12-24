@@ -543,35 +543,29 @@ TEST(a_quit_closes_a_websocket_once_in_silence_and_waits_for_its_end) {
     CHECK_EQ_INT(0, log_count);
 }
 
-// The one closed before the quit is waited for, and neither is told twice. On the web, whose page cannot wait, none is.
+// The one closed before the quit is waited for, since the other ends at once, and neither is told twice. On the web,
+// whose page cannot wait, none is.
 TEST(a_quits_wait_for_websockets_that_do_not_end_is_over_after_a_second) {
     use_test_client();
     cog_websocket closed_before = open_plain();
     cog_network_websocket *closed_client = handed_websocket;
     network_api->websocket_close(closed_before);
     CHECK_EQ_INT(1000, close_code);
-    double start = core_api->get_time();
-    cog_network_wait_at_quit();
-#if !defined(__wasm__)
-    CHECK(core_api->get_time() - start >= 1);
-#endif
-    CHECK_EQ_INT(1, close_count);
-
+    cog_network_hooks.close_websocket = end_on_close;
     cog_websocket websocket = open_plain();
     cog_network_websocket_set_open(handed_websocket);
-    start = core_api->get_time();
+    [[maybe_unused]] double start = core_api->get_time();
     cog_network_wait_at_quit();
 #if !defined(__wasm__)
     CHECK(core_api->get_time() - start >= 1);
 #endif
     CHECK_EQ_INT(2, close_count);
     CHECK_EQ_INT(quit_code, close_code);
-    CHECK_EQ_INT(COG_WEBSOCKET_OPEN, network_api->websocket_get_state(websocket));
+    core_api->job_wait(ending_job);
+    core_api->job_release(ending_job);
     network_api->websocket_close(websocket);
     CHECK_EQ_INT(2, close_count);
-    cog_network_websocket_end(handed_websocket, 1006, "dropped");
     cog_network_websocket_end(closed_client, 1006, "dropped");
-    (void)start;
 }
 
 static void quit_while_opening(cog_network_websocket *websocket) {

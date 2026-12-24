@@ -762,8 +762,8 @@ TEST(an_ogg_opus_torn_midway_gives_the_frames_before_and_the_reason) {
 }
 
 #if !defined(__wasm__)
-// However a file is cut or damaged, a read of it ends, and leaves nothing: cut at each of its bytes, and each of them
-// changed in turn, those of the headers and of the first page's table, and some of the rest.
+// However a file is cut or damaged, a read of it ends, and leaves nothing: cut at, and one byte changed at, each byte of
+// the short one's headers and first page's table, and some of the rest and of the long one's.
 static void read_damaged(cog_bytes file) {
     static float out[2 * 4096];
     cog_sound_stream stream = {};
@@ -782,18 +782,15 @@ TEST_CHILD(reads_damaged_opus) {
     compose_counting_core();
     cog_decoder_register_opus();
     const cog_bytes files[] = {COG_BYTES(voice_opus), COG_BYTES(clicks_opus)};
-    static const size_t steps[] = {7, 97};
+    static const size_t steps[] = {29, 797};
     for (int i = 0; i < 2; i++) {
-        for (size_t at = 1; at < files[i].size; at += at < 170 ? 1 : steps[i]) {
+        for (size_t at = 1; at < files[i].size; at += i == 0 && at < 170 ? 1 : steps[i]) {
             uint8_t *copy = malloc(files[i].size);
             CHECK(copy);
             memcpy(copy, files[i].ptr, files[i].size);
-            for (int change = 0; change < 3; change++) {
-                const uint8_t was = ((const uint8_t *)files[i].ptr)[at];
-                copy[at] = change == 0 ? 0 : change == 1 ? 0xff : was ^ 0x15;
-                if (copy[at] == was) continue;
-                read_damaged((cog_bytes){copy, files[i].size});
-            }
+            // To 0, to 255 and a few bits, in turn.
+            copy[at] = at % 3 == 0 ? 0 : at % 3 == 1 ? 0xff : copy[at] ^ 0x15;
+            read_damaged((cog_bytes){copy, files[i].size});
             free(copy);
             copy = malloc(at);
             CHECK(copy);

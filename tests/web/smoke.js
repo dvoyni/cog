@@ -621,9 +621,9 @@ const scenarios = {
     await context.close();
   },
 
-  // Pop, the example in Zig, in cog.addGame's folder, whose page is cog's as a bundle's is. Clicks at one place in the
-  // window's middle pop the first disc that drifts under it. Each is one press, and none follows the one that popped,
-  // so one disc is popped, and the best score is 1.
+  // Pop, the example in Zig, in cog.addGame's folder, whose page is cog's as a bundle's is. Clicks at one place, which
+  // a disc is near as the game starts, its random numbers the same each time, pop the first disc that drifts under it.
+  // Each is one press, and none follows the one that popped, so one disc is popped, and the best score is 1.
   async "Pop, in Zig, pops a disc clicked and reads its best score back after a reload"(_, origin, failures, _folder,
     gpuBrowser) {
     const { context, page, messages } = await load(gpuBrowser, origin, "pop", { bundled: true, watchDevices: true });
@@ -631,7 +631,7 @@ const scenarios = {
     const runUntilLogged = (text, act) => runUntilPopLogs(page, messages, text, act);
     await runUntilLogged("hint.txt and pop.wav are loaded");
     const { width, height } = page.viewportSize();
-    await runUntilLogged("a disc is popped: score 1", () => page.mouse.click(width / 2, height / 2));
+    await runUntilLogged("a disc is popped: score 1", () => page.mouse.click(width * 3 / 4, height * 3 / 4));
     await runUntilLogged("the best score is saved: 1");
     check(failures, (await page.evaluate(() => framesDrawn)) > 0, "frames drawn");
     check(failures, !isLogged("the best score is read back: 1"), "no best score before the reload");

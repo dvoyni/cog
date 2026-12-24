@@ -333,16 +333,19 @@ const websockets = {
     await noteMessages(socket, name);
   },
   note: noteMessages,
-  // Two messages in pieces, a ping between those of the first.
+  // Two messages in pieces, a ping between those of the first, then the close back.
   async pieces(socket) {
     const frames = [[0x01, "four"], [0x89, "hello"], [0x00, ""], [0x00, " oh "], [0x80, "four"], [0x02, "\0"], [0x80, "\x01"]];
     for (const [first, data] of frames) socket.write(makeFrame(first, data));
-    for await (const _ of readMessages(socket)) {}
+    for await (const { kind, data } of readMessages(socket)) if (kind === "close") socket.end(makeFrame(0x88, data));
   },
-  // A ping, then what came back for it, as text.
+  // A ping, then what came back for it, as text, and the close.
   async ping(socket) {
     socket.write(makeFrame(0x89, "are you there"));
-    for await (const { kind, data } of readMessages(socket)) socket.write(makeFrame(0x81, `${kind} ${data}`));
+    for await (const { kind, data } of readMessages(socket)) {
+      if (kind === "close") socket.end(makeFrame(0x88, data));
+      else socket.write(makeFrame(0x81, `${kind} ${data}`));
+    }
   },
   // A message with the close right after it, in one write.
   async close(socket, code, reason) {

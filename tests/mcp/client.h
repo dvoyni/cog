@@ -17,6 +17,7 @@ typedef int client_address_size;
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <signal.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -106,6 +107,8 @@ static inline bool open_client(client *agent, uint16_t port) {
     setsockopt(agent->socket, SOL_SOCKET, SO_NOSIGPIPE, &(int){1}, sizeof(int));
 #endif
 #endif
+    // Else the second part of a request sent in two waits for the first's acknowledgement, some 40 ms.
+    setsockopt(agent->socket, IPPROTO_TCP, TCP_NODELAY, (const char *)&(int){1}, sizeof(int));
     wait_for_delivery();
     return true;
 }

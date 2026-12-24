@@ -69,4 +69,4 @@ When it runs:
 - **An umbrella, or a ticket with no parent,** runs the full suite once, before its PR: `tests/suite.sh` on Linux and on a Mac at the same time.
 - **A sub-ticket that changes `bindings/zig/`** runs `zig build test-zig`, `zig build check-headers` and `zig build check-zig`.
 
-What a Mac cannot run, the Linux and Windows tests on their own machines and the zips' links with gcc, MSVC and `zig cc` on Linux, CI runs on every push. What needs a Mac it does not: its macOS jobs run for a `v*` tag, or on a branch where the workflow is started by hand, `gh workflow run ci.yml --ref <branch>`, so before a PR the suite on a Mac is the only check of macOS, iOS and the Simulator.
+What a Mac cannot run, the Linux and Windows tests on their own machines and the zips' links with gcc, MSVC and `zig cc` on Linux, CI runs on every pull request and every push to `main`. What needs a Mac it does not: its macOS jobs run for a `v*` tag, or on a branch where the workflow is started by hand, `gh workflow run ci.yml --ref <branch>`, so before a PR the suite on a Mac is the only check of macOS, iOS and the Simulator.

@@ -17,6 +17,19 @@ const childId = Number(parameters.get("id"));
 const environment = parameters.get("environment") ?? "{}";
 const argv = ["test", ...(childName === null ? JSON.parse(parameters.get("args") ?? "[]") : ["--child", childName])];
 
+// The page's animation frames, one after another as fast as the program takes them, each in a task of its own, so that
+// the browser's answers come between them: a test's step waits for one, and at the display's rate 60 would take a second.
+const frames = new MessageChannel();
+let frameCallbacks = [];
+frames.port1.onmessage = () => {
+  const due = frameCallbacks;
+  frameCallbacks = [];
+  for (const callback of due) callback(performance.now());
+};
+window.requestAnimationFrame = (callback) => {
+  if (frameCallbacks.push(callback) === 1) frames.port2.postMessage(null);
+};
+
 // A child keeps all it writes, the console included, as its output; cog.js takes the console's methods as it loads,
 // below, so they are replaced first.
 let childOutput = "";

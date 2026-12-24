@@ -41,11 +41,12 @@ static void watch_the_adapters_and_devices(void) {
                         "return 0;");
 }
 
-// The calls made in order, a letter each: U for an update, L for the lost event.
+// The calls made in order, a letter each: U for updates one after another, however many, L for the lost event.
 static char web_loss_calls[64];
 
 static void hear_web_loss_call(char letter) {
     size_t at = strlen(web_loss_calls);
+    if (letter == 'U' && at && web_loss_calls[at - 1] == 'U') return;
     if (at + 1 < sizeof web_loss_calls) web_loss_calls[at] = letter;
 }
 
