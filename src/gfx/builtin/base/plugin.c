@@ -11,7 +11,7 @@
 // ---- loaders, each reaching gfx through the registry, so a gfx a game composed in cog's place is the one whose
 // creates it calls
 
-// Images: a texture, sRGB, with its full mip chain.
+// Images: a texture, sRGB, with its full mip chain, or a KTX2's own mips.
 static void load_image(void *, cog_resource res, const char *, cog_bytes file, bool) {
     gfx_api->texture_create_image(res, file, false);
 }
@@ -40,9 +40,9 @@ void cog_gfx_register_loaders(void) {
         const char *pattern;
         cog_resource_loader_fn fn;
     } loaders[] = {
-        {"*.png", load_image},   {"*.jpg", load_image}, {"*.webp", load_image},
-        {"*.wgsl", load_shader}, {"*.ttf", load_font},  {"*.otf", load_font},
-        {"*.bin", load_buffer},
+        {"*.png", load_image},  {"*.jpg", load_image},   {"*.webp", load_image},
+        {"*.ktx2", load_image}, {"*.wgsl", load_shader}, {"*.ttf", load_font},
+        {"*.otf", load_font},   {"*.bin", load_buffer},
     };
     for (size_t i = 0; i < sizeof loaders / sizeof *loaders; i++)
         cog_plugin_register_loader(loaders[i].pattern, true, loaders[i].fn, nullptr);

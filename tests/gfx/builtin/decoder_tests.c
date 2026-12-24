@@ -16,20 +16,42 @@
 #include <stdio.h>
 #include <string.h>
 
+#define COUNT(array) (sizeof(array) / sizeof *(array))
+
 // ---- A decoder of the test's own
 
 // Two by two pixels, red, green, blue and white, from the top left, after the letter the decoder knows its files by.
 static const uint8_t raw_file[] = {'R', 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255};
 
 // The files whose images gfx cannot take, by their letters.
-static const char compressed_file[] = "C", sizeless_file[] = "Z", short_file[] = "S", empty_file[] = "E";
+static const char float_file[] = "F", srgb_file[] = "G", sizeless_file[] = "Z", short_file[] = "S", empty_file[] = "E",
+                  parted_file[] = "P", mipless_file[] = "M", overlong_file[] = "O", blockless_file[] = "B",
+                  endless_file[] = "L";
+
+// What the decoder makes of each file, by its letter.
+static const struct {
+    char letter;
+    cog_gfx_format format;
+    cog_size size;
+    uint32_t mips;
+    size_t bytes;
+} raw_images[] = {
+    {'R', COG_GFX_FORMAT_RGBA8, {2, 2}, 1, 16},    {'F', COG_GFX_FORMAT_R32F, {2, 2}, 1, 16},
+    {'Z', COG_GFX_FORMAT_RGBA8, {0, 2}, 1, 16},    {'S', COG_GFX_FORMAT_RGBA8, {2, 2}, 1, 15},
+    {'E', COG_GFX_FORMAT_RGBA8, {2, 2}, 1, 16},    {'G', COG_GFX_FORMAT_BC7_SRGB, {4, 4}, 1, 16},
+    {'P', COG_GFX_FORMAT_BC7, {4, 2}, 1, 16},      {'M', COG_GFX_FORMAT_BC7, {4, 4}, 0, 16},
+    {'O', COG_GFX_FORMAT_BC7, {8, 4}, 5, 96},      {'B', COG_GFX_FORMAT_BC7, {8, 4}, 2, 32},
+    {'L', COG_GFX_FORMAT_ASTC_6X6, {2147483646, 6}, 1, 16},
+};
 
 // The reads begun and let go of, from any thread.
 static int begun, released;
 
 static cog_decoder_answer read_raw(void *, cog_bytes file, cog_decoded_image *image) {
     const uint8_t *bytes = file.ptr;
-    if (!strchr("RCZSE", bytes[0])) return COG_DECODER_NOT_MINE;
+    size_t kind = 0;
+    while (kind < COUNT(raw_images) && raw_images[kind].letter != bytes[0]) kind++;
+    if (kind == COUNT(raw_images)) return COG_DECODER_NOT_MINE;
     if (!image->state) {
         __atomic_add_fetch(&begun, 1, __ATOMIC_ACQ_REL);
         image->state = core_api->alloc(sizeof(int));
@@ -37,12 +59,13 @@ static cog_decoder_answer read_raw(void *, cog_bytes file, cog_decoded_image *im
     }
     // Still working when asked the first three times.
     if (++*(int *)image->state <= 3) return COG_DECODER_WORKING;
-    image->size = bytes[0] == 'Z' ? (cog_size){0, 2} : (cog_size){2, 2};
-    image->format = bytes[0] == 'C' ? COG_GFX_FORMAT_BC7 : COG_GFX_FORMAT_RGBA8;
-    image->mip_count = 1;
-    image->data_size = bytes[0] == 'S' ? 15 : 16;
+    image->size = raw_images[kind].size;
+    image->format = raw_images[kind].format;
+    image->mip_count = raw_images[kind].mips;
+    image->data_size = raw_images[kind].bytes;
+    // E's has no pixels.
     if (bytes[0] == 'E') return COG_DECODER_DONE;
-    image->data = core_api->alloc(16);
+    image->data = core_api->alloc(image->data_size);
     if (bytes[0] == 'R') memcpy(image->data, bytes + 1, 16);
     return COG_DECODER_DONE;
 }
@@ -283,10 +306,16 @@ static const struct failing {
     cog_bytes file;
     const char *why;
 } unusable[] = {
-    {"compressed", {compressed_file, 1}, "it decodes to BC7, and gfx takes images in RGBA8 alone"},
+    {"float", {float_file, 1}, "it decodes to R32F, and gfx takes images in RGBA8 or a compressed format, not an sRGB form"},
+    {"srgb", {srgb_file, 1}, "it decodes to BC7_SRGB, and gfx takes images in RGBA8 or a compressed format, not an sRGB form"},
+    {"parted", {parted_file, 1}, "it decodes to the size {4, 2}, not whole 4x4 blocks of BC7"},
+    {"mipless", {mipless_file, 1}, "it decodes to 0 mips, not 1 to the 3 of a full chain of its {4, 4} image"},
+    {"overlong", {overlong_file, 1}, "it decodes to 5 mips, not 1 to the 4 of a full chain of its {8, 4} image"},
+    {"blockless", {blockless_file, 1}, "it decodes to 32 bytes, not the 48 of {8, 4} in BC7, mips: 2"},
+    {"endless", {endless_file, 1}, "it decodes to 16 bytes, not the 5726623056 of {2147483646, 6} in ASTC_6X6, mips: 1"},
     {"sizeless", {sizeless_file, 1}, "it decodes to the size {0, 2}, a side 0 or less"},
-    {"short", {short_file, 1}, "it decodes to 15 bytes, not the pixels of {2, 2}"},
-    {"empty", {empty_file, 1}, "it decodes to 0 bytes, not the pixels of {2, 2}"},
+    {"short", {short_file, 1}, "it decodes to 15 bytes, not the 16 of {2, 2} in RGBA8, mips: 1"},
+    {"empty", {empty_file, 1}, "it decodes to 0 bytes, not the 16 of {2, 2} in RGBA8, mips: 1"},
 }, unregistered[] = {
     {"png", COG_BYTES(rgba_png), "no registered decoder takes a PNG: call cog_decoder_register_png"},
     {"jpeg", COG_BYTES(quadrants_jpg), "no registered decoder takes a JPEG: call cog_decoder_register_jpeg"},
@@ -362,8 +391,6 @@ static void check_failed(const struct test_child *child, const struct failing *f
         }
 }
 
-#define COUNT(array) (sizeof(array) / sizeof *(array))
-
 TEST_CHILD(loads_unusable_images) {
     cog_plugin_register_builtins();
     register_raw();
@@ -376,7 +403,7 @@ TEST_CHILD(loads_unusable_images_headless) {
     run_failing(unusable, COUNT(unusable));
 }
 
-TEST(an_image_a_games_decoder_gives_compressed_with_no_size_or_with_other_bytes_than_its_pixels_fails_with_why) {
+TEST(an_image_a_games_decoder_gives_in_another_format_or_of_other_mips_size_or_bytes_than_it_says_fails_with_why) {
     struct test_child child;
     SPAWN(loads_unusable_images, &child);
     check_failed(&child, unusable, COUNT(unusable));

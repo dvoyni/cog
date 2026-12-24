@@ -480,8 +480,8 @@ static bool transform_image(cog_decoded_image *image, image_transform transform,
 
 // Decodes file into image, as cog_gfx_image_decode does, its pixels through transform, or, with none, turned into
 // a's format; the copy of an image the browser keeps keeps the channels a's format has. BROKEN, with why, for an atlas
-// no image goes into with no transform too, for a transform that gives nothing, and for image_make_sdf into any format
-// but R8.
+// no image goes into with no transform too, for a transform that gives nothing, for a compressed image, which has
+// no pixels, and for image_make_sdf into any format but R8.
 static cog_decoder_answer decode(const atlas *a, cog_bytes file, image_transform transform, cog_decoded_image *image,
                                  char *why, size_t why_size) {
     if (!transform.fn && !takes_images(a->format)) {
@@ -496,6 +496,12 @@ static cog_decoder_answer decode(const atlas *a, cog_bytes file, image_transform
     }
     cog_decoder_answer answer = cog_gfx_image_decode(file, image, why, why_size);
     if (answer != COG_DECODER_DONE) return answer;
+    if (cog_gfx_format_layout_of(image->format).compressed) {
+        snprintf(why, why_size,
+                 "it is %s, compressed, with no pixels %s: gfx_api->atlas_create_image makes an atlas of one",
+                 cog_gfx_format_name(image->format), transform.fn ? "for a transform" : "for an atlas cog packs");
+        return COG_DECODER_BROKEN;
+    }
     if (transform.fn) return transform_image(image, transform, why, why_size) ? answer : COG_DECODER_BROKEN;
     if (image->data) into_format(image->data, (size_t)image->size.w * (size_t)image->size.h, a->format);
     return answer;

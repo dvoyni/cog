@@ -1,9 +1,11 @@
 // A prebaked atlas's sprites drawn (api.md, Atlases and scene; architecture.md, Graphics, Atlases, and Scene, Sprites):
 // each in a child stepping an offscreen cog_test_run and read back: a sheet the test packs, its borders baked in, draws
 // its regions, plain, 9-sliced, wrapped, both, pivoted, tinted, of a design size and through a mip, as an atlas cog
-// packs of the same art does, within a level, in one draw, and the same again after a device loss, with no call of the
-// game's; a flipbook of its regions; and a text with one as its icon, whole again after a loss once the sheet is back.
+// packs of the same art does, within filtering's rounding, in one draw, and the same again after a device loss, with no
+// call of the game's; a KTX2's regions from its blocks; a flipbook of its regions; and a text with one as its icon,
+// whole again after a loss once the sheet is back.
 
+#include "gfx/ktx2.h"
 #include "gfx/png.h"
 #include "scene/builtin/scene.h"
 #include "cog.h"
@@ -11,6 +13,7 @@
 #include "run.h"
 #include "test.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "offscreen.h"
@@ -85,15 +88,27 @@ static void load_sheet(void *, cog_resource res, const char *, cog_bytes, bool) 
 
 static uint8_t target[target_width * target_height * 4];
 
-// Checks that the target's right half, the prebaked's, is its left half, the packed's, and that something is drawn. Off
-// by one level at most: the pages are of two sizes, whose UVs lavapipe rounds apart in a few pixels.
+static float linear_of(uint8_t srgb) {
+    float value = srgb / 255.0f;
+    return value <= 0.04045f ? value / 12.92f : powf((value + 0.055f) / 1.055f, 2.4f);
+}
+
+// Whether two pixels are the same but for filtering's rounding: the pages are of two sizes, so their UVs round apart,
+// and a GPU weighs texels in steps of 1/256 of linear light, up to 13 of 255 levels of a dark sRGB channel.
+static bool filtered_alike(const uint8_t *a, const uint8_t *b) {
+    for (int channel = 0; channel < 3; channel++)
+        if (fabsf(linear_of(a[channel]) - linear_of(b[channel])) > 3 / 256.0f) return false;
+    return true;
+}
+
+// Checks that the target's right half, the prebaked's, is its left half, the packed's, and that something is drawn.
 static void check_halves(void) {
     CHECK(read_whole_target(target));
     constexpr int32_t half = target_width / 2;
     int drawn = 0;
     for (int32_t y = 0; y < target_height; y++) {
         for (int32_t x = 0; x < half; x++) {
-            CHECK(probe_near(pixel_in(target, half + x, y), pixel_in(target, x, y), 1));
+            CHECK(filtered_alike(pixel_in(target, half + x, y), pixel_in(target, x, y)));
             drawn += pixel_in(target, x, y)[0] != 96 || pixel_in(target, x, y)[2] != 0;
         }
     }
@@ -158,6 +173,47 @@ TEST_CHILD(prebaked_draws_as_packed) {
 TEST(a_prebaked_atlass_regions_draw_as_an_atlas_cog_packs_draws_the_same_art_every_way_in_one_draw_and_again_after_a_loss) {
     struct test_child child;
     SPAWN(prebaked_draws_as_packed, &child);
+    check_child(&child);
+}
+
+// ---- a sheet of compressed blocks
+
+static void drawing_blocks(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    // Every device with WebGPU has one of the two.
+    const bool bc = gfx_api->is_format_supported(COG_GFX_FORMAT_BC7);
+    const cog_bytes file = bc ? COG_BYTES(quadrants_bc7_ktx2) : COG_BYTES(quadrants_astc_ktx2);
+    const float half = bc ? 8 : 12;
+    cog_gfx_atlas atlas = gfx_api->atlas_create_image(core_api->new_resource_id(), file, nullptr);
+    // Each quadrant of the picture, inside its edges, side by side, before the sheet is read.
+    cog_gfx_sprite sprite = {};
+    for (int i = 0; i < 4; i++) {
+        sprite = gfx_api->atlas_add_region(
+            core_api->new_resource_id(), atlas,
+            (cog_rect){(float)(i % 2) * half + 1, (float)(i / 2) * half + 1, half - 2, half - 2}, nullptr);
+        sprite_entity(scene_world, sprite, (cog_vec2){40, 40}, (float)i * 60 - 90, 0);
+    }
+    CHECK(settle_sprite(sprite));
+    static const uint8_t colours[4][3] = {{230, 40, 30}, {40, 200, 60}, {30, 60, 220}, {240, 240, 240}};
+    probe_point points[5] = {{AT(-60, 0), BLACK}};
+    for (int i = 0; i < 4; i++)
+        points[1 + i] = (probe_point){AT(i * 60 - 90, 0), {colours[i][2], colours[i][1], colours[i][0], 255}, 2};
+    CHECK(probe_check(points, 5, __FILE__, __LINE__));
+    CHECK_EQ_STR("", core_api->get_last_error());
+}
+
+BODY(drawing_blocks)
+
+TEST_CHILD(prebaked_draws_blocks) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_blocks);
+}
+
+TEST(a_prebaked_atlas_of_a_ktx2_draws_its_regions_from_its_blocks) {
+    struct test_child child;
+    SPAWN(prebaked_draws_blocks, &child);
     check_child(&child);
 }
 

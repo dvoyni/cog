@@ -5,6 +5,7 @@
 
 #include "cog.h"
 #include "gfx/images.h"
+#include "gfx/ktx2.h"
 #include "run.h"
 #include "test.h"
 
@@ -333,6 +334,7 @@ TEST(a_webp_whose_exif_is_damaged_counts_as_72_and_nothing_past_it_is_read) {
 TEST(bytes_of_no_such_format_or_cut_short_have_no_design_size_silently) {
     CHECK_SIZE(0, 0, gfx_api->image_get_design_size(COG_BYTES("this is no image")));
     CHECK_SIZE(0, 0, gfx_api->image_get_design_size((cog_bytes){"RIFF\x24\0\0\0WAVEfmt ", 16}));
+    CHECK_SIZE(0, 0, gfx_api->image_get_design_size(COG_BYTES(quadrants_bc7_ktx2)));
     CHECK_SIZE(0, 0, gfx_api->image_get_design_size((cog_bytes){}));
     CHECK_SIZE(0, 0, gfx_api->image_get_design_size((cog_bytes){nullptr, 100}));
     // Cut anywhere, each is read no further than its end, copied so that a read past it is caught, and gives its size

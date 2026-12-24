@@ -34,6 +34,12 @@ static const compressed_format compressed_formats[] = {
 
 constexpr uint32_t compressed_format_count = sizeof compressed_formats / sizeof *compressed_formats;
 
+static inline const compressed_format *find_compressed_format(cog_gfx_format format) {
+    for (uint32_t i = 0; i < compressed_format_count; i++)
+        if (compressed_formats[i].format == format) return &compressed_formats[i];
+    return nullptr;
+}
+
 // The longest side of a texture of two blocks by two, and the most bytes of its blocks.
 constexpr int32_t max_blocks_side = 16;
 constexpr size_t max_blocks_bytes = 4 * 16;
@@ -46,6 +52,12 @@ typedef struct block_colour {
 
 static const block_colour block_colours[] = {{57, 211, 107}, {165, 65, 239}, {239, 113, 41},
                                              {41, 199, 247}, {181, 223, 57}, {107, 81, 165}};
+
+// The colour of the block at column and row of mip in a texture of two blocks by two: mip 0's four, then one for each
+// smaller mip.
+static inline block_colour block_colour_at(uint32_t mip, int32_t column, int32_t row) {
+    return block_colours[mip ? 3 + mip : (uint32_t)(row * 2 + column)];
+}
 
 // A block of BC4: value as both its ends, and every pixel the first.
 static inline void make_channel_block(uint8_t value, uint8_t block[8]) {

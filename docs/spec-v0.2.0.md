@@ -1248,10 +1248,10 @@ typedef struct cog_sound_stream {
 typedef struct cog_sound_decoder {
     const char *name;
     void       *payload;
-    cog_decoder_answer (*open)(void *payload, cog_bytes file, cog_sound_stream *stream);
-    cog_decoder_answer (*read)(void *payload, cog_sound_stream *stream, float *out, uint32_t frames, uint32_t *out_frames);
-    bool (*rewind)(void *payload, cog_sound_stream *stream);   // false, with why, where it cannot
-    void (*close)(void *payload, cog_sound_stream *stream);
+    COG_THREADSAFE cog_decoder_answer (*open)(void *payload, cog_bytes file, cog_sound_stream *stream);
+    COG_THREADSAFE cog_decoder_answer (*read)(void *payload, cog_sound_stream *stream, float *out, uint32_t frames, uint32_t *out_frames);
+    COG_THREADSAFE bool (*rewind)(void *payload, cog_sound_stream *stream);   // false, with why, where it cannot
+    COG_THREADSAFE void (*close)(void *payload, cog_sound_stream *stream);    // lets state go, once; NULL where it keeps none
 } cog_sound_decoder;
 
 // Registering: on main()'s thread, before cog_run or cog_test_run. A game's struct is copied.

@@ -103,9 +103,9 @@ typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resourc
 // (e.g. "*.png", "levels/*.json", "ui/logo.png"). The most specific match wins: the most literal characters.
 // Replaces a previous loader for the same pattern, built-in ones included; NULL fn removes it.
 // An id no pattern matches fails, and is logged.
-// Built-in, each reading its file: "*.png", "*.jpg" and "*.webp" make textures (sRGB, full mip chain), "*.ogg", "*.mp3"
-// and "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin" buffers of every usage, and "*" CPU data;
-// gfx's plugin registers gfx's, so a composition without gfx has none of them.
+// Built-in, each reading its file: "*.png", "*.jpg" and "*.webp" make textures (sRGB, full mip chain), "*.ktx2" too
+// (sRGB, the file's mips), "*.ogg", "*.mp3" and "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin"
+// buffers of every usage, and "*" CPU data; gfx's plugin registers gfx's, so a composition without gfx has none of them.
 // read_file: the engine reads the file at path id first; false for generated resources. A file not found or failed,
 // or an id that is no valid path, fails the id without calling the loader.
 // Called from any thread, before cog_run or after; the pattern is copied.
@@ -1386,7 +1386,8 @@ typedef struct cog_gfx_atlas_image_desc {
     cog_gfx_filter filter;   // how its sprites are sampled: LINEAR, or NEAREST for pixel art
     bool           linear;   // the image is RGBA8, not RGBA8_SRGB, as texture_create_image's linear says
     uint32_t       mips;     // what cog generates, mip 0 counted: 0 = 1 (none); COG_GFX_ALL_MIPS = full chain; more than
-                             // the image's full chain fails the atlas. The sheet pads its sprites for N by 2^(N-1)
+                             // the image's full chain fails the atlas. Not read for a KTX2, whose own mips it has. The
+                             // sheet pads its sprites for N by 2^(N-1)
 } cog_gfx_atlas_image_desc;
 
 #define COG_GFX_SPRITE_NONE 0u
@@ -1804,6 +1805,9 @@ typedef struct cog_gfx_api {
     // From an image file, copied, read by the decoders the game registered: RGBA8_SRGB (linear: RGBA8), full mip chain.
     // Decoded in the background: PENDING, of size {0, 0}, until then, and FAILED, logged with its id, if it does not
     // decode, or if no registered decoder takes it, naming the call to add. An empty file returns 0.
+    // A KTX2's blocks are uploaded as they are, in its format, BC1, BC4, BC5, BC7 or ASTC 4x4, 6x6 or 8x8, with the mips
+    // it holds and no others: linear says which form, sRGB or not, whatever the file says, but for BC4 and BC5, which are
+    // linear always. It fails, naming the format, where is_format_supported is false for it.
     COG_THREADSAFE cog_gfx_texture (*texture_create_image)(cog_resource res, cog_bytes file, bool linear);
     // Writes data, tightly packed and copied, into region (NULL: the whole of mip 0, layer 0). DEPTH16 takes a whole
     // mip at a time; DEPTH32F, DEPTH24_STENCIL8 and MSAA textures take none. An update to a texture still loading, or
@@ -1846,7 +1850,7 @@ Many images packed into one texture, so what draws from them batches. An atlas h
     // sprite, from its own edges, or a WRAP one's from its opposite edges, 1 pixel, or 2^(N-1) for N mips. Several
     // sheets are several atlases. After a device loss a managed one's id is loaded again, and an unmanaged one is
     // created again into its handle by the game: either keeps its handle, sprites, rectangles and first desc, and an
-    // image of another size fails it.
+    // image of another size, or a KTX2 of another format or other mips, fails it.
     COG_THREADSAFE cog_gfx_atlas (*atlas_create_image)(cog_resource res, cog_bytes file, const cog_gfx_atlas_image_desc *desc);
     // A sprite of a prebaked atlas: rect, whole pixels of its image from the top left. Copies nothing. At any time,
     // before the image has decoded or after: until then its size is 0, and it reads PENDING until the image is
@@ -1867,7 +1871,8 @@ Many images packed into one texture, so what draws from them batches. An atlas h
         const cog_gfx_sprite_desc *desc);
     // file: an image, decoded in the background, as texture_create_image's is, into an atlas of 8-bit channels (R8, RG8,
     // RGBA8 or BGRA8, sRGB or not), its channels kept in order (R, RG or RGBA). Placed once decoded: until then its size
-    // is 0 and it reads PENDING.
+    // is 0 and it reads PENDING. A KTX2 has no pixels, so it fails the sprite, here and below: atlas_create_image takes
+    // it.
     COG_THREADSAFE cog_gfx_sprite (*atlas_insert_image)(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
         const cog_gfx_sprite_desc *desc);
     // atlas_insert_image, but the sprite is what transform makes of the decoded image, in a background job item: its
@@ -1886,8 +1891,8 @@ Many images packed into one texture, so what draws from them batches. An atlas h
     COG_THREADSAFE void *(*image_make_sdf)(void *payload, const uint8_t *rgba, cog_size size, cog_size *out_size);
     // The size a PNG, JPEG or WebP file was designed for, for a sprite desc's size: its pixels × 72 / its DPI, in whole
     // pixels, at least 1, each axis by its own DPI. Read with no decoding from a PNG's pHYs, a JPEG's JFIF density or a
-    // WebP's EXIF resolution. A file that gives no DPI counts as 72. {0, 0}, silently, for bytes of none of the three or
-    // cut short. gfx applies no file's DPI by itself: a game that wants it passes this on.
+    // WebP's EXIF resolution. A file that gives no DPI counts as 72. {0, 0}, silently, for bytes of none of the three,
+    // a KTX2's among them, or cut short. gfx applies no file's DPI by itself: a game that wants it passes this on.
     COG_THREADSAFE cog_size (*image_get_design_size)(cog_bytes file);
     COG_THREADSAFE cog_gfx_sprite (*sprite_get)(const char *id);   // loads on first use; 0 if the id holds another type
     // pixels: in the atlas format, of its info's size, not the design size. An update of a sprite not placed yet, its
@@ -2154,7 +2159,7 @@ The window's next finished frame, read without a render callback of the game's, 
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after platform's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers gfx's loaders, by Resources' rules: `"*.png"` and `"*.jpg"` as images, sRGB textures with their full mip chains; `"*.wgsl"` as shaders, their relative includes resolved beside the file; `"*.ttf"` and `"*.otf"` as SDF fonts of the defaults; and `"*.bin"` as buffers of every usage. Each loader gets gfx from the registry, so a gfx composed in cog's place is the one whose creates it calls; a composition without gfx registers none of them. `cog_gfx_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so are gfx's readers, which read what gfx publishes with no call of gfx, since they run per entity or glyph, and UTF-8 stepping.
+Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after platform's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers gfx's loaders, by Resources' rules: `"*.png"` and `"*.jpg"` as images, sRGB textures with their full mip chains, and `"*.ktx2"`, with the file's mips; `"*.wgsl"` as shaders, their relative includes resolved beside the file; `"*.ttf"` and `"*.otf"` as SDF fonts of the defaults; and `"*.bin"` as buffers of every usage. Each loader gets gfx from the registry, so a gfx composed in cog's place is the one whose creates it calls; a composition without gfx registers none of them. `cog_gfx_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so are gfx's readers, which read what gfx publishes with no call of gfx, since they run per entity or glyph, and UTF-8 stepping.
 
 ```c
 #define COG_GFX_API         "cog.gfx"
@@ -2176,8 +2181,8 @@ uint32_t cog_gfx_next_codepoint(const char **text);
 uint32_t cog_gfx_next_character(const char **text);
 
 // Registers gfx's plugin, which cog_plugin_register_builtins does after platform's: cog's gfx, under COG_GFX_API, in
-// the place of whatever is there, and gfx's loaders for "*.png", "*.jpg", "*.webp", "*.wgsl", "*.ttf", "*.otf" and "*.bin".
-// Requires core and platform.
+// the place of whatever is there, and gfx's loaders for "*.png", "*.jpg", "*.webp", "*.ktx2", "*.wgsl", "*.ttf", "*.otf"
+// and "*.bin". Requires core and platform.
 void cog_gfx_builtin_register(void);
 
 // Registers headless gfx's plugin, called in the builtin's place, never after it: a gfx that has no GPU, for a server,
@@ -2347,7 +2352,7 @@ void cog_audio_mcp_register(void);
 
 In `cog/decoder.h`, which includes `cog/plugin.h` and, for `cog_gfx_format`, `cog/plugins/gfx.h`.
 
-The decoders, each of which reads one format of image. They are no api and no plugins: plain exports, with nothing to get from the registry and no version. A game registers those it needs beside its plugins, all of cog's with `cog_decoder_register_builtins()` or one by one, `cog_decoder_register_png()`, and a static or web game then links no other. It may add one of its own, asked before cog's, and it reads files through them itself. A decoder tells a file by its bytes, never by a name. See architecture.md, Decoders.
+The decoders, each of which reads one format of image or sound. They are no api and no plugins: plain exports, with nothing to get from the registry and no version. A game registers those it needs beside its plugins, all of cog's with `cog_decoder_register_builtins()` or one by one, `cog_decoder_register_png()`, and a static or web game then links no other. It may add one of its own, asked before cog's, and it reads files through them itself. A decoder tells a file by its bytes, never by a name. See architecture.md, Decoders.
 
 ```c
 typedef enum cog_decoder_answer {
@@ -2385,20 +2390,74 @@ typedef struct cog_image_decoder {
     COG_THREADSAFE void (*release)(void *payload, cog_decoded_image *image);
 } cog_image_decoder;
 
+// What a read of a whole sound gives. All zero before the first call. One thread's at a time.
+typedef struct cog_decoded_sound {
+    uint32_t channels;              // 1 or 2
+    uint32_t sample_rate;           // the file's
+    uint64_t frame_count;           // exact, at sample_rate
+    float   *samples;               // frame_count of channels, interleaved, from core_api->alloc; NULL while the browser
+                                    // keeps the sound
+    uint32_t browser_sound;         // on the web, cog.js's number of the sound the browser keeps; else 0. cog's alone sets it
+    void    *state;                 // cog's, while it reads
+    char     why[COG_DECODER_WHY_SIZE];     // a phrase, for any answer but WORKING and DONE
+} cog_decoded_sound;
+
+// A sound open to be read on. All zero before the first call, but for a frame_count already known, which is taken as it
+// is, so that a second stream of a file does not look for its length again. One thread's at a time.
+typedef struct cog_sound_stream {
+    uint32_t    channels;           // 1 or 2
+    uint32_t    sample_rate;        // the file's
+    uint64_t    frame_count;        // exact, at sample_rate, though a damaged file may give fewer, or more
+    void       *state;              // the decoder's own, from its open to its close
+    const void *decoder;            // cog's: which decoder reads it
+    char        why[COG_DECODER_WHY_SIZE];  // a phrase, for any answer but WORKING and DONE, and for a rewind that fails
+} cog_sound_stream;
+
+// A decoder of sounds, a game's own, which reads a whole sound through the same four. Its functions are called from any
+// thread, for several files at once, but one stream's one at a time.
+typedef struct cog_sound_decoder {
+    const char *name;               // the format's, "FLAC"
+    void       *payload;
+    // Looks at the file's first bytes, never empty, and answers. The file stays where it is until close. NOT_MINE leaves
+    // stream as it was, and after WORKING is BROKEN. BROKEN writes why; one left empty reads "the FLAC does not decode".
+    // WORKING keeps what it needs in state, and sets nothing else. DONE fills channels, the file's own, however many,
+    // since cog refuses more than 2, sample_rate, and frame_count, but one there already is kept.
+    COG_THREADSAFE cog_decoder_answer (*open)(void *payload, cog_bytes file, cog_sound_stream *stream);
+    // Writes the next frames to out, which holds frames of them, at least 1, interleaved, and to out_frames, 0 before the
+    // call, how many. DONE gives 1 or more, or 0 at the end; WORKING none yet; and BROKEN, with why, those before the
+    // fault. NOT_MINE is taken as BROKEN.
+    COG_THREADSAFE cog_decoder_answer (*read)(void *payload, cog_sound_stream *stream, float *out, uint32_t frames,
+                                              uint32_t *out_frames);
+    // Goes back to the first frame, at once: the reads after it may be WORKING. False, with why, where it cannot.
+    COG_THREADSAFE bool (*rewind)(void *payload, cog_sound_stream *stream);
+    // Lets state go, once, after any answer of open's but NOT_MINE. NULL where it keeps none.
+    COG_THREADSAFE void (*close)(void *payload, cog_sound_stream *stream);
+} cog_sound_decoder;
+
 // Registering: called only on main()'s thread, before cog_run or cog_test_run, before or after the plugins.
 
 // Registers every decoder of cog's, each as its own call below does. cog_plugin_register_builtins registers none.
 void cog_decoder_register_builtins(void);
 
-// Registers one of cog's alone, and a static or web game links no other. On the web each is the browser's. Registering
-// one again does nothing.
+// Registers one of cog's alone, and a static or web game links no other. On the web an image's is the browser's, but for
+// KTX2's, which decodes nothing: it gives the file's blocks, BC1, BC4, BC5, BC7 or ASTC 4x4, 6x6 or 8x8, with the mips
+// it holds, and never whether the file says sRGB. Its KTX2 is one 2D image of whole blocks, with no zstd or zlib inside.
+// A sound's is cog's own there, as natively. Registering one again does nothing.
 void cog_decoder_register_png(void);
 void cog_decoder_register_jpeg(void);
 void cog_decoder_register_webp(void);
+void cog_decoder_register_ktx2(void);
+void cog_decoder_register_vorbis(void);   // Ogg Vorbis
+void cog_decoder_register_mp3(void);
+void cog_decoder_register_wav(void);      // and RIFX, RF64, Wave64 and AIFF
 
 // Registers the game's own, asked in the order registered, before any of cog's. The struct is copied, its name not. One
 // with no name or no read does nothing and sets the last error.
 void cog_decoder_register_image(const cog_image_decoder *decoder);
+
+// Registers the game's own decoder of sounds, as cog_decoder_register_image does one of images. One with no name, open,
+// read or rewind does nothing and sets the last error.
+void cog_decoder_register_sound(const cog_sound_decoder *decoder);
 
 // Reads a whole image through the first decoder that takes it. file stays valid until the answer is not WORKING, which
 // on the web it is until the browser has answered, but under cog_test_run, which waits for it in place.
@@ -2417,9 +2476,41 @@ COG_THREADSAFE bool cog_decoder_take_pixels(cog_decoded_image *image);
 // Lets go of what a read gave, once, or gives up one still WORKING, and zeroes image. data goes with it: to keep it, set
 // the field NULL first, and free it with core_api->free. An image all zero is left so.
 COG_THREADSAFE void cog_decoder_release_image(cog_decoded_image *image);
+
+// Reads a whole sound through the first decoder that takes it, as cog_decoder_read_image reads an image: the same
+// answers, and what the caller releases after each. A file that ends short of the length it told has the frame_count
+// that came. BROKEN too: a sound of more than 2 channels, whichever decoder read it, since cog mixes none down.
+COG_THREADSAFE cog_decoder_answer cog_decoder_read_sound(cog_bytes file, cog_decoded_sound *sound);
+
+// Has a DONE sound's samples in the game's memory: at once true where they are there, as they are from the read on.
+// False, with why, where sound holds none.
+COG_THREADSAFE bool cog_decoder_take_samples(cog_decoded_sound *sound);
+
+// Lets go of what a read gave, once, or gives up one still WORKING, and zeroes sound. samples go with it: to keep them,
+// set the field NULL first, and free them with core_api->free. A sound all zero is left so.
+COG_THREADSAFE void cog_decoder_release_sound(cog_decoded_sound *sound);
+
+// Opens a sound to be read on in pieces, through the first decoder that takes it. The answers are a read's, but file
+// stays valid until the stream is closed. After WORKING and DONE the caller closes stream; after NOT_MINE and BROKEN,
+// which a sound of more than 2 channels is, there is nothing to close.
+COG_THREADSAFE cog_decoder_answer cog_decoder_open_sound(cog_bytes file, cog_sound_stream *stream);
+
+// Reads the next frames of an open stream into out, which holds frames of them, at least 1, times its channels: how many
+// in out_frames. DONE gives 1 or more, fewer than asked being no end, and 0 at the end; WORKING gives 0, and is called
+// again later. BROKEN, with why, gives those before the fault, and the stream is then only closed. Nothing stops it at
+// frame_count: the caller does, as a whole read and audio do.
+COG_THREADSAFE cog_decoder_answer cog_decoder_read_stream(cog_sound_stream *stream, float *out, uint32_t frames,
+                                                          uint32_t *out_frames);
+
+// Goes back to an open stream's first frame, so that the reads after it give the same frames again, though they may be
+// WORKING first. False, with why, where the decoder cannot.
+COG_THREADSAFE bool cog_decoder_rewind_stream(cog_sound_stream *stream);
+
+// Closes a stream, open or still WORKING, once, and zeroes it. One all zero is left so.
+COG_THREADSAFE void cog_decoder_close_stream(cog_sound_stream *stream);
 ```
 
-A read that may still be working is called again later with the same arguments, usually the next frame: natively only a decoder of the game's own answers so, on the web each of cog's does. A job's item returns false meanwhile, and runs again.
+A read that may still be working is called again later with the same arguments, usually the next frame: natively only a decoder of the game's own answers so, on the web each of cog's of images does but KTX2's. A job's item returns false meanwhile, and runs again.
 
 **Requires:** core, for a read. **Uses if present:** none.
 

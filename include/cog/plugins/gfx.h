@@ -102,7 +102,8 @@ typedef struct cog_gfx_atlas_image_desc {
     cog_gfx_filter filter;   // how its sprites are sampled: LINEAR, or NEAREST for pixel art
     bool           linear;   // the image is RGBA8, not RGBA8_SRGB, as texture_create_image's linear says
     uint32_t       mips;     // what cog generates, mip 0 counted: 0 = 1 (none); COG_GFX_ALL_MIPS = full chain; more than
-                             // the image's full chain fails the atlas. The sheet pads its sprites for N by 2^(N-1)
+                             // the image's full chain fails the atlas. Not read for a KTX2, whose own mips it has. The
+                             // sheet pads its sprites for N by 2^(N-1)
 } cog_gfx_atlas_image_desc;
 
 #define COG_GFX_SPRITE_NONE 0u
@@ -515,6 +516,9 @@ typedef struct cog_gfx_api {
     // From an image file, copied, read by the decoders the game registered: RGBA8_SRGB (linear: RGBA8), full mip chain.
     // Decoded in the background: PENDING, of size {0, 0}, until then, and FAILED, logged with its id, if it does not
     // decode, or if no registered decoder takes it, naming the call to add. An empty file returns 0.
+    // A KTX2's blocks are uploaded as they are, in its format, BC1, BC4, BC5, BC7 or ASTC 4x4, 6x6 or 8x8, with the mips
+    // it holds and no others: linear says which form, sRGB or not, whatever the file says, but for BC4 and BC5, which are
+    // linear always. It fails, naming the format, where is_format_supported is false for it.
     COG_THREADSAFE cog_gfx_texture (*texture_create_image)(cog_resource res, cog_bytes file, bool linear);
     // Writes data, tightly packed and copied, into region (NULL: the whole of mip 0, layer 0). DEPTH16 takes a whole
     // mip at a time; DEPTH32F, DEPTH24_STENCIL8 and MSAA textures take none. An update to a texture still loading, or
@@ -547,7 +551,7 @@ typedef struct cog_gfx_api {
     // sprite, from its own edges, or a WRAP one's from its opposite edges, 1 pixel, or 2^(N-1) for N mips. Several
     // sheets are several atlases. After a device loss a managed one's id is loaded again, and an unmanaged one is
     // created again into its handle by the game: either keeps its handle, sprites, rectangles and first desc, and an
-    // image of another size fails it.
+    // image of another size, or a KTX2 of another format or other mips, fails it.
     COG_THREADSAFE cog_gfx_atlas (*atlas_create_image)(cog_resource res, cog_bytes file, const cog_gfx_atlas_image_desc *desc);
     // A sprite of a prebaked atlas: rect, whole pixels of its image from the top left. Copies nothing. At any time,
     // before the image has decoded or after: until then its size is 0, and it reads PENDING until the image is
@@ -568,7 +572,8 @@ typedef struct cog_gfx_api {
         const cog_gfx_sprite_desc *desc);
     // file: an image, decoded in the background, as texture_create_image's is, into an atlas of 8-bit channels (R8, RG8,
     // RGBA8 or BGRA8, sRGB or not), its channels kept in order (R, RG or RGBA). Placed once decoded: until then its size
-    // is 0 and it reads PENDING.
+    // is 0 and it reads PENDING. A KTX2 has no pixels, so it fails the sprite, here and below: atlas_create_image takes
+    // it.
     COG_THREADSAFE cog_gfx_sprite (*atlas_insert_image)(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
         const cog_gfx_sprite_desc *desc);
     // atlas_insert_image, but the sprite is what transform makes of the decoded image, in a background job item: its
@@ -587,8 +592,8 @@ typedef struct cog_gfx_api {
     COG_THREADSAFE void *(*image_make_sdf)(void *payload, const uint8_t *rgba, cog_size size, cog_size *out_size);
     // The size a PNG, JPEG or WebP file was designed for, for a sprite desc's size: its pixels × 72 / its DPI, in whole
     // pixels, at least 1, each axis by its own DPI. Read with no decoding from a PNG's pHYs, a JPEG's JFIF density or a
-    // WebP's EXIF resolution. A file that gives no DPI counts as 72. {0, 0}, silently, for bytes of none of the three or
-    // cut short. gfx applies no file's DPI by itself: a game that wants it passes this on.
+    // WebP's EXIF resolution. A file that gives no DPI counts as 72. {0, 0}, silently, for bytes of none of the three,
+    // a KTX2's among them, or cut short. gfx applies no file's DPI by itself: a game that wants it passes this on.
     COG_THREADSAFE cog_size (*image_get_design_size)(cog_bytes file);
     COG_THREADSAFE cog_gfx_sprite (*sprite_get)(const char *id);   // loads on first use; 0 if the id holds another type
     // pixels: in the atlas format, of its info's size, not the design size. An update of a sprite not placed yet, its
@@ -802,8 +807,8 @@ static inline uint32_t cog_gfx_next_codepoint(const char **text);
 static inline uint32_t cog_gfx_next_character(const char **text);
 
 // Registers gfx's plugin, which cog_plugin_register_builtins does after platform's: cog's gfx, under COG_GFX_API, in
-// the place of whatever is there, and gfx's loaders for "*.png", "*.jpg", "*.webp", "*.wgsl", "*.ttf", "*.otf" and "*.bin".
-// Requires core and platform.
+// the place of whatever is there, and gfx's loaders for "*.png", "*.jpg", "*.webp", "*.ktx2", "*.wgsl", "*.ttf", "*.otf"
+// and "*.bin". Requires core and platform.
 COG_API void cog_gfx_builtin_register(void);
 
 // Registers headless gfx's plugin, called in the builtin's place, never after it: a gfx that has no GPU, for a server,
