@@ -1,7 +1,8 @@
 // Sounds' streams on the web, decoded by the browser (web.h; architecture.md, Decoders and Audio): the file is split into
 // packets here and handed to WebCodecs' AudioDecoder through cog.js's stream.js, which decodes them off the main thread and
 // keeps what they gave until it is read. The browser gives a packet's frames as soon as it has decoded it, and may give
-// more at the sound's end than it has: those are left out by the length its header told.
+// more at the sound's end than it has: those are left out by the length its header told, and at its start by what the
+// packets told.
 //
 // A rewind closes the stream, which sound.c opens anew at the next read, as it did at the first: a decoder reset gives the
 // same frames, and is no faster.
@@ -10,13 +11,16 @@
 #include "decoder/web/web.h"
 
 // Starts a decoder of codec, with size bytes of description: its number, decode.js's. Its size is the frames that wait to
-// be read, and the packets not decoded yet; and it is DONE while frames wait and once none will.
+// be read, and the packets not decoded yet; and it is DONE while frames wait and once none will. It leaves out the first
+// skipped_frames of the sound's, and takes each packet to decode to packet_frames, where that is not 0.
 COG_JS("decoder_stream_start")
 uint32_t cog_decoder_js_stream_start(const char *codec, uint32_t channels, uint32_t sample_rate, const void *description,
-                                     size_t size);
+                                     size_t size, uint32_t skipped_frames, uint32_t packet_frames);
 
-// Hands the decoder a copy of a packet.
-COG_JS("decoder_stream_feed") void cog_decoder_js_stream_feed(uint32_t decode, const void *packet, size_t size);
+// Hands the decoder a copy of a packet, which tells its channels where packets decode to packet_frames, or 0 where its
+// frames are no part of the sound. One of others than the stream's fails it, though some browsers would mix them to it.
+COG_JS("decoder_stream_feed")
+void cog_decoder_js_stream_feed(uint32_t decode, const void *packet, size_t size, uint32_t packet_channels);
 
 // Tells the decoder that there are no more packets.
 COG_JS("decoder_stream_end") void cog_decoder_js_stream_end(uint32_t decode);
@@ -42,7 +46,7 @@ cog_decoder_answer cog_decoder_web_open_packets(void *payload, cog_bytes file, c
     packet_stream *opened = core_api->alloc(sizeof *opened);
     *opened = (packet_stream){.file = file, .packets = packets};
     opened->decode = cog_decoder_js_stream_start(codec->codec, stream->channels, stream->sample_rate, packets.bytes,
-                                                 packets.size);
+                                                 packets.size, packets.skipped_frames, packets.packet_frames);
     stream->state = opened;
     return COG_DECODER_DONE;
 }
@@ -60,7 +64,9 @@ static void feed(const cog_decoder_web_codec *codec, packet_stream *opened) {
             return;
         }
         // One of no bytes holds no sound, and some browsers fail at it.
-        if (packets->size) cog_decoder_js_stream_feed(opened->decode, packets->bytes, packets->size);
+        if (packets->size)
+            cog_decoder_js_stream_feed(opened->decode, packets->bytes, packets->size,
+                                       packets->is_left_out ? 0 : packets->packet_channels);
     }
 }
 

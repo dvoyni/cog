@@ -581,8 +581,8 @@ Every format is in every build, decoded natively too, so one set of files may se
 |---|---|---|---|---|
 | **Ogg Opus** | the browser's | libopus: 145 / 192 / 205 | yes, but decoded whole in Chrome 144, which drops its first 312 frames | **preferred** |
 | Ogg Vorbis | the browser's | `stb_vorbis`: 39 / 57 / 62 | yes, but decoded whole in Safari, which drops its first 128 frames | |
-| MP3 | the browser's | miniaudio's: 36 / 38 / 39 | with a LAME tag; without one the file does not tell its padding, which is played | Layer III alone on the web, and at a bitrate its frames tell |
-| WAV | the browser's; none for a stream | miniaudio's: 21 / 27 / 27 | yes natively; not tested in browsers | large files; whole on the web in the plain kind, RIFF of up to 32 bits: Chromium refuses Wave64, AIFF and 64-bit floats, and misreads RIFX |
+| MP3 | the browser's | miniaudio's: 36 / 38 / 39 | with a LAME tag, in a frame with no checksum; without one the file does not tell its padding, which is played | Layer III alone on the web, and at a bitrate its frames tell |
+| WAV | the browser's; none for a stream | miniaudio's: 21 / 27 / 27 | yes natively, and streamed on the web; whole there, not tested | large files; whole on the web in the plain kind, RIFF of up to 32 bits: Chromium refuses Wave64, AIFF and 64-bit floats, and misreads RIFX |
 
 Sizes are what the decoder alone adds to a program in ReleaseFast, on macOS arm64, Linux x86_64 and Windows x86_64, measured by the [research](https://github.com/dvoyni/cog/blob/research/formats/docs/research/formats.md), as were the browsers, but WebP's, which is cog's own registered in a program over headless platform.
 

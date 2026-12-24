@@ -307,6 +307,87 @@ TEST(an_ogg_vorbis_of_long_and_short_blocks_streams_exactly_its_whole_reads_fram
     SPAWN_SILENT(streams_vorbis_as_whole);
 }
 
+TEST_CHILD(streams_mp3_as_whole) {
+    compose_core();
+    cog_decoder_register_mp3();
+    cog_decoded_sound whole = {};
+    read_whole_at(COG_BYTES(clicks_mp3), 2, 48000, clicks_frames, &whole);
+    check_whole_stream(COG_BYTES(clicks_mp3), &whole);
+    cog_decoder_release_sound(&whole);
+}
+
+TEST(an_mp3_of_a_variable_bitrate_with_a_tag_streams_exactly_its_whole_reads_frames) {
+    SPAWN_SILENT(streams_mp3_as_whole);
+}
+
+// Streams file to its end into out, which holds most frames and more: it gives frames of them, as it told.
+static void stream_to_end(cog_bytes file, float *out, uint32_t most, uint32_t frames) {
+    cog_sound_stream stream = {};
+    CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_open_sound(file, &stream));
+    CHECK_EQ_UINT(frames, stream.frame_count);
+    uint32_t at = 0, more;
+    do {
+        CHECK(at < most);
+        CHECK_EQ_INT(COG_DECODER_DONE,
+                     read_stream_until_answered(&stream, out + at * stream.channels, most - at, &more));
+        at += more;
+    } while (more);
+    CHECK_EQ_UINT(frames, at);
+    cog_decoder_close_stream(&stream);
+}
+
+// How far samples are from the sine at most.
+static double find_worst(const float *samples) {
+    constexpr double pi = 3.14159265358979323846;
+    double worst = 0;
+    // Past where it begins, which is no sine yet.
+    for (uint32_t i = 2000; i < sine_frames - 2000; i++)
+        worst = fmax(worst, fabs(mp3_peak * sin(2 * pi * 440 * i / sine_rate) - samples[i]));
+    return worst;
+}
+
+TEST_CHILD(streams_mp3_with_and_without_a_tag) {
+    compose_core();
+    cog_decoder_register_mp3();
+    static float untagged[mp3_frames + 1], tagged[sine_frames + 1];
+    stream_to_end(COG_BYTES(sine_mp3), untagged, mp3_frames + 1, mp3_frames);
+    stream_to_end(tag_mp3(), tagged, sine_frames + 1, sine_frames);
+    // One frame early or late the sine is further off.
+    const double worst = find_worst(untagged + mp3_delay);
+    CHECK(worst < 0.01);
+    CHECK(worst < find_worst(untagged + mp3_delay - 1));
+    CHECK(worst < find_worst(untagged + mp3_delay + 1));
+    for (uint32_t i = 0; i < sine_frames; i++) CHECK_EQ_FLOAT(untagged[mp3_delay + i], tagged[i], 1e-6);
+}
+
+TEST(an_mp3_streams_all_its_frames_padding_included_and_with_a_tag_those_between_what_it_trims_at_each_end) {
+    SPAWN_SILENT(streams_mp3_with_and_without_a_tag);
+}
+
+// clicks.mp3 without the first 2 of its sound's 15 frames of 1152, as one cut from a longer sound: the next 3 are missing
+// bits of those before, and no tag trims it.
+static cog_bytes begin_mp3_midway(void) {
+    constexpr size_t second = 1392;
+    return (cog_bytes){clicks_mp3 + second, sizeof clicks_mp3 - second};
+}
+constexpr uint32_t begun_frames = (15 - 2 - 3) * 1152;
+
+TEST_CHILD(streams_mp3_begun_midway) {
+    compose_core();
+    cog_decoder_register_mp3();
+    static float whole[2 * (clicks_frames + 1)], begun[2 * (begun_frames + 1)];
+    stream_to_end(COG_BYTES(clicks_mp3), whole, clicks_frames + 1, clicks_frames);
+    stream_to_end(begin_mp3_midway(), begun, begun_frames + 1, begun_frames);
+    // Past its first frame, which overlaps with the one before. Firefox's samples are of 16 bits, and round either way.
+    constexpr uint32_t skipped = (2 + 3) * 1152 - mp3_delay;
+    for (uint32_t i = 2 * 1152; i < 2 * (clicks_frames - skipped); i++)
+        CHECK_EQ_FLOAT(whole[2 * skipped + i], begun[i], 1e-4);
+}
+
+TEST(an_mp3_begun_midway_streams_from_its_first_frame_whose_bits_are_all_there) {
+    SPAWN_SILENT(streams_mp3_begun_midway);
+}
+
 // Sets the checksum of the Ogg page of size bytes, a CRC of 0x04c11db7 over it with none.
 static void put_checksum(uint8_t *page, size_t size) {
     memset(page + 22, 0, 4);
@@ -644,11 +725,11 @@ TEST(a_sounds_samples_are_cores_memory_freed_by_its_release_and_a_streams_by_its
     SPAWN_SILENT(reads_sounds_through_a_counting_core);
 }
 
-// ---- On the web, the browser reads a whole sound, and an Ogg Vorbis's stream; cog's own decoder the other streams
+// ---- On the web, the browser reads a whole sound, and a stream but a WAV's
 
 #if defined(__wasm__)
-// An MP3 whose first frame, damaged to tell stereo, needs bits of one before it, so that cog's decoder plays the mono
-// ones after it alone: the stream is broken rather than read at another number of channels.
+// An MP3 whose first frame, damaged, tells stereo, and the ones after it mono: the stream is broken rather than read at
+// another number of channels.
 TEST_CHILD(streams_other_channels) {
     compose_core();
     cog_decoder_register_mp3();
@@ -661,7 +742,7 @@ TEST_CHILD(streams_other_channels) {
     CHECK_EQ_UINT(2, stream.channels);
     float out[64];
     uint32_t frames;
-    CHECK_EQ_INT(COG_DECODER_BROKEN, cog_decoder_read_stream(&stream, out, 32, &frames));
+    CHECK_EQ_INT(COG_DECODER_BROKEN, read_stream_until_answered(&stream, out, 32, &frames));
     CHECK_EQ_UINT(0, frames);
     CHECK_EQ_STR("the MP3 does not decode: its samples are not as its header tells", stream.why);
     cog_decoder_close_stream(&stream);
@@ -954,6 +1035,109 @@ TEST_CHILD(streams_through_a_decoder_of_one_channel) {
                           "  numberOfChannels: 1, timestamp: 0, data: new Float32Array(4) }));",
                           "return super.flush();");
     check_breaking(0, "its samples are not as its header tells");
+}
+
+// Puts one over the browser's in its place that drops the first trimmed frames of its first output, gives the rest anew in
+// pieces of size after it, and as much silence more at the end as it dropped: as Safari does, 529 frames of an MP3.
+static void trim_audio_decoder(uint32_t trimmed, uint32_t size) {
+    char script[2048];
+    snprintf(script, sizeof script,
+             "window.AudioDecoder = class extends window.AudioDecoder {"
+             "  constructor({ output, error }) {"
+             "    super({ output: (audio) => this.take(audio), error });"
+             "    this.give = output;"
+             "    this.held = null;"
+             "  }"
+             "  take(audio) {"
+             "    const { numberOfFrames, numberOfChannels, sampleRate } = audio;"
+             "    const samples = new Float32Array(numberOfFrames * numberOfChannels);"
+             "    audio.copyTo(samples, { planeIndex: 0, format: 'f32' });"
+             "    audio.close();"
+             "    if (this.held) this.held.push(...samples);"
+             "    else {"
+             "      this.format = { format: 'f32', numberOfChannels, sampleRate, timestamp: 0 };"
+             "      this.held = [];"
+             "      this.put(samples.slice(%u * numberOfChannels));"
+             "    }"
+             "    while (this.held.length >= %u * numberOfChannels) this.put(this.held.splice(0, %u * numberOfChannels));"
+             "  }"
+             "  put(samples) {"
+             "    this.give(new AudioData({"
+             "      ...this.format, numberOfFrames: samples.length / this.format.numberOfChannels,"
+             "      data: new Float32Array(samples) }));"
+             "  }"
+             "  async flush() {"
+             "    await super.flush();"
+             "    const { numberOfChannels } = this.format;"
+             "    this.put([...this.held, ...new Array(%u * numberOfChannels).fill(0)]);"
+             "  }"
+             "};",
+             (unsigned)trimmed, (unsigned)size, (unsigned)size, (unsigned)trimmed);
+    test_web_run_script(script);
+}
+
+// What clicks.mp3 streams, whole and begun midway, through the browser's own decoder and then through one that trims.
+static void check_trimming(uint32_t trimmed, uint32_t size) {
+    compose_counting_core();
+    cog_decoder_register_mp3();
+    static float whole[2 * (clicks_frames + 1)], begun[2 * (begun_frames + 1)], trimmed_out[2 * (clicks_frames + 1)];
+    stream_to_end(COG_BYTES(clicks_mp3), whole, clicks_frames + 1, clicks_frames);
+    stream_to_end(begin_mp3_midway(), begun, begun_frames + 1, begun_frames);
+    trim_audio_decoder(trimmed, size);
+    stream_to_end(COG_BYTES(clicks_mp3), trimmed_out, clicks_frames + 1, clicks_frames);
+    CHECK(memcmp(whole, trimmed_out, 2 * clicks_frames * sizeof(float)) == 0);
+    stream_to_end(begin_mp3_midway(), trimmed_out, begun_frames + 1, begun_frames);
+    CHECK(memcmp(begun, trimmed_out, 2 * begun_frames * sizeof(float)) == 0);
+    // Cut short of the frames its tag tells, it ends after those that are there, and not after the browser's silence.
+    cog_sound_stream stream = {};
+    CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_open_sound((cog_bytes){clicks_mp3, 2208}, &stream));
+    uint32_t at = 0, frames;
+    do {
+        CHECK_EQ_INT(COG_DECODER_DONE, read_stream_until_answered(&stream, trimmed_out, clicks_frames, &frames));
+        at += frames;
+    } while (frames);
+    CHECK_EQ_UINT(5 * 1152 - mp3_delay, at);
+    cog_decoder_close_stream(&stream);
+    CHECK_EQ_INT(0, test_allocations_count_live());
+}
+
+TEST_CHILD(streams_through_a_decoder_that_trims_529) {
+    check_trimming(529, 1152);
+}
+
+TEST_CHILD(streams_through_a_decoder_that_trims_600_and_splits) {
+    check_trimming(600, 700);
+}
+
+TEST_CHILD(streams_through_a_decoder_that_joins) {
+    check_trimming(0, 3000);
+}
+
+TEST(on_the_web_an_mp3_streams_the_same_frames_whatever_the_browser_trims_and_however_it_splits_them) {
+    SPAWN_SILENT(streams_through_a_decoder_that_trims_529);
+    SPAWN_SILENT(streams_through_a_decoder_that_trims_600_and_splits);
+    SPAWN_SILENT(streams_through_a_decoder_that_joins);
+}
+
+TEST_CHILD(streams_a_wav_with_no_audio_decoder) {
+    compose_counting_core();
+    cog_decoder_register_wav();
+    test_web_run_script("delete window.AudioDecoder;");
+    cog_sound_stream stream = {};
+    const cog_bytes file = make_long_wav();
+    CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_open_sound(file, &stream));
+    float out[2 * 100];
+    uint32_t frames;
+    CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_read_stream(&stream, out, 100, &frames));
+    CHECK_EQ_UINT(100, frames);
+    for (uint32_t i = 0; i < 2 * 100; i++) CHECK_EQ_FLOAT(waveform_at(i), out[i], 0);
+    CHECK_EQ_UINT(0, cog_decoder_web_count());
+    cog_decoder_close_stream(&stream);
+    CHECK_EQ_INT(0, test_allocations_count_live());
+}
+
+TEST(on_the_web_a_wavs_stream_gives_its_frames_at_once_and_asks_the_browser_for_nothing) {
+    SPAWN_SILENT(streams_a_wav_with_no_audio_decoder);
 }
 
 TEST(on_the_web_a_vorbis_stream_the_browser_fails_gives_the_frames_before_and_then_the_reason) {

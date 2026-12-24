@@ -1,9 +1,12 @@
 // The web's reader of sounds' headers (web.h; architecture.md, Decoders: On the web), checked by itself: an Ogg Opus's,
 // whose decoder no test here registers, and natively, where cog's decoders are beside it, each format's rate, channels and
 // exact length against what they tell, of each file whole and cut short at every one of its first bytes and at many of its
-// others; and an Ogg's packets. On the web every sound the other tests open is opened by it.
+// others; an Ogg's packets, and an MP3's, decoded natively by cog's decoder; and a WAV's stream against that decoder's, in
+// every encoding, size and container it reads. On the web every sound the other tests open is opened by it.
 //
-// fixtures/sine.opus is 1 s of a 440 Hz sine in stereo by FFmpeg's libopus, 48000 frames after the 312 its header skips.
+// fixtures/sine.opus is 1 s of a 440 Hz sine in stereo by FFmpeg's libopus, 48000 frames after the 312 its header skips, and
+// fixtures/checksums.mp3 files.h's clicks.mp3 with a checksum in each frame, whose tag, which LAME writes where one with
+// none has it, cog's decoder does not find.
 
 #include "audio/sounds.h"
 #include "decoder/files.h"
@@ -15,12 +18,17 @@
 #if defined(__wasm__)
 #include "decoder/web/web.h"
 #else
-// No native library holds it.
+// No native library holds them.
 #include "decoder/web/headers.c"
+#include "decoder/web/wav_stream.c"
 #endif
 
 static const uint8_t sine_opus[] = {
 #embed "fixtures/sine.opus"
+};
+
+static const uint8_t checksums_mp3[] = {
+#embed "fixtures/checksums.mp3"
 };
 
 static void check_opus(cog_bytes file, uint64_t frames) {
@@ -360,5 +368,240 @@ TEST(a_header_tells_what_cogs_decoder_does_of_a_file_whole_or_cut_short) {
     SPAWN_SILENT(compares_oggs);
     SPAWN_SILENT(compares_mp3s);
     SPAWN_SILENT(compares_wavs);
+}
+
+// ---- An MP3's packets
+
+// The frames of file that cog's decoder gives, at most `most` of them, in out: how many, and what it told in stream, which
+// is closed.
+static uint32_t decode_natively(cog_bytes file, float *out, uint32_t most, cog_sound_stream *stream) {
+    cog_sound_stream opened = {};
+    if (cog_decoder_open_sound(file, &opened) != COG_DECODER_DONE) return 0;
+    *stream = opened;
+    uint32_t count = 0, frames;
+    do {
+        cog_decoder_read_stream(&opened, out + count * opened.channels, most - count, &frames);
+        count += frames;
+    } while (frames && count < most);
+    cog_decoder_close_stream(&opened);
+    return count;
+}
+
+// Checks that file's packets, one after another, decode to what file does, once what each left out and those skipped are
+// left out, as the browser's are; and that they are that many, silent ones among them.
+static void check_mp3_packets(cog_bytes file, uint32_t left_out_count) {
+    constexpr uint32_t most = 80000;
+    static float expected[2 * most], decoded[2 * most];
+    static bool is_left_out[256];
+    cog_sound_stream stream = {};
+    const uint32_t expected_count = decode_natively(file, expected, most, &stream);
+    const uint32_t channels = stream.channels, frame_count = (uint32_t)stream.frame_count;
+
+    cog_decoder_web_packets packets = {};
+    CHECK(cog_decoder_web_describe_mp3(file, &packets));
+    CHECK_EQ_UINT(0, packets.size);
+    uint32_t count = 0, left_out = 0;
+    while (cog_decoder_web_read_mp3_packet(file, &packets)) {
+        CHECK(count < sizeof is_left_out);
+        is_left_out[count++] = packets.is_left_out;
+        left_out += packets.is_left_out;
+    }
+    CHECK(is_left_out[0]);
+    CHECK_EQ_UINT(left_out_count, left_out);
+    CHECK_EQ_UINT(count * packets.packet_frames,
+                  decode_natively((cog_bytes){packets.bytes, packets.size}, decoded, most, &stream));
+
+    uint32_t skipped = packets.skipped_frames, given = 0;
+    for (uint32_t i = 0; i < count * packets.packet_frames && given < frame_count; i++) {
+        const float *frame = decoded + i * channels;
+        if (is_left_out[i / packets.packet_frames]) continue;
+        if (skipped) {
+            skipped--;
+            continue;
+        }
+        for (uint32_t channel = 0; channel < channels; channel++)
+            CHECK_EQ_FLOAT(expected[given * channels + channel], frame[channel], 0);
+        given++;
+    }
+    CHECK_EQ_UINT(expected_count, given);
+    core_api->free(packets.bytes);
+}
+
+TEST_CHILD(reads_mp3_packets) {
+    compose_counting_core();
+    cog_decoder_register_mp3();
+    check_mp3_packets(COG_BYTES(sine_mp3), 1);
+    check_mp3_packets(tag_mp3(), 1);
+    check_mp3_packets(COG_BYTES(clicks_mp3), 1);
+    for (size_t i = 0; i < sizeof mp3_kinds / sizeof *mp3_kinds; i++) check_mp3_packets(write_mp3(&mp3_kinds[i]), 1);
+    check_mp3_packets(COG_BYTES(checksums_mp3), 1);
+    constexpr size_t frame = 384; // its sound's first
+    CHECK_EQ_UINT((uint32_t)checksums_mp3[frame + 4] << 8 | checksums_mp3[frame + 5],
+                  compute_mp3_checksum(checksums_mp3 + frame, 32));
+    // Begun midway, their bits up to 508 bytes back, so that their first 3 frames are missing some.
+    constexpr size_t second = 1392, second_checksums = 1440; // where their sound's frames, from 0, begin
+    check_mp3_packets((cog_bytes){clicks_mp3 + second, sizeof clicks_mp3 - second}, 1 + 3);
+    check_mp3_packets((cog_bytes){checksums_mp3 + second_checksums, sizeof checksums_mp3 - second_checksums}, 1 + 3);
+    // Torn by bytes that are no frame's, after which it starts anew, its next frames missing some. The first has too few
+    // frames before them to tell that they are ones, and so starts after them.
+    static const struct {
+        size_t offset;
+        uint32_t left_out_count;
+    } tears[] = {{2208, 1 + 4}, {3648, 1 + 1 + 3}}; // where its sound's frames 5 and 11, from 0, begin
+    for (size_t i = 0; i < sizeof tears / sizeof *tears; i++) {
+        static uint8_t torn[sizeof clicks_mp3 + 77];
+        const size_t offset = tears[i].offset;
+        memcpy(torn, clicks_mp3, offset);
+        memset(torn + offset, 0x55, 77);
+        memcpy(torn + offset + 77, clicks_mp3 + offset, sizeof clicks_mp3 - offset);
+        check_mp3_packets(COG_BYTES(torn), tears[i].left_out_count);
+    }
+    CHECK_EQ_INT(0, test_allocations_count_live());
+}
+
+TEST(an_mp3s_packets_decode_to_its_frames_after_silence_where_its_decoder_starts_anew_or_is_missing_bits) {
+    SPAWN_SILENT(reads_mp3_packets);
+}
+
+// ---- A WAV's stream
+
+typedef struct wav_kind {
+    const char *container;   // "RIFF", "RIFX", "AIFF" or an AIFC's compression
+    int encoding, bits, channels;
+    uint32_t block_size;     // ADPCM's
+} wav_kind;
+
+static const wav_kind wav_kinds[] = {
+    {"RIFF", COG_DECODER_WAV_PCM, 8, 2},      {"RIFF", COG_DECODER_WAV_PCM, 12, 2},
+    {"RIFF", COG_DECODER_WAV_PCM, 16, 1},     {"RIFF", COG_DECODER_WAV_PCM, 24, 2},
+    {"RIFF", COG_DECODER_WAV_PCM, 32, 1},     {"RIFF", COG_DECODER_WAV_PCM, 40, 2},
+    {"RIFF", COG_DECODER_WAV_PCM, 48, 1},     {"RIFF", COG_DECODER_WAV_PCM, 56, 1},
+    {"RIFF", COG_DECODER_WAV_PCM, 64, 2},     {"RIFF", COG_DECODER_WAV_FLOAT, 16, 1},
+    {"RIFF", COG_DECODER_WAV_FLOAT, 32, 2},   {"RIFF", COG_DECODER_WAV_FLOAT, 64, 1},
+    {"RIFF", COG_DECODER_WAV_ALAW, 8, 1},     {"RIFF", COG_DECODER_WAV_ALAW, 8, 2},
+    {"RIFF", COG_DECODER_WAV_MULAW, 8, 1},    {"RIFF", COG_DECODER_WAV_MULAW, 8, 2},
+    {"RIFF", COG_DECODER_WAV_ADPCM, 4, 1, 64},     {"RIFF", COG_DECODER_WAV_ADPCM, 4, 2, 128},
+    {"RIFF", COG_DECODER_WAV_IMA_ADPCM, 4, 1, 64}, {"RIFF", COG_DECODER_WAV_IMA_ADPCM, 4, 2, 128},
+    {"RIFX", COG_DECODER_WAV_PCM, 8, 1},      {"RIFX", COG_DECODER_WAV_PCM, 24, 2},
+    {"RIFX", COG_DECODER_WAV_FLOAT, 32, 1},   {"RIFX", COG_DECODER_WAV_FLOAT, 64, 2},
+    {"AIFF", COG_DECODER_WAV_PCM, 8, 2},      {"AIFF", COG_DECODER_WAV_PCM, 16, 1},
+    {"AIFF", COG_DECODER_WAV_PCM, 24, 2},     {"AIFF", COG_DECODER_WAV_PCM, 32, 1},
+    {"raw ", COG_DECODER_WAV_PCM, 8, 1},      {"raw ", COG_DECODER_WAV_PCM, 16, 2},
+    {"sowt", COG_DECODER_WAV_PCM, 8, 1},      {"sowt", COG_DECODER_WAV_PCM, 16, 2},
+    {"NONE", COG_DECODER_WAV_PCM, 24, 1},     {"fl32", COG_DECODER_WAV_FLOAT, 32, 2},
+    {"FL64", COG_DECODER_WAV_FLOAT, 64, 1},   {"alaw", COG_DECODER_WAV_ALAW, 16, 1},
+    {"ULAW", COG_DECODER_WAV_MULAW, 8, 2},
+};
+
+constexpr uint32_t wav_samples_size = 1536;
+
+// A sound of kind of wav_samples_size bytes of samples, every byte's value among them and floats of all sizes, ADPCM's
+// blocks with headers that hold.
+static cog_bytes write_kind(const wav_kind *kind) {
+    static uint8_t file[wav_samples_size + 64];
+    uint8_t samples[wav_samples_size];
+    uint32_t state = 1;
+    for (uint32_t i = 0; i < sizeof samples; i++) {
+        state = state * 1664525 + 1013904223;
+        samples[i] = i < 256 ? (uint8_t)i : (uint8_t)(state >> 24);
+    }
+    const bool is_ima = kind->encoding == COG_DECODER_WAV_IMA_ADPCM;
+    for (uint32_t block = 0; kind->block_size && block < sizeof samples; block += kind->block_size)
+        for (int channel = 0; channel < kind->channels; channel++) {
+            uint8_t *number = samples + block + (is_ima ? 4 * channel + 2 : channel);
+            *number = (uint8_t)(*number % (is_ima ? 89 : 7));
+            // A step that never stops growing is not a sound's.
+            if (!is_ima) samples[block + (uint32_t)kind->channels + 2 * (uint32_t)channel + 1] = 0;
+        }
+    file_writer writer = {.is_big_endian = strcmp(kind->container, "RIFF") != 0};
+    const uint32_t frame_size = kind->block_size ? kind->block_size : (uint32_t)((kind->bits + 7) / 8 * kind->channels);
+    if (writer.is_big_endian && strcmp(kind->container, "RIFX") != 0) {
+        const bool is_aiff = !strcmp(kind->container, "AIFF");
+        // A-law's and µ-law's take a byte, whatever they tell.
+        const uint32_t size = kind->encoding == COG_DECODER_WAV_PCM || kind->encoding == COG_DECODER_WAV_FLOAT
+                                  ? frame_size
+                                  : (uint32_t)kind->channels;
+        put_text(&writer, "FORM");
+        put_number(&writer, sizeof samples + (is_aiff ? 46 : 52), 4);
+        put_text(&writer, is_aiff ? "AIFF" : "AIFC");
+        put_text(&writer, "COMM");
+        put_number(&writer, is_aiff ? 18 : 24, 4);
+        put_number(&writer, (uint64_t)kind->channels, 2);
+        put_number(&writer, sizeof samples / size, 4);
+        put_number(&writer, (uint64_t)kind->bits, 2);
+        put_number(&writer, 0x400e, 2);
+        put_number(&writer, (uint64_t)wav_rate << 48, 8);
+        if (!is_aiff) {
+            put_text(&writer, kind->container);
+            put_number(&writer, 0, 2);
+        }
+        put_text(&writer, "SSND");
+        put_number(&writer, sizeof samples + 8, 4);
+        put_number(&writer, 0, 8);
+    } else {
+        put_text(&writer, kind->container);
+        put_number(&writer, sizeof samples + 36, 4);
+        put_text(&writer, "WAVEfmt ");
+        put_number(&writer, 16, 4);
+        put_number(&writer, (uint64_t)kind->encoding, 2);
+        put_number(&writer, (uint64_t)kind->channels, 2);
+        put_number(&writer, wav_rate, 4);
+        put_number(&writer, wav_rate * (uint64_t)frame_size, 4);
+        put_number(&writer, frame_size, 2);
+        put_number(&writer, (uint64_t)kind->bits, 2);
+        put_text(&writer, "data");
+        put_number(&writer, sizeof samples, 4);
+    }
+    memcpy(file, writer.bytes, writer.size);
+    memcpy(file + writer.size, samples, sizeof samples);
+    return (cog_bytes){file, writer.size + sizeof samples};
+}
+
+// Checks that file, cut short or not, streams the frames cog's decoder does, a piece at a time, twice.
+static void check_wav_stream(const wav_kind *kind, cog_bytes file) {
+    constexpr uint32_t most = 4096;
+    static float expected[2 * most], out[2 * most];
+    cog_sound_stream stream = {};
+    const uint32_t count = decode_natively(file, expected, most, &stream), channels = stream.channels;
+    const cog_sound_decoder *decoder = &cog_decoder_web_wav_streams;
+    CHECK_EQ_INT(COG_DECODER_DONE, decoder->open(nullptr, file, &stream));
+    for (uint32_t piece = 7; piece <= most; piece += most - 7) {
+        uint32_t at = 0, frames = 0;
+        do {
+            CHECK(at < most);
+            CHECK_EQ_INT(COG_DECODER_DONE, decoder->read(nullptr, &stream, out + at * channels,
+                                                         piece < most - at ? piece : most - at, &frames));
+            at += frames;
+        } while (frames);
+        if (count != at || memcmp(expected, out, count * channels * sizeof *out))
+            printf("%s, encoded as %d, %d bits, %d channels, %zu bytes\n", kind->container, kind->encoding, kind->bits,
+                   kind->channels, file.size);
+        CHECK_EQ_UINT(count, at);
+        CHECK(memcmp(expected, out, count * channels * sizeof *out) == 0);
+        CHECK(decoder->rewind(nullptr, &stream));
+    }
+    decoder->close(nullptr, &stream);
+}
+
+TEST_CHILD(streams_wavs) {
+    compose_counting_core();
+    cog_decoder_register_wav();
+    for (size_t i = 0; i < sizeof wav_kinds / sizeof *wav_kinds; i++) {
+        cog_bytes file = write_kind(&wav_kinds[i]);
+        check_header(file, cog_decoder_web_read_wav_header);
+        check_wav_stream(&wav_kinds[i], file);
+        file.size -= 101;
+        check_wav_stream(&wav_kinds[i], file);
+        if (wav_kinds[i].encoding != COG_DECODER_WAV_IMA_ADPCM) continue;
+        // The header of its fourth block broken, whose frames are left out.
+        const size_t samples = file.size + 101 - wav_samples_size;
+        ((uint8_t *)file.ptr)[samples + 3 * wav_kinds[i].block_size + 2] = 200;
+        check_wav_stream(&wav_kinds[i], file);
+    }
+    CHECK_EQ_INT(0, test_allocations_count_live());
+}
+
+TEST(a_wav_streams_cogs_decoders_samples_in_every_encoding_size_and_container_whole_or_cut_short) {
+    SPAWN_SILENT(streams_wavs);
 }
 #endif

@@ -56,7 +56,7 @@ bool cog_decoder_web_take_pixels(cog_decoded_image *image);
 void cog_decoder_web_release_image(void *payload, cog_decoded_image *image);
 
 // ---- Sounds (sound.c): opened by cog's reader of their headers, and read whole by the browser. A stream is read on by
-// the browser too (Streams, below), or by cog's own decoder, until the browser's takes its place.
+// the browser too (Streams, below), but a WAV's, by cog.
 
 typedef struct cog_decoder_web_sound_format {
     cog_decoder_sound_format format;
@@ -92,9 +92,46 @@ bool cog_decoder_web_read_ogg_header(cog_bytes file, cog_sound_stream *stream);
 bool cog_decoder_web_read_mp3_header(cog_bytes file, cog_sound_stream *stream);
 bool cog_decoder_web_read_wav_header(cog_bytes file, cog_sound_stream *stream);
 
+// ---- A WAV's stream, whose samples are read from the file, with no decoder of the browser's (wav_stream.c)
+
+// How a WAV encodes its samples: its format's tag.
+typedef enum cog_decoder_wav_encoding {
+    COG_DECODER_WAV_PCM = 1,
+    COG_DECODER_WAV_ADPCM = 2,
+    COG_DECODER_WAV_FLOAT = 3,
+    COG_DECODER_WAV_ALAW = 6,
+    COG_DECODER_WAV_MULAW = 7,
+    COG_DECODER_WAV_IMA_ADPCM = 0x11,
+    COG_DECODER_WAV_EXTENSIBLE = 0xfffe,
+} cog_decoder_wav_encoding;
+
+// What a WAV's header tells, of each of its kinds.
+typedef struct cog_decoder_web_wav {
+    uint32_t encoding, channels, sample_rate;
+    uint32_t block_size, bits;    // of ADPCM's block, else of a frame; and of a sample
+    size_t data;                  // where its samples begin, and their size, all of it in the file
+    uint64_t data_size;
+    uint64_t frame_count;         // as it tells, though it may hold fewer
+    bool is_big_endian;           // its samples
+    bool is_unsigned;             // its samples of 8 bits
+} cog_decoder_web_wav;
+
+// Reads file's header: false where it is broken, why set where there is more to say (headers.c).
+bool cog_decoder_web_read_wav(cog_bytes file, cog_decoder_web_wav *wav, char why[COG_DECODER_WHY_SIZE]);
+
+static inline bool cog_decoder_web_is_wav_adpcm(const cog_decoder_web_wav *wav) {
+    return wav->encoding == COG_DECODER_WAV_ADPCM || wav->encoding == COG_DECODER_WAV_IMA_ADPCM;
+}
+
+// The bytes of a frame of any encoding but ADPCM's.
+uint32_t cog_decoder_web_get_wav_frame_size(const cog_decoder_web_wav *wav);
+
+extern const cog_sound_decoder cog_decoder_web_wav_streams;
+
 // ---- Streams (stream.c): a file split into packets by cog, which WebCodecs' AudioDecoder decodes, one for each stream,
 // from its first read, or its first after a rewind, to its close. It is handed packets ahead of the reads, so that half a
-// second waits to be read, and what it gives past the sound's length is left out.
+// second waits to be read, and what it gives past the sound's length is left out, as are the frames before its start that
+// the file tells of.
 
 // Where a file's packets are read, and the bytes read: all zero before the first.
 typedef struct cog_decoder_web_packets {
@@ -103,6 +140,13 @@ typedef struct cog_decoder_web_packets {
     uint32_t segment, segment_count; // the next of them, and how many there are
     bool is_last_page;
     bool is_torn;   // set where they end before the file does, at a part that is damaged or cut short
+    uint32_t skipped_frames; // what the sound's first packets decode to before its first frame
+    // Of an MP3, whose packets all decode to one number of frames, packet_frames, 0 for the other formats':
+    uint32_t packet_frames;
+    uint32_t packet_channels; // of the packet read
+    bool is_left_out; // the packet read is silence of cog's own, and what it decodes to is no part of the sound
+    bool is_in_sync;  // the next frame follows the last
+    size_t reservoir; // the bytes of the frames before, which a frame's bits may begin in
     uint8_t *bytes; // from core_api->alloc
     size_t size, capacity;
 } cog_decoder_web_packets;
@@ -114,8 +158,8 @@ void cog_decoder_web_add_bytes(cog_decoder_web_packets *packets, const void *byt
 typedef struct cog_decoder_web_codec {
     const char *name;  // "Ogg Vorbis"
     const char *codec; // WebCodecs' own, "vorbis"
-    // Reads the packets before the sound's, and leaves in bytes the description an AudioDecoder of the codec asks for:
-    // false where the file is broken.
+    // Reads the packets before the sound's, sets skipped_frames and packet_frames, and leaves in bytes the description an
+    // AudioDecoder of the codec asks for, none where it asks for none: false where the file is broken.
     bool (*describe)(cog_bytes file, cog_decoder_web_packets *packets);
     // Adds the next packet to bytes: false where there is no more.
     bool (*read_packet)(cog_bytes file, cog_decoder_web_packets *packets);
@@ -137,5 +181,12 @@ void cog_decoder_web_close_packets(void *payload, cog_sound_stream *stream);
 // An Ogg's read_packet (headers.c), Vorbis's and Opus's, whose packets may go on from one page to the next. A page that
 // is damaged or cut short ends them, as it does natively.
 bool cog_decoder_web_read_ogg_packet(cog_bytes file, cog_decoder_web_packets *packets);
+
+// An MP3's describe and read_packet (headers.c), whose packets are its frames but the one that holds its tag. Where the
+// native decoder starts anew, at the first and past bytes that are no frame's, a packet of silence comes first, so that
+// what a browser drops of its first packet is no sound; and a frame whose bits begin in one that is not there, which the
+// native decoder leaves out, is made silence too, since the next one's bits may begin in it.
+bool cog_decoder_web_describe_mp3(cog_bytes file, cog_decoder_web_packets *packets);
+bool cog_decoder_web_read_mp3_packet(cog_bytes file, cog_decoder_web_packets *packets);
 
 #endif // COG_DECODER_WEB_H

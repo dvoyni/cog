@@ -67,7 +67,7 @@ const sources = [_]Sources{
     // The decoders, no module, those that compile a vendored library in vendor_sources, and those over one of several
     // files in vendor_libraries.
     .{ .dir = "decoder", .files = &.{ "builtins.c", "decoder.c", "ktx2.c" } },
-    .{ .dir = "decoder/web", .files = &.{ "decode.c", "headers.c", "image.c", "jpeg.c", "png.c", "sound.c", "stream.c", "vorbis.c", "webp.c" } },
+    .{ .dir = "decoder/web", .files = &.{ "decode.c", "headers.c", "image.c", "jpeg.c", "mp3.c", "png.c", "sound.c", "stream.c", "vorbis.c", "wav.c", "wav_stream.c", "webp.c" } },
     .{ .dir = "gfx/builtin/base", .files = &.{ "atlas.c", "buffer.c", "design_size.c", "draw.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "plugin.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/builtin", .files = &.{ "api.c", "error_scopes.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c" } },
     .{ .dir = "gfx/builtin/native", .files = &.{"device.c"} },
@@ -126,8 +126,6 @@ const vendor_sources = [_]Sources{
     .{ .dir = "audio/builtin/ios", .files = &.{"miniaudio.m"} },
     // The decoders, a library once for each format, so that a game links those it registers alone.
     .{ .dir = "decoder/native", .files = &.{ "jpeg.c", "mp3.c", "png.c", "vorbis.c", "wav.c" } },
-    // Two of the sounds' again, which the web reads on in pieces by the same library.
-    .{ .dir = "decoder/web", .files = &.{ "mp3.c", "wav.c" } },
     .{ .dir = "gfx/builtin/base", .files = &.{"stb_truetype.c"} },
     .{ .dir = "gfx", .files = &.{"stb_image_write.c"}, .except = &.{.web} },
     // The Wayland protocols' code, under names of cog's own rather than internal, since the window's several files
@@ -1895,9 +1893,10 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// PNG encoder gfx's brings. Nor does the release game, built as `examples`
 /// builds it without `-Dmcp`. The first two, which register no decoder, hold
 /// none, and a program for each, `tests/build/decoder.c`, which registers it
-/// alone, holds none of the others'. The web's libcog.a holds no stb_vorbis,
-/// so none of them may. On Windows neither imports winhttp.dll, network's
-/// client; ws2_32.dll, MCP's sockets, they may, since Rust's runtime does.
+/// alone, holds none of the others'. The web's libcog.a holds no stb_vorbis
+/// and no miniaudio, so none of them may. On Windows neither imports
+/// winhttp.dll, network's client; ws2_32.dll, MCP's sockets, they may, since
+/// Rust's runtime does.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network and MCP, platform's, gfx's, network's and audio's devices, or a decoder");
     const checker = b.addExecutable(.{
@@ -1947,9 +1946,10 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     // any program may hold, since a linker takes C's math functions from it.
     if (o.wgpu) |wgpu| headless.checkLibrary(wgpu.library, "wgpu-native's", "wgpuCreateInstance", "wgpu");
     step.dependOn(&headless.check.step);
-    // On the web the browser decodes Vorbis, whichever decoders a program registers: the library they link has none.
-    if (OsDir.web.builds(o.target.result))
-        addSymbolCheck(b, step, checker, headless.nm, static, &.{"--defined-only"}, &.{ "without", "libcog.a", "stb_vorbis" });
+    // On the web the browser decodes sounds, whichever decoders a program registers, and mixes them: the library they link
+    // has none of the libraries that do natively.
+    if (OsDir.web.builds(o.target.result)) for ([_][]const u8{ "stb_vorbis", "ma_" }) |text|
+        addSymbolCheck(b, step, checker, headless.nm, static, &.{"--defined-only"}, &.{ "without", "libcog.a", text });
     if (o.target.result.os.tag == .windows) {
         no_audio.checkImport(step, "winhttp.dll");
         headless.checkImport(step, "winhttp.dll");
@@ -2068,8 +2068,8 @@ fn addSymbolCheck(b: *std.Build, step: *std.Build.Step, checker: *std.Build.Step
 /// `vendor_libraries`, which `cogNotices` adds. wgpu-native's, webgpu.h's
 /// included, come last, from its own zip (`Wgpu.notices`).
 const notices = [_]Notice{
-    .{ .name = "miniaudio", .files = &.{"vendor/miniaudio/LICENSE"} },
-    // stb_vorbis and stb_image come with the decoders, stb_truetype and stb_image_write with gfx.
+    .{ .name = "miniaudio", .files = &.{"vendor/miniaudio/LICENSE"}, .only = &.{.native} },
+    // stb_vorbis and stb_image come with the native decoders, stb_truetype and stb_image_write with gfx.
     .{ .name = "stb", .files = &.{"vendor/stb/LICENSE"} },
     .{ .name = "JetBrains Mono, the default font", .files = &.{"vendor/jetbrains_mono/OFL.txt"} },
     .{ .name = "SDL_GameControllerDB, the gamepad mappings", .files = &.{"vendor/gamecontrollerdb/LICENSE"}, .only = &gamepad_database_systems },
