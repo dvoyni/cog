@@ -10,6 +10,7 @@
 #include "gfx/builtin/base/base.h"
 #include "gfx/compose.h"
 #include "gfx/images.h"
+#include "gfx/ktx2.h"
 #include "gfx/resources.h"
 #include "gfx/served.h"
 #include "run.h"
@@ -367,6 +368,13 @@ static void *make_clear(void *payload, const uint8_t *, cog_size size, cog_size 
     return payload ? core_api->alloc_zero((size_t)(size.w * size.h) * 4) : nullptr;
 }
 
+// A KTX2 of 16 by 16 pixels and 3 mips, in BC7, or else in ASTC 8x8.
+static cog_bytes compressed_file(bool bc) {
+    static ktx2_file file;
+    file = make_ktx2(find_compressed_format(COG_GFX_FORMAT_ASTC_8X8), 3);
+    return bc ? COG_BYTES(quadrants_bc7_ktx2) : ktx2_bytes(&file);
+}
+
 static void print_atlases(void) {
     // A page has room for one of these, so each adds a page but the first.
     cog_gfx_atlas atlas = gfx_api->atlas_create(
@@ -398,6 +406,13 @@ static void print_atlases(void) {
     print_sprite("region outside", gfx_api->atlas_add_region(core_api->new_resource_id(), sheet,
                                                              (cog_rect){4, 8, 13, 6}, nullptr));
     print_texture("sheet", gfx_api->atlas_get_texture(sheet));
+    const cog_bytes compressed = compressed_file(gfx_api->is_format_supported(COG_GFX_FORMAT_BC7));
+    print_texture("compressed", gfx_api->texture_create_image(core_api->new_resource_id(), compressed, false));
+    cog_gfx_atlas prebaked = gfx_api->atlas_create_image(core_api->new_resource_id(), compressed, nullptr);
+    print_sprite("region of blocks", gfx_api->atlas_add_region(core_api->new_resource_id(), prebaked,
+                                                               (cog_rect){4, 8, 12, 6}, nullptr));
+    print_sprite("sprite of blocks",
+                 gfx_api->atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(quadrants_bc7_ktx2), nullptr));
     cog_gfx_atlas fields =
         gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_R8});
     static const float spread = 3;
@@ -533,7 +548,8 @@ TEST(headless_gfx_gives_textures_and_sprites_builtins_sizes_states_and_placement
                (const char *const[]){"picture: state 1, 4 x 4", "\"bad/corrupt.png\"", "\"bad/cut.png\"",
                                      "\"bad/no_font.ttf\"", "page 2 at", "transformed sprite: state 1, 4 x 4",
                                      "failed transform: state 2", "its transform returned NULL", "pages: state 1",
-                                     "field: state 1, 5 x 5", nullptr});
+                                     "field: state 1, 5 x 5", "compressed: state 1, 16 x 16",
+                                     "with no pixels for an atlas cog packs", nullptr});
 }
 
 TEST_CHILD(describes_text_on_builtin) {

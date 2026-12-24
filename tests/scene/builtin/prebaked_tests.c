@@ -2,8 +2,10 @@
 // each in a child stepping an offscreen cog_test_run and read back: a sheet the test packs, its borders baked in, draws
 // its regions, plain, 9-sliced, wrapped, both, pivoted, tinted, of a design size and through a mip, as an atlas cog
 // packs of the same art does, within a level, in one draw, and the same again after a device loss, with no call of the
-// game's; a flipbook of its regions; and a text with one as its icon, whole again after a loss once the sheet is back.
+// game's; a KTX2's regions from its blocks; a flipbook of its regions; and a text with one as its icon, whole again
+// after a loss once the sheet is back.
 
+#include "gfx/ktx2.h"
 #include "gfx/png.h"
 #include "scene/builtin/scene.h"
 #include "cog.h"
@@ -158,6 +160,47 @@ TEST_CHILD(prebaked_draws_as_packed) {
 TEST(a_prebaked_atlass_regions_draw_as_an_atlas_cog_packs_draws_the_same_art_every_way_in_one_draw_and_again_after_a_loss) {
     struct test_child child;
     SPAWN(prebaked_draws_as_packed, &child);
+    check_child(&child);
+}
+
+// ---- a sheet of compressed blocks
+
+static void drawing_blocks(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    // Every device with WebGPU has one of the two.
+    const bool bc = gfx_api->is_format_supported(COG_GFX_FORMAT_BC7);
+    const cog_bytes file = bc ? COG_BYTES(quadrants_bc7_ktx2) : COG_BYTES(quadrants_astc_ktx2);
+    const float half = bc ? 8 : 12;
+    cog_gfx_atlas atlas = gfx_api->atlas_create_image(core_api->new_resource_id(), file, nullptr);
+    // Each quadrant of the picture, inside its edges, side by side, before the sheet is read.
+    cog_gfx_sprite sprite = {};
+    for (int i = 0; i < 4; i++) {
+        sprite = gfx_api->atlas_add_region(
+            core_api->new_resource_id(), atlas,
+            (cog_rect){(float)(i % 2) * half + 1, (float)(i / 2) * half + 1, half - 2, half - 2}, nullptr);
+        sprite_entity(scene_world, sprite, (cog_vec2){40, 40}, (float)i * 60 - 90, 0);
+    }
+    CHECK(settle_sprite(sprite));
+    static const uint8_t colours[4][3] = {{230, 40, 30}, {40, 200, 60}, {30, 60, 220}, {240, 240, 240}};
+    probe_point points[5] = {{AT(-60, 0), BLACK}};
+    for (int i = 0; i < 4; i++)
+        points[1 + i] = (probe_point){AT(i * 60 - 90, 0), {colours[i][2], colours[i][1], colours[i][0], 255}, 2};
+    CHECK(probe_check(points, 5, __FILE__, __LINE__));
+    CHECK_EQ_STR("", core_api->get_last_error());
+}
+
+BODY(drawing_blocks)
+
+TEST_CHILD(prebaked_draws_blocks) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_blocks);
+}
+
+TEST(a_prebaked_atlas_of_a_ktx2_draws_its_regions_from_its_blocks) {
+    struct test_child child;
+    SPAWN(prebaked_draws_blocks, &child);
     check_child(&child);
 }
 

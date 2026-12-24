@@ -28,6 +28,10 @@ static bool is_jpeg(cog_bytes file) {
     return starts_with(file, (const uint8_t[]){0xff, 0xd8, 0xff}, 3);
 }
 
+static bool is_ktx2(cog_bytes file) {
+    return starts_with(file, (const uint8_t[]){0xab, 'K', 'T', 'X', ' ', '2', '0', 0xbb, '\r', '\n', 0x1a, '\n'}, 12);
+}
+
 // A format told by its first bytes, and what names it where no registered decoder takes it.
 typedef struct image_format {
     bool (*matches)(cog_bytes file);
@@ -38,6 +42,7 @@ typedef struct image_format {
 static const image_format image_formats[] = {
     [COG_DECODER_IMAGE_PNG] = {is_png, "a PNG", "cog_decoder_register_png"},
     [COG_DECODER_IMAGE_JPEG] = {is_jpeg, "a JPEG", "cog_decoder_register_jpeg"},
+    [COG_DECODER_IMAGE_KTX2] = {is_ktx2, "a KTX2", "cog_decoder_register_ktx2"},
 };
 
 cog_decoder_image_format cog_decoder_find_image_format(cog_bytes file) {

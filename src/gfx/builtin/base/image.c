@@ -2,8 +2,9 @@
 // Resources and Errors, and Decoders; base.h): a texture's file copied and the texture put into its handle at once,
 // PENDING and decoding, then decoded by a background job item under the background budget, which runs again while its
 // decoder is still working, as the browser is on the web. The upload with its pixels, or with the browser's decoded
-// image, and its mips, a full chain for a texture of its own, follow on the main thread. A prebaked atlas's image is
-// such a texture, the atlas its owner, told as it decodes and once it is uploaded.
+// image, and its mips, a full chain for a texture of its own, follow on the main thread. A compressed image's blocks are
+// uploaded as they are, its mips those it came with, whatever was asked for. A prebaked atlas's image is such a
+// texture, the atlas its owner, told as it decodes and once it is uploaded.
 
 #include "gfx/builtin/base/base.h"
 #include "cog.h"
@@ -21,6 +22,18 @@ cog_decoded_image *cog_gfx_image_new(void) {
     return image;
 }
 
+static uint32_t full_chain(cog_size size) {
+    return cog_gfx_full_chain((uint32_t)(size.w > size.h ? size.w : size.h));
+}
+
+// The bytes of the first mips of an image of size in layout's blocks, one after another.
+static uint64_t count_mips_bytes(cog_gfx_format_layout layout, cog_size size, uint32_t mips) {
+    const cog_gfx_texture_shape shape = {.size = size};
+    uint64_t bytes = 0;
+    for (uint32_t mip = 0; mip < mips; mip++) bytes += cog_gfx_region_bytes(layout, cog_gfx_mip_size(&shape, mip));
+    return bytes;
+}
+
 cog_decoder_answer cog_gfx_image_decode(cog_bytes file, cog_decoded_image *image, char *why, size_t why_size) {
     cog_decoder_answer answer = cog_decoder_read_image(file, image);
     if (answer == COG_DECODER_WORKING) return answer;
@@ -28,16 +41,28 @@ cog_decoder_answer cog_gfx_image_decode(cog_bytes file, cog_decoded_image *image
         snprintf(why, why_size, "%s", image->why);
         return COG_DECODER_BROKEN;
     }
-    // A game's own decoder may give anything.
-    cog_size size = image->size;
-    if (image->format != COG_GFX_FORMAT_RGBA8)
-        snprintf(why, why_size, "it decodes to %s, and gfx takes images in RGBA8 alone",
-                 cog_gfx_format_name(image->format));
+    // A game's own decoder may give anything. RGBA8 has the one mip.
+    const cog_size size = image->size;
+    const cog_gfx_format_layout layout = cog_gfx_format_layout_of(image->format);
+    const char *name = cog_gfx_format_name(image->format);
+    const uint32_t mips = layout.compressed ? image->mip_count : 1;
+    const size_t bytes = image->data || image->browser_image ? image->data_size : 0;
+    if (image->format != COG_GFX_FORMAT_RGBA8 && (!layout.compressed || layout.srgb))
+        snprintf(why, why_size, "it decodes to %s, and gfx takes images in RGBA8 or a compressed format, not an sRGB form",
+                 name);
     else if (size.w <= 0 || size.h <= 0)
         snprintf(why, why_size, "it decodes to the size {%" PRId32 ", %" PRId32 "}, a side 0 or less", size.w, size.h);
-    else if ((!image->data && !image->browser_image) || image->data_size != (uint64_t)size.w * (uint64_t)size.h * 4)
-        snprintf(why, why_size, "it decodes to %zu bytes, not the pixels of {%" PRId32 ", %" PRId32 "}",
-                 image->data ? image->data_size : 0, size.w, size.h);
+    else if (!cog_gfx_whole_blocks(layout, size.w, size.h))
+        snprintf(why, why_size,
+                 "it decodes to the size {%" PRId32 ", %" PRId32 "}, not whole %" PRIu32 "x%" PRIu32 " blocks of %s",
+                 size.w, size.h, layout.block, layout.block, name);
+    else if (!mips || mips > full_chain(size))
+        snprintf(why, why_size, "it decodes to %" PRIu32 " mips, not 1 to the %" PRIu32 " of a full chain of its {%" PRId32
+                 ", %" PRId32 "} image", mips, full_chain(size), size.w, size.h);
+    else if (bytes != count_mips_bytes(layout, size, mips))
+        snprintf(why, why_size,
+                 "it decodes to %zu bytes, not the %" PRIu64 " of {%" PRId32 ", %" PRId32 "} in %s, mips: %" PRIu32, bytes,
+                 count_mips_bytes(layout, size, mips), size.w, size.h, name, mips);
     else
         return answer;
     cog_decoder_release_image(image);
@@ -69,12 +94,16 @@ typedef struct image_decoding {
     cog_decoded_image *image;
 } image_decoding;
 
-// Hands d's image, decoded, to its texture and its owner, with the mips asked for: false, with why, where it has fewer,
-// or its owner refuses it.
+// Hands d's image, decoded, to its texture and its owner, with the mips asked for, or a compressed one's own: false,
+// with why, where it has fewer, its owner refuses it, or one written over is not of the format and the mips it had.
 static bool land(const image_decoding *d, char *why, size_t why_size) {
     cog_size size = d->image->size;
-    uint32_t chain = cog_gfx_full_chain((uint32_t)(size.w > size.h ? size.w : size.h));
+    const cog_gfx_texture_shape *had = &d->texture->texture;
+    const bool srgb = cog_gfx_format_layout_of(had->format).srgb;
+    const cog_gfx_format format = srgb ? cog_gfx_srgb_format(d->image->format) : d->image->format;
+    uint32_t chain = full_chain(size);
     uint32_t mips = d->mips == COG_GFX_ALL_MIPS ? chain : d->mips ? d->mips : 1;
+    if (cog_gfx_format_layout_of(format).compressed) mips = d->image->mip_count;
     if (mips > chain) {
         snprintf(why, why_size,
                  "mips is %" PRIu32 ", more than the %" PRIu32 " of a full chain of its {%" PRId32 ", %" PRId32 "} image",
@@ -82,10 +111,17 @@ static bool land(const image_decoding *d, char *why, size_t why_size) {
         return false;
     }
     if (d->owner.decoded && !d->owner.decoded(d->owner.payload, size, why, why_size)) return false;
-    if (d->again)
-        cog_gfx_image_decoded_again(d->texture, d->image, d->owner);
-    else
-        cog_gfx_image_decoded(d->texture, d->image, mips, d->owner);
+    if (!d->again) {
+        cog_gfx_image_decoded(d->texture, d->image, format, mips, d->owner);
+        return true;
+    }
+    if (format != had->format || mips != had->mips) {
+        snprintf(why, why_size,
+                 "its reload's image is %s with %" PRIu32 " mips, not the %s with %" PRIu32 " it had",
+                 cog_gfx_format_name(format), mips, cog_gfx_format_name(had->format), had->mips);
+        return false;
+    }
+    cog_gfx_image_decoded_again(d->texture, d->image, d->owner);
     return true;
 }
 

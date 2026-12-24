@@ -2,8 +2,8 @@
 // each format, share (architecture.md, Decoders). No code outside this folder includes it.
 //
 // To add a decoder of images: its format in cog_decoder_image_format and decoder.c's formats, its file in native/ and in
-// web/, png.c being the shortest example of each, its register call in builtins.c, and its name in build.zig's sources
-// and in its decoder_names, which check-plugins checks.
+// web/, png.c being the shortest example of each, or one file here for every target, as ktx2.c is, its register call in
+// builtins.c, and its name in build.zig's sources and in its decoder_names, which check-plugins checks.
 
 #ifndef COG_DECODER_H
 #define COG_DECODER_H
@@ -15,6 +15,7 @@ typedef enum cog_decoder_image_format {
     COG_DECODER_IMAGE_UNKNOWN,
     COG_DECODER_IMAGE_PNG,
     COG_DECODER_IMAGE_JPEG,
+    COG_DECODER_IMAGE_KTX2,
 } cog_decoder_image_format;
 
 cog_decoder_image_format cog_decoder_find_image_format(cog_bytes file);

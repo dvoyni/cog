@@ -5,6 +5,7 @@
 
 #include "cog.h"
 #include "gfx/images.h"
+#include "gfx/ktx2.h"
 #include "run.h"
 #include "test.h"
 
@@ -193,6 +194,7 @@ TEST(a_file_that_gives_no_dpi_or_only_its_pixels_aspect_counts_as_72) {
 
 TEST(bytes_of_neither_format_or_cut_short_have_no_design_size_silently) {
     CHECK_SIZE(0, 0, gfx_api->image_get_design_size(COG_BYTES(dot_webp)));
+    CHECK_SIZE(0, 0, gfx_api->image_get_design_size(COG_BYTES(quadrants_bc7_ktx2)));
     CHECK_SIZE(0, 0, gfx_api->image_get_design_size((cog_bytes){}));
     CHECK_SIZE(0, 0, gfx_api->image_get_design_size((cog_bytes){nullptr, 100}));
     // Cut anywhere, each is read no further than its end, copied so that a read past it is caught, and gives its size
