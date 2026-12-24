@@ -1,9 +1,9 @@
 // Headless gfx's resources, with no GPU (architecture.md, Headless gfx): each in a child composing headless gfx over
 // the other builtins, buffers, textures and samplers READY at the next frame, their data freed; loads under cog_run
 // with no window, a texture following the screen reading {0, 0} there; every format supported and the device unnamed;
-// what only a GPU refuses ready; atlases' textures let go of where no frame renders; a mesh's bounds; and what is made
-// of files, images, sprites, fonts, texts, shaders and pipelines, the broken ones too, described the same, errors
-// included, as builtin gfx describes them in a child of its own.
+// what only a GPU refuses ready; atlases' textures let go of where no frame renders; a prebaked atlas through a device
+// loss; a mesh's bounds; and what is made of files, images, sprites, fonts, texts, shaders and pipelines, the broken ones
+// too, described the same, errors included, as builtin gfx describes them in a child of its own.
 
 #include "allocations.h"
 #include "cog.h"
@@ -265,6 +265,44 @@ TEST(on_headless_gfx_atlases_with_mips_destroyed_leave_nothing_behind_where_no_f
     check_child(&child);
 }
 
+// ---- A prebaked atlas through a device loss
+
+static void load_sheet(void *, cog_resource res, const char *, cog_bytes, bool) {
+    cog_gfx_atlas atlas = gfx_api->atlas_create_image(res, COG_BYTES(quadrants_jpg), nullptr);
+    gfx_api->atlas_add_region(core_api->resource_id("sheet#part"), atlas, (cog_rect){8, 0, 8, 4}, nullptr);
+}
+
+static void losing_a_sheet(void) {
+    cog_plugin_register_loader("sheet", false, load_sheet, nullptr);
+    const char *id = "sheet";
+    core_api->resources_load(&id, 1);
+    cog_gfx_sprite part = {core_api->resource_id("sheet#part").id};
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle(part.id, COG_GFX_RESOURCE_SPRITE));
+    cog_gfx_sprite_info before = gfx_api->sprite_get_info(part);
+    __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
+    platform_api->test_lose_device();
+    for (int i = 0; i < 2; i++) CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->sprite_get_state(part));
+    __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle(part.id, COG_GFX_RESOURCE_SPRITE));
+    cog_gfx_sprite_info after = gfx_api->sprite_get_info(part);
+    CHECK(!memcmp(&before, &after, sizeof before));
+    CHECK(after.size.w == 8 && after.uv.x == 0.5f && after.uv.h == 0.25f);
+}
+
+BODY(losing_a_sheet)
+
+TEST_CHILD(loses_a_sheet) {
+    compose_headless_gfx();
+    run_offscreen(body_losing_a_sheet);
+}
+
+TEST(on_headless_gfx_a_prebaked_atlass_regions_are_pending_after_a_loss_until_its_id_is_loaded_again_and_stay) {
+    struct test_child child;
+    SPAWN(loses_a_sheet, &child);
+    check_child(&child);
+}
+
 // ---- A mesh's bounds and picks
 
 static void picking(void) {
@@ -353,6 +391,13 @@ static void print_atlases(void) {
                  gfx_api->atlas_insert_image_transformed(core_api->new_resource_id(), atlas, COG_BYTES(rgba_png),
                                                          make_clear, nullptr, nullptr));
     print_texture("pages", gfx_api->atlas_get_texture(atlas));
+    cog_gfx_atlas sheet = gfx_api->atlas_create_image(core_api->new_resource_id(), COG_BYTES(quadrants_jpg),
+                                                      &(cog_gfx_atlas_image_desc){.mips = 4});
+    print_sprite("region", gfx_api->atlas_add_region(core_api->new_resource_id(), sheet, (cog_rect){4, 8, 12, 6},
+                                                     &(cog_gfx_sprite_desc){.size = {25, 13}}));
+    print_sprite("region outside", gfx_api->atlas_add_region(core_api->new_resource_id(), sheet,
+                                                             (cog_rect){4, 8, 13, 6}, nullptr));
+    print_texture("sheet", gfx_api->atlas_get_texture(sheet));
     cog_gfx_atlas fields =
         gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_R8});
     static const float spread = 3;

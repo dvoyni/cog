@@ -94,6 +94,10 @@ _Avoid_: gamepad type, brand, vendor
 A function that makes a sprite's pixels from its decoded image as it goes into an atlas, choosing the sprite's size.
 _Avoid_: converter, filter, processor, import
 
+**Prebaked atlas**:
+An atlas whose pixels are one image, packed ahead by the game's own tool, its sprites rectangles of it.
+_Avoid_: sprite sheet, static atlas, image atlas, texture atlas
+
 **SDF**:
 A signed distance field: a one-channel picture whose every pixel holds how far it is from the edge of a shape, a glyph or an image's art, inside it or outside.
 _Avoid_: distance map, outline texture, glow map

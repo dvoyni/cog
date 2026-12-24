@@ -1379,6 +1379,14 @@ typedef struct cog_gfx_atlas_desc {
                                 // need, 1 and 2^(N-1); 0 = that
 } cog_gfx_atlas_desc;
 
+// A prebaked atlas's. NULL or all zero = defaults: LINEAR, an sRGB image, no mips
+typedef struct cog_gfx_atlas_image_desc {
+    cog_gfx_filter filter;   // how its sprites are sampled: LINEAR, or NEAREST for pixel art
+    bool           linear;   // the image is RGBA8, not RGBA8_SRGB, as texture_create_image's linear says
+    uint32_t       mips;     // what cog generates, mip 0 counted: 0 = 1 (none); COG_GFX_ALL_MIPS = full chain; more than
+                             // the image's full chain fails the atlas. The sheet pads its sprites for N by 2^(N-1)
+} cog_gfx_atlas_image_desc;
+
 #define COG_GFX_SPRITE_NONE 0u
 #define COG_GFX_SPRITE_WRAP (1u << 0)   // repeats seamlessly: its padding is filled from the opposite edges; a 9-slice
                                         // one repeats only its edges and centre, between its corners
@@ -1755,9 +1763,11 @@ typedef struct cog_gfx_api {
     // before the update callback; the frame of the loss renders nothing. Managed resources reload by themselves;
     // unmanaged ones are lost, and the game creates them again into the same handles; until then, calls with them do
     // nothing. Atlases keep their sprites: managed ones come back through their ids, and the game refills unmanaged
-    // ones with gfx_api->sprite_update. Font atlases are refilled by their fonts. Changes made after loading (buffer,
-    // texture, sprite and mesh updates, what the GPU wrote) are lost with the device: make them again here. Updates to
-    // a resource still reloading are held and applied after its loader's data.
+    // ones with gfx_api->sprite_update, but for a prebaked atlas's, which come back with its image: an unmanaged one's
+    // the game gives again with gfx_api->atlas_create_image into the same handle. Font atlases are refilled by their
+    // fonts. Changes made after loading (buffer, texture, sprite and mesh updates, what the GPU wrote) are lost with
+    // the device: make them again here. Updates to a resource still reloading are held and applied after its loader's
+    // data.
     COG_THREADSAFE void (*on_lost)(cog_event_fn fn, void *payload);
 ```
 
@@ -1817,7 +1827,7 @@ typedef struct cog_gfx_api {
 
 ### Atlases
 
-Many images packed into one texture, so what draws from them batches. An atlas has one uncompressed format and grows by pages, the layers of a 2D texture array. A sprite is one image in an atlas, with how it is meant to be drawn. Fonts keep their glyphs as sprites in an atlas too. See architecture.md.
+Many images packed into one texture, so what draws from them batches. An atlas has one uncompressed format and grows by pages, the layers of a 2D texture array. A sprite is one image in an atlas, with how it is meant to be drawn. A prebaked atlas is one image packed ahead, whose sprites are rectangles of it. Fonts keep their glyphs as sprites in an atlas too. See architecture.md.
 
 ```c
     // Atlases.
@@ -1826,9 +1836,28 @@ Many images packed into one texture, so what draws from them batches. An atlas h
     COG_THREADSAFE cog_gfx_atlas (*atlas_get)(const char *id);   // loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*atlas_destroy)(cog_gfx_atlas atlas);   // and its sprites
 
+    // A prebaked atlas: its pixels are one image, a sheet packed ahead by the game's own tool, its one page, and its
+    // sprites rectangles of it. file: any image texture_create_image takes, copied and decoded in the background; one
+    // that does not decode fails the atlas and its sprites, logged. The pixels never change: the inserts below and
+    // sprite_update refuse it. What cog fills in an atlas it packs is the tool's to bake in: the border around each
+    // sprite, from its own edges, or a WRAP one's from its opposite edges, 1 pixel, or 2^(N-1) for N mips. Several
+    // sheets are several atlases. After a device loss a managed one's id is loaded again, and an unmanaged one is
+    // created again into its handle by the game: either keeps its handle, sprites, rectangles and first desc, and an
+    // image of another size fails it.
+    COG_THREADSAFE cog_gfx_atlas (*atlas_create_image)(cog_resource res, cog_bytes file, const cog_gfx_atlas_image_desc *desc);
+    // A sprite of a prebaked atlas: rect, whole pixels of its image from the top left. Copies nothing. At any time,
+    // before the image has decoded or after: until then its size is 0, and it reads PENDING until the image is
+    // uploaded; a rect that leaves the image fails it, logged. 0 for a rect of parts of pixels or of a side below 1,
+    // and for an atlas cog packs, whose sprite fails instead where the atlas's id still loads. Destroying the sprite
+    // forgets its rect and changes no pixel. After a device loss it reads PENDING until its atlas's image is back; a
+    // managed one's id is loaded again, and another rect then fails it.
+    COG_THREADSAFE cog_gfx_sprite (*atlas_add_region)(cog_resource res, cog_gfx_atlas atlas, cog_rect rect,
+        const cog_gfx_sprite_desc *desc);
+
     // pixels: tightly packed, in the atlas format. Returns at once; the upload follows. Placed on the first page with
     // room for it, adding a page when none has; 0 for a sprite larger than a page, and once all 256 pages are full.
-    // This and the two below return 0 for a design size with a side negative or above 65535, or only one side 0.
+    // This, the two below and atlas_add_region return 0 for a design size with a side negative or above 65535, or
+    // only one side 0.
     // res: a sprite is a resource, managed in an id's handle and unmanaged in one from core_api->new_resource_id; its
     // atlas may be another id's.
     COG_THREADSAFE cog_gfx_sprite (*atlas_insert)(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
@@ -1860,6 +1889,7 @@ Many images packed into one texture, so what draws from them batches. An atlas h
     COG_THREADSAFE cog_gfx_sprite (*sprite_get)(const char *id);   // loads on first use; 0 if the id holds another type
     // pixels: in the atlas format, of its info's size, not the design size. An update of a sprite not placed yet, its
     // image decoding or its atlas loading, is held and applied in order once it is placed, its size checked then.
+    // Refused for a prebaked atlas's.
     COG_THREADSAFE void (*sprite_update)(cog_gfx_sprite sprite, cog_bytes pixels);   // refills an unmanaged sprite after device loss
     COG_THREADSAFE void (*sprite_destroy)(cog_gfx_sprite sprite);   // frees its space once its writes have landed
 

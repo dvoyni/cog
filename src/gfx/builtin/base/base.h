@@ -640,13 +640,35 @@ void cog_gfx_image_release(cog_gfx_image *image);
 // Whether file may be given to a create from an image, failing call if not: one empty, or NULL with a size.
 bool cog_gfx_image_file_ok(cog_bytes file, const char *call);
 
-// A texture from gfx_api->texture_create_image, image.c's, is put into its handle PENDING and decoding, with no upload
+// Who an image texture is part of, a prebaked atlas, told how it goes; none where done is NULL.
+typedef struct cog_gfx_image_owner {
+    // Its image has decoded, of size, with its upload still to be queued: false, with why, fails it. Any thread's.
+    bool (*decoded)(void *payload, cog_size size, char *why, size_t why_size);
+    // It is on the device, its mips made; or not ok, with why, when it failed, or was destroyed before. The last call,
+    // and made once for each cog_gfx_image_texture_decode. Any thread's.
+    void (*done)(void *payload, bool ok, const char *why);
+    void *payload;
+} cog_gfx_image_owner;
+
+// A new image texture, of a 2D type of one layer, RGBA8 where linear and else RGBA8_SRGB, decoding, to be put with
+// cog_gfx_put or cog_gfx_put_part.
+cog_gfx_object *cog_gfx_image_texture_new(cog_gfx_texture_type type, bool linear);
+
+// Decodes file, one cog_gfx_image_file_ok passes, copied, into texture, put, in a background job item, with mips as a
+// desc gives them, more than its full chain failing it. One decoding still is uploaded with it, taking its upload's
+// reference; a kept one that was uploaded, and that a device loss has made again empty, has it written over, of the
+// size it has.
+void cog_gfx_image_texture_decode(cog_gfx_object *texture, cog_bytes file, uint32_t mips, cog_gfx_image_owner owner);
+
+// An image texture, image.c's, is put into its handle PENDING and decoding, with no upload
 // queued, and its file decoded by a background job item, which then calls one of these, under the background budget.
-// Decoded, it takes its image's size, RGBA8 or RGBA8_SRGB as it was made, and a full chain of mips, and its upload with
+// Decoded, it takes its image's size, RGBA8 or RGBA8_SRGB as it was made, and mips, at least 1, and its upload with
 // the pixels, or with a write of its browser image after it, which it takes, and the generation of its mips, where it
-// has more than one, are queued, then the updates held for it. Failed, it fails with why, logged with its id, and the
-// updates held for it are dropped. Each gives up the upload's reference.
-void cog_gfx_image_decoded(cog_gfx_object *texture, cog_gfx_image image);
+// has more than one, are queued, then its owner's done, if any, then the updates held for it. Failed, it fails with
+// why, logged with its id, and the updates held for it are dropped. Each gives up the upload's reference. One written
+// over has its writes and its mips queued the same, and its caller's reference given up.
+void cog_gfx_image_decoded(cog_gfx_object *texture, cog_gfx_image image, uint32_t mips, cog_gfx_image_owner owner);
+void cog_gfx_image_decoded_again(cog_gfx_object *texture, cog_gfx_image image, cog_gfx_image_owner owner);
 void cog_gfx_image_failed(cog_gfx_object *texture, const char *why);
 
 // For tests: while set, the background items of image textures and of sprites from images wait, decoding nothing,
@@ -746,7 +768,7 @@ void cog_gfx_pages_free(cog_gfx_pages *pages, uint32_t page, int32_t x, int32_t 
 // writes have run, so no write of it lands on a later sprite's. A page added raises the texture's layers, and the write
 // into it makes the GPU texture again with them, as the hooks' grow_texture does. A sprite's write fills its cell, as
 // cog_gfx_fill_cell fills it. An atlas of N mips aligns its cells to 2^(N-1) pixels and pads its sprites by at least as
-// many.
+// many. A prebaked atlas has no pages: its texture is an image texture, and its sprites, regions, rectangles of it.
 
 extern const cog_resource_type cog_gfx_atlas_resource, cog_gfx_sprite_resource;
 
@@ -758,7 +780,9 @@ cog_gfx_sprite_info cog_gfx_sprite_read(cog_gfx_sprite sprite, const char *call,
 // pixels were written is to be refilled into its place, its updates held until then. A managed one is marked lost, so
 // its id is requested again, and the reload's insert into its handle keeps it and writes its pixels again, failing it
 // for pixels of another size; one whose pixels are made reads PENDING until a background job item has made them
-// again. An unmanaged one stays as it is, empty, for the game to update. The main thread's.
+// again. An unmanaged one stays as it is, empty, for the game to update. A prebaked atlas whose image was uploaded
+// has lost it: managed, its id is requested again; unmanaged, it reads PENDING until the game creates it again; and
+// its regions likewise, until its image is back. The main thread's.
 void cog_gfx_atlases_lose(void);
 
 // gfx_api->atlas_create for an atlas that is part of another resource, such as a font's, put as
@@ -1088,6 +1112,9 @@ cog_gfx_atlas gfx_atlas_create(cog_resource res, const cog_gfx_atlas_desc *desc)
 cog_gfx_texture gfx_atlas_get_texture(cog_gfx_atlas atlas);
 cog_gfx_atlas gfx_atlas_get(const char *id);
 void gfx_atlas_destroy(cog_gfx_atlas atlas);
+cog_gfx_atlas gfx_atlas_create_image(cog_resource res, cog_bytes file, const cog_gfx_atlas_image_desc *desc);
+cog_gfx_sprite gfx_atlas_add_region(cog_resource res, cog_gfx_atlas atlas, cog_rect rect,
+                                    const cog_gfx_sprite_desc *desc);
 cog_gfx_sprite gfx_atlas_insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
                                 const cog_gfx_sprite_desc *desc);
 cog_gfx_sprite gfx_atlas_insert_image(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
