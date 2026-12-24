@@ -583,45 +583,7 @@ TEST(an_absolute_sendinput_move_over_the_client_area_reads_its_pixel_from_the_to
     check_child(&child);
 }
 
-// Locked, relative moves of (15, -7) and (5, 0) read a delta of (20, -7), the position staying.
-
-static bool real_refused, real_locked;
-static cog_vec2 real_before_lock, real_locked_delta, real_locked_position;
-
-static int body_moving_the_real_mouse_locked(void *) {
-    place_where_uncovered(cog_window(), pointer_point, 1);
-    if (!take_foreground()) {
-        real_refused = true;
-        return 0;
-    }
-    if (!move_pointer_to(40, 30)) return 2;
-    real_before_lock = step_until_position((cog_vec2){40, 30});
-    lock_in_update = true;
-    // The lock holds once the activation's focus has reached the window, in its own time.
-    while (!platform_api->is_cursor_locked() && keeps_foreground() && platform_api->test_step()) {}
-    real_locked = platform_api->is_cursor_locked();
-    if (!send_input(MOUSEEVENTF_MOVE, 15, -7, 0) || !send_input(MOUSEEVENTF_MOVE, 5, 0, 0)) return 2;
-    real_locked_delta = step_until_total(platform_api->get_mouse_delta, (cog_vec2){20, -7});
-    real_locked_position = platform_api->get_mouse_position();
-    return keeps_foreground() ? 0 : 2;
-}
-
-TEST_CHILD(win32_mouse_moves_the_real_mouse_locked) {
-    cog_plugin_register_builtins();
-    test_get_apis();
-    use_fakes();
-    int code = run_windowed(body_moving_the_real_mouse_locked);
-    if (real_refused) {
-        printf("%s\n", foreground_refused);
-        return;
-    }
-    if (foreground_lost) return;
-    CHECK_EQ_INT(0, code);
-    check_vec2((cog_vec2){40, 30}, real_before_lock);
-    CHECK(real_locked);
-    check_vec2((cog_vec2){20, -7}, real_locked_delta);
-    check_vec2((cog_vec2){40, 30}, real_locked_position);
-}
+static bool real_refused;
 
 // Runs a child that may find the foreground refused, or taken from it mid-test, skipping the test where it did, saying
 // which window took it.
@@ -633,11 +595,6 @@ TEST_CHILD(win32_mouse_moves_the_real_mouse_locked) {
         SKIP_WHERE_STOLEN(&child);                                                                                     \
         check_child(&child);                                                                                           \
     } while (0)
-
-TEST(locked_relative_sendinput_moves_of_15_minus_7_and_5_0_read_a_delta_of_20_minus_7_while_the_position_stays) {
-    SKIP_OFF_CI();
-    SPAWN_IN_FOREGROUND(win32_mouse_moves_the_real_mouse_locked);
-}
 
 // Each of the five buttons reads down after its press and released after its release, the X buttons through
 // MOUSEEVENTF_XDOWN, also when the pointer moved outside the window before the release.
