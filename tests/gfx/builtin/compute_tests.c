@@ -161,7 +161,7 @@ static void dispatching_into_storage(void) {
 BODY(dispatching_into_storage)
 
 TEST_CHILD(dispatches_into_storage) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_storage, nullptr);
     run_offscreen(body_dispatching_into_storage);
@@ -228,7 +228,7 @@ static void dispatching_indirect(void) {
 BODY(dispatching_indirect)
 
 TEST_CHILD(dispatches_indirect) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_columns, nullptr);
     run_offscreen(body_dispatching_indirect);
@@ -334,7 +334,7 @@ static void refusing(void) {
 BODY(refusing)
 
 TEST_CHILD(refuses_dispatches) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_refused, nullptr);
     run_offscreen(body_refusing);

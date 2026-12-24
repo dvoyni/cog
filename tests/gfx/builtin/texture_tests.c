@@ -7,6 +7,7 @@
 
 #include "gfx/builtin/gfx.h"
 #include "cog.h"
+#include "gfx/blocks.h"
 #include "gfx/builtin/lacks.h"
 #include "gfx/resources.h"
 #include "gfx/builtin/probe.h"
@@ -64,6 +65,8 @@ static const mapped mappings[] = {
      WGPUTextureViewDimension_2D, 12, 8, 1, 4, 1, copied},
     {{.type = COG_GFX_TEXTURE_2D_ARRAY, .format = COG_GFX_FORMAT_ASTC_4X4, .size = {8, 8}, .layers = 3},
      WGPUTextureDimension_2D, WGPUTextureViewDimension_2DArray, 8, 8, 3, 1, 1, copied},
+    {{.format = COG_GFX_FORMAT_ASTC_6X6_SRGB, .size = {12, 18}, .mips = COG_GFX_ALL_MIPS}, WGPUTextureDimension_2D,
+     WGPUTextureViewDimension_2D, 12, 18, 1, 5, 1, copied},
 };
 
 TEST(each_desc_maps_to_webgpus_dimension_view_dimension_layers_mips_samples_and_usages) {
@@ -115,16 +118,21 @@ static const laid_out layouts[] = {
     {COG_GFX_FORMAT_DEPTH32F, 1, 4, false},
     {COG_GFX_FORMAT_DEPTH24_STENCIL8, 1, 0, false},
     {COG_GFX_FORMAT_BC1, 4, 8, true},
-    {COG_GFX_FORMAT_BC3, 4, 16, true},
+    {COG_GFX_FORMAT_BC1_SRGB, 4, 8, true},
+    {COG_GFX_FORMAT_BC4, 4, 8, true},
     {COG_GFX_FORMAT_BC5, 4, 16, true},
     {COG_GFX_FORMAT_BC7, 4, 16, true},
-    {COG_GFX_FORMAT_ETC2_RGB8, 4, 8, true},
-    {COG_GFX_FORMAT_ETC2_RGBA8, 4, 16, true},
+    {COG_GFX_FORMAT_BC7_SRGB, 4, 16, true},
     {COG_GFX_FORMAT_ASTC_4X4, 4, 16, true},
+    {COG_GFX_FORMAT_ASTC_4X4_SRGB, 4, 16, true},
+    {COG_GFX_FORMAT_ASTC_6X6, 6, 16, true},
+    {COG_GFX_FORMAT_ASTC_6X6_SRGB, 6, 16, true},
+    {COG_GFX_FORMAT_ASTC_8X8, 8, 16, true},
+    {COG_GFX_FORMAT_ASTC_8X8_SRGB, 8, 16, true},
 };
 
 TEST(each_format_maps_to_its_upload_layout_compressed_blocks_included) {
-    CHECK_EQ_UINT(COG_GFX_FORMAT_ASTC_4X4 + 1, sizeof layouts / sizeof *layouts);
+    CHECK_EQ_UINT(cog_gfx_last_format + 1, sizeof layouts / sizeof *layouts);
     for (size_t i = 0; i < sizeof layouts / sizeof *layouts; i++) {
         const laid_out *l = &layouts[i];
         cog_gfx_format_layout layout = cog_gfx_format_layout_of(l->format);
@@ -132,12 +140,12 @@ TEST(each_format_maps_to_its_upload_layout_compressed_blocks_included) {
         CHECK_EQ_UINT(l->block, layout.block);
         CHECK_EQ_UINT(l->block_bytes, layout.block_bytes);
         CHECK_EQ_INT(l->writable, layout.writable);
-        CHECK_EQ_INT(l->block == 4, layout.compressed);
+        CHECK_EQ_INT(l->block > 1, layout.compressed);
     }
 }
 
 TEST(no_format_is_supported_before_the_device_exists) {
-    for (cog_gfx_format format = COG_GFX_FORMAT_NONE; format <= COG_GFX_FORMAT_ASTC_4X4; format++)
+    for (cog_gfx_format format = COG_GFX_FORMAT_NONE; format <= cog_gfx_last_format; format++)
         CHECK(!gfx_api->is_format_supported(format));
 }
 
@@ -153,13 +161,13 @@ static const refused refusals[] = {
     {{.format = (cog_gfx_format)99, .size = {4, 4}}, "format is no cog_gfx_format"},
     {{.format = COG_GFX_FORMAT_BC1, .size = {4, 4}, .render_target = true},
      "render_target is set for BC1, a compressed format"},
-    {{.format = COG_GFX_FORMAT_ETC2_RGB8, .size = {4, 4}, .storage = true},
-     "storage is set for ETC2_RGB8, a compressed format"},
+    {{.format = COG_GFX_FORMAT_BC4, .size = {4, 4}, .storage = true},
+     "storage is set for BC4, a compressed format"},
     {{.format = COG_GFX_FORMAT_ASTC_4X4, .size = {4, 4}, .samples = 4},
      "samples is 4 for ASTC_4X4, a compressed format"},
     {{.type = COG_GFX_TEXTURE_3D, .format = COG_GFX_FORMAT_BC7, .size = {4, 4}, .layers = 4},
      "type is 3D for BC7, a compressed format"},
-    {{.format = COG_GFX_FORMAT_BC3, .size = {6, 4}}, "size {6, 4} is not whole 4x4 blocks of BC3"},
+    {{.format = COG_GFX_FORMAT_ASTC_6X6, .size = {12, 8}}, "size {12, 8} is not whole 6x6 blocks of ASTC_6X6"},
     {{.format = COG_GFX_FORMAT_RGBA8, .size = {4, 4}, .samples = 4, .render_target = true, .mips = 2},
      "samples is 4 with mips 2: a multisampled texture has one"},
     {{.type = COG_GFX_TEXTURE_2D_ARRAY, .format = COG_GFX_FORMAT_RGBA8, .size = {4, 4}, .layers = 2, .samples = 4,
@@ -196,7 +204,8 @@ static const refused refusals[] = {
      "data is 4 bytes, not the 24 of 6 layers of {2, 2} pixels"},
     {{.type = COG_GFX_TEXTURE_3D, .format = COG_GFX_FORMAT_RG8, .size = {2, 2}, .layers = 3, .data = {bytes, 8}},
      "data is 8 bytes, not the 24 of 3 layers of {2, 2} pixels"},
-    {{.format = COG_GFX_FORMAT_BC1, .size = {8, 4}, .data = {bytes, 32}}, "data is 32 bytes, not the 16 of {8, 4} pixels"},
+    {{.format = COG_GFX_FORMAT_BC1, .size = {8, 4}, .data = {bytes, 32}},
+     "data is 32 bytes, not the 16 of {8, 4} pixels in 4x4 blocks of BC1"},
 };
 
 // The harness takes 8 expected errors a test, so each test checks 8 refusals from first.
@@ -257,7 +266,8 @@ static const update_refused update_refusals[] = {
      "region {2, 0, 4, 4} is not whole 4x4 blocks of BC1"},
     {{.format = COG_GFX_FORMAT_BC7, .size = {8, 8}}, {.size = {4, 2}}, 16,
      "region {0, 0, 4, 2} is not whole 4x4 blocks of BC7"},
-    {{.format = COG_GFX_FORMAT_BC1, .size = {8, 8}}, {}, 16, "data is 16 bytes, not the 32 of the region's {8, 8}"},
+    {{.format = COG_GFX_FORMAT_BC1, .size = {8, 8}}, {}, 16,
+     "data is 16 bytes, not the 32 of the region's {8, 8} in 4x4 blocks of BC1"},
     {{.format = COG_GFX_FORMAT_DEPTH32F, .size = {8, 8}, .render_target = true}, {}, 256,
      "the texture is DEPTH32F, a format no data is written into"},
     {{.format = COG_GFX_FORMAT_DEPTH24_STENCIL8, .size = {8, 8}, .render_target = true}, {}, 256,
@@ -312,7 +322,7 @@ TEST(an_update_with_no_data_is_refused_and_one_to_handle_0_ignored) {
 static const cog_gfx_texture_type types[] = {COG_GFX_TEXTURE_2D, COG_GFX_TEXTURE_2D_ARRAY, COG_GFX_TEXTURE_CUBE,
                                              COG_GFX_TEXTURE_3D};
 
-static cog_gfx_texture made[4 * COG_GFX_FORMAT_ASTC_4X4 + 8];
+static cog_gfx_texture made[4 * COG_GFX_FORMAT_DEPTH24_STENCIL8 + 8];
 static uint32_t made_count;
 
 // Creates an 8x8 texture of type and format, with data where it takes any, a full chain of mips, and updates it at
@@ -372,7 +382,7 @@ static void check_every_type_and_format(void) {
 BODY(check_every_type_and_format)
 
 TEST_CHILD(makes_every_type_and_format) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_check_every_type_and_format, nullptr));
 }
@@ -385,25 +395,25 @@ TEST(every_type_and_uncompressed_format_is_created_with_data_and_updated_at_a_mi
 
 // ---- Formats the device supports
 
+static WGPUFeatureName feature_of(const compressed_format *format) {
+    return strcmp(format->feature, "texture-compression-bc") ? WGPUFeatureName_TextureCompressionASTC
+                                                             : WGPUFeatureName_TextureCompressionBC;
+}
+
 static void check_supported_formats(void) {
     for (cog_gfx_format format = COG_GFX_FORMAT_R8; format <= COG_GFX_FORMAT_DEPTH24_STENCIL8; format++)
         CHECK(gfx_api->is_format_supported(format));
     CHECK(!gfx_api->is_format_supported(COG_GFX_FORMAT_NONE));
     WGPUDevice device = cog_gfx_device();
-    bool bc = wgpuDeviceHasFeature(device, WGPUFeatureName_TextureCompressionBC);
-    bool etc2 = wgpuDeviceHasFeature(device, WGPUFeatureName_TextureCompressionETC2);
-    bool astc = wgpuDeviceHasFeature(device, WGPUFeatureName_TextureCompressionASTC);
-    for (cog_gfx_format format = COG_GFX_FORMAT_BC1; format <= COG_GFX_FORMAT_BC7; format++)
-        CHECK_EQ_INT(bc, gfx_api->is_format_supported(format));
-    CHECK_EQ_INT(etc2, gfx_api->is_format_supported(COG_GFX_FORMAT_ETC2_RGB8));
-    CHECK_EQ_INT(etc2, gfx_api->is_format_supported(COG_GFX_FORMAT_ETC2_RGBA8));
-    CHECK_EQ_INT(astc, gfx_api->is_format_supported(COG_GFX_FORMAT_ASTC_4X4));
+    for (uint32_t i = 0; i < compressed_format_count; i++)
+        CHECK_EQ_INT(wgpuDeviceHasFeature(device, feature_of(&compressed_formats[i])),
+                     gfx_api->is_format_supported(compressed_formats[i].format));
 }
 
 BODY(check_supported_formats)
 
 TEST_CHILD(reads_the_formats_supported) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_check_supported_formats, nullptr));
 }
@@ -416,34 +426,38 @@ TEST(once_the_device_exists_every_uncompressed_format_is_supported_and_compresse
 
 // ---- Compressed formats
 
-// Creates 8x8 textures in each of formats, 2D with a full chain, a 2D array and a cube, with data, and updates them
-// at a block of mip 0, the whole of mip 1 and mip 3, whose 1 pixel is a block; or names the feature the device lacks.
-static void check_compressed(const cog_gfx_format *formats, uint32_t count, WGPUFeatureName feature, const char *name) {
-    if (!wgpuDeviceHasFeature(cog_gfx_device(), feature)) {
-        printf("%s%s\n", lacks, name);
-        return;
-    }
-    cog_gfx_texture textures[3 * 4];
+// Creates textures of two blocks by two in each format of feature's, 2D with a full chain, a 2D array and a cube, with
+// data, and updates them at a block of mip 0, the whole of mip 1 and mip 3, smaller than a block; or names feature
+// where the device lacks it.
+static void check_compressed(WGPUFeatureName feature) {
     uint32_t n = 0;
-    for (uint32_t i = 0; i < count; i++) {
-        CHECK(gfx_api->is_format_supported(formats[i]));
-        uint32_t block = cog_gfx_format_layout_of(formats[i]).block_bytes;
+    cog_gfx_texture textures[3 * compressed_format_count];
+    for (uint32_t i = 0; i < compressed_format_count; i++) {
+        const compressed_format *format = &compressed_formats[i];
+        if (feature_of(format) != feature) continue;
+        if (!wgpuDeviceHasFeature(cog_gfx_device(), feature)) {
+            printf("%s%s\n", lacks, format->feature);
+            return;
+        }
+        int32_t block = format->block;
+        uint32_t block_bytes = format->block_bytes;
         for (size_t t = 0; t < 3; t++) {
             uint32_t layers = t == 0 ? 1 : t == 1 ? 2 : 6;
             cog_gfx_texture_desc desc = {.type = types[t],
-                                         .format = formats[i],
-                                         .size = {8, 8},
+                                         .format = format->format,
+                                         .size = {2 * block, 2 * block},
                                          .layers = t == 1 ? 2 : 0,
                                          .mips = COG_GFX_ALL_MIPS,
-                                         .data = {bytes, 4 * block * layers}};
+                                         .data = {bytes, 4 * block_bytes * layers}};
             cog_gfx_texture texture = gfx_api->texture_create(core_api->new_resource_id(), &desc);
             CHECK(texture.id != 0);
             textures[n++] = texture;
-            gfx_api->texture_update(texture,
-                                    &(cog_gfx_texture_region){.layer = layers - 1, .x = 4, .y = 4, .size = {4, 4}},
-                                    (cog_bytes){bytes, block});
-            gfx_api->texture_update(texture, &(cog_gfx_texture_region){.mip = 1}, (cog_bytes){bytes, block});
-            gfx_api->texture_update(texture, &(cog_gfx_texture_region){.mip = 3, .size = {4, 4}}, (cog_bytes){bytes, block});
+            cog_bytes data = {bytes, block_bytes};
+            cog_size size = {block, block};
+            gfx_api->texture_update(
+                texture, &(cog_gfx_texture_region){.layer = layers - 1, .x = block, .y = block, .size = size}, data);
+            gfx_api->texture_update(texture, &(cog_gfx_texture_region){.mip = 1}, data);
+            gfx_api->texture_update(texture, &(cog_gfx_texture_region){.mip = 3, .size = size}, data);
         }
     }
     CHECK(platform_api->test_step());
@@ -453,38 +467,24 @@ static void check_compressed(const cog_gfx_format *formats, uint32_t count, WGPU
 }
 
 static void check_bc(void) {
-    static const cog_gfx_format bc[] = {COG_GFX_FORMAT_BC1, COG_GFX_FORMAT_BC3, COG_GFX_FORMAT_BC5, COG_GFX_FORMAT_BC7};
-    check_compressed(bc, 4, WGPUFeatureName_TextureCompressionBC, "texture-compression-bc");
-}
-
-static void check_etc2(void) {
-    static const cog_gfx_format etc2[] = {COG_GFX_FORMAT_ETC2_RGB8, COG_GFX_FORMAT_ETC2_RGBA8};
-    check_compressed(etc2, 2, WGPUFeatureName_TextureCompressionETC2, "texture-compression-etc2");
+    check_compressed(WGPUFeatureName_TextureCompressionBC);
 }
 
 static void check_astc(void) {
-    static const cog_gfx_format astc[] = {COG_GFX_FORMAT_ASTC_4X4};
-    check_compressed(astc, 1, WGPUFeatureName_TextureCompressionASTC, "texture-compression-astc");
+    check_compressed(WGPUFeatureName_TextureCompressionASTC);
 }
 
 BODY(check_bc)
-BODY(check_etc2)
 BODY(check_astc)
 
 TEST_CHILD(makes_bc_textures) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_check_bc, nullptr));
 }
 
-TEST_CHILD(makes_etc2_textures) {
-    cog_plugin_register_builtins();
-    test_get_apis();
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_check_etc2, nullptr));
-}
-
 TEST_CHILD(makes_astc_textures) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_check_astc, nullptr));
 }
@@ -492,12 +492,6 @@ TEST_CHILD(makes_astc_textures) {
 TEST(bc_textures_are_created_with_data_and_updated_in_whole_blocks_where_the_device_has_them) {
     struct test_child child;
     SPAWN(makes_bc_textures, &child);
-    CHECK_CHILD_OR_SKIP(&child);
-}
-
-TEST(etc2_textures_are_created_with_data_and_updated_in_whole_blocks_where_the_device_has_them) {
-    struct test_child child;
-    SPAWN(makes_etc2_textures, &child);
     CHECK_CHILD_OR_SKIP(&child);
 }
 
@@ -510,23 +504,26 @@ TEST(astc_textures_are_created_with_data_and_updated_in_whole_blocks_where_the_d
 // A device made without compression.
 
 static void check_lacking(void) {
-    CHECK(!gfx_api->is_format_supported(COG_GFX_FORMAT_BC1));
-    CHECK(!gfx_api->is_format_supported(COG_GFX_FORMAT_ASTC_4X4));
     CHECK(gfx_api->is_format_supported(COG_GFX_FORMAT_RGBA8));
-    cog_gfx_texture texture = gfx_api->texture_create(
-        core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_BC1, .size = {4, 4}});
-    CHECK(texture.id != 0);
-    CHECK(platform_api->test_step());
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->texture_get_state(texture));
+    for (uint32_t i = 0; i < compressed_format_count; i++) {
+        const compressed_format *format = &compressed_formats[i];
+        CHECK(!gfx_api->is_format_supported(format->format));
+        cog_gfx_texture texture = gfx_api->texture_create(
+            core_api->new_resource_id(),
+            &(cog_gfx_texture_desc){.format = format->format, .size = {format->block, format->block}});
+        CHECK(texture.id != 0);
+        CHECK(platform_api->test_step());
+        CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->texture_get_state(texture));
+        printf("%s is 0x%016llx\n", format->name, (unsigned long long)texture.id);
+    }
     // Found later: no call failed.
     CHECK_EQ_STR("", core_api->get_last_error());
-    printf("handle 0x%016llx\n", (unsigned long long)texture.id);
 }
 
 BODY(check_lacking)
 
-TEST_CHILD(makes_a_texture_the_device_lacks) {
-    cog_plugin_register_builtins();
+TEST_CHILD(makes_textures_the_device_lacks) {
+    test_register_builtins();
     test_get_apis();
     cog_gfx_without_compression = true;
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_check_lacking, nullptr));
@@ -534,15 +531,18 @@ TEST_CHILD(makes_a_texture_the_device_lacks) {
 
 TEST(a_compressed_texture_the_device_lacks_reads_failed_with_the_reason_logged_with_its_id_and_no_last_error) {
     struct test_child child;
-    SPAWN(makes_a_texture_the_device_lacks, &child);
+    SPAWN(makes_textures_the_device_lacks, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    unsigned long long handle = 0;
-    const char *printed = strstr(child.output, "handle 0x");
-    CHECK(printed && sscanf(printed, "handle 0x%llx", &handle) == 1);
-    char expected[160];
-    snprintf(expected, sizeof expected,
-             "ERROR: texture 0x%016llx: the device lacks texture-compression-bc, which BC1 needs\n", handle);
-    CHECK(strstr(child.output, expected));
+    for (uint32_t i = 0; i < compressed_format_count; i++) {
+        const compressed_format *format = &compressed_formats[i];
+        char line[160];
+        snprintf(line, sizeof line, "%s is 0x", format->name);
+        const char *printed = strstr(child.output, line);
+        CHECK(printed);
+        snprintf(line, sizeof line, "ERROR: texture 0x%.16s: the device lacks %s, which %s needs\n",
+                 printed + strlen(line), format->feature, format->name);
+        CHECK(strstr(child.output, line));
+    }
 }
 
 // ---- Read back: mip 0's data, then an update
@@ -581,7 +581,7 @@ static void check_read_back(void) {
 BODY(check_read_back)
 
 TEST_CHILD(reads_a_texture_back) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_reading, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {4, 4}}, body_check_read_back, nullptr));
@@ -613,7 +613,7 @@ static void check_target(void) {
 BODY(check_target)
 
 TEST_CHILD(reads_the_target_as_a_texture) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_reading_the_target, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {70, 33}}, body_check_target, nullptr));
@@ -679,7 +679,7 @@ static void check_held(void) {
 BODY(check_held)
 
 TEST_CHILD(updates_a_loading_texture) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader(held_id, true, load_held, nullptr);
     platform_api->on_render(render_reading, nullptr);

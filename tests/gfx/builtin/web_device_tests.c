@@ -9,6 +9,7 @@
 #include "gfx/builtin/gfx.h"
 #include "platform/builtin/platform.h"
 #include "cog.h"
+#include "gfx/blocks.h"
 #include "run.h"
 #include "allocations.h"
 #include "test.h"
@@ -79,7 +80,7 @@ static int body_waiting_for_the_device(void *) {
 }
 
 TEST_CHILD(web_device_arrives) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     keep_the_last_adapter_and_device();
     platform_api->on_update(count_web_device_update, nullptr);
@@ -92,26 +93,16 @@ TEST(on_the_web_the_device_comes_some_steps_after_the_window_opens_while_updates
     check_child(&child);
 }
 
-// Each compressed format is supported as the device's features say: ETC2 is left out of the device, whatever the
+// Each compressed format is supported as the device's features say: ASTC is left out of the device, whatever the
 // adapter has.
 
-static const struct {
-    cog_gfx_format format;
-    const char *feature;
-} compressed_formats[] = {
-    {COG_GFX_FORMAT_BC1, "texture-compression-bc"},        {COG_GFX_FORMAT_BC3, "texture-compression-bc"},
-    {COG_GFX_FORMAT_BC5, "texture-compression-bc"},        {COG_GFX_FORMAT_BC7, "texture-compression-bc"},
-    {COG_GFX_FORMAT_ETC2_RGB8, "texture-compression-etc2"}, {COG_GFX_FORMAT_ETC2_RGBA8, "texture-compression-etc2"},
-    {COG_GFX_FORMAT_ASTC_4X4, "texture-compression-astc"},
-};
-
 static void check_formats_as_the_device_has_them(void) {
-    for (size_t i = 0; i < sizeof compressed_formats / sizeof *compressed_formats; i++) {
+    for (size_t i = 0; i < compressed_format_count; i++) {
         char has[96];
         snprintf(has, sizeof has, "return lastDevice.features.has(\"%s\");", compressed_formats[i].feature);
         CHECK_EQ_INT(test_web_run_script(has), gfx_api->is_format_supported(compressed_formats[i].format));
     }
-    CHECK(!gfx_api->is_format_supported(COG_GFX_FORMAT_ETC2_RGB8));
+    CHECK(!gfx_api->is_format_supported(COG_GFX_FORMAT_ASTC_4X4));
 }
 
 static int body_reading_the_formats(void *) {
@@ -121,10 +112,10 @@ static int body_reading_the_formats(void *) {
 }
 
 TEST_CHILD(web_device_formats) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     keep_the_last_adapter_and_device();
-    test_web_run_script("leftOut.push('texture-compression-etc2'); return 0;");
+    test_web_run_script("leftOut.push('texture-compression-astc'); return 0;");
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_reading_the_formats, nullptr));
 }
 
@@ -137,7 +128,7 @@ TEST(on_the_web_each_compressed_format_is_supported_as_the_devices_features_say)
 // Without compression asked for, no compressed format is supported.
 
 static void check_no_compressed_format(void) {
-    for (size_t i = 0; i < sizeof compressed_formats / sizeof *compressed_formats; i++)
+    for (size_t i = 0; i < compressed_format_count; i++)
         CHECK(!gfx_api->is_format_supported(compressed_formats[i].format));
 }
 
@@ -148,7 +139,7 @@ static int body_reading_no_compressed_format(void *) {
 }
 
 TEST_CHILD(web_device_without_compression) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_gfx_without_compression = true;
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_reading_no_compressed_format, nullptr));
@@ -172,7 +163,7 @@ static int body_dispatching_an_uncaptured_error(void *) {
 }
 
 TEST_CHILD(web_device_uncaptured_error) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     keep_the_last_adapter_and_device();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_dispatching_an_uncaptured_error, nullptr));
@@ -198,7 +189,7 @@ static int body_reading_the_device_at_once(void *) {
 }
 
 TEST_CHILD(web_device_offscreen) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_reading_the_device_at_once, nullptr));
 }
@@ -244,7 +235,7 @@ static int body_checking_the_canvas_configuration(void *) {
 }
 
 TEST_CHILD(web_canvas_configuration) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(COG_GFX_FORMAT_NONE, gfx_api->get_screen_format());
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_checking_the_canvas_configuration, nullptr));
@@ -304,7 +295,7 @@ static int body_following_the_canvas(void *) {
 }
 
 TEST_CHILD(web_canvas_target_size) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_reading_the_target, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_following_the_canvas, nullptr));
@@ -350,7 +341,7 @@ static int body_following_the_canvas_with_a_target(void *) {
 }
 
 TEST_CHILD(web_canvas_screen_sized_target) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_reading_the_target, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_following_the_canvas_with_a_target, nullptr));
@@ -559,7 +550,7 @@ static int body_holding_and_releasing(void *) {
 }
 
 TEST_CHILD(web_webgpu_handles) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     keep_the_last_adapter_and_device();
     run_without_gfx(body_holding_and_releasing);

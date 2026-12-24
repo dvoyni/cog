@@ -1,9 +1,9 @@
 # cog v0.2.0 spec
 
 What v0.2.0 builds, framed for implementation.
-- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene), [UI](architecture.md#ui), [Tween](architecture.md#tween), [Storefront](architecture.md#storefront), [Network](architecture.md#network), [MCP](architecture.md#mcp), [A game in Zig](architecture.md#a-game-in-zig), [Headless](architecture.md#headless) and [Plugins](architecture.md#plugins) sections above all.
+- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene), [UI](architecture.md#ui), [Tween](architecture.md#tween), [Storefront](architecture.md#storefront), [Network](architecture.md#network), [MCP](architecture.md#mcp), [A game in Zig](architecture.md#a-game-in-zig), [Decoders](architecture.md#decoders), [Headless](architecture.md#headless) and [Plugins](architecture.md#plugins) sections above all.
 - The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. Until a ticket lands, the [API surface](#the-api-surface) below says what api.md will hold.
-- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween, and so is every decision of the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806), which makes each module a plugin, and so is every decision of the map [cog: implementations, each api's plugins side by side in src/<module>/<impl>/, builtin the first, and plugin headers under include/cog/plugins/](https://github.com/dvoyni/cog/issues/1845), which lays each api's implementations side by side, the builtin the first, and so is every decision of the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), which adds the second, and so is every decision of the map [cog: storefront, what a game tells the store it is sold on and asks of it, Steam's plugin the first](https://github.com/dvoyni/cog/issues/1895), which gives a plugin several apis and a lifetime, moves files, the language, links and text input out of platform's api, and adds storefront, and so is every decision of the map [cog: rich text, pictures and other fonts inside a text, wrapped and measured with it](https://github.com/dvoyni/cog/issues/1897), which adds icons and font runs to a text, and so is every decision of the map [cog: network, HTTPS requests and a WebSocket from a game, native and on the web](https://github.com/dvoyni/cog/issues/1902), which adds network, and so is every decision of the map [cog: MCP in C, an agent looking at a running game and driving it](https://github.com/dvoyni/cog/issues/1904), which adds MCP, and so is every decision of the map [cog: a game in Zig, its headers translated and checked, and cog a package its build asks for](https://github.com/dvoyni/cog/issues/1906), which lets a game be written in Zig. The first is built and merged; this spec now frames the others, and keeps the first's parts as the record of what was built.
+- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween, and so is every decision of the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806), which makes each module a plugin, and so is every decision of the map [cog: implementations, each api's plugins side by side in src/<module>/<impl>/, builtin the first, and plugin headers under include/cog/plugins/](https://github.com/dvoyni/cog/issues/1845), which lays each api's implementations side by side, the builtin the first, and so is every decision of the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), which adds the second, and so is every decision of the map [cog: storefront, what a game tells the store it is sold on and asks of it, Steam's plugin the first](https://github.com/dvoyni/cog/issues/1895), which gives a plugin several apis and a lifetime, moves files, the language, links and text input out of platform's api, and adds storefront, and so is every decision of the map [cog: rich text, pictures and other fonts inside a text, wrapped and measured with it](https://github.com/dvoyni/cog/issues/1897), which adds icons and font runs to a text, and so is every decision of the map [cog: network, HTTPS requests and a WebSocket from a game, native and on the web](https://github.com/dvoyni/cog/issues/1902), which adds network, and so is every decision of the map [cog: MCP in C, an agent looking at a running game and driving it](https://github.com/dvoyni/cog/issues/1904), which adds MCP, and so is every decision of the map [cog: a game in Zig, its headers translated and checked, and cog a package its build asks for](https://github.com/dvoyni/cog/issues/1906), which lets a game be written in Zig, and so is every decision of the map [cog: smaller image and sound formats, on the web above all](https://github.com/dvoyni/cog/issues/1901), which adds formats. The first is built and merged; this spec now frames the others, and keeps the first's parts as the record of what was built.
 - This spec restates none of it. It adds:
   - the user stories;
   - the API surface api.md is built to;
@@ -66,6 +66,12 @@ A game written in Zig cannot be built on cog without working around it.
 - cog as a Zig package stops while configuring, at folders the package does not carry. Past that it gives no module, no static library and no `cog.js`, and each target's link is the game's to work out.
 - Zig's own start code, panic and log ask the web for WASI, which cog's games may not import.
 
+A game's images and sounds are far larger than they need be, above all on the web, where the player waits for them.
+- cog takes PNG, JPEG, Ogg Vorbis, MP3 and WAV alone. A real game's images are 14.0 MB, which as lossy WebP are 2.8 to 4.3, and its music 61.8 MB, which as Opus is 27.2.
+- The browser decodes all of these and more, yet every web game with sound carries three sound decoders, 56 of the minimal example's 338 KB in gzip, whatever formats it plays.
+- Every image takes its full RGBA8 on the GPU, four to sixteen times what a compressed texture takes, and compressed colour art comes out too bright, having no sRGB form.
+- A game that wants another format has nowhere to put its decoder, and one that wants smaller files for one build has to rename them in its code.
+
 ## Solution
 
 cog v0.2.0: scene as a simple ECS.
@@ -94,6 +100,7 @@ cog v0.2.0: scene as a simple ECS.
 - **Network.** A game sends HTTPS requests and holds WebSockets open through `cog.network`, by handles it polls as it polls a file, on every system over that system's own client: WinHTTP, `NSURLSession`, Android's Java classes, libcurl loaded at run time, `fetch` and the browser's `WebSocket`. No TLS library is in cog, and a game that uses none of it pays nothing at run time. A request may ask quitting and suspending to wait for it. On headless it is always offline.
 - **MCP.** A game registers one plugin more, in the builds it wants it in, and an agent on the same machine attaches to it while it runs: it pauses the game and steps it by updates, sends it input, sees its frame, finds its ui's elements and hears of its voices, and calls the tools the game adds in a table and a function each. A game that does not register it carries none of it.
 - **A game in Zig.** A Zig game names cog in its `build.zig.zon`, calls `cog.addGame` in its `build.zig`, and gets a program that runs on each of cog's targets, with cog built from source beside it. It imports one module, `cog`: `cog.h` translated whole, under its C names, and a small file over it for what the translation cannot say. `cog.addBundle` makes what it ships. cog itself stays C.
+- **Smaller images and sounds.** WebP and Opus beside the formats there were, each read by a decoder the game registers, one by one or all, so a build links only what it uses, and the web's none, since there each is the browser's. BC and ASTC go to the GPU as they are, from KTX2 files. A game may add a decoder of its own, and read files through them itself.
 
 ## User Stories
 
@@ -490,6 +497,28 @@ A game in Zig:
 311. As cog's owner, I want the package built from its own files alone, so that a missing one is found here and not by a game.
 312. As cog's owner, I want one Zig example run wherever the C ones are, so that each target is known to work.
 
+Formats:
+
+313. As a player of a web game, I want its images and music in the smallest files my browser reads, so that I wait less before I play.
+314. As a game developer, I want WebP and Opus in every build, so that one set of files serves them all.
+315. As a game developer, I want one call that registers every decoder, so that I start without choosing.
+316. As a game developer, I want to register decoders one by one, so that my game carries only those it uses.
+317. As a game developer, I want my web build to carry no decoder, with the same `main()`, so that the browser's work costs my players no download.
+318. As a game developer, I want a file's bytes to tell its format, so that each build ships another format under the name my code asks for.
+319. As a game developer, I want a file whose decoder I forgot to fail naming the call to add, so that I need not search the docs.
+320. As a game developer, I want a broken file told from one of another format, with the reason, so that I know what to mend.
+321. As a game developer, I want to register a decoder of my own, tried before cog's, so that a format cog refused is mine to add.
+322. As a game developer, I want to read an image or a sound through the same calls cog uses, so that my tool or my own renderer needs no decoder library.
+323. As a game developer, I want compressed textures loaded from a file as a PNG is, mips included, so that phones and desktops hold more art in the same memory.
+324. As a game developer, I want to ask which compressed formats a device has and mount the pack that fits, so that no player gets a texture their GPU cannot read.
+325. As a game developer, I want colour art in a compressed texture to look as its PNG does, so that I can change the format and nothing else.
+326. As a game developer, I want sprites from a sheet my own tool packed, compressed or not, so that 2D art saves memory too.
+327. As a game developer, I want music on the web to loop with no gap and to go on through a long frame, so that it plays as on my desktop.
+328. As a game developer, I want long sounds streamed and short ones decoded by their length, so that a small file never costs tens of megabytes.
+329. As a game developer, I want the docs to say what each format costs, whether it loops exactly and which to prefer, so that I choose without measuring.
+330. As a game developer, I want the docs to say how to cut a font down, so that a Chinese font is not most of my download.
+331. As cog's owner, I want each decoder in a file of its own that only its register call names, checked by the build, so that no game pays for one it does not use.
+
 ## Implementation Decisions
 
 architecture.md holds every decision. The list below frames the build and says where to read.
@@ -624,6 +653,19 @@ architecture.md holds every decision. The list below frames the build and says w
   The research behind it is [the smallest server the protocol allows, and what Go's tools gave](https://github.com/dvoyni/cog/issues/1924), in `docs/research/mcp.md` on `research/mcp`.
 - **mcp is a module,** `src/mcp/`, with a `builtin/` alone, which requires core alone. Each module's tools are its own, in `src/<module>/mcp.c`, over its public api, linked only where the game registers them.
 - **What only a build can find out** is left to its ticket, and the docs say it once it is known: whether VS Code or Cursor sends an `Origin`.
+
+- **Formats** are [Decoders](architecture.md#decoders), with [Graphics](architecture.md#graphics-gfx), [Audio](architecture.md#audio) and [Resources](architecture.md#resources), from the map [cog: smaller image and sound formats, on the web above all](https://github.com/dvoyni/cog/issues/1901), whose words are [CONTEXT.md](../CONTEXT.md)'s:
+  - [one id for a file whose format differs by build](https://github.com/dvoyni/cog/issues/1935): resource sets, the id and its extension kept, the bytes telling the format, and the game's own step encoding;
+  - [decoders a game attaches](https://github.com/dvoyni/cog/issues/2032): `cog_decoder_*`, a family beside plugins; a call for each format or one for all; four answers; public reads; the browser's on the web, and what it refuses fails;
+  - [which image formats](https://github.com/dvoyni/cog/issues/1933): PNG, JPEG and WebP; BC1, BC4, BC5, BC7 and three of ASTC in KTX2; the call saying sRGB or linear; compressed sprites through a prebaked atlas;
+  - [which sound formats](https://github.com/dvoyni/cog/issues/1934): Opus, Vorbis, MP3 and WAV; WebCodecs for the web's streams, asked ahead; what is longer than 10 seconds streamed;
+  - [no compressed fonts](https://github.com/dvoyni/cog/issues/2036): a game cuts its own down.
+
+  The research behind it is [what each browser decodes and what each decoder costs](https://github.com/dvoyni/cog/issues/1931) and [the GPU's own formats](https://github.com/dvoyni/cog/issues/2033), in `docs/research/formats.md` on `research/formats`, and [what each format saved on a real game's files](https://github.com/dvoyni/cog/issues/1932).
+- **The decoders are in `src/decoder/`,** no module, since they have no api and nothing takes their place whole: `decoder.c` with the list and the reads, a file for each decoder in `native/` and in `web/`, `ktx2.c` for both, and `builtins.c`. They are plain exports: gfx and audio, builtin and headless, call them directly, and a game changes what they do by registering a decoder, not by wrapping.
+- **Two libraries come in,** libwebp and libopus, their decoders' files alone, vendored as the others are. Each is several files, which internal linkage cannot hide, so they are built under names of cog's own, as Wayland's protocols are. miniaudio's two decoders and `stb_image`'s two are each compiled in a file of its own with the others switched off.
+- **Resource sets and prebaked atlases** are [`cogtool`'s](https://github.com/dvoyni/cog/issues/2031) and [gfx's](https://github.com/dvoyni/cog/issues/2035), each written into architecture.md by its own ticket and needing no decoder: a set ships a build's own version of a file under the original's name, and a prebaked atlas draws rectangles of one image as sprites.
+- **What only a build can find out** is left to its ticket, and the docs say it once it is known: how late a stream starts on the web, whether an iPhone's WebCodecs takes Vorbis, which the Simulator's refused, what each decoder adds to a program of cog's own, and what the map took off the web's games.
 
 ### The API surface
 
@@ -1145,6 +1187,140 @@ typedef struct cog_ui_name { const char *name; } cog_ui_name;   // the game's ow
 
 **`platform_input`'s steps,** each an object whose `kind` is one of: `key_down`, `key_up`, `key_tap`, `mouse_down`, `mouse_up`, `mouse_move`, `click`, `wheel`, `text`, `composition`, `touch_down`, `touch_move`, `touch_up`, `gamepad_button_down`, `gamepad_button_up`, `gamepad_axis`, `gamepad_disconnect` and `wait`. A key is named as its constant without `COG_KEY_`, in `key`; a mouse button in `button`, the left one where left out; a position is `x` and `y`, and a wait's updates `updates`. A wheel's turn is `notches_up` and, 0 where left out, `notches_right`; a text and a composition are `text`, a composition's selection `selection_start` and `selection_end`, in bytes, its end where left out; a finger is `finger`, 0 to 9, 0 where left out; a gamepad's button is `gamepad_button`, named as its constant without `COG_GAMEPAD_` in small letters, and its axis `axis`, named likewise, with `value`. A step without a field its kind needs, or with one it does not take, is wrong.
 
+Formats add a family of plain exports, in `cog/decoder.h`, which `cog.h` includes after `cog/plugins/audio.h` and api.md has a section for in the same place. They are no api, so nothing is got from the registry and nothing is versioned. The declarations below are the proposed surface, whole, so that each ticket builds to settled names; a ticket that must differ changes this section with its header and api.md, and each ticket adds to the header only what it builds. [One ticket](https://github.com/dvoyni/cog/issues/2038) builds the images' part, and [another](https://github.com/dvoyni/cog/issues/2043) the sounds'.
+
+**`cog/decoder.h`,** which includes `plugin.h` and, for `cog_gfx_format`, `plugins/gfx.h`:
+
+```c
+typedef enum cog_decoder_answer {
+    COG_DECODER_NOT_MINE,   // the bytes are another format's: the next decoder is asked
+    COG_DECODER_BROKEN,     // its format, but it cannot be read: why holds the reason
+    COG_DECODER_WORKING,    // not yet: the same call is made again later, with the same arguments
+    COG_DECODER_DONE
+} cog_decoder_answer;
+
+#define COG_DECODER_WHY_SIZE 256
+
+// What a read of an image gives. All zero before the first call.
+typedef struct cog_decoded_image {
+    cog_size       size;            // the top mip's
+    cog_gfx_format format;          // RGBA8, straight alpha, rows from the top; or a compressed one, never an sRGB form
+    uint32_t       mip_count;       // 1 for RGBA8; what the file holds for a compressed one
+    uint8_t       *data;            // the mips one after another, the largest first, tightly packed, from core_api->alloc;
+                                    // NULL while the browser keeps the image
+    size_t         data_size;
+    uint32_t       browser_image;   // on the web, cog.js's number of the image the browser keeps; else 0. cog's alone sets it
+    void          *state;           // the decoder's own, from its first call to its release
+    const void    *decoder;         // cog's: which decoder reads it
+    char           why[COG_DECODER_WHY_SIZE];   // a phrase, for any answer but WORKING and DONE
+} cog_decoded_image;
+
+// A decoder of images, a game's own. Its functions are called from any thread, for several files at once.
+typedef struct cog_image_decoder {
+    const char *name;               // the format's, "AVIF"
+    void       *payload;
+    COG_THREADSAFE cog_decoder_answer (*read)(void *payload, cog_bytes file, cog_decoded_image *image);
+    COG_THREADSAFE void (*release)(void *payload, cog_decoded_image *image);   // lets state go, once; NULL where it keeps none
+} cog_image_decoder;
+
+// What a read of a whole sound gives. All zero before the first call.
+typedef struct cog_decoded_sound {
+    uint32_t    channels;           // 1 or 2
+    uint32_t    sample_rate;        // the file's; 48000 for Opus
+    uint64_t    frame_count;        // exact, at sample_rate
+    float      *samples;            // interleaved, from core_api->alloc; NULL while the browser keeps the sound
+    uint32_t    browser_sound;      // on the web, cog.js's number of its AudioBuffer; else 0
+    void       *state;              // cog's, while it reads
+    char        why[COG_DECODER_WHY_SIZE];
+} cog_decoded_sound;
+
+// A sound open to be read on. All zero before the first call, but for a frame_count already known, which is taken as it
+// is, so that a second stream of a file does not look for its length again.
+typedef struct cog_sound_stream {
+    uint32_t    channels, sample_rate;
+    uint64_t    frame_count;
+    void       *state;              // the decoder's own, from its open to its close
+    const void *decoder;            // cog's
+    char        why[COG_DECODER_WHY_SIZE];
+} cog_sound_stream;
+
+// A decoder of sounds, a game's own. A whole sound is read through the same four functions.
+typedef struct cog_sound_decoder {
+    const char *name;
+    void       *payload;
+    COG_THREADSAFE cog_decoder_answer (*open)(void *payload, cog_bytes file, cog_sound_stream *stream);
+    COG_THREADSAFE cog_decoder_answer (*read)(void *payload, cog_sound_stream *stream, float *out, uint32_t frames, uint32_t *out_frames);
+    COG_THREADSAFE bool (*rewind)(void *payload, cog_sound_stream *stream);   // false, with why, where it cannot
+    COG_THREADSAFE void (*close)(void *payload, cog_sound_stream *stream);    // lets state go, once; NULL where it keeps none
+} cog_sound_decoder;
+
+// Registering: on main()'s thread, before cog_run or cog_test_run. A game's struct is copied.
+COG_API void cog_decoder_register_builtins(void);
+COG_API void cog_decoder_register_png(void);   // and _jpeg, _webp, _ktx2, _opus, _vorbis, _mp3, _wav
+COG_API void cog_decoder_register_image(const cog_image_decoder *decoder);
+COG_API void cog_decoder_register_sound(const cog_sound_decoder *decoder);
+
+// file stays valid until the answer is not WORKING. NOT_MINE: no registered decoder takes it.
+COG_API COG_THREADSAFE cog_decoder_answer cog_decoder_read_image(cog_bytes file, cog_decoded_image *image);
+COG_API COG_THREADSAFE bool cog_decoder_take_pixels(cog_decoded_image *image);   // from the browser into data; false, with why
+COG_API COG_THREADSAFE void cog_decoder_release_image(cog_decoded_image *image);
+
+COG_API COG_THREADSAFE cog_decoder_answer cog_decoder_read_sound(cog_bytes file, cog_decoded_sound *sound);
+COG_API COG_THREADSAFE bool cog_decoder_take_samples(cog_decoded_sound *sound);  // from the browser into samples
+COG_API COG_THREADSAFE void cog_decoder_release_sound(cog_decoded_sound *sound);
+
+// file stays valid until the stream is closed.
+COG_API COG_THREADSAFE cog_decoder_answer cog_decoder_open_sound(cog_bytes file, cog_sound_stream *stream);
+COG_API COG_THREADSAFE cog_decoder_answer cog_decoder_read_stream(cog_sound_stream *stream, float *out, uint32_t frames, uint32_t *out_frames);
+COG_API COG_THREADSAFE bool cog_decoder_rewind_stream(cog_sound_stream *stream);
+COG_API COG_THREADSAFE void cog_decoder_close_stream(cog_sound_stream *stream);
+```
+
+What the declarations do not say, settled here since the map's answers left it open:
+
+- **Who frees what:**
+  - An answer of NOT_MINE or BROKEN from a read or an open leaves nothing to release but `why`: cog has called the decoder's `release` or `close` itself, but after NOT_MINE, for which a decoder leaves the struct as it was.
+  - A decoder that answers BROKEN with an empty `why` is given one, `the AVIF does not decode`. One that answers NOT_MINE after WORKING is taken as BROKEN.
+  - After WORKING or DONE the caller releases or closes, once, and may do so while it is WORKING, to give the read up. `data` and `samples` go with the release; a caller that keeps them sets the field NULL first and frees them with `core_api->free`.
+  - Releasing a struct that is all zero does nothing, and a release leaves it so.
+- **An empty file** is NOT_MINE, `the file is empty`, and no decoder is asked, so one need not check for it.
+- **Taking the pixels** of an image that is still WORKING, or that holds none, is false, with why. Once they are taken the browser's image is let go.
+- **One struct is one thread's at a time;** different ones are read at once. The list of decoders is the system's `malloc`'s, as the registry's entries are, so registering works before core is registered, and its errors go through core's builtin by name, as the registry's do. Reading needs core.
+- **An image's mips** are of the sizes WebGPU gives them, each side halved and rounded down, at least 1, and of whole blocks, so their places in `data` follow from `size`, `format` and `mip_count`. The blocks are copied out of the file, which may go once the read is done.
+- **A stream's read** gives DONE with 1 to `frames` frames, or with 0 at the end; WORKING with 0; and BROKEN, midway, with those it had before the fault, after which the stream is only closed. `out` holds `frames` × `channels` floats.
+- **A stream's length** is a promise: cog reads no frame past `frame_count`, and one that ends short of it is filled with silence, as audio does today. A whole read that ends short has the `frame_count` that came.
+- **A rewind** may itself take time, in the browser: it returns at once, and the reads after it are WORKING until its first frames come.
+- **More than 2 channels** is checked in one place, by `cog_decoder_read_sound` and `cog_decoder_open_sound`, for cog's decoders and a game's alike: BROKEN, `it has 6 channels: a sound has 1 or 2`. A decoder reports the file's channels as they are and mixes nothing.
+- **The browser's own part** is not in the two public structs: a decoder of the web's is registered through `src/decoder/decoder.h` with what it needs beside them, taking pixels or samples back and decoding a sound whole. So a whole read on the web is the header by cog, the channels' check, then `decodeAudioData`; the `sample_rate` and `frame_count` are the file's until `cog_decoder_take_samples`, which sets them to 48000 and to the frames the browser gave.
+- **On the web a stream opens at once,** DONE or BROKEN, since cog reads the header, and only its reads are WORKING. A read asks the browser for at least the frames it was asked for. One stream is one `AudioDecoder`, closed with it.
+- **What each of cog's takes,** by the file's first bytes:
+
+  | Decoder | First bytes |
+  |---|---|
+  | PNG | `89 50 4E 47 0D 0A 1A 0A` |
+  | JPEG | `FF D8 FF` |
+  | WebP | `RIFF`, 4 bytes of size, `WEBP` |
+  | KTX2 | `AB 4B 54 58 20 32 30 BB 0D 0A 1A 0A` |
+  | Ogg Opus, Ogg Vorbis | `OggS`, and at 28 `OpusHead`, or `01` and `vorbis` |
+  | MP3 | `ID3`, or 11 bits set and then a layer that is not 0 |
+  | WAV | `RIFF`, 4 bytes of size, `WAVE`; and what miniaudio's decoder takes under that name today: `RIFX`, `RF64`, Wave64 and AIFF |
+
+  `decoder.c` knows these to name the call to add, and names no decoder: each ticket adds a format with its decoder. An MP3 with other bytes before its first frame, which miniaudio's decoder skips today, is taken no more.
+- **KTX2:** `vkFormat` 131 to 134 are BC1, 139 BC4, 141 BC5, 145 and 146 BC7, 157 and 158 ASTC 4×4, 165 and 166 6×6, 171 and 172 8×8, each pair's sRGB one read as the linear. 131 and 132, BC1 without alpha, go up as BC1 with 1 bit of it, WebGPU's only form. `supercompressionScheme` is 0, `layerCount` 0 or 1, `faceCount` 1 and `pixelDepth` 0. A `levelCount` of 0, which asks a loader to make the mips, reads as 1. More mips than a full chain is refused. Refusals are BROKEN, each with its reason.
+
+**`cog.gfx`** changes its enum of formats, and so a type its functions take: a new major, by [Versions](architecture.md#versions).
+
+```c
+    COG_GFX_FORMAT_BC1, COG_GFX_FORMAT_BC1_SRGB, COG_GFX_FORMAT_BC4, COG_GFX_FORMAT_BC5,       // desktop
+    COG_GFX_FORMAT_BC7, COG_GFX_FORMAT_BC7_SRGB,
+    COG_GFX_FORMAT_ASTC_4X4, COG_GFX_FORMAT_ASTC_4X4_SRGB, COG_GFX_FORMAT_ASTC_6X6,            // mobile
+    COG_GFX_FORMAT_ASTC_6X6_SRGB, COG_GFX_FORMAT_ASTC_8X8, COG_GFX_FORMAT_ASTC_8X8_SRGB,
+```
+
+`BC3` and the two of `ETC2` are gone. `texture_create_image`, `atlas_insert_image`, `atlas_insert_image_transformed` and `image_get_design_size` keep their signatures. The calls of a prebaked atlas are appended, by [their own ticket](https://github.com/dvoyni/cog/issues/2035). gfx registers `*.webp` and `*.ktx2` beside `*.png` and `*.jpg`.
+
+**`cog.audio`** keeps every call. `COG_SOUND_STREAM_SIZE` gives way to `COG_SOUND_STREAM_SECONDS`, `10.0f`, and audio registers `*.opus`. Its loader opens the file as a stream for its length, closes it, and passes `stream` to `audio_api->sound_create`. It cannot wait, so a sound whose decoder is still working there is streamed, and one that does not open is created decoded, which fails with the reason.
+
 ### Build order
 
 The order is [Testing and migration](https://github.com/dvoyni/cog/issues/1691)'s three stages. The tickets' blocking edges follow it.
@@ -1256,6 +1432,16 @@ The order of a game in Zig, on `main`, needing nothing but what v0.2.0 has by th
 6. **Android,** and beside it **macOS, then iOS,** each its program, its bundle and Pop running there.
 7. **The guide,** written from what works by then, the checklist's item, and Pop's size on each system.
 
+Formats' order, on `main`, after a game in Zig's. The docs come first; then, each step once those it names are there:
+
+1. **With the docs alone,** in any order: `cogtool`'s resource sets; the prebaked atlas; the images' decoders, PNG and JPEG, read by a game itself; and gfx's compressed formats, BC4, ASTC 6×6 and 8×8 and the sRGB forms in, BC3 and ETC2 out.
+2. **gfx through the decoders,** once the images' are there, every example, the harness, the benchmarks and Pop registering them.
+3. **WebP,** once gfx reads through the decoders; and **KTX2,** once the compressed formats and the prebaked atlas are there too.
+4. **The sounds' decoders,** Vorbis, MP3 and WAV, once the images' are there, cog's own still behind them on the web; then **audio through them,** with its loader going by length.
+5. **The web's sounds,** each after the one before: decoded ones by the browser alone; Vorbis streamed by WebCodecs; MP3 and WAV streamed, when cog's sound decoders leave every web build.
+6. **Opus,** once Vorbis streams on the web.
+7. **Shown,** last of all: `wickwalk`'s web build with its music as Opus through a resource set, the sizes measured on what was built, and the checklist's iPhone items.
+
 ### The proof
 
 The proof is a benchmark in `bench/` ([Repository](architecture.md#repository)), run by `zig build bench-<name>`, outside the suite.
@@ -1363,6 +1549,13 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   3. **The binding's tests,** one Zig file over the headless implementations, with no window, and a program of its own for `exportMain`.
   4. **`check-headers`,** which translates `cog.h` and compiles every declaration of cog's and every function of the binding.
   - The changed loop is covered by gfx's text tests as they are.
+- **Formats' seams,** highest first, the decoders' program alone new:
+  1. **The suite as it is,** for gfx and audio reading through the decoders: images draw and sounds play as before, but for a sound of more than 2 channels, whose tests turn to its failure.
+  2. **`tests/decoder/`,** `zig build test-decoder`, over `cog_decoder_*` alone, natively and in Chromium: pixels, samples and lengths against known ones, each answer, the order, a decoder not registered, broken files, and decoders of the test's own, one still working for some calls.
+  3. **gfx's and audio's programs** for what they do with it: a texture's mips from its file, an sRGB block beside an uncompressed one where the GPU has the format, a voice silent while its decoder works, a loop's seam in the rendered mix, and the loader's choice either side of 10 seconds.
+  4. **`check-plugins`,** a program for each decoder that holds no other, programs that register none and hold none, and no decoder library in any web program.
+  5. **`wickwalk`** in `test-web`, playing its Opus music from its web build's pack.
+  - The offline mix waits for the browser through JSPI and takes no time limit. How late a stream starts is measured by hand in each browser, and no test checks it.
 - **Before the release:** the full suite runs natively on the owner's machines, and `docs/checklist.md` runs per platform, as on v0.1.0.
 - **Prior art:**
   - the Go engine's ecs tests at `6986f91c`;
@@ -1455,6 +1648,15 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - hot reload, which the [Roadmap](architecture.md#roadmap) keeps for later, and other habits of Zig's own, which a real game may turn up as tickets of their own;
   - taking cog from a release's zip, linking it dynamically, and an option that leaves a module out;
   - counterparts for the macros, small constructors and an allocator in the binding, and a form of the three functions that Zig can call.
+- **For formats,** as the map [cog: smaller image and sound formats, on the web above all](https://github.com/dvoyni/cog/issues/1901) rules out:
+  - compressing a pack as a whole, and zstd or zlib inside a KTX2: a server's compression does both;
+  - AVIF, JPEG XL, AAC, FLAC, and Opus in WebM or MP4, for which a game may register a decoder of its own;
+  - ETC2, BC2, BC3 and every HDR format; a file that suits every GPU, whose transcoder is larger than a small game; and cog looking for another file where the GPU lacks a format;
+  - an encoder in `cogtool`, cog padding an image to whole blocks, and mips generated for compressed textures;
+  - atlases cog packs of compressed images;
+  - a compressed font format;
+  - working round a browser's bugs in `decodeAudioData`, decoding ahead as a streamed sound loads, and a sound of more than 2 channels mixed down;
+  - removing a decoder once registered, and registering one while the loop runs.
 
 ## Further Notes
 
@@ -1467,4 +1669,4 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - the Go engine's kernel at `6986f91c`, `kernel/plugin.go` and its ADRs 0006–0008, whose composition and chained bindings plugins take, without sockets;
   - the Go engine's storefront at `6986f91c`, `plugins/storefront/` and `plugins/steamworkshop/`, whose rules and Steam's quirks storefront takes, and its `libs/plugin/`, whose folders' layout carried files take;
   - the Go engine's MCP at `6986f91c`, `plugins/mcp/`, whose tools and hard-won rules MCP takes, without its reflection.
-- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way, and so do **the plugins map**, **the implementations map**, **the headless map**, **the storefront map**, **the rich text map**, **the network map**, **the MCP map** and **the map of a game in Zig**.
+- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way, and so do **the plugins map**, **the implementations map**, **the headless map**, **the storefront map**, **the rich text map**, **the network map**, **the MCP map**, **the map of a game in Zig** and **the formats map**.

@@ -3,7 +3,7 @@
 # on an unchanged pin leaves `git status` clean. Each folder gets its
 # upstream's files, its licence and a VERSION file naming where they came from.
 #
-# Needs bash, curl, unzip, shasum, python3, and a C compiler with expat's
+# Needs bash, curl, tar, unzip, shasum, python3, and a C compiler with expat's
 # headers and library for wayland-scanner (a Mac has both with Xcode; on
 # Debian, libexpat1-dev). Every download goes into an empty directory of its
 # own under a temporary one, which is removed at the end.
@@ -13,6 +13,12 @@ set -euo pipefail
 MINIAUDIO_REV=877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 # 0.11.26
 STB_REV=21866938dc8288aec83f31bb02e655a0d3847cd7 # stb_image 2.34, stb_truetype 1.28, stb_vorbis 1.25, stb_image_write 1.19
 STB_IMAGE_RESIZE_REV=a4f303e34a92d1410d510cbe85a1781ce4b8c9fd # stb_image_resize2 2.51
+
+LIBWEBP_VERSION=1.6.0
+LIBWEBP_TAR_SHA256=e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
+
+LIBOPUS_VERSION=1.6.1
+LIBOPUS_TAR_SHA256=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
 
 # One of the fork's non-Windows zips: the Windows ones have CRLF line ends.
 WGPU_RELEASE=v29.0.1.1-cog.4
@@ -131,6 +137,61 @@ stb() {
 	cat > "$d/VERSION" <<- EOF
 		stb_image_resize2 2.51
 		https://github.com/nothings/stb_image_resize commit $STB_IMAGE_RESIZE_REV
+	EOF
+}
+
+# The decoder's files alone, as libwebp's Makefile.am lists them for libwebpdecoder, but for its incremental decoder and
+# the files for MIPS, SSE4.1 and AVX2 (src/decoder/native/webp_config.h). They include each other as "src/dec/...", so
+# they keep their folders.
+libwebp() {
+	local d dl=$TMP/libwebp name=libwebp-$LIBWEBP_VERSION files
+	d=$(fresh libwebp)
+	get "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/$name.tar.gz" "$dl/$name.tar.gz"
+	checksum "$dl/$name.tar.gz" $LIBWEBP_TAR_SHA256
+	files=(COPYING PATENTS
+		src/webp/{decode,encode,format_constants,mux_types,types}.h
+		src/dec/{alpha,buffer,frame,io,quant,tree,vp8,vp8l,webp}_dec.c
+		src/dec/{alphai,common,vp8,vp8i,vp8li,webpi}_dec.h
+		src/dsp/{alpha_processing,cpu,dec,dec_clip_tables,filters,lossless,rescaler,upsampling,yuv}.c
+		src/dsp/{alpha_processing,dec,filters,lossless,rescaler,upsampling,yuv}_{neon,sse2}.c
+		src/dsp/{common_sse2,cpu,dsp,lossless,lossless_common,neon,yuv}.h
+		src/utils/{bit_reader,color_cache,filters,huffman,quant_levels_dec,random,rescaler,thread}_utils.{c,h}
+		src/utils/{palette,utils}.{c,h} src/utils/{bit_reader_inl,endian_inl}_utils.h)
+	tar -xzf "$dl/$name.tar.gz" -C "$d" --strip-components=1 "${files[@]/#/$name/}"
+	cat > "$d/VERSION" <<- EOF
+		libwebp $LIBWEBP_VERSION, its decoder's files alone
+		https://storage.googleapis.com/downloads.webmproject.org/releases/webp/$name.tar.gz with SHA-256 $LIBWEBP_TAR_SHA256
+	EOF
+}
+
+# The decoder's files alone, those of libopus's lists its calls reach, floating-point, with SSE's and NEON's one by one
+# (src/decoder/native/opus_config.h). They include each other by their folders' names, so they keep them.
+libopus() {
+	local d dl=$TMP/libopus name=opus-$LIBOPUS_VERSION files
+	d=$(fresh libopus)
+	get "https://downloads.xiph.org/releases/opus/$name.tar.gz" "$dl/$name.tar.gz"
+	checksum "$dl/$name.tar.gz" $LIBOPUS_TAR_SHA256
+	files=(COPYING include/opus{,_custom,_defines,_types}.h src/{extensions,opus,opus_decoder}.c src/opus_private.h
+		celt/{bands,celt,celt_decoder,celt_lpc,cwrs,entcode,entdec,entenc,kiss_fft,laplace,mathops,mdct,modes,pitch}.c
+		celt/{quant_bands,rate,vq}.c
+		celt/{_kiss_fft_guts,arch,bands,celt,celt_lpc,cpu_support,cwrs,ecintrin,entcode,entdec,entenc,float_cast}.h
+		celt/{kiss_fft,laplace,mathops,mdct,mfrngcod,modes,os_support,pitch,quant_bands,rate,stack_alloc}.h
+		celt/{static_modes_float,vq}.h
+		celt/arm/{celt,pitch}_neon_intr.c celt/arm/{armcpu,mathops_arm,pitch_arm}.h celt/x86/pitch_sse.{c,h}
+		silk/{CNG,LPC_analysis_filter,LPC_fit,LPC_inv_pred_gain,NLSF2A,NLSF_decode,NLSF_stabilize,NLSF_unpack,PLC}.c
+		silk/{bwexpander,bwexpander_32,code_signs,dec_API,decode_core,decode_frame,decode_indices,decode_parameters}.c
+		silk/{decode_pitch,decode_pulses,decoder_set_fs,gain_quant,init_decoder,lin2log,log2lin,pitch_est_tables}.c
+		silk/resampler{,_down2,_down2_3,_private_AR2,_private_down_FIR,_private_IIR_FIR,_private_up2_HQ,_rom}.c
+		silk/{shell_coder,sort,stereo_decode_pred,stereo_MS_to_LR,sum_sqr_shift,table_LSF_cos}.c
+		silk/tables_{gain,LTP,NLSF_CB_NB_MB,NLSF_CB_WB,other,pitch_lag,pulses_per_block}.c
+		silk/{API,Inlines,MacroCount,MacroDebug,PLC,SigProc_FIX,control,debug,define,errors,macros,main}.h
+		silk/{pitch_est_defines,resampler_private,resampler_rom,resampler_structs,structs,tables,typedef}.h
+		silk/arm/LPC_inv_pred_gain_neon_intr.c silk/arm/{LPC_inv_pred_gain,NSQ_del_dec,biquad_alt}_arm.h
+		silk/arm/macros_arm64.h)
+	tar -xzf "$dl/$name.tar.gz" -C "$d" --strip-components=1 "${files[@]/#/$name/}"
+	cat > "$d/VERSION" <<- EOF
+		libopus $LIBOPUS_VERSION, its decoder's files alone
+		https://downloads.xiph.org/releases/opus/$name.tar.gz with SHA-256 $LIBOPUS_TAR_SHA256
 	EOF
 }
 
@@ -404,6 +465,8 @@ test_fonts() {
 
 miniaudio
 stb
+libwebp
+libopus
 webgpu
 x11
 xkbcommon

@@ -64,8 +64,11 @@ const sources = [_]Sources{
     .{ .dir = "platform/headless/posix", .files = &.{"signals.c"} },
     .{ .dir = "platform/headless/windows", .files = &.{"console.c"} },
     .{ .dir = "platform/headless/web", .files = &.{"run.c"} },
+    // The decoders, no module, those that compile a vendored library in vendor_sources, and those over one of several
+    // files in vendor_libraries.
+    .{ .dir = "decoder", .files = &.{ "builtins.c", "decoder.c", "ktx2.c", "ogg.c" } },
+    .{ .dir = "decoder/web", .files = &.{ "decode.c", "headers.c", "image.c", "jpeg.c", "mp3.c", "opus.c", "png.c", "sound.c", "stream.c", "vorbis.c", "wav.c", "wav_stream.c", "webp.c" } },
     .{ .dir = "gfx/builtin/base", .files = &.{ "atlas.c", "buffer.c", "design_size.c", "draw.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "plugin.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
-    .{ .dir = "gfx/builtin/base/web", .files = &.{"image.c"} },
     .{ .dir = "gfx/builtin", .files = &.{ "api.c", "error_scopes.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c" } },
     .{ .dir = "gfx/builtin/native", .files = &.{"device.c"} },
     .{ .dir = "gfx/builtin/web", .files = &.{ "bitmap.c", "device.c", "webgpu.c" } },
@@ -117,19 +120,144 @@ const include_dirs = [_][]const u8{ "include", "src" };
 /// internal linkage (architecture.md, Libraries), and the vendor/ folders
 /// they include.
 const vendor_sources = [_]Sources{
-    // miniaudio in two parts: its decoders, with stb_vorbis, and its engine and devices, which the web has none of.
-    .{ .dir = "audio/builtin/base", .files = &.{"readers.c"} },
+    // miniaudio's engine and devices, which the web has none of.
     .{ .dir = "audio/builtin", .files = &.{"miniaudio.c"}, .except = &.{ .ios, .web } },
     // miniaudio's devices on iOS must compile as Objective-C (architecture.md, Platform code).
     .{ .dir = "audio/builtin/ios", .files = &.{"miniaudio.m"} },
+    // The decoders, a library once for each format, so that a game links those it registers alone.
+    .{ .dir = "decoder/native", .files = &.{ "jpeg.c", "mp3.c", "png.c", "vorbis.c", "wav.c" } },
     .{ .dir = "gfx/builtin/base", .files = &.{"stb_truetype.c"} },
-    .{ .dir = "gfx/builtin/base/native", .files = &.{"stb_image.c"} },
     .{ .dir = "gfx", .files = &.{"stb_image_write.c"}, .except = &.{.web} },
     // The Wayland protocols' code, under names of cog's own rather than internal, since the window's several files
     // call it (wayland.h).
     .{ .dir = "platform/builtin/linux", .files = &.{"wayland_protocols.c"} },
 };
 const vendor_include_dirs = [_][]const u8{ "vendor/miniaudio", "vendor/stb", "vendor/webgpu" };
+
+/// A vendored library of several files, which internal linkage cannot hide,
+/// since they call each other: each is compiled as it is, its symbols under
+/// names of cog's own (architecture.md, Libraries).
+const VendorLibrary = struct {
+    /// Its folder under `vendor/`.
+    name: []const u8,
+    /// The one file of cog's that calls it: a target or a part of cog's
+    /// sources has the library where it has that file, and a game links it
+    /// with that file, or not at all.
+    caller: Sources,
+    /// Its own include folders, in its folder, which its files and its caller
+    /// alone see.
+    include_dirs: []const []const u8 = &.{"."},
+    /// Its licences, in its folder, for NOTICES.txt.
+    licences: []const []const u8,
+    /// The header included ahead of each file, which names its symbols after
+    /// cog, by its path in cog's folder.
+    config: []const u8,
+    files: []const []const u8,
+    /// Of one CPU's SIMD: its files, which compile for no other, and the
+    /// options that have every file use it.
+    cpu_files: []const struct { arch: std.Target.Cpu.Arch, files: []const []const u8, flags: []const []const u8 } = &.{},
+    /// Its own options, which check-vendor's copy under its own names has too.
+    flags: []const []const u8,
+
+    /// Adds its files to `mod` with `flags` beside its own.
+    fn addFiles(l: VendorLibrary, b: *std.Build, mod: *std.Build.Module, flags: []const []const u8) void {
+        var cpu_flags: []const []const u8 = &.{};
+        var cpu_files: []const []const u8 = &.{};
+        for (l.cpu_files) |c| if (c.arch == mod.resolved_target.?.result.cpu.arch) {
+            cpu_flags = c.flags;
+            cpu_files = c.files;
+        };
+        const all = std.mem.concat(b.allocator, []const u8, &.{ flags, l.flags, cpu_flags, l.includeFlags(b) }) catch @panic("OOM");
+        const files = std.mem.concat(b.allocator, []const u8, &.{ l.files, cpu_files }) catch @panic("OOM");
+        mod.addCSourceFiles(.{ .root = b.path(b.fmt("vendor/{s}", .{l.name})), .files = files, .flags = all });
+    }
+
+    /// Adds it to cog's `mod`, its symbols under cog's names, and its caller.
+    /// Each function has a section, so that a linker drops those nothing calls
+    /// on Linux and Windows, as Apple's does unasked.
+    fn addToCog(l: VendorLibrary, b: *std.Build, mod: *std.Build.Module) void {
+        const config = b.root.joinString(b.allocator, l.config) catch @panic("OOM");
+        l.addFiles(b, mod, &(c_flags ++ .{ "-ffunction-sections", "-fdata-sections", "-include", config }));
+        const flags = std.mem.concat(b.allocator, []const u8, &.{ &c_flags, l.includeFlags(b) }) catch @panic("OOM");
+        mod.addCSourceFiles(.{ .root = b.path(b.fmt("src/{s}", .{l.caller.dir})), .files = l.caller.files, .flags = flags });
+    }
+
+    fn includeFlags(l: VendorLibrary, b: *std.Build) []const []const u8 {
+        const flags = b.allocator.alloc([]const u8, l.include_dirs.len) catch @panic("OOM");
+        for (flags, l.include_dirs) |*flag, dir|
+            flag.* = b.fmt("-I{s}", .{b.root.joinString(b.allocator, b.fmt("vendor/{s}/{s}", .{ l.name, dir })) catch @panic("OOM")});
+        return flags;
+    }
+};
+const vendor_libraries = [_]VendorLibrary{
+    .{
+        .name = "libwebp",
+        .caller = .{ .dir = "decoder/native", .files = &.{"webp.c"} },
+        .licences = &.{ "COPYING", "PATENTS" },
+        .config = "src/decoder/native/webp_config.h",
+        .files = &.{
+            "src/dec/alpha_dec.c",           "src/dec/buffer_dec.c",               "src/dec/frame_dec.c",
+            "src/dec/io_dec.c",              "src/dec/quant_dec.c",                "src/dec/tree_dec.c",
+            "src/dec/vp8_dec.c",             "src/dec/vp8l_dec.c",                 "src/dec/webp_dec.c",
+            "src/dsp/alpha_processing.c",    "src/dsp/alpha_processing_neon.c",    "src/dsp/alpha_processing_sse2.c",
+            "src/dsp/cpu.c",                 "src/dsp/dec.c",                      "src/dsp/dec_clip_tables.c",
+            "src/dsp/dec_neon.c",            "src/dsp/dec_sse2.c",                 "src/dsp/filters.c",
+            "src/dsp/filters_neon.c",        "src/dsp/filters_sse2.c",             "src/dsp/lossless.c",
+            "src/dsp/lossless_neon.c",       "src/dsp/lossless_sse2.c",            "src/dsp/rescaler.c",
+            "src/dsp/rescaler_neon.c",       "src/dsp/rescaler_sse2.c",            "src/dsp/upsampling.c",
+            "src/dsp/upsampling_neon.c",     "src/dsp/upsampling_sse2.c",          "src/dsp/yuv.c",
+            "src/dsp/yuv_neon.c",            "src/dsp/yuv_sse2.c",                 "src/utils/bit_reader_utils.c",
+            "src/utils/color_cache_utils.c", "src/utils/filters_utils.c",          "src/utils/huffman_utils.c",
+            "src/utils/palette.c",           "src/utils/quant_levels_dec_utils.c", "src/utils/random_utils.c",
+            "src/utils/rescaler_utils.c",    "src/utils/thread_utils.c",           "src/utils/utils.c",
+        },
+        // RGBA alone, unscaled. A target's CPU that has SSE4.1 and AVX2, as the host's may, is taken for one of SSE2,
+        // whose files alone are here (webp_config.h). Volatile accesses order the others of their thread, for the
+        // functions libwebp picks at its first decode (webp.c).
+        .flags = &.{ "-DWEBP_REDUCE_SIZE", "-DWEBP_REDUCE_CSP", "-DWEBP_DISABLE_STATS", "-U__SSE4_1__", "-U__AVX2__", "-fms-volatile" },
+    },
+    .{
+        .name = "libopus",
+        .caller = .{ .dir = "decoder/native", .files = &.{"opus.c"} },
+        .include_dirs = &.{ ".", "include", "celt", "silk" },
+        .licences = &.{"COPYING"},
+        .config = "src/decoder/native/opus_config.h",
+        .files = &.{
+            "src/extensions.c",                "src/opus.c",                        "src/opus_decoder.c",
+            "celt/bands.c",                    "celt/celt.c",                       "celt/celt_decoder.c",
+            "celt/celt_lpc.c",                 "celt/cwrs.c",                       "celt/entcode.c",
+            "celt/entdec.c",                   "celt/entenc.c",                     "celt/kiss_fft.c",
+            "celt/laplace.c",                  "celt/mathops.c",                    "celt/mdct.c",
+            "celt/modes.c",                    "celt/pitch.c",                      "celt/quant_bands.c",
+            "celt/rate.c",                     "celt/vq.c",                         "silk/bwexpander.c",
+            "silk/bwexpander_32.c",            "silk/CNG.c",                        "silk/code_signs.c",
+            "silk/dec_API.c",                  "silk/decode_core.c",                "silk/decode_frame.c",
+            "silk/decode_indices.c",           "silk/decode_parameters.c",          "silk/decode_pitch.c",
+            "silk/decode_pulses.c",            "silk/decoder_set_fs.c",             "silk/gain_quant.c",
+            "silk/init_decoder.c",             "silk/lin2log.c",                    "silk/log2lin.c",
+            "silk/LPC_analysis_filter.c",      "silk/LPC_fit.c",                    "silk/LPC_inv_pred_gain.c",
+            "silk/NLSF2A.c",                   "silk/NLSF_decode.c",                "silk/NLSF_stabilize.c",
+            "silk/NLSF_unpack.c",              "silk/pitch_est_tables.c",           "silk/PLC.c",
+            "silk/resampler.c",                "silk/resampler_down2.c",            "silk/resampler_down2_3.c",
+            "silk/resampler_private_AR2.c",    "silk/resampler_private_down_FIR.c", "silk/resampler_private_IIR_FIR.c",
+            "silk/resampler_private_up2_HQ.c", "silk/resampler_rom.c",              "silk/shell_coder.c",
+            "silk/sort.c",                     "silk/stereo_decode_pred.c",         "silk/stereo_MS_to_LR.c",
+            "silk/sum_sqr_shift.c",            "silk/table_LSF_cos.c",              "silk/tables_gain.c",
+            "silk/tables_LTP.c",               "silk/tables_NLSF_CB_NB_MB.c",       "silk/tables_NLSF_CB_WB.c",
+            "silk/tables_other.c",             "silk/tables_pitch_lag.c",           "silk/tables_pulses_per_block.c",
+        },
+        .cpu_files = &.{
+            .{
+                .arch = .aarch64,
+                .files = &.{ "celt/arm/celt_neon_intr.c", "celt/arm/pitch_neon_intr.c", "silk/arm/LPC_inv_pred_gain_neon_intr.c" },
+                .flags = &.{ "-DOPUS_ARM_MAY_HAVE_NEON", "-DOPUS_ARM_MAY_HAVE_NEON_INTR", "-DOPUS_ARM_PRESUME_NEON", "-DOPUS_ARM_PRESUME_NEON_INTR", "-DOPUS_ARM_PRESUME_AARCH64_NEON_INTR" },
+            },
+            .{ .arch = .x86_64, .files = &.{"celt/x86/pitch_sse.c"}, .flags = &.{ "-DOPUS_X86_MAY_HAVE_SSE", "-DOPUS_X86_PRESUME_SSE" } },
+        },
+        // Its scratch memory is on the stack, and it warns where it is built with no optimization, as Debug is.
+        .flags = &.{ "-DOPUS_BUILD", "-DVAR_ARRAYS", "-DHAVE_LRINT", "-DHAVE_LRINTF", "-DOPUS_WILL_BE_SLOW" },
+    },
+};
 
 /// wayland-scanner's private code in `vendor/wayland/protocols/`, one file per protocol.
 const wayland_protocols = [_][]const u8{
@@ -146,6 +274,10 @@ const wayland_protocols = [_][]const u8{
     "viewporter-protocol.c",
     "idle-inhibit-unstable-v1-protocol.c",
 };
+
+/// cog's decoders, each the name of its file and of its register call
+/// (architecture.md, Decoders).
+const decoder_names = [_][]const u8{ "jpeg", "ktx2", "mp3", "opus", "png", "vorbis", "wav", "webp" };
 
 /// The vendor/ folders of Linux's X11, xkbcommon, Wayland and libdecor headers, and of the Wayland protocols' code.
 const linux_include_dirs = [_][]const u8{ "vendor/x11/include", "vendor/xkbcommon/include", "vendor/wayland/include", "vendor/libdecor/include", "vendor/wayland/protocols" };
@@ -167,16 +299,17 @@ const test_programs = [_]Sources{
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     // On the web, its disks read what is served beside its page.
     .{ .dir = "platform", .windowed = true, .web_files = "platform/served", .library = "platform/builtin/library/carried.c", .files = &.{ "implementation_tests.c", "locale_browser_tests.c", "registry_tests.c", "web_disk_tests.c", "builtin/android_activity_tests.c", "builtin/android_assets_tests.c", "builtin/android_gamepad_tests.c", "builtin/android_input_tests.c", "builtin/android_insets_tests.c", "builtin/android_lifecycle_tests.c", "builtin/android_log_tests.c", "builtin/android_text_tests.c", "builtin/android_window_tests.c", "builtin/cog_test_tests.c", "builtin/compose_tests.c", "builtin/cursor_tests.c", "builtin/device_tests.c", "builtin/dinput_tests.c", "builtin/disk_tests.c", "builtin/display_tests.c", "builtin/evdev_tests.c", "builtin/event_tests.c", "builtin/files_tests.c", "builtin/gamecontroller_tests.c", "builtin/gamepad_family_tests.c", "builtin/gamepad_mapping_tests.c", "builtin/gamepad_tests.c", "builtin/ibus_tests.c", "builtin/input_tests.c", "builtin/ios_keys_tests.c", "builtin/ios_touch_tests.c", "builtin/ios_window_tests.c", "builtin/keys_tests.c", "builtin/library_tests.c", "builtin/lifecycle_tests.c", "builtin/loop_tests.c", "builtin/mouse_tests.c", "builtin/pack_tests.c", "builtin/text_tests.c", "builtin/wayland_keys_tests.c", "builtin/wayland_mouse_tests.c", "builtin/wayland_tests.c", "builtin/web_audio_tests.c", "builtin/web_device_tests.c", "builtin/web_gamepad_tests.c", "builtin/web_keyboard_tests.c", "builtin/web_pointer_tests.c", "builtin/web_window_tests.c", "builtin/win32_keys_tests.c", "builtin/win32_mouse_tests.c", "builtin/win32_tests.c", "builtin/win32_window_tests.c", "builtin/window_tests.c", "builtin/x11_keys_tests.c", "builtin/x11_mouse_tests.c", "builtin/x11_tests.c", "builtin/xinput_tests.c", "headless/run_tests.c", "headless/window_tests.c" } },
-    .{ .dir = "gfx", .windowed = true, .files = &.{ "design_size_tests.c", "implementation_tests.c", "builtin/atlas_loss_tests.c", "builtin/atlas_tests.c", "builtin/bindings_tests.c", "builtin/buffer_tests.c", "builtin/caret_tests.c", "builtin/compute_tests.c", "builtin/device_tests.c", "builtin/draw_tests.c", "builtin/font_run_tests.c", "builtin/font_tests.c", "builtin/glyph_tests.c", "builtin/icon_tests.c", "builtin/image_sdf_tests.c", "builtin/image_tests.c", "builtin/includes_tests.c", "builtin/indexed_tests.c", "builtin/loaders_tests.c", "builtin/loss_tests.c", "builtin/pass_tests.c", "builtin/pipeline_tests.c", "builtin/preprocessor_tests.c", "builtin/quit_tests.c", "builtin/readback_tests.c", "builtin/reflect_tests.c", "builtin/resources_tests.c", "builtin/sampler_tests.c", "builtin/screen_tests.c", "builtin/shader_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/texture_tests.c", "builtin/web_device_tests.c", "builtin/web_loss_tests.c", "headless/frames_tests.c", "headless/resources_tests.c" } },
+    .{ .dir = "gfx", .windowed = true, .files = &.{ "design_size_tests.c", "implementation_tests.c", "builtin/atlas_loss_tests.c", "builtin/atlas_tests.c", "builtin/bindings_tests.c", "builtin/buffer_tests.c", "builtin/caret_tests.c", "builtin/compressed_tests.c", "builtin/compute_tests.c", "builtin/decoder_tests.c", "builtin/device_tests.c", "builtin/draw_tests.c", "builtin/font_run_tests.c", "builtin/font_tests.c", "builtin/glyph_tests.c", "builtin/icon_tests.c", "builtin/image_sdf_tests.c", "builtin/image_tests.c", "builtin/includes_tests.c", "builtin/indexed_tests.c", "builtin/ktx2_tests.c", "builtin/loaders_tests.c", "builtin/loss_tests.c", "builtin/pass_tests.c", "builtin/pipeline_tests.c", "builtin/prebaked_tests.c", "builtin/preprocessor_tests.c", "builtin/quit_tests.c", "builtin/readback_tests.c", "builtin/reflect_tests.c", "builtin/resources_tests.c", "builtin/sampler_tests.c", "builtin/screen_tests.c", "builtin/shader_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/texture_tests.c", "builtin/web_device_tests.c", "builtin/web_loss_tests.c", "headless/frames_tests.c", "headless/resources_tests.c" } },
+    .{ .dir = "decoder", .files = &.{ "header_tests.c", "image_tests.c", "ktx2_tests.c", "register_tests.c", "sound_register_tests.c", "sound_tests.c" } },
     .{ .dir = "ecs", .files = &.{ "layout_tests.c", "builtin/change_tests.c", "builtin/command_tests.c", "builtin/command_thread_tests.c", "builtin/component_tests.c", "builtin/destroy_tests.c", "builtin/query_tests.c", "builtin/removal_tests.c", "builtin/stamp_tests.c", "builtin/storage_tests.c", "builtin/world_tests.c" } },
-    .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/design_size_tests.c", "builtin/draw_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/icon_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/loss_tests.c", "builtin/material_tests.c", "builtin/mesh_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/world_tests.c" } },
+    .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/design_size_tests.c", "builtin/draw_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/icon_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/loss_tests.c", "builtin/material_tests.c", "builtin/mesh_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/prebaked_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "ui", .shards = 3, .files = &.{ "example_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
     .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "android_request_tests.c", "quit_tests.c", "web_request_tests.c", "web_websocket_tests.c", "websocket_tests.c", "builtin/android_websocket_tests.c", "builtin/curl_tests.c", "builtin/framing_tests.c", "builtin/redirect_tests.c", "builtin/request_tests.c", "builtin/session_tests.c", "builtin/websocket_tests.c", "builtin/winhttp_tests.c", "headless/request_tests.c", "headless/websocket_tests.c" } },
     .{ .dir = "mcp", .files = &.{ "builtin/audio_tests.c", "builtin/capture_tests.c", "builtin/input_tests.c", "builtin/protocol_tests.c", "builtin/server_tests.c", "builtin/time_tests.c", "builtin/tool_tests.c", "builtin/ui_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
-    .{ .dir = "audio", .files = &.{ "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/hold_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
+    .{ .dir = "audio", .files = &.{ "decoder_tests.c", "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/hold_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     // The binding's tests, in Zig, for a game in Zig.
     .{ .dir = "zig", .files = &.{"zig_tests.c"}, .zig = "bindings/zig/cog_tests.zig" },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &wickwalk_files },
@@ -825,7 +958,7 @@ fn buildCarriedLibrary(b: *std.Build, o: Options, file: []const u8) std.Build.La
 fn webTestRun(b: *std.Build, exe: *std.Build.Step.Compile, p: Sources, packer: *std.Build.Step.Compile) *std.Build.Step.Run {
     const folder = b.addWriteFiles();
     addHarnessFiles(b, folder, "", exe, cogJs(b, "src"));
-    if (p.web_files) |files| addShipped(b, folder, b.fmt("tests/{s}", .{files}), "", packer);
+    if (p.web_files) |files| addShipped(b, folder, b.fmt("tests/{s}", .{files}), "", null, packer);
     const run = b.addSystemCommand(&.{"node"});
     if (p.server) |server| {
         run.addFileArg(b.path(b.fmt("tests/{s}", .{server})));
@@ -882,6 +1015,10 @@ fn kcovMerge(b: *std.Build, step: *std.Build.Step, t: std.Target, check: bool) *
 /// The folders whose code kcov counts: cog's own.
 const kcov_folders = "src,include,tools/cogtool";
 
+/// The one of them it leaves out: the web's decoders, whose readers of
+/// headers the decoders' tests run on every system.
+const kcov_left_out = "src/decoder/web";
+
 /// Lines only the tests' children run, on any machine, each told by text no
 /// other line of its file holds: cog_run's loop, since it runs once per
 /// process, and the fatal error that aborts a child.
@@ -890,7 +1027,7 @@ const child_lines = [_]struct { file: []const u8, text: []const u8 }{
     .{ .file = "src/core/builtin/memory.c", .text = "core_log(COG_LOG_FATAL, \"%s: out of memory: %zu bytes\"" },
 };
 
-/// Runs `exe` under kcov on `kcov_folders`, adding its report to `merge`.
+/// Runs `exe` under kcov on `kcov_folders`, less `kcov_left_out`, adding its report to `merge`.
 /// Like any test run, it runs every time, from a clean report.
 ///
 /// COG_TEST_FORK has the harness fork its children in place of starting
@@ -911,7 +1048,7 @@ const child_lines = [_]struct { file: []const u8, text: []const u8 }{
 /// Given `server_run`, a run of the server that runs `exe`, kcov is run by it.
 fn kcovRun(b: *std.Build, exe: *std.Build.Step.Compile, merge: *std.Build.Step.Run, server_run: ?*std.Build.Step.Run) *std.Build.Step.Run {
     const run = server_run orelse std.Build.Step.Run.create(b, b.fmt("run {s} under kcov", .{exe.name}));
-    run.addArgs(&.{ "kcov", "--clean", "--skip-solibs", "--include-path=" ++ kcov_folders });
+    run.addArgs(&.{ "kcov", "--clean", "--skip-solibs", "--include-path=" ++ kcov_folders, "--exclude-path=" ++ kcov_left_out });
     run.has_side_effects = true;
     run.setCwd(b.path("."));
     run.setEnvironmentVariable("COG_TEST_FORK", "1");
@@ -975,6 +1112,11 @@ fn cogPartLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, part
         const files = if (part) |p| p.filesOf(s) else s.files;
         if (files.len == 0) continue;
         mod.addCSourceFiles(.{ .root = b.path(b.fmt("src/{s}", .{s.dir})), .files = files, .flags = &c_flags });
+    }
+    for (vendor_libraries) |l| {
+        if (!l.caller.buildsFor(t)) continue;
+        if (part) |p| if (p.filesOf(l.caller).len == 0) continue;
+        l.addToCog(b, mod);
     }
     // The web's checks the layout cog.js reads webgpu.h at against the compiler's.
     if (part == null and OsDir.web.builds(t)) mod.addCSourceFile(.{ .file = makeWebgpuLayoutCheck(b), .flags = &c_flags });
@@ -1396,6 +1538,9 @@ pub const GameOptions = struct {
     files: ?std.Build.LazyPath = null,
     /// A folder packed into `data.pack`, which ships beside the program.
     data: ?std.Build.LazyPath = null,
+    /// The resource set `data` is packed with, as "web": its version of a file, `song.@web.ogg`, in the original's place
+    /// (architecture.md, Pack files). Without one the originals are packed.
+    resource_set: ?[]const u8 = null,
     /// On the web, the game's own `index.html` in place of cog's, which runs `game.wasm` with `cog.js` beside it.
     page: ?std.Build.LazyPath = null,
 };
@@ -1431,7 +1576,7 @@ pub fn addGame(b: *std.Build, dependency: *std.Build.Dependency, options: GameOp
     if (o.apple_sdk) |sdk| for ([_]*std.Build.Step.Compile{ object, program }) |compile| sdk.useInCompile(cog, compile);
     const files = b.addWriteFiles();
     if (options.files) |folder| _ = files.addCopyDirectory(folder, "", .{});
-    if (options.data) |folder| _ = files.addCopyFile(packData(b, folder, cogtoolExe(cog, b.graph.host, .fast)), "data.pack");
+    if (options.data) |folder| _ = files.addCopyFile(packData(b, folder, options.resource_set, cogtoolExe(cog, b.graph.host, .fast)), "data.pack");
     const folder = b.addWriteFiles();
     _ = folder.addCopyDirectory(files.getDirectory(), "", .{});
     _ = folder.addCopyFile(program.getEmittedBin(), program.out_filename);
@@ -1538,7 +1683,7 @@ fn getBundlePlatform(t: std.Target) OsDir {
 fn makeCogFolder(b: *std.Build, o: Options) std.Build.LazyPath {
     const t = o.target.result;
     const folder = b.addWriteFiles();
-    _ = folder.add("NOTICES.txt", noticesText(b, &notices, t, o.wgpu));
+    _ = folder.add("NOTICES.txt", noticesText(b, cogNotices(b, t), t, o.wgpu));
     if (OsDir.web.builds(t)) _ = folder.addCopyFile(cogJs(b, "src"), "cog.js");
     if (OsDir.android.builds(t)) _ = folder.addCopyFile(b.path(classes_dex), "classes.dex");
     return folder.getDirectory();
@@ -1588,11 +1733,11 @@ fn makeTranslationObject(b: *std.Build, o: Options) *std.Build.Step.Compile {
 /// The headers under include/cog/, each api's in plugins/, by their paths under include/, in cog.h's order, each a
 /// section of api.md's.
 const module_headers = [_][]const u8{
-    "cog/plugin.h",      "cog/plugins/core.h",   "cog/math.h",               "cog/plugins/platform.h",
-    "cog/plugins/fs.h",  "cog/plugins/locale.h", "cog/plugins/browser.h",    "cog/plugins/text_input.h",
-    "cog/plugins/gfx.h", "cog/plugins/audio.h",  "cog/plugins/ecs.h",        "cog/plugins/scene.h",
-    "cog/plugins/ui.h",  "cog/plugins/tween.h",  "cog/plugins/storefront.h", "cog/plugins/network.h",
-    "cog/plugins/mcp.h", "cog/test.h",
+    "cog/plugin.h",          "cog/plugins/core.h",   "cog/math.h",            "cog/plugins/platform.h",
+    "cog/plugins/fs.h",      "cog/plugins/locale.h", "cog/plugins/browser.h", "cog/plugins/text_input.h",
+    "cog/plugins/gfx.h",     "cog/plugins/audio.h",  "cog/decoder.h",         "cog/plugins/ecs.h",
+    "cog/plugins/scene.h",   "cog/plugins/ui.h",     "cog/plugins/tween.h",   "cog/plugins/storefront.h",
+    "cog/plugins/network.h", "cog/plugins/mcp.h",    "cog/test.h",
 };
 
 /// cog.h and the headers it includes, which the zips carry.
@@ -1702,9 +1847,18 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     // The vendored libraries allocate through cog's allocator, so their
     // members in libcog.a call no malloc, calloc, realloc or free.
     var members: std.ArrayList([]const u8) = .empty;
+    var renamed: std.ArrayList([]const u8) = .empty;
     members.append(b.allocator, "allocations") catch @panic("OOM");
+    renamed.append(b.allocator, "renamed") catch @panic("OOM");
     for (vendor_sources) |s| for (s.files) |f| members.append(b.allocator, std.fs.path.stem(f)) catch @panic("OOM");
+    for (vendor_libraries) |l| {
+        for (l.files) |f| renamed.append(b.allocator, std.fs.path.stem(f)) catch @panic("OOM");
+        for (l.cpu_files) |c| for (c.files) |f| renamed.append(b.allocator, std.fs.path.stem(f)) catch @panic("OOM");
+    }
+    members.appendSlice(b.allocator, renamed.items[1..]) catch @panic("OOM");
     addSymbolCheck(b, step, checker, nm, static, &.{"--undefined-only"}, members.items);
+    // Those of several files have every symbol under a name of cog's.
+    addSymbolCheck(b, step, checker, nm, static, &globals, renamed.items);
 
     // SDL_GameControllerDB is in Windows' and Linux's libcog.a, and in no
     // other library. Their dynamic one may drop it while no backend calls it.
@@ -1726,6 +1880,14 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     // Its miniaudio compiles as Objective-C on iOS, as cog's does.
     game.root_module.addCSourceFile(.{ .file = b.path("tests/vendor/clash.c"), .language = if (t.os.tag == .ios) .objective_c else null });
     useNdk(o, game);
+    // Those of several files, under their own names, all of them linked, so that one cog's copy has too clashes.
+    const game_libraries = b.addLibrary(.{
+        .name = "clash-libraries",
+        .linkage = .static,
+        .root_module = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true, .sanitize_c = .off }),
+    });
+    for (vendor_libraries) |l| l.addFiles(b, game_libraries.root_module, &.{});
+    useNdk(o, game_libraries);
 
     // The game's toolchain is zig cc here.
     const clash = targetCc(b, o);
@@ -1736,9 +1898,11 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     const whole = if (t.os.tag == .windows) cogLibrary(b, o, .static).getEmittedBin() else static;
     if (t.os.tag.isDarwin()) {
         clash.addPrefixedFileArg("-Wl,-force_load,", whole);
+        clash.addPrefixedFileArg("-Wl,-force_load,", game_libraries.getEmittedBin());
     } else {
         clash.addArg("-Wl,--whole-archive");
         clash.addFileArg(whole);
+        clash.addFileArg(game_libraries.getEmittedBin());
         clash.addArg("-Wl,--no-whole-archive");
     }
     // There cog's part calls into wgpu-native, taken from its archive as usual.
@@ -1788,10 +1952,14 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// any of MCP's or wgpu-native's, and where the target is the host it runs, with no
 /// display. Neither holds a module's tools for an agent, its `mcp.c`, nor the
 /// PNG encoder gfx's brings. Nor does the release game, built as `examples`
-/// builds it without `-Dmcp`. On Windows neither imports winhttp.dll, network's
-/// client; ws2_32.dll, MCP's sockets, they may, since Rust's runtime does.
+/// builds it without `-Dmcp`. The first two, which register no decoder, hold
+/// none, and a program for each, `tests/build/decoder.c`, which registers it
+/// alone, holds none of the others'. The web's libcog.a holds no libwebp,
+/// libopus, stb_vorbis or miniaudio, so none of them may. On Windows neither
+/// imports winhttp.dll, network's client; ws2_32.dll, MCP's sockets, they may,
+/// since Rust's runtime does.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
-    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network and MCP, or platform's, gfx's, network's and audio's devices");
+    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network and MCP, platform's, gfx's, network's and audio's devices, or a decoder");
     const checker = b.addExecutable(.{
         .name = "plugins-symbols",
         .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
@@ -1818,10 +1986,35 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
         // gfx's tool brings it, but on the web, which has none.
         if (!OsDir.web.builds(o.target.result)) program.checkPart(.{ .file = "stb_image_write.c" }, "the PNG encoder's", "cog_gfx_encode_png");
     }
+    // The first two register no decoder, and one more for each registers it alone.
+    var decoder_programs: [decoder_names.len]PluginsProgram = undefined;
+    for (decoder_names, &decoder_programs) |name, *program| {
+        program.* = PluginsProgram.add(b, o, static, checker, b.fmt("decoder_{s}", .{name}), "tests/build", &.{"decoder.c"});
+        program.program.root_module.addCMacro("DECODER", b.fmt("cog_decoder_register_{s}", .{name}));
+        step.dependOn(&program.check.step);
+    }
+    for (decoder_names, 0..) |name, i| {
+        const part: SourcesPart = .{ .file = b.fmt("{s}.c", .{name}) };
+        const owner = b.fmt("the {s} decoder's", .{name});
+        const marker = b.fmt("cog_decoder_register_{s}", .{name});
+        for ([_]PluginsProgram{ no_audio, headless }) |program| program.checkPart(part, owner, marker);
+        for (decoder_programs, 0..) |program, j| if (i != j) program.checkPart(part, owner, marker);
+    }
+    // And what several decoders share.
+    const decoders_dir = if (OsDir.web.builds(o.target.result)) "decoder/web" else "decoder/native";
+    for ([_]PluginsProgram{ no_audio, headless }) |program| {
+        program.checkPart(.{ .dir = decoders_dir }, "the decoders'", "cog_decoder_register_png");
+        program.checkPart(.{ .file = "ogg.c" }, "the Ogg reader's", "cog_decoder_read_ogg_packet");
+    }
     // Its C API, the only way into it, and its own crates name wgpu. The rest of its archive is Rust's runtime, which
     // any program may hold, since a linker takes C's math functions from it.
     if (o.wgpu) |wgpu| headless.checkLibrary(wgpu.library, "wgpu-native's", "wgpuCreateInstance", "wgpu");
     step.dependOn(&headless.check.step);
+    // On the web the browser decodes images and sounds, whichever decoders a program registers, and mixes them: the
+    // library they link has none of the libraries that do natively.
+    if (OsDir.web.builds(o.target.result))
+        for ([_][]const u8{ "cog_webp_", "cog_opus_", "stb_vorbis", "ma_dr_", "ma_engine_" }) |library|
+            addSymbolCheck(b, step, checker, headless.nm, static, &.{"--defined-only"}, &.{ "without", "libcog.a", library });
     if (o.target.result.os.tag == .windows) {
         no_audio.checkImport(step, "winhttp.dll");
         headless.checkImport(step, "winhttp.dll");
@@ -1936,15 +2129,29 @@ fn addSymbolCheck(b: *std.Build, step: *std.Build.Step, checker: *std.Build.Step
 
 /// NOTICES.txt's third-party part (architecture.md, Shipping): the licence
 /// of each piece cog's libraries compile or embed, and where it is in them.
-/// A change that compiles or embeds another adds it here. wgpu-native's,
-/// webgpu.h's included, come last, from its own zip (`Wgpu.notices`).
+/// A change that compiles or embeds another adds it here, but for those of
+/// `vendor_libraries`, which `cogNotices` adds. wgpu-native's, webgpu.h's
+/// included, come last, from its own zip (`Wgpu.notices`).
 const notices = [_]Notice{
-    .{ .name = "miniaudio", .files = &.{"vendor/miniaudio/LICENSE"} },
-    // stb_vorbis comes with miniaudio, stb_truetype, stb_image and stb_image_write with gfx.
+    .{ .name = "miniaudio", .files = &.{"vendor/miniaudio/LICENSE"}, .only = &.{.native} },
+    // stb_vorbis and stb_image come with the native decoders, stb_truetype and stb_image_write with gfx.
     .{ .name = "stb", .files = &.{"vendor/stb/LICENSE"} },
     .{ .name = "JetBrains Mono, the default font", .files = &.{"vendor/jetbrains_mono/OFL.txt"} },
     .{ .name = "SDL_GameControllerDB, the gamepad mappings", .files = &.{"vendor/gamecontrollerdb/LICENSE"}, .only = &gamepad_database_systems },
 };
+
+/// `notices` and those of the `vendor_libraries` that cog has for `t`.
+fn cogNotices(b: *std.Build, t: std.Target) []const Notice {
+    var all: std.ArrayList(Notice) = .empty;
+    all.appendSlice(b.allocator, &notices) catch @panic("OOM");
+    for (vendor_libraries) |l| {
+        if (!l.caller.buildsFor(t)) continue;
+        const files = b.allocator.alloc([]const u8, l.licences.len) catch @panic("OOM");
+        for (files, l.licences) |*file, licence| file.* = b.fmt("vendor/{s}/{s}", .{ l.name, licence });
+        all.append(b.allocator, .{ .name = l.name, .files = files }) catch @panic("OOM");
+    }
+    return all.items;
+}
 
 /// The third-party notices inside cogtool, beside cog's licence, which also
 /// covers cog's own icon: the stb libraries its icons are made with.
@@ -2025,7 +2232,7 @@ fn addZip(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.
     if (t.abi.isAndroid()) files.append(a, .{ .path = "classes.dex", .source = b.path(classes_dex) }) catch @panic("OOM");
     const text = b.addWriteFiles();
     files.appendSlice(a, &.{
-        .{ .path = "NOTICES.txt", .source = text.add("NOTICES.txt", noticesText(b, &notices, t, o.wgpu)) },
+        .{ .path = "NOTICES.txt", .source = text.add("NOTICES.txt", noticesText(b, cogNotices(b, t), t, o.wgpu)) },
         .{ .path = "README.md", .source = text.add("README.md", readme(b, t, version, target, build_name, lines.items)) },
     }) catch @panic("OOM");
     const stage = b.addWriteFiles();
@@ -2510,7 +2717,7 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
         _ = folders.addCopyFile(compile.getEmittedBin(), b.fmt("{s}/game.wasm", .{game.name}));
         _ = folders.addCopyFile(cog_js, b.fmt("{s}/cog.js", .{game.name}));
         _ = folders.addCopyFile(b.path("tests/web/index.html"), b.fmt("{s}/index.html", .{game.name}));
-        if (game.example) addShipped(b, folders, game.root, game.name, cogtool);
+        if (game.example) addShipped(b, folders, game.root, game.name, web_resource_set, cogtool);
         // The minimal example and the game asking for a window, bundled
         // with cogtool's fixture folder as their files.
         if (std.mem.eql(u8, game.name, "minimal") or std.mem.eql(u8, game.name, "window")) {
@@ -2959,11 +3166,9 @@ fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
         zig_imports.addFileArg(buildZigMainTest(b, o, libcog).getEmittedBin());
         step.dependOn(&zig_imports.step);
 
-        // Members and symbols, local ones included: vendored code links
+        // Symbols, local ones included: vendored code links
         // internally. Only Debug's unstripped library keeps local names; both
         // modes compile the vendored code with the same switches.
-        const members = b.addSystemCommand(&.{ b.graph.zig_exe, "ar", "t" });
-        members.addFileArg(libcog);
         const symbols = b.addRunFile(nm);
         symbols.addArg("--defined-only");
         symbols.addFileArg(libcog);
@@ -2971,7 +3176,6 @@ fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
         _ = symbols.captureStdErr(.{});
         const left_out = b.addRunArtifact(checker);
         left_out.addArg("left-out");
-        left_out.addFileArg(members.captureStdOut(.{}));
         left_out.addFileArg(symbols.captureStdOut(.{}));
         step.dependOn(&left_out.step);
     }
@@ -2996,6 +3200,9 @@ fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
 
 /// The flag a game registers MCP under, its own (examples/wickwalk/main.c).
 const game_mcp = "GAME_MCP";
+
+/// The resource set the examples' data is packed with for the web (architecture.md, Pack files).
+const web_resource_set = "web";
 
 /// The flags an example compiles with: a game's, held to no warnings.
 const example_flags = [_][]const u8{ "-std=c23", "-Wall", "-Wextra", "-Werror" };
@@ -3349,7 +3556,7 @@ fn addApkTest(b: *std.Build, o: Options, libraries: []const *std.Build.Step.Comp
     for (libraries) |library| {
         const name = library.name;
         const files = b.addWriteFiles();
-        addShipped(b, files, b.fmt("examples/{s}", .{name}), "", cogtool);
+        addShipped(b, files, b.fmt("examples/{s}", .{name}), "", null, cogtool);
         const package = b.fmt("com.dvoyni.cog.test.{s}", .{name});
         const bundle = b.addRunArtifact(cogtool);
         bundle.setName(b.fmt("bundle {s}.apk", .{name}));
@@ -3434,14 +3641,14 @@ fn exampleFolder(b: *std.Build, path: []const u8, compile: *std.Build.Step.Compi
     const out = b.addWriteFiles();
     _ = out.addCopyFile(compile.getEmittedBin(), compile.out_filename);
     if (cog_js) |js| _ = out.addCopyFile(js, "cog.js");
-    addShipped(b, out, path, "", packer);
+    addShipped(b, out, path, "", if (cog_js != null) web_resource_set else null, packer);
     return out.getDirectory();
 }
 
 /// Adds to `out`, in its folder `subfolder`, the files shipped from the folder
 /// `path`: its `files/` as they are, and its `data/` packed into `data.pack`
-/// by `packer`, the host's cogtool.
-fn addShipped(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, subfolder: []const u8, packer: *std.Build.Step.Compile) void {
+/// by `packer`, the host's cogtool, with `resource_set`'s versions where given.
+fn addShipped(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, subfolder: []const u8, resource_set: ?[]const u8, packer: *std.Build.Step.Compile) void {
     const io = b.graph.io;
     const files = b.fmt("{s}/files", .{path});
     if (b.root.access(io, files, .{})) {
@@ -3449,14 +3656,16 @@ fn addShipped(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, s
     } else |_| {}
     const data = b.fmt("{s}/data", .{path});
     if (b.root.access(io, data, .{})) {
-        _ = out.addCopyFile(packData(b, b.path(data), packer), b.pathJoin(&.{ subfolder, "data.pack" }));
+        _ = out.addCopyFile(packData(b, b.path(data), resource_set, packer), b.pathJoin(&.{ subfolder, "data.pack" }));
     } else |_| {}
 }
 
-/// The folder `data` packed into a `data.pack` by `packer`, the host's cogtool.
-fn packData(b: *std.Build, data: std.Build.LazyPath, packer: *std.Build.Step.Compile) std.Build.LazyPath {
+/// The folder `data` packed into a `data.pack` by `packer`, the host's cogtool, with `resource_set`'s versions of its
+/// files where a set is given.
+fn packData(b: *std.Build, data: std.Build.LazyPath, resource_set: ?[]const u8, packer: *std.Build.Step.Compile) std.Build.LazyPath {
     const pack = b.addRunArtifact(packer);
     pack.addArg("pack");
+    if (resource_set) |set| pack.addArgs(&.{ "--resource-set", set });
     // A copy, whose path changes with what it holds: the folder's own, as
     // an argument, would leave the pack as it was when a file changes.
     pack.addDirectoryArg(b.addWriteFiles().addCopyDirectory(data, "", .{}));

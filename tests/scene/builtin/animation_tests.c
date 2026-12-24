@@ -335,7 +335,7 @@ static void reading_the_data(void) {
 BODY(reading_the_data)
 
 TEST_CHILD(reads_the_data) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_drawn(body_reading_the_data);
 }
@@ -380,7 +380,7 @@ static void timing(void) {
 BODY(timing)
 
 TEST_CHILD(times) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_drawn(body_timing);
 }
@@ -420,7 +420,7 @@ static void changing_speed(void) {
 BODY(changing_speed)
 
 TEST_CHILD(changes_speed) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_drawn(body_changing_speed);
 }
@@ -463,7 +463,7 @@ static void fading(void) {
 BODY(fading)
 
 TEST_CHILD(fades) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_drawn(body_fading);
 }
@@ -521,7 +521,7 @@ static void creating_elsewhere(void) {
 BODY(creating_elsewhere)
 
 TEST_CHILD(creates_elsewhere) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_drawn(body_creating_elsewhere);
 }
@@ -564,7 +564,7 @@ static void keeping_time(void) {
 BODY(keeping_time)
 
 TEST_CHILD(keeps_time) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_update(update_while_updating, nullptr);
     platform_api->on_render(render_nothing, nullptr);

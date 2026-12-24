@@ -34,18 +34,23 @@ static const char *const format_names[] = {
     [COG_GFX_FORMAT_DEPTH32F] = "DEPTH32F",
     [COG_GFX_FORMAT_DEPTH24_STENCIL8] = "DEPTH24_STENCIL8",
     [COG_GFX_FORMAT_BC1] = "BC1",
-    [COG_GFX_FORMAT_BC3] = "BC3",
+    [COG_GFX_FORMAT_BC1_SRGB] = "BC1_SRGB",
+    [COG_GFX_FORMAT_BC4] = "BC4",
     [COG_GFX_FORMAT_BC5] = "BC5",
     [COG_GFX_FORMAT_BC7] = "BC7",
-    [COG_GFX_FORMAT_ETC2_RGB8] = "ETC2_RGB8",
-    [COG_GFX_FORMAT_ETC2_RGBA8] = "ETC2_RGBA8",
+    [COG_GFX_FORMAT_BC7_SRGB] = "BC7_SRGB",
     [COG_GFX_FORMAT_ASTC_4X4] = "ASTC_4X4",
+    [COG_GFX_FORMAT_ASTC_4X4_SRGB] = "ASTC_4X4_SRGB",
+    [COG_GFX_FORMAT_ASTC_6X6] = "ASTC_6X6",
+    [COG_GFX_FORMAT_ASTC_6X6_SRGB] = "ASTC_6X6_SRGB",
+    [COG_GFX_FORMAT_ASTC_8X8] = "ASTC_8X8",
+    [COG_GFX_FORMAT_ASTC_8X8_SRGB] = "ASTC_8X8_SRGB",
 };
 
 static const char *const type_names[] = {"2D", "2D_ARRAY", "CUBE", "3D"};
 
 const char *cog_gfx_format_name(cog_gfx_format format) {
-    return format <= COG_GFX_FORMAT_ASTC_4X4 ? format_names[format] : "?";
+    return format <= cog_gfx_last_format ? format_names[format] : "?";
 }
 
 uint32_t cog_gfx_pixel_bytes(cog_gfx_format format) {
@@ -74,13 +79,33 @@ cog_gfx_format_layout cog_gfx_format_layout_of(cog_gfx_format format) {
     case COG_GFX_FORMAT_DEPTH32F: return (cog_gfx_format_layout){1, 4, false, true, .depth = true};
     case COG_GFX_FORMAT_DEPTH24_STENCIL8: return (cog_gfx_format_layout){1, 0, false, false, .depth = true};
     case COG_GFX_FORMAT_BC1:
-    case COG_GFX_FORMAT_ETC2_RGB8: return (cog_gfx_format_layout){4, 8, true, false, .compressed = true};
-    case COG_GFX_FORMAT_BC3:
+    case COG_GFX_FORMAT_BC4: return (cog_gfx_format_layout){4, 8, true, false, .compressed = true};
+    case COG_GFX_FORMAT_BC1_SRGB: return (cog_gfx_format_layout){4, 8, true, false, .compressed = true, .srgb = true};
     case COG_GFX_FORMAT_BC5:
     case COG_GFX_FORMAT_BC7:
-    case COG_GFX_FORMAT_ETC2_RGBA8:
     case COG_GFX_FORMAT_ASTC_4X4: return (cog_gfx_format_layout){4, 16, true, false, .compressed = true};
+    case COG_GFX_FORMAT_BC7_SRGB:
+    case COG_GFX_FORMAT_ASTC_4X4_SRGB:
+        return (cog_gfx_format_layout){4, 16, true, false, .compressed = true, .srgb = true};
+    case COG_GFX_FORMAT_ASTC_6X6: return (cog_gfx_format_layout){6, 16, true, false, .compressed = true};
+    case COG_GFX_FORMAT_ASTC_6X6_SRGB:
+        return (cog_gfx_format_layout){6, 16, true, false, .compressed = true, .srgb = true};
+    case COG_GFX_FORMAT_ASTC_8X8: return (cog_gfx_format_layout){8, 16, true, false, .compressed = true};
+    case COG_GFX_FORMAT_ASTC_8X8_SRGB:
+        return (cog_gfx_format_layout){8, 16, true, false, .compressed = true, .srgb = true};
     default: return (cog_gfx_format_layout){};
+    }
+}
+
+cog_gfx_format cog_gfx_srgb_format(cog_gfx_format format) {
+    switch (format) {
+    case COG_GFX_FORMAT_RGBA8: return COG_GFX_FORMAT_RGBA8_SRGB;
+    case COG_GFX_FORMAT_BC1: return COG_GFX_FORMAT_BC1_SRGB;
+    case COG_GFX_FORMAT_BC7: return COG_GFX_FORMAT_BC7_SRGB;
+    case COG_GFX_FORMAT_ASTC_4X4: return COG_GFX_FORMAT_ASTC_4X4_SRGB;
+    case COG_GFX_FORMAT_ASTC_6X6: return COG_GFX_FORMAT_ASTC_6X6_SRGB;
+    case COG_GFX_FORMAT_ASTC_8X8: return COG_GFX_FORMAT_ASTC_8X8_SRGB;
+    default: return format;
     }
 }
 
@@ -136,6 +161,11 @@ uint32_t cog_gfx_mip_layers(const cog_gfx_texture_shape *shape, uint32_t mip) {
     return layers >> mip ? layers >> mip : 1;
 }
 
+bool cog_gfx_whole_blocks(cog_gfx_format_layout layout, int32_t a, int32_t b) {
+    int32_t block = (int32_t)layout.block;
+    return !(a % block) && !(b % block);
+}
+
 // Whether desc's layers, samples, render_target, storage or size do not go with its type and format, with why.
 static bool layers_and_usage_wrong(const cog_gfx_texture_desc *desc, char *why, size_t size) {
     const char *name = cog_gfx_format_name(desc->format);
@@ -170,9 +200,9 @@ static bool layers_and_usage_wrong(const cog_gfx_texture_desc *desc, char *why, 
         snprintf(why, size, "samples is 4 without render_target: only a render target is multisampled");
     else if (msaa && desc->storage)
         snprintf(why, size, "samples is 4 with storage: no storage texture is multisampled");
-    else if (layout.compressed && (desc->size.w % 4 || desc->size.h % 4))
-        snprintf(why, size, "size {%" PRId32 ", %" PRId32 "} is not whole 4x4 blocks of %s", desc->size.w,
-                 desc->size.h, name);
+    else if (layout.compressed && !cog_gfx_whole_blocks(layout, desc->size.w, desc->size.h))
+        snprintf(why, size, "size {%" PRId32 ", %" PRId32 "} is not whole %" PRIu32 "x%" PRIu32 " blocks of %s",
+                 desc->size.w, desc->size.h, layout.block, layout.block, name);
     else
         return false;
     return true;
@@ -200,12 +230,18 @@ static bool screen_sized_wrong(const cog_gfx_texture_desc *desc, char *why, size
 }
 
 cog_size cog_gfx_blocks(cog_gfx_format_layout layout, cog_size size) {
-    int32_t block = (int32_t)layout.block;
-    return (cog_size){(size.w + block - 1) / block, (size.h + block - 1) / block};
+    // Not rounded up by a sum, which a side near INT32_MAX would overflow.
+    const int32_t block = (int32_t)layout.block;
+    return (cog_size){size.w / block + (size.w % block != 0), size.h / block + (size.h % block != 0)};
 }
 
-// The bytes of a region of size in layout's blocks, rounded up to whole blocks.
-static uint64_t region_bytes(cog_gfx_format_layout layout, cog_size size) {
+cog_size cog_gfx_mip_whole_size(const cog_gfx_texture_shape *shape, uint32_t mip) {
+    const cog_gfx_format_layout layout = cog_gfx_format_layout_of(shape->format);
+    const cog_size blocks = cog_gfx_blocks(layout, cog_gfx_mip_size(shape, mip));
+    return (cog_size){blocks.w * (int32_t)layout.block, blocks.h * (int32_t)layout.block};
+}
+
+uint64_t cog_gfx_region_bytes(cog_gfx_format_layout layout, cog_size size) {
     cog_size blocks = cog_gfx_blocks(layout, size);
     return (uint64_t)blocks.w * (uint64_t)blocks.h * layout.block_bytes;
 }
@@ -221,6 +257,16 @@ static bool unwritable(const cog_gfx_texture_shape *shape, char *what, size_t si
     return true;
 }
 
+// Writes " in 6x6 blocks of ASTC_6X6", which follows a compressed format's size where its data is measured, "" for the
+// other formats.
+static void describe_blocks(cog_gfx_format format, char blocks[48]) {
+    cog_gfx_format_layout layout = cog_gfx_format_layout_of(format);
+    *blocks = '\0';
+    if (layout.compressed)
+        snprintf(blocks, 48, " in %" PRIu32 "x%" PRIu32 " blocks of %s", layout.block, layout.block,
+                 cog_gfx_format_name(format));
+}
+
 // Whether desc's data is mip 0 of every one of shape's layers, failing call if not.
 static bool data_fits(const char *call, const cog_gfx_texture_desc *desc, const cog_gfx_texture_shape *shape) {
     if (!desc->data.ptr && desc->data.size) {
@@ -234,16 +280,18 @@ static bool data_fits(const char *call, const cog_gfx_texture_desc *desc, const 
         return false;
     }
     cog_gfx_format_layout layout = cog_gfx_format_layout_of(shape->format);
-    uint64_t want = region_bytes(layout, shape->size) * shape->layers;
+    uint64_t want = cog_gfx_region_bytes(layout, shape->size) * shape->layers;
     if (desc->data.size == want) return true;
+    char blocks[48];
+    describe_blocks(shape->format, blocks);
     if (shape->layers == 1)
-        core_api->fail_at_call(call, "data is %zu bytes, not the %" PRIu64 " of {%" PRId32 ", %" PRId32 "} pixels",
-                         desc->data.size, want, shape->size.w, shape->size.h);
+        core_api->fail_at_call(call, "data is %zu bytes, not the %" PRIu64 " of {%" PRId32 ", %" PRId32 "} pixels%s",
+                         desc->data.size, want, shape->size.w, shape->size.h, blocks);
     else
         core_api->fail_at_call(call,
                          "data is %zu bytes, not the %" PRIu64 " of %" PRIu32 " layers of {%" PRId32 ", %" PRId32
-                         "} pixels",
-                         desc->data.size, want, shape->layers, shape->size.w, shape->size.h);
+                         "} pixels%s",
+                         desc->data.size, want, shape->layers, shape->size.w, shape->size.h, blocks);
     return false;
 }
 
@@ -251,7 +299,7 @@ bool cog_gfx_texture_resolve(const char *call, const cog_gfx_texture_desc *desc,
     const char *wrong = !desc                                      ? "desc is NULL"
                         : desc->type > COG_GFX_TEXTURE_3D          ? "type is no cog_gfx_texture_type"
                         : desc->format == COG_GFX_FORMAT_NONE      ? "format is NONE"
-                        : desc->format > COG_GFX_FORMAT_ASTC_4X4   ? "format is no cog_gfx_format"
+                        : desc->format > cog_gfx_last_format       ? "format is no cog_gfx_format"
                                                                    : nullptr;
     if (wrong) {
         core_api->fail_at_call(call, "%s", wrong);
@@ -287,10 +335,10 @@ bool cog_gfx_texture_resolve(const char *call, const cog_gfx_texture_desc *desc,
 }
 
 // Resolves region, NULL for the whole of mip 0 of layer 0, against a texture of shape into *r, its size {0, 0} made
-// the whole mip, rounded up to whole blocks of layout: false, with why, for a mip or layer past the texture's, or a
+// the whole mip, rounded up to whole blocks: false, with why, for a mip or layer past the texture's, or a
 // rectangle outside its mip.
-static bool region_inside(const cog_gfx_texture_shape *shape, cog_gfx_format_layout layout,
-                          const cog_gfx_texture_region *region, cog_gfx_texture_region *r, char *why, size_t why_size) {
+static bool region_inside(const cog_gfx_texture_shape *shape, const cog_gfx_texture_region *region,
+                          cog_gfx_texture_region *r, char *why, size_t why_size) {
     *r = region ? *region : (cog_gfx_texture_region){};
     if (r->mip >= shape->mips) {
         snprintf(why, why_size, "region->mip %" PRIu32 " is past the texture's %" PRIu32 " mips", r->mip, shape->mips);
@@ -302,10 +350,7 @@ static bool region_inside(const cog_gfx_texture_shape *shape, cog_gfx_format_lay
                  layers, shape->type == COG_GFX_TEXTURE_3D ? "slices" : "layers", r->mip);
         return false;
     }
-    cog_size mip = cog_gfx_mip_size(shape, r->mip);
-    // A compressed mip smaller than a block is still one block.
-    int32_t block = (int32_t)layout.block;
-    cog_size blocks = cog_gfx_blocks(layout, mip), whole = {blocks.w * block, blocks.h * block};
+    cog_size mip = cog_gfx_mip_size(shape, r->mip), whole = cog_gfx_mip_whole_size(shape, r->mip);
     if (!r->size.w && !r->size.h) {
         if (r->x || r->y) {
             snprintf(why, why_size, "region's size is {0, 0}, the whole mip, from {%" PRId32 ", %" PRId32 "}, not {0, 0}",
@@ -316,10 +361,12 @@ static bool region_inside(const cog_gfx_texture_shape *shape, cog_gfx_format_lay
     }
     if (r->size.w <= 0 || r->size.h <= 0 || r->x < 0 || r->y < 0 || r->x > whole.w - r->size.w ||
         r->y > whole.h - r->size.h) {
+        char in_blocks[48];
+        describe_blocks(shape->format, in_blocks);
         snprintf(why, why_size,
                  "region {%" PRId32 ", %" PRId32 ", %" PRId32 ", %" PRId32 "} is outside mip %" PRIu32 "'s {%" PRId32
-                 ", %" PRId32 "}",
-                 r->x, r->y, r->size.w, r->size.h, r->mip, mip.w, mip.h);
+                 ", %" PRId32 "}%s",
+                 r->x, r->y, r->size.w, r->size.h, r->mip, mip.w, mip.h, in_blocks);
         return false;
     }
     return true;
@@ -335,12 +382,12 @@ bool cog_gfx_write_resolve(const cog_gfx_texture_shape *shape, const cog_gfx_tex
         return false;
     }
     cog_gfx_texture_region r;
-    if (!region_inside(shape, layout, region, &r, why, why_size)) return false;
-    int32_t block = (int32_t)layout.block;
-    if (r.x % block || r.y % block || r.size.w % block || r.size.h % block) {
+    if (!region_inside(shape, region, &r, why, why_size)) return false;
+    if (!cog_gfx_whole_blocks(layout, r.x, r.y) || !cog_gfx_whole_blocks(layout, r.size.w, r.size.h)) {
         snprintf(why, why_size,
-                 "region {%" PRId32 ", %" PRId32 ", %" PRId32 ", %" PRId32 "} is not whole 4x4 blocks of %s", r.x, r.y,
-                 r.size.w, r.size.h, name);
+                 "region {%" PRId32 ", %" PRId32 ", %" PRId32 ", %" PRId32 "} is not whole %" PRIu32 "x%" PRIu32
+                 " blocks of %s",
+                 r.x, r.y, r.size.w, r.size.h, layout.block, layout.block, name);
         return false;
     }
     cog_size mip = cog_gfx_mip_size(shape, r.mip);
@@ -351,10 +398,12 @@ bool cog_gfx_write_resolve(const cog_gfx_texture_shape *shape, const cog_gfx_tex
                  r.x, r.y, r.size.w, r.size.h, r.mip, name);
         return false;
     }
-    uint64_t want = region_bytes(layout, r.size);
+    uint64_t want = cog_gfx_region_bytes(layout, r.size);
     if (bytes != want) {
-        snprintf(why, why_size, "data is %zu bytes, not the %" PRIu64 " of the region's {%" PRId32 ", %" PRId32 "}",
-                 bytes, want, r.size.w, r.size.h);
+        char blocks[48];
+        describe_blocks(shape->format, blocks);
+        snprintf(why, why_size, "data is %zu bytes, not the %" PRIu64 " of the region's {%" PRId32 ", %" PRId32 "}%s",
+                 bytes, want, r.size.w, r.size.h, blocks);
         return false;
     }
     write->mip = r.mip;
@@ -378,7 +427,7 @@ bool cog_gfx_read_resolve(const cog_gfx_texture_shape *shape, const cog_gfx_text
         snprintf(why, why_size, "the texture is multisampled, which is not read back: read its resolve texture");
         return false;
     }
-    if (!region_inside(shape, layout, region, &plan->region, why, why_size)) return false;
+    if (!region_inside(shape, region, &plan->region, why, why_size)) return false;
     plan->copied = plan->region;
     // WebGPU copies a depth texture a whole mip at a time.
     if (layout.depth)

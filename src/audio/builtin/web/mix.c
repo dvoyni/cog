@@ -321,6 +321,8 @@ static void feed(cog_audio_voice *voice, uint32_t frames) {
         mix.feed_capacity = samples;
     }
     uint32_t written = cog_audio_voice_resample(voice, mix.feed_samples, frames, (uint32_t)mix.rate, &mixed->fed_all);
+    // None while its decoder is still working.
+    if (!written && !mixed->fed_all) return;
     cog_web_audio_stream_feed(mixed->node, mix.feed_samples, written, voice->pitch, mixed->fed_all);
 }
 

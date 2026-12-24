@@ -186,7 +186,7 @@ static void check_panning(void) {
 }
 
 TEST_CHILD(pans) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_panning);
 }
@@ -216,7 +216,7 @@ static void check_fading_the_volume(void) {
 }
 
 TEST_CHILD(fades_the_volume) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_fading_the_volume);
 }
@@ -244,7 +244,7 @@ static void check_stopping_with_a_fade(void) {
 }
 
 TEST_CHILD(stops_with_a_fade) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_stopping_with_a_fade);
 }
@@ -285,7 +285,7 @@ static void check_pitching(void) {
 }
 
 TEST_CHILD(pitches) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_pitching);
 }
@@ -312,7 +312,7 @@ static void check_looping(void) {
 }
 
 TEST_CHILD(loops) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_looping);
 }
@@ -344,7 +344,7 @@ static void check_pausing(void) {
 }
 
 TEST_CHILD(pauses) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_pausing);
 }
@@ -372,7 +372,7 @@ static void check_refusing(void) {
 }
 
 TEST_CHILD(refuses) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_refusing);
 }
@@ -407,7 +407,7 @@ static void check_calling_an_ended_voice(void) {
 }
 
 TEST_CHILD(calls_an_ended_voice) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_calling_an_ended_voice);
 }
@@ -511,13 +511,13 @@ static void check_created_streamed(void) {
 }
 
 TEST_CHILD(plays_a_created_decoded_voice) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_created_decoded);
 }
 
 TEST_CHILD(plays_a_created_streamed_voice) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_created_streamed);
 }
@@ -550,7 +550,7 @@ static void check_replaying(void) {
 }
 
 TEST_CHILD(replays_a_played_voice) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_replaying);
 }
@@ -594,7 +594,7 @@ static void check_ending_created(void) {
 }
 
 TEST_CHILD(ends_created_voices) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_ending_created);
 }

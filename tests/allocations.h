@@ -12,6 +12,7 @@
 static struct test_allocations {
     int64_t allocs, reallocs, frees; // the calls, a realloc of NULL counted as an alloc, a free of NULL not at all
     int64_t live;                    // the blocks given and not yet freed
+    size_t largest;                  // the most bytes an alloc asked for
     void (*on_free)(void *ptr);      // called with each block freed but NULL, when set
 } test_allocations;
 
@@ -19,6 +20,9 @@ static const cog_core_api *test_allocations_wrapped;
 static cog_core_api test_allocations_api;
 
 static void *test_allocations_alloc(size_t size) {
+    size_t largest = __atomic_load_n(&test_allocations.largest, __ATOMIC_RELAXED);
+    while (size > largest && !__atomic_compare_exchange_n(&test_allocations.largest, &largest, size, true, __ATOMIC_RELAXED,
+                                                          __ATOMIC_RELAXED)) {}
     __atomic_add_fetch(&test_allocations.allocs, 1, __ATOMIC_RELAXED);
     __atomic_add_fetch(&test_allocations.live, 1, __ATOMIC_RELAXED);
     return test_allocations_wrapped->alloc(size);
@@ -52,7 +56,7 @@ static void *test_allocations_core(void *, const void *current, uint32_t *out_ve
 
 // A child's composition: the builtins, then the counting core, and the apis filled.
 static inline void test_compose_counting_core(void) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     cog_api_register(COG_CORE_API, test_allocations_core, nullptr);
     test_get_apis();
 }

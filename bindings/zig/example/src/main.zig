@@ -318,6 +318,7 @@ var game_state: Game = undefined;
 
 fn start() void {
     c.cog_plugin_register_builtins();
+    c.cog_decoder_register_builtins();
     core = cog.getApi("core");
     platform = cog.getApi("platform");
     fs = cog.getApi("fs");

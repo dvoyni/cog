@@ -353,8 +353,8 @@ SCRATCH_TEST(an_icon_encoded_as_a_png_reads_back_pixel_for_pixel) {
 
 SCRATCH_TEST(the_files_keep_every_path_and_byte_without_dotfiles_beside_the_cog_zips_notices) {
     const char *cog = cog_zip(), *root = in_scratch("bundle/root");
-    size_t count;
-    found_file *shipped = shipped_files(fixture(), cog, &count);
+    size_t count, replaced_count = 0;
+    found_file *shipped = shipped_files(fixture(), cog, nullptr, &count, &replaced_count);
     copy_files(shipped, count, root);
 
     CHECK_EQ_UINT(packed_count + 1, count);
@@ -386,7 +386,7 @@ SCRATCH_TEST(the_files_keep_every_path_and_byte_without_dotfiles_beside_the_cog_
     free(copied);
 
     // With no files, the notices alone.
-    shipped = shipped_files(nullptr, cog, &count);
+    shipped = shipped_files(nullptr, cog, nullptr, &count, &replaced_count);
     CHECK_EQ_UINT(1, count);
     CHECK_EQ_STR("NOTICES.txt", shipped[0].path);
 }

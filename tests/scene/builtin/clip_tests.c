@@ -58,7 +58,7 @@ static void clipping_a_sprite(void) {
 BODY(clipping_a_sprite)
 
 TEST_CHILD(clips_a_sprite) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_clipping_a_sprite);
@@ -104,7 +104,7 @@ static void clipping_a_turned_sprite(void) {
 BODY(clipping_a_turned_sprite)
 
 TEST_CHILD(clips_a_turned_sprite) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_clipping_a_turned_sprite);
@@ -169,7 +169,7 @@ static void clipping_alike(void) {
 BODY(clipping_alike)
 
 TEST_CHILD(clips_alike) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_clipping_alike);
@@ -253,7 +253,7 @@ static void culling_by_clip(void) {
 BODY(culling_by_clip)
 
 TEST_CHILD(culls_by_clip) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_counting, nullptr);
     run_offscreen(body_culling_by_clip);

@@ -155,7 +155,7 @@ static void drawing_meshes(void) {
 BODY(drawing_meshes)
 
 TEST_CHILD(unlit_draws_meshes) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_meshes);
@@ -216,7 +216,7 @@ static void drawing_formats(void) {
 BODY(drawing_formats)
 
 TEST_CHILD(unlit_draws_formats) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_formats);
@@ -268,7 +268,7 @@ static void multiplying(void) {
 BODY(multiplying)
 
 TEST_CHILD(unlit_multiplies) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_multiplying);
@@ -317,7 +317,7 @@ static void leaving_out(void) {
 BODY(leaving_out)
 
 TEST_CHILD(unlit_leaves_out) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_leaving_out);

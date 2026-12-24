@@ -638,7 +638,7 @@ On the owner's Windows box, in Git Bash. The log is the browser's console, in it
 
 - [ ] Open the sound example and, before any click, listen: nothing plays. Click the page: the script's sound starts at that click.
 - [ ] Play the sound example in headphones and, mid-loop, unplug the headphones: the sound moves to the machine's speakers and goes on from where it was, with no click, and the console holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
-- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded and the page has had its first click or key, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In wickwalk, listen: the music, an Ogg Opus loop streamed from data.pack, starts once it has loaded and the page has had its first click or key, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
 - [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
 
 **Loading from a pack**
@@ -750,7 +750,7 @@ On the owner's Windows box, in Git Bash. The log is the browser's console, in it
 
 - [ ] Open the sound example and, before any click, listen: nothing plays. Click the page: the script's sound starts at that click.
 - [ ] Play the sound example in headphones and, mid-loop, unplug the headphones: the sound moves to the machine's speakers and goes on from where it was, with no click, and the console holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
-- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded and the page has had its first click or key, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In wickwalk, listen: the music, an Ogg Opus loop streamed from data.pack, starts once it has loaded and the page has had its first click or key, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
 - [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
 
 **Loading from a pack**
@@ -863,7 +863,7 @@ On the owner's Windows box, in Git Bash. The log is the browser's console, in it
 
 - [ ] Open the sound example and, before any click, listen: nothing plays. Click the page: the script's sound starts at that click.
 - [ ] Play the sound example in headphones and, mid-loop, unplug the headphones: the sound moves to the machine's speakers and goes on from where it was, with no click, and the console holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
-- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded and the page has had its first click or key, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In wickwalk, listen: the music, an Ogg Opus loop streamed from data.pack, starts once it has loaded and the page has had its first click or key, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
 - [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
 
 **Loading from a pack**
@@ -975,7 +975,7 @@ On the owner's Mac. The log is the browser's console, in its developer tools. Th
 
 - [ ] Open the sound example and, before any click, listen: nothing plays. Click the page: the script's sound starts at that click.
 - [ ] Play the sound example in headphones and, mid-loop, unplug the headphones: the sound moves to the machine's speakers and goes on from where it was, with no click, and the console holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
-- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded and the page has had its first click or key, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In wickwalk, listen: the music, an Ogg Opus loop streamed from data.pack, starts once it has loaded and the page has had its first click or key, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
 - [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
 
 **Loading from a pack**
@@ -1088,7 +1088,7 @@ On the owner's Mac. The log is the browser's console, in its developer tools. Th
 
 - [ ] Open the sound example and, before any click, listen: nothing plays. Click the page: the script's sound starts at that click.
 - [ ] Play the sound example in headphones and, mid-loop, unplug the headphones: the sound moves to the machine's speakers and goes on from where it was, with no click, and the console holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
-- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded and the page has had its first click or key, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In wickwalk, listen: the music, an Ogg Opus loop streamed from data.pack, starts once it has loaded and the page has had its first click or key, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
 - [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
 
 **Loading from a pack**
@@ -1201,8 +1201,8 @@ On the owner's Mac. The log is the browser's console, in its developer tools. Th
 
 - [ ] Open the sound example and, before any click, listen: nothing plays. Click the page: the script's sound starts at that click.
 - [ ] Play the sound example in headphones and, mid-loop, unplug the headphones: the sound moves to the machine's speakers and goes on from where it was, with no click, and the console holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
-- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded and the page has had its first click or key, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
-- [ ] In Safari, wickwalk's music, an Ogg Vorbis file, is heard, decoded in `game.wasm` as every streamed sound is on the web, and the console holds no error.
+- [ ] In wickwalk, listen: the music, an Ogg Opus loop streamed from data.pack, starts once it has loaded and the page has had its first click or key, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In Safari, reload wickwalk and wait ten seconds before the first click: its music, an Ogg Opus file decoded by the browser's `AudioDecoder`, as every streamed one is on the web, is heard from its start at that click. Leave it on the title for a minute: it goes round twice, every 27 seconds, with no gap or click, and the console holds no error.
 - [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
 
 **Loading from a pack**
@@ -1348,7 +1348,7 @@ On a desktop host with `adb`, the Android phone attached by USB with USB debuggi
 
 - [ ] Open the sound example and, before any tap, listen: nothing plays. Tap the page: the script's sound starts at that tap.
 - [ ] Play the sound example in headphones and, mid-loop, unplug the headphones: the sound moves to the phone's speaker and goes on from where it was, with no click, and the console holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
-- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded and the page has had its first tap, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In wickwalk, listen: the music, an Ogg Opus loop streamed from data.pack, starts once it has loaded and the page has had its first tap, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
 - [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
 
 **Loading from a pack**
@@ -1413,6 +1413,20 @@ On a desktop host, with an HTTPS host to copy the bundles to. The log is the bro
 
 3. On the iPhone, open `https://<owner>.github.io/<pages repository>/cog-0.1.0/` in Safari, and each example from it.
 
+4. The decoders', audio's and gfx's test programs, as pages that need no runner, copied to the same host. Building them runs them in Playwright's Chromium first, as `zig build test` does for the web:
+
+   ```sh
+   zig build test-decoder test-audio test-gfx -Dtarget=wasm32-wasi
+   for page in $(find .zig-cache/o -name harness.html); do
+     for program in decoder:a_lossless_webp_reads audio:a_streamed_ogg_opus_loops gfx:draws_astc; do
+       if /usr/bin/grep -qa ${program#*:} $(dirname $page)/game.wasm; then
+         mkdir -p pages/cog-0.1.0/tests/${program%%:*} && cp $(dirname $page)/* pages/cog-0.1.0/tests/${program%%:*}/
+       fi
+     done
+   done
+   git -C pages add -A && git -C pages commit -m "cog 0.1.0 test pages" && git -C pages push
+   ```
+
 **Each example and the release game running**
 
 - [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.1.0` and no error.
@@ -1462,9 +1476,19 @@ On a desktop host, with an HTTPS host to copy the bundles to. The log is the bro
 
 - [ ] Open the sound example and, before any tap, listen: nothing plays. Tap the page: the script's sound starts at that tap.
 - [ ] Play the sound example in headphones and, mid-loop, unplug the headphones, or take AirPods out: the sound moves to the phone's speaker and goes on from where it was, with no click, and the console holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
-- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded and the page has had its first tap, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
-- [ ] In Safari, wickwalk's music, an Ogg Vorbis file, is heard, decoded in `game.wasm` as every streamed sound is on the web, and the console holds no error.
+- [ ] In wickwalk, listen: the music, an Ogg Opus loop streamed from data.pack, starts once it has loaded and the page has had its first tap, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In Safari, reload wickwalk and wait ten seconds before the first tap: its music, an Ogg Opus file decoded by the browser's `AudioDecoder`, as every streamed one is on the web, is heard from its start at that tap. Leave it on the title for a minute: it goes round twice, every 27 seconds, with no gap or click, and the console holds no error.
 - [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
+
+**Images and sounds, decoded by Safari**
+
+Each opens a test program's page, whose tests run by themselves; the console's last line counts them. The page needs WebAssembly's JSPI, which games do not: a Safari without it throws at `WebAssembly.Suspending`, and tells nothing of the decoders. What fails is a ticket of its own.
+
+- [ ] WebP: open `https://<owner>.github.io/<pages repository>/cog-0.1.0/tests/decoder/harness.html?args=["webp"]`: the lossless and the lossy one read as their pixels, the console ending with `test: 2 passed, 0 failed, 0 skipped`.
+- [ ] Ogg Opus, decoded whole and streamed: open `https://<owner>.github.io/<pages repository>/cog-0.1.0/tests/decoder/harness.html?args=["ogg_opus"]`: the console ends with `test: 9 passed, 0 failed, 0 skipped`.
+- [ ] Ogg Vorbis, streamed: open `https://<owner>.github.io/<pages repository>/cog-0.1.0/tests/audio/harness.html?args=["with_no_gap"]`: the console ends with `test: 5 passed, 0 failed, 0 skipped`, the loops of Vorbis, Opus, MP3 and WAV streamed and of Opus decoded.
+- [ ] Ogg Vorbis, decoded whole: open `https://<owner>.github.io/<pages repository>/cog-0.1.0/tests/decoder/harness.html?args=["an_ogg_vorbis_reads_whole"]`: it may fail as it does in the Mac's Safari, which drops the first 128 frames, so that `CHECK_EQ_FLOAT(0, worst)` alone fails. A failed `CHECK_EQ_INT(COG_DECODER_DONE, ...)` would be new: the file refused.
+- [ ] An ASTC image: open `https://<owner>.github.io/<pages repository>/cog-0.1.0/tests/gfx/harness.html?args=["astc"]`: the console ends with `test: 4 passed, 0 failed, 0 skipped`, none skipped for a GPU without the format.
 
 **Loading from a pack**
 

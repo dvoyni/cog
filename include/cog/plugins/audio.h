@@ -15,7 +15,7 @@ typedef struct cog_sound { uint64_t id; } cog_sound;   // a resource: audio data
 typedef struct cog_voice { uint64_t id; } cog_voice;   // one instance of a sound, playing or kept to play
 typedef struct cog_bus   { uint64_t id; } cog_bus;     // a mixing group; 0 = master
 
-#define COG_SOUND_STREAM_SIZE (1024 * 1024)   // audio's sound loaders: files larger than this are streamed
+#define COG_SOUND_STREAM_SECONDS 10.0f   // audio's sound loaders: sounds longer than this are streamed
 
 // Voices. A played voice ends by itself unless looping, and its handle is then stale; a created one is the game's own,
 // played whenever it likes, until it destroys it. A voice plays one sound at a time: overlapping sounds are several voices.
@@ -44,7 +44,8 @@ typedef struct cog_voice_info {
 } cog_voice_info;
 
 typedef struct cog_audio_api {
-    // Sounds. data: an encoded file (Ogg Vorbis, MP3 or WAV), copied.
+    // Sounds. data: an encoded file, copied, read by the registered decoders; one none takes, or of more than
+    // 2 channels, fails.
     // stream: keep it compressed and decode while playing (music); otherwise decode once up front (effects).
     COG_THREADSAFE cog_sound (*sound_create)(cog_resource res, cog_bytes data, bool stream);
     COG_THREADSAFE float (*sound_get_duration)(cog_sound sound);   // seconds; 0 until it reads READY
@@ -92,7 +93,7 @@ typedef struct cog_audio_api {
 static inline const cog_audio_api *cog_audio_api_get(void);   // the registered audio at this header's version, or NULL
 
 // Registers audio's plugin, which cog_plugin_register_builtins does after network's: cog's audio, under COG_AUDIO_API,
-// in the place of whatever is there, and audio's loaders for "*.ogg", "*.mp3" and "*.wav". Requires core and platform.
+// in the place of whatever is there, and audio's loaders for "*.opus", "*.ogg", "*.mp3" and "*.wav". Requires core and platform.
 COG_API void cog_audio_builtin_register(void);
 
 // Registers headless audio's plugin, called in the builtin's place, never after it: an audio that plays nothing, for a

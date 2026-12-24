@@ -1,5 +1,5 @@
 // audio's part of cog.js: the WebAudio nodes of the web's mix, which audio's web/mix.c makes and changes from the main
-// thread, by the number each make gives, and the AudioBuffers of decoded sounds, which audio's web/sound.c decodes and
+// thread, by the number each make gives, and the AudioBuffers of decoded sounds, which audio's web/sound.c keeps and
 // every voice of a sound plays (architecture.md, Audio and Testing). A bus is a gain node into its parent's, the
 // master's into the mix's output, and a voice a buffer source of its sound's AudioBuffer, or for a streamed sound
 // an AudioWorkletNode fed by mix.c (Streamed voices, below), into a gain node, then a channel splitter with a gain node
@@ -179,17 +179,23 @@ async function renderOffline(samples, frames) {
   if (streaming) await context.audioWorklet.addModule(streamProcessorUrl());
   audio.context = context;
   audio.originFrame = start;
+  const processorsMade = [];
   for (const node of audio.nodes.values()) buildNode(node);
   for (const node of audio.nodes.values()) {
     node.output.connect(busInput(node.into));
     scheduleGain(node, start);
-    if (playsStream(node)) makeWorklet(node);
+    if (playsStream(node)) {
+      makeWorklet(node);
+      processorsMade.push(new Promise((resolve) => (node.worklet.port.onmessage = resolve)));
+    }
     if (!node.buffer || node.held) continue;
     node.place = placeAt(node, start);
     node.placeTime = start;
     if (!endedBy(node, start)) startSource(node, start);
   }
   audio.context = null;
+  // Safari may start without a processor that is not made yet, and leave its first frames silent.
+  await Promise.all(processorsMade);
   const buffer = await context.startRendering();
   for (const node of audio.nodes.values()) {
     dropNodes(node);
@@ -343,7 +349,7 @@ cogImports.audio_bus_move = (bus, parent) => {
 cogImports.audio_voice_make = (bus, buffer, volume, rate, leftGain, rightGain, mixedToMono, loop, held) => {
   if (!audio.context && !audio.offline) return 0;
   const fields = {
-    buffer: sounds.buffers.get(buffer).buffer,
+    buffer: soundBuffers.get(buffer),
     rate,
     sideGains: [leftGain, rightGain],
     mixedToMono: !!mixedToMono,
@@ -456,9 +462,9 @@ cogImports.audio_node_unmake = (number) => {
 };
 
 // ---- Streamed voices: a streamed sound's voice is an AudioWorkletNode into its gain node, whose processor plays the
-// frames mix.c feeds it, decoded by cog's own decoders in game.wasm and resampled to the context's rate, so formats and
-// gapless loops match native (architecture.md, Audio). The single-thread build has no shared memory, so the frames
-// reach the processor as messages through the node's port, as chunks, each tagged with the pitch it was resampled at:
+// frames mix.c feeds it, read by the registered decoders, the browser's but WAV's, and resampled to the context's rate,
+// so formats and gapless loops match native (architecture.md, Audio). The single-thread build has no shared memory, so
+// the frames reach the processor as messages through the node's port, as chunks, each tagged with the pitch it was resampled at:
 // the processor plays them at the voice's pitch over that one, a step of exactly one frame unless it changed since,
 // so the frames come out as fed. Live, it reports the frames it has played, every 4096 or so, by which mix.c keeps
 // about half a second queued, and that it has played the last; offline, each render's worklet is made with the frames
@@ -489,6 +495,8 @@ function streamProcessor() {
         if (data.held !== undefined) this.held = data.held;
         if (data.stop) this.stopped = true;
       };
+      // Its first report, of none played: that it is made, which renderOffline waits for.
+      this.port.postMessage({ framesPlayed: 0, placePlayed: 0, ended: false });
     }
 
     queueChunk(chunk) {
@@ -658,44 +666,19 @@ cogImports.audio_stream_queued = (number) => {
   return voice ? voice.framesFed - voice.framesPlayed : 0;
 };
 
-// ---- Decoded sounds: each one's frames as an AudioBuffer, by the number audio_decode or audio_buffer_make gives, from
-// 1, which outlives the mix's contexts. The browser's decodeAudioData decodes a sound's file off the main thread, at
-// the mix's rate, from a copy, since it cannot decode a view of the game's memory. It leaves to cog's decoders a file
-// it refuses, and one of more than 2 channels, which they mix down to 2 as natively; audio_buffer_make takes the frames
-// they give.
+// ---- Decoded sounds: each one's frames as an AudioBuffer, by the number audio_buffer_keep or audio_buffer_make gives,
+// from 1, which outlives the mix's contexts: the browser's own of a file it decoded, src/decoder/web/decode.js's, or one
+// of the frames a decoder of the game's own gave.
 
-const sounds = {
-  decoder: null, // the OfflineAudioContext that decodes files, made at the first
-  buffers: new Map(), // by number: { buffer, refused }, buffer null while the browser decodes it
-  nextBuffer: 1,
-};
+const soundBuffers = new Map();
+let lastSoundBuffer = 0;
 
-cogImports.audio_decode = (file, size, sampleRate) => {
-  if (typeof OfflineAudioContext === "undefined") return 0;
-  sounds.decoder ??= new OfflineAudioContext(1, 1, sampleRate);
-  const entry = { buffer: null, refused: false };
-  sounds.decoder.decodeAudioData(game.exports.memory.buffer.slice(file, file + size)).then(
-    (buffer) => {
-      if (buffer.numberOfChannels > 2) entry.refused = true;
-      else entry.buffer = buffer;
-    },
-    () => {
-      entry.refused = true;
-    },
-  );
-  const number = sounds.nextBuffer++;
-  sounds.buffers.set(number, entry);
-  return number;
-};
+function keepSoundBuffer(buffer) {
+  soundBuffers.set(++lastSoundBuffer, buffer);
+  return lastSoundBuffer;
+}
 
-cogImports.audio_decoded = (number) => {
-  const entry = sounds.buffers.get(number);
-  if (entry.refused) {
-    sounds.buffers.delete(number);
-    return -1;
-  }
-  return entry.buffer ? 1 : 0;
-};
+cogImports.audio_buffer_keep = (decode) => keepSoundBuffer(decoderDecodes.get(decode).decoded);
 
 cogImports.audio_buffer_make = (frames, frameCount, channels, sampleRate) => {
   if (typeof AudioBuffer === "undefined") return 0;
@@ -706,14 +689,11 @@ cogImports.audio_buffer_make = (frames, frameCount, channels, sampleRate) => {
     const data = buffer.getChannelData(channel);
     for (let i = 0; i < frameCount; i++) data[i] = samples[i * channels + channel];
   }
-  const number = sounds.nextBuffer++;
-  sounds.buffers.set(number, { buffer, refused: false });
-  return number;
+  return keepSoundBuffer(buffer);
 };
 
-// A decode let go keeps nothing once it ends, its entry gone.
 cogImports.audio_buffer_unmake = (number) => {
-  sounds.buffers.delete(number);
+  soundBuffers.delete(number);
 };
 
-cogImports.audio_buffer_count = () => sounds.buffers.size;
+cogImports.audio_buffer_count = () => soundBuffers.size;

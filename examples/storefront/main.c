@@ -199,6 +199,7 @@ static void render(void *, cog_gfx_texture target) {
 
 int main(void) {
     cog_plugin_register_builtins();
+    cog_decoder_register_builtins();
     // The folder with Steam's library first, since Steam opens inside its plugin's call.
     cog_plugin_register_files("plugin-files");
     cog_storefront_steam_register(APP_ID);

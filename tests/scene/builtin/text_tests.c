@@ -167,7 +167,7 @@ static void drawing_hello(void) {
 BODY(drawing_hello)
 
 TEST_CHILD(draws_hello) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_hello);
@@ -217,7 +217,7 @@ static void drawing_laid_out(void) {
 BODY(drawing_laid_out)
 
 TEST_CHILD(draws_laid_out) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_laid_out);
@@ -262,7 +262,7 @@ static void sharing(void) {
 BODY(sharing)
 
 TEST_CHILD(shares) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     scene_inspect(true);
     platform_api->on_render(render_scene, nullptr);
@@ -402,7 +402,7 @@ static void rebuilding(void) {
 BODY(rebuilding)
 
 TEST_CHILD(rebuilds) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     scene_inspect(true);
     platform_api->on_render(render_scene, nullptr);
@@ -451,7 +451,7 @@ static void appearing_whole(void) {
 BODY(appearing_whole)
 
 TEST_CHILD(appears_whole) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     scene_inspect(true);
     platform_api->on_render(render_scene, nullptr);
@@ -500,7 +500,7 @@ static void updating_whole(void) {
 BODY(updating_whole)
 
 TEST_CHILD(updates_whole) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     scene_inspect(true);
     platform_api->on_render(render_scene, nullptr);
@@ -551,7 +551,7 @@ static void loading_the_font(void) {
 BODY(loading_the_font)
 
 TEST_CHILD(loads_the_font) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     scene_inspect(true);
     platform_api->on_render(render_scene, nullptr);
@@ -606,7 +606,7 @@ static void drawing_large_sdf(void) {
 BODY(drawing_large_sdf)
 
 TEST_CHILD(draws_large_sdf) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_large_sdf);
@@ -649,7 +649,7 @@ static void drawing_bitmap(void) {
 BODY(drawing_bitmap)
 
 TEST_CHILD(draws_bitmap) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_bitmap);
@@ -683,7 +683,7 @@ static void drawing_pixel(void) {
 BODY(drawing_pixel)
 
 TEST_CHILD(draws_pixel) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_pixel);
@@ -774,7 +774,7 @@ static void colouring(void) {
 BODY(colouring)
 
 TEST_CHILD(colours) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_colouring);
@@ -843,7 +843,7 @@ static void drawing_custom(void) {
 BODY(drawing_custom)
 
 TEST_CHILD(draws_custom) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_custom);

@@ -1,8 +1,14 @@
 # Wickwalk's music, "Night Rounds": a quiet loop for the lamplighter's yards, synthesised here and encoded as Ogg
-# Vorbis into data/music/, which data.pack carries. It is made for Wickwalk and under cog's licence.
+# Vorbis into data/music/, which data.pack carries, and as Ogg Opus for the web's, which carries it in the Vorbis's place
+# (docs/architecture.md, Pack files: resource sets). It is made for Wickwalk and under cog's licence.
 #
 #   python music.py out.wav
 #   ffmpeg -i out.wav -c:a libvorbis -q:a 2 data/music/night-rounds.ogg
+#   ffmpeg -i out.wav -c:a libopus -b:a 48k data/music/night-rounds.@web.ogg
+#
+# Both are made from the samples, never one from the other, which would lose twice. Each has exactly their number,
+# 1 280 000 frames, or the loop would click: Opus codes whole packets of 20 ms, and its file tells how many of the last
+# one's frames are the sound's, which libopus's 48 kHz, the samples' own rate, keeps exact.
 #
 # Eight bars at 72 beats a minute, 48 kHz stereo: a soft pad of each bar's chord that never falls silent, a low bass,
 # and a bell melody over them, with an echo whose tail wraps round the loop's end, so its seam cannot be heard. The
@@ -17,7 +23,7 @@ RATE = 48000
 BEAT = RATE * 60 // 72          # 40000 samples a beat
 BAR = 4 * BEAT
 BARS = 8
-LENGTH = BARS * BAR             # 26.7 seconds
+LENGTH = BARS * BAR             # 1 280 000 frames, 26.7 seconds
 
 # MIDI notes. Each bar's chord: Am, F, C, G, Am, F, Dm, E.
 CHORDS = [

@@ -108,7 +108,7 @@ static void *test_platform_calls_platform(void *, const void *current, uint32_t 
 
 // A child's composition: the builtins, then the counting platform, and the apis filled.
 static inline void test_compose_counting_platform(void) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     cog_api_register(COG_PLATFORM_API, test_platform_calls_platform, nullptr);
     test_get_apis();
 }

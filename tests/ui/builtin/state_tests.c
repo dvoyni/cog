@@ -613,7 +613,7 @@ static void disabling_a_parent(void) {
 BODY(disabling_a_parent)
 
 TEST_CHILD(ui_disables_a_parent) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_disabling_a_parent);
 }
@@ -643,7 +643,7 @@ static void reading_a_faded_window(void) {
 BODY(reading_a_faded_window)
 
 TEST_CHILD(ui_reads_a_faded_window) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_reading_a_faded_window);
 }

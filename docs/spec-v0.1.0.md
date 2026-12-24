@@ -249,7 +249,7 @@ The two docs hold every decision. The list below frames the build and says where
   - Reflection parses WGSL declarations in C and builds explicit bind group layouts per shader ([Graphics](architecture.md#graphics-gfx), [Per-system choices](https://github.com/dvoyni/cog/issues/1442)).
   - The screen is always sRGB, opaque and readable ([The screen format](https://github.com/dvoyni/cog/issues/1440)).
   - Fonts use `stb_truetype`, with SDFs from a 2× raster, glyphs kept by index, and JetBrains Mono as `cog:fonts/default` ([Fonts](https://github.com/dvoyni/cog/issues/1432)).
-- **audio:** cog computes spatial gain and pan itself, with inverse clamped falloff. Decoded sounds use `decodeAudioData` on the web, and streamed sounds an `AudioWorklet` fed by cog's decoders ([Audio](architecture.md#audio), [Sound alike](https://github.com/dvoyni/cog/issues/1439)).
+- **audio:** cog computes spatial gain and pan itself, with inverse clamped falloff. Decoded sounds use `decodeAudioData` on the web, and streamed sounds an `AudioWorklet` fed by the registered decoders, the browser's `AudioDecoder` but for WAV ([Audio](architecture.md#audio), [Sound alike](https://github.com/dvoyni/cog/issues/1439)).
 - **scene:** as [Scene](architecture.md#scene). Target pixels are top-left with +Y down, and a position behind the camera is mirrored ([Camera pixels](https://github.com/dvoyni/cog/issues/1431)).
 - **Files and packs:**
   - `cog_fs_create_pack` loads a pack on its first operation.

@@ -48,6 +48,12 @@ _Avoid_: redistributable, dependency, asset
 Where the APIs, the plugins' lifetimes and the folders of carried files live: an API constructor is given to it under an API's name, and the game and plugins get an API from it by name and version.
 _Avoid_: storage, kernel, plugin store
 
+## Files
+
+**Resource set**:
+A named group of files' versions for one build, each beside its original and shipped in its place under the original's name when `cogtool` is asked for that set. The game never sees which it was given.
+_Avoid_: variant, flavour, asset bundle, profile
+
 ## Storefront
 
 **Store**:
@@ -94,6 +100,10 @@ _Avoid_: gamepad type, brand, vendor
 A function that makes a sprite's pixels from its decoded image as it goes into an atlas, choosing the sprite's size.
 _Avoid_: converter, filter, processor, import
 
+**Prebaked atlas**:
+An atlas whose pixels are one image, packed ahead by the game's own tool, its sprites rectangles of it.
+_Avoid_: sprite sheet, static atlas, image atlas, texture atlas
+
 **SDF**:
 A signed distance field: a one-channel picture whose every pixel holds how far it is from the edge of a shape, a glyph or an image's art, inside it or outside.
 _Avoid_: distance map, outline texture, glow map
@@ -105,6 +115,12 @@ _Avoid_: logical size, original size, scale, points
 **Design pixel**:
 One pixel of a sprite's design size, which its 9-slice borders and its repeats count in.
 _Avoid_: point, unit, logical pixel
+
+## Decoders
+
+**Decoder**:
+What reads one format of image or sound, told by a file's own bytes and never by its name. A game registers those it needs, cog's or its own; on the web cog's hand the file to the browser. It is no plugin: it has no API.
+_Avoid_: codec, loader, importer, reader
 
 ## Text
 

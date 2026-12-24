@@ -1,13 +1,13 @@
 // gfx's built-in loaders (api.md, Resources; architecture.md, Resources, Built-in loaders): each in a child stepping an
 // offscreen cog_test_run, with a game file system serving the files, a PNG and a JPEG load as sRGB textures with a full
 // chain of mips, a WGSL file as a shader whose include resolves beside it, a TTF as an SDF font, and a BIN as a buffer
-// of every usage, each got at once and drawing nothing until it is ready; a corrupt PNG, a WGSL file that does not
-// compile and a TTF that is no font each fail their id, logged once with it; a game's loaders registered before
-// cog_test_run replace the built-ins for the same pattern, or take a more specific one; and ids unloaded to 0 draw
-// nothing until got again into the same handles. Probes draw into a 16 x 16 target: the texture's last mip over its
-// top half, and the buffer's quad, green, over its bottom left quarter. The loaders are gfx's plugin's: a
-// composition without gfx has none of them, and each reaches gfx through the registry, so a gfx wrapped after the
-// builtins sees each file's create.
+// of every usage, each got at once and drawing nothing until it is ready; an image loads whatever format its id's
+// extension names; a corrupt PNG, a WGSL file that does not compile and a TTF that is no font each fail their id,
+// logged once with it; a game's loaders registered before cog_test_run replace the built-ins for the same pattern, or
+// take a more specific one; and ids unloaded to 0 draw nothing until got again into the same handles. Probes draw into
+// a 16 x 16 target: the texture's last mip over its top half, and the buffer's quad, green, over its bottom left
+// quarter. The loaders are gfx's plugin's: a composition without gfx has none of them, and each reaches gfx through the
+// registry, so a gfx wrapped after the builtins sees each file's create.
 
 #include "core/builtin/core.h"
 #include "gfx/builtin/gfx.h"
@@ -192,7 +192,7 @@ static void loading(void) {
 BODY(loading)
 
 TEST_CHILD(loads_each_kind) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_loading);
 }
@@ -200,6 +200,41 @@ TEST_CHILD(loads_each_kind) {
 TEST(a_png_jpeg_wgsl_ttf_and_bin_got_at_once_draw_nothing_until_ready_then_load_as_texture_shader_font_and_buffer) {
     struct test_child child;
     SPAWN(loads_each_kind, &child);
+    check_child(&child);
+}
+
+// ---- an id whose file is of another format than its extension's, as a resource set's version may be
+
+static const char *const renamed[] = {"art/a_jpeg.png", "art/a_png.jpg", quarter_id};
+
+static void loading_renamed_images(void) {
+    serve(FILES(BINARY(renamed[0], quadrants_jpg), BINARY(renamed[1], checker_png), BINARY(quarter_id, quarter)), false);
+    cog_gfx_texture jpeg = gfx_api->texture_get(renamed[0]), png = gfx_api->texture_get(renamed[1]);
+    cog_gfx_buffer vertices = gfx_api->buffer_get(quarter_id); // for draw, which draws both
+    CHECK(settle(renamed, COUNT(renamed)));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(renamed[0]));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(renamed[1]));
+    // Each its own file's image: its size, and its average.
+    CHECK_EQ_INT(16, gfx_api->texture_get_size(jpeg).w);
+    CHECK_EQ_INT(4, gfx_api->texture_get_size(png).w);
+    CHECK(draw(jpeg, vertices));
+    PROBE(TOP(AVERAGE(4)));
+    CHECK(draw(png, vertices));
+    PROBE(TOP(AVERAGE(1)));
+    CHECK_EQ_STR("", core_api->get_last_error());
+}
+
+BODY(loading_renamed_images)
+
+TEST_CHILD(loads_renamed_images) {
+    test_register_builtins();
+    test_get_apis();
+    run_offscreen(body_loading_renamed_images);
+}
+
+TEST(a_jpeg_loads_through_an_id_ending_in_png_and_a_png_through_one_ending_in_jpg) {
+    struct test_child child;
+    SPAWN(loads_renamed_images, &child);
     check_child(&child);
 }
 
@@ -225,7 +260,7 @@ static void failing_files(void) {
 BODY(failing_files)
 
 TEST_CHILD(fails_files) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_failing_files);
 }
@@ -242,7 +277,7 @@ TEST(a_corrupt_png_a_wgsl_file_that_does_not_compile_and_a_ttf_no_font_fail_thei
     SPAWN(fails_files, &child);
     CHECK_EQ_INT(0, child.exit_code);
     const char *output = after_version(&child);
-    static const char *const logged[] = {"ERROR: \"bad/corrupt.png\": texture: not a PNG or JPEG\n",
+    static const char *const logged[] = {"ERROR: \"bad/corrupt.png\": texture: no registered decoder takes the file\n",
                                          "ERROR: \"bad/broken.wgsl\": shader: ", "ERROR: \"bad/not_a_font.ttf\": font: "};
     char quoted[64];
     for (size_t i = 0; i < COUNT(failing); i++) {
@@ -297,7 +332,7 @@ static void overriding(void) {
 BODY(overriding)
 
 TEST_CHILD(overrides_the_built_ins) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     // As a game's main() registers them, before cog_run.
     cog_plugin_register_loader("*.png", true, load_png, nullptr);
@@ -340,7 +375,7 @@ static void unloading(void) {
 BODY(unloading)
 
 TEST_CHILD(unloads_and_gets_again) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_unloading);
 }

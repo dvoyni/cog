@@ -42,7 +42,7 @@ static cog_component id_of(uint32_t i) {
 }
 
 TEST_CHILD(registers_before_the_first_scene) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     for (uint32_t i = 0; i < count; i++) CHECK_EQ_UINT(0, id_of(i));
     CHECK_EQ_UINT(1, ecs_api->component_register("first", 12));
@@ -93,7 +93,7 @@ TEST(a_second_scene_registers_nothing_again) {
 }
 
 TEST_CHILD(scene_s_name_taken) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_UINT(1, ecs_api->component_register("cog_transform", 40));
     cog_world world = ecs_api->world_create();

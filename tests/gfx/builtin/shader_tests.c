@@ -158,7 +158,7 @@ static void creating_from_a_job(void) {
 BODY(creating_from_a_job)
 
 TEST_CHILD(creates_a_shader_from_a_job) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_creating_from_a_job);
 }
@@ -268,7 +268,7 @@ static void checking_layouts(void) {
 BODY(checking_layouts)
 
 TEST_CHILD(checks_layouts) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_checking_layouts);
 }
@@ -367,7 +367,7 @@ static void compiling_every_kind(void) {
 BODY(compiling_every_kind)
 
 TEST_CHILD(compiles_every_kind) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_compiling_every_kind);
 }
@@ -427,7 +427,7 @@ static void sharing_layouts(void) {
 BODY(sharing_layouts)
 
 TEST_CHILD(shares_layouts) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_sharing_layouts);
 }
@@ -438,7 +438,7 @@ TEST(shaders_declaring_a_group_identically_share_its_layout_and_one_differing_in
     check_child(&child);
 }
 
-// ---- float32-filterable
+// ---- The features the device has of its adapter's
 
 // The adapter asked for, once answered.
 typedef struct adapter_answer {
@@ -450,7 +450,7 @@ static void adapter_given(WGPURequestAdapterStatus, WGPUAdapter adapter, WGPUStr
     *(adapter_answer *)to = (adapter_answer){.answered = true, .adapter = adapter};
 }
 
-static void checking_float32_filterable(void) {
+static void checking_features(void) {
     WGPUInstance instance = wgpuCreateInstance(nullptr);
     adapter_answer answer = {};
     wgpuInstanceRequestAdapter(instance, &(WGPURequestAdapterOptions){},
@@ -468,21 +468,27 @@ static void checking_float32_filterable(void) {
     bool offered = wgpuAdapterHasFeature(adapter, WGPUFeatureName_Float32Filterable);
     printf("the adapter %s float32-filterable\n", offered ? "offers" : "does not offer");
     CHECK_EQ_INT(offered, wgpuDeviceHasFeature(cog_gfx_device(), WGPUFeatureName_Float32Filterable));
+    // The compressions of cog's formats too.
+    static const WGPUFeatureName compressions[] = {WGPUFeatureName_TextureCompressionBC,
+                                                   WGPUFeatureName_TextureCompressionASTC};
+    for (int i = 0; i < 2; i++)
+        CHECK_EQ_INT(wgpuAdapterHasFeature(adapter, compressions[i]),
+                     wgpuDeviceHasFeature(cog_gfx_device(), compressions[i]));
     wgpuAdapterRelease(adapter);
     wgpuInstanceRelease(instance);
 }
 
-BODY(checking_float32_filterable)
+BODY(checking_features)
 
-TEST_CHILD(checks_float32_filterable) {
-    cog_plugin_register_builtins();
+TEST_CHILD(checks_features) {
+    test_register_builtins();
     test_get_apis();
-    run_offscreen(body_checking_float32_filterable);
+    run_offscreen(body_checking_features);
 }
 
-TEST(the_device_has_float32_filterable_where_the_adapter_offers_it) {
+TEST(the_device_has_float32_filterable_and_each_texture_compression_where_the_adapter_offers_it) {
     struct test_child child;
-    SPAWN(checks_float32_filterable, &child);
+    SPAWN(checks_features, &child);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK(strncmp(after_version(&child), "the adapter ", 12) == 0);
 }
@@ -508,7 +514,7 @@ static void including(void) {
 BODY(including)
 
 TEST_CHILD(includes_cog_sources) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_including);
 }
@@ -535,7 +541,7 @@ static void compiling_rejected_wgsl(void) {
 BODY(compiling_rejected_wgsl)
 
 TEST_CHILD(compiles_rejected_wgsl) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_compiling_rejected_wgsl);
 }
@@ -588,7 +594,7 @@ static void including_files(void) {
 BODY(including_files)
 
 TEST_CHILD(includes_files) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader("shaders/tinted.wgsl", false, load_tinted, nullptr);
     run_offscreen(body_including_files);
@@ -641,7 +647,7 @@ static void making_variants(void) {
 BODY(making_variants)
 
 TEST_CHILD(makes_variants) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader("variants.wgsl", false, load_variants, nullptr);
     run_offscreen(body_making_variants);
@@ -670,7 +676,7 @@ static void typing_values(void) {
 BODY(typing_values)
 
 TEST_CHILD(types_values) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_typing_values);
 }
@@ -719,7 +725,7 @@ static void failing_in_an_include(void) {
 BODY(failing_in_an_include)
 
 TEST_CHILD(fails_in_an_include) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader("broken.wgsl", false, load_including_broken, nullptr);
     run_offscreen(body_failing_in_an_include);
@@ -757,7 +763,7 @@ static void failing_to_preprocess(void) {
 BODY(failing_to_preprocess)
 
 TEST_CHILD(fails_to_preprocess) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader("misplaced.wgsl", false, load_misplaced, nullptr);
     run_offscreen(body_failing_to_preprocess);
@@ -794,7 +800,7 @@ static void destroying_while_reading(void) {
 BODY(destroying_while_reading)
 
 TEST_CHILD(destroys_while_reading) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_offscreen(body_destroying_while_reading);
 }

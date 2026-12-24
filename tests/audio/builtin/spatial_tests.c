@@ -174,7 +174,7 @@ static void check_sides_turning(void) {
 }
 
 TEST_CHILD(sides) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_sides_turning);
 }
@@ -201,7 +201,7 @@ static void check_centred(void) {
 }
 
 TEST_CHILD(centred) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_centred);
 }
@@ -226,7 +226,7 @@ static void check_mono_mix(void) {
 }
 
 TEST_CHILD(mono_mix) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_mono_mix);
 }
@@ -265,7 +265,7 @@ static void check_motion(void) {
 }
 
 TEST_CHILD(motion) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_motion);
 }

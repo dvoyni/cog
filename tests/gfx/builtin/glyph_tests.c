@@ -470,7 +470,7 @@ static int body_preloaded(void *) {
 }
 
 TEST_CHILD(preloads_a_text) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_preloaded, nullptr));
 }
@@ -511,7 +511,7 @@ static int body_pixel_and_bitmap_atlases(void *) {
 }
 
 TEST_CHILD(reads_pixel_and_bitmap_atlases) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_pixel_and_bitmap_atlases, nullptr));
 }

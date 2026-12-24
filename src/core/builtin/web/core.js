@@ -36,8 +36,8 @@ const makeSuspendingImport = (wait) =>
         throw new Error("cog.js: cog_test_run's steps need JSPI, which this browser lacks");
       };
 
-// Whether a background job's item may suspend the game until the browser answers what it asked for, a file or an
-// image's decode: platform lets it in cog_test_run, whose loads so take the steps they take natively.
+// Whether a background job's item may suspend the game until the browser answers what it asked for, a file, or
+// an image's or a sound's decode: platform lets it in cog_test_run, whose loads so take the steps they take natively.
 let itemsMayWait = false;
 
 cogImports.let_items_wait = (may) => {

@@ -399,7 +399,7 @@ static int body_carets(void *) {
 }
 
 TEST_CHILD(carets_on_texts) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_carets, nullptr));
 }
@@ -464,7 +464,7 @@ static int body_masked(void *) {
 }
 
 TEST_CHILD(masked_texts) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_masked, nullptr));
 }

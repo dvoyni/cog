@@ -14,6 +14,7 @@
 #include "cog/plugins/text_input.h"
 #include "cog/plugins/gfx.h"
 #include "cog/plugins/audio.h"
+#include "cog/decoder.h"
 #include "cog/plugins/ecs.h"
 #include "cog/plugins/scene.h"
 #include "cog/plugins/ui.h"

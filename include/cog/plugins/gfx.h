@@ -26,8 +26,10 @@ typedef enum cog_gfx_format {
     COG_GFX_FORMAT_R16F, COG_GFX_FORMAT_RG16F, COG_GFX_FORMAT_RGBA16F,
     COG_GFX_FORMAT_R32F, COG_GFX_FORMAT_RG32F, COG_GFX_FORMAT_RGBA32F, COG_GFX_FORMAT_R32U,
     COG_GFX_FORMAT_DEPTH16, COG_GFX_FORMAT_DEPTH32F, COG_GFX_FORMAT_DEPTH24_STENCIL8,
-    COG_GFX_FORMAT_BC1, COG_GFX_FORMAT_BC3, COG_GFX_FORMAT_BC5, COG_GFX_FORMAT_BC7,        // desktop
-    COG_GFX_FORMAT_ETC2_RGB8, COG_GFX_FORMAT_ETC2_RGBA8, COG_GFX_FORMAT_ASTC_4X4,           // mobile
+    COG_GFX_FORMAT_BC1, COG_GFX_FORMAT_BC1_SRGB, COG_GFX_FORMAT_BC4, COG_GFX_FORMAT_BC5,       // desktop
+    COG_GFX_FORMAT_BC7, COG_GFX_FORMAT_BC7_SRGB,
+    COG_GFX_FORMAT_ASTC_4X4, COG_GFX_FORMAT_ASTC_4X4_SRGB, COG_GFX_FORMAT_ASTC_6X6,            // mobile
+    COG_GFX_FORMAT_ASTC_6X6_SRGB, COG_GFX_FORMAT_ASTC_8X8, COG_GFX_FORMAT_ASTC_8X8_SRGB,
 } cog_gfx_format;
 
 // Buffers
@@ -61,7 +63,7 @@ typedef struct cog_gfx_texture_desc {
 typedef struct cog_gfx_texture_region {
     uint32_t mip, layer;   // layer: an array layer, a cube face or a 3D slice
     int32_t  x, y;
-    cog_size size;   // {0, 0} = the whole mip level; compressed: whole 4x4 blocks
+    cog_size size;   // {0, 0} = the whole mip level; compressed: whole blocks of its format, 4, 6 or 8 pixels a side
 } cog_gfx_texture_region;
 
 // Samplers
@@ -94,6 +96,15 @@ typedef struct cog_gfx_atlas_desc {
     uint32_t       padding;     // pixels around each sprite, filled from its edges; at least what filtering and mips
                                 // need, 1 and 2^(N-1); 0 = that
 } cog_gfx_atlas_desc;
+
+// A prebaked atlas's. NULL or all zero = defaults: LINEAR, an sRGB image, no mips
+typedef struct cog_gfx_atlas_image_desc {
+    cog_gfx_filter filter;   // how its sprites are sampled: LINEAR, or NEAREST for pixel art
+    bool           linear;   // the image is RGBA8, not RGBA8_SRGB, as texture_create_image's linear says
+    uint32_t       mips;     // what cog generates, mip 0 counted: 0 = 1 (none); COG_GFX_ALL_MIPS = full chain; more than
+                             // the image's full chain fails the atlas. Not read for a KTX2, whose own mips it has. The
+                             // sheet pads its sprites for N by 2^(N-1)
+} cog_gfx_atlas_image_desc;
 
 #define COG_GFX_SPRITE_NONE 0u
 #define COG_GFX_SPRITE_WRAP (1u << 0)   // repeats seamlessly: its padding is filled from the opposite edges; a 9-slice
@@ -474,9 +485,11 @@ typedef struct cog_gfx_api {
     // before the update callback; the frame of the loss renders nothing. Managed resources reload by themselves;
     // unmanaged ones are lost, and the game creates them again into the same handles; until then, calls with them do
     // nothing. Atlases keep their sprites: managed ones come back through their ids, and the game refills unmanaged
-    // ones with gfx_api->sprite_update. Font atlases are refilled by their fonts. Changes made after loading (buffer,
-    // texture, sprite and mesh updates, what the GPU wrote) are lost with the device: make them again here. Updates to
-    // a resource still reloading are held and applied after its loader's data.
+    // ones with gfx_api->sprite_update, but for a prebaked atlas's, which come back with its image: an unmanaged one's
+    // the game gives again with gfx_api->atlas_create_image into the same handle. Font atlases are refilled by their
+    // fonts. Changes made after loading (buffer, texture, sprite and mesh updates, what the GPU wrote) are lost with
+    // the device: make them again here. Updates to a resource still reloading are held and applied after its loader's
+    // data.
     COG_THREADSAFE void (*on_lost)(cog_event_fn fn, void *payload);
 
     // Buffers.
@@ -494,14 +507,18 @@ typedef struct cog_gfx_api {
     // Textures.
     // Returns 0 for a desc WebGPU forbids: a compressed render target, storage or MSAA texture; MSAA other than a 2D
     // render target of one mip; storage in an sRGB, depth or other format no storage texture takes; 3D in a compressed
-    // or depth format; compressed sizes off whole 4x4 blocks. Size {0, 0} follows the screen, the window or a test's
-    // offscreen target, times screen_scale, made again at each resize under the same handle, cleared: only for a render
-    // target that is no cube, of one mip and no data, and 0 for a screen_scale below 0. Until there is a screen, its
-    // size reads {0, 0}.
+    // or depth format; compressed sizes off whole blocks of the format, 4, 6 or 8 pixels a side, though a mip below
+    // the top may end inside one, stored whole. Size {0, 0} follows the screen, the window or a test's offscreen
+    // target, times screen_scale, made again at each resize under the same handle, cleared: only for a render target
+    // that is no cube, of one mip and no data, and 0 for a screen_scale below 0. Until there is a screen, its size
+    // reads {0, 0}.
     COG_THREADSAFE cog_gfx_texture (*texture_create)(cog_resource res, const cog_gfx_texture_desc *desc);
-    // From an encoded PNG or JPEG file, copied: RGBA8_SRGB (linear: RGBA8), full mip chain. Decoded in the background:
-    // PENDING, of size {0, 0}, until then, and FAILED, logged with its id, if it does not decode. An empty file returns
-    // 0.
+    // From an image file, copied, read by the decoders the game registered: RGBA8_SRGB (linear: RGBA8), full mip chain.
+    // Decoded in the background: PENDING, of size {0, 0}, until then, and FAILED, logged with its id, if it does not
+    // decode, or if no registered decoder takes it, naming the call to add. An empty file returns 0.
+    // A KTX2's blocks are uploaded as they are, in its format, BC1, BC4, BC5, BC7 or ASTC 4x4, 6x6 or 8x8, with the mips
+    // it holds and no others: linear says which form, sRGB or not, whatever the file says, but for BC4 and BC5, which are
+    // linear always. It fails, naming the format, where is_format_supported is false for it.
     COG_THREADSAFE cog_gfx_texture (*texture_create_image)(cog_resource res, cog_bytes file, bool linear);
     // Writes data, tightly packed and copied, into region (NULL: the whole of mip 0, layer 0). DEPTH16 takes a whole
     // mip at a time; DEPTH32F, DEPTH24_STENCIL8 and MSAA textures take none. An update to a texture still loading, or
@@ -527,16 +544,36 @@ typedef struct cog_gfx_api {
     COG_THREADSAFE cog_gfx_atlas (*atlas_get)(const char *id);   // loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*atlas_destroy)(cog_gfx_atlas atlas);   // and its sprites
 
+    // A prebaked atlas: its pixels are one image, a sheet packed ahead by the game's own tool, its one page, and its
+    // sprites rectangles of it. file: any image texture_create_image takes, copied and decoded in the background; one
+    // that does not decode fails the atlas and its sprites, logged. The pixels never change: the inserts below and
+    // sprite_update refuse it. What cog fills in an atlas it packs is the tool's to bake in: the border around each
+    // sprite, from its own edges, or a WRAP one's from its opposite edges, 1 pixel, or 2^(N-1) for N mips. Several
+    // sheets are several atlases. After a device loss a managed one's id is loaded again, and an unmanaged one is
+    // created again into its handle by the game: either keeps its handle, sprites, rectangles and first desc, and an
+    // image of another size, or a KTX2 of another format or other mips, fails it.
+    COG_THREADSAFE cog_gfx_atlas (*atlas_create_image)(cog_resource res, cog_bytes file, const cog_gfx_atlas_image_desc *desc);
+    // A sprite of a prebaked atlas: rect, whole pixels of its image from the top left. Copies nothing. At any time,
+    // before the image has decoded or after: until then its size is 0, and it reads PENDING until the image is
+    // uploaded; a rect that leaves the image fails it, logged. 0 for a rect of parts of pixels or of a side below 1,
+    // and for an atlas cog packs, whose sprite fails instead where the atlas's id still loads. Destroying the sprite
+    // forgets its rect and changes no pixel. After a device loss it reads PENDING until its atlas's image is back; a
+    // managed one's id is loaded again, and another rect then fails it.
+    COG_THREADSAFE cog_gfx_sprite (*atlas_add_region)(cog_resource res, cog_gfx_atlas atlas, cog_rect rect,
+        const cog_gfx_sprite_desc *desc);
+
     // pixels: tightly packed, in the atlas format. Returns at once; the upload follows. Placed on the first page with
     // room for it, adding a page when none has; 0 for a sprite larger than a page, and once all 256 pages are full.
-    // This and the two below return 0 for a design size with a side negative or above 65535, or only one side 0.
+    // This, the two below and atlas_add_region return 0 for a design size with a side negative or above 65535, or
+    // only one side 0.
     // res: a sprite is a resource, managed in an id's handle and unmanaged in one from core_api->new_resource_id; its
     // atlas may be another id's.
     COG_THREADSAFE cog_gfx_sprite (*atlas_insert)(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
         const cog_gfx_sprite_desc *desc);
-    // file: PNG or JPEG, decoded in the background into an atlas of 8-bit channels (R8, RG8, RGBA8 or BGRA8, sRGB or
-    // not), its channels kept in order (R, RG or RGBA). Placed once decoded: until then its size is 0 and it reads
-    // PENDING.
+    // file: an image, decoded in the background, as texture_create_image's is, into an atlas of 8-bit channels (R8, RG8,
+    // RGBA8 or BGRA8, sRGB or not), its channels kept in order (R, RG or RGBA). Placed once decoded: until then its size
+    // is 0 and it reads PENDING. A KTX2 has no pixels, so it fails the sprite, here and below: atlas_create_image takes
+    // it.
     COG_THREADSAFE cog_gfx_sprite (*atlas_insert_image)(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
         const cog_gfx_sprite_desc *desc);
     // atlas_insert_image, but the sprite is what transform makes of the decoded image, in a background job item: its
@@ -553,14 +590,15 @@ typedef struct cog_gfx_api {
     // spread, rounded up, which leaves the spread's room past every side of the image. A byte of it is 128 on the edge,
     // 0 the spread or more outside it and 255 the spread or more inside it.
     COG_THREADSAFE void *(*image_make_sdf)(void *payload, const uint8_t *rgba, cog_size size, cog_size *out_size);
-    // The size a PNG or JPEG file was designed for, for a sprite desc's size: its pixels × 72 / its DPI, in whole
-    // pixels, at least 1, each axis by its own DPI. Read from the file's header, a PNG's pHYs or a JPEG's JFIF density,
-    // with no decoding. A file that gives no DPI counts as 72. {0, 0}, silently, for bytes of neither format or cut
-    // short. gfx applies no file's DPI by itself: a game that wants it passes this on.
+    // The size a PNG, JPEG or WebP file was designed for, for a sprite desc's size: its pixels × 72 / its DPI, in whole
+    // pixels, at least 1, each axis by its own DPI. Read with no decoding from a PNG's pHYs, a JPEG's JFIF density or a
+    // WebP's EXIF resolution. A file that gives no DPI counts as 72. {0, 0}, silently, for bytes of none of the three,
+    // a KTX2's among them, or cut short. gfx applies no file's DPI by itself: a game that wants it passes this on.
     COG_THREADSAFE cog_size (*image_get_design_size)(cog_bytes file);
     COG_THREADSAFE cog_gfx_sprite (*sprite_get)(const char *id);   // loads on first use; 0 if the id holds another type
     // pixels: in the atlas format, of its info's size, not the design size. An update of a sprite not placed yet, its
     // image decoding or its atlas loading, is held and applied in order once it is placed, its size checked then.
+    // Refused for a prebaked atlas's.
     COG_THREADSAFE void (*sprite_update)(cog_gfx_sprite sprite, cog_bytes pixels);   // refills an unmanaged sprite after device loss
     COG_THREADSAFE void (*sprite_destroy)(cog_gfx_sprite sprite);   // frees its space once its writes have landed
 
@@ -751,7 +789,7 @@ typedef struct cog_gfx_api {
 } cog_gfx_api;
 
 #define COG_GFX_API         "cog.gfx"
-#define COG_GFX_API_VERSION COG_VERSION_NUM(3, 0, 0)
+#define COG_GFX_API_VERSION COG_VERSION_NUM(4, 0, 0)
 
 static inline const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
 
@@ -769,8 +807,8 @@ static inline uint32_t cog_gfx_next_codepoint(const char **text);
 static inline uint32_t cog_gfx_next_character(const char **text);
 
 // Registers gfx's plugin, which cog_plugin_register_builtins does after platform's: cog's gfx, under COG_GFX_API, in
-// the place of whatever is there, and gfx's loaders for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and "*.bin".
-// Requires core and platform.
+// the place of whatever is there, and gfx's loaders for "*.png", "*.jpg", "*.webp", "*.ktx2", "*.wgsl", "*.ttf", "*.otf"
+// and "*.bin". Requires core and platform.
 COG_API void cog_gfx_builtin_register(void);
 
 // Registers headless gfx's plugin, called in the builtin's place, never after it: a gfx that has no GPU, for a server,

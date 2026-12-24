@@ -322,7 +322,7 @@ static void keeping_atlases(void) {
 BODY(keeping_atlases)
 
 TEST_CHILD(keeps_atlases) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_drawn(body_keeping_atlases);
 }
@@ -407,7 +407,7 @@ static void drawing_managed_sprites_again(void) {
 BODY(drawing_managed_sprites_again)
 
 TEST_CHILD(draws_managed_sprites_again) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_drawn(body_drawing_managed_sprites_again);
 }
@@ -465,7 +465,7 @@ static void failing_resized_sprites(void) {
 BODY(failing_resized_sprites)
 
 TEST_CHILD(fails_resized_sprites) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_drawn(body_failing_resized_sprites);
 }
@@ -546,7 +546,7 @@ static void transforming_again(void) {
 BODY(transforming_again)
 
 TEST_CHILD(transforms_again) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_drawn(body_transforming_again);
 }
@@ -602,7 +602,7 @@ static void refilling_an_unmanaged_sprite(void) {
 BODY(refilling_an_unmanaged_sprite)
 
 TEST_CHILD(refills_an_unmanaged_sprite) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_drawn(body_refilling_an_unmanaged_sprite);
 }
@@ -714,7 +714,7 @@ static void rasterizing_glyphs_again(void) {
 BODY(rasterizing_glyphs_again)
 
 TEST_CHILD(rasterizes_glyphs_again) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_drawn(body_rasterizing_glyphs_again);
 }

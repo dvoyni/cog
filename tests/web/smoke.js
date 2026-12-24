@@ -12,7 +12,8 @@
 // `cogtool bundle web` made in bundle-<name> folders, of the minimal example and the window game, with cogtool's
 // fixture folder as their files, each served and run as a static host serves it. Then each example named after the
 // folder, in a folder of its own with the files it ships, runs 60 frames in the browser that has a device, logging no
-// error. Pop, the example in Zig, runs there too, in the folder cog.addGame makes, clicked and reloaded, and in the
+// error. The release game's music plays there past its loop's end, rendered as the test tells. Pop, the example in Zig,
+// runs there too, in the folder cog.addGame makes, clicked and reloaded, and in the
 // bundle cog.addBundle makes, until its files are loaded. A scenario that has not ended after scenarioTimeout seconds of
 // real time fails, named with the last lines its page wrote, and ends the run, as runner.js's test timeout does for a
 // test.
@@ -86,11 +87,12 @@ async function runUntilPopLogs(page, messages, text, act = async () => {}) {
 // logging "device" to the console as each is given, counts the devices destroyed in destroys, logging "destroy" as
 // each is, and counts the frames drawn, the canvas's textures taken, in framesDrawn; withoutSecondAdapter, with it,
 // has every adapter request after the first answer null. webSocketServer, a host and a port, takes the place of
-// game.example in a WebSocket's address, and logs "a WebSocket's message" to the console as each comes. A bundle's page, which sets no gameStarted, has run main once
-// cog's start line, its version, has reached the console.
+// game.example in a WebSocket's address, and logs "a WebSocket's message" to the console as each comes. audioFrames has
+// the mix rendered as the test tells, that many frames of it (replaceAudioContext). A bundle's page, which sets no
+// gameStarted, has run main once cog's start line, its version, has reached the console.
 async function load(browser, origin, game,
   { serving = "wasm", withoutWebGpu = false, withoutAdapter = false, withoutCanvasContext = false, bundled = false,
-    watchDevices = false, withoutSecondAdapter = false, webSocketServer = null } = {}) {
+    watchDevices = false, withoutSecondAdapter = false, webSocketServer = null, audioFrames = 0 } = {}) {
   const context = await browser.newContext();
   if (withoutWebGpu) await context.addInitScript(() => delete Navigator.prototype.gpu);
   if (withoutAdapter) await context.addInitScript(() => (GPU.prototype.requestAdapter = async () => null));
@@ -104,6 +106,7 @@ async function load(browser, origin, game,
       };
     }, webSocketServer);
   }
+  if (audioFrames) await context.addInitScript(replaceAudioContext, audioFrames);
   if (watchDevices) {
     await context.addInitScript((withoutSecondAdapter) => {
       window.adapterRequests = 0;
@@ -158,6 +161,49 @@ async function load(browser, origin, game,
   await page.goto(`${origin}/${serving}/${game}/index.html`);
   await (bundled ? started : page.evaluate(() => window.gameStarted));
   return { context, page, messages };
+}
+
+// Run in the page: puts in AudioContext's place one that plays nothing and whose time moves only as renderAudio, the
+// page's from then on, renders its next frames, so that what the game plays depends on no real time. mixRendered gives
+// the whole of it, frames long, once the last are rendered. framesFed counts those the game has fed its one streamed
+// voice.
+function replaceAudioContext(frames) {
+  let context = null;
+  window.framesFed = 0;
+  window.AudioContext = class extends OfflineAudioContext {
+    constructor({ sampleRate }) {
+      super({ numberOfChannels: 2, length: frames, sampleRate });
+      context = this;
+    }
+    get state() { return "running"; }
+    get baseLatency() { return 0; }
+    async resume() {}
+    async suspend() {}
+    async close() {}
+    suspendAt(frame) { return super.suspend(frame / this.sampleRate); }
+    goOn() { return super.resume(); }
+  };
+  let rendered = 0;
+  window.renderAudio = async (count) => {
+    const reached = rendered + count < frames ? context.suspendAt(rendered + count) : null;
+    if (rendered) context.goOn();
+    else window.mixRendered = context.startRendering();
+    rendered += count;
+    await (reached ?? mixRendered);
+  };
+  window.AudioWorkletNode = class extends AudioWorkletNode {
+    constructor(context, name, options) {
+      super(context, name, options);
+      const { channels, queuedChunks } = options.processorOptions;
+      const count = (chunk) => (framesFed += chunk.samples.length / channels);
+      queuedChunks.forEach(count);
+      const postMessage = this.port.postMessage;
+      this.port.postMessage = function (message, transfer) {
+        if (message.samples) count(message);
+        postMessage.call(this, message, transfer);
+      };
+    }
+  };
 }
 
 // Hides the page for the game only, or shows it again: its visibilityState is replaced, so its frames go on.
@@ -589,6 +635,9 @@ const scenarios = {
     await runUntilLogged("the best score is saved: 1");
     check(failures, (await page.evaluate(() => framesDrawn)) > 0, "frames drawn");
     check(failures, !isLogged("the best score is read back: 1"), "no best score before the reload");
+    // A reload waits for the frames the GPU still has to draw, which on a busy machine, whose clock here runs ahead of
+    // them, may take longer than Playwright lets it.
+    await page.evaluate(() => Promise.all(devices.map((device) => device.queue.onSubmittedWorkDone())));
     await page.reload();
     await runUntilLogged("the best score is read back: 1");
     const errors = getExampleErrors(messages).map((m) => m.text);
@@ -603,6 +652,45 @@ const scenarios = {
     check(failures, errors.length === 0, `no errors, but: ${errors.join(" | ")}`);
     const favicon = (game) => fs.readFileSync(path.join(folder, game, "favicon.png"));
     check(failures, !favicon("bundle-pop").equals(favicon("bundle-minimal")), "a favicon made from --icon, not cog's");
+    await context.close();
+  },
+
+  // The release game's data.pack holds the web's version of its music, Opus, and the game plays it, round again after
+  // its 1 280 000 frames: the next second is the first over again, so the loop lost no frame and gained none.
+  async "wickwalk plays its web build's Opus music, and its loop joins with no frame lost"(_, origin, failures, folder,
+    gpuBrowser) {
+    const pack = fs.readFileSync(path.join(folder, "wickwalk", "data.pack"));
+    check(failures, pack.includes("OpusHead") && !pack.includes("\x01vorbis"), "data.pack holds the music as Opus alone");
+    const musicFrames = 1_280_000, second = 48_000, step = 9600;
+    const audioFrames = musicFrames + second;
+    const { context, page, messages } = await load(gpuBrowser, origin, "wickwalk", { audioFrames });
+    for (let rendered = 0; rendered < audioFrames && !getExampleErrors(messages).length; ) {
+      // What is rendered next is fed, and half as much again, so that none of it is still on its way. The mix is sure
+      // to feed no further than 0.4 s, 19 200 frames, past what the voice last told it has played, up to 4096 behind.
+      if ((await page.evaluate(() => framesFed)) >= rendered + 1.5 * step) {
+        const count = Math.min(step, audioFrames - rendered);
+        await page.evaluate((count) => renderAudio(count), count);
+        rendered += count;
+      }
+      await page.clock.runFor(16);
+    }
+    const errors = getExampleErrors(messages).map((m) => m.text);
+    check(failures, errors.length === 0, `no errors, but: ${errors.join(" | ")}`);
+    if (!errors.length) {
+      const { loudest, furthest } = await page.evaluate(async ({ musicFrames, second }) => {
+        const mix = await mixRendered;
+        let loudest = 0, furthest = 0;
+        for (const samples of [mix.getChannelData(0), mix.getChannelData(1)]) {
+          for (let i = 0; i < second; i++) {
+            loudest = Math.max(loudest, Math.abs(samples[i]));
+            furthest = Math.max(furthest, Math.abs(samples[musicFrames + i] - samples[i]));
+          }
+        }
+        return { loudest, furthest };
+      }, { musicFrames, second });
+      check(failures, loudest > 0.01, `the music heard, not ${loudest} at its loudest`);
+      check(failures, furthest < 1e-4, `the second round the first over again, not ${furthest} from it`);
+    }
     await context.close();
   },
 

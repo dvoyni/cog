@@ -11,6 +11,7 @@
 #include "gfx/images.h"
 #include "gfx/served.h"
 #include "gfx/builtin/probe.h"
+#include "gfx/builtin/shown.h"
 #include "run.h"
 #include "test.h"
 
@@ -81,76 +82,6 @@ TEST(mips_of_a_compressed_integer_depth_msaa_or_3d_texture_do_nothing_set_the_la
         return 0;                                                                                                      \
     }
 
-// Loads one mip of one layer of a texture, 2D or, with ARRAY, a 2D array, at each pixel of the target, the edge
-// texels repeated past the mip's size.
-static const char shown_wgsl[] = "#const LEVEL=0\n"
-                                 "#const LAYER=0\n"
-                                 "#if ARRAY\n"
-                                 "@group(0) @binding(0) var picture: texture_2d_array<f32>;\n"
-                                 "#else\n"
-                                 "@group(0) @binding(0) var picture: texture_2d<f32>;\n"
-                                 "#endif\n"
-                                 "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {\n"
-                                 "    return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);\n"
-                                 "}\n"
-                                 "@fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {\n"
-                                 "    let texel = min(vec2i(at.xy), vec2i(textureDimensions(picture, LEVEL)) - 1);\n"
-                                 "#if ARRAY\n"
-                                 "    return textureLoad(picture, texel, LAYER, LEVEL);\n"
-                                 "#else\n"
-                                 "    return textureLoad(picture, texel, LEVEL);\n"
-                                 "#endif\n"
-                                 "}\n";
-
-// What the render callback draws: shown's texture through its pipeline once given, over a clear of magenta.
-static struct {
-    cog_gfx_pipeline pipeline;
-    cog_gfx_texture texture;
-} shown;
-
-static void render_shown(void *, cog_gfx_texture target) {
-    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
-    if (shown.pipeline.id) {
-        gfx_api->set_pipeline(shown.pipeline);
-        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = shown.texture});
-        gfx_api->draw(0, 3, 1);
-    }
-    gfx_api->pass_end();
-    probe_read(target);
-}
-
-// Draws mip of layer of texture from now on, a layer of an array or of 2D texture's 0: false if the engine quits
-// before its pipeline is ready.
-static bool show(cog_gfx_texture texture, uint32_t mip, uint32_t layer, bool array) {
-    char level[24], at[24];
-    snprintf(level, sizeof level, "LEVEL=%u", mip);
-    snprintf(at, sizeof at, "LAYER=%u", layer);
-    const char *defines[] = {level, at, "ARRAY"};
-    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), shown_wgsl, defines, array ? 3 : 2);
-    shown.texture = texture;
-    shown.pipeline = gfx_api->pipeline_create(core_api->new_resource_id(), &(cog_gfx_pipeline_desc){
-                                                                         .shader = shader,
-                                                                         .vertex = "vs",
-                                                                         .fragment = "fs",
-                                                                         .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
-                                                                     });
-    while (gfx_api->pipeline_get_state(shown.pipeline) == COG_RESOURCE_PENDING)
-        if (!platform_api->test_step()) return false;
-    return gfx_api->pipeline_get_state(shown.pipeline) == COG_RESOURCE_READY;
-}
-
-static bool step_until_settled(cog_gfx_texture texture) {
-    while (gfx_api->texture_get_state(texture) == COG_RESOURCE_PENDING)
-        if (!platform_api->test_step()) return false;
-    return true;
-}
-
-// Runs body offscreen in a 16 by 16 target, drawing what is shown, failing the child if cog_test_run does.
-static void run_shown(cog_test_fn body) {
-    platform_api->on_render(render_shown, nullptr);
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {16, 16}}, body, nullptr));
-}
-
 // The clear's bytes, in BGRA order, as the screen format on desktop systems stores them.
 #define MAGENTA {255, 0, 255, 255}
 
@@ -187,7 +118,7 @@ static void check_decoded(void) {
 BODY(check_decoded)
 
 TEST_CHILD(decodes_a_png_and_a_jpeg) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_check_decoded);
 }
@@ -227,7 +158,7 @@ static void check_settled(void) {
 BODY(check_settled)
 
 TEST_CHILD(image_settles_undrawn) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_undrawn(body_check_settled);
 }
@@ -238,11 +169,13 @@ TEST(a_png_and_a_jpeg_of_one_mip_read_pending_with_size_0_while_decoding_then_re
     check_child(&child);
 }
 
-// Through the built-in loaders: an image, and files that fail as their names say, a WebP, text, or a truncated PNG.
+// Through the built-in loaders: images, a WebP under a PNG's id and another under its own, and files that fail as their
+// names say, text or a truncated PNG.
 static const struct file loaded_files[] = {
     BINARY("art/dot.png", dot_png),
     BINARY("art/dot.jpg", dot_jpg),
     BINARY("art/webp.png", dot_webp),
+    BINARY("art/soft.webp", soft_webp),
     {"art/text.png", "this is no image"},
     {"art/truncated.png", (const char *)rgba_png, sizeof rgba_png / 2},
     {},
@@ -250,26 +183,30 @@ static const struct file loaded_files[] = {
 
 static void check_loaded(void) {
     serve(loaded_files, false);
-    static const char *const ids[] = {"art/dot.png", "art/dot.jpg", "art/webp.png", "art/text.png",
-                                      "art/truncated.png"};
-    cog_gfx_texture textures[5];
+    static const char *const ids[] = {"art/dot.png",   "art/dot.jpg",  "art/webp.png",
+                                      "art/soft.webp", "art/text.png", "art/truncated.png"};
+    constexpr int count = 6, loaded = 4;
+    cog_gfx_texture textures[count];
     // A handle at once, PENDING, its decode held.
     __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < count; i++) {
         textures[i] = gfx_api->texture_get(ids[i]);
         CHECK(textures[i].id != 0);
         CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(textures[i]));
     }
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < count; i++) {
         // Stepped until the id settles, which its texture has by then: the id is READY only once its loader's work
         // has ended too.
         while (core_api->get_resource_state(ids[i]) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
-        CHECK_EQ_INT(i < 2 ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, gfx_api->texture_get_state(textures[i]));
-        CHECK_EQ_INT(i < 2 ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, core_api->get_resource_state(ids[i]));
+        CHECK_EQ_INT(i < loaded ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, gfx_api->texture_get_state(textures[i]));
+        CHECK_EQ_INT(i < loaded ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, core_api->get_resource_state(ids[i]));
     }
     CHECK_EQ_INT(1, gfx_api->texture_get_size(textures[0]).w);
     CHECK_EQ_INT(1, gfx_api->texture_get_size(textures[1]).h);
+    CHECK_EQ_INT(1, gfx_api->texture_get_size(textures[2]).w);
+    CHECK_EQ_INT(70, gfx_api->texture_get_size(textures[3]).w);
+    CHECK_EQ_INT(38, gfx_api->texture_get_size(textures[3]).h);
     // Found later: no call failed.
     CHECK_EQ_STR("", core_api->get_last_error());
 }
@@ -277,7 +214,7 @@ static void check_loaded(void) {
 BODY(check_loaded)
 
 TEST_CHILD(image_loads_files) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_undrawn(body_check_loaded);
 }
@@ -292,15 +229,14 @@ static bool cut_line(char *output, const char *start) {
     return true;
 }
 
-TEST(png_and_jpeg_ids_load_ready_while_a_webp_and_text_fail_as_no_png_or_jpeg_and_a_cut_png_as_undecoded_logged) {
+TEST(png_jpeg_and_webp_files_load_whatever_image_their_id_names_while_text_fails_as_no_decoders_and_a_cut_png_logged) {
     struct test_child child;
     SPAWN(image_loads_files, &child);
-    bool webp_logged = cut_line(child.output, "ERROR: \"art/webp.png\": texture: not a PNG or JPEG\n");
-    bool text_logged = cut_line(child.output, "ERROR: \"art/text.png\": texture: not a PNG or JPEG\n");
+    bool text_logged =
+        cut_line(child.output, "ERROR: \"art/text.png\": texture: no registered decoder takes the file\n");
     bool truncated_logged = cut_line(child.output, "ERROR: \"art/truncated.png\": texture: the PNG does not decode: ");
     // The rest is what failed in the child, if anything did.
     check_child(&child);
-    CHECK(webp_logged);
     CHECK(text_logged);
     CHECK(truncated_logged);
 }
@@ -322,7 +258,7 @@ static void check_linear(void) {
 BODY(check_linear)
 
 TEST_CHILD(decodes_srgb_and_linear) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_check_linear);
 }
@@ -363,17 +299,19 @@ static void check_kinds(void) {
     PROBE({0, 0, BGRA(128, 128, 128, 255), rounding_tolerance}, {3, 3, BGRA(128, 128, 128, 255), rounding_tolerance});
     CHECK(show_image(progressive_jpg, sizeof progressive_jpg));
     PROBE(QUADRANTS);
+    CHECK(show_image(gradient_webp, sizeof gradient_webp));
+    PROBE({0, 0, BGRA(0, 0, 120, 255), 6}, {10, 5, BGRA(20, 20, 120, 255), 6}, {3, 15, BGRA(6, 60, 120, 255), 6});
 }
 
 BODY(check_kinds)
 
 TEST_CHILD(decodes_each_kind) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_check_kinds);
 }
 
-TEST(greyscale_palette_and_16_bit_pngs_and_a_progressive_jpeg_decode_to_rgba_with_opaque_alpha) {
+TEST(greyscale_palette_and_16_bit_pngs_a_progressive_jpeg_and_a_lossy_webp_decode_to_rgba_with_opaque_alpha) {
     struct test_child child;
     SPAWN(decodes_each_kind, &child);
     check_child(&child);
@@ -398,7 +336,7 @@ static void check_chain(void) {
 BODY(check_chain)
 
 TEST_CHILD(decodes_a_chain) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_check_chain);
 }
@@ -477,7 +415,7 @@ static void check_generated(void) {
 BODY(check_generated)
 
 TEST_CHILD(generates_mips) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_shown(body_check_generated);
 }
@@ -525,17 +463,17 @@ static void check_failing(void) {
 BODY(check_failing)
 
 TEST_CHILD(fails_images) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader("gen/*.png", false, load_failing, nullptr);
     run_shown(body_check_failing);
 }
 
-TEST(a_file_no_png_or_jpeg_a_truncated_one_and_one_larger_than_the_device_takes_fail_later_logged_with_their_ids) {
+TEST(a_file_no_decoder_takes_a_truncated_one_and_one_larger_than_the_device_takes_fail_later_logged_with_their_ids) {
     struct test_child child;
     SPAWN(fails_images, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(child.output, "ERROR: \"gen/not.png\": texture: not a PNG or JPEG\n"));
+    CHECK(strstr(child.output, "ERROR: \"gen/not.png\": texture: no registered decoder takes the file\n"));
     CHECK(strstr(child.output, "ERROR: \"gen/truncated.png\": texture: the PNG does not decode: "));
     // The device refuses it.
     CHECK(strstr(child.output, "ERROR: \"gen/wide.png\": texture: validation error: "));
@@ -543,6 +481,6 @@ TEST(a_file_no_png_or_jpeg_a_truncated_one_and_one_larger_than_the_device_takes_
     const char *printed = strstr(child.output, "handle 0x");
     CHECK(printed && sscanf(printed, "handle 0x%llx", &handle) == 1);
     char expected[96];
-    snprintf(expected, sizeof expected, "ERROR: texture 0x%016llx: not a PNG or JPEG\n", handle);
+    snprintf(expected, sizeof expected, "ERROR: texture 0x%016llx: no registered decoder takes the file\n", handle);
     CHECK(strstr(child.output, expected));
 }

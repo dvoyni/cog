@@ -161,7 +161,7 @@ static void drawing_shapes(void) {
 BODY(drawing_shapes)
 
 TEST_CHILD(draws_shapes) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     make_colored();
     platform_api->on_update(add_shapes, nullptr);
@@ -233,7 +233,7 @@ static void keeping_between_updates(void) {
 BODY(keeping_between_updates)
 
 TEST_CHILD(keeps_between_updates) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->set_update_rate(30, 0);
     make_colored();
@@ -278,7 +278,7 @@ static void showing_the_last_update(void) {
 BODY(showing_the_last_update)
 
 TEST_CHILD(shows_the_last_update) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->set_update_rate(120, 0);
     make_colored();
@@ -312,7 +312,7 @@ static void drawing_hidden_parts(void) {
 BODY(drawing_hidden_parts)
 
 TEST_CHILD(draws_hidden_parts) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     make_colored();
     platform_api->on_update(add_line_behind, nullptr);
@@ -369,7 +369,7 @@ static void drawing_from_elsewhere(void) {
 BODY(drawing_from_elsewhere)
 
 TEST_CHILD(draws_from_elsewhere) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     make_colored();
     platform_api->on_update(add_from_elsewhere, nullptr);
@@ -408,7 +408,7 @@ static void keeping_to_layers(void) {
 BODY(keeping_to_layers)
 
 TEST_CHILD(keeps_to_layers) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     make_colored();
     platform_api->on_update(add_green_line, nullptr);
@@ -474,7 +474,7 @@ static void drawing_own_pipeline(void) {
 BODY(drawing_own_pipeline)
 
 TEST_CHILD(debug_draws_own_pipeline) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     make_colored();
     platform_api->on_update(add_when_asked, nullptr);
@@ -501,7 +501,7 @@ static int drawing_stale(void *) {
 }
 
 TEST_CHILD(draws_stale) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_stale, nullptr);
     run_offscreen(drawing_stale);

@@ -67,7 +67,7 @@ static int body_dispatching(void *) {
 }
 
 TEST_CHILD(quits_as_the_gpu_works) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_busy, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {20, 20}}, body_dispatching, nullptr));
@@ -96,13 +96,13 @@ static void run_destroying(bool delivered) {
 }
 
 TEST_CHILD(quits_with_the_device_destroyed) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_destroying(false);
 }
 
 TEST_CHILD(quits_with_the_device_lost) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_destroying(true);
 }

@@ -170,7 +170,7 @@ static void rendering_by_default(void) {
 BODY(rendering_by_default)
 
 TEST_CHILD(renders_by_default) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     // Set up as a game's main() does before cog_run: the world, then a UI scene created after it, updated each update.
     make_colored();
@@ -222,7 +222,7 @@ static void passing_per_camera(void) {
 BODY(passing_per_camera)
 
 TEST_CHILD(passes_per_camera) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     make_colored();
     platform_api->on_render(render_with_cameraless, nullptr);
@@ -298,7 +298,7 @@ static void drawing_own_pipeline(void) {
 BODY(drawing_own_pipeline)
 
 TEST_CHILD(forward_draws_own_pipeline) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     make_colored();
     platform_api->on_render(render_forward_or_own, nullptr);
@@ -336,7 +336,7 @@ static void mixing_pipelines(void) {
 BODY(mixing_pipelines)
 
 TEST_CHILD(mixes_pipelines) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     make_colored();
     platform_api->on_render(render_own_then_forward, nullptr);
@@ -365,7 +365,7 @@ static int rendering_stale(void *) {
 }
 
 TEST_CHILD(renders_stale) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_stale_and_0, nullptr);
     run_offscreen(rendering_stale);

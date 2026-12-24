@@ -37,7 +37,7 @@ static void check_rendering_from_the_first_frame(void) {
 }
 
 TEST_CHILD(render_from_the_first_frame) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_rendering_from_the_first_frame);
 }
@@ -100,7 +100,7 @@ static void check_rendering_in_pieces(void) {
 }
 
 TEST_CHILD(render_in_pieces) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     run_without_device(nullptr, check_rendering_in_pieces);
 }

@@ -84,23 +84,17 @@ float cog_audio_web_get_place(const cog_audio_voice *voice);
 // The web's AudioContext's time in seconds, which its voices play by: 0 before the first voice is played opens it.
 double cog_audio_web_time(void);
 
-// ---- Decoded sounds on the web (web/sound.c): decoded by the browser's decodeAudioData, off the main thread, into
-// cog.js's AudioBuffer at the mix's rate, from a copy of the file, since the browser cannot decode a view of the game's
-// memory; a file the browser refuses, or one of more than 2 channels, is left to cog's decoders, which mix it down to 2
-// as natively, and cog.js takes the frames they give. api.c puts the first three in base's hooks.
+// ---- Decoded sounds on the web (web/sound.c): cog.js's AudioBuffers, which every voice of a sound plays: the browser's
+// own of a file it decoded, or one made of the samples a decoder of the game's own gave. api.c puts the first two in
+// base's hooks.
 
-// Starts the browser decoding sound's file, at the first call, or sees how far it has got: false while it decodes.
-// Once it is done, true, with sound holding the AudioBuffer, or no buffer if the browser left the file to cog's
-// decoders. sound's format stays the file's, which cog's decoders read first.
-bool cog_audio_web_decode_by_browser(cog_audio_sound *sound);
+// Gives sound its AudioBuffer, of what decoded holds; none for a sound of no frames.
+void cog_audio_web_take_samples(cog_audio_sound *sound, const cog_decoded_sound *decoded);
 
-// Hands the frames of sound, a decoded sound READY from cog's decoders, to cog.js as its AudioBuffer, and frees them.
-void cog_audio_web_frames_to_buffer(cog_audio_sound *sound);
-
-// Lets go of sound's AudioBuffer, or the browser's decode of it, as the sound is freed.
+// Lets go of sound's AudioBuffer as the sound is freed.
 void cog_audio_web_free_buffer(cog_audio_sound *sound);
 
-// How many AudioBuffers, or decodes into them, cog.js holds for sounds: for tests.
+// How many AudioBuffers cog.js holds for sounds: for tests.
 uint32_t cog_audio_web_sound_buffer_count(void);
 #endif
 
@@ -109,6 +103,9 @@ uint32_t cog_audio_web_sound_buffer_count(void);
 // pulls the mix at the pace of real time, so voices still advance and end (architecture.md, Audio). When the system
 // tells that its outputs changed, the main thread closes the output and opens the default anew, which moves the mix to
 // a new default, onto an output that appeared, or onto the stand-in when the last went.
+
+// Why an output does not open.
+constexpr size_t cog_audio_why_size = 128;
 
 typedef struct cog_audio_outputs {
     // Opens and starts the system's default output, or the silent stand-in where silent holds, which then pulls the

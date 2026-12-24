@@ -212,7 +212,7 @@ static void binding_before_ready(void) {
 BODY(binding_before_ready)
 
 TEST_CHILD(binds_before_ready) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_binding_before_ready);
@@ -249,7 +249,7 @@ static void binding_undeclared(void) {
 BODY(binding_undeclared)
 
 TEST_CHILD(binds_undeclared) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_binding_undeclared);
@@ -293,7 +293,7 @@ static void making_in_a_job(void) {
 BODY(making_in_a_job)
 
 TEST_CHILD(makes_in_a_job) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_making_in_a_job);
@@ -331,7 +331,7 @@ static void binding_a_loading_texture(void) {
 BODY(binding_a_loading_texture)
 
 TEST_CHILD(binds_a_loading_texture) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader("held/*.tex", true, load_green_texel, nullptr);
     platform_api->on_render(render_scene, nullptr);
@@ -387,7 +387,7 @@ static void managing(void) {
 BODY(managing)
 
 TEST_CHILD(material_manages) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     cog_plugin_register_loader("materials/*.mat", false, load_unlit, nullptr);
     cog_plugin_register_loader("held/*.mat", true, load_tinted, nullptr);
@@ -425,7 +425,7 @@ static void drawing_by_default(void) {
 BODY(drawing_by_default)
 
 TEST_CHILD(draws_by_default) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_by_default);

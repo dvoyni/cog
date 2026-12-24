@@ -393,7 +393,8 @@ static void apply(cog_audio_voice *voice, const change *c, uint32_t rate) {
     case STOP:
         // A voice that renders nothing has nothing to fade, and a play not yet started is never heard.
         voice->stopping = true;
-        if (!voice->playing || voice->replay || voice->paused || cog_audio_bus_paused(voice->bus)) {
+        if (!voice->playing || voice->replay || voice->paused || cog_audio_bus_paused(voice->bus) ||
+            (voice->stream && !cog_audio_stream_has_begun(voice->stream))) {
             voice->replay = false;
             voice->ended = true;
         } else {
@@ -511,7 +512,12 @@ uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frame
     while (written < frames && !voice->ended) {
         const float *at, *next;
         if (!frames_at(voice, &at, &next)) {
-            // Its stream has not decoded them yet: silence, holding its place and its fade until it has.
+            // Its stream has not decoded them yet: silence, holding its place and its fade until it has, or its end if
+            // it is stopping, since nothing is left to fade.
+            if (voice->stopping) {
+                voice->ended = true;
+                return written;
+            }
             memset(out + written * 2, 0, (size_t)(frames - written) * 2 * sizeof *out);
             return frames;
         }

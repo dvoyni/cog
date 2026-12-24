@@ -486,7 +486,7 @@ static void projecting(void) {
 BODY(projecting)
 
 TEST_CHILD(projects) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_projecting);
@@ -520,7 +520,7 @@ static void following_the_entity(void) {
 BODY(following_the_entity)
 
 TEST_CHILD(follows_the_entity) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_following_the_entity);
@@ -551,7 +551,7 @@ static void splitting(void) {
 BODY(splitting)
 
 TEST_CHILD(splits) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_splitting);
@@ -607,7 +607,7 @@ static void drawing_into_a_texture(void) {
 BODY(drawing_into_a_texture)
 
 TEST_CHILD(draws_into_a_texture) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_into_a_texture);
@@ -660,7 +660,7 @@ static void layering(void) {
 BODY(layering)
 
 TEST_CHILD(camera_layers) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_layering);
@@ -699,7 +699,7 @@ static void clearing_a_viewport(void) {
 BODY(clearing_a_viewport)
 
 TEST_CHILD(clears_a_viewport) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_clearing_a_viewport);
@@ -731,7 +731,7 @@ static void keeping_depth_alone(void) {
 BODY(keeping_depth_alone)
 
 TEST_CHILD(keeps_depth_alone) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_keeping_depth_alone);
@@ -785,7 +785,7 @@ static void anchoring(void) {
 BODY(anchoring)
 
 TEST_CHILD(anchors) {
-    cog_plugin_register_builtins();
+    test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_anchoring);

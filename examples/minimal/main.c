@@ -11,6 +11,7 @@ static void update(void *payload) {
 
 int main(void) {
     cog_plugin_register_builtins();
+    cog_decoder_register_builtins();
     platform_api = cog_platform_api_get();
     platform_api->on_update(update, NULL);
     cog_run();

@@ -95,7 +95,8 @@ typedef struct level {
 // pixel at the zoom.
 enum { LAYER_SPRITES = 1, LAYER_FLOOR = 2, LAYER_STONES = 4, LAYER_MENUS = 8 };
 
-// The music: a streamed Ogg Vorbis loop from data.pack, on a bus of its own.
+// The music: a loop from data.pack, streamed, on a bus of its own. The web's pack holds night-rounds.@web.ogg under this
+// name, Opus in the Vorbis's place, by the resource set "web".
 #define MUSIC "music/night-rounds.ogg"
 
 // Progress: saved to SAVE_PATH as the app suspends, when a quit is asked to save and on Quit to title, and read as the
@@ -343,4 +344,3 @@ cog_sound sound_hit(void);
 cog_sound sound_light(void);
 cog_sound sound_clear(void);
 cog_sound sound_crackle(void);   // loops without a seam
-cog_sound music_get(void);       // MUSIC, streamed by a loader of its own, which it registers

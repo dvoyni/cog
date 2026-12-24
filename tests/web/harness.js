@@ -35,8 +35,9 @@ class ProgramExit extends Error {
   }
 }
 
-// Tells the runner, which binds harnessReport to a function taking JSON, of a test's start, a child's, or the end.
-const report = (what) => window.top.harnessReport(JSON.stringify(what));
+// Tells the runner, which binds harnessReport to a function taking JSON, of a test's start, a child's, or the end. A page
+// opened by hand, as the checklist does on a phone, has no runner: its console alone tells.
+const report = (what) => window.top.harnessReport?.(JSON.stringify(what));
 
 const utf8Decoder = new TextDecoder();
 const utf8Encoder = new TextEncoder();

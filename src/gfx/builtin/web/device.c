@@ -154,7 +154,7 @@ static void make_offscreen_target(cog_size size) {
 // has.
 static void keep_supported_formats(WGPUDevice device) {
     uint64_t formats = 0;
-    for (cog_gfx_format format = COG_GFX_FORMAT_R8; format <= COG_GFX_FORMAT_ASTC_4X4; format++) {
+    for (cog_gfx_format format = COG_GFX_FORMAT_R8; format <= cog_gfx_last_format; format++) {
         WGPUFeatureName feature = cog_gfx_format_feature(format);
         if (!feature || wgpuDeviceHasFeature(device, feature)) formats |= (uint64_t)1 << format;
     }
@@ -162,7 +162,7 @@ static void keep_supported_formats(WGPUDevice device) {
 }
 
 bool gfx_is_format_supported(cog_gfx_format format) {
-    return format <= COG_GFX_FORMAT_ASTC_4X4 &&
+    return format <= cog_gfx_last_format &&
        __atomic_load_n(&supported_formats, __ATOMIC_ACQUIRE) & ((uint64_t)1 << format);
 }
 
@@ -243,13 +243,12 @@ static void request_device(WGPUAdapter adapter) {
     if (cog_gfx_device_failure) cannot_go_on(device_problem("no GPU device"), string_view(cog_gfx_device_failure));
     static const WGPUFeatureName wanted[] = {WGPUFeatureName_Float32Filterable, WGPUFeatureName_BGRA8UnormStorage};
     static const WGPUFeatureName compressions[] = {WGPUFeatureName_TextureCompressionBC,
-                                                   WGPUFeatureName_TextureCompressionETC2,
                                                    WGPUFeatureName_TextureCompressionASTC};
-    WGPUFeatureName features[2 + 3];
+    WGPUFeatureName features[2 + 2];
     size_t count = 0;
     for (size_t i = 0; i < 2; i++)
         if (wgpuAdapterHasFeature(adapter, wanted[i])) features[count++] = wanted[i];
-    for (size_t i = 0; i < 3 && !cog_gfx_without_compression; i++)
+    for (size_t i = 0; i < 2 && !cog_gfx_without_compression; i++)
         if (wgpuAdapterHasFeature(adapter, compressions[i])) features[count++] = compressions[i];
     WGPUDeviceDescriptor desc = {
         .requiredFeatureCount = count,

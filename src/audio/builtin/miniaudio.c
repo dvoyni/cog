@@ -1,6 +1,6 @@
 // miniaudio's engine, node graph and devices, compiled into cog with internal
 // linkage, so that a game with its own copy links without a clash
-// (architecture.md, Libraries); its decoders compile apart, in base/readers.c.
+// (architecture.md, Libraries), without its decoders.
 // Internal linkage reaches no other file, so the audio code that calls it
 // belongs in this one, at its end: the mix and its outputs (audio.h). It
 // allocates through cog's allocator (architecture.md, Errors). The web's mix is
@@ -17,7 +17,7 @@ static void library_free(void *ptr) {
 }
 
 #define MA_API static
-// cog decodes sounds itself (base/readers.c), and reads and writes no files.
+// Sounds are read by the decoders a game registers (cog/decoder.h), and no file is read or written.
 #define MA_NO_DECODING
 #define MA_NO_ENCODING
 #define MA_NO_RESOURCE_MANAGER

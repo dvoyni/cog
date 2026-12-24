@@ -1,14 +1,17 @@
 // gfx through its api alone, on each implementation in turn, builtin's and headless's, to check that they agree: the
 // target's size and format, followed as the screen is resized; passes, draws, dispatches and reads drawn silently, or
 // refused with the same errors; and a loss, after which an id's buffer reloads into its handle and what the game made
-// waits for the lost event to make it again (api.md, gfx; architecture.md, Headless gfx and Testing). Each runs in a
-// child, stepping offscreen.
+// waits for the lost event to make it again; and compressed textures, taken in whole blocks of their format and refused
+// otherwise (api.md, gfx; architecture.md, Headless gfx and Testing). Each runs in a child, stepping offscreen but for
+// the compressed ones, which need no device.
 
 #include "cog.h"
+#include "gfx/blocks.h"
 #include "gfx/compose.h"
 #include "run.h"
 #include "test.h"
 
+#include <stdio.h>
 #include <string.h>
 
 // Runs check as the body on the gfx register_gfx registers, rendering with render, in a 64 by 48 target.
@@ -369,4 +372,123 @@ TEST(a_lost_device_reloads_an_ids_buffer_and_calls_the_lost_event_once_on_builti
     check_child(&child);
     SPAWN(loss_on_headless, &child);
     check_child(&child);
+}
+
+// ---- Compressed formats, in whole blocks of their own
+
+// Whether the call just made was refused with error, saying so if not.
+static bool refused_with(const char *call, const char *error) {
+    char expected[256];
+    snprintf(expected, sizeof expected, "gfx_api->%s: %s", call, error);
+    if (!strcmp(expected, core_api->get_last_error())) return true;
+    printf("refused with \"%s\", not \"%s\"\n", core_api->get_last_error(), expected);
+    return false;
+}
+
+// Checks that a texture of desc in format is refused, naming format's name after what, then rest.
+static void check_desc_refused(const compressed_format *format, cog_gfx_texture_desc desc, const char *what,
+                               const char *rest) {
+    char error[160];
+    snprintf(error, sizeof error, "%s %s%s", what, format->name, rest);
+    desc.format = format->format;
+    CHECK_EQ_UINT(0, gfx_api->texture_create(core_api->new_resource_id(), &desc).id);
+    CHECK(refused_with("texture_create", error));
+}
+
+// Checks that an update of texture's region with size bytes is refused with error.
+static void check_update_refused(cog_gfx_texture texture, cog_gfx_texture_region region, size_t size,
+                                 const char *error) {
+    static const uint8_t bytes[max_blocks_bytes];
+    gfx_api->texture_update(texture, &region, (cog_bytes){bytes, size});
+    CHECK(refused_with("texture_update", error));
+}
+
+// A texture of two blocks by two takes its blocks' data, and mips whose last ends inside a block; sizes, regions and
+// data off its blocks are refused, naming them.
+static void check_blocks(const compressed_format *format) {
+    static const uint8_t bytes[max_blocks_bytes];
+    int32_t block = format->block;
+    cog_size whole = {2 * block, 2 * block};
+    size_t block_bytes = format->block_bytes;
+    char error[160], blocks[48], before[256];
+    snprintf(before, sizeof before, "%s", core_api->get_last_error());
+    snprintf(blocks, sizeof blocks, "%dx%d blocks of %s", (int)block, (int)block, format->name);
+
+    cog_gfx_texture texture = gfx_api->texture_create(
+        core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = format->format,
+                                                             .size = whole,
+                                                             .mips = COG_GFX_ALL_MIPS,
+                                                             .data = {bytes, 4 * block_bytes}});
+    CHECK(texture.id != 0);
+    gfx_api->texture_update(texture, &(cog_gfx_texture_region){.x = block, .y = block, .size = {block, block}},
+                            (cog_bytes){bytes, block_bytes});
+    gfx_api->texture_update(texture, &(cog_gfx_texture_region){.mip = 2}, (cog_bytes){bytes, block_bytes});
+    gfx_api->texture_update(texture, &(cog_gfx_texture_region){.mip = 2, .size = {block, block}},
+                            (cog_bytes){bytes, block_bytes});
+    // Nothing above failed.
+    CHECK_EQ_STR(before, core_api->get_last_error());
+
+    snprintf(error, sizeof error, "region {2, 0, %d, %d} is not whole %s", (int)block, (int)block, blocks);
+    check_update_refused(texture, (cog_gfx_texture_region){.x = 2, .size = {block, block}}, block_bytes, error);
+    snprintf(error, sizeof error, "region {0, 0, %d, 2} is not whole %s", (int)block, blocks);
+    check_update_refused(texture, (cog_gfx_texture_region){.size = {block, 2}}, block_bytes, error);
+    snprintf(error, sizeof error, "region {0, 0, %d, %d} is outside mip 2's {%d, %d} in %s", (int)whole.w, (int)whole.h,
+             (int)block / 2, (int)block / 2, blocks);
+    check_update_refused(texture, (cog_gfx_texture_region){.mip = 2, .size = whole}, 4 * block_bytes, error);
+    snprintf(error, sizeof error, "data is 1 bytes, not the %zu of the region's {%d, %d} in %s", 4 * block_bytes,
+             (int)whole.w, (int)whole.h, blocks);
+    check_update_refused(texture, (cog_gfx_texture_region){}, 1, error);
+    gfx_api->texture_generate_mips(texture);
+    snprintf(error, sizeof error, "the texture is %s, a compressed format, whose mips are not generated", format->name);
+    CHECK(refused_with("texture_generate_mips", error));
+    gfx_api->texture_destroy(texture);
+
+    snprintf(error, sizeof error, "size {%d, %d} is not whole %dx%d blocks of", (int)block + 2, (int)block, (int)block,
+             (int)block);
+    check_desc_refused(format, (cog_gfx_texture_desc){.size = {block + 2, block}}, error, "");
+    snprintf(error, sizeof error, "data is 1 bytes, not the %zu of {%d, %d} pixels in %dx%d blocks of", 4 * block_bytes,
+             (int)whole.w, (int)whole.h, (int)block, (int)block);
+    check_desc_refused(format, (cog_gfx_texture_desc){.size = whole, .data = {bytes, 1}}, error, "");
+}
+
+// No render target, storage, multisampled or 3D texture, and no atlas cog packs, is compressed.
+static void check_uses(const compressed_format *format) {
+    cog_size size = {format->block, format->block};
+    check_desc_refused(format, (cog_gfx_texture_desc){.size = size, .render_target = true}, "render_target is set for",
+                       ", a compressed format");
+    check_desc_refused(format, (cog_gfx_texture_desc){.size = size, .storage = true}, "storage is set for",
+                       ", a compressed format");
+    check_desc_refused(format, (cog_gfx_texture_desc){.size = size, .samples = 4}, "samples is 4 for",
+                       ", a compressed format");
+    check_desc_refused(format, (cog_gfx_texture_desc){.type = COG_GFX_TEXTURE_3D, .size = size}, "type is 3D for",
+                       ", a compressed format");
+    CHECK_EQ_UINT(0, gfx_api->atlas_create(core_api->new_resource_id(),
+                                           &(cog_gfx_atlas_desc){.format = format->format}).id);
+    CHECK(refused_with("atlas_create", "format is compressed or depth, not uncompressed"));
+}
+
+// Checks every compressed format on the gfx register_gfx registers.
+static void check_compressed_on(void (*register_gfx)(void)) {
+    compose_with_gfx(register_gfx);
+    test_get_apis();
+    for (uint32_t i = 0; i < compressed_format_count; i++) {
+        check_blocks(&compressed_formats[i]);
+        check_uses(&compressed_formats[i]);
+    }
+}
+
+TEST_CHILD(compressed_on_builtin) {
+    check_compressed_on(cog_gfx_builtin_register);
+}
+
+TEST_CHILD(compressed_on_headless) {
+    check_compressed_on(cog_gfx_headless_register);
+}
+
+TEST(compressed_textures_take_whole_blocks_of_their_format_and_refuse_all_else_the_same_on_builtin_and_on_headless) {
+    struct test_child builtin, headless;
+    SPAWN(compressed_on_builtin, &builtin);
+    CHECK_EQ_INT(0, builtin.exit_code);
+    SPAWN(compressed_on_headless, &headless);
+    CHECK_EQ_INT(0, headless.exit_code);
 }

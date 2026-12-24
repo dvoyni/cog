@@ -10,44 +10,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// ---- Readers (readers.c): a sound's file decoded in order, told apart by its bytes: Ogg Vorbis through stb_vorbis,
-// MP3 and WAV through miniaudio's own decoders, all behind miniaudio's decoder.
-
-typedef struct cog_audio_reader cog_audio_reader;
-
-// What a reader gives: frames of 1 or 2 channels, a file of more mixed down to 2, at sample_rate, and how many.
-typedef struct cog_audio_format {
-    uint32_t channels, sample_rate;
-    uint64_t frame_count;
-} cog_audio_format;
-
-// Why a file does not open or decode, for the sound's failure.
-constexpr size_t cog_audio_why_size = 128;
-
-// A reader of the size bytes at file, which must stay until it is closed, and their format, when format is given, its
-// length found then: NULL, with why, if they are none of the three formats, or an Ogg Vorbis file that gives no
-// length.
-cog_audio_reader *cog_audio_reader_open(const void *file, size_t size, cog_audio_format *format,
-                                        char why[cog_audio_why_size]);
-
-// Decodes the next frames, up to frames of them, into out, interleaved: how many, fewer only at the file's end. False,
-// with why, if the file stops decoding.
-bool cog_audio_reader_read(cog_audio_reader *reader, float *out, uint64_t frames, uint64_t *read,
-                           char why[cog_audio_why_size]);
-
-// Goes back to the first frame: false if it cannot.
-bool cog_audio_reader_rewind(cog_audio_reader *reader);
-
-void cog_audio_reader_close(cog_audio_reader *reader);
-
 // ---- Sounds (sound.c). A sound is a resource like any other: its create copies the file and reads it in a background
-// job item, then turns it READY, or FAILED with the reason logged. A decoded sound reads READY once all of it is
-// decoded into its frames, a streamed one once its format is read: it keeps its file, which each voice of it decodes
-// as it plays (stream.c), unless the implementation takes it. Where the implementation decodes a decoded sound itself,
-// as builtin's browser does on the web, the item is called again each frame meanwhile, and cog's decoders read only its
-// format, and decode only a file it leaves to them; what becomes of the frames they give is the implementation's
-// (Hooks). The rendering thread takes a reference on each sound its voices play, so a sound lives until its handle, its
-// read and every voice of it have let it go.
+// job item, through the decoders the game registered (cog/decoder.h), then turns it READY, or FAILED with the reason
+// logged. The item is called again each frame while its decoder is still working. A decoded sound reads READY once all
+// of it is decoded into its frames, a streamed one once its format is read: it keeps its file, which each voice of it
+// decodes as it plays (stream.c), unless the implementation takes it. What becomes of a decoded sound's samples, which
+// the browser keeps on the web, may be the implementation's too (Hooks). The rendering thread takes a reference on each
+// sound its voices play, so a sound lives until its handle, its read and every voice of it have let it go.
 
 typedef struct cog_audio_sound {
     uint64_t handle;
@@ -64,8 +33,7 @@ typedef struct cog_audio_sound {
     uint64_t frame_count;
     uint32_t channels, sample_rate;
     // The implementation's own, for a decoded sound whose frames it holds itself: on the web, builtin's, cog.js's
-    // AudioBuffer, which its voices play, by the number cog.js gave: the browser's decode of its file until it settles.
-    // 0 for none, as natively and for a sound of no frames.
+    // AudioBuffer, which its voices play, by the number cog.js gave. 0 for none, as natively and for a sound of no frames.
     uint32_t buffer;
 } cog_audio_sound;
 
@@ -82,10 +50,11 @@ void cog_audio_sound_drop(cog_audio_sound *sound);
 
 // ---- Streams (stream.c): a streamed sound's frames for one voice of it, decoded ahead into a ring of about half a
 // second by a background job item, off the device's thread, which the voice's render starts whenever less than half
-// of the ring is left. A mix rendered without a device, a test's, decodes on its rendering thread instead, as its
-// voices need the frames, so what it renders never depends on how fast a job ran, and so does the web's, on the main
-// thread, as it feeds each voice's worklet (web/mix.c). A looping voice's stream goes back to the file's start after
-// its last frame, so the ring holds the loop unrolled, with no gap at the seam.
+// of the ring is left, and which is called again each frame while the decoder is still working. A mix rendered without a
+// device, a test's, decodes on its rendering thread instead, as its voices need the frames, so what it renders never
+// depends on how fast a job ran, and so does the web's, on the main thread, as it feeds each voice's worklet
+// (web/mix.c). A looping voice's stream goes back to the file's start after its last frame, so the ring holds the loop
+// unrolled, with no gap at the seam. One whose decoder fails is silent from there on, logged once.
 
 typedef struct cog_audio_stream cog_audio_stream;
 
@@ -97,9 +66,12 @@ cog_audio_stream *cog_audio_stream_create(cog_audio_sound *sound, bool loop, boo
 void cog_audio_stream_drop(cog_audio_stream *stream);
 
 // The stream's frame the voice reads now and the one after it, in at and next, with next NULL when last says the
-// frame is the sound's last and it does not loop: false while the stream has not decoded them yet, an underrun, which
-// the voice renders as silence, holding its place.
+// frame is the sound's last and it does not loop: false while the stream has not decoded them yet, an underrun, or its
+// decoder still at work, which the voice renders as silence, holding its place.
 bool cog_audio_stream_frames(cog_audio_stream *stream, bool last, const float **at, const float **next);
+
+// Whether any frame of stream has been decoded, so its voice has something to render.
+bool cog_audio_stream_has_begun(const cog_audio_stream *stream);
 
 // Moves the stream on by frames, as its voice's place moves on: what is behind it may be decoded over.
 void cog_audio_stream_advance(cog_audio_stream *stream, uint64_t frames);
@@ -303,18 +275,13 @@ typedef struct cog_audio_base_hooks {
     void (*end_voices_on)(const cog_audio_bus *bus);
     // What becomes of a sound's samples, each NULL where the implementation leaves it to base.
     //
-    // Starts the implementation's own decode of sound's file, at the first call, or sees how far it has got: false
-    // while it decodes, and called again the next frame. Once it is done, true, with sound's buffer set, or 0 where it
-    // left the file to cog's decoders. sound's format stays the file's, which cog's decoders read first. NULL: cog's
-    // decoders decode every sound.
-    bool (*decode_sound)(cog_audio_sound *sound);
-    // Takes the frames cog's decoders gave sound, before it reads READY: to keep where they are, hand on or free. NULL:
-    // sound keeps them for its voices.
-    void (*take_frames)(cog_audio_sound *sound);
+    // Takes what the registered decoders gave sound, before it reads READY: decoded's samples, or on the web the sound
+    // the browser keeps for it, which are let go of after. NULL: sound keeps the samples for its voices.
+    void (*take_samples)(cog_audio_sound *sound, const cog_decoded_sound *decoded);
     // Takes the file of sound, a streamed one, once opened for its length and before it reads READY: to free, where the
     // implementation streams none. NULL: sound keeps it for its voices' streams.
     void (*take_file)(cog_audio_sound *sound);
-    // Lets go of sound's buffer, or the decode into it, as the sound is freed. NULL: it has none.
+    // Lets go of sound's buffer as the sound is freed. NULL: it has none.
     void (*free_buffer)(cog_audio_sound *sound);
 } cog_audio_base_hooks;
 
@@ -322,8 +289,8 @@ extern cog_audio_base_hooks cog_audio_hooks;
 
 // ---- Loaders (sound.c).
 
-// Registers audio's loaders, for "*.ogg", "*.mp3" and "*.wav", from the implementation's register function: each
-// creates a sound, streamed where its file is larger than COG_SOUND_STREAM_SIZE, through the registry's audio, so an
+// Registers audio's loaders, for "*.opus", "*.ogg", "*.mp3" and "*.wav", from the implementation's register function: each
+// creates a sound, streamed where it is longer than COG_SOUND_STREAM_SECONDS, through the registry's audio, so an
 // audio a game composed in cog's place is the one whose creates they call.
 void cog_audio_register_loaders(void);
 

@@ -4,7 +4,8 @@
 // file count; per file its path's length, the UTF-8 path with no terminator, its data's offset from the pack's start
 // and its size; then the data. cogtool writes the paths relative to the folder with forward slashes, dot names left
 // out, sorted by their bytes, with no timestamps, so a folder gives the same bytes on every host; each file's data
-// starts on a 16-byte boundary, padded with zeros. A failure prints one line and exits with 1, leaving no partial
+// starts on a 16-byte boundary, padded with zeros. A resource set's versions of files take their originals' places
+// before that, so the pack holds plain names. A failure prints one line and exits with 1, leaving no partial
 // pack.
 
 #include "cogtool.h"
@@ -112,6 +113,63 @@ found_file *find_files(const char *folder, size_t *count) {
     return f.files;
 }
 
+// ---- resource sets
+
+void check_resource_set(const char *set) {
+    if (!set) return;
+    if (!set[0]) fail("--resource-set: empty");
+    if (strpbrk(set, "./\\@"))
+        fail("--resource-set %s: a set's name holds no dot, slash or @, as web in <name>.@web.<extension>", set);
+}
+
+// Where the set's name starts in the name f's path ends in, <name>.@<set>.<extension>, its length in *length; NULL
+// where that is a plain file's, holding no ".@". Fails naming f where it holds one and is not of that form.
+static const char *find_set_name(const found_file *f, size_t *length) {
+    // Not base_name's, which a backslash ends too: outside Windows a file's name may hold one.
+    const char *slash = strrchr(f->path, '/'), *name = slash ? slash + 1 : f->path;
+    if (!strstr(name, ".@")) return nullptr;
+    const char *extension = strrchr(name, '.'), *set = extension;
+    while (set > name && *--set != '.') {}
+    if (set == name || set[1] != '@' || set + 2 == extension || !extension[1])
+        fail("%s: a file's version in a resource set is named <name>.@<set>.<extension>; rename it", f->source);
+    *length = (size_t)(extension - (set + 2));
+    return set + 2;
+}
+
+found_file *find_files_to_ship(const char *folder, const char *set, size_t *count, size_t *replaced_count) {
+    size_t found_count, original_count = 0, version_count = 0, length;
+    found_file *files = find_files(folder, &found_count), *versions = allocate(found_count * sizeof *versions);
+    for (size_t i = 0; i < found_count; i++) {
+        if (find_set_name(&files[i], &length)) versions[version_count++] = files[i];
+        else files[original_count++] = files[i];
+    }
+    for (size_t i = 0; i < version_count; i++) {
+        found_file version = versions[i];
+        const char *name = find_set_name(&version, &length);
+        // Whether it is the set asked for, before its name leaves its path, which is then its original's.
+        bool ships = set && strlen(set) == length && memcmp(set, name, length) == 0;
+        char *dot = version.path + (name - version.path) - 2;
+        memmove(dot, name + length, strlen(name + length) + 1);
+        // The originals stay sorted by the names they ship under.
+        found_file *original = bsearch(&version, files, original_count, sizeof *files, by_path);
+        if (!original)
+            fail("%s: a resource set's version of a file, with no original %s beside it", version.source,
+                 base_name(version.path));
+        if (ships) {
+            original->source = version.source, original->size = version.size;
+            ++*replaced_count;
+        }
+        free(version.path);
+    }
+    free(versions);
+    *count = original_count;
+    return files;
+}
+
+void print_replaced_count(const char *set, size_t count) {
+    if (set) printf("resource set %s: %zu %s replaced\n", set, count, count == 1 ? "file" : "files");
+}
+
 void put_bytes(FILE *out, const char *out_path, const void *bytes, size_t size) {
     if (fwrite(bytes, 1, size, out) != size) fail("%s: cannot write it: %s", out_path, system_error());
 }
@@ -184,9 +242,10 @@ static void put_u32(FILE *out, const char *out_path, uint64_t value) {
     put_bytes(out, out_path, bytes, sizeof bytes);
 }
 
-int pack_command(const char *folder, const char *out_path) {
-    size_t count;
-    found_file *files = find_files(folder, &count);
+int pack_command(const char *folder, const char *out_path, const char *set) {
+    check_resource_set(set);
+    size_t count, replaced_count = 0;
+    found_file *files = find_files_to_ship(folder, set, &count, &replaced_count);
 
     // The table, then each file's data at the next boundary: all within 32-bit offsets.
     uint64_t table = 4;
@@ -230,6 +289,7 @@ int pack_command(const char *folder, const char *out_path) {
     if (fclose(out) != 0) fail("%s: cannot write it: %s", temporary, system_error());
     if (!system_replace(temporary, out_path)) fail("%s: cannot write it: %s", out_path, system_error());
     partial_path = nullptr;
+    print_replaced_count(set, replaced_count);
     return 0;
 }
 
