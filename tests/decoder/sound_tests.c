@@ -1,75 +1,77 @@
-// cog's decoders of sounds, Ogg Vorbis's, MP3's and WAV's, through the public calls alone (api.md, decoder;
-// architecture.md, Decoders): each format's rate, channels, exact length and samples, whole and in pieces, and again
+// cog's decoders of sounds, Ogg Vorbis's, MP3's and WAV's, through the public calls, and on the web cog.js's count
+// of what it keeps (api.md, decoder; architecture.md, Decoders): each format's rate, channels, exact length and samples, whole and in pieces, and again
 // after a rewind; the kinds of WAV; files that do not decode or end short; which call a file without its decoder names;
-// and reads by jobs at once, and what they allocate, given back. Each test runs in a child that registers the decoders
-// itself.
-//
-// The fixtures are audio's, a second of a 440 Hz sine at 44.1 kHz made by FFmpeg, whose sine peaks at an eighth:
-// sine.ogg in stereo, each side at 1/√2 of it, and sine.mp3 in mono by LAME, with no tag, so that the 1105 frames LAME
-// and a decoder put before the sound and the 875 after it are played.
+// and reads by jobs at once, and what they allocate, given back; and on the web, what the browser is handed, keeps,
+// refuses and gives. Each test runs in a child that registers the decoders itself. files.h tells what the files hold.
 
 #include "audio/sounds.h"
+#include "decoder/files.h"
 #include "decoder/reads.h"
 #include "gfx/images.h"
 #include "test.h"
+#if defined(__wasm__)
+#include "decoder/web/web.h"
+#endif
 
 #include <math.h>
 #include <string.h>
 
-static const uint8_t sine_ogg[] = {
-#embed "../audio/builtin/fixtures/sine.ogg"
-};
+#if defined(__wasm__)
+constexpr bool is_web = true;
+#else
+constexpr bool is_web = false;
+#endif
 
-static const uint8_t sine_mp3[] = {
-#embed "../audio/builtin/fixtures/sine.mp3"
-};
-
-constexpr uint32_t sine_rate = 44100, sine_frames = 44100, mp3_delay = 1105, mp3_frames = 46080;
-constexpr double ogg_peak = 0.08839, mp3_peak = 0.125;
-
-// The MP3 with the tag LAME writes before its frames, a silent frame of the same header that tells their number and
-// what to trim at each end: here what is not the sine.
-static cog_bytes tag_mp3(void) {
-    static uint8_t tagged[208 + sizeof sine_mp3];
-    memset(tagged, 0, 208);
-    memcpy(tagged, sine_mp3, 4);
-    tagged[2] &= (uint8_t)~0x02; // not padded: 208 bytes, 144 × 64000 / 44100
-    // After the header and mono's 17 bytes of side information.
-    uint8_t *tag = tagged + 4 + 17;
-    memcpy(tag, "Info", 4);
-    tag[7] = 1; // it holds the number of frames
-    tag[11] = mp3_frames / 1152;
-    memcpy(tag + 12, "LAME3.100", 9);
-    // The encoder's own delay and padding, 12 bits each, a decoder's 529 frames more and fewer.
-    constexpr uint32_t delay = mp3_delay - 529, padding = mp3_frames - mp3_delay - sine_frames + 529;
-    tag[33] = delay >> 4;
-    tag[34] = (uint8_t)(delay << 4 | padding >> 8);
-    tag[35] = (uint8_t)padding;
-    memcpy(tagged + 208, sine_mp3, sizeof sine_mp3);
-    return COG_BYTES(tagged);
+static void check_starts(const char *start, const char *text) {
+    if (strncmp(text, start, strlen(start)) != 0) CHECK_EQ_STR(start, text);
 }
 
 // ---- Each format's samples
 
-// Checks that channel of sound is the sine of peak in frames 2205 to 42000, its first frame being the sound's at start.
+// Checks that channel of sound is the sine of peak from its 0.05 to its 0.95 s, start frames of the file into it.
 static void check_sine(const cog_decoded_sound *sound, uint32_t channel, uint32_t start, double peak) {
     constexpr double pi = 3.14159265358979323846;
+    const double began = (double)start / sine_rate;
     double worst = 0;
-    for (uint32_t i = 2205; i < 42000; i++) {
-        double expected = peak * sin(2 * pi * 440 * i / sine_rate);
-        worst = fmax(worst, fabs(expected - sound->samples[(size_t)(start + i) * sound->channels + channel]));
+    for (uint32_t i = (uint32_t)((began + 0.05) * sound->sample_rate); i < (began + 0.95) * sound->sample_rate; i++) {
+        double expected = peak * sin(2 * pi * 440 * ((double)i / sound->sample_rate - began));
+        worst = fmax(worst, fabs(expected - sound->samples[(size_t)i * sound->channels + channel]));
     }
     // What the lossy formats lose of it.
     CHECK_EQ_FLOAT(0, worst, 0.01);
 }
 
-static void read_whole(cog_bytes file, uint32_t channels, uint32_t frames, cog_decoded_sound *sound) {
+// Has sound's samples taken: on the web from the browser, which kept them, and gives them at its own rate.
+static void take_samples(cog_decoded_sound *sound) {
+#if defined(__wasm__)
+    const double seconds = (double)sound->frame_count / sound->sample_rate;
+    CHECK(sound->browser_sound != 0);
+    CHECK(!sound->samples);
+    CHECK(cog_decoder_take_samples(sound));
+    CHECK_EQ_UINT(48000, sound->sample_rate);
+    CHECK_EQ_FLOAT(seconds * 48000, sound->frame_count, 1);
+#else
+    CHECK(sound->samples);
+    CHECK(cog_decoder_take_samples(sound));
+#endif
+    CHECK(sound->samples);
+    CHECK(!sound->browser_sound && !sound->state);
+}
+
+// Reads file whole, which tells channels, sample_rate and frames, whatever the browser gives, and takes its samples.
+static void read_whole_at(cog_bytes file, uint32_t channels, uint32_t sample_rate, uint32_t frames,
+                          cog_decoded_sound *sound) {
     CHECK_EQ_INT(COG_DECODER_DONE, read_sound_until_answered(file, sound));
     CHECK_EQ_UINT(channels, sound->channels);
-    CHECK_EQ_UINT(sine_rate, sound->sample_rate);
+    CHECK_EQ_UINT(sample_rate, sound->sample_rate);
     CHECK_EQ_UINT(frames, sound->frame_count);
-    CHECK(cog_decoder_take_samples(sound));
+    if (frames) take_samples(sound);
+    CHECK_EQ_UINT(channels, sound->channels);
     CHECK(sound->samples);
+}
+
+static void read_whole(cog_bytes file, uint32_t channels, uint32_t frames, cog_decoded_sound *sound) {
+    read_whole_at(file, channels, sine_rate, frames, sound);
 }
 
 TEST_CHILD(reads_vorbis) {
@@ -97,7 +99,9 @@ TEST_CHILD(reads_mp3) {
     read_whole(tag_mp3(), 1, sine_frames, &tagged);
     CHECK(tagged.samples);
     check_sine(&tagged, 0, 0, mp3_peak);
+#if !defined(__wasm__)
     CHECK(memcmp(untagged.samples + mp3_delay, tagged.samples, sine_frames * sizeof(float)) == 0);
+#endif
     cog_decoder_release_sound(&untagged);
     cog_decoder_release_sound(&tagged);
 }
@@ -108,179 +112,81 @@ TEST(an_mp3_reads_whole_as_its_samples_trimmed_at_both_ends_where_a_tag_tells_th
 
 // ---- The kinds of WAV: 0, a half, -1 and a quarter in each
 
-typedef struct file_writer {
-    uint8_t bytes[256];
-    size_t size;
-    bool is_big_endian;
-} file_writer;
+// ---- The kinds of WAV, whole and streamed
 
-static void put_bytes(file_writer *writer, const void *bytes, size_t size) {
-    memcpy(writer->bytes + writer->size, bytes, size);
-    writer->size += size;
+static void check_4_samples(const float expected[4], const float samples[4], double error) {
+    CHECK(samples);
+    for (int i = 0; i < 4; i++) CHECK_EQ_FLOAT(expected[i], samples[i], error);
 }
 
-static void put_text(file_writer *writer, const char *text) {
-    put_bytes(writer, text, strlen(text));
-}
+// How far a browser's samples may be from cog's: it may count a kind's largest number as 1, where cog counts the one
+// after it.
+constexpr double web_error_16 = 1.0 / 32767, web_error_8 = 1.0 / 127;
+// Of a kind not every browser reads: one may refuse it, or misread it, as Chromium does a RIFX.
+constexpr double web_unread = -1;
 
-static void put_number(file_writer *writer, uint64_t value, int size) {
-    for (int i = 0; i < size; i++)
-        writer->bytes[writer->size++] = (uint8_t)(value >> 8 * (writer->is_big_endian ? size - 1 - i : i));
-}
+static void check_samples(cog_bytes file, const float expected[4], double web_error) {
+    cog_sound_stream stream = {};
+    CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_open_sound(file, &stream));
+    CHECK_EQ_UINT(1, stream.channels);
+    CHECK_EQ_UINT(wav_rate, stream.sample_rate);
+    CHECK_EQ_UINT(4, stream.frame_count);
+    float out[4];
+    uint32_t frames;
+    CHECK_EQ_INT(COG_DECODER_DONE, read_stream_until_answered(&stream, out, 4, &frames));
+    CHECK_EQ_UINT(4, frames);
+    check_4_samples(expected, out, 0);
+    cog_decoder_close_stream(&stream);
 
-// A chunk of samples at bits each, as whole numbers.
-static void put_samples(file_writer *writer, int bits) {
-    static const int eighths[] = {0, 4, -8, 2};
-    for (int i = 0; i < 4; i++) put_number(writer, (uint64_t)((int64_t)eighths[i] * (1LL << (bits - 4))), bits / 8);
-}
-
-// What a WAV's "fmt " chunk holds, but for its name and size: mono.
-static void put_format(file_writer *writer, int tag, int bits) {
-    put_number(writer, (uint64_t)tag, 2);
-    put_number(writer, 1, 2);
-    put_number(writer, sine_rate, 4);
-    put_number(writer, sine_rate * (uint64_t)bits / 8, 4);
-    put_number(writer, (uint64_t)bits / 8, 2);
-    put_number(writer, (uint64_t)bits, 2);
-}
-
-static cog_bytes write_riff(file_writer *writer, const char *name, bool is_big_endian, int bits) {
-    *writer = (file_writer){.is_big_endian = is_big_endian};
-    const uint32_t size = 4 * (uint32_t)bits / 8;
-    put_text(writer, name);
-    put_number(writer, 36 + size, 4);
-    put_text(writer, "WAVEfmt ");
-    put_number(writer, 16, 4);
-    put_format(writer, 1, bits);
-    put_text(writer, "data");
-    put_number(writer, size, 4);
-    put_samples(writer, bits);
-    return (cog_bytes){writer->bytes, writer->size};
-}
-
-// A WAV of size bytes of samples in the encoding tag, at bits each.
-static cog_bytes write_encoded(file_writer *writer, int tag, int bits, const void *samples, uint32_t size) {
-    *writer = (file_writer){};
-    put_text(writer, "RIFF");
-    put_number(writer, 36 + size, 4);
-    put_text(writer, "WAVEfmt ");
-    put_number(writer, 16, 4);
-    put_format(writer, tag, bits);
-    put_text(writer, "data");
-    put_number(writer, size, 4);
-    put_bytes(writer, samples, size);
-    return (cog_bytes){writer->bytes, writer->size};
-}
-
-static cog_bytes write_rf64(file_writer *writer) {
-    *writer = (file_writer){};
-    put_text(writer, "RF64");
-    put_number(writer, UINT32_MAX, 4);
-    put_text(writer, "WAVEds64");
-    put_number(writer, 28, 4);
-    put_number(writer, 80, 8); // the file's size but 8, the samples' and their number
-    put_number(writer, 8, 8);
-    put_number(writer, 4, 8);
-    put_number(writer, 0, 4);
-    put_text(writer, "fmt ");
-    put_number(writer, 16, 4);
-    put_format(writer, 1, 16);
-    put_text(writer, "data");
-    put_number(writer, UINT32_MAX, 4);
-    put_samples(writer, 16);
-    return (cog_bytes){writer->bytes, writer->size};
-}
-
-static void put_guid(file_writer *writer, const char *name) {
-    static const uint8_t rest[] = {0xf3, 0xac, 0xd3, 0x11, 0x8c, 0xd1, 0x00, 0xc0, 0x4f, 0x8e, 0xdb, 0x8a};
-    put_text(writer, name);
-    put_bytes(writer, rest, sizeof rest);
-}
-
-static cog_bytes write_wave64(file_writer *writer) {
-    *writer = (file_writer){};
-    static const uint8_t riff[] = {'r',  'i',  'f',  'f',  0x2e, 0x91, 0xcf, 0x11,
-                                   0xa5, 0xd6, 0x28, 0xdb, 0x04, 0xc1, 0x00, 0x00};
-    put_bytes(writer, riff, sizeof riff);
-    put_number(writer, 112, 8);
-    put_guid(writer, "wave");
-    put_guid(writer, "fmt ");
-    put_number(writer, 40, 8); // a chunk's size counts its own 24 bytes
-    put_format(writer, 1, 16);
-    put_guid(writer, "data");
-    put_number(writer, 32, 8);
-    put_samples(writer, 16);
-    return (cog_bytes){writer->bytes, writer->size};
-}
-
-static cog_bytes write_aiff(file_writer *writer, bool is_aifc) {
-    *writer = (file_writer){.is_big_endian = true};
-    put_text(writer, "FORM");
-    put_number(writer, is_aifc ? 60 : 54, 4);
-    put_text(writer, is_aifc ? "AIFC" : "AIFF");
-    put_text(writer, "COMM");
-    put_number(writer, is_aifc ? 24 : 18, 4);
-    put_number(writer, 1, 2);
-    put_number(writer, 4, 4);
-    put_number(writer, 16, 2);
-    // The rate, an 80-bit float.
-    put_number(writer, 0x400e, 2);
-    put_number(writer, (uint64_t)sine_rate << 48, 8);
-    // Little-endian samples in a big-endian file, with a compression's name of none.
-    if (is_aifc) {
-        put_text(writer, "sowt");
-        put_number(writer, 0, 2);
-    }
-    put_text(writer, "SSND");
-    put_number(writer, 16, 4);
-    put_number(writer, 0, 8);
-    writer->is_big_endian = !is_aifc;
-    put_samples(writer, 16);
-    return (cog_bytes){writer->bytes, writer->size};
-}
-
-static void check_samples(cog_bytes file, const float expected[4]) {
     cog_decoded_sound sound = {};
-    read_whole(file, 1, 4, &sound);
-    CHECK(sound.samples);
-    for (int i = 0; i < 4; i++) CHECK_EQ_FLOAT(expected[i], sound.samples[i], 0);
+#if defined(__wasm__)
+    if (web_error == web_unread && read_sound_until_answered(file, &sound) == COG_DECODER_BROKEN) {
+        check_starts("the WAV does not decode: ", sound.why);
+        return;
+    }
+    cog_decoder_release_sound(&sound);
+#endif
+    read_whole_at(file, 1, wav_rate, 4, &sound);
+    if (!is_web || web_error != web_unread) check_4_samples(expected, sound.samples, is_web ? web_error : 0);
     cog_decoder_release_sound(&sound);
 }
 
-static void check_quarters(cog_bytes file) {
-    check_samples(file, (float[]){0, 0.5f, -1, 0.25f});
+static void check_quarters(cog_bytes file, double web_error) {
+    check_samples(file, (float[]){0, 0.5f, -1, 0.25f}, web_error);
 }
 
 TEST_CHILD(reads_wavs) {
     compose_core();
     cog_decoder_register_wav();
     file_writer writer;
-    for (int bits = 16; bits <= 32; bits += 8) check_quarters(write_riff(&writer, "RIFF", false, bits));
-    check_quarters(write_riff(&writer, "RIFX", true, 16));
-    check_quarters(write_rf64(&writer));
-    check_quarters(write_wave64(&writer));
-    check_quarters(write_aiff(&writer, false));
-    check_quarters(write_aiff(&writer, true));
+    for (int bits = 16; bits <= 32; bits += 8) check_quarters(write_riff(&writer, "RIFF", false, bits), web_error_16);
+    check_quarters(write_riff(&writer, "RIFX", true, 16), web_unread);
+    check_quarters(write_rf64(&writer), web_unread);
+    check_quarters(write_wave64(&writer), web_unread);
+    check_quarters(write_aiff(&writer, false), web_unread);
+    check_quarters(write_aiff(&writer, true), web_unread);
 
     // 64-bit floats; 8 bits, unsigned; and G.711's A-law and µ-law, whose values are of 16 bits.
-    check_quarters(write_encoded(&writer, 3, 64, (double[]){0, 0.5, -1, 0.25}, 32));
-    check_samples(write_encoded(&writer, 1, 8, (uint8_t[]){0, 255, 128, 192}, 4), (float[]){-1, 127 / 128.0f, 0, 0.5f});
+    check_quarters(write_encoded(&writer, 3, 64, (double[]){0, 0.5, -1, 0.25}, 32), web_unread);
+    check_samples(write_encoded(&writer, 1, 8, (uint8_t[]){0, 255, 128, 192}, 4), (float[]){-1, 127 / 128.0f, 0, 0.5f},
+                  web_error_8);
     check_samples(write_encoded(&writer, 6, 8, (uint8_t[]){0xd5, 0x55, 0xaa, 0x2a}, 4),
-                  (float[]){8 / 32768.0f, -8 / 32768.0f, 32256 / 32768.0f, -32256 / 32768.0f});
+                  (float[]){8 / 32768.0f, -8 / 32768.0f, 32256 / 32768.0f, -32256 / 32768.0f}, web_unread);
     check_samples(write_encoded(&writer, 7, 8, (uint8_t[]){0xff, 0x80, 0x00, 0xff}, 4),
-                  (float[]){0, 32124 / 32768.0f, -32124 / 32768.0f, 0});
+                  (float[]){0, 32124 / 32768.0f, -32124 / 32768.0f, 0}, web_unread);
 
     // 32-bit floats, in stereo, come back as they are.
     float samples[200];
     for (uint32_t i = 0; i < 200; i++) samples[i] = waveform_at(i);
     cog_decoded_sound sound = {};
-    read_whole(wav_at(samples, 100, 2, sine_rate), 2, 100, &sound);
-    CHECK(sound.samples);
+    read_whole_at(wav_at(samples, 100, 2, wav_rate), 2, wav_rate, 100, &sound);
     CHECK(memcmp(samples, sound.samples, sizeof samples) == 0);
     cog_decoder_release_sound(&sound);
 
-    // One of no samples is a sound of no frames.
-    read_whole(wav_at(samples, 0, 2, sine_rate), 2, 0, &sound);
+    // One of no samples is a sound of no frames, which the browser is not asked for.
+    read_whole_at(wav_at(samples, 0, 2, wav_rate), 2, wav_rate, 0, &sound);
+    CHECK(cog_decoder_take_samples(&sound));
+    CHECK_EQ_UINT(0, sound.browser_sound);
     cog_decoder_release_sound(&sound);
 }
 
@@ -307,12 +213,23 @@ static void check_pieces(cog_sound_stream *stream, const cog_decoded_sound *whol
 static void check_stream(cog_bytes file) {
     cog_decoded_sound whole = {};
     CHECK_EQ_INT(COG_DECODER_DONE, read_sound_until_answered(file, &whole));
-    CHECK(cog_decoder_take_samples(&whole));
     cog_sound_stream stream = {};
     CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_open_sound(file, &stream));
     CHECK_EQ_UINT(whole.channels, stream.channels);
     CHECK_EQ_UINT(whole.sample_rate, stream.sample_rate);
     CHECK_EQ_UINT(whole.frame_count, stream.frame_count);
+#if defined(__wasm__)
+    // The browser's samples are at its own rate, so the stream's frames are checked against its first round's.
+    whole.samples = core_api->alloc(whole.frame_count * whole.channels * sizeof(float));
+    for (uint64_t at = 0; at < whole.frame_count;) {
+        uint32_t frames;
+        CHECK_EQ_INT(COG_DECODER_DONE, read_stream_until_answered(&stream, whole.samples + at * whole.channels,
+                                                                  (uint32_t)(whole.frame_count - at), &frames));
+        CHECK(frames);
+        at += frames;
+    }
+    CHECK(cog_decoder_rewind_stream(&stream));
+#endif
     // Rewound inside a packet, then at the end, twice.
     check_pieces(&stream, &whole, 0, 997 * 3, 997);
     CHECK(cog_decoder_rewind_stream(&stream));
@@ -361,10 +278,6 @@ TEST(a_stream_gives_the_whole_reads_frames_piece_by_piece_and_again_after_a_rewi
 }
 
 // ---- Files that do not decode, or not whole
-
-static void check_starts(const char *start, const char *text) {
-    if (strncmp(text, start, strlen(start)) != 0) CHECK_EQ_STR(start, text);
-}
 
 static void check_broken(cog_bytes file, const char *why) {
     cog_decoded_sound sound = {};
@@ -422,8 +335,11 @@ TEST_CHILD(reads_cut_sounds) {
     CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_open_sound(file, &stream));
     CHECK_EQ_UINT(sine_frames, stream.frame_count);
     cog_decoder_close_stream(&stream);
+    // The browser's keeps the length told until its samples are taken.
     CHECK_EQ_INT(COG_DECODER_DONE, read_sound_until_answered(file, &sound));
-    CHECK(sound.frame_count > sine_frames / 3 && sound.frame_count < sine_frames * 2 / 3);
+    CHECK(cog_decoder_take_samples(&sound));
+    const double seconds = (double)sound.frame_count / sound.sample_rate;
+    CHECK(seconds > 0.3 && seconds < 0.7);
     cog_decoder_release_sound(&sound);
 
     // A tag damaged to tell terabytes is not believed before the frames come.
@@ -431,7 +347,12 @@ TEST_CHILD(reads_cut_sounds) {
     memcpy(damaged, tag_mp3().ptr, sizeof damaged);
     damaged[4 + 17 + 8] = 0x80;
     CHECK_EQ_INT(COG_DECODER_DONE, read_sound_until_answered(COG_BYTES(damaged), &sound));
+    CHECK(cog_decoder_take_samples(&sound));
+#if defined(__wasm__)
+    CHECK(sound.frame_count < 2 * sound.sample_rate);
+#else
     CHECK_EQ_UINT(mp3_frames - mp3_delay, sound.frame_count);
+#endif
     cog_decoder_release_sound(&sound);
 }
 
@@ -643,3 +564,114 @@ TEST_CHILD(reads_sounds_through_a_counting_core) {
 TEST(a_sounds_samples_are_cores_memory_freed_by_its_release_and_a_streams_by_its_close) {
     SPAWN_SILENT(reads_sounds_through_a_counting_core);
 }
+
+// ---- On the web, the browser reads a whole sound, and cog's own decoder a stream its header opened
+
+#if defined(__wasm__)
+// An MP3 whose first frame, damaged to tell stereo, needs bits of one before it, so that cog's decoder plays the mono
+// ones after it alone: the stream is broken rather than read at another number of channels.
+TEST_CHILD(streams_other_channels) {
+    compose_core();
+    cog_decoder_register_mp3();
+    static uint8_t changed[sizeof sine_mp3];
+    memcpy(changed, sine_mp3, sizeof changed);
+    changed[3] &= 0x3f;
+    changed[4] = 0xff;
+    cog_sound_stream stream = {};
+    CHECK_EQ_INT(COG_DECODER_DONE, cog_decoder_open_sound(COG_BYTES(changed), &stream));
+    CHECK_EQ_UINT(2, stream.channels);
+    float out[64];
+    uint32_t frames;
+    CHECK_EQ_INT(COG_DECODER_BROKEN, cog_decoder_read_stream(&stream, out, 32, &frames));
+    CHECK_EQ_UINT(0, frames);
+    CHECK_EQ_STR("the MP3 does not decode: its samples are not as its header tells", stream.why);
+    cog_decoder_close_stream(&stream);
+}
+
+TEST(on_the_web_a_stream_whose_samples_have_other_channels_than_its_header_told_is_broken) {
+    SPAWN_SILENT(streams_other_channels);
+}
+
+// Counts the files decodeAudioData is handed, in handedFiles, and refuses them where refusesFiles is set.
+static void watch_the_browser(void) {
+    test_web_run_script("window.handedFiles = 0;"
+                        "window.refusesFiles = false;"
+                        "const decode = BaseAudioContext.prototype.decodeAudioData;"
+                        "BaseAudioContext.prototype.decodeAudioData = function (file) {"
+                        "  handedFiles++;"
+                        "  if (refusesFiles) return Promise.reject(new DOMException('refused by the test', 'EncodingError'));"
+                        "  return decode.call(this, file);"
+                        "};");
+}
+
+static int count_handed_files(void) {
+    return test_web_run_script("return handedFiles;");
+}
+
+TEST_CHILD(hears_while_the_browser_works) {
+    compose_counting_core();
+    cog_decoder_register_builtins();
+    watch_the_browser();
+    // The file is copied at the first call, and the browser answers only once the program gives control back.
+    static uint8_t file[sizeof sine_ogg];
+    memcpy(file, sine_ogg, sizeof file);
+    cog_decoded_sound sound = {};
+    for (int i = 0; i < 2; i++) {
+        CHECK_EQ_INT(COG_DECODER_WORKING, cog_decoder_read_sound(COG_BYTES(file), &sound));
+        CHECK(!cog_decoder_take_samples(&sound));
+        CHECK_EQ_STR("there is no sound to take samples from", sound.why);
+    }
+    CHECK_EQ_INT(COG_DECODER_DONE, read_sound_until_answered(COG_BYTES(file), &sound));
+    CHECK_EQ_INT(1, count_handed_files());
+    CHECK(sound.browser_sound && !sound.samples);
+    CHECK_EQ_UINT(sine_frames, sound.frame_count);
+    cog_decoder_release_sound(&sound);
+    CHECK(!sound.browser_sound && !sound.state && !sound.frame_count);
+    CHECK_EQ_UINT(0, cog_decoder_web_count());
+    CHECK_EQ_INT(0, test_allocations_count_live());
+
+    // Given up while the browser works, and another read after it.
+    CHECK_EQ_INT(COG_DECODER_WORKING, cog_decoder_read_sound(COG_BYTES(file), &sound));
+    cog_decoder_release_sound(&sound);
+    CHECK(!sound.browser_sound && !sound.state);
+    CHECK_EQ_UINT(0, cog_decoder_web_count());
+    CHECK_EQ_INT(0, test_allocations_count_live());
+    read_whole(COG_BYTES(file), 2, sine_frames, &sound);
+    CHECK_EQ_UINT(0, cog_decoder_web_count());
+    cog_decoder_release_sound(&sound);
+}
+
+TEST(on_the_web_a_whole_sound_is_working_until_the_browser_answers_and_may_be_given_up) {
+    SPAWN_SILENT(hears_while_the_browser_works);
+}
+
+TEST_CHILD(reads_refused_sounds) {
+    compose_counting_core();
+    cog_decoder_register_builtins();
+    watch_the_browser();
+    // Of too many channels, or broken in its header: the browser is not asked.
+    cog_decoded_sound sound = {};
+    const float samples[6] = {};
+    CHECK_EQ_INT(COG_DECODER_BROKEN, cog_decoder_read_sound(wav_of(samples, 1, 6), &sound));
+    CHECK_EQ_STR("it has 6 channels: a sound has 1 or 2", sound.why);
+    CHECK_EQ_INT(COG_DECODER_BROKEN, cog_decoder_read_sound((cog_bytes){sine_ogg, 1000}, &sound));
+    CHECK_EQ_INT(0, count_handed_files());
+
+    test_web_run_script("refusesFiles = true;");
+    const cog_bytes files[] = {COG_BYTES(sine_ogg), COG_BYTES(sine_mp3), wav_of(samples, 1, 2)};
+    static const char *const names[] = {"the Ogg Vorbis", "the MP3", "the WAV"};
+    for (int i = 0; i < 3; i++) {
+        CHECK_EQ_INT(COG_DECODER_BROKEN, read_sound_until_answered(files[i], &sound));
+        CHECK_EQ_INT(i + 1, count_handed_files());
+        check_starts(names[i], sound.why);
+        CHECK(strstr(sound.why, " does not decode: "));
+        CHECK(strstr(sound.why, "refused by the test"));
+        CHECK(!sound.browser_sound && !sound.state && !sound.samples && !sound.frame_count);
+        CHECK_EQ_INT(0, test_allocations_count_live());
+    }
+}
+
+TEST(on_the_web_a_sound_the_browser_refuses_is_broken_with_its_reason_and_one_of_6_channels_is_not_handed_over) {
+    SPAWN_SILENT(reads_refused_sounds);
+}
+#endif

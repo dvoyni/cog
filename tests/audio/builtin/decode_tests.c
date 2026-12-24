@@ -1,9 +1,9 @@
-// The web's decoded sounds, decoded by the browser's decodeAudioData at the mix's rate, and by the registered decoders
-// where the browser refuses a file: a sine in WAV, Ogg Vorbis and MP3 pending, then ready with the file's own duration,
-// and playing in the mix; a WAV of known samples played as cog's decoders give it with the browser's decoder refusing;
-// a small Ogg Vorbis id loaded by its built-in loader; and a sound destroyed while it decodes (api.md, audio;
-// architecture.md, Audio and External libraries). Every engine test runs without an audio device, in a child each, a
-// page of its own, and on a fake surface, making no GPU device.
+// The web's decoded sounds, decoded by the browser's decodeAudioData at the mix's rate and by nothing else: a sine in WAV,
+// Ogg Vorbis and MP3 pending, then ready with the file's own duration, its frames never in the game's memory, and playing
+// in the mix, which renders the same each time; a file the browser refuses, failed and logged with its reason; a small Ogg
+// Vorbis id loaded by its built-in loader; and a sound's buffer let go of with it (api.md, audio; architecture.md, Audio
+// and Decoders). Every engine test runs without an audio device, in a child each, a page of its own, and on a fake
+// surface, making no GPU device.
 
 #include "audio/builtin/audio.h"
 #include "cog.h"
@@ -12,6 +12,8 @@
 #include "run.h"
 #include "test.h"
 
+#include <inttypes.h>
+#include <stdio.h>
 #include <string.h>
 
 #if defined(__wasm__)
@@ -71,7 +73,12 @@ static void check_decoding(cog_bytes data, double duration) {
     CHECK_EQ_INT(decode_count_before + 1, browser_decode_count());
     CHECK_EQ_INT(rate, last_decode_rate());
     CHECK_EQ_FLOAT(duration, audio_api->sound_get_duration(sound), 1e-6);
+    CHECK(!sound_of(sound)->frames && !sound_of(sound)->file);
     check_playing_the_sine(sound);
+    static float first[sizeof rendered / sizeof *rendered];
+    memcpy(first, rendered, sizeof first);
+    check_playing_the_sine(sound);
+    CHECK(memcmp(first, rendered, sizeof first) == 0);
     audio_api->sound_destroy(sound);
 }
 
@@ -94,11 +101,11 @@ TEST(a_sine_in_wav_ogg_vorbis_or_mp3_reads_pending_then_ready_decoded_by_the_bro
     check_child(&child);
 }
 
-// ---- With the browser's decoder refusing every file, a 48 kHz WAV still reads READY, decoded by cog's decoders, and
-// plays their samples exactly, as natively, then silence.
+// ---- A file the browser refuses fails, logged with its id and the browser's reason, and one of 6 channels fails without
+// the browser being asked. The first streamed is still read, by no
+// decoder of the browser's.
 
-constexpr uint32_t sound_frames = 1000;
-static float waveform[sound_frames * 2];
+static cog_sound refused;
 
 static void check_refused(void) {
     test_web_run_script("window.decodesRefused = 0;"
@@ -106,28 +113,41 @@ static void check_refused(void) {
                         "  decodesRefused++;"
                         "  return Promise.reject(new DOMException('refused by the test', 'EncodingError'));"
                         "};");
-    for (uint32_t i = 0; i < sound_frames * 2; i++) waveform[i] = waveform_at(i);
-    cog_sound sound = audio_api->sound_create(core_api->new_resource_id(), wav_of(waveform, sound_frames, 2), false);
-    CHECK_EQ_INT(COG_RESOURCE_READY, settle(sound));
+    refused = created_from((cog_bytes){sine_ogg, sizeof sine_ogg}, false);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, audio_api->sound_get_state(refused));
+    wait_for_errors(1);
     CHECK_EQ_INT(1, test_web_run_script("return decodesRefused;"));
-    CHECK_EQ_FLOAT((double)sound_frames / rate, audio_api->sound_get_duration(sound), 1e-6);
-    cog_voice voice = audio_api->sound_play(sound, nullptr);
-    render(sound_frames + 24);
-    CHECK(memcmp(waveform, rendered, sizeof waveform) == 0);
-    CHECK_EQ_UINT(48, first_sound(sound_frames * 2, 48));
-    CHECK(!audio_api->voice_is_playing(voice));
+    CHECK_EQ_UINT(0, cog_audio_web_sound_buffer_count());
+    const float samples[6] = {};
+    cog_sound many = created_from(wav_of(samples, 1, 6), false);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, audio_api->sound_get_state(many));
+    wait_for_errors(2);
+    CHECK_EQ_INT(1, test_web_run_script("return decodesRefused;"));
+    cog_sound streamed = created_from((cog_bytes){sine_ogg, sizeof sine_ogg}, true);
+    CHECK_EQ_INT(COG_RESOURCE_READY, audio_api->sound_get_state(streamed));
 }
 
 TEST_CHILD(decode_refused) {
     test_register_builtins();
     test_get_apis();
+    hear_errors();
     run_without_device(nullptr, check_refused);
+    printf("refused: 0x%016" PRIx64 "\n", refused.id);
 }
 
-TEST(with_the_browsers_decoder_refusing_a_48_khz_wav_reads_ready_through_cogs_decoders_and_plays_their_samples) {
+TEST(a_file_the_browser_refuses_fails_logged_with_its_reason_and_one_of_6_channels_before_it_is_handed_over) {
     struct test_child child;
     SPAWN(decode_refused, &child);
-    check_child(&child);
+    CHECK_EQ_INT(0, child.exit_code);
+    uint64_t handle = 0;
+    const char *line = strstr(child.output, "refused: 0x");
+    CHECK(line && sscanf(line, "refused: 0x%" SCNx64, &handle) == 1);
+    char expected[160];
+    snprintf(expected, sizeof expected, "ERROR: sound 0x%016" PRIx64 ": the Ogg Vorbis does not decode: ", handle);
+    const char *output = after_version(&child);
+    CHECK(strncmp(output, expected, strlen(expected)) == 0);
+    CHECK(strstr(output, "refused by the test\n"));
+    CHECK(strstr(output, ": it has 6 channels: a sound has 1 or 2\n"));
 }
 
 // ---- audio_api->sound_get of a small Ogg Vorbis id: audio's loader decodes it, through the browser, and the handle it
@@ -161,34 +181,33 @@ TEST(cog_sound_get_of_a_small_ogg_id_decodes_it_and_its_handle_reads_ready_after
     check_child(&child);
 }
 
-// ---- A sound destroyed while the browser decodes it: cog.js lets the decode go, keeping no buffer of it, and nothing
-// is logged, before or after the decode would have settled, which a sound decoded after it waits past.
+// ---- A sound's buffer goes with the sound, once its last voice has, and one destroyed before its read leaves none.
 
-static void check_destroying_while_decoding(void) {
-    cog_sound sound =
-        audio_api->sound_create(core_api->new_resource_id(), (cog_bytes){sine_ogg, sizeof sine_ogg}, false);
+static void check_letting_go(void) {
+    const cog_bytes file = {sine_ogg, sizeof sine_ogg};
+    cog_sound early = audio_api->sound_create(core_api->new_resource_id(), file, false);
+    audio_api->sound_destroy(early);
     CHECK(platform_api->test_step());
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, audio_api->sound_get_state(sound));
+    CHECK_EQ_UINT(0, cog_audio_web_sound_buffer_count());
+    cog_sound sound = decoded_from(file);
+    CHECK_EQ_INT(COG_RESOURCE_READY, audio_api->sound_get_state(sound));
     CHECK_EQ_UINT(1, cog_audio_web_sound_buffer_count());
+    audio_api->sound_play(sound, nullptr);
+    render(100);
     audio_api->sound_destroy(sound);
-    while (cog_audio_web_sound_buffer_count()) platform_api->test_step();
-    cog_sound after =
-        audio_api->sound_create(core_api->new_resource_id(), (cog_bytes){sine_ogg, sizeof sine_ogg}, false);
-    CHECK_EQ_INT(COG_RESOURCE_READY, settle(after));
-    CHECK_EQ_UINT(1, cog_audio_web_sound_buffer_count());
-    audio_api->sound_destroy(after);
+    render(100);
     CHECK_EQ_UINT(0, cog_audio_web_sound_buffer_count());
 }
 
-TEST_CHILD(decode_destroyed) {
+TEST_CHILD(decode_let_go) {
     test_register_builtins();
     test_get_apis();
-    run_without_device(nullptr, check_destroying_while_decoding);
+    run_without_device(nullptr, check_letting_go);
 }
 
-TEST(a_sound_destroyed_while_the_browser_decodes_it_leaves_no_buffer_and_logs_nothing) {
+TEST(a_sounds_buffer_goes_with_it_and_its_voice_and_one_destroyed_before_its_read_leaves_none) {
     struct test_child child;
-    SPAWN(decode_destroyed, &child);
+    SPAWN(decode_let_go, &child);
     check_child(&child);
 }
 

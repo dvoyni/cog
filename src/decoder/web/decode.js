@@ -1,0 +1,49 @@
+// The decoders' part of cog.js: what the browser decodes, images and sounds alike, for src/decoder/web/decode.c
+// (architecture.md, Decoders). Each decode is kept here under its number until the game lets it go: what it gave stays the
+// browser's, and is copied into the game's memory only where it is taken.
+
+// How far a decode has got, its cog_decoder_answer.
+const decoderBroken = 1, decoderWorking = 2, decoderDone = 3;
+
+// Each by number: its answer, with what it decoded and two numbers telling its size once done, or the browser's reason
+// once broken, which its promise, never rejected, has set as it settles.
+const decoderDecodes = new Map();
+let decoderLastDecode = 0;
+
+// Keeps what decodePromise gives, whose numbers measure tells: the decode's number.
+function keepDecode(decodePromise, measure) {
+  const number = ++decoderLastDecode;
+  const entry = { answer: decoderWorking, decoded: null, size: null, reason: "", promise: null };
+  decoderDecodes.set(number, entry);
+  entry.promise = decodePromise.then(
+    (decoded) => {
+      entry.answer = decoderDone;
+      entry.decoded = decoded;
+      entry.size = measure(decoded);
+      // Let go of meanwhile.
+      if (!decoderDecodes.has(number)) decoded.close?.();
+    },
+    (error) => {
+      entry.answer = decoderBroken;
+      entry.reason = rejection(error);
+    },
+  );
+  return number;
+}
+
+cogImports.decoder_wait = makeSuspendingImport((number) => decoderDecodes.get(number).promise);
+
+cogImports.decoder_poll = (number, size, why, whySize) => {
+  const entry = decoderDecodes.get(number);
+  entry.size?.forEach((value, i) => memoryView().setInt32(size + i * 4, value, true));
+  if (entry.answer === decoderBroken) writeSystemText(entry.reason, why, whySize);
+  return entry.answer;
+};
+
+// An image's bitmap is closed, since the browser would keep its pixels until it collects it.
+cogImports.decoder_release = (number) => {
+  decoderDecodes.get(number).decoded?.close?.();
+  decoderDecodes.delete(number);
+};
+
+cogImports.decoder_count = () => decoderDecodes.size;

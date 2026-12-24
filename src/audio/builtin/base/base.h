@@ -14,11 +14,9 @@
 // job item, through the decoders the game registered (cog/decoder.h), then turns it READY, or FAILED with the reason
 // logged. The item is called again each frame while its decoder is still working. A decoded sound reads READY once all
 // of it is decoded into its frames, a streamed one once its format is read: it keeps its file, which each voice of it
-// decodes as it plays (stream.c), unless the implementation takes it. Where the implementation decodes a decoded sound
-// itself, as builtin's browser does on the web, the item is called again each frame meanwhile, and the registered
-// decoders read only its format, and decode only a file it leaves to them; what becomes of the frames they give is the
-// implementation's (Hooks). The rendering thread takes a reference on each sound its voices play, so a sound lives until
-// its handle, its read and every voice of it have let it go.
+// decodes as it plays (stream.c), unless the implementation takes it. What becomes of a decoded sound's samples, which
+// the browser keeps on the web, may be the implementation's too (Hooks). The rendering thread takes a reference on each
+// sound its voices play, so a sound lives until its handle, its read and every voice of it have let it go.
 
 typedef struct cog_audio_sound {
     uint64_t handle;
@@ -35,8 +33,7 @@ typedef struct cog_audio_sound {
     uint64_t frame_count;
     uint32_t channels, sample_rate;
     // The implementation's own, for a decoded sound whose frames it holds itself: on the web, builtin's, cog.js's
-    // AudioBuffer, which its voices play, by the number cog.js gave: the browser's decode of its file until it settles.
-    // 0 for none, as natively and for a sound of no frames.
+    // AudioBuffer, which its voices play, by the number cog.js gave. 0 for none, as natively and for a sound of no frames.
     uint32_t buffer;
 } cog_audio_sound;
 
@@ -278,18 +275,13 @@ typedef struct cog_audio_base_hooks {
     void (*end_voices_on)(const cog_audio_bus *bus);
     // What becomes of a sound's samples, each NULL where the implementation leaves it to base.
     //
-    // Starts the implementation's own decode of sound's file, at the first call, with the file open in stream, or sees
-    // how far it has got: false while it decodes, and called again the next frame. Once it is done, true, with sound's
-    // buffer set, or 0 where it left the file to the registered decoders. sound's format stays the file's, as stream
-    // gave it. NULL: the registered decoders decode every sound.
-    bool (*decode_sound)(cog_audio_sound *sound, const cog_sound_stream *stream);
-    // Takes the frames the registered decoders gave sound, before it reads READY: to keep where they are, hand on or
-    // free. NULL: sound keeps them for its voices.
-    void (*take_frames)(cog_audio_sound *sound);
+    // Takes what the registered decoders gave sound, before it reads READY: decoded's samples, or on the web the sound
+    // the browser keeps for it, which are let go of after. NULL: sound keeps the samples for its voices.
+    void (*take_samples)(cog_audio_sound *sound, const cog_decoded_sound *decoded);
     // Takes the file of sound, a streamed one, once opened for its length and before it reads READY: to free, where the
     // implementation streams none. NULL: sound keeps it for its voices' streams.
     void (*take_file)(cog_audio_sound *sound);
-    // Lets go of sound's buffer, or the decode into it, as the sound is freed. NULL: it has none.
+    // Lets go of sound's buffer as the sound is freed. NULL: it has none.
     void (*free_buffer)(cog_audio_sound *sound);
 } cog_audio_base_hooks;
 

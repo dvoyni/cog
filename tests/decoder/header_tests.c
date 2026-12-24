@@ -1,0 +1,319 @@
+// The web's reader of sounds' headers (web.h; architecture.md, Decoders: On the web), checked by itself: an Ogg Opus's,
+// whose decoder no test here registers, and natively, where cog's decoders are beside it, each format's rate, channels and
+// exact length against what they tell, of each file whole and cut short at every one of its first bytes and at many of its
+// others. On the web every sound the other tests open is opened by it.
+//
+// fixtures/sine.opus is 1 s of a 440 Hz sine in stereo by FFmpeg's libopus, 48000 frames after the 312 its header skips.
+
+#include "audio/sounds.h"
+#include "decoder/files.h"
+#include "decoder/reads.h"
+#include "test.h"
+
+#include <stdio.h>
+
+#if defined(__wasm__)
+#include "decoder/web/web.h"
+#else
+// No native library holds it.
+#include "decoder/web/headers.c"
+#endif
+
+static const uint8_t sine_opus[] = {
+#embed "fixtures/sine.opus"
+};
+
+static void check_opus(cog_bytes file, uint64_t frames) {
+    cog_sound_stream stream = {};
+    CHECK(cog_decoder_web_read_ogg_header(file, &stream));
+    CHECK_EQ_UINT(2, stream.channels);
+    CHECK_EQ_UINT(48000, stream.sample_rate);
+    CHECK_EQ_UINT(frames, stream.frame_count);
+}
+
+TEST(an_ogg_opus_header_tells_48_khz_and_the_frames_between_what_it_skips_and_its_last_pages_end) {
+    check_opus(COG_BYTES(sine_opus), 48000);
+    // Its original's rate, which is not what it decodes at.
+    static uint8_t changed[sizeof sine_opus];
+    memcpy(changed, sine_opus, sizeof changed);
+    changed[40] = 0x44, changed[41] = 0xac, changed[42] = changed[43] = 0;
+    check_opus(COG_BYTES(changed), 48000);
+    // A skip of 0 leaves its frames in.
+    changed[38] = changed[39] = 0;
+    check_opus(COG_BYTES(changed), 48312);
+    // A length already known is taken as it is.
+    cog_sound_stream known = {.frame_count = 7};
+    CHECK(cog_decoder_web_read_ogg_header(COG_BYTES(sine_opus), &known));
+    CHECK_EQ_UINT(7, known.frame_count);
+    // One that ends before what it skips, and one of its headers alone, have no sound.
+    changed[38] = changed[39] = 0xff;
+    cog_sound_stream stream = {};
+    CHECK(!cog_decoder_web_read_ogg_header(COG_BYTES(changed), &stream));
+    CHECK(!cog_decoder_web_read_ogg_header((cog_bytes){sine_opus, 100}, &stream));
+}
+
+// A page of an Ogg Opus: one packet of 1 byte, or where place is of none, 255 bytes of one that goes on.
+static size_t put_page(uint8_t *page, uint8_t flags, uint64_t place) {
+    const uint8_t segment = place == UINT64_MAX ? 255 : 1;
+    memset(page, 0, 28 + segment);
+    memcpy(page, "OggS", 4);
+    page[5] = flags;
+    for (int i = 0; i < 8; i++) page[6 + i] = (uint8_t)(place >> 8 * i);
+    page[26] = 1;
+    page[27] = segment;
+    return 28 + (size_t)segment;
+}
+
+TEST(an_oggs_length_is_its_last_whole_pages_that_ends_a_packet_past_damaged_ones_and_not_past_the_streams_end) {
+    // The headers, sine.opus's first two pages, then pages of the test's.
+    constexpr size_t header_size = 121;
+    static uint8_t file[1024];
+    memcpy(file, sine_opus, header_size);
+    size_t size = header_size + put_page(file + header_size, 0, 5000);
+    check_opus((cog_bytes){file, size}, 5000 - 312);
+    // One no packet ends in tells nothing.
+    size += put_page(file + size, 0, UINT64_MAX);
+    check_opus((cog_bytes){file, size}, 5000 - 312);
+    // A damaged one is passed over.
+    const size_t damaged = size;
+    size += put_page(file + size, 0, 6000);
+    file[damaged] = 'o';
+    size += put_page(file + size, 4, 7000);
+    check_opus((cog_bytes){file, size}, 7000 - 312);
+    // What follows the stream's last page is another's.
+    size += put_page(file + size, 0, 9000);
+    check_opus((cog_bytes){file, size}, 7000 - 312);
+}
+
+// ---- MP3s of silent frames, each a header and zeros, and of a first one with a tag
+
+typedef struct mp3_kind {
+    uint8_t version, rate; // the header's numbers: 3 MPEG-1, 2 MPEG-2 and 0 MPEG-2.5; and 0 to 2
+    bool is_mono, has_checksum;
+    const char *tag;       // "Xing", "Info" or none
+    uint8_t fields;        // of the tag: 1 the number of frames, 2 bytes, 4 a table and 8 a quality
+    uint32_t sample_rate, frame_count;
+} mp3_kind;
+
+constexpr uint32_t mp3_silent_frames = 20;
+
+static cog_bytes write_mp3(const mp3_kind *kind) {
+    static uint8_t bytes[(mp3_silent_frames + 1) * 1152];
+    memset(bytes, 0, sizeof bytes);
+    // 128 kbit/s in MPEG-1 and 80 in the others.
+    const uint32_t samples = kind->version == 3 ? 1152 : 576, bitrate = kind->version == 3 ? 128000 : 80000;
+    const uint32_t frame_size = samples / 8 * bitrate / kind->sample_rate;
+    const uint32_t count = mp3_silent_frames + (kind->tag != nullptr);
+    for (uint32_t i = 0; i < count; i++) {
+        uint8_t *frame = bytes + i * frame_size;
+        frame[0] = 0xff;
+        frame[1] = (uint8_t)(0xe0 | kind->version << 3 | 1 << 1 | !kind->has_checksum);
+        frame[2] = (uint8_t)(9 << 4 | kind->rate << 2);
+        frame[3] = kind->is_mono ? 0xc0 : 0;
+    }
+    if (kind->tag) {
+        const uint32_t side = kind->version == 3 ? (kind->is_mono ? 17 : 32) : (kind->is_mono ? 9 : 17);
+        uint8_t *tag = bytes + 4 + (kind->has_checksum ? 2 : 0) + side;
+        memcpy(tag, kind->tag, 4);
+        tag[7] = kind->fields;
+        tag += 8;
+        if (kind->fields & 1) tag[3] = mp3_silent_frames, tag += 4;
+        if (kind->fields & 2) tag += 4;
+        if (kind->fields & 4) memset(tag, 0x33, 100), tag += 100;
+        if (kind->fields & 8) tag += 4;
+        // The encoder's delay of 576 and padding of 1000, 12 bits each.
+        memcpy(tag, "LAME3.100", 9);
+        tag[21] = 576 >> 4, tag[22] = (576 & 15) << 4 | 1000 >> 8, tag[23] = 1000 & 255;
+    }
+    return (cog_bytes){bytes, (size_t)count * frame_size};
+}
+
+// What LAME's tag trims: the delay and a decoder's 529, and the padding but those.
+constexpr uint32_t mp3_trimmed = 576 + 529 + 1000 - 529;
+
+static const mp3_kind mp3_kinds[] = {
+    {3, 0, .sample_rate = 44100, .frame_count = mp3_silent_frames * 1152},
+    {3, 1, .is_mono = true, .sample_rate = 48000, .frame_count = mp3_silent_frames * 1152},
+    {3, 2, .has_checksum = true, .sample_rate = 32000, .frame_count = mp3_silent_frames * 1152},
+    {2, 0, .is_mono = true, .sample_rate = 22050, .frame_count = mp3_silent_frames * 576},
+    {2, 1, .sample_rate = 24000, .frame_count = mp3_silent_frames * 576},
+    {0, 2, .sample_rate = 8000, .frame_count = mp3_silent_frames * 576},
+    {3, 0, .tag = "Info", .fields = 1, .sample_rate = 44100, .frame_count = mp3_silent_frames * 1152 - mp3_trimmed},
+    {3, 1, .tag = "Xing", .fields = 15, .sample_rate = 48000, .frame_count = mp3_silent_frames * 1152 - mp3_trimmed},
+    {3, 0, true, true, "Xing", 7, 44100, mp3_silent_frames * 1152 - mp3_trimmed},
+    {2, 1, false, true, "Info", 9, 24000, mp3_silent_frames * 576 - mp3_trimmed},
+    {2, 0, true, false, "Xing", 5, 22050, mp3_silent_frames * 576 - mp3_trimmed},
+    // A tag that does not tell their number is no more than a frame left out.
+    {3, 0, .tag = "Xing", .fields = 14, .sample_rate = 44100, .frame_count = mp3_silent_frames * 1152},
+};
+
+TEST(an_mp3s_header_tells_each_rate_mono_and_stereo_with_a_checksum_and_with_each_tag) {
+    for (size_t i = 0; i < sizeof mp3_kinds / sizeof *mp3_kinds; i++) {
+        cog_sound_stream stream = {};
+        CHECK(cog_decoder_web_read_mp3_header(write_mp3(&mp3_kinds[i]), &stream));
+        CHECK_EQ_UINT(mp3_kinds[i].is_mono ? 1 : 2, stream.channels);
+        CHECK_EQ_UINT(mp3_kinds[i].sample_rate, stream.sample_rate);
+        CHECK_EQ_UINT(mp3_kinds[i].frame_count, stream.frame_count);
+    }
+}
+
+TEST(an_mp3_of_another_layer_or_of_a_free_bitrate_is_broken) {
+    for (int i = 0; i < 2; i++) {
+        cog_bytes file = write_mp3(&mp3_kinds[0]);
+        uint8_t *bytes = (uint8_t *)file.ptr;
+        for (size_t at = 0; at < file.size; at += 417)
+            if (i) bytes[at + 1] = 0xfd;
+            else bytes[at + 2] = 0;
+        cog_sound_stream stream = {};
+        CHECK(!cog_decoder_web_read_mp3_header(file, &stream));
+    }
+}
+
+#if !defined(__wasm__)
+static const uint8_t long_mp3[] = {
+#embed "../audio/builtin/fixtures/long.mp3"
+};
+
+typedef bool (*read_header_fn)(cog_bytes file, cog_sound_stream *stream);
+
+// Checks that the reader tells of file what cog's decoder does, or finds it broken too.
+static void check_header(cog_bytes file, read_header_fn read_header) {
+    cog_sound_stream decoder = {}, header = {};
+    const bool is_open = cog_decoder_open_sound(file, &decoder) == COG_DECODER_DONE;
+    const bool is_read = read_header(file, &header);
+    if (is_read != is_open || header.frame_count != decoder.frame_count)
+        printf("%.4s of %zu bytes: %s\n", (const char *)file.ptr, file.size, decoder.why);
+    CHECK_EQ_INT(is_open, is_read);
+    if (!is_open) return;
+    CHECK_EQ_UINT(decoder.channels, header.channels);
+    CHECK_EQ_UINT(decoder.sample_rate, header.sample_rate);
+    CHECK_EQ_UINT(decoder.frame_count, header.frame_count);
+    cog_decoder_close_stream(&decoder);
+}
+
+// The same of file whole, and cut to each size up to first and to every step-th after, each in memory of its own size, so
+// that a sanitizer sees a read past its end.
+static void check_headers(cog_bytes file, size_t first, size_t step, read_header_fn read_header) {
+    check_header(file, read_header);
+    // From where its bytes tell its format.
+    for (size_t size = 36; size < file.size; size += size < first ? 1 : step) {
+        uint8_t *cut = core_api->alloc(size);
+        memcpy(cut, file.ptr, size);
+        check_header((cog_bytes){cut, size}, read_header);
+        core_api->free(cut);
+    }
+}
+
+TEST_CHILD(compares_oggs) {
+    compose_core();
+    cog_decoder_register_vorbis();
+    check_headers(COG_BYTES(sine_ogg), 100, 97, cog_decoder_web_read_ogg_header);
+}
+
+TEST_CHILD(compares_mp3s) {
+    compose_core();
+    cog_decoder_register_mp3();
+    check_headers(COG_BYTES(sine_mp3), 1000, 97, cog_decoder_web_read_mp3_header);
+    check_headers(tag_mp3(), 1000, 97, cog_decoder_web_read_mp3_header);
+    check_header(COG_BYTES(long_mp3), cog_decoder_web_read_mp3_header);
+    for (size_t i = 0; i < sizeof mp3_kinds / sizeof *mp3_kinds; i++)
+        check_headers(write_mp3(&mp3_kinds[i]), 0, 97, cog_decoder_web_read_mp3_header);
+
+    // Begun midway, so that its first frames need bits of frames that are gone; with bytes that are no frame's midway;
+    // and with a tag at each end, an ID3v2 one of 200 bytes and an ID3v1 one.
+    static uint8_t changed[210 + sizeof sine_mp3 + 128];
+    const size_t frame = 208 * 5; // near a frame's start: 5 of 208 or 209 bytes
+    size_t start = frame;
+    while (sine_mp3[start] != 0xff || (sine_mp3[start + 1] & 0xe0) != 0xe0) start++;
+    check_header((cog_bytes){sine_mp3 + start, sizeof sine_mp3 - start}, cog_decoder_web_read_mp3_header);
+    memcpy(changed, sine_mp3, start);
+    memset(changed + start, 0x55, 77);
+    memcpy(changed + start + 77, sine_mp3 + start, sizeof sine_mp3 - start);
+    check_header((cog_bytes){changed, sizeof sine_mp3 + 77}, cog_decoder_web_read_mp3_header);
+    memset(changed, 0, sizeof changed);
+    memcpy(changed, "ID3\4\0\0\0\0\1\x48", 10);
+    memcpy(changed + 210, sine_mp3, sizeof sine_mp3);
+    memcpy(changed + 210 + sizeof sine_mp3, "TAG", 3);
+    check_header(COG_BYTES(changed), cog_decoder_web_read_mp3_header);
+    cog_sound_stream stream = {};
+    CHECK(cog_decoder_web_read_mp3_header(COG_BYTES(changed), &stream));
+    CHECK_EQ_UINT(mp3_frames, stream.frame_count);
+    // An ID3v2 tag may have a footer of 10 bytes more, and an APE tag ends in 32.
+    changed[5] = 0x10;
+    changed[8] = 1, changed[9] = 0x3e; // 190 bytes, and the footer's
+    memcpy(changed + sizeof changed - 32, "APETAGEX", 8);
+    changed[210 + sizeof sine_mp3] = 0;
+    check_header(COG_BYTES(changed), cog_decoder_web_read_mp3_header);
+}
+
+static void put_chunk(file_writer *writer, const char *name, const void *bytes, uint32_t size) {
+    put_text(writer, name);
+    put_number(writer, size, 4);
+    put_bytes(writer, bytes, size);
+    if (size % 2) put_number(writer, 0, 1);
+}
+
+// Checks a WAV of 16-bit stereo, or of format where that is given, with a chunk of an odd size, one another container's,
+// and a fact before its samples.
+static void check_chunks(const uint8_t *format, uint32_t format_size, uint32_t frames) {
+    static const uint8_t stereo[] = {1, 0, 2, 0, 0x80, 0xbb, 0, 0, 0, 0xee, 2, 0, 4, 0, 16, 0}, samples[32] = {};
+    file_writer writer = {};
+    put_text(&writer, "RIFF");
+    put_number(&writer, 0, 4);
+    put_text(&writer, "WAVE");
+    put_chunk(&writer, "LIST", "INFOx", 5);
+    put_chunk(&writer, "fmt ", format ? format : stereo, format ? format_size : sizeof stereo);
+    put_chunk(&writer, "COMM", (uint8_t[18]){0, 1, 0, 0, 0, 9, 0, 8, 0x40, 0x0e, 0xac, 0x44}, 18);
+    put_chunk(&writer, "SSND", (uint8_t[10]){}, 10);
+    put_chunk(&writer, "fact", (uint8_t[4]){5}, 4);
+    put_chunk(&writer, "data", samples, sizeof samples);
+    const cog_bytes file = {writer.bytes, writer.size};
+    check_headers(file, writer.size, 1, cog_decoder_web_read_wav_header);
+    cog_sound_stream stream = {};
+    CHECK(cog_decoder_web_read_wav_header(file, &stream));
+    CHECK_EQ_UINT(frames, stream.frame_count);
+}
+
+TEST_CHILD(compares_wavs) {
+    compose_core();
+    cog_decoder_register_wav();
+    file_writer writer;
+    for (int bits = 16; bits <= 32; bits += 8)
+        check_headers(write_riff(&writer, "RIFF", false, bits), 100, 1, cog_decoder_web_read_wav_header);
+    check_headers(write_riff(&writer, "RIFX", true, 16), 100, 1, cog_decoder_web_read_wav_header);
+    check_headers(write_rf64(&writer), 200, 1, cog_decoder_web_read_wav_header);
+    check_headers(write_wave64(&writer), 200, 1, cog_decoder_web_read_wav_header);
+    check_headers(write_aiff(&writer, false), 100, 1, cog_decoder_web_read_wav_header);
+    check_headers(write_aiff(&writer, true), 100, 1, cog_decoder_web_read_wav_header);
+    check_chunks(nullptr, 0, 8);
+    // An extensible one, whose encoding, floats, is in its extension; and ADPCM's, whose fact is believed.
+    static const uint8_t extensible[40] = {0xfe, 0xff, 2, 0, 0x80, 0xbb, 0, 0, 0, 0xdc, 5, 0, 8, 0, 32, 0,
+                                           22,   0,    32, 0, 3,   0,    0, 0, 3, 0,    0, 0, 0, 0, 16, 0,
+                                           0x80, 0,    0,  0xaa, 0, 0x38, 0x9b, 0x71};
+    check_chunks(extensible, sizeof extensible, 4);
+    static const uint8_t adpcm[] = {2, 0, 1, 0, 0x80, 0xbb, 0, 0, 0, 0xee, 2, 0, 32, 0, 4, 0};
+    check_chunks(adpcm, sizeof adpcm, 5);
+
+    static const uint8_t samples[64] = {};
+    // G.711's two, 64-bit floats, and one not read. ADPCM's blocks are of 1 byte here, which hold no sound.
+    static const int encodings[][2] = {{6, 8}, {7, 8}, {3, 64}, {2, 8}, {0x11, 8}, {0x028f, 8}};
+    for (size_t i = 0; i < sizeof encodings / sizeof *encodings; i++)
+        check_headers(write_encoded(&writer, encodings[i][0], encodings[i][1], samples, sizeof samples), 200, 1,
+                      cog_decoder_web_read_wav_header);
+    // ADPCM in blocks of 32 bytes.
+    for (int encoding = 2; encoding <= 0x11; encoding += 0x11 - 2) {
+        cog_bytes file = write_encoded(&writer, encoding, 4, samples, sizeof samples);
+        writer.bytes[32] = 32;
+        check_headers(file, 200, 1, cog_decoder_web_read_wav_header);
+        cog_sound_stream stream = {};
+        CHECK(cog_decoder_web_read_wav_header(file, &stream));
+        CHECK_EQ_UINT(encoding == 2 ? 104 : 114, stream.frame_count);
+    }
+}
+
+TEST(a_header_tells_what_cogs_decoder_does_of_a_file_whole_or_cut_short) {
+    SPAWN_SILENT(compares_oggs);
+    SPAWN_SILENT(compares_mp3s);
+    SPAWN_SILENT(compares_wavs);
+}
+#endif

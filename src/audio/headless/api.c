@@ -8,10 +8,8 @@
 
 // ---- hooks: a sound is read for its length, state and failure, and what its voices would play is freed
 
-static void free_frames(cog_audio_sound *sound) {
-    core_api->free(sound->frames);
-    sound->frames = nullptr;
-}
+// Its samples are let go of by the read.
+static void take_no_samples(cog_audio_sound *, const cog_decoded_sound *) {}
 
 static void free_file(cog_audio_sound *sound) {
     core_api->free(sound->file);
@@ -62,7 +60,6 @@ static const cog_audio_api api = {
 
 // cog's headless audio, in the place of whatever is there.
 static void *construct_api(void *, const void *, uint32_t *out_version) {
-    // The registered decoders decode every sound, on the web too.
     cog_audio_hooks = (cog_audio_base_hooks){
         .add_voice = cog_audio_headless_add_voice,
         .make_bus = cog_audio_headless_make_bus,
@@ -70,7 +67,7 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
         .pause_bus = ignore_bus,
         .unmake_bus = cog_audio_headless_unmake_bus,
         .end_voices_on = cog_audio_headless_end_voices_on,
-        .take_frames = free_frames,
+        .take_samples = take_no_samples,
         .take_file = free_file,
     };
     *out_version = COG_AUDIO_API_VERSION;

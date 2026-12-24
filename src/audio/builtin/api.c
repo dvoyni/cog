@@ -64,8 +64,7 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
         .unmake_bus = cog_audio_mix_bus_unmake,
         .end_voices_on = cog_audio_mix_end_voices_on,
 #if defined(__wasm__)
-        .decode_sound = cog_audio_web_decode_by_browser,
-        .take_frames = cog_audio_web_frames_to_buffer,
+        .take_samples = cog_audio_web_take_samples,
         .free_buffer = cog_audio_web_free_buffer,
         .get_place = cog_audio_web_get_place,
 #endif

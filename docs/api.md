@@ -2399,7 +2399,7 @@ typedef struct cog_decoded_sound {
     float   *samples;               // frame_count of channels, interleaved, from core_api->alloc; NULL while the browser
                                     // keeps the sound
     uint32_t browser_sound;         // on the web, cog.js's number of the sound the browser keeps; else 0. cog's alone sets it
-    void    *state;                 // cog's, while it reads
+    void    *state;                 // cog's, while it reads or the browser keeps the sound
     char     why[COG_DECODER_WHY_SIZE];     // a phrase, for any answer but WORKING and DONE
 } cog_decoded_sound;
 
@@ -2443,13 +2443,14 @@ void cog_decoder_register_builtins(void);
 // Registers one of cog's alone, and a static or web game links no other. On the web an image's is the browser's, but for
 // KTX2's, which decodes nothing: it gives the file's blocks, BC1, BC4, BC5, BC7 or ASTC 4x4, 6x6 or 8x8, with the mips
 // it holds, and never whether the file says sRGB. Its KTX2 is one 2D image of whole blocks, with no zstd or zlib inside.
-// A sound's is cog's own there, as natively. Registering one again does nothing.
+// A sound's reads a whole one by the browser there, and a stream by cog's own, as natively. Registering one again does
+// nothing.
 void cog_decoder_register_png(void);
 void cog_decoder_register_jpeg(void);
 void cog_decoder_register_webp(void);
 void cog_decoder_register_ktx2(void);
 void cog_decoder_register_vorbis(void);   // Ogg Vorbis
-void cog_decoder_register_mp3(void);
+void cog_decoder_register_mp3(void);      // on the web not one of Layer I or II, nor of a free format's bitrate
 void cog_decoder_register_wav(void);      // and RIFX, RF64, Wave64 and AIFF
 
 // Registers the game's own, asked in the order registered, before any of cog's. The struct is copied; its name and what
@@ -2482,11 +2483,13 @@ COG_THREADSAFE void cog_decoder_release_image(cog_decoded_image *image);
 // Reads a whole sound through the first decoder that takes it, as cog_decoder_read_image reads an image: the same
 // answers, and what the caller releases after each. A file that ends short of the length it told has the frame_count
 // that came. BROKEN too: a sound of more than 2 channels, whichever decoder read it, since cog mixes none down, or of
-// a sample rate of 0.
+// a sample rate of 0, neither of which the browser is handed on the web. There frame_count and sample_rate are the file's
+// own, read from its header, until the samples are taken; the browser may give others of a damaged file.
 COG_THREADSAFE cog_decoder_answer cog_decoder_read_sound(cog_bytes file, cog_decoded_sound *sound);
 
-// Has a DONE sound's samples in the game's memory: at once true where they are there, as they are from the read on.
-// False, with why, where sound holds none.
+// Has a DONE sound's samples in the game's memory: at once true where they are there, as they always are natively; on the
+// web copied from the browser, which lets its sound go. The browser's are at 48 kHz, and sample_rate and frame_count
+// become theirs. False, with why, where memory does not hold them, or sound holds none.
 COG_THREADSAFE bool cog_decoder_take_samples(cog_decoded_sound *sound);
 
 // Lets go of what a read gave, once, or gives up one still WORKING, and zeroes sound. samples go with it: to keep them,
@@ -2513,7 +2516,7 @@ COG_THREADSAFE bool cog_decoder_rewind_stream(cog_sound_stream *stream);
 COG_THREADSAFE void cog_decoder_close_stream(cog_sound_stream *stream);
 ```
 
-A read that may still be working is called again later with the same arguments, usually the next frame: natively only a decoder of the game's own answers so, on the web each of cog's of images does but KTX2's. A job's item returns false meanwhile, and runs again.
+A read that may still be working is called again later with the same arguments, usually the next frame: natively only a decoder of the game's own answers so, on the web each of cog's does for a whole file, but KTX2's. A job's item returns false meanwhile, and runs again.
 
 **Requires:** core, for a read. **Uses if present:** none.
 
