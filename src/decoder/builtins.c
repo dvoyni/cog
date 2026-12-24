@@ -6,4 +6,7 @@
 void cog_decoder_register_builtins(void) {
     cog_decoder_register_png();
     cog_decoder_register_jpeg();
+    cog_decoder_register_vorbis();
+    cog_decoder_register_mp3();
+    cog_decoder_register_wav();
 }

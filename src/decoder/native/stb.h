@@ -24,10 +24,7 @@
 // Reads file, whose first bytes are name's format's, whole, at once: grey in R, G and B, alpha opaque where the file has
 // none, 16-bit channels in 8.
 static cog_decoder_answer read_by_stb(cog_bytes file, const char *name, cog_decoded_image *image) {
-    if (file.size > INT32_MAX) {
-        snprintf(image->why, sizeof image->why, "the %s is larger than 2 GB", name);
-        return COG_DECODER_BROKEN;
-    }
+    if (!cog_decoder_fits_int(file, name, image->why)) return COG_DECODER_BROKEN;
     int width, height;
     image->data = stbi_load_from_memory(file.ptr, (int)file.size, &width, &height, nullptr, 4);
     if (!image->data) {

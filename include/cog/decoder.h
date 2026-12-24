@@ -1,6 +1,6 @@
-// cog/decoder.h: the decoders: each reads one format of image, registered by a game, cog's or its own, and read through
-// by the game itself. Plain exports, no api. Transcribed from docs/api.md, decoder; a change here changes api.md in the
-// same commit.
+// cog/decoder.h: the decoders: each reads one format of image or sound, registered by a game, cog's or its own, and read
+// through by the game itself. Plain exports, no api. Transcribed from docs/api.md, decoder; a change here changes
+// api.md in the same commit.
 
 #ifndef COG_PUBLIC_DECODER_H
 #define COG_PUBLIC_DECODER_H
@@ -47,19 +47,70 @@ typedef struct cog_image_decoder {
     COG_THREADSAFE void (*release)(void *payload, cog_decoded_image *image);
 } cog_image_decoder;
 
+// What a read of a whole sound gives. All zero before the first call. One thread's at a time.
+typedef struct cog_decoded_sound {
+    uint32_t channels;              // 1 or 2
+    uint32_t sample_rate;           // the file's
+    uint64_t frame_count;           // exact, at sample_rate
+    float   *samples;               // frame_count of channels, interleaved, from core_api->alloc; NULL while the browser
+                                    // keeps the sound
+    uint32_t browser_sound;         // on the web, cog.js's number of the sound the browser keeps; else 0. cog's alone sets it
+    void    *state;                 // cog's, while it reads
+    char     why[COG_DECODER_WHY_SIZE];     // a phrase, for any answer but WORKING and DONE
+} cog_decoded_sound;
+
+// A sound open to be read on. All zero before the first call, but for a frame_count already known, which is taken as it
+// is, so that a second stream of a file does not look for its length again. One thread's at a time.
+typedef struct cog_sound_stream {
+    uint32_t    channels;           // 1 or 2
+    uint32_t    sample_rate;        // the file's
+    uint64_t    frame_count;        // exact, at sample_rate, though a damaged file may give fewer, or more
+    void       *state;              // the decoder's own, from its open to its close
+    const void *decoder;            // cog's: which decoder reads it
+    char        why[COG_DECODER_WHY_SIZE];  // a phrase, for any answer but WORKING and DONE, and for a rewind that fails
+} cog_sound_stream;
+
+// A decoder of sounds, a game's own, which reads a whole sound through the same four. Its functions are called from any
+// thread, for several files at once, but one stream's one at a time.
+typedef struct cog_sound_decoder {
+    const char *name;               // the format's, "FLAC"
+    void       *payload;
+    // Looks at the file's first bytes, never empty, and answers. The file stays where it is until close. NOT_MINE leaves
+    // stream as it was, and after WORKING is BROKEN. BROKEN writes why; one left empty reads "the FLAC does not decode".
+    // WORKING keeps what it needs in state, and sets nothing else. DONE fills channels, the file's own, however many,
+    // since cog refuses more than 2, sample_rate, and frame_count, but one there already is kept.
+    COG_THREADSAFE cog_decoder_answer (*open)(void *payload, cog_bytes file, cog_sound_stream *stream);
+    // Writes the next frames to out, which holds frames of them, at least 1, interleaved, and to out_frames, 0 before the
+    // call, how many. DONE gives 1 or more, or 0 at the end; WORKING none yet; and BROKEN, with why, those before the
+    // fault. NOT_MINE is taken as BROKEN.
+    COG_THREADSAFE cog_decoder_answer (*read)(void *payload, cog_sound_stream *stream, float *out, uint32_t frames,
+                                              uint32_t *out_frames);
+    // Goes back to the first frame, at once: the reads after it may be WORKING. False, with why, where it cannot.
+    COG_THREADSAFE bool (*rewind)(void *payload, cog_sound_stream *stream);
+    // Lets state go, once, after any answer of open's but NOT_MINE. NULL where it keeps none.
+    COG_THREADSAFE void (*close)(void *payload, cog_sound_stream *stream);
+} cog_sound_decoder;
+
 // Registering: called only on main()'s thread, before cog_run or cog_test_run, before or after the plugins.
 
 // Registers every decoder of cog's, each as its own call below does. cog_plugin_register_builtins registers none.
 COG_API void cog_decoder_register_builtins(void);
 
-// Registers one of cog's alone, and a static or web game links no other. On the web each is the browser's. Registering
-// one again does nothing.
+// Registers one of cog's alone, and a static or web game links no other. On the web an image's is the browser's, and a
+// sound's is cog's own, as natively. Registering one again does nothing.
 COG_API void cog_decoder_register_png(void);
 COG_API void cog_decoder_register_jpeg(void);
+COG_API void cog_decoder_register_vorbis(void);   // Ogg Vorbis
+COG_API void cog_decoder_register_mp3(void);
+COG_API void cog_decoder_register_wav(void);      // and RIFX, RF64, Wave64 and AIFF
 
 // Registers the game's own, asked in the order registered, before any of cog's. The struct is copied, its name not. One
 // with no name or no read does nothing and sets the last error.
 COG_API void cog_decoder_register_image(const cog_image_decoder *decoder);
+
+// Registers the game's own decoder of sounds, as cog_decoder_register_image does one of images. One with no name, open,
+// read or rewind does nothing and sets the last error.
+COG_API void cog_decoder_register_sound(const cog_sound_decoder *decoder);
 
 // Reads a whole image through the first decoder that takes it. file stays valid until the answer is not WORKING, which
 // on the web it is until the browser has answered, but under cog_test_run, which waits for it in place.
@@ -77,6 +128,38 @@ COG_API COG_THREADSAFE bool cog_decoder_take_pixels(cog_decoded_image *image);
 // Lets go of what a read gave, once, or gives up one still WORKING, and zeroes image. data goes with it: to keep it, set
 // the field NULL first, and free it with core_api->free. An image all zero is left so.
 COG_API COG_THREADSAFE void cog_decoder_release_image(cog_decoded_image *image);
+
+// Reads a whole sound through the first decoder that takes it, as cog_decoder_read_image reads an image: the same
+// answers, and what the caller releases after each. A file that ends short of the length it told has the frame_count
+// that came. BROKEN too: a sound of more than 2 channels, whichever decoder read it, since cog mixes none down.
+COG_API COG_THREADSAFE cog_decoder_answer cog_decoder_read_sound(cog_bytes file, cog_decoded_sound *sound);
+
+// Has a DONE sound's samples in the game's memory: at once true where they are there, as they are from the read on.
+// False, with why, where sound holds none.
+COG_API COG_THREADSAFE bool cog_decoder_take_samples(cog_decoded_sound *sound);
+
+// Lets go of what a read gave, once, or gives up one still WORKING, and zeroes sound. samples go with it: to keep them,
+// set the field NULL first, and free them with core_api->free. A sound all zero is left so.
+COG_API COG_THREADSAFE void cog_decoder_release_sound(cog_decoded_sound *sound);
+
+// Opens a sound to be read on in pieces, through the first decoder that takes it. The answers are a read's, but file
+// stays valid until the stream is closed. After WORKING and DONE the caller closes stream; after NOT_MINE and BROKEN,
+// which a sound of more than 2 channels is, there is nothing to close.
+COG_API COG_THREADSAFE cog_decoder_answer cog_decoder_open_sound(cog_bytes file, cog_sound_stream *stream);
+
+// Reads the next frames of an open stream into out, which holds frames of them, at least 1, times its channels: how many
+// in out_frames. DONE gives 1 or more, fewer than asked being no end, and 0 at the end; WORKING gives 0, and is called
+// again later. BROKEN, with why, gives those before the fault, and the stream is then only closed. Nothing stops it at
+// frame_count: the caller does, as a whole read and audio do.
+COG_API COG_THREADSAFE cog_decoder_answer cog_decoder_read_stream(cog_sound_stream *stream, float *out, uint32_t frames,
+                                                                  uint32_t *out_frames);
+
+// Goes back to an open stream's first frame, so that the reads after it give the same frames again, though they may be
+// WORKING first. False, with why, where the decoder cannot.
+COG_API COG_THREADSAFE bool cog_decoder_rewind_stream(cog_sound_stream *stream);
+
+// Closes a stream, open or still WORKING, once, and zeroes it. One all zero is left so.
+COG_API COG_THREADSAFE void cog_decoder_close_stream(cog_sound_stream *stream);
 
 #ifdef __cplusplus
 }

@@ -3,7 +3,6 @@
 // what it decoded until its pixels are taken; files that do not decode; reads by jobs at once and in cog_test_run's
 // steps; and what a read allocates, given back. Each test runs in a child that registers the decoders itself.
 
-#include "allocations.h"
 #include "decoder/reads.h"
 #include "gfx/images.h"
 #include "test.h"
@@ -310,12 +309,6 @@ static int read_at_once(void *) {
     return 0;
 }
 
-static void compose_headless(void) {
-    test_register_headless();
-    test_get_apis();
-    core_api->set_log_level(COG_LOG_WARN);
-}
-
 TEST_CHILD(reads_in_a_test_run) {
     compose_headless();
     cog_decoder_register_png();
@@ -372,9 +365,7 @@ TEST(a_jobs_items_read_many_files_at_once) {
 // ---- What a read allocates
 
 TEST_CHILD(reads_through_a_counting_core) {
-    cog_core_builtin_register();
-    cog_api_register(COG_CORE_API, test_allocations_core, nullptr);
-    test_get_apis();
+    compose_counting_core();
     cog_decoder_register_builtins();
     CHECK_EQ_INT(0, test_allocations.allocs);
     cog_decoded_image image = {};
