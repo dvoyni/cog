@@ -12,7 +12,7 @@ shift
 engines=${BENCH_ENGINES:-$HOME/Projects/bench-engines}
 work=$engines/build/$scene
 # The picture the scene reads.
-picture=$here/assets/$([ "$scene" = empty ] && echo sprite.png || echo sprites.png)
+picture=$here/assets/$(case $scene in empty) echo sprite.png ;; effects) echo glow.png ;; *) echo sprites.png ;; esac)
 out=$root/zig-out/bench-engines/web/$scene
 mkdir -p "$work"
 
@@ -118,7 +118,7 @@ build_bevy() {
     mkdir -p "$work/$build-source"
     cp -r "$here/$scene/bevy/." "$work/$build-source/"
     cp -r "$here/$scene/$way/." "$work/$build-source/"
-    find "$here/$scene/$way" -name '*.wesl' -exec cp {} "$out/$build/" \;
+    find "$here/$scene/bevy" "$here/$scene/$way" -name '*.wesl' -exec cp {} "$out/$build/" \;
     (cd "$work/$build-source" && PATH=$path CARGO_TARGET_DIR="$work/$build" quietly "$build" cargo build \
       --release --target wasm32-unknown-unknown --features "$renderer") &
   done

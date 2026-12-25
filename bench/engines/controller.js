@@ -2,12 +2,15 @@
 // for a desktop program, whose lines run.js hands it. The rules are those of the ticket on how a run is measured.
 //
 // A load is a number of sprites. The first is the one every engine is told at; from it the load doubles, or halves,
-// until the median frame crosses 1/60 s, then closes in between the last held and the first not, to within 5 %.
-function startController({ shared, only }) {
+// until the median frame crosses 1/60 s, then closes in between the last held and the first not, to within 5 %. Where the
+// GPU is what limits a scene the mean frame is taken in place of the median, by: "mean": a page then has several frames
+// at once and waits long for the next, so that its median tells nothing of how many it draws in a second.
+function startController({ shared, only, by = "median" }) {
   const WARM_UP = 2000, LIMIT = 1000 / 60, CLOSE = 1.05, LEAST = 100, MOST = 3200000;
   const loads = [];
   let count = 0, held = 0, missed = 0, again = 0;
-  const median = (times) => times.toSorted((a, b) => a - b)[times.length >> 1];
+  const typical = (times) =>
+    by === "mean" ? times.reduce((sum, time) => sum + time, 0) / times.length : times.toSorted((a, b) => a - b)[times.length >> 1];
   // Given the last load's frame times, in milliseconds, or none at the start: the next load, or 0 for the end.
   function next(times) {
     if (count) {
@@ -23,7 +26,7 @@ function startController({ shared, only }) {
       again = 0;
       loads.push({ count, times: measured });
       if (only) return (count = 0);
-      if (measured.length && median(measured) <= LIMIT) held = count;
+      if (measured.length && typical(measured) <= LIMIT) held = count;
       else missed = count;
       if (held && missed && missed / held <= CLOSE) return (count = 0);
       const middle = Math.round(Math.sqrt(held * missed) / 100) * 100;

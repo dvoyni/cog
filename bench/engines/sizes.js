@@ -38,9 +38,9 @@ function serve(folder, asked) {
 }
 
 // How many pixels of the picture are the scene's: the empty scene's are its sprite's orange, which no engine's page has,
-// and another's any bright ones on black, which no page shows before its engine draws.
+// and another's any bright ones on black, which no page shows before its engine draws; a glow alone is dim.
 function countScenePixels(page, picture) {
-  return page.evaluate(async ([data, isEmptyScene]) => {
+  return page.evaluate(async ([data, isEmptyScene, bright]) => {
     const image = await createImageBitmap(await (await fetch(data)).blob());
     const canvas = new OffscreenCanvas(image.width, image.height);
     const context = canvas.getContext("2d");
@@ -50,10 +50,10 @@ function countScenePixels(page, picture) {
     for (let i = 0; i < p.length; i += 4) {
       if (p[i] + p[i + 1] + p[i + 2] === 0) black++;
       if (isEmptyScene) count += p[i] > 245 && p[i + 1] > 110 && p[i + 1] < 252 && p[i + 2] > 30 && p[i + 2] < 180;
-      else count += p[i] + p[i + 1] + p[i + 2] > 300;
+      else count += p[i] + p[i + 1] + p[i + 2] > bright;
     }
     return isEmptyScene || black > p.length / 8 ? count : 0;
-  }, [`data:image/png;base64,${picture.toString("base64")}`, scene === "empty"]);
+  }, [`data:image/png;base64,${picture.toString("base64")}`, scene === "empty", scene === "effects" ? 30 : 300]);
 }
 
 async function sizeOf(name) {
@@ -67,15 +67,15 @@ async function sizeOf(name) {
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
     // What each canvas draws through, as the engine asked for it.
-    await page.addInitScript(() => {
-      window.benchNext = () => 2000; // a small load for good, where the scene asks for one (controller.js)
+    await page.addInitScript((count) => {
+      window.benchNext = () => count; // a small load for good, where the scene asks for one (controller.js)
       const getContext = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
         const context = getContext.call(this, type, ...rest);
         if (context) this.renderer = { webgpu: "WebGPU", webgl2: "WebGL2", webgl: "WebGL" }[type] || type;
         return context;
       };
-    });
+    }, scene === "effects" ? 20 : 2000);
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     // Up to 15 s for the scene, then a moment for whatever is fetched late.
     for (let i = 0; i < 30 && pixels < 1000; i++) {

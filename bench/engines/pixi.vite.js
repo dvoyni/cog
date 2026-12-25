@@ -10,6 +10,7 @@ export default {
     alias: [
       { find: "renderer", replacement: RENDERER_FILE },
       { find: /^pixi\.js$/, replacement: path.join(MODULES, "pixi.js/lib/index.mjs") },
+      { find: /^pixi\.js\/filters$/, replacement: path.join(MODULES, "pixi.js/lib/filters/init.mjs") },
       { find: /^pixi\.js\/(.*)$/, replacement: path.join(MODULES, "pixi.js/lib/scene/$1/init.mjs") },
     ],
   },

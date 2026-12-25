@@ -1,0 +1,76 @@
+-- Effects in Defold: a game object for each glow, made by a factory with a sprite whose blend mode adds, moved by this one
+-- script; the render script draws them and the bloom.
+local WIDTH, HEIGHT, STEP, LOAD_SECONDS = 1920, 1080, 1 / 60, 6
+-- The sprites of a collection whose attributes a script may set, by the engine's own limit; those past it stay white.
+local MOST_TINTED = 65000
+
+local state = 1
+local function random()
+	state = state * 16807 % 2147483647
+	return state / 2147483647
+end
+
+local sprites = {}
+
+local function resize(wanted)
+	for i = #sprites, wanted + 1, -1 do
+		go.delete(sprites[i].id)
+		sprites[i] = nil
+	end
+	for i = #sprites + 1, wanted do
+		local s = { at = vmath.vector3(random() * WIDTH, random() * HEIGHT, 0) }
+		s.vx, s.vy = random() * 400 - 200, random() * 400 - 200
+		s.angle, s.spin = random() * 2 * math.pi, random() * 6 - 3
+		s.id = factory.create("#factory", s.at, vmath.quat_rotation_z(s.angle), nil, 0.5 + random())
+		local tint = vmath.vector4(40 / 255 * random(), 40 / 255 * random(), 40 / 255 * random(), 1)
+		if i <= MOST_TINTED then go.set(msg.url(nil, s.id, "sprite"), "color", tint) end
+		sprites[i] = s
+	end
+end
+
+local function ask_next(times)
+	local line = table.concat(times, ",")
+	if html5 then return tonumber(html5.run("benchNext('" .. line .. "')")) end
+	io.stdout:write("BENCH ", line, "\n")
+	io.stdout:flush()
+	return tonumber(io.read("*l") or 0)
+end
+
+-- The clock of a run (../../clock.h).
+local times, start, last
+local function clock(now)
+	if times and not start then
+		start, last = now, now
+		return
+	end
+	if times then
+		times[#times + 1] = ("%.4f"):format((now - last) * 1000)
+		last = now
+		if now - start < LOAD_SECONDS then return end
+	end
+	local next = ask_next(times or {})
+	times, start = {}, nil
+	return next
+end
+
+function init(self)
+	-- Real pixels, whatever the display's scale, by which Defold multiplies the window's size at its start.
+	if not html5 then window.set_size(WIDTH, HEIGHT) end
+end
+
+function update(self)
+	local wanted = clock(socket.gettime())
+	if wanted == 0 then sys.exit(0) end
+	if wanted then resize(wanted) end
+	for i = 1, #sprites do
+		local s = sprites[i]
+		local at = s.at
+		at.x = at.x + s.vx * STEP
+		at.y = at.y + s.vy * STEP
+		if (at.x < 0 and s.vx < 0) or (at.x > WIDTH and s.vx > 0) then s.vx = -s.vx end
+		if (at.y < 0 and s.vy < 0) or (at.y > HEIGHT and s.vy > 0) then s.vy = -s.vy end
+		s.angle = s.angle + s.spin * STEP
+		go.set_position(at, s.id)
+		go.set_rotation(vmath.quat_rotation_z(s.angle), s.id)
+	end
+end

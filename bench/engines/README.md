@@ -15,10 +15,21 @@ The same scenes in cog and in the engines a game's author would otherwise pick, 
   - PixiJS: a `Mesh` with a `Shader` for each sprite; `pixi-fast`: a `ParticleContainer` with the game's shader, the moment as the particle's alpha. Through WebGPU PixiJS draws no more than 2 047 meshes in a frame, by the size of its own buffer, so `pixi-webgpu` cannot take the shared load and is not run.
   - Phaser: a render node of the game's over its batch of quads, the moment as the image's second tint.
   - Bevy's own way through WebGPU draws 2 000 sprites in over a second a frame, so `bevy-webgpu` is not run either.
+- `effects/` is the third: glows of 256 by 256, `assets/glow.png`, which `assets/make_glow.js` draws, moved as the sprites are, each added to what is under it, so that they fill the screen many times over, then a bloom of the game's over the whole screen: the pixels over a threshold at half the size, a blur across of 17 taps, one down, and that added to the scene. The number of glows grows; the bloom stays. It is the same shader in every engine, not an engine's own glow, and every target is of 8 bits a channel:
+  - cog: a material with the blend `ADD` over cog's own sprite shader, a camera whose target is a texture, and four passes of the game's in its render callback.
+  - raylib: `BLEND_ADDITIVE` into a `RenderTexture2D`, then each texture drawn through a shader into the next.
+  - LÖVE: the blend mode `add` into a `Canvas`, then the same; `love-fast`: a SpriteBatch.
+  - Ebitengine: `BlendLighter` into an image, then `DrawRectShader`. The images a shader reads are all of one size there, so the blur fills a quarter of an image as large as the screen; and a shader reads single pixels, so the linear filter is the shader's own.
+  - Bevy: a `SpriteMaterial` that sets the blend, since a `Sprite` cannot add, and the passes in a plugin of the game's, as its example of a custom post-processing pass has; `bevy-fast`: one `Material2d` with a storage buffer of tints, by each entity's `MeshTag`.
+  - Godot: a `CanvasItemMaterial` that adds, in a `SubViewport`, and a `SubViewport` with a `ColorRect` for each pass; `godot-fast`: the glows through the RenderingServer.
+  - Defold: the sprite's blend mode `ADD`, and a render script with render targets. A pass is a sprite over the whole target, not the quad model its docs draw one with, since that would put the models' part of the engine into the web build.
+  - PixiJS: the blend mode `add` under one `Filter` that goes through the passes, as its own blur does; `pixi-fast`: a `ParticleContainer`.
+  - Phaser: the blend mode `ADD`, and a filter of the game's on the camera with a render node for each pass.
 - `build_web.sh <scene> [engine ...]` makes each engine's web build of a scene, as small as the engine's own docs lead to with its source unpatched, into `zig-out/bench-engines/web/<scene>/`. What is done for each engine is written there beside it.
 - `build_desktop.sh <scene> [engine ...]` makes each engine's Linux build, as that engine releases a game, for speed, into `zig-out/bench-engines/desktop/<scene>/`.
 - `sizes.js <scene>` opens each of the web builds in Chrome, checks that it draws the scene in a canvas of 1920 by 1080, and counts every file its page asks for: `node sizes.js empty`, with `NODE_PATH` where Playwright is. `desktop_sizes.js <scene>` counts the Linux builds' files.
 - `run.js <scene> <desktop|web> [build ...]` measures the speed: each build in turn, three times, each time in a fresh process. An engine only draws and times its frames (`clock.h`); `controller.js` picks the loads for all of them. **The machine is to be free of any other load,** and its windows are to be left alone. `--smoke` measures nothing: it runs a small load and keeps a picture in the system's temporary folder.
+  A load is held where its median frame is within a sixtieth of a second. In Effects it is the mean frame, the time over the frames drawn in it, since there the GPU is the limit, and a page is then given several frames at once and waits long for the next: PixiJS' median was 0.1 ms where it drew a frame in every 1.9.
 - `tables.js <scene>` prints the tables from the newest results.
 - A table of web numbers names the renderer beside each engine, WebGPU, WebGL2 or WebGL, as the page itself asked for it.
 - `PROGRESS.md` is cog's starting point, the first tables of every engine beside it, and a row for each optimisation measured since.
@@ -40,6 +51,7 @@ For the desktop builds: `love` from the system's packages, LLVM 22 from Homebrew
 - **The game's own loop** is in the language each engine's docs teach: C in cog and raylib, Rust in Bevy, Go in Ebitengine, Lua in Defold and LÖVE, GDScript in Godot and JavaScript in PixiJS and Phaser. Its time is part of the frame, so a number tells what a game made the usual way gets, not what the engine's renderer alone can do.
 - **Defold** lets a script tint 65 528 sprites of a collection and no more, so those past 65 000 stay white. A tint for each without breaking batches is a vertex attribute there, in a material of the scene's own, as its docs say.
 - **Bevy and cog** draw blended sprites sorted by depth, as they always do; the others draw in the order given.
+- **Bevy and cog** add light as light: their targets are sRGB and their shaders linear, so the glows there are tinted brighter to look the same, and the bloom's threshold is the same grey in linear light.
 - **Godot** runs on desktop through both its renderers, and on the web through its only one. Its web build has the interface to the page, which the empty scene's leaves out.
 - **Phaser** has no documented fast way for sprites its game moves and turns.
 - **Bevy** on the web gives each sprite a material of its own, whose data WebGPU is handed one by one, so the frames after many sprites are made take seconds. A load whose frames take longer than its whole time is measured again (`controller.js`).

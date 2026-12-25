@@ -3,7 +3,8 @@
 // its tint colours it and its edges blend.
 const fs = require("fs");
 const path = require("path");
-const zlib = require("zlib");
+
+const { encodePng } = require("./png.js");
 
 const SIDE = 1024, CELL = 256, IMAGE = 16, SAMPLES = 4;
 
@@ -36,27 +37,4 @@ for (let n = 0; n < 16; n++)
       pixels.set([grey, grey, grey, Math.round((inside * 255) / (SAMPLES * SAMPLES))], at);
     }
 
-const crcTable = Array.from({ length: 256 }, (_, n) => {
-  for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
-  return n >>> 0;
-});
-function chunk(type, data) {
-  const body = Buffer.concat([Buffer.from(type), data]);
-  let crc = 0xffffffff;
-  for (const byte of body) crc = crcTable[(crc ^ byte) & 255] ^ (crc >>> 8);
-  const out = Buffer.alloc(body.length + 8);
-  out.writeUInt32BE(data.length, 0);
-  body.copy(out, 4);
-  out.writeUInt32BE((crc ^ 0xffffffff) >>> 0, body.length + 4);
-  return out;
-}
-const header = Buffer.alloc(13);
-header.writeUInt32BE(SIDE, 0);
-header.writeUInt32BE(SIDE, 4);
-header.set([8, 6, 0, 0, 0], 8);
-const rows = Buffer.alloc(SIDE * (SIDE * 4 + 1));
-for (let y = 0; y < SIDE; y++) pixels.copy(rows, y * (SIDE * 4 + 1) + 1, y * SIDE * 4, (y + 1) * SIDE * 4);
-const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-fs.writeFileSync(path.join(__dirname, "sprites.png"), Buffer.concat([
-  signature, chunk("IHDR", header), chunk("IDAT", zlib.deflateSync(rows, { level: 9 })), chunk("IEND", Buffer.alloc(0)),
-]));
+fs.writeFileSync(path.join(__dirname, "sprites.png"), encodePng(SIDE, pixels));

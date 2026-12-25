@@ -11,7 +11,7 @@ shift
 engines=${BENCH_ENGINES:-$HOME/Projects/bench-engines}
 work=$engines/build/$scene-desktop
 out=$root/zig-out/bench-engines/desktop/$scene
-picture=$here/assets/$([ "$scene" = empty ] && echo sprite.png || echo sprites.png)
+picture=$here/assets/$(case $scene in empty) echo sprite.png ;; effects) echo glow.png ;; *) echo sprites.png ;; esac)
 mkdir -p "$work"
 # A C compiler that knows C23 and finds the system's libraries.
 clang=$(brew --prefix llvm@22)/bin/clang
@@ -94,7 +94,7 @@ build_bevy() {
     (cd "$work/$way-source" && PATH="$(brew --prefix rustup)/bin:$PATH" CARGO_TARGET_DIR="$work/bevy" \
       quietly "$way" cargo build --profile desktop)
     cp "$work/bevy/desktop/game" "$out/$way/"
-    find "$here/$scene/$way" -name '*.wesl' -exec cp {} "$out/$way/" \;
+    find "$here/$scene/bevy" "$here/$scene/$way" -name '*.wesl' -exec cp {} "$out/$way/" \;
     cp "$picture" "$out/$way/"
   done
 }

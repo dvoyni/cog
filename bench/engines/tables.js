@@ -17,17 +17,18 @@ const newest = (kind) => {
 // The newest good runs of each build, and the files they are from.
 function newestRuns(kind) {
   const runs = new Map(), names = new Set();
-  let shared;
+  let shared, by;
   for (const file of fs.readdirSync(folder).filter((name) => name.endsWith(`-${kind}-${scene}.json`)).sort().reverse()) {
     const result = JSON.parse(fs.readFileSync(path.join(folder, file), "utf8"));
     shared ??= result.shared;
+    by ??= result.by ?? "median";
     for (const [build, found] of Map.groupBy(result.runs.filter((run) => run.good), (run) => run.build))
       if (!runs.has(build)) {
         runs.set(build, found);
         names.add(file);
       }
   }
-  return runs.size && { runs, shared, name: [...names].join(", ") };
+  return runs.size && { runs, shared, by, name: [...names].join(", ") };
 }
 
 const NAMES = { cog: "cog", raylib: "raylib", love: "LÖVE", ebiten: "Ebitengine", bevy: "Bevy", godot: "Godot", defold: "Defold", pixi: "PixiJS", phaser: "Phaser" };
@@ -37,6 +38,7 @@ const WAYS = {
 };
 
 const quantile = (times, q) => times.toSorted((a, b) => a - b)[Math.min(times.length - 1, Math.floor(times.length * q))];
+const mean = (times) => times.reduce((sum, time) => sum + time, 0) / times.length;
 const thousands = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, " ");
 
 function readRows(speed, sizes, platform) {
@@ -49,18 +51,18 @@ function readRows(speed, sizes, platform) {
     return {
       build, plain, engine: plain.split("-")[0], renderer: middle.renderer, held: middle.held, runs: runs.length,
       spread: runs.length > 1 ? (runs.at(-1).held - runs[0].held) / middle.held : 0,
-      median: quantile(shared, 0.5), p99: quantile(shared, 0.99), memory: middle.memory,
+      typical: speed.by === "mean" ? mean(shared) : quantile(shared, 0.5), p99: quantile(shared, 0.99), memory: middle.memory,
       size: size && (platform === "web" ? `${(size.brotli / 1000).toFixed(size.brotli < 1e5 ? 1 : 0)} KB` : `${(size.raw / 1e6).toFixed(1)} MB`),
     };
   }).sort((a, b) => b.held - a.held);
 }
 
-function printRows(rows, platform, shared) {
-  console.log(`| Engine | ${platform === "web" ? "Web renderer" : "Renderer"} | Sprites held at 60 fps | Median at ${thousands(shared)}, ms | p99, ms | Memory, MB | Build${platform === "web" ? ", brotli" : ""} |`);
+function printRows(rows, platform, shared, by) {
+  console.log(`| Engine | ${platform === "web" ? "Web renderer" : "Renderer"} | ${scene === "effects" ? "Glows" : "Sprites"} held at 60 fps | ${by === "mean" ? "Mean" : "Median"} at ${thousands(shared)}, ms | p99, ms | Memory, MB | Build${platform === "web" ? ", brotli" : ""} |`);
   console.log("|---|---|---|---|---|---|---|");
   for (const r of rows) {
     const name = NAMES[r.engine] + (WAYS[r.plain] ? `, ${WAYS[r.plain]}` : "");
-    const cells = [name, r.renderer, thousands(r.held), r.median?.toFixed(1) ?? "no frame", r.p99?.toFixed(1) ?? "no frame", Math.round(r.memory / 1e6), r.size ?? "?"];
+    const cells = [name, r.renderer, thousands(r.held), r.typical?.toFixed(1) ?? "no frame", r.p99?.toFixed(1) ?? "no frame", Math.round(r.memory / 1e6), r.size ?? "?"];
     console.log(`| ${cells.map((cell) => (r.build === "cog" ? `**${cell}**` : cell)).join(" | ")} |`);
   }
 }
@@ -72,14 +74,14 @@ for (const platform of ["desktop", "web"]) {
   const main = [], rest = [];
   for (const row of rows) (WAYS[row.plain] || main.some((r) => r.engine === row.engine) ? rest : main).push(row);
   console.log(`## ${platform === "web" ? "Web" : "Desktop"}\n`);
-  printRows(main, platform, speed.shared);
+  printRows(main, platform, speed.shared, speed.by);
   const others = main.filter((r) => r.engine !== "cog").map((r) => r.held).sort((a, b) => a - b);
   const middle = others.length % 2 ? others[others.length >> 1] : (others[others.length / 2 - 1] + others[others.length / 2]) / 2;
   const cog = main.find((r) => r.engine === "cog");
   if (cog) console.log(`\nThe median of the others holds ${thousands(Math.round(middle))}; cog holds ${(cog.held / middle).toFixed(2)} times that, and is ${main.indexOf(cog) + 1} of ${main.length}.`);
   if (rest.length) {
     console.log("\nOther renderers, the fast ways, and cog's builds to come:\n");
-    printRows(rest, platform, speed.shared);
+    printRows(rest, platform, speed.shared, speed.by);
   }
   const apart = rows.filter((r) => r.spread > 0.1);
   if (apart.length) console.log(`\nRuns over 10 % apart: ${apart.map((r) => `${r.build} ${Math.round(r.spread * 100)} %`).join(", ")}.`);

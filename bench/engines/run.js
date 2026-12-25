@@ -13,7 +13,7 @@ const readline = require("readline");
 const { chromeFlags, engineVersions, startResult, writeResult } = require("./common.js");
 const { startController } = require("./controller.js");
 
-const SHARED = 50000, SMOKE = 2000, LONGEST_RUN = 480000;
+const LONGEST_RUN = 480000;
 
 const options = process.argv.slice(2);
 const takeFlag = (name) => options.includes(name) && options.splice(options.indexOf(name), 1).length > 0;
@@ -22,6 +22,10 @@ const runsAt = options.indexOf("--runs");
 const runs = smoke ? 1 : runsAt < 0 ? 3 : Number(options.splice(runsAt, 2)[1]);
 const [scene, platform, ...named] = options;
 if (!scene || !["desktop", "web"].includes(platform)) throw new Error("node run.js <scene> <desktop|web> [--smoke] [--runs n] [build ...]");
+// The load every build is measured at, a smoke's, and what a load is judged by (controller.js). Large glows fill the screen
+// many times over at far fewer than small sprites, and there the GPU is the limit.
+const { shared: SHARED, smoke: SMOKE, by: BY } =
+  scene === "effects" ? { shared: 5000, smoke: 300, by: "mean" } : { shared: 50000, smoke: 2000, by: "median" };
 const builds = path.join(__dirname, "../../zig-out/bench-engines", platform, scene);
 const pictures = path.join(os.tmpdir(), `bench-${scene}-${platform}`);
 
@@ -88,7 +92,7 @@ async function runDesktop(build) {
   const { folder = build, command, env, renderer } = DESKTOP[build];
   const cwd = path.join(builds, folder);
   const child = spawn(command[0], command.slice(1), { cwd, env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "pipe"] });
-  const controller = startController({ shared: SHARED, only: smoke ? SMOKE : 0 });
+  const controller = startController({ shared: SHARED, only: smoke ? SMOKE : 0, by: BY });
   const said = [];
   let memory = 0, onNvidia = false, size = "", libraries = "";
   child.stderr.on("data", (data) => said.push(String(data)));
@@ -157,7 +161,7 @@ async function runWeb(build) {
       } else if (message.type() === "error") said.push(message.text());
     });
     await page.addInitScript(`${startController}
-      const controller = (window.benchController = startController(${JSON.stringify({ shared: SHARED, only: smoke ? SMOKE : 0 })}));
+      const controller = (window.benchController = startController(${JSON.stringify({ shared: SHARED, only: smoke ? SMOKE : 0, by: BY })}));
       window.benchNext = (times) => {
         const next = controller.next(typeof times === "string" ? times.split(",").filter(Boolean).map(Number) : [...times]);
         if (controller.loads.length === 1) console.log("BENCH first load done");
@@ -201,6 +205,7 @@ async function runWeb(build) {
 }
 
 const sorted = (list) => list.toSorted((a, b) => a - b);
+const mean = (times) => times.reduce((sum, time) => sum + time, 0) / times.length;
 const quantile = (times, q) => sorted(times)[Math.min(times.length - 1, Math.floor(times.length * q))];
 
 (async () => {
@@ -216,9 +221,9 @@ const quantile = (times, q) => sorted(times)[Math.min(times.length - 1, Math.flo
       failed ||= !isGood;
       measured.push({ build, run: n + 1, good: isGood, ...found });
       console.log(`${isGood ? "ok  " : "BAD "} ${build} run ${n + 1}: ${found.renderer} ${found.adapter || ""} ${found.size}, loads ${found.loads.length}, ` +
-        (smoke ? `frames ${first?.times.length}` : `held ${found.held}, at ${first?.count}: median ${first && quantile(first.times, 0.5)} ms, p99 ${first && quantile(first.times, 0.99)} ms, ${Math.round(found.memory / 1e6)} MB`) +
+        (smoke ? `frames ${first?.times.length}` : `held ${found.held}, at ${first?.count}: ${BY} ${first && (BY === "mean" ? mean(first.times).toFixed(3) : quantile(first.times, 0.5))} ms, p99 ${first && quantile(first.times, 0.99)} ms, ${Math.round(found.memory / 1e6)} MB`) +
         (isGood ? "" : ` | code ${found.code}, nvidia ${found.onNvidia}, library ${found.drewThrough} | ${found.said}`));
     }
-  if (!smoke) writeResult({ ...startResult(`${platform}-speed`, scene), versions: engineVersions(), shared: SHARED, runs: measured });
+  if (!smoke) writeResult({ ...startResult(`${platform}-speed`, scene), versions: engineVersions(), shared: SHARED, by: BY, runs: measured });
   if (failed) process.exitCode = 1;
 })();
