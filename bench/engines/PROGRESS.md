@@ -7,15 +7,28 @@ What cog's optimisation starts from, and a row for each step after it. `tables.j
 | Step | Date | cog's commit | Desktop (Vulkan): held at 60 | median at 50 000, ms | p99, ms | Web (WebGPU): held at 60 | median at 25 000, ms | median at 50 000, ms | p99 at 50 000, ms | Desktop build | Web build, brotli |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | The starting point | 2026-12-25 | `b7e7384e` | 70 700 | 10.8 | 16.0 | 23 900 | 16.9 | 46.1 | 72.5 | 11.6 MB | 223 KB |
+| Neighbouring chunks uploaded in one buffer update | 2026-12-25 | `99212118` | 80 500 | 9.0 | 14.0 | 59 500 | not run | 13.0 | 14.2 | 11.6 MB | 223 KB |
 
 **A step is judged by the median frame at a fixed load,** which repeats from run to run: at 50 000 sprites cog's three runs gave 10.8 to 11.0 ms on desktop and 45.4 to 46.1 on the web, and at 25 000 on the web 16.6 to 16.9. The load held at 60 is what is published, but on the web it moved between 20 100 and 25 000 with the same build, since a load near the limit may fall on either side of it. A gain of less than about 3 % is not told from chance by three runs.
+
+## Sprites: the steps, one by one
+
+### Neighbouring chunks uploaded in one buffer update
+
+[web: why cog holds a third of its desktop's sprites, found and fixed](https://github.com/dvoyni/cog/issues/2097). The web's median frame at 50 000 went from 46.1 ms to 13.0, 3.5 times as fast, and desktop's from 10.8 to 9.0, 17 % less. cog is third of seven on desktop, past Bevy, and still fourth of eight on the web, holding 2.5 times what it did.
+
+- **The cause:** scene uploaded the world transforms chunk by chunk, about 43 sprites at a time, so 50 000 sprites took 1 163 buffer writes a frame. On the web gfx makes each write inside two error scopes, and the browser answers each scope with a message of its own: 2 332 a frame, about 35 of the 54 ms the page's thread was busy while traced.
+- **The fix:** chunks whose slots follow one another in the buffer go up in one update of at most 256 KB: 14 writes a frame. No public api changed.
+- **The three runs:** 12.4, 12.7 and 13.0 ms on the web, 9.0, 9.0 and 9.1 on desktop. The table's row is the middle run by the load held.
+- **Tried and not taken:** updates of 64 KB and of 4 MB, the same within the runs' spread; SIMD, nothing over `-O2`. `-O2` in place of `-Os` is about 6 % faster for 17 KB more in brotli, in short trials, and is left to [web: -Oz and wasm-opt, taken or not by what they do to speed](https://github.com/dvoyni/cog/issues/2096).
+- **What is left** on the web is nearly all cog's own code, which desktop runs too. Profiled on the web at 50 000, of 12.6 ms: transforms and bounds 6.3, the game's own loop 1.2, drawing 4.9, of which the upload is 1.3. Once sprites have been destroyed and made again they are out of order, and scene's sort of them takes about 3 ms more at 64 900, which is why the web holds 59 500 and not about 65 000: the search reaches 62 100 and 64 900 after a smaller load, and both then take more a sprite than 70 700 does.
 
 ## Sprites: what the starting point shows
 
 - **The cost grows with the sprites.** On desktop a frame takes 217 to 241 ns a sprite at every load from 50 000 to 100 000. On the web it takes 663 to 825 ns a sprite from 12 500 to 35 400, and 908 to 923 at 50 000.
 - **The web takes 4.3 times desktop's frame** at 50 000 sprites. raylib takes 1.2 times its own, 4.3 ms through WebGL2 beside 3.6 through OpenGL.
 - **Some frames are long.** On desktop at 50 000, 9 to 15 % of them take over 1.25 times the median, about 15.6 ms and mostly in pairs; near 100 000 they are 1 to 7 %.
-- **Why is not known:** nothing has been profiled yet.
+- **Why was not known** then: nothing had been profiled.
 
 What is ahead of cog, held at 60:
 
