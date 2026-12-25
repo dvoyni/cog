@@ -2,7 +2,7 @@
 // read through the uploads scene's inspection hook records, each in a child stepping an offscreen cog_test_run: a
 // still entity uploading nothing after its first frame, a still sprite's data uploaded once and a change of its colour
 // only its chunk's, a move of one of a thousand uploading only its chunk's world
-// transforms, every chunk uploaded again after a device loss with the frame drawn as before, and entities outside the
+// transforms, a move of all of them uploading their chunks together, every chunk uploaded again after a device loss with the frame drawn as before, and entities outside the
 // tree drawn after the forest, by entity index.
 
 #include "gfx/builtin/gfx.h"
@@ -31,6 +31,7 @@ static void render_counting(void *payload, cog_gfx_texture target) {
         summed[i].chunks += uploads[i].chunks;
         summed[i].entities += uploads[i].entities;
         summed[i].bytes += uploads[i].bytes;
+        summed[i].updates += uploads[i].updates;
     }
 }
 
@@ -258,6 +259,42 @@ TEST_CHILD(mirror_moves_one) {
 TEST(moving_one_of_a_thousand_entities_uploads_only_its_chunks_world_transforms) {
     struct test_child child;
     SPAWN(mirror_moves_one, &child);
+    check_child(&child);
+}
+
+static void moving_all_of_a_thousand(void) {
+    CHECK(make_grid());
+    PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(39), CELL_Y(24)), WHITE});
+    uint32_t chunks = count_chunks(cells[0]);
+    CHECK(chunks > 2);
+    // One column to the right.
+    for (int i = 0; i < columns * rows; i++) {
+        cog_transform *moved = ecs_api->entity_write(scene_world, cells[i], scene_api->transform_component());
+        moved->position.x += 16;
+    }
+    reset_uploads();
+    PROBE({AT(CELL_X(0), CELL_Y(0)), BLACK}, {AT(CELL_X(0), CELL_Y(24)), BLACK}, {AT(CELL_X(1), CELL_Y(0)), WHITE},
+          {AT(CELL_X(17), CELL_Y(9)), WHITE}, {AT(CELL_X(17) + 7, CELL_Y(9)), BLACK},
+          {AT(CELL_X(39), CELL_Y(24)), WHITE});
+    CHECK_EQ_UINT(chunks, summed[SCENE_COLUMN_WORLD].chunks);
+    CHECK_EQ_UINT(columns * rows, summed[SCENE_COLUMN_WORLD].entities);
+    CHECK_EQ_UINT(columns * rows * 64, summed[SCENE_COLUMN_WORLD].bytes);
+    // Side by side in the buffer, but for a gap after the one chunk not full.
+    CHECK(summed[SCENE_COLUMN_WORLD].updates <= 2);
+}
+
+BODY(moving_all_of_a_thousand)
+
+TEST_CHILD(mirror_moves_all) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_counting, nullptr);
+    run_offscreen(body_moving_all_of_a_thousand);
+}
+
+TEST(moving_all_of_a_thousand_entities_uploads_their_chunks_together) {
+    struct test_child child;
+    SPAWN(mirror_moves_all, &child);
     check_child(&child);
 }
 

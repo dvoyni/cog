@@ -641,9 +641,9 @@ typedef enum scene_mirror_term {
     SCENE_MIRROR_ATLAS,      // scene_atlas, optional
 } scene_mirror_term;
 
-// What a sync uploaded to one column: the chunks copied, their entities and bytes.
+// What a sync uploaded to one column: the chunks copied, their entities and bytes, and the buffer updates that took.
 typedef struct scene_upload {
-    uint32_t chunks, entities;
+    uint32_t chunks, entities, updates;
     uint64_t bytes;
 } scene_upload;
 
@@ -653,8 +653,8 @@ scene_mirror *scene_mirror_make(cog_world world);
 void scene_mirror_free(scene_mirror *mirror);
 
 // The frame's uploads, at its first draw, after the scene's update: gives each chunk that draws a range, and copies,
-// a copy per column per chunk, each column of a chunk new to its range, or stamped since its last copy. Every chunk is
-// copied again after a device loss, and when the buffers grow. The render callback's.
+// column by column, the chunks new to their range, or stamped since their last copy, neighbours in one update. Every
+// chunk is copied again after a device loss, and when the buffers grow. The render callback's.
 void scene_mirror_sync(scene_mirror *mirror, const char *call);
 
 // The chunks the last sync mirrored, each with its range's first slot in *starts; valid until the world's next drain
