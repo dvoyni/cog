@@ -1,9 +1,9 @@
 # cog v0.2.0 spec
 
 What v0.2.0 builds, framed for implementation.
-- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene), [UI](architecture.md#ui), [Tween](architecture.md#tween), [Storefront](architecture.md#storefront), [Network](architecture.md#network), [MCP](architecture.md#mcp), [A game in Zig](architecture.md#a-game-in-zig), [Decoders](architecture.md#decoders), [Headless](architecture.md#headless) and [Plugins](architecture.md#plugins) sections above all.
+- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene), [UI](architecture.md#ui), [Tween](architecture.md#tween), [Storefront](architecture.md#storefront), [Network](architecture.md#network), [Localization](architecture.md#localization), [MCP](architecture.md#mcp), [A game in Zig](architecture.md#a-game-in-zig), [Decoders](architecture.md#decoders), [Headless](architecture.md#headless) and [Plugins](architecture.md#plugins) sections above all.
 - The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. Until a ticket lands, the [API surface](#the-api-surface) below says what api.md will hold.
-- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween, and so is every decision of the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806), which makes each module a plugin, and so is every decision of the map [cog: implementations, each api's plugins side by side in src/<module>/<impl>/, builtin the first, and plugin headers under include/cog/plugins/](https://github.com/dvoyni/cog/issues/1845), which lays each api's implementations side by side, the builtin the first, and so is every decision of the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), which adds the second, and so is every decision of the map [cog: storefront, what a game tells the store it is sold on and asks of it, Steam's plugin the first](https://github.com/dvoyni/cog/issues/1895), which gives a plugin several apis and a lifetime, moves files, the language, links and text input out of platform's api, and adds storefront, and so is every decision of the map [cog: rich text, pictures and other fonts inside a text, wrapped and measured with it](https://github.com/dvoyni/cog/issues/1897), which adds icons and font runs to a text, and so is every decision of the map [cog: network, HTTPS requests and a WebSocket from a game, native and on the web](https://github.com/dvoyni/cog/issues/1902), which adds network, and so is every decision of the map [cog: MCP in C, an agent looking at a running game and driving it](https://github.com/dvoyni/cog/issues/1904), which adds MCP, and so is every decision of the map [cog: a game in Zig, its headers translated and checked, and cog a package its build asks for](https://github.com/dvoyni/cog/issues/1906), which lets a game be written in Zig, and so is every decision of the map [cog: smaller image and sound formats, on the web above all](https://github.com/dvoyni/cog/issues/1901), which adds formats. The first is built and merged; this spec now frames the others, and keeps the first's parts as the record of what was built.
+- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween, and so is every decision of the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806), which makes each module a plugin, and so is every decision of the map [cog: implementations, each api's plugins side by side in src/<module>/<impl>/, builtin the first, and plugin headers under include/cog/plugins/](https://github.com/dvoyni/cog/issues/1845), which lays each api's implementations side by side, the builtin the first, and so is every decision of the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), which adds the second, and so is every decision of the map [cog: storefront, what a game tells the store it is sold on and asks of it, Steam's plugin the first](https://github.com/dvoyni/cog/issues/1895), which gives a plugin several apis and a lifetime, moves files, the language, links and text input out of platform's api, and adds storefront, and so is every decision of the map [cog: rich text, pictures and other fonts inside a text, wrapped and measured with it](https://github.com/dvoyni/cog/issues/1897), which adds icons and font runs to a text, and so is every decision of the map [cog: network, HTTPS requests and a WebSocket from a game, native and on the web](https://github.com/dvoyni/cog/issues/1902), which adds network, and so is every decision of the map [cog: MCP in C, an agent looking at a running game and driving it](https://github.com/dvoyni/cog/issues/1904), which adds MCP, and so is every decision of the map [cog: a game in Zig, its headers translated and checked, and cog a package its build asks for](https://github.com/dvoyni/cog/issues/1906), which lets a game be written in Zig, and so is every decision of the map [cog: smaller image and sound formats, on the web above all](https://github.com/dvoyni/cog/issues/1901), which adds formats, and so is every decision of the map [cog: localization, a game's strings in the player's language, and the scripts they are written in](https://github.com/dvoyni/cog/issues/2054), which adds localization. The first is built and merged; this spec now frames the others, and keeps the first's parts as the record of what was built.
 - This spec restates none of it. It adds:
   - the user stories;
   - the API surface api.md is built to;
@@ -72,6 +72,11 @@ A game's images and sounds are far larger than they need be, above all on the we
 - Every image takes its full RGBA8 on the GPU, four to sixteen times what a compressed texture takes, and compressed colour art comes out too bright, having no sRGB form.
 - A game that wants another format has nowhere to put its decoder, and one that wants smaller files for one build has to rename them in its code.
 
+A game shown in more than one language brings everything for it but the language's name.
+- `locale_api->get_language` says what the player reads, and nothing in cog holds a string in it: each game writes its own tables, its own reader of their files, and its own search for the nearest language it has.
+- A sentence put together in code keeps English's order of words, and a count of coins needs a rule for each language: Russian has three wordings for whole numbers where English has two.
+- A number is written `1,234.5` in one language and `1.234,5` in another, and the space some use is missing from a font cut down for a game, which shows a box in its place.
+
 ## Solution
 
 cog v0.2.0: scene as a simple ECS.
@@ -101,6 +106,7 @@ cog v0.2.0: scene as a simple ECS.
 - **MCP.** A game registers one plugin more, in the builds it wants it in, and an agent on the same machine attaches to it while it runs: it pauses the game and steps it by updates, sends it input, sees its frame, finds its ui's elements and hears of its voices, and calls the tools the game adds in a table and a function each. A game that does not register it carries none of it.
 - **A game in Zig.** A Zig game names cog in its `build.zig.zon`, calls `cog.addGame` in its `build.zig`, and gets a program that runs on each of cog's targets, with cog built from source beside it. It imports one module, `cog`: `cog.h` translated whole, under its C names, and a small file over it for what the translation cannot say. `cog.addBundle` makes what it ships. cog itself stays C.
 - **Smaller images and sounds.** WebP and Opus beside the formats there were, each read by a decoder the game registers, one by one or all, so a build links only what it uses, and the web's none, since there each is the browser's. BC and ASTC go to the GPU as they are, from KTX2 files. A game may add a decoder of its own, and read files through them itself.
+- **Localization.** A game loads its strings, chooses a language and gets each by a key through `cog.localization`, and `format` puts names, numbers and counts in as that language wants them, by CLDR's rules for every language it has. The closest of the game's languages to the player's comes from one call. scene and ui take the finished strings, in the scripts cog lays out today, and a game that leaves localization out carries none of it.
 
 ## User Stories
 
@@ -519,6 +525,36 @@ Formats:
 330. As a game developer, I want the docs to say how to cut a font down, so that a Chinese font is not most of my download.
 331. As cog's owner, I want each decoder in a file of its own that only its register call names, checked by the build, so that no game pays for one it does not use.
 
+Localization:
+
+332. As a player, I want the game's text in my language, so that I understand it.
+333. As a player, I want the game to start in the closest language it has to mine, so that I need not look for a menu I cannot read.
+334. As a player of `zh-TW`, I want a game's simplified Chinese where it has no traditional, so that I read something near rather than English.
+335. As a game developer, I want each string found by a key of my own, so that rewording the English breaks no translation.
+336. As a game developer, I want to load a file of translations with one call, in the background, so that loading them is as loading anything.
+337. As a game developer, I want one file for each language or one for all, so that a web player downloads only what they read, or I keep a single file.
+338. As a game developer, I want to decide which files load and when, so that cog never loads or drops one behind my back.
+339. As a mod's or a DLC's author, I want a file loaded after the game's to add to its strings and replace some, so that I touch none of its files.
+340. As a game developer with CSV, PO or a format of my own, I want a loader of mine to put its strings in the same table, so that I need not convert them.
+341. As a game developer, I want to make a table in code, so that a test or a tool needs no file.
+342. As a game developer, I want a missing translation to show its key and be logged once, so that I see which string is missing and where.
+343. As a translator, I want values numbered in the text, so that my sentence orders, repeats or drops them as my language needs.
+344. As a translator, I want a wording for each plural form my language has, and one for an exact count such as none, so that no sentence is worded around its number.
+345. As a player, I want numbers written as my language writes them, so that `1.234` never reads as one and a bit.
+346. As a game developer, I want to say in the text which values are numbers, so that a year or an id gets no separators.
+347. As a game developer writing in any language, I want values as an array of strings and a count, so that I need no varargs of C's.
+348. As a game developer, I want `format` on any text, a table's or not, so that a game with tables of its own has the same rules.
+349. As a game developer, I want a translated string with no allocation and no copy, and a formatted one from the thread's arena, so that a screen of texts costs little.
+350. As a game developer, I want a wrong translation to show as written, logged once, so that a translator's slip never stops the game.
+351. As a player whose name is `{0}` or holds a backslash, I want it shown as I typed it, so that the game does not garble me.
+352. As a player, I want to change the language while the game runs, so that I need not start it again.
+353. As a game developer, I want the docs to say in which order the language, the fonts and the texts change, so that Japanese shows Japanese forms at once.
+354. As a game developer, I want U+00A0 and `\_` drawn from a font's own space where it lacks them, so that a font cut down needs no more.
+355. As a game developer, I want the docs to name the scripts cog supports and those it does not, so that I promise my players no language it cannot show.
+356. As a game developer, I want to wrap or replace localization, so that a build of mine shows stretched text to test my screens.
+357. As a game developer in one language, I want a build with no localization in it, so that I pay for none of it.
+358. As cog's owner, I want the plural rules and number styles generated from CLDR and checked against its own samples, so that a new release of it is a script run again.
+
 ## Implementation Decisions
 
 architecture.md holds every decision. The list below frames the build and says where to read.
@@ -666,6 +702,19 @@ architecture.md holds every decision. The list below frames the build and says w
 - **Two libraries come in,** libwebp and libopus, their decoders' files alone, vendored as the others are. Each is several files, which internal linkage cannot hide, so they are built under names of cog's own, as Wayland's protocols are. miniaudio's two decoders and `stb_image`'s two are each compiled in a file of its own with the others switched off.
 - **Resource sets and prebaked atlases** are [`cogtool`'s](https://github.com/dvoyni/cog/issues/2031) and [gfx's](https://github.com/dvoyni/cog/issues/2035), each written into architecture.md by its own ticket and needing no decoder: a set ships a build's own version of a file under the original's name, and a prebaked atlas draws rectangles of one image as sprites.
 - **What only a build can find out** is left to its ticket, and the docs say it once it is known: how late a stream starts on the web, whether an iPhone's WebCodecs takes Vorbis, which the Simulator's refused, what each decoder adds to a program of cog's own, and what the map took off the web's games.
+
+- **Localization** is [Localization](architecture.md#localization), with Fonts in [Graphics](architecture.md#graphics-gfx), and [Plugins](architecture.md#plugins) and [Resources](architecture.md#resources) for the loaders, from the map [cog: localization, a game's strings in the player's language, and the scripts they are written in](https://github.com/dvoyni/cog/issues/2054), whose words are [CONTEXT.md](../CONTEXT.md)'s:
+  - [how much of it comes now](https://github.com/dvoyni/cog/issues/2057): tables, values, plural forms for whole numbers, numbers, and the closest language, for every language in CLDR; no right-to-left text or shaping, and nothing made ready for them; the scripts named;
+  - [where it lives](https://github.com/dvoyni/cog/issues/2058): a module of its own with one api and one builtin, on core alone, which scene and ui know nothing of;
+  - [the strings' file](https://github.com/dvoyni/cog/issues/2059): a base that knows no format, filled by a loader; cog's own for flat JSON; one explicit call to load a file; no fallback to another language;
+  - [values in a string](https://github.com/dvoyni/cog/issues/2060): `get` and `format`, values as numbered strings in a subset of ICU's syntax, the rules in cog, and a wrong translation shown as written;
+  - [the language in use](https://github.com/dvoyni/cog/issues/2061): `set_language`, `get_language` and `find_closest`, and what is left to the game.
+
+  The research behind it is [the formats, plural rules, number styles and language matching, with what each adds to a build](https://github.com/dvoyni/cog/issues/2055), in `docs/research/localization-tables.md` on `research/localization-tables`, and [what shaping and right-to-left text take](https://github.com/dvoyni/cog/issues/2056), in `docs/research/localization-shaping.md` on `research/localization-shaping`.
+- **localization is a module,** `src/localization/`, with a `builtin/` alone, which requires core alone and which `cog_plugin_register_builtins` registers last.
+- **Loaders leave the registry for core's api,** since what they make is core's resources, which takes back the plugins map's "loaders through the registry" and the export `cog_plugin_register_loader`, no old name kept. So gfx, audio and localization, which register loaders as they are composed, come after core. One ticket moves it whole, through the sources, the tests, the examples and api.md, with no other change of behaviour.
+- **CLDR's tables** are generated by a script kept in the repository and run by hand, its output committed with the release it came from, so that cog's build needs nothing new. Unicode's notice joins `NOTICES.txt`.
+- **What only a build can find out** is left to its ticket, and the docs say it once it is known: what numbers, plural forms and the whole module add to `game.wasm`, beside the estimate of 4.5 KB in gzip.
 
 ### The API surface
 
@@ -1321,6 +1370,48 @@ What the declarations do not say, settled here since the map's answers left it o
 
 **`cog.audio`** keeps every call. `COG_SOUND_STREAM_SIZE` gives way to `COG_SOUND_STREAM_SECONDS`, `10.0f`, and audio registers `*.opus`. Its loader opens the file as a stream for its length, closes it, and passes `stream` to `audio_api->sound_create`. It cannot wait, so a sound whose decoder is still working there is streamed, and one that does not open is created decoded, which fails with the reason.
 
+Localization adds one api, in `cog/plugins/localization.h`, which `cog.h` includes after `cog/plugins/network.h` and api.md has a section for in the same place, and moves the loaders into core's. The declarations below are the proposed surface, whole, so that each ticket builds to settled names; a ticket that must differ changes this section with its header and api.md. Each ticket adds to the struct only what it builds, in this order, the version staying 1.0.0, since no release has it yet. A comment is there where the name does not say it all.
+
+**`cog.localization`,** `localization.h`, which includes `../core.h`, with `cog_localization_builtin_register(void)`:
+
+```c
+// One string key's text in one language.
+typedef struct cog_translation { const char *key, *text; } cog_translation;
+
+typedef struct cog_localization_api {
+    // Loads a file's translations in the background, as core_api->resources_load does: counted, let go by core_api->resources_unload.
+    COG_THREADSAFE void (*load_translations)(const char *file);
+
+    // Puts keys and texts of one language into the table in res, copied: a loader's own res, or core_api->new_resource_id's.
+    // The first makes the table, one of no entries too; each later one extends it, for the same language or another.
+    COG_THREADSAFE void (*table_insert)(cog_resource res, const char *language, const cog_translation *entries, uint32_t count);
+    COG_THREADSAFE void (*table_destroy)(cog_resource res);   // one the game made itself; a file's goes with core_api->resources_unload
+
+    COG_THREADSAFE void (*set_language)(const char *language);   // a tag such as "pt-BR", its case ignored; "": none
+    COG_THREADSAFE const char *(*get_language)(void);            // as it was set, "" until then; valid until the next set_language
+    // The one of languages closest to wanted, or NULL: the same language in any script or region, never another.
+    COG_THREADSAFE const char *(*find_closest)(const char *wanted, const char *const *languages, uint32_t count);
+
+    // The key's text in the chosen language, valid until its file is unloaded or its table destroyed; the key itself where there is none.
+    COG_THREADSAFE const char *(*get)(const char *key);
+    // text with values put in at {0}, {0, number} and {0, plural, one {...} other {...}}. Valid until the update or the
+    // job item returns, so never called in the render callback, where nothing releases it.
+    COG_THREADSAFE const char *(*format)(const char *text, const char *const *values, uint32_t count);
+} cog_localization_api;
+
+#define COG_LOCALIZATION_API         "cog.localization"
+#define COG_LOCALIZATION_API_VERSION COG_VERSION_NUM(1, 0, 0)
+```
+
+**`cog.core` 1.1.0** gains the loaders at its end, and `core.h` takes `cog_bytes`, `cog_resource` and `cog_resource_loader_fn` back from `plugin.h`, which loses `cog_plugin_register_loader` and names no type of core's:
+
+```c
+    // The rules are cog_plugin_register_loader's as they were: the most specific pattern wins, the same one replaces, NULL fn removes.
+    COG_THREADSAFE void (*loader_register)(const char *pattern, bool read_file, cog_resource_loader_fn fn, void *payload);
+```
+
+**`cog.gfx`** gains no call: U+00A0 from a font that lacks it is drawn as that font's own space.
+
 ### Build order
 
 The order is [Testing and migration](https://github.com/dvoyni/cog/issues/1691)'s three stages. The tickets' blocking edges follow it.
@@ -1442,6 +1533,14 @@ Formats' order, on `main`, after a game in Zig's. The docs come first; then, eac
 6. **Opus,** once Vorbis streams on the web.
 7. **Shown,** last of all: `wickwalk`'s web build with its music as Opus through a resource set, the sizes measured on what was built, and the checklist's iPhone items.
 
+Localization's order, on `main`, after formats'. The docs come first; then, each step once those it names are there:
+
+1. **With the docs alone,** in any order: loaders through core's api; U+00A0 from a font that lacks it; and the module, its string tables, the chosen language and a translation by its key.
+2. **Files,** `load_translations` and the loader of `*.strings.json`, once the loaders and the module are there.
+3. **`format`,** once the module is there; then **numbers,** with the script that makes CLDR's tables; then **plural forms,** by the same script.
+4. **`find_closest`,** once the module is there, beside those.
+5. **Shown,** last of all: the `localization` example, the checklist's items, and what the whole module adds to `game.wasm` measured.
+
 ### The proof
 
 The proof is a benchmark in `bench/` ([Repository](architecture.md#repository)), run by `zig build bench-<name>`, outside the suite.
@@ -1556,6 +1655,12 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   4. **`check-plugins`,** a program for each decoder that holds no other, programs that register none and hold none, and no decoder library in any web program.
   5. **`wickwalk`** in `test-web`, playing its Opus music from its web build's pack.
   - The offline mix waits for the browser through JSPI and takes no time limit. How late a stream starts is measured by hand in each browser, and no test checks it.
+- **Localization's seams,** highest first, none of them new:
+  1. **`tests/localization/`,** one program through `cog.localization`, with no window, natively and on the web: tables in code, files through `cog_test_run` on headless, wrong files and wrong translations, a loader of the test's own, and what each player's language finds.
+  2. **CLDR's own data,** in the same program: every whole number among its plural samples and every number style, for every language, each in one test under a second.
+  3. **The suite as it is,** for the loaders' move, with a wrapped core seeing registrations arrive; and gfx's text tests for U+00A0.
+  4. **`check-plugins`,** whose program that leaves localization out holds none of it.
+  5. **The `localization` example's smoke runs,** with no error logged but the missing key's, and its items in the checklist, by hand.
 - **Before the release:** the full suite runs natively on the owner's machines, and `docs/checklist.md` runs per platform, as on v0.1.0.
 - **Prior art:**
   - the Go engine's ecs tests at `6986f91c`;
@@ -1571,7 +1676,7 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
 - **Thread safety for world calls** beyond submitting buffers and draining, and any guard against misuse.
 - **Changing v0.1.0,** which shipped the node API as it is.
 - Everything the [Roadmap](architecture.md#roadmap) places in v0.3.0 or later:
-  - localization and profiling;
+  - profiling;
   - the model helper, glTF, skeletal animation, the deferred pipeline and particles;
   - shadows and the rest.
 
@@ -1579,7 +1684,7 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - the clipboard, undo, and a placeholder of ui's own;
   - ready-made widgets, a default theme, tweens and transitions, virtualised lists, and focus per player;
   - groups sorting a subtree as one, and an order on the element;
-  - right-to-left layout and shaping, which are localization's;
+  - right-to-left layout and shaping (see localization, below);
   - matching nodes to a tree declared anew each update; tweens of elements are a game's, through tween (below).
 
 - **For tween,** as the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795) rules out:
@@ -1621,7 +1726,7 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - a size, an offset or a tint for an icon, a second form of a marker, and a call that escapes a string;
   - icons of several atlases in one text;
   - markers in a text field, in `gfx_api->font_preload` and in debug text;
-  - right-to-left text and shaping, which are localization's, as is reading strings that hold markers into its tables.
+  - right-to-left text and shaping (see localization, below).
 
 - **For network,** as the map [cog: network, HTTPS requests and a WebSocket from a game, native and on the web](https://github.com/dvoyni/cog/issues/1902) rules out:
   - listening for connections, UDP, peer to peer and WebRTC;
@@ -1657,6 +1762,13 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - a compressed font format;
   - working round a browser's bugs in `decodeAudioData`, decoding ahead as a streamed sound loads, and a sound of more than 2 channels mixed down;
   - removing a decoder once registered, and registering one while the loop runs.
+- **For localization,** as the map [cog: localization, a game's strings in the player's language, and the scripts they are written in](https://github.com/dvoyni/cog/issues/2054) rules out:
+  - right-to-left text and complex shaping, and with them editing such text, ui's screens mirrored, cut-down fonts that keep `GSUB`, and line breaking in Thai: the [Roadmap](architecture.md#roadmap) keeps them with no release, until a game needs them;
+  - plural forms for decimals, ordinals, and forms chosen by gender or anything else, until a game needs them; and percent, currencies and dates;
+  - a fallback to another language, and cog listing, loading or dropping a game's files by itself;
+  - a `cogtool` command that checks the strings' files or lists their characters;
+  - translating the strings, and a service or an editor for translators;
+  - recorded speech for each language, and images for each beyond the resource sets a build has.
 
 ## Further Notes
 
@@ -1669,4 +1781,4 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - the Go engine's kernel at `6986f91c`, `kernel/plugin.go` and its ADRs 0006–0008, whose composition and chained bindings plugins take, without sockets;
   - the Go engine's storefront at `6986f91c`, `plugins/storefront/` and `plugins/steamworkshop/`, whose rules and Steam's quirks storefront takes, and its `libs/plugin/`, whose folders' layout carried files take;
   - the Go engine's MCP at `6986f91c`, `plugins/mcp/`, whose tools and hard-won rules MCP takes, without its reflection.
-- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way, and so do **the plugins map**, **the implementations map**, **the headless map**, **the storefront map**, **the rich text map**, **the network map**, **the MCP map**, **the map of a game in Zig** and **the formats map**.
+- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way, and so do **the plugins map**, **the implementations map**, **the headless map**, **the storefront map**, **the rich text map**, **the network map**, **the MCP map**, **the map of a game in Zig**, **the formats map** and **the localization map**.
