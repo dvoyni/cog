@@ -259,15 +259,20 @@ static bool take_update(uint32_t index, cog_update_fn *fn, void **payload) {
 
 // Delivers the events taken, then runs the updates due, each reading the callback anew, so one set meanwhile is the
 // one called, and taking the input snapshot and clearing the debug shapes as it starts; each is followed by the
-// high-priority items it left where there are no workers. A pause meanwhile leaves out those after it. As a job's item,
-// or inline.
+// high-priority items it left where there are no workers. A pause meanwhile leaves out those after it. The thread's
+// arena is reset after the events and after each update: the job's own reset comes only after them all, and without
+// workers there is no job. As a job's item, or inline.
 static bool run_updates(void *, uint32_t) {
     is_in_update = true;
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t mark = core_api->arena_mark(arena);
     cog_events_deliver();
+    core_api->arena_reset_to(arena, mark);
     for (uint32_t i = 0; i < loop.due && !quitting(); i++) {
         cog_update_fn fn;
         void *payload;
         if (!take_update(i, &fn, &payload)) break;
+        mark = core_api->arena_mark(arena);
         cog_input_snapshot();
         const cog_scene_api *scene = loop_scene_get();
         if (scene) scene->debug_update(1 / loop.rate_used);
@@ -275,6 +280,7 @@ static bool run_updates(void *, uint32_t) {
         fn(payload);
         loop.updates_run++;
         cog_job_run_high_items();
+        core_api->arena_reset_to(arena, mark);
     }
     is_in_update = false;
     __atomic_store_n(&loop.updating, false, __ATOMIC_RELEASE);
