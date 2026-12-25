@@ -201,8 +201,11 @@ TEST_WITH_SERVER(a_refused_port_and_no_such_host_fail) {
     check_fails((cog_request_desc){.url = "http://no-such-host.invalid/"}); // a name that is never given: RFC 6761
 }
 
+// The server tells of the end of one that arrived alone, so a first request loads what the system's client needs, which
+// on a busy machine may take longer than the timeout.
 TEST_WITH_SERVER(an_answer_that_does_not_come_in_time_fails) {
-    check_fails((cog_request_desc){.url = format_server_url("http", "/hold/late"), .timeout = 0.25f});
+    check_text(200, "status 200", get_from_server("/status/200"));
+    check_fails((cog_request_desc){.url = format_server_url("http", "/hold/late"), .timeout = 0.5f});
     check_text(200, "cut", get_from_server("/ended/late"));
 }
 
