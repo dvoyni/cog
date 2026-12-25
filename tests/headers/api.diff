@@ -2,12 +2,10 @@
 @@
 +// cog/plugin.h: the registry, where the apis live: an API constructor is given to it under an api's name, and the
 +// game and plugins get an api from it by name and version; where a plugin registers its lifetime, which the main loop
-+// runs; where the folders of the files they carry are registered; and where loaders are, by pattern. Transcribed from
-+// docs/api.md, registry; a change here changes api.md in the same commit.
++// runs; and where the folders of the files they carry are registered. Transcribed from docs/api.md, registry; a change
++// here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_PLUGIN_H
 +#define COG_PUBLIC_PLUGIN_H
-+#include <stdbool.h>
-+#include <stddef.h>
 +#include <stdint.h>
 +#ifdef __cplusplus
 +extern "C" {
@@ -42,6 +40,7 @@
 +#ifdef __cplusplus
 +extern "C" {
 +#endif
+@@
 +#ifndef __cplusplus
 @@
 +#else
@@ -241,7 +240,7 @@
 +// api.md in the same commit.
 +#ifndef COG_PUBLIC_DECODER_H
 +#define COG_PUBLIC_DECODER_H
-+#include "plugin.h"
++#include "core.h"
 +#include "plugins/gfx.h"
 +#ifdef __cplusplus
 +extern "C" {
@@ -352,6 +351,21 @@
 +}
 +#endif
 +#endif // COG_PUBLIC_NETWORK_H
+=== cog/plugins/localization.h
+@@
++// cog/plugins/localization.h: localization's api: a game's strings in the player's language, each found by its string
++// key. Transcribed from docs/api.md, localization; a change here changes api.md in the same commit.
++#ifndef COG_PUBLIC_LOCALIZATION_H
++#define COG_PUBLIC_LOCALIZATION_H
++#include "../core.h"
++#ifdef __cplusplus
++extern "C" {
++#endif
+@@
++#ifdef __cplusplus
++}
++#endif
++#endif // COG_PUBLIC_LOCALIZATION_H
 === cog/plugins/mcp.h
 @@
 +// cog/plugins/mcp.h: MCP's api: the tools a running game offers an agent, a person's AI assistant or a script, that

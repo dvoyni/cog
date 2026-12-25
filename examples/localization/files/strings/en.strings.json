@@ -1,0 +1,8 @@
+{
+  "en": {
+    "shop.greeting": "Welcome, take a look around…",
+    "shop.coins": "{0, plural, =0 {You have no coins} one {You have {0, number} coin} other {You have {0, number} coins}}",
+    "shop.sale": "Winter sale",
+    "shop.missing": "A key with no translation shows itself: {0}"
+  }
+}

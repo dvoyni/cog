@@ -274,7 +274,7 @@ static void load_sheet(void *, cog_resource res, const char *, cog_bytes, bool) 
 }
 
 static void losing_a_sheet(void) {
-    cog_plugin_register_loader("sheet", false, load_sheet, nullptr);
+    core_api->loader_register("sheet", false, load_sheet, nullptr);
     const char *id = "sheet";
     core_api->resources_load(&id, 1);
     cog_gfx_sprite part = {core_api->resource_id("sheet#part").id};

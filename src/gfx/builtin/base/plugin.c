@@ -45,7 +45,7 @@ void cog_gfx_register_loaders(void) {
         {"*.otf", load_font},   {"*.bin", load_buffer},
     };
     for (size_t i = 0; i < sizeof loaders / sizeof *loaders; i++)
-        cog_plugin_register_loader(loaders[i].pattern, true, loaders[i].fn, nullptr);
+        core_api->loader_register(loaders[i].pattern, true, loaders[i].fn, nullptr);
 }
 
 // ---- resource types

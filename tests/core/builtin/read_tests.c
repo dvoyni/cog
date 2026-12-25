@@ -216,7 +216,7 @@ TEST(a_read_file_loader_is_called_once_with_its_files_bytes_and_one_without_read
     static const game_file files[] = {{"levels/1.json", "{\"level\": 1}"}, {"gen/noise_256", "never read"}};
     BEGIN(files);
     forget();
-    cog_plugin_register_loader("levels/*.json", true, note_and_create, nullptr);
+    core_api->loader_register("levels/*.json", true, note_and_create, nullptr);
     load("levels/1.json");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("levels/1.json"));
     CHECK_EQ_INT(1, calls());
@@ -227,7 +227,7 @@ TEST(a_read_file_loader_is_called_once_with_its_files_bytes_and_one_without_read
     forget_loader("levels/*.json");
 
     forget();
-    cog_plugin_register_loader("gen/noise_*", false, note_and_create, nullptr);
+    core_api->loader_register("gen/noise_*", false, note_and_create, nullptr);
     load("gen/noise_256");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("gen/noise_256"));
     CHECK_EQ_INT(1, calls());
@@ -242,7 +242,7 @@ TEST(a_missing_file_a_failed_read_and_an_id_with_dotdot_fail_the_id_logged_witho
     BEGIN(files);
     game.failing = "miss/bad";
     forget();
-    cog_plugin_register_loader("miss/*", true, note_and_create, nullptr);
+    core_api->loader_register("miss/*", true, note_and_create, nullptr);
     hear("\"miss/");
     static const char *const ids[] = {"miss/none", "miss/bad", "miss/../x"};
     core_api->resources_load(ids, 3);
@@ -281,7 +281,7 @@ TEST(reads_from_the_loader_and_from_a_callback_keep_the_id_pending_until_both_ca
     BEGIN(files);
     game.later = true;
     forget();
-    cog_plugin_register_loader("chain/*", true, read_on, nullptr);
+    core_api->loader_register("chain/*", true, read_on, nullptr);
     load("chain/a");
     until_held(1);
     CHECK_EQ_STR("chain/a", answer_first());
@@ -318,8 +318,8 @@ TEST(a_get_made_in_a_reads_callback_is_a_dependency_of_the_id_released_when_it_i
     static const game_file files[] = {{"deps/a", "a"}, {"deps/extra", "extra"}};
     BEGIN(files);
     forget();
-    cog_plugin_register_loader("deps/*", true, read_then_get, nullptr);
-    cog_plugin_register_loader("depgen/*", false, note_and_create, nullptr);
+    core_api->loader_register("deps/*", true, read_then_get, nullptr);
+    core_api->loader_register("depgen/*", false, note_and_create, nullptr);
     load("deps/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("deps/a"));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("depgen/x"));
@@ -353,7 +353,7 @@ TEST(cog_resource_read_outside_its_ids_loader_or_with_dotdot_does_nothing_and_se
     EXPECT_ERROR("fs_api->resource_read: \"../file\": paths may not contain \"..\"");
     fs_api->resource_read(other_handle, "misuse/file", first_read, nullptr);
     CHECK(strstr(core_api->get_last_error(), "fs_api->resource_read: \"misuse/other\" reads files only") != nullptr);
-    cog_plugin_register_loader("misuse/*", true, misread, nullptr);
+    core_api->loader_register("misuse/*", true, misread, nullptr);
     load("misuse/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("misuse/a"));
     CHECK_EQ_STR("fs_api->resource_read: \"misuse/other\" reads files only from its id's loader or read callbacks",
@@ -380,7 +380,7 @@ TEST(unloading_an_id_while_its_file_is_pending_closes_the_read_and_its_loader_is
     BEGIN(files);
     game.later = true;
     forget();
-    cog_plugin_register_loader("pend/*", true, note_and_create, nullptr);
+    core_api->loader_register("pend/*", true, note_and_create, nullptr);
     load("pend/a");
     until_held(1);
     unload("pend/a");
@@ -402,7 +402,7 @@ TEST(unloading_an_id_while_a_read_is_pending_closes_it_and_its_callback_is_never
     BEGIN(files);
     game.later = true;
     forget();
-    cog_plugin_register_loader("pendread/*", true, read_more, nullptr);
+    core_api->loader_register("pendread/*", true, read_more, nullptr);
     load("pendread/a");
     until_held(1);
     answer_first();
@@ -442,7 +442,7 @@ TEST(with_only_the_built_in_loaders_cog_data_get_gives_empty_bytes_at_once_then_
 TEST(a_games_own_star_loader_replaces_the_built_in_one_and_a_more_specific_pattern_wins_over_either) {
     static const game_file files[] = {{"star/a.txt", "a"}, {"special/b.txt", "b"}};
     BEGIN(files);
-    cog_plugin_register_loader("special/*", false, note_and_create, nullptr);
+    core_api->loader_register("special/*", false, note_and_create, nullptr);
     forget();
     load("special/b.txt");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("special/b.txt"));
@@ -450,7 +450,7 @@ TEST(a_games_own_star_loader_replaces_the_built_in_one_and_a_more_specific_patte
     CHECK_EQ_INT(0, reads_of("special/b.txt"));
     unload("special/b.txt");
 
-    cog_plugin_register_loader("*", true, note_and_create, nullptr);
+    core_api->loader_register("*", true, note_and_create, nullptr);
     forget();
     load("star/a.txt");
     load("special/b.txt");
@@ -485,7 +485,7 @@ TEST(a_reload_of_an_id_with_read_file_reads_its_file_again_and_its_loaders_reads
     static const game_file files[] = {{"re/a", "a"}, {"re/extra", "extra"}};
     BEGIN(files);
     forget();
-    cog_plugin_register_loader("re/*", true, read_extra, nullptr);
+    core_api->loader_register("re/*", true, read_extra, nullptr);
     load("re/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("re/a"));
     CHECK_EQ_INT(1, reads_of("re/a"));
@@ -510,7 +510,7 @@ TEST_CHILD(loads_through_counting_files) {
     test_compose_counting_fs();
     static const game_file files[] = {{"re/a", "a"}, {"re/extra", "extra"}};
     BEGIN(files);
-    cog_plugin_register_loader("re/*", true, read_extra, nullptr);
+    core_api->loader_register("re/*", true, read_extra, nullptr);
     load("re/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("re/a"));
     CHECK_EQ_INT(1, TEST_FS_CALLS(get_path_problem));

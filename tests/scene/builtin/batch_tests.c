@@ -519,8 +519,8 @@ BODY(drawing_what_loads)
 TEST_CHILD(draws_what_loads) {
     test_register_builtins();
     test_get_apis();
-    cog_plugin_register_loader("held/*.mesh", true, load_mesh, nullptr);
-    cog_plugin_register_loader("materials/*.mat", false, load_material, nullptr);
+    core_api->loader_register("held/*.mesh", true, load_mesh, nullptr);
+    core_api->loader_register("materials/*.mat", false, load_material, nullptr);
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_what_loads);
 }

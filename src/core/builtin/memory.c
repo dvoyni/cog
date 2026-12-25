@@ -1,6 +1,7 @@
 // General allocation: core's alloc, alloc_zero, realloc and free, malloc's family with running out of memory as fatal
 // (api.md, Memory; architecture.md, Errors). A game replaces allocation by wrapping them in its composition, so
-// alloc_zero allocates through the registered core's alloc, as the rest of cog does.
+// alloc_zero allocates through the registered core's alloc, as the rest of cog does. And the system's own, for
+// the tables made before a game wraps core (core.h).
 
 #include "core/builtin/core.h"
 #include "core/api.h"
@@ -41,4 +42,15 @@ void *core_realloc(void *ptr, size_t size) {
 
 void core_free(void *ptr) {
     free(ptr);
+}
+
+char *cog_copy_system_text(const char *call, const char *text) {
+    size_t size = strlen(text) + 1;
+    return memcpy(checked(call, malloc(size), size), text, size);
+}
+
+void *cog_grow_system_items(const char *call, void *items, size_t *capacity, size_t item_size) {
+    *capacity = *capacity ? *capacity * 2 : 16;
+    size_t size = *capacity * item_size;
+    return checked(call, realloc(items, size), size);
 }

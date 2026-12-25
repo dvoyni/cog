@@ -724,17 +724,17 @@ TEST_CHILD(matches_without_and_with_audio) {
     cog_core_builtin_register();
     cog_platform_builtin_register();
     cog_gfx_builtin_register();
-    cog_plugin_loader loader;
+    cog_loader loader;
     char tie[256] = "";
     // Without audio, core's "*" takes every one of them: no sound loader.
     for (size_t i = 0; i < sizeof of_each_pattern / sizeof *of_each_pattern; i++) {
-        CHECK(cog_plugin_match_loader(of_each_pattern[i], &loader, tie, sizeof tie));
+        CHECK(cog_match_loader(of_each_pattern[i], &loader, tie, sizeof tie));
         CHECK(loader.fn == cog_data_load);
     }
     // audio registered: its own loader each, reading its file.
     cog_audio_builtin_register();
     for (size_t i = 0; i < sizeof of_each_pattern / sizeof *of_each_pattern; i++) {
-        CHECK(cog_plugin_match_loader(of_each_pattern[i], &loader, tie, sizeof tie));
+        CHECK(cog_match_loader(of_each_pattern[i], &loader, tie, sizeof tie));
         CHECK(loader.fn != cog_data_load);
         CHECK(loader.read_file);
     }

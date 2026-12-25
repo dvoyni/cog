@@ -287,7 +287,7 @@ typedef struct cog_audio_base_hooks {
 
 extern cog_audio_base_hooks cog_audio_hooks;
 
-// ---- Loaders (sound.c).
+// ---- Loaders (loaders.c).
 
 // Registers audio's loaders, for "*.opus", "*.ogg", "*.mp3" and "*.wav", from the implementation's register function: each
 // creates a sound, streamed where it is longer than COG_SOUND_STREAM_SECONDS, through the registry's audio, so an

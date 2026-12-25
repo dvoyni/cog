@@ -23,6 +23,7 @@ int main(void) {
     cog_ui_builtin_register();
     cog_tween_builtin_register();
     cog_storefront_standalone_register();
+    cog_localization_builtin_register();
     cog_core_api_get()->set_log_level(COG_LOG_WARN); // the run prints nothing unless something is wrong
     platform_api = cog_platform_api_get();
     platform_api->set_window_title("headless"); // makes the window, which on headless platform is a virtual one

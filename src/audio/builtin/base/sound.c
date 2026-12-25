@@ -1,6 +1,6 @@
 // Sounds created from any thread into their handles, decoded by the registered decoders, or their format read when
 // streamed, in a background job item, their states, durations, gets and destroys (api.md, audio and Resources;
-// architecture.md, Audio, Resources and Errors; base.h); and audio's loaders, which create them from files.
+// architecture.md, Audio, Resources and Errors; base.h).
 //
 // A sound starts with two references, its handle's and its read's; each voice of it the mix holds takes another.
 // Taking one by its handle and the handle's destroy giving up its own go under one lock, so a sound looked up is never
@@ -171,29 +171,4 @@ cog_sound audio_sound_get(const char *id) {
 
 void audio_sound_destroy(cog_sound sound) {
     core_api->resource_destroy(sound.id, &sound_resource, "audio_api->sound_destroy");
-}
-
-// ---- loaders, each reaching audio through the registry
-
-// Whether the sound in file is longer than COG_SOUND_STREAM_SECONDS, or may be, its decoder still working, since a
-// loader does not wait for it. One that does not open is not, and its create fails with the reason.
-static bool is_long(cog_bytes file) {
-    cog_sound_stream stream = {};
-    cog_decoder_answer answer = cog_decoder_open_sound(file, &stream);
-    bool is_long = answer == COG_DECODER_WORKING ||
-                   (answer == COG_DECODER_DONE &&
-                    (double)stream.frame_count > (double)COG_SOUND_STREAM_SECONDS * stream.sample_rate);
-    cog_decoder_close_stream(&stream);
-    return is_long;
-}
-
-// Sounds: a sound, streamed when it is long.
-static void load_sound(void *, cog_resource res, const char *, cog_bytes file, bool) {
-    audio_api->sound_create(res, file, is_long(file));
-}
-
-void cog_audio_register_loaders(void) {
-    static const char *const patterns[] = {"*.opus", "*.ogg", "*.mp3", "*.wav"};
-    for (size_t i = 0; i < sizeof patterns / sizeof *patterns; i++)
-        cog_plugin_register_loader(patterns[i], true, load_sound, nullptr);
 }

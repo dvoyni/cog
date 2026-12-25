@@ -13,8 +13,8 @@
 //       COG_<MODULE>_API, COG_<MODULE>_API_VERSION and cog_<module>_api_get. It fails unless each is registered at
 //       exactly its header's version, its getter returns it, and every field is non-NULL. Run with the argument
 //       "others", it checks the same of each other implementation whose plugin a header declares,
-//       cog_<module>_<implementation>_register, registered with no builtin there, but for a plugin that takes
-//       parameters, as Steam's does, whose zero arguments register nothing. It calls every function an
+//       cog_<module>_<implementation>_register, registered with no builtin there but core's, but for a plugin that
+//       takes parameters, as Steam's does, whose zero arguments register nothing. It calls every function an
 //       implementation's stub file still defines with zero arguments, directly where a header declares it, else
 //       through the field of the implementation's api it fills, the field whose name ends the stub's, and fails unless
 //       each returns its zero value.
@@ -686,6 +686,8 @@ static int run_calls(int argc, char **argv) {
     for (size_t a = 0; a < fs.api_count; a++)
         write_api_checks(out, &fs, &fs.apis[a], get_default_implementation(&fs, fs.apis[a].module), nullptr, &stubs);
     fputs("    } else if (strcmp(argv[1], \"others\") == 0) {\n", out);
+    // core, which every other registers after: gfx's and audio's register their loaders with it.
+    if (contains(&fs.names, "cog_core_builtin_register")) fputs("    cog_core_builtin_register();\n", out);
     for (size_t a = 0; a < fs.api_count; a++)
         for (size_t i = 0; i < fs.count; i++) {
             char *implementation = find_registered_implementation(fs.items[i].name, fs.apis[a].module);

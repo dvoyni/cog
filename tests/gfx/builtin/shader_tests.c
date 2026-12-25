@@ -596,7 +596,7 @@ BODY(including_files)
 TEST_CHILD(includes_files) {
     test_register_builtins();
     test_get_apis();
-    cog_plugin_register_loader("shaders/tinted.wgsl", false, load_tinted, nullptr);
+    core_api->loader_register("shaders/tinted.wgsl", false, load_tinted, nullptr);
     run_offscreen(body_including_files);
 }
 
@@ -649,7 +649,7 @@ BODY(making_variants)
 TEST_CHILD(makes_variants) {
     test_register_builtins();
     test_get_apis();
-    cog_plugin_register_loader("variants.wgsl", false, load_variants, nullptr);
+    core_api->loader_register("variants.wgsl", false, load_variants, nullptr);
     run_offscreen(body_making_variants);
 }
 
@@ -727,7 +727,7 @@ BODY(failing_in_an_include)
 TEST_CHILD(fails_in_an_include) {
     test_register_builtins();
     test_get_apis();
-    cog_plugin_register_loader("broken.wgsl", false, load_including_broken, nullptr);
+    core_api->loader_register("broken.wgsl", false, load_including_broken, nullptr);
     run_offscreen(body_failing_in_an_include);
 }
 
@@ -765,7 +765,7 @@ BODY(failing_to_preprocess)
 TEST_CHILD(fails_to_preprocess) {
     test_register_builtins();
     test_get_apis();
-    cog_plugin_register_loader("misplaced.wgsl", false, load_misplaced, nullptr);
+    core_api->loader_register("misplaced.wgsl", false, load_misplaced, nullptr);
     run_offscreen(body_failing_to_preprocess);
 }
 

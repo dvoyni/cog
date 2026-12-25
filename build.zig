@@ -20,7 +20,7 @@ comptime {
 const sources = [_]Sources{
     // The registry, outside every implementation.
     .{ .dir = "core", .files = &.{ "builtin_mcp_tools.c", "builtins.c", "plugin.c" } },
-    .{ .dir = "core/builtin", .files = &.{ "api.c", "arena.c", "data.c", "error.c", "handle.c", "job.c", "log.c", "memory.c", "random.c", "resource.c", "sync.c" } },
+    .{ .dir = "core/builtin", .files = &.{ "api.c", "arena.c", "data.c", "error.c", "handle.c", "job.c", "loader.c", "log.c", "memory.c", "random.c", "resource.c", "sync.c" } },
     .{ .dir = "core/builtin/posix", .files = &.{ "folder.c", "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/builtin/apple", .files = &.{"wait.c"} },
     .{ .dir = "core/builtin/windows", .files = &.{ "folder.c", "thread.c", "time.c", "wait.c" } },
@@ -85,7 +85,7 @@ const sources = [_]Sources{
     .{ .dir = "network/builtin/web", .files = &.{ "request.c", "websocket.c" } },
     .{ .dir = "network/headless", .files = &.{"api.c"} },
     .{ .dir = "audio/builtin", .files = &.{ "api.c", "hold.c" } },
-    .{ .dir = "audio/builtin/base", .files = &.{ "bus.c", "hooks.c", "sound.c", "spatial.c", "stream.c", "voice.c" } },
+    .{ .dir = "audio/builtin/base", .files = &.{ "bus.c", "hooks.c", "loaders.c", "sound.c", "spatial.c", "stream.c", "voice.c" } },
     .{ .dir = "audio/builtin/android", .files = &.{"outputs.c"} },
     .{ .dir = "audio/builtin/ios", .files = &.{"session.m"} },
     .{ .dir = "audio/builtin/linux", .files = &.{"system.c"} },
@@ -102,6 +102,7 @@ const sources = [_]Sources{
     .{ .dir = "storefront/steam", .files = &.{ "api.c", "browser.c", "keyboard.c", "language.c", "open.c", "stats.c", "store_page.c" }, .except = &.{ .web, .ios, .android } },
     // Where there is no Steam, the plugin registers nothing.
     .{ .dir = "storefront/steam", .files = &.{"unsupported.c"}, .only = &.{ .web, .ios, .android } },
+    .{ .dir = "localization/builtin", .files = &.{ "api.c", "closest_language.c", "format.c", "number.c", "plural.c", "string_table.c", "strings_file.c", "tag.c" } },
     .{ .dir = "mcp/builtin", .files = &.{ "arguments.c", "call.c", "json.c", "picture.c", "tool.c" } },
     // A page cannot listen, so the web has the api alone, whose tools are never called.
     .{ .dir = "mcp/builtin", .files = &.{ "api.c", "http.c", "protocol.c", "server.c" }, .except = &.{.web} },
@@ -295,7 +296,7 @@ const c_flags = [_][]const u8{ "-std=c23", "-fvisibility=hidden", "-fobjc-arc" }
 /// Testing).
 const test_programs = [_]Sources{
     .{ .dir = "harness", .files = &.{ "harness_tests.c", "web_tests.c" } },
-    .{ .dir = "core", .files = &.{ "arena_tests.c", "handle_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "time_tests.c", "builtin/error_tests.c", "builtin/job_tests.c", "builtin/plugin_tests.c", "builtin/read_tests.c", "builtin/resource_tests.c", "builtin/sync_tests.c" } },
+    .{ .dir = "core", .files = &.{ "arena_tests.c", "handle_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "time_tests.c", "builtin/error_tests.c", "builtin/job_tests.c", "builtin/loader_tests.c", "builtin/plugin_tests.c", "builtin/read_tests.c", "builtin/resource_tests.c", "builtin/sync_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     // On the web, its disks read what is served beside its page.
     .{ .dir = "platform", .windowed = true, .web_files = "platform/served", .library = "platform/builtin/library/carried.c", .files = &.{ "implementation_tests.c", "locale_browser_tests.c", "registry_tests.c", "web_disk_tests.c", "builtin/android_activity_tests.c", "builtin/android_assets_tests.c", "builtin/android_gamepad_tests.c", "builtin/android_input_tests.c", "builtin/android_insets_tests.c", "builtin/android_lifecycle_tests.c", "builtin/android_log_tests.c", "builtin/android_text_tests.c", "builtin/cog_test_tests.c", "builtin/compose_tests.c", "builtin/cursor_tests.c", "builtin/device_tests.c", "builtin/dinput_tests.c", "builtin/disk_tests.c", "builtin/display_tests.c", "builtin/evdev_tests.c", "builtin/event_tests.c", "builtin/files_tests.c", "builtin/gamecontroller_tests.c", "builtin/gamepad_family_tests.c", "builtin/gamepad_mapping_tests.c", "builtin/gamepad_tests.c", "builtin/ibus_tests.c", "builtin/input_tests.c", "builtin/ios_keys_tests.c", "builtin/ios_touch_tests.c", "builtin/ios_window_tests.c", "builtin/keys_tests.c", "builtin/library_tests.c", "builtin/lifecycle_tests.c", "builtin/loop_tests.c", "builtin/mouse_tests.c", "builtin/pack_tests.c", "builtin/text_tests.c", "builtin/wayland_keys_tests.c", "builtin/wayland_mouse_tests.c", "builtin/wayland_tests.c", "builtin/web_audio_tests.c", "builtin/web_device_tests.c", "builtin/web_gamepad_tests.c", "builtin/web_keyboard_tests.c", "builtin/web_pointer_tests.c", "builtin/web_window_tests.c", "builtin/win32_keys_tests.c", "builtin/win32_mouse_tests.c", "builtin/win32_tests.c", "builtin/win32_window_tests.c", "builtin/window_tests.c", "builtin/x11_keys_tests.c", "builtin/x11_mouse_tests.c", "builtin/x11_tests.c", "builtin/xinput_tests.c", "headless/run_tests.c", "headless/window_tests.c" } },
@@ -307,6 +308,7 @@ const test_programs = [_]Sources{
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
     .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "android_request_tests.c", "quit_tests.c", "web_request_tests.c", "web_websocket_tests.c", "websocket_tests.c", "builtin/android_websocket_tests.c", "builtin/curl_tests.c", "builtin/framing_tests.c", "builtin/redirect_tests.c", "builtin/request_tests.c", "builtin/session_tests.c", "builtin/websocket_tests.c", "builtin/winhttp_tests.c", "headless/request_tests.c", "headless/websocket_tests.c" } },
+    .{ .dir = "localization", .files = &.{ "closest_language_tests.c", "format_tests.c", "number_tests.c", "plural_tests.c", "string_table_tests.c", "strings_file_tests.c" } },
     .{ .dir = "mcp", .files = &.{ "builtin/audio_tests.c", "builtin/capture_tests.c", "builtin/input_tests.c", "builtin/protocol_tests.c", "builtin/server_tests.c", "builtin/time_tests.c", "builtin/tool_tests.c", "builtin/ui_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "decoder_tests.c", "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/hold_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
@@ -1735,11 +1737,11 @@ fn makeTranslationObject(b: *std.Build, o: Options) *std.Build.Step.Compile {
 /// The headers under include/cog/, each api's but core's in plugins/, by their paths under include/, in cog.h's order,
 /// each a section of api.md's.
 const module_headers = [_][]const u8{
-    "cog/plugin.h",          "cog/core.h",           "cog/math.h",            "cog/plugins/platform.h",
-    "cog/plugins/fs.h",      "cog/plugins/locale.h", "cog/plugins/browser.h", "cog/plugins/text_input.h",
-    "cog/plugins/gfx.h",     "cog/plugins/audio.h",  "cog/decoder.h",         "cog/plugins/ecs.h",
-    "cog/plugins/scene.h",   "cog/plugins/ui.h",     "cog/plugins/tween.h",   "cog/plugins/storefront.h",
-    "cog/plugins/network.h", "cog/plugins/mcp.h",    "cog/test.h",
+    "cog/plugin.h",          "cog/core.h",                 "cog/math.h",            "cog/plugins/platform.h",
+    "cog/plugins/fs.h",      "cog/plugins/locale.h",       "cog/plugins/browser.h", "cog/plugins/text_input.h",
+    "cog/plugins/gfx.h",     "cog/plugins/audio.h",        "cog/decoder.h",         "cog/plugins/ecs.h",
+    "cog/plugins/scene.h",   "cog/plugins/ui.h",           "cog/plugins/tween.h",   "cog/plugins/storefront.h",
+    "cog/plugins/network.h", "cog/plugins/localization.h", "cog/plugins/mcp.h",     "cog/test.h",
 };
 
 /// cog.h and the headers it includes, which the zips carry.
@@ -1946,7 +1948,7 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 
 /// `zig build check-plugins`: what a game leaves out of its composition is
 /// never linked into it (tests/build/plugins.c; architecture.md, Plugins and
-/// Headless). A program composed without audio, storefront, network and MCP,
+/// Headless). A program composed without audio, storefront, network, localization and MCP,
 /// `tests/build/no_audio.c`, holds none of the symbols their sources for the
 /// target define globally, audio's vendored libraries' included. One composed
 /// of headless platform, gfx, network and audio, `tests/build/headless.c`,
@@ -1961,7 +1963,7 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// imports winhttp.dll, network's client; ws2_32.dll, MCP's sockets, they may,
 /// since Rust's runtime does.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
-    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network and MCP, platform's, gfx's, network's and audio's devices, or a decoder");
+    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network, localization and MCP, platform's, gfx's, network's and audio's devices, or a decoder");
     const checker = b.addExecutable(.{
         .name = "plugins-symbols",
         .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
@@ -1972,6 +1974,7 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     no_audio.checkPart(.{ .dir = "audio" }, "audio's", "cog_audio_builtin_register");
     no_audio.checkPart(.{ .dir = "storefront" }, "storefront's", "cog_storefront_standalone_register");
     no_audio.checkPart(.{ .dir = "network" }, "network's", "cog_network_builtin_register");
+    no_audio.checkPart(.{ .dir = "localization" }, "localization's", "cog_localization_builtin_register");
     step.dependOn(&no_audio.check.step);
 
     const headless = PluginsProgram.add(b, o, static, checker, "headless", "tests/build", &.{"headless.c"});
@@ -2139,6 +2142,7 @@ const notices = [_]Notice{
     // stb_vorbis and stb_image come with the native decoders, stb_truetype and stb_image_write with gfx.
     .{ .name = "stb", .files = &.{"vendor/stb/LICENSE"} },
     .{ .name = "JetBrains Mono, the default font", .files = &.{"vendor/jetbrains_mono/OFL.txt"} },
+    .{ .name = "Unicode CLDR, the plural rules and number styles of localization", .files = &.{"src/localization/builtin/LICENSE.cldr"} },
     .{ .name = "SDL_GameControllerDB, the gamepad mappings", .files = &.{"vendor/gamecontrollerdb/LICENSE"}, .only = &gamepad_database_systems },
 };
 

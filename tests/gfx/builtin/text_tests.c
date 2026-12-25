@@ -8,7 +8,8 @@
 // created and updated from a background job; measured by gfx_api->text_get_info as layout gives it, wrapped and not,
 // its widest word included, its revision moved by changes alone, a NULL string or style keeping its own, and measuring
 // 0 on any thread while its font id loads. A string with markup: its markers laid out, broken and measured as what they
-// show, what cannot be shown as written, one error for each string, and none read under a mask or without markup.
+// show, what cannot be shown as written, one error for each string, and none read under a mask or without markup. A
+// no-break space a font lacks laid out as its space.
 // Strings are measured through texts. The test fonts are vendor/test_fonts/'s: Lato kerns.
 
 #include "core/builtin/core.h"
@@ -835,6 +836,27 @@ TEST(a_marked_space_and_backslash_lay_out_break_and_measure_as_the_characters_th
     for (uint32_t i = 0; i < 6; i++) CHECK_EQ_UINT(offsets[i], glyphs[i].byte_offset);
     core_api->on_log(nullptr, nullptr);
     CHECK_EQ_INT(written, heard.count);
+}
+
+TEST(a_no_break_space_a_font_lacks_lays_out_as_its_space_with_no_line_broken_at_it_and_nothing_logged) {
+    // Lato's subset has U+0020 and no U+00A0.
+    cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
+    cog_gfx_text_style plain = {.size = 10, .pivot = top_left}, marked = plain;
+    marked.markup = true;
+    start_hearing();
+    cog_gfx_text_glyph spaced[5], shown[5];
+    CHECK_EQ_UINT(5, LAY(font, "5 000", &plain, spaced));
+    CHECK_EQ_UINT(5, LAY(font, "5\u00A0000", &plain, shown));
+    CHECK(shown[1].sprite.id == 0 && same_places(spaced, shown, 5));
+    CHECK_EQ_UINT(5, LAY(font, "5\\_000", &marked, shown));
+    CHECK(shown[1].sprite.id == 0 && same_places(spaced, shown, 5));
+    float width = measure(font, "5 000", &plain).x;
+    CHECK_EQ_FLOAT(width, measure(font, "5\u00A0000", &plain).x, 0);
+    CHECK_EQ_FLOAT(width, measure(font, "5\\_000", &marked).x, 0);
+    CHECK_EQ_STR("5\u00A0000 |gold", show_breaks(font, "5\u00A0000 gold"));
+    core_api->on_log(nullptr, nullptr);
+    CHECK_EQ_INT(0, heard.count);
+    gfx_api->font_destroy(font);
 }
 
 TEST(what_cannot_be_shown_lays_out_as_written_each_string_logging_one_error_however_often_it_is_measured_or_laid_out) {

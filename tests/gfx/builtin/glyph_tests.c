@@ -1,8 +1,8 @@
 // Glyphs in every rendering, fallbacks and preloading (api.md, Fonts; architecture.md, Graphics, Fonts): bitmap
 // glyphs against stb_truetype's own coverage, a pixel font's hard edges and whole design pixels, fallbacks chained
-// into the atlas of the font in use and refused where they would close a cycle, and glyphs preloaded; through gfx.h's
-// cog_gfx_font_place_char, the per-character step of layout, and through gfx_api->font_layout_text. The test fonts are
-// vendor/test_fonts/'s. Engine tests run in a child each.
+// into the atlas of the font in use and refused where they would close a cycle, a no-break space from a font with a
+// space alone, and glyphs preloaded; through gfx.h's cog_gfx_font_place_char, the per-character step of layout, and
+// through gfx_api->font_layout_text. The test fonts are vendor/test_fonts/'s. Engine tests run in a child each.
 
 #include "core/builtin/core.h"
 #include "gfx/builtin/gfx.h"
@@ -23,6 +23,9 @@ static const unsigned char jetbrains_mono[] = {
 };
 static const unsigned char proggy_clean[] = {
 #embed "../../../vendor/test_fonts/ProggyClean.ttf"
+};
+static const unsigned char lato[] = {
+#embed "../../../vendor/test_fonts/Lato-Subset.ttf"
 };
 static const unsigned char noto_sans_sc[] = {
 #embed "../../../vendor/test_fonts/NotoSansSC-Subset.otf"
@@ -319,6 +322,41 @@ TEST(a_character_no_font_of_the_chain_has_is_the_first_fonts_own_missing_glyph) 
     destroy_chain();
 }
 
+TEST(a_no_break_space_is_the_first_fonts_that_has_one_or_a_space_in_a_chain_and_in_a_run_alike) {
+    constexpr uint32_t no_break_space = 0xA0;
+    // The symbol font has neither, Lato a space alone, and JetBrains Mono each, a glyph of its own.
+    cog_gfx_font symbol_font = FONT(noto_sans_symbols, COG_GFX_FONT_SDF, 0), lato_font = FONT(lato, COG_GFX_FONT_SDF, 0);
+    cog_gfx_font mono_font = FONT(jetbrains_mono, COG_GFX_FONT_SDF, 0);
+    const cog_gfx_face *lato_face = cog_gfx_font_get_face(lato_font).face;
+    const cog_gfx_face *mono_face = cog_gfx_font_get_face(mono_font).face;
+    uint32_t lato_space = cog_gfx_face_glyph_index(lato_face, ' ');
+    uint32_t mono_space = cog_gfx_face_glyph_index(mono_face, no_break_space);
+    CHECK(mono_space != cog_gfx_face_glyph_index(mono_face, ' '));
+    gfx_api->font_set_fallback(symbol_font, lato_font);
+    gfx_api->font_set_fallback(lato_font, mono_font);
+    const struct {
+        cog_gfx_font font, run, from;
+        uint32_t glyph;
+    } cases[] = {
+        {lato_font, {}, lato_font, lato_space},
+        {symbol_font, {}, lato_font, lato_space},
+        {mono_font, {}, mono_font, mono_space},
+        {mono_font, lato_font, lato_font, lato_space},
+        {mono_font, symbol_font, lato_font, lato_space},
+        {lato_font, mono_font, mono_font, mono_space},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        cog_gfx_font_char placed =
+            cog_gfx_font_place_char(cases[i].font, cases[i].run, no_break_space, (cog_vec2){}, "test");
+        CHECK_EQ_UINT(cases[i].from.id, placed.font.id);
+        CHECK_EQ_UINT(cases[i].glyph, placed.glyph);
+        CHECK_EQ_UINT(0, placed.sprite.id);
+    }
+    gfx_api->font_destroy(symbol_font);
+    gfx_api->font_destroy(lato_font);
+    gfx_api->font_destroy(mono_font);
+}
+
 TEST(a_fallback_of_0_ends_the_chain_and_a_destroyed_fallback_leaves_it_its_own_taking_its_place) {
     make_chain(COG_GFX_FONT_SDF);
     gfx_api->font_destroy(chain.cjk);
@@ -377,7 +415,7 @@ static void load_cjk(void *, cog_resource res, const char *, cog_bytes, bool) {
 
 TEST(an_ids_font_set_as_a_fallback_gives_its_glyph_once_loaded_and_none_silently_once_unloaded) {
     static const char id[] = "gen/cjk.otf";
-    cog_plugin_register_loader(id, false, load_cjk, nullptr);
+    core_api->loader_register(id, false, load_cjk, nullptr);
     cog_gfx_font latin = FONT(jetbrains_mono, COG_GFX_FONT_SDF, 0);
     cog_gfx_font cjk = gfx_api->font_get(id);
     CHECK(cjk.id != 0);
@@ -387,7 +425,7 @@ TEST(an_ids_font_set_as_a_fallback_gives_its_glyph_once_loaded_and_none_silently
     const char *ids[] = {id};
     core_api->resources_unload(ids, 1);
     CHECK_EQ_UINT(latin.id, place(latin, ri, (cog_vec2){}).font.id);
-    cog_plugin_register_loader(id, false, nullptr, nullptr);
+    core_api->loader_register(id, false, nullptr, nullptr);
     gfx_api->font_destroy(latin);
 }
 

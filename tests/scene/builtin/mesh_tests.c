@@ -586,7 +586,7 @@ BODY(managing)
 TEST_CHILD(mesh_manages) {
     test_register_builtins();
     test_get_apis();
-    cog_plugin_register_loader("held/*.mesh", true, load_managed, nullptr);
+    core_api->loader_register("held/*.mesh", true, load_managed, nullptr);
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_managing);
 }

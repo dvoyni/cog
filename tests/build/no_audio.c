@@ -1,6 +1,6 @@
-// zig build check-plugins: a game composed of every builtin but audio's, storefront's and network's, one by one,
-// with no MCP, which quits on its first update. It is linked, never run, and nm reads it for audio's, miniaudio's,
-// storefront's, network's, MCP's and the modules' tools' symbols (tests/build/plugins.c).
+// zig build check-plugins: a game composed of every builtin but audio's, storefront's, network's and localization's,
+// one by one, with no MCP, which quits on its first update. It is linked, never run, and nm reads it for audio's,
+// miniaudio's, storefront's, network's, localization's, MCP's and the modules' tools' symbols (tests/build/plugins.c).
 
 #include <cog.h>
 

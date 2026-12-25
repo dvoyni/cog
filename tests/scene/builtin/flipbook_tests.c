@@ -446,9 +446,9 @@ static void waiting(void) {
     ready = (flipbook_of){{decoding, green}, {0.5f, 0.25f}};
     mixed = (flipbook_of){{elsewhere, green}, {0.5f, 0.25f}};
     broken = (flipbook_of){{green, failing}, {0.5f, 0.25f}};
-    cog_plugin_register_loader(ready_id, false, load_flipbook, &ready);
-    cog_plugin_register_loader(mixed_id, false, load_flipbook, &mixed);
-    cog_plugin_register_loader(broken_id, false, load_flipbook, &broken);
+    core_api->loader_register(ready_id, false, load_flipbook, &ready);
+    core_api->loader_register(mixed_id, false, load_flipbook, &mixed);
+    core_api->loader_register(broken_id, false, load_flipbook, &broken);
     cog_animation run = scene_api->animation_get(ready_id);
     scene_api->animation_get(mixed_id);
     scene_api->animation_get(broken_id);

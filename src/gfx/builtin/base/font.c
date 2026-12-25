@@ -376,6 +376,13 @@ static font *hold(font *f) {
     return held ? f : nullptr;
 }
 
+// The glyph index face gives codepoint, 0 for one it lacks; for U+00A0, the no-break space, its space's where it lacks
+// that alone.
+static uint32_t find_glyph(const cog_gfx_face *face, uint32_t codepoint) {
+    uint32_t glyph = cog_gfx_face_glyph_index(face, codepoint);
+    return !glyph && codepoint == 0xA0 ? cog_gfx_face_glyph_index(face, ' ') : glyph;
+}
+
 // The first font of the chain from the font in handle on that has codepoint, held, with its glyph index in *glyph:
 // NULL, and 0, where none has. Those that are destroyed, still loading or failed have none; reading one stale fails
 // call.
@@ -384,7 +391,7 @@ static font *find_in_chain(uint64_t handle, uint32_t codepoint, uint32_t *glyph,
     while (handle) {
         font *from = hold(core_api->resource_object(handle, &cog_gfx_font_resource, call, nullptr, nullptr));
         if (from) {
-            if (from->how.face && (*glyph = cog_gfx_face_glyph_index(from->how.face, codepoint))) return from;
+            if (from->how.face && (*glyph = find_glyph(from->how.face, codepoint))) return from;
             unref_font(from);
         }
         handle = locked_fallback_get(handle);
@@ -397,7 +404,7 @@ static font *find_in_chain(uint64_t handle, uint32_t codepoint, uint32_t *glyph,
 // glyph, 0, when none has it.
 static font *find_glyph_font(font *f, cog_gfx_font run, uint32_t codepoint, uint32_t *glyph, const char *call) {
     font *from = find_in_chain(run.id, codepoint, glyph, nullptr);
-    if (!from && !(*glyph = cog_gfx_face_glyph_index(f->how.face, codepoint)))
+    if (!from && !(*glyph = find_glyph(f->how.face, codepoint)))
         from = find_in_chain(locked_fallback_get(f->handle), codepoint, glyph, call);
     if (from) return from;
     __atomic_add_fetch(&f->refs, 1, __ATOMIC_ACQ_REL);

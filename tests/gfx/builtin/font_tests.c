@@ -289,7 +289,7 @@ static void ask_from_a_loader(void *, cog_resource res, const char *, cog_bytes,
 
 TEST(a_glyph_asked_for_from_a_loader_is_its_fonts_and_not_refused_as_the_loaders) {
     static const char id[] = "gen/glyph";
-    cog_plugin_register_loader(id, false, ask_from_a_loader, nullptr);
+    core_api->loader_register(id, false, ask_from_a_loader, nullptr);
     const char *ids[] = {id};
     core_api->resources_load(ids, 1);
     while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING) cog_job_run_background(nullptr);
@@ -297,7 +297,7 @@ TEST(a_glyph_asked_for_from_a_loader_is_its_fonts_and_not_refused_as_the_loaders
     CHECK(glyph_from_loader != 0);
     core_api->resources_unload(ids, 1);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, state_of(glyph_from_loader, &cog_gfx_sprite_resource));
-    cog_plugin_register_loader(id, false, nullptr, nullptr);
+    core_api->loader_register(id, false, nullptr, nullptr);
 }
 
 TEST(every_font_call_ignores_handle_0_silently) {

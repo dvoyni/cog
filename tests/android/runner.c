@@ -170,32 +170,36 @@ static const char *const system_lines[] = {
 
 // The error lines an example logs on purpose, as logcat's tag format writes them, "<priority>/<tag>: <message>", by its
 // package. As the harness's EXPECT_ERROR, each must come, so a reworded message cannot hide, and any other fails. An
-// example that declares lines quits by itself, since its run is read to its end.
+// example that quits by itself has its run read to its end, and one that does not until it has logged as many errors.
 static const struct expected_errors {
     const char *package;
+    bool quits;
     const char *lines[4];
 } expected_errors[] = {
     // The files example shows that cog refuses a path reaching outside the file space at the call, logging why.
-    {"com.dvoyni.cog.test.files", {"E/cog: fs_api->read: \"../outside.txt\": paths may not contain \"..\""}},
+    {"com.dvoyni.cog.test.files", true, {"E/cog: fs_api->read: \"../outside.txt\": paths may not contain \"..\""}},
+    // The localization example shows a key with no translation as it is, here in English, the emulator's language.
+    {"com.dvoyni.cog.test.localization", false, {"E/cog: \"shop.forgotten\": no translation in \"en\""}},
 };
 
-// The error lines the package's example logs on purpose, ending in NULL.
-static const char *const *find_expected_errors(const char *package) {
-    static const char *const none[] = {nullptr};
+// The error lines the package's example logs on purpose, none where it declares none.
+static const struct expected_errors *find_expected_errors(const char *package) {
+    static const struct expected_errors none = {};
     for (size_t i = 0; i < sizeof expected_errors / sizeof *expected_errors; i++)
-        if (strcmp(expected_errors[i].package, package) == 0) return expected_errors[i].lines;
-    return none;
+        if (strcmp(expected_errors[i].package, package) == 0) return &expected_errors[i];
+    return &none;
 }
 
 // Installs the APK, starts its CogActivity and waits for cog's start line, "cog <major>.<minor>.<patch>", in logcat
 // from the package's user ID, then, where its example logs errors on purpose, which may come some updates later, for
-// its process to end by itself, as the system's am_proc_died event tells, with no time limit, so each line that never
-// came is known never to come. Then it stops the package and checks every error and fatal line its user ID logged since
-// it was started, the system's own left out, against the lines its example logs on purpose: it prints each other one
-// and each of those that never came. Then it uninstalls the package; 0 once the start line came and the errors were
-// those expected, else 1. The lines are told by the user ID, not the process, which a game that quits at once has ended
-// by the time it is looked for, and from the moment before the start, since a package installed may take the user ID
-// of one uninstalled just before.
+// its process to end by itself, as the system's am_proc_died event tells, so each line that never came is known never
+// to come, or, where the example does not quit, for as many errors of cog's as it logs on purpose, all with no time
+// limit. Then it stops the package and checks every error and fatal line its user ID logged since it was started, the
+// system's own left out, against the lines its example logs on purpose: it prints each other one and each of those that
+// never came. Then it uninstalls the package; 0 once the start line came and the errors were those expected, else 1.
+// The lines are told by the user ID, not the process, which a game that quits at once has ended by the time it is looked
+// for, and from the moment before the start, since a package installed may take the user ID of one uninstalled just
+// before.
 static int run_apk(const char *apk, const char *package) {
     const char *uninstall[] = {adb_path, "uninstall", package, nullptr};
     // A package left by a run that stopped early.
@@ -218,8 +222,8 @@ static int run_apk(const char *apk, const char *package) {
                 "logcat -v brief -T \"$since\" --uid=\"$uid\" -s cog:I -m 1 -e ");
     append_for_shell(command, sizeof command, "^cog [0-9]+\\.[0-9]+\\.[0-9]+$");
     append_text(command, sizeof command, " || exit 4; ");
-    const char *const *expected = find_expected_errors(package);
-    if (*expected) {
+    const struct expected_errors *expected = find_expected_errors(package);
+    if (expected->quits) {
         // The event's message is "[<user>,<pid>,<process>,<adjustment>,<state>]", the process named after the
         // package, whose dots the pattern escapes.
         char death_pattern[512] = "\\[[0-9]+,[0-9]+,";
@@ -233,6 +237,14 @@ static int run_apk(const char *apk, const char *package) {
         append_text(command, sizeof command, "logcat -b events -v brief -T \"$since\" -s am_proc_died:I -m 1 -e ");
         append_for_shell(command, sizeof command, death_pattern);
         append_text(command, sizeof command, " >/dev/null || exit 6; ");
+    } else if (*expected->lines) {
+        // Whatever the errors say, so that a reworded one ends the wait, and fails below.
+        int count = 0;
+        while (expected->lines[count]) count++;
+        char wait[128];
+        snprintf(wait, sizeof wait,
+                 "logcat -v brief -T \"$since\" --uid=\"$uid\" -s cog:E -m %d >/dev/null || exit 6; ", count);
+        append_text(command, sizeof command, wait);
     }
     append_text(command, sizeof command,
                 "am force-stop \"$package\"; "
@@ -245,12 +257,12 @@ static int run_apk(const char *apk, const char *package) {
     }
     // The lines other than those expected, the empty one left out too, then each expected one that never came.
     append_text(command, sizeof command, "); code=0; others=$(printf '%s\\n' \"$errors\" | grep -F -x -v -e ''");
-    for (const char *const *line = expected; *line; line++) {
+    for (const char *const *line = expected->lines; *line; line++) {
         append_text(command, sizeof command, " -e ");
         append_for_shell(command, sizeof command, *line);
     }
     append_text(command, sizeof command, ") && { printf '%s\\n' \"$others\"; code=5; }");
-    for (const char *const *line = expected; *line; line++) {
+    for (const char *const *line = expected->lines; *line; line++) {
         append_text(command, sizeof command, "; line=");
         append_for_shell(command, sizeof command, *line);
         append_text(command, sizeof command, "; printf '%s\\n' \"$errors\" | grep -F -x -q -e \"$line\" || ");
@@ -264,7 +276,7 @@ static int run_apk(const char *apk, const char *package) {
         [3] = "could not be started",
         [4] = "did not run until cog's start line",
         [5] = "logged errors other than those its example declares, as above",
-        [6] = "could not be watched to its end",
+        [6] = "could not be watched to its end or its declared errors",
     };
     if (code) {
         bool known = code > 0 && code < (int)(sizeof problems / sizeof *problems) && problems[code];

@@ -140,6 +140,36 @@ _Avoid_: tag, escape sequence, BBCode
 A string's markers together, which a text asks to have read.
 _Avoid_: rich text, formatting
 
+## Localization
+
+**Localization**:
+cog's API to a game's strings in the player's language.
+_Avoid_: l10n, i18n, translation (for the API), locale, which is the language the player has
+
+**String key**:
+The name a game gives one of its strings, the same in every language.
+_Avoid_: key alone, which is the keyboard's, message id, source text
+
+**Translation**:
+The text of one string key in one language.
+_Avoid_: localized string, message, value
+
+**String table**:
+Translations loaded together, as a file's are, each under its language and its string key. A game may have several, where a later one adds to those before it and replaces what they share.
+_Avoid_: table alone, which is ecs's, dictionary, catalogue, language file
+
+**Chosen language**:
+The language a game has told cog to show its strings in, which need not be the one the player's system or store has.
+_Avoid_: current language, locale, player's language
+
+**Placeholder**:
+The place in a translation where a value goes, by the value's number, as given, as a number the language's way, or as the plural form it chooses.
+_Avoid_: marker, which is gfx's, variable, argument
+
+**Plural form**:
+One of the wordings a language has for different counts, under the name Unicode gives it: zero, one, two, few, many or other.
+_Avoid_: plural alone, case, variant
+
 ## Network
 
 **Network**:

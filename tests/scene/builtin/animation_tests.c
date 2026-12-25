@@ -498,7 +498,7 @@ static void creating_elsewhere(void) {
     core_api->job_release(job);
     scene_api->animation_play(scene, from_job, (cog_animation){res.id}, true, 0);
     // A managed one is played while it loads, and shows once it is READY.
-    cog_plugin_register_loader(managed_id, false, load_grey, nullptr);
+    core_api->loader_register(managed_id, false, load_grey, nullptr);
     cog_animation grey_one = scene_api->animation_get(managed_id);
     CHECK_EQ_UINT(core_api->resource_id(managed_id).id, grey_one.id);
     scene_api->animation_play(scene, managed, grey_one, true, 0);

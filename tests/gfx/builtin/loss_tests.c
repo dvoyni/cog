@@ -232,7 +232,7 @@ static bool settle_id(const char *id) {
 }
 
 static void reloading_a_loaders_resources(void) {
-    cog_plugin_register_loader("loss/quad", false, load_quad, nullptr);
+    core_api->loader_register("loss/quad", false, load_quad, nullptr);
     core_api->on_resource_progress(heard_progress, nullptr);
     const char *id = "loss/quad";
     core_api->resources_load(&id, 1);
@@ -486,7 +486,7 @@ static void load_data(void *, cog_resource res, const char *, cog_bytes, bool) {
 }
 
 static void keeping_cpu_data(void) {
-    cog_plugin_register_loader("loss/data", false, load_data, nullptr);
+    core_api->loader_register("loss/data", false, load_data, nullptr);
     const char *id = "loss/data";
     core_api->resources_load(&id, 1);
     CHECK(settle_id(id));
@@ -560,7 +560,7 @@ static void update_green(void) {
 
 static void updating_a_reloading_texture(void) {
     serve(FILES({"loss/picture", "-"}), false);
-    cog_plugin_register_loader("loss/picture", true, load_picture, nullptr);
+    core_api->loader_register("loss/picture", true, load_picture, nullptr);
     picture.texture = gfx_api->texture_get("loss/picture");
     CHECK(settle_id("loss/picture"));
     CHECK(picture_reads(texels));
@@ -852,7 +852,7 @@ static probe_point right_half(void) {
 
 static void drawing_strips_again(void) {
     strip_draws_indirect = makes_indirect_buffers();
-    cog_plugin_register_loader("loss/strip", false, load_strip, nullptr);
+    core_api->loader_register("loss/strip", false, load_strip, nullptr);
     const char *id = "loss/strip";
     core_api->resources_load(&id, 1);
     CHECK(settle_id(id));
@@ -955,7 +955,7 @@ static void update_numbers_in_lost(void) {
 
 static void updating_a_reloading_buffer(void) {
     serve(FILES({"loss/numbers", "-"}), false);
-    cog_plugin_register_loader("loss/numbers", true, load_numbers, nullptr);
+    core_api->loader_register("loss/numbers", true, load_numbers, nullptr);
     numbers.buffer = gfx_api->buffer_get("loss/numbers");
     CHECK(settle_id("loss/numbers"));
     CHECK(numbers_read(loaded));
