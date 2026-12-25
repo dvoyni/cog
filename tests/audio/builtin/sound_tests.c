@@ -257,7 +257,7 @@ TEST_CHILD(plays_a_failed_id) {
     test_register_builtins();
     test_get_apis();
     hear_errors();
-    cog_plugin_register_loader("audio/*.wav", false, load_no_wav, nullptr);
+    core_api->loader_register("audio/*.wav", false, load_no_wav, nullptr);
     run_without_device(nullptr, check_playing_a_failed_id);
 }
 
@@ -334,7 +334,7 @@ static void check_playing_while_pending(void) {
 TEST_CHILD(plays_while_pending) {
     test_register_builtins();
     test_get_apis();
-    cog_plugin_register_loader("audio/*.wav", false, load_when_let, nullptr);
+    core_api->loader_register("audio/*.wav", false, load_when_let, nullptr);
     run_without_device(nullptr, check_playing_while_pending);
 }
 

@@ -252,7 +252,7 @@ BODY(skipping_what_is_not_there)
 TEST_CHILD(skips_what_is_not_there) {
     test_register_builtins();
     test_get_apis();
-    cog_plugin_register_loader("held/*.mesh", true, load_mesh, nullptr);
+    core_api->loader_register("held/*.mesh", true, load_mesh, nullptr);
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_skipping_what_is_not_there);
 }

@@ -8,15 +8,13 @@ Every function in the headers is declared with `COG_API`, which exports it from 
 
 ## registry
 
-In `cog/plugin.h`, which includes no other of cog's headers. `cog/core.h` includes it, and so every header but math's, for `COG_API`, `COG_THREADSAFE` and `COG_VERSION_NUM`, and for core's `cog_bytes`, `cog_resource` and `cog_resource_loader_fn`, which sit here since `cog_plugin_register_loader` names them.
+In `cog/plugin.h`, which includes no other of cog's headers. `cog/core.h` includes it, and so every header but math's, for `COG_API`, `COG_THREADSAFE` and `COG_VERSION_NUM`. It names no type of theirs.
 
 The registry is where the apis live: an API constructor is given to it under an api's name, and the game and plugins get an api from it by name and version. There is one, cog's own, for the whole process, empty when it starts. A plugin is an ordinary function the game calls, `cog_<module>_<implementation>_register()` for each of cog's, which registers each api it implements with `cog_api_register` and, where it needs one, its lifetime with `cog_plugin_register_lifetime`. See architecture.md, Plugins.
 
 The game composes first, at the top of `main()`, before any other call of cog's: `cog_plugin_register_builtins()`, or the builtins it wants one by one, each by its register function, then its own plugins, in the order they wrap each other in, and beside them the decoders of its images and sounds, `cog_decoder_register_builtins()` for all of cog's (see decoder). `cog_api_register` and `cog_plugin_register_lifetime` are called only on the thread running `main()`, before `cog_run` or `cog_test_run`; the apis then never change, so `cog_api_get` works from any thread at any time, and what it returns stays valid until the process ends, through later overrides too. An api has no start, no stop and no frame: what a plugin does as the loop starts, at each frame, between updates, as the app suspends and resumes and as the loop ends is its lifetime, which the main loop runs through `cog_plugin_run_phase`, under `cog_run` and `cog_test_run` alike. A game's own platform calls it the same way.
 
 The folders of the files the game and its plugins carry are registered through it as well, `cog_plugin_register_files("files")`, from which the game reads its `res` files while it is developed, with nothing copied. See architecture.md, Files a plugin carries.
-
-Loaders are registered through the registry too, by core's Resources' rules: the most specific pattern wins, the same pattern replaces, a NULL `fn` removes. Unlike the apis, they are registered from any thread at any time, before `cog_run` or after, so their table has a lock of its own.
 
 An api's version is packed by `COG_VERSION_NUM`. Appending a function at the struct's end bumps the minor; removing, reordering or changing one bumps the major; a fix bumps the patch or nothing. A wrapper reports no higher than its own header's version, and no higher than `current`'s unless it fills the newer functions itself; given a `current` of another major, it keeps it with `*out_version` as given, or replaces it whole.
 
@@ -82,35 +80,6 @@ void cog_plugin_register_files(const char *folder);
 // which look the folders up at each read and load; a game does not need it.
 COG_THREADSAFE const char *cog_plugin_get_files(uint32_t index);
 
-// Loaders: the types they take are core's, here so that the registry names them.
-typedef struct cog_bytes { const void *ptr; size_t size; } cog_bytes;   // a view of memory owned elsewhere
-
-typedef struct cog_resource { uint64_t id; } cog_resource;   // a handle a resource of any type is created into
-
-// A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
-// core_api->resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
-// loader and every read it started (fs_api->resource_read) have returned, and ready once everything it created is.
-// file: the bytes of the file at path id, valid during the call, when the loader was registered with read_file; otherwise empty.
-// reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,
-// loads and unloads then change no reference counts.
-// Ids it gets or loads are its dependencies, held until it is unloaded or unloads them; it never waits for them.
-// Its own sub-ids are not: they load, unload and fail with its id, so getting one only gives its handle. A dependency
-// that would close a cycle, its own id included, fails its id, and the cycle is logged.
-typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resource res, const char *id, cog_bytes file,
-                                                      bool reload);
-
-// Registers the loader for ids matching pattern: a path where * matches any characters, including '/'
-// (e.g. "*.png", "levels/*.json", "ui/logo.png"). The most specific match wins: the most literal characters.
-// Replaces a previous loader for the same pattern, built-in ones included; NULL fn removes it.
-// An id no pattern matches fails, and is logged.
-// Built-in, each reading its file: "*.png", "*.jpg" and "*.webp" make textures (sRGB, full mip chain), "*.ktx2" too
-// (sRGB, the file's mips), "*.opus", "*.ogg", "*.mp3" and "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin"
-// buffers of every usage, and "*" CPU data; gfx's plugin registers gfx's, so a composition without gfx has none of them.
-// read_file: the engine reads the file at path id first; false for generated resources. A file not found or failed,
-// or an id that is no valid path, fails the id without calling the loader.
-// Called from any thread, before cog_run or after; the pattern is copied.
-COG_THREADSAFE void cog_plugin_register_loader(const char *pattern, bool read_file, cog_resource_loader_fn fn, void *payload);
-
 // Registers every builtin in dependency order, and nothing more: the game's first call in main(), or it registers the
 // builtins it wants one by one.
 void cog_plugin_register_builtins(void);
@@ -121,7 +90,7 @@ void cog_plugin_register_builtins(void);
 void cog_plugin_register_builtin_mcp_tools(void);
 ```
 
-`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's and storefront's, `standalone`. Core's register function registers the `"*"` loader, and gfx's and audio's theirs. A NULL name, constructor, lifetime or pattern, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's and storefront's, `standalone`. gfx's and audio's register their loaders with core, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor or lifetime, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
 
 ## core
 
@@ -140,6 +109,7 @@ The same macro marks callbacks the game implements. A marked callback may be cal
 ### Types
 
 ```c
+typedef struct cog_bytes { const void *ptr; size_t size; } cog_bytes;   // a view of memory owned elsewhere
 #define COG_BYTES(x)  ((cog_bytes){ &(x), sizeof(x) })
 // COG_BYTES and COG_GFX_SET_GROUP work in C and in C++, MSVC included: under __cplusplus, their headers give them forms C++ accepts.
 #define COG_STATIC_ASSERT(condition, message)   // _Static_assert in C, static_assert in C++: locks scene's components' layouts
@@ -245,11 +215,25 @@ typedef COG_THREADSAFE void (*cog_log_fn)(void *payload, cog_log_level level, co
 Resources:
 
 ```c
+typedef struct cog_resource { uint64_t id; } cog_resource;   // a handle a resource of any type is created into
+
 typedef enum cog_resource_state {
     COG_RESOURCE_PENDING,   // still loading
     COG_RESOURCE_READY,     // loaded
     COG_RESOURCE_FAILED,    // could not be loaded, or not loaded
 } cog_resource_state;
+
+// A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
+// core_api->resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
+// loader and every read it started (fs_api->resource_read) have returned, and ready once everything it created is.
+// file: the bytes of the file at path id, valid during the call, when the loader was registered with read_file; otherwise empty.
+// reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,
+// loads and unloads then change no reference counts.
+// Ids it gets or loads are its dependencies, held until it is unloaded or unloads them; it never waits for them.
+// Its own sub-ids are not: they load, unload and fail with its id, so getting one only gives its handle. A dependency
+// that would close a cycle, its own id included, fails its id, and the cycle is logged.
+typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resource res, const char *id, cog_bytes file,
+                                                      bool reload);
 
 // Event: overall progress of everything in flight, dependencies included, 0..1: the ids done loading, ready or failed,
 // over those that started loading since loading began, so it steps back as more start; once more with loading false
@@ -400,6 +384,8 @@ A table holds one type's handles, as Handles above describes them, and its type'
 
 Every resource is created into a handle that exists before it does. An id, a name the game chooses, usually a path, gets its handle the first time it is used and keeps it for the life of the process: gets return it at once and load the id on first use, and the id's loader creates into it, and a container's loader into its sub-ids', `"<id>#<label>"`, each belonging to the id before its first `#`. An unmanaged resource is created into a handle from `new_resource_id`. A create into any other handle, or into one holding a resource already, fails at the call, as does a get of an id holding a resource of another type, which gives 0. Using a resource before it is ready is never an error: draws skip it, creates that take it wait for it, and updates to it are held until it exists. See architecture.md.
 
+Loaders are registered by pattern with `loader_register`, from any thread at any time once core is registered, before `cog_run` or after: core's register function registers the `"*"` loader, and gfx's and audio's theirs. A plugin wrapping core sees each registration made after it, and hands it on. A NULL pattern does nothing and sets the last error.
+
 ```c
     // Resources.
     COG_THREADSAFE cog_resource (*resource_id)(const char *id);   // the id's handle, reserved on first use; loads nothing
@@ -451,6 +437,17 @@ Resource types: a plugin makes its own resources as cog's modules make theirs, w
     COG_THREADSAFE void (*resource_pending)(uint64_t handle, const void *object);   // an unmanaged resource its module makes again in place
     COG_THREADSAFE void (*resource_reload)(const char *id);   // requests a loaded id again, its loader given reload true
     COG_THREADSAFE void (*resource_reload_lost)(void);   // requests again every loaded id holding a lost resource
+    // Registers the loader for ids matching pattern: a path where * matches any characters, including '/'
+    // (e.g. "*.png", "levels/*.json", "ui/logo.png"). The most specific match wins: the most literal characters.
+    // Replaces a previous loader for the same pattern, built-in ones included; NULL fn removes it.
+    // An id no pattern matches fails, and is logged.
+    // Built-in, each reading its file: "*.png", "*.jpg" and "*.webp" make textures (sRGB, full mip chain), "*.ktx2" too
+    // (sRGB, the file's mips), "*.opus", "*.ogg", "*.mp3" and "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin"
+    // buffers of every usage, and "*" CPU data; gfx's plugin registers gfx's, so a composition without gfx has none of them.
+    // read_file: the engine reads the file at path id first; false for generated resources. A file not found or failed,
+    // or an id that is no valid path, fails the id without calling the loader.
+    // Called from any thread, before cog_run or after; the pattern is copied.
+    COG_THREADSAFE void (*loader_register)(const char *pattern, bool read_file, cog_resource_loader_fn fn, void *payload);
     // Gets: the id's handle at once, loading the id on first use and holding it as one resources_load would;
     // 0 only if the id already holds a resource of another type.
     // Also: gfx_api->buffer_get, gfx_api->texture_get, gfx_api->sampler_get, gfx_api->shader_get, gfx_api->pipeline_get,
@@ -502,7 +499,7 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 
 ```c
 #define COG_CORE_API         "cog.core"
-#define COG_CORE_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_CORE_API_VERSION COG_VERSION_NUM(1, 1, 0)
 
 const cog_core_api *cog_core_api_get(void);   // the registered core at this header's version, or NULL
 
@@ -2352,7 +2349,7 @@ void cog_audio_mcp_register(void);
 
 ## decoder
 
-In `cog/decoder.h`, which includes `cog/plugin.h` and, for `cog_gfx_format`, `cog/plugins/gfx.h`.
+In `cog/decoder.h`, which includes `cog/core.h` and, for `cog_gfx_format`, `cog/plugins/gfx.h`.
 
 The decoders, each of which reads one format of image or sound. They are no api and no plugins: plain exports, with nothing to get from the registry and no version. A game registers those it needs beside its plugins, all of cog's with `cog_decoder_register_builtins()` or one by one, `cog_decoder_register_png()`, and a static or web game then links no other. It may add one of its own, asked before cog's, and it reads files through them itself. A decoder tells a file by its bytes, never by a name. See architecture.md, Decoders.
 

@@ -465,7 +465,7 @@ BODY(check_failing)
 TEST_CHILD(fails_images) {
     test_register_builtins();
     test_get_apis();
-    cog_plugin_register_loader("gen/*.png", false, load_failing, nullptr);
+    core_api->loader_register("gen/*.png", false, load_failing, nullptr);
     run_shown(body_check_failing);
 }
 

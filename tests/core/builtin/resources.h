@@ -100,12 +100,12 @@ static int errors_heard(int count) {
 }
 
 static void forget_loader(const char *pattern) {
-    cog_plugin_register_loader(pattern, false, nullptr, nullptr);
+    core_api->loader_register(pattern, false, nullptr, nullptr);
 }
 
 // Puts back the built-in "*" loader, which a test removed to have ids no pattern matches.
 static void restore_builtin_loader(void) {
-    cog_plugin_register_loader("*", true, cog_data_load, nullptr);
+    core_api->loader_register("*", true, cog_data_load, nullptr);
 }
 
 static void load(const char *id) {

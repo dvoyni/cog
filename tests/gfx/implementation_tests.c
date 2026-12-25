@@ -328,7 +328,7 @@ static void hear_loss(void *) {
 
 static void check_loss(void) {
     static const char id[] = "implementation/buffer";
-    cog_plugin_register_loader(id, false, load_buffer, nullptr);
+    core_api->loader_register(id, false, load_buffer, nullptr);
     gfx_api->on_lost(hear_loss, nullptr);
     uint64_t count = 0;
     CHECK(!gfx_api->lost_since(&count));

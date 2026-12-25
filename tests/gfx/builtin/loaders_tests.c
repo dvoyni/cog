@@ -335,8 +335,8 @@ TEST_CHILD(overrides_the_built_ins) {
     test_register_builtins();
     test_get_apis();
     // As a game's main() registers them, before cog_run.
-    cog_plugin_register_loader("*.png", true, load_png, nullptr);
-    cog_plugin_register_loader("fonts/pixel/*.ttf", true, load_pixel_font, nullptr);
+    core_api->loader_register("*.png", true, load_png, nullptr);
+    core_api->loader_register("fonts/pixel/*.ttf", true, load_pixel_font, nullptr);
     run_offscreen(body_overriding);
 }
 
@@ -394,17 +394,17 @@ static const char *const of_each_pattern[] = {"a.png", "a.jpg", "a.wgsl", "a.ttf
 TEST_CHILD(matches_without_and_with_gfx) {
     cog_core_builtin_register();
     cog_platform_builtin_register();
-    cog_plugin_loader loader;
+    cog_loader loader;
     char tie[256] = "";
     // Without gfx, core's "*" takes every one of them.
     for (size_t i = 0; i < COUNT(of_each_pattern); i++) {
-        CHECK(cog_plugin_match_loader(of_each_pattern[i], &loader, tie, sizeof tie));
+        CHECK(cog_match_loader(of_each_pattern[i], &loader, tie, sizeof tie));
         CHECK(loader.fn == cog_data_load);
     }
     // gfx registered: its own loader each, reading its file.
     cog_gfx_builtin_register();
     for (size_t i = 0; i < COUNT(of_each_pattern); i++) {
-        CHECK(cog_plugin_match_loader(of_each_pattern[i], &loader, tie, sizeof tie));
+        CHECK(cog_match_loader(of_each_pattern[i], &loader, tie, sizeof tie));
         CHECK(loader.fn != cog_data_load);
         CHECK(loader.read_file);
     }

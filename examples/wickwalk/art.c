@@ -199,6 +199,6 @@ static void load_art(void *, cog_resource res, const char *id, cog_bytes, bool) 
 
 void art_register(cog_gfx_atlas into) {
     atlas = into;
-    cog_plugin_register_loader("art/*", false, load_art, nullptr);
-    cog_plugin_register_loader(WALK_SHEET, false, load_walk, nullptr);
+    core_api->loader_register("art/*", false, load_art, nullptr);
+    core_api->loader_register(WALK_SHEET, false, load_walk, nullptr);
 }

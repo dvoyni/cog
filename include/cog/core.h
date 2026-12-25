@@ -19,6 +19,8 @@
 extern "C" {
 #endif
 
+typedef struct cog_bytes { const void *ptr; size_t size; } cog_bytes;   // a view of memory owned elsewhere
+
 #ifndef __cplusplus
 #define COG_BYTES(x)  ((cog_bytes){ &(x), sizeof(x) })
 #else
@@ -109,11 +111,25 @@ typedef COG_THREADSAFE void (*cog_log_fn)(void *payload, cog_log_level level, co
 #define COG_VERSION_PATCH 0
 #define COG_VERSION COG_VERSION_NUM(COG_VERSION_MAJOR, COG_VERSION_MINOR, COG_VERSION_PATCH)   // this header's
 
+typedef struct cog_resource { uint64_t id; } cog_resource;   // a handle a resource of any type is created into
+
 typedef enum cog_resource_state {
     COG_RESOURCE_PENDING,   // still loading
     COG_RESOURCE_READY,     // loaded
     COG_RESOURCE_FAILED,    // could not be loaded, or not loaded
 } cog_resource_state;
+
+// A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
+// core_api->resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
+// loader and every read it started (fs_api->resource_read) have returned, and ready once everything it created is.
+// file: the bytes of the file at path id, valid during the call, when the loader was registered with read_file; otherwise empty.
+// reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,
+// loads and unloads then change no reference counts.
+// Ids it gets or loads are its dependencies, held until it is unloaded or unloads them; it never waits for them.
+// Its own sub-ids are not: they load, unload and fail with its id, so getting one only gives its handle. A dependency
+// that would close a cycle, its own id included, fails its id, and the cycle is logged.
+typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resource res, const char *id, cog_bytes file,
+                                                      bool reload);
 
 // Event: overall progress of everything in flight, dependencies included, 0..1: the ids done loading, ready or failed,
 // over those that started loading since loading began, so it steps back as more start; once more with loading false
@@ -247,6 +263,17 @@ typedef struct cog_core_api {
     COG_THREADSAFE void (*resource_pending)(uint64_t handle, const void *object);   // an unmanaged resource its module makes again in place
     COG_THREADSAFE void (*resource_reload)(const char *id);   // requests a loaded id again, its loader given reload true
     COG_THREADSAFE void (*resource_reload_lost)(void);   // requests again every loaded id holding a lost resource
+    // Registers the loader for ids matching pattern: a path where * matches any characters, including '/'
+    // (e.g. "*.png", "levels/*.json", "ui/logo.png"). The most specific match wins: the most literal characters.
+    // Replaces a previous loader for the same pattern, built-in ones included; NULL fn removes it.
+    // An id no pattern matches fails, and is logged.
+    // Built-in, each reading its file: "*.png", "*.jpg" and "*.webp" make textures (sRGB, full mip chain), "*.ktx2" too
+    // (sRGB, the file's mips), "*.opus", "*.ogg", "*.mp3" and "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin"
+    // buffers of every usage, and "*" CPU data; gfx's plugin registers gfx's, so a composition without gfx has none of them.
+    // read_file: the engine reads the file at path id first; false for generated resources. A file not found or failed,
+    // or an id that is no valid path, fails the id without calling the loader.
+    // Called from any thread, before cog_run or after; the pattern is copied.
+    COG_THREADSAFE void (*loader_register)(const char *pattern, bool read_file, cog_resource_loader_fn fn, void *payload);
     // Gets: the id's handle at once, loading the id on first use and holding it as one resources_load would;
     // 0 only if the id already holds a resource of another type.
     // Also: gfx_api->buffer_get, gfx_api->texture_get, gfx_api->sampler_get, gfx_api->shader_get, gfx_api->pipeline_get,
@@ -255,7 +282,7 @@ typedef struct cog_core_api {
 } cog_core_api;
 
 #define COG_CORE_API         "cog.core"
-#define COG_CORE_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_CORE_API_VERSION COG_VERSION_NUM(1, 1, 0)
 
 static inline const cog_core_api *cog_core_api_get(void);   // the registered core at this header's version, or NULL
 

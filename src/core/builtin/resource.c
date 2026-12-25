@@ -1,9 +1,9 @@
-// Resources: handles reserved by id for life, sub-ids, loaders matched by pattern in the registry, requests run as
+// Resources: handles reserved by id for life, sub-ids, loaders matched by pattern, requests run as
 // background job items, gets that load on first use, creates into handles, an id's readiness and failure, reference
 // counts, dependencies between ids, the progress event, reloads, and the reads of loaders' files (api.md, Resources and
 // Files; architecture.md, Resources).
 //
-// One lock guards the ids, their requests and what every handle holds; the loaders are the registry's, under its own.
+// One lock guards the ids, their requests and what every handle holds; the loaders are loader.c's, under its own.
 // Each handle of the table holds a holder: the resource put into it, and the id whose handle it is, or none for an
 // unmanaged one. An id's entry, made with its handle on its first use, is found by name; a sub-id's entry links to its
 // id's, its root, which keeps the count, the state and the request of both. A request lives from its load until its
@@ -333,8 +333,8 @@ cog_resource core_new_resource_id(void) {
 // the lock is given up; with no loader matching, or one reading its file for an id that is no path, fails root
 // instead. Under the lock.
 static cog_resource_request *start_request(entry *root, bool reload, after *a) {
-    cog_plugin_loader loader = {.fn = root->embed, .payload = root->embed_payload}, *p = &loader;
-    if (!p->fn && !cog_plugin_match_loader(root->id, p, a->tie, sizeof a->tie)) {
+    cog_loader loader = {.fn = root->embed, .payload = root->embed_payload}, *p = &loader;
+    if (!p->fn && !cog_match_loader(root->id, p, a->tie, sizeof a->tie)) {
         fail_root(root, a, "\"%s\": no loader's pattern matches it", root->id);
         return nullptr;
     }

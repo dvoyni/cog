@@ -307,7 +307,7 @@ static int body_loading(void *) {
 TEST_CHILD(loads_a_texture_and_a_sampler) {
     test_register_builtins();
     test_get_apis();
-    cog_plugin_register_loader(checker, false, load_checker, nullptr);
+    core_api->loader_register(checker, false, load_checker, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_loading, nullptr));
 }
 

@@ -184,7 +184,7 @@ static void draw_sprite(cog_gfx_sprite sprite, uint32_t i, float level) {
 static void show(cog_gfx_atlas atlas, cog_gfx_filter filter) {
     drawn.pages = gfx_api->atlas_get_texture(atlas);
     drawn.filter = filter;
-    cog_plugin_register_loader(drawn_id, false, load_drawn, nullptr);
+    core_api->loader_register(drawn_id, false, load_drawn, nullptr);
     const char *id = drawn_id;
     core_api->resources_load(&id, 1);
     settle_id(drawn_id);
@@ -267,7 +267,7 @@ static void load_kept(void *, cog_resource res, const char *, cog_bytes, bool re
 
 static void keeping_atlases(void) {
     memset(pixels_16x16, 200, sizeof pixels_16x16);
-    cog_plugin_register_loader("loss/kept", false, load_kept, nullptr);
+    core_api->loader_register("loss/kept", false, load_kept, nullptr);
     const char *id = "loss/kept";
     core_api->resources_load(&id, 1);
     cog_gfx_atlas managed = {core_api->resource_id(id).id};
@@ -359,8 +359,8 @@ static void load_picture(void *, cog_resource res, const char *, cog_bytes, bool
 }
 
 static void drawing_managed_sprites_again(void) {
-    cog_plugin_register_loader("loss/sheet", false, load_sheet, nullptr);
-    cog_plugin_register_loader("loss/picture", false, load_picture, nullptr);
+    core_api->loader_register("loss/sheet", false, load_sheet, nullptr);
+    core_api->loader_register("loss/picture", false, load_picture, nullptr);
     const char *ids[] = {"loss/sheet", "loss/picture"};
     core_api->resources_load(ids, 2);
     cog_gfx_sprite sprites[] = {gfx_api->sprite_get("loss/sheet#frame/0"), gfx_api->sprite_get("loss/sheet#frame/1"),
@@ -436,8 +436,8 @@ static void failing_resized_sprites(void) {
     core_api->on_log(hear, nullptr);
     growing_atlas = gfx_api->atlas_create(core_api->new_resource_id(),
                                           &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64});
-    cog_plugin_register_loader("loss/growing", false, load_growing, nullptr);
-    cog_plugin_register_loader("loss/growing.png", false, load_growing_image, nullptr);
+    core_api->loader_register("loss/growing", false, load_growing, nullptr);
+    core_api->loader_register("loss/growing.png", false, load_growing_image, nullptr);
     const char *ids[] = {"loss/growing", "loss/growing.png"};
     core_api->resources_load(ids, 2);
     for (int i = 0; i < 2; i++) settle_id(ids[i]);
@@ -506,8 +506,8 @@ static void transforming_again(void) {
     core_api->on_log(hear, nullptr);
     growing_atlas = gfx_api->atlas_create(core_api->new_resource_id(),
                                           &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64});
-    cog_plugin_register_loader("loss/same", false, load_transformed, nullptr);
-    cog_plugin_register_loader("loss/wider", false, load_transformed, &growing_atlas);
+    core_api->loader_register("loss/same", false, load_transformed, nullptr);
+    core_api->loader_register("loss/wider", false, load_transformed, &growing_atlas);
     const char *ids[] = {"loss/same", "loss/wider"};
     core_api->resources_load(ids, 2);
     cog_gfx_sprite same = gfx_api->sprite_get(ids[0]);

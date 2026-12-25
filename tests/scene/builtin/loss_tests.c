@@ -378,10 +378,10 @@ BODY(drawing_again_after_two_losses)
 
 // Registers the game's loaders and the lost event, keeps the inspection hook on, and runs body, rendering with render.
 static void run_loss(cog_render_fn render, cog_test_fn body) {
-    cog_plugin_register_loader("loss/linear", false, load_sheet, (void *)&linear_filter);
-    cog_plugin_register_loader("loss/nearest", false, load_sheet, (void *)&nearest_filter);
-    cog_plugin_register_loader("loss/colored.wgsl", false, load_colored, nullptr);
-    cog_plugin_register_loader("loss/mirror", false, load_mirror, nullptr);
+    core_api->loader_register("loss/linear", false, load_sheet, (void *)&linear_filter);
+    core_api->loader_register("loss/nearest", false, load_sheet, (void *)&nearest_filter);
+    core_api->loader_register("loss/colored.wgsl", false, load_colored, nullptr);
+    core_api->loader_register("loss/mirror", false, load_mirror, nullptr);
     gfx_api->on_lost(lost, nullptr);
     scene_inspect(true);
     platform_api->on_render(render, nullptr);

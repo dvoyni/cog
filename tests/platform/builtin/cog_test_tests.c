@@ -328,7 +328,7 @@ static void check_level_loads(void) {
 static void check_loading(void) {
     static cog_bytes level = {"level", 5};
     mount_files("level", &level);
-    cog_plugin_register_loader("level/*", true, load_level, nullptr);
+    core_api->loader_register("level/*", true, load_level, nullptr);
     core_api->resources_load(&level_id, 1);
     CHECK_EQ_UINT(0, level_loads);
     check_level_loads();

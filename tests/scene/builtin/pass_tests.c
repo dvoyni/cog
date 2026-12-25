@@ -320,7 +320,7 @@ BODY(making_pipelines_once)
 TEST_CHILD(makes_pipelines_once) {
     test_register_builtins();
     test_get_apis();
-    cog_plugin_register_loader("held/*.shader", true, load_late, nullptr);
+    core_api->loader_register("held/*.shader", true, load_late, nullptr);
     platform_api->on_render(render_asking, nullptr);
     run_offscreen(body_making_pipelines_once);
 }

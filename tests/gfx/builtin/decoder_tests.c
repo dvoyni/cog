@@ -288,7 +288,7 @@ static int body_refilling_from_raw(void *) {
 TEST_CHILD(refills_from_own_decoder) {
     cog_plugin_register_builtins();
     register_raw();
-    cog_plugin_register_loader("raw", false, load_raw_sprite, nullptr);
+    core_api->loader_register("raw", false, load_raw_sprite, nullptr);
     test_get_apis();
     run_shown(body_refilling_from_raw);
 }
@@ -367,7 +367,7 @@ static void run_failing(const struct failing *files, size_t count) {
     for (int kind = 0; kind < 3; kind++) {
         char pattern[16];
         snprintf(pattern, sizeof pattern, "%s/*", kinds[kind]);
-        cog_plugin_register_loader(pattern, false, load_failing_image, nullptr);
+        core_api->loader_register(pattern, false, load_failing_image, nullptr);
     }
     test_get_apis();
     run_undrawn(body_failing_to_load);

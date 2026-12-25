@@ -333,7 +333,7 @@ BODY(binding_a_loading_texture)
 TEST_CHILD(binds_a_loading_texture) {
     test_register_builtins();
     test_get_apis();
-    cog_plugin_register_loader("held/*.tex", true, load_green_texel, nullptr);
+    core_api->loader_register("held/*.tex", true, load_green_texel, nullptr);
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_binding_a_loading_texture);
 }
@@ -389,8 +389,8 @@ BODY(managing)
 TEST_CHILD(material_manages) {
     test_register_builtins();
     test_get_apis();
-    cog_plugin_register_loader("materials/*.mat", false, load_unlit, nullptr);
-    cog_plugin_register_loader("held/*.mat", true, load_tinted, nullptr);
+    core_api->loader_register("materials/*.mat", false, load_unlit, nullptr);
+    core_api->loader_register("held/*.mat", true, load_tinted, nullptr);
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_managing);
 }

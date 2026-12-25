@@ -621,7 +621,7 @@ TEST_CHILD(delivers_resource_progress) {
     use_fakes();
     core_api->on_resource_progress(see_progress, nullptr);
     const char *id = "held";
-    cog_plugin_register_loader(id, false, create_and_hold, nullptr);
+    core_api->loader_register(id, false, create_and_hold, nullptr);
     core_api->resources_load(&id, 1);
     cog_loop_start();
     run_frames(1, 1.0 / 60);

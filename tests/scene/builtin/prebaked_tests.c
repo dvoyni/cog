@@ -118,7 +118,7 @@ static void check_halves(void) {
 
 static void drawing_as_packed(void) {
     make_scene_clearing_to((cog_color){0, 0, 96, 255});
-    cog_plugin_register_loader("sheet", false, load_sheet, nullptr);
+    core_api->loader_register("sheet", false, load_sheet, nullptr);
     const char *id = "sheet";
     core_api->resources_load(&id, 1);
     cog_gfx_atlas packed = gfx_api->atlas_create(

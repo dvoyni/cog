@@ -330,7 +330,7 @@ static void losing(void) {
     const compressed_format *format = find_supported();
     sheet_file = make_ktx2(format, 3);
     serve(FILES({"art/picture.ktx2", (const char *)sheet_file.bytes, sheet_file.size}), false);
-    cog_plugin_register_loader("sheet", false, load_sheet, nullptr);
+    core_api->loader_register("sheet", false, load_sheet, nullptr);
     cog_gfx_texture picture = gfx_api->texture_get("art/picture.ktx2");
     cog_gfx_atlas sheet = gfx_api->atlas_get("sheet");
     const cog_gfx_sprite region = {core_api->resource_id("sheet#region").id};
@@ -375,7 +375,7 @@ static void give_a_png(void) {
 static void failing_changed(void) {
     const compressed_format *format = find_supported();
     core_api->on_log(hear, nullptr);
-    cog_plugin_register_loader("sheet", false, load_sheet, nullptr);
+    core_api->loader_register("sheet", false, load_sheet, nullptr);
     char why[96];
     snprintf(why, sizeof why, "is %s with 1 mips, not the %s with 3 it had", format->name, format->name);
     check_changed(give_one_mip, why);
