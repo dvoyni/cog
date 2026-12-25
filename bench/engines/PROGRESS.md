@@ -8,6 +8,7 @@ What cog's optimisation starts from, and a row for each step after it. `tables.j
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | The starting point | 2026-12-25 | `b7e7384e` | 70 700 | 10.8 | 16.0 | 23 900 | 16.9 | 46.1 | 72.5 | 11.6 MB | 223 KB |
 | Neighbouring chunks uploaded in one buffer update | 2026-12-25 | `99212118` | 80 500 | 9.0 | 14.0 | 59 500 | not run | 13.0 | 14.2 | 11.6 MB | 223 KB |
+| Many entities derived, gathered and ordered together, and SIMD on the web | 2026-12-25 | `23ad1ec2` | 270 800 | 2.7 | 3.1 | 113 800 | not run | 6.3 | 7.1 | 11.6 MB | 225 KB |
 
 **A step is judged by the median frame at a fixed load,** which repeats from run to run: at 50 000 sprites cog's three runs gave 10.8 to 11.0 ms on desktop and 45.4 to 46.1 on the web, and at 25 000 on the web 16.6 to 16.9. The load held at 60 is what is published, but on the web it moved between 20 100 and 25 000 with the same build, since a load near the limit may fall on either side of it. A gain of less than about 3 % is not told from chance by three runs.
 
@@ -22,6 +23,19 @@ What cog's optimisation starts from, and a row for each step after it. `tables.j
 - **The three runs:** 12.4, 12.7 and 13.0 ms on the web, 9.0, 9.0 and 9.1 on desktop. The table's row is the middle run by the load held.
 - **Tried and not taken:** updates of 64 KB and of 4 MB, the same within the runs' spread; SIMD, nothing over `-O2`. `-O2` in place of `-Os` is about 6 % faster for 17 KB more in brotli, in short trials, and is left to [web: -Oz and wasm-opt, taken or not by what they do to speed](https://github.com/dvoyni/cog/issues/2096).
 - **What is left** on the web is nearly all cog's own code, which desktop runs too. Profiled on the web at 50 000, of 12.6 ms: transforms and bounds 6.3, the game's own loop 1.2, drawing 4.9, of which the upload is 1.3. Once sprites have been destroyed and made again they are out of order, and scene's sort of them takes about 3 ms more at 64 900, which is why the web holds 59 500 and not about 65 000: the search reaches 62 100 and 64 900 after a smaller load, and both then take more a sprite than 70 700 does.
+
+### Many entities derived, gathered and ordered together, and SIMD on the web
+
+[desktop: where cog's Sprites frame goes, and what brings it nearer the first](https://github.com/dvoyni/cog/issues/2098). Desktop's median frame at 50 000 went from 9.0 ms to 2.7 and the web's from 13.0 to 6.3. cog is first of seven on desktop, holding 1.35 times raylib's (OpenGL) sprites, and second of eight on the web, past PixiJS (WebGPU) and Phaser (WebGL). From the starting point the frame is 4.0 times as fast on desktop and 7.4 times on the web.
+
+- **The cause:** the frame was cog's own code, about 4 ms of update and 5 of drawing on desktop, the driver about 0.1. Scene took its entities one by one: each one's record and columns looked up alone, its mesh and material looked up again, and all of them sorted twice, though they were in order already.
+- **The fixes,** each with the median at 50 000 on desktop in short trials, from 9.0 ms: entities outside the tree derived chunk by chunk, neighbours' mesh and material looked up once, and nothing sorted that is in order, 4.8; smaller records and bounds computed in place, 4.1; the update split over threads, 3.5; a box tested against all of the frustum's planes at once, 3.3; the walk that finds what draws split over threads, 2.7. On the web, which has one thread, the same code gave 12.8 to about 8 in short trials, SIMD to 6.9 and each chunk's columns looked up once to about 6.3. No public api changed.
+- **SIMD on the web:** every browser with WebGPU has it. An earlier trial found nothing in it over `-O2`; over `-Os`, and with the code now working on whole columns, it takes about 17 % off.
+- **The long frames in pairs** were the update's job moving between the processor's two halves, one of which has the larger cache: with the game kept to either half they all but vanished. They are a trait of this machine, and with the update split over threads they are nearly gone: the p99 went from 14.0 ms to 3.1.
+- **The slowdown after sprites are destroyed and made again** is gone: they are put in their places by number, not sorted.
+- **The three runs:** 2.67, 2.67 and 2.68 ms on desktop, all holding 270 800; 6.2, 6.3 and 7.1 on the web, holding 113 800, 113 800 and 104 400. The web's third run was slower at every percentile, its p99 10.4, and why is not known. The table's row is the middle run by the load held.
+- **Tried and not taken:** sine and cosine from one reduction of the angle, comparing in place of `memcmp`, and gfx's writes not copied while rendering: nothing measurable.
+- **What is left** on the web, of about 6.5 ms: transforms and bounds 1.7, gathering 1.0, the sprites' sines and cosines in the game's own code 1.0, the upload 0.7, laying out the draw 0.5. No idea left for scene is worth 5 %; the compiler's mode may be, and is [web: -Oz and wasm-opt, taken or not by what they do to speed](https://github.com/dvoyni/cog/issues/2096).
 
 ## Sprites: what the starting point shows
 
