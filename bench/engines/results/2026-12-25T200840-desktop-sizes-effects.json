@@ -1,0 +1,302 @@
+{
+ "kind": "desktop-sizes",
+ "scene": "effects",
+ "date": "2026-12-25T20:08:40.262Z",
+ "machine": {
+  "cpu": "AMD Ryzen 9 7950X3D 16-Core Processor",
+  "threads": 32,
+  "os": "Linux 7.0.0-56-generic"
+ },
+ "versions": {
+  "cog": "v0.1.0-660-gf9904c06-dirty",
+  "zig": "0.17.1",
+  "godot": "4.8.stable.official.6b1d9928d",
+  "ebiten": "2.10.7",
+  "go": "go1.27.5",
+  "bevy": "0.20.1",
+  "raylib": "6.2",
+  "emscripten": "7.0.5",
+  "defold": "1.14.2",
+  "pixi": "8.24.0",
+  "phaser": "4.3.0",
+  "chrome": "159.0.8154.112"
+ },
+ "sizes": [
+  {
+   "name": "raylib",
+   "raw": 946259,
+   "gzip": 373968,
+   "zstd": 330943,
+   "files": [
+    {
+     "file": "game",
+     "raw": 928216
+    },
+    {
+     "file": "glow.png",
+     "raw": 18043
+    }
+   ]
+  },
+  {
+   "name": "defold",
+   "raw": 6260776,
+   "gzip": 2919955,
+   "zstd": 2498844,
+   "files": [
+    {
+     "file": "effects.x86_64",
+     "raw": 6182048
+    },
+    {
+     "file": "game.arcd",
+     "raw": 70373
+    },
+    {
+     "file": "game.arci",
+     "raw": 2048
+    },
+    {
+     "file": "game.dmanifest",
+     "raw": 1283
+    },
+    {
+     "file": "game.projectc",
+     "raw": 5024
+    }
+   ]
+  },
+  {
+   "name": "ebiten",
+   "raw": 8891632,
+   "gzip": 3496043,
+   "zstd": 2971148,
+   "files": [
+    {
+     "file": "game",
+     "raw": 8891632
+    }
+   ]
+  },
+  {
+   "name": "love",
+   "raw": 10314578,
+   "gzip": 4416727,
+   "zstd": 3828067,
+   "files": [
+    {
+     "file": "game",
+     "raw": 4025602
+    },
+    {
+     "file": "libSDL2-2.0.so.0",
+     "raw": 1926368
+    },
+    {
+     "file": "libfreetype.so.6",
+     "raw": 833608
+    },
+    {
+     "file": "libluajit-5.1.so.2",
+     "raw": 596832
+    },
+    {
+     "file": "libmodplug.so.1",
+     "raw": 329944
+    },
+    {
+     "file": "libmpg123.so.0",
+     "raw": 376344
+    },
+    {
+     "file": "libogg.so.0",
+     "raw": 34808
+    },
+    {
+     "file": "libopenal.so.1",
+     "raw": 1162472
+    },
+    {
+     "file": "libtheoradec.so.1",
+     "raw": 117040
+    },
+    {
+     "file": "libvorbis.so.0",
+     "raw": 182344
+    },
+    {
+     "file": "libvorbisenc.so.2",
+     "raw": 694408
+    },
+    {
+     "file": "libvorbisfile.so.3",
+     "raw": 34808
+    }
+   ]
+  },
+  {
+   "name": "love-fast",
+   "raw": 10314615,
+   "gzip": 4416742,
+   "zstd": 3828101,
+   "files": [
+    {
+     "file": "game",
+     "raw": 4025639
+    },
+    {
+     "file": "libSDL2-2.0.so.0",
+     "raw": 1926368
+    },
+    {
+     "file": "libfreetype.so.6",
+     "raw": 833608
+    },
+    {
+     "file": "libluajit-5.1.so.2",
+     "raw": 596832
+    },
+    {
+     "file": "libmodplug.so.1",
+     "raw": 329944
+    },
+    {
+     "file": "libmpg123.so.0",
+     "raw": 376344
+    },
+    {
+     "file": "libogg.so.0",
+     "raw": 34808
+    },
+    {
+     "file": "libopenal.so.1",
+     "raw": 1162472
+    },
+    {
+     "file": "libtheoradec.so.1",
+     "raw": 117040
+    },
+    {
+     "file": "libvorbis.so.0",
+     "raw": 182344
+    },
+    {
+     "file": "libvorbisenc.so.2",
+     "raw": 694408
+    },
+    {
+     "file": "libvorbisfile.so.3",
+     "raw": 34808
+    }
+   ]
+  },
+  {
+   "name": "cog",
+   "raw": 11604675,
+   "gzip": 4287639,
+   "zstd": 3324580,
+   "files": [
+    {
+     "file": "game",
+     "raw": 11586632
+    },
+    {
+     "file": "glow.png",
+     "raw": 18043
+    }
+   ]
+  },
+  {
+   "name": "cog-before",
+   "raw": 11604675,
+   "gzip": 4286813,
+   "zstd": 3319871,
+   "files": [
+    {
+     "file": "game",
+     "raw": 11586632
+    },
+    {
+     "file": "glow.png",
+     "raw": 18043
+    }
+   ]
+  },
+  {
+   "name": "bevy-fast",
+   "raw": 34743902,
+   "gzip": 12108939,
+   "zstd": 7766375,
+   "files": [
+    {
+     "file": "adding.wesl",
+     "raw": 510
+    },
+    {
+     "file": "bloom.wesl",
+     "raw": 1317
+    },
+    {
+     "file": "game",
+     "raw": 34724032
+    },
+    {
+     "file": "glow.png",
+     "raw": 18043
+    }
+   ]
+  },
+  {
+   "name": "bevy",
+   "raw": 34987184,
+   "gzip": 12171382,
+   "zstd": 7800633,
+   "files": [
+    {
+     "file": "bloom.wesl",
+     "raw": 1317
+    },
+    {
+     "file": "game",
+     "raw": 34967824
+    },
+    {
+     "file": "glow.png",
+     "raw": 18043
+    }
+   ]
+  },
+  {
+   "name": "godot",
+   "raw": 75849092,
+   "gzip": 30290885,
+   "zstd": 23925309,
+   "files": [
+    {
+     "file": "game",
+     "raw": 75827976
+    },
+    {
+     "file": "game.pck",
+     "raw": 21116
+    }
+   ]
+  },
+  {
+   "name": "godot-fast",
+   "raw": 75849460,
+   "gzip": 30291266,
+   "zstd": 23925688,
+   "files": [
+    {
+     "file": "game",
+     "raw": 75827976
+    },
+    {
+     "file": "game.pck",
+     "raw": 21484
+    }
+   ]
+  }
+ ]
+}
