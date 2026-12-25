@@ -269,7 +269,7 @@ typedef struct cog_core_api {
     // An id no pattern matches fails, and is logged.
     // Built-in, each reading its file: "*.png", "*.jpg" and "*.webp" make textures (sRGB, full mip chain), "*.ktx2" too
     // (sRGB, the file's mips), "*.opus", "*.ogg", "*.mp3" and "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin"
-    // buffers of every usage, and "*" CPU data; gfx's plugin registers gfx's, so a composition without gfx has none of them.
+    // buffers of every usage, "*.strings.json" string tables, and "*" CPU data; gfx's plugin registers gfx's, so a composition without gfx has none of them.
     // read_file: the engine reads the file at path id first; false for generated resources. A file not found or failed,
     // or an id that is no valid path, fails the id without calling the loader.
     // Called from any thread, before cog_run or after; the pattern is copied.

@@ -90,7 +90,7 @@ void cog_plugin_register_builtins(void);
 void cog_plugin_register_builtin_mcp_tools(void);
 ```
 
-`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's. gfx's and audio's register their loaders with core, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor or lifetime, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's. gfx's, audio's and localization's register their loaders with core, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor or lifetime, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
 
 ## core
 
@@ -443,7 +443,7 @@ Resource types: a plugin makes its own resources as cog's modules make theirs, w
     // An id no pattern matches fails, and is logged.
     // Built-in, each reading its file: "*.png", "*.jpg" and "*.webp" make textures (sRGB, full mip chain), "*.ktx2" too
     // (sRGB, the file's mips), "*.opus", "*.ogg", "*.mp3" and "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin"
-    // buffers of every usage, and "*" CPU data; gfx's plugin registers gfx's, so a composition without gfx has none of them.
+    // buffers of every usage, "*.strings.json" string tables, and "*" CPU data; gfx's plugin registers gfx's, so a composition without gfx has none of them.
     // read_file: the engine reads the file at path id first; false for generated resources. A file not found or failed,
     // or an id that is no valid path, fails the id without calling the loader.
     // Called from any thread, before cog_run or after; the pattern is copied.
@@ -4114,17 +4114,23 @@ void cog_network_headless_register(void);
 
 The api's header, in `cog/plugins/localization.h`, which includes `cog/core.h`.
 
-A game's strings in the player's language: string tables of its translations, each under its language and its string key, the language the game chose, and a translation by its key. localization is an api, `cog_localization_api`, got as `localization_api` from the registry by `cog_localization_api_get()`, its fields named in this section by that pointer, `localization_api->get`. Every call works from any thread, and in `main()` after the composition, before `cog_run`. A call's log lines name it by its field, as `localization_api->get: ...`. scene and ui know no string keys: the game gives them the finished string. See architecture.md, Localization.
+A game's strings in the player's language: string tables of its translations, each under its language and its string key, the files they are loaded from, the language the game chose, and a translation by its key. localization is an api, `cog_localization_api`, got as `localization_api` from the registry by `cog_localization_api_get()`, its fields named in this section by that pointer, `localization_api->get`. Every call works from any thread, and in `main()` after the composition, before `cog_run`. A call's log lines name it by its field, as `localization_api->get: ...`. scene and ui know no string keys: the game gives them the finished string. See architecture.md, Localization.
 
-A key inserted twice for a language keeps the later text. Among tables the later one's text shows, by their first inserts, and those it hid show again once it is destroyed. A tag matches whole, whatever its case: `pt-br` finds `pt-BR`, and `pt` does not. Only the chosen language is looked in: a key with no translation there, one whose text is empty, and every key while no language is chosen, give the key itself, logged as an error once for each key and language. A text `localization_api->get` gave stays valid through later inserts, a change of language and another table's end. A NULL language, key or text does nothing, inserts none of the entries and sets the last error; `localization_api->get` of NULL gives `""`.
+`localization_api->load_translations` loads a file as any resource loads, by the loader its name matches: cog's own, for `"*.strings.json"`, reads an object with an object of keys and texts for each language, `{"en": {"menu.play": "Play"}, "ru": {"menu.play": "Играть"}}`, and a game registers its own for another format, which calls `localization_api->table_insert` with the `res` it is given. A file's texts show once its id is READY, and until then its keys do. One that is no JSON, or holds anything but texts under its languages, fails its id, logged with the line it is wrong at, and leaves nothing behind. Each call counts one, and a call for a file already loading or loaded leaves its place as it was. A reload keeps the table as it is. `core_api->resources_unload` takes the file's texts away.
+
+A key inserted twice for a language keeps the later text. Among tables the later one's text shows, a file's place being its `localization_api->load_translations` call's, whatever order files finish in, and a table made in code having its first insert's; those it hid show again once it is gone. A tag matches whole, whatever its case: `pt-br` finds `pt-BR`, and `pt` does not. Only the chosen language is looked in: a key with no translation there, one whose text is empty, and every key while no language is chosen, give the key itself, logged as an error once for each key and language, though not while a file `localization_api->load_translations` was asked for is still loading. A text `localization_api->get` gave stays valid through later inserts, a change of language and another table's end. A NULL file, language, key or text does nothing, inserts none of the entries and sets the last error; `localization_api->get` of NULL gives `""`.
 
 ```c
 // One string key's text in one language.
 typedef struct cog_translation { const char *key, *text; } cog_translation;
 
 typedef struct cog_localization_api {
+    // Loads a file's translations in the background, as core_api->resources_load does: counted, let go by core_api->resources_unload.
+    COG_THREADSAFE void (*load_translations)(const char *file);
+
     // Puts keys and texts of one language into the table in res, copied: a loader's own res, or core_api->new_resource_id's.
     // The first makes the table, one of no entries too; each later one extends it, for the same language or another.
+    // Into a file's table, only its loader inserts.
     COG_THREADSAFE void (*table_insert)(cog_resource res, const char *language, const cog_translation *entries, uint32_t count);
     COG_THREADSAFE void (*table_destroy)(cog_resource res);   // one the game made itself; a file's goes with core_api->resources_unload
 
@@ -4145,7 +4151,7 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 const cog_localization_api *cog_localization_api_get(void);   // the registered localization at this header's version, or NULL
 
 // Registers localization's plugin, which cog_plugin_register_builtins does last, after storefront's: cog's localization,
-// under COG_LOCALIZATION_API, in the place of whatever is there. Requires core.
+// under COG_LOCALIZATION_API, in the place of whatever is there, and its loader for "*.strings.json". Requires core.
 void cog_localization_builtin_register(void);
 ```
 

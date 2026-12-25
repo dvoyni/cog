@@ -14,8 +14,12 @@ extern "C" {
 typedef struct cog_translation { const char *key, *text; } cog_translation;
 
 typedef struct cog_localization_api {
+    // Loads a file's translations in the background, as core_api->resources_load does: counted, let go by core_api->resources_unload.
+    COG_THREADSAFE void (*load_translations)(const char *file);
+
     // Puts keys and texts of one language into the table in res, copied: a loader's own res, or core_api->new_resource_id's.
     // The first makes the table, one of no entries too; each later one extends it, for the same language or another.
+    // Into a file's table, only its loader inserts.
     COG_THREADSAFE void (*table_insert)(cog_resource res, const char *language, const cog_translation *entries, uint32_t count);
     COG_THREADSAFE void (*table_destroy)(cog_resource res);   // one the game made itself; a file's goes with core_api->resources_unload
 
@@ -32,7 +36,7 @@ typedef struct cog_localization_api {
 static inline const cog_localization_api *cog_localization_api_get(void);   // the registered localization at this header's version, or NULL
 
 // Registers localization's plugin, which cog_plugin_register_builtins does last, after storefront's: cog's localization,
-// under COG_LOCALIZATION_API, in the place of whatever is there. Requires core.
+// under COG_LOCALIZATION_API, in the place of whatever is there, and its loader for "*.strings.json". Requires core.
 COG_API void cog_localization_builtin_register(void);
 
 static inline const cog_localization_api *cog_localization_api_get(void) {
