@@ -1,9 +1,9 @@
 // gfx through its api alone, on each implementation in turn, builtin's and headless's, to check that they agree: the
-// target's size and format, followed as the screen is resized; passes, draws, dispatches and reads drawn silently, or
-// refused with the same errors; and a loss, after which an id's buffer reloads into its handle and what the game made
-// waits for the lost event to make it again; and compressed textures, taken in whole blocks of their format and refused
-// otherwise (api.md, gfx; architecture.md, Headless gfx and Testing). Each runs in a child, stepping offscreen but for
-// the compressed ones, which need no device.
+// target's size and format, followed as the screen is resized, and vsync on, whatever is asked, with no window; passes,
+// draws, dispatches and reads drawn silently, or refused with the same errors; and a loss, after which an id's buffer
+// reloads into its handle and what the game made waits for the lost event to make it again; and compressed textures,
+// taken in whole blocks of their format and refused otherwise (api.md, gfx; architecture.md, Headless gfx and Testing).
+// Each runs in a child, stepping offscreen but for the compressed ones, which need no device.
 
 #include "cog.h"
 #include "gfx/blocks.h"
@@ -67,7 +67,9 @@ static void check_target(void) {
     CHECK(!gfx_api->rendering());
     CHECK_EQ_INT(0, gfx_api->target_size().w);
     cog_gfx_texture half = create_texture((cog_gfx_texture_desc){.screen_scale = 0.5f, .render_target = true});
+    gfx_api->set_vsync(false);
     CHECK(platform_api->test_step());
+    CHECK(gfx_api->is_vsync_on());
     CHECK_EQ_UINT(1, seen.renders);
     check_sizes(64, 48, half);
     platform_api->test_window_resize((cog_size){20, 30});

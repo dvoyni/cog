@@ -2112,16 +2112,18 @@ The device and the frames, which `cog_run` and `cog_test_run` call as the window
     // The device and the frames, the main thread's but for the adapter's strings: cog_run and cog_test_run call these;
     // a game does not. open_window makes the device and window's surface once the system's window has opened, or, after
     // drop_surface, which lets go of the surface and keeps the device, only the new surface; acquire_window gives the
-    // frame's target, 0 to render nothing, and present_window submits and presents it, returning whether that waited
-    // for the display: after one that did not, the loop on Linux and Windows sleeps until the next frame has something
-    // to do, while elsewhere the display's ticks pace the frames and nothing reads it. While the window is minimised a
-    // frame calls acquire_unseen in place of its acquire: a target drawn offscreen, at the window's size, where
-    // read_frame asked for a frame, and else 0; what follows is as ever, but that present_window shows it nowhere and
-    // returns false. acquire_window gives such a target itself where the system gives no picture to draw into.
-    // open_offscreen makes the device and a target of pixels' size for an offscreen cog_test_run, which
-    // acquire_offscreen gives and present_offscreen submits, its readbacks landed. Where the device cannot be made, the
-    // engine cannot go on: the reason is logged and the process exits with code 1. has_device says whether the device
-    // is made. adapter_vendor and adapter_name are "" until the device exists, then fixed.
+    // frame's target, 0 to render nothing, and present_window submits and presents it, returning whether the window's
+    // surface took it, having waited for the display while is_vsync_on reads true and for nothing while it reads false.
+    // On Windows and Linux, and on macOS with vsync off, the next frame follows one it took at once, and after any
+    // other the loop sleeps until the next has something to do; elsewhere the display's ticks pace the frames and
+    // nothing reads it. While the window is minimised a frame calls acquire_unseen in place of its acquire: a target
+    // drawn offscreen, at the window's size, where read_frame asked for a frame, and else 0; what follows is as ever,
+    // but that present_window shows it nowhere and returns false. acquire_window gives such a target itself where the
+    // system gives no picture to draw into. open_offscreen makes the device and a target of pixels' size for an
+    // offscreen cog_test_run, which acquire_offscreen gives and present_offscreen submits, its readbacks landed. Where
+    // the device cannot be made, the engine cannot go on: the reason is logged and the process exits with code 1.
+    // has_device says whether the device is made. adapter_vendor and adapter_name are "" until the device exists, then
+    // fixed.
     void (*open_window)(const cog_gfx_window *window);
     void (*drop_surface)(void);
     cog_gfx_texture (*acquire_window)(void);
@@ -2152,6 +2154,20 @@ The window's next finished frame, read without a render callback of the game's, 
     COG_THREADSAFE cog_size (*readback_get_size)(cog_gfx_readback readback);   // a texture's region's or a frame's, in pixels, from its drawing on, PENDING still; {0, 0} before, once FAILED and for a buffer's
     // The loop's, as acquire_window: a minimised window's frame.
     cog_gfx_texture (*acquire_unseen)(void);
+```
+
+### Vsync
+
+Whether the window's frames wait for the display, a game's settings menu's to offer, appended at the struct's end in 4.1.0. See Main loop in architecture.md.
+
+```c
+    // Vsync, on by default: each frame waits for the display, so none tears and no more are drawn than it shows. Off,
+    // the frames follow one another as fast as they are drawn, with nothing to limit them, so the GPU is kept fully
+    // busy: for a benchmark, or a player who wants the least delay, who may see tearing. Asked at any time, before the
+    // window opens too, and taken at the next frame the window draws. On Windows, Linux and macOS alone: on the web, on
+    // phones and on headless gfx set_vsync does nothing, silently.
+    COG_THREADSAFE void (*set_vsync)(bool on);
+    COG_THREADSAFE bool (*is_vsync_on)(void);   // what holds, not what was asked: true until a frame has taken it off, and where the window's surface offers no other way
 } cog_gfx_api;
 ```
 
@@ -2161,7 +2177,7 @@ Its name, version and getter, and its plugins' register functions, builtin's, wh
 
 ```c
 #define COG_GFX_API         "cog.gfx"
-#define COG_GFX_API_VERSION COG_VERSION_NUM(4, 0, 0)
+#define COG_GFX_API_VERSION COG_VERSION_NUM(4, 1, 0)
 
 const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
 
@@ -2186,7 +2202,7 @@ void cog_gfx_builtin_register(void);
 // Registers headless gfx's plugin, called in the builtin's place, never after it: a gfx that has no GPU, for a server,
 // a tool or a test with none, and the same loaders. Resources are decoded and laid out as builtin's
 // and READY at the next frame, with a window or without one, and shaders and pipelines once preprocessed and reflected.
-// In a real window it draws nothing and its presents never wait for the display. Requires core and platform.
+// In a real window it draws and presents nothing. Requires core and platform.
 void cog_gfx_headless_register(void);
 
 // Registers gfx's tool for an agent, gfx_capture, which gives it the window's next finished frame as a PNG. A game

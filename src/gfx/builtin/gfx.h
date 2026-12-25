@@ -65,10 +65,9 @@ void cog_gfx_wait_for_gpu(void);
 // be acquired. Where the system gives none to draw into, as macOS while the window is covered, it gives what
 // cog_gfx_acquire_unseen does. A surface outdated, or no longer the window's size, is configured again at the window's
 // size, and the textures following the screen are made again at it, as cog_gfx_follow_screen makes them. Presenting
-// ends a pass the render left open, submits the frame's commands and presents the target. It returns whether that
-// waited for the display: natively true once the surface, in FIFO mode, has presented, and false where nothing was
-// presented, as when the device was lost during the frame or the frame was an unseen one; on the web false, since the
-// browser shows the canvas itself.
+// ends a pass the render left open, submits the frame's commands and presents the target. It returns whether the surface
+// took it: natively true once it has presented, and false where nothing was presented, as when the device was lost
+// during the frame or the frame was an unseen one; on the web false, since the browser shows the canvas itself.
 cog_gfx_texture cog_gfx_acquire_window(void);
 bool cog_gfx_present_window(void);
 
@@ -112,6 +111,9 @@ extern bool cog_gfx_window_occluded;
 // gfx_api->is_format_supported is false for every compressed format, and a compressed texture fails.
 extern bool cog_gfx_without_compression;
 
+// For tests: while set, the window's surface counts as offering no way to present but FIFO, so vsync stays on.
+extern bool cog_gfx_only_vsync_offered;
+
 // For tests: while set, the frames' readbacks' copies are not mapped, so their readbacks stay pending, as a window's do
 // until the GPU has finished their frame. The main thread's.
 extern bool cog_gfx_readbacks_held;
@@ -121,5 +123,7 @@ extern bool cog_gfx_readbacks_held;
 bool gfx_is_format_supported(cog_gfx_format format);
 cog_gfx_format gfx_get_screen_format(void);
 cog_gfx_readback gfx_read_frame(void);
+void gfx_set_vsync(bool on);
+bool gfx_is_vsync_on(void);
 
 #endif // COG_GFX_H

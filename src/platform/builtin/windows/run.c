@@ -2,9 +2,9 @@
 // first step handing the window procedure the thread's messages without waiting; and cog_test_run, whose steps the test
 // paces (api.md, Main loop, Tests; architecture.md, Main loop, Window, Platform code and Testing).
 //
-// A frame whose present waited for the display is paced by it, as builtin gfx's FIFO presents wait while the window
-// shows. One whose present did not, as headless gfx's, or that presents nothing, windowless, minimised or while an
-// update runs, sleeps until the next has something to do, as cog_loop_sleep does.
+// A frame that presented is followed at once, paced by its present unless vsync is off; one that presents nothing, as
+// headless gfx's, or windowless, minimised or while an update runs, sleeps until the next has something to do, as
+// cog_loop_sleep does.
 //
 // The display is the primary monitor's until the window opens, then the one holding the window.
 //
@@ -84,7 +84,7 @@ void platform_run(void) {
     cog_device_start();
     cog_windows_gamepads_start();
     while (cog_loop_frame())
-        if (!cog_loop_has_waited_for_display()) cog_loop_sleep();
+        if (!cog_loop_has_presented()) cog_loop_sleep();
     end_loop();
 }
 
