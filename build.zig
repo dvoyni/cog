@@ -102,6 +102,7 @@ const sources = [_]Sources{
     .{ .dir = "storefront/steam", .files = &.{ "api.c", "browser.c", "keyboard.c", "language.c", "open.c", "stats.c", "store_page.c" }, .except = &.{ .web, .ios, .android } },
     // Where there is no Steam, the plugin registers nothing.
     .{ .dir = "storefront/steam", .files = &.{"unsupported.c"}, .only = &.{ .web, .ios, .android } },
+    .{ .dir = "localization/builtin", .files = &.{ "api.c", "string_table.c" } },
     .{ .dir = "mcp/builtin", .files = &.{ "arguments.c", "call.c", "json.c", "picture.c", "tool.c" } },
     // A page cannot listen, so the web has the api alone, whose tools are never called.
     .{ .dir = "mcp/builtin", .files = &.{ "api.c", "http.c", "protocol.c", "server.c" }, .except = &.{.web} },
@@ -307,6 +308,7 @@ const test_programs = [_]Sources{
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
     .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "android_request_tests.c", "quit_tests.c", "web_request_tests.c", "web_websocket_tests.c", "websocket_tests.c", "builtin/android_websocket_tests.c", "builtin/curl_tests.c", "builtin/framing_tests.c", "builtin/redirect_tests.c", "builtin/request_tests.c", "builtin/session_tests.c", "builtin/websocket_tests.c", "builtin/winhttp_tests.c", "headless/request_tests.c", "headless/websocket_tests.c" } },
+    .{ .dir = "localization", .files = &.{"string_table_tests.c"} },
     .{ .dir = "mcp", .files = &.{ "builtin/audio_tests.c", "builtin/capture_tests.c", "builtin/input_tests.c", "builtin/protocol_tests.c", "builtin/server_tests.c", "builtin/time_tests.c", "builtin/tool_tests.c", "builtin/ui_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "decoder_tests.c", "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/hold_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
@@ -1735,11 +1737,11 @@ fn makeTranslationObject(b: *std.Build, o: Options) *std.Build.Step.Compile {
 /// The headers under include/cog/, each api's but core's in plugins/, by their paths under include/, in cog.h's order,
 /// each a section of api.md's.
 const module_headers = [_][]const u8{
-    "cog/plugin.h",          "cog/core.h",           "cog/math.h",            "cog/plugins/platform.h",
-    "cog/plugins/fs.h",      "cog/plugins/locale.h", "cog/plugins/browser.h", "cog/plugins/text_input.h",
-    "cog/plugins/gfx.h",     "cog/plugins/audio.h",  "cog/decoder.h",         "cog/plugins/ecs.h",
-    "cog/plugins/scene.h",   "cog/plugins/ui.h",     "cog/plugins/tween.h",   "cog/plugins/storefront.h",
-    "cog/plugins/network.h", "cog/plugins/mcp.h",    "cog/test.h",
+    "cog/plugin.h",          "cog/core.h",                 "cog/math.h",            "cog/plugins/platform.h",
+    "cog/plugins/fs.h",      "cog/plugins/locale.h",       "cog/plugins/browser.h", "cog/plugins/text_input.h",
+    "cog/plugins/gfx.h",     "cog/plugins/audio.h",        "cog/decoder.h",         "cog/plugins/ecs.h",
+    "cog/plugins/scene.h",   "cog/plugins/ui.h",           "cog/plugins/tween.h",   "cog/plugins/storefront.h",
+    "cog/plugins/network.h", "cog/plugins/localization.h", "cog/plugins/mcp.h",     "cog/test.h",
 };
 
 /// cog.h and the headers it includes, which the zips carry.
@@ -1946,7 +1948,7 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 
 /// `zig build check-plugins`: what a game leaves out of its composition is
 /// never linked into it (tests/build/plugins.c; architecture.md, Plugins and
-/// Headless). A program composed without audio, storefront, network and MCP,
+/// Headless). A program composed without audio, storefront, network, localization and MCP,
 /// `tests/build/no_audio.c`, holds none of the symbols their sources for the
 /// target define globally, audio's vendored libraries' included. One composed
 /// of headless platform, gfx, network and audio, `tests/build/headless.c`,
@@ -1961,7 +1963,7 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// imports winhttp.dll, network's client; ws2_32.dll, MCP's sockets, they may,
 /// since Rust's runtime does.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
-    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network and MCP, platform's, gfx's, network's and audio's devices, or a decoder");
+    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network, localization and MCP, platform's, gfx's, network's and audio's devices, or a decoder");
     const checker = b.addExecutable(.{
         .name = "plugins-symbols",
         .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
@@ -1972,6 +1974,7 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     no_audio.checkPart(.{ .dir = "audio" }, "audio's", "cog_audio_builtin_register");
     no_audio.checkPart(.{ .dir = "storefront" }, "storefront's", "cog_storefront_standalone_register");
     no_audio.checkPart(.{ .dir = "network" }, "network's", "cog_network_builtin_register");
+    no_audio.checkPart(.{ .dir = "localization" }, "localization's", "cog_localization_builtin_register");
     step.dependOn(&no_audio.check.step);
 
     const headless = PluginsProgram.add(b, o, static, checker, "headless", "tests/build", &.{"headless.c"});

@@ -1798,7 +1798,7 @@ One that keeps all its languages in one file loads it once, and only chooses.
 ### What it costs a game that leaves it out
 
 - **Nothing:** a static or web game that registers its builtins one by one and leaves localization out links none of it, which `zig build check-plugins` checks. A game that calls `cog_plugin_register_builtins` links it, and the dynamic library carries it whole.
-- **With it,** about 4.5 KB in gzip on the web, an estimate from the research's parts: 2.9 of them the plural rules and number styles for every language, 0.8 `localization_api->find_closest` and 0.4 the JSON loader. At run time it holds what the game loaded, and nothing before the first table.
+- **With it,** about 4.5 KB in gzip on the web, an estimate from the research's parts: 2.9 of them the plural rules and number styles for every language, 0.8 `localization_api->find_closest` and 0.4 the JSON loader. At run time it holds what the game loaded, and the keys it logged as missing.
 
 ## MCP
 

@@ -1,6 +1,6 @@
 # Cog API
 
-The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`. `include/cog/` itself holds what every plugin is built on and what is no api: the headers of core, the registry, the decoders, math and the tests. `include/cog/plugins/` holds the header of every api but core's. Each is transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, decoder, ecs, scene, ui, tween, storefront, network, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`. `include/cog/` itself holds what every plugin is built on and what is no api: the headers of core, the registry, the decoders, math and the tests. `include/cog/plugins/` holds the header of every api but core's. Each is transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, decoder, ecs, scene, ui, tween, storefront, network, localization, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
 
@@ -90,7 +90,7 @@ void cog_plugin_register_builtins(void);
 void cog_plugin_register_builtin_mcp_tools(void);
 ```
 
-`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's and storefront's, `standalone`. gfx's and audio's register their loaders with core, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor or lifetime, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's. gfx's and audio's register their loaders with core, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor or lifetime, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
 
 ## core
 
@@ -4109,6 +4109,47 @@ void cog_network_headless_register(void);
 ```
 
 **Requires:** core, and for builtin's plugin platform. **Uses if present:** none. No builtin calls network.
+
+## localization
+
+The api's header, in `cog/plugins/localization.h`, which includes `cog/core.h`.
+
+A game's strings in the player's language: string tables of its translations, each under its language and its string key, the language the game chose, and a translation by its key. localization is an api, `cog_localization_api`, got as `localization_api` from the registry by `cog_localization_api_get()`, its fields named in this section by that pointer, `localization_api->get`. Every call works from any thread, and in `main()` after the composition, before `cog_run`. A call's log lines name it by its field, as `localization_api->get: ...`. scene and ui know no string keys: the game gives them the finished string. See architecture.md, Localization.
+
+A key inserted twice for a language keeps the later text. Among tables the later one's text shows, by their first inserts, and those it hid show again once it is destroyed. A tag matches whole, whatever its case: `pt-br` finds `pt-BR`, and `pt` does not. Only the chosen language is looked in: a key with no translation there, one whose text is empty, and every key while no language is chosen, give the key itself, logged as an error once for each key and language. A text `localization_api->get` gave stays valid through later inserts, a change of language and another table's end. A NULL language, key or text does nothing, inserts none of the entries and sets the last error; `localization_api->get` of NULL gives `""`.
+
+```c
+// One string key's text in one language.
+typedef struct cog_translation { const char *key, *text; } cog_translation;
+
+typedef struct cog_localization_api {
+    // Puts keys and texts of one language into the table in res, copied: a loader's own res, or core_api->new_resource_id's.
+    // The first makes the table, one of no entries too; each later one extends it, for the same language or another.
+    COG_THREADSAFE void (*table_insert)(cog_resource res, const char *language, const cog_translation *entries, uint32_t count);
+    COG_THREADSAFE void (*table_destroy)(cog_resource res);   // one the game made itself; a file's goes with core_api->resources_unload
+
+    COG_THREADSAFE void (*set_language)(const char *language);   // a tag such as "pt-BR", its case ignored; "": none
+    COG_THREADSAFE const char *(*get_language)(void);            // as it was set, "" until then; valid until the next set_language
+
+    // The key's text in the chosen language, valid until its file is unloaded or its table destroyed; the key itself where there is none.
+    COG_THREADSAFE const char *(*get)(const char *key);
+} cog_localization_api;
+```
+
+Its name, version and getter, and its plugin's register function, which `cog_plugin_register_builtins` calls. `cog_localization_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+
+```c
+#define COG_LOCALIZATION_API         "cog.localization"
+#define COG_LOCALIZATION_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_localization_api *cog_localization_api_get(void);   // the registered localization at this header's version, or NULL
+
+// Registers localization's plugin, which cog_plugin_register_builtins does last, after storefront's: cog's localization,
+// under COG_LOCALIZATION_API, in the place of whatever is there. Requires core.
+void cog_localization_builtin_register(void);
+```
+
+**Requires:** core. **Uses if present:** none. No builtin calls localization.
 
 ## mcp
 
