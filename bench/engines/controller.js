@@ -1,0 +1,34 @@
+// Which loads a run takes, chosen from the frame times of each: the same for a page, where it stands as benchNext, and
+// for a desktop program, whose lines run.js hands it. The rules are those of the ticket on how a run is measured.
+//
+// A load is a number of sprites. The first is the one every engine is told at; from it the load doubles, or halves,
+// until the median frame crosses 1/60 s, then closes in between the last held and the first not, to within 5 %.
+function startController({ shared, only }) {
+  const WARM_UP = 2000, LIMIT = 1000 / 60, CLOSE = 1.05, LEAST = 100, MOST = 3200000;
+  const loads = [];
+  let count = 0, held = 0, missed = 0;
+  const median = (times) => times.toSorted((a, b) => a - b)[times.length >> 1];
+  // Given the last load's frame times, in milliseconds, or none at the start: the next load, or 0 for the end.
+  function next(times) {
+    if (count) {
+      let passed = 0;
+      const measured = [];
+      for (const time of times) {
+        if (passed >= WARM_UP) measured.push(Math.round(time * 1000) / 1000);
+        passed += time;
+      }
+      loads.push({ count, times: measured });
+      if (only) return (count = 0);
+      if (median(measured) <= LIMIT) held = count;
+      else missed = count;
+      if (held && missed && missed / held <= CLOSE) return (count = 0);
+      const middle = Math.round(Math.sqrt(held * missed) / 100) * 100;
+      count = !missed ? held * 2 : !held ? Math.round(missed / 200) * 100 : middle;
+      if (count < LEAST || count > MOST || (count === held || count === missed)) count = 0;
+      return count;
+    }
+    return (count = only || shared);
+  }
+  return { loads, next, result: () => ({ held, loads }) };
+}
+if (typeof module !== "undefined") module.exports = { startController };

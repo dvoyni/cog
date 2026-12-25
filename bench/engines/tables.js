@@ -1,0 +1,69 @@
+// node tables.js <scene>: the scene's tables, from the newest files of results/ on it: its speed on desktop and on the
+// web, each engine beside the size of the very build measured. An engine's row is the middle of its runs by the load
+// held. Of an engine with two renderers the faster is in the main table; the other, the fast ways an engine's docs
+// give and cog's builds to come are in the one below it.
+
+const fs = require("fs");
+const path = require("path");
+
+const scene = process.argv[2];
+if (!scene) throw new Error("name a scene, such as sprites");
+const folder = path.join(__dirname, "results");
+const newest = (kind) => {
+  const name = fs.readdirSync(folder).filter((file) => file.endsWith(`-${kind}-${scene}.json`)).sort().pop();
+  return name && { name, ...JSON.parse(fs.readFileSync(path.join(folder, name), "utf8")) };
+};
+
+const NAMES = { cog: "cog", raylib: "raylib", love: "LÖVE", ebiten: "Ebitengine", bevy: "Bevy", godot: "Godot", defold: "Defold", pixi: "PixiJS", phaser: "Phaser" };
+const WAYS = { "love-fast": "SpriteBatch", "godot-fast": "RenderingServer", "pixi-fast": "ParticleContainer", "cog-oz": "`-Oz`", "cog-oz-wasm-opt": "`-Oz`, `wasm-opt`" };
+
+const quantile = (times, q) => times.toSorted((a, b) => a - b)[Math.min(times.length - 1, Math.floor(times.length * q))];
+const thousands = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, " ");
+
+function readRows(speed, sizes, platform) {
+  const byBuild = Map.groupBy(speed.runs.filter((run) => run.good), (run) => run.build);
+  return [...byBuild].map(([build, runs]) => {
+    runs.sort((a, b) => a.held - b.held);
+    const middle = runs[runs.length >> 1];
+    const shared = middle.loads.find((load) => load.count === speed.shared).times;
+    const plain = build.replace(/-(vulkan|opengl|webgpu|webgl2)$/, "");
+    const size = sizes?.sizes.find((s) => s.name === (platform === "web" ? build : plain));
+    return {
+      build, plain, engine: plain.split("-")[0], renderer: middle.renderer, held: middle.held, runs: runs.length,
+      spread: runs.length > 1 ? (runs.at(-1).held - runs[0].held) / middle.held : 0,
+      median: quantile(shared, 0.5), p99: quantile(shared, 0.99), memory: middle.memory,
+      size: size && (platform === "web" ? `${(size.brotli / 1000).toFixed(size.brotli < 1e5 ? 1 : 0)} KB` : `${(size.raw / 1e6).toFixed(1)} MB`),
+    };
+  }).sort((a, b) => b.held - a.held);
+}
+
+function printRows(rows, platform, shared) {
+  console.log(`| Engine | ${platform === "web" ? "Web renderer" : "Renderer"} | Sprites held at 60 fps | Median at ${thousands(shared)}, ms | p99, ms | Memory, MB | Build${platform === "web" ? ", brotli" : ""} |`);
+  console.log("|---|---|---|---|---|---|---|");
+  for (const r of rows) {
+    const name = NAMES[r.engine] + (WAYS[r.plain] ? `, ${WAYS[r.plain]}` : "");
+    const cells = [name, r.renderer, thousands(r.held), r.median.toFixed(1), r.p99.toFixed(1), Math.round(r.memory / 1e6), r.size ?? "?"];
+    console.log(`| ${cells.map((cell) => (r.build === "cog" ? `**${cell}**` : cell)).join(" | ")} |`);
+  }
+}
+
+for (const platform of ["desktop", "web"]) {
+  const speed = newest(`${platform}-speed`), sizes = newest(`${platform}-sizes`);
+  if (!speed) continue;
+  const rows = readRows(speed, sizes, platform);
+  const main = [], rest = [];
+  for (const row of rows) (WAYS[row.plain] || main.some((r) => r.engine === row.engine) ? rest : main).push(row);
+  console.log(`## ${platform === "web" ? "Web" : "Desktop"}\n`);
+  printRows(main, platform, speed.shared);
+  const others = main.filter((r) => r.engine !== "cog").map((r) => r.held).sort((a, b) => a - b);
+  const middle = others.length % 2 ? others[others.length >> 1] : (others[others.length / 2 - 1] + others[others.length / 2]) / 2;
+  const cog = main.find((r) => r.engine === "cog");
+  if (cog) console.log(`\nThe median of the others holds ${thousands(Math.round(middle))}; cog holds ${(cog.held / middle).toFixed(2)} times that, and is ${main.indexOf(cog) + 1} of ${main.length}.`);
+  if (rest.length) {
+    console.log("\nOther renderers, the fast ways, and cog's builds to come:\n");
+    printRows(rest, platform, speed.shared);
+  }
+  const apart = rows.filter((r) => r.spread > 0.1);
+  if (apart.length) console.log(`\nRuns over 10 % apart: ${apart.map((r) => `${r.build} ${Math.round(r.spread * 100)} %`).join(", ")}.`);
+  console.log(`\nFrom ${speed.name}${sizes ? ` and ${sizes.name}` : ""}.\n`);
+}

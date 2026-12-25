@@ -1,0 +1,102 @@
+image: "/main/sprites.png"
+tile_width: 16
+tile_height: 16
+tile_spacing: 240
+inner_padding: 0
+extrude_borders: 0
+animations {
+  id: "image1"
+  start_tile: 1
+  end_tile: 1
+  playback: PLAYBACK_NONE
+}
+animations {
+  id: "image2"
+  start_tile: 2
+  end_tile: 2
+  playback: PLAYBACK_NONE
+}
+animations {
+  id: "image3"
+  start_tile: 3
+  end_tile: 3
+  playback: PLAYBACK_NONE
+}
+animations {
+  id: "image4"
+  start_tile: 4
+  end_tile: 4
+  playback: PLAYBACK_NONE
+}
+animations {
+  id: "image5"
+  start_tile: 5
+  end_tile: 5
+  playback: PLAYBACK_NONE
+}
+animations {
+  id: "image6"
+  start_tile: 6
+  end_tile: 6
+  playback: PLAYBACK_NONE
+}
+animations {
+  id: "image7"
+  start_tile: 7
+  end_tile: 7
+  playback: PLAYBACK_NONE
+}
+animations {
+  id: "image8"
+  start_tile: 8
+  end_tile: 8
+  playback: PLAYBACK_NONE
+}
+animations {
+  id: "image9"
+  start_tile: 9
+  end_tile: 9
+  playback: PLAYBACK_NONE
+}
+animations {
+  id: "image10"
+  start_tile: 10
+  end_tile: 10
+  playback: PLAYBACK_NONE
+}
+animations {
+  id: "image11"
+  start_tile: 11
+  end_tile: 11
+  playback: PLAYBACK_NONE
+}
+animations {
+  id: "image12"
+  start_tile: 12
+  end_tile: 12
+  playback: PLAYBACK_NONE
+}
+animations {
+  id: "image13"
+  start_tile: 13
+  end_tile: 13
+  playback: PLAYBACK_NONE
+}
+animations {
+  id: "image14"
+  start_tile: 14
+  end_tile: 14
+  playback: PLAYBACK_NONE
+}
+animations {
+  id: "image15"
+  start_tile: 15
+  end_tile: 15
+  playback: PLAYBACK_NONE
+}
+animations {
+  id: "image16"
+  start_tile: 16
+  end_tile: 16
+  playback: PLAYBACK_NONE
+}

@@ -11,6 +11,8 @@ scene=${1:?a scene, such as empty}
 shift
 engines=${BENCH_ENGINES:-$HOME/Projects/bench-engines}
 work=$engines/build/$scene
+# The picture the scene reads.
+picture=$here/assets/$([ "$scene" = empty ] && echo sprite.png || echo sprites.png)
 out=$root/zig-out/bench-engines/web/$scene
 mkdir -p "$work"
 
@@ -19,7 +21,7 @@ start() {
   rm -rf "${out:?}/$1"
   mkdir -p "$out/$1"
   if [ -n "${2:-}" ]; then cp "$here/$scene/$2" "$out/$1/index.html"; fi
-  if [ -n "${3:-}" ]; then cp "$here/assets/sprite.png" "$out/$1/"; fi
+  if [ -n "${3:-}" ]; then cp "$picture" "$out/$1/"; fi
 }
 
 # Runs a command with what it says kept in a log, whose end is shown where it fails.
@@ -38,11 +40,35 @@ build_cog() {
   cp "$work/cog/lib/cog.js" "$out/cog/"
 }
 
+# cog again, its C compiled with -Oz, and that with wasm-opt over the game, as cog may be built one day: a copy of the
+# tree with the flag added.
+build_cog_smaller() {
+  start cog-oz cog/index.html fetched
+  start cog-oz-wasm-opt cog/index.html fetched
+  rm -rf "$work/cog-oz"
+  mkdir -p "$work/cog-oz"
+  git -C "$root" archive HEAD | tar x -C "$work/cog-oz"
+  cd "$work/cog-oz"
+  sed -i 's/^const c_flags = \[_\]\[\]const u8{ /&"-Oz", /' build.zig
+  grep -q '^const c_flags.*"-Oz"' build.zig
+  zig build -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall --prefix out
+  zig cc -target wasm32-wasi -mexec-model=reactor -std=c23 -Os -s -Iinclude "$here/$scene/cog/main.c" out/lib/libcog.a \
+    -o "$out/cog-oz/game.wasm"
+  # The features Zig's wasm uses, which a stripped module no longer names.
+  wasm-opt -Oz --enable-bulk-memory --enable-bulk-memory-opt --enable-sign-ext --enable-nontrapping-float-to-int \
+    --enable-mutable-globals --enable-multivalue --enable-reference-types --enable-extended-const \
+    "$out/cog-oz/game.wasm" -o "$out/cog-oz-wasm-opt/game.wasm"
+  cp out/lib/cog.js "$out/cog-oz/"
+  cp out/lib/cog.js "$out/cog-oz-wasm-opt/"
+}
+
 # A library of the modules and formats in make_options alone, by raylib's own switches, then Emscripten's for size.
 build_raylib() {
   start raylib
   local options
   mapfile -t options <"$here/$scene/raylib/make_options"
+  local emcc_options
+  mapfile -t emcc_options <"$here/$scene/raylib/emcc_options"
   rm -rf "$work/raylib"
   mkdir -p "$work/raylib"
   # Without what an earlier build left in it.
@@ -52,7 +78,7 @@ build_raylib() {
   cd "$here/assets"
   quietly raylib emcc -Oz -flto --closure 1 "$here/$scene/raylib/main.c" -I"$work/raylib/src" \
     "$work/raylib/src/libraylib.web.a" -DPLATFORM_WEB -sUSE_GLFW=3 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 \
-    -sENVIRONMENT=web -sMALLOC=emmalloc --preload-file sprite.png --shell-file "$here/$scene/raylib/shell.html" \
+    -sENVIRONMENT=web -sMALLOC=emmalloc "${emcc_options[@]}" --preload-file "$(basename "$picture")" --shell-file "$here/$scene/raylib/shell.html" \
     -o "$out/raylib/index.html"
 }
 
@@ -61,7 +87,7 @@ build_ebiten() {
   start ebiten ebiten/index.html
   rm -rf "$work/ebiten"
   cp -r "$here/$scene/ebiten" "$work/ebiten"
-  cp "$here/assets/sprite.png" "$work/ebiten/"
+  cp "$picture" "$work/ebiten/"
   cd "$work/ebiten"
   GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o "$out/ebiten/game.wasm" .
   cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" "$out/ebiten/"
@@ -85,22 +111,32 @@ build_bevy() {
   done
 }
 
+# An engine's folder and, where the scene has one, the folder of the fast way its docs give: <engine>-fast.
+ways() {
+  echo "$1"
+  if [ -d "$here/$scene/$1-fast" ]; then echo "$1-fast"; fi
+}
+
 # A web template of Godot's own of the parts in scons_options alone, as its "Optimizing for size" says.
 build_godot() {
-  start godot
   local options
   mapfile -t options <"$here/$scene/godot/scons_options"
   # Godot looks for Closure beside Emscripten's own emcc, which Homebrew keeps elsewhere.
   (cd "$engines/godot/src" && PATH="$(brew --prefix emscripten)/libexec:$PATH" quietly godot-template scons -j16 \
     platform=web target=template_release production=yes optimize=size_extra lto=full threads=no deprecated=no \
     javascript_eval=no use_closure_compiler=yes minizip=no brotli=no modules_enabled_by_default=no "${options[@]}")
-  rm -rf "$work/godot"
-  cp -r "$here/$scene/godot" "$work/godot"
-  cp "$here/assets/sprite.png" "$work/godot/"
-  cp "$engines/godot/src/bin/godot.web.template_release.wasm32.nothreads.zip" "$work/godot/web.zip"
-  cd "$work/godot"
-  quietly godot-import godot --headless --import
-  quietly godot godot --headless --export-release Web "$out/godot/index.html"
+  local way
+  for way in $(ways godot); do
+    start "$way"
+    rm -rf "$work/$way"
+    cp -r "$here/$scene/godot" "$work/$way"
+    cp -r "$here/$scene/$way/." "$work/$way/"
+    cp "$picture" "$work/$way/"
+    cp "$engines/godot/src/bin/godot.web.template_release.wasm32.nothreads.zip" "$work/$way/web.zip"
+    cd "$work/$way"
+    quietly godot-import godot --headless --import
+    quietly godot godot --headless --export-release Web "$out/$way/index.html"
+  done
 }
 
 # The engine without the parts game.appmanifest names, which Defold's own server builds, the default of its tools.
@@ -108,7 +144,7 @@ build_defold() {
   start defold
   rm -rf "$work/defold"
   cp -r "$here/$scene/defold" "$work/defold"
-  cp "$here/assets/sprite.png" "$work/defold/main/"
+  cp "$picture" "$work/defold/main/"
   cd "$work/defold"
   quietly defold java -jar "$engines/defold/bob.jar" --platform wasm-web --architectures wasm-web --archive \
     --variant release --bundle-output bundle resolve distclean build bundle
@@ -126,12 +162,14 @@ npm_packages() {
 # PixiJS' custom build: its extensions left out, bundled and minified, once for each renderer.
 build_pixi() {
   npm_packages
-  local renderer
-  for renderer in webgpu webgl2; do
-    start "pixi-$renderer" pixi/index.html fetched
-    quietly "pixi-$renderer" env ENTRY="$here/$scene/pixi/main.js" OUT="$out/pixi-$renderer" \
-      MODULES="$engines/build/npm/node_modules" RENDERER_FILE="$here/$scene/pixi/renderer.$renderer.js" \
-      "$engines/build/npm/node_modules/.bin/vite" build --config "$engines/build/npm/pixi.vite.js"
+  local renderer way
+  for way in $(ways pixi); do
+    for renderer in webgpu webgl2; do
+      start "$way-$renderer" pixi/index.html fetched
+      quietly "$way-$renderer" env ENTRY="$here/$scene/$way/main.js" OUT="$out/$way-$renderer" \
+        MODULES="$engines/build/npm/node_modules" RENDERER_FILE="$here/$scene/pixi/renderer.$renderer.js" \
+        "$engines/build/npm/node_modules/.bin/vite" build --config "$engines/build/npm/pixi.vite.js"
+    done
   done
 }
 
@@ -144,7 +182,7 @@ build_phaser() {
     --env modules="$engines/build/npm/node_modules"
 }
 
-if [ $# -eq 0 ]; then set -- cog raylib ebiten bevy godot defold pixi phaser; fi
+if [ $# -eq 0 ]; then set -- cog cog_smaller raylib ebiten bevy godot defold pixi phaser; fi
 for engine in "$@"; do
   echo "$scene: $engine"
   ("build_$engine")

@@ -3,8 +3,12 @@
 The same scenes in cog and in the engines a game's author would otherwise pick, for the size of their builds and their speed. The rules, and why each is as it is, are in the map, [cog: its 2D speed beside other engines, measured, raised and published](https://github.com/dvoyni/cog/issues/2083), and the ticket on [what the scenes hold, and how a run is measured and kept](https://github.com/dvoyni/cog/issues/2086).
 
 - `empty/` is the smallest scene: one sprite, read from a PNG, in the middle of 1920 by 1080. Each scene is a folder like it, with one for each engine: its source, its page, and the options its build takes for that scene, so that an engine holds what the scene needs and no more.
+- `sprites/` is the first scene for speed: sprites of 16 by 16 from an atlas of 16 images, `assets/sprites.png`, which `assets/make_sprites.js` draws, each with a velocity, spin, size and tint of its own, bouncing off the edges. One loop of the game's own code moves them all, a sixtieth of a second a frame, whatever the frame took, in every engine. The sprites are the same in each, by the same random numbers. A folder named `<engine>-fast` is the fast way that engine's docs give, a row of its own.
 - `build_web.sh <scene> [engine ...]` makes each engine's web build of a scene, as small as the engine's own docs lead to with its source unpatched, into `zig-out/bench-engines/web/<scene>/`. What is done for each engine is written there beside it.
-- `sizes.js <scene>` opens each of those in Chrome, checks that it draws the sprite in a canvas of 1920 by 1080, and counts every file its page asks for: `node sizes.js empty`, with `NODE_PATH` where Playwright is.
+- `build_desktop.sh <scene> [engine ...]` makes each engine's Linux build, as that engine releases a game, for speed, into `zig-out/bench-engines/desktop/<scene>/`.
+- `sizes.js <scene>` opens each of the web builds in Chrome, checks that it draws the scene in a canvas of 1920 by 1080, and counts every file its page asks for: `node sizes.js empty`, with `NODE_PATH` where Playwright is. `desktop_sizes.js <scene>` counts the Linux builds' files.
+- `run.js <scene> <desktop|web> [build ...]` measures the speed: each build in turn, three times, each time in a fresh process. An engine only draws and times its frames (`sprites/clock.h`); `controller.js` picks the loads for all of them. **The machine is to be free of any other load,** and its windows are to be left alone. `--smoke` measures nothing: it runs a small load and keeps a picture in the system's temporary folder.
+- `tables.js <scene>` prints the tables from the newest results.
 - A table of web numbers names the renderer beside each engine, WebGPU, WebGL2 or WebGL, as the page itself asked for it.
 - `results/` holds what every run found, a new file each time, none ever written over.
 
@@ -16,3 +20,12 @@ Linux on x86_64, cog's own Zig, Google Chrome, node with Playwright, and:
 - in a folder of the engines' own files, `~/Projects/bench-engines`, or where `BENCH_ENGINES` says: `defold/bob.jar` of Defold 1.14.2, `raylib/src`, a clone of raylib at `6.2`, and `godot/src`, one of Godot at `4.8-stable`. The builds are kept there too, in `build/`, about 4 GB of them.
 
 PixiJS, Phaser and their bundlers come from npm, as `package.json` says. Defold's build sends `game.appmanifest` to Defold's own server, `build.defold.com`, which links an engine without what it names: its tools do so whenever a game has one.
+
+For the desktop builds: `love` from the system's packages, LLVM 22 from Homebrew, `zstd`, X11's headers, and in the engines' folder `raylib/raylib-6.2_linux_amd64`, raylib's own release.
+
+## What is not the same in every engine
+
+- **Defold** lets a script tint 65 528 sprites of a collection and no more, so those past 65 000 stay white. A tint for each without breaking batches is a vertex attribute there, in a material of the scene's own, as its docs say.
+- **Bevy and cog** draw blended sprites sorted by depth, as they always do; the others draw in the order given.
+- **Godot** runs on desktop through both its renderers, and on the web through its only one. Its web build has the interface to the page, which the empty scene's leaves out.
+- **Phaser** has no documented fast way for sprites its game moves and turns.

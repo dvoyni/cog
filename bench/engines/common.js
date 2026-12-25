@@ -9,7 +9,7 @@ const root = path.join(__dirname, "../..");
 const run = (command, ...args) => execFileSync(command, args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 
 // The builds that draw through WebGPU; the others through WebGL.
-const usesWebGPU = (build) => build === "cog" || build.endsWith("-webgpu");
+const usesWebGPU = (build) => /^cog\b/.test(build) || build.endsWith("-webgpu");
 
 // The frame cap off for all. WebGPU needs Chrome's Vulkan on Linux, or a software renderer answers it, and WebGL must
 // not have it, or some engines wait for the display in every frame. The scale is 1 whatever the display's, since an

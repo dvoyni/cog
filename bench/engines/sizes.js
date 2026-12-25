@@ -1,6 +1,6 @@
 // node sizes.js <scene>: the size of each engine's web build of a scene, as build_web.sh left it in
 // zig-out/bench-engines/web/<scene>/. Each is opened in Chrome, at 1920 by 1080, and what counts is every file its page
-// asks for, each raw, by gzip -9 and by brotli at 11, its highest; the page has to draw the sprite, in a canvas of that
+// asks for, each raw, by gzip -9 and by brotli at 11, its highest; the page has to draw the scene, in a canvas of that
 // size, or it does not count. A new file in results/ keeps it all, and the table is printed, each engine with the
 // renderer its page draws through. It needs Playwright, as test-web does, and Google Chrome.
 
@@ -37,19 +37,23 @@ function serve(folder, asked) {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
-// How many pixels of the picture are the sprite's orange, which no engine's page has.
-function countSpritePixels(page, picture) {
-  return page.evaluate(async (data) => {
+// How many pixels of the picture are the scene's: the empty scene's are its sprite's orange, which no engine's page has,
+// and another's any bright ones on black, which no page shows before its engine draws.
+function countScenePixels(page, picture) {
+  return page.evaluate(async ([data, isEmptyScene]) => {
     const image = await createImageBitmap(await (await fetch(data)).blob());
     const canvas = new OffscreenCanvas(image.width, image.height);
     const context = canvas.getContext("2d");
     context.drawImage(image, 0, 0);
     const { data: p } = context.getImageData(0, 0, image.width, image.height);
-    let count = 0;
-    for (let i = 0; i < p.length; i += 4)
-      if (p[i] > 245 && p[i + 1] > 110 && p[i + 1] < 252 && p[i + 2] > 30 && p[i + 2] < 180) count++;
-    return count;
-  }, `data:image/png;base64,${picture.toString("base64")}`);
+    let count = 0, black = 0;
+    for (let i = 0; i < p.length; i += 4) {
+      if (p[i] + p[i + 1] + p[i + 2] === 0) black++;
+      if (isEmptyScene) count += p[i] > 245 && p[i + 1] > 110 && p[i + 1] < 252 && p[i + 2] > 30 && p[i + 2] < 180;
+      else count += p[i] + p[i + 1] + p[i + 2] > 300;
+    }
+    return isEmptyScene || black > p.length / 8 ? count : 0;
+  }, [`data:image/png;base64,${picture.toString("base64")}`, scene === "empty"]);
 }
 
 async function sizeOf(name) {
@@ -64,6 +68,7 @@ async function sizeOf(name) {
     page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
     // What each canvas draws through, as the engine asked for it.
     await page.addInitScript(() => {
+      window.benchNext = () => 2000; // a small load for good, where the scene asks for one (controller.js)
       const getContext = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
         const context = getContext.call(this, type, ...rest);
@@ -72,10 +77,10 @@ async function sizeOf(name) {
       };
     });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
-    // Up to 15 s for the sprite, then a moment for whatever is fetched late.
+    // Up to 15 s for the scene, then a moment for whatever is fetched late.
     for (let i = 0; i < 30 && pixels < 1000; i++) {
       await page.waitForTimeout(500);
-      pixels = await countSpritePixels(page, await page.screenshot());
+      pixels = await countScenePixels(page, await page.screenshot());
     }
     await page.waitForTimeout(1000);
     renderer = await page.evaluate(() => [...document.querySelectorAll("canvas")].map((c) => c.renderer).join());
