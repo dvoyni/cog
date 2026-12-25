@@ -891,10 +891,11 @@ cog_gfx_sprite cog_gfx_font_glyph(cog_gfx_font font, uint32_t glyph);
 
 // The per-character step of layout (architecture.md, Graphics, Fonts): a character of a line of font's text, placed at
 // a pen. Its glyph comes from the first font that has it of the chain of fallbacks of the run it is in, then of font's,
-// skipping destroyed and failed ones, or is font's own missing glyph when none has it; its sprite is in font's own
-// atlas, rasterized as font rasterizes its own, and kept by the font it comes from and its glyph index. Its advance and
-// its box are that font's, at font's raster size. A pixel font's pen and baseline, and so its glyph, land on whole
-// design pixels, ems times its raster size, and its advance is a whole number of them.
+// skipping destroyed and failed ones, or is font's own missing glyph when none has it; a font with a space and no
+// U+00A0 gives its space for it. Its sprite is in font's own atlas, rasterized as font rasterizes its own, and kept by
+// the font it comes from and its glyph index. Its advance and its box are that font's, at font's raster size. A pixel
+// font's pen and baseline, and so its glyph, land on whole design pixels, ems times its raster size, and its advance is
+// a whole number of them.
 typedef struct cog_gfx_font_char {
     cog_gfx_sprite sprite; // as cog_gfx_font_glyph gives one: 0 for a glyph that draws nothing
     cog_gfx_font font;     // the font its glyph comes from
