@@ -132,3 +132,71 @@ Other renderers, the fast ways, and cog's builds to come:
 Runs over 10 % apart: godot-fast 13 %, cog 21 %.
 
 From 2026-12-25T140233-web-speed-sprites.json, 2026-12-25T134248-web-speed-sprites.json and 2026-12-25T123942-web-sizes-sprites.json.
+
+## Shaders: the first tables, 2026-12-25
+
+[benchmark: Shaders in every engine, and its table](https://github.com/dvoyni/cog/issues/2099). Measured as Sprites was, on the same machine and with the same versions, cog at `a9d6e363`. What the scene is and how each engine hands its shader a sprite's own number is in `README.md`.
+
+cog is first on both, and a shader of the game's costs it little: beside plain sprites it holds 4 % fewer on both, and its median at 50 000 goes from 2.7 ms to 2.8 on desktop and from 6.3 to 6.4 on the web. The engines whose docs give the number as a uniform or as a material for each sprite, raylib, LÖVE, Ebitengine, Bevy and PixiJS, draw each sprite apart, and fall to a third or less of what they hold in Sprites; their fast ways, which draw all at once, are the rows to compare cog's batching with. On desktop none of those reaches cog; on the web PixiJS' particles and raylib in one batch, a way raylib's docs do not name, are ahead of it.
+
+Two builds were not run: PixiJS' meshes through WebGPU, of which it draws no more than 2 047 in a frame, and Bevy's own way through WebGPU, over a second a frame at 2 000 sprites. Bevy's own way has no median at 50 000 on desktop, since no load there had three frames after its warm-up, and its web's is of two frames.
+
+### Desktop
+
+| Engine | Renderer | Sprites held at 60 fps | Median at 50 000, ms | p99, ms | Memory, MB | Build |
+|---|---|---|---|---|---|---|
+| **cog** | **Vulkan** | **259 300** | **2.8** | **3.1** | **170** | **11.6 MB** |
+| LÖVE | OpenGL | 33 900 | 24.1 | 26.9 | 129 | 10.3 MB |
+| Godot | Vulkan | 26 100 | 33.7 | 37.1 | 746 | 75.8 MB |
+| Ebitengine | OpenGL | 18 500 | 45.0 | 50.0 | 327 | 8.9 MB |
+| Defold | OpenGL | 15 500 | 64.5 | 113.4 | 386 | 6.2 MB |
+| raylib | OpenGL | 4 900 | 164.3 | 168.4 | 121 | 0.9 MB |
+| Bevy | Vulkan | 800 | no frame | no frame | 3548 | 34.9 MB |
+
+The median of the others holds 17 000; cog holds 15.25 times that, and is 1 of 7.
+
+Other renderers, the fast ways, and cog's builds to come:
+
+| Engine | Renderer | Sprites held at 60 fps | Median at 50 000, ms | p99, ms | Memory, MB | Build |
+|---|---|---|---|---|---|---|
+| raylib, one batch | OpenGL | 227 700 | 3.5 | 3.7 | 54 | 0.9 MB |
+| Ebitengine, DrawTrianglesShader32 | OpenGL | 218 100 | 3.3 | 3.8 | 179 | 8.9 MB |
+| Bevy, Material2d and MeshTag | Vulkan | 161 000 | 6.3 | 8.8 | 422 | 34.7 MB |
+| LÖVE, SpriteBatch | OpenGL | 118 900 | 6.0 | 6.9 | 98 | 10.3 MB |
+| Godot, RenderingServer | Vulkan | 37 000 | 23.6 | 25.6 | 639 | 75.8 MB |
+| Godot, RenderingServer | OpenGL | 35 400 | 24.8 | 27.8 | 308 | 75.8 MB |
+| Godot | OpenGL | 9 700 | 92.8 | 97.2 | 420 | 75.8 MB |
+
+Runs over 10 % apart: cog 12 %, raylib-fast 12 %, love-fast 13 %, bevy 13 %.
+
+From 2026-12-25T163259-desktop-speed-shaders.json and 2026-12-25T155154-desktop-sizes-shaders.json.
+
+### Web
+
+| Engine | Web renderer | Sprites held at 60 fps | Median at 50 000, ms | p99, ms | Memory, MB | Build, brotli |
+|---|---|---|---|---|---|---|
+| **cog** | **WebGPU** | **109 000** | **6.4** | **8.1** | **478** | **226 KB** |
+| Phaser | WebGL | 87 800 | 8.2 | 9.0 | 405 | 139 KB |
+| PixiJS | WebGL2 | 16 200 | 61.5 | 62.9 | 535 | 82.2 KB |
+| Defold | WebGL2 | 8 900 | 109.0 | 166.0 | 499 | 596 KB |
+| Godot | WebGL2 | 8 200 | 102.9 | 109.6 | 615 | 2749 KB |
+| Ebitengine | WebGL2 | 4 100 | 201.2 | 309.5 | 522 | 2378 KB |
+| raylib | WebGL2 | 3 500 | 159.0 | 188.5 | 255 | 45.1 KB |
+| Bevy | WebGL2 | 400 | 1902.0 | 1902.0 | 1834 | 2290 KB |
+
+The median of the others holds 8 200; cog holds 13.29 times that, and is 1 of 8.
+
+Other renderers, the fast ways, and cog's builds to come:
+
+| Engine | Web renderer | Sprites held at 60 fps | Median at 50 000, ms | p99, ms | Memory, MB | Build, brotli |
+|---|---|---|---|---|---|---|
+| PixiJS, ParticleContainer | WebGL2 | 475 700 | 0.9 | 1.0 | 330 | 85.1 KB |
+| PixiJS, ParticleContainer | WebGPU | 436 200 | 1.9 | 13.8 | 442 | 82.7 KB |
+| raylib, one batch | WebGL2 | 191 500 | 4.4 | 5.1 | 257 | 45.2 KB |
+| Ebitengine, DrawTrianglesShader32 | WebGL2 | 100 000 | 7.4 | 7.9 | 474 | 2373 KB |
+| Bevy, Material2d and MeshTag | WebGPU | 38 600 | 22.5 | 24.1 | 504 | 1822 KB |
+| Godot, RenderingServer | WebGL2 | 20 100 | 37.4 | 42.1 | 574 | 2749 KB |
+
+Runs over 10 % apart: raylib-fast 17 %.
+
+From 2026-12-25T171011-web-speed-shaders.json and 2026-12-25T155051-web-sizes-shaders.json.
