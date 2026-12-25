@@ -1,8 +1,8 @@
 // node sizes.js <scene>: the size of each engine's web build of a scene, as build_web.sh left it in
 // zig-out/bench-engines/web/<scene>/. Each is opened in Chrome, at 1920 by 1080, and what counts is every file its page
-// asks for, each raw, by gzip -9 and by brotli at 11, its highest; the page has to draw the sprite, in
-// a canvas of that size, or it does not count. A new file in results/ keeps it all, and the table is printed. It needs Playwright, as test-web does, and
-// Google Chrome.
+// asks for, each raw, by gzip -9 and by brotli at 11, its highest; the page has to draw the sprite, in a canvas of that
+// size, or it does not count. A new file in results/ keeps it all, and the table is printed, each engine with the
+// renderer its page draws through. It needs Playwright, as test-web does, and Google Chrome.
 
 const fs = require("fs");
 const http = require("http");
@@ -57,11 +57,20 @@ async function sizeOf(name) {
   const server = await serve(path.join(builds, name), asked);
   const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome", headless: false, args: chromeFlags(name) });
   const errors = [];
-  let pixels = 0, canvas = "";
+  let pixels = 0, canvas = "", renderer = "";
   try {
     const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+    // What each canvas draws through, as the engine asked for it.
+    await page.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+        const context = getContext.call(this, type, ...rest);
+        if (context) this.renderer = { webgpu: "WebGPU", webgl2: "WebGL2", webgl: "WebGL" }[type] || type;
+        return context;
+      };
+    });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     // Up to 15 s for the sprite, then a moment for whatever is fetched late.
     for (let i = 0; i < 30 && pixels < 1000; i++) {
@@ -69,6 +78,7 @@ async function sizeOf(name) {
       pixels = await countSpritePixels(page, await page.screenshot());
     }
     await page.waitForTimeout(1000);
+    renderer = await page.evaluate(() => [...document.querySelectorAll("canvas")].map((c) => c.renderer).join());
     canvas = await page.evaluate(() => [...document.querySelectorAll("canvas")].map((c) => `${c.width}x${c.height}`).join());
   } finally {
     await browser.close();
@@ -81,7 +91,7 @@ async function sizeOf(name) {
     brotli: (await brotli(bytes, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: bytes.length } })).length,
   })));
   const total = (kind) => files.reduce((sum, file) => sum + file[kind], 0);
-  return { name, drew: pixels >= 1000 && canvas === "1920x1080", canvas, pixels, raw: total("raw"), gzip: total("gzip"), brotli: total("brotli"), files, missing: asked.missing, errors };
+  return { name, renderer, drew: pixels >= 1000 && canvas === "1920x1080", canvas, pixels, raw: total("raw"), gzip: total("gzip"), brotli: total("brotli"), files, missing: asked.missing, errors };
 }
 
 (async () => {
@@ -96,10 +106,10 @@ async function sizeOf(name) {
   if (sizes.every((s) => s.drew)) writeResult({ ...startResult("web-sizes", scene), versions: engineVersions(), sizes });
 
   const kilobytes = (bytes) => (bytes / 1000).toFixed(bytes < 1e5 ? 1 : 0);
-  console.log("| Engine | brotli, KB | gzip, KB | raw, KB |\n|---|---|---|---|");
+  console.log("| Engine | Web renderer | brotli, KB | gzip, KB | raw, KB |\n|---|---|---|---|---|");
   for (const s of sizes) {
-    if (s.drew) console.log(`| ${s.name} | ${kilobytes(s.brotli)} | ${kilobytes(s.gzip)} | ${kilobytes(s.raw)} |`);
-    else console.log(`| ${s.name} | drew nothing: ${(s.errors || []).join("; ").slice(0, 200)} missing ${s.missing}, pixels ${s.pixels}, canvas ${s.canvas} | | |`);
+    if (s.drew) console.log(`| ${s.name.replace(/-web.*/, "")} | ${s.renderer} | ${kilobytes(s.brotli)} | ${kilobytes(s.gzip)} | ${kilobytes(s.raw)} |`);
+    else console.log(`| ${s.name} | ${s.renderer} | drew nothing: ${(s.errors || []).join("; ").slice(0, 200)} missing ${s.missing}, pixels ${s.pixels}, canvas ${s.canvas} | | |`);
   }
   if (sizes.some((s) => !s.drew)) process.exitCode = 1;
 })();

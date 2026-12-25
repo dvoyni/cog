@@ -5,6 +5,7 @@ The same scenes in cog and in the engines a game's author would otherwise pick, 
 - `empty/` is the smallest scene: one sprite, read from a PNG, in the middle of 1920 by 1080. Each scene is a folder like it, with one for each engine: its source, its page, and the options its build takes for that scene, so that an engine holds what the scene needs and no more.
 - `build_web.sh <scene> [engine ...]` makes each engine's web build of a scene, as small as the engine's own docs lead to with its source unpatched, into `zig-out/bench-engines/web/<scene>/`. What is done for each engine is written there beside it.
 - `sizes.js <scene>` opens each of those in Chrome, checks that it draws the sprite in a canvas of 1920 by 1080, and counts every file its page asks for: `node sizes.js empty`, with `NODE_PATH` where Playwright is.
+- A table of web numbers names the renderer beside each engine, WebGPU, WebGL2 or WebGL, as the page itself asked for it.
 - `results/` holds what every run found, a new file each time, none ever written over.
 
 ## What it needs
