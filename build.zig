@@ -1732,10 +1732,10 @@ fn makeTranslationObject(b: *std.Build, o: Options) *std.Build.Step.Compile {
     return object;
 }
 
-/// The headers under include/cog/, each api's in plugins/, by their paths under include/, in cog.h's order, each a
-/// section of api.md's.
+/// The headers under include/cog/, each api's but core's in plugins/, by their paths under include/, in cog.h's order,
+/// each a section of api.md's.
 const module_headers = [_][]const u8{
-    "cog/plugin.h",          "cog/plugins/core.h",   "cog/math.h",            "cog/plugins/platform.h",
+    "cog/plugin.h",          "cog/core.h",           "cog/math.h",            "cog/plugins/platform.h",
     "cog/plugins/fs.h",      "cog/plugins/locale.h", "cog/plugins/browser.h", "cog/plugins/text_input.h",
     "cog/plugins/gfx.h",     "cog/plugins/audio.h",  "cog/decoder.h",         "cog/plugins/ecs.h",
     "cog/plugins/scene.h",   "cog/plugins/ui.h",     "cog/plugins/tween.h",   "cog/plugins/storefront.h",
@@ -2434,7 +2434,7 @@ fn readme(b: *std.Build, t: std.Target, version: []const u8, target: []const u8,
     text.print(a,
         \\# cog {s} for {s}, {s} build
         \\
-        \\- `include/`: `cog.h`, which includes `include/cog/`'s headers, each api's in `include/cog/plugins/`, each of which a game may include alone.
+        \\- `include/`: `cog.h`, which includes every header under `include/cog/` and `include/cog/plugins/`; a game may include any of them alone.
         \\- `lib/`: the libraries, each holding cog and its vendored libraries{s}.
         \\- `NOTICES.txt`: the licences of everything inside them, which a game ships beside its files.
         \\{s}{s}
@@ -2633,14 +2633,14 @@ fn releaseMode(t: std.Target) std.builtin.Optimize {
     return if (OsDir.web.builds(t)) .small else .fast;
 }
 
-/// cog's version, as cog/plugins/core.h's `COG_VERSION_*` give it.
+/// cog's version, as cog/core.h's `COG_VERSION_*` give it.
 fn cogVersion(b: *std.Build) []const u8 {
-    const header = readRoot(b, "include/cog/plugins/core.h");
+    const header = readRoot(b, "include/cog/core.h");
     var parts: [3][]const u8 = undefined;
     inline for (.{ "MAJOR", "MINOR", "PATCH" }, &parts) |part, *number| {
         const define = "#define COG_VERSION_" ++ part ++ " ";
         const at = std.mem.indexOf(u8, header, define) orelse
-            std.process.fatal("include/cog/plugins/core.h defines no COG_VERSION_{s}", .{part});
+            std.process.fatal("include/cog/core.h defines no COG_VERSION_{s}", .{part});
         const rest = header[at + define.len ..];
         number.* = std.mem.trim(u8, rest[0 .. std.mem.indexOfScalar(u8, rest, '\n') orelse rest.len], " ");
     }

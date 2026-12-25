@@ -4,7 +4,7 @@
 #ifndef COG_PUBLIC_SCENE_H
 #define COG_PUBLIC_SCENE_H
 
-#include "core.h"
+#include "../core.h"
 #include "../math.h"
 #include "gfx.h"
 #include "audio.h"

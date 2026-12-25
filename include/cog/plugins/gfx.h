@@ -4,7 +4,7 @@
 #ifndef COG_PUBLIC_GFX_H
 #define COG_PUBLIC_GFX_H
 
-#include "core.h"
+#include "../core.h"
 #include "../math.h"
 #include "platform.h"
 

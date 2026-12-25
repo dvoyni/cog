@@ -1,4 +1,4 @@
-// cog/plugins/core.h: core's api: basic types, handles, memory, jobs, sync, time, logging, errors, the version
+// cog/core.h: core's api: basic types, handles, memory, jobs, sync, time, logging, errors, the version
 // and resources. Transcribed from docs/api.md, core; a change here changes api.md in the same commit.
 
 #ifndef COG_PUBLIC_CORE_H
@@ -9,7 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "../plugin.h"
+#include "plugin.h"
 
 #if defined(_MSC_VER) && !defined(__clang__)
 #include <intrin.h>   // cog_handle_get's lock, under MSVC
@@ -51,7 +51,7 @@ typedef struct cog_arena cog_arena;
 #define COG_ARENA_ALLOC(arena, type)          (static_cast<type *>(cog_core_api_get()->arena_alloc((arena), sizeof(type), alignof(type))))
 #define COG_ARENA_ALLOC_ARRAY(arena, type, n) (static_cast<type *>(cog_core_api_get()->arena_alloc((arena), sizeof(type) * (n), alignof(type))))
 #endif
-// The arena macros work in C and in C++, MSVC included: under __cplusplus, cog/plugins/core.h gives them forms with alignof.
+// The arena macros work in C and in C++, MSVC included: under __cplusplus, cog/core.h gives them forms with alignof.
 
 typedef struct cog_job { uint64_t id; } cog_job;
 

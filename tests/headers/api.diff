@@ -25,9 +25,9 @@
 +}
 +#endif
 +#endif // COG_PUBLIC_PLUGIN_H
-=== cog/plugins/core.h
+=== cog/core.h
 @@
-+// cog/plugins/core.h: core's api: basic types, handles, memory, jobs, sync, time, logging, errors, the version
++// cog/core.h: core's api: basic types, handles, memory, jobs, sync, time, logging, errors, the version
 +// and resources. Transcribed from docs/api.md, core; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_CORE_H
 +#define COG_PUBLIC_CORE_H
@@ -35,7 +35,7 @@
 +#include <stdbool.h>
 +#include <stddef.h>
 +#include <stdint.h>
-+#include "../plugin.h"
++#include "plugin.h"
 +#if defined(_MSC_VER) && !defined(__clang__)
 +#include <intrin.h> // cog_handle_get's lock, under MSVC
 +#endif
@@ -86,7 +86,7 @@
 +#ifdef __cplusplus
 +extern "C" {
 +#endif
-+#ifndef COG_THREADSAFE // as cog/plugins/core.h defines it, for when this header is included alone
++#ifndef COG_THREADSAFE // as cog/plugin.h defines it, for when this header is included alone
 +#define COG_THREADSAFE
 +#endif
 @@
@@ -102,7 +102,7 @@
 +// change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_PLATFORM_H
 +#define COG_PUBLIC_PLATFORM_H
-+#include "core.h"
++#include "../core.h"
 +#include "../math.h"
 +#ifdef __cplusplus
 +extern "C" {
@@ -135,7 +135,7 @@
 +// them. Transcribed from docs/api.md, fs; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_FS_H
 +#define COG_PUBLIC_FS_H
-+#include "core.h"
++#include "../core.h"
 +#ifdef __cplusplus
 +extern "C" {
 +#endif
@@ -180,7 +180,7 @@
 +// the on-screen keyboard. Transcribed from docs/api.md, text_input; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_TEXT_INPUT_H
 +#define COG_PUBLIC_TEXT_INPUT_H
-+#include "core.h"
++#include "../core.h"
 +#include "../math.h"
 +#ifdef __cplusplus
 +extern "C" {
@@ -196,7 +196,7 @@
 +// drawing and readback. Transcribed from docs/api.md, gfx; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_GFX_H
 +#define COG_PUBLIC_GFX_H
-+#include "core.h"
++#include "../core.h"
 +#include "../math.h"
 +#include "platform.h"
 +#ifdef __cplusplus
@@ -224,7 +224,7 @@
 +// change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_AUDIO_H
 +#define COG_PUBLIC_AUDIO_H
-+#include "core.h"
++#include "../core.h"
 +#include "../math.h"
 +#ifdef __cplusplus
 +extern "C" {
@@ -257,7 +257,7 @@
 +// docs/api.md, ecs; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_ECS_H
 +#define COG_PUBLIC_ECS_H
-+#include "core.h"
++#include "../core.h"
 +#include "../math.h"
 +#ifdef __cplusplus
 +extern "C" {
@@ -273,7 +273,7 @@
 +// docs/api.md, scene; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_SCENE_H
 +#define COG_PUBLIC_SCENE_H
-+#include "core.h"
++#include "../core.h"
 +#include "../math.h"
 +#include "gfx.h"
 +#include "audio.h"
@@ -292,7 +292,7 @@
 +// from docs/api.md, ui; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_UI_H
 +#define COG_PUBLIC_UI_H
-+#include "core.h"
++#include "../core.h"
 +#include "../math.h"
 +#include "gfx.h"
 +#include "ecs.h"
@@ -312,7 +312,7 @@
 +// change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_TWEEN_H
 +#define COG_PUBLIC_TWEEN_H
-+#include "core.h"
++#include "../core.h"
 +#include "../math.h"
 +#ifdef __cplusplus
 +extern "C" {
@@ -328,7 +328,7 @@
 +// from docs/api.md, storefront; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_STOREFRONT_H
 +#define COG_PUBLIC_STOREFRONT_H
-+#include "core.h"
++#include "../core.h"
 +#ifdef __cplusplus
 +extern "C" {
 +#endif
@@ -343,7 +343,7 @@
 +// system's own client. Transcribed from docs/api.md, network; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_NETWORK_H
 +#define COG_PUBLIC_NETWORK_H
-+#include "core.h"
++#include "../core.h"
 +#ifdef __cplusplus
 +extern "C" {
 +#endif
@@ -358,7 +358,7 @@
 +// attaches to it. Transcribed from docs/api.md, mcp; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_MCP_H
 +#define COG_PUBLIC_MCP_H
-+#include "core.h"
++#include "../core.h"
 +#ifdef __cplusplus
 +extern "C" {
 +#endif
@@ -373,7 +373,7 @@
 +// a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_TEST_H
 +#define COG_PUBLIC_TEST_H
-+#include "plugins/core.h"
++#include "core.h"
 +#include "math.h"
 +#ifdef __cplusplus
 +extern "C" {

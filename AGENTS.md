@@ -6,7 +6,7 @@ Read and follow `AGENT-RULES.md`, beside this file: this folder's rules.
 
 ## What this is
 
-cog is a C game engine for standalone games on desktop, mobile and the web. A game includes its public header, `include/cog.h`, which includes one header per api under `include/cog/plugins/` and the registry's, the decoders', math's and the tests' under `include/cog/`, or those of them it uses, and links one of its libraries, static or dynamic, with its own toolchain. Zig builds the libraries for six platforms: Windows, Linux, macOS, iOS, Android and the web. Its modules are core, math, platform, gfx, audio, ecs, scene, ui, tween, storefront, network and mcp, under `src/<module>/`.
+cog is a C game engine for standalone games on desktop, mobile and the web. A game includes its public header, `include/cog.h`, which includes the headers of core, the registry, the decoders, math and the tests, under `include/cog/`, and one for every other api, under `include/cog/plugins/`, or those of them it uses, and links one of its libraries, static or dynamic, with its own toolchain. Zig builds the libraries for six platforms: Windows, Linux, macOS, iOS, Android and the web. Its modules are core, math, platform, gfx, audio, ecs, scene, ui, tween, storefront, network and mcp, under `src/<module>/`.
 
 Prior art, read when a design or a port needs it:
 
