@@ -32,9 +32,9 @@ static void load_door(void *, cog_resource res, const char *, cog_bytes, bool) {
 static void register_audio(void) {
     cog_audio_headless_register();
     cog_decoder_register_wav();
-    cog_plugin_register_loader("door.wav", false, load_door, nullptr);
-    cog_audio_mcp_register();
     test_get_apis();
+    core_api->loader_register("door.wav", false, load_door, nullptr);
+    cog_audio_mcp_register();
 }
 
 static void update_nothing(void *) {}

@@ -295,8 +295,8 @@ int main(void) {
 
     atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
-    cog_plugin_register_loader("gen/checker", false, load_checker, nullptr);
-    cog_plugin_register_loader("gen/gems/*", false, load_gem, nullptr);
+    core_api->loader_register("gen/checker", false, load_checker, nullptr);
+    core_api->loader_register("gen/gems/*", false, load_gem, nullptr);
 
     // The managed texture, and the band written over it: cog holds the write until the texture has loaded, and
     // applies it after the loader's data.

@@ -477,8 +477,8 @@ BODY(getting)
 TEST_CHILD(gets_a_buffer) {
     test_register_builtins();
     test_get_apis();
-    cog_plugin_register_loader(colour_id, true, load_colour, nullptr);
-    cog_plugin_register_loader(sampler_id, false, load_sampler, nullptr);
+    core_api->loader_register(colour_id, true, load_colour, nullptr);
+    core_api->loader_register(sampler_id, false, load_sampler, nullptr);
     platform_api->on_render(render, nullptr);
     run_offscreen(body_getting);
 }
@@ -577,7 +577,7 @@ BODY(holding)
 TEST_CHILD(updates_a_loading_buffer) {
     test_register_builtins();
     test_get_apis();
-    cog_plugin_register_loader(held_id, true, load_held, nullptr);
+    core_api->loader_register(held_id, true, load_held, nullptr);
     platform_api->on_render(render, nullptr);
     run_offscreen(body_holding);
 }

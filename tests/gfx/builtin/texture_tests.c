@@ -681,7 +681,7 @@ BODY(check_held)
 TEST_CHILD(updates_a_loading_texture) {
     test_register_builtins();
     test_get_apis();
-    cog_plugin_register_loader(held_id, true, load_held, nullptr);
+    core_api->loader_register(held_id, true, load_held, nullptr);
     platform_api->on_render(render_reading, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {4, 4}}, body_check_held, nullptr));
 }

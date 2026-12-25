@@ -396,8 +396,8 @@ BODY(waiting_for_loads)
 TEST_CHILD(draws_what_still_loads) {
     test_register_builtins();
     test_get_apis();
-    cog_plugin_register_loader("held/*.wgsl", true, load_shader, nullptr);
-    cog_plugin_register_loader("held/*.tex", true, load_texture, nullptr);
+    core_api->loader_register("held/*.wgsl", true, load_shader, nullptr);
+    core_api->loader_register("held/*.tex", true, load_texture, nullptr);
     platform_api->on_render(render_quad, nullptr);
     run_offscreen(body_waiting_for_loads);
 }

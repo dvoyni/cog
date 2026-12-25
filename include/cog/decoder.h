@@ -5,7 +5,7 @@
 #ifndef COG_PUBLIC_DECODER_H
 #define COG_PUBLIC_DECODER_H
 
-#include "plugin.h"
+#include "core.h"
 #include "plugins/gfx.h"
 
 #ifdef __cplusplus

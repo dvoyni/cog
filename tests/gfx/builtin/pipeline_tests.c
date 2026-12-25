@@ -612,8 +612,8 @@ BODY(getting)
 TEST_CHILD(gets_pipelines) {
     test_register_builtins();
     test_get_apis();
-    cog_plugin_register_loader("pipes/*.pipe", false, load_pipeline, nullptr);
-    cog_plugin_register_loader("pipes/*.wgsl", false, load_shader, nullptr);
+    core_api->loader_register("pipes/*.pipe", false, load_pipeline, nullptr);
+    core_api->loader_register("pipes/*.wgsl", false, load_shader, nullptr);
     run_offscreen(body_getting);
 }
 

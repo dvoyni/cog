@@ -855,7 +855,7 @@ static int body_followed(void *) {
 
 TEST_CHILD(icons_followed) {
     test_compose_counting_core();
-    cog_plugin_register_loader("icons/*.png", true, load_icon, nullptr);
+    core_api->loader_register("icons/*.png", true, load_icon, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_followed, nullptr));
 }
 

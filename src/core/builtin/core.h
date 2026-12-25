@@ -52,6 +52,14 @@ void cog_wait_for(volatile uint32_t *address, uint32_t expected, uint32_t millis
 void cog_wake_one(volatile uint32_t *address);
 void cog_wake_all(volatile uint32_t *address);
 
+// The system's malloc and realloc, never core_api's, for the registry's entries and the loaders' table, which are made
+// before a game wraps core's allocation; running out of memory is fatal, naming call. cog_copy_system_text gives a
+// copy of text. cog_grow_system_items grows items, *capacity items of item_size bytes each, to twice as many, 16 at
+// first, and gives where they are now.
+
+char *cog_copy_system_text(const char *call, const char *text);
+void *cog_grow_system_items(const char *call, void *items, size_t *capacity, size_t item_size);
+
 // For the registry's folders of carried files, each system's own: folder, a relative path, joined with the current
 // folder, in UTF-8 with "/" between names, from the system's malloc; NULL where the system cannot tell, failing call
 // with why. The web has no current folder, so there it is folder alone.
@@ -267,17 +275,17 @@ void core_resource_embed(const char *id, cog_resource_loader_fn fn, void *payloa
 // The built-in "*" loader, data.c's, which cog_core_builtin_register registers: the file's bytes as CPU data.
 void cog_data_load(void *payload, cog_resource res, const char *id, cog_bytes file, bool reload);
 
-// What cog_plugin_register_loader registered for a pattern.
-typedef struct cog_plugin_loader {
+// What core_api->loader_register registered for a pattern.
+typedef struct cog_loader {
     cog_resource_loader_fn fn;
     void *payload;
     bool read_file;
-} cog_plugin_loader;
+} cog_loader;
 
 // The loader whose pattern matches id best, by Resources' rules, into *out: false with none. Two matching equally well
 // write into tie, tie_size long, what to log, the later one winning; otherwise tie is left as it was. Takes the
 // loaders' lock, never Resources', so Resources calls it under its own.
-bool cog_plugin_match_loader(const char *id, cog_plugin_loader *out, char *tie, size_t tie_size);
+bool cog_match_loader(const char *id, cog_loader *out, char *tie, size_t tie_size);
 
 // The functions cog_core_builtin_register puts in core's api, each named core_ and its field, in the struct's order,
 // but for the errors', handles' and resource types' above, with their contracts. Core's own code calls them directly,
@@ -331,5 +339,6 @@ void core_resources_unload(const char *const *ids, uint32_t count);
 cog_resource_state core_get_resource_state(const char *id);
 void core_data_create(cog_resource res, cog_bytes data);
 cog_bytes core_data_get(const char *id);
+void core_loader_register(const char *pattern, bool read_file, cog_resource_loader_fn fn, void *payload);
 
 #endif // COG_CORE_H

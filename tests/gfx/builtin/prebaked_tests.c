@@ -283,8 +283,8 @@ static void failing_regions(void) {
 
     // An id's: the id fails, logged once, and an unmanaged region of its atlas reads FAILED.
     heard.count = 0;
-    cog_plugin_register_loader("bad/rect", false, load_bad_sheet, nullptr);
-    cog_plugin_register_loader("bad/image", false, load_bad_image, nullptr);
+    core_api->loader_register("bad/rect", false, load_bad_sheet, nullptr);
+    core_api->loader_register("bad/image", false, load_bad_image, nullptr);
     const char *ids[] = {"bad/rect", "bad/image"};
     core_api->resources_load(ids, 1);
     settle_id(ids[0]);
@@ -417,7 +417,7 @@ static void load_late(void *, cog_resource res, const char *id, cog_bytes, bool)
 
 static void waiting_for_an_id(void) {
     serve(FILES({"late/packed", "x"}, {"late/sheet", "x"}), true);
-    cog_plugin_register_loader("late/*", true, load_late, nullptr);
+    core_api->loader_register("late/*", true, load_late, nullptr);
     core_api->on_log(hear, nullptr);
     cog_gfx_atlas sheet = gfx_api->atlas_get("late/sheet"), packed = gfx_api->atlas_get("late/packed");
     cog_gfx_sprite region = add(sheet, 1, 0, 2, 4), outside = add(sheet, 3, 0, 2, 1), refused = add(packed, 0, 0, 1, 1);
@@ -474,8 +474,8 @@ static void load_apart(void *, cog_resource res, const char *, cog_bytes, bool) 
 static const char *const sheet_ids[] = {"sheet", "apart"};
 
 static void load_sheets(void) {
-    cog_plugin_register_loader("sheet", false, load_sheet, nullptr);
-    cog_plugin_register_loader("apart", false, load_apart, nullptr);
+    core_api->loader_register("sheet", false, load_sheet, nullptr);
+    core_api->loader_register("apart", false, load_apart, nullptr);
     core_api->resources_load(sheet_ids, 2);
     settle_id("sheet");
     settle_id("apart");

@@ -522,12 +522,12 @@ int main(void) {
     cog_gfx_sprite critter = make_critter(), panel = make_panel(), ground = make_ground();
 
     // The sheet's loader, then its first frame and its animation by id, while they still load.
-    cog_plugin_register_loader(RUN_SHEET, false, load_run_sheet, nullptr);
+    core_api->loader_register(RUN_SHEET, false, load_run_sheet, nullptr);
     cog_gfx_sprite standing = gfx_api->sprite_get(RUN_SHEET "#frame/0");
     run = scene_api->animation_get(RUN_SHEET);
 
     // The star, and its field, which its loader makes with it.
-    cog_plugin_register_loader(STAR, true, load_star, nullptr);
+    core_api->loader_register(STAR, true, load_star, nullptr);
     cog_gfx_sprite star = gfx_api->sprite_get(STAR), star_field = gfx_api->sprite_get(STAR_FIELD);
 
     world = ecs_api->world_create();

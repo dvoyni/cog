@@ -76,6 +76,7 @@ static const cog_core_api api = {
     .resource_pending = core_resource_pending,
     .resource_reload = core_resource_reload,
     .resource_reload_lost = core_resource_reload_lost,
+    .loader_register = core_loader_register,
 };
 
 // cog's core, in the place of whatever is there.
@@ -86,5 +87,5 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
 
 void cog_core_builtin_register(void) {
     cog_api_register(COG_CORE_API, construct_api, nullptr);
-    cog_plugin_register_loader("*", true, cog_data_load, nullptr);
+    core_loader_register("*", true, cog_data_load, nullptr);
 }

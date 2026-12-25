@@ -521,7 +521,7 @@ static void load_font(void *, cog_resource res, const char *, cog_bytes file, bo
 static void loading_the_font(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     mount_held();
-    cog_plugin_register_loader("held/*.ttf", true, load_font, nullptr);
+    core_api->loader_register("held/*.ttf", true, load_font, nullptr);
     cog_gfx_font font = gfx_api->font_get("held/text.ttf");
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->font_get_state(font));
     cog_entity entity = text_entity(scene_world, text_in(font, "H", &size_32), white, 0, 0);

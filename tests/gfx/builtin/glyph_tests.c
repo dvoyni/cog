@@ -415,7 +415,7 @@ static void load_cjk(void *, cog_resource res, const char *, cog_bytes, bool) {
 
 TEST(an_ids_font_set_as_a_fallback_gives_its_glyph_once_loaded_and_none_silently_once_unloaded) {
     static const char id[] = "gen/cjk.otf";
-    cog_plugin_register_loader(id, false, load_cjk, nullptr);
+    core_api->loader_register(id, false, load_cjk, nullptr);
     cog_gfx_font latin = FONT(jetbrains_mono, COG_GFX_FONT_SDF, 0);
     cog_gfx_font cjk = gfx_api->font_get(id);
     CHECK(cjk.id != 0);
@@ -425,7 +425,7 @@ TEST(an_ids_font_set_as_a_fallback_gives_its_glyph_once_loaded_and_none_silently
     const char *ids[] = {id};
     core_api->resources_unload(ids, 1);
     CHECK_EQ_UINT(latin.id, place(latin, ri, (cog_vec2){}).font.id);
-    cog_plugin_register_loader(id, false, nullptr, nullptr);
+    core_api->loader_register(id, false, nullptr, nullptr);
     gfx_api->font_destroy(latin);
 }
 
