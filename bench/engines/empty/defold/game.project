@@ -1,0 +1,18 @@
+[project]
+title = empty
+compress_archive = 1
+
+[bootstrap]
+main_collection = /main/main.collectionc
+
+[display]
+width = 1920
+height = 1080
+
+[native_extension]
+app_manifest = /game.appmanifest
+
+[html5]
+scale_mode = no_scale
+show_made_with_defold = 0
+show_fullscreen_button = 0
