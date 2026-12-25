@@ -1,10 +1,19 @@
-// String tables, the chosen language, and a translation by its key (architecture.md, Localization).
+// String tables, the files they are loaded from, the chosen language, and a translation by its key (architecture.md,
+// Localization).
 //
 // One lock guards it all. Each table is a hash map from a language and a string key to a text, and the tables are a
-// list, the latest first, which a get looks through until one has the key. A table's strings are in an arena of its
-// own, freed with it alone, so a text a later insert replaced stays where it was for whoever holds it. Languages are
-// kept once each, for good, so that two tags of one language are one pointer. Failures are logged, and core's resource
-// calls made, with the lock given up, since they may call back in.
+// list, the latest place first, which a get looks through until one has the key. A table's strings are in an arena of
+// its own, freed with it alone, so a text a later insert replaced stays where it was for whoever holds it. Languages
+// are kept once each, for good, so that two tags of one language are one pointer. Failures are logged, and core's
+// resource calls made, with the lock given up, since they may call back in, all but the reads of an id's state, which
+// call nothing.
+//
+// A file's place is taken as its load is asked for, and kept for good beside its id, since its table comes later. Its
+// table is hidden until its id is READY, and whole from then on: what a reload inserts again is dropped. A second
+// lock is held while an insert asks core whether res holds a table and makes it, so that of several first inserts at
+// once one alone makes it. The list cannot tell that: core lets a table go before it destroys it, and the file may be
+// loaded again meanwhile. core logs a make it refuses with that lock held, so a log sink may get translations but
+// insert none.
 
 #include "core/api.h"
 #include "localization/builtin/localization.h"
@@ -26,17 +35,31 @@ typedef struct translation {
     const char *text;
 } translation;
 
+// A file load_translations was asked for.
+typedef struct strings_file {
+    struct strings_file *next;
+    const char *id; // core's own copy, there for good
+    uint64_t res;
+    uint64_t place; // its latest load's
+} strings_file;
+
 typedef struct string_table {
     uint64_t res;
-    struct string_table *earlier; // the table made before it
+    const char *id;               // its file's, core's own copy; NULL for one made in code
+    bool is_whole;                // its file was READY, so it shows and takes no more
+    uint64_t place;               // the later wins
+    struct string_table *earlier; // the table in the place before it
     cog_arena *arena;             // its keys and texts; NULL until the first
     translation *translations;    // open addressing, a power of 2 long
     uint32_t count, capacity;
 } string_table;
 
 static struct {
+    cog_mutex making; // held around lock, never inside it
     cog_mutex lock;
     language_tag *languages;
+    strings_file *files;
+    uint64_t last_place;
     string_table *latest;
     string_table missing;         // the keys logged as missing, each with no text
     string_table wrong_texts;     // the texts format logged, as keys of no language, each with no text
@@ -128,13 +151,38 @@ static string_table *find_table(uint64_t res) {
     return table;
 }
 
-// What core calls for a table destroyed, or refused by resource_put.
+// Takes table out of the list, if it is there. Under the lock.
+static void unlist_table(const string_table *table) {
+    string_table **link = &state.latest;
+    while (*link && *link != table) link = &(*link)->earlier;
+    if (*link) *link = table->earlier;
+}
+
+// The file in the handle res, or NULL where load_translations never named it. Under the lock.
+static strings_file *find_file(uint64_t res) {
+    strings_file *file = state.files;
+    while (file && file->res != res) file = file->next;
+    return file;
+}
+
+// Whether table is a file's and all of it is there, as it is from the first time its id is READY. Under the lock.
+static bool has_whole_file(string_table *table) {
+    if (table->id && !table->is_whole) table->is_whole = core_api->get_resource_state(table->id) == COG_RESOURCE_READY;
+    return table->is_whole;
+}
+
+// Whether a file load_translations was asked for is still loading. Under the lock.
+static bool is_loading(void) {
+    for (const strings_file *file = state.files; file; file = file->next)
+        if (core_api->get_resource_state(file->id) == COG_RESOURCE_PENDING) return true;
+    return false;
+}
+
+// What core calls for a table destroyed, refused by resource_put, or put for a load already dropped.
 static void destroy_table(void *object) {
     string_table *table = object;
     core_api->mutex_lock(&state.lock);
-    string_table **link = &state.latest;
-    while (*link != table) link = &(*link)->earlier;
-    *link = table->earlier;
+    unlist_table(table);
     core_api->mutex_unlock(&state.lock);
     core_api->arena_destroy(table->arena);
     core_api->free(table->translations);
@@ -142,6 +190,46 @@ static void destroy_table(void *object) {
 }
 
 static const cog_resource_type table_type = {.name = "string table", .destroy = destroy_table};
+
+void localization_load_translations(const char *file) {
+    if (!file) {
+        core_api->fail_at_call("localization_api->load_translations", "file is NULL");
+        return;
+    }
+    uint64_t res = core_api->resource_id(file).id;
+    core_api->mutex_lock(&state.lock);
+    // One loading or loaded keeps its place.
+    if (core_api->get_resource_state(file) == COG_RESOURCE_FAILED) {
+        strings_file *found = find_file(res);
+        if (!found) {
+            found = core_api->alloc(sizeof *found);
+            *found = (strings_file){.next = state.files, .id = core_api->resource_id_of(res), .res = res};
+            state.files = found;
+        }
+        found->place = ++state.last_place;
+    }
+    core_api->mutex_unlock(&state.lock);
+    core_api->resources_load(&file, 1);
+}
+
+// Makes the table in res, in the list before core has it, since core may destroy it at once. Under state.making.
+static void make_table(cog_resource res, const char *call) {
+    string_table *made = core_api->alloc_zero(sizeof *made);
+    made->res = res.id;
+    made->id = core_api->resource_id_of(res.id);
+    core_api->mutex_lock(&state.lock);
+    // One core let go of and has yet to destroy.
+    string_table *stale = find_table(res.id);
+    if (stale) unlist_table(stale);
+    const strings_file *file = find_file(res.id);
+    made->place = file ? file->place : ++state.last_place;
+    string_table **link = &state.latest;
+    while (*link && (*link)->place > made->place) link = &(*link)->earlier;
+    made->earlier = *link;
+    *link = made;
+    core_api->mutex_unlock(&state.lock);
+    core_api->resource_put(res, &table_type, made, COG_RESOURCE_READY, call);
+}
 
 void localization_table_insert(cog_resource res, const char *language, const cog_translation *entries, uint32_t count) {
     static const char call[] = "localization_api->table_insert";
@@ -154,21 +242,17 @@ void localization_table_insert(cog_resource res, const char *language, const cog
         core_api->fail_at_call(call, "entries[%" PRIu32 "].%s is NULL", i, entries[i].key ? "text" : "key");
         return;
     }
-    // In the list before core has it, so that of several first inserts at once one alone makes the table.
-    string_table *made = nullptr;
+    core_api->mutex_lock(&state.making);
+    const void *held = core_api->resource_object(res.id, &table_type, nullptr, nullptr, nullptr);
+    if (!held) make_table(res, call);
+    // The first insert of a reload tells core that the table was created again.
+    bool is_reload = held && core_api->resource_keep(res.id, held);
+    core_api->mutex_unlock(&state.making);
     core_api->mutex_lock(&state.lock);
-    if (!find_table(res.id)) {
-        made = core_api->alloc_zero(sizeof *made);
-        made->res = res.id;
-        made->earlier = state.latest;
-        state.latest = made;
-    }
-    core_api->mutex_unlock(&state.lock);
-    if (made && !core_api->resource_put(res, &table_type, made, COG_RESOURCE_READY, call)) return;
-    core_api->mutex_lock(&state.lock);
-    // None where core dropped it, its id unloaded or failed meanwhile.
+    // None where core refused or dropped it, its id unloaded or failed meanwhile.
     string_table *table = find_table(res.id);
-    if (table && count) {
+    if (table && is_reload) table->is_whole = true;
+    if (table && count && !has_whole_file(table)) {
         const language_tag *tag = intern_language(language);
         for (uint32_t i = 0; i < count; i++)
             put_text(table, tag, entries[i].key, hash_key(entries[i].key), entries[i].text);
@@ -228,10 +312,10 @@ const char *localization_get(const char *key) {
     core_api->mutex_lock(&state.lock);
     const language_tag *language = state.language;
     if (language)
-        for (const string_table *table = state.latest; table && (!text || !*text); table = table->earlier)
-            text = find_text(table, language, key, hash);
+        for (string_table *table = state.latest; table && (!text || !*text); table = table->earlier)
+            if (!table->id || has_whole_file(table)) text = find_text(table, language, key, hash);
     bool found = text && *text;
-    bool logs = !found && !find_text(&state.missing, language, key, hash);
+    bool logs = !found && !find_text(&state.missing, language, key, hash) && !is_loading();
     if (logs) put_text(&state.missing, language, key, hash, "");
     core_api->mutex_unlock(&state.lock);
     if (logs && language) core_api->fail_later("\"%s\": no translation in \"%s\"", key, language->text);
