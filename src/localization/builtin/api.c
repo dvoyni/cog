@@ -7,6 +7,7 @@ static const cog_localization_api api = {
     .table_destroy = localization_table_destroy,
     .set_language = localization_set_language,
     .get_language = localization_get_language,
+    .find_closest = localization_find_closest,
     .get = localization_get,
 };
 

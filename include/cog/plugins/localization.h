@@ -21,6 +21,8 @@ typedef struct cog_localization_api {
 
     COG_THREADSAFE void (*set_language)(const char *language);   // a tag such as "pt-BR", its case ignored; "": none
     COG_THREADSAFE const char *(*get_language)(void);            // as it was set, "" until then; valid until the next set_language
+    // The one of languages closest to wanted, or NULL: the same language in any script or region, never another.
+    COG_THREADSAFE const char *(*find_closest)(const char *wanted, const char *const *languages, uint32_t count);
 
     // The key's text in the chosen language, valid until its file is unloaded or its table destroyed; the key itself where there is none.
     COG_THREADSAFE const char *(*get)(const char *key);

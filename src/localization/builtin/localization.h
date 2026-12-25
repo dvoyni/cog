@@ -12,4 +12,7 @@ void localization_set_language(const char *language);
 const char *localization_get_language(void);
 const char *localization_get(const char *key);
 
+// closest_language.c
+const char *localization_find_closest(const char *wanted, const char *const *languages, uint32_t count);
+
 #endif

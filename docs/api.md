@@ -4118,6 +4118,8 @@ A game's strings in the player's language: string tables of its translations, ea
 
 A key inserted twice for a language keeps the later text. Among tables the later one's text shows, by their first inserts, and those it hid show again once it is destroyed. A tag matches whole, whatever its case: `pt-br` finds `pt-BR`, and `pt` does not. Only the chosen language is looked in: a key with no translation there, one whose text is empty, and every key while no language is chosen, give the key itself, logged as an error once for each key and language. A text `localization_api->get` gave stays valid through later inserts, a change of language and another table's end. A NULL language, key or text does nothing, inserts none of the entries and sets the last error; `localization_api->get` of NULL gives `""`.
 
+`localization_api->find_closest` reads a tag in any form a system or a store writes it, and gives the pointer the game gave, the first of those as near. It gives NULL where none is of the player's language, where `wanted` is empty and where there are no languages; a NULL `wanted`, `languages` or tag among them gives NULL too and sets the last error. See architecture.md, The closest language, for which is nearest.
+
 ```c
 // One string key's text in one language.
 typedef struct cog_translation { const char *key, *text; } cog_translation;
@@ -4130,6 +4132,8 @@ typedef struct cog_localization_api {
 
     COG_THREADSAFE void (*set_language)(const char *language);   // a tag such as "pt-BR", its case ignored; "": none
     COG_THREADSAFE const char *(*get_language)(void);            // as it was set, "" until then; valid until the next set_language
+    // The one of languages closest to wanted, or NULL: the same language in any script or region, never another.
+    COG_THREADSAFE const char *(*find_closest)(const char *wanted, const char *const *languages, uint32_t count);
 
     // The key's text in the chosen language, valid until its file is unloaded or its table destroyed; the key itself where there is none.
     COG_THREADSAFE const char *(*get)(const char *key);
