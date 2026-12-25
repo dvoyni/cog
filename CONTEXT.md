@@ -140,6 +140,24 @@ _Avoid_: tag, escape sequence, BBCode
 A string's markers together, which a text asks to have read.
 _Avoid_: rich text, formatting
 
+## Localization
+
+**Localization**:
+cog's API to a game's strings in the player's language.
+_Avoid_: l10n, i18n, translation (for the API), locale, which is the language the player has
+
+**String key**:
+The name a game gives one of its strings, the same in every language.
+_Avoid_: key alone, which is the keyboard's, message id, source text
+
+**Translation**:
+The text of one string key in one language.
+_Avoid_: localized string, message, value
+
+**String table**:
+One language's translations, each under its string key.
+_Avoid_: table alone, which is ecs's, dictionary, catalogue, language file
+
 ## Network
 
 **Network**:
