@@ -158,6 +158,14 @@ _Avoid_: localized string, message, value
 Translations in one language, each under its string key, loaded together. A language may have several, where a later one adds to those before it and replaces what they share.
 _Avoid_: table alone, which is ecs's, dictionary, catalogue, language file
 
+**Placeholder**:
+The place in a translation where a value goes, by the value's number, as given, as a number the language's way, or as the plural form it chooses.
+_Avoid_: marker, which is gfx's, variable, argument
+
+**Plural form**:
+One of the wordings a language has for different counts, under the name Unicode gives it: zero, one, two, few, many or other.
+_Avoid_: plural alone, case, variant
+
 ## Network
 
 **Network**:
