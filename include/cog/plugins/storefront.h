@@ -4,7 +4,7 @@
 #ifndef COG_PUBLIC_STOREFRONT_H
 #define COG_PUBLIC_STOREFRONT_H
 
-#include "core.h"
+#include "../core.h"
 
 #ifdef __cplusplus
 extern "C" {

@@ -4,7 +4,7 @@
 #ifndef COG_PUBLIC_TWEEN_H
 #define COG_PUBLIC_TWEEN_H
 
-#include "core.h"
+#include "../core.h"
 #include "../math.h"
 
 #ifdef __cplusplus

@@ -4,7 +4,7 @@
 #ifndef COG_PUBLIC_NETWORK_H
 #define COG_PUBLIC_NETWORK_H
 
-#include "core.h"
+#include "../core.h"
 
 #ifdef __cplusplus
 extern "C" {

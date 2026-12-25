@@ -4,7 +4,7 @@
 #ifndef COG_PUBLIC_MCP_H
 #define COG_PUBLIC_MCP_H
 
-#include "core.h"
+#include "../core.h"
 
 #ifdef __cplusplus
 extern "C" {

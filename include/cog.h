@@ -5,7 +5,7 @@
 #define COG_H
 
 #include "cog/plugin.h"
-#include "cog/plugins/core.h"
+#include "cog/core.h"
 #include "cog/math.h"
 #include "cog/plugins/platform.h"
 #include "cog/plugins/fs.h"

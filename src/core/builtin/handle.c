@@ -1,4 +1,4 @@
-// Handle tables' make, put and retire, cog/plugins/core.h having their layout and their get inline: 64-bit ids never reused,
+// Handle tables' make, put and retire, cog/core.h having their layout and their get inline: 64-bit ids never reused,
 // stale uses failing the call, and handle 0 ignored (api.md, Handles and Handle tables; architecture.md, Resources and
 // Errors).
 

@@ -1,6 +1,6 @@
 # Cog API
 
-The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`: each api's, core's, platform's, fs's, locale's, browser's, text input's, gfx's, audio's, ecs's, scene's, ui's, tween's, storefront's, network's and MCP's, in `include/cog/plugins/`, and the registry's, the decoders', math's and the tests' beside them in `include/cog/`, each transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, decoder, ecs, scene, ui, tween, storefront, network, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`. `include/cog/` itself holds what every plugin is built on and what is no api: the headers of core, the registry, the decoders, math and the tests. `include/cog/plugins/` holds the header of every api but core's. Each is transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, decoder, ecs, scene, ui, tween, storefront, network, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
 
@@ -8,7 +8,7 @@ Every function in the headers is declared with `COG_API`, which exports it from 
 
 ## registry
 
-In `cog/plugin.h`, which includes no other of cog's headers. `cog/plugins/core.h` includes it, and so every header but math's, for `COG_API`, `COG_THREADSAFE` and `COG_VERSION_NUM`, and for core's `cog_bytes`, `cog_resource` and `cog_resource_loader_fn`, which sit here since `cog_plugin_register_loader` names them.
+In `cog/plugin.h`, which includes no other of cog's headers. `cog/core.h` includes it, and so every header but math's, for `COG_API`, `COG_THREADSAFE` and `COG_VERSION_NUM`, and for core's `cog_bytes`, `cog_resource` and `cog_resource_loader_fn`, which sit here since `cog_plugin_register_loader` names them.
 
 The registry is where the apis live: an API constructor is given to it under an api's name, and the game and plugins get an api from it by name and version. There is one, cog's own, for the whole process, empty when it starts. A plugin is an ordinary function the game calls, `cog_<module>_<implementation>_register()` for each of cog's, which registers each api it implements with `cog_api_register` and, where it needs one, its lifetime with `cog_plugin_register_lifetime`. See architecture.md, Plugins.
 
@@ -125,7 +125,7 @@ void cog_plugin_register_builtin_mcp_tools(void);
 
 ## core
 
-The api's header, in `cog/plugins/core.h`, which includes only `cog/plugin.h`.
+The api's header, in `cog/core.h`, which includes only `cog/plugin.h`.
 
 Basic types, handles, memory, jobs, sync primitives, time, random numbers, logging, errors, the version and resources. Time and log output have one backend per platform. core is an api, `cog_core_api`, got as `core_api` from the registry by `cog_core_api_get()`, its fields named in this section by that pointer, `core_api->alloc`. A call's log lines name it by its field, as `core_api->job_wait: ...`. Every module reaches core through the registry, so a wrapper of core sees every module's allocations, logs and jobs. See architecture.md, Plugins.
 
@@ -175,7 +175,7 @@ typedef struct cog_arena cog_arena;
 
 #define COG_ARENA_ALLOC(arena, type)          ((type *)cog_core_api_get()->arena_alloc((arena), sizeof(type), _Alignof(type)))
 #define COG_ARENA_ALLOC_ARRAY(arena, type, n) ((type *)cog_core_api_get()->arena_alloc((arena), sizeof(type) * (n), _Alignof(type)))
-// The arena macros work in C and in C++, MSVC included: under __cplusplus, cog/plugins/core.h gives them forms with alignof.
+// The arena macros work in C and in C++, MSVC included: under __cplusplus, cog/core.h gives them forms with alignof.
 ```
 
 Jobs, the mutex and random numbers:
@@ -589,7 +589,7 @@ COG_THREADSAFE cog_vec3 cog_mat4_transform_direction(cog_mat4 m, cog_vec3 direct
 
 ## platform
 
-The api's header, in `cog/plugins/platform.h`, which includes `cog/plugins/core.h` and `cog/math.h`.
+The api's header, in `cog/plugins/platform.h`, which includes `cog/core.h` and `cog/math.h`.
 
 Main loop, window, events and lifecycle, input, platform info, device features, libraries loaded at run time, and what other plugins reach of platform. Files and text input, which platform's plugins implement too, are apis of their own (see fs and text_input). platform is an api, `cog_platform_api`, got as `platform_api` from the registry by `cog_platform_api_get()`, its fields named in this section by that pointer, `platform_api->set_window_size`. A call's log lines name it by its field, as `platform_api->vibrate: ...`. `cog_run`, which the game calls once from `main()`, stays a plain export, calling the registered platform's `run`, as `cog_test_run` calls its `test_run` (see The loop's run). Every other module reaches platform through the registry, so a wrapper of platform sees what gfx, audio, scene and ui ask of it, and a game's plugin in their place gets from it what they get. See architecture.md, Plugins.
 
@@ -1035,7 +1035,7 @@ void cog_platform_mcp_register(void);
 
 ## fs
 
-The api's header, in `cog/plugins/fs.h`, which includes `cog/plugins/core.h`.
+The api's header, in `cog/plugins/fs.h`, which includes `cog/core.h`.
 
 File systems, their mounts and the files read, listed and written through them. fs is an api, `cog_fs_api`, got as `fs_api` from the registry by `cog_fs_api_get()`, its fields named in this section by that pointer, `fs_api->read`. A call's log lines name it by its field, as `fs_api->read: ...`. Platform's plugins implement it, builtin's and headless's, whose register functions are in `cog/plugins/platform.h`. Every other module reaches it through the registry, core's resources and gfx's includes among them, so a wrapper of fs sees what they read. See architecture.md, Files and Plugins.
 
@@ -1232,7 +1232,7 @@ const cog_browser_api *cog_browser_api_get(void);   // the registered browser at
 
 ## text_input
 
-The api's header, in `cog/plugins/text_input.h`, which includes `cog/plugins/core.h` and `cog/math.h`.
+The api's header, in `cog/plugins/text_input.h`, which includes `cog/core.h` and `cog/math.h`.
 
 Typed text, an IME's composition and the on-screen keyboard, for a text field. text_input is an api, `cog_text_input_api`, got as `text_input_api` from the registry by `cog_text_input_api_get()`, its fields named in this section by that pointer, `text_input_api->set_text_input`. A call's log lines name it by its field, as `text_input_api->set_text_input: ...`. Platform's plugins, builtin and headless, implement it beside platform's own api, so it has no register function of its own, and a store's plugin or a game's may wrap it alone: ui calls it for its fields through the registry, so the wrapper sees each request and passes it on. See architecture.md, Input and Plugins.
 
@@ -1287,7 +1287,7 @@ const cog_text_input_api *cog_text_input_api_get(void);   // the registered text
 
 ## gfx
 
-The api's header, in `cog/plugins/gfx.h`, which includes `cog/plugins/core.h`, `cog/math.h` and `cog/plugins/platform.h`.
+The api's header, in `cog/plugins/gfx.h`, which includes `cog/core.h`, `cog/math.h` and `cog/plugins/platform.h`.
 
 Handle-based GPU layer over `webgpu.h`. Resource functions are thread-safe and queued, and GPU resources created before the window opens read PENDING until it, and with it the device, exists, as does an id holding one; in a windowless run they never become ready. Every create function takes the handle it creates into first: an id's, or one from `core_api->new_resource_id` for an unmanaged resource (see core, Resources). Drawing functions are valid only inside the render callback, on the main thread, and go straight into WebGPU's command encoder; elsewhere they do nothing and set the last error. Zero-initialised fields in a desc mean the default. The device has WebGPU's default limits, each held to what the adapter has, so a shader or pipeline past one, such as a ninth storage buffer in a stage, fails, its reason logged. See architecture.md. gfx is an api, `cog_gfx_api`, got as `gfx_api` from the registry by `cog_gfx_api_get()`, its fields named in this section by that pointer, `gfx_api->texture_create`. A call's log lines name it by its field, as `gfx_api->texture_create: ...`. Every other module reaches gfx through the registry, its loaders included, so a wrapper of gfx sees what scene and ui ask of it and what the files of its types load into. See architecture.md, Plugins.
 
@@ -2204,7 +2204,7 @@ void cog_gfx_mcp_register(void);
 
 ## audio
 
-The api's header, in `cog/plugins/audio.h`, which includes `cog/plugins/core.h` and `cog/math.h`.
+The api's header, in `cog/plugins/audio.h`, which includes `cog/core.h` and `cog/math.h`.
 
 Sounds, voices and buses. Every function is thread-safe and queued; the game never waits on audio. On the web, audio starts at the first click or key press, since browsers allow it only then: voices played before begin at that input, from their start. A hidden tab pauses audio with the app, and a paused loop (see The loop paused and stepped, in platform) holds it, each voice going on from its place as the loop resumes or steps. On iOS, sound mixes with other apps' audio and follows the silent switch, and an interruption, such as a call, pauses it until it ends. See architecture.md. audio is an api, `cog_audio_api`, got as `audio_api` from the registry by `cog_audio_api_get()`, its fields named in this section by that pointer, `audio_api->sound_play`. A call's log lines name it by its field, as `audio_api->sound_create: ...`. Every other module reaches audio through the registry, its loaders included, so a wrapper of audio sees the voices scene's emitters move, the listener scene's listener entity sets and what the sound files load into. The mix starts, stops, suspends and resumes in the plugin's lifetime, not through the api, so an audio in cog's place registers a lifetime of its own. See architecture.md, Plugins.
 
@@ -2523,7 +2523,7 @@ A read that may still be working is called again later with the same arguments, 
 
 ## ecs
 
-The api's header, in `cog/plugins/ecs.h`, which includes `cog/plugins/core.h` and `cog/math.h`.
+The api's header, in `cog/plugins/ecs.h`, which includes `cog/core.h` and `cog/math.h`.
 
 Worlds of entities and their components, stored in archetype tables of 16 KiB chunks, walked by queries a chunk at a time, and changed in batches through command buffers. ecs knows nothing of drawing, of scenes or of scene's components, which scene registers and whose tree it keeps. A world is not thread-safe: no world call runs beside another on the same world, nor beside a walk or a render that reads it; taking, discarding and submitting a command buffer are the exceptions, sharing a mutex per world with draining. ecs is an api, `cog_ecs_api`, got as `ecs_api` from the registry by `cog_ecs_api_get()`, its fields named in this section by that pointer, `ecs_api->query_chunks`. A call's log lines name it by its field, as `ecs_api->world_drain_buffers: ...`. Every other module reaches ecs through the registry, so a wrapper of ecs sees the queries scene and ui walk and the commands they record. See architecture.md, ECS and Plugins.
 
@@ -2733,7 +2733,7 @@ void cog_record_stamp(const cog_record *record, cog_component component, uint64_
 
 ## scene
 
-The api's header, in `cog/plugins/scene.h`, which includes `cog/plugins/core.h`, `cog/math.h`, `cog/plugins/gfx.h`, `cog/plugins/audio.h` and `cog/plugins/ecs.h`.
+The api's header, in `cog/plugins/scene.h`, which includes `cog/core.h`, `cog/math.h`, `cog/plugins/gfx.h`, `cog/plugins/audio.h` and `cog/plugins/ecs.h`.
 
 A scene over a world, one per world, and all rendering: the game writes scene's components on its entities as it writes its own, and `scene_api->update` derives what drawing needs from them, the frame's CPU work; the frame's first draw does its GPU work, drawing what the last update left. Game logic lives outside scene. Resource functions (meshes, materials, animations) are thread-safe and queued, like gfx's, so loaders can create them. Scene's other calls are not thread-safe: the game calls them from `main()` before `cog_run`, or from its update, and render reads the world, never at the same time. One called from a background job's item, or from an item of a job one started, does nothing and is logged. scene is an api, `cog_scene_api`, got as `scene_api` from the registry by `cog_scene_api_get()`, its fields named in this section by that pointer, `scene_api->sprite_component`. A call's log lines name it by its field, as `scene_api->draw: ...`. Every other module reaches scene through the registry, so a wrapper of scene sees what ui takes of it: its worlds, trees, viewports and materials' descriptions. See architecture.md, Scene and Plugins.
 
@@ -3295,7 +3295,7 @@ void cog_scene_builtin_register(void);
 
 ## ui
 
-The api's header, in `cog/plugins/ui.h`, which includes `cog/plugins/core.h`, `cog/math.h`, `cog/plugins/gfx.h`, `cog/plugins/ecs.h`, `cog/plugins/scene.h` and `cog/plugins/text_input.h`.
+The api's header, in `cog/plugins/ui.h`, which includes `cog/core.h`, `cog/math.h`, `cog/plugins/gfx.h`, `cog/plugins/ecs.h`, `cog/plugins/scene.h` and `cog/plugins/text_input.h`.
 
 Layout and interaction for a game's interface on scene's tree. An element is an entity carrying `cog_ui_element` beside its `cog_node`, made, changed and destroyed through the game's own command buffers: ui has no elements, strings or creation calls of its own. An element hidden through `cog_visibility`, its own or a node's above it, is left out with all inside it: it takes no room, no pointer and no focus, and a focus keeper inside it goes, until it shows again. Each update `ui_api->update` lays the tree out and derives, through a command buffer of ui's own that it applies itself, what changed alone, so a still screen writes, stamps and uploads nothing. ui's calls are not thread-safe: the game calls them from its update, as scene's, never beside a walk or a render. ui is an api, `cog_ui_api`, got as `ui_api` from the registry by `cog_ui_api_get()`, its fields named in this section by that pointer, `ui_api->update`. A call's log lines name it by its field, as `ui_api->focus: ...`. ui reaches gfx, platform, text input, scene, ecs and core through the registry, so a wrapper of gfx sees the text infos its layout reads and the texts its fields write, and a wrapper of text input what it turns on and off. See architecture.md, UI and Plugins.
 
@@ -3766,7 +3766,7 @@ void cog_ui_mcp_register(void);
 
 ## tween
 
-The api's header, in `cog/plugins/tween.h`, which includes `cog/plugins/core.h` and `cog/math.h`.
+The api's header, in `cog/plugins/tween.h`, which includes `cog/core.h` and `cog/math.h`.
 
 Timed overrides on the game's own model: tweens and holds of its values, sequences placing them, and markers coming due, on timelines the game steps, named by string paths cog only hashes. cog never sees the model: a view hands each value in and gets the shown one back. tween is an api, `cog_tween_api`, got as `tween_api` from the registry by `cog_tween_api_get()`, its fields named in this section by that pointer, `tween_api->timeline_step`. Every call given a stale timeline does nothing and logs, answering its zero value, or a read its model value. A call's log lines name it by its field, as `tween_api->timeline_step: ...`. Nothing on a frame's path, a step, its reads and draining markers, allocates once a timeline's stores have grown. See architecture.md, Tween.
 
@@ -3928,7 +3928,7 @@ void cog_tween_builtin_register(void);
 
 ## storefront
 
-The api's header, in `cog/plugins/storefront.h`, which includes `cog/plugins/core.h`.
+The api's header, in `cog/plugins/storefront.h`, which includes `cog/core.h`.
 
 What a game tells the store it is sold on and asks of it: achievements, stats, the player's name and the store page. A game calls the same functions on every store and on none. storefront is an api, `cog_storefront_api`, got as `storefront_api` from the registry by `cog_storefront_api_get()`, its fields named in this section by that pointer, `storefront_api->set_stat`. Every call works from any thread, and in `main()` after the composition, before `cog_run`. A call's log lines name it by its field, as `storefront_api->set_stat: ...`. See architecture.md, Storefront.
 
@@ -3998,7 +3998,7 @@ cog cannot carry Steam's library, since Valve's licence keeps it out of a public
 
 ## network
 
-The api's header, in `cog/plugins/network.h`, which includes `cog/plugins/core.h`.
+The api's header, in `cog/plugins/network.h`, which includes `cog/core.h`.
 
 What a game says to servers: HTTPS requests, and WebSockets held open, through each system's own client, with its certificates. network is an api, `cog_network_api`, got as `network_api` from the registry by `cog_network_api_get()`, its fields named in this section by that pointer, `network_api->request_send`. Every call works from any thread, and in `main()` after the composition, before `cog_run`. A call's log lines name it by its field, as `network_api->request_send: ...`. A game that uses neither pays nothing for it at run time. See architecture.md, Network.
 
@@ -4114,7 +4114,7 @@ void cog_network_headless_register(void);
 
 ## mcp
 
-MCP is an api, `cog_mcp_api`, got as `mcp_api` from the registry by `cog_mcp_api_get()`, in `cog/plugins/mcp.h`, which includes `cog/plugins/core.h`. A call's log lines name it by its field, `mcp_api->tool_register: ...`.
+MCP is an api, `cog_mcp_api`, got as `mcp_api` from the registry by `cog_mcp_api_get()`, in `cog/plugins/mcp.h`, which includes `cog/core.h`. A call's log lines name it by its field, `mcp_api->tool_register: ...`.
 
 Through MCP an agent, a person's AI assistant or a script, attaches to the running game over HTTP on the same machine. No builtin composition has it: a game registers it itself, after its composition and under a build flag of its own, since an agent has no place in what players get, and a static game that does not register it carries none of it. It works over any composition, a headless one too. Behaviour is in architecture.md, MCP.
 
@@ -4218,7 +4218,7 @@ A tool's author must know:
 
 ## Tests
 
-Declared in `cog/test.h`, which includes `cog/plugins/core.h` and `cog/math.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md): `cog_test_run`, a plain export, calls the registered platform's `test_run` (platform, The loop's run), which starts the engine and calls the test's body, which steps it with `platform_api->test_step`, injects events with platform's other test fields, renders the mix with `audio_api->test_render` and clicks elements with `ui_api->test_click` (platform, audio and ui, Tests). Composed without gfx, a test runs offscreen whatever its desc says, with no target, so nothing renders. In every test, background jobs, and so loads, move only as the body steps, one round a step on the main thread, whatever the worker threads, so a body that waits for one steps as it waits, and a load takes the same steps every run; and an error's repeats are counted by the steps' time (see Jobs and Errors in architecture.md). Every build of the libraries has it, so games may test their own code with it. On Android, a plain executable run through `adb shell` runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs on cog's thread. Some Android GPU drivers, Mali's among them, crash in their static destructors when a process exits normally with its device alive, so a test program run there ends with `_Exit` once its output is flushed, as cog's harness does. On iOS, a plain executable, as `xcrun simctl spawn` runs one in the Simulator, runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs inside UIKit's launch, each step pumping the main run loop. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137, so its steps and renders can wait for the browser.
+Declared in `cog/test.h`, which includes `cog/core.h` and `cog/math.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md): `cog_test_run`, a plain export, calls the registered platform's `test_run` (platform, The loop's run), which starts the engine and calls the test's body, which steps it with `platform_api->test_step`, injects events with platform's other test fields, renders the mix with `audio_api->test_render` and clicks elements with `ui_api->test_click` (platform, audio and ui, Tests). Composed without gfx, a test runs offscreen whatever its desc says, with no target, so nothing renders. In every test, background jobs, and so loads, move only as the body steps, one round a step on the main thread, whatever the worker threads, so a body that waits for one steps as it waits, and a load takes the same steps every run; and an error's repeats are counted by the steps' time (see Jobs and Errors in architecture.md). Every build of the libraries has it, so games may test their own code with it. On Android, a plain executable run through `adb shell` runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs on cog's thread. Some Android GPU drivers, Mali's among them, crash in their static destructors when a process exits normally with its device alive, so a test program run there ends with `_Exit` once its output is flushed, as cog's harness does. On iOS, a plain executable, as `xcrun simctl spawn` runs one in the Simulator, runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs inside UIKit's launch, each step pumping the main run loop. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137, so its steps and renders can wait for the browser.
 
 ```c
 typedef struct cog_test_desc {

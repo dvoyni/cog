@@ -11,7 +11,7 @@
 extern "C" {
 #endif
 
-#ifndef COG_THREADSAFE   // as cog/plugins/core.h defines it, for when this header is included alone
+#ifndef COG_THREADSAFE   // as cog/plugin.h defines it, for when this header is included alone
 #define COG_THREADSAFE
 #endif
 

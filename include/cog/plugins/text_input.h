@@ -4,7 +4,7 @@
 #ifndef COG_PUBLIC_TEXT_INPUT_H
 #define COG_PUBLIC_TEXT_INPUT_H
 
-#include "core.h"
+#include "../core.h"
 #include "../math.h"
 
 #ifdef __cplusplus

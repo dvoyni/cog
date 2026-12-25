@@ -4,7 +4,7 @@
 #ifndef COG_PUBLIC_UI_H
 #define COG_PUBLIC_UI_H
 
-#include "core.h"
+#include "../core.h"
 #include "../math.h"
 #include "gfx.h"
 #include "ecs.h"
