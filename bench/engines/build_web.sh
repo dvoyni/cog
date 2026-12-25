@@ -55,7 +55,7 @@ build_cog_smaller() {
   zig cc -target wasm32-wasi -mexec-model=reactor -std=c23 -Os -s -Iinclude "$here/$scene/cog/main.c" out/lib/libcog.a \
     -o "$out/cog-oz/game.wasm"
   # The features Zig's wasm uses, which a stripped module no longer names.
-  wasm-opt -Oz --enable-bulk-memory --enable-bulk-memory-opt --enable-sign-ext --enable-nontrapping-float-to-int \
+  wasm-opt -Oz --enable-simd --enable-bulk-memory --enable-bulk-memory-opt --enable-sign-ext --enable-nontrapping-float-to-int \
     --enable-mutable-globals --enable-multivalue --enable-reference-types --enable-extended-const \
     "$out/cog-oz/game.wasm" -o "$out/cog-oz-wasm-opt/game.wasm"
   cp out/lib/cog.js "$out/cog-oz/"

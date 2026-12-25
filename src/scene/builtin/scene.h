@@ -211,21 +211,26 @@ bool scene_mesh_bounds(cog_mesh mesh, cog_box *bounds);
 // The axis-aligned box around box's eight corners under m, computed by Arvo's method.
 static inline cog_box scene_box_transform(cog_box box, cog_mat4 m) {
     const float min[3] = {box.min.x, box.min.y, box.min.z}, max[3] = {box.max.x, box.max.y, box.max.z};
-    float lo[3], hi[3];
-    for (int i = 0; i < 3; i++) {
-        lo[i] = hi[i] = m.m[12 + i];
-        for (int j = 0; j < 3; j++) {
+    // Whole columns of four, the last unused, which the compiler does at once.
+    float lo[4], hi[4];
+    for (int i = 0; i < 4; i++) lo[i] = hi[i] = m.m[12 + i];
+    for (int j = 0; j < 3; j++)
+        for (int i = 0; i < 4; i++) {
             float a = m.m[j * 4 + i] * min[j], b = m.m[j * 4 + i] * max[j];
             lo[i] += a < b ? a : b;
             hi[i] += a < b ? b : a;
         }
-    }
     return (cog_box){{lo[0], lo[1], lo[2]}, {hi[0], hi[1], hi[2]}};
 }
 
-// A view's frustum: its six planes, each a normal pointing inwards, of unit length, and its offset.
+// Calls fn over ranges of count chunks, first to end, that cover them all, on several threads where they are many, and
+// waits for it: fn writes only what is its range's own.
+void scene_split_chunks(uint32_t count, void (*fn)(void *payload, uint32_t first, uint32_t end), void *payload);
+
+// A view's frustum: its six planes, each a normal pointing inwards, of unit length, and its offset, held by component,
+// so that a test takes several planes at once; the two past the six are zero, which nothing lies outside.
 typedef struct scene_frustum {
-    float planes[6][4];
+    float x[8], y[8], z[8], offset[8];
 } scene_frustum;
 
 // The frustum of view_projection, whose clip space has depth 0 to 1.
@@ -235,7 +240,17 @@ scene_frustum scene_frustum_of(cog_mat4 view_projection);
 bool scene_frustum_reaches_sphere(const scene_frustum *f, cog_vec3 center, float radius);
 
 // Whether box reaches f: it lies wholly on no plane's outer side. A box crossing an edge reaches it.
-bool scene_frustum_reaches_box(const scene_frustum *f, cog_box box);
+static inline bool scene_frustum_reaches_box(const scene_frustum *f, cog_box box) {
+    int outside = 0;
+    for (int i = 0; i < 8; i++) {
+        // At the box's corner farthest along the plane's normal: if it lies outside, the whole box does.
+        float x0 = f->x[i] * box.min.x, x1 = f->x[i] * box.max.x;
+        float y0 = f->y[i] * box.min.y, y1 = f->y[i] * box.max.y;
+        float z0 = f->z[i] * box.min.z, z1 = f->z[i] * box.max.z;
+        outside |= (x0 > x1 ? x0 : x1) + (y0 > y1 ? y0 : y1) + (z0 > z1 ? z0 : z1) + f->offset[i] < 0;
+    }
+    return !outside;
+}
 
 // Rendering (render.c): each scene's clock, ambient light and what its frame's first draw made for the frame, kept
 // with the scene from its create to its destroy.
@@ -755,11 +770,27 @@ void scene_sprites_update(scene_sprites *sprites, cog_command_buffer buffer);
 // The sprites step of scene's update (scene.c), with scene's own buffer.
 void scene_sprites_derive(cog_scene scene, const char *call);
 
+// bounds scaled by size around pivot, (position - pivot) * size, as cog_sprite_position places a sprite's mesh.
+static inline cog_box scene_sprite_place(cog_box bounds, cog_vec2 size, cog_vec2 pivot) {
+    float left = (bounds.min.x - pivot.x) * size.x, right = (bounds.max.x - pivot.x) * size.x;
+    float bottom = (bounds.min.y - pivot.y) * size.y, top = (bounds.max.y - pivot.y) * size.y;
+    return (cog_box){{left < right ? left : right, bottom < top ? bottom : top, bounds.min.z},
+                     {left < right ? right : left, bottom < top ? top : bottom, bounds.max.z}};
+}
+
+// bounds placed for sprite as scene_sprite_bounds places them, while playing plays an animation: around every frame's
+// place where it is a flipbook.
+cog_box scene_flipbook_bounds(const cog_sprite_data *sprite, const cog_animation_state *playing, cog_box bounds,
+                              const char *call);
+
 // bounds, a sprite entity's mesh's, placed as the sprite shaders place the mesh for sprite: scaled to its size around
 // its pivot, or, while playing plays a flipbook, around every frame's, each at its own design size where sprite takes
 // it, so the largest frame counts. playing may be NULL.
-cog_box scene_sprite_bounds(const cog_sprite_data *sprite, const cog_animation_state *playing, cog_box bounds,
-                            const char *call);
+static inline cog_box scene_sprite_bounds(const cog_sprite_data *sprite, const cog_animation_state *playing,
+                                          cog_box bounds, const char *call) {
+    return playing ? scene_flipbook_bounds(sprite, playing, bounds, call)
+                   : scene_sprite_place(bounds, sprite->size, sprite->pivot);
+}
 
 // A flag of CogSprite, cog_sprite_data's bit 31: its size is its sprite's design size, given as {0, 0}, so each frame
 // of a flipbook it plays keeps its own.

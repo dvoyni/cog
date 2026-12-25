@@ -499,7 +499,8 @@ const Options = struct {
 };
 
 /// The query with the oldest OS version in architecture.md's Targets filled
-/// in where the triple gives none, since Zig's defaults are newer.
+/// in where the triple gives none, since Zig's defaults are newer, and on the
+/// web with SIMD, which Zig's default leaves out.
 fn withOldestOs(query: std.Target.Query) std.Target.Query {
     var q = query;
     switch (q.os_tag orelse return q) {
@@ -517,6 +518,8 @@ fn withOldestOs(query: std.Target.Query) std.Target.Query {
         .ios => if (q.os_version_min == null) {
             q.os_version_min = .{ .semver = .{ .major = 15, .minor = 0, .patch = 0 } };
         },
+        // Every browser with WebGPU has it.
+        .wasi => q.cpu_features_add.addFeature(@intFromEnum(std.Target.wasm.Feature.simd128)),
         else => {},
     }
     return q;
@@ -2693,7 +2696,7 @@ fn addWebSteps(b: *std.Build, o: Options, package_copy: std.Build.LazyPath) void
 /// finds it.
 fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Build.Step.Compile, package_copy: std.Build.LazyPath) void {
     const step = b.step("test-web", "Run the web's smoke run in Playwright's Chromium (needs node and Playwright)");
-    const target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
+    const target = b.resolveTargetQuery(withOldestOs(.{ .cpu_arch = .wasm32, .os_tag = .wasi }));
     const o: Options = .{ .target = target, .optimize = optimize, .single_thread = true, .ndk = null, .wgpu = null, .apple_sdk = null };
     const libcog = staticLibcog(b, o, cogLibrary(b, o, .static));
     const cog_js = cogJs(b, "src");
@@ -3151,7 +3154,7 @@ fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
     const table_c = table.addOutputFileArg("table.c");
     for (public_headers) |h| table.addFileInput(b.path(h));
 
-    const target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
+    const target = b.resolveTargetQuery(withOldestOs(.{ .cpu_arch = .wasm32, .os_tag = .wasi }));
     for ([_]std.builtin.Optimize{ .debug, .small }) |optimize| {
         const o: Options = .{ .target = target, .optimize = optimize, .single_thread = true, .ndk = null, .wgpu = null, .apple_sdk = null };
         const libcog = staticLibcog(b, o, cogLibrary(b, o, .static));
