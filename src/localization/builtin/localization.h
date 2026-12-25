@@ -19,14 +19,10 @@ const char *localization_get(const char *key);
 bool localization_remember_wrong_text(const char *text);
 
 // tag.c
-typedef enum localization_tag_match {
-    LOCALIZATION_TAG_NONE,
-    LOCALIZATION_TAG_LANGUAGE,
-    LOCALIZATION_TAG_REGION, // the closer one
-} localization_tag_match;
-// How words, an entry's tags as tools/cldr/tables.py writes them, name the language tag. Case makes no difference, and
-// '_' counts as '-'.
-localization_tag_match localization_match_tag(const char *words, const char *tag);
+// The number of the entry that names the language tag, its region's own before its language's, and 0, the root's, where
+// none does. The table has count entries, each entry_size bytes, and words is the first one's tags, as
+// tools/cldr/tables.py writes them. Case makes no difference, and '_' counts as '-'.
+size_t localization_find_entry(const char *const *words, size_t entry_size, size_t count, const char *tag);
 
 // number.c
 typedef struct localization_number_style localization_number_style;
@@ -35,6 +31,20 @@ const localization_number_style *localization_find_number_style(const char *tag)
 // Writes value in style into out, with no NUL, or only measures it where out is NULL, and gives its size; 0 where value
 // is no number.
 size_t localization_write_number(const localization_number_style *style, const char *value, char *out);
+
+// plural.c
+typedef enum localization_plural_form {
+    LOCALIZATION_PLURAL_ZERO,
+    LOCALIZATION_PLURAL_ONE,
+    LOCALIZATION_PLURAL_TWO,
+    LOCALIZATION_PLURAL_FEW,
+    LOCALIZATION_PLURAL_MANY,
+    LOCALIZATION_PLURAL_OTHER,
+} localization_plural_form;
+// The plural rule of the language tag: its region's own, else its language's, else the root's, which has `other` alone.
+const char *localization_find_plural_rule(const char *tag);
+// The form the whole number of count digits, 0 to 9, has by rule.
+localization_plural_form localization_choose_plural_form(const char *rule, const char *digits, size_t count);
 
 // format.c
 const char *localization_format(const char *text, const char *const *values, uint32_t count);
