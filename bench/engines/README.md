@@ -10,6 +10,7 @@ The same scenes in cog and in the engines a game's author would otherwise pick, 
 - `run.js <scene> <desktop|web> [build ...]` measures the speed: each build in turn, three times, each time in a fresh process. An engine only draws and times its frames (`sprites/clock.h`); `controller.js` picks the loads for all of them. **The machine is to be free of any other load,** and its windows are to be left alone. `--smoke` measures nothing: it runs a small load and keeps a picture in the system's temporary folder.
 - `tables.js <scene>` prints the tables from the newest results.
 - A table of web numbers names the renderer beside each engine, WebGPU, WebGL2 or WebGL, as the page itself asked for it.
+- `PROGRESS.md` is cog's starting point, the first tables of every engine beside it, and a row for each optimisation measured since.
 - `results/` holds what every run found, a new file each time, none ever written over.
 
 ## What it needs
