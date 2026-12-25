@@ -62,7 +62,7 @@ func _process(_delta: float) -> void:
 		RenderingServer.canvas_item_set_transform(items[i], Transform2D(angle, scales[i], 0, at))
 
 
-# The clock of a run (../clock.h).
+# The clock of a run (../../clock.h).
 const LOAD_USEC := 6_000_000
 
 var times: PackedStringArray = []

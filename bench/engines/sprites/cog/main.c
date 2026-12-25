@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "../clock.h"
+#include "../../clock.h"
 
 static constexpr float width = 1920, height = 1080, tau = 6.2831853f, step = 1.0f / 60;
 

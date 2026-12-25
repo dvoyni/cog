@@ -56,7 +56,7 @@ func (g *game) resize(wanted int) {
 	}
 }
 
-// The clock of a run (../clock.h).
+// The clock of a run (../../clock.h).
 type clock struct {
 	times       []float64
 	start, last float64

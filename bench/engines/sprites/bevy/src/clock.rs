@@ -1,4 +1,4 @@
-//! The clock of a run (../clock.h).
+//! The clock of a run (../../clock.h).
 use bevy::prelude::*;
 
 const LOAD_SECONDS: f64 = 6.0;

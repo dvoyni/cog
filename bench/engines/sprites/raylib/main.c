@@ -4,7 +4,7 @@
 
 #include <stdlib.h>
 
-#include "../clock.h"
+#include "../../clock.h"
 
 typedef struct Sprite {
     float x, y, vx, vy, angle, spin, size;

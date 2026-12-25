@@ -3,7 +3,7 @@
 import { ImageSource, Particle, ParticleContainer, Rectangle, Texture } from "pixi.js";
 import "pixi.js/particle-container";
 import { Renderer } from "renderer";
-import { clockFrame } from "../clock.js";
+import { clockFrame } from "../../clock.js";
 
 const WIDTH = 1920, HEIGHT = 1080, STEP = 1 / 60;
 

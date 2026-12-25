@@ -56,7 +56,7 @@ func _process(_delta: float) -> void:
 		sprite.rotation += spins[i] * STEP
 
 
-# The clock of a run (../clock.h).
+# The clock of a run (../../clock.h).
 const LOAD_USEC := 6_000_000
 
 var times: PackedStringArray = []

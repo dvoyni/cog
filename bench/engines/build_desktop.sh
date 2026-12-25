@@ -45,10 +45,12 @@ build_cog() {
 
 # raylib's own release for Linux, linked statically.
 build_raylib() {
-  start raylib
-  local release=$engines/raylib/raylib-6.2_linux_amd64
-  "$clang" -std=gnu23 -O3 -s -I"$release/include" "$here/$scene/raylib/main.c" "$release/lib/libraylib.a" -lm -lX11 -o "$out/raylib/game"
-  cp "$picture" "$out/raylib/"
+  local way release=$engines/raylib/raylib-6.2_linux_amd64
+  for way in $(ways raylib); do
+    start "$way"
+    "$clang" -std=gnu23 -O3 -s -I"$release/include" "$here/$scene/$way/main.c" "$release/lib/libraylib.a" -lm -lX11 -o "$out/$way/game"
+    cp "$picture" "$out/$way/"
+  done
 }
 
 # The game's files zipped onto the end of LÖVE's own program, as its docs release a game, beside LÖVE's library and
@@ -70,20 +72,31 @@ build_love() {
 }
 
 build_ebiten() {
-  start ebiten
-  rm -rf "$work/ebiten"
-  cp -r "$here/$scene/ebiten" "$work/ebiten"
-  cp "$picture" "$work/ebiten/"
-  (cd "$work/ebiten" && quietly ebiten go build -trimpath -ldflags "-s -w" -o "$out/ebiten/game" .)
+  local way
+  for way in $(ways ebiten); do
+    start "$way"
+    rm -rf "$work/$way"
+    cp -r "$here/$scene/ebiten" "$work/$way"
+    cp -r "$here/$scene/$way/." "$work/$way/"
+    cp "$picture" "$work/$way/"
+    (cd "$work/$way" && quietly "$way" go build -trimpath -ldflags "-s -w" -o "$out/$way/game" .)
+  done
 }
 
 # The profile for speed (Cargo.toml).
 build_bevy() {
-  start bevy
-  (cd "$here/$scene/bevy" && PATH="$(brew --prefix rustup)/bin:$PATH" CARGO_TARGET_DIR="$work/bevy" \
-    quietly bevy cargo build --profile desktop)
-  cp "$work/bevy/desktop/game" "$out/bevy/"
-  cp "$picture" "$out/bevy/"
+  local way
+  for way in $(ways bevy); do
+    start "$way"
+    mkdir -p "$work/$way-source"
+    cp -r "$here/$scene/bevy/." "$work/$way-source/"
+    cp -r "$here/$scene/$way/." "$work/$way-source/"
+    (cd "$work/$way-source" && PATH="$(brew --prefix rustup)/bin:$PATH" CARGO_TARGET_DIR="$work/bevy" \
+      quietly "$way" cargo build --profile desktop)
+    cp "$work/bevy/desktop/game" "$out/$way/"
+    find "$here/$scene/$way" -name '*.wesl' -exec cp {} "$out/$way/" \;
+    cp "$picture" "$out/$way/"
+  done
 }
 
 # Godot's own release template.

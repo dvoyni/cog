@@ -24,7 +24,7 @@ local function resize(wanted)
   end
 end
 
--- The clock of a run (../clock.h).
+-- The clock of a run (../../clock.h).
 local times, start, last
 local function clock(now)
   if times and not start then

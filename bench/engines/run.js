@@ -29,10 +29,13 @@ const pictures = path.join(os.tmpdir(), `bench-${scene}-${platform}`);
 const DESKTOP = {
   cog: { command: ["./game"], renderer: "Vulkan" },
   raylib: { command: ["./game"], renderer: "OpenGL" },
+  "raylib-fast": { command: ["./game"], renderer: "OpenGL" },
   love: { command: ["./game"], renderer: "OpenGL", env: { LD_LIBRARY_PATH: "." } },
   "love-fast": { command: ["./game"], renderer: "OpenGL", env: { LD_LIBRARY_PATH: "." } },
   ebiten: { command: ["./game"], renderer: "OpenGL" },
+  "ebiten-fast": { command: ["./game"], renderer: "OpenGL" },
   bevy: { command: ["./game"], renderer: "Vulkan" },
+  "bevy-fast": { command: ["./game"], renderer: "Vulkan" },
   "godot-vulkan": { folder: "godot", command: ["./game", "--rendering-method", "forward_plus"], renderer: "Vulkan" },
   "godot-opengl": { folder: "godot", command: ["./game", "--rendering-method", "gl_compatibility"], renderer: "OpenGL" },
   "godot-fast-vulkan": { folder: "godot-fast", command: ["./game", "--rendering-method", "forward_plus"], renderer: "Vulkan" },

@@ -2,7 +2,7 @@
 // PixiJS' custom builds are; which one is the build's (renderer.*.js).
 import { Container, ImageSource, Rectangle, Sprite, Texture } from "pixi.js";
 import { Renderer } from "renderer";
-import { clockFrame } from "../clock.js";
+import { clockFrame } from "../../clock.js";
 
 const WIDTH = 1920, HEIGHT = 1080, STEP = 1 / 60;
 

@@ -31,6 +31,12 @@ quietly() {
   "$@" >"$log" 2>&1 || { tail -20 "$log"; return 1; }
 }
 
+# An engine's folder and, where the scene has one, the folder of the fast way its docs give: <engine>-fast.
+ways() {
+  echo "$1"
+  if [ -d "$here/$scene/$1-fast" ]; then echo "$1-fast"; fi
+}
+
 # ReleaseSmall, cog's release mode on the web, and the plugins and decoders the scene registers alone.
 build_cog() {
   start cog cog/index.html fetched
@@ -64,8 +70,7 @@ build_cog_smaller() {
 
 # A library of the modules and formats in make_options alone, by raylib's own switches, then Emscripten's for size.
 build_raylib() {
-  start raylib
-  local options
+  local options way
   mapfile -t options <"$here/$scene/raylib/make_options"
   local emcc_options
   mapfile -t emcc_options <"$here/$scene/raylib/emcc_options"
@@ -76,45 +81,53 @@ build_raylib() {
   quietly raylib-library make -j8 -C "$work/raylib/src" PLATFORM=PLATFORM_WEB GRAPHICS=GRAPHICS_API_OPENGL_ES3 \
     CUSTOM_CFLAGS="-Oz -flto" "${options[@]}"
   cd "$here/assets"
-  quietly raylib emcc -Oz -flto --closure 1 "$here/$scene/raylib/main.c" -I"$work/raylib/src" \
-    "$work/raylib/src/libraylib.web.a" -DPLATFORM_WEB -sUSE_GLFW=3 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 \
-    -sENVIRONMENT=web -sMALLOC=emmalloc "${emcc_options[@]}" --preload-file "$(basename "$picture")" --shell-file "$here/$scene/raylib/shell.html" \
-    -o "$out/raylib/index.html"
+  for way in $(ways raylib); do
+    start "$way"
+    quietly "$way" emcc -Oz -flto --closure 1 "$here/$scene/$way/main.c" -I"$work/raylib/src" \
+      "$work/raylib/src/libraylib.web.a" -DPLATFORM_WEB -sUSE_GLFW=3 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 \
+      -sENVIRONMENT=web -sMALLOC=emmalloc "${emcc_options[@]}" --preload-file "$(basename "$picture")" \
+      --shell-file "$here/$scene/raylib/shell.html" -o "$out/$way/index.html"
+  done
 }
 
 # Ebitengine's docs have nothing on size, so Go's own flags alone, which leave out the symbols and the paths.
 build_ebiten() {
-  start ebiten ebiten/index.html
-  rm -rf "$work/ebiten"
-  cp -r "$here/$scene/ebiten" "$work/ebiten"
-  cp "$picture" "$work/ebiten/"
-  cd "$work/ebiten"
-  GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o "$out/ebiten/game.wasm" .
-  cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" "$out/ebiten/"
+  local way
+  for way in $(ways ebiten); do
+    start "$way" ebiten/index.html
+    rm -rf "$work/$way"
+    cp -r "$here/$scene/ebiten" "$work/$way"
+    cp -r "$here/$scene/$way/." "$work/$way/"
+    cp "$picture" "$work/$way/"
+    cd "$work/$way"
+    GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o "$out/$way/game.wasm" .
+    cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" "$out/$way/"
+  done
 }
 
 # The parts of Bevy the scene uses and its size profile (Cargo.toml), then wasm-bindgen and wasm-opt, as its docs say,
-# once for each renderer.
+# once for each renderer, and its fast way for WebGPU alone, whose storage buffers it needs.
 build_bevy() {
-  local renderer path
+  local renderer path build way builds="bevy-webgpu bevy-webgl2"
   path="$(brew --prefix rustup 2>/dev/null)/bin:$PATH"
-  for renderer in webgpu webgl2; do
-    start "bevy-$renderer" bevy/index.html fetched
-    (cd "$here/$scene/bevy" && PATH=$path CARGO_TARGET_DIR="$work/bevy-$renderer" quietly "bevy-$renderer" cargo build \
+  if [ -d "$here/$scene/bevy-fast" ]; then builds+=" bevy-fast-webgpu"; fi
+  for build in $builds; do
+    renderer=${build##*-}
+    way=${build%-*}
+    start "$build" bevy/index.html fetched
+    mkdir -p "$work/$build-source"
+    cp -r "$here/$scene/bevy/." "$work/$build-source/"
+    cp -r "$here/$scene/$way/." "$work/$build-source/"
+    find "$here/$scene/$way" -name '*.wesl' -exec cp {} "$out/$build/" \;
+    (cd "$work/$build-source" && PATH=$path CARGO_TARGET_DIR="$work/$build" quietly "$build" cargo build \
       --release --target wasm32-unknown-unknown --features "$renderer") &
   done
-  wait -n && wait -n
-  for renderer in webgpu webgl2; do
-    wasm-bindgen --target web --no-typescript --out-dir "$out/bevy-$renderer" --out-name game \
-      "$work/bevy-$renderer/wasm32-unknown-unknown/release/game.wasm"
-    wasm-opt -Oz "$out/bevy-$renderer/game_bg.wasm" -o "$out/bevy-$renderer/game_bg.wasm"
+  for build in $builds; do wait -n; done
+  for build in $builds; do
+    wasm-bindgen --target web --no-typescript --out-dir "$out/$build" --out-name game \
+      "$work/$build/wasm32-unknown-unknown/release/game.wasm"
+    wasm-opt -Oz "$out/$build/game_bg.wasm" -o "$out/$build/game_bg.wasm"
   done
-}
-
-# An engine's folder and, where the scene has one, the folder of the fast way its docs give: <engine>-fast.
-ways() {
-  echo "$1"
-  if [ -d "$here/$scene/$1-fast" ]; then echo "$1-fast"; fi
 }
 
 # A web template of Godot's own of the parts in scons_options alone, as its "Optimizing for size" says.

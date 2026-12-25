@@ -1,6 +1,6 @@
 // Sprites in Phaser: an Image for each, Phaser's sprite with no animation.
 const Phaser = require("./phaser.js");
-const { clockFrame } = require("../clock.js");
+const { clockFrame } = require("../../clock.js");
 
 const WIDTH = 1920, HEIGHT = 1080, STEP = 1 / 60;
 
