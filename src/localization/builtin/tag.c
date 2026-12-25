@@ -1,4 +1,5 @@
-// Which entry of a table made from Unicode's CLDR a language tag has (architecture.md, Localization, Numbers).
+// Which entry of a table made from Unicode's CLDR a language tag has (architecture.md, Localization: Numbers, Plural
+// forms).
 //
 // An entry's words are its languages, apart by spaces: "de" is German everywhere, and "en-AT-BE" English in Austria and
 // in Belgium alone, a script standing where a region does, as in "pa-Arab".
@@ -29,15 +30,34 @@ static const char *find_next_part(const char *part) {
     return fold_letter(*part) == '-' ? part + 1 : nullptr;
 }
 
-localization_tag_match localization_match_tag(const char *words, const char *tag) {
-    localization_tag_match match = LOCALIZATION_TAG_NONE;
+typedef enum tag_match {
+    TAG_MATCH_NONE,
+    TAG_MATCH_LANGUAGE,
+    TAG_MATCH_REGION, // the closer one
+} tag_match;
+
+// How an entry's words name the language tag.
+static tag_match match_tag(const char *words, const char *tag) {
+    tag_match match = TAG_MATCH_NONE;
     for (const char *word = words; word; word = strchr(word, ' '), word = word ? word + 1 : nullptr) {
         if (!is_same_part(word, tag)) continue;
         const char *region = find_next_part(word);
-        if (!region) match = LOCALIZATION_TAG_LANGUAGE;
+        if (!region) match = TAG_MATCH_LANGUAGE;
         for (; region; region = find_next_part(region))
             for (const char *part = find_next_part(tag); part; part = find_next_part(part))
-                if (is_same_part(region, part)) return LOCALIZATION_TAG_REGION;
+                if (is_same_part(region, part)) return TAG_MATCH_REGION;
     }
     return match;
+}
+
+size_t localization_find_entry(const char *const *words, size_t entry_size, size_t count, const char *tag) {
+    size_t found = 0;
+    tag_match closest = TAG_MATCH_NONE;
+    for (size_t i = 0; i < count; i++) {
+        tag_match match = match_tag(*(const char *const *)((const char *)words + i * entry_size), tag);
+        if (match <= closest) continue;
+        closest = match;
+        found = i;
+    }
+    return found;
 }

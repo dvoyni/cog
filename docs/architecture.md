@@ -1721,12 +1721,13 @@ const char *coins = localization_api->format(localization_api->get("coins"), val
 
 ### Plural forms
 
-- **`{0, plural, …}` holds a wording for each of its language's plural forms,** under Unicode's names, `zero`, `one`, `two`, `few`, `many` and `other`, and the value chooses by CLDR's rules for whole numbers, for every language it has. `one` is not always 1: Russian's covers 21. An exact count, `=0`, wins over the form its rule gives.
-- **Placeholders inside a wording are read,** `{0, number}` among them, and gfx's markers pass through.
+- **`{0, plural, …}` holds a wording for each of its language's plural forms,** under Unicode's names, `zero`, `one`, `two`, `few`, `many` and `other`, and the value chooses by CLDR's rules for whole numbers, for every language it has. `one` is not always 1: Russian's covers 21. An exact count, `=0`, wins over the form its rule gives, wherever it stands, and is compared as a number: `-0` and `00` are 0, and `-1` is not 1. Of two wordings for one form, the later is taken.
+- **Placeholders inside a wording are read,** `{0, number}` among them, and gfx's markers pass through. Another plural is one of them, so a sentence with two counts can word each, up to 8 deep: a deeper one shows as written, so that no text runs out of stack.
+- **The rules are a table,** `src/localization/builtin/plural_rules.h`, made by `tools/cldr/tables.py` as the number styles are: each different rule once, a short text that `plural.c` reads, with the languages that have it. What CLDR asks of decimals is left out. A rule asks only for a number's last 6 digits and whether it is small, so a number may be longer than any integer type.
 - **A form that is missing gives `other`,** and with no `other` the last one written. CLDR's rules change, about every second year for some language games ship in, so a text translated before its language gained a form still reads.
-- **A value that is not a whole number gives `other`,** and a negative one its size's form.
+- **A value that is not a whole number gives `other`,** `1.0` among them, with nothing logged, and a negative one its size's form.
 - **The language** is told as for numbers: a region's own rule, `pt-PT`, else its language's. One that CLDR does not know, or none chosen, has `other` alone.
-- **A plural that does not close, or holds no form,** shows as written, as any wrong placeholder does.
+- **A plural that does not close, or holds no form,** shows as written, as any wrong placeholder does. So does one with a name that is neither a form nor an exact count, such as `offset:1` or a form's name translated.
 - **Plural forms for decimals, ordinals, and forms chosen by gender or anything else** are not there: a game uses a key for each meanwhile. Nor are percent, currencies and dates.
 
 ### The closest language
@@ -1802,7 +1803,7 @@ One that keeps all its languages in one file loads it once, and only chooses.
 ### What it costs a game that leaves it out
 
 - **Nothing:** a static or web game that registers its builtins one by one and leaves localization out links none of it, which `zig build check-plugins` checks. A game that calls `cog_plugin_register_builtins` links it, and the dynamic library carries it whole.
-- **With it,** about 4.5 KB in gzip on the web, an estimate from the research's parts: 2.9 of them the plural rules and number styles for every language, 0.8 `localization_api->find_closest` and 0.4 the JSON loader. Numbers, with every language's style, are 2.6 KB in `game.wasm` and 1.5 KB in gzip, measured by building the `minimal` example, which registers every builtin, in ReleaseSmall before and after them. At run time it holds what the game loaded, the keys it logged as missing and the texts it logged as wrong.
+- **With it,** about 4.7 KB in gzip on the web, of which `localization_api->find_closest`, 0.8, and the JSON loader, 0.4, are estimates from the research's parts. Numbers, with every language's style, are 2.6 KB in `game.wasm` and 1.5 KB in gzip, and plural forms, with every language's rules, 3.3 KB and 1.6 KB, each measured by building the `minimal` example, which registers every builtin, in ReleaseSmall before and after them. At run time it holds what the game loaded, the keys it logged as missing and the texts it logged as wrong.
 
 ## MCP
 
@@ -2261,7 +2262,7 @@ Zig builds cog into libraries for every target, and a game links them with its o
 - `tests/suite.sh` runs the suite, every line of it its machine can, the independent ones at once, and `tests/suite.sh release` the tests in the other modes and the builds for other targets, before a release alone (AGENTS.md, The suite).
 - `tests/prune_cache.sh` empties the build's cache, `.zig-cache`, once it outgrows a limit, since Zig keeps every output it ever built and has no command that removes the old ones. It keeps the examples' saves, and leaves alone a worktree a build is running in. `tests/suite.sh` runs it first and last.
 - `tools/dex/` holds `dex.c`, the host program `zig build dex` runs to rebuild Android's `classes.dex` from `CogActivity.java` (see Platform code).
-- `tools/cldr/` holds `tables.py`, the script that makes localization's tables from a release of Unicode CLDR, run by hand with Python 3 alone, and copies CLDR's licence beside them, `src/localization/builtin/LICENSE.cldr`, for `NOTICES.txt` (see Numbers, in Localization). `tests/localization/number_samples.js` makes what the tests expect of them, by Node's ICU.
+- `tools/cldr/` holds `tables.py`, the script that makes localization's tables from a release of Unicode CLDR, run by hand with Python 3 alone, and copies CLDR's licence beside them, `src/localization/builtin/LICENSE.cldr`, for `NOTICES.txt` (see Numbers and Plural forms, in Localization). `tests/localization/number_samples.js` makes what the tests expect of the numbers, by Node's ICU, and `plural_samples.js` beside it what they expect of the plural forms, from the samples CLDR lists beside its rules.
 - `tools/cogtool/` holds `cogtool`, a command-line program in C that writes and lists packs (see Files) and bundles games (see Shipping), which `build.zig` builds for each desktop host. Its private header, `cogtool.h`, is what its tests reach its icons and files through; what macOS and iOS bundles share, reading the executable, the `Info.plist` writer and `codesign`, is in its `apple.c`, and the folder Windows and Linux bundles both are, with what each adds to it, in its `folder.c`. The APK, its manifest's template and the zip it is packed into are its `android.c`'s. The web bundle's page is its `index.html`, a template that `web.c` embeds.
 
 ### Shipping

@@ -102,7 +102,7 @@ const sources = [_]Sources{
     .{ .dir = "storefront/steam", .files = &.{ "api.c", "browser.c", "keyboard.c", "language.c", "open.c", "stats.c", "store_page.c" }, .except = &.{ .web, .ios, .android } },
     // Where there is no Steam, the plugin registers nothing.
     .{ .dir = "storefront/steam", .files = &.{"unsupported.c"}, .only = &.{ .web, .ios, .android } },
-    .{ .dir = "localization/builtin", .files = &.{ "api.c", "closest_language.c", "format.c", "number.c", "string_table.c", "tag.c" } },
+    .{ .dir = "localization/builtin", .files = &.{ "api.c", "closest_language.c", "format.c", "number.c", "plural.c", "string_table.c", "tag.c" } },
     .{ .dir = "mcp/builtin", .files = &.{ "arguments.c", "call.c", "json.c", "picture.c", "tool.c" } },
     // A page cannot listen, so the web has the api alone, whose tools are never called.
     .{ .dir = "mcp/builtin", .files = &.{ "api.c", "http.c", "protocol.c", "server.c" }, .except = &.{.web} },
@@ -308,7 +308,7 @@ const test_programs = [_]Sources{
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
     .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "android_request_tests.c", "quit_tests.c", "web_request_tests.c", "web_websocket_tests.c", "websocket_tests.c", "builtin/android_websocket_tests.c", "builtin/curl_tests.c", "builtin/framing_tests.c", "builtin/redirect_tests.c", "builtin/request_tests.c", "builtin/session_tests.c", "builtin/websocket_tests.c", "builtin/winhttp_tests.c", "headless/request_tests.c", "headless/websocket_tests.c" } },
-    .{ .dir = "localization", .files = &.{ "closest_language_tests.c", "format_tests.c", "number_tests.c", "string_table_tests.c" } },
+    .{ .dir = "localization", .files = &.{ "closest_language_tests.c", "format_tests.c", "number_tests.c", "plural_tests.c", "string_table_tests.c" } },
     .{ .dir = "mcp", .files = &.{ "builtin/audio_tests.c", "builtin/capture_tests.c", "builtin/input_tests.c", "builtin/protocol_tests.c", "builtin/server_tests.c", "builtin/time_tests.c", "builtin/tool_tests.c", "builtin/ui_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "decoder_tests.c", "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/hold_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
@@ -2142,7 +2142,7 @@ const notices = [_]Notice{
     // stb_vorbis and stb_image come with the native decoders, stb_truetype and stb_image_write with gfx.
     .{ .name = "stb", .files = &.{"vendor/stb/LICENSE"} },
     .{ .name = "JetBrains Mono, the default font", .files = &.{"vendor/jetbrains_mono/OFL.txt"} },
-    .{ .name = "Unicode CLDR, the number styles of localization", .files = &.{"src/localization/builtin/LICENSE.cldr"} },
+    .{ .name = "Unicode CLDR, the plural rules and number styles of localization", .files = &.{"src/localization/builtin/LICENSE.cldr"} },
     .{ .name = "SDL_GameControllerDB, the gamepad mappings", .files = &.{"vendor/gamecontrollerdb/LICENSE"}, .only = &gamepad_database_systems },
 };
 

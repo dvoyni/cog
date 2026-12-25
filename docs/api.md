@@ -4124,6 +4124,8 @@ A key inserted twice for a language keeps the later text. Among tables the later
 
 `{0, number}` writes a value as the chosen language does, by Unicode CLDR for every language it has: `"1234567.8"` gives `1,234,567.8` in English and `1.234.567,8` in German. The tag's region's own way is taken where it has one, `de-CH`, else its language's; a tag CLDR does not know, or none chosen, gets CLDR's root's. Case makes no difference in the tag, and `_` counts as `-`. A number is an optional `-`, digits and, where it has decimals, a `.` and digits, as many as the game gave: `"1.50"` gives `1,50`. Its digits stay 0 to 9, minus is a plain `-`, and every kind of space is U+00A0. A value that is no number, such as `1e6`, is put in as given, logged as an error once for each text. `{0}` alone puts a number in as given, for years and ids.
 
+`{0, plural, =0 {no coins} one {{0} coin} other {{0} coins}}` puts in the wording for its value: that of the exact number, `=0`, where there is one, else that of the plural form the value has in the chosen language, `zero`, `one`, `two`, `few`, `many` or `other`, by Unicode CLDR's rules for whole numbers, else `other`'s, else the last. The language is told as for a number, a region's own rule, `pt-PT`, before its language's, and one CLDR does not know, or none chosen, has `other` alone. A value that is not a whole number, `1.0` among them, has `other`, and a negative one its size's form; a number may be of any length. Placeholders in the wording are read, up to 8 plurals deep, and gfx's markers pass through. A plural with no wording, or with a name that is neither a form nor `=` and a whole number, is one cog cannot read.
+
 ```c
 // One string key's text in one language.
 typedef struct cog_translation { const char *key, *text; } cog_translation;
@@ -4141,9 +4143,9 @@ typedef struct cog_localization_api {
 
     // The key's text in the chosen language, valid until its file is unloaded or its table destroyed; the key itself where there is none.
     COG_THREADSAFE const char *(*get)(const char *key);
-    // text with values put in at {0}, {1} and so on, each by its number, as given, or as the chosen language writes a
-    // number at {0, number}. Valid until the update or the job item returns, so never called in the render callback,
-    // where nothing releases it.
+    // text with values put in at {0}, {1} and so on, each by its number, as given, as the chosen language writes a
+    // number at {0, number}, or as the wording for its plural form at {0, plural, one {...} other {...}}. Valid until
+    // the update or the job item returns, so never called in the render callback, where nothing releases it.
     COG_THREADSAFE const char *(*format)(const char *text, const char *const *values, uint32_t count);
 } cog_localization_api;
 ```

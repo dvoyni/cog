@@ -8,22 +8,15 @@ struct localization_number_style {
     char decimal[2], group[4];       // the decimal mark, and the one between groups
     uint8_t last_group, other_group; // the digits in the group before the decimal mark, and in each before it
     uint8_t fewest;                  // the digits there must be before the last group for any group to be cut
-    const char *tags;                // the languages written so, as localization_match_tag reads them
+    const char *tags;                // the languages written so, as localization_find_entry reads them
 };
 
 // number_styles, the root's first, which names no language.
 #include "localization/builtin/number_styles.h"
 
 const localization_number_style *localization_find_number_style(const char *tag) {
-    const localization_number_style *found = number_styles;
-    localization_tag_match closest = LOCALIZATION_TAG_NONE;
-    for (size_t i = 0; i < sizeof number_styles / sizeof *number_styles; i++) {
-        localization_tag_match match = localization_match_tag(number_styles[i].tags, tag);
-        if (match <= closest) continue;
-        closest = match;
-        found = &number_styles[i];
-    }
-    return found;
+    return &number_styles[localization_find_entry(&number_styles->tags, sizeof *number_styles,
+                                                  sizeof number_styles / sizeof *number_styles, tag)];
 }
 
 static size_t count_digits(const char *at) {

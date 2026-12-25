@@ -26,9 +26,9 @@ typedef struct cog_localization_api {
 
     // The key's text in the chosen language, valid until its file is unloaded or its table destroyed; the key itself where there is none.
     COG_THREADSAFE const char *(*get)(const char *key);
-    // text with values put in at {0}, {1} and so on, each by its number, as given, or as the chosen language writes a
-    // number at {0, number}. Valid until the update or the job item returns, so never called in the render callback,
-    // where nothing releases it.
+    // text with values put in at {0}, {1} and so on, each by its number, as given, as the chosen language writes a
+    // number at {0, number}, or as the wording for its plural form at {0, plural, one {...} other {...}}. Valid until
+    // the update or the job item returns, so never called in the render callback, where nothing releases it.
     COG_THREADSAFE const char *(*format)(const char *text, const char *const *values, uint32_t count);
 } cog_localization_api;
 
