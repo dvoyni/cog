@@ -46,6 +46,10 @@ bool cog_gfx_headless_is_format_supported(cog_gfx_format format);
 const char *cog_gfx_headless_adapter_vendor(void);
 const char *cog_gfx_headless_adapter_name(void);
 
+// The api's: vsync reads on whatever is asked, since nothing is presented. From any thread.
+void cog_gfx_headless_set_vsync(bool on);
+bool cog_gfx_headless_is_vsync_on(void);
+
 // The frames: the render callback runs from an acquire that gives a target to its present, as on builtin, and what it
 // draws, once base has checked it, is dropped.
 //
@@ -54,7 +58,7 @@ const char *cog_gfx_headless_adapter_name(void);
 // leaves no target until the next open. Acquiring gives the target, at the size reported then, which the textures
 // following the screen take first; or 0, so that nothing renders, while there is none or it has no area, and in the
 // frame that takes a loss lose_device asked for, which loses every resource made. Presenting ends a pass left begun and
-// lands the frame's readbacks, FAILED; the window's returns false, since nothing waited for a display. All of it is the
+// lands the frame's readbacks, FAILED; the window's returns false, since nothing was presented. All of it is the
 // main thread's, but the screen format, which any thread reads.
 cog_gfx_format cog_gfx_headless_get_screen_format(void);
 void cog_gfx_headless_open_window(const cog_gfx_window *window);

@@ -265,7 +265,7 @@ static void opening_a_window(void) {
     CHECK(size.w >= 320 && size.h >= 240);
     CHECK_EQ_INT(size.w, target_size.w);
     CHECK_EQ_INT(size.h, target_size.h);
-    CHECK(!cog_loop_has_waited_for_display());
+    CHECK(!cog_loop_has_presented());
     // No device was made, so nothing could be drawn into it.
     CHECK(!cog_gfx_device());
 }

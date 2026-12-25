@@ -64,15 +64,15 @@ static cog_gfx_texture acquire_unseen(void) {
 }
 
 // The main thread's, false from each frame's start until its present.
-static bool waited_for_display;
+static bool presented;
 
 void cog_loop_present_window(void) {
     const cog_gfx_api *gfx = cog_loop_gfx_get();
-    waited_for_display = gfx && gfx->present_window();
+    presented = gfx && gfx->present_window();
 }
 
-bool cog_loop_has_waited_for_display(void) {
-    return waited_for_display;
+bool cog_loop_has_presented(void) {
+    return presented;
 }
 
 cog_gfx_texture cog_loop_acquire_offscreen(void) {
@@ -537,7 +537,7 @@ uint64_t platform_loop_frames(void) {
 bool cog_loop_frame(void) {
     if (quitting()) return false;
     loop.frames++;
-    waited_for_display = false;
+    presented = false;
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     apply_queue();
     if (loop.lifecycle != suspended) cog_plugin_run_phase(COG_PLUGIN_FRAME, 0);
@@ -560,7 +560,7 @@ static bool step_ends(void) {
 bool cog_loop_step(void) {
     if (quitting()) return step_ends();
     loop.frames++;
-    waited_for_display = false;
+    presented = false;
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     apply_queue();
     if (loop.lifecycle != suspended) cog_plugin_run_phase(COG_PLUGIN_FRAME, 0);

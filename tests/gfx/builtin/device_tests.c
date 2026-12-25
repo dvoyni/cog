@@ -2,8 +2,8 @@
 // target cleared by a pass and presented waiting for the display, passes refused outside the render callback, given a
 // stale texture or begun twice, a device or surface that cannot be made, and the surface dropped and made again on the
 // same device, as Android's native window goes and comes, and a frame asked for drawn offscreen while the window is
-// minimised or occluded (api.md, Handles and formats, Passes, Readback; architecture.md, Graphics, Window and Errors),
-// each in a child.
+// minimised or occluded, and vsync taken off and put back between frames (api.md, Handles and formats, Passes,
+// Readback, Vsync; architecture.md, Main loop, Graphics, Window and Errors), each in a child.
 
 #include "gfx/builtin/gfx.h"
 #include "gfx/builtin/gpu.h"
@@ -142,9 +142,9 @@ TEST_CHILD(clears_the_target) {
     CHECK(!errors_left);
 #if defined(__wasm__)
     // The browser shows the canvas itself.
-    CHECK(!cog_loop_has_waited_for_display());
+    CHECK(!cog_loop_has_presented());
 #else
-    CHECK(cog_loop_has_waited_for_display());
+    CHECK(cog_loop_has_presented());
 #endif
 }
 
@@ -352,6 +352,52 @@ TEST(a_dropped_surface_renders_nothing_and_a_new_one_renders_on_the_same_device)
     check_child(&child);
 }
 
+// ---- vsync, off and on between frames
+
+// Clears the window to green or blue for a step and checks it is drawn, with vsync then as expected.
+static void check_drawn_with_vsync(bool expected) {
+    window_clear = window_clear.y > 0 ? (cog_vec4){0, 0, 1, 1} : (cog_vec4){0, 1, 0, 1};
+    uint8_t green = window_clear.y > 0 ? 255 : 0;
+    PROBE(WINDOW_CLEARED(255 - green, green, 0));
+    CHECK_EQ_INT(expected, gfx_api->is_vsync_on());
+    CHECK(cog_loop_has_presented());
+}
+
+static void switch_vsync(void) {
+    // Asked off before the window opened, where the surface offers nothing else.
+    check_drawn_with_vsync(true);
+    gfx_api->set_vsync(true);
+    check_drawn_with_vsync(true);
+    cog_gfx_only_vsync_offered = false;
+    gfx_api->set_vsync(false);
+    CHECK(gfx_api->is_vsync_on());
+    check_drawn_with_vsync(false);
+    check_drawn_with_vsync(false);
+    gfx_api->set_vsync(true);
+    check_drawn_with_vsync(true);
+}
+
+static int switching_vsync(void *) {
+    switch_vsync();
+    return 0;
+}
+
+TEST_CHILD(switches_vsync) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_window, nullptr);
+    cog_gfx_only_vsync_offered = true;
+    gfx_api->set_vsync(false);
+    CHECK(gfx_api->is_vsync_on());
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, switching_vsync, nullptr));
+}
+
+TEST(vsync_is_taken_off_and_put_back_at_the_next_frame_and_stays_on_where_the_surface_offers_nothing_else) {
+    struct test_child child;
+    SPAWN_DRAWN(switches_vsync, &child);
+    check_child(&child);
+}
+
 // ---- a frame asked for while nothing of the window shows
 
 // Steps until the window reads minimised as asked, and once restored is shown, however long its system takes: minimised
@@ -397,7 +443,7 @@ static void check_frame_read_unseen(void (*hide)(bool hidden)) {
     // shown again tells nothing, so it is hidden and read anew.
     cog_gfx_readback unseen = {};
     uint64_t renders_idle, renders_asked, renders_landed;
-    bool has_waited;
+    bool has_presented;
     int tries = 0;
     do {
         CHECK(tries++ < 10);
@@ -410,13 +456,13 @@ static void check_frame_read_unseen(void (*hide)(bool hidden)) {
         unseen = gfx_api->read_frame();
         CHECK(platform_api->test_step());
         renders_asked = window_renders - renders_before;
-        has_waited = cog_loop_has_waited_for_display();
+        has_presented = cog_loop_has_presented();
         while (gfx_api->readback_poll(unseen) == COG_GFX_READBACK_PENDING) CHECK(platform_api->test_step());
         renders_landed = window_renders - renders_before;
     } while (!is_window_hidden());
     CHECK_EQ_UINT(0, renders_idle);
     CHECK_EQ_UINT(1, renders_asked);
-    CHECK(!has_waited);
+    CHECK(!has_presented);
     CHECK_EQ_UINT(1, renders_landed);
     CHECK_EQ_INT(COG_GFX_READBACK_READY, gfx_api->readback_poll(unseen));
     cog_size size = gfx_api->readback_get_size(unseen);
@@ -431,7 +477,7 @@ static void check_frame_read_unseen(void (*hide)(bool hidden)) {
     hide(false);
     window_clear = (cog_vec4){0, 1, 0, 1};
     PROBE(WINDOW_CLEARED(0, 255, 0));
-    CHECK(cog_loop_has_waited_for_display());
+    CHECK(cog_loop_has_presented());
 }
 
 static int reading_an_unseen_frame(void *payload) {

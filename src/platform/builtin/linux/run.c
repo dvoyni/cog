@@ -8,9 +8,9 @@
 //
 // A windowless run opens an X display only as it starts, to report the primary monitor, closing it after: frames
 // run as updates fall due, sleeping between them. Once the window is open, each frame first takes the compositor's
-// or the server's events without waiting. A frame whose present waited for the display was paced by it, as builtin
-// gfx's surface, in FIFO mode, waits; one whose present did not, as headless gfx's, or that presented nothing, as while
-// minimised or while an update still runs, sleeps until the next frame has something to do, as a windowless one does.
+// or the server's events without waiting. A frame that presented is followed at once, paced by its present unless
+// vsync is off; one that presented nothing, as headless gfx's, or while minimised or while an update still runs, sleeps
+// until the next frame has something to do, as a windowless one does.
 //
 // cog_run reads the gamepads at the start of each frame, windowless or not; cog_test_run starts none, since tests read
 // no real gamepad.
@@ -129,7 +129,7 @@ void platform_run(void) {
     cog_loop_start();
     cog_device_start();
     while (cog_loop_frame())
-        if (!cog_loop_has_waited_for_display()) cog_loop_sleep();
+        if (!cog_loop_has_presented()) cog_loop_sleep();
     end_loop();
     cog_linux_gamepads_stop();
 }

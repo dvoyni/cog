@@ -6,7 +6,9 @@
 // systems. The first frame that finds a setter called makes the application and opens the window. From then on, a
 // CVDisplayLink paces the frames, since NSView.displayLink arrives in macOS 14, whose callback only wakes the main
 // thread, posting an application-defined event, as GLFW's empty event does. The main thread reads AppKit's events
-// itself with nextEventMatchingMask: rather than [NSApp run], so the loop stays cog's.
+// itself with nextEventMatchingMask: rather than [NSApp run], so the loop stays cog's. With vsync off no tick is waited
+// for: a frame that presented is followed at once, each taking the events waiting as it begins, and after any other, as
+// while covered or while an update still runs, the loop sleeps as a windowless one does.
 //
 // cog_test_run opens a windowed test's window before the body, with no display link, and waits for the window server
 // to show it. The test's window floats above every other application's and joins every Space, and the application is
@@ -265,6 +267,11 @@ static void wait_for_tick(void) {
     }
 }
 
+// While the window is open, which it never is without gfx, and vsync on.
+static bool is_paced_by_ticks(void) {
+    return cog_window_is_open() && cog_loop_gfx_get()->is_vsync_on();
+}
+
 void platform_run(void) {
     use_window_hooks();
     cog_macos_report_display();
@@ -274,9 +281,9 @@ void platform_run(void) {
     cog_apple_gamepads_start();
     while (true) @autoreleasepool {
         if (!cog_loop_frame()) break;
-        if (cog_window_is_open())
+        if (is_paced_by_ticks())
             wait_for_tick();
-        else
+        else if (!cog_loop_has_presented())
             cog_loop_sleep();
     }
     end_loop();
