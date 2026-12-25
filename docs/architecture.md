@@ -1705,7 +1705,7 @@ const char *coins = localization_api->format(localization_api->get("coins"), val
   | `{0, plural, =0 {no coins} one {{0} coin} other {{0} coins}}` | the exact count's text where there is one, else its plural form's (see Plural forms) |
 
 - **A translation may reorder values,** repeat them and leave some out. Spaces may stand around a placeholder's parts, or not.
-- **Braces that hold no number first stay as written,** so gfx's marker `\i{food}` passes through, and `\i{0}` takes the icon's name from a value. ICU's `#`, `select`, `selectordinal`, `offset` and quoting with apostrophes are not read: an apostrophe is a letter like any other, as in `l'{0}`.
+- **Braces that hold no number first stay as written,** so gfx's marker `\i{food}` passes through, and `\i{2x}`, whose name only starts with a digit. **A marker's name may be a value,** `\i{0}` or `\l{0}`: the marker keeps its braces, so `\i{0}` gives `\i{food}`. ICU's `#`, `select`, `selectordinal`, `offset` and quoting with apostrophes are not read: an apostrophe is a letter like any other, as in `l'{0}`.
 - **A value is put in untouched** and never read for placeholders, so a player named `{0}` does no harm.
 - **A player's own words have each backslash doubled by the game** before `localization_api->format`, for a text whose style sets `markup` (see Markup, in Fonts). `localization_api->format` cannot tell a player's backslash from a marker the game meant, such as an icon in a price.
 - **A string from `localization_api->format` lasts until the update or the job item returns.** It is built in the calling thread's arena, with no allocation of its own once the arena has grown. So none is made in the render callback, where nothing releases that arena. A text with no placeholders, a string key that `localization_api->get` gave back among them, comes back as it is.
@@ -1798,7 +1798,7 @@ One that keeps all its languages in one file loads it once, and only chooses.
 ### What it costs a game that leaves it out
 
 - **Nothing:** a static or web game that registers its builtins one by one and leaves localization out links none of it, which `zig build check-plugins` checks. A game that calls `cog_plugin_register_builtins` links it, and the dynamic library carries it whole.
-- **With it,** about 4.5 KB in gzip on the web, an estimate from the research's parts: 2.9 of them the plural rules and number styles for every language, 0.8 `localization_api->find_closest` and 0.4 the JSON loader. At run time it holds what the game loaded, and the keys it logged as missing.
+- **With it,** about 4.5 KB in gzip on the web, an estimate from the research's parts: 2.9 of them the plural rules and number styles for every language, 0.8 `localization_api->find_closest` and 0.4 the JSON loader. At run time it holds what the game loaded, the keys it logged as missing and the texts it logged as wrong.
 
 ## MCP
 

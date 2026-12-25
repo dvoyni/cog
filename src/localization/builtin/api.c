@@ -8,6 +8,7 @@ static const cog_localization_api api = {
     .set_language = localization_set_language,
     .get_language = localization_get_language,
     .get = localization_get,
+    .format = localization_format,
 };
 
 // cog's localization, in the place of whatever is there.
