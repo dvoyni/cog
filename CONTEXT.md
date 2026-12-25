@@ -158,6 +158,10 @@ _Avoid_: localized string, message, value
 Translations in one language, each under its string key, loaded together. A language may have several, where a later one adds to those before it and replaces what they share.
 _Avoid_: table alone, which is ecs's, dictionary, catalogue, language file
 
+**Chosen language**:
+The language a game has told cog to show its strings in, which need not be the one the player's system or store has.
+_Avoid_: current language, locale, player's language
+
 **Placeholder**:
 The place in a translation where a value goes, by the value's number, as given, as a number the language's way, or as the plural form it chooses.
 _Avoid_: marker, which is gfx's, variable, argument
