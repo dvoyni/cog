@@ -284,7 +284,7 @@ void prof_span(const char *name, uint64_t begin, uint32_t thread) {
 
 ## Sources
 
-- wgpu-native: our fork at `v29.0.1.1-cog.4` ([bfe0a674](https://github.com/dvoyni/wgpu-native/tree/bfe0a67457d3adb3fe32daa0393335cd2f0c837c)), over wgpu at [d9ee670f](https://github.com/dvoyni/wgpu-rs/tree/d9ee670fa2cf2ef29ff992e577d70a39b14edc0c). Features: `wgpu-hal/src/{vulkan,dx12,metal,gles}/adapter.rs`. Writes and resolves: `command.rs` beside each, and `gles/queue.rs`. Labels: the same, with `vulkan/instance.rs`. Memory: `wgpu-types/src/counters.rs`, `wgpu-hal/src/{vulkan,dx12}/device.rs`, and `src/lib.rs` and `ffi/wgpu.h` of wgpu-native.
+- wgpu-native: our fork at `v29.0.1.1-cog.4` ([cf995f6f](https://github.com/dvoyni/wgpu-native/tree/cf995f6fe08fdb8c99e0d55d2b9af78d4f0cf3e7)), over wgpu at [d9ee670f](https://github.com/dvoyni/wgpu-rs/tree/d9ee670fa2cf2ef29ff992e577d70a39b14edc0c). Features: `wgpu-hal/src/{vulkan,dx12,metal,gles}/adapter.rs`. Writes and resolves: `command.rs` beside each, and `gles/queue.rs`. Labels: the same, with `vulkan/instance.rs`. Memory: `wgpu-types/src/counters.rs`, `wgpu-hal/src/{vulkan,dx12}/device.rs`, and `src/lib.rs` and `ffi/wgpu.h` of wgpu-native.
 - WebGPU's spec: `gpuweb/gpuweb` at 865201d6.
 - Browsers, each on its main branch of 2026-12-25: Dawn 7f718442, Chromium d18db7ae, WebKit 68717c46, Firefox 5ddebe99, compat data c160a33c.
 - Tracy v0.15.1, Perfetto v60.0, PixEvents b0caa735, and WinPixEventRuntime's NuGet package of 2024-03-08.
