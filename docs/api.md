@@ -4114,9 +4114,11 @@ void cog_network_headless_register(void);
 
 The api's header, in `cog/plugins/localization.h`, which includes `cog/core.h`.
 
-A game's strings in the player's language: string tables of its translations, each under its language and its string key, the language the game chose, and a translation by its key. localization is an api, `cog_localization_api`, got as `localization_api` from the registry by `cog_localization_api_get()`, its fields named in this section by that pointer, `localization_api->get`. Every call works from any thread, and in `main()` after the composition, before `cog_run`. A call's log lines name it by its field, as `localization_api->get: ...`. scene and ui know no string keys: the game gives them the finished string. See architecture.md, Localization.
+A game's strings in the player's language: string tables of its translations, each under its language and its string key, the language the game chose, a translation by its key, and a game's values put in a text. localization is an api, `cog_localization_api`, got as `localization_api` from the registry by `cog_localization_api_get()`, its fields named in this section by that pointer, `localization_api->get`. Every call works from any thread, and in `main()` after the composition, before `cog_run`. A call's log lines name it by its field, as `localization_api->get: ...`. scene and ui know no string keys: the game gives them the finished string. See architecture.md, Localization.
 
 A key inserted twice for a language keeps the later text. Among tables the later one's text shows, by their first inserts, and those it hid show again once it is destroyed. A tag matches whole, whatever its case: `pt-br` finds `pt-BR`, and `pt` does not. Only the chosen language is looked in: a key with no translation there, one whose text is empty, and every key while no language is chosen, give the key itself, logged as an error once for each key and language. A text `localization_api->get` gave stays valid through later inserts, a change of language and another table's end. A NULL language, key or text does nothing, inserts none of the entries and sets the last error; `localization_api->get` of NULL gives `""`.
+
+`localization_api->format` takes any text, a table's or the game's own. A value is a string, put in untouched and never read for placeholders; a text may use one twice, or not at all. Braces that hold no number first, as gfx's `\i{food}`, stay as written, and a marker takes its name from a value and keeps its braces: `\i{0}` gives `\i{food}`. A placeholder whose value was not given or is NULL, one whose brace does not close and one cog cannot read show as written, logged as an error once for each text. A text no value is put in comes back as the same pointer. A NULL text gives `""` and sets the last error. The string is in the calling thread's arena (see Memory): it lasts until the update or the job item returns, and in the render callback, where nothing releases it, the call is not made.
 
 ```c
 // One string key's text in one language.
@@ -4133,6 +4135,9 @@ typedef struct cog_localization_api {
 
     // The key's text in the chosen language, valid until its file is unloaded or its table destroyed; the key itself where there is none.
     COG_THREADSAFE const char *(*get)(const char *key);
+    // text with values put in at {0}, {1} and so on, each by its number. Valid until the update or the job item returns,
+    // so never called in the render callback, where nothing releases it.
+    COG_THREADSAFE const char *(*format)(const char *text, const char *const *values, uint32_t count);
 } cog_localization_api;
 ```
 

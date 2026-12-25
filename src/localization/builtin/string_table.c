@@ -39,6 +39,7 @@ static struct {
     language_tag *languages;
     string_table *latest;
     string_table missing;         // the keys logged as missing, each with no text
+    string_table wrong_texts;     // the texts format logged, as keys of no language, each with no text
     const language_tag *language; // the chosen one; NULL for none
     char *chosen_tag;             // as the game wrote it; NULL until it chose one
 } state;
@@ -199,6 +200,15 @@ const char *localization_get_language(void) {
     const char *tag = state.chosen_tag;
     core_api->mutex_unlock(&state.lock);
     return tag ? tag : "";
+}
+
+bool localization_remember_wrong_text(const char *text) {
+    uint32_t hash = hash_key(text);
+    core_api->mutex_lock(&state.lock);
+    bool is_new = !find_text(&state.wrong_texts, nullptr, text, hash);
+    if (is_new) put_text(&state.wrong_texts, nullptr, text, hash, "");
+    core_api->mutex_unlock(&state.lock);
+    return is_new;
 }
 
 const char *localization_get(const char *key) {

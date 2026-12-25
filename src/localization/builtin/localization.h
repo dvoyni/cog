@@ -11,5 +11,10 @@ void localization_table_destroy(cog_resource res);
 void localization_set_language(const char *language);
 const char *localization_get_language(void);
 const char *localization_get(const char *key);
+// Whether text is not among those format logged as wrong, which it is from now on.
+bool localization_remember_wrong_text(const char *text);
+
+// format.c
+const char *localization_format(const char *text, const char *const *values, uint32_t count);
 
 #endif
