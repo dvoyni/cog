@@ -187,7 +187,7 @@ Testing:
 110. As a game developer, I want offscreen tests and pixel readback, so that my rendering tests run on CI without a window.
 111. As a game developer, I want the audio mix rendered without a device, so that I can test sound on CI.
 112. As a game developer, I want to lose the device on demand, in a test or from a debug key in the running game, so that I can test recovery.
-113. As cog's owner, I want CI to build every zip and run every test on every push, so that no change breaks a target unseen.
+113. As cog's owner, I want CI to run every test on every pull request, and to build every zip for a release, so that no change breaks what it tests unseen, and no zip ships unchecked.
 114. As cog's owner, I want each system's input translation tested with real system events where the system can send them, so that key mapping bugs are caught by CI.
 115. As cog's owner, I want coverage uploaded to Codecov, so that untested code is visible.
 
@@ -298,7 +298,7 @@ As [Testing](architecture.md#testing) and api.md's [Tests](api.md#tests), decide
   - Windows are engine tests under CI's display servers.
   - gfx and scene are checked by probe pixels and the inspection hook.
   - audio is checked from the rendered mix, including the silent run on miniaudio's null backend.
-- **CI** runs the jobs in Testing's table on every push, but for macOS's, which run for a `v*` tag or by hand. A `v*` tag publishes the zips only once every job passes. Coverage comes from kcov on the Linux job and goes to Codecov.
+- **CI** runs the jobs in Testing's table on every pull request and every push to `main`, but for macOS's and those of the zips, which run for a `v*` tag or by hand. A `v*` tag publishes the zips only once every job passes. Coverage comes from kcov on Linux and goes to Codecov.
 - **Before each release:**
   - the full suite runs natively on the owner's Mac, Windows box and Linux box, and on the Android phone through `adb shell`;
   - the iPhone runs a test app, once the owner tests on one, after v0.1.0, which is released without it;

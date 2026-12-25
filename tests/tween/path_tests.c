@@ -4,11 +4,6 @@
 
 #include "cog.h"
 
-TEST(a_path_hashes_alike_each_time) {
-    char copy[] = "units[].position";
-    CHECK_EQ_UINT(tween_api->path("units[].position"), tween_api->path(copy));
-}
-
 TEST(different_paths_hash_apart) {
     CHECK(tween_api->path("units[].position") != tween_api->path("units[].colour"));
     CHECK(tween_api->path("units[].position") != tween_api->path("units[]"));

@@ -57,17 +57,17 @@ static void run_checking(void (*check)(void)) {
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_checking, nullptr));
 }
 
-// A one-second voice plays for a second at least, then ends, its handle stale: calls on it do nothing and log nothing.
+// A voice of a fifth of a second plays for that long at least, then ends, its handle stale: calls on it do nothing and log nothing.
 
 static void check_playing_to_the_end(void) {
-    cog_sound sound = create_waveform_sound(1);
+    cog_sound sound = create_waveform_sound(0.2);
     open_audio(sound);
     double before = cog_audio_web_time();
     cog_voice voice = audio_api->sound_play(sound, nullptr);
     CHECK(platform_api->test_step());
     CHECK(audio_api->voice_is_playing(voice));
     step_until_ended(voice);
-    CHECK(cog_audio_web_time() - before >= 1 - render_quantum);
+    CHECK(cog_audio_web_time() - before >= 0.2 - render_quantum);
     audio_api->voice_set_volume(voice, 0.5f, 0);
     audio_api->voice_stop(voice, 0);
     CHECK(platform_api->test_step());
@@ -79,7 +79,7 @@ TEST_CHILD(webaudio_plays_to_the_end) {
     run_checking(check_playing_to_the_end);
 }
 
-TEST(a_one_second_voice_plays_for_a_second_then_ends_its_handle_going_stale) {
+TEST(a_voice_plays_for_as_long_as_its_sound_then_ends_its_handle_going_stale) {
     struct test_child child;
     SPAWN(webaudio_plays_to_the_end, &child);
     check_child(&child);
@@ -92,12 +92,12 @@ static void check_looping_until_stopped(void) {
     open_audio(sound);
     double before = cog_audio_web_time();
     cog_voice voice = audio_api->sound_play(sound, &(cog_voice_desc){.loop = true});
-    step_until(before + 0.5);
+    step_until(before + 0.25);
     CHECK(audio_api->voice_is_playing(voice));
     double stopped = cog_audio_web_time();
-    audio_api->voice_stop(voice, 0.25f);
+    audio_api->voice_stop(voice, 0.15f);
     step_until_ended(voice);
-    CHECK(cog_audio_web_time() - stopped >= 0.25 - render_quantum);
+    CHECK(cog_audio_web_time() - stopped >= 0.15 - render_quantum);
 }
 
 TEST_CHILD(webaudio_loops_until_stopped) {
@@ -112,22 +112,22 @@ TEST(a_looping_voice_plays_until_stopped_and_ends_once_the_stops_fade_has_passed
     check_child(&child);
 }
 
-// A one-second voice paused for half a second ends half a second later, going on from where it was.
+// A voice paused for a fifth of a second ends a fifth of a second later, going on from where it was.
 
 static void check_pausing(void) {
-    cog_sound sound = create_waveform_sound(1);
+    cog_sound sound = create_waveform_sound(0.3);
     open_audio(sound);
     double before = cog_audio_web_time();
     cog_voice voice = audio_api->sound_play(sound, nullptr);
-    step_until(before + 0.25);
+    step_until(before + 0.1);
     audio_api->voice_set_paused(voice, true);
     CHECK(platform_api->test_step());
     double paused = cog_audio_web_time();
-    step_until(paused + 0.5);
+    step_until(paused + 0.2);
     CHECK(audio_api->voice_is_playing(voice));
     audio_api->voice_set_paused(voice, false);
     step_until_ended(voice);
-    CHECK(cog_audio_web_time() - before >= 1.5 - render_quantum);
+    CHECK(cog_audio_web_time() - before >= 0.5 - render_quantum);
 }
 
 TEST_CHILD(webaudio_pauses) {
@@ -136,7 +136,7 @@ TEST_CHILD(webaudio_pauses) {
     run_checking(check_pausing);
 }
 
-TEST(a_voice_paused_for_half_a_second_ends_half_a_second_later) {
+TEST(a_voice_paused_for_a_time_ends_that_much_later) {
     struct test_child child;
     SPAWN(webaudio_pauses, &child);
     check_child(&child);
@@ -251,7 +251,7 @@ TEST_CHILD(webaudio_streams_to_the_end) {
     run_streaming(check_playing_to_the_end);
 }
 
-TEST(a_one_second_streamed_voice_plays_for_a_second_then_ends_its_handle_going_stale) {
+TEST(a_streamed_voice_plays_for_as_long_as_its_sound_then_ends_its_handle_going_stale) {
     struct test_child child;
     SPAWN(webaudio_streams_to_the_end, &child);
     check_child(&child);
@@ -275,7 +275,7 @@ TEST_CHILD(webaudio_pauses_a_stream) {
     run_streaming(check_pausing);
 }
 
-TEST(a_streamed_voice_paused_for_half_a_second_ends_half_a_second_later) {
+TEST(a_streamed_voice_paused_for_a_time_ends_that_much_later) {
     struct test_child child;
     SPAWN(webaudio_pauses_a_stream, &child);
     check_child(&child);
@@ -294,7 +294,7 @@ static void check_waiting_for_frames(void) {
     CHECK_EQ_FLOAT(0, get_place(voice), 0);
     let_gated_read(rate / 10);
     double before = cog_audio_web_time();
-    step_until(before + 0.5);
+    step_until(before + 0.25);
     CHECK(audio_api->voice_is_playing(voice));
     CHECK(get_place(voice) <= 0.1f);
     let_gated_read(UINT64_MAX);
@@ -348,20 +348,20 @@ TEST(a_streamed_voice_set_to_pitch_2_plays_the_rest_of_its_sound_in_half_the_tim
 
 static void check_place(void) {
     CHECK(audio_api->has_output());
-    cog_sound sound = create_waveform_sound(1);
+    cog_sound sound = create_waveform_sound(0.3);
     open_audio(sound);
     double before = cog_audio_web_time();
     cog_voice voice = audio_api->sound_play(sound, &(cog_voice_desc){.loop = true});
     CHECK_EQ_FLOAT(0, get_place(voice), 0);
     float place;
-    while ((place = get_place(voice)) < 0.25f) platform_api->test_step();
+    while ((place = get_place(voice)) < 0.1f) platform_api->test_step();
     CHECK(place <= cog_audio_web_time() - before + 1e-3);
     audio_api->voice_set_paused(voice, true);
     platform_api->test_step();
     double paused = cog_audio_web_time();
-    step_until(paused + 0.2);
+    step_until(paused + 0.1);
     place = get_place(voice);
-    step_until(paused + 0.4);
+    step_until(paused + 0.2);
     CHECK_EQ_FLOAT(place, get_place(voice), 0);
     CHECK(place <= paused - before + 1e-3);
     audio_api->voice_set_paused(voice, false);
@@ -385,6 +385,10 @@ TEST(a_playing_voices_place_moves_with_the_context_and_stands_while_paused) {
     struct test_child child;
     SPAWN(webaudio_tells_a_place, &child);
     check_child(&child);
+}
+
+TEST(a_playing_streamed_voices_place_moves_with_the_context_and_stands_while_paused) {
+    struct test_child child;
     SPAWN(webaudio_tells_a_streams_place, &child);
     check_child(&child);
 }
@@ -437,7 +441,7 @@ static void check_holding_the_loop(void) {
                                             &(cog_voice_desc){.loop = true});
     platform_api->test_step();
     step_until_true("return !!window.cogEar;");
-    for (uint32_t i = 0; i < 8; i++) {
+    for (uint32_t i = 0; i < 4; i++) {
         step_until(cog_audio_web_time() + 0.02 + 0.003 * i);
         // Held at once, after one update more, or after several.
         test_web_run_script("window.cogStopped = false;");

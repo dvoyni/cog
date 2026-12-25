@@ -1,14 +1,23 @@
-# cog's CI (architecture.md, Testing): one job per system, each building what
-# it tests and running the harness. setup-zig installs build.zig.zon's
-# minimum_zig_version, the one Zig build.zig accepts. Linux and macOS build
-# the zips between them and upload them, Linux the tools zips too; a v* tag
-# publishes them as a release once every job has passed. macOS's jobs run
-# for such a tag, whose zips they build, and where the workflow is started by
-# hand; a push or a pull request skips them, which passes its checks.
+# cog's CI (architecture.md, Testing): each job builds what it tests and runs
+# the harness, Linux's work split between jobs that run at once.
+# setup-zig installs build.zig.zon's minimum_zig_version, the one Zig build.zig
+# accepts. The jobs that build for other targets, each target's zips and the
+# tools zips, and those that link the zips run for a v* tag, which publishes them
+# as a release once every job has passed, and where the workflow is started by
+# hand, as macOS's do; a push to main or a pull request skips them, which passes
+# its checks. The tests run in the mode games ship, ReleaseFast, and ReleaseSmall
+# on the web; the other modes, IS_FOR_RELEASE's steps, run as the zips' jobs do.
+# Coverage alone is Debug's always, whose lines kcov counts.
+#
+# The rule on main requires the check linux, a job that passes once every job
+# Linux's work on x86_64 is split into has.
 name: ci
 
+# Once per commit: a branch's pushes run through its pull request alone.
 on:
   push:
+    branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch: # by hand, on any branch: every job, macOS's too
 
@@ -19,6 +28,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
+env:
+  IS_FOR_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
+  # What the tests under a window manager or a compositor run in, one after another.
+  WINDOWED_MODES: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && '-Doptimize=ReleaseFast -Doptimize=Debug -Dsingle-thread' || '-Doptimize=ReleaseFast' }}
+
 # bash's pipefail, which GitHub sets, fails a step whose zig build fails
 # although tee does not. Each step appends to zig-build.log, which a failing
 # job keeps as an artifact.
@@ -27,16 +41,24 @@ defaults:
     shell: bash
 
 jobs:
-  linux:
+  linux-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
+      # A job leaves up to 1.7 GB of cache, and an edit of a shared header 1.3 GB
+      # more. The action's own limit, 2 GiB, past which it saves an empty cache,
+      # would have most runs build from scratch; one much higher would have the
+      # jobs' caches push each other out of the 10 GB GitHub keeps.
+      - &zig
+        uses: mlugg/setup-zig@v2
+        with:
+          cache-size-limit: 3072
       # The gamepad tests make virtual pads through /dev/uinput (architecture.md,
       # Testing): uinput and the event nodes it makes open read-write for the
       # runner's user, the nodes through a udev rule as udev makes them.
-      - name: uinput
+      - &uinput
+        name: uinput
         run: |
           sudo modprobe uinput
           echo 'SUBSYSTEM=="input", KERNEL=="event*", MODE="0666"' | sudo tee /etc/udev/rules.d/99-cog-uinput.rules
@@ -51,11 +73,13 @@ jobs:
       # Vulkan, and under openbox where they need a window manager, which
       # xprop waits for; the keys' tests post keys through libXtst, and their
       # labels come through xkbcommon-x11; Adwaita is the cursor theme whose cursors they read.
-      - run: sudo apt-get update && sudo apt-get install -y adwaita-icon-theme dbus-daemon desktop-file-utils libvulkan1 libxkbcommon-x11-0 libxtst6 llvm llvm-19 mesa-vulkan-drivers openbox unzip x11-utils xvfb zip
-      # cogtool's Android bundles, in the tests and test-apk below, take the
+      - &packages
+        run: sudo apt-get update && sudo apt-get install -y adwaita-icon-theme dbus-daemon desktop-file-utils libvulkan1 libxkbcommon-x11-0 libxtst6 llvm llvm-19 mesa-vulkan-drivers openbox unzip x11-utils xvfb zip
+      # cogtool's Android bundles, in the tests, test-apk and check-zig, take the
       # newest build-tools of 35 or later and platform 35's android.jar from the
       # runner's SDK, and run apksigner and keytool on its JDK.
-      - name: Android SDK
+      - &android-sdk
+        name: Android SDK
         run: (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0" "platforms;android-35" >/dev/null
       # run-minimal runs the example's program as copied into its folder, and
       # Zig's build runner, which starts each child by fork, may fork another
@@ -64,27 +88,31 @@ jobs:
       # (ETXTBSY). So it runs in a build of its own after the examples are
       # built, whose cached copy nothing writes. run-pop's program is written by
       # a build of its own, which has ended before it starts.
+      - name: ReleaseFast
+        run: |
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor check-plugins check-web examples -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build run-minimal run-pop -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
       - name: Debug
+        if: ${{ !cancelled() && env.IS_FOR_RELEASE == 'true' }}
         run: |
           xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor check-plugins check-web examples 2>&1 | tee -a zig-build.log
           xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build run-minimal run-pop 2>&1 | tee -a zig-build.log
-      - name: ReleaseFast
-        if: ${{ !cancelled() }}
-        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor check-plugins run-pop -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
       - name: Single-thread
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.IS_FOR_RELEASE == 'true' }}
         run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test check-headers check-wgpu -Dsingle-thread 2>&1 | tee -a zig-build.log
       - name: ReleaseSmall
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.IS_FOR_RELEASE == 'true' }}
         run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
       # Minimising needs a window manager: platform's and gfx's tests, the only
-      # programs that open a window, again under openbox, in both thread modes.
+      # programs that open a window, again under openbox, and for a release in
+      # Debug in both thread modes too.
       - name: Openbox
         if: ${{ !cancelled() }}
         run: |
-          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test-platform test-gfx 2>&1 | tee -a zig-build.log
-          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test-platform test-gfx -Dsingle-thread 2>&1 | tee -a zig-build.log
-      # Platform's and gfx's tests alone, as under openbox, in both thread modes
+          for mode in $WINDOWED_MODES; do
+            xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test-platform test-gfx $mode 2>&1 | tee -a zig-build.log
+          done
+      # Platform's and gfx's tests alone, as under openbox, in the same modes,
       # under Xvfb and a Wayland compositor: under weston, which lacks fifo-v1,
       # for the last resort, with its output at scale 1 and at scale 2, and
       # under mutter from GNOME 48, which offers it, so every window but the
@@ -98,66 +126,75 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends weston libdecor-0-0 libdecor-0-plugin-1-cairo
           for compositor in tests/build/with_weston.sh "tests/build/with_weston.sh --scale=2" tests/build/with_mutter.sh; do
-            for mode in -Dsingle-thread=false -Dsingle-thread; do
+            for mode in $WINDOWED_MODES; do
               xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' $compositor zig build test-platform test-gfx $mode 2>&1 | tee -a zig-build.log
             done
           done
-      # The web's smoke run and the test programs (architecture.md, Testing)
-      # in Playwright's Chromium, under Xvfb, where runner.js runs it headed,
-      # in the web's debug and release modes. Playwright and its Chromium,
-      # with the system libraries Chromium needs, go into the runner's
-      # temporary folder, where smoke.js and runner.js find them.
-      - name: Web
+      # cog from a copy holding its package's files alone, as a Zig game's
+      # build has it (architecture.md, Testing).
+      - name: Package
         if: ${{ !cancelled() }}
-        env:
-          NODE_PATH: ${{ runner.temp }}/web/node_modules
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/web/browsers
+        run: zig build check-zig -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-linux-tests
+          path: zig-build.log
+          if-no-files-found: ignore
+
+  linux-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - *zig
+      - *packages
+      # The web's smoke run and the test programs (architecture.md, Testing)
+      # in Playwright's Chromium, under Xvfb, where runner.js runs it headed.
+      # Playwright and its Chromium, with the system libraries Chromium needs,
+      # go into the runner's temporary folder, where smoke.js, runner.js and
+      # zip_game.js find them.
+      - name: Playwright
         run: |
           npm install --prefix "$RUNNER_TEMP/web" --no-save --no-fund --no-audit playwright@1.66.0
-          "$RUNNER_TEMP/web/node_modules/.bin/playwright" install --with-deps chromium
-          for optimize in Debug ReleaseSmall; do
-            xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test-web -Doptimize=$optimize 2>&1 | tee -a zig-build.log
-            xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test -Dtarget=wasm32-wasi -Doptimize=$optimize 2>&1 | tee -a zig-build.log
-          done
-      # The runner's NDK, which build.zig finds through ANDROID_NDK_HOME,
-      # builds the Android zips. check-zig builds cog, and Pop over it, for each
-      # target as a Zig game's build has them (architecture.md, Testing).
-      - name: Zips
-        if: ${{ !cancelled() }}
+          echo "NODE_PATH=$RUNNER_TEMP/web/node_modules" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/web/browsers" >> "$GITHUB_ENV"
+          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/web/browsers" "$RUNNER_TEMP/web/node_modules/.bin/playwright" install --with-deps chromium
+      - name: ReleaseSmall
         run: |
-          for target in x86_64-linux-gnu aarch64-linux-gnu x86_64-windows-gnu aarch64-windows-gnu aarch64-linux-android x86_64-linux-android wasm32-wasi; do
-            release=ReleaseFast
-            if [ "$target" = wasm32-wasi ]; then release=ReleaseSmall; fi
-            for optimize in Debug "$release"; do
-              zig build zip check-zip check-headers check-vendor check-plugins check-zig examples -Dtarget="$target" -Doptimize="$optimize" 2>&1 | tee -a zig-build.log
-            done
-          done
-      # An example linked by zig cc from each web zip with its README's line,
-      # outside cog's build, runs in Playwright's Chromium under Xvfb, as the
-      # Web step installed it (architecture.md, Testing).
-      - name: Web zips
-        if: ${{ !cancelled() }}
-        env:
-          NODE_PATH: ${{ runner.temp }}/web/node_modules
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/web/browsers
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test-web -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
+      - name: Debug
+        if: ${{ !cancelled() && env.IS_FOR_RELEASE == 'true' }}
         run: |
-          for zip in zig-out/cog-*-web-wasm32-*.zip; do
-            GAME=examples/debug/main.c RUN="node $PWD/tests/web/zip_game.js" xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/zip_links.sh "$zip" cc "zig cc -target wasm32-wasi" 2>&1 | tee -a zig-build.log
-          done
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test-web -Doptimize=Debug 2>&1 | tee -a zig-build.log
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test -Dtarget=wasm32-wasi -Doptimize=Debug 2>&1 | tee -a zig-build.log
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-linux-web
+          path: zig-build.log
+          if-no-files-found: ignore
+
+  linux-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - *zig
+      - *android-sdk
       # Android's offscreen tests on an x86_64 API 34 emulator with KVM
-      # (architecture.md, Testing), through adb shell, in both thread modes,
-      # then every example's APK installed and started there:
-      # the Debug run links the libcog.a the zip above published. KVM opens to
-      # the runner's user through a udev rule, as udev makes its node. The
-      # action runs each line of its script with sh, which has no pipefail.
+      # (architecture.md, Testing), through adb shell, for a release in
+      # Debug in both thread modes too, then every example's APK installed and
+      # started there. KVM opens to the runner's user through a udev rule, as
+      # udev makes its node. The action runs each line of its script with sh,
+      # which has no pipefail.
       - name: KVM
-        if: ${{ !cancelled() }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-cog-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Android
-        if: ${{ !cancelled() }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -165,19 +202,10 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: |
-            bash -o pipefail -c 'zig build test -Dtarget=x86_64-linux-android 2>&1 | tee -a zig-build.log'
-            bash -o pipefail -c 'zig build test -Dtarget=x86_64-linux-android -Dsingle-thread 2>&1 | tee -a zig-build.log'
-            bash -o pipefail -c 'zig build test-apk -Dtarget=x86_64-linux-android 2>&1 | tee -a zig-build.log'
-      # cogtool for every desktop host, each in a tools zip of its own, which
-      # the upload below takes beside the target zips (architecture.md, Libraries).
-      - name: Tools zips
-        if: ${{ !cancelled() }}
-        run: zig build tools-zip check-tools-zip 2>&1 | tee -a zig-build.log
-      # cog from a copy holding its package's files alone, as a Zig game's
-      # build has it (architecture.md, Testing).
-      - name: Package
-        if: ${{ !cancelled() }}
-        run: zig build check-zig 2>&1 | tee -a zig-build.log
+            bash -o pipefail -c 'zig build test -Dtarget=x86_64-linux-android -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log'
+            bash -o pipefail -c 'if [ "$IS_FOR_RELEASE" = true ]; then zig build test -Dtarget=x86_64-linux-android 2>&1 | tee -a zig-build.log; fi'
+            bash -o pipefail -c 'if [ "$IS_FOR_RELEASE" = true ]; then zig build test -Dtarget=x86_64-linux-android -Dsingle-thread 2>&1 | tee -a zig-build.log; fi'
+            bash -o pipefail -c 'zig build test-apk -Dtarget=x86_64-linux-android -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log'
       # Android's classes.dex, rebuilt from CogActivity.java with the JDK, the
       # build-tools and the platform tools/dex/dex.c pins, must be the committed
       # one (architecture.md, Platform code). It comes after the emulator's
@@ -194,26 +222,22 @@ jobs:
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0" "platforms;android-35" >/dev/null
           zig build dex 2>&1 | tee -a zig-build.log
           git diff --exit-code -- src/platform/builtin/android/classes.dex
-      # The zips link without Zig (architecture.md, Testing): gcc links a
-      # program with each Linux zip's README lines and runs it, arm64's
-      # through a cross gcc under QEMU, and g++ compiles cog.h as C++.
-      - name: gcc
-        if: ${{ !cancelled() }}
-        run: |
-          sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
-          for zip in zig-out/cog-*-linux-x86_64-*.zip; do
-            tests/build/zip_links.sh "$zip" cc gcc
-          done
-          for zip in zig-out/cog-*-linux-aarch64-*.zip; do
-            RUN="qemu-aarch64 -L /usr/aarch64-linux-gnu" tests/build/zip_links.sh "$zip" cc aarch64-linux-gnu-gcc
-          done
-          g++ -std=c++11 -Wall -Wextra -Wpedantic -Werror -Iinclude -fsyntax-only tests/headers/cxx.cpp
-      - uses: actions/upload-artifact@v7
+      - if: failure()
+        uses: actions/upload-artifact@v7
         with:
-          name: zips-linux
-          path: zig-out/*.zip
-          if-no-files-found: error
-      # Coverage (architecture.md, Testing), kept to a run that is still passing.
+          name: logs-linux-android
+          path: zig-build.log
+          if-no-files-found: ignore
+
+  linux-coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - *zig
+      - *uinput
+      - *packages
+      - *android-sdk
       - name: Coverage
         run: sudo apt-get install -y kcov && xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test -Dkcov 2>&1 | tee -a zig-build.log
       # A failed upload fails the job, but for a v* tag, so that an outage of
@@ -227,16 +251,126 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: logs-linux
+          name: logs-linux-coverage
           path: zig-build.log
           if-no-files-found: ignore
+
+  # Each target's zips, in Debug and its release mode, a job per target. The
+  # runner's NDK, which build.zig finds through ANDROID_NDK_HOME, builds
+  # Android's. check-zig builds cog, and Pop over it, for each target as a Zig
+  # game's build has them (architecture.md, Testing).
+  linux-zips:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - x86_64-linux-gnu
+          - aarch64-linux-gnu
+          - x86_64-windows-gnu
+          - aarch64-windows-gnu
+          - aarch64-linux-android
+          - x86_64-linux-android
+          - wasm32-wasi
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+        with:
+          cache-key: ${{ matrix.target }}
+      - *packages
+      - *android-sdk
+      - name: Zips
+        run: |
+          release=ReleaseFast
+          if [ "${{ matrix.target }}" = wasm32-wasi ]; then release=ReleaseSmall; fi
+          for optimize in Debug "$release"; do
+            zig build zip check-zip check-headers check-vendor check-plugins check-zig examples -Dtarget="${{ matrix.target }}" -Doptimize="$optimize" 2>&1 | tee -a zig-build.log
+          done
+      # An example linked by zig cc from each web zip with its README's line,
+      # outside cog's build, runs in Playwright's Chromium under Xvfb
+      # (architecture.md, Testing).
+      - name: Playwright
+        if: matrix.target == 'wasm32-wasi'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/web" --no-save --no-fund --no-audit playwright@1.66.0
+          echo "NODE_PATH=$RUNNER_TEMP/web/node_modules" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/web/browsers" >> "$GITHUB_ENV"
+          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/web/browsers" "$RUNNER_TEMP/web/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Web zips
+        if: matrix.target == 'wasm32-wasi'
+        run: |
+          for zip in zig-out/cog-*-web-wasm32-*.zip; do
+            GAME=examples/debug/main.c RUN="node $PWD/tests/web/zip_game.js" xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/zip_links.sh "$zip" cc "zig cc -target wasm32-wasi" 2>&1 | tee -a zig-build.log
+          done
+      # The zips link without Zig (architecture.md, Testing): gcc links a
+      # program with each Linux zip's README lines and runs it, arm64's
+      # through a cross gcc under QEMU, and g++ compiles cog.h as C++.
+      - name: gcc
+        if: matrix.target == 'x86_64-linux-gnu'
+        run: |
+          for zip in zig-out/cog-*-linux-x86_64-*.zip; do
+            tests/build/zip_links.sh "$zip" cc gcc
+          done
+          g++ -std=c++11 -Wall -Wextra -Wpedantic -Werror -Iinclude -fsyntax-only tests/headers/cxx.cpp
+      - name: gcc for arm64
+        if: matrix.target == 'aarch64-linux-gnu'
+        run: |
+          sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+          for zip in zig-out/cog-*-linux-aarch64-*.zip; do
+            RUN="qemu-aarch64 -L /usr/aarch64-linux-gnu" tests/build/zip_links.sh "$zip" cc aarch64-linux-gnu-gcc
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zips-${{ matrix.target }}
+          path: zig-out/*.zip
+          if-no-files-found: error
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-linux-zips-${{ matrix.target }}
+          path: zig-build.log
+          if-no-files-found: ignore
+
+  # cogtool for every desktop host, each in a tools zip of its own (architecture.md,
+  # Libraries).
+  linux-tools-zips:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+      - *packages
+      - run: zig build tools-zip check-tools-zip 2>&1 | tee -a zig-build.log
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zips-tools
+          path: zig-out/*.zip
+          if-no-files-found: error
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-linux-tools-zips
+          path: zig-build.log
+          if-no-files-found: ignore
+
+  linux:
+    needs: [linux-tests, linux-web, linux-android, linux-coverage]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
 
   linux-arm64:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
+      - *zig
       # The gamepad tests make virtual pads through /dev/uinput (architecture.md,
       # Testing): uinput and the event nodes it makes open read-write for the
       # runner's user, the nodes through a udev rule as udev makes them.
@@ -246,29 +380,33 @@ jobs:
           echo 'SUBSYSTEM=="input", KERNEL=="event*", MODE="0666"' | sudo tee /etc/udev/rules.d/99-cog-uinput.rules
           sudo udevadm control --reload-rules
           sudo chmod 0666 /dev/uinput
-      # The X11 tests run as on the Linux job.
+      # The X11 tests run as in linux-tests.
       - run: sudo apt-get update && sudo apt-get install -y adwaita-icon-theme dbus-daemon desktop-file-utils libvulkan1 libxkbcommon-x11-0 libxtst6 mesa-vulkan-drivers openbox x11-utils xvfb
-      # run-minimal runs in a build of its own, as on the Linux job.
+      # run-minimal runs in a build of its own, as in linux-tests.
+      - name: ReleaseFast
+        run: |
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor check-plugins examples -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build run-minimal run-pop -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
       - name: Debug
+        if: ${{ !cancelled() && env.IS_FOR_RELEASE == 'true' }}
         run: |
           xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor check-plugins examples 2>&1 | tee -a zig-build.log
           xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build run-minimal run-pop 2>&1 | tee -a zig-build.log
-      - name: ReleaseFast
-        if: ${{ !cancelled() }}
-        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor check-plugins run-pop -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
       - name: Single-thread
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.IS_FOR_RELEASE == 'true' }}
         run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test check-headers check-wgpu -Dsingle-thread 2>&1 | tee -a zig-build.log
       - name: ReleaseSmall
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.IS_FOR_RELEASE == 'true' }}
         run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
       # Minimising needs a window manager: platform's and gfx's tests, the only
-      # programs that open a window, again under openbox, in both thread modes.
+      # programs that open a window, again under openbox, and for a release in
+      # Debug in both thread modes too.
       - name: Openbox
         if: ${{ !cancelled() }}
         run: |
-          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test-platform test-gfx 2>&1 | tee -a zig-build.log
-          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test-platform test-gfx -Dsingle-thread 2>&1 | tee -a zig-build.log
+          for mode in $WINDOWED_MODES; do
+            xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test-platform test-gfx $mode 2>&1 | tee -a zig-build.log
+          done
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -283,7 +421,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
+      - *zig
       # The gamepad tests make virtual pads through /dev/uinput (architecture.md,
       # Testing): uinput and the event nodes it makes open read-write for the
       # runner's user, the nodes through a udev rule as udev makes them.
@@ -293,16 +431,16 @@ jobs:
           echo 'SUBSYSTEM=="input", KERNEL=="event*", MODE="0666"' | sudo tee /etc/udev/rules.d/99-cog-uinput.rules
           sudo udevadm control --reload-rules
           sudo chmod 0666 /dev/uinput
-      # The compositors run under Xvfb, with the libraries the tests load, as on
-      # the Linux job.
+      # The compositors run under Xvfb, with the libraries the tests load, as in
+      # linux-tests.
       - run: sudo apt-get update && sudo apt-get install -y adwaita-icon-theme dbus-daemon desktop-file-utils libvulkan1 libxkbcommon-x11-0 libxtst6 mesa-vulkan-drivers openbox x11-utils xvfb
-      # Platform's and gfx's tests run under the Wayland compositors as on the
-      # Linux job.
+      # Platform's and gfx's tests run under the Wayland compositors as in
+      # linux-tests.
       - name: Wayland
         run: |
           sudo apt-get install -y --no-install-recommends weston libdecor-0-0 libdecor-0-plugin-1-cairo
           for compositor in tests/build/with_weston.sh "tests/build/with_weston.sh --scale=2" tests/build/with_mutter.sh; do
-            for mode in -Dsingle-thread=false -Dsingle-thread; do
+            for mode in $WINDOWED_MODES; do
               xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' $compositor zig build test-platform test-gfx $mode 2>&1 | tee -a zig-build.log
             done
           done
@@ -314,7 +452,7 @@ jobs:
           if-no-files-found: ignore
 
   # check-vendor and check-plugins need llvm's tools, so they check the
-  # Windows libraries on the Linux job, which builds their zips.
+  # Windows libraries on linux-zips, which builds their zips.
   windows:
     runs-on: windows-latest
     # Each test step has a time limit of its own, so that a test waiting forever fails its step and the steps after
@@ -324,7 +462,7 @@ jobs:
       COG_TEST_TRACE: ${{ github.workspace }}/cog-test-trace
     steps:
       - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
+      - *zig
       - name: Trace folder
         shell: pwsh
         run: New-Item -ItemType Directory -Force $env:COG_TEST_TRACE | Out-Null
@@ -384,29 +522,27 @@ jobs:
               Write-Host "hosted-compute-agent.exe's console, process $($agent.Id), shown by $shownBy.exe: $state"
             }
           }
-      - name: Debug
-        timeout-minutes: 12
-        run: zig build install test check-headers check-wgpu examples run-minimal 2>&1 | tee -a zig-build.log
       - name: ReleaseFast
         timeout-minutes: 12
-        if: ${{ !cancelled() }}
-        run: zig build install test check-headers check-wgpu -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+        run: zig build install test check-headers check-wgpu examples run-minimal -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+      - name: Debug
+        timeout-minutes: 12
+        if: ${{ !cancelled() && env.IS_FOR_RELEASE == 'true' }}
+        run: zig build install test check-headers check-wgpu examples run-minimal 2>&1 | tee -a zig-build.log
       - name: Single-thread
         timeout-minutes: 12
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.IS_FOR_RELEASE == 'true' }}
         run: zig build test check-headers check-wgpu -Dsingle-thread 2>&1 | tee -a zig-build.log
       - name: ReleaseSmall
         timeout-minutes: 12
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.IS_FOR_RELEASE == 'true' }}
         run: zig build test -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
       # Pop, the example in Zig, built from a copy holding cog's package's files
       # alone and run until it has drawn (architecture.md, Testing).
       - name: Package
         timeout-minutes: 12
         if: ${{ !cancelled() }}
-        run: |
-          zig build check-zig run-pop 2>&1 | tee -a zig-build.log
-          zig build run-pop -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+        run: zig build check-zig run-pop -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
       # A test step stopped at its time limit leaves a trace file for each test program it stopped, naming the test
       # it was in (architecture.md, Testing), and the windows shown then say what may have kept a real-input test
       # waiting for its input.
@@ -434,7 +570,7 @@ jobs:
       COG_TEST_TRACE: ${{ github.workspace }}/cog-test-trace
     steps:
       - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
+      - *zig
       - name: Trace folder
         shell: pwsh
         run: New-Item -ItemType Directory -Force $env:COG_TEST_TRACE | Out-Null
@@ -508,33 +644,31 @@ jobs:
             Start-Sleep -Seconds 2
           }
       - *minimise-agent-console
-      - name: Debug
-        timeout-minutes: 12
-        run: zig build install test check-headers check-wgpu examples run-minimal 2>&1 | tee -a zig-build.log
       - name: ReleaseFast
         timeout-minutes: 12
-        if: ${{ !cancelled() }}
-        run: zig build install test check-headers check-wgpu -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+        run: zig build install test check-headers check-wgpu examples run-minimal -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+      - name: Debug
+        timeout-minutes: 12
+        if: ${{ !cancelled() && env.IS_FOR_RELEASE == 'true' }}
+        run: zig build install test check-headers check-wgpu examples run-minimal 2>&1 | tee -a zig-build.log
       - name: Single-thread
         timeout-minutes: 12
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.IS_FOR_RELEASE == 'true' }}
         run: zig build test check-headers check-wgpu -Dsingle-thread 2>&1 | tee -a zig-build.log
       - name: ReleaseSmall
         timeout-minutes: 12
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.IS_FOR_RELEASE == 'true' }}
         run: zig build test -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
       # Pop, the example in Zig, built from a copy holding cog's package's files
       # alone and run until it has drawn (architecture.md, Testing).
       - name: Package
         timeout-minutes: 12
         if: ${{ !cancelled() }}
-        run: |
-          zig build check-zig run-pop 2>&1 | tee -a zig-build.log
-          zig build run-pop -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+        run: zig build check-zig run-pop -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
       # check-tools-zip runs the arm64 cogtool from its tools zip. Git Bash
-      # lacks zip and unzip, and the Linux job checks the zips' listings.
+      # lacks zip and unzip, and linux-tools-zips checks the zips' listings.
       - name: Tools zips
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.IS_FOR_RELEASE == 'true' }}
         run: |
           choco install zip unzip --no-progress -y
           zig build check-tools-zip 2>&1 | tee -a zig-build.log
@@ -688,10 +822,13 @@ jobs:
   # x86_64's on windows-latest, and arm64's with MSVC's arm64 tools on
   # windows-11-arm. zig cc, a MinGW-ABI toolchain, links them with the
   # README's cc lines, against libcog.a and the DLL, and runs them there too:
-  # the Linux job's check-zip links them but cannot run them.
-  # Git Bash leaves cl's /options unconverted, and lacks unzip.
+  # linux-zips' check-zip links them but cannot run them.
+  # Git Bash leaves cl's /options unconverted, and lacks unzip. Where the zips are
+  # not built its steps are skipped, not the job: a job skipped whole never gives
+  # its matrix's two checks, which the rule on main requires.
   windows-msvc:
-    needs: linux
+    needs: linux-zips
+    if: ${{ !cancelled() && needs.linux-zips.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
@@ -707,17 +844,24 @@ jobs:
     env:
       MSYS2_ARG_CONV_EXCL: '*'
     steps:
-      - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
-      - uses: ilammy/msvc-dev-cmd@v1
+      - if: needs.linux-zips.result == 'success'
+        uses: actions/checkout@v7
+      - if: needs.linux-zips.result == 'success'
+        uses: mlugg/setup-zig@v2
+      - if: needs.linux-zips.result == 'success'
+        uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.msvc_arch }}
-      - uses: actions/download-artifact@v8
+      - if: needs.linux-zips.result == 'success'
+        uses: actions/download-artifact@v8
         with:
-          name: zips-linux
+          pattern: zips-*-windows-gnu
           path: zips
-      - run: choco install unzip --no-progress -y
-      - run: |
+          merge-multiple: true
+      - if: needs.linux-zips.result == 'success'
+        run: choco install unzip --no-progress -y
+      - if: needs.linux-zips.result == 'success'
+        run: |
           for zip in zips/cog-*-${{ matrix.zip_target }}-*.zip; do
             tests/build/zip_links.sh "$zip" cl
             tests/build/zip_links.sh "$zip" cc "zig cc"
@@ -726,7 +870,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, linux-arm64, linux-arm64-wayland, windows, windows-arm64, macos, macos-from-linux, windows-msvc]
+    needs: [linux, linux-arm64, linux-arm64-wayland, windows, windows-arm64, linux-zips, linux-tools-zips, macos, macos-from-linux, windows-msvc]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

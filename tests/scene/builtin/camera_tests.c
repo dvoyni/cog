@@ -1,4 +1,4 @@
-// Cameras, built from entities: a camera read back as set, the scene's camera entities sorted by order, then index,
+// Cameras, built from entities: the scene's camera entities sorted by order, then index,
 // viewports and projections over a target, and rays and target pixels over the target size of a camera's last render,
 // kept through scene's private header, in this process (api.md, scene; architecture.md, Scene, Cameras); then, each in
 // a child stepping an offscreen cog_test_run, at probe pixels through the forward pipeline: projections as set, the
@@ -46,23 +46,6 @@ static void destroy(cog_world world, cog_entity entity) {
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     ecs_api->command_buffer_destroy_entities(buffer, &entity, 1);
     drain(world, buffer);
-}
-
-TEST(a_camera_on_an_entity_reads_back_as_set) {
-    register_scene_components();
-    cog_world world = ecs_api->world_create();
-    cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .height = 10, .order = 3, .keep_depth = true};
-    cog_entity entity = camera_of(world, camera);
-    camera.height = 20;
-    const cog_camera *got = ecs_api->entity_read(world, entity, scene_api->camera_component());
-    CHECK(got && got != &camera);
-    CHECK_EQ_INT(COG_CAMERA_ORTHOGRAPHIC, got->projection);
-    CHECK_EQ_FLOAT(10, got->height, 0);
-    CHECK_EQ_INT(3, got->order);
-    CHECK(got->keep_depth);
-    put(world, entity, scene_api->camera_component(), nullptr);
-    CHECK(!ecs_api->entity_read(world, entity, scene_api->camera_component()));
-    ecs_api->world_destroy(world);
 }
 
 TEST(get_cameras_lists_the_entities_given_a_camera) {

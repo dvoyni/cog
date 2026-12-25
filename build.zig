@@ -298,7 +298,7 @@ const test_programs = [_]Sources{
     .{ .dir = "core", .files = &.{ "arena_tests.c", "handle_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "time_tests.c", "builtin/error_tests.c", "builtin/job_tests.c", "builtin/plugin_tests.c", "builtin/read_tests.c", "builtin/resource_tests.c", "builtin/sync_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     // On the web, its disks read what is served beside its page.
-    .{ .dir = "platform", .windowed = true, .web_files = "platform/served", .library = "platform/builtin/library/carried.c", .files = &.{ "implementation_tests.c", "locale_browser_tests.c", "registry_tests.c", "web_disk_tests.c", "builtin/android_activity_tests.c", "builtin/android_assets_tests.c", "builtin/android_gamepad_tests.c", "builtin/android_input_tests.c", "builtin/android_insets_tests.c", "builtin/android_lifecycle_tests.c", "builtin/android_log_tests.c", "builtin/android_text_tests.c", "builtin/android_window_tests.c", "builtin/cog_test_tests.c", "builtin/compose_tests.c", "builtin/cursor_tests.c", "builtin/device_tests.c", "builtin/dinput_tests.c", "builtin/disk_tests.c", "builtin/display_tests.c", "builtin/evdev_tests.c", "builtin/event_tests.c", "builtin/files_tests.c", "builtin/gamecontroller_tests.c", "builtin/gamepad_family_tests.c", "builtin/gamepad_mapping_tests.c", "builtin/gamepad_tests.c", "builtin/ibus_tests.c", "builtin/input_tests.c", "builtin/ios_keys_tests.c", "builtin/ios_touch_tests.c", "builtin/ios_window_tests.c", "builtin/keys_tests.c", "builtin/library_tests.c", "builtin/lifecycle_tests.c", "builtin/loop_tests.c", "builtin/mouse_tests.c", "builtin/pack_tests.c", "builtin/text_tests.c", "builtin/wayland_keys_tests.c", "builtin/wayland_mouse_tests.c", "builtin/wayland_tests.c", "builtin/web_audio_tests.c", "builtin/web_device_tests.c", "builtin/web_gamepad_tests.c", "builtin/web_keyboard_tests.c", "builtin/web_pointer_tests.c", "builtin/web_window_tests.c", "builtin/win32_keys_tests.c", "builtin/win32_mouse_tests.c", "builtin/win32_tests.c", "builtin/win32_window_tests.c", "builtin/window_tests.c", "builtin/x11_keys_tests.c", "builtin/x11_mouse_tests.c", "builtin/x11_tests.c", "builtin/xinput_tests.c", "headless/run_tests.c", "headless/window_tests.c" } },
+    .{ .dir = "platform", .windowed = true, .web_files = "platform/served", .library = "platform/builtin/library/carried.c", .files = &.{ "implementation_tests.c", "locale_browser_tests.c", "registry_tests.c", "web_disk_tests.c", "builtin/android_activity_tests.c", "builtin/android_assets_tests.c", "builtin/android_gamepad_tests.c", "builtin/android_input_tests.c", "builtin/android_insets_tests.c", "builtin/android_lifecycle_tests.c", "builtin/android_log_tests.c", "builtin/android_text_tests.c", "builtin/cog_test_tests.c", "builtin/compose_tests.c", "builtin/cursor_tests.c", "builtin/device_tests.c", "builtin/dinput_tests.c", "builtin/disk_tests.c", "builtin/display_tests.c", "builtin/evdev_tests.c", "builtin/event_tests.c", "builtin/files_tests.c", "builtin/gamecontroller_tests.c", "builtin/gamepad_family_tests.c", "builtin/gamepad_mapping_tests.c", "builtin/gamepad_tests.c", "builtin/ibus_tests.c", "builtin/input_tests.c", "builtin/ios_keys_tests.c", "builtin/ios_touch_tests.c", "builtin/ios_window_tests.c", "builtin/keys_tests.c", "builtin/library_tests.c", "builtin/lifecycle_tests.c", "builtin/loop_tests.c", "builtin/mouse_tests.c", "builtin/pack_tests.c", "builtin/text_tests.c", "builtin/wayland_keys_tests.c", "builtin/wayland_mouse_tests.c", "builtin/wayland_tests.c", "builtin/web_audio_tests.c", "builtin/web_device_tests.c", "builtin/web_gamepad_tests.c", "builtin/web_keyboard_tests.c", "builtin/web_pointer_tests.c", "builtin/web_window_tests.c", "builtin/win32_keys_tests.c", "builtin/win32_mouse_tests.c", "builtin/win32_tests.c", "builtin/win32_window_tests.c", "builtin/window_tests.c", "builtin/x11_keys_tests.c", "builtin/x11_mouse_tests.c", "builtin/x11_tests.c", "builtin/xinput_tests.c", "headless/run_tests.c", "headless/window_tests.c" } },
     .{ .dir = "gfx", .windowed = true, .files = &.{ "design_size_tests.c", "implementation_tests.c", "builtin/atlas_loss_tests.c", "builtin/atlas_tests.c", "builtin/bindings_tests.c", "builtin/buffer_tests.c", "builtin/caret_tests.c", "builtin/compressed_tests.c", "builtin/compute_tests.c", "builtin/decoder_tests.c", "builtin/device_tests.c", "builtin/draw_tests.c", "builtin/font_run_tests.c", "builtin/font_tests.c", "builtin/glyph_tests.c", "builtin/icon_tests.c", "builtin/image_sdf_tests.c", "builtin/image_tests.c", "builtin/includes_tests.c", "builtin/indexed_tests.c", "builtin/ktx2_tests.c", "builtin/loaders_tests.c", "builtin/loss_tests.c", "builtin/pass_tests.c", "builtin/pipeline_tests.c", "builtin/prebaked_tests.c", "builtin/preprocessor_tests.c", "builtin/quit_tests.c", "builtin/readback_tests.c", "builtin/reflect_tests.c", "builtin/resources_tests.c", "builtin/sampler_tests.c", "builtin/screen_tests.c", "builtin/shader_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/texture_tests.c", "builtin/web_device_tests.c", "builtin/web_loss_tests.c", "headless/frames_tests.c", "headless/resources_tests.c" } },
     .{ .dir = "decoder", .files = &.{ "header_tests.c", "image_tests.c", "ktx2_tests.c", "register_tests.c", "sound_register_tests.c", "sound_tests.c" } },
     .{ .dir = "ecs", .files = &.{ "layout_tests.c", "builtin/change_tests.c", "builtin/command_tests.c", "builtin/command_thread_tests.c", "builtin/component_tests.c", "builtin/destroy_tests.c", "builtin/query_tests.c", "builtin/removal_tests.c", "builtin/stamp_tests.c", "builtin/storage_tests.c", "builtin/world_tests.c" } },
@@ -780,13 +780,13 @@ fn bundledGame(b: *std.Build, o: Options, name: []const u8, link: GameLink, reso
 /// each under kcov when `merge` is given; on the web, by `tests/web/runner.js`
 /// in Playwright's Chromium, beside its `web_files`, whose data `packer`, the
 /// host's cogtool, packs. Where the host cannot run it, `runner` does on its
-/// device, whole.
+/// device, whole on Android's, in shards in the Simulator.
 fn testRuns(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources, with_cogtool: bool, merge: ?*std.Build.Step.Run, packer: ?*std.Build.Step.Compile, runner: ?DeviceRunner) []const *std.Build.Step.Run {
     const exe = testExe(b, o, libraries, b.fmt("test-{s}", .{p.dir}), p, with_cogtool);
     const web = OsDir.web.builds(o.target.result);
     // Built for a target the host cannot run, such as Windows on Linux, a program is built alone, its run skipped.
     const runs_here = web or runsNatively(b, o.target.result);
-    const runs = b.allocator.alloc(*std.Build.Step.Run, if (runner == null) p.shards else 1) catch @panic("OOM");
+    const runs = b.allocator.alloc(*std.Build.Step.Run, if (runner) |r| (if (r.cogtool != null) p.shards else 1) else p.shards) catch @panic("OOM");
     for (runs, 0..) |*run, i| {
         run.* = if (runner) |r| deviceTestRun(b, exe, p, r) else if (web) webTestRun(b, exe, p, packer.?) else hostTestRun(b, exe, p, libraries.wgpu, merge);
         // An argument, not an environment variable, which would keep the
@@ -796,7 +796,9 @@ fn testRuns(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources, wit
             run.*.addArgs(&.{ "--shard", b.fmt("{d}/{d}", .{ i, runs.len }) });
         }
         // A web program's windows are pages, each in a browser of its own.
-        if (runner == null and (web or !p.windowed or !runs_here)) runAlongside(run.*);
+        // Simulator programs open none, and the runner lets apps there run one at a time.
+        const alongside = if (runner) |r| r.cogtool != null else web or !p.windowed or !runs_here;
+        if (alongside) runAlongside(run.*);
         run.*.skip_foreign_checks = true;
     }
     return runs;
@@ -2504,7 +2506,9 @@ fn addCogtool(b: *std.Build, mod: *std.Build.Module, t: std.Target, with_main: b
     mod.addIncludePath(b.path("vendor/stb_image_resize2"));
     // Its commands, and the system's own file.
     const system = if (OsDir.windows.builds(t)) "windows.c" else "posix.c";
-    mod.addCSourceFiles(.{ .root = b.path("tools/cogtool"), .files = &.{ "android.c", "apple.c", "bundle.c", "cogtool.c", "folder.c", "icons.c", "ios.c", "macos.c", "web.c", system }, .flags = &cogtool_flags });
+    mod.addCSourceFiles(.{ .root = b.path("tools/cogtool"), .files = &.{ "android.c", "apple.c", "bundle.c", "cogtool.c", "folder.c", "ios.c", "macos.c", "web.c", system }, .flags = &cogtool_flags });
+    // Optimized in Debug too, where scaling cog's icon to an app's sizes would take each bundle a third of a second.
+    mod.addCSourceFile(.{ .file = b.path("tools/cogtool/icons.c"), .flags = &(cogtool_flags ++ .{"-O2"}) });
     if (with_main) mod.addCSourceFile(.{ .file = b.path("tools/cogtool/main.c"), .flags = &cogtool_flags });
     // CommandLineToArgvW, which gives the arguments in UTF-16.
     if (OsDir.windows.builds(t)) mod.linkSystemLibrary("shell32", .{ .use_pkg_config = .no });

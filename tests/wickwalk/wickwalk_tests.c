@@ -406,11 +406,11 @@ static void drawn(void) {
     PROBE(at_pixel(player_at(), cloak_color));
     // Walked left, mirrored, and right again, its cloak is where it now stands.
     platform_api->test_key_down(COG_KEY_LEFT);
-    for (int i = 0; i < 25; i++) CHECK(platform_api->test_step());
+    for (int i = 0; i < 10; i++) CHECK(platform_api->test_step());
     platform_api->test_key_up(COG_KEY_LEFT);
     PROBE(at_pixel(player_at(), cloak_color));
     platform_api->test_key_down(COG_KEY_RIGHT);
-    for (int i = 0; i < 50; i++) CHECK(platform_api->test_step());
+    for (int i = 0; i < 20; i++) CHECK(platform_api->test_step());
     platform_api->test_key_up(COG_KEY_RIGHT);
     PROBE(at_pixel(player_at(), cloak_color));
 }
@@ -538,7 +538,7 @@ static void hide_touch_controls(void) {
 static void resizes(void) {
     CHECK(settle());
     hide_touch_controls();
-    static const cog_size sizes[] = {{1000, 600}, {700, 400}, {YARD_WIDTH, YARD_HEIGHT}, {400, 1000}, {1280, 720}};
+    static const cog_size sizes[] = {{700, 400}, {YARD_WIDTH, YARD_HEIGHT}, {400, 700}};
     for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
         cog_size size = sizes[i];
         platform_api->test_window_resize(size);
@@ -1544,7 +1544,7 @@ static bool same_as_before(const loss_probes *p, const char *how) {
     return same;
 }
 
-static void draws_as_before_loss(void) {
+static void check_drawing_as_before_loss(bool (*lose)(void), const char *how) {
     CHECK(settle());
     // A tap away from the controls shows them first, so the gesture changes nothing drawn.
     tap_away_from_controls();
@@ -1552,22 +1552,39 @@ static void draws_as_before_loss(void) {
     destroy_wisps();
     loss_probes probes;
     if (!read_frame(before) || !find_probes(&probes)) return;
-    CHECK(lose_by_key());
-    if (!read_frame(after) || !same_as_before(&probes, "the debug key")) return;
-    CHECK(lose_by_fingers());
-    if (!read_frame(after)) return;
-    same_as_before(&probes, "three fingers");
+    CHECK(lose());
+    if (read_frame(after)) same_as_before(&probes, how);
 }
 
-TEST_CHILD(wickwalk_draws_as_before_loss) {
+static void draws_as_before_loss_by_key(void) {
+    check_drawing_as_before_loss(lose_by_key, "the debug key");
+}
+
+static void draws_as_before_loss_by_fingers(void) {
+    check_drawing_as_before_loss(lose_by_fingers, "three fingers");
+}
+
+TEST_CHILD(wickwalk_draws_as_before_loss_by_key) {
     test_register_builtins();
     test_get_apis();
-    run_game(draws_as_before_loss);
+    run_game(draws_as_before_loss_by_key);
 }
 
-TEST(after_the_device_is_lost_by_the_debug_key_and_by_three_fingers_the_game_draws_as_before) {
+TEST(after_the_device_is_lost_by_the_debug_key_the_game_draws_as_before) {
     struct test_child child;
-    SPAWN(wickwalk_draws_as_before_loss, &child);
+    SPAWN(wickwalk_draws_as_before_loss_by_key, &child);
+    check_child(&child);
+}
+
+TEST_CHILD(wickwalk_draws_as_before_loss_by_fingers) {
+    test_register_builtins();
+    test_get_apis();
+    run_game(draws_as_before_loss_by_fingers);
+}
+
+TEST(after_the_device_is_lost_by_three_fingers_the_game_draws_as_before) {
+    struct test_child child;
+    SPAWN(wickwalk_draws_as_before_loss_by_fingers, &child);
     check_child(&child);
 }
 

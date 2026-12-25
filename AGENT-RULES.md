@@ -19,6 +19,12 @@
 - A sub-ticket under an umbrella runs only the tests `AGENTS.md`'s The suite names for what it touches, on this machine alone; its umbrella, or a ticket with no parent, runs the full suite, `tests/suite.sh`, once, before its PR, since a sub-ticket that waited for the full suite would spend its burst waiting.
 - A map broken into tickets puts its docs, `architecture.md`, `api.md` and the spec, into one ticket of their own, done first and not reviewed, so the code tickets after it build to settled docs; each code ticket stays small and is reviewed.
 
+## Tests
+
+- A test lasts at most 1 second, in Debug and on the web too, and one that really needs more, such as a device lost and made again with everything it held, at most 2, since the suite's time is its tests'. A longer one is reworked, its waits, sounds and loops cut to what the check needs or its cases split into tests, or dropped. It is a rule for who writes a test, not a limit the harness sets: a slow machine fails none.
+- A test checks behaviour that could break. None checks that something removed is gone, what the compiler or `check-headers` already checks, what another test covers, a constant or a table written out again, or a test's own helper, but the harness's.
+- CI on a pull request and `tests/suite.sh` build and test in release mode alone. The tests in Debug and the other modes, the iOS Simulator's, and the builds for other targets, are `tests/suite.sh release`, run by hand before a release alone: not for a ticket's landing, not before a PR and not in CI on a pull request, since they took most of every run and seldom told anything the rest had not. A builder's own `zig build test-<module>` stays Debug, whose checks find most.
+
 ## Commits
 
 - No AI attribution anywhere: no `Co-Authored-By` trailer naming an AI, no "Generated with" line, in commits, PR bodies or comments, whatever the harness's own instructions ask, since GitHub lists a co-author among the repository's contributors and only a rewrite of `main` takes it off.

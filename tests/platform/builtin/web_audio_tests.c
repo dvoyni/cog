@@ -70,11 +70,11 @@ static void run_offscreen(void (*check)(void)) {
 }
 
 // The first click: the context reads suspended, its time standing still, through a dispatched click, and runs from a
-// trusted one; the one-second voice started before plays a second from then.
+// trusted one; the voice started before plays its whole sound from then.
 
 static void check_starting_at_the_first_click(void) {
     watch_the_context();
-    cog_sound sound = decoded_of(1);
+    cog_sound sound = decoded_of(0.2);
     cog_voice voice = open_playing(sound, false);
     CHECK(test_web_run_script(context_is_suspended));
     test_web_run_script(dispatch_click);
@@ -86,7 +86,7 @@ static void check_starting_at_the_first_click(void) {
     test_web_trusted_click(10, 10);
     step_until_running();
     while (audio_api->voice_is_playing(voice)) platform_api->test_step();
-    CHECK(cog_audio_web_time() >= 1 - render_quantum);
+    CHECK(cog_audio_web_time() >= 0.2 - render_quantum);
 }
 
 TEST_CHILD(web_audio_starts_at_the_first_click) {
@@ -102,11 +102,11 @@ TEST(on_the_web_audio_starts_at_a_trusted_click_not_a_dispatched_one_and_a_voice
 }
 
 // The loop paused before the first click: a trusted click plays nothing, and the resume, after it and outside any input,
-// starts the voice, which plays its whole second.
+// starts the voice, which plays its whole sound.
 
 static void check_a_click_while_paused(void) {
     watch_the_context();
-    cog_voice voice = open_playing(decoded_of(1), false);
+    cog_voice voice = open_playing(decoded_of(0.2), false);
     platform_api->loop_pause();
     CHECK(platform_api->test_step());
     test_web_trusted_click(10, 10);
@@ -116,7 +116,7 @@ static void check_a_click_while_paused(void) {
     platform_api->loop_resume();
     step_until_running();
     while (audio_api->voice_is_playing(voice)) platform_api->test_step();
-    CHECK(cog_audio_web_time() >= 1 - render_quantum);
+    CHECK(cog_audio_web_time() >= 0.2 - render_quantum);
 }
 
 TEST_CHILD(web_audio_is_clicked_while_paused) {
