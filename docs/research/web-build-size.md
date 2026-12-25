@@ -7,7 +7,7 @@ Every number is measured here from cog's own source, unless a source is named. K
 ## In short
 
 - The empty game is 219.5 KB in brotli: 177.5 of `game.wasm`, 41.7 of `cog.js`, 0.2 of page.
-- Four changes that take nothing from a game bring it to **174.1**: `-Oz`, comments off the embedded WGSL, `wasm-opt -Oz`, and a minified `cog.js`. All 45 of cog's web smoke checks pass with the four together.
+- Four changes that take nothing from a game bring it to **174.2**: `-Oz`, comments off the embedded WGSL, `wasm-opt -Oz`, and a minified `cog.js`. All 45 of cog's web smoke checks pass with the four together.
 - Cutting `cog.js` to what a game imports saves a small game 5 KB more, and one that registers every builtin 0.2 to 0.4.
 - The rest is code that is linked and not used. Text is the largest such part: about 30 KB with the default font.
 - Phaser's 135 KB is within reach only with text out of the game. PixiJS' 75 is not in reach by any of this.
@@ -35,7 +35,7 @@ From the linker's map: `wasm-ld --Map` over the same objects, whose output is by
 What is embedded:
 
 - The default font, `cog:fonts/default`, JetBrains Mono's Latin-1: 16 044 bytes, 9 038 in brotli, the largest single item.
-- The WGSL: 39.2 KB in scene and 1.0 in gfx, about a third of it comments.
+- The WGSL: 39.2 KB in scene and 1.0 in gfx, about half of it comments and indentation.
 
 libc's 16 KB is mostly `printf_core` (9.6 KB of code, 3.6 in brotli) and what it brings, such as 128-bit float arithmetic for `long double`, then `qsort_r` and the trigonometry's large-argument reduction.
 
@@ -143,7 +143,7 @@ Built and measured over the 174.2 KB:
 | the default font cut to ASCII | 3.5 | 170.7 | accents in debug text, and in text with no font of the game's |
 | the default font registered by a call of its own | 9.5 | 164.7 | text with nothing loaded, unless it makes the call |
 
-With all of text behind a register call the empty game would come to about 140, estimated from the bound.
+With all of text behind a register call the empty game would come to 140 at the very least, by the bound.
 
 ## Not measured
 
