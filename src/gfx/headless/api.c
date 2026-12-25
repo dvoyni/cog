@@ -117,6 +117,8 @@ static const cog_gfx_api api = {
     .adapter_vendor = cog_gfx_headless_adapter_vendor,
     .adapter_name = cog_gfx_headless_adapter_name,
     .lose_device = cog_gfx_lose_device,
+    .set_vsync = cog_gfx_headless_set_vsync,
+    .is_vsync_on = cog_gfx_headless_is_vsync_on,
 };
 
 // headless gfx, in the place of whatever is there.

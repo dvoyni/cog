@@ -384,6 +384,13 @@ void cog_gfx_web_poll(void) {
     wgpuInstanceProcessEvents(gpu.instance);
 }
 
+// The browser paces the frames and presents them.
+void gfx_set_vsync(bool) {}
+
+bool gfx_is_vsync_on(void) {
+    return true;
+}
+
 cog_gfx_format gfx_get_screen_format(void) {
     return (cog_gfx_format)__atomic_load_n(&screen_format, __ATOMIC_ACQUIRE);
 }

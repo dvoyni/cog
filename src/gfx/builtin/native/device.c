@@ -3,7 +3,7 @@
 // (gpu_objects.c), textures' growth by layers, passes, readbacks' copies, and the device made again after a loss
 // (api.md, Handles and formats, Buffers, Textures, Samplers, Atlases, Passes, Readback; architecture.md, Graphics, Main
 // loop, Window, Resources and Errors).
-// All of it is the main thread's, but the screen format, which any thread reads.
+// All of it is the main thread's, but the screen format and vsync, which any thread reads and asks for.
 
 #include "gfx/builtin/gfx.h"
 #include "gfx/builtin/gpu.h"
@@ -16,7 +16,7 @@
 #include <string.h>
 
 const char *cog_gfx_device_failure, *cog_gfx_surface_failure;
-bool cog_gfx_window_occluded, cog_gfx_without_compression, cog_gfx_readbacks_held;
+bool cog_gfx_window_occluded, cog_gfx_without_compression, cog_gfx_readbacks_held, cog_gfx_only_vsync_offered;
 
 static struct {
     WGPUInstance instance;
@@ -27,6 +27,7 @@ static struct {
     WGPUSurfaceConfiguration config; // its size 0 until configured
     WGPUTextureFormat view_format;   // the sRGB format the target is drawn through
     bool reconfigure;                // the surface reported outdated
+    WGPUPresentMode unsynced_mode;   // the one without vsync: FIFO, vsync's own, where it offers no other
     cog_size (*pixels)(void);
     // The window's target or the offscreen one, a texture resource of the screen's size in its handle: the window's
     // GPU texture and view are the frame's, NULL between frames, an unseen frame's too; the offscreen ones are kept
@@ -48,6 +49,21 @@ static uint32_t screen_format;
 
 // The formats a texture can be made in, a bit for each cog_gfx_format, set once the device is made, atomically.
 static uint64_t supported_formats;
+
+// Vsync as asked and as the surface was last configured, atomics: held off, not on, so that both start on.
+static bool vsync_asked_off, vsync_is_off;
+
+void gfx_set_vsync(bool on) {
+#if defined(__ANDROID__) || TARGET_OS_IOS
+    (void)on; // the system's ticks pace a phone's frames
+#else
+    __atomic_store_n(&vsync_asked_off, !on, __ATOMIC_RELAXED);
+#endif
+}
+
+bool gfx_is_vsync_on(void) {
+    return !__atomic_load_n(&vsync_is_off, __ATOMIC_RELAXED);
+}
 
 cog_gfx_format gfx_get_screen_format(void) {
     return (cog_gfx_format)__atomic_load_n(&screen_format, __ATOMIC_ACQUIRE);
@@ -274,9 +290,19 @@ static bool offers(const WGPUSurfaceCapabilities *caps, WGPUTextureFormat format
     return false;
 }
 
+// The mode a surface presents in with vsync off: Immediate, else Mailbox, whose newest frame waits for the display while
+// the loop does not, else FIFO, vsync's own, which every surface offers.
+static WGPUPresentMode pick_unsynced_mode(const WGPUSurfaceCapabilities *caps) {
+    WGPUPresentMode picked = WGPUPresentMode_Fifo;
+    for (size_t i = 0; i < caps->presentModeCount && picked != WGPUPresentMode_Immediate; i++)
+        if (caps->presentModes[i] == WGPUPresentMode_Immediate || caps->presentModes[i] == WGPUPresentMode_Mailbox)
+            picked = caps->presentModes[i];
+    return picked;
+}
+
 // The surface's format: BGRA8_SRGB, else RGBA8_SRGB, else the first plain one with an sRGB variant to view it
-// through. Sets the format the target is drawn through, and the alpha mode: opaque where the surface offers it, else
-// the first it offers, as Android's Vulkan surfaces offer inherit alone.
+// through. Sets the format the target is drawn through, the mode it presents in with vsync off, and the alpha mode:
+// opaque where the surface offers it, else the first it offers, as Android's Vulkan surfaces offer inherit alone.
 static WGPUTextureFormat pick_format(WGPUAdapter adapter, WGPUCompositeAlphaMode *alpha_mode) {
     WGPUSurfaceCapabilities caps = {};
     wgpuSurfaceGetCapabilities(gpu.surface, adapter, &caps);
@@ -288,6 +314,7 @@ static WGPUTextureFormat pick_format(WGPUAdapter adapter, WGPUCompositeAlphaMode
     WGPUTextureFormat picked = offers(&caps, WGPUTextureFormat_BGRA8UnormSrgb)   ? WGPUTextureFormat_BGRA8UnormSrgb
                                : offers(&caps, WGPUTextureFormat_RGBA8UnormSrgb) ? WGPUTextureFormat_RGBA8UnormSrgb
                                                                                  : WGPUTextureFormat_Undefined;
+    gpu.unsynced_mode = pick_unsynced_mode(&caps);
     gpu.view_format = picked;
     for (size_t i = 0; !picked && i < caps.formatCount; i++)
         if ((gpu.view_format = srgb_variant(caps.formats[i]))) picked = caps.formats[i];
@@ -379,7 +406,6 @@ void cog_gfx_open_window(const cog_gfx_window *window) {
         .viewFormatCount = format == gpu.view_format ? 0 : 1,
         .viewFormats = &gpu.view_format,
         .alphaMode = alpha_mode,
-        .presentMode = WGPUPresentMode_Fifo,
     };
     make_screen();
 }
@@ -421,16 +447,22 @@ void cog_gfx_open_offscreen(cog_size (*pixels)(void)) {
 
 // ---- Frames
 
-// Configures the surface at the window's size when it was outdated or no longer has it: false while the window has
-// no area.
+// Configures the surface at the window's size, with vsync as asked, when it was outdated or no longer has either:
+// false while the window has no area.
 static bool fit_surface(void) {
     cog_size size = gpu.pixels();
     if (size.w <= 0 || size.h <= 0) return false;
-    if (!gpu.reconfigure && (uint32_t)size.w == gpu.config.width && (uint32_t)size.h == gpu.config.height) return true;
+    bool without_vsync = __atomic_load_n(&vsync_asked_off, __ATOMIC_RELAXED) && !cog_gfx_only_vsync_offered;
+    WGPUPresentMode mode = without_vsync ? gpu.unsynced_mode : WGPUPresentMode_Fifo;
+    if (!gpu.reconfigure && mode == gpu.config.presentMode && (uint32_t)size.w == gpu.config.width &&
+        (uint32_t)size.h == gpu.config.height)
+        return true;
     gpu.config.width = (uint32_t)size.w;
     gpu.config.height = (uint32_t)size.h;
+    gpu.config.presentMode = mode;
     wgpuSurfaceConfigure(gpu.surface, &gpu.config);
     gpu.reconfigure = false;
+    __atomic_store_n(&vsync_is_off, mode != WGPUPresentMode_Fifo, __ATOMIC_RELAXED);
     return true;
 }
 
@@ -516,17 +548,17 @@ void cog_gfx_present_offscreen(void) {
     if (cog_gfx_rendering()) end_frame(true);
 }
 
-// A surface found outdated or lost as it presents counts as having waited: the next acquire finds it so and renders
-// nothing, so the loop sleeps then.
+// A surface found outdated or lost as it presents counts as having taken the frame: the next acquire finds it so and
+// renders nothing, so the loop sleeps then.
 bool cog_gfx_present_window(void) {
     if (!cog_gfx_rendering()) return false;
     end_frame(false);
-    bool waited = !gpu.unseen && !device_is_lost() && wgpuSurfacePresent(gpu.surface) == WGPUStatus_Success;
+    bool presented = !gpu.unseen && !device_is_lost() && wgpuSurfacePresent(gpu.surface) == WGPUStatus_Success;
     wgpuTextureViewRelease(gpu.screen->view);
     wgpuTextureRelease(gpu.screen->gpu);
     set_screen(nullptr, nullptr, cog_gfx_mip_size(&gpu.screen->texture, 0));
     gpu.unseen = false;
-    return waited;
+    return presented;
 }
 
 // ---- Error scopes

@@ -206,3 +206,9 @@ const char *cog_gfx_headless_adapter_vendor(void) {
 const char *cog_gfx_headless_adapter_name(void) {
     return "";
 }
+
+void cog_gfx_headless_set_vsync(bool) {}
+
+bool cog_gfx_headless_is_vsync_on(void) {
+    return true;
+}
