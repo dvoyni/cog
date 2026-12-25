@@ -1713,7 +1713,8 @@ const char *coins = localization_api->format(localization_api->get("coins"), val
 
 ### Numbers
 
-- **`{0, number}` writes a value as the chosen language does,** `1,234,567.8` or `1.234.567,8`: its decimal mark, the mark between groups, how the groups are cut, `12,34,567` in Hindi, and the fewest digits before grouping starts, `1234` in Spanish. They are Unicode CLDR's, for every language it has. A region's own style is taken where it has one, `de-CH`, else its language's, and a tag CLDR does not know, or none chosen, gets CLDR's root's.
+- **`{0, number}` writes a value as the chosen language does,** `1,234,567.8` or `1.234.567,8`: its decimal mark, the mark between groups, how the groups are cut, `12,34,567` in Hindi, and the fewest digits before grouping starts, `1234` in Spanish. They are Unicode CLDR's, for every language it has. A region's own style is taken where it has one, `de-CH`, else its language's, and a tag CLDR does not know, or none chosen, gets CLDR's root's. Case makes no difference in a tag, `_` counts as `-`, and a part the style does not turn on, such as the script in `de-Latn-CH`, is passed over.
+- **The styles are a table,** `src/localization/builtin/number_styles.h`, made from CLDR 49.1 by `tools/cldr/tables.py`, which says how to run it for a new release. Each way of writing a number is there once, with the languages and regions that have it, those that write as their language or the root does left out. cog writes with the marks CLDR gives a language for the digits 0 to 9, also where the language's own digits are others, as in Egypt's Arabic.
 - **The digits are the game's,** 0 to 9 in every language, one for one and as many as given: `"1.50"` gives `1,50`, and a number may be longer than any integer type. A number is an optional `-`, digits and, where it has decimals, a `.` and digits. A value that is none, such as `1e6`, is put in as given, logged as an error once for each text.
 - **Minus is a plain `-`, and every kind of space is U+00A0,** the no-break space, whatever the language's own, U+202F among them, since fonts often lack the others. gfx draws U+00A0 as a font's own space where the font lacks it (see Fonts), and no line breaks at it.
 - **A number by itself** is `localization_api->format("{0, number}", values, 1)`, with no call of its own.
@@ -1801,7 +1802,7 @@ One that keeps all its languages in one file loads it once, and only chooses.
 ### What it costs a game that leaves it out
 
 - **Nothing:** a static or web game that registers its builtins one by one and leaves localization out links none of it, which `zig build check-plugins` checks. A game that calls `cog_plugin_register_builtins` links it, and the dynamic library carries it whole.
-- **With it,** about 4.5 KB in gzip on the web, an estimate from the research's parts: 2.9 of them the plural rules and number styles for every language, 0.8 `localization_api->find_closest` and 0.4 the JSON loader. At run time it holds what the game loaded, the keys it logged as missing and the texts it logged as wrong.
+- **With it,** about 4.5 KB in gzip on the web, an estimate from the research's parts: 2.9 of them the plural rules and number styles for every language, 0.8 `localization_api->find_closest` and 0.4 the JSON loader. Numbers, with every language's style, are 2.6 KB in `game.wasm` and 1.5 KB in gzip, measured by building the `minimal` example, which registers every builtin, in ReleaseSmall before and after them. At run time it holds what the game loaded, the keys it logged as missing and the texts it logged as wrong.
 
 ## MCP
 
@@ -2260,6 +2261,7 @@ Zig builds cog into libraries for every target, and a game links them with its o
 - `tests/suite.sh` runs the suite, every line of it its machine can, the independent ones at once, and `tests/suite.sh release` the tests in the other modes and the builds for other targets, before a release alone (AGENTS.md, The suite).
 - `tests/prune_cache.sh` empties the build's cache, `.zig-cache`, once it outgrows a limit, since Zig keeps every output it ever built and has no command that removes the old ones. It keeps the examples' saves, and leaves alone a worktree a build is running in. `tests/suite.sh` runs it first and last.
 - `tools/dex/` holds `dex.c`, the host program `zig build dex` runs to rebuild Android's `classes.dex` from `CogActivity.java` (see Platform code).
+- `tools/cldr/` holds `tables.py`, the script that makes localization's tables from a release of Unicode CLDR, run by hand with Python 3 alone, and copies CLDR's licence beside them, `src/localization/builtin/LICENSE.cldr`, for `NOTICES.txt` (see Numbers, in Localization). `tests/localization/number_samples.js` makes what the tests expect of them, by Node's ICU.
 - `tools/cogtool/` holds `cogtool`, a command-line program in C that writes and lists packs (see Files) and bundles games (see Shipping), which `build.zig` builds for each desktop host. Its private header, `cogtool.h`, is what its tests reach its icons and files through; what macOS and iOS bundles share, reading the executable, the `Info.plist` writer and `codesign`, is in its `apple.c`, and the folder Windows and Linux bundles both are, with what each adds to it, in its `folder.c`. The APK, its manifest's template and the zip it is packed into are its `android.c`'s. The web bundle's page is its `index.html`, a template that `web.c` embeds.
 
 ### Shipping
@@ -2533,7 +2535,7 @@ cog's own tests:
 - **localization** has a test program of its own, `tests/localization/`, `zig build test-localization`, over the api, with no window, natively and on the web:
   - **Tables:** which text of a key shows, in one table and across several, as they come and go; pointers from `localization_api->get` that outlive an insert, a change of language and another table's end; a key not found logged once; and calls from several threads at once.
   - **Files:** one language and several, two holding the same key finishing in either order, broken ones that leave nothing behind, and a loader of the test's own for another format.
-  - **Values, numbers and plural forms,** the numbers against CLDR's data and the forms against every whole number among Unicode's own samples, for every language, each in one test under a second; and wrong translations, each showing as written.
+  - **Values, numbers and plural forms,** the numbers against ICU's, written by its own code from its own copy of CLDR, and the forms against every whole number among Unicode's own samples, for every language, each in one test under a second; and wrong translations, each showing as written.
   - **The closest language,** by a table of what each player gets.
 
   The `localization` example's smoke runs show it on screen, and the checklist has its items.
