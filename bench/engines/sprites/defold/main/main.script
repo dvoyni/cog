@@ -54,6 +54,11 @@ local function clock(now)
 	return next
 end
 
+function init(self)
+	-- Real pixels, whatever the display's scale, by which Defold multiplies the window's size at its start.
+	if not html5 then window.set_size(WIDTH, HEIGHT) end
+end
+
 function update(self)
 	local wanted = clock(socket.gettime())
 	if wanted == 0 then sys.exit(0) end

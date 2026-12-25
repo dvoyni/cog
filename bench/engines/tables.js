@@ -1,4 +1,4 @@
-// node tables.js <scene>: the scene's tables, from the newest files of results/ on it: its speed on desktop and on the
+// node tables.js <scene>: the scene's tables, from results/, for each build the newest file with good runs of it: its speed on desktop and on the
 // web, each engine beside the size of the very build measured. An engine's row is the middle of its runs by the load
 // held. Of an engine with two renderers the faster is in the main table; the other, the fast ways an engine's docs
 // give and cog's builds to come are in the one below it.
@@ -14,6 +14,22 @@ const newest = (kind) => {
   return name && { name, ...JSON.parse(fs.readFileSync(path.join(folder, name), "utf8")) };
 };
 
+// The newest good runs of each build, and the files they are from.
+function newestRuns(kind) {
+  const runs = new Map(), names = new Set();
+  let shared;
+  for (const file of fs.readdirSync(folder).filter((name) => name.endsWith(`-${kind}-${scene}.json`)).sort().reverse()) {
+    const result = JSON.parse(fs.readFileSync(path.join(folder, file), "utf8"));
+    shared ??= result.shared;
+    for (const [build, found] of Map.groupBy(result.runs.filter((run) => run.good), (run) => run.build))
+      if (!runs.has(build)) {
+        runs.set(build, found);
+        names.add(file);
+      }
+  }
+  return runs.size && { runs, shared, name: [...names].join(", ") };
+}
+
 const NAMES = { cog: "cog", raylib: "raylib", love: "LÖVE", ebiten: "Ebitengine", bevy: "Bevy", godot: "Godot", defold: "Defold", pixi: "PixiJS", phaser: "Phaser" };
 const WAYS = { "love-fast": "SpriteBatch", "godot-fast": "RenderingServer", "pixi-fast": "ParticleContainer", "cog-oz": "`-Oz`", "cog-oz-wasm-opt": "`-Oz`, `wasm-opt`" };
 
@@ -21,8 +37,7 @@ const quantile = (times, q) => times.toSorted((a, b) => a - b)[Math.min(times.le
 const thousands = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, " ");
 
 function readRows(speed, sizes, platform) {
-  const byBuild = Map.groupBy(speed.runs.filter((run) => run.good), (run) => run.build);
-  return [...byBuild].map(([build, runs]) => {
+  return [...speed.runs].map(([build, runs]) => {
     runs.sort((a, b) => a.held - b.held);
     const middle = runs[runs.length >> 1];
     const shared = middle.loads.find((load) => load.count === speed.shared).times;
@@ -42,13 +57,13 @@ function printRows(rows, platform, shared) {
   console.log("|---|---|---|---|---|---|---|");
   for (const r of rows) {
     const name = NAMES[r.engine] + (WAYS[r.plain] ? `, ${WAYS[r.plain]}` : "");
-    const cells = [name, r.renderer, thousands(r.held), r.median.toFixed(1), r.p99.toFixed(1), Math.round(r.memory / 1e6), r.size ?? "?"];
+    const cells = [name, r.renderer, thousands(r.held), r.median?.toFixed(1) ?? "no frame", r.p99?.toFixed(1) ?? "no frame", Math.round(r.memory / 1e6), r.size ?? "?"];
     console.log(`| ${cells.map((cell) => (r.build === "cog" ? `**${cell}**` : cell)).join(" | ")} |`);
   }
 }
 
 for (const platform of ["desktop", "web"]) {
-  const speed = newest(`${platform}-speed`), sizes = newest(`${platform}-sizes`);
+  const speed = newestRuns(`${platform}-speed`), sizes = newest(`${platform}-sizes`);
   if (!speed) continue;
   const rows = readRows(speed, sizes, platform);
   const main = [], rest = [];

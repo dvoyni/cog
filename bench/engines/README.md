@@ -29,3 +29,7 @@ For the desktop builds: `love` from the system's packages, LLVM 22 from Homebrew
 - **Bevy and cog** draw blended sprites sorted by depth, as they always do; the others draw in the order given.
 - **Godot** runs on desktop through both its renderers, and on the web through its only one. Its web build has the interface to the page, which the empty scene's leaves out.
 - **Phaser** has no documented fast way for sprites its game moves and turns.
+- **Bevy** on the web gives each sprite a material of its own, whose data WebGPU is handed one by one, so the frames after many sprites are made take seconds. A load whose frames take longer than its whole time is measured again (`controller.js`).
+- **Defold** multiplies its window by the display's scale on desktop, so the scene sets the window's size once it runs.
+
+The web builds are made for size, and that does not slow the slowest: Bevy through WebGL2 built for speed and Godot with its own release template drew no faster in a trial. Bevy through WebGPU drew about a quarter faster.

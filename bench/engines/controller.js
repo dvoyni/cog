@@ -6,7 +6,7 @@
 function startController({ shared, only }) {
   const WARM_UP = 2000, LIMIT = 1000 / 60, CLOSE = 1.05, LEAST = 100, MOST = 3200000;
   const loads = [];
-  let count = 0, held = 0, missed = 0;
+  let count = 0, held = 0, missed = 0, again = 0;
   const median = (times) => times.toSorted((a, b) => a - b)[times.length >> 1];
   // Given the last load's frame times, in milliseconds, or none at the start: the next load, or 0 for the end.
   function next(times) {
@@ -17,9 +17,13 @@ function startController({ shared, only }) {
         if (passed >= WARM_UP) measured.push(Math.round(time * 1000) / 1000);
         passed += time;
       }
+      // A frame may take longer than a load's whole time, as while an engine makes room for its sprites: the load is
+      // then taken again, and an engine that never gets past it does not hold it.
+      if (measured.length < 3 && ++again < 5) return count;
+      again = 0;
       loads.push({ count, times: measured });
       if (only) return (count = 0);
-      if (median(measured) <= LIMIT) held = count;
+      if (measured.length && median(measured) <= LIMIT) held = count;
       else missed = count;
       if (held && missed && missed / held <= CLOSE) return (count = 0);
       const middle = Math.round(Math.sqrt(held * missed) / 100) * 100;

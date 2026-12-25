@@ -13,7 +13,7 @@ const readline = require("readline");
 const { chromeFlags, engineVersions, startResult, writeResult } = require("./common.js");
 const { startController } = require("./controller.js");
 
-const SHARED = 50000, SMOKE = 2000, LONGEST_RUN = 300000;
+const SHARED = 50000, SMOKE = 2000, LONGEST_RUN = 480000;
 
 const options = process.argv.slice(2);
 const takeFlag = (name) => options.includes(name) && options.splice(options.indexOf(name), 1).length > 0;
@@ -209,7 +209,7 @@ const quantile = (times, q) => sorted(times)[Math.min(times.length - 1, Math.flo
     for (const build of named.length ? named : every) {
       const found = await (platform === "desktop" ? runDesktop : runWeb)(build).catch((error) => ({ code: error.message, loads: [], held: 0 }));
       const first = found.loads[0];
-      const isGood = first?.times.length > 0 && found.code === 0 && found.size === "1920x1080" && (smoke || (found.onNvidia && found.drewThrough !== false));
+      const isGood = found.loads.some((load) => load.times.length > 0) && found.code === 0 && found.size === "1920x1080" && (smoke || (found.onNvidia && found.drewThrough !== false));
       failed ||= !isGood;
       measured.push({ build, run: n + 1, good: isGood, ...found });
       console.log(`${isGood ? "ok  " : "BAD "} ${build} run ${n + 1}: ${found.renderer} ${found.adapter || ""} ${found.size}, loads ${found.loads.length}, ` +
