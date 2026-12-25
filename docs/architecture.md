@@ -1733,7 +1733,7 @@ const char *coins = localization_api->format(localization_api->get("coins"), val
 **`localization_api->find_closest(wanted, languages, count)`** gives the one of the tags the game has that is closest to `wanted`, in whatever form a system or a store writes it: the pointer the game gave, or NULL where none is close, where `wanted` is empty and where there are no languages.
 
 - **The same language is always close,** whatever its script or region: the nearest where the game has several, else the one it has. **Another language never is:** Catalan gets no Spanish and Ukrainian no Russian, and a game that wants that says so itself.
-- **The nearest** has the same script, then the same region, then is on the same side of its language's divide, the Americas or not for Spanish and Portuguese, the United States and its territories or not for English; among those as near, it is the first given. A tag with no region counts as CLDR fills it up, `en` as the United States', `pt` as Brazil's and `es` as Spain's. Case makes no difference.
+- **The nearest** has the same script, then the same region, then is on the same side of its language's divide, the Americas or not for Spanish and Portuguese, and for English the United States or not, whose side CLDR gives its territories, Canada, the Philippines and the Marshall Islands too, then has the language under the same name, as `nn` and `nb` have not; among those as near, it is the first given. A tag with no region counts as CLDR fills it up, `en` as the United States', `pt` as Brazil's and `es` as Spain's, for the languages games ship in. Case makes no difference.
 
   | The player's | Gets |
   |---|---|
@@ -1742,8 +1742,11 @@ const char *coins = localization_api->format(localization_api->get("coins"), val
   | `pt-PT` | `pt-PT`, else `pt-BR` |
   | `es-MX` | `es-419`, else `es` |
   | `en-AU` | `en-GB`, else `en-US` |
+  | `en-CA` | `en-US`, else `en-GB` |
+  | `nn-NO` | `nn`, else `nb` |
 
 - **Only Chinese and Serbian are told by script.** With none in the tag, Chinese is `Hant` in Taiwan, Hong Kong and Macau and else `Hans`, and Serbian is `Latn` in Montenegro and else `Cyrl`.
+- **Only a tag's first parts are read,** its language, script and region, after `-` or `_`: a variant, an extension and an encoding such as `.UTF-8` change nothing. A NULL `wanted`, `languages` or tag among them gives NULL and sets the last error.
 - **A language's other names are the same language,** so none of them breaks the rule above: `iw` is `he`, `in` is `id` and `tl` is `fil`; `no`, `nb` and `nn` are all Norwegian; and `yue`, Cantonese, is written as `zh-Hant` is and taken for it.
 - It is the short method of [the research](https://github.com/dvoyni/cog/issues/2055), about 0.8 KB in gzip, not CLDR's whole one, 51. Unlike CLDR's, it gives a player of `zh-TW` a game's `zh-Hans` where that is all there is.
 

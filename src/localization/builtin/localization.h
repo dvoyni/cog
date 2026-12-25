@@ -17,4 +17,7 @@ bool localization_remember_wrong_text(const char *text);
 // format.c
 const char *localization_format(const char *text, const char *const *values, uint32_t count);
 
+// closest_language.c
+const char *localization_find_closest(const char *wanted, const char *const *languages, uint32_t count);
+
 #endif
