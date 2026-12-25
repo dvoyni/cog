@@ -155,7 +155,7 @@ The text of one string key in one language.
 _Avoid_: localized string, message, value
 
 **String table**:
-One language's translations, each under its string key.
+Translations in one language, each under its string key, loaded together. A language may have several, where a later one adds to those before it and replaces what they share.
 _Avoid_: table alone, which is ecs's, dictionary, catalogue, language file
 
 ## Network
