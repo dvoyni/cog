@@ -212,31 +212,32 @@ const setVisibility = (page, state) => page.evaluate((state) => {
   document.dispatchEvent(new Event("visibilitychange"));
 }, state);
 
-// An example, built as a game with the files it ships, run in the browser that has a device: 60 frames with no error
-// logged, and where it opens a window, 60 drawn once its device has come. An example in exampleEnds runs instead until
-// the line that ends its work, however many frames that takes, and logs the errors it means to and no other.
+// An example, built as a game with the files it ships, run in the browser that has a device: 60 frames, and where it
+// opens a window, 60 drawn once its device has come. An example in exampleEnds runs instead until the line that ends
+// its work, however many frames that takes. Either logs the errors exampleErrors has for it, each of them, and no other.
 async function runExample(browser, origin, failures, name) {
   const { context, page, messages } = await load(browser, origin, name, { watchDevices: true });
-  const errors = () => getExampleErrors(messages);
-  const end = exampleEnds[name];
-  if (end) {
-    const ended = () => messages.some((m) => m.type === "pageerror" || end.last(m.text));
+  const expected = exampleErrors[name] ?? [];
+  const errors = () => getExampleErrors(messages).map((m) => m.text);
+  const hasOtherError = () => errors().some((error) => !expected.includes(error));
+  const isEnd = exampleEnds[name];
+  if (isEnd) {
+    const ended = () => messages.some((m) => m.type === "pageerror" || isEnd(m.text));
     while (!ended()) await page.clock.runFor(16);
-    const logged = errors().map((m) => m.text);
-    check(failures, JSON.stringify(logged) === JSON.stringify(end.errors),
-      `its end with the errors ${JSON.stringify(end.errors)} alone, not ${JSON.stringify(logged)}`);
-    await context.close();
-    return;
-  }
-  await page.clock.runFor(60 * 16);
-  if (await page.evaluate(() => adapterRequests > 0)) {
-    while (!errors().length && !(await page.evaluate(() => framesDrawn))) await page.clock.runFor(16);
-    const before = await page.evaluate(() => framesDrawn);
+  } else {
     await page.clock.runFor(60 * 16);
-    const drawn = (await page.evaluate(() => framesDrawn)) - before;
-    check(failures, drawn === 60, `60 frames drawn once its device came, not ${drawn}`);
+    if (await page.evaluate(() => adapterRequests > 0)) {
+      while (!hasOtherError() && !(await page.evaluate(() => framesDrawn))) await page.clock.runFor(16);
+      const before = await page.evaluate(() => framesDrawn);
+      await page.clock.runFor(60 * 16);
+      const drawn = (await page.evaluate(() => framesDrawn)) - before;
+      check(failures, drawn === 60, `60 frames drawn once its device came, not ${drawn}`);
+    }
+    // An expected one may wait on fetches in real time.
+    while (!hasOtherError() && errors().length < expected.length) await page.clock.runFor(16);
   }
-  check(failures, errors().length === 0, `no errors, but: ${errors().map((m) => m.text).join(" | ")}`);
+  check(failures, JSON.stringify(errors()) === JSON.stringify(expected),
+    `the errors ${JSON.stringify(expected)} alone, not ${JSON.stringify(errors())}`);
   await context.close();
 }
 
@@ -247,19 +248,22 @@ const getExampleErrors = (messages) =>
   messages.filter((m) => (m.type === "error" || m.type === "pageerror") && m.text !== notFound);
 
 // The examples whose work comes to an end of its own, waiting on fetches in real time rather than on frames, so that
-// 60 frames may end it or not: the line that ends it, and the errors it logs on purpose. files walks its file space,
-// listing, reading and stat'ing, and last refuses a path out of it, which cog logs at the call before the example's
-// own line saying so.
+// 60 frames may end it or not: whether a line is the one that ends it. files walks its file space, listing, reading and
+// stat'ing, and last refuses a path out of it, which cog logs at the call before the example's own line saying so.
 const exampleEnds = {
-  files: {
-    last: (text) => text.startsWith("INFO: ../outside.txt is refused: "),
-    errors: ['ERROR: fs_api->read: "../outside.txt": paths may not contain ".."'],
-  },
+  files: (text) => text.startsWith("INFO: ../outside.txt is refused: "),
 };
 
-const exampleScenarioName = (name) => name in exampleEnds
-  ? `the ${name} example runs to its end with no error logged but those it means to`
-  : `the ${name} example runs 60 frames with no error logged`;
+// The errors an example logs on purpose: files' refused path, and the key that localization shows with no translation,
+// in English, the language of Playwright's pages.
+const exampleErrors = {
+  files: ['ERROR: fs_api->read: "../outside.txt": paths may not contain ".."'],
+  localization: ['ERROR: "shop.forgotten": no translation in "en"'],
+};
+
+const exampleScenarioName = (name) =>
+  `the ${name} example runs ${name in exampleEnds ? "to its end" : "60 frames"} with no error logged` +
+  (name in exampleErrors ? " but those it means to" : "");
 
 const texts = (messages, type) => messages.filter((m) => !type || m.type === type).map((m) => m.text);
 const updateLines = (messages) => texts(messages).filter((text) => text.startsWith("INFO: update "));

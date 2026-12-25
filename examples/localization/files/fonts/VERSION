@@ -1,0 +1,10 @@
+The localization example's fonts, cut down to the characters its texts in ../strings/ and its languages' names show that
+cog's own font lacks, with fontTools 4.69.1. A text with a new character needs them cut again, with it in --text.
+
+JetBrainsMono-Subset.ttf, under OFL.JetBrainsMono.txt: JetBrains Mono v2.304, Regular, for Russian:
+pyftsubset JetBrainsMono-Regular.ttf --text=ДЗКРУабвдежзийклмнопрстуцчыьюяё… --name-IDs=0,1,2,3,4,5,6,13,14 --no-hinting --notdef-outline --no-glyph-names --layout-features= --output-file=JetBrainsMono-Subset.ttf
+https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304, fonts/ttf/JetBrainsMono-Regular.ttf in JetBrainsMono-2.304.zip with SHA-256 6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf
+
+NotoSansJP-Subset.otf, under OFL.NotoSansJP.txt: Noto Sans JP Regular, for Japanese:
+pyftsubset NotoSansJP-Regular.otf --text=…、。あいうがくごさしすせそぞってどなのはまゃゆらりれをんイキコセルンー全冬半品持日本枚示翻表訳語額： --name-IDs=0,1,2,3,4,5,6,13,14 --no-hinting --notdef-outline --no-glyph-names --layout-features= --output-file=NotoSansJP-Subset.otf
+https://github.com/notofonts/noto-cjk commit 523d033d6cb47f4a80c58a35753646f5c3608a78, Sans/SubsetOTF/JP/NotoSansJP-Regular.otf with SHA-256 dff723ba59d57d136764a04b9b2d03205544f7cd785a711442d6d2d085ac5073
