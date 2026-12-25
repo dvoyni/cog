@@ -37,6 +37,24 @@ What cog's optimisation starts from, and a row for each step after it. `tables.j
 - **Tried and not taken:** sine and cosine from one reduction of the angle, comparing in place of `memcmp`, and gfx's writes not copied while rendering: nothing measurable.
 - **What is left** on the web, of about 6.5 ms: transforms and bounds 1.7, gathering 1.0, the sprites' sines and cosines in the game's own code 1.0, the upload 0.7, laying out the draw 0.5. No idea left for scene is worth 5 %; the compiler's mode may be, and is [web: -Oz and wasm-opt, taken or not by what they do to speed](https://github.com/dvoyni/cog/issues/2096).
 
+### The compiler's mode on the web, tried and left as it is
+
+[web: -Oz and wasm-opt, taken or not by what they do to speed](https://github.com/dvoyni/cog/issues/2096). No row, since cog's build did not change. These are short trials on the web (WebGPU) at 50 000 sprites, their builds interleaved, 3 runs of each and 5 or more of the first two; the sizes are `game.wasm` alone, in brotli:
+
+| cog's web library | Median, ms | `game.wasm`, KB |
+|---|---|---|
+| `-Os`, as built today | 6.1 to 7.0 | 180.5 |
+| `-Os`, then `wasm-opt` | 6.1 to 6.9 | 171.0 |
+| `-O2` | 7.5 to 7.7 | 196.5 |
+| `-Oz` | 9.0 to 9.7 | 168.9 |
+| `-Oz`, scene's five hot files at `-Os` | 6.2 to 6.8 | 171.6 |
+| the same, then `wasm-opt` | 6.3 to 6.4 | 162.4 |
+
+- **`-Os` stays.** `-Oz` leaves scene's small functions as calls and its columns taken one value at a time. With five of scene's files kept at `-Os` Sprites loses nothing, but it runs no UI, text or animation: cog's own UI benchmark, built natively, lays out 25 to 40 % slower at `-Oz`. With all of scene, ecs and gfx's shared code at `-Os` only 2 KB of the 9 are left.
+- **`-O2` is no longer the faster one.** It was about 6 % faster before the step above; now it is slower as well as larger, most of it in the walk that derives transforms, 2.3 ms beside 1.7.
+- **`wasm-opt` is taken,** by `cogtool bundle web` where given its path. `-O3` gives the size `-Oz` does, 170.4 KB beside 171.0.
+- **The same build runs at one of two speeds,** about 6.2 or 6.8 ms, from start to start, and the profiles differ in the browser's buffer writes alone, 0.7 ms or 1.3. That may be the slower third run in the step above too.
+
 ## Sprites: what the starting point shows
 
 - **The cost grows with the sprites.** On desktop a frame takes 217 to 241 ns a sprite at every load from 50 000 to 100 000. On the web it takes 663 to 825 ns a sprite from 12 500 to 35 400, and 908 to 923 at 50 000.
