@@ -1,0 +1,8 @@
+{
+  "ja": {
+    "shop.greeting": "いらっしゃいませ。ごゆっくりどうぞ…",
+    "shop.coins": "{0, plural, =0 {コインがありません} other {コインを{0, number}枚持っています}}",
+    "shop.sale": "冬のセール",
+    "shop.missing": "翻訳のないキーは、そのまま表示されます：{0}"
+  }
+}

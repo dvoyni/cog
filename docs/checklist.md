@@ -22,6 +22,7 @@ Each section opens with how to run it, then its items, each saying what to do an
 - [The Android phone](#the-android-phone)
 - [Steam](#steam)
 - [Network](#network)
+- [Localization](#localization)
 
 ## macOS
 
@@ -1836,3 +1837,14 @@ On each system the sections above name, and in each browser. It checks the netwo
 
 - [ ] Start the example. Nothing is asked before a button is pressed: it shows `Not asked yet`, `Not connected yet` and `Nothing heard yet`. Press "Ask for cog's latest release": the line under it shows the latest release's name, as cog's releases page on GitHub has it. Press "Talk to an echo server": it says `Connected`, then `It sent back: Hello 1`, and a higher number every 5 seconds. On a phone go to the home screen for a minute and come back: within 30 seconds it says `Connected` and the number goes on. Press the first button again: the release's name shows again. The log has no error.
 - [ ] On a Mac, with the example saying `Connected`, click the window's green button, and once it is fullscreen press Cmd-Q. The desktop is back at once, with no black screen.
+
+## Localization
+
+On each system the sections above name, and in each browser. It checks the localization example, [`examples/localization`](../examples/localization/main.c). Build and bundle it as each system's section says, with `localization` among the names. Its buttons take a click or a tap, or the arrows and Enter.
+
+- [ ] With the system, or the browser, in English, Russian or Japanese, start the example: its texts are in that language, and in English with the system in any other. Three buttons at the top read `English`, `Русский` and `日本語`, in every language.
+- [ ] Press each of the three in turn, a few times over: every text but those names, the count's `-1` and `+1` and the key at the bottom changes at once. No key such as `shop.greeting` shows for a moment, no letter shows as an empty box, and nothing is cut off. The greeting ends in `…`, its dots low on the line in English and Russian and in the middle of it in Japanese.
+- [ ] In Russian, start from `У вас 1 монета` and press `+1`: `2 монеты`, `3 монеты`, `4 монеты`, `5 монет`, and on through `20 монет` to `21 монета` and `22 монеты`. Press `-1` down to 0: `У вас нет монет`, and pressing it again changes nothing. In English the counts read `You have no coins`, `You have 1 coin`, `You have 2 coins`.
+- [ ] With 1 coin press the last of the count's buttons: it reads `+1 000` in Russian, and the count `1 001 монета`; in English they read `+1,000` and `1,001 coins`, and in Japanese `+1,000` and `1,001枚`.
+- [ ] Press `Winter sale`: the greeting becomes `Winter sale: everything at half price…`, in the other languages too as they are switched to. Press it again: the first greeting is back.
+- [ ] The last line shows `shop.forgotten`, a key with no translation, as it is. The log has one error for each language shown, `"shop.forgotten": no translation in "en"`, and no other.
