@@ -15,6 +15,7 @@ typedef struct format_call {
     char *out;       // where the next byte goes; NULL while measuring
     size_t size;     // measured so far, the closing NUL counted
     bool has_filled; // whether a value was put in
+    const localization_number_style *number_style; // the chosen language's; NULL until the first number
     // The first placeholder that shows as written, and what is wrong with it; NULL while none does.
     const char *problem, *wrong;
     size_t wrong_size;
@@ -33,13 +34,17 @@ static const char *skip_spaces(const char *at, const char *end) {
     return at;
 }
 
-static void put_bytes(format_call *call, const char *bytes, size_t size) {
-    if (call->out) {
-        memcpy(call->out, bytes, size);
+// Counts size bytes as put, those the caller wrote at out, if any.
+static void count_bytes(format_call *call, size_t size) {
+    if (call->out)
         call->out += size;
-    } else if (__builtin_add_overflow(call->size, size, &call->size)) {
+    else if (__builtin_add_overflow(call->size, size, &call->size))
         call->size = SIZE_MAX; // more than there is, which the arena ends the process for
-    }
+}
+
+static void put_bytes(format_call *call, const char *bytes, size_t size) {
+    if (call->out) memcpy(call->out, bytes, size);
+    count_bytes(call, size);
 }
 
 static void note_problem(format_call *call, const char *problem, const char *wrong, size_t wrong_size) {
@@ -68,6 +73,22 @@ static bool is_marker_brace(const char *at, const char *open) {
     return (open - 1 - backslashes) % 2 == 1;
 }
 
+// Whether a placeholder's text from at, after its value's number, to its closing brace is `, number`.
+static bool is_number_kind(const char *at, const char *close) {
+    if (*at != ',') return false;
+    at = skip_spaces(at + 1, close);
+    return strncmp(at, "number", 6) == 0 && skip_spaces(at + 6, close) == close;
+}
+
+// Puts value as the chosen language writes a number, or gives false, with nothing put, where it is none.
+static bool put_number(format_call *call, const char *value) {
+    if (!call->number_style)
+        call->number_style = localization_find_number_style(localization_get_lasting_language());
+    size_t size = localization_write_number(call->number_style, value, call->out);
+    count_bytes(call, size);
+    return size > 0;
+}
+
 // Puts what the brace at open stands for, its value or itself as written, and gives where the text goes on after it. A
 // marker's braces stay around the value, which is its name.
 static const char *put_placeholder(format_call *call, const char *open, const char *end, bool is_marker) {
@@ -85,7 +106,8 @@ static const char *put_placeholder(format_call *call, const char *open, const ch
     }
     const char *after = close + 1;
     const char *value = number < call->count ? call->values[number] : nullptr;
-    bool is_readable = skip_spaces(at, close) == close;
+    const char *kind = skip_spaces(at, close);
+    bool is_number = is_number_kind(kind, close), is_readable = is_number || kind == close;
     if (!is_readable || !value) {
         size_t size = (size_t)(after - open);
         note_problem(call, is_readable ? "has no value" : "is not a placeholder cog reads", open, size);
@@ -93,7 +115,10 @@ static const char *put_placeholder(format_call *call, const char *open, const ch
         return after;
     }
     if (is_marker) put_bytes(call, "{", 1);
-    put_bytes(call, value, strlen(value));
+    if (!is_number || !put_number(call, value)) {
+        if (is_number) note_problem(call, "has a value that is not a number", open, (size_t)(after - open));
+        put_bytes(call, value, strlen(value));
+    }
     if (is_marker) put_bytes(call, "}", 1);
     call->has_filled = true;
     return after;

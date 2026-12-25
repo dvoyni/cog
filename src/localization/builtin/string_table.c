@@ -202,6 +202,13 @@ const char *localization_get_language(void) {
     return tag ? tag : "";
 }
 
+const char *localization_get_lasting_language(void) {
+    core_api->mutex_lock(&state.lock);
+    const language_tag *language = state.language;
+    core_api->mutex_unlock(&state.lock);
+    return language ? language->text : "";
+}
+
 bool localization_remember_wrong_text(const char *text) {
     uint32_t hash = hash_key(text);
     core_api->mutex_lock(&state.lock);
