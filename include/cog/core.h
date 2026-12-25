@@ -37,10 +37,11 @@ extern "C" {
 // An arena is used by one thread at a time.
 typedef struct cog_arena cog_arena;
 
-// Thread arena reset: before each unit of work (the update callback, or one call of a job item)
-// the engine takes a mark, and afterwards resets the arena to it. Memory from the thread arena therefore
-// lives only until the current unit of work returns. Work that runs nested on the same thread, such as job
-// items run inside job_wait, resets only to its own mark, so the outer work's memory survives.
+// Thread arena reset: before each unit of work (the update callback, the events delivered before it, or one
+// call of a job item) the engine takes a mark, and afterwards resets the arena to it. Each of the updates run
+// back to back to catch up is a unit of its own. Memory from the thread arena therefore lives only until the
+// current unit of work returns. Work that runs nested on the same thread, such as job items run inside
+// job_wait, resets only to its own mark, so the outer work's memory survives.
 // A job item that returns false loses its thread-arena memory; state that must last until the next call
 // belongs elsewhere.
 

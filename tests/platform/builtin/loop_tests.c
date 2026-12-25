@@ -500,6 +500,62 @@ TEST(the_high_priority_items_an_update_left_run_right_after_it) {
     check_child(&child);
 }
 
+// The thread arena, allocated from by every callback and never reset by the game.
+
+static size_t update_marks[8];
+static uint32_t update_mark_count;
+static uint32_t damaged;
+
+// Allocates size bytes from the calling thread's arena, filled with fill.
+static unsigned char *fill_from_the_thread_arena(size_t size, unsigned char fill) {
+    return memset(core_api->arena_alloc(core_api->get_thread_arena(), size, 16), fill, size);
+}
+
+static bool allocate_in_an_item(void *, uint32_t) {
+    fill_from_the_thread_arena(4000, 0xcd);
+    return true;
+}
+
+// Notes the arena's mark it was called at, then allocates and waits on items that allocate too.
+static void allocate_in_an_update(void *) {
+    if (update_mark_count < 8) update_marks[update_mark_count++] = core_api->arena_mark(core_api->get_thread_arena());
+    enum { size = 1000 };
+    unsigned char *mine = fill_from_the_thread_arena(size, 0xab);
+    cog_job job = core_api->job_run(allocate_in_an_item, nullptr, 20, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    core_api->job_release(job);
+    for (int i = 0; i < size; i++) damaged += mine[i] != 0xab;
+}
+
+static void allocate_in_an_event(void *) {
+    fill_from_the_thread_arena(100, 0xef);
+    see('E');
+}
+
+TEST_CHILD(allocates_in_every_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    use_fakes();
+    platform_api->on_update(allocate_in_an_update, nullptr);
+    platform_api->on_app_low_memory(allocate_in_an_event, nullptr);
+    platform_api->set_update_rate(120, 0);
+    cog_loop_start();
+    // One update, then two a frame, the last frame's after an event.
+    run_frames(2, 1.0 / 60);
+    cog_loop_low_memory();
+    run_frames(1, 1.0 / 60);
+    CHECK_EQ_STR("RRRE", seen);
+    CHECK_EQ_UINT(5, update_mark_count);
+    for (uint32_t i = 1; i < update_mark_count; i++) CHECK_EQ_UINT(update_marks[0], update_marks[i]);
+    CHECK_EQ_UINT(0, damaged);
+}
+
+TEST(each_update_starts_at_the_same_thread_arena_mark_the_caught_up_and_one_after_an_event_included) {
+    struct test_child child;
+    SPAWN(allocates_in_every_update, &child);
+    check_child(&child);
+}
+
 // Work queued in main() before the loop.
 
 typedef struct note {
