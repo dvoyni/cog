@@ -25,6 +25,7 @@ For the desktop builds: `love` from the system's packages, LLVM 22 from Homebrew
 
 ## What is not the same in every engine
 
+- **The game's own loop** is in the language each engine's docs teach: C in cog and raylib, Rust in Bevy, Go in Ebitengine, Lua in Defold and LÖVE, GDScript in Godot and JavaScript in PixiJS and Phaser. Its time is part of the frame, so a number tells what a game made the usual way gets, not what the engine's renderer alone can do.
 - **Defold** lets a script tint 65 528 sprites of a collection and no more, so those past 65 000 stay white. A tint for each without breaking batches is a vertex attribute there, in a material of the scene's own, as its docs say.
 - **Bevy and cog** draw blended sprites sorted by depth, as they always do; the others draw in the order given.
 - **Godot** runs on desktop through both its renderers, and on the web through its only one. Its web build has the interface to the page, which the empty scene's leaves out.
