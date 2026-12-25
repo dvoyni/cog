@@ -37,6 +37,9 @@ const WAYS = {
   "godot-fast": "RenderingServer", "pixi-fast": "ParticleContainer", "cog-before": "before its last change", "cog-oz": "`-Oz`", "cog-oz-wasm-opt": "`-Oz`, `wasm-opt`",
 };
 
+// What an engine adds a glow to what is under it as: linear light, its target sRGB, or the sRGB numbers as they stand.
+const BLENDING = scene === "effects" && ((engine) => (["cog", "bevy"].includes(engine) ? "linear" : "sRGB"));
+
 const quantile = (times, q) => times.toSorted((a, b) => a - b)[Math.min(times.length - 1, Math.floor(times.length * q))];
 const mean = (times) => times.reduce((sum, time) => sum + time, 0) / times.length;
 const thousands = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, " ");
@@ -58,11 +61,11 @@ function readRows(speed, sizes, platform) {
 }
 
 function printRows(rows, platform, shared, by) {
-  console.log(`| Engine | ${platform === "web" ? "Web renderer" : "Renderer"} | ${scene === "effects" ? "Glows" : "Sprites"} held at 60 fps | ${by === "mean" ? "Mean" : "Median"} at ${thousands(shared)}, ms | p99, ms | Memory, MB | Build${platform === "web" ? ", brotli" : ""} |`);
-  console.log("|---|---|---|---|---|---|---|");
+  console.log(`| Engine | ${platform === "web" ? "Web renderer" : "Renderer"} |${BLENDING ? " Blending |" : ""} ${scene === "effects" ? "Glows" : "Sprites"} held at 60 fps | ${by === "mean" ? "Mean" : "Median"} at ${thousands(shared)}, ms | p99, ms | Memory, MB | Build${platform === "web" ? ", brotli" : ""} |`);
+  console.log(`|---|---|---|---|---|---|---|${BLENDING ? "---|" : ""}`);
   for (const r of rows) {
     const name = NAMES[r.engine] + (WAYS[r.plain] ? `, ${WAYS[r.plain]}` : "");
-    const cells = [name, r.renderer, thousands(r.held), r.typical?.toFixed(1) ?? "no frame", r.p99?.toFixed(1) ?? "no frame", Math.round(r.memory / 1e6), r.size ?? "?"];
+    const cells = [name, r.renderer, ...(BLENDING ? [BLENDING(r.engine)] : []), thousands(r.held), r.typical?.toFixed(1) ?? "no frame", r.p99?.toFixed(1) ?? "no frame", Math.round(r.memory / 1e6), r.size ?? "?"];
     console.log(`| ${cells.map((cell) => (r.build === "cog" ? `**${cell}**` : cell)).join(" | ")} |`);
   }
 }
