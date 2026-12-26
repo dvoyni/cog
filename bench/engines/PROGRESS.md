@@ -485,3 +485,87 @@ From 2026-12-26T154900-web-speed-text.json, 2026-12-26T134329-web-speed-text.jso
 None is slower beyond chance, and no place changes. Shaders on the web, tried against the build before in five pairs at 50 000, took 7.05 ms and 7.29. The empty game's web build is 178 KB, 177 before.
 
 A first round of these runs was thrown away: another program was compiling beside it.
+
+## Text: a glyph looked up once, 2026-12-26
+
+For [gfx, scene: a glyph looked up once when its text changes](https://github.com/dvoyni/cog/issues/2113). cog at `1b35e1ea`, three runs of Text on each, all good and all holding the same load; the other engines' rows are the first tables'.
+
+- **A font keeps what a layout asks of its own glyphs:** the character's index, the advance, the box, the sprite and its place in the atlas, and the kerning of the pairs met lately. Before, each character took about five look-ups under the registry's lock and read the font's file.
+- **A layout hands scene each glyph's place,** `glyph_places`, so scene looks up only icons and glyphs not uploaded yet.
+- **A layout found whole stays whole** until the graphics device is lost, so asking again costs nothing.
+
+cog's step, by the runs of the tables:
+
+| | Characters held at 60 fps | Median at 10 000, ms | p99, ms | Build |
+|---|---|---|---|---|
+| Web (WebGPU), before | 113 000 | 1.8 | 2.1 | 188 KB |
+| **Web (WebGPU), now** | **247 000** | **1.2** | **3.8** | **188 KB** |
+| Desktop (Vulkan), before | 113 000 | 1.2 | 1.7 | 11.5 MB |
+| **Desktop (Vulkan), now** | **320 000** | **0.4** | **0.6** | **11.5 MB** |
+
+**cog is first on the web and second on desktop,** where LÖVE holds 1.24 times its characters: 7.26 and 3.15 times the others' median. Against the first tier it holds 3.4 times Defold's characters and 5.2 times Godot's on desktop, 9.5 and 11.2 times on the web.
+
+**The web's p99 went up, 2.1 ms to 3.8 at 10 000,** and at 40 000 from about 7 to 11 or 13. About one frame in 26 at 10 000 takes over 1.6 times the median, and at 40 000 one in four or five. Each WebGPU call timed in a trial, the slow frames spend the time in `popErrorScope`, 1.6 ms of it at 10 000 where the others spend 0.2: the page waits there for Chrome's GPU process, which takes frames slower than cog now hands them over. With vsync on, the same build had no such frame in some 180 at each of 10 000, 40 000 and 80 000. From 160 000 up there are none with vsync off either.
+
+**What is left on desktop,** by `perf` at 113 000: laying out 26 %, copying memory 13, a glyph's place 12, kerning 6, the character's text read 6. No single change seen there is judged to gain over about 5 %; that is read off the profile, not tried.
+
+### Desktop
+
+| Engine | Renderer | Blending | Glyphs | Characters held at 60 fps | Median at 10 000, ms | p99, ms | Still page, median, ms | Memory, MB | Build |
+|---|---|---|---|---|---|---|---|---|---|
+| LÖVE | OpenGL | sRGB | bitmap | 397 500 | 0.4 | 0.7 | 0.37 | 50 | 10.3 MB |
+| **cog** | **Vulkan** | **linear** | **SDF** | **320 000** | **0.4** | **0.6** | **0.16** | **114** | **11.5 MB** |
+| raylib | OpenGL | sRGB | bitmap | 113 000 | 1.5 | 1.6 | 1.18 | 38 | 0.9 MB |
+| Bevy | Vulkan | linear | bitmap | 108 000 | 1.7 | 2.3 | 0.47 | 234 | 37.9 MB |
+| Defold | OpenGL | sRGB | SDF | 95 000 | 1.3 | 1.5 | 1.00 | 183 | 6.3 MB |
+| Godot | Vulkan | sRGB | bitmap | 61 500 | 2.5 | 2.9 | 0.24 | 444 | 75.8 MB |
+| Ebitengine | OpenGL | sRGB | bitmap | 43 500 | 4.3 | 5.6 | 3.13 | 132 | 12.0 MB |
+
+The median of the others holds 101 500; cog holds 3.15 times that, and is 2 of 7.
+
+Other renderers, and the fast ways:
+
+| Engine | Renderer | Blending | Glyphs | Characters held at 60 fps | Median at 10 000, ms | p99, ms | Still page, median, ms | Memory, MB | Build |
+|---|---|---|---|---|---|---|---|---|---|
+| LÖVE, Text objects | OpenGL | sRGB | bitmap | 415 000 | 0.3 | 0.7 | 0.09 | 60 | 10.3 MB |
+| Godot | OpenGL | sRGB | bitmap | 61 500 | 2.7 | 2.9 | 0.42 | 144 | 75.8 MB |
+
+Runs over 10 % apart: godot-vulkan 30 %.
+
+From 2026-12-26T192527-desktop-speed-text.json, 2026-12-26T131706-desktop-speed-text.json and 2026-12-26T193227-desktop-sizes-text.json.
+
+### Web
+
+| Engine | Web renderer | Blending | Glyphs | Characters held at 60 fps | Median at 10 000, ms | p99, ms | Still page, median, ms | Memory, MB | Build, brotli |
+|---|---|---|---|---|---|---|---|---|---|
+| **cog** | **WebGPU** | **linear** | **SDF** | **247 000** | **1.2** | **3.8** | **1.45** | **357** | **188 KB** |
+| Phaser | WebGL | sRGB | bitmap | 160 000 | 0.8 | 1.2 | 0.42 | 253 | 154 KB |
+| raylib | WebGL2 | sRGB | bitmap | 113 000 | 1.5 | 1.8 | 1.16 | 169 | 53.8 KB |
+| Bevy | WebGL2 | linear | bitmap | 38 500 | 4.2 | 4.6 | 0.75 | 266 | 2667 KB |
+| PixiJS | WebGL2 | sRGB | bitmap | 34 000 | 4.0 | 5.1 | 0.07 | 659 | 117 KB |
+| Defold | WebGL2 | sRGB | SDF | 26 000 | 4.0 | 4.0 | 3.00 | 244 | 616 KB |
+| Godot | WebGL2 | sRGB | bitmap | 22 000 | 7.4 | 8.3 | 0.65 | 329 | 2990 KB |
+| Ebitengine | WebGL2 | sRGB | bitmap | 10 500 | 15.7 | 24.5 | 13.48 | 294 | 3248 KB |
+
+The median of the others holds 34 000; cog holds 7.26 times that, and is 1 of 8.
+
+Other renderers, and the fast ways:
+
+| Engine | Web renderer | Blending | Glyphs | Characters held at 60 fps | Median at 10 000, ms | p99, ms | Still page, median, ms | Memory, MB | Build, brotli |
+|---|---|---|---|---|---|---|---|---|---|
+| Bevy | WebGPU | linear | bitmap | 38 500 | 4.9 | 5.3 | 1.46 | 367 | 2209 KB |
+| PixiJS | WebGPU | sRGB | bitmap | 32 500 | 4.2 | 5.2 | 0.78 | 717 | 115 KB |
+
+From 2026-12-26T192915-web-speed-text.json, 2026-12-26T134329-web-speed-text.json and 2026-12-26T193331-web-sizes-text.json.
+
+### The other scenes
+
+They draw no text and were not measured again. Their builds, made anew from this commit:
+
+| Scene | Web build (WebGPU), brotli | Before | Desktop build |
+|---|---|---|---|
+| Empty | 179 KB | 178 KB | not built |
+| Sprites | 182 KB | 182 KB | 11.6 MB |
+| Shaders | 183 KB | 183 KB | 11.6 MB |
+| Effects | 197 KB | 197 KB | 11.6 MB |
+| Effects, sRGB numbers blended | 197 KB | 197 KB | 11.6 MB |
