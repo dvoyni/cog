@@ -116,6 +116,36 @@ _Avoid_: logical size, original size, scale, points
 One pixel of a sprite's design size, which its 9-slice borders and its repeats count in.
 _Avoid_: point, unit, logical pixel
 
+## Worlds
+
+**Prefab**:
+Entities with their components' values, kept outside any world under one root, from which a game puts copies into a world. It comes from code, from a model or from a file of its own, and never changes once made. Its entities name each other alone; another prefab is named whole.
+_Avoid_: template, blueprint, archetype, scene, which is cog's object over a world
+
+**Copy**:
+The entities put into a world from a prefab, or from a part of it. They are ordinary entities, tied to the prefab no longer; what in them named an entity among those copied names the copy's own.
+_Avoid_: instance, which is one entity of an instanced draw, though a prefab is instantiated, clone, spawn
+
+**Part**:
+An entity of a prefab other than its root, found by its name, so that a game can ask for its copy, or a file can change it in a prefab copied in.
+_Avoid_: child, which is directly below, node, bone
+
+**Described component**:
+A component whose fields cog has been told of, so that files, saves and an agent's tools can hold it and a copy's references can be pointed at its own entities. Only the fields declared are kept; the rest take the component's default value.
+_Avoid_: reflected, serializable, registered, which every component is
+
+**Inspected field**:
+A field an agent's tools may read and no file or save holds, such as one worked out again each update.
+_Avoid_: hidden, transient, debug field
+
+**Kept string**:
+A string cog holds one copy of until the game exits, so any number of components may point at it.
+_Avoid_: interned, static string, atom
+
+**Spawn time**:
+The world's time when a component came onto its entity, from which what plays on the entity counts.
+_Avoid_: birth, creation time, start, which is where in that time an animation begins
+
 ## Decoders
 
 **Decoder**:
