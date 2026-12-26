@@ -2,8 +2,8 @@
 // scene logged, from a job too, in this process; then, each in a child stepping an offscreen cog_test_run, an overlay
 // drawn in its colour from its target pixel at 16 pixels per em and twice as large at a window scale of 2, world text
 // at its position's pixel and of one size near and far, faint behind an opaque entity, the shapes' lifetimes, overlays
-// placed in the target's pixels under a camera's viewport and kept to the debug layers, and text from a job item whose
-// buffer was freed at once.
+// placed in the target's pixels under a camera's viewport and kept to the debug layers, text from a job item whose
+// buffer was freed at once, and text without the default font registered.
 
 #include "gfx/builtin/gfx.h"
 #include "platform/builtin/platform.h"
@@ -532,4 +532,47 @@ TEST(text_written_from_a_job_item_whose_buffer_is_freed_right_after_the_call_sti
     struct test_child child;
     SPAWN(draws_from_a_job, &child);
     check_child(&child);
+}
+
+// ---- without the default font registered
+
+// Text over the whole target, and a line across its middle.
+static void write_beside_a_line(void *) {
+    scene_api->debug_text_2d(scene, (cog_vec2){100, 60}, "HH", green, 0);
+    scene_api->debug_text(scene, (cog_vec3){-100, 40, -1}, "H", green, 0);
+    scene_api->debug_line(scene, (cog_vec3){-50, 0.5f, -1}, (cog_vec3){50, 0.5f, -1}, blue, 0);
+}
+
+static void drawing_without_the_font(void) {
+    make_debug_scene(orthographic);
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/debug")));
+    CHECK(read_target());
+    // The line alone, one pixel high.
+    box ink = ink_in(whole_target);
+    CHECK(ink.x1 > ink.x0);
+    CHECK_EQ_INT(1, ink.y1 - ink.y0);
+    CHECK(pixel_at(target_width / 2, ink.y0)[0] >= 128);
+}
+
+BODY(drawing_without_the_font)
+
+TEST_CHILD(draws_without_the_font) {
+    cog_core_builtin_register();
+    cog_platform_builtin_register();
+    cog_gfx_builtin_register();
+    cog_audio_headless_register();
+    cog_ecs_builtin_register();
+    cog_scene_builtin_register();
+    test_get_apis();
+    platform_api->on_update(write_beside_a_line, nullptr);
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_without_the_font);
+}
+
+TEST(without_the_default_font_registered_debug_text_draws_nothing_logged_once_with_the_call_and_shapes_still_draw) {
+    struct test_child child;
+    SPAWN(draws_without_the_font, &child);
+    CHECK_EQ_STR("ERROR: \"cog:fonts/default\": font: it is not registered: call cog_gfx_default_font_register\n",
+                 after_version(&child));
+    CHECK_EQ_INT(0, child.exit_code);
 }

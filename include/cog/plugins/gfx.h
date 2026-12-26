@@ -827,6 +827,14 @@ COG_API void cog_gfx_builtin_register(void);
 // In a real window it draws and presents nothing. Requires core and platform.
 COG_API void cog_gfx_headless_register(void);
 
+// Registers "cog:fonts/default", JetBrains Mono, which debug text is drawn in: cog_plugin_register_builtins does it
+// after gfx's plugin, and a game that registers its plugins one by one where it wants the font. Without it the id fails
+// as it is first asked for, logged once with this call's name, and what would be drawn in it draws nothing; a static or
+// web game then links none of it. Called only on main()'s thread, before cog_run or cog_test_run, before or after the
+// plugins, and before anything asks for the font: after, it does nothing and sets the last error. Registering it again
+// does nothing.
+COG_API void cog_gfx_default_font_register(void);
+
 // Registers gfx's tool for an agent, gfx_capture, which gives it the window's next finished frame as a PNG. A game
 // calls it after it registers MCP and gfx, whichever gfx it is, under the same flag as MCP, or
 // cog_plugin_register_builtin_mcp_tools for every module's; a static game that calls neither links none of it, the

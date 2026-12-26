@@ -1,8 +1,9 @@
 // Fonts: a TTF or OTF file read into a face by stb_truetype at its create, its metrics, its rendering, and an R8
 // atlas of its own without mips, part of it, filtered NEAREST for a pixel font, into which each glyph is rasterized as
 // a sprite by a background job item the first time it is asked for; fallbacks, chained, whose glyphs are rasterized
-// into the atlas of the font in use; preloading; and "cog:fonts/default", embedded (api.md, Fonts; architecture.md,
-// Graphics, Fonts; base.h, Fonts). Layout, text.c's, is built on cog_gfx_font_place_char.
+// into the atlas of the font in use; preloading; and "cog:fonts/default", embedded from the file default_font.c gives
+// (api.md, Fonts; architecture.md, Graphics, Fonts; base.h, Fonts). Layout, text.c's, is built on
+// cog_gfx_font_place_char.
 //
 // A font is READY once its file is read, so its metrics need no device; its glyphs' sprites turn ready as they are
 // uploaded. One that cannot be read is put and failed at once: its reason is logged, and no last error is set. One lock
@@ -26,10 +27,12 @@
 constexpr float default_sdf_raster_size = 48, default_raster_size = 16, default_max_outline = 1.0f / 8;
 
 static const char default_id[] = "cog:fonts/default";
-static const unsigned char default_file[] = {
-#embed "../../../../vendor/jetbrains_mono/JetBrainsMono-Latin1.ttf"
-};
 constexpr float default_font_raster_size = 32;
+
+// The default font's file, empty where the game has not registered it: set before cog_run starts any other thread. And
+// whether it was asked for before, and failed.
+static cog_bytes default_file;
+static bool default_failed;
 
 uint32_t cog_gfx_glyphs_rasterized;
 
@@ -192,12 +195,27 @@ static cog_gfx_font create(cog_resource res, cog_bytes file, const cog_gfx_font_
 }
 
 static void load_default(void *, cog_resource res, const char *, cog_bytes, bool) {
-    create(res, (cog_bytes){default_file, sizeof default_file},
-           &(cog_gfx_font_desc){.raster_size = default_font_raster_size}, true, "gfx_api->font_get");
+    create(res, default_file, &(cog_gfx_font_desc){.raster_size = default_font_raster_size}, true,
+           "gfx_api->font_get");
 }
 
-// Embeds "cog:fonts/default" once, before any font call reads a font.
+// The default font's loader where the game has not registered it.
+static void fail_default(void *, cog_resource res, const char *, cog_bytes, bool) {
+    __atomic_store_n(&default_failed, true, __ATOMIC_RELEASE);
+    core_api->resource_fail(res, "font: it is not registered: call cog_gfx_default_font_register");
+}
+
+void cog_gfx_font_set_default(cog_bytes file) {
+    if (__atomic_load_n(&default_failed, __ATOMIC_ACQUIRE)) {
+        core_api->fail_at_call("cog_gfx_default_font_register", "\"%s\" was asked for before, and failed", default_id);
+        return;
+    }
+    default_file = file;
+}
+
+// Embeds "cog:fonts/default" once, before any font call reads a font, where the game has registered it.
 static void embed_default(void) {
+    if (!default_file.size) return;
     static uint32_t embedded;
     static cog_mutex embedding;
     if (__atomic_load_n(&embedded, __ATOMIC_ACQUIRE)) return;
@@ -222,6 +240,9 @@ cog_gfx_font gfx_font_create(cog_resource res, cog_bytes file, const cog_gfx_fon
 
 cog_gfx_font gfx_font_get(const char *id) {
     embed_default();
+    // One not registered fails as it is asked for, so a game that never does logs nothing of it.
+    if (!default_file.size && id && strcmp(id, default_id) == 0)
+        core_api->resource_embed(default_id, fail_default, nullptr);
     return (cog_gfx_font){core_api->resource_get(id, &cog_gfx_font_resource, "gfx_api->font_get", nullptr).id};
 }
 
