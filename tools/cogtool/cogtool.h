@@ -156,6 +156,7 @@ typedef struct bundle {
     // Android's own flags, NULL when not given: the orientation, the target SDK and the release key, its passwords
     // each in apksigner's env:<variable> or file:<path> form.
     const char *orientation, *target_sdk, *keystore, *key_alias, *keystore_password, *key_password;
+    const char *wasm_opt;     // the web's --wasm-opt, NULL when not given
     const char **permissions; // each --permission, in order
     size_t permission_count;
     const char **plugin_folders; // each --plugin-files, in order
@@ -281,12 +282,12 @@ void android_write(bundle *b);
 
 // ---- the web, in web.c
 
-// Checks what bundle web alone takes: the binary a wasm module exporting _initialize, as a reactor does, and the
-// cog zip's cog.js. Ships the plugin files of web-wasm32.
+// Checks what bundle web alone takes: the binary a wasm module exporting _initialize, as a reactor does, the
+// cog zip's cog.js, and --wasm-opt a file. Ships the plugin files of web-wasm32.
 void web_check(bundle *b);
 
-// Writes the page, cog.js, game.wasm, the favicon, the files and the notices into b->out (architecture.md, Shipping:
-// Web).
+// Writes the page, cog.js, game.wasm, made smaller by --wasm-opt where given, the favicon, the files and the notices
+// into b->out (architecture.md, Shipping: Web).
 void web_write(bundle *b);
 
 // ---- iOS, in ios.c

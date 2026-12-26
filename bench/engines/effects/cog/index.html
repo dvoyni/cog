@@ -1,0 +1,3 @@
+<!DOCTYPE html><meta charset=utf-8><title>effects</title><link rel=icon href=data:,>
+<style>html,body{margin:0;height:100%}canvas{display:block;width:100%;height:100%}</style>
+<canvas></canvas><script type=module>import{run}from"./cog.js";run({canvas:document.querySelector("canvas"),wasmUrl:"game.wasm",imports:m=>({bench:{next:(p,n)=>benchNext(new Float64Array(m().slice(p,p+n*8).buffer))}})})</script>

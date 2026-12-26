@@ -11,7 +11,9 @@
 // cog_world_transform was stamped since its last copy, its entity rows where its cog_scene_entity was, which the update
 // stamps only where a row changed (entity.c), and its sprites' cog_sprite_data, or else its texts' cog_text_data, as it
 // is, where it was stamped, in the chunks carrying it. A still entity thus uploads nothing after its first frame. A
-// device loss, or the buffers outgrown, makes the buffers again and copies every chunk.
+// device loss, or the buffers outgrown, makes the buffers again and copies every chunk. Chunks copied whose rows follow
+// one another in a buffer go to gfx gathered in one update: on the web each update costs the browser's answers to its
+// error scopes, about 30 us, which for thousands of moving entities a chunk at a time was most of a frame.
 //
 // Each instance component a material names has a buffer too, of its size per slot, which a sync copies a chunk's into
 // where the chunk is new to its range or its value was stamped since: the chunk's column of the component, else zeros,
@@ -87,6 +89,8 @@ struct scene_mirror {
     scene_upload uploads[SCENE_COLUMN_COUNT];
     instance_column *instances; // in the order materials first named their components
     uint32_t instance_count, instance_capacity;
+    char *gathered; // the rows of the update being copied
+    size_t gathered_capacity;
 };
 
 scene_mirror *scene_mirror_make(cog_world world) {
@@ -127,6 +131,7 @@ void scene_mirror_free(scene_mirror *mirror) {
     core_api->free(mirror->starts);
     core_api->free(mirror->found);
     core_api->free(mirror->instances);
+    core_api->free(mirror->gathered);
     core_api->free(mirror);
 }
 
@@ -239,56 +244,92 @@ static void make_buffers(scene_mirror *mirror) {
 
 // Copying.
 
-// Copies count slots of slot_size bytes from bytes into r's range of buffer, adding them to upload.
-static void copy_into(cog_gfx_buffer buffer, uint32_t slot_size, scene_upload *upload, const range *r,
-                      uint32_t count, const void *bytes) {
-    size_t size = (size_t)count * slot_size;
-    gfx_api->buffer_update(buffer, (uint64_t)r->start * slot_size, (cog_bytes){bytes, size});
-    upload->chunks++;
-    upload->entities += count;
-    upload->bytes += size;
-}
+// The most bytes one update copies, unless a single chunk's rows are more.
+constexpr uint32_t most_copied = 256 * 1024;
 
-// Copies count slots of column from bytes into r's range.
-static void copy(scene_mirror *mirror, scene_column column, const range *r, uint32_t count, const void *bytes) {
-    copy_into(mirror->buffers[column], slot_sizes[column], &mirror->uploads[column], r, count, bytes);
-}
+// A buffer being synced: a column's, or an instance component's.
+typedef struct target {
+    cog_gfx_buffer buffer;
+    uint32_t size; // a slot's
+    scene_upload *upload;
+    cog_component component;         // whose stamps tell a change
+    const instance_column *instance; // NULL for a column
+    scene_column column;
+} target;
 
-// Copies what of chunk, r's, column holds where it changed since r's last copy, gathered in arena where it is not
-// chunk's own column of the component.
-static void copy_instances(instance_column *column, const range *r, const cog_chunk *chunk, cog_arena *arena) {
-    const cog_chunk_head *block = chunk->base;
-    const cog_table *table = r->table;
-    const char *own = cog_table_column(table, block, column->component);
-    uint64_t version = cog_chunk_version(table, block, own ? column->component : scene_components.mesh);
-    if (r->copied && version <= r->copied) return;
-    if (own) {
-        copy_into(column->buffer, column->size, &column->upload, r, chunk->count, own);
-        return;
-    }
-    unsigned char *bytes = memset(core_api->arena_alloc(arena, (size_t)chunk->count * column->size, 16), 0,
-                                  (size_t)chunk->count * column->size);
-    copy_into(column->buffer, column->size, &column->upload, r, chunk->count, bytes);
-}
+// Where a chunk's rows of a target are read, stride bytes apart; zeros for NULL.
+typedef struct source {
+    const char *rows;
+    size_t stride;
+} source;
 
-// Copies what of chunk, r's, changed since its last copy, its world transforms gathered in arena.
-static void copy_chunk(scene_mirror *mirror, range *r, const cog_chunk *chunk, cog_arena *arena) {
-    const cog_chunk_head *block = chunk->base;
-    bool fresh = !r->copied;
-    if (fresh || cog_chunk_version(r->table, block, scene_components.world_transform) > r->copied) {
+// Whether chunk, r's, holds rows of to that changed since r's last copy, and where they are.
+static bool find_changed(const target *to, const range *r, const cog_chunk *chunk, source *from) {
+    cog_component component = to->component;
+    if (to->instance) {
+        // A chunk without the component is told by its meshes, and its rows are zeros.
+        *from = (source){cog_table_column(r->table, chunk->base, component), to->size};
+        if (!from->rows) component = scene_components.mesh;
+    } else if (to->column == SCENE_COLUMN_WORLD) {
         const cog_world_transform *worlds = cog_chunk_column(chunk, SCENE_MIRROR_WORLD);
-        cog_mat4 *matrices = COG_ARENA_ALLOC_ARRAY(arena, cog_mat4, chunk->count);
-        for (uint32_t row = 0; row < chunk->count; row++) matrices[row] = worlds[row].matrix;
-        copy(mirror, SCENE_COLUMN_WORLD, r, chunk->count, matrices);
+        *from = (source){(const char *)&worlds->matrix, sizeof *worlds};
+    } else if (to->column == SCENE_COLUMN_ENTITY) {
+        *from = (source){cog_chunk_column(chunk, SCENE_MIRROR_ENTITY), to->size};
+    } else {
+        // Only chunks that carry cog_sprite_data, or else cog_text_data, copy it, read as the C struct lays it out.
+        *from = (source){cog_chunk_column(chunk, SCENE_MIRROR_SPRITE), to->size};
+        if (!from->rows) {
+            *from = (source){cog_chunk_column(chunk, SCENE_MIRROR_TEXT), to->size};
+            component = scene_components.text_data;
+        }
+        if (!from->rows) return false;
     }
-    if (fresh || cog_chunk_version(r->table, block, scene_components.entity) > r->copied)
-        copy(mirror, SCENE_COLUMN_ENTITY, r, chunk->count, cog_chunk_column(chunk, SCENE_MIRROR_ENTITY));
-    // Only chunks that carry cog_sprite_data, or else cog_text_data, copy it, read as the C struct lays it out.
-    const void *sprites = cog_chunk_column(chunk, SCENE_MIRROR_SPRITE);
-    const void *shown = sprites ? sprites : cog_chunk_column(chunk, SCENE_MIRROR_TEXT);
-    cog_component shown_component = sprites ? scene_components.sprite_data : scene_components.text_data;
-    if (shown && (fresh || cog_chunk_version(r->table, block, shown_component) > r->copied))
-        copy(mirror, SCENE_COLUMN_SPRITE_OR_TEXT, r, chunk->count, shown);
+    return !r->copied || cog_chunk_version(r->table, chunk->base, component) > r->copied;
+}
+
+// Copies count rows of from, each size bytes, into bytes.
+static void gather(char *bytes, source from, uint32_t count, uint32_t size) {
+    if (!from.rows)
+        memset(bytes, 0, (size_t)count * size);
+    else if (from.stride == size)
+        memcpy(bytes, from.rows, (size_t)count * size);
+    else
+        for (uint32_t row = 0; row < count; row++)
+            memcpy(bytes + (size_t)row * size, from.rows + row * from.stride, size);
+}
+
+// Copies what changed of a target in every chunk, chunks whose rows follow one another in the buffer as one update: an
+// update costs far more than its bytes on the web, whose browser is asked and answers for each.
+static void sync_target(scene_mirror *mirror, const target *to, const cog_chunk *chunks) {
+    uint32_t most = most_copied / to->size, count = mirror->range_count;
+    for (uint32_t i = 0; i < count;) {
+        const range *first = &mirror->ranges[i];
+        const cog_chunk *chunk = &chunks[mirror->found[i].at];
+        source from;
+        if (!find_changed(to, first, chunk, &from)) {
+            i++;
+            continue;
+        }
+        uint32_t held = chunk->count > most ? chunk->count : most, rows = 0;
+        if (mirror->gathered_capacity < (size_t)held * to->size) {
+            mirror->gathered_capacity = (size_t)held * to->size;
+            core_api->free(mirror->gathered);
+            mirror->gathered = core_api->alloc(mirror->gathered_capacity);
+        }
+        do {
+            gather(mirror->gathered + (size_t)rows * to->size, from, chunk->count, to->size);
+            rows += chunk->count;
+            to->upload->chunks++;
+            if (++i == count) break;
+            chunk = &chunks[mirror->found[i].at];
+        } while (mirror->ranges[i].start == first->start + rows && rows + chunk->count <= held &&
+                 find_changed(to, &mirror->ranges[i], chunk, &from));
+        size_t size = (size_t)rows * to->size;
+        gfx_api->buffer_update(to->buffer, (uint64_t)first->start * to->size, (cog_bytes){mirror->gathered, size});
+        to->upload->updates++;
+        to->upload->entities += rows;
+        to->upload->bytes += size;
+    }
 }
 
 // Keeps a column of each instance component materials name that mirror has none of yet, of its size, and lets go of
@@ -329,17 +370,22 @@ void scene_mirror_sync(scene_mirror *mirror, const char *call) {
     if (gfx_api->lost_since(&mirror->losses)) destroy_buffers(mirror);
     keep_instance_columns(mirror);
     make_buffers(mirror);
-    cog_arena *arena = core_api->get_thread_arena();
+    const cog_component stamped[] = {
+        [SCENE_COLUMN_WORLD] = scene_components.world_transform,
+        [SCENE_COLUMN_ENTITY] = scene_components.entity,
+        [SCENE_COLUMN_SPRITE_OR_TEXT] = scene_components.sprite_data,
+    };
+    for (int c = 0; c < SCENE_COLUMN_COUNT; c++)
+        sync_target(mirror, &(target){.buffer = mirror->buffers[c], .size = slot_sizes[c],
+                                      .upload = &mirror->uploads[c], .component = stamped[c], .column = c}, chunks);
+    for (uint32_t c = 0; c < mirror->instance_count; c++) {
+        instance_column *column = &mirror->instances[c];
+        sync_target(mirror, &(target){.buffer = column->buffer, .size = column->size, .upload = &column->upload,
+                                      .component = column->component, .instance = column}, chunks);
+    }
     for (uint32_t i = 0; i < count; i++) {
-        range *r = &mirror->ranges[i];
-        uint32_t at = mirror->found[i].at;
-        size_t mark = core_api->arena_mark(arena);
-        copy_chunk(mirror, r, &chunks[at], arena);
-        for (uint32_t c = 0; c < mirror->instance_count; c++)
-            copy_instances(&mirror->instances[c], r, &chunks[at], arena);
-        core_api->arena_reset_to(arena, mark);
-        r->copied = cog_world_version(world);
-        mirror->starts[at] = r->start;
+        mirror->ranges[i].copied = cog_world_version(world);
+        mirror->starts[mirror->found[i].at] = mirror->ranges[i].start;
     }
     mirror->chunks = chunks;
     mirror->chunk_count = count;

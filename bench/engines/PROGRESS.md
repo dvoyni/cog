@@ -1,0 +1,310 @@
+# cog's speed, from the starting point on
+
+What cog's optimisation starts from, and a row for each step after it. `tables.js` prints the newest runs, so the first tables are kept here as they were. Nothing below is rewritten once a step is measured: a step adds its row, and its raw results a new file in `results/`.
+
+## Sprites: steps
+
+| Step | Date | cog's commit | Desktop (Vulkan): held at 60 | median at 50 000, ms | p99, ms | Web (WebGPU): held at 60 | median at 25 000, ms | median at 50 000, ms | p99 at 50 000, ms | Desktop build | Web build, brotli |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| The starting point | 2026-12-25 | `b7e7384e` | 70 700 | 10.8 | 16.0 | 23 900 | 16.9 | 46.1 | 72.5 | 11.6 MB | 223 KB |
+| Neighbouring chunks uploaded in one buffer update | 2026-12-25 | `99212118` | 80 500 | 9.0 | 14.0 | 59 500 | not run | 13.0 | 14.2 | 11.6 MB | 223 KB |
+| Many entities derived, gathered and ordered together, and SIMD on the web | 2026-12-25 | `23ad1ec2` | 270 800 | 2.7 | 3.1 | 113 800 | not run | 6.3 | 7.1 | 11.6 MB | 225 KB |
+| `cog.js` minified, WGSL without comments, no default font, `wasm-opt` | 2026-12-26 | `99e7c57d` | 237 800 | 2.7 | 3.0 | 104 400 | not run | 7.0 | 7.8 | 11.6 MB | 181 KB |
+
+**A step is judged by the median frame at a fixed load,** which repeats from run to run: at 50 000 sprites cog's three runs gave 10.8 to 11.0 ms on desktop and 45.4 to 46.1 on the web, and at 25 000 on the web 16.6 to 16.9. The load held at 60 is what is published, but on the web it moved between 20 100 and 25 000 with the same build, since a load near the limit may fall on either side of it. A gain of less than about 3 % is not told from chance by three runs.
+
+## Sprites: the steps, one by one
+
+### Neighbouring chunks uploaded in one buffer update
+
+[web: why cog holds a third of its desktop's sprites, found and fixed](https://github.com/dvoyni/cog/issues/2097). The web's median frame at 50 000 went from 46.1 ms to 13.0, 3.5 times as fast, and desktop's from 10.8 to 9.0, 17 % less. cog is third of seven on desktop, past Bevy, and still fourth of eight on the web, holding 2.5 times what it did.
+
+- **The cause:** scene uploaded the world transforms chunk by chunk, about 43 sprites at a time, so 50 000 sprites took 1 163 buffer writes a frame. On the web gfx makes each write inside two error scopes, and the browser answers each scope with a message of its own: 2 332 a frame, about 35 of the 54 ms the page's thread was busy while traced.
+- **The fix:** chunks whose slots follow one another in the buffer go up in one update of at most 256 KB: 14 writes a frame. No public api changed.
+- **The three runs:** 12.4, 12.7 and 13.0 ms on the web, 9.0, 9.0 and 9.1 on desktop. The table's row is the middle run by the load held.
+- **Tried and not taken:** updates of 64 KB and of 4 MB, the same within the runs' spread; SIMD, nothing over `-O2`. `-O2` in place of `-Os` is about 6 % faster for 17 KB more in brotli, in short trials, and is left to [web: -Oz and wasm-opt, taken or not by what they do to speed](https://github.com/dvoyni/cog/issues/2096).
+- **What is left** on the web is nearly all cog's own code, which desktop runs too. Profiled on the web at 50 000, of 12.6 ms: transforms and bounds 6.3, the game's own loop 1.2, drawing 4.9, of which the upload is 1.3. Once sprites have been destroyed and made again they are out of order, and scene's sort of them takes about 3 ms more at 64 900, which is why the web holds 59 500 and not about 65 000: the search reaches 62 100 and 64 900 after a smaller load, and both then take more a sprite than 70 700 does.
+
+### Many entities derived, gathered and ordered together, and SIMD on the web
+
+[desktop: where cog's Sprites frame goes, and what brings it nearer the first](https://github.com/dvoyni/cog/issues/2098). Desktop's median frame at 50 000 went from 9.0 ms to 2.7 and the web's from 13.0 to 6.3. cog is first of seven on desktop, holding 1.35 times raylib's (OpenGL) sprites, and second of eight on the web, past PixiJS (WebGPU) and Phaser (WebGL). From the starting point the frame is 4.0 times as fast on desktop and 7.4 times on the web.
+
+- **The cause:** the frame was cog's own code, about 4 ms of update and 5 of drawing on desktop, the driver about 0.1. Scene took its entities one by one: each one's record and columns looked up alone, its mesh and material looked up again, and all of them sorted twice, though they were in order already.
+- **The fixes,** each with the median at 50 000 on desktop in short trials, from 9.0 ms: entities outside the tree derived chunk by chunk, neighbours' mesh and material looked up once, and nothing sorted that is in order, 4.8; smaller records and bounds computed in place, 4.1; the update split over threads, 3.5; a box tested against all of the frustum's planes at once, 3.3; the walk that finds what draws split over threads, 2.7. On the web, which has one thread, the same code gave 12.8 to about 8 in short trials, SIMD to 6.9 and each chunk's columns looked up once to about 6.3. No public api changed.
+- **SIMD on the web:** every browser with WebGPU has it. An earlier trial found nothing in it over `-O2`; over `-Os`, and with the code now working on whole columns, it takes about 17 % off.
+- **The long frames in pairs** were the update's job moving between the processor's two halves, one of which has the larger cache: with the game kept to either half they all but vanished. They are a trait of this machine, and with the update split over threads they are nearly gone: the p99 went from 14.0 ms to 3.1.
+- **The slowdown after sprites are destroyed and made again** is gone: they are put in their places by number, not sorted.
+- **The three runs:** 2.67, 2.67 and 2.68 ms on desktop, all holding 270 800; 6.2, 6.3 and 7.1 on the web, holding 113 800, 113 800 and 104 400. The web's third run was slower at every percentile, its p99 10.4, and why is not known. The table's row is the middle run by the load held.
+- **Tried and not taken:** sine and cosine from one reduction of the angle, comparing in place of `memcmp`, and gfx's writes not copied while rendering: nothing measurable.
+- **What is left** on the web, of about 6.5 ms: transforms and bounds 1.7, gathering 1.0, the sprites' sines and cosines in the game's own code 1.0, the upload 0.7, laying out the draw 0.5. No idea left for scene is worth 5 %; the compiler's mode may be, and is [web: -Oz and wasm-opt, taken or not by what they do to speed](https://github.com/dvoyni/cog/issues/2096).
+
+### The compiler's mode on the web, tried and left as it is
+
+[web: -Oz and wasm-opt, taken or not by what they do to speed](https://github.com/dvoyni/cog/issues/2096). No row, since cog's build did not change. These are short trials on the web (WebGPU) at 50 000 sprites, their builds interleaved, 3 runs of each and 5 or more of the first two; the sizes are `game.wasm` alone, in brotli:
+
+| cog's web library | Median, ms | `game.wasm`, KB |
+|---|---|---|
+| `-Os`, as built today | 6.1 to 7.0 | 180.5 |
+| `-Os`, then `wasm-opt` | 6.1 to 6.9 | 171.0 |
+| `-O2` | 7.5 to 7.7 | 196.5 |
+| `-Oz` | 9.0 to 9.7 | 168.9 |
+| `-Oz`, scene's five hot files at `-Os` | 6.2 to 6.8 | 171.6 |
+| the same, then `wasm-opt` | 6.3 to 6.4 | 162.4 |
+
+- **`-Os` stays.** `-Oz` leaves scene's small functions as calls and its columns taken one value at a time. With five of scene's files kept at `-Os` Sprites loses nothing, but it runs no UI, text or animation: cog's own UI benchmark, built natively, lays out 25 to 40 % slower at `-Oz`. With all of scene, ecs and gfx's shared code at `-Os` only 2 KB of the 9 are left.
+- **`-O2` is no longer the faster one.** It was about 6 % faster before the step above; now it is slower as well as larger, most of it in the walk that derives transforms, 2.3 ms beside 1.7.
+- **`wasm-opt` is taken,** by `cogtool bundle web` where given its path. `-O3` gives the size `-Oz` does, 170.4 KB beside 171.0.
+- **The same build runs at one of two speeds,** about 6.2 or 6.8 ms, from start to start, and the profiles differ in the browser's buffer writes alone, 0.7 ms or 1.3. That may be the slower third run in the step above too.
+
+## Sprites: what the starting point shows
+
+- **The cost grows with the sprites.** On desktop a frame takes 217 to 241 ns a sprite at every load from 50 000 to 100 000. On the web it takes 663 to 825 ns a sprite from 12 500 to 35 400, and 908 to 923 at 50 000.
+- **The web takes 4.3 times desktop's frame** at 50 000 sprites. raylib takes 1.2 times its own, 4.3 ms through WebGL2 beside 3.6 through OpenGL.
+- **Some frames are long.** On desktop at 50 000, 9 to 15 % of them take over 1.25 times the median, about 15.6 ms and mostly in pairs; near 100 000 they are 1 to 7 %.
+- **Why was not known** then: nothing had been profiled.
+
+What is ahead of cog, held at 60:
+
+| | Desktop | Web |
+|---|---|---|
+| Next | Bevy (Vulkan) 73 800, 1.04 times cog | PixiJS (WebGPU) 77 100, 3.2 times |
+| Then | LÖVE (OpenGL) 118 900, 1.7 times | Phaser (WebGL) 95 800, 4.0 times |
+| First | raylib (OpenGL) 200 000, 2.8 times | raylib (WebGL2) 183 400, 7.7 times |
+
+The work on it: [web: why cog holds a third of its desktop's sprites, found and fixed](https://github.com/dvoyni/cog/issues/2097) and [desktop: where cog's Sprites frame goes, and what brings it nearer the first](https://github.com/dvoyni/cog/issues/2098).
+
+## Sprites: the first tables, 2026-12-25
+
+Three runs of each build in fresh processes, one at a time on a free machine, the middle one by the load held: AMD Ryzen 9 7950X3D, NVIDIA RTX 4070 SUPER, Linux 7.0, X11, 1920 by 1080, vsync off, Chrome 159.0.8154.112. cog in ReleaseFast on desktop and ReleaseSmall on the web, Godot 4.8, Ebitengine 2.10.7, Bevy 0.20.1, raylib 6.2, Defold 1.14.2, PixiJS 8.24.0, Phaser 4.3.0, and LÖVE 11.5. What is not the same in every engine is in `README.md`.
+
+Bevy through WebGPU has no row: its runs were rejected, since its loads had too few frames. It held up to 9 700 in them, and may hold more.
+
+### Desktop
+
+| Engine | Renderer | Sprites held at 60 fps | Median at 50 000, ms | p99, ms | Memory, MB | Build |
+|---|---|---|---|---|---|---|
+| raylib | OpenGL | 200 000 | 3.6 | 3.9 | 52 | 0.9 MB |
+| LÖVE | OpenGL | 118 900 | 5.9 | 6.4 | 123 | 10.3 MB |
+| Bevy | Vulkan | 73 800 | 7.4 | 10.7 | 718 | 34.2 MB |
+| **cog** | **Vulkan** | **70 700** | **10.8** | **16.0** | **177** | **11.6 MB** |
+| Ebitengine | OpenGL | 44 000 | 18.8 | 26.1 | 308 | 8.9 MB |
+| Godot | Vulkan | 38 600 | 21.2 | 23.7 | 577 | 75.8 MB |
+| Defold | OpenGL | 22 900 | 39.5 | 66.4 | 337 | 6.2 MB |
+
+The median of the others holds 58 900; cog holds 1.20 times that, and is 4 of 7.
+
+Other renderers, the fast ways, and cog's builds to come:
+
+| Engine | Renderer | Sprites held at 60 fps | Median at 50 000, ms | p99, ms | Memory, MB | Build |
+|---|---|---|---|---|---|---|
+| LÖVE, SpriteBatch | OpenGL | 100 000 | 5.7 | 6.3 | 94 | 10.3 MB |
+| Godot, RenderingServer | Vulkan | 59 500 | 13.2 | 14.6 | 487 | 75.8 MB |
+| Godot, RenderingServer | OpenGL | 54 500 | 14.5 | 17.8 | 206 | 75.8 MB |
+| Godot | OpenGL | 12 000 | 74.1 | 80.6 | 309 | 75.8 MB |
+
+From 2026-12-25T140002-desktop-speed-sprites.json, 2026-12-25T130522-desktop-speed-sprites.json and 2026-12-25T123903-desktop-sizes-sprites.json.
+
+### Web
+
+| Engine | Web renderer | Sprites held at 60 fps | Median at 50 000, ms | p99, ms | Memory, MB | Build, brotli |
+|---|---|---|---|---|---|---|
+| raylib | WebGL2 | 183 400 | 4.3 | 4.5 | 260 | 44.6 KB |
+| Phaser | WebGL | 95 800 | 7.5 | 8.1 | 393 | 139 KB |
+| PixiJS | WebGPU | 77 100 | 10.2 | 11.1 | 490 | 77.4 KB |
+| **cog** | **WebGPU** | **23 900** | **46.1** | **72.5** | **667** | **223 KB** |
+| Defold | WebGL2 | 14 200 | 63.0 | 88.0 | 434 | 595 KB |
+| Ebitengine | WebGL2 | 11 500 | 72.1 | 74.8 | 524 | 2369 KB |
+| Godot | WebGL2 | 9 700 | 93.4 | 94.7 | 513 | 2748 KB |
+| Bevy | WebGL2 | 3 100 | 284.5 | 292.7 | 986 | 2262 KB |
+
+The median of the others holds 14 200; cog holds 1.68 times that, and is 4 of 8.
+
+Other renderers, the fast ways, and cog's builds to come:
+
+| Engine | Web renderer | Sprites held at 60 fps | Median at 50 000, ms | p99, ms | Memory, MB | Build, brotli |
+|---|---|---|---|---|---|---|
+| PixiJS, ParticleContainer | WebGPU | 565 700 | 1.7 | 12.4 | 447 | 82.2 KB |
+| PixiJS, ParticleContainer | WebGL2 | 496 800 | 0.5 | 0.6 | 330 | 84.6 KB |
+| PixiJS | WebGL2 | 70 700 | 9.9 | 10.5 | 399 | 79.8 KB |
+| Godot, RenderingServer | WebGL2 | 35 400 | 22.0 | 23.9 | 440 | 2748 KB |
+| cog, `-Oz` | WebGPU | 23 900 | 47.3 | 69.9 | 663 | 213 KB |
+| cog, `-Oz`, `wasm-opt` | WebGPU | 22 900 | 47.2 | 73.0 | 667 | 203 KB |
+
+Runs over 10 % apart: godot-fast 13 %, cog 21 %.
+
+From 2026-12-25T140233-web-speed-sprites.json, 2026-12-25T134248-web-speed-sprites.json and 2026-12-25T123942-web-sizes-sprites.json.
+
+## Shaders: the first tables, 2026-12-25
+
+[benchmark: Shaders in every engine, and its table](https://github.com/dvoyni/cog/issues/2099). Measured as Sprites was, on the same machine and with the same versions, cog at `a9d6e363`. What the scene is and how each engine hands its shader a sprite's own number is in `README.md`.
+
+cog is first on both, and a shader of the game's costs it little: beside plain sprites it holds 4 % fewer on both, and its median at 50 000 goes from 2.7 ms to 2.8 on desktop and from 6.3 to 6.4 on the web. The engines whose docs give the number as a uniform or as a material for each sprite, raylib, LÖVE, Ebitengine, Bevy and PixiJS, draw each sprite apart, and fall to less than half of what they hold in Sprites; their fast ways, which draw all at once, are the rows to compare cog's batching with. On desktop none of those reaches cog; on the web PixiJS' particles and raylib in one batch, a way raylib's docs do not name, are ahead of it.
+
+Two builds were not run: PixiJS' meshes through WebGPU, of which it draws no more than 2 047 in a frame, and Bevy's own way through WebGPU, over a second a frame at 2 000 sprites. Bevy's own way has no median at 50 000 on desktop, since no load there had three frames after its warm-up, and its web's is of two frames.
+
+### Desktop
+
+| Engine | Renderer | Sprites held at 60 fps | Median at 50 000, ms | p99, ms | Memory, MB | Build |
+|---|---|---|---|---|---|---|
+| **cog** | **Vulkan** | **259 300** | **2.8** | **3.1** | **170** | **11.6 MB** |
+| LÖVE | OpenGL | 33 900 | 24.1 | 26.9 | 129 | 10.3 MB |
+| Godot | Vulkan | 26 100 | 33.7 | 37.1 | 746 | 75.8 MB |
+| Ebitengine | OpenGL | 18 500 | 45.0 | 50.0 | 327 | 8.9 MB |
+| Defold | OpenGL | 15 500 | 64.5 | 113.4 | 386 | 6.2 MB |
+| raylib | OpenGL | 4 900 | 164.3 | 168.4 | 121 | 0.9 MB |
+| Bevy | Vulkan | 800 | no frame | no frame | 3548 | 34.9 MB |
+
+The median of the others holds 17 000; cog holds 15.25 times that, and is 1 of 7.
+
+Other renderers, the fast ways, and cog's builds to come:
+
+| Engine | Renderer | Sprites held at 60 fps | Median at 50 000, ms | p99, ms | Memory, MB | Build |
+|---|---|---|---|---|---|---|
+| raylib, one batch | OpenGL | 227 700 | 3.5 | 3.7 | 54 | 0.9 MB |
+| Ebitengine, DrawTrianglesShader32 | OpenGL | 218 100 | 3.3 | 3.8 | 179 | 8.9 MB |
+| Bevy, Material2d and MeshTag | Vulkan | 161 000 | 6.3 | 8.8 | 422 | 34.7 MB |
+| LÖVE, SpriteBatch | OpenGL | 118 900 | 6.0 | 6.9 | 98 | 10.3 MB |
+| Godot, RenderingServer | Vulkan | 37 000 | 23.6 | 25.6 | 639 | 75.8 MB |
+| Godot, RenderingServer | OpenGL | 35 400 | 24.8 | 27.8 | 308 | 75.8 MB |
+| Godot | OpenGL | 9 700 | 92.8 | 97.2 | 420 | 75.8 MB |
+
+Runs over 10 % apart: cog 12 %, raylib-fast 12 %, love-fast 13 %, bevy 13 %.
+
+From 2026-12-25T163259-desktop-speed-shaders.json and 2026-12-25T155154-desktop-sizes-shaders.json.
+
+### Web
+
+| Engine | Web renderer | Sprites held at 60 fps | Median at 50 000, ms | p99, ms | Memory, MB | Build, brotli |
+|---|---|---|---|---|---|---|
+| **cog** | **WebGPU** | **109 000** | **6.4** | **8.1** | **478** | **226 KB** |
+| Phaser | WebGL | 87 800 | 8.2 | 9.0 | 405 | 139 KB |
+| PixiJS | WebGL2 | 16 200 | 61.5 | 62.9 | 535 | 82.2 KB |
+| Defold | WebGL2 | 8 900 | 109.0 | 166.0 | 499 | 596 KB |
+| Godot | WebGL2 | 8 200 | 102.9 | 109.6 | 615 | 2749 KB |
+| Ebitengine | WebGL2 | 4 100 | 201.2 | 309.5 | 522 | 2378 KB |
+| raylib | WebGL2 | 3 500 | 159.0 | 188.5 | 255 | 45.1 KB |
+| Bevy | WebGL2 | 400 | 1902.0 | 1902.0 | 1834 | 2290 KB |
+
+The median of the others holds 8 200; cog holds 13.29 times that, and is 1 of 8.
+
+Other renderers, the fast ways, and cog's builds to come:
+
+| Engine | Web renderer | Sprites held at 60 fps | Median at 50 000, ms | p99, ms | Memory, MB | Build, brotli |
+|---|---|---|---|---|---|---|
+| PixiJS, ParticleContainer | WebGL2 | 475 700 | 0.9 | 1.0 | 330 | 85.1 KB |
+| PixiJS, ParticleContainer | WebGPU | 436 200 | 1.9 | 13.8 | 442 | 82.7 KB |
+| raylib, one batch | WebGL2 | 191 500 | 4.4 | 5.1 | 257 | 45.2 KB |
+| Ebitengine, DrawTrianglesShader32 | WebGL2 | 100 000 | 7.4 | 7.9 | 474 | 2373 KB |
+| Bevy, Material2d and MeshTag | WebGPU | 38 600 | 22.5 | 24.1 | 504 | 1822 KB |
+| Godot, RenderingServer | WebGL2 | 20 100 | 37.4 | 42.1 | 574 | 2749 KB |
+
+Runs over 10 % apart: raylib-fast 17 %.
+
+From 2026-12-25T171011-web-speed-shaders.json and 2026-12-25T155051-web-sizes-shaders.json.
+
+## Effects: the first tables, 2026-12-26
+
+[benchmark: Effects in every engine, and its table](https://github.com/dvoyni/cog/issues/2100). Measured as Sprites was, on the same machine and with the same versions, cog at `4d968803`, and the web's builds with WebGPU at `1b2cc663`, whose cog is the same. What the scene is, and how each engine adds its glows and makes its bloom, is in `README.md`.
+
+cog is fifth of seven on desktop, 0.79 times the others' median, and fourth of eight on the web, 2.01 times it. Of the first tier, it is ahead of Defold on both, and of Godot on the web; on desktop Godot (Vulkan) holds 1.35 times cog's.
+
+- **The GPU is the limit,** so a load is judged by its mean frame. cog takes 0.58 to 0.63 us a glow at every load on both, raylib and LÖVE 0.32 to 0.37 on desktop.
+- **cog and Bevy blend in linear light,** the others add the sRGB numbers as they stand, which is cheaper. Between the two cog holds 2.0 times Bevy's own way on desktop and 2.7 times on the web, and Bevy's fast way holds 1.14 and 1.09 times cog's. Blending is not all of it: in short trials on desktop at 5 000 glows, cog's shader took 3.3 ms into an sRGB target and into a plain one alike, and a shader that only samples 3.0 and 1.8. So linear light stops at about 29 000 glows, under the median, and cog keeps it all the same: [scene: linear light the only way to blend, or a game's choice](https://github.com/dvoyni/cog/issues/2105).
+- **A sprite's cheaper pixels,** [scene: a sprite's pixels cost less on the GPU](https://github.com/dvoyni/cog/issues/2104), are the last step of cog's: the build before it has a row, 19 100 on desktop and 18 300 on the web, so it gave 42 and 48 % more glows.
+- **The web's builds with WebGPU were measured twice.** The first time a page's frames were counted as it handed them over, and those of PixiJS and of Bevy's fast way were ahead of the GPU by seconds: 61 700 and 40 000 glows told for 41 800 and 29 500. Bevy's own way was told too low, 4 800 for 10 000, since the frames that make room for its first glows fell into what was measured. The rows below are the second run's. In Sprites and Shaders the builds with WebGPU, tried again at the load they held, were not ahead of the GPU, but for Bevy's own way in Sprites, which the trial could not tell.
+- **p99 on the web is long where the mean is short:** Chrome gives such a page several frames at once and then waits, up to 39 ms at 5 000 glows for Phaser, PixiJS and raylib.
+
+### Desktop
+
+| Engine | Renderer | Blending | Glows held at 60 fps | Mean at 5 000, ms | p99, ms | Memory, MB | Build |
+|---|---|---|---|---|---|---|---|
+| LÖVE | OpenGL | sRGB | 49 700 | 1.8 | 2.6 | 55 | 10.3 MB |
+| raylib | OpenGL | sRGB | 47 600 | 1.8 | 2.7 | 39 | 0.9 MB |
+| Godot | Vulkan | sRGB | 36 700 | 1.7 | 2.5 | 462 | 75.8 MB |
+| Ebitengine | OpenGL | sRGB | 32 200 | 2.7 | 3.5 | 83 | 8.9 MB |
+| **cog** | **Vulkan** | **linear** | **27 100** | **3.1** | **3.9** | **114** | **11.6 MB** |
+| Defold | OpenGL | sRGB | 21 800 | 3.0 | 4.7 | 198 | 6.3 MB |
+| Bevy | Vulkan | linear | 13 500 | 3.2 | 4.7 | 338 | 35.0 MB |
+
+The median of the others holds 34 450; cog holds 0.79 times that, and is 5 of 7.
+
+Other renderers, the fast ways, and cog's builds to come:
+
+| Engine | Renderer | Blending | Glows held at 60 fps | Mean at 5 000, ms | p99, ms | Memory, MB | Build |
+|---|---|---|---|---|---|---|---|
+| LÖVE, SpriteBatch | OpenGL | sRGB | 49 700 | 1.8 | 2.6 | 65 | 10.3 MB |
+| Godot, RenderingServer | Vulkan | sRGB | 49 700 | 1.7 | 2.4 | 452 | 75.8 MB |
+| Bevy, Material2d and MeshTag | Vulkan | linear | 30 800 | 2.9 | 3.7 | 272 | 34.7 MB |
+| Godot, RenderingServer | OpenGL | sRGB | 24 900 | 3.6 | 4.2 | 163 | 75.8 MB |
+| cog, before its last change | Vulkan | linear | 19 100 | 4.4 | 5.0 | 112 | 11.6 MB |
+| Godot | OpenGL | sRGB | 10 900 | 7.4 | 8.0 | 167 | 75.8 MB |
+
+From 2026-12-26T064638-desktop-speed-effects.json and 2026-12-25T200840-desktop-sizes-effects.json.
+
+### Web
+
+| Engine | Web renderer | Blending | Glows held at 60 fps | Mean at 5 000, ms | p99, ms | Memory, MB | Build, brotli |
+|---|---|---|---|---|---|---|---|
+| PixiJS | WebGL2 | sRGB | 47 600 | 1.8 | 36.6 | 241 | 99.8 KB |
+| raylib | WebGL2 | sRGB | 45 600 | 1.9 | 29.1 | 203 | 60.5 KB |
+| Phaser | WebGL | sRGB | 40 000 | 2.2 | 39.3 | 235 | 153 KB |
+| **cog** | **WebGPU** | **linear** | **27 100** | **3.1** | **7.4** | **543** | **241 KB** |
+| Defold | WebGL2 | sRGB | 13 500 | 5.3 | 6.0 | 273 | 605 KB |
+| Ebitengine | WebGL2 | sRGB | 10 900 | 7.6 | 8.5 | 270 | 2393 KB |
+| Bevy | WebGPU | linear | 10 000 | 7.4 | 9.1 | 492 | 1852 KB |
+| Godot | WebGL2 | sRGB | 8 800 | 8.8 | 11.2 | 354 | 2757 KB |
+
+The median of the others holds 13 500; cog holds 2.01 times that, and is 4 of 8.
+
+Other renderers, the fast ways, and cog's builds to come:
+
+| Engine | Web renderer | Blending | Glows held at 60 fps | Mean at 5 000, ms | p99, ms | Memory, MB | Build, brotli |
+|---|---|---|---|---|---|---|---|
+| PixiJS, ParticleContainer | WebGPU | sRGB | 51 900 | 1.7 | 7.5 | 536 | 101 KB |
+| PixiJS, ParticleContainer | WebGL2 | sRGB | 49 700 | 1.8 | 64.0 | 228 | 103 KB |
+| PixiJS | WebGPU | sRGB | 41 800 | 2.1 | 36.2 | 533 | 97.4 KB |
+| Bevy, Material2d and MeshTag | WebGPU | linear | 29 500 | 2.9 | 3.2 | 524 | 1841 KB |
+| Godot, RenderingServer | WebGL2 | sRGB | 23 800 | 3.9 | 4.7 | 342 | 2758 KB |
+| cog, before its last change | WebGPU | linear | 18 300 | 4.5 | 8.6 | 521 | 240 KB |
+| Bevy | WebGL2 | linear | 3 200 | 25.7 | 26.8 | 319 | 2306 KB |
+
+From 2026-12-26T081201-web-speed-effects.json, 2026-12-26T072406-web-speed-effects.json and 2026-12-25T200809-web-sizes-effects.json.
+
+## After the size cuts, 2026-12-26
+
+[benchmark: cog's web size and speed measured again after the size cuts](https://github.com/dvoyni/cog/issues/2103). cog alone, at `99e7c57d`, three runs of each build, as before; the other engines' runs are the first tables'. `tables.js` prints every table with these.
+
+**The web's build is a fifth smaller,** in brotli (WebGPU): `cog.js` minified, cog's WGSL embedded without its comments, the default font left out where no scene draws text, and `wasm-opt`. raylib, PixiJS and Phaser stay smaller, Phaser by 42 KB; Defold, the next larger, is 3.3 times the empty game.
+
+| Scene | Before, KB | Now, KB |
+|---|---|---|
+| The empty game | 220 | 177 |
+| Sprites | 225 | 181 |
+| Shaders | 226 | 181 |
+| Effects | 241 | 196 |
+
+**Speed is what it was,** and so is cog's place in every table:
+
+| Scene | Platform | Before: held at 60 | a frame, ms | Now: held at 60 | a frame, ms | Place |
+|---|---|---|---|---|---|---|
+| Sprites | Desktop (Vulkan) | 270 800 | 2.7 | 237 800 | 2.7 | 1 of 7 |
+| Sprites | Web (WebGPU) | 113 800 | 6.3 | 104 400 | 7.0 | 2 of 8 |
+| Shaders | Desktop (Vulkan) | 259 300 | 2.8 | 259 300 | 2.9 | 1 of 7 |
+| Shaders | Web (WebGPU) | 109 000 | 6.4 | 104 400 | 6.7 | 1 of 8 |
+| Effects | Desktop (Vulkan) | 27 100 | 3.1 | 27 100 | 3.2 | 5 of 7 |
+| Effects | Web (WebGPU) | 27 100 | 3.1 | 28 300 | 3.1 | 4 of 8 |
+
+A frame is the median at 50 000 sprites, and in Effects the mean at 5 000 glows.
+
+- **Desktop's Sprites holds fewer by chance, not by a change.** This processor has two halves, one with 96 MB of cache and one with 32, and a run is as fast as where the system puts its threads. The cog of the step before and this one, turn about at 200 000 sprites, two runs of each: 42 to 43 ns a sprite on the large cache's half, 60 to 61 on the other, 59 to 60 where the system chose, the two alike each time. The three runs here took 69 to 70, and Shaders' go from one speed to the other, 64 and 73, in the first tables too. No engine is held to a half, since a player's is not.
+- **The web's Sprites is within what it was,** 6.4 to 7.0 ms in these runs and 6.1 to 7.0 before.
+
+**cog's fast way in Effects is the first of all, on both.** It blends the sRGB numbers as they stand, as most of the others do, with today's api, a sprite shader of the game's and an RGBA8 target ([benchmark: Effects in cog with the sRGB numbers blended, documented and given a row](https://github.com/dvoyni/cog/issues/2107)). It holds twice cog's own way, which blends in linear light:
+
+| Effects | Blending | Desktop: glows held at 60 | mean at 5 000, ms | Web: glows held at 60 | mean at 5 000, ms |
+|---|---|---|---|---|---|
+| cog, sRGB numbers blended | sRGB | 54 200 (Vulkan) | 1.7 | 54 200 (WebGPU) | 1.7 |
+| The next fastest | sRGB | 49 700, LÖVE (OpenGL) and Godot's RenderingServer (Vulkan) | 1.8 and 1.7 | 51 900, PixiJS' ParticleContainer (WebGPU) | 1.7 |
+| cog | linear | 27 100 (Vulkan) | 3.2 | 28 300 (WebGPU) | 3.1 |
+
+The sprite shader's own cost was tried once more and left: [scene: a sprite that is not sliced samples the cheapest way](https://github.com/dvoyni/cog/issues/2106) gave 1 %.

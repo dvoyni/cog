@@ -219,27 +219,21 @@ void scene_sprites_update(scene_sprites *system, cog_command_buffer buffer) {
     if (recorded) ecs_api->command_buffer_apply(buffer, call);
 }
 
-// The span from low to high scaled by size around pivot, (position - pivot) * size, as cog_sprite_position places it,
-// widening *min and *max to it.
-static void widen(float low, float high, float size, float pivot, float *min, float *max) {
-    float from = (low - pivot) * size, to = (high - pivot) * size;
-    *min = fminf(*min, fminf(from, to));
-    *max = fmaxf(*max, fmaxf(from, to));
-}
-
-cog_box scene_sprite_bounds(const cog_sprite_data *sprite, const cog_animation_state *playing, cog_box bounds,
-                            const char *call) {
+cog_box scene_flipbook_bounds(const cog_sprite_data *sprite, const cog_animation_state *playing, cog_box bounds,
+                              const char *call) {
     uint32_t count = 0;
-    const scene_flipbook_frame *frames = playing ? scene_flipbook_of(playing, &count, call) : nullptr;
+    const scene_flipbook_frame *frames = scene_flipbook_of(playing, &count, call);
+    if (!frames) return scene_sprite_place(bounds, sprite->size, sprite->pivot);
     bool design_size = sprite->flags & scene_sprite_design_size;
-    cog_box placed = {{INFINITY, INFINITY, bounds.min.z}, {-INFINITY, -INFINITY, bounds.max.z}};
-    // The sprite's own place, or every frame's, so the largest counts.
-    for (uint32_t i = 0; i < (frames ? count : 1); i++) {
-        const uint16_t *own = frames && design_size ? frames[i].design_size : nullptr;
-        cog_vec2 size = own ? (cog_vec2){own[0], own[1]} : sprite->size;
-        cog_vec2 pivot = frames ? frames[i].pivot : sprite->pivot;
-        widen(bounds.min.x, bounds.max.x, size.x, pivot.x, &placed.min.x, &placed.max.x);
-        widen(bounds.min.y, bounds.max.y, size.y, pivot.y, &placed.min.y, &placed.max.y);
+    cog_box widest = {{INFINITY, INFINITY, bounds.min.z}, {-INFINITY, -INFINITY, bounds.max.z}};
+    for (uint32_t i = 0; i < count; i++) {
+        const uint16_t *own = frames[i].design_size;
+        cog_vec2 size = design_size ? (cog_vec2){own[0], own[1]} : sprite->size;
+        cog_box placed = scene_sprite_place(bounds, size, frames[i].pivot);
+        widest.min.x = fminf(widest.min.x, placed.min.x);
+        widest.min.y = fminf(widest.min.y, placed.min.y);
+        widest.max.x = fmaxf(widest.max.x, placed.max.x);
+        widest.max.y = fmaxf(widest.max.y, placed.max.y);
     }
-    return placed;
+    return widest;
 }

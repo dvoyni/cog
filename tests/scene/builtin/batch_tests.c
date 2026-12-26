@@ -1,9 +1,9 @@
 // Culling, sorting by blend and instanced batching (api.md, scene; architecture.md, Scene, Materials, Instancing and
 // Render pipelines), read through scene's inspection hook (spec-v0.1.0.md, Testing Decisions) and at probe pixels: the
 // world bounds of boxes under transforms and the frustum's reach, in this process; then, each in a child stepping an
-// offscreen cog_test_run, a thousand entities as one draw, culling to the frustum, entities left out, the order by
-// blend and depth, draws per mesh and material, stale and loading meshes and materials, blended sprites in tree
-// order, and blended sprites by cog_draw_order before depth and the tree.
+// offscreen cog_test_run, a thousand entities as one draw, a crowd over several threads, culling to the frustum,
+// entities left out, the order by blend and depth, draws per mesh and material, stale and loading meshes and materials,
+// blended sprites in tree order, and blended sprites by cog_draw_order before depth and the tree.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -185,6 +185,99 @@ TEST_CHILD(batch_draws_a_thousand) {
 TEST(a_thousand_entities_sharing_a_mesh_and_a_material_are_one_draw_each_at_its_place_with_its_own_instance_data) {
     struct test_child child;
     SPAWN(batch_draws_a_thousand, &child);
+    check_child(&child);
+}
+
+// ---- thousands of entities, in so many chunks that several threads derive and gather them
+
+// Past the 64 chunks one thread takes alone.
+constexpr uint32_t crowd = 12000;
+
+// Checks that the last frame drew crowd's visible entities in one draw, in order of their indices, that it culled those
+// put right of the target, every fourth, and that each has its place in its world transform and its bounds.
+static void check_crowd(const cog_entity *entities) {
+    const scene_inspected_pass *pass = only_pass();
+    if (!pass) return;
+    CHECK_EQ_UINT(1, pass->draw_count);
+    CHECK_EQ_UINT(crowd / 4, pass->culled_count);
+    CHECK_EQ_UINT(crowd - crowd / 4, pass->draws[0].instance_count);
+    const cog_entity *drawn = pass->draws[0].entities;
+    for (uint32_t i = 1; i < pass->draws[0].instance_count; i++) CHECK(drawn[i - 1].index < drawn[i].index);
+    for (uint32_t i = 0; i < pass->draws[0].instance_count; i++)
+        CHECK(transform_of(scene_world, drawn[i])->position.x < 400);
+    for (uint32_t i = 0; i < crowd; i++) {
+        cog_vec3 at = transform_of(scene_world, entities[i])->position;
+        const cog_world_transform *world =
+            ecs_api->entity_read(scene_world, entities[i], scene_api->world_transform_component());
+        const cog_bounds *bounds = ecs_api->entity_read(scene_world, entities[i], scene_api->bounds_component());
+        CHECK(world && bounds && world->shown);
+        CHECK_EQ_FLOAT(at.x, world->matrix.m[12], 0);
+        CHECK_EQ_FLOAT(at.y, world->matrix.m[13], 0);
+        CHECK_EQ_FLOAT(at.x - 1, bounds->box.min.x, 1e-3f);
+        CHECK_EQ_FLOAT(at.y + 1, bounds->box.max.y, 1e-3f);
+    }
+}
+
+// Where entity i of the crowd is, moved by shift: every fourth right of the target, the others in it.
+static cog_transform crowd_place(uint32_t i, float shift) {
+    float x = i % 4 ? (float)(i % 500) - 250 : 1000 + (float)(i % 500);
+    return (cog_transform){{x + shift, (float)(i / 100) - 60, 0}, cog_quat_identity(), {2, 2, 1}};
+}
+
+// Makes count of the crowd from first through one buffer.
+static void make_crowd(cog_material material, uint32_t first, uint32_t count, cog_entity *entities) {
+    static cog_transform transforms[crowd];
+    static cog_mesh meshes[crowd];
+    static cog_material materials[crowd];
+    for (uint32_t i = 0; i < count; i++) {
+        transforms[i] = crowd_place(first + i, 0);
+        meshes[i] = scene_api->mesh_get("cog:meshes/quad");
+        materials[i] = material;
+    }
+    const cog_component components[] = {scene_api->transform_component(), scene_api->mesh_component(),
+                                        scene_api->material_component()};
+    const void *values[] = {transforms, meshes, materials};
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_create_entities(buffer, count, components, values, 3, entities + first);
+    drain(scene_world, buffer);
+}
+
+static void drawing_a_crowd(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    static cog_entity entities[crowd];
+    cog_material material = unlit(COG_GFX_BLEND_ALPHA);
+    make_crowd(material, 0, crowd, entities);
+    scene_inspect(true);
+    CHECK(settle_unlit());
+    const cog_term terms[] = {{scene_api->world_transform_component(), COG_TERM_READONLY}};
+    uint32_t chunks;
+    ecs_api->query_chunks(ecs_api->query_create(scene_world, terms, 1), &chunks);
+    CHECK(chunks > 64);
+    check_crowd(entities);
+    for (uint32_t i = 0; i < crowd; i++) *transform_of(scene_world, entities[i]) = crowd_place(i, 5);
+    CHECK(platform_api->test_step());
+    check_crowd(entities);
+    // Those made in the places of others destroyed have their indices, latest first, in rows out of that order.
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_destroy_entities(buffer, entities + crowd / 4, crowd / 2);
+    drain(scene_world, buffer);
+    make_crowd(material, crowd / 4, crowd / 2, entities);
+    CHECK(platform_api->test_step());
+    check_crowd(entities);
+}
+
+BODY(drawing_a_crowd)
+
+TEST_CHILD(batch_draws_a_crowd) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_a_crowd);
+}
+
+TEST(thousands_of_entities_are_each_derived_culled_and_drawn_in_order_after_a_move_and_after_half_are_made_again) {
+    struct test_child child;
+    SPAWN(batch_draws_a_crowd, &child);
     check_child(&child);
 }
 

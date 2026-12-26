@@ -8,3 +8,5 @@
 tests/cogtool/fixture/** binary
 # Android's committed dex, which CI compares byte for byte with the one it rebuilds.
 *.dex binary
+# The committed minified cog.js, which CI compares likewise; a conflict in it is settled by zig build minify-js.
+src/cog.min.js binary

@@ -68,7 +68,7 @@ const sources = [_]Sources{
     // files in vendor_libraries.
     .{ .dir = "decoder", .files = &.{ "builtins.c", "decoder.c", "ktx2.c", "ogg.c" } },
     .{ .dir = "decoder/web", .files = &.{ "decode.c", "headers.c", "image.c", "jpeg.c", "mp3.c", "opus.c", "png.c", "sound.c", "stream.c", "vorbis.c", "wav.c", "wav_stream.c", "webp.c" } },
-    .{ .dir = "gfx/builtin/base", .files = &.{ "atlas.c", "buffer.c", "design_size.c", "draw.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "plugin.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
+    .{ .dir = "gfx/builtin/base", .files = &.{ "atlas.c", "buffer.c", "default_font.c", "design_size.c", "draw.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "plugin.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/builtin", .files = &.{ "api.c", "error_scopes.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c" } },
     .{ .dir = "gfx/builtin/native", .files = &.{"device.c"} },
     .{ .dir = "gfx/builtin/web", .files = &.{ "bitmap.c", "device.c", "webgpu.c" } },
@@ -109,6 +109,13 @@ const sources = [_]Sources{
     .{ .dir = "mcp/builtin/posix", .files = &.{"socket.c"} },
     .{ .dir = "mcp/builtin/windows", .files = &.{"socket.c"} },
     .{ .dir = "mcp/builtin/web", .files = &.{"api.c"} },
+};
+
+/// The WGSL cog's sources embed, by folder under `src/`, as `stripWgslSources`
+/// writes it.
+const wgsl_sources = [_]Sources{
+    .{ .dir = "gfx/builtin/wgsl", .files = &.{"mips.wgsl"} },
+    .{ .dir = "scene/builtin/wgsl", .files = &.{ "clear.wgsl", "debug.wgsl", "lighting.wgsl", "lit.wgsl", "scene.wgsl", "sprite.wgsl", "sprite_shader.wgsl", "text.wgsl", "text_shader.wgsl", "unlit.wgsl" } },
 };
 
 /// The systems whose libraries embed SDL_GameControllerDB (architecture.md, Input).
@@ -463,7 +470,7 @@ pub fn build(b: *std.Build) !void {
     const cogtool = if (isToolHost(t)) cogtoolExe(b, target, optimize) else null;
     if (cogtool) |exe| b.installArtifact(exe);
 
-    if (OsDir.web.builds(t)) b.getInstallStep().dependOn(&b.addInstallLibFile(cogJs(b, "src"), "cog.js").step);
+    if (OsDir.web.builds(t)) b.getInstallStep().dependOn(&b.addInstallLibFile(getCogJs(b, optimize), "cog.js").step);
     addDex(b);
     // The rest read what cog's package leaves out, the tests' harness among
     // it, so a game's build has none of them (architecture.md, Repository). A
@@ -476,6 +483,7 @@ pub fn build(b: *std.Build) !void {
         addPluginsCheck(b, options, static);
         addZip(b, options, static, dynamic);
         addToolsZips(b);
+        addMinifyJs(b);
         const package_copy = copyPackage(b);
         addWebSteps(b, options, package_copy);
         addExamples(b, options, static, cogtool, mcp, package_copy);
@@ -499,7 +507,8 @@ const Options = struct {
 };
 
 /// The query with the oldest OS version in architecture.md's Targets filled
-/// in where the triple gives none, since Zig's defaults are newer.
+/// in where the triple gives none, since Zig's defaults are newer, and on the
+/// web with SIMD, which Zig's default leaves out.
 fn withOldestOs(query: std.Target.Query) std.Target.Query {
     var q = query;
     switch (q.os_tag orelse return q) {
@@ -517,6 +526,8 @@ fn withOldestOs(query: std.Target.Query) std.Target.Query {
         .ios => if (q.os_version_min == null) {
             q.os_version_min = .{ .semver = .{ .major = 15, .minor = 0, .patch = 0 } };
         },
+        // Every browser with WebGPU has it.
+        .wasi => q.cpu_features_add.addFeature(@intFromEnum(std.Target.wasm.Feature.simd128)),
         else => {},
     }
     return q;
@@ -733,6 +744,7 @@ fn addTests(b: *std.Build, o: Options, tests: TestOptions, cog: *std.Build.Step.
             run.addArtifactArg(dynamic.?);
             run.addArtifactArg(bundledGame(b, o, "steam_game", .{ .static = libcog }, null));
             run.addArtifactArg(bundledGame(b, o, "steam_game", .{ .dynamic = dynamic.? }, null));
+            run.addArtifactArg(buildWasmOptStandIn(b, o));
             step.dependOn(&run.step);
             program_step.dependOn(&run.step);
         }
@@ -777,6 +789,13 @@ fn bundledGame(b: *std.Build, o: Options, name: []const u8, link: GameLink, reso
     return targetExe(b, o, b.fmt("{s}-{t}", .{ name, link }), mod);
 }
 
+/// `tests/cogtool/wasm_opt.c`, which cogtool's tests give `--wasm-opt` in the place of Binaryen's.
+fn buildWasmOptStandIn(b: *std.Build, o: Options) *std.Build.Step.Compile {
+    const mod = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true });
+    mod.addCSourceFile(.{ .file = b.path("tests/cogtool/wasm_opt.c"), .flags = &c_flags });
+    return targetExe(b, o, "wasm-opt", mod);
+}
+
 /// The runs of the test program `p`, built against `libraries`, and
 /// with cogtool's own files where `with_cogtool`, one per shard: on the host,
 /// each under kcov when `merge` is given; on the web, by `tests/web/runner.js`
@@ -790,7 +809,7 @@ fn testRuns(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources, wit
     const runs_here = web or runsNatively(b, o.target.result);
     const runs = b.allocator.alloc(*std.Build.Step.Run, if (runner) |r| (if (r.cogtool != null) p.shards else 1) else p.shards) catch @panic("OOM");
     for (runs, 0..) |*run, i| {
-        run.* = if (runner) |r| deviceTestRun(b, exe, p, r) else if (web) webTestRun(b, exe, p, packer.?) else hostTestRun(b, exe, p, libraries.wgpu, merge);
+        run.* = if (runner) |r| deviceTestRun(b, exe, p, r) else if (web) webTestRun(b, o, exe, p, packer.?) else hostTestRun(b, exe, p, libraries.wgpu, merge);
         // An argument, not an environment variable, which would keep the
         // whole environment as it was when the build was configured.
         if (runs.len > 1) {
@@ -959,9 +978,9 @@ fn buildCarriedLibrary(b: *std.Build, o: Options, file: []const u8) std.Build.La
 /// Playwright's Chromium (architecture.md, Testing), from a folder with
 /// cog.js, the harness's page and `p`'s `web_files`, whose data `packer`, the
 /// host's cogtool, packs. The arguments added after it are the program's.
-fn webTestRun(b: *std.Build, exe: *std.Build.Step.Compile, p: Sources, packer: *std.Build.Step.Compile) *std.Build.Step.Run {
+fn webTestRun(b: *std.Build, o: Options, exe: *std.Build.Step.Compile, p: Sources, packer: *std.Build.Step.Compile) *std.Build.Step.Run {
     const folder = b.addWriteFiles();
-    addHarnessFiles(b, folder, "", exe, cogJs(b, "src"));
+    addHarnessFiles(b, folder, "", exe, getCogJs(b, o.optimize));
     if (p.web_files) |files| addShipped(b, folder, b.fmt("tests/{s}", .{files}), "", null, packer);
     const run = b.addSystemCommand(&.{"node"});
     if (p.server) |server| {
@@ -1106,6 +1125,7 @@ fn cogPartLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, part
         .pic = if (OsDir.web.builds(t)) null else true,
     });
     for (include_dirs ++ vendor_include_dirs) |dir| mod.addIncludePath(b.path(dir));
+    mod.addEmbedPath(stripWgslSources(b));
     // Linux's window code compiles against the vendored X11 headers and loads the libraries at run time.
     if (OsDir.linux.builds(t)) for (linux_include_dirs) |dir| mod.addIncludePath(b.path(dir));
     if (o.single_thread) mod.addCMacro("COG_SINGLE_THREAD", "1");
@@ -1141,6 +1161,33 @@ fn cogPartLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, part
                 "{ global: cog_*; local: *; };\n"));
     };
     return lib;
+}
+
+/// The folder cog's `#embed`s of WGSL are found in: `wgsl_sources` without
+/// their comments, each at its path under `src/`.
+fn stripWgslSources(b: *std.Build) std.Build.LazyPath {
+    const folder = b.addWriteFiles();
+    for (wgsl_sources) |s| for (s.files) |file| {
+        const path = b.fmt("{s}/{s}", .{ s.dir, file });
+        _ = folder.add(path, stripWgsl(b.allocator, readRoot(b, b.fmt("src/{s}", .{path}))));
+    };
+    return folder.getDirectory();
+}
+
+/// WGSL's text without its `//` comments and indentation, each line kept in
+/// its place, so that an error's line is the source's. A `//#` opens a
+/// directive of gfx's preprocessor, and stays. A `/*` comment is not looked
+/// for: cog's sources have none.
+fn stripWgsl(a: std.mem.Allocator, text: []const u8) []const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        const code = std.mem.trim(u8, line, " \t\r");
+        const end = if (std.mem.startsWith(u8, code, "//#")) code.len else std.mem.indexOf(u8, code, "//") orelse code.len;
+        out.appendSlice(a, std.mem.trimEnd(u8, code[0..end], " \t")) catch @panic("OOM");
+        if (lines.peek() != null) out.append(a, '\n') catch @panic("OOM");
+    }
+    return out.items;
 }
 
 /// libcog.a: cog's own archive with wgpu-native's members appended, since
@@ -1585,7 +1632,7 @@ pub fn addGame(b: *std.Build, dependency: *std.Build.Dependency, options: GameOp
     _ = folder.addCopyDirectory(files.getDirectory(), "", .{});
     _ = folder.addCopyFile(program.getEmittedBin(), program.out_filename);
     if (web) {
-        _ = folder.addCopyFile(cogJs(cog, "src"), "cog.js");
+        _ = folder.addCopyFile(getCogJs(cog, o.optimize), "cog.js");
         if (options.page) |page| _ = folder.addCopyFile(page, "index.html") else addWebPage(cog, folder, options.name);
     }
     return .{ .module = object.root_module, .program = program, .files = files.getDirectory(), .folder = folder.getDirectory() };
@@ -1688,7 +1735,7 @@ fn makeCogFolder(b: *std.Build, o: Options) std.Build.LazyPath {
     const t = o.target.result;
     const folder = b.addWriteFiles();
     _ = folder.add("NOTICES.txt", noticesText(b, cogNotices(b, t), t, o.wgpu));
-    if (OsDir.web.builds(t)) _ = folder.addCopyFile(cogJs(b, "src"), "cog.js");
+    if (OsDir.web.builds(t)) _ = folder.addCopyFile(getCogJs(b, o.optimize), "cog.js");
     if (OsDir.android.builds(t)) _ = folder.addCopyFile(b.path(classes_dex), "classes.dex");
     return folder.getDirectory();
 }
@@ -1958,12 +2005,13 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// PNG encoder gfx's brings. Nor does the release game, built as `examples`
 /// builds it without `-Dmcp`. The first two, which register no decoder, hold
 /// none, and a program for each, `tests/build/decoder.c`, which registers it
-/// alone, holds none of the others'. The web's libcog.a holds no libwebp,
+/// alone, holds none of the others'. Nor do the first two hold gfx's default
+/// font, which they do not register. The web's libcog.a holds no libwebp,
 /// libopus, stb_vorbis or miniaudio, so none of them may. On Windows neither
 /// imports winhttp.dll, network's client; ws2_32.dll, MCP's sockets, they may,
 /// since Rust's runtime does.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
-    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network, localization and MCP, platform's, gfx's, network's and audio's devices, or a decoder");
+    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network, localization and MCP, platform's, gfx's, network's and audio's devices, a decoder, or gfx's default font");
     const checker = b.addExecutable(.{
         .name = "plugins-symbols",
         .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
@@ -2011,6 +2059,9 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
         program.checkPart(.{ .dir = decoders_dir }, "the decoders'", "cog_decoder_register_png");
         program.checkPart(.{ .file = "ogg.c" }, "the Ogg reader's", "cog_decoder_read_ogg_packet");
     }
+    // Neither registers gfx's default font, whose file lies beside its register call.
+    for ([_]PluginsProgram{ no_audio, headless }) |program|
+        program.checkPart(.{ .file = "default_font.c" }, "gfx's default font's", "cog_gfx_default_font_register");
     // Its C API, the only way into it, and its own crates name wgpu. The rest of its archive is Rust's runtime, which
     // any program may hold, since a linker takes C's math functions from it.
     if (o.wgpu) |wgpu| headless.checkLibrary(wgpu.library, "wgpu-native's", "wgpuCreateInstance", "wgpu");
@@ -2233,7 +2284,7 @@ fn addZip(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.
         lines.append(a, linkLine(b, t, .zig_cc, "lib/libcog.a", null)) catch @panic("OOM");
         if (bin) |path| lines.append(a, linkLine(b, t, .zig_cc, path, path)) catch @panic("OOM");
     }
-    if (OsDir.web.builds(t)) files.append(a, .{ .path = "cog.js", .source = cogJs(b, "src") }) catch @panic("OOM");
+    if (OsDir.web.builds(t)) files.append(a, .{ .path = "cog.js", .source = getCogJs(b, o.optimize) }) catch @panic("OOM");
     // CogActivity's compiled class, which a game's APK holds at its root.
     if (t.abi.isAndroid()) files.append(a, .{ .path = "classes.dex", .source = b.path(classes_dex) }) catch @panic("OOM");
     const text = b.addWriteFiles();
@@ -2490,6 +2541,13 @@ fn readme(b: *std.Build, t: std.Target, version: []const u8, target: []const u8,
         else
             text.print(a, " -o {s}\n", .{line.output}) catch @panic("OOM");
     }
+    if (OsDir.web.builds(t)) text.appendSlice(a,
+        \\
+        \\## A smaller game
+        \\
+        \\`cogtool bundle web`, from cog's tools zip, makes the game about 4 % smaller to download, no slower, where `--wasm-opt <path>` gives it Binaryen's `wasm-opt`, which you install yourself, such as by `brew install binaryen`.
+        \\
+    ) catch @panic("OOM");
     return text.items;
 }
 
@@ -2693,10 +2751,10 @@ fn addWebSteps(b: *std.Build, o: Options, package_copy: std.Build.LazyPath) void
 /// finds it.
 fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Build.Step.Compile, package_copy: std.Build.LazyPath) void {
     const step = b.step("test-web", "Run the web's smoke run in Playwright's Chromium (needs node and Playwright)");
-    const target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
+    const target = b.resolveTargetQuery(withOldestOs(.{ .cpu_arch = .wasm32, .os_tag = .wasi }));
     const o: Options = .{ .target = target, .optimize = optimize, .single_thread = true, .ndk = null, .wgpu = null, .apple_sdk = null };
     const libcog = staticLibcog(b, o, cogLibrary(b, o, .static));
-    const cog_js = cogJs(b, "src");
+    const cog_js = getCogJs(b, optimize);
     const folders = b.addWriteFiles();
 
     const WebGame = struct { name: []const u8, root: []const u8, files: []const []const u8, example: bool = false };
@@ -2768,13 +2826,40 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
     step.dependOn(&smoke.step);
 }
 
-/// cog.js: the scripts of each `sources` folder named `web`, `<root>/<folder>/*.js`,
+/// cog.js as a web build at `optimize` ships it: Debug's the readable one,
+/// joined, and any other's the committed `minified_cog_js`, so no build of
+/// cog's or of a game's needs node.
+fn getCogJs(b: *std.Build, optimize: std.builtin.Optimize) std.Build.LazyPath {
+    return if (optimize == .debug) joinCogJs(b, "src") else b.path(minified_cog_js);
+}
+
+/// cog.js minified, committed (architecture.md, Repository).
+const minified_cog_js = "src/cog.min.js";
+
+/// `zig build minify-js`: rebuilds `minified_cog_js` from the joined cog.js
+/// with `tools/minify/minify.js`, which refuses any terser but the pinned one
+/// and says what to install where it is missing. It runs each time, since the
+/// terser node finds is no input the cache sees. CI's Linux job runs it and
+/// fails where the file differs from the committed one.
+fn addMinifyJs(b: *std.Build) void {
+    const step = b.step("minify-js", "Rebuild the committed minified cog.js from its scripts with the pinned terser (needs node)");
+    const run = b.addSystemCommand(&.{"node"});
+    run.addFileArg(b.path("tools/minify/minify.js"));
+    run.addFileArg(joinCogJs(b, "src"));
+    const minified = run.addOutputFileArg("cog.min.js");
+    run.has_side_effects = true;
+    const update = b.addUpdateSourceFiles();
+    update.addCopyFileToSource(minified, minified_cog_js);
+    step.dependOn(&update.step);
+}
+
+/// The readable cog.js: the scripts of each `sources` folder named `web`, `<root>/<folder>/*.js`,
 /// joined in `sources`' order and by name within one, with no bundler (architecture.md,
 /// Repository), after the layout of the webgpu.h structs and enums they name,
 /// if any (`makeWebgpuLayout`). They are read while configuring, which Zig
 /// repeats when a script is added, removed or changed, so a new script needs
 /// no change here.
-fn cogJs(b: *std.Build, root: []const u8) std.Build.LazyPath {
+fn joinCogJs(b: *std.Build, root: []const u8) std.Build.LazyPath {
     var js: std.ArrayList(u8) = .empty;
     js.appendSlice(b.allocator, "// cog.js, joined by cog's build from the *.js of each src/ folder named web.\n") catch @panic("OOM");
     const scripts = readCogJsScripts(b, root);
@@ -3151,7 +3236,7 @@ fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
     const table_c = table.addOutputFileArg("table.c");
     for (public_headers) |h| table.addFileInput(b.path(h));
 
-    const target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
+    const target = b.resolveTargetQuery(withOldestOs(.{ .cpu_arch = .wasm32, .os_tag = .wasi }));
     for ([_]std.builtin.Optimize{ .debug, .small }) |optimize| {
         const o: Options = .{ .target = target, .optimize = optimize, .single_thread = true, .ndk = null, .wgpu = null, .apple_sdk = null };
         const libcog = staticLibcog(b, o, cogLibrary(b, o, .static));
@@ -3190,7 +3275,7 @@ fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
 
     // tests/build/cogjs/src: two scripts in core's builtin, joined by name; gfx's with no
     // final newline and a .txt beside it; platform, audio and scene with none.
-    const joined = b.addCheckFile(cogJs(b, "tests/build/cogjs/src"), .{ .expected_exact =
+    const joined = b.addCheckFile(joinCogJs(b, "tests/build/cogjs/src"), .{ .expected_exact =
         \\// cog.js, joined by cog's build from the *.js of each src/ folder named web.
         \\
         \\// tests/build/cogjs/src/core/builtin/web/a.js
@@ -3227,7 +3312,7 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
     const web = OsDir.web.builds(t);
     const step = b.step("examples", "Build every example for -Dtarget into zig-out/examples");
     const dest: std.Build.InstallDir = .{ .custom = "examples" };
-    const cog_js = if (web) cogJs(b, "src") else null;
+    const cog_js = if (web) getCogJs(b, o.optimize) else null;
     // The host's cogtool packs the examples' data: the build's own when it is for the host.
     const packer = (if (o.target.query.isNative()) cogtool else null) orelse cogtoolExe(b, b.graph.host, .fast);
     var libraries: std.ArrayList(*std.Build.Step.Compile) = .empty;

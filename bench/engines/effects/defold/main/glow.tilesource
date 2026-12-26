@@ -1,0 +1,10 @@
+image: "/main/glow.png"
+tile_width: 256
+tile_height: 256
+extrude_borders: 0
+animations {
+  id: "glow"
+  start_tile: 1
+  end_tile: 1
+  playback: PLAYBACK_NONE
+}

@@ -387,3 +387,33 @@ void scene_waiting_free(scene_waiting *waiting) {
     core_api->free(waiting->listed);
     *waiting = (scene_waiting){};
 }
+
+// ---- chunks over threads
+
+// A split being run, chunks_an_item to an item.
+typedef struct split {
+    void (*fn)(void *payload, uint32_t first, uint32_t end);
+    void *payload;
+    uint32_t count;
+} split;
+
+// Some thousands of entities: work enough to be worth another thread.
+constexpr uint32_t chunks_an_item = 64;
+
+static bool run_item(void *payload, uint32_t index) {
+    const split *s = payload;
+    uint32_t first = index * chunks_an_item;
+    s->fn(s->payload, first, s->count - first > chunks_an_item ? first + chunks_an_item : s->count);
+    return true;
+}
+
+void scene_split_chunks(uint32_t count, void (*fn)(void *payload, uint32_t first, uint32_t end), void *payload) {
+    if (count <= chunks_an_item) {
+        if (count) fn(payload, 0, count);
+        return;
+    }
+    split s = {fn, payload, count};
+    cog_job job = core_api->job_run(run_item, &s, (count - 1) / chunks_an_item + 1, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    core_api->job_release(job);
+}

@@ -808,9 +808,12 @@ cog_gfx_sprite cog_gfx_atlas_insert_part(cog_resource res, cog_gfx_atlas atlas, 
 // without mips, filtered NEAREST for a pixel font and LINEAR otherwise, and the fallback its chain goes on to. A
 // glyph, by its font and glyph index, its own or a fallback's, is rasterized in the font's rendering at its raster
 // size the first time it is asked for, by a background job item, into a sprite inserted into the font's atlas.
-// "cog:fonts/default", JetBrains Mono's Latin-1 subset embedded from vendor/, is embedded with core_api->resource_embed by
-// the first font call.
+// "cog:fonts/default", JetBrains Mono's Latin-1 subset, is embedded with core_api->resource_embed by the first font call
+// where cog_gfx_default_font_register has given its file, and otherwise fails as it is first asked for.
 
+// Has file, which stays valid until the process ends, be "cog:fonts/default": cog_gfx_default_font_register's, called
+// only on main()'s thread, before cog_run. One asked for before, and failed, fails that call.
+void cog_gfx_font_set_default(cog_bytes file);
 
 // Reads file as a font, which must outlive the face: NULL with why, a phrase, when stb_truetype cannot read it. The
 // table directory is checked to lie inside the file; the tables themselves are trusted (architecture.md, Errors, Data).
