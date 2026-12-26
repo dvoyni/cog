@@ -33,7 +33,6 @@ const pictures = path.join(os.tmpdir(), `bench-${scene}-${platform}`);
 const DESKTOP = {
   cog: { command: ["./game"], renderer: "Vulkan" },
   "cog-fast": { command: ["./game"], renderer: "Vulkan" },
-  "cog-before": { command: ["./game"], renderer: "Vulkan" },
   raylib: { command: ["./game"], renderer: "OpenGL" },
   "raylib-fast": { command: ["./game"], renderer: "OpenGL" },
   love: { command: ["./game"], renderer: "OpenGL", env: { LD_LIBRARY_PATH: "." } },

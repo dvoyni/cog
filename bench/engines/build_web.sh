@@ -37,38 +37,20 @@ ways() {
   if [ -d "$here/$scene/$1-fast" ]; then echo "$1-fast"; fi
 }
 
-# ReleaseSmall, cog's release mode on the web, and the plugins and decoders the scene registers alone.
+# ReleaseSmall, cog's release mode on the web, with its minified cog.js, the plugins and decoders the scene registers
+# alone, no font where it draws no text, and wasm-opt as `cogtool bundle web --wasm-opt` runs it.
 build_cog() {
   local way
   (cd "$root" && zig build -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall --prefix "$work/cog")
   for way in $(ways cog); do
     start "$way" cog/index.html fetched
     zig cc -target wasm32-wasi -mexec-model=reactor -std=c23 -Os -s -I"$root/include" "$here/$scene/$way/main.c" \
-      "$work/cog/lib/libcog.a" -o "$out/$way/game.wasm"
+      "$work/cog/lib/libcog.a" -o "$work/$way.wasm"
+    # The features cog's web build uses, which a stripped module does not name (tools/cogtool/web.c).
+    wasm-opt -O3 --enable-simd --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int \
+      --enable-mutable-globals --enable-multivalue --enable-reference-types "$work/$way.wasm" -o "$out/$way/game.wasm"
     cp "$work/cog/lib/cog.js" "$out/$way/"
   done
-}
-
-# cog again, its C compiled with -Oz, and that with wasm-opt over the game, as cog may be built one day: a copy of the
-# tree with the flag added.
-build_cog_smaller() {
-  start cog-oz cog/index.html fetched
-  start cog-oz-wasm-opt cog/index.html fetched
-  rm -rf "$work/cog-oz"
-  mkdir -p "$work/cog-oz"
-  git -C "$root" archive HEAD | tar x -C "$work/cog-oz"
-  cd "$work/cog-oz"
-  sed -i 's/^const c_flags = \[_\]\[\]const u8{ /&"-Oz", /' build.zig
-  grep -q '^const c_flags.*"-Oz"' build.zig
-  zig build -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall --prefix out
-  zig cc -target wasm32-wasi -mexec-model=reactor -std=c23 -Os -s -Iinclude "$here/$scene/cog/main.c" out/lib/libcog.a \
-    -o "$out/cog-oz/game.wasm"
-  # The features Zig's wasm uses, which a stripped module no longer names.
-  wasm-opt -Oz --enable-simd --enable-bulk-memory --enable-bulk-memory-opt --enable-sign-ext --enable-nontrapping-float-to-int \
-    --enable-mutable-globals --enable-multivalue --enable-reference-types --enable-extended-const \
-    "$out/cog-oz/game.wasm" -o "$out/cog-oz-wasm-opt/game.wasm"
-  cp out/lib/cog.js "$out/cog-oz/"
-  cp out/lib/cog.js "$out/cog-oz-wasm-opt/"
 }
 
 # A library of the modules and formats in make_options alone, by raylib's own switches, then Emscripten's for size.
@@ -198,7 +180,7 @@ build_phaser() {
     --env modules="$engines/build/npm/node_modules"
 }
 
-if [ $# -eq 0 ]; then set -- cog cog_smaller raylib ebiten bevy godot defold pixi phaser; fi
+if [ $# -eq 0 ]; then set -- cog raylib ebiten bevy godot defold pixi phaser; fi
 for engine in "$@"; do
   echo "$scene: $engine"
   ("build_$engine")

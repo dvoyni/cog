@@ -1,7 +1,7 @@
 // node tables.js <scene>: the scene's tables, from results/, for each build the newest file with good runs of it: its speed on desktop and on the
 // web, each engine beside the size of the very build measured. An engine's row is the middle of its runs by the load
 // held. Of an engine with two renderers the faster is in the main table; the other, the fast ways an engine's docs
-// give and cog's builds to come are in the one below it.
+// give are in the one below it.
 
 const fs = require("fs");
 const path = require("path");
@@ -14,7 +14,10 @@ const newest = (kind) => {
   return name && { name, ...JSON.parse(fs.readFileSync(path.join(folder, name), "utf8")) };
 };
 
-// The newest good runs of each build, and the files they are from.
+// Builds of cog's once measured and no longer made: their rows are in PROGRESS.md.
+const RETIRED = ["cog-before", "cog-oz", "cog-oz-wasm-opt"];
+
+// The newest good runs of each build still made, and the files they are from.
 function newestRuns(kind) {
   const runs = new Map(), names = new Set();
   let shared, by;
@@ -22,7 +25,7 @@ function newestRuns(kind) {
     const result = JSON.parse(fs.readFileSync(path.join(folder, file), "utf8"));
     shared ??= result.shared;
     by ??= result.by ?? "median";
-    for (const [build, found] of Map.groupBy(result.runs.filter((run) => run.good), (run) => run.build))
+    for (const [build, found] of Map.groupBy(result.runs.filter((run) => run.good && !RETIRED.includes(run.build)), (run) => run.build))
       if (!runs.has(build)) {
         runs.set(build, found);
         names.add(file);
@@ -34,7 +37,7 @@ function newestRuns(kind) {
 const NAMES = { cog: "cog", raylib: "raylib", love: "LÖVE", ebiten: "Ebitengine", bevy: "Bevy", godot: "Godot", defold: "Defold", pixi: "PixiJS", phaser: "Phaser" };
 const WAYS = {
   "love-fast": "SpriteBatch", "raylib-fast": "one batch", "ebiten-fast": "DrawTrianglesShader32", "bevy-fast": "Material2d and MeshTag",
-  "godot-fast": "RenderingServer", "pixi-fast": "ParticleContainer", "cog-fast": "sRGB numbers blended", "cog-before": "before its last change", "cog-oz": "`-Oz`", "cog-oz-wasm-opt": "`-Oz`, `wasm-opt`",
+  "godot-fast": "RenderingServer", "pixi-fast": "ParticleContainer", "cog-fast": "sRGB numbers blended",
 };
 
 // What a build adds a glow to what is under it as: linear light, its target sRGB, or the sRGB numbers as they stand.
@@ -83,7 +86,7 @@ for (const platform of ["desktop", "web"]) {
   const cog = main.find((r) => r.engine === "cog");
   if (cog) console.log(`\nThe median of the others holds ${thousands(Math.round(middle))}; cog holds ${(cog.held / middle).toFixed(2)} times that, and is ${main.indexOf(cog) + 1} of ${main.length}.`);
   if (rest.length) {
-    console.log("\nOther renderers, the fast ways, and cog's builds to come:\n");
+    console.log("\nOther renderers, and the fast ways:\n");
     printRows(rest, platform, speed.shared, speed.by);
   }
   const apart = rows.filter((r) => r.spread > 0.1);
