@@ -1,0 +1,258 @@
+{
+ "kind": "desktop-sizes",
+ "scene": "sprites",
+ "date": "2026-12-26T11:33:30.291Z",
+ "machine": {
+  "cpu": "AMD Ryzen 9 7950X3D 16-Core Processor",
+  "threads": 32,
+  "os": "Linux 7.0.0-56-generic"
+ },
+ "versions": {
+  "cog": "v0.1.0-676-g99e7c57d",
+  "zig": "0.17.1",
+  "godot": "4.8.stable.official.6b1d9928d",
+  "ebiten": "2.10.7",
+  "go": "go1.27.5",
+  "bevy": "0.20.1",
+  "raylib": "6.2",
+  "emscripten": "7.0.5",
+  "defold": "1.14.2",
+  "pixi": "8.24.0",
+  "phaser": "4.3.0",
+  "chrome": "159.0.8154.112"
+ },
+ "sizes": [
+  {
+   "name": "raylib",
+   "raw": 935053,
+   "gzip": 358269,
+   "zstd": 315866,
+   "files": [
+    {
+     "file": "game",
+     "raw": 928216
+    },
+    {
+     "file": "sprites.png",
+     "raw": 6837
+    }
+   ]
+  },
+  {
+   "name": "defold",
+   "raw": 6234469,
+   "gzip": 2907193,
+   "zstd": 2489173,
+   "files": [
+    {
+     "file": "game.arcd",
+     "raw": 45321
+    },
+    {
+     "file": "game.arci",
+     "raw": 1248
+    },
+    {
+     "file": "game.dmanifest",
+     "raw": 817
+    },
+    {
+     "file": "game.projectc",
+     "raw": 5035
+    },
+    {
+     "file": "sprites.x86_64",
+     "raw": 6182048
+    }
+   ]
+  },
+  {
+   "name": "ebiten",
+   "raw": 8874840,
+   "gzip": 3482309,
+   "zstd": 2955913,
+   "files": [
+    {
+     "file": "game",
+     "raw": 8874840
+    }
+   ]
+  },
+  {
+   "name": "love",
+   "raw": 10299875,
+   "gzip": 4400160,
+   "zstd": 3813058,
+   "files": [
+    {
+     "file": "game",
+     "raw": 4010899
+    },
+    {
+     "file": "libSDL2-2.0.so.0",
+     "raw": 1926368
+    },
+    {
+     "file": "libfreetype.so.6",
+     "raw": 833608
+    },
+    {
+     "file": "libluajit-5.1.so.2",
+     "raw": 596832
+    },
+    {
+     "file": "libmodplug.so.1",
+     "raw": 329944
+    },
+    {
+     "file": "libmpg123.so.0",
+     "raw": 376344
+    },
+    {
+     "file": "libogg.so.0",
+     "raw": 34808
+    },
+    {
+     "file": "libopenal.so.1",
+     "raw": 1162472
+    },
+    {
+     "file": "libtheoradec.so.1",
+     "raw": 117040
+    },
+    {
+     "file": "libvorbis.so.0",
+     "raw": 182344
+    },
+    {
+     "file": "libvorbisenc.so.2",
+     "raw": 694408
+    },
+    {
+     "file": "libvorbisfile.so.3",
+     "raw": 34808
+    }
+   ]
+  },
+  {
+   "name": "love-fast",
+   "raw": 10299902,
+   "gzip": 4400183,
+   "zstd": 3813073,
+   "files": [
+    {
+     "file": "game",
+     "raw": 4010926
+    },
+    {
+     "file": "libSDL2-2.0.so.0",
+     "raw": 1926368
+    },
+    {
+     "file": "libfreetype.so.6",
+     "raw": 833608
+    },
+    {
+     "file": "libluajit-5.1.so.2",
+     "raw": 596832
+    },
+    {
+     "file": "libmodplug.so.1",
+     "raw": 329944
+    },
+    {
+     "file": "libmpg123.so.0",
+     "raw": 376344
+    },
+    {
+     "file": "libogg.so.0",
+     "raw": 34808
+    },
+    {
+     "file": "libopenal.so.1",
+     "raw": 1162472
+    },
+    {
+     "file": "libtheoradec.so.1",
+     "raw": 117040
+    },
+    {
+     "file": "libvorbis.so.0",
+     "raw": 182344
+    },
+    {
+     "file": "libvorbisenc.so.2",
+     "raw": 694408
+    },
+    {
+     "file": "libvorbisfile.so.3",
+     "raw": 34808
+    }
+   ]
+  },
+  {
+   "name": "cog",
+   "raw": 11556605,
+   "gzip": 4255950,
+   "zstd": 3288539,
+   "files": [
+    {
+     "file": "game",
+     "raw": 11549768
+    },
+    {
+     "file": "sprites.png",
+     "raw": 6837
+    }
+   ]
+  },
+  {
+   "name": "bevy",
+   "raw": 34212341,
+   "gzip": 11895118,
+   "zstd": 7629880,
+   "files": [
+    {
+     "file": "game",
+     "raw": 34205504
+    },
+    {
+     "file": "sprites.png",
+     "raw": 6837
+    }
+   ]
+  },
+  {
+   "name": "godot",
+   "raw": 75842728,
+   "gzip": 30281277,
+   "zstd": 23915752,
+   "files": [
+    {
+     "file": "game",
+     "raw": 75827976
+    },
+    {
+     "file": "game.pck",
+     "raw": 14752
+    }
+   ]
+  },
+  {
+   "name": "godot-fast",
+   "raw": 75843016,
+   "gzip": 30281693,
+   "zstd": 23915707,
+   "files": [
+    {
+     "file": "game",
+     "raw": 75827976
+    },
+    {
+     "file": "game.pck",
+     "raw": 15040
+    }
+   ]
+  }
+ ]
+}

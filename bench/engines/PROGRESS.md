@@ -9,6 +9,7 @@ What cog's optimisation starts from, and a row for each step after it. `tables.j
 | The starting point | 2026-12-25 | `b7e7384e` | 70 700 | 10.8 | 16.0 | 23 900 | 16.9 | 46.1 | 72.5 | 11.6 MB | 223 KB |
 | Neighbouring chunks uploaded in one buffer update | 2026-12-25 | `99212118` | 80 500 | 9.0 | 14.0 | 59 500 | not run | 13.0 | 14.2 | 11.6 MB | 223 KB |
 | Many entities derived, gathered and ordered together, and SIMD on the web | 2026-12-25 | `23ad1ec2` | 270 800 | 2.7 | 3.1 | 113 800 | not run | 6.3 | 7.1 | 11.6 MB | 225 KB |
+| `cog.js` minified, WGSL without comments, no default font, `wasm-opt` | 2026-12-26 | `99e7c57d` | 237 800 | 2.7 | 3.0 | 104 400 | not run | 7.0 | 7.8 | 11.6 MB | 181 KB |
 
 **A step is judged by the median frame at a fixed load,** which repeats from run to run: at 50 000 sprites cog's three runs gave 10.8 to 11.0 ms on desktop and 45.4 to 46.1 on the web, and at 25 000 on the web 16.6 to 16.9. The load held at 60 is what is published, but on the web it moved between 20 100 and 25 000 with the same build, since a load near the limit may fall on either side of it. A gain of less than about 3 % is not told from chance by three runs.
 
@@ -268,3 +269,42 @@ Other renderers, the fast ways, and cog's builds to come:
 | Bevy | WebGL2 | linear | 3 200 | 25.7 | 26.8 | 319 | 2306 KB |
 
 From 2026-12-26T081201-web-speed-effects.json, 2026-12-26T072406-web-speed-effects.json and 2026-12-25T200809-web-sizes-effects.json.
+
+## After the size cuts, 2026-12-26
+
+[benchmark: cog's web size and speed measured again after the size cuts](https://github.com/dvoyni/cog/issues/2103). cog alone, at `99e7c57d`, three runs of each build, as before; the other engines' runs are the first tables'. `tables.js` prints every table with these.
+
+**The web's build is a fifth smaller,** in brotli (WebGPU): `cog.js` minified, cog's WGSL embedded without its comments, the default font left out where no scene draws text, and `wasm-opt`. raylib, PixiJS and Phaser stay smaller, Phaser by 42 KB; Defold, the next larger, is 3.3 times the empty game.
+
+| Scene | Before, KB | Now, KB |
+|---|---|---|
+| The empty game | 220 | 177 |
+| Sprites | 225 | 181 |
+| Shaders | 226 | 181 |
+| Effects | 241 | 196 |
+
+**Speed is what it was,** and so is cog's place in every table:
+
+| Scene | Platform | Before: held at 60 | a frame, ms | Now: held at 60 | a frame, ms | Place |
+|---|---|---|---|---|---|---|
+| Sprites | Desktop (Vulkan) | 270 800 | 2.7 | 237 800 | 2.7 | 1 of 7 |
+| Sprites | Web (WebGPU) | 113 800 | 6.3 | 104 400 | 7.0 | 2 of 8 |
+| Shaders | Desktop (Vulkan) | 259 300 | 2.8 | 259 300 | 2.9 | 1 of 7 |
+| Shaders | Web (WebGPU) | 109 000 | 6.4 | 104 400 | 6.7 | 1 of 8 |
+| Effects | Desktop (Vulkan) | 27 100 | 3.1 | 27 100 | 3.2 | 5 of 7 |
+| Effects | Web (WebGPU) | 27 100 | 3.1 | 28 300 | 3.1 | 4 of 8 |
+
+A frame is the median at 50 000 sprites, and in Effects the mean at 5 000 glows.
+
+- **Desktop's Sprites holds fewer by chance, not by a change.** This processor has two halves, one with 96 MB of cache and one with 32, and a run is as fast as where the system puts its threads. The cog of the step before and this one, turn about at 200 000 sprites, two runs of each: 42 to 43 ns a sprite on the large cache's half, 60 to 61 on the other, 59 to 60 where the system chose, the two alike each time. The three runs here took 69 to 70, and Shaders' go from one speed to the other, 64 and 73, in the first tables too. No engine is held to a half, since a player's is not.
+- **The web's Sprites is within what it was,** 6.4 to 7.0 ms in these runs and 6.1 to 7.0 before.
+
+**cog's fast way in Effects is the first of all, on both.** It blends the sRGB numbers as they stand, as most of the others do, with today's api, a sprite shader of the game's and an RGBA8 target ([benchmark: Effects in cog with the sRGB numbers blended, documented and given a row](https://github.com/dvoyni/cog/issues/2107)). It holds twice cog's own way, which blends in linear light:
+
+| Effects | Blending | Desktop: glows held at 60 | mean at 5 000, ms | Web: glows held at 60 | mean at 5 000, ms |
+|---|---|---|---|---|---|
+| cog, sRGB numbers blended | sRGB | 54 200 (Vulkan) | 1.7 | 54 200 (WebGPU) | 1.7 |
+| The next fastest | sRGB | 49 700, LÖVE (OpenGL) and Godot's RenderingServer (Vulkan) | 1.8 and 1.7 | 51 900, PixiJS' ParticleContainer (WebGPU) | 1.7 |
+| cog | linear | 27 100 (Vulkan) | 3.2 | 28 300 (WebGPU) | 3.1 |
+
+The sprite shader's own cost was tried once more and left: [scene: a sprite that is not sliced samples the cheapest way](https://github.com/dvoyni/cog/issues/2106) gave 1 %.
