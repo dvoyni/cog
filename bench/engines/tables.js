@@ -34,11 +34,11 @@ function newestRuns(kind) {
 const NAMES = { cog: "cog", raylib: "raylib", love: "LÖVE", ebiten: "Ebitengine", bevy: "Bevy", godot: "Godot", defold: "Defold", pixi: "PixiJS", phaser: "Phaser" };
 const WAYS = {
   "love-fast": "SpriteBatch", "raylib-fast": "one batch", "ebiten-fast": "DrawTrianglesShader32", "bevy-fast": "Material2d and MeshTag",
-  "godot-fast": "RenderingServer", "pixi-fast": "ParticleContainer", "cog-before": "before its last change", "cog-oz": "`-Oz`", "cog-oz-wasm-opt": "`-Oz`, `wasm-opt`",
+  "godot-fast": "RenderingServer", "pixi-fast": "ParticleContainer", "cog-fast": "sRGB numbers blended", "cog-before": "before its last change", "cog-oz": "`-Oz`", "cog-oz-wasm-opt": "`-Oz`, `wasm-opt`",
 };
 
-// What an engine adds a glow to what is under it as: linear light, its target sRGB, or the sRGB numbers as they stand.
-const BLENDING = scene === "effects" && ((engine) => (["cog", "bevy"].includes(engine) ? "linear" : "sRGB"));
+// What a build adds a glow to what is under it as: linear light, its target sRGB, or the sRGB numbers as they stand.
+const BLENDING = scene === "effects" && (({ engine, plain }) => (["cog", "bevy"].includes(engine) && plain !== "cog-fast" ? "linear" : "sRGB"));
 
 const quantile = (times, q) => times.toSorted((a, b) => a - b)[Math.min(times.length - 1, Math.floor(times.length * q))];
 const mean = ({ times, behind = 0 }) => (times.reduce((sum, time) => sum + time, 0) + behind) / times.length;
@@ -65,7 +65,7 @@ function printRows(rows, platform, shared, by) {
   console.log(`|---|---|---|---|---|---|---|${BLENDING ? "---|" : ""}`);
   for (const r of rows) {
     const name = NAMES[r.engine] + (WAYS[r.plain] ? `, ${WAYS[r.plain]}` : "");
-    const cells = [name, r.renderer, ...(BLENDING ? [BLENDING(r.engine)] : []), thousands(r.held), r.typical?.toFixed(1) ?? "no frame", r.p99?.toFixed(1) ?? "no frame", Math.round(r.memory / 1e6), r.size ?? "?"];
+    const cells = [name, r.renderer, ...(BLENDING ? [BLENDING(r)] : []), thousands(r.held), r.typical?.toFixed(1) ?? "no frame", r.p99?.toFixed(1) ?? "no frame", Math.round(r.memory / 1e6), r.size ?? "?"];
     console.log(`| ${cells.map((cell) => (r.build === "cog" ? `**${cell}**` : cell)).join(" | ")} |`);
   }
 }

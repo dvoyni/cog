@@ -39,11 +39,14 @@ ways() {
 
 # ReleaseSmall, cog's release mode on the web, and the plugins and decoders the scene registers alone.
 build_cog() {
-  start cog cog/index.html fetched
+  local way
   (cd "$root" && zig build -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall --prefix "$work/cog")
-  zig cc -target wasm32-wasi -mexec-model=reactor -std=c23 -Os -s -I"$root/include" "$here/$scene/cog/main.c" \
-    "$work/cog/lib/libcog.a" -o "$out/cog/game.wasm"
-  cp "$work/cog/lib/cog.js" "$out/cog/"
+  for way in $(ways cog); do
+    start "$way" cog/index.html fetched
+    zig cc -target wasm32-wasi -mexec-model=reactor -std=c23 -Os -s -I"$root/include" "$here/$scene/$way/main.c" \
+      "$work/cog/lib/libcog.a" -o "$out/$way/game.wasm"
+    cp "$work/cog/lib/cog.js" "$out/$way/"
+  done
 }
 
 # cog again, its C compiled with -Oz, and that with wasm-opt over the game, as cog may be built one day: a copy of the
