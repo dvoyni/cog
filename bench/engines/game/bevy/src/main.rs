@@ -80,7 +80,18 @@ struct Fill(usize);
 #[derive(Component)]
 struct Label(usize);
 
+// Unless the game calls Bevy's constructors itself, the linker has every call from the page run them all again
+// (docs.rs/inventory, WebAssembly and constructors).
+#[cfg(target_arch = "wasm32")]
+unsafe extern "C" {
+    fn __wasm_call_ctors();
+}
+
 fn main() {
+    #[cfg(target_arch = "wasm32")]
+    unsafe {
+        __wasm_call_ctors();
+    }
     let mut random = Random(1);
     App::new()
         .add_plugins(
@@ -281,7 +292,10 @@ fn step_hud(
     }
     for (label, mut text) in &mut labels {
         if label.0 < CHANGING_LABELS {
-            text.0 = write_label(label.0, shown.0, 0);
+            let written = write_label(label.0, shown.0, 0);
+            if text.0 != written {
+                text.0 = written;
+            }
         }
     }
 }

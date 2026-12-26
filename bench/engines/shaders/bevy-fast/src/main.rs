@@ -60,7 +60,18 @@ impl Random {
     }
 }
 
+// Unless the game calls Bevy's constructors itself, the linker has every call from the page run them all again
+// (docs.rs/inventory, WebAssembly and constructors).
+#[cfg(target_arch = "wasm32")]
+unsafe extern "C" {
+    fn __wasm_call_ctors();
+}
+
 fn main() {
+    #[cfg(target_arch = "wasm32")]
+    unsafe {
+        __wasm_call_ctors();
+    }
     App::new()
         .add_plugins(
             DefaultPlugins
