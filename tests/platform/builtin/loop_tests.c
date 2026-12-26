@@ -11,7 +11,7 @@
 #include <string.h>
 
 // What the callbacks saw, in order: U for an update, R for a render, Q for queued work, B for a plugin's
-// between_updates, as one string.
+// between_updates, P for a present that watches, as one string.
 static char seen[256];
 static size_t seen_length;
 
@@ -338,6 +338,45 @@ TEST_CHILD(runs_the_plugins_between_updates) {
 TEST(a_plugin_s_between_updates_runs_after_each_render_and_without_one_given_every_update_run_the_caught_up_included) {
     struct test_child child;
     SPAWN(runs_the_plugins_between_updates, &child);
+    check_child(&child);
+}
+
+// The order of a frame's render, present, between_updates and update. Each but the update first waits for the update
+// that runs, if any, so that one started too soon is seen before it, whatever the threads' speed.
+
+static void render_waiting(void *, cog_gfx_texture) {
+    cog_loop_wait_for_update();
+    see('R');
+}
+
+static void between_updates_waiting(void *, uint64_t) {
+    cog_loop_wait_for_update();
+    see('B');
+}
+
+static void present_waiting(void) {
+    cog_loop_wait_for_update();
+    see('P');
+}
+
+TEST_CHILD(presents_before_the_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.between_updates = between_updates_waiting}, nullptr);
+    use_fakes();
+    platform_api->on_render(render_waiting, nullptr);
+    cog_hooks.present = present_waiting;
+    cog_loop_start();
+    run_frames(2, 1.0 / 60);
+    // With none due, the present comes all the same.
+    now -= 1.0 / 60;
+    run_frames(1, 1.0 / 60);
+    CHECK_EQ_STR("RPBURPBURPB", seen);
+}
+
+TEST(an_update_starts_once_its_frame_is_rendered_and_presented_and_between_updates_are_done) {
+    struct test_child child;
+    SPAWN(presents_before_the_update, &child);
     check_child(&child);
 }
 

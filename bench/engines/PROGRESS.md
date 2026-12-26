@@ -370,3 +370,26 @@ From 2026-12-26T134329-web-speed-text.json and 2026-12-26T124845-web-sizes-text.
 - **On desktop, by glyph.** Every glyph's handle is looked up several times a frame, each under core's lock: as it is laid out, as the layout is asked whether its glyphs are there, by gfx and again by scene, and as its corners are written, six vertices of 24 bytes for each. Laying out is 37 % of the time, building and handing over the meshes 41 %.
 
 **LÖVE is first on desktop by far,** 397 500 characters, 4 times raylib: by its source a glyph there is a look-up in a table and four vertices put at the end of one buffer, which all texts share. **Phaser is first on the web,** 160 000 (WebGL), in the same way, and its font is of one width, made from one picture, so it has the least to look up.
+
+## The update beside the present: tried and not taken, 2026-12-26
+
+For [the update that waits for the present before it](https://github.com/dvoyni/cog/issues/2101). Short trials, both builds pinned to the same half of the processor and run in turn, not runs of `run.js`: nothing of them is in `results/` or in a table. NVIDIA's Vulkan on X11.
+
+**A heavy frame spends next to nothing in submit and present,** so there is little to run beside an update (vsync off, one run each):
+
+| Scene, load | Frame, ms | Acquire | Render | Submit and present | Update and the rest |
+|---|---|---|---|---|---|
+| Sprites, 200 000 | 11.66 | 0.02 | 5.63 | 0.17 | 5.85 |
+| Text, 95 000 | 17.51 | 0.01 | 0.44 | 0.25 | 16.82 |
+| Effects, 40 000 | 23.54 | 20.73 | 1.41 | 0.18 | 1.23 |
+| Shaders, 100 000 | 5.93 | 0.01 | 2.79 | 0.13 | 2.99 |
+
+**With the update started before submit and present** (vsync off, four rounds each, the mean of the rounds' medians):
+
+| Scene, load | Today, ms | Beside, ms | |
+|---|---|---|---|
+| Sprites, 200 000 | 8.53 | 8.31 | 2.6 % less, in each round |
+| Shaders, 200 000 | 8.94 | 8.85 | 1.0 % less, in each round |
+| Text, 95 000 | 18.58 | 18.76 | no difference beyond chance |
+
+**With vsync on it makes input older:** an update and a render of 1 ms each show an input 32.4 ms after it was read, in place of 16.7, and of 12 and 6 ms 24.1 in place of 18.1. The frames are as many: 60 a second, and 46.3 in place of 45.8. So the loop stays as it is.
