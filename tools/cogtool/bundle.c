@@ -5,8 +5,8 @@
 //                    [--resource-set <set>] [platform's flags] <binary>...
 //
 // The platforms' own flags: macOS's --sign and --notarize, Windows' --resources, iOS's --orientation, --profile, --sign
-// and --simulator, which takes no value, and Android's --orientation, --permission, repeatable, --target-sdk, and the
-// release key's --keystore, --key-alias, --keystore-password and --key-password.
+// and --simulator, which takes no value, Android's --orientation, --permission, repeatable, --target-sdk, and the
+// release key's --keystore, --key-alias, --keystore-password and --key-password, and the web's --wasm-opt.
 //
 // What every platform shares: the flags, read and checked before anything is written, the files at the read-only
 // disk root with NOTICES.txt, those of the --plugin-files folders, and the icons (icons.c). Each platform checks its
@@ -76,7 +76,7 @@ typedef enum flag {
     flag_plugin_files, flag_resource_set,
     // Some platforms' own.
     flag_sign, flag_notarize, flag_resources, flag_orientation, flag_permission, flag_target_sdk, flag_keystore,
-    flag_key_alias, flag_keystore_password, flag_key_password, flag_profile, flag_simulator,
+    flag_key_alias, flag_keystore_password, flag_key_password, flag_profile, flag_simulator, flag_wasm_opt,
 } flag;
 
 static const char *const flags[] = {
@@ -84,7 +84,7 @@ static const char *const flags[] = {
     "--icon",       "--files",      "--plugin-files", "--resource-set",
     "--sign",       "--notarize",   "--resources",  "--orientation",
     "--permission", "--target-sdk", "--keystore",   "--key-alias", "--keystore-password", "--key-password",
-    "--profile",    "--simulator",
+    "--profile",    "--simulator",  "--wasm-opt",
 };
 constexpr size_t flag_count = sizeof flags / sizeof *flags;
 
@@ -106,7 +106,7 @@ static const platform platforms[] = {
          1u << flag_key_alias | 1u << flag_keystore_password | 1u << flag_key_password,
      nullptr, plugin_files_libraries_apart, android_check, android_write, false},
     // The page, the game and the favicon sit beside the files, at the page's URL.
-    {"web", nullptr, nullptr, 1, false, 0,
+    {"web", nullptr, nullptr, 1, false, 1u << flag_wasm_opt,
      (const char *const[]){"index.html", "cog.js", "game.wasm", "favicon.png", nullptr},
      plugin_files_without_libraries, web_check, web_write, false},
 };
@@ -115,6 +115,16 @@ constexpr size_t platform_count = sizeof platforms / sizeof *platforms;
 static const char platform_names[] = "windows, linux, macos, ios, android or web";
 
 // ---- checking the flags
+
+// Fails naming given, no flag of any platform's, with the flags p takes.
+[[noreturn]] static void refuse_unknown_flag(const platform *p, const char *given) {
+    char own[256] = "";
+    for (size_t f = flag_sign; f < flag_count; f++)
+        if (p->own_flags & 1u << f) strcat(strcat(own, own[0] ? ", " : ", and its own "), flags[f]);
+    fail("%s: not a flag of bundle %s, whose flags are --out, --cog, --name, --id, --version, --category, --icon, "
+         "--files, --plugin-files and --resource-set%s",
+         given, p->name, own);
+}
 
 const char *id_problem(const char *id) {
     size_t words = 0;
@@ -203,10 +213,7 @@ bundle bundle_read(int argc, char **args) {
         }
         size_t f = 0;
         while (f < flag_count && strcmp(args[i], flags[f]) != 0) f++;
-        if (f == flag_count)
-            fail("%s: not a flag of bundle, whose flags are --out, --cog, --name, --id, --version, --category, --icon, "
-                 "--files, --plugin-files and --resource-set, and some platforms' own",
-                 args[i]);
+        if (f == flag_count) refuse_unknown_flag(p, args[i]);
         if (f >= flag_sign && !(p->own_flags & 1u << f)) fail("%s: not a flag of bundle %s", args[i], p->name);
         // The one flag without a value.
         if (f == flag_simulator) {
@@ -239,6 +246,7 @@ bundle bundle_read(int argc, char **args) {
     b.orientation = values[flag_orientation], b.target_sdk = values[flag_target_sdk];
     b.keystore = values[flag_keystore], b.key_alias = values[flag_key_alias];
     b.keystore_password = values[flag_keystore_password], b.key_password = values[flag_key_password];
+    b.wasm_opt = values[flag_wasm_opt];
     check_name(b.name);
     check_resource_set(b.resource_set);
     if (b.id) {

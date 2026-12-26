@@ -744,6 +744,7 @@ fn addTests(b: *std.Build, o: Options, tests: TestOptions, cog: *std.Build.Step.
             run.addArtifactArg(dynamic.?);
             run.addArtifactArg(bundledGame(b, o, "steam_game", .{ .static = libcog }, null));
             run.addArtifactArg(bundledGame(b, o, "steam_game", .{ .dynamic = dynamic.? }, null));
+            run.addArtifactArg(buildWasmOptStandIn(b, o));
             step.dependOn(&run.step);
             program_step.dependOn(&run.step);
         }
@@ -786,6 +787,13 @@ fn bundledGame(b: *std.Build, o: Options, name: []const u8, link: GameLink, reso
     };
     if (resources) |folder| mod.addWin32ResourceFile(.{ .file = folder.path(b, "resources.rc") });
     return targetExe(b, o, b.fmt("{s}-{t}", .{ name, link }), mod);
+}
+
+/// `tests/cogtool/wasm_opt.c`, which cogtool's tests give `--wasm-opt` in the place of Binaryen's.
+fn buildWasmOptStandIn(b: *std.Build, o: Options) *std.Build.Step.Compile {
+    const mod = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true });
+    mod.addCSourceFile(.{ .file = b.path("tests/cogtool/wasm_opt.c"), .flags = &c_flags });
+    return targetExe(b, o, "wasm-opt", mod);
 }
 
 /// The runs of the test program `p`, built against `libraries`, and
@@ -2533,6 +2541,13 @@ fn readme(b: *std.Build, t: std.Target, version: []const u8, target: []const u8,
         else
             text.print(a, " -o {s}\n", .{line.output}) catch @panic("OOM");
     }
+    if (OsDir.web.builds(t)) text.appendSlice(a,
+        \\
+        \\## A smaller game
+        \\
+        \\`cogtool bundle web`, from cog's tools zip, makes the game about 4 % smaller to download, no slower, where `--wasm-opt <path>` gives it Binaryen's `wasm-opt`, which you install yourself, such as by `brew install binaryen`.
+        \\
+    ) catch @panic("OOM");
     return text.items;
 }
 
