@@ -20,6 +20,10 @@
 // by queueing the release, and its settling's while one is queued. So the settling never runs on a freed mesh, a mesh
 // drawn stays until the frame ends, and its parts go with it once both have let go. An update finds the mesh under the
 // lock, so it never finds one freed.
+//
+// A placed mesh, a text's glyph mesh, is another kind: READY from its create, it draws a part of buffers its owner
+// keeps, where the owner last placed it, and has no parts, versions or updates of its own. A device loss takes nothing
+// of it: its owner places it again.
 
 #include "gfx/api.h"
 #include "platform/api.h"
@@ -49,6 +53,7 @@ typedef struct mesh {
     uint32_t holds;
     bool destroyed; // set by its type's destroy, from any thread
     bool lost;      // its parts went with the device
+    bool placed;    // it draws a part of buffers its owner keeps, and has no versions
     // Written under the lock on the main thread, and read there.
     scene_mesh drawn;     // what is drawn: no vertices until the create's version is
     cog_gfx_made made;    // listed from its create, on the main thread, until it is lost or freed
@@ -74,7 +79,7 @@ static void let_go(mesh *m) {
     core_api->mutex_unlock(&lock);
     if (!last) return;
     gfx_api->made_remove(&m->made);
-    destroy_parts(&m->drawn);
+    if (!m->placed) destroy_parts(&m->drawn);
     for (uint32_t i = 0; i < m->count; i++) destroy_parts(&m->versions[i].drawn);
     core_api->free(m->versions);
     core_api->free(m);
@@ -535,6 +540,10 @@ void scene_mesh_update(cog_mesh mesh, cog_bytes vertices, cog_bytes indices) {
     // A failed mesh takes no update. One reloading is checked against what it was: its reload is expected to make it
     // again alike.
     bool failed = m && state == COG_RESOURCE_FAILED, misfit = m && !failed && !fits(&drawn, vertices, indices, wrong);
+    if (m && m->placed) {
+        misfit = true;
+        snprintf(wrong, wrong_size, "a text's mesh is scene's to lay out");
+    }
     if (!failed && !misfit && waits(m, state, reloading)) {
         hold(mesh.id, vertices, indices);
     } else if (!failed && !misfit && m && !m->lost) {
@@ -550,7 +559,7 @@ cog_box scene_mesh_get_bounds(cog_mesh mesh) {
     cog_box bounds = {};
     core_api->mutex_lock(&lock);
     struct mesh *m = core_api->resource_object(mesh.id, &scene_mesh_resource, "scene_api->mesh_get_bounds", nullptr, nullptr);
-    if (m && m->drawn.vertices.id) bounds = m->bounds;
+    if (m && (m->placed || m->drawn.vertices.id)) bounds = m->bounds;
     core_api->mutex_unlock(&lock);
     return bounds;
 }
@@ -564,12 +573,33 @@ void scene_mesh_destroy(cog_mesh mesh) {
     core_api->resource_destroy(mesh.id, &scene_mesh_resource, "scene_api->mesh_destroy");
 }
 
-bool scene_mesh_lost(cog_mesh mesh) {
+cog_mesh scene_mesh_create_placed(cog_mesh_layout layout, const char *call) {
+    scene_mesh shape = {.layout = layout, .index_format = COG_GFX_INDEX_U32};
+    char wrong[wrong_size];
+    if (!lay_out(&shape, wrong)) {
+        core_api->fail_at_call(call, "%s", wrong);
+        return (cog_mesh){};
+    }
+    cog_resource res = core_api->new_resource_id();
+    mesh *m = core_api->alloc_zero(sizeof *m);
+    *m = (mesh){.handle = res.id, .shape = shape, .drawn = shape, .placed = true, .holds = 1};
+    return (cog_mesh){core_api->resource_put(res, &scene_mesh_resource, m, COG_RESOURCE_READY, call)};
+}
+
+void scene_mesh_place(cog_mesh mesh, scene_mesh_part part, cog_box bounds) {
     core_api->mutex_lock(&lock);
     struct mesh *m = core_api->resource_object(mesh.id, &scene_mesh_resource, nullptr, nullptr, nullptr);
-    bool lost = m && m->lost;
+    bool moved = false;
+    if (m) {
+        m->drawn.vertices = part.vertices;
+        m->drawn.indices = part.indices;
+        m->drawn.first_index = part.first_index;
+        m->drawn.index_count = part.index_count;
+        moved = memcmp(&m->bounds, &bounds, sizeof bounds) != 0;
+        m->bounds = bounds;
+    }
     core_api->mutex_unlock(&lock);
-    return lost;
+    if (moved) scene_bounds_changed();
 }
 
 bool scene_mesh_bounds(cog_mesh mesh, cog_box *bounds) {
@@ -585,7 +615,7 @@ bool scene_mesh_bounds(cog_mesh mesh, cog_box *bounds) {
 const scene_mesh *scene_mesh_ready(cog_mesh mesh, const char *call) {
     cog_resource_state state;
     struct mesh *m = core_api->resource_object(mesh.id, &scene_mesh_resource, call, &state, nullptr);
-    return m && state == COG_RESOURCE_READY ? &m->drawn : nullptr;
+    return m && state == COG_RESOURCE_READY && m->drawn.vertices.id ? &m->drawn : nullptr;
 }
 
 // ---- the attachment

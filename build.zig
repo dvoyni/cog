@@ -94,7 +94,7 @@ const sources = [_]Sources{
     .{ .dir = "audio/headless", .files = &.{ "api.c", "mix.c" } },
     .{ .dir = "audio", .files = &.{"mcp.c"} },
     .{ .dir = "ecs/builtin", .files = &.{ "api.c", "command.c", "component.c", "query.c", "storage.c", "world.c" } },
-    .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "debug.c", "embedded.c", "entity.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
+    .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "debug.c", "embedded.c", "entity.c", "glyphs.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "runs.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
     .{ .dir = "ui/builtin", .files = &.{ "api.c", "clip.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
     .{ .dir = "ui", .files = &.{"mcp.c"} },
     .{ .dir = "tween/builtin", .files = &.{ "api.c", "easing.c", "marker.c", "override.c", "path.c", "sequence.c", "timeline.c" } },

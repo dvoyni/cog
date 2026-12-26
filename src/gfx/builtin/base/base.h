@@ -601,7 +601,7 @@ typedef struct cog_gfx_draw_plan {
     const cog_gfx_object *arguments; // an indirect draw's buffer, NULL for any other
     uint64_t arguments_offset;       // where in arguments its own are
     uint32_t first, count;           // the vertices, or an indexed draw's indices
-    uint32_t instance_count;
+    uint32_t first_instance, instance_count;
 } cog_gfx_draw_plan;
 
 // A dispatch as it was checked: of x by y by z workgroups, or of those arguments holds.
@@ -1170,8 +1170,8 @@ void gfx_set_binding(cog_gfx_slot slot, cog_gfx_bind bind);
 void gfx_set_group(uint32_t group, const cog_gfx_bind *binds, uint32_t count);
 void gfx_set_viewport(cog_rect rect);
 void gfx_set_scissor(cog_rect rect);
-void gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t instance_count);
-void gfx_draw_indexed(uint32_t first_index, uint32_t index_count, uint32_t instance_count);
+void gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t first_instance, uint32_t instance_count);
+void gfx_draw_indexed(uint32_t first_index, uint32_t index_count, uint32_t first_instance, uint32_t instance_count);
 void gfx_draw_indirect(cog_gfx_buffer buffer, uint64_t offset);
 void gfx_draw_indexed_indirect(cog_gfx_buffer buffer, uint64_t offset);
 void gfx_dispatch(uint32_t x, uint32_t y, uint32_t z);

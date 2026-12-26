@@ -119,7 +119,7 @@ static void render(void *, cog_gfx_texture target) {
         gfx_api->set_vertex_buffers(&drawn.draws[i].vertices, 1);
         gfx_api->set_binding((cog_gfx_slot){0, 0},
                              (cog_gfx_bind){.buffer = drawn.draws[i].uniform, .offset = drawn.draws[i].offset, .size = 16});
-        gfx_api->draw(0, 6, 1);
+        gfx_api->draw(0, 6, 0, 1);
         if (i) continue;
         if (drawn.between.ptr) gfx_api->buffer_update(drawn.draws[0].uniform, 0, drawn.between);
         if (drawn.destroy_first) {
@@ -254,7 +254,7 @@ static void render_summed(void *, cog_gfx_texture target) {
     gfx_api->set_index_buffer(summed.all, COG_GFX_INDEX_U16);
     gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = summed.all, .offset = 256, .size = 16});
     gfx_api->set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.buffer = summed.all, .offset = 512, .size = 16});
-    gfx_api->draw_indexed(16, 6, 1);
+    gfx_api->draw_indexed(16, 6, 0, 1);
     if (summed.indirect) {
         summed.indirect = false;
         gfx_api->draw_indexed_indirect(summed.all, 0);

@@ -431,16 +431,17 @@ static const cog_gfx_pipeline_object *draw_ready(const char *call) {
     return bindings_ready(p, call) ? p : nullptr;
 }
 
-// Whether p's vertex buffers hold the vertices a draw reads, to vertex_end, and its per-instance ones the instances,
-// as WebGPU counts them, failing call if not. An indexed draw reads vertices its indices give, which only the GPU
-// reads, so it gives a vertex_end of 0.
-static bool vertices_fit(const cog_gfx_pipeline_object *p, uint64_t vertex_end, uint64_t instances, const char *call) {
+// Whether p's vertex buffers hold the vertices a draw reads, to vertex_end, and its per-instance ones the instances, to
+// instance_end, as WebGPU counts them, failing call if not. An indexed draw reads vertices its indices give, which only
+// the GPU reads, so it gives a vertex_end of 0.
+static bool vertices_fit(const cog_gfx_pipeline_object *p, uint64_t vertex_end, uint64_t instance_end,
+                         const char *call) {
     for (uint32_t slot = 0; slot < 4; slot++) {
         const cog_gfx_vertex_layout *layout = &p->desc.buffers[slot];
         if (!layout->stride) continue;
         uint64_t size = cog_gfx_buffer_size_get(draw.vertex[slot].object), reach = p->reach[slot];
         uint64_t holds = size < reach ? 0 : (size - reach) / layout->stride + 1;
-        uint64_t reads = layout->per_instance ? instances : vertex_end;
+        uint64_t reads = layout->per_instance ? instance_end : vertex_end;
         if (reads <= holds) continue;
         const char *what = layout->per_instance ? "instances" : "vertices";
         core_api->fail_at_call(call, "the vertex buffer in slot %u holds %" PRIu64 " %s, and the draw reads %" PRIu64, slot,
@@ -508,26 +509,30 @@ static cog_gfx_draw_plan plan_draw(const cog_gfx_pipeline_object *p, bool indexe
     };
 }
 
-void gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t instance_count) {
+void gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t first_instance, uint32_t instance_count) {
     static const char call[] = "gfx_api->draw";
     if (!cog_gfx_may_draw(call)) return;
     const cog_gfx_pipeline_object *p = draw_ready(call);
-    if (!p || !vertices_fit(p, (uint64_t)first_vertex + vertex_count, instance_count, call)) return;
+    uint64_t vertex_end = (uint64_t)first_vertex + vertex_count, instance_end = (uint64_t)first_instance + instance_count;
+    if (!p || !vertices_fit(p, vertex_end, instance_end, call)) return;
     cog_gfx_draw_plan plan = plan_draw(p, false);
     plan.first = first_vertex;
     plan.count = vertex_count;
+    plan.first_instance = first_instance;
     plan.instance_count = instance_count;
     cog_gfx_hooks.encode_draw(&plan, call);
 }
 
-void gfx_draw_indexed(uint32_t first_index, uint32_t index_count, uint32_t instance_count) {
+void gfx_draw_indexed(uint32_t first_index, uint32_t index_count, uint32_t first_instance, uint32_t instance_count) {
     static const char call[] = "gfx_api->draw_indexed";
     if (!cog_gfx_may_draw(call)) return;
     const cog_gfx_pipeline_object *p = draw_ready(call);
-    if (!p || !indices_ready(first_index, index_count, call) || !vertices_fit(p, 0, instance_count, call)) return;
+    if (!p || !indices_ready(first_index, index_count, call)) return;
+    if (!vertices_fit(p, 0, (uint64_t)first_instance + instance_count, call)) return;
     cog_gfx_draw_plan plan = plan_draw(p, true);
     plan.first = first_index;
     plan.count = index_count;
+    plan.first_instance = first_instance;
     plan.instance_count = instance_count;
     cog_gfx_hooks.encode_draw(&plan, call);
 }

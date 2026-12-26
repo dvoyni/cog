@@ -50,7 +50,7 @@ TEST(pipeline_calls_ignore_handle_0_silently) {
 
 TEST(a_draw_outside_the_render_callback_does_nothing_and_sets_the_last_error_naming_it) {
     EXPECT_ERROR("gfx_api->draw: valid only inside the render callback");
-    gfx_api->draw(0, 6, 1);
+    gfx_api->draw(0, 6, 0, 1);
     CHECK_EQ_STR("gfx_api->draw: valid only inside the render callback", core_api->get_last_error());
 }
 
@@ -97,7 +97,7 @@ static void render_quad(void *, cog_gfx_texture target) {
         gfx_api->set_vertex_buffers(&quad.vertices, 1);
         gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = quad.texture});
         gfx_api->set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.sampler = quad.sampler});
-        gfx_api->draw(0, 6, 1);
+        gfx_api->draw(0, 6, 0, 1);
     }
     gfx_api->pass_end();
     probe_read(target);
@@ -424,23 +424,23 @@ static void render_refused(void *, cog_gfx_texture target) {
     }
     refused.tried = true;
     gfx_api->set_pipeline(quad.pipeline);
-    gfx_api->draw(0, 6, 1);
+    gfx_api->draw(0, 6, 0, 1);
     snprintf(refused.outside_pass, sizeof refused.outside_pass, "%s", core_api->get_last_error());
     gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = quad.clear}});
     // The sampler is not set.
     gfx_api->set_pipeline(quad.pipeline);
     gfx_api->set_vertex_buffers(&quad.vertices, 1);
     gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = quad.texture});
-    gfx_api->draw(0, 6, 1);
+    gfx_api->draw(0, 6, 0, 1);
     snprintf(refused.missing, sizeof refused.missing, "%s", core_api->get_last_error());
     // A stale pipeline, set with the sampler, draws nothing.
     gfx_api->set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.sampler = quad.sampler});
     gfx_api->set_pipeline(refused.stale);
     snprintf(refused.stale_error, sizeof refused.stale_error, "%s", core_api->get_last_error());
-    gfx_api->draw(0, 6, 1);
+    gfx_api->draw(0, 6, 0, 1);
     // Handle 0 is ignored silently, leaving the stale one set.
     gfx_api->set_pipeline((cog_gfx_pipeline){});
-    gfx_api->draw(0, 6, 1);
+    gfx_api->draw(0, 6, 0, 1);
     snprintf(refused.after_zero, sizeof refused.after_zero, "%s", core_api->get_last_error());
     gfx_api->pass_end();
     probe_read(target);

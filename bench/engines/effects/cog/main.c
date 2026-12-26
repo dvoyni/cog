@@ -139,7 +139,7 @@ static void draw_pass(cog_gfx_texture target, cog_gfx_pipeline pipeline, cog_gfx
     gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target}});
     gfx_api->set_pipeline(pipeline);
     COG_GFX_SET_GROUP(0, {.sampler = sampler}, {.texture = source}, {.data = COG_BYTES(texel)}, {.texture = blurred});
-    gfx_api->draw(0, 3, 1);
+    gfx_api->draw(0, 3, 0, 1);
     gfx_api->pass_end();
 }
 

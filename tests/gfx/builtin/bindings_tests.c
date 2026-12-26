@@ -128,10 +128,10 @@ static void render_shared(void *, cog_gfx_texture target) {
     quad right = pixels(20, 20, 10, 0, 10, 20, (cog_vec4){});
     gfx_api->set_pipeline(shared.plain);
     gfx_api->set_binding((cog_gfx_slot){1, 0}, (cog_gfx_bind){.data = quad_bytes(&left)});
-    gfx_api->draw(0, 6, 1);
+    gfx_api->draw(0, 6, 0, 1);
     gfx_api->set_pipeline(shared.inverted);
     gfx_api->set_binding((cog_gfx_slot){1, 0}, (cog_gfx_bind){.data = quad_bytes(&right)});
-    gfx_api->draw(0, 6, 1);
+    gfx_api->draw(0, 6, 0, 1);
     gfx_api->pass_end();
     if (probe.wanted && !shared.tried_missing) {
         shared.tried_missing = true;
@@ -139,7 +139,7 @@ static void render_shared(void *, cog_gfx_texture target) {
         quad middle = pixels(20, 20, 5, 5, 10, 10, (cog_vec4){1, 1, 1, 1});
         gfx_api->set_pipeline(shared.plain);
         gfx_api->set_binding((cog_gfx_slot){1, 0}, (cog_gfx_bind){.data = quad_bytes(&middle)});
-        gfx_api->draw(0, 6, 1);
+        gfx_api->draw(0, 6, 0, 1);
         snprintf(shared.missing, sizeof shared.missing, "%s", core_api->get_last_error());
         gfx_api->pass_end();
     }
@@ -209,7 +209,7 @@ static void render_many(void *, cog_gfx_texture target) {
         quad q = pixels(many_width, many_height, i % many_width, i / many_width, 1, 1,
                         (cog_vec4){linear(red), linear(green), 0, 1});
         gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = quad_bytes(&q)});
-        gfx_api->draw(0, 6, 1);
+        gfx_api->draw(0, 6, 0, 1);
     }
     gfx_api->pass_end();
     many_blocks = cog_gfx_uniform_block_count();
@@ -309,14 +309,14 @@ static void render_cached(void *, cog_gfx_texture target) {
         quad bottom_left = pixels(20, 20, 0, 10, 10, 10, (cog_vec4){1, 1, 1, 1});
         gfx_api->set_pipeline(cached.pipeline);
         COG_GFX_SET_GROUP(0, {.texture = cached.white}, {.sampler = cached.nearest}, {.data = quad_bytes(&top_left)});
-        gfx_api->draw(0, 6, 1);
+        gfx_api->draw(0, 6, 0, 1);
         cached.after_one = cog_gfx_bind_group_count();
         gfx_api->set_binding((cog_gfx_slot){0, 2}, (cog_gfx_bind){.data = quad_bytes(&top_right)});
-        gfx_api->draw(0, 6, 1);
+        gfx_api->draw(0, 6, 0, 1);
         if (measure) {
         cached.after_two = cog_gfx_bind_group_count();
         COG_GFX_SET_GROUP(0, {.texture = cached.green}, {}, {.data = quad_bytes(&bottom_left)});
-        gfx_api->draw(0, 6, 1);
+        gfx_api->draw(0, 6, 0, 1);
         cached.after_green = cog_gfx_bind_group_count();
         // Inside the render callback, the destroy applies to the handle at once, and its GPU object goes at step 2
         // of the next frame, once this frame's commands, which use it, are submitted.
@@ -325,7 +325,7 @@ static void render_cached(void *, cog_gfx_texture target) {
         replace(cached.white, (uint8_t[]){255, 0, 0, 255});
         cached.after_replace = cog_gfx_bind_group_count();
         COG_GFX_SET_GROUP(0, {.texture = cached.white}, {}, {.data = quad_bytes(&top_left)});
-        gfx_api->draw(0, 6, 1);
+        gfx_api->draw(0, 6, 0, 1);
         cached.after_redraw = cog_gfx_bind_group_count();
         }
     }
@@ -400,13 +400,13 @@ static void render_refused(void *, cog_gfx_texture target) {
         if (probe.wanted && !refused.tried) {
         refused.tried = true;
         gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = refused.texture});
-        gfx_api->draw(0, 6, 1);
+        gfx_api->draw(0, 6, 0, 1);
         snprintf(refused.wrong_kind, sizeof refused.wrong_kind, "%s", core_api->get_last_error());
         gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = refused.vertex_only});
-        gfx_api->draw(0, 6, 1);
+        gfx_api->draw(0, 6, 0, 1);
         snprintf(refused.no_usage, sizeof refused.no_usage, "%s", core_api->get_last_error());
         gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = refused.colors, .offset = 16});
-        gfx_api->draw(0, 6, 1);
+        gfx_api->draw(0, 6, 0, 1);
         snprintf(refused.misaligned, sizeof refused.misaligned, "%s", core_api->get_last_error());
 
         // Refused binds leave the left half's data set.
@@ -423,15 +423,15 @@ static void render_refused(void *, cog_gfx_texture target) {
         gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){});
         COG_GFX_SET_GROUP(0, {});
         snprintf(refused.after_zero, sizeof refused.after_zero, "%s", core_api->get_last_error());
-        gfx_api->draw(0, 6, 1);
+        gfx_api->draw(0, 6, 0, 1);
         gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = refused.stale});
         snprintf(refused.stale_error, sizeof refused.stale_error, "%s", core_api->get_last_error());
         } else {
         gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = quad_bytes(&left)});
-        gfx_api->draw(0, 6, 1);
+        gfx_api->draw(0, 6, 0, 1);
         }
         gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = refused.colors, .offset = 256});
-        gfx_api->draw(0, 6, 1);
+        gfx_api->draw(0, 6, 0, 1);
     }
     gfx_api->pass_end();
     probe_read(target);
@@ -559,12 +559,12 @@ static void render_typed(void *, cog_gfx_texture target) {
         for (int i = 0; i < 4; i++) {
                  gfx_api->set_group(0, typed.binds, 8);
                  gfx_api->set_binding((cog_gfx_slot){0, wrong[i].binding}, (cog_gfx_bind){.texture = wrong[i].texture});
-                 gfx_api->draw(0, 3, 1);
+                 gfx_api->draw(0, 3, 0, 1);
                  snprintf(typed.errors[i], sizeof typed.errors[i], "%s", core_api->get_last_error());
         }
         }
         gfx_api->set_group(0, typed.binds, 8);
-        gfx_api->draw(0, 3, 1);
+        gfx_api->draw(0, 3, 0, 1);
     }
     gfx_api->pass_end();
     probe_read(target);

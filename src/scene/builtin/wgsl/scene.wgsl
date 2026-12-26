@@ -4,9 +4,10 @@
 //     @group(0) @binding(2) var<storage> instances: array<MyInstance>;
 // the helpers finding an instance's data in the mirror, and the time into an entity's animation and its fade, which a
 // shader reads its animation data by. Pass @builtin(instance_index) to the helpers, and index instances with its slot,
-// as instances[cog_slot(instance)]: each draw's indices start at index 0 of the range bound. cog_clip discards a
-// fragment outside its entity's cog_clip, which the built-in sprite and text shaders call, and a custom text or mesh
-// shader calls with the fragment's position in its entity's local space.
+// as instances[cog_slot(instance)]: a view's draws share one range of indices, so a draw's instances are numbered from
+// where its own start, not from 0. cog_clip discards a fragment outside its entity's cog_clip, which the built-in
+// sprite and text shaders call, and a custom text or mesh shader calls with the fragment's position in its entity's
+// local space.
 
 // The pass's view and the scene's own data.
 struct CogScene {
@@ -60,7 +61,7 @@ struct CogLight {
 }
 
 @group(0) @binding(0) var<uniform> scene: CogScene;
-@group(0) @binding(1) var<storage> indices: array<u32>; // the draw's: each instance's slot in the mirror
+@group(0) @binding(1) var<storage> indices: array<u32>; // the view's draws', one after another: each instance's slot in the mirror
 @group(0) @binding(3) var<storage> lights: array<CogLight>;
 @group(0) @binding(4) var<storage> animation_data: array<u32>;
 // The mirror, by slot.

@@ -135,7 +135,7 @@ static void write_then_draw(cog_gfx_texture target, rect r, bool keep) {
     pass_begin(target, keep);
     gfx_api->set_pipeline(storage.read);
     COG_GFX_SET_GROUP(0, {.buffer = storage.corners}, {.texture = storage.color});
-    gfx_api->draw(0, 6, 1);
+    gfx_api->draw(0, 6, 0, 1);
     gfx_api->pass_end();
 }
 
@@ -206,7 +206,7 @@ static void render_columns(void *, cog_gfx_texture target) {
     if (columns.draw.id) {
         gfx_api->set_pipeline(columns.draw);
         gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = columns.columns});
-        gfx_api->draw(0, 6, 4);
+        gfx_api->draw(0, 6, 0, 4);
     }
     gfx_api->pass_end();
     probe_read(target);

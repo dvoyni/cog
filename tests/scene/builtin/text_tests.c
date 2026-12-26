@@ -2,9 +2,9 @@
 // or a stale text left nothing, in this process; then, each in a child stepping an offscreen cog_test_run under a
 // pixel-perfect camera, entities of cog_text: "Hello" drawn; a wrapped, aligned and pivoted text where layout places
 // it; two entities sharing one glyph mesh in one batch; the glyph mesh built once per layout, in one handle, and what
-// an update derives and takes away; an update keeping the glyphs drawn before until the new layout is whole; a fresh
-// font with fallbacks appearing whole, and a font whose id still loads; the SDF, bitmap and pixel renderings; colour
-// and outline; and a custom text material.
+// an update derives and takes away; texts laid out again in one frame going up in one write; an update keeping the
+// glyphs drawn before until the new layout is whole; a fresh font with fallbacks appearing whole, and a font whose id
+// still loads; the SDF, bitmap and pixel renderings; colour and outline; and a custom text material.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -13,6 +13,7 @@
 #include "scene/entities.h"
 #include "offscreen.h"
 #include "gfx/builtin/probe.h"
+#include "gfx_calls.h"
 #include "run.h"
 #include "test.h"
 
@@ -412,6 +413,114 @@ TEST_CHILD(rebuilds) {
 TEST(the_glyph_mesh_is_built_once_per_layout_in_one_handle_and_goes_with_the_last_entity_holding_it_or_the_scene) {
     struct test_child child;
     SPAWN(rebuilds, &child);
+    check_child(&child);
+}
+
+// ---- the glyphs of a scene's texts, in one buffer
+
+// Four texts of a font, each in a quarter of the target.
+static struct {
+    cog_gfx_font font;
+    cog_gfx_text texts[4];
+} quarters;
+
+static cog_vec2 quarter(int i) {
+    return (cog_vec2){i % 2 ? 60 : -60, i / 2 ? 50 : -50};
+}
+
+// Whether each text, of strings[i] at size 32, draws its first H's stem white, and nothing above its line.
+static bool quarters_drawn(const char *const strings[4]) {
+    if (!read_target()) return false;
+    for (int i = 0; i < 4; i++) {
+        cog_gfx_text_glyph glyphs[4];
+        gfx_api->font_layout_text(quarters.font, strings[i], &size_32, glyphs, 4);
+        cog_vec2 stem = first_stroke(quarters.font, 'H', glyphs[0].rect, 32), at = quarter(i);
+        static const uint8_t blue[4] = BLUE, full[4] = WHITE;
+        int32_t x = (int32_t)floorf(stem.x + at.x), y = (int32_t)floorf(stem.y + at.y);
+        if (memcmp(pixel_at(AT(x, y)), full, 4) || memcmp(pixel_at(AT((int32_t)at.x, (int32_t)at.y + 26)), blue, 4))
+            return false;
+    }
+    return true;
+}
+
+// What scene writes into glyph buffers, and the buffers made, over 4 frames.
+typedef struct frames_cost {
+    uint64_t uploads;
+    int64_t buffers, parts;
+} frames_cost;
+
+static frames_cost four_frames(void) {
+    frames_cost before = {scene_glyph_uploads(), TEST_GFX_CALLS(buffer_create), TEST_GFX_CALLS(buffer_create_part)};
+    for (int i = 0; i < 4 && platform_api->test_step(); i++) {}
+    return (frames_cost){scene_glyph_uploads() - before.uploads, TEST_GFX_CALLS(buffer_create) - before.buffers,
+                         TEST_GFX_CALLS(buffer_create_part) - before.parts};
+}
+
+static void sharing_a_buffer(void) {
+    core_api->on_log(count_errors, nullptr);
+    make_scene_clearing_to((cog_color){0, 0, 255, 255});
+    quarters.font = gfx_api->font_get("cog:fonts/default");
+    uint64_t built = scene_text_meshes_built();
+    cog_entity entities[4];
+    for (int i = 0; i < 4; i++) {
+        quarters.texts[i] = text_in(quarters.font, "H", &size_32);
+        entities[i] = text_entity(scene_world, quarters.texts[i], white, quarter(i).x, quarter(i).y);
+    }
+    CHECK(settle_text(built += 4));
+    CHECK(quarters_drawn((const char *const[]){"H", "H", "H", "H"}));
+
+    // Still, they cost nothing; laid out again in one frame, one write for the four and no buffer.
+    frames_cost still = four_frames();
+    CHECK_EQ_UINT(0, still.uploads);
+    CHECK_EQ_INT(0, still.parts);
+    for (int i = 0; i < 4; i++) gfx_api->text_update(quarters.texts[i], "HH", &size_32);
+    frames_cost changed = four_frames();
+    CHECK_EQ_UINT(built += 4, scene_text_meshes_built());
+    CHECK_EQ_UINT(1, changed.uploads);
+    CHECK_EQ_INT(still.buffers, changed.buffers);
+    CHECK_EQ_INT(0, changed.parts);
+    CHECK(quarters_drawn((const char *const[]){"HH", "HH", "HH", "HH"}));
+
+    // One outgrowing its place, and the buffer with it, too small to see in the middle, leaves the others as they were.
+    char many[601] = "";
+    memset(many, 'H', sizeof many - 1);
+    cog_gfx_text long_one = text_in(quarters.font, "H", &(cog_gfx_text_style){.size = 0.01f});
+    text_entity(scene_world, long_one, white, 0, 0);
+    CHECK(settle_text(++built));
+    gfx_api->text_update(long_one, many, &(cog_gfx_text_style){.size = 0.01f});
+    CHECK(settle_text(++built));
+    CHECK(quarters_drawn((const char *const[]){"HH", "HH", "HH", "HH"}));
+
+    // The places of those gone are taken by those come after.
+    put(scene_world, entities[0], scene_api->text_component(), nullptr);
+    put(scene_world, entities[2], scene_api->text_component(), nullptr);
+    CHECK(platform_api->test_step());
+    for (int i = 0; i < 4; i += 2) {
+        cog_text text = {.text = quarters.texts[i], .color = white};
+        put(scene_world, entities[i], scene_api->text_component(), &text);
+    }
+    CHECK(settle_text(built += 2));
+    CHECK(quarters_drawn((const char *const[]){"HH", "HH", "HH", "HH"}));
+
+    // The mesh is scene's to lay out, not the game's.
+    const float triangle[9] = {};
+    scene_api->mesh_update(mesh_of(scene_world, entities[0]), COG_BYTES(triangle), (cog_bytes){});
+    CHECK(strstr(core_api->get_last_error(), "scene_api->mesh_update: a text's mesh is scene's to lay out"));
+    CHECK_EQ_UINT(1, errors_logged);
+    CHECK(quarters_drawn((const char *const[]){"HH", "HH", "HH", "HH"}));
+}
+
+BODY(sharing_a_buffer)
+
+TEST_CHILD(shares_a_buffer) {
+    test_compose_counting_gfx();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_sharing_a_buffer);
+}
+
+TEST(texts_laid_out_again_in_a_frame_go_up_in_one_write_making_no_buffer_and_stay_right_as_it_grows) {
+    struct test_child child;
+    SPAWN(shares_a_buffer, &child);
     check_child(&child);
 }
 

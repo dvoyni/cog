@@ -24,10 +24,10 @@
 // sharing a mesh, a material and the atlases they draw from. Opaque entities batch whatever their order; the others
 // only in runs, so their order holds. The layout is group 0's one buffer for the view, kept until the next prepare,
 // since WebGPU applies a frame's buffer writes before its draws: the view with the scene's time and ambient light, the
-// lights the view sees, then each draw's indices, each instance's slot in the mirror, from an offset WebGPU can bind,
-// so its shader finds its instances' slots from index 0. Each draw binds its indices and the mirror's buffer of its
-// material's instance component, beside the mirror's other columns, its material's group 1 where the material changes,
-// and its atlas in group 3 where the atlas changes.
+// lights the view sees, then the indices, each instance's slot in the mirror, one draw's after another's, bound once
+// for the view: a draw reads its own from its first instance, so a view of many draws makes no bind group for each. Each
+// draw binds the mirror's buffer of its material's instance component, beside the mirror's other columns, its
+// material's group 1 where the material changes, and its atlas in group 3 where the atlas changes.
 //
 // A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
 // material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
@@ -114,11 +114,9 @@ typedef struct view {
 } view;
 
 // One instanced draw of a view: count entities sharing a mesh, a material and an atlas, from first in its layout's
-// order, where their indices sit in its buffer, and where it sorts among opaque draws: its nearest entity's depth and
-// tree order.
+// order, and where it sorts among opaque draws: its nearest entity's depth and tree order.
 typedef struct batch {
     uint32_t first, count;
-    uint32_t indices_at;
     float depth;
     uint32_t tree;
 } batch;
@@ -143,7 +141,7 @@ typedef struct layout {
     // Room for every prepared entity in each: the slots of those drawn, draw by draw, of those culled, and the draws.
     uint32_t *order, *culled;
     batch *batches;
-    uint32_t culled_count, batch_count, capacity;
+    uint32_t order_count, culled_count, batch_count, capacity;
 } layout;
 
 struct scene_render {
@@ -580,6 +578,7 @@ static void prepare(cog_scene scene, scene_render *r, const char *call) {
     gfx_api->buffer_destroy(r->animation_buffer);
     r->animation_buffer = upload_animation_data(&r->animation_data);
     scene_mirror_sync(r->mirror, call);
+    scene_texts_sync(scene, call);
     gather(r, scene_get_tree(scene, call), call);
     keep_visible_lights(scene_get_world(scene, call), r);
 }
@@ -692,7 +691,7 @@ static void lay_out(const scene_render *r, const view *v, layout *l, cog_arena *
         l->batches = core_api->realloc(l->batches, l->capacity * sizeof *l->batches);
     }
     l->v = *v;
-    l->culled_count = l->batch_count = 0;
+    l->order_count = l->culled_count = l->batch_count = 0;
     scene_frustum frustum = scene_frustum_of(cog_mat4_mul(v->projection, v->view));
     entry *entries = COG_ARENA_ALLOC_ARRAY(arena, entry, r->count);
     uint32_t count = 0;
@@ -714,26 +713,25 @@ static void lay_out(const scene_render *r, const view *v, layout *l, cog_arena *
         };
         sorted = sorted && (count < 2 || by_entry_order(&entries[count - 2], &entries[count - 1]) < 0);
     }
+    l->order_count = count;
     batch_entries(r, l, entries, count, sorted);
 }
 
-// Places l's draws' ranges in its buffer, after its lights, and gives the buffer's size.
-static uint32_t place(const scene_render *r, layout *l) {
-    uint32_t at = lights_at + room_for(lights_size(l->lights));
-    for (uint32_t i = 0; i < l->batch_count; i++) {
-        batch *b = &l->batches[i];
-        b->indices_at = at;
-        at += room_for(b->count * (uint32_t)sizeof(uint32_t));
-    }
-    return at;
+// Where l's order sits in its buffer, after its lights.
+static uint32_t order_at(const layout *l) {
+    return lights_at + room_for(lights_size(l->lights));
 }
 
-// Uploads l's buffer, from arena: the view with the scene's time and ambient light, the lights v sees, and its draws'
-// indices. 0 if the device refused it.
+static uint32_t order_size(const layout *l) {
+    return l->order_count * (uint32_t)sizeof *l->order;
+}
+
+// Uploads l's buffer, from arena: the view with the scene's time and ambient light, the lights v sees, and its
+// order, every draw's indices one after another. 0 if the device refused it.
 static cog_gfx_buffer upload(const scene_render *r, layout *l, cog_arena *arena) {
     uint32_t *lights = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, r->lights.count);
     l->lights = scene_lights_cull(&r->lights, cog_mat4_mul(l->v.projection, l->v.view), lights);
-    uint32_t size = place(r, l);
+    uint32_t size = order_at(l) + room_for(order_size(l));
     unsigned char *data = memset(core_api->arena_alloc(arena, size, 16), 0, size);
     gpu_scene scene = {
         .view = l->v.view,
@@ -746,10 +744,7 @@ static cog_gfx_buffer upload(const scene_render *r, layout *l, cog_arena *arena)
     memcpy(data, &scene, sizeof scene);
     scene_light *visible = (scene_light *)(data + lights_at);
     for (uint32_t i = 0; i < l->lights; i++) visible[i] = r->lights.lights[lights[i]];
-    for (uint32_t i = 0; i < l->batch_count; i++) {
-        const batch *b = &l->batches[i];
-        memcpy(data + b->indices_at, l->order + b->first, b->count * sizeof *l->order);
-    }
+    memcpy(data + order_at(l), l->order, order_size(l));
     group_0_uploads++;
     return gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_UNIFORM | COG_GFX_BUFFER_STORAGE,
                                   (cog_bytes){data, size});
@@ -818,6 +813,9 @@ static void draw_all(const scene_render *r, const layout *l, const cog_scene_pas
                      const cog_gfx_pipeline *pipelines, const char *call) {
     if (pass->binding_count) gfx_api->set_group(2, pass->bindings, pass->binding_count);
     gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = l->buffer, .size = sizeof(gpu_scene)});
+    // Once for every draw, each reading its own from its first instance.
+    gfx_api->set_binding((cog_gfx_slot){0, 1},
+                         (cog_gfx_bind){.buffer = l->buffer, .offset = order_at(l), .size = order_size(l)});
     gfx_api->set_binding((cog_gfx_slot){0, 3},
                          (cog_gfx_bind){.buffer = l->buffer, .offset = lights_at, .size = lights_size(l->lights)});
     gfx_api->set_binding((cog_gfx_slot){0, 4},
@@ -845,14 +843,11 @@ static void draw_all(const scene_render *r, const layout *l, const cog_scene_pas
             gfx_api->set_vertex_buffers(vertices, p->drawn->slots);
             if (p->drawn->index_count) gfx_api->set_index_buffer(p->drawn->indices, p->drawn->index_format);
         }
-        gfx_api->set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.buffer = l->buffer,
-                                                                  .offset = b->indices_at,
-                                                                  .size = b->count * sizeof(uint32_t)});
         gfx_api->set_binding((cog_gfx_slot){0, 2}, scene_mirror_instance_binding(r->mirror, p->instance));
         if (p->drawn->index_count)
-            gfx_api->draw_indexed(0, p->drawn->index_count, b->count);
+            gfx_api->draw_indexed(p->drawn->first_index, p->drawn->index_count, b->first, b->count);
         else
-            gfx_api->draw(0, p->drawn->vertex_count, b->count);
+            gfx_api->draw(0, p->drawn->vertex_count, b->first, b->count);
         previous = p;
     }
 }
@@ -1001,7 +996,7 @@ static void clear_viewport(const cog_gfx_targets *targets, bool color, bool dept
     }
     gfx_api->set_pipeline(clears.pipelines[i].pipeline);
     gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = COG_BYTES(clear)});
-    gfx_api->draw(0, 3, 1);
+    gfx_api->draw(0, 3, 0, 1);
 }
 
 // Draws pass, as scene_draw does, and with debug, the scene's debug shapes last. Where its camera's viewport leaves

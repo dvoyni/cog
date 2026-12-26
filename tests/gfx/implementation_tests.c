@@ -128,7 +128,7 @@ static void set_all(cog_gfx_texture picture) {
 // Each call refused logs why, in this order.
 static void make_refused_calls(cog_gfx_texture target) {
     gfx_api->pass_end();
-    gfx_api->draw(0, 3, 1);
+    gfx_api->draw(0, 3, 0, 1);
     gfx_api->dispatch(1, 1, 1);
     gfx_api->set_pipeline(calls.pipeline);
     gfx_api->dispatch(1, 1, 1);
@@ -147,23 +147,23 @@ static void make_refused_calls(cog_gfx_texture target) {
 
     gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = calls.target}});
     gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target}});
-    gfx_api->draw(0, 3, 1);
+    gfx_api->draw(0, 3, 0, 1);
     gfx_api->set_pipeline(calls.compute);
     gfx_api->set_pipeline(calls.pipeline);
-    gfx_api->draw(0, 3, 1);
+    gfx_api->draw(0, 3, 0, 1);
     gfx_api->set_vertex_buffers(&calls.vertices, 1);
-    gfx_api->draw(0, 3, 1);
+    gfx_api->draw(0, 3, 0, 1);
     set_all(calls.target);
-    gfx_api->draw(0, 3, 1);
+    gfx_api->draw(0, 3, 0, 1);
     gfx_api->set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.buffer = calls.storage});
-    gfx_api->draw(0, 3, 1);
+    gfx_api->draw(0, 3, 0, 1);
     set_all(calls.picture);
-    gfx_api->draw(1, 3, 1);
-    gfx_api->draw_indexed(2, 3, 1);
+    gfx_api->draw(1, 3, 0, 1);
+    gfx_api->draw_indexed(2, 3, 0, 1);
     gfx_api->draw_indirect(calls.storage, 0);
     gfx_api->draw_indexed_indirect(calls.storage, 0);
     gfx_api->set_index_buffer(calls.vertices, COG_GFX_INDEX_U16);
-    gfx_api->draw_indexed(0, 3, 1);
+    gfx_api->draw_indexed(0, 3, 0, 1);
     gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = {nullptr, 4}});
     gfx_api->set_viewport((cog_rect){0, 0, 33, 32});
     gfx_api->set_scissor((cog_rect){-1, 0, 1, 1});
@@ -194,8 +194,8 @@ static void make_good_calls(cog_gfx_texture target) {
     set_all(calls.picture);
     gfx_api->set_viewport((cog_rect){0, 0, 32, 32});
     gfx_api->set_scissor((cog_rect){1, 1, 30, 30});
-    gfx_api->draw(0, 3, 1);
-    gfx_api->draw_indexed(0, 3, 2);
+    gfx_api->draw(0, 3, 0, 1);
+    gfx_api->draw_indexed(0, 3, 0, 2);
     gfx_api->pass_end();
     CHECK_EQ_INT(COG_GFX_FORMAT_NONE, gfx_api->pass_targets().color[0]);
     gfx_api->set_pipeline(calls.compute);

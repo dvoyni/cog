@@ -50,11 +50,6 @@ typedef struct range {
     uint64_t copied;
 } range;
 
-// A free run of slots.
-typedef struct run {
-    uint32_t start, count;
-} run;
-
 // The buffer of an instance component, of its size per slot, and what the last sync uploaded to it.
 typedef struct instance_column {
     cog_component component;
@@ -74,13 +69,11 @@ struct scene_mirror {
     cog_query query;
     cog_gfx_buffer buffers[SCENE_COLUMN_COUNT];
     uint32_t capacity; // slots each buffer holds
-    uint32_t end;      // the first slot never given
     uint64_t losses;   // the device losses taken at the last sync
     // The ranges, sorted by block, and a second array the next sync's are sorted into.
     range *ranges, *next;
     uint32_t range_count, range_capacity;
-    run *free; // sorted by start, none touching another
-    uint32_t free_count, free_capacity;
+    scene_runs runs; // the slots given to ranges
     // The last sync's chunks, each one's first slot, and what it uploaded.
     const cog_chunk *chunks;
     uint32_t *starts;
@@ -127,7 +120,7 @@ void scene_mirror_free(scene_mirror *mirror) {
     destroy_buffers(mirror);
     core_api->free(mirror->ranges);
     core_api->free(mirror->next);
-    core_api->free(mirror->free);
+    scene_runs_free(&mirror->runs);
     core_api->free(mirror->starts);
     core_api->free(mirror->found);
     core_api->free(mirror->instances);
@@ -137,44 +130,8 @@ void scene_mirror_free(scene_mirror *mirror) {
 
 // Ranges.
 
-// count slots: the first free run that holds them, else past the last range.
-static uint32_t take(scene_mirror *mirror, uint32_t count) {
-    for (uint32_t i = 0; i < mirror->free_count; i++) {
-        run *r = &mirror->free[i];
-        if (r->count < count) continue;
-        uint32_t start = r->start;
-        r->start += count;
-        r->count -= count;
-        if (!r->count) memmove(r, r + 1, (--mirror->free_count - i) * sizeof *r);
-        return start;
-    }
-    uint32_t start = mirror->end;
-    mirror->end += count;
-    return start;
-}
-
-// Gives count slots from start back, merged with the free runs they touch.
-static void give_back(scene_mirror *mirror, uint32_t start, uint32_t count) {
-    uint32_t i = 0;
-    while (i < mirror->free_count && mirror->free[i].start < start) i++;
-    bool after = i > 0 && mirror->free[i - 1].start + mirror->free[i - 1].count == start;
-    bool before = i < mirror->free_count && start + count == mirror->free[i].start;
-    if (after && before) {
-        mirror->free[i - 1].count += count + mirror->free[i].count;
-        memmove(&mirror->free[i], &mirror->free[i + 1], (--mirror->free_count - i) * sizeof *mirror->free);
-    } else if (after) {
-        mirror->free[i - 1].count += count;
-    } else if (before) {
-        mirror->free[i].start = start;
-        mirror->free[i].count += count;
-    } else {
-        if (mirror->free_count == mirror->free_capacity) {
-            mirror->free_capacity = mirror->free_capacity ? mirror->free_capacity * 2 : 16;
-            mirror->free = core_api->realloc(mirror->free, mirror->free_capacity * sizeof *mirror->free);
-        }
-        memmove(&mirror->free[i + 1], &mirror->free[i], (mirror->free_count++ - i) * sizeof *mirror->free);
-        mirror->free[i] = (run){start, count};
-    }
+static void give_back(scene_mirror *mirror, const range *r) {
+    scene_runs_give_back(&mirror->runs, r->start, r->capacity);
 }
 
 static int by_block(const void *a_, const void *b_) {
@@ -203,34 +160,36 @@ static void match(scene_mirror *mirror, const cog_world_head *world, const cog_c
         cog_chunk_head *chunk = mirror->found[i].chunk;
         const cog_table *table = table_of(world, &chunks[mirror->found[i].at]);
         for (; old < mirror->range_count && mirror->ranges[old].chunk < chunk; old++)
-            give_back(mirror, mirror->ranges[old].start, mirror->ranges[old].capacity);
+            give_back(mirror, &mirror->ranges[old]);
         range *r = &mirror->next[kept++];
         if (old < mirror->range_count && mirror->ranges[old].chunk == chunk && mirror->ranges[old].table == table &&
             mirror->ranges[old].capacity == table->capacity) {
             *r = mirror->ranges[old++];
         } else {
             if (old < mirror->range_count && mirror->ranges[old].chunk == chunk) {
-                give_back(mirror, mirror->ranges[old].start, mirror->ranges[old].capacity);
+                give_back(mirror, &mirror->ranges[old]);
                 old++;
             }
             // Given once every range let go is back.
             *r = (range){.chunk = chunk, .table = table, .capacity = table->capacity, .start = UINT32_MAX};
         }
     }
-    for (; old < mirror->range_count; old++) give_back(mirror, mirror->ranges[old].start, mirror->ranges[old].capacity);
+    for (; old < mirror->range_count; old++) give_back(mirror, &mirror->ranges[old]);
     range *swap = mirror->ranges;
     mirror->ranges = mirror->next;
     mirror->next = swap;
     mirror->range_count = count;
-    for (uint32_t i = 0; i < count; i++)
-        if (mirror->ranges[i].start == UINT32_MAX) mirror->ranges[i].start = take(mirror, mirror->ranges[i].capacity);
+    for (uint32_t i = 0; i < count; i++) {
+        range *r = &mirror->ranges[i];
+        if (r->start == UINT32_MAX) r->start = scene_runs_take(&mirror->runs, r->capacity);
+    }
 }
 
 // Makes the buffers, of room for every range, where there are none or they are outgrown, and then copies every chunk.
 static void make_buffers(scene_mirror *mirror) {
-    if (mirror->buffers[0].id && mirror->end <= mirror->capacity) return;
+    if (mirror->buffers[0].id && mirror->runs.end <= mirror->capacity) return;
     uint32_t capacity = mirror->capacity ? mirror->capacity : 256;
-    while (capacity < mirror->end) capacity *= 2;
+    while (capacity < mirror->runs.end) capacity *= 2;
     destroy_buffers(mirror);
     mirror->capacity = capacity;
     for (int i = 0; i < SCENE_COLUMN_COUNT; i++)

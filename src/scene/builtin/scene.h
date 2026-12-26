@@ -463,6 +463,7 @@ typedef struct scene_mesh {
     uint32_t stride;
     uint32_t slots; // the vertex buffer slots a pipeline reading every location takes: 2 past 8 locations, else 1
     uint32_t vertex_count, index_count; // index_count 0: not indexed
+    uint32_t first_index; // of a part of buffers shared with others, 0 of its own
     cog_gfx_buffer vertices, indices;   // indices 0: not indexed
     cog_gfx_index_format index_format;  // U16 where every index fits, else U32
 } scene_mesh;
@@ -474,9 +475,20 @@ bool scene_format_reads_as_float(uint8_t format);
 // thread's: it stays valid until the frame ends.
 const scene_mesh *scene_mesh_ready(cog_mesh mesh, const char *call);
 
-// Whether mesh holds a mesh lost with the device, whose parts went with it: a create into its handle puts a new one in
-// its place. False, silently, for any other handle.
-bool scene_mesh_lost(cog_mesh mesh);
+// What a mesh placed in buffers it does not own draws: 32-bit indices of indices from first_index, over vertices.
+typedef struct scene_mesh_part {
+    cog_gfx_buffer vertices, indices;
+    uint32_t first_index, index_count;
+} scene_mesh_part;
+
+// A mesh of layout, READY at once, whose owner makes and destroys the buffers it draws from and places it in them, as
+// scene does its texts' glyph meshes (text.c): 0 for a layout no mesh has, failing call. It draws nothing until it is
+// placed, and scene_api->mesh_update refuses it.
+cog_mesh scene_mesh_create_placed(cog_mesh_layout layout, const char *call);
+
+// Places mesh, one scene_mesh_create_placed made, at part, its positions within bounds: from then on it draws that,
+// and nothing where part's vertices are 0. On the update's thread or the main one while no other reads meshes.
+void scene_mesh_place(cog_mesh mesh, scene_mesh_part part, cog_box bounds);
 
 // Materials (api.md, scene; architecture.md, Scene, Materials): a resource holding a shader, its render state and its
 // group 1 bindings by name; it turns READY with its shader, and FAILED with it. A node with a mesh and no material
@@ -796,6 +808,67 @@ static inline cog_box scene_sprite_bounds(const cog_sprite_data *sprite, const c
 // of a flipbook it plays keeps its own.
 constexpr uint32_t scene_sprite_design_size = 1u << 31;
 
+// Runs of slots in buffers of many owners' rows (runs.c): the free ones, sorted by start, none touching another, and
+// the first slot never given.
+typedef struct scene_run {
+    uint32_t start, count;
+} scene_run;
+
+typedef struct scene_runs {
+    scene_run *free;
+    uint32_t free_count, free_capacity;
+    uint32_t end;
+} scene_runs;
+
+// count slots, more than 0: the first free run that holds them, else past the last given.
+uint32_t scene_runs_take(scene_runs *runs, uint32_t count);
+
+// Gives count slots from start back, merged with the free runs they touch.
+void scene_runs_give_back(scene_runs *runs, uint32_t start, uint32_t count);
+void scene_runs_free(scene_runs *runs);
+
+// The glyph quads of a scene's texts (glyphs.c), each text's a run of them, in one vertex buffer and one index buffer.
+typedef struct scene_glyphs scene_glyphs;
+
+// A corner of a glyph's quad: its position in the entity, its UV on its atlas's page, and the page, at the locations
+// cog:shaders/text reads.
+typedef struct scene_glyph_corner {
+    float position[2];
+    float uv[2];
+    uint32_t page;
+} scene_glyph_corner;
+
+// A glyph's corners, counter-clockwise seen from +Z.
+typedef struct scene_glyph_quad {
+    scene_glyph_corner corners[4];
+} scene_glyph_quad;
+
+scene_glyphs *scene_glyphs_make(void);
+void scene_glyphs_free(scene_glyphs *glyphs);
+
+// The update's: room for count quads, more than 0, at run, {} for none yet, moved where it has too little: where to
+// write them, until the next reserve.
+scene_glyph_quad *scene_glyphs_reserve(scene_glyphs *glyphs, scene_run *run, uint32_t count);
+
+// Gives run back, leaving it {}.
+void scene_glyphs_give_back(scene_glyphs *glyphs, scene_run *run);
+
+// The update's: the count quads from start were written, so the next sync takes them to the GPU.
+void scene_glyphs_mark(scene_glyphs *glyphs, uint32_t start, uint32_t count);
+
+// The frame's first draw's, which writes the quads marked to the GPU: true where its buffers were made anew, so every
+// part of them is another.
+bool scene_glyphs_sync(scene_glyphs *glyphs);
+
+// After a device loss: its buffers let go, made again at the next sync of quads marked since.
+void scene_glyphs_lose(scene_glyphs *glyphs);
+
+// What draws the count quads from start, its buffers 0 before the first sync and after a device loss.
+scene_mesh_part scene_glyphs_part(const scene_glyphs *glyphs, uint32_t start, uint32_t count);
+
+// How many writes into glyph buffers scenes have made so far: for tests, which see the texts of a frame go up in one.
+uint64_t scene_glyph_uploads(void);
+
 // Texts (text.c; api.md, scene; architecture.md, Scene, Text): the queries, the glyph meshes and the waiting entities
 // a scene keeps to derive what its world's cog_text components need, made with the scene and freed with it, its glyph
 // meshes destroyed with it.
@@ -811,8 +884,13 @@ void scene_texts_free(scene_texts *texts);
 // glyph mesh brought up to its text's last whole layout, made again after a device loss once its glyphs are back.
 void scene_texts_update(scene_texts *texts, cog_command_buffer buffer);
 
-// The texts step of scene's update (scene.c), with scene's own buffer.
+// The frame's first draw's: the glyphs the updates since the last wrote taken to the GPU, and the glyph meshes placed
+// again where its buffers were made anew, or drawing nothing where a device loss took them.
+void scene_texts_upload(scene_texts *texts);
+
+// The texts step of scene's update (scene.c), with scene's own buffer, and scene_texts_upload for the frame's draws.
 void scene_texts_derive(cog_scene scene, const char *call);
+void scene_texts_sync(cog_scene scene, const char *call);
 
 // How many glyph meshes scenes have built so far, each once its text's glyphs are all there: for tests, which see a
 // mesh built once per whole layout of its text and on no other frame.

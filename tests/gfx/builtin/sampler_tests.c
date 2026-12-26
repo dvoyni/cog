@@ -102,7 +102,7 @@ static void render(void *, cog_gfx_texture into) {
         gfx_api->set_vertex_buffers(&drawn.quad, 1);
         gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = drawn.texture});
         gfx_api->set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.sampler = drawn.sampler});
-        gfx_api->draw(0, 6, 1);
+        gfx_api->draw(0, 6, 0, 1);
     }
     gfx_api->pass_end();
     probe_read(into);

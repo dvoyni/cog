@@ -3,12 +3,13 @@
 //
 // A scene keeps one glyph mesh per cog_gfx_text its entities show, sorted by the text's handle, counting the entities
 // holding it: made from the text's first whole layout, updated in place for each later one, and only then, an update
-// looking at them only where some text has a new whole layout, glyphs were still coming or the device went, and made
-// again in its handle after a device loss once the font's glyphs are all back, so its entities draw nothing until
-// then and never part of a text. An icon is a quad of it too, its page marked as its icons' atlas's, that of the text's
-// first icon, or the white sprite's for a text with none. A text drawing nothing, such as " ", has a mesh of one empty
-// triangle, so its handle stays. A text that failed, or went, keeps the mesh it drew, laid out no more. A glyph mesh
-// no entity holds goes at the end of the update.
+// looking at them only where some text has a new whole layout, glyphs were still coming or the device went, and built
+// again after a device loss once the font's glyphs are all back, so its entities draw nothing until then and never
+// part of a text. Its quads are a run of the scene's one glyph buffer (glyphs.c), of which the frame's first draw
+// uploads what updates wrote, so texts laid out again make no buffer, however many. An icon is a quad of it too, its
+// page marked as its icons' atlas's, that of the text's first icon, or the white sprite's for a text with none. A text
+// drawing nothing, such as " ", has a mesh of one empty quad, so its handle stays. A text that failed, or went, keeps
+// the mesh it drew, laid out no more. A glyph mesh no entity holds goes at the end of the update.
 //
 // A CHANGED query hands out the chunks whose cog_text was stamped since the last update. Each of their entities whose
 // text has a glyph mesh gets it, scene's text material unless its material is its own, one that is none of the
@@ -35,19 +36,12 @@
 
 static const char call[] = "scene_api->update";
 
-// A corner of a glyph's quad: its position in the entity, its UV on its atlas's page, and the page, at the locations
-// cog:shaders/text reads.
-typedef struct glyph_vertex {
-    float position[3];
-    float uv[2];
-    uint32_t page; // with icon_page set where it is one of the icons' atlas
-} glyph_vertex;
-
 // cog:wgsl/text's COG_TEXT_ICON.
 constexpr uint32_t icon_page = 0x80000000u;
 
+// A scene_glyph_corner's: its position's z, which it lacks, reads as 0.
 static const cog_mesh_layout glyph_layout = {
-    .formats = {[0] = COG_GFX_VERTEX_FLOAT32X3, [2] = COG_GFX_VERTEX_FLOAT32X2, [7] = COG_GFX_VERTEX_UINT32}};
+    .formats = {[0] = COG_GFX_VERTEX_FLOAT32X2, [2] = COG_GFX_VERTEX_FLOAT32X2, [7] = COG_GFX_VERTEX_UINT32}};
 
 // The terms of the CHANGED query, in order.
 enum { TEXT_TERM, MESH_TERM, MATERIAL_TERM, DATA_TERM, ATLAS_TERM };
@@ -56,6 +50,9 @@ enum { TEXT_TERM, MESH_TERM, MATERIAL_TERM, DATA_TERM, ATLAS_TERM };
 typedef struct glyph_mesh {
     cog_gfx_text text;
     cog_mesh mesh;       // 0 before the text's first whole layout
+    scene_run quads;     // its place among the scene's glyphs
+    uint32_t count;      // the quads of quads it draws
+    cog_box bounds;      // theirs
     cog_gfx_font font;   // the font of the layout built, 0 before
     scene_atlas icons;   // the atlas of its icons, the white sprite's where it has none
     uint64_t built;      // the generation of the layout built, 0 for none or after a device loss
@@ -77,10 +74,11 @@ struct scene_texts {
     uint32_t mesh_count, mesh_capacity;
     held *held; // by entity index
     uint32_t held_capacity;
+    scene_glyphs *glyphs;
     scene_waiting waiting;     // entities whose text has no glyph mesh yet, or whose icons moved to another atlas
     uint64_t losses;           // the device losses seen
     uint64_t layouts;          // the texts' whole layouts seen, cog_gfx_text_layouts_made's count
-    bool behind;               // a glyph mesh waits for the glyphs of a whole layout
+    bool behind;               // a glyph mesh waits for the glyphs of a whole layout, or for a device loss's
 };
 
 static uint64_t meshes_built;
@@ -104,6 +102,7 @@ scene_texts *scene_texts_make(cog_world world) {
     system->world = world;
     system->changed = ecs_api->query_create(world, changed_terms, sizeof changed_terms / sizeof *changed_terms);
     system->removed = ecs_api->query_create(world, removed_terms, 1);
+    system->glyphs = scene_glyphs_make();
     gfx_api->lost_since(&system->losses);
     return system;
 }
@@ -112,6 +111,7 @@ void scene_texts_free(scene_texts *system) {
     scene_query_destroy(system->world, system->changed);
     scene_query_destroy(system->world, system->removed);
     for (uint32_t i = 0; i < system->mesh_count; i++) scene_mesh_destroy(system->meshes[i].mesh);
+    scene_glyphs_free(system->glyphs);
     core_api->free(system->meshes);
     core_api->free(system->held);
     scene_waiting_free(&system->waiting);
@@ -144,13 +144,19 @@ static scene_atlas white_atlas_get(void) {
     return atlas;
 }
 
-// Builds glyphs' mesh from layout, whole: made, updated in place, or made again in its handle after a device loss.
-static void build(glyph_mesh *glyphs, const cog_gfx_text_layout *layout) {
-    cog_arena *arena = core_api->get_thread_arena();
-    size_t start = core_api->arena_mark(arena);
-    // One empty triangle at least, for a text drawing nothing.
-    glyph_vertex *vertices = COG_ARENA_ALLOC_ARRAY(arena, glyph_vertex, layout->count ? layout->count * 6 : 3);
-    uint32_t vertex_count = 0;
+// Places glyphs' mesh where its quads are, or nowhere where a device loss took them.
+static void place(const scene_texts *system, const glyph_mesh *glyphs) {
+    scene_mesh_part part = {};
+    if (glyphs->built) part = scene_glyphs_part(system->glyphs, glyphs->quads.start, glyphs->count);
+    scene_mesh_place(glyphs->mesh, part, glyphs->bounds);
+}
+
+// Builds glyphs' mesh from layout, whole, its quads written among system's glyphs, for the next sync to upload.
+static void build(scene_texts *system, glyph_mesh *glyphs, const cog_gfx_text_layout *layout) {
+    // One quad at least, empty for a text drawing nothing.
+    scene_glyph_quad *quads = scene_glyphs_reserve(system->glyphs, &glyphs->quads, layout->count ? layout->count : 1);
+    uint32_t count = 0;
+    cog_vec2 min = {INFINITY, INFINITY}, max = {-INFINITY, -INFINITY};
     cog_gfx_atlas letters = gfx_api->font_get_atlas(layout->font), icons = {};
     for (uint32_t i = 0; i < layout->count; i++) {
         const cog_gfx_text_glyph *glyph = &layout->glyphs[i];
@@ -167,31 +173,26 @@ static void build(glyph_mesh *glyphs, const cog_gfx_text_layout *layout) {
         // Counter-clockwise seen from +Z; the rect's +Y is up and the UV's down.
         float left = r.x, right = r.x + r.w, bottom = r.y, top = r.y + r.h;
         float u0 = uv.x, u1 = uv.x + uv.w, v_top = uv.y, v_bottom = uv.y + uv.h;
-        glyph_vertex corners[4] = {
-            {{left, bottom, 0}, {u0, v_bottom}, page},
-            {{right, bottom, 0}, {u1, v_bottom}, page},
-            {{right, top, 0}, {u1, v_top}, page},
-            {{left, top, 0}, {u0, v_top}, page},
-        };
-        static const uint8_t triangles[] = {0, 1, 2, 0, 2, 3};
-        for (int j = 0; j < 6; j++) vertices[vertex_count++] = corners[triangles[j]];
+        quads[count++] = (scene_glyph_quad){{
+            {{left, bottom}, {u0, v_bottom}, page},
+            {{right, bottom}, {u1, v_bottom}, page},
+            {{right, top}, {u1, v_top}, page},
+            {{left, top}, {u0, v_top}, page},
+        }};
+        min = (cog_vec2){fminf(min.x, left), fminf(min.y, bottom)};
+        max = (cog_vec2){fmaxf(max.x, right), fmaxf(max.y, top)};
     }
-    if (!vertex_count) {
-        memset(vertices, 0, 3 * sizeof *vertices);
-        vertex_count = 3;
-    }
-    cog_bytes bytes = {vertices, (size_t)vertex_count * sizeof *vertices};
-    if (glyphs->mesh.id && !scene_mesh_lost(glyphs->mesh)) {
-        scene_mesh_update(glyphs->mesh, bytes, (cog_bytes){});
-    } else {
-        cog_resource res = glyphs->mesh.id ? (cog_resource){glyphs->mesh.id} : core_api->new_resource_id();
-        glyphs->mesh = scene_mesh_create(res, glyph_layout, bytes, (cog_bytes){});
-    }
-    core_api->arena_reset_to(arena, start);
-    meshes_built++;
+    if (!count) quads[count++] = (scene_glyph_quad){};
+    scene_glyphs_mark(system->glyphs, glyphs->quads.start, count);
+    bool drawn = min.x <= max.x && min.y <= max.y;
+    glyphs->count = count;
+    glyphs->bounds = drawn ? (cog_box){{min.x, min.y, 0}, {max.x, max.y, 0}} : (cog_box){};
     glyphs->built = layout->generation;
     glyphs->font = layout->font;
     glyphs->icons = icons.id ? scene_atlas_of(icons, call) : white_atlas_get();
+    if (!glyphs->mesh.id) glyphs->mesh = scene_mesh_create_placed(glyph_layout, call);
+    place(system, glyphs);
+    meshes_built++;
 }
 
 // Brings glyphs up to its text's last whole layout, where its glyphs are all there, noting in system a layout whose
@@ -204,7 +205,7 @@ static void refresh(scene_texts *system, glyph_mesh *glyphs) {
     if (!layout && settled) glyphs->ended = true;
     else if (layout && layout->generation != glyphs->built) {
         if (gfx_api->text_layout_pending(layout, &from)) system->behind = true;
-        else build(glyphs, layout);
+        else build(system, glyphs, layout);
     }
     gfx_api->text_layout_drop(layout);
 }
@@ -229,10 +230,35 @@ static glyph_mesh *mesh_for(scene_texts *system, cog_gfx_text text) {
 static void sweep(scene_texts *system) {
     uint32_t kept = 0;
     for (uint32_t i = 0; i < system->mesh_count; i++) {
-        if (system->meshes[i].holders) system->meshes[kept++] = system->meshes[i];
-        else scene_mesh_destroy(system->meshes[i].mesh);
+        glyph_mesh *glyphs = &system->meshes[i];
+        if (glyphs->holders) {
+            system->meshes[kept++] = *glyphs;
+            continue;
+        }
+        scene_mesh_destroy(glyphs->mesh);
+        scene_glyphs_give_back(system->glyphs, &glyphs->quads);
     }
     system->mesh_count = kept;
+}
+
+// After a device loss, by whichever of an update and a sync sees it first: every glyph mesh draws nothing until its
+// text's glyphs are back in their atlas, when an update builds it again.
+static void lose(scene_texts *system) {
+    if (!gfx_api->lost_since(&system->losses)) return;
+    scene_glyphs_lose(system->glyphs);
+    for (uint32_t i = 0; i < system->mesh_count; i++) {
+        glyph_mesh *glyphs = &system->meshes[i];
+        glyphs->built = 0;
+        if (glyphs->mesh.id) place(system, glyphs);
+    }
+    system->behind = true;
+}
+
+void scene_texts_upload(scene_texts *system) {
+    lose(system);
+    if (!scene_glyphs_sync(system->glyphs)) return;
+    for (uint32_t i = 0; i < system->mesh_count; i++)
+        if (system->meshes[i].built) place(system, &system->meshes[i]);
 }
 
 // The text entity holds a glyph mesh of, 0 for none.
@@ -374,6 +400,7 @@ static bool derive(scene_texts *system, cog_command_buffer buffer, cog_entity en
 void scene_texts_update(scene_texts *system, cog_command_buffer buffer) {
     const cog_world_head *world = ecs_api->world_head(system->world, call);
     if (!world) return;
+    lose(system);
     bool recorded = false;
     uint32_t count;
     const cog_chunk *chunks = ecs_api->query_chunks(system->removed, &count);
@@ -402,19 +429,17 @@ void scene_texts_update(scene_texts *system, cog_command_buffer buffer) {
             if (waits) scene_waiting_add(&system->waiting, world->next_index, entity);
         }
     }
-    // The glyph meshes held, brought up to their texts' layouts, those lost with the device made again: only where a
-    // text has a new whole layout, one's glyphs were not all there, or the device went, so a still frame takes no lock.
+    // The glyph meshes held, brought up to their texts' layouts: only where a text has a new whole layout, one's glyphs
+    // were not all there, or the device went, so a still frame takes no lock.
     sweep(system);
-    bool lost = gfx_api->lost_since(&system->losses);
     uint64_t layouts = gfx_api->text_layouts_made();
-    if (lost || system->behind || layouts != system->layouts) {
+    if (system->behind || layouts != system->layouts) {
         system->layouts = layouts;
         system->behind = false;
         bool moved = false;
         for (uint32_t i = 0; i < system->mesh_count; i++) {
             glyph_mesh *glyphs = &system->meshes[i];
             uint64_t icons = glyphs->icons.texture.id;
-            if (lost && glyphs->mesh.id && scene_mesh_lost(glyphs->mesh)) glyphs->built = 0;
             refresh(system, glyphs);
             glyphs->icons_moved = icons && glyphs->icons.texture.id != icons;
             moved |= glyphs->icons_moved;

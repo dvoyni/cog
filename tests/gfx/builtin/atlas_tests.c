@@ -671,7 +671,7 @@ static void render_sprites(void *, cog_gfx_texture target) {
         gfx_api->set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.sampler = drawn.sampler});
         for (uint32_t i = 0; i < drawn.count; i++) {
             gfx_api->set_vertex_buffers(&drawn.quads[i], 1);
-            gfx_api->draw(0, 6, 1);
+            gfx_api->draw(0, 6, 0, 1);
         }
     }
     gfx_api->pass_end();

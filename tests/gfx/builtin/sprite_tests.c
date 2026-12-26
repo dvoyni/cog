@@ -223,7 +223,7 @@ static void render_shown(void *, cog_gfx_texture target) {
     if (shown.pipeline.id) {
         gfx_api->set_pipeline(shown.pipeline);
         gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = shown.pages});
-        gfx_api->draw(0, 3, 1);
+        gfx_api->draw(0, 3, 0, 1);
     }
     gfx_api->pass_end();
     probe_read(target);

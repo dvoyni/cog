@@ -291,6 +291,11 @@ void scene_texts_derive(cog_scene id, const char *call) {
     if (s) scene_texts_update(s->texts, s->buffer);
 }
 
+void scene_texts_sync(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    if (s) scene_texts_upload(s->texts);
+}
+
 void scene_derive(cog_scene id, const char *call) {
     scene *s = find_scene(id, call);
     if (s) scene_derived_update(s->derived, s->buffer);

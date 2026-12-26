@@ -688,8 +688,8 @@ typedef struct cog_gfx_api {
     void (*set_viewport)(cog_rect rect);   // pixels from the target's top left, +Y down, inside it; each pass starts with the whole target
     void (*set_scissor)(cog_rect rect);   // as the viewport; its edges rounded to whole pixels
 
-    void (*draw)(uint32_t first_vertex, uint32_t vertex_count, uint32_t instance_count);
-    void (*draw_indexed)(uint32_t first_index, uint32_t index_count, uint32_t instance_count);
+    void (*draw)(uint32_t first_vertex, uint32_t vertex_count, uint32_t first_instance, uint32_t instance_count);
+    void (*draw_indexed)(uint32_t first_index, uint32_t index_count, uint32_t first_instance, uint32_t instance_count);
     void (*draw_indirect)(cog_gfx_buffer buffer, uint64_t offset);
     void (*draw_indexed_indirect)(cog_gfx_buffer buffer, uint64_t offset);
 
@@ -799,7 +799,7 @@ typedef struct cog_gfx_api {
 } cog_gfx_api;
 
 #define COG_GFX_API         "cog.gfx"
-#define COG_GFX_API_VERSION COG_VERSION_NUM(4, 1, 0)
+#define COG_GFX_API_VERSION COG_VERSION_NUM(5, 0, 0)
 
 static inline const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
 
