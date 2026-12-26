@@ -5,14 +5,18 @@
 // until the median frame crosses 1/60 s, then closes in between the last held and the first not, to within 5 %. Where the
 // GPU is what limits a scene the mean frame is taken in place of the median, by: "mean": a page then has several frames
 // at once and waits long for the next, so that its median tells nothing of how many it draws in a second.
+//
+// A page may hand its frames over faster than the GPU draws them, and the queue between them grow for seconds. What the
+// GPU fell behind by while a load was measured, which run.js finds, is part of what its frames took.
 function startController({ shared, only, by = "median" }) {
   const WARM_UP = 2000, LIMIT = 1000 / 60, CLOSE = 1.05, LEAST = 100, MOST = 3200000;
   const loads = [];
   let count = 0, held = 0, missed = 0, again = 0;
-  const typical = (times) =>
-    by === "mean" ? times.reduce((sum, time) => sum + time, 0) / times.length : times.toSorted((a, b) => a - b)[times.length >> 1];
-  // Given the last load's frame times, in milliseconds, or none at the start: the next load, or 0 for the end.
-  function next(times) {
+  const middleOf = (times) => times.toSorted((a, b) => a - b)[times.length >> 1];
+  const typical = (times) => (by === "mean" ? times.reduce((sum, time) => sum + time, 0) / times.length : middleOf(times));
+  // Given the last load's frame times, in milliseconds, or none at the start, and how much further the GPU was behind at
+  // the end of what is measured of them than at its start: the next load, or 0 for the end.
+  function next(times, behind = 0) {
     if (count) {
       let passed = 0;
       const measured = [];
@@ -21,12 +25,14 @@ function startController({ shared, only, by = "median" }) {
         passed += time;
       }
       // A frame may take longer than a load's whole time, as while an engine makes room for its sprites: the load is
-      // then taken again, and an engine that never gets past it does not hold it.
-      if (measured.length < 3 && ++again < 5) return count;
+      // then taken again, and an engine that never gets past it does not hold it. So is one with a frame of a second
+      // among short ones.
+      const isStalled = measured.length < 3 || Math.max(...measured) > Math.max(1000, 10 * middleOf(measured));
+      if (isStalled && ++again < 5) return count;
       again = 0;
-      loads.push({ count, times: measured });
+      loads.push({ count, times: measured, ...(behind > 0 && { behind: Math.round(behind) }) });
       if (only) return (count = 0);
-      if (measured.length && typical(measured) <= LIMIT) held = count;
+      if (measured.length && typical(measured) + behind / measured.length <= LIMIT) held = count;
       else missed = count;
       if (held && missed && missed / held <= CLOSE) return (count = 0);
       const middle = Math.round(Math.sqrt(held * missed) / 100) * 100;
@@ -36,6 +42,6 @@ function startController({ shared, only, by = "median" }) {
     }
     return (count = only || shared);
   }
-  return { loads, next, result: () => ({ held, loads }) };
+  return { loads, next, WARM_UP, result: () => ({ held, loads }) };
 }
 if (typeof module !== "undefined") module.exports = { startController };

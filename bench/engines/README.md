@@ -30,6 +30,8 @@ The same scenes in cog and in the engines a game's author would otherwise pick, 
 - `sizes.js <scene>` opens each of the web builds in Chrome, checks that it draws the scene in a canvas of 1920 by 1080, and counts every file its page asks for: `node sizes.js empty`, with `NODE_PATH` where Playwright is. `desktop_sizes.js <scene>` counts the Linux builds' files.
 - `run.js <scene> <desktop|web> [build ...]` measures the speed: each build in turn, three times, each time in a fresh process. An engine only draws and times its frames (`clock.h`); `controller.js` picks the loads for all of them. **The machine is to be free of any other load,** and its windows are to be left alone. `--smoke` measures nothing: it runs a small load and keeps a picture in the system's temporary folder.
   A load is held where its median frame is within a sixtieth of a second. In Effects it is the mean frame, the time over the frames drawn in it, since there the GPU is the limit, and a page is then given several frames at once and waits long for the next: PixiJS' median was 0.1 ms where it drew a frame in every 1.9.
+
+  With WebGPU a page can hand frames over faster than the GPU draws them, without end: PixiJS gave one in every 12.8 ms where the GPU needed more, and its picture was seven seconds late. So each frame there is timed until the GPU is done with it, and what the GPU fell behind by while a load was measured is added to what its frames took (`watchQueue` in `run.js`).
 - `tables.js <scene>` prints the tables from the newest results.
 - A table of web numbers names the renderer beside each engine, WebGPU, WebGL2 or WebGL, as the page itself asked for it.
 - `PROGRESS.md` is cog's starting point, the first tables of every engine beside it, and a row for each optimisation measured since.
@@ -54,7 +56,7 @@ For the desktop builds: `love` from the system's packages, LLVM 22 from Homebrew
 - **Blending** is in linear light in Bevy and cog: their targets are sRGB, so for each pixel blended the GPU decodes what is there, adds to it and encodes it again, which is right for light and costs more where glows cover the screen many times over. The others add the sRGB numbers as they stand. The tables of Effects tell which each does. The glows in Bevy and cog are tinted brighter to look alike, and the bloom's threshold there is the same grey in linear light.
 - **Godot** runs on desktop through both its renderers, and on the web through its only one. Its web build has the interface to the page, which the empty scene's leaves out.
 - **Phaser** has no documented fast way for sprites its game moves and turns.
-- **Bevy** on the web gives each sprite a material of its own, whose data WebGPU is handed one by one, so the frames after many sprites are made take seconds. A load whose frames take longer than its whole time is measured again (`controller.js`).
+- **Bevy** on the web gives each sprite a material of its own, whose data WebGPU is handed one by one, so the frames after many sprites are made take seconds. A load whose frames take longer than its whole time, or with a frame of a second among short ones, is measured again (`controller.js`).
 - **Defold** multiplies its window by the display's scale on desktop, so the scene sets the window's size once it runs.
 
 The web builds are made for size, and that does not slow the slowest: Bevy through WebGL2 built for speed and Godot with its own release template drew no faster in a trial. Bevy through WebGPU drew about a quarter faster.

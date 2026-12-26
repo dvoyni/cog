@@ -146,6 +146,53 @@ function serve(folder) {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
+// In a page: hands the controller each load's times with how much further the GPU fell behind while they were measured. A
+// frame handed to WebGPU is timed until the GPU is done with it, one every 20 ms. Where the last ones are not done when
+// the load ends, the page is given the same load again, which is not measured, and a frame only where the GPU has caught up,
+// so that no load is measured with another's frames before it.
+function watchQueue(controller) {
+  const SLACK = 100, SHORT = 50;
+  let count = 0, started = 0, frames = [], waiting;
+  if (window.GPUQueue) {
+    const submit = GPUQueue.prototype.submit;
+    GPUQueue.prototype.submit = function (...rest) {
+      submit.apply(this, rest);
+      const frame = { at: performance.now(), done: 0 };
+      if (frames.length && frame.at - frames.at(-1).at < 20) return;
+      frames.push(frame);
+      this.onSubmittedWorkDone().then(() => (frame.done = performance.now()));
+    };
+    const request = window.requestAnimationFrame;
+    window.requestAnimationFrame = (draw) => {
+      const drawOnceNear = (time) => (waiting && isBehind() ? request.call(window, drawOnceNear) : draw(time));
+      return request.call(window, drawOnceNear);
+    };
+  }
+  const isBehind = () => {
+    const oldest = frames.find((frame) => !frame.done);
+    return oldest && performance.now() - oldest.at > SHORT;
+  };
+  const lastBefore = (time) => frames.findLast((frame) => frame.at <= time);
+  function next(times) {
+    const now = performance.now();
+    const load = waiting || { times, first: lastBefore(started + controller.WARM_UP), last: frames.at(-1) };
+    const late = load.first?.done ? load.first.done - load.first.at : 0;
+    // The oldest frame not done tells how far behind the GPU is by now, at the least.
+    const oldest = frames.find((frame) => !frame.done && frame.at <= load.last.at);
+    if (oldest && (waiting || !load.first?.done || now - oldest.at > late + SLACK)) {
+      waiting = load;
+      return count;
+    }
+    const behind = waiting && load.first ? Math.max(0, load.last.done - load.last.at - late) : 0;
+    waiting = undefined;
+    frames = [];
+    count = controller.next(load.times, behind);
+    started = performance.now();
+    return count;
+  }
+  return { next };
+}
+
 async function runWeb(build) {
   const { chromium } = require("playwright");
   const server = await serve(path.join(builds, build));
@@ -162,9 +209,11 @@ async function runWeb(build) {
       } else if (message.type() === "error") said.push(message.text());
     });
     await page.addInitScript(`${startController}
+      ${watchQueue}
       const controller = (window.benchController = startController(${JSON.stringify({ shared: SHARED, only: smoke ? SMOKE : 0, by: BY })}));
+      const queue = watchQueue(controller);
       window.benchNext = (times) => {
-        const next = controller.next(typeof times === "string" ? times.split(",").filter(Boolean).map(Number) : [...times]);
+        const next = queue.next(typeof times === "string" ? times.split(",").filter(Boolean).map(Number) : [...times]);
         if (controller.loads.length === 1) console.log("BENCH first load done");
         if (next === 0) window.benchResult = controller.result();
         return next;
@@ -206,7 +255,7 @@ async function runWeb(build) {
 }
 
 const sorted = (list) => list.toSorted((a, b) => a - b);
-const mean = (times) => times.reduce((sum, time) => sum + time, 0) / times.length;
+const mean = ({ times, behind = 0 }) => (times.reduce((sum, time) => sum + time, 0) + behind) / times.length;
 const quantile = (times, q) => sorted(times)[Math.min(times.length - 1, Math.floor(times.length * q))];
 
 (async () => {
@@ -222,7 +271,7 @@ const quantile = (times, q) => sorted(times)[Math.min(times.length - 1, Math.flo
       failed ||= !isGood;
       measured.push({ build, run: n + 1, good: isGood, ...found });
       console.log(`${isGood ? "ok  " : "BAD "} ${build} run ${n + 1}: ${found.renderer} ${found.adapter || ""} ${found.size}, loads ${found.loads.length}, ` +
-        (smoke ? `frames ${first?.times.length}` : `held ${found.held}, at ${first?.count}: ${BY} ${first && (BY === "mean" ? mean(first.times).toFixed(3) : quantile(first.times, 0.5))} ms, p99 ${first && quantile(first.times, 0.99)} ms, ${Math.round(found.memory / 1e6)} MB`) +
+        (smoke ? `frames ${first?.times.length}` : `held ${found.held}, at ${first?.count}: ${BY} ${first && (BY === "mean" ? mean(first).toFixed(3) : quantile(first.times, 0.5))} ms, p99 ${first && quantile(first.times, 0.99)} ms, ${Math.round(found.memory / 1e6)} MB`) +
         (isGood ? "" : ` | code ${found.code}, nvidia ${found.onNvidia}, library ${found.drewThrough} | ${found.said}`));
     }
   if (!smoke) writeResult({ ...startResult(`${platform}-speed`, scene), versions: engineVersions(), shared: SHARED, by: BY, runs: measured });

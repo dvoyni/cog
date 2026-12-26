@@ -41,20 +41,20 @@ const WAYS = {
 const BLENDING = scene === "effects" && ((engine) => (["cog", "bevy"].includes(engine) ? "linear" : "sRGB"));
 
 const quantile = (times, q) => times.toSorted((a, b) => a - b)[Math.min(times.length - 1, Math.floor(times.length * q))];
-const mean = (times) => times.reduce((sum, time) => sum + time, 0) / times.length;
+const mean = ({ times, behind = 0 }) => (times.reduce((sum, time) => sum + time, 0) + behind) / times.length;
 const thousands = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, " ");
 
 function readRows(speed, sizes, platform) {
   return [...speed.runs].map(([build, runs]) => {
     runs.sort((a, b) => a.held - b.held);
     const middle = runs[runs.length >> 1];
-    const shared = middle.loads.find((load) => load.count === speed.shared).times;
+    const shared = middle.loads.find((load) => load.count === speed.shared);
     const plain = build.replace(/-(vulkan|opengl|webgpu|webgl2)$/, "");
     const size = sizes?.sizes.find((s) => s.name === (platform === "web" ? build : plain));
     return {
       build, plain, engine: plain.split("-")[0], renderer: middle.renderer, held: middle.held, runs: runs.length,
       spread: runs.length > 1 ? (runs.at(-1).held - runs[0].held) / middle.held : 0,
-      typical: speed.by === "mean" ? mean(shared) : quantile(shared, 0.5), p99: quantile(shared, 0.99), memory: middle.memory,
+      typical: speed.by === "mean" ? mean(shared) : quantile(shared.times, 0.5), p99: quantile(shared.times, 0.99), memory: middle.memory,
       size: size && (platform === "web" ? `${(size.brotli / 1000).toFixed(size.brotli < 1e5 ? 1 : 0)} KB` : `${(size.raw / 1e6).toFixed(1)} MB`),
     };
   }).sort((a, b) => b.held - a.held);
