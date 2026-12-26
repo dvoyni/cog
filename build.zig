@@ -111,6 +111,13 @@ const sources = [_]Sources{
     .{ .dir = "mcp/builtin/web", .files = &.{"api.c"} },
 };
 
+/// The WGSL cog's sources embed, by folder under `src/`, as `stripWgslSources`
+/// writes it.
+const wgsl_sources = [_]Sources{
+    .{ .dir = "gfx/builtin/wgsl", .files = &.{"mips.wgsl"} },
+    .{ .dir = "scene/builtin/wgsl", .files = &.{ "clear.wgsl", "debug.wgsl", "lighting.wgsl", "lit.wgsl", "scene.wgsl", "sprite.wgsl", "sprite_shader.wgsl", "text.wgsl", "text_shader.wgsl", "unlit.wgsl" } },
+};
+
 /// The systems whose libraries embed SDL_GameControllerDB (architecture.md, Input).
 const gamepad_database_systems = [_]OsDir{ .windows, .linux };
 
@@ -1110,6 +1117,7 @@ fn cogPartLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, part
         .pic = if (OsDir.web.builds(t)) null else true,
     });
     for (include_dirs ++ vendor_include_dirs) |dir| mod.addIncludePath(b.path(dir));
+    mod.addEmbedPath(stripWgslSources(b));
     // Linux's window code compiles against the vendored X11 headers and loads the libraries at run time.
     if (OsDir.linux.builds(t)) for (linux_include_dirs) |dir| mod.addIncludePath(b.path(dir));
     if (o.single_thread) mod.addCMacro("COG_SINGLE_THREAD", "1");
@@ -1145,6 +1153,33 @@ fn cogPartLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, part
                 "{ global: cog_*; local: *; };\n"));
     };
     return lib;
+}
+
+/// The folder cog's `#embed`s of WGSL are found in: `wgsl_sources` without
+/// their comments, each at its path under `src/`.
+fn stripWgslSources(b: *std.Build) std.Build.LazyPath {
+    const folder = b.addWriteFiles();
+    for (wgsl_sources) |s| for (s.files) |file| {
+        const path = b.fmt("{s}/{s}", .{ s.dir, file });
+        _ = folder.add(path, stripWgsl(b.allocator, readRoot(b, b.fmt("src/{s}", .{path}))));
+    };
+    return folder.getDirectory();
+}
+
+/// WGSL's text without its `//` comments and indentation, each line kept in
+/// its place, so that an error's line is the source's. A `//#` opens a
+/// directive of gfx's preprocessor, and stays. A `/*` comment is not looked
+/// for: cog's sources have none.
+fn stripWgsl(a: std.mem.Allocator, text: []const u8) []const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        const code = std.mem.trim(u8, line, " \t\r");
+        const end = if (std.mem.startsWith(u8, code, "//#")) code.len else std.mem.indexOf(u8, code, "//") orelse code.len;
+        out.appendSlice(a, std.mem.trimEnd(u8, code[0..end], " \t")) catch @panic("OOM");
+        if (lines.peek() != null) out.append(a, '\n') catch @panic("OOM");
+    }
+    return out.items;
 }
 
 /// libcog.a: cog's own archive with wgpu-native's members appended, since

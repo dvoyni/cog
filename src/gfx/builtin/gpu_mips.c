@@ -4,7 +4,7 @@
 // included, takes it with no filterable binding; loaded from an sRGB texture they come linear, and are encoded again as
 // they are written, so the average is in linear space. One shader and layout serve every format, with a pipeline for
 // each format as it is first asked for, all kept with the device. The shader is src/gfx/builtin/wgsl/mips.wgsl,
-// embedded.
+// embedded without its comments (build.zig).
 
 #include "core/api.h"
 #include "gfx/builtin/gfx.h"
@@ -12,7 +12,7 @@
 
 
 static const char mips_wgsl[] = {
-#embed "wgsl/mips.wgsl"
+#embed <gfx/builtin/wgsl/mips.wgsl>
     , 0};
 
 // Made with the first generation, the device's until it is lost.
