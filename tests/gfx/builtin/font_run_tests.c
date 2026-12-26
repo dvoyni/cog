@@ -73,7 +73,11 @@ static cog_gfx_text_info measure(cog_gfx_font font, const char *string) {
 
 // codepoint in a run of run in font's text.
 static cog_gfx_font_char place(cog_gfx_font font, cog_gfx_font run, uint32_t codepoint) {
-    return cog_gfx_font_place_char(font, run, codepoint, (cog_vec2){}, "test");
+    cog_gfx_font_object *held = cog_gfx_font_hold(font, "test");
+    if (!held) return (cog_gfx_font_char){};
+    cog_gfx_font_char placed = cog_gfx_font_place_char(held, run, codepoint, (cog_vec2){}, "test");
+    cog_gfx_font_drop(held);
+    return placed;
 }
 
 // How far codepoint advances in font's own face, at size 10.

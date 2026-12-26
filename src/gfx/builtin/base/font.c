@@ -9,7 +9,8 @@
 // uploaded. One that cannot be read is put and failed at once: its reason is logged, and no last error is set. One lock
 // guards every font's glyphs and whether it was destroyed, and the fallbacks, and is held over a glyph's insert, so a
 // destroyed font's atlas is never inserted into. Its own glyphs are kept by glyph index, a fallback's by its font's
-// handle and glyph index. Fallbacks are kept by handle, so an id still loading can be one, and a font's chain is read
+// handle and glyph index, each with all that placing it reads, which never changes, so one of its own is found with no
+// lock, as are the glyph index of a character and the kerning of a pair, kept too. Fallbacks are kept by handle, so an id still loading can be one, and a font's chain is read
 // as each glyph is looked up; an unmanaged font destroyed leaves every chain, its fallback taking its place. A font
 // lives while its handle holds it and while a glyph rasterized from it lives, a fallback's in another font's atlas
 // included; it holds its file, unless embedded, its face, and its atlas, which its destroy destroys with the glyphs'
@@ -36,28 +37,43 @@ static bool default_failed;
 
 uint32_t cog_gfx_glyphs_rasterized;
 
-// What a glyph that draws nothing keeps in place of its sprite's handle: no handle's, since a handle's tag is never 0.
-constexpr uint64_t draws_nothing = 1;
+// A glyph kept, by the font it is rasterized for: all that placing it reads, set as it is first asked for and never
+// changed but for uploaded.
+typedef struct kept_glyph {
+    cog_gfx_sprite sprite;     // 0 for one that draws nothing, or found no room
+    float advance;             // in ems, on whole design pixels for a pixel font
+    cog_rect box;              // from its pen, in ems, +Y up; 0 wide for one that draws nothing
+    cog_gfx_glyph_place place; // the sprite's in the atlas, which it keeps for good
+    uint64_t uploaded;         // cog_gfx_losses_get's count and one as the sprite last read READY, 0 before, atomically
+} kept_glyph;
 
-// A fallback's glyph kept: the handle of the font it comes from, 0 for an empty slot, its glyph index there, and its
-// sprite's handle, or draws_nothing.
+// A fallback's glyph kept: the handle of the font it comes from, 0 for an empty slot, and its glyph index there.
 typedef struct borrowed {
     uint64_t font;
     uint32_t glyph;
-    uint64_t sprite;
+    kept_glyph *kept;
 } borrowed;
 
-typedef struct font font;
+// Code points of the basic plane by pages of 256, and the pairs of glyphs whose kerning a font keeps, a power of 2.
+constexpr uint32_t index_pages = 256, index_page_size = 256, kept_kerns = 1024;
 
-struct font {
+typedef struct cog_gfx_font_object font;
+
+struct cog_gfx_font_object {
     cog_gfx_font_face how;        // published, first: its face, NULL if the file could not be read, and how it rasterizes
     uint64_t handle;              // the one it is put into, or was refused by
     void *file;                   // a copy, NULL for the embedded font's, which is never freed
     cog_gfx_font_metrics metrics;
     cog_gfx_atlas atlas;          // part of the font
     uint32_t glyph_count;
+    kept_glyph **glyphs;          // its own by glyph index, each NULL until it is asked for: read atomically, set once,
+                                  // under the lock
+    // What the face answers, kept as it is asked, by any thread with no lock, since it always answers the same.
+    uint32_t *indices[index_pages]; // the glyph index of each code point of a page and one, 0 until it is asked for;
+                                    // each page NULL until one of it is
+    uint64_t *kerns;              // by a pair's hash, the pair last asked for, 16 bits a glyph index, over its
+                                  // kerning's bits, 0 for none; NULL where the face kerns nothing
     // Under the lock.
-    uint64_t *glyphs;             // each own glyph's sprite handle, 0 until it is asked for, draws_nothing for none
     borrowed *borrowed;           // an open-addressed table of fallbacks' glyphs, its capacity a power of 2
     uint32_t borrowed_count, borrowed_capacity;
     bool destroyed;
@@ -112,7 +128,12 @@ static void unref_font(font *f) {
     if (__atomic_sub_fetch(&f->refs, 1, __ATOMIC_ACQ_REL)) return;
     if (f->how.face) cog_gfx_face_close((cog_gfx_face *)f->how.face);
     core_api->free(f->file);
+    // As many as create made, one at least.
+    for (uint32_t i = 0; f->glyphs && (!i || i < f->glyph_count); i++) core_api->free(f->glyphs[i]);
     core_api->free(f->glyphs);
+    for (uint32_t i = 0; i < index_pages; i++) core_api->free(f->indices[i]);
+    core_api->free(f->kerns);
+    for (uint32_t i = 0; i < f->borrowed_capacity; i++) core_api->free(f->borrowed[i].kept);
     core_api->free(f->borrowed);
     core_api->free(f);
 }
@@ -177,6 +198,7 @@ static cog_gfx_font create(cog_resource res, cog_bytes file, const cog_gfx_font_
         f->metrics = cog_gfx_face_metrics(f->how.face);
         f->glyph_count = cog_gfx_face_glyph_count(f->how.face);
         f->glyphs = core_api->alloc_zero((f->glyph_count ? f->glyph_count : 1) * sizeof *f->glyphs);
+        if (cog_gfx_face_has_kerning(f->how.face)) f->kerns = core_api->alloc_zero(kept_kerns * sizeof *f->kerns);
         cog_gfx_filter filter =
             defaults.rendering == COG_GFX_FONT_PIXEL ? COG_GFX_FILTER_NEAREST : COG_GFX_FILTER_LINEAR;
         f->atlas = cog_gfx_atlas_create_part(core_api->new_resource_id(),
@@ -257,17 +279,17 @@ cog_resource_state gfx_font_get_state(cog_gfx_font font) {
 }
 
 cog_gfx_atlas gfx_font_get_atlas(cog_gfx_font font) {
-    const struct font *f = font_of(font, "gfx_api->font_get_atlas", nullptr);
+    const struct cog_gfx_font_object *f = font_of(font, "gfx_api->font_get_atlas", nullptr);
     return f ? f->atlas : (cog_gfx_atlas){};
 }
 
 cog_gfx_font_metrics gfx_font_get_metrics(cog_gfx_font font) {
-    const struct font *f = font_of(font, "gfx_api->font_get_metrics", nullptr);
+    const struct cog_gfx_font_object *f = font_of(font, "gfx_api->font_get_metrics", nullptr);
     return f ? f->metrics : (cog_gfx_font_metrics){};
 }
 
 cog_gfx_font_face cog_gfx_font_get_face(cog_gfx_font font) {
-    const struct font *f = font_of(font, __func__, nullptr);
+    const struct cog_gfx_font_object *f = font_of(font, __func__, nullptr);
     return f && f->how.face ? f->how : (cog_gfx_font_face){};
 }
 
@@ -328,7 +350,7 @@ static void make_glyph(void *payload, void *pixels) {
 
 // The slot of f's table of fallbacks' glyphs keeping the glyph of the font in handle from, taken for it if empty,
 // under the lock.
-static uint64_t *borrowed_slot(font *f, uint64_t from, uint32_t glyph) {
+static kept_glyph **borrowed_slot(font *f, uint64_t from, uint32_t glyph) {
     if (4 * (f->borrowed_count + 1) > 3 * f->borrowed_capacity) {
         // Grown to keep it at most three quarters full, every glyph kept moved to its slot in the new one.
         borrowed *old = f->borrowed;
@@ -337,7 +359,7 @@ static uint64_t *borrowed_slot(font *f, uint64_t from, uint32_t glyph) {
         f->borrowed = core_api->alloc_zero(f->borrowed_capacity * sizeof *f->borrowed);
         f->borrowed_count = 0;
         for (uint32_t i = 0; i < old_capacity; i++) {
-            if (old[i].font) *borrowed_slot(f, old[i].font, old[i].glyph) = old[i].sprite;
+            if (old[i].font) *borrowed_slot(f, old[i].font, old[i].glyph) = old[i].kept;
         }
         core_api->free(old);
     }
@@ -345,46 +367,71 @@ static uint64_t *borrowed_slot(font *f, uint64_t from, uint32_t glyph) {
     uint64_t hash = (from ^ (uint64_t)glyph * 0x9E3779B97F4A7C15u) * 0xBF58476D1CE4E5B9u;
     for (uint32_t i = (uint32_t)(hash >> 32) & mask;; i = (i + 1) & mask) {
         borrowed *slot = &f->borrowed[i];
-        if (slot->font == from && slot->glyph == glyph) return &slot->sprite;
+        if (slot->font == from && slot->glyph == glyph) return &slot->kept;
         if (slot->font) continue;
         f->borrowed_count++;
         *slot = (borrowed){.font = from, .glyph = glyph};
-        return &slot->sprite;
+        return &slot->kept;
     }
 }
 
-// The sprite in f's atlas of from's glyph, rasterized as f rasterizes its own, inserted the first time it is asked
-// for: 0 for a glyph that draws nothing or finds no room, and once f is destroyed. Its box, in f's rendering, in *box.
-static cog_gfx_sprite glyph_sprite(font *f, font *from, uint32_t glyph, const char *call, cog_gfx_glyph_raster *box) {
+// from's glyph rasterized as f rasterizes its own, measured, and its sprite inserted into f's atlas: with none for a
+// glyph that draws nothing or finds no room, and once f is destroyed. Under the lock.
+static kept_glyph *make_kept(font *f, font *from, uint32_t glyph, const char *call) {
     cog_gfx_font_face how = f->how;
     how.face = from->how.face;
-    *box = cog_gfx_font_face_box(how, glyph);
+    cog_gfx_glyph_raster box = cog_gfx_font_face_box(how, glyph);
+    kept_glyph *kept = core_api->alloc_zero(sizeof *kept);
+    // A design pixel is an em over the raster size.
+    float size = how.raster_size, w = (float)box.size.w, h = (float)box.size.h;
+    kept->advance = cog_gfx_face_advance(how.face, glyph);
+    if (how.rendering == COG_GFX_FONT_PIXEL) kept->advance = roundf(kept->advance * size) / size;
+    if (!box.size.w) return kept;
+    kept->box = (cog_rect){(float)box.x / size, -(float)(box.y + box.size.h) / size, w / size, h / size};
+    if (f->destroyed) return kept;
+    __atomic_add_fetch(&from->refs, 1, __ATOMIC_ACQ_REL);
+    glyph_job *job = core_api->alloc(sizeof *job);
+    *job = (glyph_job){.from = from, .glyph = glyph, .how = how};
+    // The pen, from the sprite's centre, in sprite sizes, +Y up.
+    cog_gfx_sprite_desc desc = {.pivot = {-((float)box.x + w / 2) / w, ((float)box.y + h / 2) / h}};
+    kept->sprite =
+        cog_gfx_atlas_insert_part(core_api->new_resource_id(), f->atlas, box.size, &desc, make_glyph, job, call);
+    cog_gfx_sprite_info info = cog_gfx_sprite_read(kept->sprite, nullptr, nullptr);
+    kept->place = (cog_gfx_glyph_place){info.uv, info.layer};
+    return kept;
+}
+
+// from's glyph as f keeps it, made the first time it is asked for: f's own found with no lock.
+static kept_glyph *keep_glyph(font *f, font *from, uint32_t glyph, const char *call) {
+    kept_glyph *kept = from == f ? __atomic_load_n(&f->glyphs[glyph], __ATOMIC_ACQUIRE) : nullptr;
+    if (kept) return kept;
     core_api->mutex_lock(&lock);
-    uint64_t *slot = f->destroyed ? nullptr : from == f ? &f->glyphs[glyph] : borrowed_slot(f, from->handle, glyph);
-    uint64_t sprite = slot ? *slot : draws_nothing;
-    // Asked for the first time. A glyph that draws nothing, or finds no room, is never asked about again.
-    if (!sprite) {
-        if (box->size.w) {
-            __atomic_add_fetch(&from->refs, 1, __ATOMIC_ACQ_REL);
-            glyph_job *job = core_api->alloc(sizeof *job);
-            *job = (glyph_job){.from = from, .glyph = glyph, .how = how};
-            // The pen, from the sprite's centre, in sprite sizes, +Y up.
-            float w = (float)box->size.w, h = (float)box->size.h;
-            cog_gfx_sprite_desc desc = {.pivot = {-((float)box->x + w / 2) / w, ((float)box->y + h / 2) / h}};
-            sprite = cog_gfx_atlas_insert_part(core_api->new_resource_id(), f->atlas, box->size, &desc, make_glyph, job, call)
-                         .id;
-        }
-        sprite = *slot = sprite ? sprite : draws_nothing;
+    kept_glyph **slot = from == f ? &f->glyphs[glyph] : borrowed_slot(f, from->handle, glyph);
+    kept = *slot;
+    if (!kept) {
+        kept = make_kept(f, from, glyph, call);
+        __atomic_store_n(slot, kept, __ATOMIC_RELEASE);
     }
     core_api->mutex_unlock(&lock);
-    return (cog_gfx_sprite){sprite == draws_nothing ? 0 : sprite};
+    return kept;
+}
+
+// Whether kept's sprite is uploaded, its state looked up only until it reads READY, and again after a device loss. The
+// losses are counted once the sprites they took read PENDING, so one read READY after the count stands for it.
+static bool is_uploaded(kept_glyph *kept) {
+    uint64_t losses = cog_gfx_losses_get() + 1;
+    if (__atomic_load_n(&kept->uploaded, __ATOMIC_RELAXED) == losses) return true;
+    cog_resource_state state;
+    core_api->resource_object(kept->sprite.id, &cog_gfx_sprite_resource, nullptr, &state, nullptr);
+    if (state != COG_RESOURCE_READY) return false;
+    __atomic_store_n(&kept->uploaded, losses, __ATOMIC_RELAXED);
+    return true;
 }
 
 cog_gfx_sprite cog_gfx_font_glyph(cog_gfx_font font, uint32_t glyph) {
-    struct font *f = font_of(font, __func__, nullptr);
+    struct cog_gfx_font_object *f = font_of(font, __func__, nullptr);
     if (!f || !f->how.face || glyph >= f->glyph_count) return (cog_gfx_sprite){};
-    cog_gfx_glyph_raster box;
-    return glyph_sprite(f, f, glyph, __func__, &box);
+    return keep_glyph(f, f, glyph, __func__)->sprite;
 }
 
 // f, read, held while it is not destroyed: NULL for none.
@@ -397,11 +444,48 @@ static font *hold(font *f) {
     return held ? f : nullptr;
 }
 
-// The glyph index face gives codepoint, 0 for one it lacks; for U+00A0, the no-break space, its space's where it lacks
-// that alone.
-static uint32_t find_glyph(const cog_gfx_face *face, uint32_t codepoint) {
-    uint32_t glyph = cog_gfx_face_glyph_index(face, codepoint);
-    return !glyph && codepoint == 0xA0 ? cog_gfx_face_glyph_index(face, ' ') : glyph;
+// The glyph index f's face gives codepoint, 0 for one it lacks, a malformed file's index of no glyph among them.
+static uint32_t read_index(const font *f, uint32_t codepoint) {
+    uint32_t index = cog_gfx_face_glyph_index(f->how.face, codepoint);
+    return index < f->glyph_count ? index : 0;
+}
+
+// read_index, kept for the basic plane's.
+static uint32_t find_index(font *f, uint32_t codepoint) {
+    if (codepoint >= index_pages * index_page_size) return read_index(f, codepoint);
+    uint32_t **slot = &f->indices[codepoint / index_page_size], *page = __atomic_load_n(slot, __ATOMIC_ACQUIRE);
+    if (!page) {
+        uint32_t *made = core_api->alloc_zero(index_page_size * sizeof *made);
+        // Another thread's, where it was first.
+        if (__atomic_compare_exchange_n(slot, &page, made, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) page = made;
+        else core_api->free(made);
+    }
+    uint32_t *kept = &page[codepoint % index_page_size], index = __atomic_load_n(kept, __ATOMIC_RELAXED);
+    if (!index) {
+        index = read_index(f, codepoint) + 1;
+        __atomic_store_n(kept, index, __ATOMIC_RELAXED);
+    }
+    return index - 1;
+}
+
+// find_index, but for U+00A0, the no-break space, its space's where it lacks that alone.
+static uint32_t find_glyph(font *f, uint32_t codepoint) {
+    uint32_t glyph = find_index(f, codepoint);
+    return !glyph && codepoint == 0xA0 ? find_index(f, ' ') : glyph;
+}
+
+// The kerning of f's face between two of its glyphs, in ems, the pairs last asked for kept.
+static float find_kern(const font *f, uint32_t left, uint32_t right) {
+    if (!f->kerns) return 0;
+    uint32_t pair = left << 16 | right;
+    // A font has 65 535 glyphs at most; the pair of two missing ones is the empty entry's.
+    if (!pair || left > 0xFFFF || right > 0xFFFF) return cog_gfx_face_kern(f->how.face, left, right);
+    uint64_t *slot = &f->kerns[pair * 0x9E3779B1u >> 16 & (kept_kerns - 1)];
+    uint64_t entry = __atomic_load_n(slot, __ATOMIC_RELAXED);
+    if (entry >> 32 == pair) return __builtin_bit_cast(float, (uint32_t)entry);
+    float kern = cog_gfx_face_kern(f->how.face, left, right);
+    __atomic_store_n(slot, (uint64_t)pair << 32 | __builtin_bit_cast(uint32_t, kern), __ATOMIC_RELAXED);
+    return kern;
 }
 
 // The first font of the chain from the font in handle on that has codepoint, held, with its glyph index in *glyph:
@@ -412,7 +496,7 @@ static font *find_in_chain(uint64_t handle, uint32_t codepoint, uint32_t *glyph,
     while (handle) {
         font *from = hold(core_api->resource_object(handle, &cog_gfx_font_resource, call, nullptr, nullptr));
         if (from) {
-            if (from->how.face && (*glyph = find_glyph(from->how.face, codepoint))) return from;
+            if (from->how.face && (*glyph = find_glyph(from, codepoint))) return from;
             unref_font(from);
         }
         handle = locked_fallback_get(handle);
@@ -420,56 +504,58 @@ static font *find_in_chain(uint64_t handle, uint32_t codepoint, uint32_t *glyph,
     return nullptr;
 }
 
-// The font codepoint's glyph comes from in a run of f's text, held, with its glyph index in *glyph: the first that has
-// it of run's chain, silently none for 0 and for a font that is gone, then of f's own, and f itself with its missing
-// glyph, 0, when none has it.
+// The font codepoint's glyph comes from in a run of f's text, held unless it is f, which the caller holds, with its
+// glyph index in *glyph: the first that has it of run's chain, silently none for 0 and for a font that is gone, then of
+// f's own, and f itself with its missing glyph, 0, when none has it.
 static font *find_glyph_font(font *f, cog_gfx_font run, uint32_t codepoint, uint32_t *glyph, const char *call) {
-    font *from = find_in_chain(run.id, codepoint, glyph, nullptr);
-    if (!from && !(*glyph = find_glyph(f->how.face, codepoint)))
+    font *from = run.id ? find_in_chain(run.id, codepoint, glyph, nullptr) : nullptr;
+    if (!from && !(*glyph = find_glyph(f, codepoint)))
         from = find_in_chain(locked_fallback_get(f->handle), codepoint, glyph, call);
-    if (from) return from;
-    __atomic_add_fetch(&f->refs, 1, __ATOMIC_ACQ_REL);
-    return f;
+    if (from == f) unref_font(from);
+    return from ? from : f;
 }
 
-cog_gfx_font_char cog_gfx_font_place_char(cog_gfx_font font, cog_gfx_font run, uint32_t codepoint, cog_vec2 pen,
+font *cog_gfx_font_hold(cog_gfx_font font, const char *call) {
+    cog_resource_state state;
+    struct cog_gfx_font_object *f = hold(font_of(font, call, &state));
+    if (f && state == COG_RESOURCE_READY) return f;
+    if (f) unref_font(f);
+    return nullptr;
+}
+
+void cog_gfx_font_drop(font *held) {
+    if (held) unref_font(held);
+}
+
+cog_gfx_font_char cog_gfx_font_place_char(font *f, cog_gfx_font run, uint32_t codepoint, cog_vec2 pen,
                                           const char *call) {
-    struct font *f = font_of(font, call, nullptr);
-    if (!f || !f->how.face) return (cog_gfx_font_char){};
+    // One of f's own, outside a run, is found with no lock.
     uint32_t glyph;
-    struct font *from = find_glyph_font(f, run, codepoint, &glyph, call);
-    cog_gfx_glyph_raster box;
-    cog_gfx_font_char placed = {.sprite = glyph_sprite(f, from, glyph, call, &box),
-                                .font = {from->handle},
-                                .glyph = glyph,
-                                .pen = pen,
-                                .advance = cog_gfx_face_advance(from->how.face, glyph)};
-    unref_font(from);
-    // A design pixel is an em over the raster size.
-    float size = f->how.raster_size;
+    font *from = find_glyph_font(f, run, codepoint, &glyph, call);
+    kept_glyph *kept = keep_glyph(f, from, glyph, call);
+    cog_gfx_font_char placed = {
+        .sprite = kept->sprite, .font = {from->handle}, .glyph = glyph, .pen = pen, .advance = kept->advance};
+    if (from != f) unref_font(from);
     if (f->how.rendering == COG_GFX_FONT_PIXEL) {
+        float size = f->how.raster_size;
         placed.pen = (cog_vec2){roundf(pen.x * size) / size, roundf(pen.y * size) / size};
-        placed.advance = roundf(placed.advance * size) / size;
     }
-    placed.rect = box.size.w ? (cog_rect){placed.pen.x + (float)box.x / size,
-                                          placed.pen.y - (float)(box.y + box.size.h) / size, (float)box.size.w / size,
-                                          (float)box.size.h / size}
-                             : (cog_rect){placed.pen.x, placed.pen.y, placed.advance, 0};
+    cog_rect box = kept->box;
+    placed.rect = box.w ? (cog_rect){placed.pen.x + box.x, placed.pen.y + box.y, box.w, box.h}
+                        : (cog_rect){placed.pen.x, placed.pen.y, placed.advance, 0};
+    if (kept->sprite.id && is_uploaded(kept)) placed.place = kept->place;
     return placed;
 }
 
-float cog_gfx_font_kern(cog_gfx_font font, cog_gfx_font_char left, cog_gfx_font_char right, const char *call) {
-    if (!left.font.id || left.font.id != right.font.id) return 0;
-    struct font *f = font_of(font, call, nullptr);
-    if (!f || !f->how.face) return 0;
-    // The font's own pair reads its face as placing does; a fallback's or a run's is held while read, silently none
-    // where it went since it was placed.
-    struct font *from = left.font.id == font.id ? f
-                                                : hold(core_api->resource_object(left.font.id, &cog_gfx_font_resource,
-                                                                                 nullptr, nullptr, nullptr));
-    if (!from) return 0;
-    float kern = from->how.face ? cog_gfx_face_kern(from->how.face, left.glyph, right.glyph) : 0;
-    if (from != f) unref_font(from);
+float cog_gfx_font_kern(font *f, cog_gfx_font from, uint32_t left, uint32_t right) {
+    if (!from.id) return 0;
+    // A fallback's or a run's is held while read, silently none where it went since it was placed.
+    font *owner = from.id == f->handle ? f
+                                       : hold(core_api->resource_object(from.id, &cog_gfx_font_resource, nullptr,
+                                                                        nullptr, nullptr));
+    if (!owner) return 0;
+    float kern = find_kern(owner, left, right);
+    if (owner != f) unref_font(owner);
     float size = f->how.raster_size;
     return f->how.rendering == COG_GFX_FONT_PIXEL ? roundf(kern * size) / size : kern;
 }
@@ -480,11 +566,12 @@ void gfx_font_preload(cog_gfx_font font, const char *text) {
         core_api->fail_at_call("gfx_api->font_preload", "text is NULL");
         return;
     }
+    struct cog_gfx_font_object *f = cog_gfx_font_hold(font, "gfx_api->font_preload");
     // Each character asked for once starts its glyph's rasterizing; control characters, such as line breaks, have none.
-    while (*text) {
+    while (f && *text) {
         uint32_t codepoint = cog_gfx_next_codepoint(&text);
-        if (codepoint >= 0x20 &&
-            !cog_gfx_font_place_char(font, (cog_gfx_font){}, codepoint, (cog_vec2){}, "gfx_api->font_preload").font.id)
-            return;
+        if (codepoint >= 0x20)
+            cog_gfx_font_place_char(f, (cog_gfx_font){}, codepoint, (cog_vec2){}, "gfx_api->font_preload");
     }
+    cog_gfx_font_drop(f);
 }

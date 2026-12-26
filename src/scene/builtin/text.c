@@ -160,16 +160,23 @@ static void build(scene_texts *system, glyph_mesh *glyphs, const cog_gfx_text_la
     cog_gfx_atlas letters = gfx_api->font_get_atlas(layout->font), icons = {};
     for (uint32_t i = 0; i < layout->count; i++) {
         const cog_gfx_text_glyph *glyph = &layout->glyphs[i];
-        cog_gfx_sprite_info info;
-        cog_resource_state state;
-        // A space, a glyph that failed, or an icon that failed or went since it was laid out.
-        if (!scene_sprite_get_placement(glyph->sprite, nullptr, &info, &state)) continue;
-        bool is_icon = info.atlas.id != letters.id;
-        if (is_icon && !icons.id) icons = info.atlas;
-        // One whose atlas was not yet known to be another than the first's when it was laid out.
-        if (is_icon && info.atlas.id != icons.id) continue;
-        uint32_t page = info.layer | (is_icon ? icon_page : 0);
-        cog_rect r = glyph->rect, uv = info.uv;
+        // A space.
+        if (!glyph->sprite.id) continue;
+        cog_rect r = glyph->rect, uv = layout->glyph_places[i].uv;
+        uint32_t page = layout->glyph_places[i].layer;
+        // An icon, or a letter whose place the layout does not hold, or of a font gone since, with its atlas.
+        if (!uv.w || !letters.id) {
+            cog_gfx_sprite_info info;
+            cog_resource_state state;
+            // One that failed, or went since it was laid out.
+            if (!scene_sprite_get_placement(glyph->sprite, nullptr, &info, &state)) continue;
+            bool is_icon = info.atlas.id != letters.id;
+            if (is_icon && !icons.id) icons = info.atlas;
+            // One whose atlas was not yet known to be another than the first's when it was laid out.
+            if (is_icon && info.atlas.id != icons.id) continue;
+            uv = info.uv;
+            page = info.layer | (is_icon ? icon_page : 0);
+        }
         // Counter-clockwise seen from +Z; the rect's +Y is up and the UV's down.
         float left = r.x, right = r.x + r.w, bottom = r.y, top = r.y + r.h;
         float u0 = uv.x, u1 = uv.x + uv.w, v_top = uv.y, v_bottom = uv.y + uv.h;
@@ -201,10 +208,9 @@ static void refresh(scene_texts *system, glyph_mesh *glyphs) {
     if (glyphs->ended) return;
     bool settled;
     const cog_gfx_text_layout *layout = gfx_api->text_hold_layout(glyphs->text, call, &settled);
-    uint32_t from = 0;
     if (!layout && settled) glyphs->ended = true;
     else if (layout && layout->generation != glyphs->built) {
-        if (gfx_api->text_layout_pending(layout, &from)) system->behind = true;
+        if (gfx_api->text_layout_pending(layout)) system->behind = true;
         else build(system, glyphs, layout);
     }
     gfx_api->text_layout_drop(layout);

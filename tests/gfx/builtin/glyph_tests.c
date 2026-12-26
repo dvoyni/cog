@@ -54,9 +54,18 @@ static cog_gfx_font font_of(const unsigned char *file, size_t size, cog_gfx_font
 
 #define FONT(file, rendering, raster_size) font_of(file, sizeof file, rendering, raster_size)
 
+// codepoint placed at pen by font in a run of run, a test's call: all 0 where font cannot be held.
+static cog_gfx_font_char place_in(cog_gfx_font font, cog_gfx_font run, uint32_t codepoint, cog_vec2 pen) {
+    cog_gfx_font_object *held = cog_gfx_font_hold(font, "test");
+    if (!held) return (cog_gfx_font_char){};
+    cog_gfx_font_char placed = cog_gfx_font_place_char(held, run, codepoint, pen, "test");
+    cog_gfx_font_drop(held);
+    return placed;
+}
+
 // codepoint placed at pen by font, a test's call.
 static cog_gfx_font_char place(cog_gfx_font font, uint32_t codepoint, cog_vec2 pen) {
-    return cog_gfx_font_place_char(font, (cog_gfx_font){}, codepoint, pen, "test");
+    return place_in(font, (cog_gfx_font){}, codepoint, pen);
 }
 
 // ---- renderings, with no adapter
@@ -346,8 +355,7 @@ TEST(a_no_break_space_is_the_first_fonts_that_has_one_or_a_space_in_a_chain_and_
         {lato_font, mono_font, mono_font, mono_space},
     };
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
-        cog_gfx_font_char placed =
-            cog_gfx_font_place_char(cases[i].font, cases[i].run, no_break_space, (cog_vec2){}, "test");
+        cog_gfx_font_char placed = place_in(cases[i].font, cases[i].run, no_break_space, (cog_vec2){});
         CHECK_EQ_UINT(cases[i].from.id, placed.font.id);
         CHECK_EQ_UINT(cases[i].glyph, placed.glyph);
         CHECK_EQ_UINT(0, placed.sprite.id);

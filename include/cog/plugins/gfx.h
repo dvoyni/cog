@@ -450,6 +450,13 @@ typedef struct cog_gfx_caret_place {
     float    x;        // its pen, the place's own character's kerning taken, in the block placed, in the text's units
 } cog_gfx_caret_place;
 
+// Where a glyph's sprite lies in its font's atlas, which it keeps for good: all 0 for a glyph that draws nothing, an
+// icon, and one not uploaded yet as it was laid out, whose sprite tells it.
+typedef struct cog_gfx_glyph_place {
+    cog_rect uv;
+    uint32_t layer;
+} cog_gfx_glyph_place;
+
 // A text's whole layout, which never changes once whole: its glyphs, and its caret places, every character's start
 // and the text's end, by offset and so line by line, every line holding one at least. A line broken with no space
 // ends with a place at the offset the next line starts at, which stands for that next line's start.
@@ -462,6 +469,7 @@ typedef struct cog_gfx_text_layout {
     const cog_gfx_caret_place  *places;
     uint32_t                    count;
     const cog_gfx_text_glyph   *glyphs;        // as gfx_api->font_layout_text gives them
+    const cog_gfx_glyph_place  *glyph_places;  // one for each glyph
 } cog_gfx_text_layout;
 
 // What the system's window gives gfx to draw into, for gfx_api->open_window: its native surface, and its size now.
@@ -745,9 +753,9 @@ typedef struct cog_gfx_api {
     COG_THREADSAFE const cog_gfx_text_layout *(*text_hold_layout)(cog_gfx_text text, const char *call, bool *settled);
     COG_THREADSAFE void (*text_layout_drop)(const cog_gfx_text_layout *layout);
     COG_THREADSAFE uint64_t (*text_layouts_made)(void);   // the whole layouts texts have taken so far: unmoved, no text has a new one
-    // Whether a glyph of layout from *from on is pending, as until it is uploaded or after a device loss until
-    // rasterized again; *from moves past those before it that are not, a failed one drawn as none.
-    COG_THREADSAFE bool (*text_layout_pending)(const cog_gfx_text_layout *layout, uint32_t *from);
+    // Whether a glyph of layout is pending, as until it is uploaded or after a device loss until rasterized again, a
+    // failed one drawn as none. The main thread's: a layout found whole answers at once until the next loss.
+    bool (*text_layout_pending)(const cog_gfx_text_layout *layout);
 
     // The device and the frames, the main thread's but for the adapter's strings: cog_run and cog_test_run call these;
     // a game does not. open_window makes the device and window's surface once the system's window has opened, or, after

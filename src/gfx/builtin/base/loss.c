@@ -17,7 +17,7 @@ static cog_gfx_made listed = {.prev = &listed, .next = &listed};
 // Whether gfx_api->lose_device asked for a loss not yet taken, atomically.
 static bool loss_asked;
 
-// The losses taken so far.
+// The losses taken so far, atomically: counted once what a loss took reads lost.
 static uint64_t losses;
 
 // The lost event's callback, set from any thread under the lock.
@@ -66,13 +66,16 @@ bool cog_gfx_loss_asked(void) {
 }
 
 bool cog_gfx_lost_since(uint64_t *seen) {
-    bool lost = *seen != losses;
-    *seen = losses;
-    return lost;
+    uint64_t before = *seen;
+    *seen = cog_gfx_losses_get();
+    return before != *seen;
+}
+
+uint64_t cog_gfx_losses_get(void) {
+    return __atomic_load_n(&losses, __ATOMIC_ACQUIRE);
 }
 
 void cog_gfx_lose_made(void) {
-    losses++;
     // Taken off as a whole first, so what a release makes again on the new device is listed anew, and not released.
     cog_gfx_made losing = {.prev = &losing, .next = &losing};
     if (listed.next != &listed) {
@@ -86,6 +89,7 @@ void cog_gfx_lose_made(void) {
         if (made->release(made->object)) core_api->resource_lost(made->handle, made->object);
     }
     cog_gfx_atlases_lose();
+    __atomic_add_fetch(&losses, 1, __ATOMIC_RELEASE);
     core_api->resource_reload_lost();
     platform_api->event_record(deliver_lost, nullptr);
 }

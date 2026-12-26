@@ -229,6 +229,9 @@ void cog_gfx_lose_made(void);
 // asks it with a count of its own, and makes them again on the new device when it says so.
 bool cog_gfx_lost_since(uint64_t *seen);
 
+// That count, from any thread: moved only once every sprite the loss took reads PENDING or lost.
+uint64_t cog_gfx_losses_get(void);
+
 // Buffers, textures and samplers (architecture.md, Graphics, Resources and Threading). A create, from any thread,
 // checks its desc, copies its data and puts its object into the handle it was given, PENDING, with cog_gfx_put; the
 // main thread makes the object's GPU object with the hooks' make at step 2 of the next frame, or at once inside the
@@ -837,6 +840,9 @@ float cog_gfx_face_advance(const cog_gfx_face *face, uint32_t glyph);
 // and a glyph index it lacks.
 float cog_gfx_face_kern(const cog_gfx_face *face, uint32_t left, uint32_t right);
 
+// Whether the face has a table kerning is read from: where not, no pair of its glyphs is kerned.
+bool cog_gfx_face_has_kerning(const cog_gfx_face *face);
+
 // A glyph rasterized at raster_size pixels to the em, in its box: the pixels its outline touches, grown by a padding
 // on every side.
 typedef struct cog_gfx_glyph_raster {
@@ -892,13 +898,22 @@ cog_gfx_glyph_raster cog_gfx_font_face_box(cog_gfx_font_face how, uint32_t glyph
 // lacks or one with no room left in the atlas, and for 0 and a font that failed.
 cog_gfx_sprite cog_gfx_font_glyph(cog_gfx_font font, uint32_t glyph);
 
+// A font held while characters are placed by it: READY, and its glyphs kept, until it is dropped, destroyed meanwhile
+// or not. NULL for 0, one that failed and one still loading, silently, and for a stale font, failing call; dropping
+// NULL does nothing. From any thread.
+typedef struct cog_gfx_font_object cog_gfx_font_object;
+
+cog_gfx_font_object *cog_gfx_font_hold(cog_gfx_font font, const char *call);
+void cog_gfx_font_drop(cog_gfx_font_object *held);
+
 // The per-character step of layout (architecture.md, Graphics, Fonts): a character of a line of font's text, placed at
 // a pen. Its glyph comes from the first font that has it of the chain of fallbacks of the run it is in, then of font's,
 // skipping destroyed and failed ones, or is font's own missing glyph when none has it; a font with a space and no
 // U+00A0 gives its space for it. Its sprite is in font's own atlas, rasterized as font rasterizes its own, and kept by
 // the font it comes from and its glyph index. Its advance and its box are that font's, at font's raster size. A pixel
 // font's pen and baseline, and so its glyph, land on whole design pixels, ems times its raster size, and its advance is
-// a whole number of them.
+// a whole number of them. All of it but the pen is kept by font the first time its glyph is asked for, so a character
+// of its own outside a run takes no lock after that.
 typedef struct cog_gfx_font_char {
     cog_gfx_sprite sprite; // as cog_gfx_font_glyph gives one: 0 for a glyph that draws nothing
     cog_gfx_font font;     // the font its glyph comes from
@@ -906,19 +921,18 @@ typedef struct cog_gfx_font_char {
     cog_vec2 pen;          // where it is placed: the pen given, on the nearest whole design pixel for a pixel font
     float advance;         // in ems, from pen to the next character's
     cog_rect rect;         // the sprite's, in ems from the line's start, +Y up; {pen, advance wide, 0 high} for none
+    cog_gfx_glyph_place place; // the sprite's in font's atlas, once it is uploaded; all 0 before, and for none
 } cog_gfx_font_char;
 
 // codepoint of font's text, in a run of the font run, 0 outside one, placed at pen, in ems from the line's start on its
-// baseline, +Y up; all 0 for font 0 and one that failed, and a stale font fails call, while a run's that is gone has no
-// glyph, silently. From any thread.
-cog_gfx_font_char cog_gfx_font_place_char(cog_gfx_font font, cog_gfx_font run, uint32_t codepoint, cog_vec2 pen,
-                                          const char *call);
+// baseline, +Y up; a run's font that is gone has no glyph, silently. From any thread.
+cog_gfx_font_char cog_gfx_font_place_char(cog_gfx_font_object *font, cog_gfx_font run, uint32_t codepoint,
+                                          cog_vec2 pen, const char *call);
 
-// How far the kerning moves right's pen when font places it after left, in ems: the kerning of the font both
-// come from, 0 when they come from two or either is all 0, and on whole design pixels for a pixel font. From any
-// thread; a stale font fails call.
-float cog_gfx_font_kern(cog_gfx_font font, cog_gfx_font_char left, cog_gfx_font_char right, const char *call);
-
+// How far the kerning of from, the font both glyphs come from, moves right's pen when font places it after left, in
+// ems: 0 for font 0, as an icon's is, and on whole design pixels for a pixel font. Glyphs of two fonts are not kerned.
+// From any thread.
+float cog_gfx_font_kern(cog_gfx_font_object *font, cog_gfx_font from, uint32_t left, uint32_t right);
 
 // For tests: how many glyphs have been rasterized for fonts' atlases, atomically.
 extern uint32_t cog_gfx_glyphs_rasterized;
@@ -951,9 +965,10 @@ void cog_gfx_text_layout_drop(const cog_gfx_text_layout *layout);
 // no text has a new one.
 uint64_t cog_gfx_text_layouts_made(void);
 
-// Whether a glyph of layout from *from on is pending, as until it is uploaded, or again after a device loss until its
-// font has rasterized it again; *from moves past the glyphs before it that are not, a failed one drawn as none.
-bool cog_gfx_text_layout_pending(const cog_gfx_text_layout *layout, uint32_t *from);
+// Whether a glyph of layout is pending, as until it is uploaded, or again after a device loss until its font has
+// rasterized it again, a failed one drawn as none. The main thread's: the layout keeps how far it was found not to be,
+// so asked again it goes on from there, and one found whole answers at once until the next loss.
+bool cog_gfx_text_layout_pending(const cog_gfx_text_layout *layout);
 
 // A readback started, pending until the implementation lands it: see Readbacks, below.
 typedef struct cog_gfx_readback_object cog_gfx_readback_object;
