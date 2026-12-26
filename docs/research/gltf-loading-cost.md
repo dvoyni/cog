@@ -12,7 +12,7 @@ Every number is measured here, unless marked **read**, with its source. Kilobyte
 - **A character with many clips is nearly all JSON:** 2 MB of the Knight's 3.7, and 95 % of the time its loader takes.
 - **cgltf adds 18.8 KB to the gzipped game; a prototype of cog's own adds 10.5** and reads the level's JSON 6 to 11 times faster on the web, but it reads no skins or clips yet.
 - **`cgltf_parse` refuses a file whose scene names a node that is no root.** [482 of the 3384 pack files](https://github.com/dvoyni/cog/issues/2129) are such files. cgltf also has over a dozen reports of memory errors open since May with no answer.
-- **meshopt is cheap and Draco is not.** After gzip, the level's geometry goes from 12.3 MB to 3.1 with meshopt and 2.1 with Draco. meshopt adds 2.4 KB gzipped and decodes the level in 15 ms on the web, 6 with SIMD; Draco adds 44.4 KB and takes 153 ms, SIMD or not.
+- **meshopt is cheap and Draco is not.** After gzip, the level's geometry goes from 12.3 MB to 3.1 with meshopt and 2.1 with Draco. meshopt adds 2.5 KB gzipped and decodes the level in 15 ms on the web, 6 with SIMD; Draco adds 44.4 KB and takes 153 ms, SIMD or not.
 - **Neither touches the images,** 24 MB of the level's 54.
 
 ## The three models
@@ -239,8 +239,8 @@ The whole file in milliseconds, then the longest single step on the web.
 
 | | `game.wasm` | Gzipped | Brotli | Native binary | Licence |
 |---|---|---|---|---|---|
-| [meshopt's decoder](https://github.com/zeux/meshoptimizer), v1.3 | 6.5 KB | **2.4 KB** | 2.3 | 9 KB | MIT |
-| the same with SIMD | 11.6 KB | 2.5 KB | 2.8 | | |
+| [meshopt's decoder](https://github.com/zeux/meshoptimizer), v1.3, both extensions | 7.0 KB | **2.5 KB** | 2.4 | 9 KB | MIT |
+| the same with SIMD | 12.7 KB | 3.1 KB | 3.1 | | |
 | [Draco's decoder](https://github.com/google/draco), 1.5.9 | 198.5 KB | **44.4 KB** | 34.4 | 427 KB | Apache 2.0 |
 
 Both are C++. meshopt's decoder links into a C program as it is, with no C++ library; Draco needs libc++. On damaged data under the sanitizers neither made an error: 3,000 changes to each of two files for meshopt, 1,500 for Draco.
