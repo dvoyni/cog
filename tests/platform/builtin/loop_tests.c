@@ -442,6 +442,7 @@ static void see_queued(void *) {
 static void hold_update(void *) {
     updates++;
     see('U');
+    now += 1; // so that its frame gives it up
     while (__atomic_load_n(&held, __ATOMIC_SEQ_CST)) cog_wait(&held, 1);
     platform_loop_queue(see_queued, nullptr, 0);
 }
@@ -461,7 +462,6 @@ TEST_CHILD(skips_render_while_an_update_runs) {
     cog_plugin_register_lifetime(&(cog_plugin_lifetime){.frame = release_update_on_the_third_frame}, nullptr);
     use_fakes();
     platform_api->on_update(hold_update, nullptr);
-    cog_hooks.clock = core_api->get_time; // so that the first frame gives the update up
     __atomic_store_n(&held, 1, __ATOMIC_SEQ_CST);
     cog_loop_start();
     cog_loop_frame();
