@@ -1,0 +1,11 @@
+script: "/main/hud.gui_script"
+fonts {
+  name: "text"
+  font: "/main/text.font"
+}
+textures {
+  name: "hud"
+  texture: "/main/hud.atlas"
+}
+material: "/builtins/materials/gui.material"
+adjust_reference: ADJUST_REFERENCE_DISABLED

@@ -1,0 +1,12 @@
+images { image: "/main/hud/bar.png" }
+images { image: "/main/hud/fill.png" }
+images { image: "/main/hud/slot.png" }
+images { image: "/main/hud/item0.png" }
+images { image: "/main/hud/item1.png" }
+images { image: "/main/hud/item2.png" }
+images { image: "/main/hud/item3.png" }
+images { image: "/main/hud/item4.png" }
+images { image: "/main/hud/item5.png" }
+images { image: "/main/hud/item6.png" }
+images { image: "/main/hud/item7.png" }
+extrude_borders: 2

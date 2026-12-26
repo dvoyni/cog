@@ -11,13 +11,20 @@ shift
 engines=${BENCH_ENGINES:-$HOME/Projects/bench-engines}
 work=$engines/build/$scene-desktop
 out=$root/zig-out/bench-engines/desktop/$scene
-picture=$here/assets/$(case $scene in empty) echo sprite.png ;; effects) echo glow.png ;; *) echo sprites.png ;; esac)
 mkdir -p "$work"
-# In Text it is a font, the same for all but Phaser, which draws from a picture of it.
-if [ "$scene" = text ]; then
-  cp "$root/vendor/jetbrains_mono/JetBrainsMono-Latin1.ttf" "$work/font.ttf"
-  picture=$work/font.ttf
-fi
+# The files the scene reads, in a folder of their own. In Text and in the small game a font is among them, the same for all
+# but Phaser, which draws from a picture of it.
+files=$work/files
+rm -rf "$files"
+mkdir -p "$files"
+case $scene in
+  empty) cp "$here/assets/sprite.png" "$files/" ;;
+  effects) cp "$here/assets/glow.png" "$files/" ;;
+  text) ;;
+  game) cp "$here"/assets/game/*.png "$files/" ;;
+  *) cp "$here/assets/sprites.png" "$files/" ;;
+esac
+case $scene in text | game) cp "$root/vendor/jetbrains_mono/JetBrainsMono-Latin1.ttf" "$files/font.ttf" ;; esac
 # A C compiler that knows C23 and finds the system's libraries.
 clang=$(brew --prefix llvm@22)/bin/clang
 
@@ -47,7 +54,7 @@ build_cog() {
   for way in $(ways cog); do
     start "$way"
     "$clang" -std=c23 -O3 -s -I"$root/include" "$here/$scene/$way/main.c" "$work/cog/lib/libcog.a" -lm -o "$out/$way/game"
-    cp "$picture" "$out/$way/"
+    cp "$files"/* "$out/$way/"
   done
 }
 
@@ -57,7 +64,7 @@ build_raylib() {
   for way in $(ways raylib); do
     start "$way"
     "$clang" -std=gnu23 -O3 -s -I"$release/include" "$here/$scene/$way/main.c" "$release/lib/libraylib.a" -lm -lX11 -o "$out/$way/game"
-    cp "$picture" "$out/$way/"
+    cp "$files"/* "$out/$way/"
   done
 }
 
@@ -69,7 +76,7 @@ build_love() {
     start "$way"
     rm -rf "$work/$way"
     cp -r "$here/$scene/$way" "$work/$way"
-    cp "$picture" "$work/$way/"
+    cp "$files"/* "$work/$way/"
     rm -f "$work/$way.love"
     (cd "$work/$way" && zip -q -9 -r "../$way.love" .)
     cat "$(command -v love)" "$work/$way.love" >"$out/$way/game"
@@ -86,7 +93,7 @@ build_ebiten() {
     rm -rf "$work/$way"
     cp -r "$here/$scene/ebiten" "$work/$way"
     cp -r "$here/$scene/$way/." "$work/$way/"
-    cp "$picture" "$work/$way/"
+    cp "$files"/* "$work/$way/"
     (cd "$work/$way" && quietly "$way" go build -trimpath -ldflags "-s -w" -o "$out/$way/game" .)
   done
 }
@@ -103,7 +110,7 @@ build_bevy() {
       quietly "$way" cargo build --profile desktop)
     cp "$work/bevy/desktop/game" "$out/$way/"
     find "$here/$scene/bevy" "$here/$scene/$way" -name '*.wesl' -exec cp {} "$out/$way/" \;
-    cp "$picture" "$out/$way/"
+    cp "$files"/* "$out/$way/"
   done
 }
 
@@ -115,7 +122,7 @@ build_godot() {
     rm -rf "$work/$way"
     cp -r "$here/$scene/godot" "$work/$way"
     cp -r "$here/$scene/$way/." "$work/$way/"
-    cp "$picture" "$work/$way/"
+    cp "$files"/* "$work/$way/"
     cd "$work/$way"
     # The web's template, which its preset names, is not here.
     sed -i 's/^custom_template.*//' export_presets.cfg
@@ -128,7 +135,9 @@ build_defold() {
   start defold
   rm -rf "$work/defold"
   cp -r "$here/$scene/defold" "$work/defold"
-  cp "$picture" "$work/defold/main/"
+  cp "$files"/* "$work/defold/main/"
+  # Its atlases are made of files.
+  if [ "$scene" = game ]; then cp -r "$here/assets/game/hud" "$work/defold/main/"; fi
   cd "$work/defold"
   # The whole engine, as Defold gives it: what the web's leaves out is named for the web alone.
   sed -i '/^\[native_extension\]/,/^$/d' game.project

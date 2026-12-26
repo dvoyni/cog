@@ -37,10 +37,11 @@ function serve(folder, asked) {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
-// How many pixels of the picture are the scene's: the empty scene's are its sprite's orange, which no engine's page has,
-// and another's any bright ones on black, which no page shows before its engine draws; a glow alone is dim.
+// How many pixels of the picture are the scene's: the empty scene's are its sprite's orange, and the game's its grass's
+// green, which no engine's page has, and another's any bright ones on black, which no page shows before its engine
+// draws; a glow alone is dim.
 function countScenePixels(page, picture) {
-  return page.evaluate(async ([data, isEmptyScene, bright]) => {
+  return page.evaluate(async ([data, scene, bright]) => {
     const image = await createImageBitmap(await (await fetch(data)).blob());
     const canvas = new OffscreenCanvas(image.width, image.height);
     const context = canvas.getContext("2d");
@@ -49,11 +50,12 @@ function countScenePixels(page, picture) {
     let count = 0, black = 0;
     for (let i = 0; i < p.length; i += 4) {
       if (p[i] + p[i + 1] + p[i + 2] === 0) black++;
-      if (isEmptyScene) count += p[i] > 245 && p[i + 1] > 110 && p[i + 1] < 252 && p[i + 2] > 30 && p[i + 2] < 180;
+      if (scene === "empty") count += p[i] > 245 && p[i + 1] > 110 && p[i + 1] < 252 && p[i + 2] > 30 && p[i + 2] < 180;
+      else if (scene === "game") count += p[i + 1] > 80 && p[i + 1] > p[i] * 1.4 && p[i + 1] > p[i + 2] * 1.4;
       else count += p[i] + p[i + 1] + p[i + 2] > bright;
     }
-    return isEmptyScene || black > p.length / 8 ? count : 0;
-  }, [`data:image/png;base64,${picture.toString("base64")}`, scene === "empty", scene === "effects" ? 30 : 300]);
+    return ["empty", "game"].includes(scene) || black > p.length / 8 ? count : 0;
+  }, [`data:image/png;base64,${picture.toString("base64")}`, scene, scene === "effects" ? 30 : 300]);
 }
 
 async function sizeOf(name) {
@@ -75,7 +77,7 @@ async function sizeOf(name) {
         if (context) this.renderer = { webgpu: "WebGPU", webgl2: "WebGL2", webgl: "WebGL" }[type] || type;
         return context;
       };
-    }, scene === "effects" ? 20 : 2000);
+    }, { effects: 20, game: 60 }[scene] || 2000);
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     // Up to 15 s for the scene, then a moment for whatever is fetched late.
     for (let i = 0; i < 30 && pixels < 1000; i++) {

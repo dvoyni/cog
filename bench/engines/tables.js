@@ -39,14 +39,15 @@ const WAYS = {
   "love-fast": "SpriteBatch", "raylib-fast": "one batch", "ebiten-fast": "DrawTrianglesShader32", "bevy-fast": "Material2d and MeshTag",
   "godot-fast": "RenderingServer", "pixi-fast": "ParticleContainer", "cog-fast": "sRGB numbers blended",
   ...(scene === "text" && { "love-fast": "Text objects" }),
+  ...(scene === "game" && { "godot-fast": "CPUParticles2D" }),
 };
-const LOADS = { effects: "Glows", text: "Characters" }[scene] || "Sprites";
+const LOADS = { effects: "Glows", text: "Characters", game: "People" }[scene] || "Sprites";
 
 // What each engine's glyphs are in Text: a distance field, or pictures of the characters at their size.
 const GLYPHS = scene === "text" && (({ engine }) => (["cog", "defold"].includes(engine) ? "SDF" : "bitmap"));
 
-// What a build blends a glow, or a character, with what is under it as: linear light, its target sRGB, or the sRGB numbers as they stand.
-const BLENDING = ["effects", "text"].includes(scene) && (({ engine, plain }) => (["cog", "bevy"].includes(engine) && plain !== "cog-fast" ? "linear" : "sRGB"));
+// What a build blends a glow, a character or a particle with what is under it as: linear light, its target sRGB, or the sRGB numbers as they stand.
+const BLENDING = ["effects", "text", "game"].includes(scene) && (({ engine, plain }) => (["cog", "bevy"].includes(engine) && plain !== "cog-fast" ? "linear" : "sRGB"));
 
 const quantile = (times, q) => times.toSorted((a, b) => a - b)[Math.min(times.length - 1, Math.floor(times.length * q))];
 const mean = ({ times, behind = 0 }) => (times.reduce((sum, time) => sum + time, 0) + behind) / times.length;

@@ -1,0 +1,123 @@
+-- The small game in Defold: a tilemap of two layers, a game object for each person with a sprite and a particle effect
+-- for its smoke and its sparks, all drawn in order by their z, a camera and a GUI.
+local camera_at = require "main.camera"
+local TILE, COLUMNS, ROWS, STEP, LOAD_SECONDS = 32, 64, 38, 1 / 60, 6
+local HEIGHT = ROWS * TILE
+
+go.property("look0", resource.tile_source("/main/people0.tilesource"))
+go.property("look1", resource.tile_source("/main/people1.tilesource"))
+go.property("look2", resource.tile_source("/main/people2.tilesource"))
+go.property("look3", resource.tile_source("/main/people3.tilesource"))
+
+local state = 1
+local function random()
+	state = state * 16807 % 2147483647
+	return state / 2147483647
+end
+
+-- The rules of ../../game.h.
+local above = {}
+-- Tiles count from 1, and from the bottom.
+local function make_map()
+	for row = 0, ROWS - 1 do
+		above[row] = {}
+		for column = 0, COLUMNS - 1 do
+			local ground = math.floor(random() * 4)
+			local is_wall = random() < 0.08 or row == 0 or row == ROWS - 1 or column == 0 or column == COLUMNS - 1
+			above[row][column] = (is_wall and 8 or 4) + math.floor(random() * 4)
+			tilemap.set_tile("/map#map", "ground", column + 1, ROWS - row, ground + 1)
+			tilemap.set_tile("/map#map", "above", column + 1, ROWS - row, above[row][column] + 1)
+		end
+	end
+end
+
+local function is_wall_at(x, y) return above[math.floor(y / TILE)][math.floor(x / TILE)] >= 8 end
+
+local DX, DY = { [0] = 0, 0, -1, 1 }, { [0] = 1, -1, 0, 0 }
+local WALKS = { [0] = hash("down"), hash("up"), hash("left"), hash("right") }
+local people = {}
+
+local function make_person(self, i)
+	local column, row
+	repeat
+		column = 1 + math.floor(random() * (COLUMNS - 2))
+		row = 1 + math.floor(random() * (ROWS - 2))
+	until above[row][column] < 8
+	local p = { x = column * TILE + 8 + random() * 16, y = row * TILE + 8 + random() * 16 }
+	p.direction = math.floor(random() * 4)
+	p.speed = 40 + 60 * random()
+	local walked = random()
+	-- Its z is how low it stands, so that the whole is drawn in order.
+	p.at = vmath.vector3(p.x, HEIGHT - p.y, p.y)
+	p.id = factory.create("#factory", p.at)
+	p.sprite = msg.url(nil, p.id, "sprite")
+	go.set(p.sprite, "image", self["look" .. i % 4])
+	sprite.play_flipbook(p.sprite, WALKS[p.direction], nil, { offset = walked })
+	particlefx.play(msg.url(nil, p.id, "smoke"))
+	particlefx.play(msg.url(nil, p.id, "sparks"))
+	return p
+end
+
+local function step_person(p)
+	local dx, dy = DX[p.direction], DY[p.direction]
+	p.x = p.x + dx * p.speed * STEP
+	p.y = p.y + dy * p.speed * STEP
+	if is_wall_at(p.x + dx * 14, p.y + dy * 14) then
+		p.direction = p.direction % 2 == 0 and p.direction + 1 or p.direction - 1
+		sprite.play_flipbook(p.sprite, WALKS[p.direction])
+	end
+	p.at.x, p.at.y, p.at.z = p.x, HEIGHT - p.y, p.y
+	go.set_position(p.at, p.id)
+end
+
+local function resize(self, wanted)
+	for i = #people, wanted + 1, -1 do
+		go.delete(people[i].id)
+		people[i] = nil
+	end
+	for i = #people + 1, wanted do people[i] = make_person(self, i - 1) end
+	msg.post("/hud#hud", "people", { people = wanted })
+end
+
+local function ask_next(times)
+	local line = table.concat(times, ",")
+	if html5 then return tonumber(html5.run("benchNext('" .. line .. "')")) end
+	io.stdout:write("BENCH ", line, "\n")
+	io.stdout:flush()
+	return tonumber(io.read("*l") or 0)
+end
+
+-- The clock of a run (../../clock.h).
+local times, start, last
+local function clock(now)
+	if times and not start then
+		start, last = now, now
+		return
+	end
+	if times then
+		times[#times + 1] = ("%.4f"):format((now - last) * 1000)
+		last = now
+		if now - start < LOAD_SECONDS then return end
+	end
+	local next = ask_next(times or {})
+	times, start = {}, nil
+	return next
+end
+
+local shown = 0
+
+function init(self)
+	-- Real pixels, whatever the display's scale, by which Defold multiplies the window's size at its start.
+	if not html5 then window.set_size(1920, 1080) end
+	make_map()
+end
+
+function update(self)
+	local wanted = clock(socket.gettime())
+	if wanted == 0 then sys.exit(0) end
+	if wanted then resize(self, wanted) end
+	shown = shown + 1
+	for i = 1, #people do step_person(people[i]) end
+	local x, y = camera_at(shown)
+	go.set_position(vmath.vector3(x + 960, HEIGHT - y - 540, 1500), "/camera")
+end

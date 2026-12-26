@@ -29,6 +29,7 @@ if (!scene || !["desktop", "web"].includes(platform)) throw new Error("node run.
 const SCENES = {
   effects: { shared: 5000, smoke: 300, by: "mean" },
   text: { shared: 10000, smoke: 10000, by: "median", step: 500, still: true },
+  game: { shared: 200, smoke: 60, by: "median", step: 10 },
 };
 const { smoke: SMOKE, ...RULES } = SCENES[scene] || { shared: 50000, smoke: 2000, by: "median" };
 const { shared: SHARED, by: BY } = RULES;

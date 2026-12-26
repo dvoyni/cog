@@ -11,22 +11,28 @@ scene=${1:?a scene, such as empty}
 shift
 engines=${BENCH_ENGINES:-$HOME/Projects/bench-engines}
 work=$engines/build/$scene
-# What the scene reads.
-picture=$here/assets/$(case $scene in empty) echo sprite.png ;; effects) echo glow.png ;; *) echo sprites.png ;; esac)
 out=$root/zig-out/bench-engines/web/$scene
 mkdir -p "$work"
-# In Text it is a font, the same for all but Phaser, which draws from a picture of it.
-if [ "$scene" = text ]; then
-  cp "$root/vendor/jetbrains_mono/JetBrainsMono-Latin1.ttf" "$work/font.ttf"
-  picture=$work/font.ttf
-fi
+# The files the scene reads, in a folder of their own. In Text and in the small game a font is among them, the same for all
+# but Phaser, which draws from a picture of it.
+files=$work/files
+rm -rf "$files"
+mkdir -p "$files"
+case $scene in
+  empty) cp "$here/assets/sprite.png" "$files/" ;;
+  effects) cp "$here/assets/glow.png" "$files/" ;;
+  text) ;;
+  game) cp "$here"/assets/game/*.png "$files/" ;;
+  *) cp "$here/assets/sprites.png" "$files/" ;;
+esac
+case $scene in text | game) cp "$root/vendor/jetbrains_mono/JetBrainsMono-Latin1.ttf" "$files/font.ttf" ;; esac
 
-# The folder of one engine's build, made anew: start <folder> [its page] [the picture, where the page fetches it].
+# The folder of one engine's build, made anew: start <folder> [its page] [fetched, where the page fetches the files].
 start() {
   rm -rf "${out:?}/$1"
   mkdir -p "$out/$1"
   if [ -n "${2:-}" ]; then cp "$here/$scene/$2" "$out/$1/index.html"; fi
-  if [ -n "${3:-}" ]; then cp "$picture" "$out/$1/"; fi
+  if [ -n "${3:-}" ]; then cp "$files"/* "$out/$1/"; fi
 }
 
 # Runs a command with what it says kept in a log, whose end is shown where it fails.
@@ -64,18 +70,20 @@ build_raylib() {
   mapfile -t options <"$here/$scene/raylib/make_options"
   local emcc_options
   mapfile -t emcc_options <"$here/$scene/raylib/emcc_options"
+  local file
+  for file in "$files"/*; do emcc_options+=(--preload-file "$(basename "$file")"); done
   rm -rf "$work/raylib"
   mkdir -p "$work/raylib"
   # Without what an earlier build left in it.
   git -C "$engines/raylib/src" archive HEAD src | tar x -C "$work/raylib"
   quietly raylib-library make -j8 -C "$work/raylib/src" PLATFORM=PLATFORM_WEB GRAPHICS=GRAPHICS_API_OPENGL_ES3 \
     CUSTOM_CFLAGS="-Oz -flto" "${options[@]}"
-  cd "$(dirname "$picture")"
+  cd "$files"
   for way in $(ways raylib); do
     start "$way"
     quietly "$way" emcc -Oz -flto --closure 1 "$here/$scene/$way/main.c" -I"$work/raylib/src" \
       "$work/raylib/src/libraylib.web.a" -DPLATFORM_WEB -sUSE_GLFW=3 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 \
-      -sENVIRONMENT=web -sMALLOC=emmalloc "${emcc_options[@]}" --preload-file "$(basename "$picture")" \
+      -sENVIRONMENT=web -sMALLOC=emmalloc "${emcc_options[@]}" \
       --shell-file "$here/$scene/raylib/shell.html" -o "$out/$way/index.html"
   done
 }
@@ -88,7 +96,7 @@ build_ebiten() {
     rm -rf "$work/$way"
     cp -r "$here/$scene/ebiten" "$work/$way"
     cp -r "$here/$scene/$way/." "$work/$way/"
-    cp "$picture" "$work/$way/"
+    cp "$files"/* "$work/$way/"
     cd "$work/$way"
     GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o "$out/$way/game.wasm" .
     cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" "$out/$way/"
@@ -134,7 +142,7 @@ build_godot() {
     rm -rf "$work/$way"
     cp -r "$here/$scene/godot" "$work/$way"
     cp -r "$here/$scene/$way/." "$work/$way/"
-    cp "$picture" "$work/$way/"
+    cp "$files"/* "$work/$way/"
     cp "$engines/godot/src/bin/godot.web.template_release.wasm32.nothreads.zip" "$work/$way/web.zip"
     cd "$work/$way"
     quietly godot-import godot --headless --import
@@ -147,7 +155,9 @@ build_defold() {
   start defold
   rm -rf "$work/defold"
   cp -r "$here/$scene/defold" "$work/defold"
-  cp "$picture" "$work/defold/main/"
+  cp "$files"/* "$work/defold/main/"
+  # Its atlases are made of files.
+  if [ "$scene" = game ]; then cp -r "$here/assets/game/hud" "$work/defold/main/"; fi
   cd "$work/defold"
   quietly defold java -jar "$engines/defold/bob.jar" --platform wasm-web --architectures wasm-web --archive \
     --variant release --bundle-output bundle resolve distclean build bundle
@@ -179,8 +189,11 @@ build_pixi() {
 # Phaser's custom build: the parts phaser.js requires, by the webpack config its own is made with.
 build_phaser() {
   npm_packages
-  if [ "$scene" = text ]; then picture=$here/assets/font.png; fi
   start phaser phaser/index.html fetched
+  if [ -f "$out/phaser/font.ttf" ]; then
+    rm "$out/phaser/font.ttf"
+    cp "$here/assets/font.png" "$out/phaser/"
+  fi
   quietly phaser env NODE_PATH="$engines/build/npm/node_modules" "$engines/build/npm/node_modules/.bin/webpack" \
     --config "$here/phaser.webpack.js" --env entry="$here/$scene/phaser/main.js" --env out="$out/phaser" \
     --env modules="$engines/build/npm/node_modules"
