@@ -258,8 +258,8 @@ static void run_opening_a_window(void (*register_gfx)(void)) {
         CHECK_EQ_INT(1280, seen[i].display_size.w);
         CHECK_EQ_INT(720, seen[i].display_size.h);
     }
-    // The frames of the last three updates, none before the window.
-    CHECK_EQ_UINT(3, renders);
+    // The frames of the third update and the fourth: none before the window, nor of the one that quit.
+    CHECK_EQ_UINT(2, renders);
     CHECK_EQ_INT(1280, rendered_size.w);
     CHECK_EQ_INT(720, rendered_size.h);
 }

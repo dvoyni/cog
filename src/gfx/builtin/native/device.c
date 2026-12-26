@@ -34,6 +34,7 @@ static struct {
     // until it is resized.
     cog_gfx_object *screen;
     cog_gfx_texture screen_handle;
+    WGPUSurfaceTexture held_texture; // the surface's answer for the next acquire: status 0, none of WebGPU's, if none
     bool unseen;                // the frame draws offscreen for a readback, the window showing nothing of it
     bool lost;                  // the device was lost, atomically: made again at the next acquire
     bool ending;                // the device is being destroyed: its copies' maps fail silently
@@ -410,9 +411,16 @@ void cog_gfx_open_window(const cog_gfx_window *window) {
     make_screen();
 }
 
+// Lets go of the surface's texture held for the next acquire, if one is, unpresented.
+static void drop_held_texture(void) {
+    if (gpu.held_texture.texture) wgpuTextureRelease(gpu.held_texture.texture);
+    gpu.held_texture = (WGPUSurfaceTexture){};
+}
+
 // The surface's last reference, let go, ends its swapchain once the GPU is idle and destroys it before returning.
 void cog_gfx_drop_surface(void) {
     if (!gpu.surface) return;
+    drop_held_texture();
     wgpuSurfaceRelease(gpu.surface);
     gpu.surface = nullptr;
 }
@@ -447,8 +455,8 @@ void cog_gfx_open_offscreen(cog_size (*pixels)(void)) {
 
 // ---- Frames
 
-// Configures the surface at the window's size, with vsync as asked, when it was outdated or no longer has either:
-// false while the window has no area.
+// Configures the surface at the window's size, with vsync as asked, when it was outdated or no longer has either, the
+// texture held of it as it was let go: false while the window has no area.
 static bool fit_surface(void) {
     cog_size size = gpu.pixels();
     if (size.w <= 0 || size.h <= 0) return false;
@@ -457,6 +465,7 @@ static bool fit_surface(void) {
     if (!gpu.reconfigure && mode == gpu.config.presentMode && (uint32_t)size.w == gpu.config.width &&
         (uint32_t)size.h == gpu.config.height)
         return true;
+    drop_held_texture();
     gpu.config.width = (uint32_t)size.w;
     gpu.config.height = (uint32_t)size.h;
     gpu.config.presentMode = mode;
@@ -490,11 +499,24 @@ static cog_gfx_texture begin_unseen_frame(void) {
     return cog_gfx_frame_begin(gpu.screen, gpu.screen_handle);
 }
 
+// Asks the surface, as the window is now, for its next texture, unless its answer is held already: false while the
+// window has no area.
+static bool hold_surface_texture(void) {
+    if (!fit_surface()) return false;
+    if (!gpu.held_texture.status) wgpuSurfaceGetCurrentTexture(gpu.surface, &gpu.held_texture);
+    return true;
+}
+
+// A lost device is the acquire's to make again.
+void cog_gfx_wait_for_surface(void) {
+    if (gpu.surface && !device_is_lost()) hold_surface_texture();
+}
+
 cog_gfx_texture cog_gfx_acquire_window(void) {
-    if (!gpu.surface || !keep_device() || !fit_surface()) return (cog_gfx_texture){};
+    if (!gpu.surface || !keep_device() || !hold_surface_texture()) return (cog_gfx_texture){};
     cog_size size = {(int32_t)gpu.config.width, (int32_t)gpu.config.height};
-    WGPUSurfaceTexture acquired = {};
-    wgpuSurfaceGetCurrentTexture(gpu.surface, &acquired);
+    WGPUSurfaceTexture acquired = gpu.held_texture;
+    gpu.held_texture = (WGPUSurfaceTexture){};
     cog_gfx_window_occluded = acquired.status == (WGPUSurfaceGetCurrentTextureStatus)WGPUSurfaceGetCurrentTextureStatus_Occluded;
     switch (acquired.status) {
     case WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal: break;
@@ -609,6 +631,7 @@ bool cog_gfx_object_caught(cog_gfx_object *object, void (*fill)(cog_gfx_object *
 // silently, and the loss callback is called, as wgpu-native calls them once a destroyed device's queue is done with.
 // Destroying a device lost already changes nothing.
 static void end_device(void) {
+    drop_held_texture();
     gpu.ending = true;
     wgpuDeviceDestroy(gpu.device);
     wgpuDevicePoll(gpu.device, true, nullptr);

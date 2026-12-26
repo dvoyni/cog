@@ -139,13 +139,13 @@ TEST(cog_quit_from_a_background_job_ends_cog_run_whose_first_line_is_the_version
 
 // Frames with the fake clock.
 
-TEST_CHILD(runs_the_update_after_render) {
+TEST_CHILD(renders_after_the_update) {
     cog_plugin_register_builtins();
     test_get_apis();
     use_fakes();
     cog_loop_start();
     run_frames(3, 1.0 / 60);
-    CHECK_EQ_STR("RURURU", seen);
+    CHECK_EQ_STR("URURUR", seen);
     CHECK_EQ_UINT(0, render_thread);
 #ifdef COG_SINGLE_THREAD
     CHECK_EQ_UINT(0, update_thread);
@@ -154,9 +154,9 @@ TEST_CHILD(runs_the_update_after_render) {
 #endif
 }
 
-TEST(update_runs_on_a_worker_or_in_single_thread_mode_on_the_main_thread_after_render) {
+TEST(update_runs_on_a_worker_or_in_single_thread_mode_on_the_main_thread_before_render) {
     struct test_child child;
-    SPAWN(runs_the_update_after_render, &child);
+    SPAWN(renders_after_the_update, &child);
     check_child(&child);
 }
 
@@ -167,7 +167,7 @@ TEST_CHILD(renders_twice_per_update_at_30) {
     platform_api->set_update_rate(30, 0);
     cog_loop_start();
     run_frames(7, 1.0 / 60);
-    CHECK_EQ_STR("RURRURRURRU", seen);
+    CHECK_EQ_STR("URRURRURRUR", seen);
     CHECK_EQ_UINT(7, presents);
 }
 
@@ -184,9 +184,9 @@ TEST_CHILD(updates_twice_per_frame_at_120) {
     platform_api->set_update_rate(120, 0);
     cog_loop_start();
     run_frames(3, 1.0 / 60);
-    CHECK_EQ_STR("RURUURUU", seen);
-    // The second of each frame's two updates.
-    CHECK_EQ_UINT(3, rendered_state);
+    CHECK_EQ_STR("URUURUUR", seen);
+    // The second of the last frame's two updates.
+    CHECK_EQ_UINT(5, rendered_state);
 }
 
 TEST(at_rate_120_two_updates_run_per_frame_and_render_sees_the_second) {
@@ -195,25 +195,18 @@ TEST(at_rate_120_two_updates_run_per_frame_and_render_sees_the_second) {
     check_child(&child);
 }
 
-static void overrun_once(void *) {
-    if (updates++ == 0) now += 3.0 / 60;
-    see('U');
-}
-
 TEST_CHILD(catches_up_an_overrun) {
     cog_plugin_register_builtins();
     test_get_apis();
     use_fakes();
-    platform_api->on_update(overrun_once, nullptr);
     cog_loop_start();
-    // The first update takes three steps, so the frame after it, three steps on, owes three.
-    cog_loop_frame();
-    cog_loop_wait_for_update();
+    // The first frame takes three steps, so the one after it owes three.
+    run_frames(1, 3.0 / 60);
     run_frames(2, 1.0 / 60);
-    CHECK_EQ_STR("RURUUURU", seen);
+    CHECK_EQ_STR("URUUURUR", seen);
 }
 
-TEST(an_update_that_overruns_by_three_steps_is_followed_by_three_back_to_back) {
+TEST(a_frame_that_takes_three_steps_is_followed_by_three_updates_back_to_back) {
     struct test_child child;
     SPAWN(catches_up_an_overrun, &child);
     check_child(&child);
@@ -231,7 +224,7 @@ TEST_CHILD(drops_lag_beyond_the_default) {
     cog_plugin_register_builtins();
     test_get_apis();
     stall();
-    CHECK_EQ_STR("RURUUUUUUUUUUUUUUURU", seen);
+    CHECK_EQ_STR("URUUUUUUUUUUUUUUURUR", seen);
 }
 
 TEST_CHILD(drops_lag_beyond_half_a_second) {
@@ -239,7 +232,7 @@ TEST_CHILD(drops_lag_beyond_half_a_second) {
     test_get_apis();
     platform_api->set_update_rate(60, 0.5);
     stall();
-    CHECK_EQ_STR("RURUUUUUUUUUUUUUUUUUUUUUUUUUUUUUURU", seen);
+    CHECK_EQ_STR("URUUUUUUUUUUUUUUUUUUUUUUUUUUUUUURUR", seen);
 }
 
 TEST(a_two_second_stall_runs_only_the_updates_within_max_lag) {
@@ -261,7 +254,7 @@ TEST_CHILD(refuses_negative_rates) {
     CHECK_EQ_STR("platform_api->set_update_rate: max_lag is -0.5, not 0 or more", core_api->get_last_error());
     cog_loop_start();
     run_frames(4, 1.0 / 60);
-    CHECK_EQ_STR("RURRUR", seen);
+    CHECK_EQ_STR("URRURR", seen);
 }
 
 TEST(a_negative_rate_or_lag_does_nothing_and_fails_the_call) {
@@ -279,7 +272,7 @@ TEST_CHILD(takes_the_defaults_for_0) {
     platform_api->set_update_rate(30, 0.5);
     platform_api->set_update_rate(0, 0);
     stall();
-    CHECK_EQ_STR("RURUUUUUUUUUUUUUUURU", seen);
+    CHECK_EQ_STR("URUUUUUUUUUUUUUUURUR", seen);
 }
 
 TEST(rate_and_lag_0_give_60_and_a_quarter_second) {
@@ -296,7 +289,7 @@ TEST_CHILD(changes_rate_between_frames) {
     run_frames(2, 1.0 / 60);
     platform_api->set_update_rate(30, 0);
     run_frames(4, 1.0 / 60);
-    CHECK_EQ_STR("RURURURRUR", seen);
+    CHECK_EQ_STR("URURURRURR", seen);
 }
 
 TEST(a_new_rate_counts_its_steps_from_the_next_update_due) {
@@ -332,12 +325,56 @@ TEST_CHILD(runs_the_plugins_between_updates) {
     run_frames(1, 1.0 / 120);
     platform_api->on_update(nullptr, nullptr);
     run_frames(2, 1.0 / 120);
-    CHECK_EQ_STR("RBURBUUUBUBB", seen);
+    CHECK_EQ_STR("URBUUURBUBBB", seen);
 }
 
 TEST(a_plugin_s_between_updates_runs_after_each_render_and_without_one_given_every_update_run_the_caught_up_included) {
     struct test_child child;
     SPAWN(runs_the_plugins_between_updates, &child);
+    check_child(&child);
+}
+
+// What a frame takes its input after: W for the wait for the display, I for the events read, P for the present.
+
+static double event_read_at; // now as the last events were read
+
+static void wait_seen(void) {
+    now += 1.0 / 60;
+    see('W');
+}
+
+static void read_events_seen(void) {
+    event_read_at = now;
+    cog_event_record((cog_event){COG_EVENT_CLOSE});
+    see('I');
+}
+
+static void close_seen(void *) {
+    CHECK_EQ_FLOAT(now, event_read_at, 0);
+    see('C');
+}
+
+static void present_seen(void) {
+    CHECK_EQ_FLOAT(now, event_read_at, 0);
+    see('P');
+}
+
+TEST_CHILD(reads_input_after_the_wait) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    use_fakes();
+    platform_api->on_window_close(close_seen, nullptr);
+    cog_hooks.wait_for_surface = wait_seen;
+    cog_hooks.begin_frame = read_events_seen;
+    cog_hooks.present = present_seen;
+    cog_loop_start();
+    run_frames(2, 0);
+    CHECK_EQ_STR("WICUURPWICURP", seen);
+}
+
+TEST(a_frame_waits_for_the_display_then_reads_input_updates_with_it_renders_and_presents) {
+    struct test_child child;
+    SPAWN(reads_input_after_the_wait, &child);
     check_child(&child);
 }
 
@@ -370,23 +407,23 @@ TEST_CHILD(pauses_frames) {
     cog_loop_start();
     // The second frame's first update pauses for a step, so its second does not run: the step's is the next frame's.
     run_frames(3, 1.0 / 60);
-    CHECK_EQ_STR("RBURBURBU", seen);
+    CHECK_EQ_STR("URBURBURB", seen);
     // Events wait for the time of an update, half a step on.
     cog_event_record((cog_event){COG_EVENT_CLOSE});
     now -= 1.0 / 60 - 1.0 / 480;
     run_frames(1, 1.0 / 60);
-    CHECK_EQ_STR("RBURBURBURB", seen);
+    CHECK_EQ_STR("URBURBURBRB", seen);
     // The sixth render resumes, two seconds later and between two updates' times: none is owed, and the next frame runs
     // its two.
     double paused_at = platform_api->loop_time();
     run_frames(1, 2);
-    CHECK_EQ_STR("RBURBURBURBRBC", seen);
+    CHECK_EQ_STR("URBURBURBRBCRB", seen);
     cog_loop_frame();
     cog_loop_wait_for_update();
     CHECK_EQ_FLOAT(paused_at, platform_api->loop_time(), 1e-9);
     now += 1.0 / 60;
     run_frames(1, 0);
-    CHECK_EQ_STR("RBURBURBURBRBCRBRBUU", seen);
+    CHECK_EQ_STR("URBURBURBRBCRBRBUURB", seen);
     CHECK_EQ_FLOAT(paused_at + 1.0 / 60, platform_api->loop_time(), 1e-9);
 }
 
@@ -398,34 +435,46 @@ TEST(paused_by_an_update_the_rest_of_its_frame_s_do_not_run_and_a_resume_after_a
 
 static uint32_t held;
 
+static void see_queued(void *) {
+    see('Q');
+}
+
 static void hold_update(void *) {
     updates++;
     see('U');
     while (__atomic_load_n(&held, __ATOMIC_SEQ_CST)) cog_wait(&held, 1);
+    platform_loop_queue(see_queued, nullptr, 0);
+}
+
+// Lets the update end within the third frame, after its step 2 has applied the work queued.
+static void release_update_on_the_third_frame(void *) {
+    if (platform_api->loop_frames() != 3) return;
+    __atomic_store_n(&held, 0, __ATOMIC_SEQ_CST);
+    cog_wake_all(&held);
+    cog_loop_wait_for_update();
 }
 
 TEST_CHILD(skips_render_while_an_update_runs) {
     cog_plugin_register_builtins();
     test_get_apis();
     register_between_updates();
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.frame = release_update_on_the_third_frame}, nullptr);
     use_fakes();
     platform_api->on_update(hold_update, nullptr);
+    cog_hooks.clock = core_api->get_time; // so that the first frame gives the update up
     __atomic_store_n(&held, 1, __ATOMIC_SEQ_CST);
     cog_loop_start();
     cog_loop_frame();
-    now += 1.0 / 60;
     cog_loop_frame();
-    CHECK_EQ_UINT(1, acquires);
-    CHECK_EQ_UINT(1, presents);
-    CHECK_EQ_UINT(1, renders);
-    __atomic_store_n(&held, 0, __ATOMIC_SEQ_CST);
-    cog_wake_all(&held);
-    cog_loop_wait_for_update();
-    run_frames(1, 1.0 / 60);
-    CHECK_EQ_STR("RBURBU", seen);
+    CHECK_EQ_UINT(0, acquires);
+    CHECK_EQ_UINT(0, presents);
+    CHECK_EQ_UINT(0, renders);
+    // It is drawn, with what it queued, before the next starts, whatever is due by now.
+    cog_loop_frame();
+    CHECK_EQ_STR("UQRB", seen);
 }
 
-TEST(a_frame_that_finds_an_update_running_skips_render_present_and_the_plugins_between_updates) {
+TEST(an_update_longer_than_its_frame_holds_up_no_frame_and_is_drawn_before_the_next_starts) {
 #ifdef COG_SINGLE_THREAD
     SKIP("in single-thread mode the update runs inline, never during a frame");
 #else
@@ -457,7 +506,7 @@ TEST_CHILD(follows_the_update_callback) {
     core_api->job_wait(job);
     core_api->job_release(job);
     run_frames(1, 1.0 / 60);
-    CHECK_EQ_STR("RURRRO", seen);
+    CHECK_EQ_STR("URRROR", seen);
 }
 
 TEST(a_null_update_stops_updates_and_one_set_from_another_thread_is_called_next) {
@@ -544,7 +593,7 @@ TEST_CHILD(allocates_in_every_update) {
     run_frames(2, 1.0 / 60);
     cog_loop_low_memory();
     run_frames(1, 1.0 / 60);
-    CHECK_EQ_STR("RRRE", seen);
+    CHECK_EQ_STR("RRER", seen);
     CHECK_EQ_UINT(5, update_mark_count);
     for (uint32_t i = 1; i < update_mark_count; i++) CHECK_EQ_UINT(update_marks[0], update_marks[i]);
     CHECK_EQ_UINT(0, damaged);
@@ -585,7 +634,7 @@ TEST_CHILD(applies_work_queued_before_the_loop) {
     cog_job job = core_api->job_run(count_background_item, nullptr, 8, COG_JOB_BACKGROUND);
     cog_loop_start();
     run_frames(1, 1.0 / 60);
-    CHECK_EQ_STR("QqRU", seen);
+    CHECK_EQ_STR("QqUR", seen);
     // Frames until the job is done, however many that takes, slept between.
     uint32_t never = 0;
     while (!core_api->job_is_done(job)) {
@@ -629,7 +678,7 @@ TEST_CHILD(delivers_resource_progress) {
     while (!held_work) cog_wait_for(&never, 0, 1);
     cog_resource_work_done(held_work);
     run_frames(3, 1.0 / 60);
-    CHECK_EQ_STR("RPURDURURU", seen);
+    CHECK_EQ_STR("PURDURURUR", seen);
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(id));
 }
 
@@ -647,7 +696,7 @@ TEST_CHILD(stops_after_quit) {
     run_frames(1, 1.0 / 60);
     platform_api->quit();
     CHECK(!cog_loop_frame());
-    CHECK_EQ_STR("RU", seen);
+    CHECK_EQ_STR("UR", seen);
 }
 
 TEST(a_frame_after_cog_quit_runs_nothing) {

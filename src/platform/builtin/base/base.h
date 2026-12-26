@@ -24,18 +24,21 @@
 // thread, once per display frame: cog_run's own loop while windowless, the display link, requestAnimationFrame. A
 // frame runs the four steps:
 //
-// 1. cog_hooks.begin_frame: pending window changes, the window made if needed, events processed and input recorded.
+// 1. Unless an update is running or the window is minimised: cog_hooks.wait_for_surface, the wait for the display. Then
+//    cog_hooks.begin_frame: pending window changes, the window made if needed, events processed and input recorded.
 // 2. The work queued with platform_loop_queue, in order; the plugins' frame; then, where the main thread runs
 //    background work (cog_job_is_background_on_main), its items within the budget, by cog_hooks.clock.
-// 3. Unless an update is running: the target from cog_hooks.acquire, or, while the window is minimised, from gfx's
-//    acquire_unseen, which gives one only for a frame gfx_api->read_frame asked for; the render callback given it, then
-//    cog_hooks.present. With no target, as when windowless, nothing renders. Then the plugins' between_updates, given
-//    how many updates have run.
-// 4. Unless an update is running: the updates due by cog_hooks.clock, in one job on a worker, or inline where there
+// 3. Unless an update is running: the updates due by cog_hooks.clock, in one job on a worker, or inline where there
 //    are no workers, the events recorded before it delivered at its start, each update given the input snapshot, the
 //    debug shapes' clear and the resource progress event first and followed by the high-priority items it left. With
 //    no update callback, a job runs only to deliver events. While paused, one update of a step's, if any is left, and
-//    else, at the updates' rate, a job only to deliver events.
+//    else, at the updates' rate, a job only to deliver events. The frame waits for the job, 0.1 s at most, then applies
+//    the work it queued.
+// 4. Once no update is running: the target from cog_hooks.acquire, or, while the window is minimised, from gfx's
+//    acquire_unseen, which gives one only for a frame gfx_api->read_frame asked for; the render callback given it, then
+//    cog_hooks.present. With no target, as when windowless, nothing renders. Then the plugins' between_updates, given
+//    how many updates have run. A job that outlasts its frame's wait leaves this step to the first frame that finds it
+//    ended, which starts no other before it.
 //
 // A frame asked to suspend runs the last update in place of steps 3 and 4, and from then on frames run neither until
 // the resume, nor the plugins' frame and between_updates (see cog_loop_suspend).
@@ -43,15 +46,16 @@
 // Update k falls due at k steps of 1/rate seconds after the loop started, counted from there rather than from summed
 // sleeps, so late frames and slow updates are caught up; beyond max_lag's worth of updates, those owed are dropped.
 
-// The hooks a frame calls. The system's window, events, input and surface code fills them before the loop starts, its
-// acquire and present the loop's below, and tests put a fake clock and surface in their place: with a fake acquire, the
-// window opens without gfx's device and surface; headless platform's run has a clock of its own.
-// NULL does nothing, and acquire's NULL renders nothing.
+// The hooks a frame calls. The system's window, events, input and surface code fills them before the loop starts, those
+// of its frames by cog_loop_use_window_frames or the offscreen target's below, and tests put a fake clock and surface
+// in their place: with a fake acquire, the window opens without gfx's device and surface; headless platform's run has a
+// clock of its own. NULL does nothing, and acquire's NULL renders nothing.
 typedef struct cog_loop_hooks {
     double (*clock)(void);              // the loop's time, in seconds: core_api->get_time unless replaced
     void (*begin_frame)(void);          // step 1
-    cog_gfx_texture (*acquire)(void);   // step 3, not minimised: this frame's target, or 0 to render nothing this frame
-    void (*present)(void);              // step 3, after the render callback: submits and presents
+    void (*wait_for_surface)(void);     // step 1, before begin_frame: until the window's surface can take a frame
+    cog_gfx_texture (*acquire)(void);   // step 4, not minimised: this frame's target, or 0 to render nothing this frame
+    void (*present)(void);              // step 4, after the render callback: submits and presents
     void (*hide_window)(void);          // cog_loop_stop's, once the last update has ended: a desktop's window, if open
 } cog_loop_hooks;
 
@@ -65,11 +69,12 @@ extern cog_loop_hooks cog_hooks;
 // it, the default render draws nothing and there are no debug shapes.
 const cog_gfx_api *cog_loop_gfx_get(void);
 
-// cog_hooks' acquire and present where no test put its own in place: the window's or the offscreen target's frames,
-// through cog_loop_gfx_get's. Without gfx, acquiring gives 0 and presenting does nothing. The window's present keeps
-// what gfx's returned, for cog_loop_has_presented.
-cog_gfx_texture cog_loop_acquire_window(void);
-void cog_loop_present_window(void);
+// Puts the window's frames in cog_hooks, through cog_loop_gfx_get's, its present keeping what gfx's returned for
+// cog_loop_has_presented: its acquire with its wait, and its present, each where no test put its own in place. Without
+// gfx, nothing is waited for, acquiring gives 0 and presenting does nothing.
+void cog_loop_use_window_frames(void);
+
+// cog_hooks' acquire and present of the offscreen target's frames, the same.
 cog_gfx_texture cog_loop_acquire_offscreen(void);
 void cog_loop_present_offscreen(void);
 
@@ -121,10 +126,11 @@ double cog_loop_max_lag_get(void);
 // Sleeps until the next frame has something to do, or the signal moves. Native only: nothing sleeps on the web.
 void cog_loop_sleep(void);
 
-// Queues fn to run on the main thread at step 2 of the next frame, after the work queued before it, with a copy of
-// size bytes from data, aligned for any C type; the copy lives until fn returns. From any thread: resource uploads
-// and their updates, and whatever else belongs on the main thread. Work queued before cog_run is applied in its first
-// frame, before the first update and render.
+// Queues fn to run on the main thread, after the work queued before it, at step 2 of the next frame, or at this frame's
+// step 3 once its updates have ended, so what an update queues is applied before the render that draws it. fn is given
+// a copy of size bytes from data, aligned for any C type, which lives until fn returns. From any thread: resource
+// uploads and their updates, and whatever else belongs on the main thread. Work queued before cog_run is applied in
+// its first frame, before the first update and render.
 void platform_loop_queue(void (*fn)(void *data), const void *data, size_t size);
 
 // Ends the loop as cog_run and cog_test_run end, on the main thread: waits for the running update, hides the window

@@ -6,11 +6,11 @@
 // compositor has all cog asks, else X11. Where Wayland lacks something but X11 cannot open, the window is Wayland's
 // anyway, paced by frame callbacks, and the reason is logged; where neither can be used, both reasons are.
 //
-// A windowless run opens an X display only as it starts, to report the primary monitor, closing it after: frames
-// run as updates fall due, sleeping between them. Once the window is open, each frame first takes the compositor's
-// or the server's events without waiting. A frame that presented is followed at once, paced by its present unless
-// vsync is off; one that presented nothing, as headless gfx's, or while minimised or while an update still runs, sleeps
-// until the next frame has something to do, as a windowless one does.
+// A windowless run opens an X display only as it starts, to report the primary monitor, closing it after: frames run as
+// updates fall due, sleeping between them. Once the window is open, each frame first takes the compositor's or the
+// server's events without waiting. A frame that presented is followed at once, paced by the next one's wait for the
+// surface unless vsync is off; one that presented nothing, as headless gfx's, or while minimised or while an update
+// still runs, sleeps until the next frame has something to do, as a windowless one does.
 //
 // cog_run reads the gamepads at the start of each frame, windowless or not; cog_test_run starts none, since tests read
 // no real gamepad.
@@ -111,8 +111,7 @@ static void hide_window(void) {
 // The hooks of the window and its surface, but those a test put in place.
 static void use_window_hooks(void) {
     cog_hooks.begin_frame = begin_frame;
-    if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_window;
-    if (!cog_hooks.present) cog_hooks.present = cog_loop_present_window;
+    cog_loop_use_window_frames();
     cog_hooks.hide_window = hide_window;
 }
 
