@@ -162,8 +162,7 @@ static void begin_test_frame(void) {
 // The hooks of the window and its surface, but those a test put in place, with begin as the frames' step 1.
 static void use_window_hooks(void (*begin)(void)) {
     cog_hooks.begin_frame = begin;
-    if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_window;
-    if (!cog_hooks.present) cog_hooks.present = cog_loop_present_window;
+    cog_loop_use_window_frames();
 }
 
 // Whether UIKit shows the scene: in the foreground, active or not.

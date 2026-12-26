@@ -411,8 +411,7 @@ static void begin_frame(void) {
 // The hooks of the window and its surface, but those a test put in place.
 static void use_window_hooks(void) {
     cog_hooks.begin_frame = begin_frame;
-    if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_window;
-    if (!cog_hooks.present) cog_hooks.present = cog_loop_present_window;
+    cog_loop_use_window_frames();
 }
 
 // Ends the loop: the last update waited for, what the engine held let go, and the surface dropped, so a native window
