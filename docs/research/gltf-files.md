@@ -218,7 +218,7 @@ No pack holds a level laid out in Blender, so this is from the source, and from 
 | The World's light | Not written |
 | Frame | The transforms of frame 0, unless Use Current Frame is on |
 
-In the 60 files, 32 have a camera, all perspective; all have one scene; one has a repeated node name; 6 put a mesh on several nodes; 1 has a negative scale and 9 an uneven one; none has a `matrix`. Three show custom properties by hand for a game or an editor: `{"kind": "nice cube", "magic": 42}` in one, an editor's own keys in another. Others hold only what add-ons left on the scene.
+In the 60 files, 32 have a camera, all perspective; all have one scene; one has a repeated node name; 6 put a mesh on several nodes; 1 has a negative scale and 9 an uneven one; none has a `matrix`. 14 have `extras`: 7 hold what somebody wrote for a program, such as `spawn_point_team` and `pickup`, `role`, `mouseEvent`, or `{"kind": "nice cube", "magic": 42}`, on nodes and meshes; 2 hold an editing tool's own keys, and 5 only what add-ons left on the scene.
 
 ## 4. Lights and cameras
 
