@@ -4,10 +4,11 @@
 // "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear" and
 // "cog:shaders/debug", the material "cog:materials/default", and the meshes "cog:meshes/quad", "cog:meshes/plane",
 // "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids
-// that core keeps loaded for good. The WGSL is the files beside this one, in src/scene/builtin/wgsl/. Unlit and lit adapt to a
-// mesh's attributes through variants made from defines, one for each set of them that meshes drawn with the shader
-// have, and debug text draws through debug's variant made with TEXT. The variants are scene's own shaders, which no
-// id's reload makes again: the first prepare after a device loss makes them again, into handles of their own.
+// that core keeps loaded for good. The WGSL is the files beside this one, in src/scene/builtin/wgsl/, which build.zig
+// takes the comments out of. Unlit and lit adapt to a mesh's attributes through variants made from defines, one for each
+// set of them that meshes drawn with the shader have, and debug text draws through debug's variant made with TEXT. The
+// variants are scene's own shaders, which no id's reload makes again: the first prepare after a device loss makes them
+// again, into handles of their own.
 
 #include "gfx/api.h"
 #include "scene/builtin/scene.h"
@@ -17,43 +18,43 @@
 #include <math.h>
 
 static const char scene_wgsl[] = {
-#embed "wgsl/scene.wgsl"
+#embed <scene/builtin/wgsl/scene.wgsl>
     , 0};
 
 static const char lighting_wgsl[] = {
-#embed "wgsl/lighting.wgsl"
+#embed <scene/builtin/wgsl/lighting.wgsl>
     , 0};
 
 static const char unlit_wgsl[] = {
-#embed "wgsl/unlit.wgsl"
+#embed <scene/builtin/wgsl/unlit.wgsl>
     , 0};
 
 static const char lit_wgsl[] = {
-#embed "wgsl/lit.wgsl"
+#embed <scene/builtin/wgsl/lit.wgsl>
     , 0};
 
 static const char sprite_wgsl[] = {
-#embed "wgsl/sprite.wgsl"
+#embed <scene/builtin/wgsl/sprite.wgsl>
     , 0};
 
 static const char sprite_shader_wgsl[] = {
-#embed "wgsl/sprite_shader.wgsl"
+#embed <scene/builtin/wgsl/sprite_shader.wgsl>
     , 0};
 
 static const char text_wgsl[] = {
-#embed "wgsl/text.wgsl"
+#embed <scene/builtin/wgsl/text.wgsl>
     , 0};
 
 static const char text_shader_wgsl[] = {
-#embed "wgsl/text_shader.wgsl"
+#embed <scene/builtin/wgsl/text_shader.wgsl>
     , 0};
 
 static const char clear_wgsl[] = {
-#embed "wgsl/clear.wgsl"
+#embed <scene/builtin/wgsl/clear.wgsl>
     , 0};
 
 static const char debug_wgsl[] = {
-#embed "wgsl/debug.wgsl"
+#embed <scene/builtin/wgsl/debug.wgsl>
     , 0};
 
 // A vertex of the built-in meshes: position, normal, UV and tangent, at locations 0 to 3. Their UVs start at the top
