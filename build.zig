@@ -463,7 +463,7 @@ pub fn build(b: *std.Build) !void {
     const cogtool = if (isToolHost(t)) cogtoolExe(b, target, optimize) else null;
     if (cogtool) |exe| b.installArtifact(exe);
 
-    if (OsDir.web.builds(t)) b.getInstallStep().dependOn(&b.addInstallLibFile(cogJs(b, "src"), "cog.js").step);
+    if (OsDir.web.builds(t)) b.getInstallStep().dependOn(&b.addInstallLibFile(getCogJs(b, optimize), "cog.js").step);
     addDex(b);
     // The rest read what cog's package leaves out, the tests' harness among
     // it, so a game's build has none of them (architecture.md, Repository). A
@@ -476,6 +476,7 @@ pub fn build(b: *std.Build) !void {
         addPluginsCheck(b, options, static);
         addZip(b, options, static, dynamic);
         addToolsZips(b);
+        addMinifyJs(b);
         const package_copy = copyPackage(b);
         addWebSteps(b, options, package_copy);
         addExamples(b, options, static, cogtool, mcp, package_copy);
@@ -793,7 +794,7 @@ fn testRuns(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources, wit
     const runs_here = web or runsNatively(b, o.target.result);
     const runs = b.allocator.alloc(*std.Build.Step.Run, if (runner) |r| (if (r.cogtool != null) p.shards else 1) else p.shards) catch @panic("OOM");
     for (runs, 0..) |*run, i| {
-        run.* = if (runner) |r| deviceTestRun(b, exe, p, r) else if (web) webTestRun(b, exe, p, packer.?) else hostTestRun(b, exe, p, libraries.wgpu, merge);
+        run.* = if (runner) |r| deviceTestRun(b, exe, p, r) else if (web) webTestRun(b, o, exe, p, packer.?) else hostTestRun(b, exe, p, libraries.wgpu, merge);
         // An argument, not an environment variable, which would keep the
         // whole environment as it was when the build was configured.
         if (runs.len > 1) {
@@ -962,9 +963,9 @@ fn buildCarriedLibrary(b: *std.Build, o: Options, file: []const u8) std.Build.La
 /// Playwright's Chromium (architecture.md, Testing), from a folder with
 /// cog.js, the harness's page and `p`'s `web_files`, whose data `packer`, the
 /// host's cogtool, packs. The arguments added after it are the program's.
-fn webTestRun(b: *std.Build, exe: *std.Build.Step.Compile, p: Sources, packer: *std.Build.Step.Compile) *std.Build.Step.Run {
+fn webTestRun(b: *std.Build, o: Options, exe: *std.Build.Step.Compile, p: Sources, packer: *std.Build.Step.Compile) *std.Build.Step.Run {
     const folder = b.addWriteFiles();
-    addHarnessFiles(b, folder, "", exe, cogJs(b, "src"));
+    addHarnessFiles(b, folder, "", exe, getCogJs(b, o.optimize));
     if (p.web_files) |files| addShipped(b, folder, b.fmt("tests/{s}", .{files}), "", null, packer);
     const run = b.addSystemCommand(&.{"node"});
     if (p.server) |server| {
@@ -1588,7 +1589,7 @@ pub fn addGame(b: *std.Build, dependency: *std.Build.Dependency, options: GameOp
     _ = folder.addCopyDirectory(files.getDirectory(), "", .{});
     _ = folder.addCopyFile(program.getEmittedBin(), program.out_filename);
     if (web) {
-        _ = folder.addCopyFile(cogJs(cog, "src"), "cog.js");
+        _ = folder.addCopyFile(getCogJs(cog, o.optimize), "cog.js");
         if (options.page) |page| _ = folder.addCopyFile(page, "index.html") else addWebPage(cog, folder, options.name);
     }
     return .{ .module = object.root_module, .program = program, .files = files.getDirectory(), .folder = folder.getDirectory() };
@@ -1691,7 +1692,7 @@ fn makeCogFolder(b: *std.Build, o: Options) std.Build.LazyPath {
     const t = o.target.result;
     const folder = b.addWriteFiles();
     _ = folder.add("NOTICES.txt", noticesText(b, cogNotices(b, t), t, o.wgpu));
-    if (OsDir.web.builds(t)) _ = folder.addCopyFile(cogJs(b, "src"), "cog.js");
+    if (OsDir.web.builds(t)) _ = folder.addCopyFile(getCogJs(b, o.optimize), "cog.js");
     if (OsDir.android.builds(t)) _ = folder.addCopyFile(b.path(classes_dex), "classes.dex");
     return folder.getDirectory();
 }
@@ -2236,7 +2237,7 @@ fn addZip(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.
         lines.append(a, linkLine(b, t, .zig_cc, "lib/libcog.a", null)) catch @panic("OOM");
         if (bin) |path| lines.append(a, linkLine(b, t, .zig_cc, path, path)) catch @panic("OOM");
     }
-    if (OsDir.web.builds(t)) files.append(a, .{ .path = "cog.js", .source = cogJs(b, "src") }) catch @panic("OOM");
+    if (OsDir.web.builds(t)) files.append(a, .{ .path = "cog.js", .source = getCogJs(b, o.optimize) }) catch @panic("OOM");
     // CogActivity's compiled class, which a game's APK holds at its root.
     if (t.abi.isAndroid()) files.append(a, .{ .path = "classes.dex", .source = b.path(classes_dex) }) catch @panic("OOM");
     const text = b.addWriteFiles();
@@ -2699,7 +2700,7 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
     const target = b.resolveTargetQuery(withOldestOs(.{ .cpu_arch = .wasm32, .os_tag = .wasi }));
     const o: Options = .{ .target = target, .optimize = optimize, .single_thread = true, .ndk = null, .wgpu = null, .apple_sdk = null };
     const libcog = staticLibcog(b, o, cogLibrary(b, o, .static));
-    const cog_js = cogJs(b, "src");
+    const cog_js = getCogJs(b, optimize);
     const folders = b.addWriteFiles();
 
     const WebGame = struct { name: []const u8, root: []const u8, files: []const []const u8, example: bool = false };
@@ -2771,13 +2772,40 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
     step.dependOn(&smoke.step);
 }
 
-/// cog.js: the scripts of each `sources` folder named `web`, `<root>/<folder>/*.js`,
+/// cog.js as a web build at `optimize` ships it: Debug's the readable one,
+/// joined, and any other's the committed `minified_cog_js`, so no build of
+/// cog's or of a game's needs node.
+fn getCogJs(b: *std.Build, optimize: std.builtin.Optimize) std.Build.LazyPath {
+    return if (optimize == .debug) joinCogJs(b, "src") else b.path(minified_cog_js);
+}
+
+/// cog.js minified, committed (architecture.md, Repository).
+const minified_cog_js = "src/cog.min.js";
+
+/// `zig build minify-js`: rebuilds `minified_cog_js` from the joined cog.js
+/// with `tools/minify/minify.js`, which refuses any terser but the pinned one
+/// and says what to install where it is missing. It runs each time, since the
+/// terser node finds is no input the cache sees. CI's Linux job runs it and
+/// fails where the file differs from the committed one.
+fn addMinifyJs(b: *std.Build) void {
+    const step = b.step("minify-js", "Rebuild the committed minified cog.js from its scripts with the pinned terser (needs node)");
+    const run = b.addSystemCommand(&.{"node"});
+    run.addFileArg(b.path("tools/minify/minify.js"));
+    run.addFileArg(joinCogJs(b, "src"));
+    const minified = run.addOutputFileArg("cog.min.js");
+    run.has_side_effects = true;
+    const update = b.addUpdateSourceFiles();
+    update.addCopyFileToSource(minified, minified_cog_js);
+    step.dependOn(&update.step);
+}
+
+/// The readable cog.js: the scripts of each `sources` folder named `web`, `<root>/<folder>/*.js`,
 /// joined in `sources`' order and by name within one, with no bundler (architecture.md,
 /// Repository), after the layout of the webgpu.h structs and enums they name,
 /// if any (`makeWebgpuLayout`). They are read while configuring, which Zig
 /// repeats when a script is added, removed or changed, so a new script needs
 /// no change here.
-fn cogJs(b: *std.Build, root: []const u8) std.Build.LazyPath {
+fn joinCogJs(b: *std.Build, root: []const u8) std.Build.LazyPath {
     var js: std.ArrayList(u8) = .empty;
     js.appendSlice(b.allocator, "// cog.js, joined by cog's build from the *.js of each src/ folder named web.\n") catch @panic("OOM");
     const scripts = readCogJsScripts(b, root);
@@ -3193,7 +3221,7 @@ fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
 
     // tests/build/cogjs/src: two scripts in core's builtin, joined by name; gfx's with no
     // final newline and a .txt beside it; platform, audio and scene with none.
-    const joined = b.addCheckFile(cogJs(b, "tests/build/cogjs/src"), .{ .expected_exact =
+    const joined = b.addCheckFile(joinCogJs(b, "tests/build/cogjs/src"), .{ .expected_exact =
         \\// cog.js, joined by cog's build from the *.js of each src/ folder named web.
         \\
         \\// tests/build/cogjs/src/core/builtin/web/a.js
@@ -3230,7 +3258,7 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
     const web = OsDir.web.builds(t);
     const step = b.step("examples", "Build every example for -Dtarget into zig-out/examples");
     const dest: std.Build.InstallDir = .{ .custom = "examples" };
-    const cog_js = if (web) cogJs(b, "src") else null;
+    const cog_js = if (web) getCogJs(b, o.optimize) else null;
     // The host's cogtool packs the examples' data: the build's own when it is for the host.
     const packer = (if (o.target.query.isNative()) cogtool else null) orelse cogtoolExe(b, b.graph.host, .fast);
     var libraries: std.ArrayList(*std.Build.Step.Compile) = .empty;

@@ -169,6 +169,15 @@ jobs:
         run: |
           xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test-web -Doptimize=Debug 2>&1 | tee -a zig-build.log
           xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test -Dtarget=wasm32-wasi -Doptimize=Debug 2>&1 | tee -a zig-build.log
+      # The minified cog.js, rebuilt from its scripts with the terser
+      # tools/minify/minify.js pins, must be the committed one
+      # (architecture.md, Repository).
+      - name: Minified cog.js
+        if: ${{ !cancelled() }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/minify" --no-save --no-fund --no-audit terser@5.51.4
+          NODE_PATH="$RUNNER_TEMP/minify/node_modules" zig build minify-js 2>&1 | tee -a zig-build.log
+          git diff --exit-code -- src/cog.min.js
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
