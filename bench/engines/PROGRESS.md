@@ -200,3 +200,71 @@ Other renderers, the fast ways, and cog's builds to come:
 Runs over 10 % apart: raylib-fast 17 %.
 
 From 2026-12-25T171011-web-speed-shaders.json and 2026-12-25T155051-web-sizes-shaders.json.
+
+## Effects: the first tables, 2026-12-26
+
+[benchmark: Effects in every engine, and its table](https://github.com/dvoyni/cog/issues/2100). Measured as Sprites was, on the same machine and with the same versions, cog at `4d968803`, and the web's builds with WebGPU at `1b2cc663`, whose cog is the same. What the scene is, and how each engine adds its glows and makes its bloom, is in `README.md`.
+
+cog is fifth of seven on desktop, 0.79 times the others' median, and fourth of eight on the web, 2.01 times it. Of the first tier, it is ahead of Defold on both, and of Godot on the web; on desktop Godot (Vulkan) holds 1.35 times cog's.
+
+- **The GPU is the limit,** so a load is judged by its mean frame. cog takes 0.58 to 0.63 us a glow at every load on both, raylib and LÖVE 0.32 to 0.37 on desktop.
+- **cog and Bevy blend in linear light,** the others add the sRGB numbers as they stand, which is cheaper. Between the two cog holds 2.0 times Bevy's own way on desktop and 2.7 times on the web, and Bevy's fast way holds 1.14 and 1.09 times cog's. In a short trial cog, with a plain shader and into a target that is not sRGB, took 1.7 ms at 5 000 glows, as the fastest do. Whether a game may choose that is [scene: linear light the only way to blend, or a game's choice](https://github.com/dvoyni/cog/issues/2105).
+- **A sprite's cheaper pixels,** [scene: a sprite's pixels cost less on the GPU](https://github.com/dvoyni/cog/issues/2104), are the last step of cog's: the build before it has a row, 19 100 on desktop and 18 300 on the web, so it gave 42 and 48 % more glows.
+- **The web's builds with WebGPU were measured twice.** The first time a page's frames were counted as it handed them over, and those of PixiJS and of Bevy's fast way were ahead of the GPU by seconds: 61 700 and 40 000 glows told for 41 800 and 29 500. Bevy's own way was told too low, 4 800 for 10 000, since the frames that make room for its first glows fell into what was measured. The rows below are the second run's. In Sprites and Shaders the builds with WebGPU, tried again at the load they held, were not ahead of the GPU, but for Bevy's own way in Sprites, which the trial could not tell.
+- **p99 on the web is long where the mean is short:** Chrome gives such a page several frames at once and then waits, up to 39 ms at 5 000 glows for Phaser, PixiJS and raylib.
+
+### Desktop
+
+| Engine | Renderer | Blending | Glows held at 60 fps | Mean at 5 000, ms | p99, ms | Memory, MB | Build |
+|---|---|---|---|---|---|---|---|
+| LÖVE | OpenGL | sRGB | 49 700 | 1.8 | 2.6 | 55 | 10.3 MB |
+| raylib | OpenGL | sRGB | 47 600 | 1.8 | 2.7 | 39 | 0.9 MB |
+| Godot | Vulkan | sRGB | 36 700 | 1.7 | 2.5 | 462 | 75.8 MB |
+| Ebitengine | OpenGL | sRGB | 32 200 | 2.7 | 3.5 | 83 | 8.9 MB |
+| **cog** | **Vulkan** | **linear** | **27 100** | **3.1** | **3.9** | **114** | **11.6 MB** |
+| Defold | OpenGL | sRGB | 21 800 | 3.0 | 4.7 | 198 | 6.3 MB |
+| Bevy | Vulkan | linear | 13 500 | 3.2 | 4.7 | 338 | 35.0 MB |
+
+The median of the others holds 34 450; cog holds 0.79 times that, and is 5 of 7.
+
+Other renderers, the fast ways, and cog's builds to come:
+
+| Engine | Renderer | Blending | Glows held at 60 fps | Mean at 5 000, ms | p99, ms | Memory, MB | Build |
+|---|---|---|---|---|---|---|---|
+| LÖVE, SpriteBatch | OpenGL | sRGB | 49 700 | 1.8 | 2.6 | 65 | 10.3 MB |
+| Godot, RenderingServer | Vulkan | sRGB | 49 700 | 1.7 | 2.4 | 452 | 75.8 MB |
+| Bevy, Material2d and MeshTag | Vulkan | linear | 30 800 | 2.9 | 3.7 | 272 | 34.7 MB |
+| Godot, RenderingServer | OpenGL | sRGB | 24 900 | 3.6 | 4.2 | 163 | 75.8 MB |
+| cog, before its last change | Vulkan | linear | 19 100 | 4.4 | 5.0 | 112 | 11.6 MB |
+| Godot | OpenGL | sRGB | 10 900 | 7.4 | 8.0 | 167 | 75.8 MB |
+
+From 2026-12-26T064638-desktop-speed-effects.json and 2026-12-25T200840-desktop-sizes-effects.json.
+
+### Web
+
+| Engine | Web renderer | Blending | Glows held at 60 fps | Mean at 5 000, ms | p99, ms | Memory, MB | Build, brotli |
+|---|---|---|---|---|---|---|---|
+| PixiJS | WebGL2 | sRGB | 47 600 | 1.8 | 36.6 | 241 | 99.8 KB |
+| raylib | WebGL2 | sRGB | 45 600 | 1.9 | 29.1 | 203 | 60.5 KB |
+| Phaser | WebGL | sRGB | 40 000 | 2.2 | 39.3 | 235 | 153 KB |
+| **cog** | **WebGPU** | **linear** | **27 100** | **3.1** | **7.4** | **543** | **241 KB** |
+| Defold | WebGL2 | sRGB | 13 500 | 5.3 | 6.0 | 273 | 605 KB |
+| Ebitengine | WebGL2 | sRGB | 10 900 | 7.6 | 8.5 | 270 | 2393 KB |
+| Bevy | WebGPU | linear | 10 000 | 7.4 | 9.1 | 492 | 1852 KB |
+| Godot | WebGL2 | sRGB | 8 800 | 8.8 | 11.2 | 354 | 2757 KB |
+
+The median of the others holds 13 500; cog holds 2.01 times that, and is 4 of 8.
+
+Other renderers, the fast ways, and cog's builds to come:
+
+| Engine | Web renderer | Blending | Glows held at 60 fps | Mean at 5 000, ms | p99, ms | Memory, MB | Build, brotli |
+|---|---|---|---|---|---|---|---|
+| PixiJS, ParticleContainer | WebGPU | sRGB | 51 900 | 1.7 | 7.5 | 536 | 101 KB |
+| PixiJS, ParticleContainer | WebGL2 | sRGB | 49 700 | 1.8 | 64.0 | 228 | 103 KB |
+| PixiJS | WebGPU | sRGB | 41 800 | 2.1 | 36.2 | 533 | 97.4 KB |
+| Bevy, Material2d and MeshTag | WebGPU | linear | 29 500 | 2.9 | 3.2 | 524 | 1841 KB |
+| Godot, RenderingServer | WebGL2 | sRGB | 23 800 | 3.9 | 4.7 | 342 | 2758 KB |
+| cog, before its last change | WebGPU | linear | 18 300 | 4.5 | 8.6 | 521 | 240 KB |
+| Bevy | WebGL2 | linear | 3 200 | 25.7 | 26.8 | 319 | 2306 KB |
+
+From 2026-12-26T081201-web-speed-effects.json, 2026-12-26T072406-web-speed-effects.json and 2026-12-25T200809-web-sizes-effects.json.
