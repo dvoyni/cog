@@ -13,6 +13,11 @@ work=$engines/build/$scene-desktop
 out=$root/zig-out/bench-engines/desktop/$scene
 picture=$here/assets/$(case $scene in empty) echo sprite.png ;; effects) echo glow.png ;; *) echo sprites.png ;; esac)
 mkdir -p "$work"
+# In Text it is a font, the same for all but Phaser, which draws from a picture of it.
+if [ "$scene" = text ]; then
+  cp "$root/vendor/jetbrains_mono/JetBrainsMono-Latin1.ttf" "$work/font.ttf"
+  picture=$work/font.ttf
+fi
 # A C compiler that knows C23 and finds the system's libraries.
 clang=$(brew --prefix llvm@22)/bin/clang
 

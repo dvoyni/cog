@@ -38,10 +38,15 @@ const NAMES = { cog: "cog", raylib: "raylib", love: "LÖVE", ebiten: "Ebitengine
 const WAYS = {
   "love-fast": "SpriteBatch", "raylib-fast": "one batch", "ebiten-fast": "DrawTrianglesShader32", "bevy-fast": "Material2d and MeshTag",
   "godot-fast": "RenderingServer", "pixi-fast": "ParticleContainer", "cog-fast": "sRGB numbers blended",
+  ...(scene === "text" && { "love-fast": "Text objects" }),
 };
+const LOADS = { effects: "Glows", text: "Characters" }[scene] || "Sprites";
 
-// What a build adds a glow to what is under it as: linear light, its target sRGB, or the sRGB numbers as they stand.
-const BLENDING = scene === "effects" && (({ engine, plain }) => (["cog", "bevy"].includes(engine) && plain !== "cog-fast" ? "linear" : "sRGB"));
+// What each engine's glyphs are in Text: a distance field, or pictures of the characters at their size.
+const GLYPHS = scene === "text" && (({ engine }) => (["cog", "defold"].includes(engine) ? "SDF" : "bitmap"));
+
+// What a build blends a glow, or a character, with what is under it as: linear light, its target sRGB, or the sRGB numbers as they stand.
+const BLENDING = ["effects", "text"].includes(scene) && (({ engine, plain }) => (["cog", "bevy"].includes(engine) && plain !== "cog-fast" ? "linear" : "sRGB"));
 
 const quantile = (times, q) => times.toSorted((a, b) => a - b)[Math.min(times.length - 1, Math.floor(times.length * q))];
 const mean = ({ times, behind = 0 }) => (times.reduce((sum, time) => sum + time, 0) + behind) / times.length;
@@ -57,18 +62,18 @@ function readRows(speed, sizes, platform) {
     return {
       build, plain, engine: plain.split("-")[0], renderer: middle.renderer, held: middle.held, runs: runs.length,
       spread: runs.length > 1 ? (runs.at(-1).held - runs[0].held) / middle.held : 0,
-      typical: speed.by === "mean" ? mean(shared) : quantile(shared.times, 0.5), p99: quantile(shared.times, 0.99), memory: middle.memory,
+      typical: speed.by === "mean" ? mean(shared) : quantile(shared.times, 0.5), p99: quantile(shared.times, 0.99), still: middle.still && quantile(middle.still.times, 0.5), memory: middle.memory,
       size: size && (platform === "web" ? `${(size.brotli / 1000).toFixed(size.brotli < 1e5 ? 1 : 0)} KB` : `${(size.raw / 1e6).toFixed(1)} MB`),
     };
   }).sort((a, b) => b.held - a.held);
 }
 
 function printRows(rows, platform, shared, by) {
-  console.log(`| Engine | ${platform === "web" ? "Web renderer" : "Renderer"} |${BLENDING ? " Blending |" : ""} ${scene === "effects" ? "Glows" : "Sprites"} held at 60 fps | ${by === "mean" ? "Mean" : "Median"} at ${thousands(shared)}, ms | p99, ms | Memory, MB | Build${platform === "web" ? ", brotli" : ""} |`);
-  console.log(`|---|---|---|---|---|---|---|${BLENDING ? "---|" : ""}`);
+  console.log(`| Engine | ${platform === "web" ? "Web renderer" : "Renderer"} |${BLENDING ? " Blending |" : ""} ${GLYPHS ? "Glyphs | " : ""}${LOADS} held at 60 fps | ${by === "mean" ? "Mean" : "Median"} at ${thousands(shared)}, ms | p99, ms |${GLYPHS ? " Still page, median, ms |" : ""} Memory, MB | Build${platform === "web" ? ", brotli" : ""} |`);
+  console.log(`|---|---|---|---|---|---|---|${BLENDING ? "---|" : ""}${GLYPHS ? "---|---|" : ""}`);
   for (const r of rows) {
     const name = NAMES[r.engine] + (WAYS[r.plain] ? `, ${WAYS[r.plain]}` : "");
-    const cells = [name, r.renderer, ...(BLENDING ? [BLENDING(r)] : []), thousands(r.held), r.typical?.toFixed(1) ?? "no frame", r.p99?.toFixed(1) ?? "no frame", Math.round(r.memory / 1e6), r.size ?? "?"];
+    const cells = [name, r.renderer, ...(BLENDING ? [BLENDING(r)] : []), ...(GLYPHS ? [GLYPHS(r)] : []), thousands(r.held), r.typical?.toFixed(1) ?? "no frame", r.p99?.toFixed(1) ?? "no frame", ...(GLYPHS ? [r.still?.toFixed(2) ?? "?"] : []), Math.round(r.memory / 1e6), r.size ?? "?"];
     console.log(`| ${cells.map((cell) => (r.build === "cog" ? `**${cell}**` : cell)).join(" | ")} |`);
   }
 }

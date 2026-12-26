@@ -1,7 +1,8 @@
 // node run.js <scene> <desktop|web> [--smoke] [--runs n] [build ...]: measures a scene in each build named, or in every
 // one that build_desktop.sh or build_web.sh left, one at a time, each run in a fresh process, and keeps all it found in
 // a new file in results/. What a run is stands in controller.js. The machine is to be free of any other load, a build
-// included. --smoke runs one small load and keeps a picture in place of results: it measures nothing.
+// included. --smoke runs one small load and keeps a picture in place of results: it measures nothing, and runs a
+// desktop build on a display of its own alone, by smoke.sh.
 
 const { execFileSync, spawn } = require("child_process");
 const fs = require("fs");
@@ -10,6 +11,7 @@ const os = require("os");
 const path = require("path");
 const readline = require("readline");
 
+const { encodePng } = require("./assets/png.js");
 const { chromeFlags, engineVersions, startResult, writeResult } = require("./common.js");
 const { startController } = require("./controller.js");
 
@@ -24,8 +26,13 @@ const [scene, platform, ...named] = options;
 if (!scene || !["desktop", "web"].includes(platform)) throw new Error("node run.js <scene> <desktop|web> [--smoke] [--runs n] [build ...]");
 // The load every build is measured at, a smoke's, and what a load is judged by (controller.js). Large glows fill the screen
 // many times over at far fewer than small sprites, and there the GPU is the limit.
-const { shared: SHARED, smoke: SMOKE, by: BY } =
-  scene === "effects" ? { shared: 5000, smoke: 300, by: "mean" } : { shared: 50000, smoke: 2000, by: "median" };
+const SCENES = {
+  effects: { shared: 5000, smoke: 300, by: "mean" },
+  text: { shared: 10000, smoke: 10000, by: "median", step: 500, still: true },
+};
+const { smoke: SMOKE, ...RULES } = SCENES[scene] || { shared: 50000, smoke: 2000, by: "median" };
+const { shared: SHARED, by: BY } = RULES;
+if (smoke && platform === "desktop" && !process.env.BENCH_OWN_DISPLAY) throw new Error("a desktop smoke opens windows and takes pictures: run it by smoke.sh");
 const builds = path.join(__dirname, "../../zig-out/bench-engines", platform, scene);
 const pictures = path.join(os.tmpdir(), `bench-${scene}-${platform}`);
 
@@ -93,7 +100,7 @@ async function runDesktop(build) {
   const { folder = build, command, env, renderer } = DESKTOP[build];
   const cwd = path.join(builds, folder);
   const child = spawn(command[0], command.slice(1), { cwd, env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "pipe"] });
-  const controller = startController({ shared: SHARED, only: smoke ? SMOKE : 0, by: BY });
+  const controller = startController({ ...RULES, only: smoke ? SMOKE : 0 });
   const said = [];
   let memory = 0, onNvidia = false, size = "", libraries = "";
   child.stderr.on("data", (data) => said.push(String(data)));
@@ -120,16 +127,21 @@ async function runDesktop(build) {
   return { renderer, onNvidia, drewThrough, size, memory, code, said: said.join("\n").slice(-600), ...controller.result() };
 }
 
+// The whole display, which for a smoke is one of its own (smoke.sh), never the desktop somebody uses.
 function takePicture(build) {
   fs.mkdirSync(pictures, { recursive: true });
-  try {
-    fs.writeFileSync(path.join(pictures, `${build}.xwd`), execFileSync("xwd", ["-root", "-silent"], { maxBuffer: 1 << 28 }));
-  } catch (error) {
-    console.error(error.message);
-  }
+  const xwd = execFileSync("xwd", ["-root", "-silent"], { maxBuffer: 1 << 28 });
+  const [head, width, height, line, colors] = [0, 16, 20, 48, 76].map((at) => xwd.readUInt32BE(at));
+  const rgba = Buffer.alloc(width * height * 4, 255);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const from = head + colors * 12 + y * line + x * 4, to = (y * width + x) * 4;
+      [rgba[to], rgba[to + 1], rgba[to + 2]] = [xwd[from + 2], xwd[from + 1], xwd[from]];
+    }
+  fs.writeFileSync(path.join(pictures, `${build}.png`), encodePng(width, rgba, height));
 }
 
-const TYPES = { html: "text/html", js: "text/javascript", wasm: "application/wasm", png: "image/png" };
+const TYPES = { html: "text/html", js: "text/javascript", wasm: "application/wasm", png: "image/png", ttf: "font/ttf" };
 function serve(folder) {
   const server = http.createServer((request, response) => {
     const name = decodeURIComponent(new URL(request.url, "http://x").pathname).replace(/^\/$/, "/index.html");
@@ -210,7 +222,7 @@ async function runWeb(build) {
     });
     await page.addInitScript(`${startController}
       ${watchQueue}
-      const controller = (window.benchController = startController(${JSON.stringify({ shared: SHARED, only: smoke ? SMOKE : 0, by: BY })}));
+      const controller = (window.benchController = startController(${JSON.stringify({ ...RULES, only: smoke ? SMOKE : 0 })}));
       const queue = watchQueue(controller);
       window.benchNext = (times) => {
         const next = queue.next(typeof times === "string" ? times.split(",").filter(Boolean).map(Number) : [...times]);
@@ -241,7 +253,7 @@ async function runWeb(build) {
       await page.screenshot({ path: path.join(pictures, `${build}.png`) });
     }
     let failure = "";
-    await page.waitForFunction(() => window.benchResult, null, { timeout: smoke ? 15000 : LONGEST_RUN, polling: 1000 }).catch((error) => (failure = error.message.split("\n")[0]));
+    await page.waitForFunction(() => window.benchResult, null, { timeout: smoke ? 90000 : LONGEST_RUN, polling: 1000 }).catch((error) => (failure = error.message.split("\n")[0]));
     // The page's own canvas: an engine may try a renderer on another first.
     const drawn = await page.evaluate(() => {
       const canvas = document.querySelector("canvas");
@@ -272,6 +284,7 @@ const quantile = (times, q) => sorted(times)[Math.min(times.length - 1, Math.flo
       measured.push({ build, run: n + 1, good: isGood, ...found });
       console.log(`${isGood ? "ok  " : "BAD "} ${build} run ${n + 1}: ${found.renderer} ${found.adapter || ""} ${found.size}, loads ${found.loads.length}, ` +
         (smoke ? `frames ${first?.times.length}` : `held ${found.held}, at ${first?.count}: ${BY} ${first && (BY === "mean" ? mean(first).toFixed(3) : quantile(first.times, 0.5))} ms, p99 ${first && quantile(first.times, 0.99)} ms, ${Math.round(found.memory / 1e6)} MB`) +
+        (found.still ? `, still ${quantile(found.still.times, 0.5)} ms` : "") +
         (isGood ? "" : ` | code ${found.code}, nvidia ${found.onNvidia}, library ${found.drewThrough} | ${found.said}`));
     }
   if (!smoke) writeResult({ ...startResult(`${platform}-speed`, scene), versions: engineVersions(), shared: SHARED, by: BY, runs: measured });

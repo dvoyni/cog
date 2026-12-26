@@ -1,4 +1,4 @@
-// Writes a PNG of a square picture, its pixels RGBA, 8 bits each.
+// Writes a PNG of a picture, a square one where no height is given, its pixels RGBA, 8 bits each.
 const zlib = require("zlib");
 
 const crcTable = Array.from({ length: 256 }, (_, n) => {
@@ -16,13 +16,13 @@ function chunk(type, data) {
   return out;
 }
 
-function encodePng(side, pixels) {
+function encodePng(width, pixels, height = width) {
   const header = Buffer.alloc(13);
-  header.writeUInt32BE(side, 0);
-  header.writeUInt32BE(side, 4);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
   header.set([8, 6, 0, 0, 0], 8);
-  const rows = Buffer.alloc(side * (side * 4 + 1));
-  for (let y = 0; y < side; y++) pixels.copy(rows, y * (side * 4 + 1) + 1, y * side * 4, (y + 1) * side * 4);
+  const rows = Buffer.alloc(height * (width * 4 + 1));
+  for (let y = 0; y < height; y++) pixels.copy(rows, y * (width * 4 + 1) + 1, y * width * 4, (y + 1) * width * 4);
   const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   return Buffer.concat([
     signature, chunk("IHDR", header), chunk("IDAT", zlib.deflateSync(rows, { level: 9 })), chunk("IEND", Buffer.alloc(0)),

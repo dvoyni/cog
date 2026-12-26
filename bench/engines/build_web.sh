@@ -11,10 +11,15 @@ scene=${1:?a scene, such as empty}
 shift
 engines=${BENCH_ENGINES:-$HOME/Projects/bench-engines}
 work=$engines/build/$scene
-# The picture the scene reads.
+# What the scene reads.
 picture=$here/assets/$(case $scene in empty) echo sprite.png ;; effects) echo glow.png ;; *) echo sprites.png ;; esac)
 out=$root/zig-out/bench-engines/web/$scene
 mkdir -p "$work"
+# In Text it is a font, the same for all but Phaser, which draws from a picture of it.
+if [ "$scene" = text ]; then
+  cp "$root/vendor/jetbrains_mono/JetBrainsMono-Latin1.ttf" "$work/font.ttf"
+  picture=$work/font.ttf
+fi
 
 # The folder of one engine's build, made anew: start <folder> [its page] [the picture, where the page fetches it].
 start() {
@@ -65,7 +70,7 @@ build_raylib() {
   git -C "$engines/raylib/src" archive HEAD src | tar x -C "$work/raylib"
   quietly raylib-library make -j8 -C "$work/raylib/src" PLATFORM=PLATFORM_WEB GRAPHICS=GRAPHICS_API_OPENGL_ES3 \
     CUSTOM_CFLAGS="-Oz -flto" "${options[@]}"
-  cd "$here/assets"
+  cd "$(dirname "$picture")"
   for way in $(ways raylib); do
     start "$way"
     quietly "$way" emcc -Oz -flto --closure 1 "$here/$scene/$way/main.c" -I"$work/raylib/src" \
@@ -174,6 +179,7 @@ build_pixi() {
 # Phaser's custom build: the parts phaser.js requires, by the webpack config its own is made with.
 build_phaser() {
   npm_packages
+  if [ "$scene" = text ]; then picture=$here/assets/font.png; fi
   start phaser phaser/index.html fetched
   quietly phaser env NODE_PATH="$engines/build/npm/node_modules" "$engines/build/npm/node_modules/.bin/webpack" \
     --config "$here/phaser.webpack.js" --env entry="$here/$scene/phaser/main.js" --env out="$out/phaser" \
