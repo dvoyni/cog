@@ -1,6 +1,7 @@
 // Fonts: the distance transform of a known edge, the SDF of "O" from "cog:fonts/default" against its coverage, the
 // default font's metrics against its own tables, files that are not fonts, creates refused with why, a destroyed
-// font, stb_truetype allocating through a core wrapped first, and a glyph asked for from the update, rasterized by a
+// font, the default font registered before and after gfx, and not at all, stb_truetype allocating through a core wrapped
+// first, and a glyph asked for from the update, rasterized by a
 // background job item into the font's R8 atlas (api.md, Fonts; architecture.md, Graphics, Fonts). Engine tests run in a
 // child each.
 
@@ -386,3 +387,83 @@ TEST(a_glyph_asked_for_in_the_update_is_rasterized_in_the_background_uploaded_an
     check_child(&child);
 }
 
+
+// ---- the default font registered or not, over headless gfx
+
+static cog_resource_state settle_text_in(cog_gfx_font font) {
+    cog_gfx_text text =
+        gfx_api->text_create(core_api->new_resource_id(), font, "Hi", &(cog_gfx_text_style){.size = 1});
+    while (gfx_api->text_get_state(text) == COG_RESOURCE_PENDING)
+        if (!platform_api->test_step()) break;
+    return gfx_api->text_get_state(text);
+}
+
+static void register_headless_gfx(void) {
+    cog_core_builtin_register();
+    cog_platform_headless_register();
+    cog_gfx_headless_register();
+    test_get_apis();
+}
+
+static void making_text_in_the_default_font(void) {
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_text_in(gfx_api->font_get(default_id)));
+}
+
+static int body_making_text_in_the_default_font(void *) {
+    making_text_in_the_default_font();
+    return 0;
+}
+
+TEST_CHILD(registers_the_default_font_first) {
+    cog_gfx_default_font_register();
+    register_headless_gfx();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_making_text_in_the_default_font, nullptr));
+}
+
+TEST(the_default_font_registered_before_every_plugin_makes_text) {
+    struct test_child child;
+    SPAWN(registers_the_default_font_first, &child);
+    check_child(&child);
+}
+
+static void making_text_in_another_font(void) {
+    cog_gfx_font own = gfx_api->font_create(core_api->new_resource_id(), COG_BYTES(jetbrains_mono), nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_text_in(own));
+    fputs("asking\n", stderr);
+    for (int i = 0; i < 2; i++)
+        CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->font_get_state(gfx_api->font_get(default_id)));
+}
+
+static int body_making_text_in_another_font(void *) {
+    making_text_in_another_font();
+    return 0;
+}
+
+TEST_CHILD(registers_no_default_font) {
+    register_headless_gfx();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_making_text_in_another_font, nullptr));
+}
+
+TEST(the_default_font_not_registered_fails_logged_once_with_the_call_only_where_it_is_asked_for) {
+    struct test_child child;
+    SPAWN(registers_no_default_font, &child);
+    CHECK_EQ_STR("asking\n"
+                 "ERROR: \"cog:fonts/default\": font: it is not registered: call cog_gfx_default_font_register\n",
+                 after_version(&child));
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
+TEST_CHILD(registers_the_default_font_late) {
+    register_headless_gfx();
+    cog_gfx_font font = gfx_api->font_get(default_id);
+    cog_gfx_default_font_register();
+    CHECK_EQ_STR("cog_gfx_default_font_register: \"cog:fonts/default\" was asked for before, and failed",
+                 core_api->get_last_error());
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->font_get_state(font));
+}
+
+TEST(the_default_font_registered_once_it_was_asked_for_is_refused_and_stays_failed) {
+    struct test_child child;
+    SPAWN(registers_the_default_font_late, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+}

@@ -696,6 +696,7 @@ void test_register_headless(void) {
     cog_core_builtin_register();
     cog_platform_headless_register();
     cog_gfx_headless_register();
+    cog_gfx_default_font_register();
     cog_network_headless_register();
     cog_audio_headless_register();
     cog_ecs_builtin_register();

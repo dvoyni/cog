@@ -457,6 +457,7 @@ typedef struct cog_scene_api {
     // Thread-safe, so jobs can draw too. Cleared when the next update starts; seconds > 0 keeps a shape that long.
     // Depth-tested, with hidden parts drawn faint. Text uses "cog:fonts/default" at 16 pixels per em times the window's scale,
     // whatever its distance, its top left at its target pixel and its lines broken at '\n'; it is copied at the call.
+    // Without that font, which cog_gfx_default_font_register registers, it draws nothing, logged once.
     // Drawn by cameras whose layers share a bit with the scene's debug layers; default all.
     COG_THREADSAFE void (*debug_line)(cog_scene scene, cog_vec3 from, cog_vec3 to, cog_color color, float seconds);
     COG_THREADSAFE void (*debug_box)(cog_scene scene, cog_box box, cog_mat4 transform, cog_color color, float seconds);   // wireframe

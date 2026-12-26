@@ -90,7 +90,7 @@ void cog_plugin_register_builtins(void);
 void cog_plugin_register_builtin_mcp_tools(void);
 ```
 
-`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's. gfx's, audio's and localization's register their loaders with core, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor or lifetime, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, and right after gfx's its default font, by `cog_gfx_default_font_register`. gfx's, audio's and localization's register their loaders with core, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor or lifetime, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
 
 ## core
 
@@ -477,7 +477,7 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:meshes/plane` | mesh | 1×1 in the XZ plane, centered, facing +Y |
 | `cog:meshes/cube` | mesh | 1×1×1, centered |
 | `cog:meshes/sphere` | mesh | diameter 1, centered |
-| `cog:fonts/default` | font | JetBrains Mono, Latin-1, SDF at 32 pixels per em, so text works with nothing loaded; under the OFL, so a shipped game carries its notice |
+| `cog:fonts/default` | font | JetBrains Mono, Latin-1, SDF at 32 pixels per em, so text works with nothing loaded; there once `cog_gfx_default_font_register` has registered it, as `cog_plugin_register_builtins` does, else the id fails; under the OFL, so a shipped game that links it carries its notice |
 
 The built-in scene shaders read group 1 of their materials by these names. A binding left unset takes its default, and values are linear:
 
@@ -2173,7 +2173,7 @@ Whether the window's frames wait for the display, a game's settings menu's to of
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after platform's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers gfx's loaders, by Resources' rules: `"*.png"`, `"*.jpg"` and `"*.webp"` as images, sRGB textures with their full mip chains, and `"*.ktx2"`, with the file's mips; `"*.wgsl"` as shaders, their relative includes resolved beside the file; `"*.ttf"` and `"*.otf"` as SDF fonts of the defaults; and `"*.bin"` as buffers of every usage. Each loader gets gfx from the registry, so a gfx composed in cog's place is the one whose creates it calls; a composition without gfx registers none of them. `cog_gfx_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so are gfx's readers, which read what gfx publishes with no call of gfx, since they run per entity or glyph, and UTF-8 stepping.
+Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after platform's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers gfx's loaders, by Resources' rules: `"*.png"`, `"*.jpg"` and `"*.webp"` as images, sRGB textures with their full mip chains, and `"*.ktx2"`, with the file's mips; `"*.wgsl"` as shaders, their relative includes resolved beside the file; `"*.ttf"` and `"*.otf"` as SDF fonts of the defaults; and `"*.bin"` as buffers of every usage. Each loader gets gfx from the registry, so a gfx composed in cog's place is the one whose creates it calls; a composition without gfx registers none of them. The default font is registered by a call of its own, `cog_gfx_default_font_register`, builtin's gfx and headless's alike. `cog_gfx_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so are gfx's readers, which read what gfx publishes with no call of gfx, since they run per entity or glyph, and UTF-8 stepping.
 
 ```c
 #define COG_GFX_API         "cog.gfx"
@@ -2204,6 +2204,14 @@ void cog_gfx_builtin_register(void);
 // and READY at the next frame, with a window or without one, and shaders and pipelines once preprocessed and reflected.
 // In a real window it draws and presents nothing. Requires core and platform.
 void cog_gfx_headless_register(void);
+
+// Registers "cog:fonts/default", JetBrains Mono, which debug text is drawn in: cog_plugin_register_builtins does it
+// after gfx's plugin, and a game that registers its plugins one by one where it wants the font. Without it the id fails
+// as it is first asked for, logged once with this call's name, and what would be drawn in it draws nothing; a static or
+// web game then links none of it. Called only on main()'s thread, before cog_run or cog_test_run, before or after the
+// plugins, and before anything asks for the font: after, it does nothing and sets the last error. Registering it again
+// does nothing.
+void cog_gfx_default_font_register(void);
 
 // Registers gfx's tool for an agent, gfx_capture, which gives it the window's next finished frame as a PNG. A game
 // calls it after it registers MCP and gfx, whichever gfx it is, under the same flag as MCP, or
@@ -3245,6 +3253,7 @@ typedef struct cog_scene_api {
     // Thread-safe, so jobs can draw too. Cleared when the next update starts; seconds > 0 keeps a shape that long.
     // Depth-tested, with hidden parts drawn faint. Text uses "cog:fonts/default" at 16 pixels per em times the window's scale,
     // whatever its distance, its top left at its target pixel and its lines broken at '\n'; it is copied at the call.
+    // Without that font, which cog_gfx_default_font_register registers, it draws nothing, logged once.
     // Drawn by cameras whose layers share a bit with the scene's debug layers; default all.
     COG_THREADSAFE void (*debug_line)(cog_scene scene, cog_vec3 from, cog_vec3 to, cog_color color, float seconds);
     COG_THREADSAFE void (*debug_box)(cog_scene scene, cog_box box, cog_mat4 transform, cog_color color, float seconds);   // wireframe
