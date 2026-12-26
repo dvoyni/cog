@@ -37,10 +37,13 @@ ways() {
 
 # ReleaseFast, cog's release mode on desktop, linked statically.
 build_cog() {
-  start cog
+  local way
   (cd "$root" && zig build -Doptimize=ReleaseFast --prefix "$work/cog")
-  "$clang" -std=c23 -O3 -s -I"$root/include" "$here/$scene/cog/main.c" "$work/cog/lib/libcog.a" -lm -o "$out/cog/game"
-  cp "$picture" "$out/cog/"
+  for way in $(ways cog); do
+    start "$way"
+    "$clang" -std=c23 -O3 -s -I"$root/include" "$here/$scene/$way/main.c" "$work/cog/lib/libcog.a" -lm -o "$out/$way/game"
+    cp "$picture" "$out/$way/"
+  done
 }
 
 # raylib's own release for Linux, linked statically.

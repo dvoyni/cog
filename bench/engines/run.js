@@ -32,6 +32,7 @@ const pictures = path.join(os.tmpdir(), `bench-${scene}-${platform}`);
 // A desktop build's program and what it draws through, which its process is checked for. Godot has two renderers.
 const DESKTOP = {
   cog: { command: ["./game"], renderer: "Vulkan" },
+  "cog-fast": { command: ["./game"], renderer: "Vulkan" },
   "cog-before": { command: ["./game"], renderer: "Vulkan" },
   raylib: { command: ["./game"], renderer: "OpenGL" },
   "raylib-fast": { command: ["./game"], renderer: "OpenGL" },
