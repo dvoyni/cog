@@ -308,3 +308,65 @@ A frame is the median at 50 000 sprites, and in Effects the mean at 5 000 glows.
 | cog | linear | 27 100 (Vulkan) | 3.2 | 28 300 (WebGPU) | 3.1 |
 
 The sprite shader's own cost was tried once more and left: [scene: a sprite that is not sliced samples the cheapest way](https://github.com/dvoyni/cog/issues/2106) gave 1 %.
+
+## Text: the first tables, 2026-12-26
+
+[benchmark: Text in every engine, and its table](https://github.com/dvoyni/cog/issues/2110). cog at `1089f81b`, whose library is `99e7c57d`'s, three runs of each build, all good. Paragraphs of 500 characters, each laid out again every frame; the still page is the same 10 000 characters, only moved. A character's glyphs are pictures at their size or a distance field (SDF), and the blending in linear light or of the sRGB numbers.
+
+### Desktop
+
+| Engine | Renderer | Blending | Glyphs | Characters held at 60 fps | Median at 10 000, ms | p99, ms | Still page, median, ms | Memory, MB | Build |
+|---|---|---|---|---|---|---|---|---|---|
+| LÖVE | OpenGL | sRGB | bitmap | 397 500 | 0.4 | 0.7 | 0.37 | 50 | 10.3 MB |
+| raylib | OpenGL | sRGB | bitmap | 113 000 | 1.5 | 1.6 | 1.18 | 38 | 0.9 MB |
+| Bevy | Vulkan | linear | bitmap | 108 000 | 1.7 | 2.3 | 0.47 | 234 | 37.9 MB |
+| **cog** | **Vulkan** | **linear** | **SDF** | **95 000** | **1.6** | **2.0** | **0.16** | **149** | **11.5 MB** |
+| Defold | OpenGL | sRGB | SDF | 95 000 | 1.3 | 1.5 | 1.00 | 183 | 6.3 MB |
+| Godot | Vulkan | sRGB | bitmap | 61 500 | 2.5 | 2.9 | 0.24 | 444 | 75.8 MB |
+| Ebitengine | OpenGL | sRGB | bitmap | 43 500 | 4.3 | 5.6 | 3.13 | 132 | 12.0 MB |
+
+The median of the others holds 101 500; cog holds 0.94 times that, and is 4 of 7.
+
+Other renderers, and the fast ways:
+
+| Engine | Renderer | Blending | Glyphs | Characters held at 60 fps | Median at 10 000, ms | p99, ms | Still page, median, ms | Memory, MB | Build |
+|---|---|---|---|---|---|---|---|---|---|
+| LÖVE, Text objects | OpenGL | sRGB | bitmap | 415 000 | 0.3 | 0.7 | 0.09 | 60 | 10.3 MB |
+| Godot | OpenGL | sRGB | bitmap | 61 500 | 2.7 | 2.9 | 0.42 | 144 | 75.8 MB |
+
+Runs over 10 % apart: godot-vulkan 30 %.
+
+From 2026-12-26T131706-desktop-speed-text.json and 2026-12-26T124922-desktop-sizes-text.json.
+
+### Web
+
+| Engine | Web renderer | Blending | Glyphs | Characters held at 60 fps | Median at 10 000, ms | p99, ms | Still page, median, ms | Memory, MB | Build, brotli |
+|---|---|---|---|---|---|---|---|---|---|
+| Phaser | WebGL | sRGB | bitmap | 160 000 | 0.8 | 1.2 | 0.42 | 253 | 154 KB |
+| raylib | WebGL2 | sRGB | bitmap | 113 000 | 1.5 | 1.8 | 1.16 | 169 | 53.8 KB |
+| Bevy | WebGL2 | linear | bitmap | 38 500 | 4.2 | 4.6 | 0.75 | 266 | 2667 KB |
+| PixiJS | WebGL2 | sRGB | bitmap | 34 000 | 4.0 | 5.1 | 0.07 | 659 | 117 KB |
+| Defold | WebGL2 | sRGB | SDF | 26 000 | 4.0 | 4.0 | 3.00 | 244 | 616 KB |
+| Godot | WebGL2 | sRGB | bitmap | 22 000 | 7.4 | 8.3 | 0.65 | 329 | 2990 KB |
+| **cog** | **WebGPU** | **linear** | **SDF** | **13 500** | **8.9** | **14.6** | **0.54** | **513** | **187 KB** |
+| Ebitengine | WebGL2 | sRGB | bitmap | 10 500 | 15.7 | 24.5 | 13.48 | 294 | 3248 KB |
+
+The median of the others holds 34 000; cog holds 0.40 times that, and is 7 of 8.
+
+Other renderers, and the fast ways:
+
+| Engine | Web renderer | Blending | Glyphs | Characters held at 60 fps | Median at 10 000, ms | p99, ms | Still page, median, ms | Memory, MB | Build, brotli |
+|---|---|---|---|---|---|---|---|---|---|
+| Bevy | WebGPU | linear | bitmap | 38 500 | 4.9 | 5.3 | 1.46 | 367 | 2209 KB |
+| PixiJS | WebGPU | sRGB | bitmap | 32 500 | 4.2 | 5.2 | 0.78 | 717 | 115 KB |
+
+From 2026-12-26T134329-web-speed-text.json and 2026-12-26T124845-web-sizes-text.json.
+
+**cog is under the median on both,** 0.94 times it on desktop and 0.40 on the web, seventh of eight there: the lowest it stands in any scene. Against the first tier: on desktop it holds as many as Defold and 1.5 times Godot's, on the web half of Defold's and 0.6 of Godot's. Its still page is the fastest of the normal ways on desktop, 0.16 ms, and on the web third, behind PixiJS and Phaser, so what costs is a text that changes, not drawing it.
+
+**Where a changed text's time goes,** by a profile of each:
+
+- **On the web, in the browser, over new GPU buffers.** Each changed text's glyphs go into a buffer made anew, never into the one it had: at 10 000 characters, 20 texts, a frame makes 22 buffers, 20 bind groups and 83 error scopes, and two thirds of the page's main thread is in the browser's own code. The cost goes by texts: 9.3 ms at 20 of them, 5.6 at 10, 3.3 at 5. So Sprites was held back before its writes were joined.
+- **On desktop, by glyph.** Every glyph's handle is looked up several times a frame, each under core's lock: as it is laid out, as the layout is asked whether its glyphs are there, by gfx and again by scene, and as its corners are written, six vertices of 24 bytes for each. Laying out is 37 % of the time, building and handing over the meshes 41 %.
+
+**LÖVE is first on desktop by far,** 397 500 characters, 4 times raylib: by its source a glyph there is a look-up in a table and four vertices put at the end of one buffer, which all texts share. **Phaser is first on the web,** 160 000 (WebGL), in the same way, and its font is of one width, made from one picture, so it has the least to look up.
