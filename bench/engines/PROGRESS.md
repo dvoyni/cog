@@ -393,3 +393,95 @@ For [the update that waits for the present before it](https://github.com/dvoyni/
 | Text, 95 000 | 18.58 | 18.76 | no difference beyond chance |
 
 **With vsync on it makes input older:** an update and a render of 1 ms each show an input 32.4 ms after it was read, in place of 16.7, and of 12 and 6 ms 24.1 in place of 18.1. The frames are as many: 60 a second, and 46.3 in place of 45.8. So the loop stays as it is.
+
+## Text: the glyphs of a scene in one buffer, 2026-12-26
+
+For [scene: the glyphs of texts that change go up together, with no buffer made for each](https://github.com/dvoyni/cog/issues/2112). cog at `6bb47917`, three runs of each of its builds, all good; the other engines' rows are the first tables'.
+
+- **A scene's glyph meshes are runs of one buffer,** which the frame's first draw writes once with all that changed; before, each changed text made a buffer.
+- **A glyph is four corners of 20 bytes,** 80, over indices that never change; before, six of 24, 144.
+- **A view's draws read their instances from one range, bound once,** each from its own first instance, which `gfx_api->draw` and `draw_indexed` now take; before, each draw had a bind group of its own.
+
+What each is worth, by short trials on the web (WebGPU), one run of each build, the median frame:
+
+| Build | Buffers made, writes, bind groups and error scopes a frame, at 10 000 | 10 000 characters, ms | 13 500, ms | 34 000, ms |
+|---|---|---|---|---|
+| Before | 22, 0, 19, 83 | 8.98 | 12.01 | 28.63 |
+| **All three** | **2, 1, 1, 8** | **1.69** | **2.17** | **5.17** |
+| The same, but a write for each text | 2, 20, 1, 46 | 2.05 | 2.60 | 6.39 |
+| The same, but a bind group for each draw | 2, 1, 20, 46 | 2.17 | 2.79 | 7.14 |
+
+cog's step, by the runs of the tables:
+
+| | Characters held at 60 fps | Median at 10 000, ms | Build |
+|---|---|---|---|
+| Web (WebGPU), before | 13 500 | 8.9 | 187 KB |
+| **Web (WebGPU), now** | **113 000** | **1.8** | **188 KB** |
+| Desktop (Vulkan), before | 95 000 | 1.6 | 11.5 MB |
+| **Desktop (Vulkan), now** | **113 000** | **1.2** | **11.5 MB** |
+
+**cog is second on both,** level with raylib: 3.32 times the others' median on the web, where it was seventh of eight, and 1.11 times it on desktop, where it was fourth of seven. It is ahead of the first tier on both: 1.2 times Defold's characters and 1.8 times Godot's on desktop, 4.3 and 5.1 times on the web. LÖVE on desktop and Phaser on the web stay first. One run of the three on desktop held 160 000, the middle one 113 000.
+
+**The web's still page is no slower, though its median went from 0.54 ms to 1.30.** The build before, tried again beside this one, takes 1.32 now. A run draws as many frames in its 4 s as it did, 2 400 to 2 551 against 2 182 to 2 397: the first runs' came unevenly, half of them in 0.3 ms and others in 2 to 7, so their median told too little.
+
+### Desktop
+
+| Engine | Renderer | Blending | Glyphs | Characters held at 60 fps | Median at 10 000, ms | p99, ms | Still page, median, ms | Memory, MB | Build |
+|---|---|---|---|---|---|---|---|---|---|
+| LÖVE | OpenGL | sRGB | bitmap | 397 500 | 0.4 | 0.7 | 0.37 | 50 | 10.3 MB |
+| **cog** | **Vulkan** | **linear** | **SDF** | **113 000** | **1.2** | **1.7** | **0.16** | **114** | **11.5 MB** |
+| raylib | OpenGL | sRGB | bitmap | 113 000 | 1.5 | 1.6 | 1.18 | 38 | 0.9 MB |
+| Bevy | Vulkan | linear | bitmap | 108 000 | 1.7 | 2.3 | 0.47 | 234 | 37.9 MB |
+| Defold | OpenGL | sRGB | SDF | 95 000 | 1.3 | 1.5 | 1.00 | 183 | 6.3 MB |
+| Godot | Vulkan | sRGB | bitmap | 61 500 | 2.5 | 2.9 | 0.24 | 444 | 75.8 MB |
+| Ebitengine | OpenGL | sRGB | bitmap | 43 500 | 4.3 | 5.6 | 3.13 | 132 | 12.0 MB |
+
+The median of the others holds 101 500; cog holds 1.11 times that, and is 2 of 7.
+
+Other renderers, and the fast ways:
+
+| Engine | Renderer | Blending | Glyphs | Characters held at 60 fps | Median at 10 000, ms | p99, ms | Still page, median, ms | Memory, MB | Build |
+|---|---|---|---|---|---|---|---|---|---|
+| LÖVE, Text objects | OpenGL | sRGB | bitmap | 415 000 | 0.3 | 0.7 | 0.09 | 60 | 10.3 MB |
+| Godot | OpenGL | sRGB | bitmap | 61 500 | 2.7 | 2.9 | 0.42 | 144 | 75.8 MB |
+
+Runs over 10 % apart: cog 42 %, godot-vulkan 30 %.
+
+From 2026-12-26T155209-desktop-speed-text.json, 2026-12-26T131706-desktop-speed-text.json and 2026-12-26T153014-desktop-sizes-text.json.
+
+### Web
+
+| Engine | Web renderer | Blending | Glyphs | Characters held at 60 fps | Median at 10 000, ms | p99, ms | Still page, median, ms | Memory, MB | Build, brotli |
+|---|---|---|---|---|---|---|---|---|---|
+| Phaser | WebGL | sRGB | bitmap | 160 000 | 0.8 | 1.2 | 0.42 | 253 | 154 KB |
+| **cog** | **WebGPU** | **linear** | **SDF** | **113 000** | **1.8** | **2.1** | **1.30** | **353** | **188 KB** |
+| raylib | WebGL2 | sRGB | bitmap | 113 000 | 1.5 | 1.8 | 1.16 | 169 | 53.8 KB |
+| Bevy | WebGL2 | linear | bitmap | 38 500 | 4.2 | 4.6 | 0.75 | 266 | 2667 KB |
+| PixiJS | WebGL2 | sRGB | bitmap | 34 000 | 4.0 | 5.1 | 0.07 | 659 | 117 KB |
+| Defold | WebGL2 | sRGB | SDF | 26 000 | 4.0 | 4.0 | 3.00 | 244 | 616 KB |
+| Godot | WebGL2 | sRGB | bitmap | 22 000 | 7.4 | 8.3 | 0.65 | 329 | 2990 KB |
+| Ebitengine | WebGL2 | sRGB | bitmap | 10 500 | 15.7 | 24.5 | 13.48 | 294 | 3248 KB |
+
+The median of the others holds 34 000; cog holds 3.32 times that, and is 2 of 8.
+
+Other renderers, and the fast ways:
+
+| Engine | Web renderer | Blending | Glyphs | Characters held at 60 fps | Median at 10 000, ms | p99, ms | Still page, median, ms | Memory, MB | Build, brotli |
+|---|---|---|---|---|---|---|---|---|---|
+| Bevy | WebGPU | linear | bitmap | 38 500 | 4.9 | 5.3 | 1.46 | 367 | 2209 KB |
+| PixiJS | WebGPU | sRGB | bitmap | 32 500 | 4.2 | 5.2 | 0.78 | 717 | 115 KB |
+
+From 2026-12-26T154900-web-speed-text.json, 2026-12-26T134329-web-speed-text.json and 2026-12-26T152859-web-sizes-text.json.
+
+### The other scenes, measured again
+
+| Scene | Desktop (Vulkan), held | Before | Web (WebGPU), held | Before | Web build, brotli | Before |
+|---|---|---|---|---|---|---|
+| Sprites | 270 800 | 237 800 | 104 400 | 104 400 | 182 KB | 181 KB |
+| Shaders | 259 300 | 259 300 | 104 400 | 104 400 | 183 KB | 181 KB |
+| Effects | 27 100 | 27 100 | 27 100 | 28 300 | 197 KB | 196 KB |
+| Effects, sRGB numbers blended | 54 200 | 54 200 | 54 200 | 54 200 | 197 KB | 196 KB |
+
+None is slower beyond chance, and no place changes. Shaders on the web, tried against the build before in five pairs at 50 000, took 7.05 ms and 7.29. The empty game's web build is 178 KB, 177 before.
+
+A first round of these runs was thrown away: another program was compiling beside it.
