@@ -310,7 +310,7 @@ bool ecs_command_buffer_instantiate_prefab(cog_command_buffer handle, const cog_
         core_api->fail_at_call(call, "command buffer 0x%016llx is a prefab's", (unsigned long long)handle.id);
         return false;
     }
-    ecs_prefab *prefab = ecs_prefab_hold(copies->prefab, call);
+    ecs_prefab *prefab = ecs_prefab_hold_or_load(copies->prefab, call);
     if (!prefab) return false;
     uint32_t entity_count = ecs_prefab_get_entity_count(prefab);
     command *recorded = record_components(buffer, COMMAND_COPY_PREFAB, copies->count * entity_count, copies->count,

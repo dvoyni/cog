@@ -1113,8 +1113,10 @@ ecs_api->prefabs_unload(&level, 1, true);
 ```
 
 - **`ecs_api->prefab_get(id)`** loads one by its id, as any get does, and `core_api->resources_load` works on it as on any id. `ecs_api->prefabs_load` takes handles, which a component holds.
-- **With `recursive`,** ecs reads what each prefab names in its described fields as it arrives, and loads those, each once, so prefabs that name each other, or themselves, are no trouble. The state so asked is pending while anything reached is, then ready, or failed where any failed. For a prefab made in code only what it names is loaded.
-- **An unload with it** lets go of exactly what that load reached; what something else holds stays.
+- **With `recursive`,** ecs reads what each prefab names in its described fields as it arrives, and loads those, each once, so prefabs that name each other, or themselves, are no trouble. The state so asked is pending while anything reached is, then ready, or failed where any failed. For a prefab made in code only what it names is loaded. So asked of one loaded without it, the state counts one named that is not loaded as failed, as core's states do.
+- **An unload with it** lets go of exactly what that load reached; what something else holds stays. It may come at any moment: while the load is still arriving, after a prefab it reached has failed, or after the one given, made in code, was destroyed.
+- **How it is followed:** a prefab keeps the prefabs it names, listed once as it is closed. A recursive load is a record of what it has reached, each held once in core, which a background job item of its own adds to as prefabs arrive, on a worker, or on the main thread each frame where there are none. It is no loader's work, so what is named becomes no dependency, which could not form a cycle. The item ends once all has arrived or failed. Between one prefab's arrival and the loading of those it names, `core_api->on_resource_progress` may say that all is loaded, so a game asks the state.
+- **Both are called by the game and not by a loader,** where what they load would become the loading id's dependencies.
 
 What copies share, and what is the game's:
 

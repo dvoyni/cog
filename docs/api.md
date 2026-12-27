@@ -2954,7 +2954,8 @@ typedef enum cog_field_kind {
     COG_FIELD_KIND_VEC2, COG_FIELD_KIND_VEC3, COG_FIELD_KIND_VEC4, COG_FIELD_KIND_QUAT, COG_FIELD_KIND_MAT4,
     COG_FIELD_KIND_RECT, COG_FIELD_KIND_INSETS, COG_FIELD_KIND_COLOR,
     COG_FIELD_KIND_ENUM, COG_FIELD_KIND_BITS,
-    COG_FIELD_KIND_ENTITY, COG_FIELD_KIND_RESOURCE, COG_FIELD_KIND_STRUCT
+    COG_FIELD_KIND_ENTITY, COG_FIELD_KIND_RESOURCE, COG_FIELD_KIND_STRUCT,
+    COG_FIELD_KIND_PREFAB
 } cog_field_kind;
 
 // One field of a component, or of a struct inside one: a row of its table. The COG_FIELD_* macros below fill it.
@@ -3006,9 +3007,11 @@ typedef struct cog_component_desc {
 // A cog_entity that is the parent of the one that has the component: one field of the whole process, in the main table
 // by itself, in no array and no nested struct.
 #define COG_FIELD_PARENT(type, field)
-// The handle of any resource, whatever its type. C's compiler refuses the types of the other macros alone, not
-// another struct; C++'s refuses all but a struct of one uint64_t, its id.
+// The handle of any resource but a prefab, whatever its type. C's compiler refuses the types of the other macros alone,
+// not another struct; C++'s refuses all but another struct of one uint64_t, its id.
 #define COG_FIELD_RESOURCE(type, field)
+// A cog_prefab, naming another prefab whole: held, it loads nothing (ecs_api->prefabs_load).
+#define COG_FIELD_PREFAB(type, field)
 // An enum, or an integer of any width that holds one, the names of its values 0, 1 and on after the field, NULL where a
 // value has none; and an integer of bits, or an enum of them, the names of its bits from the lowest. In C a table with
 // names stands at file scope, since they last as long as what is around them.
@@ -3146,7 +3149,9 @@ A prefab is recorded by the commands that put entities into a world, so a functi
     COG_THREADSAFE cog_prefab (*prefab_create)(cog_resource res, cog_command_buffer buffer, cog_entity root);
     COG_THREADSAFE void (*prefab_destroy)(cog_prefab prefab);   // an unmanaged one; an id's is refused
     COG_THREADSAFE cog_prefab (*prefab_get)(const char *id);   // loading the id on first use
-    // Its own, READY though its meshes are not. recursive is false: true fails the call and gives FAILED.
+    // READY though its meshes are not. recursive: of every prefab it names in a described field too, and those they name:
+    // PENDING while any is, then READY, or FAILED where any failed or is not loaded, as those it names are not until
+    // prefabs_load is given true.
     COG_THREADSAFE cog_resource_state (*prefab_get_state)(cog_prefab prefab, bool recursive);
     // The first entity of that name in tree order, a parent before its children and siblings in the order recorded:
     // below {0} in the whole prefab, its root included, else among those below that entity, itself left out. {0} for
@@ -3161,10 +3166,22 @@ A prefab is recorded by the commands that put entities into a world, so a functi
     // value, and one the root lacks is added; with no parent given, a copy's root is a root of its world. A described
     // entity field that names an entity of the prefab names the copy's own; one not described keeps the prefab's id,
     // which names nothing alive. The command holds the prefab, which may be unloaded or destroyed before the drain.
-    // False, with nothing recorded and roots {0}: silently where the prefab is not loaded, or failed; failing the call
-    // for a stale prefab or buffer, a prefab's buffer, a component not registered or given twice, or a root's row more
-    // than a chunk holds.
+    // False, with nothing recorded and roots {0}: silently where the prefab failed, or is not loaded, which starts loading
+    // it as prefab_get does, so a later call works; failing the call for a stale prefab or buffer, a prefab's buffer, a
+    // component not registered or given twice, or a root's row more than a chunk holds.
     bool (*command_buffer_instantiate_prefab)(cog_command_buffer buffer, const cog_prefab_copies *copies);
+
+    // 1.5.0. Loads prefabs by their handles, as a component holds them, each held as core_api->resources_load holds an id
+    // and let go of by prefabs_unload with the same recursive. One made in code, not by an id, is there already. {0} is
+    // passed over. recursive: also every prefab each names in a described field, as it arrives, and those they name, each
+    // once, so prefabs may name each other or themselves; ask prefab_get_state with true for when all are there, since
+    // core_api->on_resource_progress may say all is loaded between one's arrival and the loading of those it names.
+    // Never called in a loader, where what it loads becomes the loading id's dependency.
+    void (*prefabs_load)(const cog_prefab *prefabs, uint32_t count, bool recursive);
+    // Lets go of what one prefabs_load with the same recursive reached, though it is still arriving, a prefab of it
+    // failed, or the one given, made in code, was destroyed since; what anything else holds stays. recursive for one not
+    // so loaded fails the call.
+    void (*prefabs_unload)(const cog_prefab *prefabs, uint32_t count, bool recursive);
 } cog_ecs_api;
 ```
 
@@ -3174,7 +3191,7 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 
 ```c
 #define COG_ECS_API         "cog.ecs"
-#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 4, 0)
+#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 5, 0)
 
 const cog_ecs_api *cog_ecs_api_get(void);   // the registered ecs at this header's version, or NULL
 

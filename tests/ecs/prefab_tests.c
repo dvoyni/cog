@@ -376,8 +376,6 @@ TEST_CHILD(refuses_what_is_no_tree) {
     CHECK(strstr(core_api->get_last_error(), "is a prefab's"));
     cog_prefab prefab = create(buffer, root);
     CHECK(prefab.id);
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, ecs_api->prefab_get_state(prefab, true));
-    CHECK(strstr(core_api->get_last_error(), "recursive"));
 
     // Copies that cannot be: nothing is recorded, and no root is given.
     cog_entity copy = root;

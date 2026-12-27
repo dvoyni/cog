@@ -327,6 +327,9 @@
 +COG_FIELD_MAKE_ROW(type, field, #field, COG_FIELD_CHECK_RESOURCE(type, field), sizeof(uint64_t), \
 +COG_FIELD_KIND_RESOURCE, false, NULL, 0, NULL, 0)
 @@
+-#define COG_FIELD_PREFAB(type, field)
++#define COG_FIELD_PREFAB(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_prefab, COG_FIELD_KIND_PREFAB, false)
+@@
 -#define COG_FIELD_ENUM(type, field, ...)
 -#define COG_FIELD_BITS(type, field, ...)
 +#define COG_FIELD_ENUM(type, field, ...) COG_FIELD_MAKE_NAMED_ROW(type, field, #field, COG_FIELD_KIND_ENUM, __VA_ARGS__)
@@ -373,7 +376,7 @@
 +COG_FIELD_REFUSE(uint32_t), COG_FIELD_REFUSE(uint64_t), COG_FIELD_REFUSE(cog_vec2), \
 +COG_FIELD_REFUSE(cog_vec3), COG_FIELD_REFUSE(cog_vec4), COG_FIELD_REFUSE(cog_quat), \
 +COG_FIELD_REFUSE(cog_mat4), COG_FIELD_REFUSE(cog_rect), COG_FIELD_REFUSE(cog_insets), \
-+COG_FIELD_REFUSE(cog_color), default: 8u)
++COG_FIELD_REFUSE(cog_color), COG_FIELD_REFUSE(cog_prefab), default: 8u)
 +#define COG_FIELD_MAKE_NAMES(...) (const char *const[]){__VA_ARGS__}
 +#define COG_FIELD_COUNT_NAMES(...) (uint32_t)(sizeof((const char *const[]){__VA_ARGS__}) / sizeof(const char *))
 +#define COG_FIELD_COUNT_ROWS(table) \
@@ -406,7 +409,7 @@
 +};
 +template <typename Item, typename Id = uint64_t> struct cog_field_is_resource { static constexpr bool value = false; };
 +template <typename Item> struct cog_field_is_resource<Item, decltype(Item::id)> {
-+static constexpr bool value = sizeof(Item) == sizeof(uint64_t);
++static constexpr bool value = sizeof(Item) == sizeof(uint64_t) && !cog_field_is_same<Item, cog_prefab>::value;
 +};
 +template <typename Field, typename Item> struct cog_field_check_type {
 +static_assert(cog_field_is_same<typename cog_field_item<Field>::type, Item>::value,

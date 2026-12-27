@@ -22,6 +22,7 @@ typedef struct fields_turret {
     uint64_t      a_uint64;
     cog_mesh      mesh;
     cog_sound     sounds[2];
+    cog_prefab    prefabs[2];
     cog_vec2      vec2s[2];
     cog_vec3      vec3;
     cog_vec4      vec4;
@@ -57,6 +58,7 @@ static const cog_field fields_turret_rows[] = {
     COG_FIELD_UINT64(fields_turret, a_uint64),
     COG_FIELD_RESOURCE(fields_turret, mesh),
     COG_FIELD_RESOURCE(fields_turret, sounds),
+    COG_FIELD_PREFAB(fields_turret, prefabs),
     COG_FIELD_VEC2(fields_turret, vec2s),
     COG_FIELD_VEC3(fields_turret, vec3),
     COG_FIELD_VEC4(fields_turret, vec4),

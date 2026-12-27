@@ -313,8 +313,8 @@ COG_THREADSAFE const void *(*prefab_read)(cog_prefab prefab, cog_entity entity, 
 
 ```c
 COG_THREADSAFE cog_prefab (*prefab_get)(const char *id);   // starts loading it, as every get does
-COG_THREADSAFE cog_resource_state (*prefab_get_state)(cog_prefab prefab, bool recursive);   // recursive: of all it names too, and those they name
-void (*prefabs_load)(const cog_prefab *prefabs, uint32_t count, bool recursive);
+COG_THREADSAFE cog_resource_state (*prefab_get_state)(cog_prefab prefab, bool recursive);   // recursive: of all it names too, and those they name; one not loaded counts as failed
+void (*prefabs_load)(const cog_prefab *prefabs, uint32_t count, bool recursive);   // not in a loader
 void (*prefabs_unload)(const cog_prefab *prefabs, uint32_t count, bool recursive);   // what a load with the same flag reached
 ```
 
