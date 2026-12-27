@@ -55,6 +55,7 @@ The same scenes in cog and in the engines a game's author would otherwise pick, 
 
   With WebGPU a page can hand frames over faster than the GPU draws them, without end: PixiJS gave one in every 12.8 ms where the GPU needed more, and its picture was seven seconds late. So each frame there is timed until the GPU is done with it, and what the GPU fell behind by while a load was measured is added to what its frames took (`watchQueue` in `run.js`).
 - `tables.js <scene>` prints the tables from the newest results.
+- `comparison.js` brings [`docs/engine-comparison.md`](../../docs/engine-comparison.md), the page these numbers are published on, up to date with the newest results: its tables, and its charts in `docs/engine-comparison/`. The words around them are written by hand, so they are read again after it.
 - A table of web numbers names the renderer beside each engine, WebGPU, WebGL2 or WebGL, as the page itself asked for it.
 - `PROGRESS.md` is cog's starting point, the first tables of every engine beside it, and a row for each optimisation measured since.
 - `results/` holds what every run found, a new file each time, none ever written over.

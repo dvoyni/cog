@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="441" viewBox="0 0 860 441" role="img" font-family="system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13">
+<title>Shaders: sprites held at 60 frames a second. Web, in Chrome. PixiJS, ParticleContainer 475 700; raylib, one batch 191 500; cog 100 000; Ebitengine, DrawTrianglesShader32 100 000; Phaser 87 800; Bevy, Material2d and MeshTag 38 600; Godot, RenderingServer 20 100; PixiJS 16 200; Defold 8 900; Godot 8 200; Ebitengine 4 100; raylib 3 500; Bevy 700.</title>
+<rect width="860" height="441" fill="#0d1117"/>
+<text x="12" y="24" font-size="16" font-weight="600" fill="#efefef">Shaders: sprites held at 60 frames a second</text>
+<text x="12" y="45" fill="#9c9c9c">Web, in Chrome. More is better.</text>
+<rect x="320" y="35" width="11" height="11" rx="2" fill="#338ced"/><text x="337" y="45" fill="#9c9c9c">cog</text>
+<rect x="375" y="35" width="11" height="11" rx="2" fill="#9a9a9a"/><text x="392" y="45" fill="#9c9c9c">another engine</text>
+<rect x="507" y="35" width="11" height="11" rx="2" fill="#555555"/><text x="524" y="45" fill="#9c9c9c">its fast way</text>
+<text x="310" y="91" text-anchor="end" fill="#efefef">PixiJS, ParticleContainer<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
+<path d="M320 78h456.0q4 0 4 4v8q0 4 -4 4h-456.0z" fill="#555555"/>
+<text x="787.0" y="91" fill="#efefef">475 700</text>
+<text x="310" y="118" text-anchor="end" fill="#efefef">raylib, one batch<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
+<path d="M320 105h181.2q4 0 4 4v8q0 4 -4 4h-181.2z" fill="#555555"/>
+<text x="512.2" y="118" fill="#efefef">191 500</text>
+<text x="310" y="145" text-anchor="end" fill="#efefef" font-weight="600">cog<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGPU</tspan></text>
+<path d="M320 132h92.7q4 0 4 4v8q0 4 -4 4h-92.7z" fill="#338ced"/>
+<text x="423.7" y="145" fill="#efefef" font-weight="600">100 000</text>
+<text x="310" y="172" text-anchor="end" fill="#efefef">Ebitengine, DrawTrianglesShader32<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
+<path d="M320 159h92.7q4 0 4 4v8q0 4 -4 4h-92.7z" fill="#555555"/>
+<text x="423.7" y="172" fill="#efefef">100 000</text>
+<text x="310" y="199" text-anchor="end" fill="#efefef">Phaser<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGL</tspan></text>
+<path d="M320 186h80.9q4 0 4 4v8q0 4 -4 4h-80.9z" fill="#9a9a9a"/>
+<text x="411.9" y="199" fill="#efefef">87 800</text>
+<text x="310" y="226" text-anchor="end" fill="#efefef">Bevy, Material2d and MeshTag<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGPU</tspan></text>
+<path d="M320 213h33.3q4 0 4 4v8q0 4 -4 4h-33.3z" fill="#555555"/>
+<text x="364.3" y="226" fill="#efefef">38 600</text>
+<text x="310" y="253" text-anchor="end" fill="#efefef">Godot, RenderingServer<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
+<path d="M320 240h15.4q4 0 4 4v8q0 4 -4 4h-15.4z" fill="#555555"/>
+<text x="346.4" y="253" fill="#efefef">20 100</text>
+<text x="310" y="280" text-anchor="end" fill="#efefef">PixiJS<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
+<path d="M320 267h11.7q4 0 4 4v8q0 4 -4 4h-11.7z" fill="#9a9a9a"/>
+<text x="342.7" y="280" fill="#efefef">16 200</text>
+<text x="310" y="307" text-anchor="end" fill="#efefef">Defold<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
+<path d="M320 294h4.6q4 0 4 4v8q0 4 -4 4h-4.6z" fill="#9a9a9a"/>
+<text x="335.6" y="307" fill="#efefef">8 900</text>
+<text x="310" y="334" text-anchor="end" fill="#efefef">Godot<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
+<path d="M320 321h3.9q4 0 4 4v8q0 4 -4 4h-3.9z" fill="#9a9a9a"/>
+<text x="334.9" y="334" fill="#efefef">8 200</text>
+<text x="310" y="361" text-anchor="end" fill="#efefef">Ebitengine<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
+<path d="M320 348h0.0q3.9646836241328574 0 3.9646836241328574 3.9646836241328574v8.070632751734285q0 3.9646836241328574 -3.9646836241328574 3.9646836241328574h0.0z" fill="#9a9a9a"/>
+<text x="331.0" y="361" fill="#efefef">4 100</text>
+<text x="310" y="388" text-anchor="end" fill="#efefef">raylib<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
+<path d="M320 375h0.0q3.3844860206012193 0 3.3844860206012193 3.3844860206012193v9.231027958797561q0 3.3844860206012193 -3.3844860206012193 3.3844860206012193h0.0z" fill="#9a9a9a"/>
+<text x="330.4" y="388" fill="#efefef">3 500</text>
+<text x="310" y="415" text-anchor="end" fill="#efefef">Bevy<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
+<path d="M320 402h0.0q1 0 1 1v14q0 1 -1 1h0.0z" fill="#9a9a9a"/>
+<text x="328.0" y="415" fill="#efefef">700</text>
+<path d="M320 72V433" stroke="#474747"/>
+</svg>

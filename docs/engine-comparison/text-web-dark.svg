@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="306" viewBox="0 0 860 306" role="img" font-family="system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13">
+<title>Text: characters held at 60 frames a second. Web, in Chrome. cog 247 000; Phaser 160 000; raylib 113 000; Bevy 41 500; PixiJS 34 000; Defold 26 000; Godot 22 000; Ebitengine 10 500.</title>
+<rect width="860" height="306" fill="#0d1117"/>
+<text x="12" y="24" font-size="16" font-weight="600" fill="#efefef">Text: characters held at 60 frames a second</text>
+<text x="12" y="45" fill="#9c9c9c">Web, in Chrome. More is better.</text>
+<rect x="320" y="35" width="11" height="11" rx="2" fill="#338ced"/><text x="337" y="45" fill="#9c9c9c">cog</text>
+<rect x="375" y="35" width="11" height="11" rx="2" fill="#9a9a9a"/><text x="392" y="45" fill="#9c9c9c">another engine</text>
+<text x="310" y="91" text-anchor="end" fill="#efefef" font-weight="600">cog<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGPU, linear light</tspan></text>
+<path d="M320 78h456.0q4 0 4 4v8q0 4 -4 4h-456.0z" fill="#338ced"/>
+<text x="787.0" y="91" fill="#efefef" font-weight="600">247 000</text>
+<text x="310" y="118" text-anchor="end" fill="#efefef">Phaser<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGL</tspan></text>
+<path d="M320 105h294.0q4 0 4 4v8q0 4 -4 4h-294.0z" fill="#9a9a9a"/>
+<text x="625.0" y="118" fill="#efefef">160 000</text>
+<text x="310" y="145" text-anchor="end" fill="#efefef">raylib<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
+<path d="M320 132h206.4q4 0 4 4v8q0 4 -4 4h-206.4z" fill="#9a9a9a"/>
+<text x="537.4" y="145" fill="#efefef">113 000</text>
+<text x="310" y="172" text-anchor="end" fill="#efefef">Bevy<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGPU, linear light</tspan></text>
+<path d="M320 159h73.3q4 0 4 4v8q0 4 -4 4h-73.3z" fill="#9a9a9a"/>
+<text x="404.3" y="172" fill="#efefef">41 500</text>
+<text x="310" y="199" text-anchor="end" fill="#efefef">PixiJS<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
+<path d="M320 186h59.3q4 0 4 4v8q0 4 -4 4h-59.3z" fill="#9a9a9a"/>
+<text x="390.3" y="199" fill="#efefef">34 000</text>
+<text x="310" y="226" text-anchor="end" fill="#efefef">Defold<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
+<path d="M320 213h44.4q4 0 4 4v8q0 4 -4 4h-44.4z" fill="#9a9a9a"/>
+<text x="375.4" y="226" fill="#efefef">26 000</text>
+<text x="310" y="253" text-anchor="end" fill="#efefef">Godot<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
+<path d="M320 240h37.0q4 0 4 4v8q0 4 -4 4h-37.0z" fill="#9a9a9a"/>
+<text x="368.0" y="253" fill="#efefef">22 000</text>
+<text x="310" y="280" text-anchor="end" fill="#efefef">Ebitengine<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
+<path d="M320 267h15.6q4 0 4 4v8q0 4 -4 4h-15.6z" fill="#9a9a9a"/>
+<text x="346.6" y="280" fill="#efefef">10 500</text>
+<path d="M320 72V298" stroke="#474747"/>
+</svg>
