@@ -1,5 +1,6 @@
 // The loader of glTF models' private header: a file's structure, which structure.c reads and checks, over the JSON
-// reader, cog's math and libc alone, so that cogtool reads a model by the same code (architecture.md, Models).
+// reader, cog's math and libc alone, so that cogtool reads a model by the same code (architecture.md, Models), and
+// last, what meshopt.c does with meshoptimizer.
 //
 // The structure is plain data: arrays in the file's order, each naming another's item by its index. Once gltf_open has
 // given true, every index is within its array and every accessor within its view, and that within its buffer, so what
@@ -248,5 +249,18 @@ static inline uint32_t gltf_read_index(const uint8_t *at, gltf_component compone
     default: return at[0] | (uint32_t)at[1] << 8 | (uint32_t)at[2] << 16 | (uint32_t)at[3] << 24;
     }
 }
+
+// ---- meshopt.c, for the loader alone
+
+// What of a vertex its tangent is made from, all as glTF has it.
+typedef struct gltf_surface_point {
+    float position[3], normal[3], uv[2];
+} gltf_surface_point;
+
+// Makes the tangents of a list of triangles, whose bitangents' signs are w, as MikkTSpace does: one for each corner,
+// since corners at one vertex may need different ones. corner_count is a multiple of 3 above 0. indices NULL for a
+// point for each corner.
+void gltf_make_tangents(cog_vec4 *tangents, const uint32_t *indices, size_t corner_count,
+                        const gltf_surface_point *points, size_t point_count);
 
 #endif // COG_GLTF_H
