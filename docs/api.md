@@ -16,7 +16,7 @@ The game composes first, at the top of `main()`, before any other call of cog's:
 
 The folders of the files the game and its plugins carry are registered through it as well, `cog_plugin_register_files("files")`, from which the game reads its `res` files while it is developed, with nothing copied. See architecture.md, Files a plugin carries.
 
-An api's version is packed by `COG_VERSION_NUM`. Appending a function at the struct's end bumps the minor; removing, reordering or changing one bumps the major; a fix bumps the patch or nothing. A wrapper reports no higher than its own header's version, and no higher than `current`'s unless it fills the newer functions itself; given a `current` of another major, it keeps it with `*out_version` as given, or replaces it whole.
+An api's version is packed by `COG_VERSION_NUM`. Appending a function at the struct's end bumps the minor; removing, reordering or changing one bumps the major; a fix bumps the patch or nothing. Each is counted from the version in cog's last release, so an api's version moves at most once per release. A wrapper reports no higher than its own header's version, and no higher than `current`'s unless it fills the newer functions itself; given a `current` of another major, it keeps it with `*out_version` as given, or replaces it whole.
 
 ```c
 #define COG_THREADSAFE   // see core, Thread safety
@@ -584,10 +584,10 @@ A loader called again once the resources it needs the inside of are there, as `f
 
 ### Strings kept
 
-One copy of each distinct string for the whole process, for a component's `const char *` (see ecs, A component's fields). Appended at the struct's end in 2.4.0. See architecture.md, Described components.
+One copy of each distinct string for the whole process, for a component's `const char *` (see ecs, A component's fields). Appended at the struct's end in 2.3.0. See architecture.md, Described components.
 
 ```c
-    // 2.4.0. The one copy core keeps of text until the game exits: the same pointer for equal strings, from any thread.
+    // 2.3.0. The one copy core keeps of text until the game exits: the same pointer for equal strings, from any thread.
     // Never written nor freed. NULL gives NULL. Each distinct string stays, so it is for names, not for text that keeps
     // changing.
     COG_THREADSAFE const char *(*string_keep)(const char *text);
@@ -600,7 +600,7 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 
 ```c
 #define COG_CORE_API         "cog.core"
-#define COG_CORE_API_VERSION COG_VERSION_NUM(2, 4, 0)
+#define COG_CORE_API_VERSION COG_VERSION_NUM(2, 3, 0)
 
 const cog_core_api *cog_core_api_get(void);   // the registered core at this header's version, or NULL
 
@@ -3269,7 +3269,7 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 
 ```c
 #define COG_ECS_API         "cog.ecs"
-#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 8, 0)
+#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 1, 0)
 
 const cog_ecs_api *cog_ecs_api_get(void);   // the registered ecs at this header's version, or NULL
 

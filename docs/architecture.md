@@ -111,6 +111,7 @@ A plugin or the game may need files beside its code: a store's library, a licenc
 
 - **Packed by `COG_VERSION_NUM(major, minor, patch)`,** in `cog/plugin.h`, `major * 1000000 + minor * 1000 + patch`, so 1.2.3 reads `1002003` in a log or a debugger.
 - **Each api's version is its own,** apart from cog's release number, starting at 1.0.0 when the module becomes an api. A function appended at the struct's end bumps the minor. Removing one, reordering, or changing a signature or a type the functions take bumps the major. A fix bumps the patch or nothing. Within a major a struct only grows at its end.
+- **It moves at most once per release of cog:** a change is counted from the version the api has at the last release's tag, `git show v0.2.0:include/cog/plugins/ecs.h`, not from the one before it on `main`. So the first function appended since takes 1.0.0 to 1.1.0 and those after it stay in 1.1.0, and a break, before or after them, makes it 2.0.0 for all of them. Versions between releases never reach a game.
 - **A wrapper** reports no higher than its own header's version, since it cannot pass on fields it does not know, and no higher than `current`'s, unless it fills the newer functions itself. When `current`'s major is not its own it does not wrap: it returns `current` with `*out_version` as given, or replaces it whole.
 - **One version per name:** the registry serves one major of an api at a time. A game built against another major rebuilds, or a plugin of its own serves the old one under another name.
 

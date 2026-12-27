@@ -155,7 +155,7 @@ Settled as the docs were written, where the decisions left them open, each with 
 
 Each ticket changed api.md and its header for its part, and together they reached this. Where a comment below is short, api.md has the whole of it: a rule its caller could trip over is on the call it governs.
 
-Versions: each ticket that appended to an api raised its minor, core's from 2.2.0 to 2.4.0 and ecs's from 1.0.0 to 1.8.0. A ticket that changed a public struct's layout raised that api's major, to 2.0.0: scene's for `cog_animation_state`, ui's for `cog_ui_field`.
+Versions, each moved once since v0.2.0 (see [Versions](architecture.md#versions)): core's from 2.2.0 to 2.3.0 and ecs's from 1.0.0 to 1.1.0, for what was appended, and scene's from 1.0.0 and ui's from 1.1.0 to 2.0.0, for a public struct's layout changed, `cog_animation_state`'s and `cog_ui_field`'s.
 
 **`cog/json.h`:** the reader was there, `cog_json_read_double` included. The writer came after it, with [json: the writer public beside the reader, and localization and MCP reading and writing by them](https://github.com/dvoyni/cog/issues/2159):
 

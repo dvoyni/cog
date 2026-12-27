@@ -18,7 +18,7 @@ Prior art, read when a design or a port needs it:
 Three docs under `docs/` are the contract the code is built to:
 
 - `spec-v0.1.0.md` frames the build: the order, the test seams and the release gate. It restates no decision: where it and the other two disagree, they win and the spec is corrected.
-- `api.md` is the headers under `include/cog/`, a section each, written by hand in its order. A change to a header changes `api.md` in the same commit, and a change to `api.md` changes the headers in the same commit. `zig build check-headers` compares each section with its own header; when their difference changes on purpose, `zig build check-headers -Dupdate-api-diff` rewrites `tests/headers/api.diff`, which that commit carries too.
+- `api.md` is the headers under `include/cog/`, a section each, written by hand in its order. A change to a header changes `api.md` in the same commit, and a change to `api.md` changes the headers in the same commit. `zig build check-headers` compares each section with its own header; when their difference changes on purpose, `zig build check-headers -Dupdate-api-diff` rewrites `tests/headers/api.diff`, which that commit carries too. An api's version, `COG_<MODULE>_API_VERSION`, moves at most once per release, counted from the last `v*` tag's header, never once per ticket (architecture.md, Versions).
 - `architecture.md` is the behaviour the tests check. Before adding a file, read its Repository section, where each kind of code goes; before changing the build, its Build section.
 
 Where code and the docs disagree, the docs win: change the code, or change the doc in the same commit as the code.

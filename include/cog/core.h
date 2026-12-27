@@ -355,14 +355,14 @@ typedef struct cog_core_api {
     // Outside res's id's loader and its callbacks, or with a NULL fn or id, it does nothing and sets the last error.
     COG_THREADSAFE void (*resources_wait)(cog_resource res, const char *const *ids, uint32_t count, cog_resources_wait_fn fn, void *payload);
 
-    // 2.4.0. The one copy core keeps of text until the game exits: the same pointer for equal strings, from any thread.
+    // 2.3.0. The one copy core keeps of text until the game exits: the same pointer for equal strings, from any thread.
     // Never written nor freed. NULL gives NULL. Each distinct string stays, so it is for names, not for text that keeps
     // changing.
     COG_THREADSAFE const char *(*string_keep)(const char *text);
 } cog_core_api;
 
 #define COG_CORE_API         "cog.core"
-#define COG_CORE_API_VERSION COG_VERSION_NUM(2, 4, 0)
+#define COG_CORE_API_VERSION COG_VERSION_NUM(2, 3, 0)
 
 static inline const cog_core_api *cog_core_api_get(void);   // the registered core at this header's version, or NULL
 

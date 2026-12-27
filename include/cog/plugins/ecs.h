@@ -437,7 +437,7 @@ typedef struct cog_ecs_api {
 } cog_ecs_api;
 
 #define COG_ECS_API         "cog.ecs"
-#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 8, 0)
+#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 1, 0)
 
 static inline const cog_ecs_api *cog_ecs_api_get(void);   // the registered ecs at this header's version, or NULL
 
