@@ -5,8 +5,8 @@
 // layer and UV, their channels kept in order into RGBA8_SRGB, R8 and RG8 atlases; files that fail once decoding and
 // images larger than a page, logged naming the atlas; updates drawn, held while their sprite decodes; and destroyed
 // sprites' places taken again; and images through a transform, given their pixels, alpha exact, in atlases of any
-// format, failing, updated and destroyed. Each probe draws the 16 x 16 pixels of a sprite's page from the sprite's top
-// left, a pixel for each texel.
+// format, failing, updated and destroyed; and the white sprite, drawn where the first get was made inside a loader.
+// Each probe draws the 16 x 16 pixels of a sprite's page from the sprite's top left, a pixel for each texel.
 
 #include "gfx/builtin/gfx.h"
 #include "cog.h"
@@ -907,5 +907,42 @@ TEST_CHILD(interrupts_transforms) {
 TEST(a_transformed_sprite_updated_destroyed_or_its_atlas_destroyed_while_its_transform_waits_or_runs_ends_as_an_images) {
     struct test_child child;
     SPAWN(interrupts_transforms, &child);
+    check_child(&child);
+}
+
+// ---- the white sprite, where the process's first get is made inside a loader
+
+static const char first_id[] = "gfx/gets first";
+
+static void load_getting_first(void *, cog_resource res, const char *, cog_bytes, bool) {
+    gfx_api->texture_get("cog:textures/black");
+    gfx_api->sampler_create(res, &(cog_gfx_sampler_desc){});
+}
+
+static void check_white_after_a_loader(void) {
+    core_api->resources_load((const char *const[]){first_id}, 1);
+    while (core_api->get_resource_state(first_id) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(first_id));
+    // Unloaded, the id takes none of gfx's own with it.
+    core_api->resources_unload((const char *const[]){first_id}, 1);
+    cog_gfx_sprite white = gfx_api->sprite_get("cog:sprites/white");
+    CHECK(step_until_settled(white));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->sprite_get_state(white));
+    CHECK(show(white));
+    PROBE({0, 0, {255, 255, 255, 255}});
+}
+
+BODY(check_white_after_a_loader)
+
+TEST_CHILD(gets_first_inside_a_loader) {
+    test_register_builtins();
+    test_get_apis();
+    core_api->loader_register(first_id, false, load_getting_first, nullptr);
+    run_shown(body_check_white_after_a_loader);
+}
+
+TEST(the_white_sprite_draws_and_nothing_is_logged_where_the_first_get_was_made_inside_a_loader) {
+    struct test_child child;
+    SPAWN(gets_first_inside_a_loader, &child);
     check_child(&child);
 }

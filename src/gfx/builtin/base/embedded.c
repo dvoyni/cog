@@ -66,7 +66,8 @@ void cog_gfx_embed_defaults(void) {
             core_api->resource_embed(samplers[i].id, load_sampler, (void *)&samplers[i]);
         const cog_gfx_atlas_desc white_desc = {
             .format = COG_GFX_FORMAT_RGBA8, .filter = COG_GFX_FILTER_NEAREST, .page_size = 16};
-        white_atlas = gfx_atlas_create(core_api->new_resource_id(), &white_desc);
+        // The first get may be a loader's, which creates only into its own id's handles, so put as a part.
+        white_atlas = cog_gfx_atlas_create_part(core_api->new_resource_id(), &white_desc, "gfx_api->sprite_get");
         core_api->resource_embed("cog:sprites/white", load_white_sprite, nullptr);
         __atomic_store_n(&embedded, 1, __ATOMIC_RELEASE);
     }
