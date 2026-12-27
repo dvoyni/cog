@@ -162,8 +162,10 @@ void ecs_removals_buffer(ecs_table *table, ecs_chunk *chunk, uint32_t row, const
             uint32_t size = ecs_component_size(query->terms[term].component);
             if (offset == COG_NO_COLUMN || !size) continue;
             uint32_t column = ecs_column_of(table, query->terms[term].component);
-            memcpy((char *)buffered + offset + to * size, (char *)chunk + table->layout.offsets[column] + row * size,
-                   size);
+            uint8_t *value = (uint8_t *)buffered + offset + to * size;
+            memcpy(value, (char *)chunk + table->layout.offsets[column] + row * size, size);
+            // The row's strings go, or stay with the entity, whatever becomes of the buffer.
+            if (table->has_own_strings) ecs_own_strings_clear(query->terms[term].component, value);
         }
     }
 }

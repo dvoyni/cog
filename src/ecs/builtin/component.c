@@ -12,13 +12,16 @@ typedef struct component {
     uint32_t size;
     bool is_described;
     cog_component_desc desc; // as component_get_desc gives it
-    uint32_t *spawn_times;   // their offsets
+    uint32_t *spawn_times;   // the offsets of its COG_FIELD_SPAWN_TIME items, spawn_time_count of them
     uint32_t spawn_time_count;
+    uint32_t *own_strings;   // the offsets of its COG_FIELD_STRING_COPY items, own_string_count of them
+    uint32_t own_string_count;
 } component;
 
 // By id less 1, their names copied; kept for the life of the process.
 static component *registered;
 static uint32_t registered_count, registered_capacity;
+uint8_t *ecs_component_marks;
 
 // The component one of whose fields is the parent, 0 until one is described.
 static cog_component parent_component;
@@ -48,6 +51,12 @@ const uint32_t *ecs_component_get_spawn_times(cog_component id, uint32_t *count)
     const component *found = component_of(id);
     *count = found ? found->spawn_time_count : 0;
     return found ? found->spawn_times : nullptr;
+}
+
+const uint32_t *ecs_component_get_own_strings(cog_component id, uint32_t *count) {
+    const component *found = component_of(id);
+    *count = found ? found->own_string_count : 0;
+    return found ? found->own_strings : nullptr;
 }
 
 // The names a prefab's file uses beside components' names.
@@ -81,9 +90,11 @@ cog_component ecs_component_register(const char *name, uint32_t size) {
     if (registered_count == registered_capacity) {
         registered_capacity = registered_capacity ? registered_capacity * 2 : 32;
         registered = core_api->realloc(registered, registered_capacity * sizeof *registered);
+        ecs_component_marks = core_api->realloc(ecs_component_marks, registered_capacity + 1); // by id, 0 none's
     }
     size_t length = strlen(name) + 1;
     registered[registered_count++] = (component){.name = memcpy(core_api->alloc(length), name, length), .size = size};
+    ecs_component_marks[registered_count] = 0;
     return ecs_component_count();
 }
 
@@ -143,24 +154,34 @@ static bool has_valid_rows(const component *owner, uint32_t size, const cog_fiel
     return true;
 }
 
-// Lists the offsets of a table's spawn times, the table's struct base bytes into its component, after the first count
-// of list, or only counts them where list is NULL. Gives count with them.
-static uint32_t list_spawn_times(const cog_field *fields, uint32_t field_count, uint32_t base, uint32_t *list,
-                                 uint32_t count) {
+// Lists the offsets of a table's items of kind, those in its arrays and nested structs too, the table's struct base bytes
+// into its component, after the first count of offsets, or only counts them where offsets is NULL. Gives count with them.
+static uint32_t list_items(const cog_field *fields, uint32_t field_count, cog_field_kind kind, uint32_t base,
+                           uint32_t *offsets, uint32_t count) {
     for (uint32_t i = 0; i < field_count; i++) {
         const cog_field *field = &fields[i];
-        if (field->kind != COG_FIELD_KIND_SPAWN_TIME && field->kind != COG_FIELD_KIND_STRUCT) continue;
+        if (field->kind != kind && field->kind != COG_FIELD_KIND_STRUCT) continue;
         for (uint32_t item = 0; item < field->count; item++) {
             uint32_t offset = base + field->offset + item * field->size;
             if (field->kind == COG_FIELD_KIND_STRUCT) {
-                count = list_spawn_times(field->fields, field->field_count, offset, list, count);
+                count = list_items(field->fields, field->field_count, kind, offset, offsets, count);
                 continue;
             }
-            if (list) list[count] = offset;
+            if (offsets) offsets[count] = offset;
             count++;
         }
     }
     return count;
+}
+
+static uint32_t list_spawn_times(const cog_component_desc *desc, uint32_t *offsets) {
+    return list_items(desc->fields, desc->field_count, COG_FIELD_KIND_SPAWN_TIME, 0, offsets, 0);
+}
+
+// Of both of desc's tables.
+static uint32_t list_own_strings(const cog_component_desc *desc, uint32_t *offsets) {
+    uint32_t count = list_items(desc->fields, desc->field_count, COG_FIELD_KIND_STRING_COPY, 0, offsets, 0);
+    return list_items(desc->inspected, desc->inspected_count, COG_FIELD_KIND_STRING_COPY, 0, offsets, count);
 }
 
 bool ecs_component_describe(cog_component id, const cog_component_desc *desc) {
@@ -182,14 +203,26 @@ bool ecs_component_describe(cog_component id, const cog_component_desc *desc) {
             if (strcmp(desc->fields[i].name, desc->inspected[j].name) == 0)
                 return fail_same_name(found, desc->fields[i].name);
 
+    uint32_t own_string_count = list_own_strings(desc, nullptr);
+    if (own_string_count && __atomic_load_n(&ecs_component_marks[id], __ATOMIC_RELAXED)) {
+        core_api->fail_at_call(describe_call, "\"%s\" has a string of the entity's own, and a command named it before "
+                                              "it was described", found->name);
+        return false;
+    }
+    if (own_string_count) {
+        found->own_strings = core_api->alloc(own_string_count * sizeof *found->own_strings);
+        found->own_string_count = list_own_strings(desc, found->own_strings);
+        ecs_component_marks[id] = ECS_COMPONENT_HAS_OWN_STRINGS;
+    }
+
     for (uint32_t i = 0; i < desc->field_count; i++)
         if (desc->fields[i].is_parent) parent_component = id;
     found->is_described = true;
     found->desc = *desc;
-    found->spawn_time_count = list_spawn_times(desc->fields, desc->field_count, 0, nullptr, 0);
+    found->spawn_time_count = list_spawn_times(desc, nullptr);
     if (found->spawn_time_count) {
         found->spawn_times = core_api->alloc(found->spawn_time_count * sizeof *found->spawn_times);
-        list_spawn_times(desc->fields, desc->field_count, 0, found->spawn_times, 0);
+        list_spawn_times(desc, found->spawn_times);
     }
     if (!found->size) found->desc.default_value = nullptr;
     else if (!desc->default_value)

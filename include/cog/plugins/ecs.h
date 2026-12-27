@@ -112,7 +112,8 @@ typedef enum cog_field_kind {
     COG_FIELD_KIND_RECT, COG_FIELD_KIND_INSETS, COG_FIELD_KIND_COLOR,
     COG_FIELD_KIND_ENUM, COG_FIELD_KIND_BITS,
     COG_FIELD_KIND_ENTITY, COG_FIELD_KIND_RESOURCE, COG_FIELD_KIND_STRUCT,
-    COG_FIELD_KIND_SPAWN_TIME
+    COG_FIELD_KIND_SPAWN_TIME,
+    COG_FIELD_KIND_STRING_REF, COG_FIELD_KIND_STRING_COPY
 } cog_field_kind;
 
 // One field of a component, or of a struct inside one: a row of its table. The COG_FIELD_* macros below fill it.
@@ -174,6 +175,17 @@ typedef struct cog_component_desc {
 // names stands at file scope, since they last as long as what is around them.
 #define COG_FIELD_ENUM(type, field, ...) COG_FIELD_MAKE_NAMED_ROW(type, field, #field, COG_FIELD_KIND_ENUM, __VA_ARGS__)
 #define COG_FIELD_BITS(type, field, ...) COG_FIELD_MAKE_NAMED_ROW(type, field, #field, COG_FIELD_KIND_BITS, __VA_ARGS__)
+// A const char *, shared by all that hold it: a literal, or what core_api->string_keep gives. ecs copies the pointer
+// and frees nothing.
+#define COG_FIELD_STRING_REF(type, field) \
+    COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, const char *, COG_FIELD_KIND_STRING_REF, false)
+// A char *, the entity's own: every command given a value copies its characters, NULL staying NULL, so a literal may be
+// given and the caller keeps what it gave; each copy of a prefab has its own; and ecs frees them as the entity, the
+// component or the world goes, or a command sets the component. In either table of the desc. In a living entity only
+// ecs_api->string_set changes one: what its pointer points at is freed, so a literal, or another entity's, is never
+// written there, alone or with the whole value.
+#define COG_FIELD_STRING_COPY(type, field) \
+    COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, char *, COG_FIELD_KIND_STRING_COPY, false)
 // A nested struct: its type, and its own table, an array defined before, whose offsets are in that struct.
 #define COG_FIELD_STRUCT(type, field, item, table) \
     COG_FIELD_MAKE_ROW(type, field, #field, COG_FIELD_CHECK_TYPE(type, field, item), sizeof(item), \
@@ -221,7 +233,7 @@ typedef struct cog_field_is_no_resource { char unused; } cog_field_is_no_resourc
              COG_FIELD_REFUSE(uint32_t), COG_FIELD_REFUSE(uint64_t), COG_FIELD_REFUSE(cog_vec2), \
              COG_FIELD_REFUSE(cog_vec3), COG_FIELD_REFUSE(cog_vec4), COG_FIELD_REFUSE(cog_quat), \
              COG_FIELD_REFUSE(cog_mat4), COG_FIELD_REFUSE(cog_rect), COG_FIELD_REFUSE(cog_insets), \
-             COG_FIELD_REFUSE(cog_color), default: 8u)
+             COG_FIELD_REFUSE(cog_color), COG_FIELD_REFUSE(const char *), COG_FIELD_REFUSE(char *), default: 8u)
 #define COG_FIELD_MAKE_NAMES(...) (const char *const[]){__VA_ARGS__}
 #define COG_FIELD_COUNT_NAMES(...) (uint32_t)(sizeof((const char *const[]){__VA_ARGS__}) / sizeof(const char *))
 #define COG_FIELD_COUNT_ROWS(table) \
@@ -269,6 +281,8 @@ typedef struct cog_ecs_api {
     // previous call, or any of its components with several, from a buffer of its own, stamping nothing; one never
     // called grows without bound. The array and what it points to stay valid until the world's next drain or scene
     // update, this query's next call, or the query's or world's destruction.
+    // A COG_FIELD_STRING_COPY in a removed row is NULL, whatever it was: its characters went with the component, or are
+    // still the living entity's.
     cog_chunk *(*query_chunks)(cog_query query, uint32_t *count);
 
     // One entity's component: a pointer into its chunk, valid as a query's, or NULL for a stale entity or one without it
@@ -309,8 +323,9 @@ typedef struct cog_ecs_api {
 
     // Components described, once per process each, on the thread that registers: the tables and the default value are
     // kept, not copied. False, the last error saying why and nothing described, for a component not registered or
-    // described already, a row outside the component, two rows of one name in one table or across both, and a parent
-    // where another component has one or a row that cannot be it.
+    // described already, a row outside the component, two rows of one name in one table or across both, a parent where
+    // another component has one or a row that cannot be it, and a COG_FIELD_STRING_COPY in one a command has named, whose
+    // strings ecs did not copy.
     bool (*component_describe)(cog_component component, const cog_component_desc *desc);
     // A component's description as given, but for default_value, which is the whole component's always, zeros where none
     // was given and NULL for a tag; false for one not described, desc left as it is.
@@ -364,10 +379,16 @@ typedef struct cog_ecs_api {
     // scene sets it before its drain.
     void (*world_set_time)(cog_world world, double seconds);
     double (*world_get_time)(cog_world world);   // 0 for {0} silently, and for a stale world
+
+    // Sets a component's COG_FIELD_STRING_COPY field, ecs_api->string_set(&player->name, "Bob"), through a pointer
+    // entity_write or a query gave, or an element of an array of them: copies text, which may be part of what is there,
+    // and frees what was there. NULL for none. For a living entity's alone: one set in a value of the caller's own is
+    // the caller's to set to NULL again, since a command given that value copies it.
+    void (*string_set)(char **string, const char *text);
 } cog_ecs_api;
 
 #define COG_ECS_API         "cog.ecs"
-#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 6, 0)
+#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 7, 0)
 
 static inline const cog_ecs_api *cog_ecs_api_get(void);   // the registered ecs at this header's version, or NULL
 

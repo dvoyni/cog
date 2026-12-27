@@ -4,8 +4,10 @@
 #include "cog/plugins/ecs.h"
 
 typedef struct refused {
-    cog_entity entity;
-    float      number;
+    cog_entity  entity;
+    float       number;
+    const char *shared;
+    char       *own;
 } refused;
 
 const cog_field refused_rows[] = {REFUSED_ROW};

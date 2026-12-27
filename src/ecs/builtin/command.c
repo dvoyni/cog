@@ -37,6 +37,7 @@ typedef struct command {
     uint32_t count;
     uint32_t component_count;
     uint32_t root_position; // of copies: in the prefab, of the entity each is a copy of
+    uint32_t own_string_rows; // the values of each component, where one of them has strings of its own, else 0
     uint8_t kind;
     bool valueless; // an addition of several components, all zeroed: no values follow
     ecs_prefab *prefab; // of copies, held until they are applied or dropped
@@ -73,6 +74,32 @@ static command *command_append(ecs_command_buffer *buffer, uint32_t kind, uint32
     return appended;
 }
 
+// Makes the strings of recorded's values, value_count of each component, the command's own. They become a row's with the
+// value, and those of a value no row takes are freed by free_own_strings.
+static void copy_own_strings(command *recorded, uint32_t value_count) {
+    recorded->own_string_rows = value_count;
+    uint8_t *values = command_values(recorded);
+    for (uint32_t i = 0; i < recorded->component_count; i++) {
+        cog_component component = command_components(recorded)[i];
+        ecs_own_strings_copy(component, values, value_count);
+        values += (size_t)value_count * ecs_component_size(component);
+    }
+}
+
+// Frees the own strings of recorded's values from first on, count of each component, in the components kept has, or in
+// all of them where it is NULL.
+static void free_own_strings(command *recorded, uint32_t first, uint32_t count, const ecs_table *kept) {
+    if (!recorded->own_string_rows) return;
+    uint8_t *values = command_values(recorded);
+    for (uint32_t i = 0; i < recorded->component_count; i++) {
+        cog_component component = command_components(recorded)[i];
+        size_t size = ecs_component_size(component);
+        if (ecs_component_has_own_strings(component) && (!kept || ecs_column_of(kept, component) != UINT32_MAX))
+            ecs_own_strings_free(component, values + first * size, count);
+        values += recorded->own_string_rows * size;
+    }
+}
+
 // ---- taking, discarding, submitting
 
 cog_command_buffer ecs_command_buffer_take(ecs_world *world) {
@@ -104,8 +131,8 @@ static void pool(ecs_command_buffer *buffer) {
     buffer->world->pool = buffer;
 }
 
-// Lets go of what recording buffer's commands took, none of them applied: the ids reserved and the prefabs held. The
-// world's mutex is held, unless the world is going.
+// Lets go of what recording buffer's commands took, none of them applied: the ids reserved, the prefabs held and the
+// values' own strings. The world's mutex is held, unless the world is going.
 static void drop_commands(ecs_command_buffer *buffer) {
     for (size_t at = 0; at < buffer->size;) {
         command *recorded = (command *)(buffer->bytes + at);
@@ -113,6 +140,7 @@ static void drop_commands(ecs_command_buffer *buffer) {
             for (uint32_t i = 0; i < recorded->count; i++) ecs_entity_free(buffer->world, command_entities(recorded)[i]);
         }
         if (recorded->kind == COMMAND_COPY_PREFAB) ecs_prefab_release(recorded->prefab);
+        free_own_strings(recorded, 0, recorded->own_string_rows, nullptr);
         at += recorded->size;
     }
 }
@@ -205,6 +233,8 @@ static command *record_components(ecs_command_buffer *buffer, uint32_t kind, uin
         recorded->valueless = valueless;
         memcpy(command_components(recorded), sorted, component_count * sizeof *sorted);
         uint8_t *column = command_values(recorded);
+        bool has_own_strings = false;
+        for (uint32_t i = 0; i < component_count; i++) has_own_strings |= ecs_component_use(sorted[i]);
         for (uint32_t i = 0; !valueless && i < component_count; i++) {
             size_t size = (size_t)value_count * ecs_component_size(sorted[i]);
             const void *given = values ? values[order[i]] : nullptr;
@@ -212,6 +242,7 @@ static command *record_components(ecs_command_buffer *buffer, uint32_t kind, uin
             else memset(column, 0, size);
             column += size;
         }
+        if (has_own_strings && !valueless) copy_own_strings(recorded, value_count);
     }
     core_api->arena_reset_to(arena, mark);
     return recorded;
@@ -266,6 +297,7 @@ static void record_change(cog_command_buffer handle, uint32_t kind, const cog_en
     memcpy(command_entities(recorded), entities, count * sizeof *entities);
     if (values) memcpy(command_values(recorded), values, values_size);
     else memset(command_values(recorded), 0, values_size);
+    if (ecs_component_use(component) && values_size) copy_own_strings(recorded, count);
 }
 
 void ecs_command_buffer_add(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
@@ -353,6 +385,7 @@ bool ecs_command_buffer_instantiate_prefab(cog_command_buffer handle, const cog_
                                           copies->component_count)) {
         core_api->fail_at_call(call, "the root's row with the %u components given is more than a chunk holds beside "
                                      "its id", copies->component_count);
+        free_own_strings(recorded, 0, recorded->own_string_rows, nullptr);
         buffer->size -= recorded->size;
         recorded = nullptr;
     }
@@ -381,13 +414,17 @@ void ecs_command_buffer_set_entity_name(cog_command_buffer handle, cog_entity en
 static const char drain_call[] = "ecs_api->world_drain_buffers";
 
 // Writes value over an alive entity's component in place, where it has it with data, stamping its chunk's column of it
-// alone, as a query's term stamps, so a set marks no other component of the chunk changed.
-static void value_set(ecs_world *world, ecs_record *record, cog_component component, const uint8_t *value,
+// alone, as a query's term stamps, so a set marks no other component of the chunk changed. The own strings of what was
+// there are freed, and value's are the entity's. Whether it had it.
+static bool value_set(ecs_world *world, ecs_record *record, cog_component component, const uint8_t *value,
                       uint32_t size) {
     uint8_t *column = ecs_chunk_column(ecs_record_get_table(record), record->chunk, component);
-    if (!column) return;
+    if (!column) return false;
+    if (ecs_component_has_own_strings(component))
+        ecs_own_strings_free(component, column + record->row * size, 1);
     memcpy(column + record->row * size, value, size);
     ecs_chunk_stamp_component(world, ecs_record_get_table(record), record->chunk, component);
+    return true;
 }
 
 // Applies a destruction, an addition, a removal, a setting or a setting or adding to each of its entities alive: a
@@ -401,13 +438,17 @@ static uint32_t apply_to_entities(ecs_world *world, command *recorded, const cha
         cog_entity entity = command_entities(recorded)[i];
         ecs_record *record = ecs_entity_record(world, entity);
         if (!record || !record->table) {
+            free_own_strings(recorded, i, 1, nullptr);
             dropped++;
             continue;
         }
         const uint8_t *value = command_values(recorded) + (size_t)i * size;
+        bool is_taken = false; // the value, by the entity's row
         switch (recorded->kind) {
         case COMMAND_DESTROY:
             ecs_removals_buffer(ecs_record_get_table(record), record->chunk, record->row, nullptr);
+            if (ecs_record_get_table(record)->has_own_strings)
+                ecs_table_free_own_strings(ecs_record_get_table(record), record->chunk, record->row, 1, nullptr);
             ecs_table_remove(world, ecs_record_get_table(record), record->chunk, record->row);
             ecs_entity_free(world, entity);
             break;
@@ -419,8 +460,9 @@ static uint32_t apply_to_entities(ecs_world *world, command *recorded, const cha
                                  "beside its id", component, entity.index);
             } else if (target != ecs_record_get_table(record)) {
                 ecs_entity_move(world, entity, target, &(ecs_addition){&component, 1, 1, value, 0});
+                is_taken = true;
             } else if (recorded->kind == COMMAND_SET_OR_ADD) {
-                value_set(world, record, component, value, size);
+                is_taken = value_set(world, record, component, value, size);
             }
             break;
         }
@@ -430,9 +472,10 @@ static uint32_t apply_to_entities(ecs_world *world, command *recorded, const cha
             break;
         }
         case COMMAND_SET:
-            value_set(world, record, component, value, size);
+            is_taken = value_set(world, record, component, value, size);
             break;
         }
+        if (!is_taken) free_own_strings(recorded, i, 1, nullptr);
     }
     return dropped;
 }
@@ -452,6 +495,7 @@ static uint32_t apply_components(ecs_world *world, command *recorded, const char
     for (uint32_t i = 0; i < recorded->count;) {
         const ecs_record *record = ecs_entity_record(world, entities[i]);
         uint32_t row_count = 1; // moved, or passed over, together
+        const ecs_table *kept = nullptr; // the table whose components keep their values; NULL where none given is taken
         if (!record || !record->table) {
             dropped++;
         } else {
@@ -460,6 +504,7 @@ static uint32_t apply_components(ecs_world *world, command *recorded, const char
                 target = ecs_table_with_all(world, source, addition.components, addition.component_count);
             }
             addition.row = i;
+            kept = target ? source : nullptr;
             if (!target) {
                 core_api->fail_at_call(call, "adding %u components to entity %u makes a row more than a chunk "
                                  "holds beside its id", addition.component_count, entities[i].index);
@@ -475,6 +520,7 @@ static uint32_t apply_components(ecs_world *world, command *recorded, const char
                 }
             }
         }
+        free_own_strings(recorded, i, row_count, kept);
         i += row_count;
     }
     return dropped;

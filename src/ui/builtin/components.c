@@ -86,6 +86,8 @@ static const cog_field field_fields[] = {
     COG_FIELD_ENUM(cog_ui_field, kind, "off", "text", "number", "decimal", "email", "url", "password"),
 };
 
+static const cog_field name_fields[] = {COG_FIELD_STRING_REF(cog_ui_name, name)};
+
 static const cog_field scroll_fields[] = {COG_FIELD_VEC2(cog_ui_scroll, position)};
 
 // ---- what ui derives or keeps
@@ -116,8 +118,7 @@ static const struct {
     {&ui_components.state, "cog_ui_state", sizeof(cog_ui_state), {nullptr, 0, ROWS(state_inspected)}},
     {&ui_components.looks, "cog_ui_looks", sizeof(cog_ui_looks), {ROWS(looks_fields)}},
     {&ui_components.neighbours, "cog_ui_neighbours", sizeof(cog_ui_neighbours), {ROWS(neighbours_fields)}},
-    // Not described until its one field, a string, has a kind: described with no field, a file would hold it unnamed.
-    {&ui_components.name, "cog_ui_name", sizeof(cog_ui_name), {}},
+    {&ui_components.name, "cog_ui_name", sizeof(cog_ui_name), {ROWS(name_fields)}},
     {&ui_components.shown, "cog_ui_shown", sizeof(ui_shown), {}},
     {&ui_components.scroll, "cog_ui_scroll", sizeof(cog_ui_scroll), {ROWS(scroll_fields), ROWS(scroll_inspected)}},
     {&ui_components.field, "cog_ui_field", sizeof(cog_ui_field), {ROWS(field_fields)}},

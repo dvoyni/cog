@@ -157,7 +157,7 @@ typedef struct cog_ui_neighbours {
 // Written by the game beside an element, for an agent to find it by, whatever the language (see MCP): no player sees it,
 // ui does nothing with it, and several elements may share one.
 typedef struct cog_ui_name {
-    const char *name;   // the game's own text, not copied, which outlives the component
+    const char *name;   // shared, not copied: a literal, or what core_api->string_keep gives
 } cog_ui_name;
 
 // On a scroll area, an element with COG_UI_SCROLL_X or _SCROLL_Y, added by ui_api->update as cog_ui_box is: how far its

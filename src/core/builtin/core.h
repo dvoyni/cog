@@ -366,4 +366,7 @@ uint32_t core_metrics_read(cog_metric_value *out_values, uint32_t capacity, uint
 void core_metrics_gather_frame(void);
 void core_metrics_format(char *text, size_t size);
 
+// core_api->string_keep: the one copy kept of text until the process ends.
+const char *core_string_keep(const char *text);
+
 #endif // COG_CORE_H
