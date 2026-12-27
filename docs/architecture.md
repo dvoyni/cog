@@ -1083,7 +1083,7 @@ Render pipelines:
 - A pipeline then draws passes with `scene_api->draw`. A pass has a name, a view (a camera entity, or explicit matrices such as a light's shadow view), targets, and the pipeline's own bindings in group 2. Scene culls the entities for that view by their world bounds, their meshes' bounds under their world transforms, sorts them by their materials' blend modes, batches them into instanced draws, writes their instance indices, and draws them in one gfx pass.
 - Each material draws through one gfx pipeline for each pass name, mesh layout and set of target formats and samples it is drawn with, carrying its render state: blending, culling, depth comparison and depth writes. It is made the first time it is drawn so and reused on later frames, so a pass's targets need not be known before it is drawn. A material whose shader is not ready yet draws nothing, and starts drawing once it is.
 - To plan its passes, a pipeline reads the scene's camera entities in order, from `scene_api->get_cameras`, the lights visible to each camera, from `scene_api->get_visible_lights`, and their components and world transforms.
-- The forward pipeline draws a `color` pass per camera, in order, and has no group 2 of its own. It has no shadows yet; they come in v0.4 (see Roadmap).
+- The forward pipeline draws a `color` pass per camera, in order, and has no group 2 of its own. It has no shadows yet; they come in v0.3.0 (see Roadmap).
 - Different scenes can use different pipelines in the same frame, such as a deferred world and a forward UI.
 
 What entities draw:
@@ -2946,22 +2946,30 @@ Where the design is headed, by release. Everything above is the current release 
 
 - **v0.1.0**: core, math, platform, gfx and audio as designed; scene with nodes, cameras, lights, meshes, materials and the forward pipeline without shadows; sprites, flipbooks and text from atlases and fonts; debug drawing. It is released once all six platforms pass: CI builds every zip and runs its tests, the full test suite runs natively, and the examples and the release game run through a written checklist on native hardware: macOS, Windows, Linux under X11 and Wayland, the web in the supported browsers, Safari on a real iPhone among them, and a real Android phone. The iPhone's own runs, its test apps and its checklist section, follow v0.1.0, as notarization does, once the owner tests on an iPhone.
 - **v0.2.0**: scene as a simple ECS. The ecs module; scene over a world, its node API removed at once; the examples and the release game on it; and its proof, a benchmark measuring a frame's calls and time against v0.1.0's, from C and from one binding. Then UI: the ui module on scene's tree, with Go's layout, the pointer, scroll areas, focus and text fields, an IME's composition drawn in the game and candidates placed beside the field; the `ui` example, the release game's menus, and a benchmark of its own. Then tween: timed overrides on the game's own model, named by string paths, with sequences, easings and markers on timelines the game steps; the `tween` example. Then storefront: a plugin of several apis with a lifetime of its own, files, the language, links and text input in apis of their own, files a plugin carries and `cogtool` ships, `cog.storefront` with standalone and Steam's plugin, and the `storefront` example. Then rich text: icons and font runs among a text's letters, by markers in its string. Then network: `cog.network`, HTTPS requests and WebSockets over each system's own client, always offline on headless, and the `network` example. Then MCP: a plugin a game registers itself, through which an agent pauses and steps a running game, plays it through input, sees its frame, finds its ui's elements and lists its voices, with tools of the game's own; shown by the release game built with `-Dmcp`, with a guide, `docs/mcp.md`. Then a game in Zig: the binding over the translated headers, cog as a package a game's build takes from source, `addGame` and `addBundle`, and Pop, the example. Then formats: images and sounds in much smaller files, WebP and Opus the preferred, read by decoders a game registers, the browser's on the web, whose build carries none; BC and ASTC uploaded as they are from KTX2, prebaked atlases, and resource sets for each build's own files; shown by the release game's web build. Then localization: `cog.localization`, string tables a game loads, values, numbers and plural forms put in as each language wants them, and the closest language the game has, in the scripts cog lays out left to right with no shaping; the `localization` example. Then profiling: metrics, a frame's time by its parts, its draws, its writes and its memory, cog's and the game's own in one list, off until one call turns it on; the GPU's time of a whole frame, natively; the metrics as text on the screen, shown by the `debug` example, and to an agent by one tool; named threads and kept function names for desktop profilers; with a guide, `docs/profiling.md`. It is released as v0.1.0 is, on all six platforms.
-- **v0.3.0**: 3D and scene structure:
-  - The model helper, which records a node subtree into a command buffer, and a glTF loader.
-  - The skeletal animation format and joint queries.
-  - The deferred pipeline.
+- **v0.3.0**: 3D, so that a small 3D game can ship:
+  - A glTF loader, and the model helper, which records a node subtree into a command buffer.
   - Prefabs, as component values instantiated through command buffers.
-  - Particles, as a component scene updates and draws, or the game's own through queries.
+  - The skeletal animation format and joint queries, and morph targets.
+  - Shadows in the forward pipeline: a `depth` pass from each shadow-casting light into a shadow map array before the color passes, with the shadow maps, a comparison sampler and per-light shadow data in group 2, declared with a shadow lookup function by `#include cog:wgsl/forward`. Directional lights, with cascades, and spot lights.
+  - HDR with tone mapping, multisampling, environment lighting from an image, and fog.
+  - Levels of detail, and decals.
+  - Particles, in 2D too, as a component scene updates and draws, or the game's own through queries.
   - The GPU's time for each pass, in profiling: a 2D frame is often one pass, and passes have no names yet.
-- **v0.5.0 and later**:
-  - Shadows in the forward pipeline: a `depth` pass from each shadow-casting light into a shadow map array before the color passes, with the shadow maps, a comparison sampler and per-light shadow data in group 2, declared with a shadow lookup function by `#include cog:wgsl/forward`. Directional and spot lights first, a directional light's shadow covering a fixed area around the camera; then cascades, point-light and soft shadows.
-  - Rendering: post-processing, multisampling and HDR, environment lighting from an image, triangle-precise picking, occlusion queries.
-  - 2D and text: inline colors, sizes and styles in a text's markup, MSDF, color emoji, BMFont and image fonts, an Aseprite loader, ping-pong flipbooks, billboarding, more debug shapes.
+  - Its proof, a small 3D game and a 3D benchmark.
+- **v0.4.0**: gameplay and workflow:
+  - Physics and collision, an optional module, 2D first.
+  - Hot reload.
+  - Saving a world, save data and preferences.
+  - Triangle-precise picking.
   - Audio: effects on buses, starting voices at an exact time, loop points, sounds from raw samples.
-  - Platform: window icon and position, custom image cursors, choosing a display, a threaded web build, hot reload.
+- **v0.5.0**: shipping and reach:
+  - A threaded web build.
   - Files: packs read in place, memory-mapped natively and through HTTP range requests on web, without loading the whole pack.
   - Shipping: Android App Bundles and store uploads, notarizing from Linux or Windows, Authenticode signing, AppImage and Flatpak, and adaptive Android icons.
   - Robustness: decoders hardened against malformed and crafted files, for mods and downloaded content.
+- **Later**, when a game asks:
+  - Rendering: the deferred pipeline, or clustered lights in the forward one, point-light and soft shadows, post-processing, occlusion queries.
+  - 2D and text: inline colors, sizes and styles in a text's markup, MSDF, color emoji, BMFont and image fonts, an Aseprite loader, ping-pong flipbooks, billboarding, more debug shapes.
+  - Platform: window icon and position, custom image cursors, choosing a display.
   - Profiling: a trace, begin and end marks on every thread, with its file in Chrome's trace format and the systems' own hooks, as one feature.
-  - Save data and preferences.
 - **With no release:** right-to-left text and complex shaping, when a game needs them.

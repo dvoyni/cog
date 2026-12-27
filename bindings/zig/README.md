@@ -13,7 +13,7 @@ It needs exactly Zig 0.17.1, cog's own version: any other stops the build, namin
    zig init --minimal
    ```
 
-2. Add cog, in one of two ways. By the git tag of a release, any after v0.1.0, which has no binding for Zig:
+2. Add cog, in one of two ways. By the git tag of a release, v0.2.0 the first with a binding for Zig:
 
    ```sh
    zig fetch --save git+https://github.com/dvoyni/cog#<tag>
@@ -257,7 +257,7 @@ const bundle = cog.addBundle(b, .{
     .arguments = &.{
         .{ .text = "--name" },    .{ .text = "Hello" },
         .{ .text = "--id" },      .{ .text = "com.example.hello" },
-        .{ .text = "--version" }, .{ .text = "0.1.0" },
+        .{ .text = "--version" }, .{ .text = "0.2.0" },
         .{ .text = "--files" },   .{ .folder = game.files },
     },
 });

@@ -197,7 +197,7 @@ Scene over a world:
 55. As a game developer, I want the GPU to copy only chunks that changed, so that upload cost follows what moves, not what exists.
 56. As a render pipeline author, I want the scene's cameras and visible lights as entities, so that I plan my passes from the same world.
 57. As a game developer, I want laid-out text as a gfx resource, `cog_gfx_text`, shared by any number of entities, so that one label shown many times builds one glyph mesh.
-58. As a UI library author, I want `cog_gfx_text` usable without scene, so that v0.3.0's UI can hold texts directly.
+58. As a UI library author, I want `cog_gfx_text` usable without scene, so that UI can hold texts directly.
 
 Crossing the border:
 

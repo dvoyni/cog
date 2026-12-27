@@ -36,7 +36,7 @@ pub fn build(b: *std.Build) !void {
     try arguments.appendSlice(b.allocator, &.{
         .{ .text = "--name" },    .{ .text = "Pop" },
         .{ .text = "--id" },      .{ .text = "com.dvoyni.cog.pop" },
-        .{ .text = "--version" }, .{ .text = "0.1.0" },
+        .{ .text = "--version" }, .{ .text = "0.2.0" },
         .{ .text = "--icon" },    .{ .file = b.path("icon.png") },
         .{ .text = "--files" },   .{ .folder = game.files },
     });

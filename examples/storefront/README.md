@@ -72,7 +72,7 @@ If the log has the warning, it says why. `could not be loaded`: the line before 
 
    `zig-out/storefront-linux/` should hold `storefront` and, beside it, `libsteam_api.so`. Where the library is missing, `cogtool` stops and names the file and its folder.
 
-For Windows the target is `x86_64-windows-gnu`, the platform `windows` and the program `storefront.exe`. Building the zip needs `zip` and `unzip`, which Windows may lack, so make that bundle on Linux or a Mac and copy its folder over. For macOS they are `aarch64-macos`, `macos` and `storefront`, with `--id com.example.storefront --version 0.1.0` added, and the library goes into `storefront.app/Contents/Frameworks`.
+For Windows the target is `x86_64-windows-gnu`, the platform `windows` and the program `storefront.exe`. Building the zip needs `zip` and `unzip`, which Windows may lack, so make that bundle on Linux or a Mac and copy its folder over. For macOS they are `aarch64-macos`, `macos` and `storefront`, with `--id com.example.storefront --version 0.2.0` added, and the library goes into `storefront.app/Contents/Frameworks`.
 
 ## Starting it from Steam
 

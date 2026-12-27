@@ -1,6 +1,6 @@
 .{
     .name = .pop,
-    .version = "0.1.0",
+    .version = "0.2.0",
     .fingerprint = 0x19d0b716bfc6ca3e, // Changing this has security and trust implications.
     // cog's own, which its build.zig holds a game to.
     .minimum_zig_version = "0.17.1",
