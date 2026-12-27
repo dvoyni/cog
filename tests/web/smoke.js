@@ -214,7 +214,8 @@ const setVisibility = (page, state) => page.evaluate((state) => {
 
 // An example, built as a game with the files it ships, run in the browser that has a device: 60 frames, and where it
 // opens a window, 60 drawn once its device has come. An example in exampleEnds runs instead until the line that ends
-// its work, however many frames that takes. Either logs the errors exampleErrors has for it, each of them, and no other.
+// its work, however many frames that takes, and one in exampleStarts first runs until the line that says it is loaded.
+// Each logs the errors exampleErrors has for it, each of them, and no other.
 async function runExample(browser, origin, failures, name) {
   const { context, page, messages } = await load(browser, origin, name, { watchDevices: true });
   const expected = exampleErrors[name] ?? [];
@@ -225,6 +226,8 @@ async function runExample(browser, origin, failures, name) {
     const ended = () => messages.some((m) => m.type === "pageerror" || isEnd(m.text));
     while (!ended()) await page.clock.runFor(16);
   } else {
+    const start = exampleStarts[name];
+    while (start && !hasOtherError() && !texts(messages).includes(start)) await page.clock.runFor(16);
     await page.clock.runFor(60 * 16);
     if (await page.evaluate(() => adapterRequests > 0)) {
       while (!hasOtherError() && !(await page.evaluate(() => framesDrawn))) await page.clock.runFor(16);
@@ -252,6 +255,12 @@ const getExampleErrors = (messages) =>
 // stat'ing, and last refuses a path out of it, which cog logs at the call before the example's own line saying so.
 const exampleEnds = {
   files: (text) => text.startsWith("INFO: ../outside.txt is refused: "),
+};
+
+// The examples that show little until their files are there, fetched in real time, so that 60 frames may end before:
+// the line each logs then. prefabs puts its turrets into the world.
+const exampleStarts = {
+  prefabs: "INFO: the prefabs are loaded",
 };
 
 // The errors an example logs on purpose: files' refused path, and the key that localization shows with no translation,

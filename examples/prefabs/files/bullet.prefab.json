@@ -1,0 +1,6 @@
+[
+  {"entity": 1, "name": "bullet",
+   "cog_transform": {},
+   "cog_sprite": {"sprite": "cog:sprites/white", "size": [8, 4], "color": "#fff2a8"},
+   "game.bullet": {"speed": 260, "lifetime": 1.2}}
+]

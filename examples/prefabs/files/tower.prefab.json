@@ -1,0 +1,11 @@
+[
+  {"entity": 1, "name": "tower",
+   "cog_node": {}, "cog_transform": {},
+   "cog_sprite": {"sprite": "cog:sprites/white", "size": [170, 90], "color": "#3c4664"}},
+  {"entity": 2, "prefab": "turret.prefab.json",
+   "cog_node": {"parent": 1}, "cog_transform": {"position": [-42, 8, 0]}},
+  {"entity": 3, "prefab": "turret.prefab.json",
+   "cog_node": {"parent": 1}, "cog_transform": {"position": [42, 8, 0]}},
+  {"entity": 4, "part": "barrel", "of": 3,
+   "cog_sprite": {"color": "#ff5a4a"}}
+]
