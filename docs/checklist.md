@@ -24,6 +24,7 @@ Each section opens with how to run it, then its items, each saying what to do an
 - [Network](#network)
 - [Localization](#localization)
 - [Prefabs](#prefabs)
+- [Models](#models)
 
 ## macOS
 
@@ -1887,3 +1888,16 @@ On each system the sections above name, and in each browser. It checks the prefa
 4. [ ] Press W. The log says `wrote saves/target.prefab.json:`, then the file: three entities, the first named `target` and the last `middle`, each with `cog_transform`, `cog_node` and `cog_sprite`.
 5. [ ] Press M. At once 1000 small turrets stand in 25 rows over the window, all aiming at the mouse, and bullets stream towards it. Move the mouse in a circle: they all follow it.
 6. [ ] The log has `the prefabs are loaded` once, and no error and no warning.
+
+## Models
+
+On each system the sections above name, and in each browser. It checks the models example, [`examples/models`](../examples/models/README.md). Build and bundle it as each system's section says, with `models` among the names. On a phone a tap is the click.
+
+1. [ ] Start the example. `Loading` over a yellow bar shows for a moment, or too briefly to see. Then a paved yard is seen from above, under a dark blue sky: a broken wall of bricks at the back and the left, a pine in each back corner, a lantern left of the middle and a pond at the right. `Click: a crate` is at the bottom.
+2. [ ] Look at the light. The paving around the lantern is lit in a warm yellow, which fades with the distance, and the lantern's own head glows. The rest is dim, the tops of things brighter than their sides.
+3. [ ] Look at the paving close by. Each tile's edges catch the light differently on its two sides, as if rounded, and nothing on the ground flickers.
+4. [ ] Look at the pond. Its water is blue-green, with ripples and small pale crests that move all the time without a jump, and the bed's tiles show faintly through it.
+5. [ ] Count the crates: five, a red and a green one at the back, a blue and a yellow one at the left, and a larger one in the middle, in the pale colour of its boards.
+6. [ ] Click the ground at six empty places. A crate appears at each as the button goes down, each turned a little further than the last: red, yellow, green, turquoise, blue and violet.
+7. [ ] Click the top of a crate, then the pond. A crate stands on top of the one clicked, and one on the water. Click the sky: nothing appears.
+8. [ ] The log has `loading: 100%`, then `the level is shown` once, and no error and no warning.
