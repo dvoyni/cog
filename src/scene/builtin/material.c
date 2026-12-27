@@ -1,10 +1,10 @@
 // Materials (api.md, scene; architecture.md, Scene, Materials and Resources): a resource whose desc is checked and
 // copied at its create, from any thread, which turns READY with its shader, at step 2 of a frame or at once inside
 // the render callback, and FAILED with it. Drawing makes a pipeline for each pass, mesh layout, mirrored or not, set
-// of target formats and set of the textures it sets, from the variant of its shader for the layout and those textures,
-// with the material's render state, in the render callback, and keeps it with the material until the material goes, or
-// the device does: the first draw after a loss makes them again, on the new device, as at start, while the material
-// keeps its bindings.
+// of target formats and set of the textures it sets, from the variant of its shader for the layout, those textures and
+// its alpha cutoff, with the material's render state, in the render callback, and keeps it with the material until the
+// material goes, or the device does: the first draw after a loss makes them again, on the new device, as at start,
+// while the material keeps its bindings.
 //
 // A material has two holds, each let go on the main thread, as a gfx pipeline's: its settling's, and its resource's,
 // which its type's destroy lets go by queueing the release. So the settling never runs on a freed material, a
@@ -24,6 +24,7 @@
 #include "core/api.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -195,6 +196,8 @@ static bool valid(const char *call, const cog_material_desc *desc) {
     const char *wrong = !desc                                          ? "desc is NULL"
                         : !desc->shader.id                             ? "desc->shader is 0"
                         : desc->blend > COG_GFX_BLEND_MULTIPLY         ? "desc->blend is no cog_gfx_blend"
+                        : !isfinite(desc->alpha_cutoff) || desc->alpha_cutoff < 0
+                            ? "desc->alpha_cutoff is below 0 or not finite"
                         : desc->cull > COG_GFX_CULL_FRONT              ? "desc->cull is no cog_gfx_cull"
                         : desc->depth_compare > COG_GFX_COMPARE_ALWAYS ? "desc->depth_compare is no cog_gfx_compare"
                                                                        : nullptr;
@@ -213,7 +216,13 @@ static bool valid(const char *call, const cog_material_desc *desc) {
     cog_resource_state state;
     char why[COG_RESOURCE_WHY_SIZE];
     core_api->resource_object_why(desc->shader.id, gfx_resource_type_get(COG_GFX_RESOURCE_SHADER), call, &state, why);
-    return state != COG_RESOURCE_FAILED || why[0];
+    if (state == COG_RESOURCE_FAILED && !why[0]) return false;
+    if (desc->alpha_cutoff != 0 && !scene_shader_has_alpha_cutoff(desc->shader)) {
+        core_api->fail_at_call(call, "desc->alpha_cutoff is for \"cog:shaders/lit\" and \"cog:shaders/unlit\" alone: "
+                                     "another shader discards by itself");
+        return false;
+    }
+    return true;
 }
 
 // A binding set, its name and data copied, held until applied on the main thread: on m, or, while m is NULL, on the
@@ -492,7 +501,7 @@ cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass
             return v->pipeline;
     }
     // Asked for again at the next frame while the variant is pending.
-    cog_gfx_shader shader = scene_shader_variant(m->desc.shader, &mesh->layout, m->features);
+    cog_gfx_shader shader = scene_shader_variant(m->desc.shader, &mesh->layout, m->features, m->desc.alpha_cutoff);
     if (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) return (cog_gfx_pipeline){};
     if (m->count == m->capacity) {
         m->capacity = m->capacity ? m->capacity * 2 : 4;

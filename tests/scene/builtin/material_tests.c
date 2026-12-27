@@ -13,6 +13,7 @@
 #include "run.h"
 #include "test.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -87,6 +88,26 @@ TEST(a_material_naming_an_unregistered_or_empty_instance_component_is_0_and_sets
                                          &(cog_material_desc){.shader = unlit, .instance_component = tag})
                          .id);
     CHECK(strstr(core_api->get_last_error(), "is not a registered component of some size"));
+}
+
+TEST(a_material_with_an_alpha_cutoff_on_a_custom_shader_or_one_below_0_or_not_finite_is_0_and_sets_the_last_error) {
+    EXPECT_ERROR("scene_api->material_create: desc->alpha_cutoff is for \"cog:shaders/lit\" and \"cog:shaders/unlit\" "
+                 "alone: another shader discards by itself");
+    EXPECT_ERROR("scene_api->material_create: desc->alpha_cutoff is below 0 or not finite");
+    cog_gfx_shader custom = gfx_api->shader_create(core_api->new_resource_id(), "", nullptr, 0);
+    CHECK_EQ_UINT(0, scene_api->material_create(core_api->new_resource_id(),
+                                         &(cog_material_desc){.shader = custom, .alpha_cutoff = 0.5f})
+                         .id);
+    CHECK(strstr(core_api->get_last_error(), "another shader discards by itself"));
+    gfx_api->shader_destroy(custom);
+    cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");
+    const float wrong[] = {-0.5f, NAN, INFINITY};
+    for (int i = 0; i < 3; i++) {
+        CHECK_EQ_UINT(0, scene_api->material_create(core_api->new_resource_id(),
+                                             &(cog_material_desc){.shader = unlit, .alpha_cutoff = wrong[i]})
+                             .id);
+        CHECK(strstr(core_api->get_last_error(), "desc->alpha_cutoff is below 0 or not finite"));
+    }
 }
 
 TEST(a_binding_with_a_null_name_or_a_bind_setting_none_or_several_members_does_nothing_and_sets_the_last_error) {

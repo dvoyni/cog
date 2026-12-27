@@ -441,12 +441,13 @@ COG_THREADSAFE void scene_embed(void);
 
 // The built-in shaders (api.md, scene: the locations they read). "cog:shaders/unlit" and "cog:shaders/lit" draw a mesh
 // through their variant for the set of those locations the mesh has in a float, unorm or snorm format and for the
-// material's features, the textures it sets, from defines naming them: HAS_UV for location 2 and HAS_COLOR for 4,
-// HAS_NORMAL, HAS_TANGENT, HAS_JOINTS and HAS_WEIGHTS for 1, 3, 5 and 6, and HAS_BASE_COLOR_TEXTURE and the like for
-// the textures. Locations a shader does not read, or holding an integer format, are left out of the set, and so are a
-// texture the mesh lacks a location for and the UV and tangents where no texture takes them. A variant is made the
-// first time it is asked for, shared by every draw with its set and kept for good; the shader itself is the variant for
-// the empty set. The main thread's.
+// material's features, the textures it sets, and its alpha cutoff, from defines naming them: HAS_UV for location 2 and
+// HAS_COLOR for 4, HAS_NORMAL, HAS_TANGENT, HAS_JOINTS and HAS_WEIGHTS for 1, 3, 5 and 6, HAS_BASE_COLOR_TEXTURE and
+// the like for the textures, and HAS_ALPHA_CUTOFF for the cutoff, with its float's bits in ALPHA_CUTOFF_BITS.
+// Locations a shader does not read, or holding an integer format, are left out of the set, and so are a texture the
+// mesh lacks a location for and the UV and tangents where no texture takes them. A variant is made the first time it
+// is asked for, shared by every draw with its set and kept for good; the shader itself is the variant for the empty
+// set. The main thread's.
 
 // A group 1 binding a built-in shader's material takes while it sets none of that name: a uniform's bytes, or an
 // embedded texture's or sampler's id. A texture's has the define of the variants sampling it and the locations it takes
@@ -466,8 +467,13 @@ const scene_default_binding *scene_shader_defaults(cog_gfx_shader shader, uint32
 // shader.
 uint32_t scene_shader_feature_get(cog_gfx_shader shader, const char *name);
 
-// shader's variant for a mesh of layout and a material of features; shader itself for any other shader.
-cog_gfx_shader scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout *layout, uint32_t features);
+// Whether shader discards by a material's alpha_cutoff: unlit and lit alone.
+COG_THREADSAFE bool scene_shader_has_alpha_cutoff(cog_gfx_shader shader);
+
+// shader's variant for a mesh of layout and a material of features and alpha_cutoff, 0 for none; shader itself for any
+// other shader.
+cog_gfx_shader scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout *layout, uint32_t features,
+                                    float alpha_cutoff);
 
 // Whether a variant made so far is still PENDING: for tests, which step until the variants a render asked for draw.
 bool scene_shader_variants_pending(void);

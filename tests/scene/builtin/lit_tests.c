@@ -23,26 +23,26 @@ TEST(lit_adapts_to_what_a_mesh_has_and_a_material_sets_and_leaves_out_what_it_do
     cog_gfx_shader lit = gfx_api->shader_get("cog:shaders/lit");
     const uint32_t normal_map = scene_shader_feature_get(lit, "normal_texture"),
                    occlusion = scene_shader_feature_get(lit, "occlusion_texture");
-    CHECK_EQ_UINT(lit.id, scene_shader_variant(lit, &(cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}, 0).id);
+    CHECK_EQ_UINT(lit.id, scene_shader_variant(lit, &(cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}, 0, 0).id);
     const cog_mesh_layout all = {{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X2,
                                   COG_GFX_VERTEX_FLOAT32X4}};
     cog_mesh_layout no_tangent = all, no_uv = all, more = all;
     no_tangent.formats[3] = no_uv.formats[2] = no_uv.formats[3] = COG_GFX_VERTEX_NONE;
     // With no texture the UV and the tangents make no difference.
-    cog_gfx_shader plain = scene_shader_variant(lit, &all, 0);
+    cog_gfx_shader plain = scene_shader_variant(lit, &all, 0, 0);
     CHECK(plain.id && plain.id != lit.id);
-    CHECK_EQ_UINT(plain.id, scene_shader_variant(lit, &no_uv, 0).id);
+    CHECK_EQ_UINT(plain.id, scene_shader_variant(lit, &no_uv, 0, 0).id);
     // Each set of textures makes a variant of its own; one the mesh cannot be sampled by is left out.
-    cog_gfx_shader occluded = scene_shader_variant(lit, &all, occlusion),
-                   bumped = scene_shader_variant(lit, &all, occlusion | normal_map);
+    cog_gfx_shader occluded = scene_shader_variant(lit, &all, occlusion, 0),
+                   bumped = scene_shader_variant(lit, &all, occlusion | normal_map, 0);
     CHECK(occluded.id != plain.id && bumped.id != plain.id && bumped.id != occluded.id);
-    CHECK_EQ_UINT(occluded.id, scene_shader_variant(lit, &no_tangent, occlusion | normal_map).id);
-    CHECK_EQ_UINT(plain.id, scene_shader_variant(lit, &no_uv, occlusion | normal_map).id);
+    CHECK_EQ_UINT(occluded.id, scene_shader_variant(lit, &no_tangent, occlusion | normal_map, 0).id);
+    CHECK_EQ_UINT(plain.id, scene_shader_variant(lit, &no_uv, occlusion | normal_map, 0).id);
     // Joints, weights and other locations are not read.
     more.formats[5] = COG_GFX_VERTEX_UINT16X4;
     more.formats[6] = COG_GFX_VERTEX_UNORM8X4;
     more.formats[9] = COG_GFX_VERTEX_FLOAT32;
-    CHECK_EQ_UINT(bumped.id, scene_shader_variant(lit, &more, occlusion | normal_map).id);
+    CHECK_EQ_UINT(bumped.id, scene_shader_variant(lit, &more, occlusion | normal_map, 0).id);
 }
 
 #include "offscreen.h"

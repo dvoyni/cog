@@ -5,17 +5,19 @@
 // "cog:shaders/debug", the material "cog:materials/default", and the meshes "cog:meshes/quad", "cog:meshes/plane",
 // "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids
 // that core keeps loaded for good. The WGSL is the files beside this one, in src/scene/builtin/wgsl/, which build.zig
-// takes the comments out of. Unlit and lit adapt to a mesh's attributes and to the textures a material sets through
-// variants made from defines, one for each set of them that something is drawn with, and debug text draws through
-// debug's variant made with TEXT. The variants are scene's own shaders, which no id's reload makes again: the first
-// prepare after a device loss makes them again, into handles of their own.
+// takes the comments out of. Unlit and lit adapt to a mesh's attributes, to the textures a material sets and to its
+// alpha cutoff through variants made from defines, one for each set of them that something is drawn with, and debug
+// text draws through debug's variant made with TEXT. The variants are scene's own shaders, which no id's reload makes
+// again: the first prepare after a device loss makes them again, into handles of their own.
 
 #include "gfx/api.h"
 #include "scene/builtin/scene.h"
 #include "cog.h"
 #include "core/api.h"
 
+#include <inttypes.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 static const char scene_wgsl[] = {
@@ -241,17 +243,24 @@ uint32_t scene_shader_feature_get(cog_gfx_shader shader, const char *name) {
     return 0;
 }
 
+bool scene_shader_has_alpha_cutoff(cog_gfx_shader shader) {
+    const char *id = core_api->resource_id_of(shader.id);
+    return id && (strcmp(id, "cog:shaders/lit") == 0 || strcmp(id, "cog:shaders/unlit") == 0);
+}
+
 // What a variant of a built-in shader is made for, and all that tells it from the others: the locations it reads past
-// the position, and the features it has, a bit each.
+// the position, the features it has, a bit each, and the alpha it discards below, 0 for one that never discards.
 typedef struct variant_key {
     uint16_t locations;
     uint32_t features;
+    float alpha_cutoff;
 } variant_key;
 
-// Makes the key of b's variant drawing a mesh of layout with a material of features: a texture the mesh lacks a
-// location for is left out, and a location read for textures alone is where none is sampled, so that what draws alike
-// shares one.
-static variant_key make_variant_key(const struct built_in *b, const cog_mesh_layout *layout, uint32_t features) {
+// Makes the key of b's variant drawing a mesh of layout with a material of features and alpha_cutoff: a texture the
+// mesh lacks a location for is left out, and a location read for textures alone is where none is sampled, so that what
+// draws alike shares one.
+static variant_key make_variant_key(const struct built_in *b, const cog_mesh_layout *layout, uint32_t features,
+                                    float alpha_cutoff) {
     uint16_t has = 0, reads = b->reads;
     for (int location = 1; location < 16; location++)
         if (scene_format_reads_as_float(layout->formats[location])) has |= 1 << location;
@@ -262,7 +271,7 @@ static variant_key make_variant_key(const struct built_in *b, const cog_mesh_lay
         else
             reads |= b->defaults[i].takes;
     }
-    return (variant_key){has & reads, features};
+    return (variant_key){has & reads, features, alpha_cutoff};
 }
 
 // The variants made, each for one built-in shader and one key, kept for good: there are at most as many as the keys
@@ -278,24 +287,36 @@ static struct {
 
 // b's variant of key, made into a handle of its own.
 static cog_gfx_shader make_variant(const struct built_in *b, variant_key key) {
-    const char *defines[16 + 32];
+    const char *defines[16 + 32 + 2];
     uint32_t count = 0;
     for (int location = 1; location < 16; location++)
         if (key.locations >> location & 1) defines[count++] = attribute_defines[location];
     for (uint32_t i = 0; i < b->default_count; i++)
         if (key.features >> i & 1) defines[count++] = b->defaults[i].define;
+    char cutoff[40];
+    if (key.alpha_cutoff != 0) {
+        // Its bits, since a float printed may lose some, and has a comma where the game's locale says so.
+        uint32_t bits;
+        memcpy(&bits, &key.alpha_cutoff, sizeof bits);
+        snprintf(cutoff, sizeof cutoff, "ALPHA_CUTOFF_BITS=%" PRIu32 "u", bits);
+        defines[count++] = "HAS_ALPHA_CUTOFF";
+        defines[count++] = cutoff;
+    }
     return gfx_api->shader_create(core_api->new_resource_id(), b->source, defines, count);
 }
 
-cog_gfx_shader scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout *layout, uint32_t features) {
+cog_gfx_shader scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout *layout, uint32_t features,
+                                    float alpha_cutoff) {
     const struct built_in *b = built_in_of(shader);
     if (!b) return shader;
-    variant_key key = make_variant_key(b, layout, features);
+    variant_key key = make_variant_key(b, layout, features, alpha_cutoff);
     // The shader itself is the variant with none of them.
-    if (!key.locations && !key.features) return shader;
+    if (!key.locations && !key.features && key.alpha_cutoff == 0) return shader;
     for (uint32_t i = 0; i < variants.count; i++) {
         const struct variant *v = &variants.items[i];
-        if (v->of == b && v->key.locations == key.locations && v->key.features == key.features) return v->shader;
+        if (v->of == b && v->key.locations == key.locations && v->key.features == key.features &&
+            v->key.alpha_cutoff == key.alpha_cutoff)
+            return v->shader;
     }
     if (variants.count == variants.capacity) {
         variants.capacity = variants.capacity ? variants.capacity * 2 : 4;

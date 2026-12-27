@@ -6,8 +6,9 @@
 // variants for the materials that set it, on a mesh with what sampling it takes: HAS_BASE_COLOR_TEXTURE,
 // HAS_METALLIC_ROUGHNESS_TEXTURE, HAS_EMISSIVE_TEXTURE and HAS_OCCLUSION_TEXTURE come with HAS_UV alone, and
 // HAS_NORMAL_TEXTURE with HAS_NORMAL, HAS_UV and HAS_TANGENT. A back face, drawn where the material culls none, is
-// shaded by its own side. Group 1 is declared the same in every variant, so they share its layout and a material's
-// bindings.
+// shaded by its own side. Under HAS_ALPHA_CUTOFF, the variants for the materials that have one, it discards what is
+// below the alpha whose bits ALPHA_CUTOFF_BITS holds. Group 1 is declared the same in every variant, so they share its
+// layout and a material's bindings.
 
 #include cog:wgsl/lighting
 #include cog:wgsl/material
@@ -23,6 +24,8 @@
 @group(1) @binding(4) var material_sampler: sampler;
 @group(1) @binding(5) var emissive_texture: texture_2d<f32>;
 @group(1) @binding(6) var occlusion_texture: texture_2d<f32>;
+
+//#const ALPHA_CUTOFF_BITS=0u
 
 struct Vertex {
     @builtin(instance_index) instance: u32,
@@ -90,6 +93,9 @@ fn read_0_as_1(value: f32) -> f32 {
     var occlusion = 1.0;
 //#if HAS_BASE_COLOR_TEXTURE
     base_color *= textureSample(base_color_texture, material_sampler, in.uv);
+//#endif
+//#if HAS_ALPHA_CUTOFF
+    if base_color.a < bitcast<f32>(ALPHA_CUTOFF_BITS) { discard; }
 //#endif
 //#if HAS_METALLIC_ROUGHNESS_TEXTURE
     let metallic_roughness = textureSample(metallic_roughness_texture, material_sampler, in.uv);

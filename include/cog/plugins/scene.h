@@ -45,6 +45,9 @@ typedef struct cog_mesh_layout {
 typedef struct cog_material_desc {
     cog_gfx_shader  shader;
     cog_gfx_blend   blend;           // NONE = opaque; opaque draws front to back, the rest back to front
+    float           alpha_cutoff;    // 0 = none; below it a fragment is not drawn. For lit and unlit: with another
+                                     // shader the desc is refused, as such a shader discards by itself. Each value is
+                                     // compiled into variants of its own, so use few
     cog_gfx_cull    cull;            // a mesh its world transform mirrors shows and hides the faces it would unmirrored
     cog_gfx_compare depth_compare;   // DEFAULT = LESS; ALWAYS = no depth test
     bool            no_depth_write;  // writing depth, a blended entity hides those drawn after it at its depth; sprites and text write none

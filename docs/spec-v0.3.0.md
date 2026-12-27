@@ -545,7 +545,9 @@ COG_THREADSAFE cog_gfx_format (*texture_get_format)(cog_gfx_texture texture);
 **scene.** In `cog_material_desc`, right after `blend`, with [scene: an alpha cutoff on a material, paid for by those that set one](https://github.com/dvoyni/cog/issues/2215):
 
 ```c
-float           alpha_cutoff;    // 0 = none; below it a fragment is not drawn. For lit and unlit: with another shader the desc is refused
+float           alpha_cutoff;    // 0 = none; below it a fragment is not drawn. For lit and unlit: with another shader
+                                 // the desc is refused, as such a shader discards by itself. Each value is compiled
+                                 // into variants of its own, so use few
 ```
 
 The tint, with [scene: `cog_tint`, a colour of an entity's own on `lit` and `unlit`](https://github.com/dvoyni/cog/issues/2218). The component is described, its default white, and its id's function is appended to `cog_scene_api`:
