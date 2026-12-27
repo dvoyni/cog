@@ -5,8 +5,8 @@
 // mirrored, a point light inside and beyond its range, a spot light inside, between and outside its cones, the ambient
 // light and emission, every type of light adding up and a light's layers leaving entities outside them unlit by it, the
 // textures, meshes without UV, tangents or normals, emission, occlusion and a normal's tilt by their textures and
-// strengths, a texture not set left unsampled and one set on a material already drawn, the default material, and a
-// custom shader including cog:wgsl/lighting and cog:wgsl/material.
+// strengths, a texture not set left unsampled and one set on a material already drawn, textures whose image is missing,
+// the default material, and a custom shader including cog:wgsl/lighting and cog:wgsl/material.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -16,6 +16,7 @@
 #include "test.h"
 
 #include <math.h>
+#include <string.h>
 
 // ---- variants, with no device
 
@@ -656,6 +657,43 @@ TEST(a_texture_a_material_does_not_set_is_not_sampled_and_one_set_once_it_is_dra
     struct test_child child;
     SPAWN(samples_what_is_set, &child);
     check_child(&child);
+}
+
+// ---- textures whose image is missing
+
+static void missing_images(void) {
+    const d3 ambient = {0.25, 0.25, 0.25}, glow = {0.25, 0.25, 0.25}, white = {1, 1, 1};
+    make_scene(1, (cog_vec3){0.25f, 0.25f, 0.25f});
+    const light sun = directional((cog_vec3){1, 0, 0}, -35, 1, 1);
+    static const char *const names[] = {"base_color_texture", "metallic_roughness_texture", "normal_texture",
+                                        "emissive_texture", "occlusion_texture"};
+    const cog_gfx_texture missing = gfx_api->texture_get("missing.png");
+    for (int i = 0; i < 2; i++) {
+        cog_material material = lit((cog_vec3){1, 1, 1}, (cog_vec3){0.25f, 0.25f, 0.25f}, 0, 1);
+        for (size_t n = 0; n < sizeof names / sizeof *names; n++)
+            scene_api->material_set_binding(material, names[n], (cog_gfx_bind){.texture = missing});
+        square_of(-60.0f + 120 * (float)i, 0, 80, 1, material);
+    }
+    CHECK(settle_id("missing.png") && settle_lit());
+    const d3 shown = add(glow, add(ambient, sunlit(&sun, facing, white, 0, 1)));
+    PROBE(expect(-60, 0, shown), expect(60, 0, shown));
+}
+
+BODY(missing_images)
+
+TEST_CHILD(misses_images) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_missing_images);
+}
+
+TEST(a_texture_whose_image_is_missing_is_drawn_as_its_slots_default_and_logged_once_however_many_use_it) {
+    struct test_child child;
+    SPAWN(misses_images, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    const char *logged = strstr(child.output, "missing.png");
+    CHECK(logged && !strstr(logged + 1, "missing.png"));
 }
 
 // ---- the default material
