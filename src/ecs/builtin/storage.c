@@ -127,8 +127,7 @@ static ecs_chunk *chunk_make(ecs_world *world, ecs_table *table) {
     return chunk;
 }
 
-// The table's last chunk, or a new one where it is full or there is none, stamped for the rows about to arrive.
-static ecs_chunk *chunk_with_room(ecs_world *world, ecs_table *table) {
+ecs_chunk *ecs_chunk_with_room(ecs_world *world, ecs_table *table) {
     ecs_chunk *chunk = table->chunk_count ? table->chunks[table->chunk_count - 1] : nullptr;
     if (!chunk || chunk->count == table->layout.capacity) chunk = chunk_make(world, table);
     ecs_chunk_stamp(world, table, chunk);
@@ -138,7 +137,7 @@ static ecs_chunk *chunk_with_room(ecs_world *world, ecs_table *table) {
 void ecs_table_append(ecs_world *world, ecs_table *table, uint32_t count, const cog_entity *entities,
                       const uint8_t *values) {
     for (uint32_t done = 0; done < count;) {
-        ecs_chunk *chunk = chunk_with_room(world, table);
+        ecs_chunk *chunk = ecs_chunk_with_room(world, table);
         uint32_t rows = table->layout.capacity - chunk->count;
         if (rows > count - done) rows = count - done;
 
@@ -250,18 +249,25 @@ ecs_table *ecs_table_without(ecs_world *world, ecs_table *table, cog_component c
     return neighbour(world, table, component, false);
 }
 
+uint32_t ecs_components_merge(const cog_component *own, uint32_t own_count, const cog_component *added,
+                              uint32_t added_count, cog_component *merged) {
+    uint32_t merged_count = 0;
+    for (uint32_t i = 0, j = 0; i < own_count || j < added_count;) {
+        bool takes_own = j == added_count || (i < own_count && own[i] <= added[j]);
+        cog_component next = takes_own ? own[i++] : added[j];
+        if (j < added_count && added[j] == next) j++;
+        merged[merged_count++] = next;
+    }
+    return merged_count;
+}
+
 ecs_table *ecs_table_with_all(ecs_world *world, ecs_table *table, const cog_component *components, uint32_t count) {
     const cog_table *layout = &table->layout;
     cog_arena *arena = core_api->get_thread_arena();
     size_t mark = core_api->arena_mark(arena);
     cog_component *merged = COG_ARENA_ALLOC_ARRAY(arena, cog_component, layout->component_count + count);
-    uint32_t merged_count = 0;
-    for (uint32_t own = 0, added = 0; own < layout->component_count || added < count;) {
-        bool takes_own = added == count || (own < layout->component_count && layout->components[own] <= components[added]);
-        cog_component next = takes_own ? layout->components[own++] : components[added];
-        if (added < count && components[added] == next) added++;
-        merged[merged_count++] = next;
-    }
+    uint32_t merged_count =
+        ecs_components_merge(layout->components, layout->component_count, components, count, merged);
     ecs_table *target = table;
     if (merged_count > layout->component_count) {
         target = ecs_row_fits(merged, merged_count) ? ecs_table_get(world, merged, merged_count) : nullptr;
@@ -320,7 +326,7 @@ void ecs_entity_move(ecs_world *world, cog_entity entity, ecs_table *target, con
     ecs_chunk *from = record->chunk;
     uint32_t from_row = record->row;
     ecs_removals_buffer(source, from, from_row, target);
-    ecs_chunk *to = chunk_with_room(world, target);
+    ecs_chunk *to = ecs_chunk_with_room(world, target);
     uint32_t to_row = to->count++;
     rows_copy(source, from, from_row, target, to, to_row, 1, addition);
     ecs_entity_place(world, entity, target, to, to_row);
@@ -345,7 +351,7 @@ void ecs_table_move_rows(ecs_world *world, ecs_table *source, ecs_table *target,
     for (uint32_t i = 0; i < source->chunk_count; i++) {
         ecs_chunk *from = source->chunks[i];
         for (uint32_t done = 0; done < from->count;) {
-            ecs_chunk *to = chunk_with_room(world, target);
+            ecs_chunk *to = ecs_chunk_with_room(world, target);
             uint32_t rows = target->layout.capacity - to->count;
             if (rows > from->count - done) rows = from->count - done;
             rows_copy(source, from, done, target, to, to->count, rows, &addition);

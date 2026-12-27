@@ -121,6 +121,57 @@ TEST(a_three_level_tree_made_by_commands_walks_in_recording_order_whatever_the_c
     destroy_world(world);
 }
 
+TEST(a_prefab_s_copies_walk_as_it_was_recorded_under_their_parents_or_as_roots) {
+    register_components();
+    cog_world world = create_world();
+    // Indices freed come again last first, so the order cannot come from them.
+    cog_entity parent = create_node(world, none), freed[8];
+    create_nodes(world, none, 8, freed);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_destroy_entities(buffer, freed, 8);
+    CHECK_EQ_UINT(0, drain(world, buffer));
+
+    // Siblings in sets of components of their own, one of them the root's, and a child below the first.
+    buffer = ecs_api->prefab_get_command_buffer();
+    cog_entity top, first, others[3];
+    record_nodes(buffer, none, 1, score_component, &top);
+    record_nodes(buffer, top, 1, tag_component, &first);
+    record_nodes(buffer, top, 1, score_component, &others[0]);
+    record_nodes(buffer, top, 1, 0, &others[1]);
+    record_nodes(buffer, first, 1, score_component, &others[2]);
+    cog_prefab prefab = ecs_api->prefab_create(core_api->new_resource_id(), buffer, top);
+    CHECK(prefab.id);
+
+    cog_entity roots[3];
+    cog_component given = scene_api->node_component();
+    cog_node nodes[2] = {{.parent = parent}, {.parent = parent}};
+    buffer = ecs_api->world_get_command_buffer(world);
+    CHECK(ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){
+        .prefab = prefab, .count = 2, .components = &given, .values = (const void *const[]){nodes}, .component_count = 1,
+        .roots = roots}));
+    CHECK(ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){
+        .prefab = prefab, .count = 1, .roots = &roots[2]}));
+    CHECK_EQ_UINT(0, drain(world, buffer));
+
+    CHILDREN_ARE(world, none, parent, roots[2]);
+    CHILDREN_ARE(world, parent, roots[0], roots[1]);
+    for (uint32_t i = 0; i < 3; i++) {
+        // Told apart by what each carries: a tag, a score, neither.
+        cog_entity tagged = scene_api->node_get_first_child(world, roots[i]);
+        cog_entity scored = scene_api->node_get_next_sibling(world, tagged);
+        cog_entity plain = scene_api->node_get_next_sibling(world, scored);
+        CHECK(ecs_api->entity_read(world, tagged, tag_component));
+        CHECK(ecs_api->entity_read(world, scored, score_component));
+        CHECK(plain.index && !ecs_api->entity_read(world, plain, score_component));
+        CHILDREN_ARE(world, roots[i], tagged, scored, plain);
+        CHECK(ecs_api->entity_read(world, scene_api->node_get_first_child(world, tagged), score_component));
+        NO_CHILDREN(world, scored);
+        NO_CHILDREN(world, plain);
+    }
+    ecs_api->prefab_destroy(prefab);
+    destroy_world(world);
+}
+
 TEST(a_node_given_cog_node_by_a_command_goes_last_under_its_parent_its_links_ignored) {
     register_components();
     cog_world world = create_world();

@@ -94,6 +94,9 @@ ecs_table *ecs_table_get(ecs_world *world, const cog_component *components, uint
 void ecs_table_append(ecs_world *world, ecs_table *table, uint32_t count, const cog_entity *entities,
                       const uint8_t *values);
 
+// The table's last chunk, or a new one where it is full or there is none, stamped for the rows about to arrive.
+ecs_chunk *ecs_chunk_with_room(ecs_world *world, ecs_table *table);
+
 // Removes a row of table, filling it with the table's last row, whose entity's record follows it, so rows
 // 0..count-1 of each chunk stay live. A last chunk emptied goes to world's pool. The removed entity's record is left
 // as it is.
@@ -103,6 +106,10 @@ void ecs_table_remove(ecs_world *world, ecs_table *table, ecs_chunk *chunk, uint
 // Adding one table has, or removing one it lacks, gives table; NULL where the row added to would not fit a chunk.
 ecs_table *ecs_table_with(ecs_world *world, ecs_table *table, cog_component component);
 ecs_table *ecs_table_without(ecs_world *world, ecs_table *table, cog_component component);
+
+// The components of both lists, each ascending, once each and ascending, into merged, with room for both. Their number.
+uint32_t ecs_components_merge(const cog_component *own, uint32_t own_count, const cog_component *added,
+                              uint32_t added_count, cog_component *merged);
 
 // The table of table's components and these, ascending: table itself where it has them all, NULL where a row of them all
 // would not fit a chunk.
@@ -156,6 +163,33 @@ cog_command_buffer ecs_command_buffer_take(ecs_world *world);
 // for none, valid until the world is freed. NULL for {0}, silently, for a stale buffer and for a world's, which stays
 // taken, failing call.
 ecs_world *ecs_command_buffer_close(cog_command_buffer buffer, const char *call, const char *const **names);
+
+// Prefabs as commands copy them, which prefab.c defines. ecs_prefab_hold gives what a handle holds, there until its
+// ecs_prefab_release whatever becomes of the handle: NULL where it is not loaded, or failed, silently, and for a stale
+// handle, failing call.
+typedef struct ecs_prefab ecs_prefab;
+
+ecs_prefab *ecs_prefab_hold(cog_prefab prefab, const char *call);
+void ecs_prefab_release(ecs_prefab *prefab);
+
+uint32_t ecs_prefab_get_entity_count(const ecs_prefab *prefab);
+
+// Whether a row of the root's components and these, ascending, fits a chunk.
+bool ecs_prefab_root_fits(const ecs_prefab *prefab, const cog_component *components, uint32_t count);
+
+// Copies as a command recorded them: the ids reserved, those of each copy's entities in tree order, one copy after
+// another; and the components given to each copy's root, ascending, with count values of each, in their order, back to
+// back at the component's size.
+typedef struct ecs_copies {
+    const ecs_prefab *prefab;
+    uint32_t count, component_count;
+    const cog_entity *entities;
+    const cog_component *components;
+    const uint8_t *values;
+} ecs_copies;
+
+// Puts copies into world, alive.
+void ecs_prefab_put_copies(ecs_world *world, const ecs_copies *copies);
 
 // Queries, which query.c defines. ecs_queries_match matches a table just made against world's queries;
 // ecs_queries_forget drops a table about to be freed from those that matched it; ecs_queries_destroy frees world's and
@@ -326,5 +360,6 @@ cog_prefab ecs_prefab_get(const char *id);
 cog_resource_state ecs_prefab_get_state(cog_prefab prefab, bool recursive);
 cog_entity ecs_prefab_find(cog_prefab prefab, cog_entity below, const char *name);
 const void *ecs_prefab_read(cog_prefab prefab, cog_entity entity, cog_component component);
+bool ecs_command_buffer_instantiate_prefab(cog_command_buffer buffer, const cog_prefab_copies *copies);
 
 #endif

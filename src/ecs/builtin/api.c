@@ -39,6 +39,7 @@ static const cog_ecs_api api = {
     .prefab_get_state = ecs_prefab_get_state,
     .prefab_find = ecs_prefab_find,
     .prefab_read = ecs_prefab_read,
+    .command_buffer_instantiate_prefab = ecs_command_buffer_instantiate_prefab,
 };
 
 // cog's ecs, in the place of whatever is there.

@@ -90,6 +90,16 @@ typedef struct cog_world_head {
     uint64_t     version;      // the last version a call took
 } cog_world_head;
 
+// Copies of a prefab, for ecs_api->command_buffer_instantiate_prefab.
+typedef struct cog_prefab_copies {
+    cog_prefab           prefab;
+    uint32_t             count;
+    const cog_component *components;   // given to each copy's root, over the prefab's own
+    const void *const   *values;       // values[i]: count values of components[i], packed at its size; NULL, or values NULL, = zeroed
+    uint32_t             component_count;
+    cog_entity          *roots;        // filled with count ids; NULL = not wanted
+} cog_prefab_copies;
+
 typedef enum cog_field_kind {
     COG_FIELD_KIND_FLOAT, COG_FIELD_KIND_DOUBLE, COG_FIELD_KIND_BOOL,
     COG_FIELD_KIND_INT8, COG_FIELD_KIND_INT16, COG_FIELD_KIND_INT32, COG_FIELD_KIND_INT64,
@@ -324,10 +334,19 @@ typedef struct cog_ecs_api {
     // unloaded or destroyed. NULL where the entity lacks it or is not the prefab's, and where the prefab is not there;
     // for a tag it has, a pointer with nothing to read at it.
     COG_THREADSAFE const void *(*prefab_read)(cog_prefab prefab, cog_entity entity, cog_component component);
+    // Copies of a prefab, with every entity and value of it, siblings in the order recorded, and no names: their roots'
+    // ids at once, alive once drained, and tied to the prefab no longer. A component given replaces the root's whole
+    // value, and one the root lacks is added; with no parent given, a copy's root is a root of its world. A described
+    // entity field that names an entity of the prefab names the copy's own; one not described keeps the prefab's id,
+    // which names nothing alive. The command holds the prefab, which may be unloaded or destroyed before the drain.
+    // False, with nothing recorded and roots {0}: silently where the prefab is not loaded, or failed; failing the call
+    // for a stale prefab or buffer, a prefab's buffer, a component not registered or given twice, or a root's row more
+    // than a chunk holds.
+    bool (*command_buffer_instantiate_prefab)(cog_command_buffer buffer, const cog_prefab_copies *copies);
 } cog_ecs_api;
 
 #define COG_ECS_API         "cog.ecs"
-#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 3, 0)
+#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 4, 0)
 
 static inline const cog_ecs_api *cog_ecs_api_get(void);   // the registered ecs at this header's version, or NULL
 
