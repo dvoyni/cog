@@ -172,16 +172,30 @@ typedef struct ecs_prefab ecs_prefab;
 ecs_prefab *ecs_prefab_hold(cog_prefab prefab, const char *call);
 void ecs_prefab_release(ecs_prefab *prefab);
 
-uint32_t ecs_prefab_get_entity_count(const ecs_prefab *prefab);
+// The position, in the prefab's tree order, of the entity that from asks copies of: the root's for {0}. False where it
+// is not the prefab's.
+bool ecs_prefab_find_copied_root(const ecs_prefab *prefab, cog_entity from, uint32_t *root_position);
 
-// Whether a row of the root's components and these, ascending, fits a chunk.
-bool ecs_prefab_root_fits(const ecs_prefab *prefab, const cog_component *components, uint32_t count);
+// The number of entities a copy of the one at root_position has: it and all below it.
+uint32_t ecs_prefab_get_entity_count(const ecs_prefab *prefab, uint32_t root_position);
 
-// Copies as a command recorded them: the ids reserved, those of each copy's entities in tree order, one copy after
-// another; and the components given to each copy's root, ascending, with count values of each, in their order, back to
-// back at the component's size.
+// The name at index among those the prefab's entities have, and its entity's position; NULL past the last.
+const char *ecs_prefab_get_name(const ecs_prefab *prefab, uint32_t index, uint32_t *position);
+
+// Whether a row of the components of the entity at root_position and these, ascending, fits a chunk.
+bool ecs_prefab_root_fits(const ecs_prefab *prefab, uint32_t root_position, const cog_component *components,
+                          uint32_t count);
+
+// Fills copies' part_ids, zeroed, from entities, the ids of its copies as ecs_copies has them.
+void ecs_prefab_fill_part_ids(const ecs_prefab *prefab, uint32_t root_position, const cog_entity *entities,
+                              const cog_prefab_copies *copies);
+
+// Copies as a command recorded them, each of the entity at root_position and all below it: the ids reserved, those of
+// each copy's entities in tree order, one copy after another; and the components given to each copy's root, ascending,
+// with count values of each, in their order, back to back at the component's size.
 typedef struct ecs_copies {
     const ecs_prefab *prefab;
+    uint32_t root_position;
     uint32_t count, component_count;
     const cog_entity *entities;
     const cog_component *components;
