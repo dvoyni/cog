@@ -1147,9 +1147,10 @@ static const uint8_t *find_in_view(const gltf_file *file, uint32_t view, uint64_
     return (const uint8_t *)gltf_get_view_bytes(file, view).ptr + (size_t)offset;
 }
 
-// A sparse accessor's elements, base's but for those it changes, one right after another. at NULL with file->problem
-// where it changes one past the last.
-static gltf_element_array copy_sparse_elements(gltf_file *file, uint32_t index, gltf_element_array base) {
+// A sparse accessor's elements, base's but for those it changes, one right after another. at NULL with a problem where
+// it changes one past the last.
+static gltf_element_array copy_sparse_elements(const gltf_file *file, uint32_t index, gltf_element_array base,
+                                               char *problem) {
     const gltf_accessor *accessor = &file->accessors[index];
     const gltf_sparse *sparse = &accessor->sparse;
     const size_t size = get_element_size(accessor), index_size = gltf_get_component_size(sparse->index_component);
@@ -1160,8 +1161,8 @@ static gltf_element_array copy_sparse_elements(gltf_file *file, uint32_t index, 
     for (size_t i = 0; i < sparse->count; i++) {
         const uint32_t changed = gltf_read_index(indices + i * index_size, sparse->index_component);
         if (changed >= accessor->count) {
-            fail(file, "accessors[%" PRIu32 "].sparse changes element %" PRIu32 " of its %" PRIu32, index, changed,
-                 accessor->count);
+            snprintf(problem, GLTF_PROBLEM_SIZE, "accessors[%" PRIu32 "].sparse changes element %" PRIu32 " of its %"
+                                                 PRIu32, index, changed, accessor->count);
             return (gltf_element_array){};
         }
         memcpy(copy + changed * size, values + i * size, size);
@@ -1169,7 +1170,7 @@ static gltf_element_array copy_sparse_elements(gltf_file *file, uint32_t index, 
     return (gltf_element_array){copy, size, accessor->count};
 }
 
-bool gltf_read_elements(gltf_file *file, uint32_t index, gltf_element_array *elements) {
+bool gltf_read_elements(const gltf_file *file, uint32_t index, gltf_element_array *elements, char *problem) {
     static const uint8_t zeros[16 * sizeof(float)] = {}; // the largest element, a MAT4's
     const gltf_accessor *accessor = &file->accessors[index];
     *elements = (gltf_element_array){zeros, 0, accessor->count};
@@ -1178,7 +1179,7 @@ bool gltf_read_elements(gltf_file *file, uint32_t index, gltf_element_array *ele
         elements->at = find_in_view(file, accessor->view, accessor->offset);
         elements->stride = stride ? (size_t)stride : get_element_size(accessor);
     }
-    if (accessor->sparse.count) *elements = copy_sparse_elements(file, index, *elements);
+    if (accessor->sparse.count) *elements = copy_sparse_elements(file, index, *elements, problem);
     return elements->at;
 }
 
