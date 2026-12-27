@@ -1,10 +1,12 @@
 // Platform info on macOS and iOS, what both read alike (api.md, Platform info and locale; architecture.md, Platform
 // info and device; base.h): Apple as the vendor, the CPU's name, the logical cores and the total RAM from sysctl, and
 // the language from CoreFoundation's preferred languages. Each system's own info file adds its name, version and model.
+// And the process's memory, from Mach.
 
 #include "platform/builtin/base/base.h"
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <mach/mach.h>
 #include <stdio.h>
 #include <sys/sysctl.h>
 
@@ -36,4 +38,12 @@ void cog_apple_read_info(cog_system_info *info) {
     info->cpu_cores = (uint32_t)read_number("hw.logicalcpu");
     info->ram_total = read_number("hw.memsize");
     read_language(info->locale, sizeof info->locale);
+}
+
+// The physical footprint, by which iOS judges an app.
+uint64_t cog_system_read_process_bytes(void) {
+    task_vm_info_data_t memory;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    kern_return_t read = task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&memory, &count);
+    return read == KERN_SUCCESS ? memory.phys_footprint : 0;
 }

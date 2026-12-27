@@ -202,6 +202,10 @@ void cog_platform_register_locale(void);
 // Each system's, from any thread: the RAM available now, in bytes; 0 when it cannot tell.
 uint64_t cog_system_ram_available(void);
 
+// Each system's, from any thread: the memory the whole process holds now, in bytes, as architecture.md's Memory table
+// says for each; 0 when it cannot tell.
+uint64_t cog_system_read_process_bytes(void);
+
 #if defined(__APPLE__)
 // Platform info on macOS and iOS, base/apple/info.c's, from any thread: a sysctl's string into to, "" where it
 // cannot be read or does not fit; and what both systems read alike into *info: the vendor, the CPU's name, the logical
