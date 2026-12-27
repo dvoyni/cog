@@ -1,0 +1,6 @@
+[
+  {"entity": 1,
+   "pop.disc": {"velocity": [200, 200], "radius": 40},
+   "cog_transform": {},
+   "cog_sprite": {"size": [80, 80]}}
+]
