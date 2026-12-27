@@ -22,20 +22,22 @@ struct ecs_command_buffer {
 };
 
 enum { COMMAND_CREATE = 1, COMMAND_DESTROY, COMMAND_ADD, COMMAND_REMOVE, COMMAND_SET, COMMAND_SET_OR_ADD,
-       COMMAND_ADD_COMPONENTS, COMMAND_SET_NAME };
+       COMMAND_ADD_COMPONENTS, COMMAND_SET_NAME, COMMAND_COPY_PREFAB };
 
 // A command, followed by its arrays, each starting 8 bytes aligned. A creation's: its components, ascending; the ids
 // it reserved; then each component's count values in the components' order, back to back at its size. A destruction's:
 // its ids. An addition's, a removal's, a setting's or a setting or adding's: its one component; the entities given;
 // then, but for a removal, their count values. An addition of several components': its components, ascending; the
 // entities given; then, unless it is valueless, the values as a creation's. A naming's: its one entity; then the name,
-// terminated.
+// terminated. A prefab's copies': the components given to their roots, ascending; the ids it reserved, each copy's in
+// the prefab's tree order, one copy after another; then the values as a creation's, one of each for each copy.
 typedef struct command {
     uint64_t size; // with its arrays, up to the next command
     uint32_t kind;
     uint32_t count;
     uint32_t component_count;
     bool valueless; // an addition of several components, all zeroed: no values follow
+    ecs_prefab *prefab; // of copies, held until they are applied or dropped
 } command;
 
 static size_t align8(size_t size) {
@@ -100,6 +102,19 @@ static void pool(ecs_command_buffer *buffer) {
     buffer->world->pool = buffer;
 }
 
+// Lets go of what recording buffer's commands took, none of them applied: the ids reserved and the prefabs held. The
+// world's mutex is held, unless the world is going.
+static void drop_commands(ecs_command_buffer *buffer) {
+    for (size_t at = 0; at < buffer->size;) {
+        command *recorded = (command *)(buffer->bytes + at);
+        if (recorded->kind == COMMAND_CREATE || recorded->kind == COMMAND_COPY_PREFAB) {
+            for (uint32_t i = 0; i < recorded->count; i++) ecs_entity_free(buffer->world, command_entities(recorded)[i]);
+        }
+        if (recorded->kind == COMMAND_COPY_PREFAB) ecs_prefab_release(recorded->prefab);
+        at += recorded->size;
+    }
+}
+
 void ecs_command_buffer_discard(cog_command_buffer handle) {
     ecs_command_buffer *buffer = core_api->handle_retire(&buffers, handle.id, "ecs_api->command_buffer_discard");
     if (!buffer) return;
@@ -110,13 +125,7 @@ void ecs_command_buffer_discard(cog_command_buffer handle) {
         return;
     }
     core_api->mutex_lock(&world->mutex);
-    for (size_t at = 0; at < buffer->size;) {
-        command *recorded = (command *)(buffer->bytes + at);
-        if (recorded->kind == COMMAND_CREATE) {
-            for (uint32_t i = 0; i < recorded->count; i++) ecs_entity_free(world, command_entities(recorded)[i]);
-        }
-        at += recorded->size;
-    }
+    drop_commands(buffer);
     pool(buffer);
     core_api->mutex_unlock(&world->mutex);
 }
@@ -162,10 +171,10 @@ static bool components_fit(const cog_component *components, uint32_t count, cons
     return true;
 }
 
-// Records a command of kind on count entities and several components, sorted, with count values of each, zeroed where
-// not given; an addition given none records none. NULL, failing call, where the components are refused; else the
+// Records a command of kind on count entities and several components, sorted, with value_count values of each, zeroed
+// where not given; an addition given none records none. NULL, failing call, where the components are refused; else the
 // command, its entities for the caller to fill.
-static command *record_components(ecs_command_buffer *buffer, uint32_t kind, uint32_t count,
+static command *record_components(ecs_command_buffer *buffer, uint32_t kind, uint32_t count, uint32_t value_count,
                                   const cog_component *components, const void *const *values, uint32_t component_count,
                                   const char *call) {
     if (component_count && !components) {
@@ -183,7 +192,7 @@ static command *record_components(ecs_command_buffer *buffer, uint32_t kind, uin
         uint32_t at = i;
         for (; at > 0 && components[order[at - 1]] > components[i]; at--) order[at] = order[at - 1];
         order[at] = i;
-        values_size += (size_t)count * ecs_component_size(components[i]);
+        values_size += (size_t)value_count * ecs_component_size(components[i]);
     }
     for (uint32_t i = 0; i < component_count; i++) sorted[i] = components[order[i]];
 
@@ -195,7 +204,7 @@ static command *record_components(ecs_command_buffer *buffer, uint32_t kind, uin
         memcpy(command_components(recorded), sorted, component_count * sizeof *sorted);
         uint8_t *column = command_values(recorded);
         for (uint32_t i = 0; !valueless && i < component_count; i++) {
-            size_t size = (size_t)count * ecs_component_size(sorted[i]);
+            size_t size = (size_t)value_count * ecs_component_size(sorted[i]);
             const void *given = values ? values[order[i]] : nullptr;
             if (given) memcpy(column, given, size);
             else memset(column, 0, size);
@@ -206,19 +215,23 @@ static command *record_components(ecs_command_buffer *buffer, uint32_t kind, uin
     return recorded;
 }
 
+// Reserves count ids of world into entities, each made later than the one before.
+static void reserve_entities(ecs_world *world, cog_entity *entities, uint32_t count) {
+    core_api->mutex_lock(&world->mutex);
+    for (uint32_t i = 0; i < count; i++) entities[i] = ecs_entity_reserve(world);
+    core_api->mutex_unlock(&world->mutex);
+}
+
 void ecs_command_buffer_create_entities(cog_command_buffer handle, uint32_t count, const cog_component *components,
                                         const void *const *values, uint32_t component_count, cog_entity *entities) {
     static const char call[] = "ecs_api->command_buffer_create_entities";
     if (entities) memset(entities, 0, count * sizeof *entities);
     ecs_command_buffer *buffer = cog_handle_get(&buffers, handle.id, call, nullptr);
     if (!buffer || !count) return;
-    command *recorded = record_components(buffer, COMMAND_CREATE, count, components, values, component_count, call);
+    command *recorded = record_components(buffer, COMMAND_CREATE, count, count, components, values, component_count, call);
     if (!recorded) return;
-    ecs_world *world = buffer->world;
     cog_entity *reserved = command_entities(recorded);
-    core_api->mutex_lock(&world->mutex);
-    for (uint32_t i = 0; i < count; i++) reserved[i] = ecs_entity_reserve(world);
-    core_api->mutex_unlock(&world->mutex);
+    reserve_entities(buffer->world, reserved, count);
     if (entities) memcpy(entities, reserved, count * sizeof *entities);
 }
 
@@ -284,8 +297,39 @@ void ecs_command_buffer_add_components(cog_command_buffer handle, const cog_enti
         return;
     }
     command *recorded =
-        record_components(buffer, COMMAND_ADD_COMPONENTS, count, components, values, component_count, call);
+        record_components(buffer, COMMAND_ADD_COMPONENTS, count, count, components, values, component_count, call);
     if (recorded) memcpy(command_entities(recorded), entities, count * sizeof *entities);
+}
+
+bool ecs_command_buffer_instantiate_prefab(cog_command_buffer handle, const cog_prefab_copies *copies) {
+    static const char call[] = "ecs_api->command_buffer_instantiate_prefab";
+    if (copies->roots) memset(copies->roots, 0, copies->count * sizeof *copies->roots);
+    ecs_command_buffer *buffer = cog_handle_get(&buffers, handle.id, call, nullptr);
+    if (!buffer) return false;
+    if (buffer->world->records_prefab) {
+        core_api->fail_at_call(call, "command buffer 0x%016llx is a prefab's", (unsigned long long)handle.id);
+        return false;
+    }
+    ecs_prefab *prefab = ecs_prefab_hold(copies->prefab, call);
+    if (!prefab) return false;
+    uint32_t entity_count = ecs_prefab_get_entity_count(prefab);
+    command *recorded = record_components(buffer, COMMAND_COPY_PREFAB, copies->count * entity_count, copies->count,
+                                          copies->components, copies->values, copies->component_count, call);
+    if (recorded && !ecs_prefab_root_fits(prefab, command_components(recorded), copies->component_count)) {
+        core_api->fail_at_call(call, "the root's row with the %u components given is more than a chunk holds beside "
+                                     "its id", copies->component_count);
+        buffer->size -= recorded->size;
+        recorded = nullptr;
+    }
+    if (!recorded) {
+        ecs_prefab_release(prefab);
+        return false;
+    }
+    recorded->prefab = prefab;
+    cog_entity *reserved = command_entities(recorded);
+    reserve_entities(buffer->world, reserved, recorded->count);
+    for (uint32_t i = 0; copies->roots && i < copies->count; i++) copies->roots[i] = reserved[(size_t)i * entity_count];
+    return true;
 }
 
 void ecs_command_buffer_set_entity_name(cog_command_buffer handle, cog_entity entity, const char *name) {
@@ -403,6 +447,19 @@ static uint32_t apply_components(ecs_world *world, command *recorded, const char
     return dropped;
 }
 
+// Applies the copies of a prefab, and lets go of it.
+static void apply_copies(ecs_world *world, command *recorded) {
+    ecs_prefab_put_copies(world, &(ecs_copies){
+        .prefab = recorded->prefab,
+        .count = recorded->count / ecs_prefab_get_entity_count(recorded->prefab),
+        .component_count = recorded->component_count,
+        .entities = command_entities(recorded),
+        .components = command_components(recorded),
+        .values = command_values(recorded),
+    });
+    ecs_prefab_release(recorded->prefab);
+}
+
 // Applies a buffer's commands in recording order, failing call for an addition left undone; the number dropped. Its
 // metrics are added once, at its end, but for a prefab's, whose entities are never alive.
 static uint32_t apply(ecs_world *world, ecs_command_buffer *buffer, const char *call) {
@@ -415,6 +472,8 @@ static uint32_t apply(ecs_world *world, ecs_command_buffer *buffer, const char *
         if (recorded->kind == COMMAND_CREATE) {
             ecs_table *table = ecs_table_get(world, command_components(recorded), recorded->component_count);
             ecs_table_append(world, table, recorded->count, command_entities(recorded), command_values(recorded));
+        } else if (recorded->kind == COMMAND_COPY_PREFAB) {
+            apply_copies(world, recorded);
         } else {
             missing_count = recorded->kind == COMMAND_ADD_COMPONENTS ? apply_components(world, recorded, call)
                                                                      : apply_to_entities(world, recorded, call);
@@ -423,7 +482,8 @@ static uint32_t apply(ecs_world *world, ecs_command_buffer *buffer, const char *
         if (counting) {
             uint32_t reached_count = recorded->count - missing_count;
             applied_count += reached_count;
-            if (recorded->kind == COMMAND_CREATE) alive_change += reached_count;
+            if (recorded->kind == COMMAND_CREATE || recorded->kind == COMMAND_COPY_PREFAB)
+                alive_change += reached_count;
             if (recorded->kind == COMMAND_DESTROY) alive_change -= reached_count;
         }
         at += recorded->size;
@@ -487,6 +547,7 @@ ecs_world *ecs_command_buffer_close(cog_command_buffer handle, const char *call,
         if (ecs_entity_record(world, entity)) given[entity.index] = (const char *)command_values(recorded);
         at += recorded->size;
     }
+    buffer->size = 0; // applied, so nothing is left to drop; the names stay where they are
     *names = given;
     return world;
 }
@@ -495,6 +556,7 @@ void ecs_command_buffers_destroy(ecs_world *world) {
     for (uint32_t i = 0; i < world->buffer_count; i++) {
         ecs_command_buffer *buffer = world->buffers[i];
         if (buffer->handle) core_api->handle_retire(&buffers, buffer->handle, nullptr);
+        drop_commands(buffer);
         core_api->free(buffer->bytes);
         core_api->free(buffer);
     }

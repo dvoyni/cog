@@ -1102,7 +1102,7 @@ bool made = ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copi
 - **A part alone:** `from` names one of the prefab's entities, and then it and all below it are copied and nothing else. It is the copy's root, and takes what is given. A field naming an entity left out becomes none, and so does the id of a part outside what is copied.
 - **One prefab inside another** is a copy recorded into the outer one's buffer, whose entities are then changed, added to and removed from by ordinary commands. The inner names come with it, and the outer one, once closed, needs the inner one no more.
 - **The command holds the prefab** until it is applied, so one unloaded in between still makes its copies. A discarded buffer lets go of it and of the ids.
-- **A prefab not loaded** makes nothing: the call gives no ids, logs nothing and returns false, and starts loading it as a get does, so a later call works. One that failed returns false too. Once the prefab itself is made, copies work while its meshes are still loading.
+- **A prefab not loaded** makes nothing: the call gives no ids, logs nothing and returns false, and starts loading it as a get does, so a later call works. One that failed returns false too. So does a call that is wrong, as with a component not registered or a root's row more than a chunk holds, and that one is logged. Once the prefab itself is made, copies work while its meshes are still loading.
 
 Loading ahead:
 
