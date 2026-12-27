@@ -43,6 +43,8 @@ static const cog_ecs_api api = {
     .world_set_time = ecs_world_set_time,
     .world_get_time = ecs_world_get_time,
     .string_set = ecs_string_set,
+    .prefabs_load = ecs_prefabs_load,
+    .prefabs_unload = ecs_prefabs_unload,
 };
 
 // cog's ecs, in the place of whatever is there.

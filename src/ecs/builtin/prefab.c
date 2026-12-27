@@ -67,6 +67,7 @@ struct ecs_prefab {
     prefab_name *names;          // of the entities that have one, in tree order
     char *texts;
     bool has_own_strings;        // a value has strings of its own, which are the prefab's
+    ecs_prefab_list named;       // those its described fields name
 };
 
 static void free_own_strings(const ecs_prefab *destroyed) {
@@ -89,6 +90,7 @@ static void free_prefab(ecs_prefab *destroyed) {
     core_api->free(destroyed->allocation);
     core_api->free(destroyed->names);
     core_api->free(destroyed->texts);
+    core_api->free(destroyed->named.prefabs);
     core_api->free(destroyed);
 }
 
@@ -109,13 +111,11 @@ static void release_object(void *object) {
 
 static const cog_resource_type prefab_type = {.name = "prefab", .destroy = release_object};
 
-ecs_prefab *ecs_prefab_hold(cog_prefab handle, const char *call) {
+ecs_prefab *ecs_prefab_hold(cog_prefab handle) {
     core_api->mutex_lock(&holds);
     ecs_prefab *held = core_api->resource_object(handle.id, &prefab_type, nullptr, nullptr, nullptr);
     if (held) held->hold_count++;
     core_api->mutex_unlock(&holds);
-    // Logged once unlocked, since the game's log callback may call back in.
-    if (!held) core_api->resource_object(handle.id, &prefab_type, call, nullptr, nullptr);
     return held;
 }
 
@@ -381,6 +381,49 @@ static void keep_names(const closing *closed, ecs_prefab *made) {
     }
 }
 
+void ecs_prefab_list_add(ecs_prefab_list *list, cog_prefab prefab) {
+    for (uint32_t i = 0; i < list->count; i++)
+        if (list->prefabs[i].id == prefab.id) return;
+    if (list->count == list->capacity) {
+        list->capacity = list->capacity ? list->capacity * 2 : 4;
+        list->prefabs = core_api->realloc(list->prefabs, list->capacity * sizeof *list->prefabs);
+    }
+    list->prefabs[list->count++] = prefab;
+}
+
+// Keeps the prefabs named by the fields of one struct, a component or one inside it.
+static void keep_prefabs_named_in(ecs_prefab *made, const cog_field *fields, uint32_t count, const uint8_t *value) {
+    for (uint32_t i = 0; i < count; i++) {
+        const cog_field *field = &fields[i];
+        if (field->kind != COG_FIELD_KIND_PREFAB && field->kind != COG_FIELD_KIND_STRUCT) continue;
+        for (uint32_t item = 0; item < field->count; item++) {
+            const uint8_t *at = value + field->offset + (size_t)item * field->size;
+            if (field->kind == COG_FIELD_KIND_STRUCT) {
+                keep_prefabs_named_in(made, field->fields, field->field_count, at);
+                continue;
+            }
+            cog_prefab named;
+            memcpy(&named, at, sizeof named);
+            if (named.id) ecs_prefab_list_add(&made->named, named);
+        }
+    }
+}
+
+// Keeps the prefabs every value names, the values kept already.
+static void keep_named_prefabs(ecs_prefab *made) {
+    for (uint32_t i = 0; i < made->set_count; i++) {
+        const prefab_set *set = &made->sets[i];
+        for (uint32_t at = 0; at < set->column_count; at++) {
+            cog_component_desc desc;
+            if (!ecs_component_get_desc(set->components[at], &desc)) continue;
+            const prefab_column *column = &set->columns[at];
+            for (uint32_t row = 0; row < set->count; row++)
+                keep_prefabs_named_in(made, desc.fields, desc.field_count,
+                                      made->values + column->offset + (size_t)row * column->size);
+        }
+    }
+}
+
 cog_command_buffer ecs_prefab_get_command_buffer(void) {
     ecs_world *world = ecs_world_make();
     world->records_prefab = true;
@@ -400,6 +443,7 @@ cog_prefab ecs_prefab_create(cog_resource res, cog_command_buffer buffer, cog_en
     if (has_own_entities(&closed) && order_entities(&closed, root, made)) {
         keep_values(&closed, made);
         keep_names(&closed, made);
+        keep_named_prefabs(made);
         handle = core_api->resource_put(res, &prefab_type, made, COG_RESOURCE_READY, call);
     } else if (core_api->resource_managed(res.id)) {
         // Put first, so that it fails its id only where it could have been created there.
@@ -424,15 +468,23 @@ cog_prefab ecs_prefab_get(const char *id) {
     return (cog_prefab){core_api->resource_get(id, &prefab_type, "ecs_api->prefab_get", nullptr).id};
 }
 
-cog_resource_state ecs_prefab_get_state(cog_prefab handle, bool recursive) {
-    static const char call[] = "ecs_api->prefab_get_state";
-    if (recursive) {
-        core_api->fail_at_call(call, "recursive is true, which is not supported");
-        return COG_RESOURCE_FAILED;
-    }
+cog_resource_state ecs_prefab_get_own_state(cog_prefab handle, const char *call) {
     cog_resource_state state;
     core_api->resource_object(handle.id, &prefab_type, call, &state, nullptr);
     return state;
+}
+
+ecs_prefab *ecs_prefab_hold_or_load(cog_prefab handle, const char *call) {
+    ecs_prefab *held = ecs_prefab_hold(handle);
+    if (held) return held;
+    const char *id = core_api->resource_id_of(handle.id);
+    if (id) core_api->resource_get(id, &prefab_type, call, nullptr);
+    else ecs_prefab_get_own_state(handle, call); // logs a stale one
+    return nullptr;
+}
+
+const ecs_prefab_list *ecs_prefab_get_named(const ecs_prefab *asked) {
+    return &asked->named;
 }
 
 // The entity's position in asked, NO_POSITION where it is not one of its entities.

@@ -5,6 +5,7 @@
 
 typedef struct refused {
     cog_entity  entity;
+    cog_prefab  prefab;
     float       number;
     const char *shared;
     char       *own;

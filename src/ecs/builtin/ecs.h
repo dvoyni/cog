@@ -206,17 +206,35 @@ cog_command_buffer ecs_command_buffer_take(ecs_world *world);
 // taken, failing call.
 ecs_world *ecs_command_buffer_close(cog_command_buffer buffer, const char *call, const char *const **names);
 
-// Prefabs as commands copy them, which prefab.c defines. ecs_prefab_hold gives what a handle holds, there until its
-// ecs_prefab_release whatever becomes of the handle: NULL where it is not loaded, or failed, silently, and for a stale
-// handle, failing call.
+// Prefabs, which prefab.c defines. ecs_prefab_hold gives what a handle holds, there until its ecs_prefab_release
+// whatever becomes of the handle: NULL, silently, where there is none.
 typedef struct ecs_prefab ecs_prefab;
 
-ecs_prefab *ecs_prefab_hold(cog_prefab prefab, const char *call);
+ecs_prefab *ecs_prefab_hold(cog_prefab prefab);
 void ecs_prefab_release(ecs_prefab *prefab);
 
 // The position, in the prefab's tree order, of the entity that from asks copies of: the root's for {0}. False where it
 // is not the prefab's.
 bool ecs_prefab_find_copied_root(const ecs_prefab *prefab, cog_entity from, uint32_t *root_position);
+
+// ecs_prefab_hold for a command that copies it: one not loaded starts loading, as prefab_get does, and a stale handle
+// fails call.
+ecs_prefab *ecs_prefab_hold_or_load(cog_prefab prefab, const char *call);
+
+// Prefabs, each once; zeroed when empty.
+typedef struct ecs_prefab_list {
+    cog_prefab *prefabs;
+    uint32_t count, capacity;
+} ecs_prefab_list;
+
+// Adds prefab unless it is there.
+void ecs_prefab_list_add(ecs_prefab_list *list, cog_prefab prefab);
+
+// The prefabs that a prefab's described fields name, each once, itself among them where it does; there while it is held.
+const ecs_prefab_list *ecs_prefab_get_named(const ecs_prefab *prefab);
+
+// A handle's own state, failing call, unless it is NULL, for a stale one and for one of another type.
+cog_resource_state ecs_prefab_get_own_state(cog_prefab prefab, const char *call);
 
 // The number of entities a copy of the one at root_position has: it and all below it.
 uint32_t ecs_prefab_get_entity_count(const ecs_prefab *prefab, uint32_t root_position);
@@ -422,5 +440,7 @@ bool ecs_command_buffer_instantiate_prefab(cog_command_buffer buffer, const cog_
 void ecs_world_set_time(cog_world world, double seconds);
 double ecs_world_get_time(cog_world world);
 void ecs_string_set(char **string, const char *text);
+void ecs_prefabs_load(const cog_prefab *prefabs, uint32_t count, bool recursive);
+void ecs_prefabs_unload(const cog_prefab *prefabs, uint32_t count, bool recursive);
 
 #endif

@@ -370,7 +370,7 @@ bool ecs_command_buffer_instantiate_prefab(cog_command_buffer handle, const cog_
         core_api->fail_at_call(call, "parts is NULL for %u parts", copies->part_count);
         return false;
     }
-    ecs_prefab *prefab = ecs_prefab_hold(copies->prefab, call);
+    ecs_prefab *prefab = ecs_prefab_hold_or_load(copies->prefab, call);
     if (!prefab) return false;
     uint32_t root_position;
     if (!ecs_prefab_find_copied_root(prefab, copies->from, &root_position)) {
