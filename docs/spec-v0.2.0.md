@@ -580,7 +580,7 @@ Profiling:
 372. As a plugin's author, I want to name metrics of my own, and to add to a builtin's in its place, so that whoever shows the list shows mine.
 373. As a game developer on a desktop, I want cog's threads and functions named in `perf`, Instruments and Windows' analyzer, so that I find the slow function.
 374. As a game developer, I want a guide that says what each metric means and what to do about it, so that a number leads to a change.
-375. As a player, I want a game without profiling to be no larger and no slower for it, so that I pay for no tool of its developer's.
+375. As a player, I want a game without profiling to be no slower for it, and larger only by [the few kilobytes](architecture.md#what-it-costs) of the places where cog would count, so that I pay next to nothing for a tool of its developer's.
 376. As cog's owner, I want each module to count its own by one shared way, so that no module knows another's metrics.
 
 ## Implementation Decisions
