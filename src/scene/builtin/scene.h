@@ -157,7 +157,8 @@ void scene_tree_free(scene_tree *tree, cog_world world);
 // destroyed or stripped of cog_node, is spliced out of its siblings, its children becoming roots in order; then each
 // node not yet linked, in the chunks stamped since, where a drain's arrivals are, is linked last under the parent its
 // value names, in the order of the generations of their ids. It stamps cog_node where links change, and links nothing
-// where no node arrived or left. The node functions settle first; so does the scene update, its first step.
+// where no node arrived or left. The node functions settle first; so does the scene update, once it has
+// given entities what it adds to them.
 void scene_tree_settle(scene_tree *tree, const cog_world_head *world);
 
 // The tree of the scene over world, NULL where world has none, failing call.
@@ -169,8 +170,12 @@ scene_tree *scene_get_tree(cog_scene scene, const char *call);
 // Destroys a query a part of a scene made, unless its world is gone, which destroyed it.
 void scene_query_destroy(cog_world world, cog_query query);
 
+// The update's step after its sprites and texts are derived and before its tree is settled, so the rows it moves are
+// seen as changed by this update alone: scene_entities_strip, then scene_derived_give, through scene's own buffer.
+void scene_settle_components(cog_scene scene, const char *call);
+
 // Derives scene's world's world transforms, shown and bounds below what changed, through scene's own buffer, with
-// scene_derived_update: the update's step after its sprites and texts are derived.
+// scene_derived_update: the update's step after its tree is settled.
 void scene_derive(cog_scene scene, const char *call);
 
 // The queries cameras, lights and picking keep (camera.c, light.c, pick.c), made with the scene and freed with it.
@@ -194,8 +199,13 @@ typedef struct scene_derived scene_derived;
 scene_derived *scene_derived_make(cog_world world);
 void scene_derived_free(scene_derived *derived);
 
-// The update's derivation, after its tree is settled and its meshes set: gives cog_world_transform to each entity with
-// cog_transform and cog_bounds to each of those whose mesh is ready, takes them from those that no longer qualify,
+// Gives all scene adds to each new entity through buffer, in one command, applied at once, so its row moves once:
+// cog_world_transform to each with cog_transform, cog_scene_entity too to each of those with cog_mesh, and cog_bounds
+// too where the mesh is ready.
+void scene_derived_give(scene_derived *derived, cog_command_buffer buffer);
+
+// The update's derivation, after scene_derived_give and its tree's settle: gives cog_bounds to each entity whose mesh
+// got ready since it was given the rest, takes cog_world_transform and cog_bounds from those that no longer qualify,
 // through buffer, applied at once, then computes them top down for the entities in the chunks whose cog_transform,
 // cog_node or cog_visibility were stamped since its last call, and their subtrees, and the bounds of those whose mesh
 // changed, or of every one where a mesh's bounds or a flipbook's frames changed since.
@@ -626,17 +636,16 @@ typedef struct scene_entities scene_entities;
 scene_entities *scene_entities_make(cog_world world);
 void scene_entities_free(scene_entities *entities);
 
-// The update's step before world transforms are derived: gives cog_scene_entity to each entity carrying cog_transform
-// and cog_mesh, and takes it from those that no longer do, through buffer, applied at once.
-void scene_entities_place(scene_entities *entities, cog_command_buffer buffer);
+// Takes cog_scene_entity from each entity no longer carrying cog_transform and cog_mesh, through buffer, applied at
+// once.
+void scene_entities_strip(scene_entities *entities, cog_command_buffer buffer);
 
 // The update's step after its animations are packed into data: derives the rows of the chunks whose cog_scene_entity,
 // cog_visibility or cog_clip were stamped since its last call, and of those playing animations, whose offsets in data
 // a pack moves, writing and stamping a chunk's only where they differ, so a still entity's row is stamped once.
 void scene_entities_update(scene_entities *entities, const scene_animation_data *data);
 
-// scene_entities_place and scene_entities_update for scene's rows, through scene's own buffer.
-void scene_entities_settle(cog_scene scene, const char *call);
+// scene_entities_update for scene's rows.
 void scene_entities_derive(cog_scene scene, const scene_animation_data *data, const char *call);
 
 // Whether an entity of row, its mesh's bounds box placed as its sprite places them, lies wholly outside its clip, or

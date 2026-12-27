@@ -2,14 +2,16 @@
 // each scene update below what changed, and one entity's world transform composed on request.
 //
 // Each entity carrying cog_transform has cog_world_transform, and each of those whose mesh is ready cog_bounds. An
-// update first gives them to the entities that lack them and takes them from those that no longer qualify, through
-// scene's buffer, applied at once; the rows those move are stamped, so the walk below finds them. It then takes the
+// update gives a new entity these and its cog_scene_entity (entity.c) in one command, so its row moves once, and before
+// the tree is settled, so the settle sees that move in this update and not in the next. Once the tree is settled it
+// gives cog_bounds where a mesh got ready since, and takes both from the entities that no longer qualify. Each goes
+// through scene's buffer, applied at once; the rows moved are stamped, so the walk below finds them. It then takes the
 // entities in the chunks whose cog_transform, cog_node or cog_visibility were stamped since its last walk, through
-// three CHANGED queries, and from each of those with no such entity above it derives its subtree top down, depth
-// first: a world transform is its parent's times its own local transform, shown is its parent's shown and its own
-// visibility, and bounds are its mesh's, placed as its cog_sprite_data places them, under its world transform.
-// Entities outside the tree have their local transform. A node without cog_transform moves nothing below it, its
-// visibility still counting; an entity without cog_visibility is visible.
+// three CHANGED queries, and from each of those with no such entity above it derives its subtree top down, depth first:
+// a world transform is its parent's times its own local transform, shown is its parent's shown and its own visibility,
+// and bounds are its mesh's, placed as its cog_sprite_data places them, under its world transform. Entities outside the
+// tree have their local transform. A node without cog_transform moves nothing below it, its visibility still counting;
+// an entity without cog_visibility is visible.
 //
 // A game of many entities moves most of them each frame outside the tree, where each is derived from its own row alone:
 // a chunk of those whose cog_transform was stamped is walked column by column, with no walk of a tree and no record of
@@ -42,7 +44,8 @@ void scene_bounds_changed(void) {
 
 // The queries a scene keeps: what lacks or keeps a derived component wrongly, what changed, and the meshes.
 typedef enum query_kind {
-    UNDERIVED,      // cog_transform without cog_world_transform
+    UNDERIVED,      // cog_transform without cog_world_transform, cog_mesh optional
+    NEWLY_MESHED,   // cog_transform, cog_mesh and cog_world_transform without cog_scene_entity
     STRAY,          // cog_world_transform without cog_transform
     UNMESHED,       // cog_bounds without a mesh
     UNPLACED,       // cog_bounds without cog_transform
@@ -55,6 +58,9 @@ typedef enum query_kind {
     FITTED,         // every cog_bounds
     QUERY_COUNT,
 } query_kind;
+
+// The term of UNDERIVED and NEWLY_MESHED that is a row's mesh.
+constexpr uint32_t mesh_term = 1;
 
 // The term of the mesh queries telling whether a row has cog_bounds.
 constexpr uint32_t bounds_term = 2;
@@ -80,6 +86,14 @@ typedef struct entities {
     uint32_t count, capacity;
 } entities;
 
+// What scene adds to an entity, each with those before it.
+typedef enum gain {
+    GAIN_WORLD,  // cog_world_transform: it has no mesh
+    GAIN_ROW,    // cog_scene_entity too: its mesh is not ready
+    GAIN_BOUNDS, // cog_bounds too
+    GAIN_COUNT,
+} gain;
+
 // What a subtree's walk hands down from a node to its children.
 typedef struct placement {
     cog_mat4 matrix;
@@ -95,7 +109,8 @@ struct scene_derived {
     // By entity index: twice the update that found it in a changed chunk, plus 1 once a walk derived it.
     uint64_t *found;
     uint32_t found_capacity;
-    entities changed, add_world, drop_world, add_bounds, drop_bounds;
+    entities gaining[GAIN_COUNT];
+    entities changed, drop_world, add_bounds, drop_bounds;
     placement *stack; // a walk's placements, by depth
     uint32_t stack_capacity;
 };
@@ -103,7 +118,12 @@ struct scene_derived {
 scene_derived *scene_derived_make(cog_world world) {
     const cog_term terms[QUERY_COUNT][MOVED_TERM_COUNT] = {
         [UNDERIVED] = {{scene_components.transform, COG_TERM_READONLY},
+                       [mesh_term] = {scene_components.mesh, COG_TERM_READONLY | COG_TERM_OPTIONAL},
                        {scene_components.world_transform, COG_TERM_WITHOUT}},
+        [NEWLY_MESHED] = {{scene_components.transform, COG_TERM_READONLY},
+                          [mesh_term] = {scene_components.mesh, COG_TERM_READONLY},
+                          {scene_components.world_transform, COG_TERM_READONLY},
+                          {scene_components.entity, COG_TERM_WITHOUT}},
         [STRAY] = {{scene_components.world_transform, COG_TERM_READONLY},
                    {scene_components.transform, COG_TERM_WITHOUT}},
         [UNMESHED] = {{scene_components.bounds, COG_TERM_READONLY}, {scene_components.mesh, COG_TERM_WITHOUT}},
@@ -154,7 +174,8 @@ scene_derived *scene_derived_make(cog_world world) {
 
 void scene_derived_free(scene_derived *d) {
     for (query_kind kind = 0; kind < QUERY_COUNT; kind++) scene_query_destroy(d->world, d->queries[kind]);
-    entities *lists[] = {&d->changed, &d->add_world, &d->drop_world, &d->add_bounds, &d->drop_bounds};
+    entities *lists[] = {&d->gaining[GAIN_WORLD], &d->gaining[GAIN_ROW], &d->gaining[GAIN_BOUNDS],
+                         &d->changed, &d->drop_world, &d->add_bounds, &d->drop_bounds};
     for (size_t i = 0; i < sizeof lists / sizeof *lists; i++) core_api->free(lists[i]->items);
     core_api->free(d->found);
     core_api->free(d->stack);
@@ -195,6 +216,39 @@ static inline bool look_up(mesh_bounds *kept, cog_mesh mesh) {
         kept->ready = scene_mesh_bounds(mesh, &kept->box);
     }
     return kept->ready;
+}
+
+// Sorts the entities query, UNDERIVED or NEWLY_MESHED, hands out by what each gains.
+static void sort_gaining(scene_derived *d, cog_query query) {
+    uint32_t count;
+    const cog_chunk *chunks = ecs_api->query_chunks(query, &count);
+    mesh_bounds kept = {};
+    for (uint32_t i = 0; i < count; i++) {
+        const cog_mesh *meshes = cog_chunk_column(&chunks[i], mesh_term);
+        if (!meshes) {
+            collect_chunk(&chunks[i], &d->gaining[GAIN_WORLD]);
+            continue;
+        }
+        for (uint32_t row = 0; row < chunks[i].count; row++)
+            push(&d->gaining[look_up(&kept, meshes[row]) ? GAIN_BOUNDS : GAIN_ROW], cog_chunk_ids(&chunks[i])[row]);
+    }
+}
+
+void scene_derived_give(scene_derived *d, cog_command_buffer buffer) {
+    if (!ecs_api->world_head(d->world, call)) return;
+    sort_gaining(d, d->queries[UNDERIVED]);
+    sort_gaining(d, d->queries[NEWLY_MESHED]);
+    const cog_component added[GAIN_COUNT] = {scene_components.world_transform, scene_components.entity,
+                                             scene_components.bounds};
+    bool any = false;
+    for (gain last = 0; last < GAIN_COUNT; last++) {
+        entities *list = &d->gaining[last];
+        if (!list->count) continue;
+        ecs_api->command_buffer_add_components(buffer, list->items, list->count, added, nullptr, last + 1);
+        list->count = 0;
+        any = true;
+    }
+    if (any) ecs_api->command_buffer_apply(buffer, call);
 }
 
 // Sorts the rows of one of the mesh queries' chunks: those whose mesh is ready gain cog_bounds where they lack it, and
@@ -420,7 +474,6 @@ static void derive_below(scene_derived *d, const cog_world_head *world, cog_enti
 void scene_derived_update(scene_derived *d, cog_command_buffer buffer) {
     const cog_world_head *world = ecs_api->world_head(d->world, call);
     if (!world) return;
-    collect(d->queries[UNDERIVED], &d->add_world);
     collect(d->queries[STRAY], &d->drop_world);
     collect(d->queries[UNMESHED], &d->drop_bounds);
     collect(d->queries[UNPLACED], &d->drop_bounds);
@@ -431,7 +484,6 @@ void scene_derived_update(scene_derived *d, cog_command_buffer buffer) {
     d->bounds_changes = changes;
     bool moved = record(buffer, &d->drop_world, scene_components.world_transform, false);
     moved |= record(buffer, &d->drop_bounds, scene_components.bounds, false);
-    moved |= record(buffer, &d->add_world, scene_components.world_transform, true);
     moved |= record(buffer, &d->add_bounds, scene_components.bounds, true);
     if (moved) ecs_api->command_buffer_apply(buffer, call);
 
