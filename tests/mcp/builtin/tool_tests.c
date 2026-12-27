@@ -97,14 +97,14 @@ TEST_WITH_TOOLS(an_agent_reads_each_tool_with_the_schema_of_its_parameters, regi
         "\"id\":{\"type\":\"number\",\"description\":\"The unit's id.\"},"
         "\"text\":{\"type\":\"string\"},"
         "\"flag\":{\"type\":\"boolean\"},"
-        "\"terrain\":{\"type\":\"string\",\"enum\":[\"grass\",\"deep \\u0022water\\u0022\"]},"
+        "\"terrain\":{\"type\":\"string\",\"enum\":[\"grass\",\"deep \\\"water\\\"\"]},"
         "\"units\":{\"type\":\"array\",\"description\":\"Some units.\",\"items\":{\"type\":\"object\",\"properties\":{"
         "\"x\":{\"type\":\"number\"},"
         "\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"tag\":{\"type\":\"string\"}},"
         "\"additionalProperties\":false}}},"
         "\"required\":[\"x\"],\"additionalProperties\":false}}},"
         "\"required\":[\"id\"],\"additionalProperties\":false},\"annotations\":{\"readOnlyHint\":false}},"
-        "{\"name\":\"fail\",\"description\":\"Always \\u0022fails\\u0022.\",\"inputSchema\":{\"type\":\"object\","
+        "{\"name\":\"fail\",\"description\":\"Always \\\"fails\\\".\",\"inputSchema\":{\"type\":\"object\","
         "\"properties\":{},\"additionalProperties\":false},\"annotations\":{\"readOnlyHint\":true}}]}}",
         agent.body);
 }
@@ -125,7 +125,7 @@ static const struct {
      ECHO("{\"units\":[{\"x\":1},{\"tags\":[{\"tag\":\"a\"},{}],\"x\":-2.5}], \"terrain\":\"deep \\\"water\\\"\" ,"
           "\"flag\":false,\"te\\u0078t\":\"\\u00e9\\n\\\"\",\"id\":0}"),
      200, false,
-     "{\"id\":0,\"text\":\"\xc3\xa9\\u000a\\u0022\",\"flag\":false,\"terrain\":1,\"units\":[{\"x\":1},"
+     "{\"id\":0,\"text\":\"\xc3\xa9\\n\\\"\",\"flag\":false,\"terrain\":1,\"units\":[{\"x\":1},"
      "{\"x\":-2.5,\"tag\":\"a\",\"tag\":null}],\"update\":"},
     {"a null, as none given", HOST, ECHO("{\"id\":3,\"text\":null,\"units\":null}"), 200, false,
      "{\"id\":3," DEFAULTS ",\"update\":"},

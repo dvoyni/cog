@@ -257,6 +257,9 @@ const ecs_prefab_list *ecs_prefab_get_named(const ecs_prefab *prefab);
 // A handle's own state, failing call, unless it is NULL, for a stale one and for one of another type.
 cog_resource_state ecs_prefab_get_own_state(cog_prefab prefab, const char *call);
 
+// The entity's position in the prefab's tree order; UINT32_MAX where it is not one of its entities, as for {0}.
+uint32_t ecs_prefab_get_position(const ecs_prefab *prefab, cog_entity entity);
+
 // The number of entities a copy of the one at root_position has: it and all below it.
 uint32_t ecs_prefab_get_entity_count(const ecs_prefab *prefab, uint32_t root_position);
 

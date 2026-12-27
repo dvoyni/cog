@@ -1,7 +1,7 @@
 // Prefabs read from their files, "*.prefab.json", each a text here: every kind of value but resources and strings, the
-// entities and what names them, what is skipped with a warning, what fails the load, each by its message and line, and
-// one component read from JSON of the test's own. A component is registered once per process and cog_test_run runs
-// once, so each body is a child's.
+// entities and what names them, what is skipped with a warning, what fails the load, each by its message and line, a
+// prefab written as such a file and loaded again, and one component read from JSON of the test's own. A component is
+// registered once per process and cog_test_run runs once, so each body is a child's.
 
 #include "run.h"
 #include "test.h"
@@ -10,6 +10,8 @@
 #include "cog.h"
 #include "cog/test.h"
 
+#include <float.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -328,6 +330,92 @@ TEST_CHILD(a_prefabs_file_fails) {
 
 TEST(a_prefabs_file_wrong_in_its_form_fails_with_the_line) {
     CHECK_CHILD(a_prefabs_file_fails);
+}
+
+// ---- a prefab written as a file
+
+static const char *written_texts[1];
+
+// Records a machine of every kind of value, two arms that it and they name, one of them a copy of a prefab in code.
+static void make_machine(cog_prefab *made) {
+    cog_command_buffer buffer = ecs_api->prefab_get_command_buffer();
+    cog_entity gripper;
+    ecs_api->command_buffer_create_entities(buffer, 1, &flag_component, nullptr, 1, &gripper);
+    ecs_api->command_buffer_set_entity_name(buffer, gripper, "arm");
+    cog_prefab arm = ecs_api->prefab_create(core_api->new_resource_id(), buffer, gripper);
+
+    buffer = ecs_api->prefab_get_command_buffer();
+    cog_entity entities[3];
+    ecs_api->command_buffer_create_entities(buffer, 2, nullptr, nullptr, 0, entities);
+    link links[2] = {{entities[1]}, {entities[1]}};
+    CHECK(ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){
+        .prefab = arm, .count = 1, .components = &link_component, .values = (const void *const[]){&links[1]},
+        .component_count = 1, .roots = &entities[2]}));
+    ecs_api->prefab_destroy(arm);
+    ecs_api->command_buffer_add(buffer, &entities[0], 1, link_component, &links[0]);
+    ecs_api->command_buffer_add(buffer, &entities[0], 1, plain_component, &(uint32_t){7});
+    ecs_api->command_buffer_set_entity_name(buffer, entities[0], "arm");
+    ecs_api->command_buffer_set_entity_name(buffer, entities[1], "a \"caf\xc3\xa9\"");
+    ecs_api->command_buffer_add(buffer, &entities[1], 1, machine_component, &(machine){
+        .speed = 0.1f, .exact = 0.1, .is_on = true, .small = -128, .large = INT64_MIN, .port = 65535,
+        .huge = UINT64_MAX, .at = {1, -2, 3e-5f}, .turn = {0, 1, 0, 0.5f}, .area = {1, 2, INFINITY, NAN},
+        .solid = {255, 204, 0, 255}, .clear = {1, 2, 3, 4}, .mode = MODE_ANGRY, .next_mode = MODE_HIDDEN,
+        .flags = 1 | 4 | 64, .counts = {1, 2, 9}, .parts = {{2, entities[2]}, {.corners = {{1, 2}, {3, 4}}}}});
+    *made = ecs_api->prefab_create(core_api->new_resource_id(), buffer, entities[1]);
+}
+
+static void check_written(void) {
+    cog_prefab made = {};
+    make_machine(&made);
+    *logged = '\0';
+    char *text = cog_prefab_serialize(made);
+    CHECK_EQ_STR("cog_prefab_serialize: entity 1 \"a \"caf\xc3\xa9\"\": game.machine's \"area\" is infinite, which JSON "
+                 "lacks, written as the largest number\n"
+                 "cog_prefab_serialize: entity 1 \"a \"caf\xc3\xa9\"\": game.machine's \"area\" is NaN, which JSON lacks, "
+                 "written as 0", logged);
+    CHECK_EQ_STR(
+        "[\n"
+        "  {\"entity\": 1, \"name\": \"a \\\"caf\xc3\xa9\\\"\",\n"
+        "   \"game.machine\": {\"speed\": 0.1, \"exact\": 0.1, \"is_on\": true, \"small\": -128, \"large\": -9223372036854775808,\n"
+        "    \"port\": 65535, \"huge\": 18446744073709551615, \"at\": [1, -2, 3e-05], \"turn\": [0, 1, 0, 0.5],"
+        " \"area\": [1, 2, 3.4028235e+38, 0],\n"
+        "    \"solid\": \"#ffcc00\", \"clear\": \"#01020304\", \"mode\": \"angry\", \"next_mode\": 1, \"flags\": [\"hot\", \"fast\", 64],\n"
+        "    \"counts\": [1, 2, 9],"
+        " \"parts\": [{\"weight\": 2, \"target\": 3, \"corners\": [[0, 0], [0, 0]]},"
+        " {\"weight\": 0, \"target\": null, \"corners\": [[1, 2], [3, 4]]}]}},\n"
+        "  {\"entity\": 2, \"name\": \"arm\",\n"
+        "   \"link\": {\"parent\": 1}},\n"
+        "  {\"entity\": 3, \"name\": \"arm\",\n"
+        "   \"link\": {\"parent\": 1},\n"
+        "   \"flag\": {}}\n"
+        "]\n", text);
+
+    written_texts[0] = text;
+    cog_prefab again = load(0);
+    CHECK_EQ_STR("", logged);
+    const machine *read = ecs_api->prefab_read(again, (cog_entity){}, machine_component);
+    CHECK(read);
+    cog_entity arm = read->parts[0].target; // the second of that name, the one with the flag
+    CHECK(ecs_api->prefab_read(again, arm, flag_component));
+    CHECK(!cog_entity_equal(arm, ecs_api->prefab_find(again, (cog_entity){}, "arm")));
+    machine expected = *(const machine *)ecs_api->prefab_read(made, (cog_entity){}, machine_component);
+    expected.parts[0].target = arm;
+    expected.area.w = FLT_MAX;
+    expected.area.h = 0;
+    CHECK(memcmp(&expected, read, sizeof expected) == 0);
+    char *same = cog_prefab_serialize(again);
+    CHECK_EQ_STR(text, same);
+    CHECK_EQ_STR("", logged);
+    core_api->free(same);
+    core_api->free(text);
+}
+
+TEST_CHILD(a_prefab_is_written) {
+    run_with_texts(written_texts, check_written);
+}
+
+TEST(a_prefab_is_written_as_a_file_that_makes_it_again) {
+    CHECK_CHILD(a_prefab_is_written);
 }
 
 // ---- one component

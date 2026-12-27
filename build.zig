@@ -95,7 +95,7 @@ const sources = [_]Sources{
     .{ .dir = "audio/builtin/web", .files = &.{ "mix.c", "sound.c" } },
     .{ .dir = "audio/headless", .files = &.{ "api.c", "mix.c" } },
     .{ .dir = "audio", .files = &.{"mcp.c"} },
-    .{ .dir = "ecs/builtin", .files = &.{ "api.c", "command.c", "component.c", "component_json.c", "prefab.c", "prefab_file.c", "prefab_load.c", "query.c", "storage.c", "string.c", "world.c" } },
+    .{ .dir = "ecs/builtin", .files = &.{ "api.c", "command.c", "component.c", "component_json.c", "prefab.c", "prefab_file.c", "prefab_load.c", "prefab_serialize.c", "query.c", "storage.c", "string.c", "world.c" } },
     .{ .dir = "scene", .files = &.{"text_form.c"} },
     .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "components.c", "debug.c", "embedded.c", "entity.c", "glyphs.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "runs.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
     .{ .dir = "ui/builtin", .files = &.{ "api.c", "clip.c", "components.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
@@ -2067,8 +2067,9 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// `tests/build/decoder.c`, which registers it alone, holds none of the
 /// others', nor the JSON reader, which gfx's and audio's readers of traits
 /// call and nothing in it does, ecs among it. Nor does any of those hold the
-/// loader of prefabs' files or its reading of a component, nor the first two
-/// gfx's default font, which they do not register. The web's libcog.a holds no libwebp, libopus, stb_vorbis or
+/// loader of prefabs' files, its reading of a component or what writes such a
+/// file, nor the first two gfx's default font, which they do not register. The
+/// web's libcog.a holds no libwebp, libopus, stb_vorbis or
 /// miniaudio, so none of them may. On Windows neither imports winhttp.dll,
 /// network's client; ws2_32.dll, MCP's sockets, they may, since Rust's runtime
 /// does.
@@ -2213,6 +2214,7 @@ const PluginsProgram = struct {
     fn checkPrefabFiles(p: PluginsProgram) void {
         p.checkPart(.{ .file = "prefab_file.c" }, "the loader of prefabs' files'", "cog_prefab_loader_register");
         p.checkPart(.{ .file = "component_json.c" }, "the reading of one component's", "cog_component_read_json");
+        p.checkPart(.{ .file = "prefab_serialize.c" }, "the writing of a prefab's file's", "cog_prefab_serialize");
     }
 
     /// Has `step` check that the program, a Windows one, does not import `dll`.

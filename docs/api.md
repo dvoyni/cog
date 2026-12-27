@@ -3296,7 +3296,7 @@ void cog_record_stamp(const cog_record *record, cog_component component, uint64_
 
 ### A prefab's file
 
-Plain exports, no part of `cog_ecs_api`. A game that lists its plugins and leaves `cog_prefab_loader_register` out carries neither the loader nor, by it, the JSON reader, and may still call `cog_component_read_json` in a loader of its own. See architecture.md, A prefab's file.
+Plain exports, no part of `cog_ecs_api`. A game that lists its plugins and leaves `cog_prefab_loader_register` out carries neither the loader nor, by it, the JSON reader, and may still call `cog_component_read_json` in a loader of its own. `cog_prefab_serialize`, and by it the JSON writer, is carried by its callers alone. See architecture.md, A prefab's file.
 
 ```c
 // A prefab's file, "*.prefab.json": plain exports, which a static or web game carries only where it calls them.
@@ -3309,6 +3309,18 @@ Plain exports, no part of `cog_ecs_api`. A game that lists its plugins and leave
 // describes its components before it loads such a file. Requires core, registered before it, fs and ecs. See
 // architecture.md, A prefab's file.
 void cog_prefab_loader_register(void);
+
+// The JSON of a prefab's file, "*.prefab.json", which loaded makes the same prefab: every entity, numbered in its
+// order, with every field of its described components, a default's too, but spawn times. So a tool records a prefab by
+// commands and writes its file; ecs saves nothing. The string is terminated and the caller's, freed with
+// core_api->free; NULL, failing the call, for a prefab not made: {0}, destroyed, failed or not loaded yet, which starts
+// no load.
+//
+// A component not described, or with inspected fields alone, is left out, with no warning. What was a copy of another
+// prefab comes out as ordinary entities. A resource whose field has a cog_resource_form is written in place, any other
+// by its id, and one with neither, as a mesh made in code, as null. NaN is written as 0 and an infinity as the largest
+// number of its type. Each of these last three logs a warning naming the entity and the field.
+COG_THREADSAFE char *cog_prefab_serialize(cog_prefab prefab);
 
 // How a file's components are read: one for all of them, zeroed but for res, payload and both functions.
 typedef struct cog_component_reading {

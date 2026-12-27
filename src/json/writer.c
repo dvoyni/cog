@@ -38,8 +38,11 @@ static void add_string(cog_json_writer *out, const char *text) {
         }
         add_bytes(out, plain, (size_t)(at - plain));
         if (at == end) break;
+        static const char escaped[] = "\"\\\n\t", letters[] = "\"\\nt"; // those with an escape of a letter
+        const char *found = strchr(escaped, *at);
         char escape[8];
-        snprintf(escape, sizeof escape, "\\u%04x", size ? (unsigned)*at : 0xfffdu);
+        if (found) snprintf(escape, sizeof escape, "\\%c", letters[found - escaped]);
+        else snprintf(escape, sizeof escape, "\\u%04x", size ? (unsigned)*at : 0xfffdu);
         add_text(out, escape);
         at++;
     }

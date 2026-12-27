@@ -52,7 +52,7 @@ static uint64_t read_update(const client *agent, bool is_paused) {
     char flag[8] = "";
     unsigned long long update = 0;
     const char *text = strstr(agent->body, "\"text\":\"{");
-    if (!text || sscanf(text, "\"text\":\"{\\u0022is_paused\\u0022:%7[a-z],\\u0022update\\u0022:%llu}\"", flag,
+    if (!text || sscanf(text, "\"text\":\"{\\\"is_paused\\\":%7[a-z],\\\"update\\\":%llu}\"", flag,
                         &update) != 2)
         printf("no answer of a tool of time's: %s\n", agent->body);
     if (strcmp(flag, is_paused ? "true" : "false") != 0) printf("is_paused is %s\n", flag);

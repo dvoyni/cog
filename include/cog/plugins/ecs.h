@@ -547,6 +547,18 @@ static inline void cog_record_stamp(const cog_record *record, cog_component comp
 // architecture.md, A prefab's file.
 COG_API void cog_prefab_loader_register(void);
 
+// The JSON of a prefab's file, "*.prefab.json", which loaded makes the same prefab: every entity, numbered in its
+// order, with every field of its described components, a default's too, but spawn times. So a tool records a prefab by
+// commands and writes its file; ecs saves nothing. The string is terminated and the caller's, freed with
+// core_api->free; NULL, failing the call, for a prefab not made: {0}, destroyed, failed or not loaded yet, which starts
+// no load.
+//
+// A component not described, or with inspected fields alone, is left out, with no warning. What was a copy of another
+// prefab comes out as ordinary entities. A resource whose field has a cog_resource_form is written in place, any other
+// by its id, and one with neither, as a mesh made in code, as null. NaN is written as 0 and an infinity as the largest
+// number of its type. Each of these last three logs a warning naming the entity and the field.
+COG_API COG_THREADSAFE char *cog_prefab_serialize(cog_prefab prefab);
+
 // How a file's components are read: one for all of them, zeroed but for res, payload and both functions.
 typedef struct cog_component_reading {
     cog_resource res;       // the id being loaded, whose loader calls: a resource named becomes its dependency, and one made in place its sub-id
