@@ -163,9 +163,28 @@ typedef struct gltf_material {
     uint32_t misplaced_slots;     // a bit, 1 << gltf_slot, for each whose texture needs others, and is left out
 } gltf_material;
 
+// A light's kind. One that the extension does not have is no light.
+typedef enum gltf_light_type { GLTF_NO_LIGHT, GLTF_DIRECTIONAL, GLTF_POINT, GLTF_SPOT } gltf_light_type;
+
+// A light of KHR_lights_punctual, the extension's default where the file leaves a number out.
+typedef struct gltf_light {
+    gltf_light_type type;
+    float color[3];  // linear
+    float intensity; // in the file's own units: lux for a directional one, candela for the others
+    float range;     // 0 for none
+    float inner_angle, outer_angle; // a spot's, half-angles in radians
+} gltf_light;
+
+typedef struct gltf_camera {
+    bool is_orthographic;
+    float fov_y;               // a perspective one's, radians
+    float half_height;         // an orthographic one's, ymag
+    float near_plane, far_plane; // far_plane 0 for none
+} gltf_camera;
+
 typedef struct gltf_node {
     cog_json_string name; // ptr NULL for none
-    uint32_t mesh;        // GLTF_NONE for none
+    uint32_t mesh, light, camera; // GLTF_NONE for none
     uint32_t parent;      // GLTF_NONE for a top node, one whose parent the scene leaves out among them
     gltf_node_list children;
     cog_vec3 position;
@@ -195,13 +214,15 @@ typedef struct gltf_file {
     gltf_sampler *samplers;
     gltf_texture *textures;
     gltf_material *materials;
+    gltf_light *lights;
+    gltf_camera *cameras;
     gltf_node *nodes;
     cog_json_string *required_extensions; // those the file says it cannot be read without
     gltf_scene *scenes;
     uint32_t *node_indices; // what every node's list and every scene's point into
     uint32_t buffer_count, view_count, accessor_count, attribute_count, primitive_count, mesh_count, image_count,
-        sampler_count, texture_count, material_count, node_count, required_extension_count, scene_count,
-        node_index_count;
+        sampler_count, texture_count, material_count, light_count, camera_count, node_count, required_extension_count,
+        scene_count, node_index_count;
     uint32_t scene;      // the one the model is made of; GLTF_NONE where the file has none
     uint32_t *tree;      // the nodes the model is made of, in tree order: each before those below it
     uint32_t tree_count;

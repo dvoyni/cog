@@ -1,6 +1,7 @@
 // A file's traits, the optional JSON beside it that says how it is loaded, read for the modules whose descs they fill
-// (architecture.md, Resources): what gfx's and audio's readers share. It is outside every implementation, over core's
-// api and the JSON reader, and a file of its own, so a game with none of those readers links neither.
+// (architecture.md, Resources): what gfx's and audio's readers and the loader of models share. It is outside every
+// implementation, over core's api and the JSON reader, and a file of its own, so a game with none of those readers
+// links neither.
 
 #ifndef COG_TRAITS_H
 #define COG_TRAITS_H

@@ -580,11 +580,99 @@ static bool read_visibility(cog_json *in) {
     return is_visible;
 }
 
+static gltf_light_type read_light_type(cog_json *in) {
+    const cog_json_string type = cog_json_read_string(in);
+    return cog_json_is_equal(type, "directional") ? GLTF_DIRECTIONAL
+           : cog_json_is_equal(type, "point")     ? GLTF_POINT
+           : cog_json_is_equal(type, "spot")      ? GLTF_SPOT
+                                                  : GLTF_NO_LIGHT;
+}
+
+static void read_cone(cog_json *in, gltf_light *light) {
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "innerConeAngle")) light->inner_angle = cog_json_read_float(in);
+        else if (cog_json_is_equal(name, "outerConeAngle")) light->outer_angle = cog_json_read_float(in);
+        else cog_json_skip(in);
+    }
+}
+
+static void read_light(gltf_file *file, cog_json *in) {
+    gltf_light light = {.color = {1, 1, 1}, .intensity = 1, .outer_angle = cog_deg_to_rad(45)};
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "type")) light.type = read_light_type(in);
+        else if (cog_json_is_equal(name, "color")) read_floats(in, light.color, 3);
+        else if (cog_json_is_equal(name, "intensity")) light.intensity = cog_json_read_float(in);
+        else if (cog_json_is_equal(name, "range")) light.range = cog_json_read_float(in);
+        else if (cog_json_is_equal(name, "spot")) read_cone(in, &light);
+        else cog_json_skip(in);
+    }
+    file->lights = make_room(file, file->lights, file->light_count, sizeof *file->lights);
+    file->lights[file->light_count++] = light;
+}
+
+static void read_lights(gltf_file *file, cog_json *in) {
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (!cog_json_is_equal(name, "lights")) {
+            cog_json_skip(in);
+            continue;
+        }
+        cog_json_begin_array(in);
+        while (cog_json_take_item(in)) read_light(file, in);
+    }
+}
+
+// Reads the extensions of the file as a whole.
+static void read_file_extensions(gltf_file *file, cog_json *in) {
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "KHR_lights_punctual")) read_lights(file, in);
+        else cog_json_skip(in);
+    }
+}
+
+// Reads what a camera of either kind says of its projection.
+static void read_projection(cog_json *in, gltf_camera *camera) {
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "yfov")) camera->fov_y = cog_json_read_float(in);
+        else if (cog_json_is_equal(name, "ymag")) camera->half_height = cog_json_read_float(in);
+        else if (cog_json_is_equal(name, "znear")) camera->near_plane = cog_json_read_float(in);
+        else if (cog_json_is_equal(name, "zfar")) camera->far_plane = cog_json_read_float(in);
+        else cog_json_skip(in);
+    }
+}
+
+static void read_camera(gltf_file *file, cog_json *in) {
+    gltf_camera camera = {};
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        const bool is_orthographic = cog_json_is_equal(name, "orthographic");
+        if (!is_orthographic && !cog_json_is_equal(name, "perspective")) {
+            cog_json_skip(in);
+            continue;
+        }
+        camera.is_orthographic = is_orthographic;
+        read_projection(in, &camera);
+    }
+    file->cameras = make_room(file, file->cameras, file->camera_count, sizeof *file->cameras);
+    file->cameras[file->camera_count++] = camera;
+}
+
 static void read_node_extensions(cog_json *in, gltf_node *node) {
     cog_json_string name;
     cog_json_begin_object(in);
     while (cog_json_take_field(in, &name)) {
         if (cog_json_is_equal(name, "KHR_node_visibility")) node->is_hidden = !read_visibility(in);
+        else if (cog_json_is_equal(name, "KHR_lights_punctual")) read_index_field(in, "light", &node->light);
         else cog_json_skip(in);
     }
 }
@@ -597,7 +685,7 @@ static cog_bytes take_value(cog_json *in) {
 }
 
 static void read_node(gltf_file *file, cog_json *in) {
-    gltf_node node = {.mesh = GLTF_NONE, .parent = GLTF_NONE};
+    gltf_node node = {.mesh = GLTF_NONE, .light = GLTF_NONE, .camera = GLTF_NONE, .parent = GLTF_NONE};
     float position[3] = {}, rotation[4] = {0, 0, 0, 1}, scale[3] = {1, 1, 1}, matrix[16];
     bool has_matrix = false;
     cog_json_string name;
@@ -605,6 +693,7 @@ static void read_node(gltf_file *file, cog_json *in) {
     while (cog_json_take_field(in, &name)) {
         if (cog_json_is_equal(name, "name")) node.name = cog_json_read_string(in);
         else if (cog_json_is_equal(name, "mesh")) node.mesh = read_index(in);
+        else if (cog_json_is_equal(name, "camera")) node.camera = read_index(in);
         else if (cog_json_is_equal(name, "children")) node.children = read_node_list(file, in);
         else if (cog_json_is_equal(name, "translation")) read_all_floats(in, position, 3);
         else if (cog_json_is_equal(name, "rotation")) read_all_floats(in, rotation, 4);
@@ -650,6 +739,7 @@ static const struct {
     {"samplers", read_sampler},
     {"textures", read_texture},
     {"materials", read_material},
+    {"cameras", read_camera},
     {"nodes", read_node},
     {"extensionsRequired", read_required_extension},
     {"scenes", read_scene},
@@ -663,6 +753,10 @@ static bool read_json(gltf_file *file) {
     while (cog_json_take_field(&in, &name)) {
         if (cog_json_is_equal(name, "scene")) {
             file->scene = read_index(&in);
+            continue;
+        }
+        if (cog_json_is_equal(name, "extensions")) {
+            read_file_extensions(file, &in);
             continue;
         }
         size_t i = 0;
@@ -829,6 +923,10 @@ static bool check_nodes(gltf_file *file) {
         const gltf_node *node = &file->nodes[i];
         if (node->mesh != GLTF_NONE && node->mesh >= file->mesh_count)
             return fail(file, "nodes[%" PRIu32 "] names no mesh", i);
+        if (node->light != GLTF_NONE && node->light >= file->light_count)
+            return fail(file, "nodes[%" PRIu32 "] names no light", i);
+        if (node->camera != GLTF_NONE && node->camera >= file->camera_count)
+            return fail(file, "nodes[%" PRIu32 "] names no camera", i);
         for (uint32_t at = 0; at < node->children.count; at++) {
             const uint32_t child = file->node_indices[node->children.first + at];
             if (child >= file->node_count) return fail(file, "nodes[%" PRIu32 "] has a child that is no node", i);

@@ -2920,7 +2920,8 @@ The loader of glTF models, `.glb` and `.gltf`. It is no api and no plugin: one p
 ```c
 // Registers the loader of glTF 2.0 models with core, for "*.gltf" and "*.glb": each a prefab, had by
 // ecs_api->prefab_get, with its meshes, materials and the images inside it under sub-ids, "hero.glb#mesh/3/0",
-// "hero.glb#material/2" and "hero.glb#image/3". cog_plugin_register_builtins_3d calls it.
+// "hero.glb#material/2" and "hero.glb#image/3", and with its lights, a cog_light each, their intensities times the
+// "light_scale" of its traits, 1/683 where they have none. cog_plugin_register_builtins_3d calls it.
 // It needs core registered before it, and ecs, scene and gfx by the time a model loads. Images are read by the
 // decoders the game registers. See architecture.md, Models.
 void cog_gltf_loader_register(void);
@@ -3546,6 +3547,9 @@ typedef struct cog_camera {
 // Lights: entities carrying cog_light. The world transform scene_api->update derives places it, so its entity needs
 // cog_transform; directional and spot lights shine down its -Z axis.
 // A light only describes itself; how it is shaded and whether it casts shadows is up to the render pipeline.
+// Its intensity is as Blender counts a light's strength: watts per square metre for a directional light, so that 1 lights
+// a white surface facing it to 1/pi of full white, and watts per steradian for a point or a spot, a lamp of W watts
+// being W / 4 pi.
 // Its entity not shown, hidden or under a hidden node, switches it off at the next update: it gives no light and is
 // listed by no camera.
 typedef enum cog_light_type { COG_LIGHT_DIRECTIONAL, COG_LIGHT_POINT, COG_LIGHT_SPOT } cog_light_type;
@@ -3553,7 +3557,7 @@ typedef enum cog_light_type { COG_LIGHT_DIRECTIONAL, COG_LIGHT_POINT, COG_LIGHT_
 typedef struct cog_light {
     cog_light_type type;
     cog_vec3 color;           // linear RGB; all zero = default white
-    float    intensity;       // multiplier; 0 = default 1
+    float    intensity;       // W/m2 for a directional one, W/sr for a point or a spot; 0 = default 1
     float    range;           // point, spot: no light beyond this distance; 0 = default 10
     float    inner_angle;     // spot: full light inside this half-angle, radians; 0 = default 30 degrees
     float    outer_angle;     // spot: no light outside this half-angle; 0 = default 45 degrees
