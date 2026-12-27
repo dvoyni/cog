@@ -16,7 +16,7 @@ static const char turret_text[] =
     " {\"entity\": 2, \"name\": \"barrel\", \"cog_node\": {\"parent\": 1},\n"
     "  \"cog_transform\": {\"position\": [0, 3, 0]}, \"cog_sprite\": {\"sprite\": \"cog:sprites/white\",\n"
     "   \"color\": \"#ffcc00\", \"size\": [4, 5]}},\n"
-    " {\"entity\": 3, \"cog_node\": {\"parent\": 1}, \"cog_visibility\": {\"visible\": false},\n"
+    " {\"entity\": 3, \"cog_node\": {\"parent\": 1}, \"cog_visibility\": {\"visible\": false}, \"cog_tint\": {},\n"
     "  \"cog_light\": {\"type\": \"spot\", \"color\": [1, 0.5, 0]}}]";
 
 // Another file, whose root is a copy of it, moved.
@@ -72,6 +72,8 @@ static void check_turret(void) {
     cog_entity lamp = scene_api->node_get_next_sibling(world, barrel);
     const cog_visibility *visibility = ecs_api->entity_read(world, lamp, scene_api->visibility_component());
     CHECK(visibility && !visibility->visible && visibility->layers == 1);
+    const cog_tint *tint = ecs_api->entity_read(world, lamp, scene_api->tint_component());
+    CHECK(tint && tint->color.r == 255 && tint->color.a == 255); // white
     const cog_light *light = ecs_api->entity_read(world, lamp, scene_api->light_component());
     CHECK(light && light->type == COG_LIGHT_SPOT && light->color.y == 0.5f);
     scene_api->destroy(scene);

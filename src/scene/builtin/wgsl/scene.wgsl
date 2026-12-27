@@ -38,11 +38,12 @@ struct CogAnimations {
 }
 
 // An entity's row of the mirror: the corners of its cog_clip's rectangle in its local space, lowest first, past every
-// position for none; what it plays; and its layers.
+// position for none; what it plays; its layers; and its cog_tint, linear, as four half floats, 1 each for none.
 struct CogEntity {
     clip: vec4f,
     animations: CogAnimations,
     layers: u32,
+    tint: vec2u,
 }
 
 // A light visible to the pass's view, in world space, with its defaults applied. It lights only entities whose layers
@@ -86,6 +87,12 @@ fn cog_layers(instance: u32) -> u32 {
 // What the draw's instance plays.
 fn cog_animations(instance: u32) -> CogAnimations {
     return entities[indices[instance]].animations;
+}
+
+// The draw's instance's cog_tint, in linear RGB with its alpha: white for none.
+fn cog_tint_get(instance: u32) -> vec4f {
+    let tint = entities[indices[instance]].tint;
+    return vec4f(unpack2x16float(tint.x), unpack2x16float(tint.y));
 }
 
 // Discards the fragment where position, in the draw's instance's local space, lies outside its entity's cog_clip. The

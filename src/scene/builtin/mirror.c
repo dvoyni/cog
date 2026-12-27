@@ -38,7 +38,8 @@ static const uint32_t slot_sizes[SCENE_COLUMN_COUNT] = {
 
 static_assert(sizeof(scene_gpu_animations) == 48);
 static_assert(sizeof(scene_gpu_entity) == 80 && offsetof(scene_gpu_entity, animations) == 16 &&
-              offsetof(scene_gpu_entity, layers) == 64, "CogEntity's layout");
+              offsetof(scene_gpu_entity, layers) == 64 && offsetof(scene_gpu_entity, tint) == 72,
+              "CogEntity's layout");
 static_assert(sizeof(cog_text_data) == sizeof(cog_sprite_data), "texts share the sprites' binding");
 
 // A chunk's range: its block, the table it was given for and its capacity, its first slot, and the world's version at

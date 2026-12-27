@@ -79,6 +79,7 @@ static const cog_scene_api api = {
     .material_desc = scene_material_desc,
     .render_default = scene_render_default,
     .debug_update = scene_debug_update,
+    .tint_component = scene_tint_component,
 };
 
 // cog's scene, in the place of whatever is there.
