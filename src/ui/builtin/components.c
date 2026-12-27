@@ -6,6 +6,7 @@
 
 #include "ecs/api.h"
 #include "scene/api.h"
+#include "scene/text_form.h"
 #include "ui/builtin/ui.h"
 #include "cog.h"
 #include "core/api.h"
@@ -20,7 +21,7 @@ ui_scene_components ui_scene;
 
 static const cog_field element_fields[] = {
     COG_FIELD_RESOURCE(cog_ui_element, sprite),
-    COG_FIELD_RESOURCE(cog_ui_element, text),
+    COG_FIELD_RESOURCE_FORM(cog_ui_element, text, &scene_text_form),
     COG_FIELD_COLOR(cog_ui_element, color),
     COG_FIELD_BITS(cog_ui_element, flags, "auto_width", "auto_height", "left", "right", "top", "bottom", "wrap",
                    "floating", "stay_on_screen", "cover_screen", "keep_width", "keep_height", "ignore_sprite",

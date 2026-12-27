@@ -6,6 +6,7 @@
 
 #include "ecs/api.h"
 #include "scene/builtin/scene.h"
+#include "scene/text_form.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -83,7 +84,7 @@ static const cog_field sprite_fields[] = {
 static const cog_sprite sprite_default = {.color = {255, 255, 255, 255}};
 
 static const cog_field text_fields[] = {
-    COG_FIELD_RESOURCE(cog_text, text),
+    COG_FIELD_RESOURCE_FORM(cog_text, text, &scene_text_form),
     COG_FIELD_COLOR(cog_text, color),
     COG_FIELD_COLOR(cog_text, outline_color),
     COG_FIELD_FLOAT(cog_text, outline_width),

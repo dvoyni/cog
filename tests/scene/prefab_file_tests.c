@@ -1,5 +1,6 @@
 // A prefab read from its file whose components are scene's: their values and defaults, by names ecs has none of, and a
-// copy of it in a scene, its nodes linked and placed; and another file that moves it, keeping its scale.
+// copy of it in a scene, its nodes linked and placed; another file that moves it, keeping its scale; and a label whose
+// words the file has, shown in each copy, read back and kept through a device loss.
 
 #include "test.h"
 #include "text_files.h"
@@ -12,7 +13,8 @@
 static const char turret_text[] =
     "[{\"entity\": 1, \"cog_node\": {}, \"cog_transform\": {\"position\": [1, 0, 0], \"scale\": [2, 2, 2]}},\n"
     " {\"entity\": 2, \"name\": \"barrel\", \"cog_node\": {\"parent\": 1},\n"
-    "  \"cog_transform\": {\"position\": [0, 3, 0]}, \"cog_sprite\": {\"color\": \"#ffcc00\", \"size\": [4, 5]}},\n"
+    "  \"cog_transform\": {\"position\": [0, 3, 0]}, \"cog_sprite\": {\"sprite\": \"cog:sprites/white\",\n"
+    "   \"color\": \"#ffcc00\", \"size\": [4, 5]}},\n"
     " {\"entity\": 3, \"cog_node\": {\"parent\": 1}, \"cog_visibility\": {\"visible\": false},\n"
     "  \"cog_light\": {\"type\": \"spot\", \"color\": [1, 0.5, 0]}}]";
 
@@ -20,15 +22,31 @@ static const char turret_text[] =
 static const char moved_text[] = "[{\"entity\": 1, \"prefab\": \"turret.prefab.json\", \"cog_visibility\": {},\n"
                                  "  \"cog_transform\": {\"position\": [7, 0, 0]}}]";
 
+static const char label_text[] =
+    "[{\"entity\": 1, \"cog_node\": {}, \"cog_text\": {\"color\": \"#ff0000\", \"text\": {\n"
+    "  \"font\": \"cog:fonts/default\", \"string\": \"Hello\\nthere\",\n"
+    "  \"style\": {\"size\": 0.5, \"max_width\": 9, \"align\": \"right\", \"line_height\": 2, \"letter_spacing\": 0.1,\n"
+    "            \"pivot\": [0.5, -0.5], \"mask\": 42, \"markup\": true}}}}]";
+
 static const char *get_text(const char *path) {
-    return strcmp(path, "moved.prefab.json") == 0 ? moved_text : turret_text;
+    if (strcmp(path, "turret.prefab.json") == 0) return turret_text;
+    if (strcmp(path, "moved.prefab.json") == 0) return moved_text;
+    if (strcmp(path, "label.prefab.json") == 0) return label_text;
+    if (strcmp(path, "unlabelled.prefab.json") == 0)
+        return "[{\"entity\": 1, \"cog_node\": {}, \"cog_text\": {\"text\": {\"font\": \"lost.ttf\", \"string\": \"Hello\"}}},\n"
+               " {\"entity\": 2, \"cog_node\": {\"parent\": 1}, \"cog_text\": {\"text\":\n"
+               "  {\"font\": \"cog:fonts/default\", \"string\": \"Bye\", \"style\": {\"size\": 1}}}}]";
+    return nullptr;
+}
+
+static cog_prefab load(const char *id) {
+    cog_prefab prefab = ecs_api->prefab_get(id);
+    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING && platform_api->test_step()) {}
+    return prefab;
 }
 
 static void check_turret(void) {
-    mount_text_files(get_text);
-    cog_prefab turret = ecs_api->prefab_get("turret.prefab.json");
-    while (ecs_api->prefab_get_state(turret, false) == COG_RESOURCE_PENDING && platform_api->test_step()) {}
-
+    cog_prefab turret = load("turret.prefab.json");
     cog_world world = ecs_api->world_create();
     cog_scene scene = scene_api->create(world);
     cog_entity root, barrel, part = ecs_api->prefab_find(turret, (cog_entity){}, "barrel");
@@ -46,6 +64,7 @@ static void check_turret(void) {
                     placed->matrix.m[13] == 6);
     const cog_sprite *sprite = ecs_api->entity_read(world, barrel, scene_api->sprite_component());
     CHECK(sprite && sprite->size.y == 5 && sprite->color.g == 204 && sprite->color.a == 255);
+    CHECK(ecs_api->entity_read(world, barrel, scene_api->sprite_data_component())); // drawn
     cog_entity lamp = scene_api->node_get_next_sibling(world, barrel);
     const cog_visibility *visibility = ecs_api->entity_read(world, lamp, scene_api->visibility_component());
     CHECK(visibility && !visibility->visible && visibility->layers == 1);
@@ -56,8 +75,7 @@ static void check_turret(void) {
 }
 
 static void check_moved_turret(void) {
-    cog_prefab moved = ecs_api->prefab_get("moved.prefab.json");
-    while (ecs_api->prefab_get_state(moved, false) == COG_RESOURCE_PENDING && platform_api->test_step()) {}
+    cog_prefab moved = load("moved.prefab.json");
     const cog_transform *transform = ecs_api->prefab_read(moved, (cog_entity){}, scene_api->transform_component());
     CHECK(transform && transform->position.x == 7 && transform->scale.x == 2);
     const cog_visibility *added = ecs_api->prefab_read(moved, (cog_entity){}, scene_api->visibility_component());
@@ -65,23 +83,136 @@ static void check_moved_turret(void) {
     CHECK(ecs_api->prefab_find(moved, (cog_entity){}, "barrel").index);
 }
 
-static int run_body(void *) {
-    check_turret();
-    check_moved_turret();
+static bool has_label_words(cog_gfx_text text) {
+    cog_gfx_text_info info = gfx_api->text_get_info(text);
+    cog_gfx_text_style style = info.style;
+    return info.font.id == gfx_api->font_get("cog:fonts/default").id && info.string &&
+           strcmp(info.string, "Hello\nthere") == 0 && style.size == 0.5f && style.max_width == 9 &&
+           style.align == COG_GFX_TEXT_ALIGN_RIGHT && style.line_height == 2 && style.letter_spacing == 0.1f &&
+           style.pivot.x == 0.5f && style.pivot.y == -0.5f && style.mask == 42 && style.markup;
+}
+
+static void check_label(void) {
+    cog_prefab label = load("label.prefab.json");
+    cog_world world = ecs_api->world_create();
+    cog_scene scene = scene_api->create(world);
+    cog_entity roots[2];
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    CHECK(ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){
+        .prefab = label, .count = 2, .roots = roots}));
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
+    scene_api->update(scene);
+    for (int i = 0; i < 2; i++) {
+        const cog_text *text = ecs_api->entity_read(world, roots[i], scene_api->text_component());
+        CHECK(text && has_label_words(text->text) && text->color.r == 255 && !text->color.g);
+        CHECK(ecs_api->entity_read(world, roots[i], scene_api->text_data_component())); // drawn
+    }
+
+    // What the form reads back is what it makes the same text from.
+    cog_component_desc desc;
+    CHECK(ecs_api->component_get_desc(scene_api->text_component(), &desc));
+    const cog_resource_form *form = desc.fields[0].form;
+    _Alignas(max_align_t) char source[256] = {};
+    CHECK(form && form->size <= sizeof source);
+    cog_gfx_text text = ((const cog_text *)ecs_api->prefab_read(label, (cog_entity){}, scene_api->text_component()))->text;
+    CHECK(form->read(form->payload, text.id, source));
+    cog_resource again = core_api->new_resource_id();
+    CHECK(form->make(form->payload, again, source) && has_label_words((cog_gfx_text){again.id}));
+    gfx_api->text_destroy((cog_gfx_text){again.id});
+
+    gfx_api->lose_device();
+    CHECK(platform_api->test_step());
+    core_api->resource_reload("label.prefab.json");
+    CHECK(load("label.prefab.json").id == label.id);
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("label.prefab.json"));
+    CHECK(has_label_words(text));
+
+    scene_api->destroy(scene);
+    ecs_api->world_destroy(world);
+    core_api->resources_unload((const char *const[]){"label.prefab.json"}, 1);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->text_get_state(text));
+}
+
+// How wide the mesh is that scene draws entity with, below 0 for none.
+static float get_drawn_width(cog_world world, cog_entity entity) {
+    const cog_mesh *mesh = ecs_api->entity_read(world, entity, scene_api->mesh_component());
+    if (!mesh) return -1;
+    cog_box bounds = scene_api->mesh_get_bounds(*mesh);
+    return bounds.max.x - bounds.min.x;
+}
+
+static void check_lost_font(void) {
+    cog_prefab prefab = load("unlabelled.prefab.json");
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("unlabelled.prefab.json"));
+    cog_world world = ecs_api->world_create();
+    cog_scene scene = scene_api->create(world);
+    cog_entity root;
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    CHECK(ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){
+        .prefab = prefab, .count = 1, .roots = &root}));
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
+    for (int i = 0; i < 2; i++) {
+        scene_api->update(scene);
+        CHECK(platform_api->test_step());
+    }
+    // The label with no font has no extent, and the other's words are there.
+    CHECK_EQ_FLOAT(0, get_drawn_width(world, root), 0);
+    CHECK(get_drawn_width(world, scene_api->node_get_first_child(world, root)) > 0);
+    scene_api->destroy(scene);
+    ecs_api->world_destroy(world);
+}
+
+static int run_body(void *checks) {
+    mount_text_files(get_text);
+    ((void (*)(void))checks)();
     return 0;
 }
 
-TEST_CHILD(copies_a_turret_of_a_file) {
+static void run(void (*checks)(void)) {
     test_register_headless();
     cog_prefab_loader_register();
     test_get_apis();
     core_api->set_log_level(COG_LOG_WARN);
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.no_audio = true}, run_body, nullptr));
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.no_audio = true}, run_body, (void *)checks));
+}
+
+static void check_turrets(void) {
+    check_turret();
+    check_moved_turret();
+}
+
+TEST_CHILD(copies_a_turret_of_a_file) {
+    run(check_turrets);
 }
 
 TEST(a_prefabs_file_of_scenes_components_is_copied_into_a_scene) {
     struct test_child child;
     SPAWN(copies_a_turret_of_a_file, &child);
     CHECK_EQ_STR("", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
+TEST_CHILD(copies_a_label_of_a_file) {
+    run(check_label);
+}
+
+TEST(a_label_of_a_prefabs_file_shows_its_words_in_every_copy) {
+    struct test_child child;
+    SPAWN(copies_a_label_of_a_file, &child);
+    CHECK_EQ_STR("", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
+TEST_CHILD(loads_a_label_without_its_font) {
+    run(check_lost_font);
+}
+
+TEST(a_label_whose_font_is_missing_shows_nothing_and_its_prefab_loads) {
+    struct test_child child;
+    SPAWN(loads_a_label_without_its_font, &child);
+    CHECK_EQ_STR("ERROR: \"lost.ttf\": file not found\nERROR: \"unlabelled.prefab.json#text/0\": text: it draws nothing: "
+                 "its font lost.ttf failed or is gone\n", child.output);
     CHECK_EQ_INT(0, child.exit_code);
 }

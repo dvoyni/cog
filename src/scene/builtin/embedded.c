@@ -317,6 +317,8 @@ void scene_embed(void) {
         core_api->resource_embed("cog:meshes/cube", load_cube, nullptr);
         core_api->resource_embed("cog:meshes/sphere", load_sphere, nullptr);
         core_api->resource_embed("cog:materials/default", load_default_material, nullptr);
+        // gfx embeds its own at their first get, which a prefab's file naming one does not make: ecs knows its id alone.
+        gfx_api->sprite_get("cog:sprites/white");
         __atomic_store_n(&embedded, 1, __ATOMIC_RELEASE);
     }
     core_api->mutex_unlock(&embedding);

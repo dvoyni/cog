@@ -130,7 +130,29 @@ typedef struct cog_field {
     uint32_t                name_count;
     const struct cog_field *fields;        // a nested struct's own table
     uint32_t                field_count;
+    const struct cog_resource_form *form;  // how a file writes a resource in place; NULL = by its id alone
 } cog_field;
+
+// What a resource is made from, which a file writes as an object where the resource's id would stand: a text's font,
+// string and style. A plugin or a game gives one for a resource of its own by COG_FIELD_RESOURCE_FORM. It all lasts
+// until the process ends, as a component's description does.
+//
+// value is a struct of its giver's own, which fields describes; a field a file leaves out is zero. Its resources are
+// loaded for the id being loaded, and may be pending still. Its strings are COG_FIELD_STRING_REF, valid during make
+// alone, so make copies what it keeps, and, as read gives them, until the resource changes or goes.
+typedef struct cog_resource_form {
+    const char      *label;         // names its sub-ids: "text" for "turret.prefab.json#text/0"
+    const cog_field *fields;
+    uint32_t         field_count;
+    uint32_t         size;          // of value
+    void            *payload;
+    // Creates the resource into res, a sub-id of the id being loaded, inside its loader: a reload calls it again for
+    // the same sub-id. False where value makes none, saying why through core_api->fail_at_call, which fails the load at
+    // the object's line. One that fails later fails the whole id, as any of its sub-ids does.
+    COG_THREADSAFE bool (*make)(void *payload, cog_resource res, const void *value);
+    // Fills value, zeroed, with what the resource is made from now; false where it cannot tell, as for one gone.
+    COG_THREADSAFE bool (*read)(void *payload, uint64_t resource, void *value);
+} cog_resource_form;
 
 // What a component's bytes hold. ecs keeps the pointers and copies nothing they point at, so it all lasts until the
 // process ends. {0} describes a tag, so that files hold it.
@@ -171,7 +193,12 @@ typedef struct cog_component_desc {
 // not another struct; C++'s refuses all but another struct of one uint64_t, its id.
 #define COG_FIELD_RESOURCE(type, field) \
     COG_FIELD_MAKE_ROW(type, field, #field, COG_FIELD_CHECK_RESOURCE(type, field), sizeof(uint64_t), \
-                       COG_FIELD_KIND_RESOURCE, false, NULL, 0, NULL, 0)
+                       COG_FIELD_KIND_RESOURCE, false, NULL, 0, NULL, 0, NULL)
+// COG_FIELD_RESOURCE, but a file may write the resource in place, by a pointer to its cog_resource_form, as well as by
+// its id.
+#define COG_FIELD_RESOURCE_FORM(type, field, form) \
+    COG_FIELD_MAKE_ROW(type, field, #field, COG_FIELD_CHECK_RESOURCE(type, field), sizeof(uint64_t), \
+                       COG_FIELD_KIND_RESOURCE, false, NULL, 0, NULL, 0, form)
 // A cog_prefab, naming another prefab whole: held, it loads nothing (ecs_api->prefabs_load).
 #define COG_FIELD_PREFAB(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_prefab, COG_FIELD_KIND_PREFAB, false)
 // An enum, or an integer of any width that holds one, the names of its values 0, 1 and on after the field, NULL where a
@@ -193,7 +220,7 @@ typedef struct cog_component_desc {
 // A nested struct: its type, and its own table, an array defined before, whose offsets are in that struct.
 #define COG_FIELD_STRUCT(type, field, item, table) \
     COG_FIELD_MAKE_ROW(type, field, #field, COG_FIELD_CHECK_TYPE(type, field, item), sizeof(item), \
-                       COG_FIELD_KIND_STRUCT, false, NULL, 0, table, COG_FIELD_COUNT_ROWS(table))
+                       COG_FIELD_KIND_STRUCT, false, NULL, 0, table, COG_FIELD_COUNT_ROWS(table), NULL)
 // A float ecs fills with the world's time, ecs_api->world_get_time's, as its component comes onto an entity, by a
 // creation, an addition or a copy, whatever value was given, as the drain applies it; a set by command, or a write,
 // keeps what it is given. No file or save holds it. It stands in the main table, in an array or a nested struct too,
@@ -202,15 +229,17 @@ typedef struct cog_component_desc {
 
 // What those are made of, for them alone. size is the item's, from a check that refuses the field; item_size the same
 // with no check, so that a refusal is told once.
-#define COG_FIELD_MAKE_ROW(type, field, name, size, item_size, kind, is_parent, names, name_count, fields, field_count) \
+#define COG_FIELD_MAKE_ROW(type, field, name, size, item_size, kind, is_parent, names, name_count, fields, field_count, \
+                           form) \
     { name, (uint32_t)offsetof(type, field), size, (uint32_t)(sizeof(((type *)0)->field) / (item_size)), kind, \
-      is_parent, names, name_count, fields, field_count }
+      is_parent, names, name_count, fields, field_count, form }
 #define COG_FIELD_MAKE_PLAIN_ROW(type, field, name, item, kind, is_parent) \
     COG_FIELD_MAKE_ROW(type, field, name, COG_FIELD_CHECK_TYPE(type, field, item), sizeof(item), kind, is_parent, \
-                       NULL, 0, NULL, 0)
+                       NULL, 0, NULL, 0, NULL)
 #define COG_FIELD_MAKE_NAMED_ROW(type, field, name, kind, ...) \
     COG_FIELD_MAKE_ROW(type, field, name, COG_FIELD_CHECK_INTEGER(type, field), COG_FIELD_CHECK_INTEGER(type, field), \
-                       kind, false, COG_FIELD_MAKE_NAMES(__VA_ARGS__), COG_FIELD_COUNT_NAMES(__VA_ARGS__), NULL, 0)
+                       kind, false, COG_FIELD_MAKE_NAMES(__VA_ARGS__), COG_FIELD_COUNT_NAMES(__VA_ARGS__), NULL, 0, \
+                       NULL)
 #ifndef __cplusplus
 // The field's address tells its type: a pointer to the item, or to an array of any length of it.
 #define COG_FIELD_MATCH(item, result) item *: (result), item (*)[]: (result)
@@ -520,7 +549,7 @@ COG_API void cog_prefab_loader_register(void);
 
 // How a file's components are read: one for all of them, zeroed but for res, payload and both functions.
 typedef struct cog_component_reading {
-    cog_resource res;       // the id being loaded: what it names becomes its dependency, and what is made in place its sub-ids
+    cog_resource res;       // the id being loaded, whose loader calls: a resource named becomes its dependency, and one made in place its sub-id
     void        *payload;
     cog_entity (*read_entity)(void *payload, cog_json *in);              // reads an entity field's value, as its file writes one; never called for a null, which is {0}
     void       (*warn)(void *payload, cog_json *in, const char *text);   // of what was skipped: cog_json_get_line(in) is its line, and text names the component
@@ -533,6 +562,11 @@ typedef struct cog_component_reading {
 // warning, for a component not registered, not described or with inspected fields alone, and, failing the call, for a
 // reading without its functions. A value of the wrong kind is a problem of in, as with cog_json's own reads:
 // true, value then partly read, and cog_json_close tells.
+//
+// A resource named by its id is loaded, a prefab named is not, and neither needs to be there; one written in place is
+// made under the id being loaded, "<id>#<label>/0" and on. A COG_FIELD_STRING_REF is core_api->string_keep's. A
+// COG_FIELD_STRING_COPY read is the calling thread's arena's, so nobody frees it: record value with a command, which
+// copies it, before the arena is reset or the job item returns. The pointer it replaces is not freed.
 COG_API COG_THREADSAFE bool cog_component_read_json(cog_component component, cog_json *in, void *value, cog_component_reading *reading);
 
 #ifdef __cplusplus
