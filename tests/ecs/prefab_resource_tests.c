@@ -102,14 +102,14 @@ static const cog_field shop_fields[] = {
 };
 static const shop shop_default = {.kind = "small", .name = "nameless"};
 
-typedef struct link { cog_entity parent; } link;
+typedef struct parent_link { cog_entity parent; } parent_link;
 
-static const cog_field link_fields[] = {COG_FIELD_PARENT(link, parent)};
+static const cog_field link_fields[] = {COG_FIELD_PARENT(parent_link, parent)};
 
 static cog_component shop_component;
 
 static void register_components(void) {
-    cog_component link_component = ecs_api->component_register("link", sizeof(link));
+    cog_component link_component = ecs_api->component_register("link", sizeof(parent_link));
     CHECK(ecs_api->component_describe(link_component, &(cog_component_desc){link_fields, 1}));
     shop_component = ecs_api->component_register("shop", sizeof(shop));
     CHECK(ecs_api->component_describe(shop_component, &(cog_component_desc){

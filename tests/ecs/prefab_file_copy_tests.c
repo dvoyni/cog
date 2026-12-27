@@ -12,9 +12,9 @@
 #include <stdio.h>
 #include <string.h>
 
-typedef struct link {
+typedef struct parent_link {
     cog_entity parent;
-} link;
+} parent_link;
 
 typedef struct gun {
     float range, heat;
@@ -22,7 +22,7 @@ typedef struct gun {
     char *label;
 } gun;
 
-static const cog_field link_fields[] = {COG_FIELD_PARENT(link, parent)};
+static const cog_field link_fields[] = {COG_FIELD_PARENT(parent_link, parent)};
 static const cog_field gun_fields[] = {
     COG_FIELD_FLOAT(gun, range),    COG_FIELD_FLOAT(gun, heat),        COG_FIELD_ENTITY(gun, tip),
     COG_FIELD_ENTITY(gun, targets), COG_FIELD_STRING_COPY(gun, label),
@@ -42,8 +42,8 @@ static cog_component register_component(const char *name, uint32_t size, const c
 
 static cog_entity record(cog_command_buffer buffer, const char *name, cog_entity parent) {
     cog_entity entity;
-    ecs_api->command_buffer_create_entities(buffer, 1, &link_component, (const void *const[]){&(link){parent}}, 1,
-                                            &entity);
+    ecs_api->command_buffer_create_entities(buffer, 1, &link_component, (const void *const[]){&(parent_link){parent}},
+                                            1, &entity);
     ecs_api->command_buffer_set_entity_name(buffer, entity, name);
     return entity;
 }
@@ -119,7 +119,7 @@ static void run_with_files(const text_file *with, void (*checks)(void)) {
     cog_ecs_builtin_register();
     cog_prefab_loader_register();
     test_get_apis();
-    link_component = register_component("link", sizeof(link), &(cog_component_desc){link_fields, 1});
+    link_component = register_component("link", sizeof(parent_link), &(cog_component_desc){link_fields, 1});
     gun_component = register_component("gun", sizeof(gun), &(cog_component_desc){
         .fields = gun_fields, .field_count = sizeof gun_fields / sizeof *gun_fields, .default_value = &gun_default});
     flag_component = register_component("flag", 0, &(cog_component_desc){});
@@ -147,7 +147,7 @@ static cog_entity find(cog_prefab prefab, cog_entity below, const char *name) {
 }
 
 static cog_entity parent_get(cog_prefab prefab, cog_entity entity) {
-    const link *linked = ecs_api->prefab_read(prefab, entity, link_component);
+    const parent_link *linked = ecs_api->prefab_read(prefab, entity, link_component);
     return linked ? linked->parent : none;
 }
 

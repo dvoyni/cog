@@ -3098,11 +3098,11 @@ Pop's program in its release mode, ReleaseFast and the web's ReleaseSmall, strip
 |---|---|---|
 | Linux | 8 833 080 | 9 750 000 |
 | Windows, with its icon | 11 888 128 | 13 247 488 |
-| macOS | 7 346 688 | |
-| iOS | 7 272 600 | |
+| macOS | 7 520 736 | |
+| iOS | 7 445 624 | |
 | Android, `libpop.so` | 11 694 040 | 12 706 592 |
 
-The web's `game.wasm` is 938 000 bytes, 338 659 with gzip. All but macOS's and iOS's are of Pop with its discs from a prefab's file, built by `check-zig` for each target and stripped by `llvm-strip`, the web's as it is built; those two are of Pop before prefabs. The prefab, its component described and its copies made took Pop's `game.wasm` from 936 779 bytes, 338 238 with gzip, cog the same in both, since a game that registers cog's builtins carries prefabs and their files' loader already.
+The web's `game.wasm` is 938 000 bytes, 338 659 with gzip. All are of Pop with its discs from a prefab's file, built by `check-zig` for each target and stripped by `llvm-strip`, the web's as it is built. The prefab, its component described and its copies made took Pop's `game.wasm` from 936 779 bytes, 338 238 with gzip, cog the same in both, since a game that registers cog's builtins carries prefabs and their files' loader already.
 
 The same game in C was measured with the prototype's Pop alone, a smaller game than today's, in ReleaseSmall: on Linux 8 988 000 bytes in C and 8 989 888 in Zig, on the web 903 404 and 904 987.
 

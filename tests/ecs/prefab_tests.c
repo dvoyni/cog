@@ -13,10 +13,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct link {
+typedef struct parent_link {
     float slack;
     cog_entity parent;
-} link;
+} parent_link;
 
 typedef struct grip {
     cog_entity hands[2];
@@ -28,7 +28,7 @@ typedef struct aim {
     grip grips[2];
 } aim;
 
-static const cog_field link_fields[] = {COG_FIELD_PARENT(link, parent)};
+static const cog_field link_fields[] = {COG_FIELD_PARENT(parent_link, parent)};
 static const cog_field grip_fields[] = {COG_FIELD_ENTITY(grip, hands)};
 static const cog_field aim_fields[] = {COG_FIELD_STRUCT(aim, grips, grip, grip_fields)};
 
@@ -37,7 +37,7 @@ static cog_component heat_component, wide_component;
 
 static void compose_components(void) {
     test_get_apis();
-    link_component = ecs_api->component_register("prefab_link", sizeof(link));
+    link_component = ecs_api->component_register("prefab_link", sizeof(parent_link));
     aim_component = ecs_api->component_register("prefab_aim", sizeof(aim));
     score_component = ecs_api->component_register("prefab_score", sizeof(uint32_t));
     flag_component = ecs_api->component_register("prefab_flag", 0);
@@ -64,7 +64,8 @@ static void compose(void) {
 static cog_entity record(cog_command_buffer buffer, cog_entity parent, uint32_t score, const char *name) {
     cog_entity entity;
     ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){score_component, link_component},
-                                            (const void *const[]){&score, &(link){.parent = parent}}, 2, &entity);
+                                            (const void *const[]){&score, &(parent_link){.parent = parent}}, 2,
+                                            &entity);
     if (name) ecs_api->command_buffer_set_entity_name(buffer, entity, name);
     return entity;
 }
@@ -99,7 +100,8 @@ static turret record_turret(cog_command_buffer buffer) {
     made.tip = record(buffer, made.barrel, 7, "tip");
     cog_entity gone = record(buffer, made.base, 5, "gone");
     ecs_api->command_buffer_set_entity_name(buffer, made.sight, "sight");
-    ecs_api->command_buffer_set(buffer, &made.sight, 1, link_component, &(link){.slack = 7, .parent = made.barrel});
+    ecs_api->command_buffer_set(buffer, &made.sight, 1, link_component,
+                                &(parent_link){.slack = 7, .parent = made.barrel});
     ecs_api->command_buffer_set_or_add(buffer, &second, 1, score_component, &(uint32_t){30});
     ecs_api->command_buffer_add(buffer, &made.barrel, 1, flag_component, nullptr);
     ecs_api->command_buffer_remove(buffer, &made.sight, 1, score_component);
@@ -156,7 +158,7 @@ TEST_CHILD(records_a_turret) {
     CHECK(!ecs_api->prefab_read(prefab, made.sight, score_component));
     CHECK(ecs_api->prefab_read(prefab, made.barrel, flag_component));
     CHECK(!ecs_api->prefab_read(prefab, made.sight, flag_component));
-    const link *linked = ecs_api->prefab_read(prefab, made.sight, link_component);
+    const parent_link *linked = ecs_api->prefab_read(prefab, made.sight, link_component);
     CHECK(linked && linked->slack == 7 && cog_entity_equal(linked->parent, made.barrel));
     const aim *aimed = ecs_api->prefab_read(prefab, whole, aim_component);
     CHECK(aimed && aimed->range == 6 && cog_entity_equal(aimed->grips[1].hands[1], made.sight));
@@ -204,11 +206,11 @@ typedef struct copying {
 // Records copies_each copies in a buffer of its own, each root given a link, which it has, and a heat, which it lacks.
 static bool copy_item(void *payload, uint32_t index) {
     copying *copied = payload;
-    link links[copies_each];
+    parent_link links[copies_each];
     float heats[copies_each];
     for (uint32_t i = 0; i < copies_each; i++) {
         heats[i] = (float)(index * copies_each + i);
-        links[i] = (link){.slack = -heats[i], .parent = copied->holder};
+        links[i] = (parent_link){.slack = -heats[i], .parent = copied->holder};
     }
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(copied->world);
     ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){
@@ -248,7 +250,7 @@ static bool is_turret(cog_world world, const cog_entity *copy, cog_entity parent
     enum { BASE, BARREL, SIGHT, TIP, SECOND, SECOND_TIP };
     static const uint32_t parents[] = {0, BASE, BARREL, BARREL, BASE, SECOND}, scores[] = {1, 2, 0, 7, 30, 6};
     for (uint32_t i = 0; i < turret_size; i++) {
-        const link *linked = ecs_api->entity_read(world, copy[i], link_component);
+        const parent_link *linked = ecs_api->entity_read(world, copy[i], link_component);
         if (!linked || !cog_entity_equal(linked->parent, i ? copy[parents[i]] : parent)) return false;
         if (linked->slack != (i == BASE ? slack : i == SIGHT ? 7 : 0)) return false;
         if (!has_score(world, copy[i], scores[i])) return false;
@@ -272,7 +274,7 @@ TEST_CHILD(copies_a_turret) {
     buffer = ecs_api->world_get_command_buffer(copied.world);
     CHECK(ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){
         .prefab = copied.prefab, .count = 1, .roots = &last}));
-    ecs_api->command_buffer_set(buffer, &last, 1, link_component, &(link){.slack = 9});
+    ecs_api->command_buffer_set(buffer, &last, 1, link_component, &(parent_link){.slack = 9});
     ecs_api->world_submit(copied.world, buffer);
     // The commands hold it.
     ecs_api->prefab_destroy(copied.prefab);
@@ -339,12 +341,12 @@ TEST_CHILD(refuses_what_is_no_tree) {
     buffer = ecs_api->prefab_get_command_buffer();
     root = record(buffer, none, 0, nullptr);
     cog_entity first = record(buffer, none, 0, "first"), second = record(buffer, first, 0, "second");
-    ecs_api->command_buffer_set(buffer, &first, 1, link_component, &(link){.parent = second});
+    ecs_api->command_buffer_set(buffer, &first, 1, link_component, &(parent_link){.parent = second});
     CHECK(is_refused(buffer, root, " is below itself: its parents go round"));
     buffer = ecs_api->prefab_get_command_buffer();
     root = record(buffer, none, 0, nullptr);
     first = record(buffer, root, 0, nullptr);
-    ecs_api->command_buffer_set(buffer, &root, 1, link_component, &(link){.parent = first});
+    ecs_api->command_buffer_set(buffer, &root, 1, link_component, &(parent_link){.parent = first});
     CHECK(is_refused(buffer, root, " is below itself: its parents go round"));
 
     // An entity of another prefab in an array inside an array of structs, and one destroyed as a parent.

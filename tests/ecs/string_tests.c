@@ -135,11 +135,11 @@ TEST(a_component_with_an_own_string_is_described_before_any_command_names_it) {
 
 // ---- nothing left, nothing freed twice
 
-typedef struct link {
+typedef struct parent_link {
     cog_entity parent;
-} link;
+} parent_link;
 
-static const cog_field link_fields[] = {COG_FIELD_PARENT(link, parent)};
+static const cog_field link_fields[] = {COG_FIELD_PARENT(parent_link, parent)};
 static cog_component link_component, wide_component;
 
 static void create_two(cog_world world, cog_entity *players) {
@@ -249,7 +249,7 @@ static cog_prefab create_prefab(bool strays) {
     cog_command_buffer buffer = ecs_api->prefab_get_command_buffer();
     cog_entity root = create(buffer, &ann), below = create(buffer, &bob);
     ecs_api->command_buffer_add(buffer, &root, 1, score_component, nullptr);
-    if (!strays) ecs_api->command_buffer_add(buffer, &below, 1, link_component, &(link){root});
+    if (!strays) ecs_api->command_buffer_add(buffer, &below, 1, link_component, &(parent_link){root});
     cog_resource res = core_api->new_resource_id();
     cog_prefab prefab = ecs_api->prefab_create(res, buffer, root);
     if (!prefab.id) ecs_api->prefab_destroy((cog_prefab){res.id});
@@ -311,7 +311,7 @@ static void nest_prefab(cog_world world) {
     cog_command_buffer buffer = ecs_api->prefab_get_command_buffer();
     cog_entity root;
     CHECK(instantiate(buffer, inner, 1, 0, nullptr, &root));
-    CHECK(instantiate(buffer, inner, 1, link_component, &(link){root}, nullptr));
+    CHECK(instantiate(buffer, inner, 1, link_component, &(parent_link){root}, nullptr));
     cog_prefab outer = ecs_api->prefab_create(core_api->new_resource_id(), buffer, root);
     ecs_api->prefab_destroy(inner);
     CHECK(is_own_copy(ecs_api->prefab_read(outer, root, player_component), &ann));
@@ -330,7 +330,7 @@ TEST_CHILD(changes_strings_in_every_way) {
     cog_core_metrics_register();
     test_get_apis();
     register_components();
-    link_component = ecs_api->component_register("string_link", sizeof(link));
+    link_component = ecs_api->component_register("string_link", sizeof(parent_link));
     wide_component = ecs_api->component_register("string_wide", 16192); // beside a player, but no more
     CHECK(ecs_api->component_describe(link_component, &(cog_component_desc){.fields = link_fields, .field_count = 1}));
     core_api->on_log(drop_log, nullptr); // of the rows too large

@@ -46,9 +46,9 @@ typedef struct machine {
     float spawned;
 } machine;
 
-typedef struct link {
+typedef struct parent_link {
     cog_entity parent;
-} link;
+} parent_link;
 
 static const cog_field part_fields[] = {
     COG_FIELD_FLOAT(part, weight),
@@ -76,13 +76,13 @@ static const cog_field machine_fields[] = {
     COG_FIELD_SPAWN_TIME(machine, spawned),
 };
 static const machine machine_default = {.speed = 4, .counts = {7, 8, 9}, .parts[1].weight = 2};
-static const cog_field link_fields[] = {COG_FIELD_PARENT(link, parent)};
+static const cog_field link_fields[] = {COG_FIELD_PARENT(parent_link, parent)};
 
 static cog_component machine_component, link_component, flag_component, plain_component;
 
 static void register_components(void) {
     machine_component = ecs_api->component_register("game.machine", sizeof(machine));
-    link_component = ecs_api->component_register("link", sizeof(link));
+    link_component = ecs_api->component_register("link", sizeof(parent_link));
     flag_component = ecs_api->component_register("flag", 0);
     plain_component = ecs_api->component_register("plain", 4);
     CHECK(ecs_api->component_describe(machine_component, &(cog_component_desc){
@@ -224,7 +224,7 @@ static void check_entities(void) {
           ecs_api->prefab_read(prefab, base, link_component));
     const machine *read = ecs_api->prefab_read(prefab, arm, machine_component);
     CHECK(read && cog_entity_equal(hand, read->parts[0].target));
-    CHECK(cog_entity_equal(base, ((const link *)ecs_api->prefab_read(prefab, arm, link_component))->parent));
+    CHECK(cog_entity_equal(base, ((const parent_link *)ecs_api->prefab_read(prefab, arm, link_component))->parent));
 }
 
 TEST_CHILD(a_prefabs_file_gives_entities) {
@@ -443,7 +443,7 @@ static void make_machine(cog_prefab *made) {
     buffer = ecs_api->prefab_get_command_buffer();
     cog_entity entities[3];
     ecs_api->command_buffer_create_entities(buffer, 2, nullptr, nullptr, 0, entities);
-    link links[2] = {{entities[1]}, {entities[1]}};
+    parent_link links[2] = {{entities[1]}, {entities[1]}};
     CHECK(ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){
         .prefab = arm, .count = 1, .components = &link_component, .values = (const void *const[]){&links[1]},
         .component_count = 1, .roots = &entities[2]}));
