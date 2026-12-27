@@ -364,6 +364,8 @@ typedef struct cog_ecs_api {
     // A component's description as given, but for default_value, which is the whole component's always, zeros where none
     // was given and NULL for a tag; false for one not described, desc left as it is.
     bool (*component_get_desc)(cog_component component, cog_component_desc *desc);
+    // The component registered under that name, for a file that names components; 0 for none, silently, and for NULL.
+    cog_component (*component_find)(const char *name);
 
     // Prefabs: entities with their components' values, kept outside any world under one root, which never change once
     // made (architecture.md, Prefabs).

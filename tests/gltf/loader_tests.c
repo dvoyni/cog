@@ -1,6 +1,6 @@
 // Models loaded as prefabs (architecture.md, Models), each file a text here, or bytes made of one: as a .gltf and as a
 // .glb, what the prefab, its meshes and its materials are made of, a copy drawn, its nodes' tree, names and transforms,
-// and what fails a file, by its message.
+// what an artist wrote on them, and what fails a file, by its message.
 // cog_test_run runs once per process, so each body is a child's, on headless but where only pixels tell.
 
 #include "run.h"
@@ -902,6 +902,188 @@ TEST_CHILD(loads_a_deep_tree) {
 
 TEST(a_file_of_nodes_far_below_one_another_loads) {
     CHECK_CHILD_PASSED(loads_a_deep_tree);
+}
+
+// ---- what an artist wrote on a node
+
+typedef struct spawn {
+    int32_t team;
+    float delay;
+} spawn;
+
+typedef struct button {
+    cog_entity door;
+    cog_entity others[2];
+    cog_prefab torch;
+} button;
+
+static const cog_field spawn_fields[] = {COG_FIELD_INT32(spawn, team), COG_FIELD_FLOAT(spawn, delay)};
+static const cog_field button_fields[] = {COG_FIELD_ENTITY(button, door), COG_FIELD_ENTITY(button, others),
+                                          COG_FIELD_PREFAB(button, torch)};
+static const spawn spawn_default = {.delay = 2};
+static cog_component spawn_component, button_component, tag_component;
+
+static void describe_components(void) {
+    spawn_component = ecs_api->component_register("game.spawn", sizeof(spawn));
+    button_component = ecs_api->component_register("game.button", sizeof(button));
+    tag_component = ecs_api->component_register("game.tag", 0);
+    ecs_api->component_register("game.bare", 0); // not described
+    CHECK(ecs_api->component_describe(spawn_component, &(cog_component_desc){
+        .fields = spawn_fields, .field_count = 2, .default_value = &spawn_default}));
+    CHECK(ecs_api->component_describe(button_component,
+                                      &(cog_component_desc){.fields = button_fields, .field_count = 3}));
+    CHECK(ecs_api->component_describe(tag_component, &(cog_component_desc){}));
+    core_api->on_log(keep_log, nullptr);
+}
+
+#define EXTRAS(properties) ", \"extras\": {" properties "}"
+
+static void check_properties(void) {
+    describe_components();
+    const cog_prefab prefab = load(
+        "written.gltf",
+        get_text_bytes(TREE_WITH_MESHES(
+            "\"nodes\": [" NODE(1, ", \"name\": \"Button\", \"children\": [3, 1, 2]"
+                                EXTRAS("\"game.button\": {\"door\": \"D\\u00f6\\u006fr\", \"others\": [null, \"Button\"], "
+                                       "\"torch\": \"torch.prefab.json\"}, \"game.tag\": {}")) ", "
+            NODE(2, ", \"name\": \"D\\u00f6or\"") ", "
+            NODE(3, ", \"mesh\": 1, \"extensions\": {\"KHR_node_visibility\": {\"visible\": false}}"
+                    EXTRAS("\"game.spawn\": {\"team\": 1}, \"cog_visibility\": {\"layers\": 2}, "
+                           "\"cog_transform\": {\"scale\": [2, 2, 2]}")) ", "
+            NODE(4, ", \"name\": \"D\\u00f6or\", \"mesh\": 0" EXTRAS("\"game.spawn\": {\"team\": 7}, \"game.spawn\": "
+                                                                       "{\"delay\": 5}")) "]")));
+    CHECK_EQ_STR("", logged);
+
+    const cog_world world = ecs_api->world_create();
+    scene_api->create(world);
+    cog_entity roots[2];
+    const cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    CHECK(ecs_api->command_buffer_instantiate_prefab(
+        buffer, &(cog_prefab_copies){.prefab = prefab, .count = 2, .roots = roots}));
+    ecs_api->world_submit(world, buffer);
+    CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(world));
+    for (int i = 0; i < 2; i++) {
+        // The first of its name in the tree, and the copy's own.
+        const cog_entity door = scene_api->node_get_first_child(world, roots[i]);
+        const button *written = ecs_api->entity_read(world, roots[i], button_component);
+        CHECK(written);
+        CHECK(cog_entity_equal(door, written->door));
+        CHECK(!written->others[0].index);
+        CHECK(cog_entity_equal(roots[i], written->others[1]));
+        CHECK_EQ_UINT(core_api->resource_id("torch.prefab.json").id, written->torch.id);
+        CHECK(ecs_api->entity_read(world, roots[i], tag_component));
+        const spawn *twice = ecs_api->entity_read(world, door, spawn_component);
+        CHECK(twice);
+        CHECK_EQ_INT(7, twice->team);
+        CHECK_EQ_FLOAT(5, twice->delay, 0);
+
+        // Over what the loader sets, only the fields written, and not on its primitives' children.
+        const cog_entity hidden =
+            scene_api->node_get_next_sibling(world, scene_api->node_get_next_sibling(world, door));
+        const spawn *spawned = ecs_api->entity_read(world, hidden, spawn_component);
+        CHECK(spawned);
+        CHECK_EQ_INT(1, spawned->team);
+        CHECK_EQ_FLOAT(2, spawned->delay, 0);
+        const cog_visibility *visibility = ecs_api->entity_read(world, hidden, scene_api->visibility_component());
+        CHECK(!visibility->visible);
+        CHECK_EQ_UINT(2, visibility->layers);
+        const cog_transform *transform = ecs_api->entity_read(world, hidden, scene_api->transform_component());
+        CHECK_EQ_FLOAT(3, transform->position.x, 0);
+        CHECK_EQ_FLOAT(2, transform->scale.x, 0);
+        const cog_entity primitive = scene_api->node_get_first_child(world, hidden);
+        CHECK(primitive.index);
+        CHECK(!ecs_api->entity_read(world, primitive, spawn_component));
+    }
+}
+
+TEST_CHILD(loads_properties) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    run(check_properties);
+}
+
+TEST(a_nodes_custom_property_is_the_component_it_names_in_every_copy) {
+    CHECK_CHILD_PASSED(loads_properties);
+}
+
+// Keeps the loader's debug lines too.
+static void keep_debug_log(void *, cog_log_level level, const char *text) {
+    if (strstr(text, "custom properties")) level = COG_LOG_WARN;
+    keep_log(nullptr, level, text);
+}
+
+static void check_wrong_properties(void) {
+    describe_components();
+    core_api->set_log_level(COG_LOG_DEBUG);
+    core_api->on_log(keep_debug_log, nullptr);
+    const cog_prefab prefab = load(
+        "wrong.gltf",
+        get_text_bytes(TREE(
+            "\"nodes\": [" NODE(1, ", \"name\": \"Lamp\", \"children\": [1, 2]"
+                                EXTRAS("\"game.spwan\": {}, \"_RNA_UI\": [1], \"game.bare\": {}, "
+                                       "\"cog_node\": {\"parent\": \"Lamp\"}, "
+                                       "\"game.spawn\": {\"tem\": 1, \"team\": \"red\", \"delay\": 3}, "
+                                       "\"game.button\": {\"door\": \"Dor\", \"torch\": 5}")) ", "
+            NODE(2, EXTRAS("\"game.spwan\": 1, \"cog_mesh\": {\"id\": {}}, \"game.tag\": {}")) ", "
+            NODE(3, ", \"extras\": 5") "]")));
+    CHECK_EQ_STR(
+        "\"wrong.gltf\": nodes[0] \"Lamp\": game.spawn has no field \"tem\"\n"
+        "\"wrong.gltf\": nodes[0] \"Lamp\": game.spawn's \"team\": expected a whole number from "
+        "-9223372036854775808 to 9223372036854775807\n"
+        "\"wrong.gltf\": nodes[0] \"Lamp\": game.button's \"door\": no node is named \"Dor\"\n"
+        "\"wrong.gltf\": nodes[0] \"Lamp\": game.button's \"torch\": expected a string\n"
+        "\"wrong.gltf\": nodes[1] \"\": cog_mesh's \"id\" is written in place, but it takes an id alone\n"
+        "\"wrong.gltf\": custom properties that name no described component, ignored: game.spwan, _RNA_UI, game.bare, "
+        "cog_node", logged);
+    const spawn *spawned = ecs_api->prefab_read(prefab, (cog_entity){}, spawn_component);
+    CHECK(spawned);
+    CHECK_EQ_INT(0, spawned->team);
+    CHECK_EQ_FLOAT(3, spawned->delay, 0);
+    const button *written = ecs_api->prefab_read(prefab, (cog_entity){}, button_component);
+    CHECK(written);
+    CHECK(!written->door.index);
+}
+
+TEST_CHILD(loads_wrong_properties) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    run(check_wrong_properties);
+}
+
+TEST(what_a_component_cannot_take_is_warned_of_and_skipped_and_other_properties_are_listed) {
+    CHECK_CHILD_PASSED(loads_wrong_properties);
+}
+
+// A crafted file: every node names the last one.
+static void check_many_properties(void) {
+    constexpr uint32_t count = 50'000;
+    describe_components();
+    const size_t size = count * 80 + 128;
+    char *text = core_api->alloc(size);
+    size_t used = (size_t)snprintf(text, size, "{\"asset\": " ASSET ", \"nodes\": [{\"name\": \"0\"}");
+    for (uint32_t i = 1; i < count; i++)
+        used += (size_t)snprintf(text + used, size - used,
+                                 ", {\"name\": \"%u\", \"extras\": {\"game.button\": {\"door\": \"%u\"}}}", i,
+                                 count - 1);
+    snprintf(text + used, size - used, "]}");
+    const cog_prefab prefab = load("many.gltf", get_text_bytes(text));
+    CHECK_EQ_STR("", logged);
+    const cog_entity last = ecs_api->prefab_find(prefab, (cog_entity){}, "49999");
+    const button *written =
+        ecs_api->prefab_read(prefab, ecs_api->prefab_find(prefab, (cog_entity){}, "1"), button_component);
+    CHECK(written);
+    CHECK(last.index && cog_entity_equal(last, written->door));
+    core_api->free(text);
+}
+
+TEST_CHILD(loads_many_properties) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    run(check_many_properties);
+}
+
+TEST(a_file_of_many_nodes_that_name_others_loads) {
+    CHECK_CHILD_PASSED(loads_many_properties);
 }
 
 // ---- what fails

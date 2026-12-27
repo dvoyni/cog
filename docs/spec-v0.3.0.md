@@ -367,6 +367,7 @@ typedef struct cog_resource_form {
 // in cog_ecs_api:
 bool (*component_describe)(cog_component component, const cog_component_desc *desc);   // false, the last error saying why, and nothing described
 bool (*component_get_desc)(cog_component component, cog_component_desc *desc);         // false for one not described; default_value is given whole, zeros where none was
+cog_component (*component_find)(const char *name);                                    // by its name; 0 for none
 ```
 
 The macros each take the struct's type and its field, and give a row:
@@ -689,7 +690,7 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
   2. **`tests/scene/`** for what `lit` gains, by pixels, and that a texture not set adds nothing, by scene's private header; the tint, and what it uploads. **`tests/core/`** for a loader's pieces: their order free, a failure, an unload midway, the progress. **`tests/gfx/`** for the budget of uploads and the images' limit.
   3. **`cogtool`'s tests** for `write-traits`.
   4. **The fuzz program,** half a second from a fixed seed in `test-gltf` on the host.
-  5. **`zig build check-plugins`:** a program that registers no loader of models holds none of it, nor of meshoptimizer.
+  5. **`zig build check-plugins`:** a program that registers no loader of models holds none of it, nor of meshoptimizer, and one that registers it alone holds no loader of prefabs' files.
   6. **The `models` example's smoke runs.**
 - **What is not tested** of glTF by the suite: Khronos' models, Blender's export, and any time.
 

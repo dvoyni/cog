@@ -71,11 +71,10 @@ cog_component ecs_component_register(const char *name, uint32_t size) {
         core_api->fail_at_call(call, "\"%s\" is a name prefabs' files use", name);
         return 0;
     }
-    for (cog_component id = 1; id <= ecs_component_count(); id++) {
-        if (strcmp(component_of(id)->name, name) == 0) {
-            core_api->fail_at_call(call, "\"%s\" is registered already, as component %u", name, id);
-            return 0;
-        }
+    cog_component taken = ecs_component_find(name);
+    if (taken) {
+        core_api->fail_at_call(call, "\"%s\" is registered already, as component %u", name, taken);
+        return 0;
     }
     if (size > ECS_COMPONENT_MAX_SIZE) {
         core_api->fail_at_call(call, "\"%s\"'s size %u is more than a chunk holds, %u", name, size, ECS_COMPONENT_MAX_SIZE);
@@ -101,6 +100,12 @@ bool ecs_component_info(cog_component id, const char **name, uint32_t *size) {
     if (name) *name = found->name;
     if (size) *size = found->size;
     return true;
+}
+
+cog_component ecs_component_find(const char *name) {
+    for (cog_component id = 1; name && id <= registered_count; id++)
+        if (strcmp(component_of(id)->name, name) == 0) return id;
+    return 0;
 }
 
 static const char describe_call[] = "ecs_api->component_describe";

@@ -60,6 +60,13 @@ TEST(a_tag_is_described_by_an_empty_desc) {
     CHECK(!desc.default_value);
 }
 
+TEST(a_component_is_found_by_its_name) {
+    cog_component component = ecs_api->component_register("found_turret", 4);
+    CHECK_EQ_UINT(component, ecs_api->component_find("found_turret"));
+    CHECK_EQ_UINT(0, ecs_api->component_find("found_turre"));
+    CHECK_EQ_UINT(0, ecs_api->component_find(nullptr));
+}
+
 TEST(only_a_registered_component_is_described_and_once) {
     cog_component_desc desc = {0};
     CHECK(!ecs_api->component_get_desc(0, &desc)); // silently: the harness fails on any error not expected
