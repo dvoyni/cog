@@ -192,6 +192,10 @@ struct scene_render {
 
 static uint64_t frames_prepared, group_0_uploads;
 
+static cog_kept_metric update_time = {"cog.scene.update", COG_METRIC_SECONDS, false};
+static cog_kept_metric draw_time = {"cog.scene.draw", COG_METRIC_SECONDS, false};
+static cog_kept_metric entities_drawn = {"cog.scene.drawn", COG_METRIC_COUNT, false};
+
 scene_render *scene_render_make(cog_world world) {
     scene_render *r = core_api->alloc_zero(sizeof *r);
     r->world = world;
@@ -624,6 +628,7 @@ void scene_update(cog_scene scene) {
     static const char call[] = "scene_api->update";
     scene_render *r = scene_get_render(scene, call);
     if (!r) return;
+    double began = metric_begin_timing(&update_time);
     scene_tree_settle(scene_get_tree(scene, call), ecs_api->world_head(r->world, call));
     double now = platform_api->loop_time();
     r->time += (now - r->updated_at) * r->time_scale;
@@ -637,6 +642,7 @@ void scene_update(cog_scene scene) {
     scene_cameras_sort(&r->cameras, scene_get_query(scene, SCENE_QUERY_CAMERAS, call), true);
     scene_lights_collect(&r->lights, scene_get_query(scene, SCENE_QUERY_LIGHTS, call));
     scene_sounds_follow(scene, call);
+    metric_end_timing(&update_time, began);
 }
 
 // data, as group 0's animation_data binds it, zero-filled to room_for its size: 0 if the device refused it.
@@ -1094,6 +1100,14 @@ static void clear_viewport(const cog_gfx_targets *targets, bool color, bool dept
     gfx_api->draw(0, 3, 0, 1);
 }
 
+// Counts the entities l draws: once a frame for camera, whatever passes it draws, and for each pass of a view of its
+// own, whose camera is {0}.
+static void count_drawn(scene_render *r, const layout *l, cog_entity camera) {
+    if (!is_metric_on(&entities_drawn)) return;
+    if (camera.index && !scene_camera_begin_count(&r->cameras, camera, r->frame)) return;
+    metric_count(&entities_drawn, l->order_count);
+}
+
 // Draws pass, as scene_draw does, and with debug, the scene's debug shapes last. Where its camera's viewport leaves
 // part of its targets out, the attachments of viewport_clears, cleared, clear only the viewport.
 static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_clears, bool debug) {
@@ -1130,7 +1144,10 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
         const look *p = &r->looks[r->nodes[l->order[l->batches[i].first]].look];
         pipelines[i] = scene_material_pipeline(p->material, pass->name, p->drawn, &targets, call);
     }
-    if (l->buffer.id && drawn) draw_all(r, l, pass, pipelines, call);
+    if (l->buffer.id && drawn) {
+        draw_all(r, l, pass, pipelines, call);
+        count_drawn(r, l, pass->camera);
+    }
     const scene_debug *shapes = debug && drawn ? scene_debug_shown(scene, v.layers, call) : nullptr;
     if (shapes) scene_debug_draw(shapes, cog_mat4_mul(v.projection, v.view), drawn_area(pass, viewport, call));
     gfx_api->pass_end();
@@ -1201,6 +1218,7 @@ void scene_render_forward(cog_scene scene, cog_gfx_texture target) {
     if (!scene.id || !rendering(call)) return;
     scene_render *r = scene_get_render(scene, call);
     if (!r) return;
+    double began = metric_begin_timing(&draw_time);
     prepare(scene, r, call);
     // Prepared, in order; the list stays as it is until the next prepare.
     const scene_cameras *cameras = &r->cameras;
@@ -1225,4 +1243,5 @@ void scene_render_forward(cog_scene scene, cog_gfx_texture target) {
         // The first camera into a target clears the whole of its depth, the last frame's.
         draw(scene, &pass, first ? clears_color : clears_color | clears_depth, true);
     }
+    metric_end_timing(&draw_time, began);
 }

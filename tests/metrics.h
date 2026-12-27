@@ -1,7 +1,8 @@
-// A metric looked up in core's list, as a game reads it (architecture.md, Testing: profiling), and a clock that only
-// the test moves, so that times are exact. A test's child composes with test_register_headless or
-// test_register_builtins, then calls cog_core_metrics_register, then register_spent_clock where it wants that clock,
-// then test_get_apis.
+// A metric looked up in core's list, as a game reads it (architecture.md, Testing: profiling), and two clocks for
+// core's place: one only the test moves, so that times are exact, and one each read moves, so that a time measured is
+// above 0. A test's child composes with test_register_headless or test_register_builtins, then calls
+// cog_core_metrics_register, then register_spent_clock or register_stepped_clock where it wants that clock, then
+// test_get_apis.
 
 #pragma once
 
@@ -42,4 +43,21 @@ static inline void *construct_core_of_spent_clock(void *, const void *current, u
 
 static inline void register_spent_clock(void) {
     cog_api_register(COG_CORE_API, construct_core_of_spent_clock, nullptr);
+}
+
+// A clock that moves by a step each time it is read, so a time measured is above 0 however coarse the real one is.
+static inline double step_clock(void) {
+    static uint64_t reads;
+    return (double)__atomic_add_fetch(&reads, 1, __ATOMIC_RELAXED) / 1024;
+}
+
+static inline void *construct_stepped_core(void *, const void *current, uint32_t *) {
+    static cog_core_api stepped;
+    stepped = *(const cog_core_api *)current;
+    stepped.get_time = step_clock;
+    return &stepped;
+}
+
+static inline void register_stepped_clock(void) {
+    cog_api_register(COG_CORE_API, construct_stepped_core, nullptr);
 }

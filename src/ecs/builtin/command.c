@@ -9,6 +9,9 @@
 
 static cog_handles buffers = {.name = "command buffer"};
 
+static cog_kept_metric commands_applied = {"cog.ecs.commands", COG_METRIC_COUNT, false};
+static cog_kept_metric entities_alive = {"cog.ecs.entities", COG_METRIC_COUNT, true}; // world.c's too
+
 struct ecs_command_buffer {
     ecs_world *world;
     uint64_t handle;           // while taken; 0 once queued or pooled
@@ -302,19 +305,31 @@ static uint32_t apply_to_entities(ecs_world *world, command *recorded) {
     return dropped;
 }
 
-// Applies a buffer's commands in recording order; the number dropped.
+// Applies a buffer's commands in recording order; the number dropped. Its metrics are added once, at its end.
 static uint32_t apply(ecs_world *world, ecs_command_buffer *buffer) {
     uint32_t dropped = 0;
+    bool counting = is_metric_on(&commands_applied);
+    double applied_count = 0, alive_change = 0;
     for (size_t at = 0; at < buffer->size;) {
         command *recorded = (command *)(buffer->bytes + at);
+        uint32_t missing_count = 0; // its entities not alive
         if (recorded->kind == COMMAND_CREATE) {
             ecs_table *table = ecs_table_get(world, command_components(recorded), recorded->component_count);
             ecs_table_append(world, table, recorded->count, command_entities(recorded), command_values(recorded));
         } else {
-            dropped += apply_to_entities(world, recorded);
+            missing_count = apply_to_entities(world, recorded);
+            dropped += missing_count;
+        }
+        if (counting) {
+            uint32_t reached_count = recorded->count - missing_count;
+            applied_count += reached_count;
+            if (recorded->kind == COMMAND_CREATE) alive_change += reached_count;
+            if (recorded->kind == COMMAND_DESTROY) alive_change -= reached_count;
         }
         at += recorded->size;
     }
+    metric_count(&commands_applied, applied_count);
+    metric_count(&entities_alive, alive_change);
     return dropped;
 }
 

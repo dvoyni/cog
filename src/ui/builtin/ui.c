@@ -43,6 +43,9 @@ typedef struct ui_shown {
 
 static cog_component shown_component;
 
+static cog_kept_metric update_time = {"cog.ui.update", COG_METRIC_SECONDS, false}; // pointer.c's too
+static cog_kept_metric elements_laid_out = {"cog.ui.elements", COG_METRIC_COUNT, false};
+
 cog_component ui_element_component(void) {
     return element_component;
 }
@@ -805,6 +808,7 @@ void ui_update(cog_ui id) {
     cog_scene_tree *tree = scene_api->get_tree(u->scene, "ui_api->update");
     // Its pending stamps landed, as ecs_api->entity_read lands them, for the reads through ui_read.
     if (!ecs_api->world_head(u->world, "ui_api->update")) return;
+    double began = metric_begin_timing(&update_time);
     scene_api->tree_settle(tree, u->ecs);
     bool written = forget_removed(u);
     u->count = 0;
@@ -851,4 +855,6 @@ void ui_update(cog_ui id) {
     if (written) ecs_api->command_buffer_apply(u->buffer, "ui_api->update");
     // With the free roots' anchors as write_back found them.
     ui_settle_cursor(u);
+    metric_count(&elements_laid_out, u->count);
+    metric_end_timing(&update_time, began);
 }
