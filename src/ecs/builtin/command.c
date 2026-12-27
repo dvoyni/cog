@@ -20,17 +20,20 @@ struct ecs_command_buffer {
     ecs_command_buffer *next;  // in the pool or the queue
 };
 
-enum { COMMAND_CREATE = 1, COMMAND_DESTROY, COMMAND_ADD, COMMAND_REMOVE, COMMAND_SET, COMMAND_SET_OR_ADD };
+enum { COMMAND_CREATE = 1, COMMAND_DESTROY, COMMAND_ADD, COMMAND_REMOVE, COMMAND_SET, COMMAND_SET_OR_ADD,
+       COMMAND_ADD_COMPONENTS };
 
 // A command, followed by its arrays, each starting 8 bytes aligned. A creation's: its components, ascending; the ids
 // it reserved; then each component's count values in the components' order, back to back at its size. A destruction's:
 // its ids. An addition's, a removal's, a setting's or a setting or adding's: its one component; the entities given;
-// then, but for a removal, their count values.
+// then, but for a removal, their count values. An addition of several components': its components, ascending; the
+// entities given; then, unless it is valueless, the values as a creation's.
 typedef struct command {
     uint64_t size; // with its arrays, up to the next command
     uint32_t kind;
     uint32_t count;
     uint32_t component_count;
+    bool valueless; // an addition of several components, all zeroed: no values follow
 } command;
 
 static size_t align8(size_t size) {
@@ -60,7 +63,7 @@ static command *command_append(ecs_command_buffer *buffer, uint32_t kind, uint32
     }
     command *appended = (command *)(buffer->bytes + buffer->size);
     buffer->size += size;
-    *appended = (command){size, kind, count, component_count};
+    *appended = (command){.size = size, .kind = kind, .count = count, .component_count = component_count};
     return appended;
 }
 
@@ -148,15 +151,15 @@ static bool components_fit(const cog_component *components, uint32_t count, cons
     return true;
 }
 
-void ecs_command_buffer_create_entities(cog_command_buffer handle, uint32_t count, const cog_component *components,
-                                        const void *const *values, uint32_t component_count, cog_entity *entities) {
-    static const char call[] = "ecs_api->command_buffer_create_entities";
-    if (entities) memset(entities, 0, count * sizeof *entities);
-    ecs_command_buffer *buffer = cog_handle_get(&buffers, handle.id, call, nullptr);
-    if (!buffer || !count) return;
+// Records a command of kind on count entities and several components, sorted, with count values of each, zeroed where
+// not given; an addition given none records none. NULL, failing call, where the components are refused; else the
+// command, its entities for the caller to fill.
+static command *record_components(ecs_command_buffer *buffer, uint32_t kind, uint32_t count,
+                                  const cog_component *components, const void *const *values, uint32_t component_count,
+                                  const char *call) {
     if (component_count && !components) {
         core_api->fail_at_call(call, "components is NULL for %u components", component_count);
-        return;
+        return nullptr;
     }
 
     // The components in ascending order, and order's indices into the caller's arrays.
@@ -173,25 +176,39 @@ void ecs_command_buffer_create_entities(cog_command_buffer handle, uint32_t coun
     }
     for (uint32_t i = 0; i < component_count; i++) sorted[i] = components[order[i]];
 
+    command *recorded = nullptr;
     if (components_fit(sorted, component_count, call)) {
-        command *recorded = command_append(buffer, COMMAND_CREATE, count, component_count, values_size);
+        bool valueless = kind == COMMAND_ADD_COMPONENTS && !values;
+        recorded = command_append(buffer, kind, count, component_count, valueless ? 0 : values_size);
+        recorded->valueless = valueless;
         memcpy(command_components(recorded), sorted, component_count * sizeof *sorted);
         uint8_t *column = command_values(recorded);
-        for (uint32_t i = 0; i < component_count; i++) {
+        for (uint32_t i = 0; !valueless && i < component_count; i++) {
             size_t size = (size_t)count * ecs_component_size(sorted[i]);
             const void *given = values ? values[order[i]] : nullptr;
             if (given) memcpy(column, given, size);
             else memset(column, 0, size);
             column += size;
         }
-        ecs_world *world = buffer->world;
-        cog_entity *reserved = command_entities(recorded);
-        core_api->mutex_lock(&world->mutex);
-        for (uint32_t i = 0; i < count; i++) reserved[i] = ecs_entity_reserve(world);
-        core_api->mutex_unlock(&world->mutex);
-        if (entities) memcpy(entities, reserved, count * sizeof *entities);
     }
     core_api->arena_reset_to(arena, mark);
+    return recorded;
+}
+
+void ecs_command_buffer_create_entities(cog_command_buffer handle, uint32_t count, const cog_component *components,
+                                        const void *const *values, uint32_t component_count, cog_entity *entities) {
+    static const char call[] = "ecs_api->command_buffer_create_entities";
+    if (entities) memset(entities, 0, count * sizeof *entities);
+    ecs_command_buffer *buffer = cog_handle_get(&buffers, handle.id, call, nullptr);
+    if (!buffer || !count) return;
+    command *recorded = record_components(buffer, COMMAND_CREATE, count, components, values, component_count, call);
+    if (!recorded) return;
+    ecs_world *world = buffer->world;
+    cog_entity *reserved = command_entities(recorded);
+    core_api->mutex_lock(&world->mutex);
+    for (uint32_t i = 0; i < count; i++) reserved[i] = ecs_entity_reserve(world);
+    core_api->mutex_unlock(&world->mutex);
+    if (entities) memcpy(entities, reserved, count * sizeof *entities);
 }
 
 void ecs_command_buffer_destroy_entities(cog_command_buffer handle, const cog_entity *entities, uint32_t count) {
@@ -245,6 +262,21 @@ void ecs_command_buffer_set_or_add(cog_command_buffer buffer, const cog_entity *
     record_change(buffer, COMMAND_SET_OR_ADD, entities, count, component, values, "ecs_api->command_buffer_set_or_add");
 }
 
+void ecs_command_buffer_add_components(cog_command_buffer handle, const cog_entity *entities, uint32_t count,
+                                       const cog_component *components, const void *const *values,
+                                       uint32_t component_count) {
+    static const char call[] = "ecs_api->command_buffer_add_components";
+    ecs_command_buffer *buffer = cog_handle_get(&buffers, handle.id, call, nullptr);
+    if (!buffer || !count || !component_count) return;
+    if (!entities) {
+        core_api->fail_at_call(call, "entities is NULL for %u entities", count);
+        return;
+    }
+    command *recorded =
+        record_components(buffer, COMMAND_ADD_COMPONENTS, count, components, values, component_count, call);
+    if (recorded) memcpy(command_entities(recorded), entities, count * sizeof *entities);
+}
+
 // ---- draining
 
 static const char drain_call[] = "ecs_api->world_drain_buffers";
@@ -286,7 +318,7 @@ static uint32_t apply_to_entities(ecs_world *world, command *recorded) {
                 core_api->fail_at_call(drain_call, "adding component %u to entity %u makes a row more than a chunk holds "
                                  "beside its id", component, entity.index);
             } else if (target != ecs_record_get_table(record)) {
-                ecs_entity_move(world, entity, target, value);
+                ecs_entity_move(world, entity, target, &(ecs_addition){&component, 1, 1, value, 0});
             } else if (recorded->kind == COMMAND_SET_OR_ADD) {
                 value_set(world, record, component, value, size);
             }
@@ -305,6 +337,49 @@ static uint32_t apply_to_entities(ecs_world *world, command *recorded) {
     return dropped;
 }
 
+// Applies an addition of several components, moving each of its entities alive once, a table's rows all together where
+// the entities name every one of them in order. The number of its entities not alive, whose part is dropped.
+static uint32_t apply_components(ecs_world *world, command *recorded) {
+    const cog_entity *entities = command_entities(recorded);
+    ecs_addition addition = {
+        .components = command_components(recorded),
+        .component_count = recorded->component_count,
+        .value_count = recorded->count,
+        .values = recorded->valueless ? nullptr : command_values(recorded),
+    };
+    uint32_t dropped = 0;
+    ecs_table *source = nullptr, *target = nullptr; // the last entity's table, and where the addition leads from it
+    for (uint32_t i = 0; i < recorded->count;) {
+        const ecs_record *record = ecs_entity_record(world, entities[i]);
+        uint32_t row_count = 1; // moved, or passed over, together
+        if (!record || !record->table) {
+            dropped++;
+        } else {
+            if (ecs_record_get_table(record) != source) {
+                source = ecs_record_get_table(record);
+                target = ecs_table_with_all(world, source, addition.components, addition.component_count);
+            }
+            addition.row = i;
+            if (!target) {
+                core_api->fail_at_call(drain_call, "adding %u components to entity %u makes a row more than a chunk "
+                                 "holds beside its id", addition.component_count, entities[i].index);
+            } else if (target != source) {
+                // Only a table's first row can begin all its rows.
+                uint32_t leading_count =
+                    record->row ? 0 : ecs_table_count_leading_rows(source, entities + i, recorded->count - i);
+                if (leading_count) {
+                    ecs_table_move_rows(world, source, target, addition);
+                    row_count = leading_count;
+                } else {
+                    ecs_entity_move(world, entities[i], target, &addition);
+                }
+            }
+        }
+        i += row_count;
+    }
+    return dropped;
+}
+
 // Applies a buffer's commands in recording order; the number dropped. Its metrics are added once, at its end.
 static uint32_t apply(ecs_world *world, ecs_command_buffer *buffer) {
     uint32_t dropped = 0;
@@ -317,7 +392,8 @@ static uint32_t apply(ecs_world *world, ecs_command_buffer *buffer) {
             ecs_table *table = ecs_table_get(world, command_components(recorded), recorded->component_count);
             ecs_table_append(world, table, recorded->count, command_entities(recorded), command_values(recorded));
         } else {
-            missing_count = apply_to_entities(world, recorded);
+            missing_count = recorded->kind == COMMAND_ADD_COMPONENTS ? apply_components(world, recorded)
+                                                                     : apply_to_entities(world, recorded);
             dropped += missing_count;
         }
         if (counting) {

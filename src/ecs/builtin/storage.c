@@ -158,6 +158,16 @@ void ecs_table_append(ecs_world *world, ecs_table *table, uint32_t count, const 
     }
 }
 
+// Puts a chunk its table no longer holds in world's pool, emptied.
+static void chunk_pool(ecs_world *world, ecs_chunk *chunk) {
+    chunk->count = 0;
+    if (world->pooled_count == world->pooled_capacity) {
+        world->pooled_capacity = world->pooled_capacity ? world->pooled_capacity * 2 : 16;
+        world->pooled = core_api->realloc(world->pooled, world->pooled_capacity * sizeof *world->pooled);
+    }
+    world->pooled[world->pooled_count++] = chunk;
+}
+
 void ecs_table_remove(ecs_world *world, ecs_table *table, ecs_chunk *chunk, uint32_t row) {
     ecs_chunk *last = table->chunks[table->chunk_count - 1];
     uint32_t last_row = last->count - 1;
@@ -176,11 +186,7 @@ void ecs_table_remove(ecs_world *world, ecs_table *table, ecs_chunk *chunk, uint
     ecs_chunk_stamp(world, table, last);
     if (--last->count > 0) return;
     table->chunk_count--;
-    if (world->pooled_count == world->pooled_capacity) {
-        world->pooled_capacity = world->pooled_capacity ? world->pooled_capacity * 2 : 16;
-        world->pooled = core_api->realloc(world->pooled, world->pooled_capacity * sizeof *world->pooled);
-    }
-    world->pooled[world->pooled_count++] = last;
+    chunk_pool(world, last);
 }
 
 // ---- moving rows between tables
@@ -244,6 +250,26 @@ ecs_table *ecs_table_without(ecs_world *world, ecs_table *table, cog_component c
     return neighbour(world, table, component, false);
 }
 
+ecs_table *ecs_table_with_all(ecs_world *world, ecs_table *table, const cog_component *components, uint32_t count) {
+    const cog_table *layout = &table->layout;
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t mark = core_api->arena_mark(arena);
+    cog_component *merged = COG_ARENA_ALLOC_ARRAY(arena, cog_component, layout->component_count + count);
+    uint32_t merged_count = 0;
+    for (uint32_t own = 0, added = 0; own < layout->component_count || added < count;) {
+        bool takes_own = added == count || (own < layout->component_count && layout->components[own] <= components[added]);
+        cog_component next = takes_own ? layout->components[own++] : components[added];
+        if (added < count && components[added] == next) added++;
+        merged[merged_count++] = next;
+    }
+    ecs_table *target = table;
+    if (merged_count > layout->component_count) {
+        target = ecs_row_fits(merged, merged_count) ? ecs_table_get(world, merged, merged_count) : nullptr;
+    }
+    core_api->arena_reset_to(arena, mark);
+    return target;
+}
+
 void ecs_chunk_stamp_component(ecs_world *world, ecs_table *table, ecs_chunk *chunk, cog_component component) {
     bool found;
     uint32_t at = component_at(table, component, &found);
@@ -256,7 +282,39 @@ void *ecs_chunk_column(ecs_table *table, ecs_chunk *chunk, cog_component compone
     return found && table->layout.offsets[at] ? (char *)chunk + table->layout.offsets[at] : nullptr;
 }
 
-void ecs_entity_move(ecs_world *world, cog_entity entity, ecs_table *target, const void *value) {
+// Copies count rows of from, a chunk of source, from its row from_row on, to to, a chunk of target, from its row to_row
+// on: their ids, the columns both tables have, and the rest from addition.
+static void rows_copy(const ecs_table *source, ecs_chunk *from, uint32_t from_row, const ecs_table *target,
+                      ecs_chunk *to, uint32_t to_row, uint32_t count, const ecs_addition *addition) {
+    memcpy(ecs_chunk_ids(to) + to_row, ecs_chunk_ids(from) + from_row, count * sizeof(cog_entity));
+    // All three's components are ascending, so one walk pairs the columns they share.
+    const cog_table *own = &source->layout;
+    const uint8_t *values = addition ? addition->values : nullptr; // of the added component the walk is at
+    uint32_t shared = 0, added = 0; // source's and addition's indices of the component the walk is at
+    for (uint32_t i = 0; i < target->layout.component_count; i++) {
+        cog_component component = target->layout.components[i];
+        uint32_t size = target->layout.sizes[i];
+        const uint8_t *given = nullptr;
+        if (addition && added < addition->component_count && addition->components[added] == component) {
+            added++;
+            if (values) {
+                given = values + (size_t)addition->row * size;
+                values += (size_t)addition->value_count * size;
+            }
+        }
+        void *destination = (char *)to + target->layout.offsets[i] + to_row * size;
+        while (shared < own->component_count && own->components[shared] < component) shared++;
+        if (shared < own->component_count && own->components[shared] == component) {
+            memcpy(destination, (char *)from + own->offsets[shared] + from_row * size, count * size);
+        } else if (given) {
+            memcpy(destination, given, count * size);
+        } else {
+            memset(destination, 0, count * size);
+        }
+    }
+}
+
+void ecs_entity_move(ecs_world *world, cog_entity entity, ecs_table *target, const ecs_addition *addition) {
     ecs_record *record = ecs_entity_record(world, entity);
     ecs_table *source = ecs_record_get_table(record);
     ecs_chunk *from = record->chunk;
@@ -264,25 +322,43 @@ void ecs_entity_move(ecs_world *world, cog_entity entity, ecs_table *target, con
     ecs_removals_buffer(source, from, from_row, target);
     ecs_chunk *to = chunk_with_room(world, target);
     uint32_t to_row = to->count++;
-
-    ecs_chunk_ids(to)[to_row] = entity;
-    // Both tables' components are ascending, so one walk pairs the columns they share.
-    uint32_t shared = 0; // source's index of the component the walk is at
-    for (uint32_t i = 0; i < target->layout.component_count; i++) {
-        cog_component component = target->layout.components[i];
-        uint32_t size = target->layout.sizes[i];
-        void *destination = (char *)to + target->layout.offsets[i] + to_row * size;
-        while (shared < source->layout.component_count && source->layout.components[shared] < component) shared++;
-        if (shared < source->layout.component_count && source->layout.components[shared] == component) {
-            memcpy(destination, (char *)from + source->layout.offsets[shared] + from_row * size, size);
-        } else if (value) {
-            memcpy(destination, value, size);
-        } else {
-            memset(destination, 0, size);
-        }
-    }
+    rows_copy(source, from, from_row, target, to, to_row, 1, addition);
     ecs_entity_place(world, entity, target, to, to_row);
     ecs_table_remove(world, source, from, from_row);
+}
+
+uint32_t ecs_table_count_leading_rows(const ecs_table *table, const cog_entity *entities, uint32_t count) {
+    if (!table->chunk_count) return 0;
+    uint32_t full_count = table->chunk_count - 1;
+    uint32_t total = full_count * table->layout.capacity + table->chunks[full_count]->count;
+    if (total > count) return 0;
+    for (uint32_t i = 0; i < table->chunk_count; i++) {
+        ecs_chunk *chunk = table->chunks[i];
+        if (memcmp(ecs_chunk_ids(chunk), entities + i * table->layout.capacity, chunk->count * sizeof *entities) != 0) {
+            return 0;
+        }
+    }
+    return total;
+}
+
+void ecs_table_move_rows(ecs_world *world, ecs_table *source, ecs_table *target, ecs_addition addition) {
+    for (uint32_t i = 0; i < source->chunk_count; i++) {
+        ecs_chunk *from = source->chunks[i];
+        for (uint32_t done = 0; done < from->count;) {
+            ecs_chunk *to = chunk_with_room(world, target);
+            uint32_t rows = target->layout.capacity - to->count;
+            if (rows > from->count - done) rows = from->count - done;
+            rows_copy(source, from, done, target, to, to->count, rows, &addition);
+            for (uint32_t row = to->count; row < to->count + rows; row++) {
+                ecs_entity_place(world, ecs_chunk_ids(to)[row], target, to, row);
+            }
+            to->count += rows;
+            done += rows;
+            addition.row += rows;
+        }
+        chunk_pool(world, from);
+    }
+    source->chunk_count = 0;
 }
 
 // ---- shrinking

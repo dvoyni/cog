@@ -101,10 +101,31 @@ void ecs_table_remove(ecs_world *world, ecs_table *table, ecs_chunk *chunk, uint
 ecs_table *ecs_table_with(ecs_world *world, ecs_table *table, cog_component component);
 ecs_table *ecs_table_without(ecs_world *world, ecs_table *table, cog_component component);
 
+// The table of table's components and these, ascending: table itself where it has them all, NULL where a row of them all
+// would not fit a chunk.
+ecs_table *ecs_table_with_all(ecs_world *world, ecs_table *table, const cog_component *components, uint32_t count);
+
+// The values an addition gives the rows it moves, for the components the table they leave lacks: its components,
+// ascending, and value_count values of each, in their order, back to back at the component's size, the first row moved
+// taking the ones at row and each next row the next; values NULL is zeroed.
+typedef struct ecs_addition {
+    const cog_component *components;
+    uint32_t component_count, value_count;
+    const uint8_t *values;
+    uint32_t row;
+} ecs_addition;
+
 // Moves an alive entity's row to target, a memcpy per component both tables have, and fills the place it leaves with
-// its old table's last row. value, given, is for a component target has and the table it left lacks, at its size;
-// NULL is zeroed.
-void ecs_entity_move(ecs_world *world, cog_entity entity, ecs_table *target, const void *value);
+// its old table's last row. addition gives the components target has and the table it left lacks; NULL where there are
+// none.
+void ecs_entity_move(ecs_world *world, cog_entity entity, ecs_table *target, const ecs_addition *addition);
+
+// The number of table's rows where entities, count of them, begin with every one of them, in order; else 0.
+uint32_t ecs_table_count_leading_rows(const ecs_table *table, const cog_entity *entities, uint32_t count);
+
+// Moves every row of source to target, which has all its components and more, in order, a memcpy per column and chunk,
+// and leaves source empty, its chunks in world's pool. No row loses a component, so no removal is buffered.
+void ecs_table_move_rows(ecs_world *world, ecs_table *source, ecs_table *target, ecs_addition addition);
 
 // Stamps every component of chunk, a chunk of table, with its world's version: a drain does so wherever it changes
 // rows.
@@ -274,5 +295,8 @@ void ecs_command_buffer_set_or_add(cog_command_buffer buffer, const cog_entity *
 void ecs_world_submit(cog_world world, cog_command_buffer buffer);
 uint32_t ecs_world_drain_buffers(cog_world world);
 uint32_t ecs_command_buffer_apply(cog_command_buffer buffer, const char *call);
+void ecs_command_buffer_add_components(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
+                                       const cog_component *components, const void *const *values,
+                                       uint32_t component_count);
 
 #endif
