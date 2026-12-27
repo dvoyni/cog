@@ -359,24 +359,24 @@ static void append_copies_names(ecs_command_buffer *buffer, const command *copie
     }
 }
 
-bool ecs_command_buffer_instantiate_prefab(cog_command_buffer handle, const cog_prefab_copies *copies) {
+const ecs_prefab *ecs_command_buffer_copy_prefab(cog_command_buffer handle, const cog_prefab_copies *copies) {
     static const char call[] = "ecs_api->command_buffer_instantiate_prefab";
     if (copies->roots) memset(copies->roots, 0, copies->count * sizeof *copies->roots);
     if (copies->part_ids)
         memset(copies->part_ids, 0, (size_t)copies->count * copies->part_count * sizeof *copies->part_ids);
     ecs_command_buffer *buffer = cog_handle_get(&buffers, handle.id, call, nullptr);
-    if (!buffer) return false;
+    if (!buffer) return nullptr;
     if (copies->part_count && !copies->parts) {
         core_api->fail_at_call(call, "parts is NULL for %u parts", copies->part_count);
-        return false;
+        return nullptr;
     }
     ecs_prefab *prefab = ecs_prefab_hold_or_load(copies->prefab, call);
-    if (!prefab) return false;
+    if (!prefab) return nullptr;
     uint32_t root_position;
     if (!ecs_prefab_find_copied_root(prefab, copies->from, &root_position)) {
         core_api->fail_at_call(call, "from, entity %u, is not one of the prefab's", copies->from.index);
         ecs_prefab_release(prefab);
-        return false;
+        return nullptr;
     }
     uint32_t entity_count = ecs_prefab_get_entity_count(prefab, root_position);
     command *recorded = record_components(buffer, COMMAND_COPY_PREFAB, copies->count * entity_count, copies->count,
@@ -391,7 +391,7 @@ bool ecs_command_buffer_instantiate_prefab(cog_command_buffer handle, const cog_
     }
     if (!recorded) {
         ecs_prefab_release(prefab);
-        return false;
+        return nullptr;
     }
     recorded->prefab = prefab;
     recorded->root_position = root_position;
@@ -400,7 +400,22 @@ bool ecs_command_buffer_instantiate_prefab(cog_command_buffer handle, const cog_
     for (uint32_t i = 0; copies->roots && i < copies->count; i++) copies->roots[i] = reserved[(size_t)i * entity_count];
     if (copies->part_ids) ecs_prefab_fill_part_ids(prefab, root_position, reserved, copies);
     if (buffer->world->records_prefab) append_copies_names(buffer, recorded);
-    return true;
+    return prefab;
+}
+
+bool ecs_command_buffer_instantiate_prefab(cog_command_buffer buffer, const cog_prefab_copies *copies) {
+    return ecs_command_buffer_copy_prefab(buffer, copies) != nullptr;
+}
+
+const cog_entity *ecs_command_buffer_list_entities(cog_command_buffer handle, uint32_t *count) {
+    const ecs_command_buffer *buffer = cog_handle_get(&buffers, handle.id, nullptr, nullptr);
+    const cog_world_head *head = &buffer->world->head;
+    cog_entity *entities = COG_ARENA_ALLOC_ARRAY(core_api->get_thread_arena(), cog_entity, head->next_index);
+    entities[0] = (cog_entity){};
+    for (uint32_t i = 1; i < head->next_index; i++)
+        entities[i] = (cog_entity){i, head->pages[i / ECS_PAGE_RECORDS][i % ECS_PAGE_RECORDS].generation};
+    *count = head->next_index;
+    return entities;
 }
 
 void ecs_command_buffer_set_entity_name(cog_command_buffer handle, cog_entity entity, const char *name) {

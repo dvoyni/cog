@@ -85,6 +85,7 @@ cog_ui ui_create(cog_scene scene) {
     u->elements = ecs_api->query_create(
         world, (const cog_term[]){{ui_components.element, COG_TERM_READONLY}, {ui_scene.node, COG_TERM_READONLY}},
         2);
+    u->removed_fields = ecs_api->query_create(world, (const cog_term[]){{ui_components.field, COG_TERM_REMOVED}}, 1);
     created.uis = ui_grow(created.uis, &created.capacity, created.count + 1, sizeof *created.uis);
     created.uis[created.count++] = u->handle;
     return u->handle;
@@ -98,12 +99,14 @@ void ui_destroy(cog_ui id) {
     uint32_t i = 0;
     while (created.uis[i].id != id.id) i++;
     memmove(&created.uis[i], &created.uis[i + 1], (--created.count - i) * sizeof *created.uis);
+    ui_field_destroy(u);
     // A world destroyed took the buffer and the queries with it.
     if (ecs_api->world_head(u->world, nullptr)) {
         ecs_api->command_buffer_discard(u->buffer);
         ecs_api->query_destroy(u->cameras);
         ecs_api->query_destroy(u->removed);
         ecs_api->query_destroy(u->elements);
+        ecs_api->query_destroy(u->removed_fields);
     }
     core_api->free(u->items);
     core_api->free(u->parents);
@@ -113,7 +116,6 @@ void ui_destroy(cog_ui id) {
     core_api->free(u->interactions);
     core_api->free(u->glides);
     core_api->free(u->into_view);
-    ui_field_destroy(u);
     core_api->free(u->focus.keepers);
     core_api->free(u->drag.areas);
     core_api->free(u);
@@ -465,7 +467,9 @@ static bool derive_shown(ui_object *u, ui_item *item, bool free_root) {
     const cog_ui_element *element = item->element;
     item->anchor = anchor_of(item, free_root);
     bool panel = !element->sprite.id && !element->text.id;
-    if (panel && is_zero(element->color)) return take_away(u, item->entity, item->record);
+    // A field whose text ui could not make yet shows nothing.
+    if (panel ? is_zero(element->color) : !element->sprite.id && !ui_item_get_text(item).id)
+        return take_away(u, item->entity, item->record);
     if (element->sprite.id && element->text.id && !u->logged) {
         core_api->log(COG_LOG_ERROR, "ui_api->update: entity %u shows a sprite and a text: the sprite draws",
                 item->entity.index);
@@ -492,7 +496,7 @@ static bool derive_shown(ui_object *u, ui_item *item, bool free_root) {
         cog_rect rect = fitted(panel ? item->box.rect : item->inner, info.design_size, fit);
         written |= derive_sprite(u, item, sprite, info.desc.pivot, rect, color, restamp);
     } else {
-        written |= derive_text(u, item, element->text, color, restamp);
+        written |= derive_text(u, item, ui_item_get_text(item), color, restamp);
     }
     written |= derive_clip(u, item, cover, &shown);
     if (!before || before->clipped != shown.clipped || before->material != shown.material ||
@@ -555,7 +559,7 @@ static void check_widths(ui_object *u) {
         if (item->wrapped < 0) continue;
         for (uint32_t j = i + 1; j < u->count; j++) {
             const ui_item *other = &u->items[j];
-            if (other->wrapped < 0 || other->element->text.id != item->element->text.id ||
+            if (other->wrapped < 0 || ui_item_get_text(other).id != ui_item_get_text(item).id ||
                 other->wrapped == item->wrapped)
                 continue;
             core_api->log(COG_LOG_ERROR,
@@ -635,9 +639,9 @@ static void prepare(ui_object *u, uint32_t start, uint32_t root) {
 // the pointer meets the root's plane where it lies from the layout's first hit tests, which come before write_back.
 static cog_vec2 free_root_anchor(ui_object *u, const ui_item *item) {
     const cog_ui_element *element = item->element;
-    if (element->text.id && !element->sprite.id)
-        return ui_pivot_in(item->text, gfx_api->text_get_info(element->text).style.pivot);
-    bool panel = !element->sprite.id && !is_zero(element->color);
+    cog_gfx_text text = ui_item_get_text(item);
+    if (text.id && !element->sprite.id) return ui_pivot_in(item->text, gfx_api->text_get_info(text).style.pivot);
+    bool panel = !element->sprite.id && !element->text.id && !is_zero(element->color);
     if (!element->sprite.id && !panel) return anchor_of(item, true);
     if (panel && !u->white.id) u->white = gfx_api->sprite_get("cog:sprites/white");
     cog_gfx_sprite_info info = gfx_api->sprite_get_info(panel ? u->white : element->sprite);
@@ -736,6 +740,7 @@ void ui_update(cog_ui id) {
     double began = metric_begin_timing(&update_time);
     scene_api->tree_settle(tree, u->ecs);
     bool written = forget_removed(u);
+    written |= ui_field_forget_removed(u);
     u->count = 0;
     u->root_count = 0;
     u->window_camera_count = 0;

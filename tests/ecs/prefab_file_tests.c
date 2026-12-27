@@ -290,7 +290,6 @@ static const char *const wrong_files[][2] = {
      "line 2: entity 2 is below itself: its parents go round"},
     {"[\n{\"entity\": 1, \"link\": {\"parent\": 1}}]", "line 2: entity 1 is below itself: its parents go round"},
     {"[{\"entity\": 1,\n \"wide\": {},\n \"vast\": {}}]", "line 1: entity 1's components are more than a chunk holds"},
-    {"[{\"entity\": 1, \"prefab\": \"a.glb\"}]", "line 1: \"prefab\": cog does not copy a prefab into a file's yet"},
     {MACHINE("\"parts\": [{\"target\": 2}]"), "line 2: no entity is numbered 2"},
     {MACHINE("\"small\": 128"), "line 2: expected a whole number from -128 to 127"},
     {MACHINE("\"port\": 65536"), "line 2: expected a whole number from 0 to 65535"},

@@ -1,6 +1,6 @@
 // What a prefab's file names: resources and prefabs by their ids, strings, and a resource written in place by a form of
-// the test's own, made, read back, unloaded and loaded again, each file a text here. A component is registered once per
-// process and cog_test_run runs once, so each body is a child's.
+// the test's own, made, read back, unloaded and loaded again, and changed on a part of a copy, each file a text here. A
+// component is registered once per process and cog_test_run runs once, so each body is a child's.
 
 #include "run.h"
 #include "test.h"
@@ -82,7 +82,7 @@ static const cog_field poster_fields[] = {
 static const cog_resource_form poster_form = {"poster", poster_fields, 3, sizeof(poster_source), "make_poster",
                                               make_poster, read_poster};
 
-// ---- the component
+// ---- the components
 
 typedef struct shop {
     sound sounds[2];
@@ -101,9 +101,15 @@ static const cog_field shop_fields[] = {
 };
 static const shop shop_default = {.kind = "small", .name = "nameless"};
 
+typedef struct link { cog_entity parent; } link;
+
+static const cog_field link_fields[] = {COG_FIELD_PARENT(link, parent)};
+
 static cog_component shop_component;
 
-static void register_shop(void) {
+static void register_components(void) {
+    cog_component link_component = ecs_api->component_register("link", sizeof(link));
+    CHECK(ecs_api->component_describe(link_component, &(cog_component_desc){link_fields, 1}));
     shop_component = ecs_api->component_register("shop", sizeof(shop));
     CHECK(ecs_api->component_describe(shop_component, &(cog_component_desc){
         .fields = shop_fields, .field_count = 5, .default_value = &shop_default}));
@@ -111,10 +117,10 @@ static void register_shop(void) {
 
 // ---- the file
 
-static const char *file_text;
+static const char *file_text, *inner_text; // the file loaded, and the one it copies in, "inner.prefab.json"
 
-static const char *get_text(const char *) {
-    return file_text;
+static const char *get_text(const char *path) {
+    return strcmp(path, "inner.prefab.json") == 0 ? inner_text : file_text;
 }
 
 static char logged[1024];
@@ -151,7 +157,7 @@ static void run(void (*checks)(void)) {
     cog_ecs_builtin_register();
     cog_prefab_loader_register();
     test_get_apis();
-    register_shop();
+    register_components();
     core_api->on_log(keep_log, nullptr);
     const char *const patterns[] = {"*.sound", "*.slow", "*.bad", "*.kit"};
     for (int i = 0; i < 4; i++) core_api->loader_register(patterns[i], 0, load_sound, nullptr);
@@ -204,6 +210,24 @@ TEST_CHILD(a_file_names_resources) {
 
 TEST(a_prefabs_file_loads_the_resources_it_names_and_not_the_prefabs) {
     CHECK_CHILD(a_file_names_resources);
+}
+
+// Neither waits for the other, which each only names.
+static void check_named_mutually(void) {
+    cog_prefab left = load("left.prefab.json", "[{\"entity\": 1, \"shop\": {\"goods\": \"right.prefab.json\"}}]");
+    cog_prefab right = load("right.prefab.json", "[{\"entity\": 1, \"shop\": {\"goods\": \"left.prefab.json\"}}]");
+    CHECK_EQ_STR("", logged);
+    CHECK_EQ_INT(COG_RESOURCE_READY, ecs_api->prefab_get_state(left, false));
+    CHECK_EQ_INT(COG_RESOURCE_READY, ecs_api->prefab_get_state(right, false));
+    CHECK(shop_get(left)->goods.id == right.id && shop_get(right)->goods.id == left.id);
+}
+
+TEST_CHILD(files_name_each_other) {
+    run(check_named_mutually);
+}
+
+TEST(two_prefabs_files_that_name_each_other_by_a_field_load) {
+    CHECK_CHILD(files_name_each_other);
 }
 
 // ---- strings
@@ -302,6 +326,47 @@ TEST(a_prefabs_file_makes_a_resource_written_in_place_under_its_own_id) {
     CHECK_CHILD(a_file_makes_resources);
 }
 
+// ---- a part of a copy
+
+// The outer file, read again once the inner one is there, makes its one poster once, and leaves the inner one its own.
+static void check_changed_part(void) {
+    inner_text = "[{\"entity\": 1, \"shop\": {\"name\": \"root\"}},\n"
+                 " {\"entity\": 2, \"name\": \"stall\", \"link\": {\"parent\": 1}, \"shop\": {\"kind\": \"fruit\","
+                 " \"name\": \"Ann's\", \"posters\": [{\"title\": \"Pears\"}, {\"title\": \"Plums\"}]}}]";
+    cog_prefab outer = load("outer.prefab.json",
+        "[{\"entity\": 1, \"prefab\": \"inner.prefab.json\"},\n"
+        " {\"entity\": 2, \"part\": \"stall\", \"of\": 1, \"shop\": {\"name\": \"Bob's\", \"posters\": [{\"title\": \"Figs\"}]}}]");
+    CHECK_EQ_STR("", logged);
+    CHECK_EQ_UINT(3, posters_made);
+    cog_prefab inner = ecs_api->prefab_get("inner.prefab.json");
+    const shop *changed = ecs_api->prefab_read(outer, ecs_api->prefab_find(outer, (cog_entity){}, "stall"),
+                                               shop_component);
+    const shop *kept = ecs_api->prefab_read(inner, ecs_api->prefab_find(inner, (cog_entity){}, "stall"),
+                                            shop_component);
+    CHECK(changed && kept);
+    CHECK_EQ_STR("Bob's", changed->name);
+    CHECK_EQ_STR("Ann's", kept->name);
+    CHECK_EQ_STR("root", shop_get(outer)->name);
+    CHECK(changed->kind == kept->kind && changed->posters[1].id == kept->posters[1].id);
+    CHECK_EQ_STR("outer.prefab.json#poster/0", core_api->resource_id_of(changed->posters[0].id));
+    poster_source source = {};
+    CHECK(read_poster(nullptr, changed->posters[0].id, &source));
+    CHECK_EQ_STR("Figs", source.title);
+    CHECK(read_poster(nullptr, kept->posters[0].id, &source));
+    CHECK_EQ_STR("Pears", source.title);
+
+    core_api->resources_unload((const char *const[]){"outer.prefab.json", "inner.prefab.json"}, 2);
+    CHECK_EQ_UINT(0, poster_count);
+}
+
+TEST_CHILD(a_file_changes_a_part) {
+    run(check_changed_part);
+}
+
+TEST(a_prefabs_file_changes_a_parts_string_and_resource_in_place_and_not_the_prefab_inside) {
+    CHECK_CHILD(a_file_changes_a_part);
+}
+
 // ---- what fails
 
 static void check_wrong(void) {
@@ -350,7 +415,7 @@ TEST_CHILD(a_form_is_read_outside_a_loader) {
     cog_core_builtin_register();
     cog_ecs_builtin_register();
     test_get_apis();
-    register_shop();
+    register_components();
     static const char text[] = "{\"posters\": [{\"title\": \"Open\"}]}";
     cog_json in = cog_json_open((cog_bytes){text, sizeof text - 1});
     shop value = {};

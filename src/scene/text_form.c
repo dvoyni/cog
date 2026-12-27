@@ -1,5 +1,5 @@
-// The form of a text (text_form.h), in an object file of its own, so that it gets gfx as the first text is made and not as
-// scene and ui are registered: a gfx a game composes after them is the one it calls.
+// The form of a text (text_form.h), in an object file of its own, so that it gets gfx as the first text is made and not
+// as scene and ui are registered: a gfx a game composes after them is the one it calls.
 
 #include "scene/text_form.h"
 #include "gfx/api.h"

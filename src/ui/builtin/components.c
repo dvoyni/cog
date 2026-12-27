@@ -82,6 +82,7 @@ static const cog_field neighbours_fields[] = {
 
 // Its allow and allow_payload are in no table, being the game's own function and pointer.
 static const cog_field field_fields[] = {
+    COG_FIELD_STRING_COPY(cog_ui_field, string),
     COG_FIELD_BITS(cog_ui_field, flags, "multiline", "submit_on_enter"),
     COG_FIELD_UINT32(cog_ui_field, max_length),
     COG_FIELD_ENUM(cog_ui_field, kind, "off", "text", "number", "decimal", "email", "url", "password"),

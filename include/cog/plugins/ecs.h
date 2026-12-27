@@ -540,8 +540,11 @@ static inline void cog_record_stamp(const cog_record *record, cog_component comp
 // Registers the loader of "*.prefab.json" with core, which cog_plugin_register_builtins does after ecs's plugin, for
 // ecs_api->prefab_get and the rest that load an id: an array of entities, each an object from its described components'
 // names to their fields, with its number, "entity", from 1 and unique in the file, by which the others' entity fields
-// name it, and its "name" for prefab_find where it has one. A game registers and describes its components before it
-// loads such a file. Requires core, registered before it, and ecs. See architecture.md, A prefab's file.
+// name it, and its "name" for prefab_find where it has one. "prefab", an id, makes one a copy of that prefab, which the
+// load waits for, and "part", a name, with "of", a number, names one inside a copy, below the entity of that number;
+// the fields written beside either change what the copy has, and null for a component removes it. A game registers and
+// describes its components before it loads such a file. Requires core, registered before it, fs and ecs. See
+// architecture.md, A prefab's file.
 COG_API void cog_prefab_loader_register(void);
 
 // How a file's components are read: one for all of them, zeroed but for res, payload and both functions.

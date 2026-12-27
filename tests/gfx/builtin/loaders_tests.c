@@ -4,11 +4,11 @@
 // of every usage, each got at once and drawing nothing until it is ready; an image loads whatever format its id's
 // extension names; a corrupt PNG, a WGSL file that does not compile and a TTF that is no font each fail their id,
 // logged once with it; a text a loader makes stays, drawing nothing, where its font fails; a game's loaders registered
-// before cog_test_run replace the built-ins for the same pattern, or
-// take a more specific one; and ids unloaded to 0 draw nothing until got again into the same handles. Probes draw into
-// a 16 x 16 target: the texture's last mip over its top half, and the buffer's quad, green, over its bottom left
-// quarter. The loaders are gfx's plugin's: a composition without gfx has none of them, and each reaches gfx through the
-// registry, so a gfx wrapped after the builtins sees each file's create.
+// before cog_test_run replace the built-ins for the same pattern, or take a more specific one; and ids unloaded to 0
+// draw nothing until got again into the same handles. Probes draw into a 16 x 16 target: the texture's last mip over
+// its top half, and the buffer's quad, green, over its bottom left quarter. The loaders are gfx's plugin's: a
+// composition without gfx has none of them, and each reaches gfx through the registry, so a gfx wrapped after the
+// builtins sees each file's create.
 
 #include "core/builtin/core.h"
 #include "gfx/builtin/gfx.h"

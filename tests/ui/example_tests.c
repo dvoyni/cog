@@ -219,7 +219,7 @@ static void typed(void) {
     CHECK(same_entity(example.name, ui_api->get_editing(example.ui)));
     platform_api->test_text("Ada 1ce");
     CHECK(platform_api->test_step());
-    CHECK_EQ_STR("Ada ce", string_of(example.name));
+    CHECK_EQ_STR("Ada ce", get_typed_string(example.world, example.name));
     CHECK(!shown(example.name_placeholder));
     // Enter submits it.
     tap_key(COG_KEY_ENTER);
@@ -230,11 +230,11 @@ static void typed(void) {
     CHECK(same_entity(example.password, ui_api->get_editing(example.ui)));
     platform_api->test_text("x");
     CHECK(platform_api->test_step());
-    CHECK_EQ_STR("x", string_of(example.password));
+    CHECK_EQ_STR("x", get_typed_string(example.world, example.password));
     CHECK(!shown(example.password_placeholder));
     CHECK_EQ_INT(0x2022, gfx_api->text_get_info(text_of(example.world, example.password)).style.mask);
     tap_key(COG_KEY_BACKSPACE);
-    CHECK_EQ_STR("", string_of(example.password));
+    CHECK_EQ_STR("", get_typed_string(example.world, example.password));
     CHECK(shown(example.password_placeholder));
     // The notes take many lines.
     click(example.notes);
@@ -242,7 +242,7 @@ static void typed(void) {
     tap_key(COG_KEY_ENTER);
     platform_api->test_text("two");
     CHECK(platform_api->test_step());
-    CHECK_EQ_STR("one\ntwo", string_of(example.notes));
+    CHECK_EQ_STR("one\ntwo", get_typed_string(example.world, example.notes));
     CHECK(same_entity(example.notes, ui_api->get_editing(example.ui)));
 }
 
