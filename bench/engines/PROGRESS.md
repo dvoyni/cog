@@ -704,3 +704,48 @@ cog's middle run of three, before and after:
 None holds less. The 0.02 to 0.03 ms more in Text at 10 000 are not the change's: `scene_api->update` with 20 texts laid out again, timed alone with the two libraries in turns, took 0.053 ms after and 0.058 before. Text on desktop holds 1.24 times what it did, 3.92 times the others' median, level with LÖVE (OpenGL), whose Text objects, its fast way, hold 415 000. No place changed but that one and the small game's.
 
 **The builds:** each web build is 1.2 to 1.4 KB larger in brotli, all of it `game.wasm`: the empty game 180 KB, Sprites 183, Shaders 184, Effects 199, Text 190, the small game 266. They are counted from the builds' files as `sizes.js` counts them, every other file being the same to the byte as in its last run, so `results/` has no new web sizes and `tables.js` still prints the old. Desktop's are as they were, 11.5 to 11.8 MB.
+
+## The small game: a view's draws put in order without comparing them, 2026-12-27
+
+[scene: a view's draws put in order without comparing them all every frame](https://github.com/dvoyni/cog/issues/2182). cog at `b2c70a13`; the other engines' numbers are the first tables'.
+
+| Step | Date | cog's commit | Desktop (Vulkan): people held at 60 | median at 200, ms | p99, ms | Web (WebGPU): people held at 60 | median at 200, ms | p99, ms | Desktop build | Web build, brotli |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Changed sprites derived by their chunks, their bounds once | 2026-12-27 | `fae8b51b` | 1 980 | 2.2 | 2.6 | 910 | 3.5 | 4.8 | 11.8 MB | 266 KB |
+| Draws ordered by their keys' bytes, looks found once by each thread | 2026-12-27 | `b2c70a13` | 2 690 | 1.8 | 2.1 | 1 130 | 2.5 | 3.4 | 11.8 MB | 267 KB |
+
+**cog holds 1.36 times what it did on desktop and 1.24 times on the web:** 1.59 times the others' median of 1 690 on desktop and 1.41 times that of 800 on the web, all three runs the same on each. It is third of seven on desktop, now ahead of raylib (OpenGL), 1 980, behind Defold, 3 980, and LÖVE, 3 200 (both OpenGL); and third of eight on the web, now ahead of PixiJS (WebGL2), 910, behind raylib, 1 740, and Defold, 1 460 (both WebGL2). PixiJS' ParticleContainer, its fast way, holds 1 600 there (WebGL2), more than cog. Since the first tables cog holds 3.0 times as many on desktop and 1.8 times on the web.
+
+- **Two causes, not one.** The sort compared a view's entries with one another, through a table of their looks. And the threads that gather what draws waited on each other: wherever two neighbours' material or atlas differed, a thread took the locks of the mesh's and the material's lookups, then that of the list of looks. The profile that named the sort did not show the second, where the main thread waits and does no work.
+- **The fix:** an entry has one number of 64 bits, its draw order and depth, or for an opaque one its look and depth, and entries are put in order by its bytes, comparing none; a view in order already is left as it is. Each thread's share of the gather remembers up to 32 looks it found, not only the last. Opaque draws gain as much, and no public api changed.
+- **Rendering alone,** timed on the CPU with no window or GPU, before and after, in ms:
+
+| What is drawn | Before | After |
+|---|---|---|
+| 1 900 people, 77 900 sprites, ordered by height as in the game | 9.7 | 3.0 |
+| the same, all at one depth, so in order already | 5.0 | 2.6 |
+| the same, opaque | 9.4 | 2.2 |
+| 200 people, ordered by height | 0.76 | 0.34 |
+
+- **The memory an order needs is kept between frames.** It is too large for a block of a thread's arena, so taken from there the system gave and cleared it again every frame: in a first try of this change that cost about 0.9 ms at 1 900 people, and made a view in order already slower than before.
+- **What is left on desktop,** profiled at 2 700 people, about 16 ms a frame, the GPU under a fifth busy: the order is about 6 % of the main thread's time. The largest single part is copying memory, 16 %; the rest is spread over some thousands of draws a frame, in scene, gfx and wgpu, no function of them much above 5 %.
+
+### The other scenes, measured again
+
+cog's middle run of three, before and after:
+
+| Scene | Desktop (Vulkan): held at 60 | median, ms | Web (WebGPU): held at 60 | median, ms |
+|---|---|---|---|---|
+| Sprites, at 50 000 | 295 300, now 295 300 | 2.6, now 2.5 | 104 400, now 113 800 | 7.0, now 6.3 |
+| Shaders, at 50 000 | 282 800, now 248 300 | 2.7, now 2.7 | 104 400, now 100 000 | 6.6, now 7.1 |
+| Effects, at 5 000 (mean) | 27 100, now 27 100 | 3.2, now 3.2 | 27 100, now 27 100 | 3.1, now 3.1 |
+| Text, at 10 000 | 397 500, now 397 500 | 0.48, now 0.47 | 247 000, now 247 000 | 1.23, now 1.22 |
+
+**Shaders' lower numbers are not the change's.** Both libraries were run again in turns:
+
+- On desktop, three runs each: both held 270 800, 282 800 and 282 800.
+- On the web a launch takes one of two speeds, about 6.6 ms at 50 000 or about 7.3, whichever library it has: 8 of 12 launches were at the slower with this one and 7 of 12 with the one before. So web Shaders' number moves by about a tenth from one measurement to the next.
+
+No place changed.
+
+**The builds:** each web build is 0.2 to 0.6 KB larger in brotli, counted as in the section above: the empty game 180 KB, Sprites 184, Shaders 185, Effects 199, Text 190, the small game 267. Desktop's are as they were.
