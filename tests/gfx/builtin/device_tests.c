@@ -2,8 +2,9 @@
 // target cleared by a pass and presented waiting for the display, passes refused outside the render callback, given a
 // stale texture or begun twice, a device or surface that cannot be made, and the surface dropped and made again on the
 // same device, as Android's native window goes and comes, and a frame asked for drawn offscreen while the window is
-// minimised or occluded, and vsync taken off and put back between frames (api.md, Handles and formats, Passes,
-// Readback, Vsync; architecture.md, Main loop, Graphics, Window and Errors), each in a child.
+// minimised or occluded, vsync taken off and put back between frames, and the surface waited for before one (api.md,
+// Handles and formats, Passes, Readback, Vsync; architecture.md, Main loop, Graphics, Window and Errors), each in a
+// child.
 
 #include "gfx/builtin/gfx.h"
 #include "gfx/builtin/gpu.h"
@@ -395,6 +396,45 @@ TEST_CHILD(switches_vsync) {
 TEST(vsync_is_taken_off_and_put_back_at_the_next_frame_and_stays_on_where_the_surface_offers_nothing_else) {
     struct test_child child;
     SPAWN_DRAWN(switches_vsync, &child);
+    check_child(&child);
+}
+
+// ---- the wait for the surface before a frame, as cog_run's frames begin with it
+
+static void wait_for_the_surface(void) {
+    gfx_api->wait_for_surface();
+    gfx_api->wait_for_surface(); // the same texture is still held
+    check_drawn_with_vsync(true);
+    // The surface is configured anew after the wait, as for a resize.
+    gfx_api->wait_for_surface();
+    gfx_api->set_vsync(false);
+    check_drawn_with_vsync(false);
+    gfx_api->wait_for_surface();
+    gfx_api->lose_device();
+    uint64_t renders_before = window_renders;
+    CHECK(platform_api->test_step());
+    CHECK_EQ_UINT(renders_before, window_renders);
+    check_drawn_with_vsync(false);
+    gfx_api->wait_for_surface();
+    cog_gfx_drop_surface();
+    gfx_api->wait_for_surface();
+}
+
+static int waiting_for_the_surface(void *) {
+    wait_for_the_surface();
+    return 0;
+}
+
+TEST_CHILD(waits_for_the_surface) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_window, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, waiting_for_the_surface, nullptr));
+}
+
+TEST(a_frame_draws_into_the_texture_waited_for_or_a_new_one_once_the_surface_or_the_device_has_changed) {
+    struct test_child child;
+    SPAWN_DRAWN(waits_for_the_surface, &child);
     check_child(&child);
 }
 

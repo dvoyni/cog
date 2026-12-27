@@ -82,6 +82,7 @@ static void change_display_during_update(void) {
         return;
     }
     platform_loop_queue(report_changed, nullptr, 0);
+    now += 1; // so that the frame gives this update up, and the next applies the report beside it
     __atomic_store_n(&asked, 1, __ATOMIC_RELEASE);
     cog_wake_all(&asked);
     while (!__atomic_load_n(&changed, __ATOMIC_ACQUIRE)) cog_wait(&changed, 0);
@@ -118,6 +119,10 @@ TEST_CHILD(reads_one_display_for_a_whole_update) {
         cog_loop_frame();
         if (frame == 1 && core_api->job_get_worker_count() > 0) {
             while (!__atomic_load_n(&asked, __ATOMIC_ACQUIRE)) cog_wait(&asked, 0);
+            now = frame / 60.0;
+            cog_loop_frame();
+            // The one that draws it, unless it ended within the last, with no other due.
+            cog_loop_wait_for_update();
             cog_loop_frame();
         }
         cog_loop_wait_for_update();

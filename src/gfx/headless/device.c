@@ -156,6 +156,8 @@ void cog_gfx_headless_drop_surface(void) {
     target.is_open = false;
 }
 
+void cog_gfx_headless_wait_for_surface(void) {}
+
 cog_gfx_texture cog_gfx_headless_acquire(void) {
     if (!target.is_open) return (cog_gfx_texture){};
     if (cog_gfx_loss_asked()) {

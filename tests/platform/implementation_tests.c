@@ -434,7 +434,7 @@ static void quit_with_lifetimes_on(void (*register_platform)(void)) {
     register_two_lifetimes();
     platform_api->on_update(update_quitting_on_the_second, nullptr);
     cog_run();
-    CHECK_EQ_STR("init1 init2 frame1 frame2 between1:0 between2:0 ", heard_by_first_update);
+    CHECK_EQ_STR("init1 init2 frame1 frame2 ", heard_by_first_update);
     CHECK_EQ_UINT(2 * platform_api->loop_frames(), frames_heard);
     CHECK(!platform_api->is_test_without_audio());
     static const char last[] = "shutdown2 shutdown1 ";

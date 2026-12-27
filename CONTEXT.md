@@ -51,8 +51,12 @@ _Avoid_: storage, kernel, plugin store
 ## Files
 
 **Resource set**:
-A named group of files' versions for one build, each beside its original and shipped in its place under the original's name when `cogtool` is asked for that set. The game never sees which it was given.
+A named group of files' versions for one build, each shipped under its plain name, in the original's place where there is one, when `cogtool` is asked for that set. The game never sees which it was given.
 _Avoid_: variant, flavour, asset bundle, profile
+
+**Traits**:
+What is said of one file in an optional file beside it, such as that an image holds data and not colour, or how much larger than its pixels it draws. What a file's traits leave out has its default.
+_Avoid_: meta, import settings, info, options
 
 ## Storefront
 
@@ -109,12 +113,46 @@ A signed distance field: a one-channel picture whose every pixel holds how far i
 _Avoid_: distance map, outline texture, glow map
 
 **Design size**:
-The size an image was designed for, in whole pixels, which its sprite draws at however many pixels the image is packed at.
-_Avoid_: logical size, original size, scale, points
+The size a sprite draws at where it is given none, in whole pixels: its image's own pixels times its sprite scale.
+_Avoid_: logical size, original size, points
+
+**Sprite scale**:
+How many times larger than its image's own pixels a sprite draws, 2 for art shrunk to half, so that a build's smaller images draw as the originals do.
+_Avoid_: downscale, density, DPI, @2x
 
 **Design pixel**:
 One pixel of a sprite's design size, which its 9-slice borders and its repeats count in.
 _Avoid_: point, unit, logical pixel
+
+## Worlds
+
+**Prefab**:
+Entities with their components' values, kept outside any world under one root, from which a game puts copies into a world. It comes from code, from a model or from a file of its own, and never changes once made. Its entities name each other alone; another prefab is named whole.
+_Avoid_: template, blueprint, archetype, scene, which is cog's object over a world
+
+**Copy**:
+The entities put into a world from a prefab, or from a part of it. They are ordinary entities, tied to the prefab no longer; what in them named an entity among those copied names the copy's own.
+_Avoid_: instance, which is one entity of an instanced draw, though a prefab is instantiated, clone, spawn
+
+**Part**:
+An entity of a prefab other than its root, found by its name, so that a game can ask for its copy, or a file can change it in a prefab copied in.
+_Avoid_: child, which is directly below, node, bone
+
+**Described component**:
+A component whose fields cog has been told of, so that files, saves and an agent's tools can hold it and a copy's references can be pointed at its own entities. Only the fields declared are kept; the rest take the component's default value.
+_Avoid_: reflected, serializable, registered, which every component is
+
+**Inspected field**:
+A field an agent's tools may read and no file or save holds, such as one worked out again each update.
+_Avoid_: hidden, transient, debug field
+
+**Kept string**:
+A string cog holds one copy of until the game exits, so any number of components may point at it.
+_Avoid_: interned, static string, atom
+
+**Spawn time**:
+The world's time when a component came onto its entity, from which what plays on the entity counts.
+_Avoid_: birth, creation time, start, which is where in that time an animation begins
 
 ## Decoders
 

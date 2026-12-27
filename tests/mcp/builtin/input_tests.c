@@ -388,6 +388,7 @@ static void see_tap(void *) {
     uint64_t update = __atomic_add_fetch(&updates, 1, __ATOMIC_SEQ_CST);
     if (!platform_api->is_key_pressed(COG_KEY_W)) return;
     __atomic_store_n(&tapped_update, update, __ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&is_held, __ATOMIC_SEQ_CST)) now += 1; // so that its frame gives it up
     while (__atomic_load_n(&is_held, __ATOMIC_SEQ_CST)) cog_wait(&is_held, 1);
 }
 
@@ -419,17 +420,21 @@ TEST_CHILD(taps_across_frames) {
     cog_loop_frame();
     cog_loop_wait_for_update();
     CHECK(open_client(&agent, port));
-    is_held = core_api->job_get_worker_count() > 0;
+    // Inline, the update ends in its own frame, which draws it and answers.
+    bool outlasts_its_frame = core_api->job_get_worker_count() > 0;
+    is_held = outlasts_its_frame;
     send_steps(&agent, KEY("tap", "W"));
     while (!__atomic_load_n(&tapped_update, __ATOMIC_SEQ_CST)) run_frame();
-    for (int frame = 0; frame < 3 && is_held; frame++) run_frame();
-    CHECK_EQ_UINT(0, agent.received_size);
-    CHECK_EQ_UINT(tapped_update - 1, drawn);
+    if (outlasts_its_frame) {
+        for (int frame = 0; frame < 3; frame++) run_frame();
+        CHECK_EQ_UINT(0, agent.received_size);
+        CHECK_EQ_UINT(tapped_update - 1, drawn);
+    }
     __atomic_store_n(&is_held, 0, __ATOMIC_SEQ_CST);
     cog_wake_all(&is_held);
     cog_loop_wait_for_update();
     uint64_t ran = updates;
-    run_frame();
+    if (outlasts_its_frame) run_frame();
     CHECK_EQ_UINT(ran, drawn);
     int status;
     do receive_some(&agent);

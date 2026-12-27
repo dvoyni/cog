@@ -60,14 +60,21 @@ void cog_gfx_drop_surface(void);
 // finishes it.
 void cog_gfx_wait_for_gpu(void);
 
+// gfx_api's wait_for_surface, which cog_run's frames call before they read input: waits until the window's surface has
+// a texture for the next frame, as a FIFO present makes it wait for the display, and holds it for the next acquire,
+// which then waits for nothing. Nothing where one is held already, without a surface, while the window has no area,
+// once the device is lost, and on the web, whose browser waits between frames.
+void cog_gfx_wait_for_surface(void);
+
 // gfx_api's acquire_window and present_window, which cog_run's frames call. Acquiring gives the frame's target, the
 // window's texture, or 0 to render nothing: before the window opens, while it has no area, and when its texture cannot
 // be acquired. Where the system gives none to draw into, as macOS while the window is covered, it gives what
 // cog_gfx_acquire_unseen does. A surface outdated, or no longer the window's size, is configured again at the window's
-// size, and the textures following the screen are made again at it, as cog_gfx_follow_screen makes them. Presenting
-// ends a pass the render left open, submits the frame's commands and presents the target. It returns whether the surface
-// took it: natively true once it has presented, and false where nothing was presented, as when the device was lost
-// during the frame or the frame was an unseen one; on the web false, since the browser shows the canvas itself.
+// size, a texture held from before let go, and the textures following the screen are made again at it, as
+// cog_gfx_follow_screen makes them. Presenting ends a pass the render left open, submits the frame's commands and
+// presents the target. It returns whether the surface took it: natively true once it has presented, and false where
+// nothing was presented, as when the device was lost during the frame or the frame was an unseen one; on the web false,
+// since the browser shows the canvas itself.
 cog_gfx_texture cog_gfx_acquire_window(void);
 bool cog_gfx_present_window(void);
 

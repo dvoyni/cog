@@ -20,6 +20,11 @@
 
 constexpr double default_rate = 60, default_max_lag = 0.25;
 
+// The longest a frame waits for the update it started, in seconds, by cog_hooks.clock, before it leaves the drawing to
+// a later one, so that a long update holds up neither the window's events nor the work queued for long. It is several
+// of a display's frames, since where ticks pace the frames an update left to a later one is drawn a tick late.
+constexpr double longest_update_wait = 0.1;
+
 // How far below a whole slot a time may fall and still reach it, so frames at k / 60 s count slots at 1 / 30 s
 // exactly despite rounding.
 constexpr double slot_tolerance = 1e-6;
@@ -52,7 +57,12 @@ static const cog_scene_api *loop_scene_get(void) {
     return api;
 }
 
-cog_gfx_texture cog_loop_acquire_window(void) {
+static void wait_for_surface(void) {
+    const cog_gfx_api *gfx = cog_loop_gfx_get();
+    if (gfx) gfx->wait_for_surface();
+}
+
+static cog_gfx_texture acquire_window(void) {
     const cog_gfx_api *gfx = cog_loop_gfx_get();
     return gfx ? gfx->acquire_window() : (cog_gfx_texture){};
 }
@@ -66,9 +76,17 @@ static cog_gfx_texture acquire_unseen(void) {
 // The main thread's, false from each frame's start until its present.
 static bool presented;
 
-void cog_loop_present_window(void) {
+static void present_window(void) {
     const cog_gfx_api *gfx = cog_loop_gfx_get();
     presented = gfx && gfx->present_window();
+}
+
+void cog_loop_use_window_frames(void) {
+    if (!cog_hooks.acquire) {
+        cog_hooks.wait_for_surface = wait_for_surface;
+        cog_hooks.acquire = acquire_window;
+    }
+    if (!cog_hooks.present) cog_hooks.present = present_window;
 }
 
 bool cog_loop_has_presented(void) {
@@ -87,7 +105,7 @@ void cog_loop_present_offscreen(void) {
 
 void cog_loop_open_window(const cog_gfx_window *window) {
     const cog_gfx_api *gfx = cog_loop_gfx_get();
-    if (gfx && cog_hooks.acquire == cog_loop_acquire_window) gfx->open_window(window);
+    if (gfx && cog_hooks.acquire == acquire_window) gfx->open_window(window);
 }
 
 void cog_loop_drop_surface(void) {
@@ -124,6 +142,7 @@ static struct {
     uint64_t counted; // slots run or dropped since origin
     uint32_t due;     // the updates the running job runs
     uint64_t updates_run; // since the loop started; the update job's while it runs
+    bool undrawn;     // an update outlasted the frame that started it: the frame after its end draws it, starting none
     double suspended_at; // by cog_hooks.clock, while suspended
     uint64_t frames;     // frames and steps begun
 } loop;
@@ -142,7 +161,7 @@ static size_t aligned(size_t size) {
     return (size + alignof(max_align_t) - 1) / alignof(max_align_t) * alignof(max_align_t);
 }
 
-// The work queued for the next frame, under the lock, swapped with the spare buffer, the main thread's own, as a frame
+// The work queued to the main thread, under the lock, swapped with the spare buffer, the main thread's own, as a frame
 // takes it.
 static struct {
     cog_mutex lock;
@@ -227,7 +246,8 @@ void platform_loop_queue(void (*fn)(void *data), const void *data, size_t size) 
     core_api->mutex_unlock(&queue.lock);
 }
 
-// Step 2's first half: the work queued before it, in order. What it queues in turn waits for the next frame.
+// The work queued before it, in order: step 2's first half, and what the updates queued, once they have ended. What it
+// queues in turn waits for the next time.
 static void apply_queue(void) {
     core_api->mutex_lock(&queue.lock);
     unsigned char *bytes = queue.bytes;
@@ -348,7 +368,7 @@ static void start_job(void) {
     core_api->job_release(core_api->job_run(run_updates, nullptr, 1, COG_JOB_HIGH));
 }
 
-// Step 4: starts the updates due, or, paused, one of a step's. Without a callback, and paused with no step, slots pass
+// Step 3: starts the updates due, or, paused, one of a step's. Without a callback, and paused with no step, slots pass
 // with nothing run, but a job still starts to deliver the events recorded.
 static void start_updates(bool before) {
     // Read before the slots are counted, so that a resume meanwhile leaves none of them owed.
@@ -360,15 +380,23 @@ static void start_updates(bool before) {
     if ((loop.due && has_update) || (slots && cog_events_recorded())) start_job();
 }
 
-void cog_loop_wait_for_update(void) {
+// Waits for the running update job, if any, until cog_hooks.clock reads until at most: whether none runs any more. Not
+// by core_api->job_wait, which would run the update on this thread if no worker had taken it yet.
+static bool wait_for_update_until(double until) {
 #ifndef COG_SINGLE_THREAD
-    // Not core_api->job_wait, which would run the update on this thread if no worker had taken it yet.
     for (;;) {
         uint32_t signal = __atomic_load_n(&cog_loop_signal, __ATOMIC_SEQ_CST);
-        if (!updating()) return;
-        cog_wait(&cog_loop_signal, signal);
+        if (!updating()) break;
+        double left = until - cog_hooks.clock();
+        if (left <= 0) return false;
+        cog_wait_for(&cog_loop_signal, signal, (uint32_t)ceil(left * 1000));
     }
 #endif
+    return true;
+}
+
+void cog_loop_wait_for_update(void) {
+    while (!wait_for_update_until(cog_hooks.clock() + longest_update_wait)) {}
 }
 
 void cog_loop_start(void) {
@@ -467,8 +495,8 @@ void cog_loop_suspend(void) {
     if (loop.lifecycle == awake) change_lifecycle(suspend_asked);
 }
 
-// The frame's step 4 when a suspend was asked: the last update, the slots due counted as run, and the writes it left,
-// waited for. Paused, no update runs, the events alone delivered.
+// The frame's steps 3 and 4 when a suspend was asked: the last update, the slots due counted as run, and the writes it
+// left, waited for. Paused, no update runs, the events alone delivered.
 static void suspend(bool before) {
     cog_loop_wait_for_update();
     cog_event_record((cog_event){COG_EVENT_SUSPEND});
@@ -509,7 +537,7 @@ static void render_default(void *, cog_gfx_texture target) {
     if (scene) scene->render_default(target);
 }
 
-// Step 3: the render callback given the frame's target, if there is one, then presenting it. While the window is
+// Step 4: the render callback given the frame's target, if there is one, then presenting it. While the window is
 // minimised there is one only for a frame gfx_api->read_frame asked for.
 static void render(void) {
     cog_gfx_texture target = {};
@@ -538,15 +566,24 @@ bool cog_loop_frame(void) {
     if (quitting()) return false;
     loop.frames++;
     presented = false;
+    bool draws = !updating() && loop.lifecycle == awake && !cog_window_reported()->minimized;
+    if (draws && cog_hooks.wait_for_surface) cog_hooks.wait_for_surface();
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     apply_queue();
     if (loop.lifecycle != suspended) cog_plugin_run_phase(COG_PLUGIN_FRAME, 0);
     cog_job_run_background(cog_hooks.clock);
     if (loop.lifecycle == suspend_asked) suspend(false);
-    if (updating() || loop.lifecycle == suspended) return !quitting();
+    if (quitting()) return false;
+    if (updating() || loop.lifecycle == suspended) return true;
+    // Read before the update starts, so that all of its time counts.
+    double until = cog_hooks.clock() + longest_update_wait;
+    if (!loop.undrawn) start_updates(false);
+    loop.undrawn = !wait_for_update_until(until);
+    if (quitting()) return false;
+    if (loop.undrawn) return true;
+    apply_queue();
     render();
     cog_plugin_run_phase(COG_PLUGIN_BETWEEN_UPDATES, loop.updates_run);
-    if (!quitting()) start_updates(false);
     return !quitting();
 }
 

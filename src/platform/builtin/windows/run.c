@@ -2,9 +2,9 @@
 // first step handing the window procedure the thread's messages without waiting; and cog_test_run, whose steps the test
 // paces (api.md, Main loop, Tests; architecture.md, Main loop, Window, Platform code and Testing).
 //
-// A frame that presented is followed at once, paced by its present unless vsync is off; one that presents nothing, as
-// headless gfx's, or windowless, minimised or while an update runs, sleeps until the next has something to do, as
-// cog_loop_sleep does.
+// A frame that presented is followed at once, paced by the next one's wait for the surface unless vsync is off; one
+// that presents nothing, as headless gfx's, or windowless, minimised or while an update runs, sleeps until the next has
+// something to do, as cog_loop_sleep does.
 //
 // The display is the primary monitor's until the window opens, then the one holding the window.
 //
@@ -63,8 +63,7 @@ static void hide_window(void) {
 static void use_window_hooks(void) {
     cog_windows_read_labels();
     cog_hooks.begin_frame = begin_frame;
-    if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_window;
-    if (!cog_hooks.present) cog_hooks.present = cog_loop_present_window;
+    cog_loop_use_window_frames();
     cog_hooks.hide_window = hide_window;
 }
 

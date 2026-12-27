@@ -324,6 +324,9 @@ static bool take_answers(void) {
     return gpu.device && !replacing;
 }
 
+// The browser waits for the display between its frames.
+void cog_gfx_wait_for_surface(void) {}
+
 // Takes the answers, then once there is a device, gives the sRGB view of the canvas's texture, at the canvas's size
 // now, which the textures following the screen take first.
 cog_gfx_texture cog_gfx_acquire_window(void) {

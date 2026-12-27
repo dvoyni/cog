@@ -599,8 +599,8 @@ TEST_CHILD(suspends_and_resumes_frames) {
     CHECK_EQ_FLOAT(suspended_at + 2.0 / 60, platform_loop_time(), 1e-9);
     CHECK_EQ_UINT(4, plugin_frames);
     CHECK_EQ_UINT(3, between_updates_calls);
-    // The first frame's, the suspend's last and the one after the resume.
-    CHECK_EQ_UINT(3, updates_given);
+    // The first frame's, the suspend's last and the two after the resume.
+    CHECK_EQ_UINT(4, updates_given);
     cog_loop_stop();
 }
 

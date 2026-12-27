@@ -17,12 +17,6 @@ static void start_loop(void) {
     cog_web_watch_page_focus_and_visibility();
 }
 
-// The window's frames, gfx's, unless a test put its own in place.
-static void use_window_hooks(void) {
-    if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_window;
-    if (!cog_hooks.present) cog_hooks.present = cog_loop_present_window;
-}
-
 // cog_run's step 1: the gamepads read, then the window's.
 static void begin_frame(void) {
     cog_web_read_gamepads();
@@ -37,7 +31,7 @@ static void end_loop(void) {
 }
 
 void platform_run(void) {
-    use_window_hooks();
+    cog_loop_use_window_frames();
     cog_web_end_loop = end_loop;
     cog_hooks.begin_frame = begin_frame;
     start_loop();
@@ -78,7 +72,7 @@ int platform_test_run(const cog_test_desc *given, cog_test_fn body, void *payloa
         // The canvas, open before the body; without WebGPU the engine cannot go on. Its keys are heard and the layout
         // read only here: an offscreen test, as natively, hears no keys and keeps the US labels or those it records.
         cog_web_watch_keyboard();
-        use_window_hooks();
+        cog_loop_use_window_frames();
         if (!test_begin_frame) test_begin_frame = cog_web_window_begin_frame;
         platform_set_window_size(desc.size);
         cog_web_window_begin_frame();

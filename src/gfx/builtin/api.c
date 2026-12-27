@@ -119,6 +119,7 @@ static const cog_gfx_api api = {
     .lose_device = cog_gfx_lose_device,
     .set_vsync = gfx_set_vsync,
     .is_vsync_on = gfx_is_vsync_on,
+    .wait_for_surface = cog_gfx_wait_for_surface,
 };
 
 // cog's gfx, in the place of whatever is there.

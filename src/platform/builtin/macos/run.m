@@ -245,8 +245,7 @@ static void hide_window(void) {
 static void use_window_hooks(void) {
     cog_macos_follow_layout();
     cog_hooks.begin_frame = begin_frame;
-    if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_window;
-    if (!cog_hooks.present) cog_hooks.present = cog_loop_present_window;
+    cog_loop_use_window_frames();
     cog_hooks.hide_window = hide_window;
 }
 
