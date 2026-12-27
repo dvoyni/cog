@@ -3,8 +3,8 @@
 # on an unchanged pin leaves `git status` clean. Each folder gets its
 # upstream's files, its licence and a VERSION file naming where they came from.
 #
-# Needs bash, curl, tar, unzip, shasum, python3, and a C compiler with expat's
-# headers and library for wayland-scanner (a Mac has both with Xcode; on
+# Needs bash, curl, tar, unzip, patch, shasum, python3, and a C compiler with
+# expat's headers and library for wayland-scanner (a Mac has both with Xcode; on
 # Debian, libexpat1-dev). Every download goes into an empty directory of its
 # own under a temporary one, which is removed at the end.
 
@@ -127,9 +127,37 @@ stb() {
 	local d
 	d=$(fresh stb)
 	github nothings/stb $STB_REV "$d" stb_image.h stb_image_write.h stb_truetype.h stb_vorbis.c LICENSE
+	# A progressive JPEG's scan ends at a marker, which the decoder reads up to 32 bits ahead. It left out every block
+	# after that, though those bits still held blocks, so a scan could lose its last ones, and the next scan, which
+	# refines them, went wrong or was refused. It decodes them until the bits read before the marker are used up.
+	patch --quiet --fuzz=0 "$d/stb_image.h" <<- 'EOF'
+		--- stb_image.h
+		+++ stb_image.h
+		@@ -2049,2 +2049,3 @@
+		    int            code_bits;   // number of valid bits
+		+   int            pad_bits;    // how many of them, the last, are zeros added past the marker
+		    unsigned char  marker;      // marker seen while filling entropy buffer
+		@@ -2147,2 +2148,3 @@
+		       unsigned int b = j->nomore ? 0 : stbi__get8(j->s);
+		+      if (j->nomore) j->pad_bits = (j->pad_bits < j->code_bits ? j->pad_bits : j->code_bits) + 8;
+		       if (b == 0xff) {
+		@@ -3008,2 +3010,3 @@
+		    j->nomore = 0;
+		+   j->pad_bits = 0;
+		    j->img_comp[0].dc_pred = j->img_comp[1].dc_pred = j->img_comp[2].dc_pred = j->img_comp[3].dc_pred = 0;
+		@@ -3090,5 +3093,5 @@
+		                short *data = z->img_comp[n].coeff + 64 * (i + j * z->img_comp[n].coeff_w);
+		-               // if we're out of data, just skip decoding this MCU
+		+               // if we're out of data, the bits read before the marker included, just skip decoding this MCU
+		                // progressive coeffs got initialized at setup so this is fine
+		-               if (!z->nomore) {
+		+               if (!z->nomore || z->code_bits > z->pad_bits) {
+		                   if (z->spec_start == 0) {
+	EOF
 	cat > "$d/VERSION" <<- EOF
 		stb_image 2.34, stb_image_write 1.19, stb_truetype 1.28 and stb_vorbis 1.25
 		https://github.com/nothings/stb commit $STB_REV
+		Changed by vendor/vendor.sh: stb_image decodes a progressive JPEG's blocks whose bits it read before a scan's end marker, which it left out.
 	EOF
 
 	d=$(fresh stb_image_resize2)
