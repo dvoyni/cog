@@ -629,13 +629,13 @@ void scene_update(cog_scene scene) {
     scene_render *r = scene_get_render(scene, call);
     if (!r) return;
     double began = metric_begin_timing(&update_time);
-    scene_tree_settle(scene_get_tree(scene, call), ecs_api->world_head(r->world, call));
     double now = platform_api->loop_time();
     r->time += (now - r->updated_at) * r->time_scale;
     r->updated_at = now;
     scene_sprites_derive(scene, call);
     scene_texts_derive(scene, call);
-    scene_entities_settle(scene, call);
+    scene_settle_components(scene, call);
+    scene_tree_settle(scene_get_tree(scene, call), ecs_api->world_head(r->world, call));
     scene_derive(scene, call);
     scene_animations_pack(&r->animation_data, r->animated, call);
     scene_entities_derive(scene, &r->animation_data, call);

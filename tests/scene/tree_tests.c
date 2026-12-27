@@ -172,6 +172,21 @@ TEST(an_entity_given_cog_node_by_an_add_beside_new_nodes_is_linked_by_its_older_
     destroy_world(world);
 }
 
+TEST(entities_given_cog_node_in_no_order_are_linked_by_their_generations) {
+    cog_world world = create_world();
+    cog_entity root = create_node(world, none);
+    cog_entity plains[7];
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_create_entities(buffer, 7, nullptr, nullptr, 0, plains);
+    static const uint32_t order[7] = {3, 6, 1, 5, 0, 4, 2};
+    for (uint32_t i = 0; i < 7; i++)
+        ecs_api->command_buffer_add(buffer, &plains[order[i]], 1, scene_api->node_component(),
+                                    &(cog_node){.parent = root});
+    CHECK_EQ_UINT(0, drain(world, buffer));
+    CHECK(children_are(world, root, plains, 7));
+    destroy_world(world);
+}
+
 TEST(a_drain_touching_no_node_table_makes_the_settle_link_nothing) {
     register_components();
     cog_world world = create_world();
@@ -418,6 +433,20 @@ TEST(a_node_made_and_destroyed_between_settles_leaves_the_tree_as_it_was) {
     CHECK_EQ_UINT(0, drain(world, buffer));
     CHILDREN_ARE(world, none, root);
     NO_CHILDREN(world, root);
+    destroy_world(world);
+}
+
+TEST(a_node_made_stripped_of_cog_node_and_given_it_again_between_settles_is_linked) {
+    cog_world world = create_world();
+    cog_entity root = create_node(world, none);
+    scene_api->world_first_root(world); // settled
+    cog_entity child;
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    record_nodes(buffer, root, 1, 0, &child);
+    ecs_api->command_buffer_remove(buffer, &child, 1, scene_api->node_component());
+    ecs_api->command_buffer_add(buffer, &child, 1, scene_api->node_component(), &(cog_node){.parent = root});
+    CHECK_EQ_UINT(0, drain(world, buffer));
+    CHILDREN_ARE(world, root, child);
     destroy_world(world);
 }
 

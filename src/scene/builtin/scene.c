@@ -296,14 +296,16 @@ void scene_texts_sync(cog_scene id, const char *call) {
     if (s) scene_texts_upload(s->texts);
 }
 
+void scene_settle_components(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    if (!s) return;
+    scene_entities_strip(s->entities, s->buffer);
+    scene_derived_give(s->derived, s->buffer);
+}
+
 void scene_derive(cog_scene id, const char *call) {
     scene *s = find_scene(id, call);
     if (s) scene_derived_update(s->derived, s->buffer);
-}
-
-void scene_entities_settle(cog_scene id, const char *call) {
-    scene *s = find_scene(id, call);
-    if (s) scene_entities_place(s->entities, s->buffer);
 }
 
 void scene_entities_derive(cog_scene id, const scene_animation_data *data, const char *call) {
