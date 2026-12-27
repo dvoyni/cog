@@ -660,3 +660,47 @@ Every web build of Bevy's before this one ran all its constructors again at each
 | Text | WebGL2 | 38 500 | 40 000 |
 
 In Sprites, two of its runs through WebGPU lost the graphics device at 50 000 sprites, as its own way in Shaders does at each run. cog's place and the median of the others stay as they were in every scene; the tables above are not rewritten, and `tables.js` prints the new rows. The builds' sizes are the same to two kilobytes. Bevy on desktop runs its constructors once and was right.
+
+## The small game: sprites that change every frame, 2026-12-27
+
+[scene: sprites that change every frame derived by their chunks, their bounds once](https://github.com/dvoyni/cog/issues/2181). cog at `fae8b51b`; the other engines' numbers are the first tables'.
+
+| Step | Date | cog's commit | Desktop (Vulkan): people held at 60 | median at 200, ms | p99, ms | Web (WebGPU): people held at 60 | median at 200, ms | p99, ms | Desktop build | Web build, brotli |
+|---|---|---|---|---|---|---|---|---|---|---|
+| The first tables | 2026-12-26 | `c60e12eb` | 910 | 4.3 | 5.0 | 620 | 5.0 | 6.8 | 11.8 MB | 265 KB |
+| Changed sprites derived by their chunks, their bounds once | 2026-12-27 | `fae8b51b` | 1 980 | 2.2 | 2.6 | 910 | 3.5 | 4.8 | 11.8 MB | 266 KB |
+
+**cog is above the median on both.** On desktop it holds 2.2 times what it did, 1.17 times the others' median of 1 690: third of seven, level with raylib (OpenGL) and past Godot (Vulkan), 1 400, and its CPU particles, 1 530. On the web it holds 1.5 times what it did, 1.14 times the median of 800: third of eight, level with PixiJS (WebGL2) and past Phaser (WebGL). Defold holds 3 980 on desktop (OpenGL) and 1 460 on the web (WebGL2), 2.0 and 1.6 times cog's. The three runs held 1 980, 1 980 and 2 070 on desktop, 910, 910 and 870 on the web.
+
+- **The cause:** a sprite whose colour, picture or size changed was derived alone, on one thread, written through a lookup of its world under a lock; then its bounds were derived twice where it moved too, the second time alone, under two locks more.
+- **The fix:** a changed sprite is written into its chunk's own columns, each column stamped once, many chunks on several threads; each sprite shown is looked up once an update, not once an entity; and bounds are derived once, by chunks. Nothing of it is about particles, and no public api changed.
+- **`scene_api->update` alone,** timed with no window or GPU at 36 000 sprites outside the tree but where said, before and after, in ms:
+
+| What changes every frame | Before | After |
+|---|---|---|
+| place and colour, as a particle's | 7.5 | 0.67 |
+| colour | 3.5 | 0.35 |
+| picture, no two neighbours' the same | 3.6 | 0.37 |
+| place | 0.48 | 0.43 |
+| nothing | 0.02 | 0.02 |
+| place and colour, in the tree | 4.9 | 4.6 |
+
+- **A first try was slower in one case:** with each thread looking its sprites up, neighbours of different pictures took 9.7 ms in place of 3.6, the threads waiting on each other for the lock. Hence one lookup of each sprite before the chunks are split.
+- **Where only the colour changed** the bounds are still computed and compared, though never stamped: it is within the 0.35 ms.
+- **In the tree** little is gained by a sprite that moves, since the walk of the tree is on one thread.
+- **What is left on desktop,** profiled at 1 900 people, 14.4 ms a frame, the GPU about a third busy and not at its full clock: rendering on the main thread is about 10.5 ms, and `qsort` of the view's 80 000 draws alone about 5.8 of it. In a game whose blended draws keep an order, that sort is what a frame now waits for. It is a ticket of its own, [scene: a view's draws put in order without comparing them all every frame](https://github.com/dvoyni/cog/issues/2182).
+
+### The other scenes, measured again
+
+cog's middle run of three, before and after:
+
+| Scene | Desktop (Vulkan): held at 60 | median, ms | Web (WebGPU): held at 60 | median, ms |
+|---|---|---|---|---|
+| Sprites, at 50 000 | 270 800, now 295 300 | 2.7, now 2.6 | 104 400, now 104 400 | 6.9, now 7.0 |
+| Shaders, at 50 000 | 259 300, now 282 800 | 2.8, now 2.7 | 104 400, now 104 400 | 6.5, now 6.6 |
+| Effects, at 5 000 (mean) | 27 100, now 27 100 | 3.2, now 3.2 | 27 100, now 27 100 | 3.1, now 3.1 |
+| Text, at 10 000 | 320 000, now 397 500 | 0.46, now 0.48 | 247 000, now 247 000 | 1.20, now 1.23 |
+
+None holds less. The 0.02 to 0.03 ms more in Text at 10 000 are not the change's: `scene_api->update` with 20 texts laid out again, timed alone with the two libraries in turns, took 0.053 ms after and 0.058 before. Text on desktop holds 1.24 times what it did, 3.92 times the others' median, level with LÖVE (OpenGL), whose Text objects, its fast way, hold 415 000. No place changed but that one and the small game's.
+
+**The builds:** each web build is 1.2 to 1.4 KB larger in brotli, all of it `game.wasm`: the empty game 180 KB, Sprites 183, Shaders 184, Effects 199, Text 190, the small game 266. They are counted from the builds' files as `sizes.js` counts them, every other file being the same to the byte as in its last run, so `results/` has no new web sizes and `tables.js` still prints the old. Desktop's are as they were, 11.5 to 11.8 MB.
