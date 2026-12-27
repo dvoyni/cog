@@ -34,6 +34,14 @@ uint32_t ecs_component_size(cog_component id) {
     return found ? found->size : 0;
 }
 
+const cog_field *ecs_parent_field_get(cog_component *id) {
+    *id = parent_component;
+    if (!parent_component) return nullptr;
+    const cog_field *field = component_of(parent_component)->desc.fields;
+    while (!field->is_parent) field++;
+    return field;
+}
+
 // The names a prefab's file uses beside components' names.
 static bool is_file_name(const char *name) {
     static const char *const names[] = {"entity", "name", "prefab", "part", "of"};

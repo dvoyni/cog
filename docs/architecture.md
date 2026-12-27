@@ -1064,7 +1064,7 @@ cog_prefab turret = ecs_api->prefab_create(core_api->new_resource_id(), buffer, 
 
 Making one:
 
-- **It is recorded by the commands that make living entities,** into a buffer that belongs to no world, `ecs_api->prefab_get_command_buffer`, from `main()`, the update or a loader's thread. So a function that records entities into a world's buffer works on a prefab's unchanged.
+- **It is recorded by the commands that make living entities,** into a buffer that belongs to no world, `ecs_api->prefab_get_command_buffer`, from `main()`, the update or a loader's thread. Every command works on it, so a function that records entities into a world's buffer works on a prefab's unchanged.
 - **`ecs_api->prefab_create(res, buffer, root)` closes it,** once and for good, and takes the buffer, whether it succeeds or not. `res` is an id's handle in a loader, or one from `core_api->new_resource_id` for a prefab the game makes and destroys with `ecs_api->prefab_destroy`. A buffer not wanted is let go with `ecs_api->command_buffer_discard`. It is neither submitted to a world nor applied at once: both refuse it, as `ecs_api->prefab_create` refuses a world's.
 - **An entity may have a name,** `ecs_api->command_buffer_set_entity_name(buffer, entity, name)`, copied. Names are the prefab's alone: copies carry none, and on a world's buffer the call does nothing, so one function records for both. Names may repeat.
 - **What is below an entity** ecs reads from the field marked as the parent, and so names no tree and no scene. A prefab of a single entity needs none.
@@ -1079,7 +1079,7 @@ Two kinds of reference in a component:
 
 What a game asks of one:
 
-- **An entity by its name,** `ecs_api->prefab_find(prefab, below, name)`, in the whole prefab, or below one of its entities: the first in tree order, a parent before its children and siblings in the order recorded, or `{0}`.
+- **An entity by its name,** `ecs_api->prefab_find(prefab, below, name)`, in the whole prefab, or below one of its entities, that one left out: the first in tree order, a parent before its children and siblings in the order recorded, or `{0}`.
 - **A value,** `ecs_api->prefab_read(prefab, entity, component)`, with no copy made: a pointer valid while the prefab is there, `NULL` where the entity lacks the component. `{0}` stands for the root, which need have no name.
 - **Its state,** `ecs_api->prefab_get_state`. It may be ready before its meshes are, which then show as they come.
 

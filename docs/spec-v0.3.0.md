@@ -303,17 +303,17 @@ void (*command_buffer_add_components)(cog_command_buffer buffer, const cog_entit
 ```c
 COG_THREADSAFE cog_command_buffer (*prefab_get_command_buffer)(void);   // of no world: for prefab_create, or command_buffer_discard
 void (*command_buffer_set_entity_name)(cog_command_buffer buffer, cog_entity entity, const char *name);   // copied; on a world's buffer nothing, silently
-COG_THREADSAFE cog_prefab (*prefab_create)(cog_resource res, cog_command_buffer buffer, cog_entity root);   // takes the buffer either way; {0} where it fails, logged
+COG_THREADSAFE cog_prefab (*prefab_create)(cog_resource res, cog_command_buffer buffer, cog_entity root);   // takes the buffer either way, but for a world's, which it refuses; {0} where it fails, logged
 COG_THREADSAFE void (*prefab_destroy)(cog_prefab prefab);   // an unmanaged one
-cog_entity (*prefab_find)(cog_prefab prefab, cog_entity below, const char *name);   // the first in tree order, or {0}; below {0} = the whole prefab
-const void *(*prefab_read)(cog_prefab prefab, cog_entity entity, cog_component component);   // {0} = the root; NULL where it lacks it; valid while the prefab is there
+COG_THREADSAFE cog_entity (*prefab_find)(cog_prefab prefab, cog_entity below, const char *name);   // the first in tree order, or {0}; below {0} = the whole prefab, else below left out
+COG_THREADSAFE const void *(*prefab_read)(cog_prefab prefab, cog_entity entity, cog_component component);   // {0} = the root; NULL where it lacks it; valid while the prefab is there
 ```
 
 **ecs, prefabs loaded,** with [ecs: prefabs loaded ahead, with those they name, and a copy of one not loaded](https://github.com/dvoyni/cog/issues/2172). `prefab_get` and `prefab_get_state` with `recursive` false come with `prefab_create`:
 
 ```c
-cog_prefab (*prefab_get)(const char *id);   // starts loading it, as every get does
-cog_resource_state (*prefab_get_state)(cog_prefab prefab, bool recursive);   // recursive: of all it names too, and those they name
+COG_THREADSAFE cog_prefab (*prefab_get)(const char *id);   // starts loading it, as every get does
+COG_THREADSAFE cog_resource_state (*prefab_get_state)(cog_prefab prefab, bool recursive);   // recursive: of all it names too, and those they name
 void (*prefabs_load)(const cog_prefab *prefabs, uint32_t count, bool recursive);
 void (*prefabs_unload)(const cog_prefab *prefabs, uint32_t count, bool recursive);   // what a load with the same flag reached
 ```

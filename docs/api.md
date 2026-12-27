@@ -488,7 +488,7 @@ Resource types: a plugin makes its own resources as cog's modules make theirs, w
     // 0 only if the id already holds a resource of another type.
     // Also: gfx_api->buffer_get, gfx_api->texture_get, gfx_api->sampler_get, gfx_api->shader_get, gfx_api->pipeline_get,
     // gfx_api->atlas_get, gfx_api->sprite_get, gfx_api->font_get (gfx); audio_api->sound_get (audio); scene_api->mesh_get,
-    // scene_api->material_get, scene_api->animation_get (scene).
+    // scene_api->material_get, scene_api->animation_get (scene); ecs_api->prefab_get (ecs).
 ```
 
 Embedded resources: ids starting with `cog:` are reserved, built into the engine and always loaded. Get them as usual, such as `scene_api->mesh_get("cog:meshes/quad")`.
@@ -2857,6 +2857,7 @@ typedef struct cog_entity         { uint32_t index, generation; } cog_entity;   
 typedef uint32_t                  cog_component;   // dense, in registration order; 0 = none
 typedef struct cog_query          { uint64_t id; } cog_query;
 typedef struct cog_command_buffer { uint64_t id; } cog_command_buffer;
+typedef struct cog_prefab         { uint64_t id; } cog_prefab;   // a resource's handle; {0} = none
 
 // Queries: kept, made once. A term without flags requires its component.
 #define COG_TERM_OPTIONAL (1u << 0)   // may lack it
@@ -3110,6 +3111,41 @@ typedef struct cog_ecs_api {
     // A component's description as given, but for default_value, which is the whole component's always, zeros where none
     // was given and NULL for a tag; false for one not described, desc left as it is.
     bool (*component_get_desc)(cog_component component, cog_component_desc *desc);
+```
+
+### Prefabs
+
+A prefab is recorded by the commands that put entities into a world, so a function that records into a world's buffer records into a prefab's. See architecture.md, Prefabs, which has an example.
+
+```c
+    // Prefabs: entities with their components' values, kept outside any world under one root, which never change once
+    // made (architecture.md, Prefabs).
+    // A buffer of no world, for prefab_create, or command_buffer_discard: every command records into it as into a
+    // world's. world_submit and command_buffer_apply refuse it.
+    COG_THREADSAFE cog_command_buffer (*prefab_get_command_buffer)(void);
+    // Names an entity of a prefab for prefab_find: copied, the last one given standing, NULL or "" for none. Names may
+    // repeat, and a copy carries none. On a world's buffer it does nothing, silently, so one function records for both.
+    void (*command_buffer_set_entity_name)(cog_command_buffer buffer, cog_entity entity, const char *name);
+    // Closes a prefab's buffer into a prefab, and takes it whether that fails or not; a world's is refused, and stays the
+    // caller's. res: the loader's id's handle, or one from core_api->new_resource_id, then freed by prefab_destroy. The
+    // ids given while recording stay good for prefab_find and prefab_read, and are no living entity's. Commands on an
+    // entity not of the buffer are dropped, as a drain drops them. {0}, logged with the entity's number, from 1 in the
+    // order recorded, and its name, where root is not one of its entities, one is neither the root nor below it by the
+    // field described with COG_FIELD_PARENT, parents go round, or a described entity field names an entity that is not
+    // the prefab's, a living one included: a target in the world is set on the copy. A loader's id then fails.
+    COG_THREADSAFE cog_prefab (*prefab_create)(cog_resource res, cog_command_buffer buffer, cog_entity root);
+    COG_THREADSAFE void (*prefab_destroy)(cog_prefab prefab);   // an unmanaged one; an id's is refused
+    COG_THREADSAFE cog_prefab (*prefab_get)(const char *id);   // loading the id on first use
+    // Its own, READY though its meshes are not. recursive is false: true fails the call and gives FAILED.
+    COG_THREADSAFE cog_resource_state (*prefab_get_state)(cog_prefab prefab, bool recursive);
+    // The first entity of that name in tree order, a parent before its children and siblings in the order recorded:
+    // below {0} in the whole prefab, its root included, else among those below that entity, itself left out. {0} for
+    // none, and where the prefab is not there or below is not its. One loaded again has new ids, so find them again.
+    COG_THREADSAFE cog_entity (*prefab_find)(cog_prefab prefab, cog_entity below, const char *name);
+    // An entity's value of a component, {0} standing for the root: never written, and valid until the prefab is
+    // unloaded or destroyed. NULL where the entity lacks it or is not the prefab's, and where the prefab is not there;
+    // for a tag it has, a pointer with nothing to read at it.
+    COG_THREADSAFE const void *(*prefab_read)(cog_prefab prefab, cog_entity entity, cog_component component);
 } cog_ecs_api;
 ```
 
@@ -3119,7 +3155,7 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 
 ```c
 #define COG_ECS_API         "cog.ecs"
-#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 2, 0)
+#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 3, 0)
 
 const cog_ecs_api *cog_ecs_api_get(void);   // the registered ecs at this header's version, or NULL
 

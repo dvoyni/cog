@@ -1,6 +1,7 @@
 // Command buffers (architecture.md, ECS, Command buffers): structural changes recorded as commands into a buffer taken
 // from its world's pool, queued by submitting, and applied in order by a drain, which returns the buffers to the pool.
-// A buffer's handle is live while it is taken: submitting or discarding retires it.
+// A buffer's handle is live while it is taken: submitting, discarding or closing retires it. A prefab's buffer is the
+// one of a world of its own, which goes with it (prefab.c).
 
 #include "ecs/builtin/ecs.h"
 #include "core/api.h"
@@ -21,13 +22,14 @@ struct ecs_command_buffer {
 };
 
 enum { COMMAND_CREATE = 1, COMMAND_DESTROY, COMMAND_ADD, COMMAND_REMOVE, COMMAND_SET, COMMAND_SET_OR_ADD,
-       COMMAND_ADD_COMPONENTS };
+       COMMAND_ADD_COMPONENTS, COMMAND_SET_NAME };
 
 // A command, followed by its arrays, each starting 8 bytes aligned. A creation's: its components, ascending; the ids
 // it reserved; then each component's count values in the components' order, back to back at its size. A destruction's:
 // its ids. An addition's, a removal's, a setting's or a setting or adding's: its one component; the entities given;
 // then, but for a removal, their count values. An addition of several components': its components, ascending; the
-// entities given; then, unless it is valueless, the values as a creation's.
+// entities given; then, unless it is valueless, the values as a creation's. A naming's: its one entity; then the name,
+// terminated.
 typedef struct command {
     uint64_t size; // with its arrays, up to the next command
     uint32_t kind;
@@ -69,9 +71,7 @@ static command *command_append(ecs_command_buffer *buffer, uint32_t kind, uint32
 
 // ---- taking, discarding, submitting
 
-cog_command_buffer ecs_world_get_command_buffer(cog_world handle) {
-    ecs_world *world = ecs_world_get(handle, "ecs_api->world_get_command_buffer");
-    if (!world) return (cog_command_buffer){};
+cog_command_buffer ecs_command_buffer_take(ecs_world *world) {
     core_api->mutex_lock(&world->mutex);
     ecs_command_buffer *buffer = world->pool;
     if (buffer) {
@@ -87,6 +87,11 @@ cog_command_buffer ecs_world_get_command_buffer(cog_world handle) {
     return (cog_command_buffer){buffer->handle};
 }
 
+cog_command_buffer ecs_world_get_command_buffer(cog_world handle) {
+    ecs_world *world = ecs_world_get(handle, "ecs_api->world_get_command_buffer");
+    return world ? ecs_command_buffer_take(world) : (cog_command_buffer){};
+}
+
 // Empties a buffer no longer taken into its world's pool; the world's mutex is held.
 static void pool(ecs_command_buffer *buffer) {
     buffer->handle = 0;
@@ -99,6 +104,11 @@ void ecs_command_buffer_discard(cog_command_buffer handle) {
     ecs_command_buffer *buffer = core_api->handle_retire(&buffers, handle.id, "ecs_api->command_buffer_discard");
     if (!buffer) return;
     ecs_world *world = buffer->world;
+    if (world->records_prefab) {
+        buffer->handle = 0;
+        ecs_world_free(world);
+        return;
+    }
     core_api->mutex_lock(&world->mutex);
     for (size_t at = 0; at < buffer->size;) {
         command *recorded = (command *)(buffer->bytes + at);
@@ -117,7 +127,8 @@ void ecs_world_submit(cog_world world_handle, cog_command_buffer handle) {
     ecs_command_buffer *buffer = cog_handle_get(&buffers, handle.id, call, nullptr);
     if (!world || !buffer) return;
     if (buffer->world != world) {
-        core_api->fail_at_call(call, "command buffer 0x%016llx is another world's", (unsigned long long)handle.id);
+        core_api->fail_at_call(call, "command buffer 0x%016llx is %s", (unsigned long long)handle.id,
+                               buffer->world->records_prefab ? "a prefab's" : "another world's");
         return;
     }
     core_api->handle_retire(&buffers, handle.id, call);
@@ -277,6 +288,17 @@ void ecs_command_buffer_add_components(cog_command_buffer handle, const cog_enti
     if (recorded) memcpy(command_entities(recorded), entities, count * sizeof *entities);
 }
 
+void ecs_command_buffer_set_entity_name(cog_command_buffer handle, cog_entity entity, const char *name) {
+    ecs_command_buffer *buffer =
+        cog_handle_get(&buffers, handle.id, "ecs_api->command_buffer_set_entity_name", nullptr);
+    if (!buffer || !buffer->world->records_prefab) return;
+    if (!name) name = "";
+    size_t size = strlen(name) + 1;
+    command *recorded = command_append(buffer, COMMAND_SET_NAME, 1, 0, size);
+    *command_entities(recorded) = entity;
+    memcpy(command_values(recorded), name, size);
+}
+
 // ---- draining
 
 static const char drain_call[] = "ecs_api->world_drain_buffers";
@@ -291,9 +313,10 @@ static void value_set(ecs_world *world, ecs_record *record, cog_component compon
     ecs_chunk_stamp_component(world, ecs_record_get_table(record), record->chunk, component);
 }
 
-// Applies a destruction, an addition, a removal, a setting or a setting or adding to each of its entities alive: a destroyed one's row is
-// filled by its table's last, and its id goes stale. The number of its entities not alive, whose part is dropped.
-static uint32_t apply_to_entities(ecs_world *world, command *recorded) {
+// Applies a destruction, an addition, a removal, a setting or a setting or adding to each of its entities alive: a
+// destroyed one's row is filled by its table's last, and its id goes stale. A naming does nothing here. The number of
+// its entities not alive, whose part is dropped.
+static uint32_t apply_to_entities(ecs_world *world, command *recorded, const char *call) {
     cog_component component = recorded->component_count ? command_components(recorded)[0] : 0;
     uint32_t size = ecs_component_size(component);
     uint32_t dropped = 0;
@@ -315,7 +338,7 @@ static uint32_t apply_to_entities(ecs_world *world, command *recorded) {
         case COMMAND_SET_OR_ADD: {
             ecs_table *target = ecs_table_with(world, ecs_record_get_table(record), component);
             if (!target) {
-                core_api->fail_at_call(drain_call, "adding component %u to entity %u makes a row more than a chunk holds "
+                core_api->fail_at_call(call, "adding component %u to entity %u makes a row more than a chunk holds "
                                  "beside its id", component, entity.index);
             } else if (target != ecs_record_get_table(record)) {
                 ecs_entity_move(world, entity, target, &(ecs_addition){&component, 1, 1, value, 0});
@@ -339,7 +362,7 @@ static uint32_t apply_to_entities(ecs_world *world, command *recorded) {
 
 // Applies an addition of several components, moving each of its entities alive once, a table's rows all together where
 // the entities name every one of them in order. The number of its entities not alive, whose part is dropped.
-static uint32_t apply_components(ecs_world *world, command *recorded) {
+static uint32_t apply_components(ecs_world *world, command *recorded, const char *call) {
     const cog_entity *entities = command_entities(recorded);
     ecs_addition addition = {
         .components = command_components(recorded),
@@ -361,7 +384,7 @@ static uint32_t apply_components(ecs_world *world, command *recorded) {
             }
             addition.row = i;
             if (!target) {
-                core_api->fail_at_call(drain_call, "adding %u components to entity %u makes a row more than a chunk "
+                core_api->fail_at_call(call, "adding %u components to entity %u makes a row more than a chunk "
                                  "holds beside its id", addition.component_count, entities[i].index);
             } else if (target != source) {
                 // Only a table's first row can begin all its rows.
@@ -380,10 +403,11 @@ static uint32_t apply_components(ecs_world *world, command *recorded) {
     return dropped;
 }
 
-// Applies a buffer's commands in recording order; the number dropped. Its metrics are added once, at its end.
-static uint32_t apply(ecs_world *world, ecs_command_buffer *buffer) {
+// Applies a buffer's commands in recording order, failing call for an addition left undone; the number dropped. Its
+// metrics are added once, at its end, but for a prefab's, whose entities are never alive.
+static uint32_t apply(ecs_world *world, ecs_command_buffer *buffer, const char *call) {
     uint32_t dropped = 0;
-    bool counting = is_metric_on(&commands_applied);
+    bool counting = !world->records_prefab && is_metric_on(&commands_applied);
     double applied_count = 0, alive_change = 0;
     for (size_t at = 0; at < buffer->size;) {
         command *recorded = (command *)(buffer->bytes + at);
@@ -392,8 +416,8 @@ static uint32_t apply(ecs_world *world, ecs_command_buffer *buffer) {
             ecs_table *table = ecs_table_get(world, command_components(recorded), recorded->component_count);
             ecs_table_append(world, table, recorded->count, command_entities(recorded), command_values(recorded));
         } else {
-            missing_count = recorded->kind == COMMAND_ADD_COMPONENTS ? apply_components(world, recorded)
-                                                                     : apply_to_entities(world, recorded);
+            missing_count = recorded->kind == COMMAND_ADD_COMPONENTS ? apply_components(world, recorded, call)
+                                                                     : apply_to_entities(world, recorded, call);
             dropped += missing_count;
         }
         if (counting) {
@@ -418,7 +442,7 @@ uint32_t ecs_world_drain_buffers(cog_world handle) {
     while (world->queue_first) {
         ecs_command_buffer *buffer = world->queue_first;
         world->queue_first = buffer->next;
-        dropped += apply(world, buffer);
+        dropped += apply(world, buffer, drain_call);
         pool(buffer);
     }
     world->queue_last = nullptr;
@@ -430,13 +454,41 @@ uint32_t ecs_command_buffer_apply(cog_command_buffer handle, const char *call) {
     ecs_command_buffer *buffer = cog_handle_get(&buffers, handle.id, call, nullptr);
     if (!buffer) return 0;
     ecs_world *world = buffer->world;
+    if (world->records_prefab) {
+        if (call) core_api->fail_at_call(call, "command buffer 0x%016llx is a prefab's", (unsigned long long)handle.id);
+        return 0;
+    }
     ecs_stamps_land(world);
     core_api->mutex_lock(&world->mutex);
     world->head.version++; // as a drain's
-    uint32_t dropped = apply(world, buffer);
+    uint32_t dropped = apply(world, buffer, drain_call);
     buffer->size = 0;
     core_api->mutex_unlock(&world->mutex);
     return dropped;
+}
+
+ecs_world *ecs_command_buffer_close(cog_command_buffer handle, const char *call, const char *const **names) {
+    ecs_command_buffer *buffer = cog_handle_get(&buffers, handle.id, call, nullptr);
+    if (!buffer) return nullptr;
+    ecs_world *world = buffer->world;
+    if (!world->records_prefab) {
+        core_api->fail_at_call(call, "command buffer 0x%016llx is a world's", (unsigned long long)handle.id);
+        return nullptr;
+    }
+    core_api->handle_retire(&buffers, handle.id, call);
+    buffer->handle = 0;
+    apply(world, buffer, call);
+
+    size_t names_size = world->head.next_index * sizeof(char *);
+    const char **given = core_api->arena_alloc_zero(core_api->get_thread_arena(), names_size, alignof(char *));
+    for (size_t at = 0; at < buffer->size;) {
+        command *recorded = (command *)(buffer->bytes + at);
+        cog_entity entity = recorded->kind == COMMAND_SET_NAME ? *command_entities(recorded) : (cog_entity){};
+        if (ecs_entity_record(world, entity)) given[entity.index] = (const char *)command_values(recorded);
+        at += recorded->size;
+    }
+    *names = given;
+    return world;
 }
 
 void ecs_command_buffers_destroy(ecs_world *world) {
