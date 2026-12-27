@@ -92,10 +92,11 @@ typedef struct cog_fs_api {
     COG_THREADSAFE cog_file_state (*poll)(cog_file file);   // file 0 reads COG_FILE_FAILED
 
     // Inside a loader: reads a file through the file space for res's id. fn runs as a background job item, as the loader
-    // does, and gets the bytes, valid during the call, or the NOT_FOUND or FAILED state, and does the rest; the reads it
-    // starts and the ids it gets count for the id too. Unloading the id while the read is pending closes it, and fn is
-    // not called. Outside res's id's loader and its callbacks, or with a path that is absolute or contains .., it does
-    // nothing and sets the last error. A loader waits for other resources with core_api->resources_wait.
+    // does, and gets the bytes, valid until fn and all the reads, waits and pieces begun in it have ended, or the NOT_FOUND
+    // or FAILED state, and does the rest; the reads it starts and the ids it gets count for the id too. Unloading the id
+    // while the read is pending closes it, and fn is not called. Outside res's id's loader, its callbacks and its pieces,
+    // or with a path that is absolute or contains .., it does nothing and sets the last error. A loader waits for other
+    // resources with core_api->resources_wait.
     COG_THREADSAFE void (*resource_read)(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload);
 
     // Results, valid once READY, until closed

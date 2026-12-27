@@ -1,10 +1,13 @@
 // cog:shaders/lit (api.md, scene and Resources; architecture.md, Scene, Materials and Lights): its variants for the
-// attributes it reads, in this process; then, each in a child stepping an offscreen cog_test_run, the pixels of lit
-// squares against a CPU evaluation of the same model, glTF's metallic-roughness BRDF and KHR_lights_punctual's falloff
-// and cone: under a directional light for metallic 0 and 1 and roughness 0.2 and 1, mirrored, a point light inside and
-// beyond its range, a spot light inside, between and outside its cones, the ambient light and emission, every type of
-// light adding up and a light's layers leaving entities outside them unlit by it, the textures, meshes without UV,
-// tangents or normals, the default material, and a custom shader including cog:wgsl/lighting.
+// attributes it reads and the textures a material sets, in this process; then, each in a child stepping an offscreen
+// cog_test_run, the pixels of lit squares against a CPU evaluation of the same model, glTF's metallic-roughness BRDF
+// and KHR_lights_punctual's falloff and cone: under a directional light for metallic 0 and 1 and roughness 0.2 and 1,
+// mirrored, a point light inside and beyond its range, a spot light inside, between and outside its cones, the ambient
+// light and emission, what metals reflect of it, every type of light adding up and a light's layers leaving entities
+// outside them unlit by it, the textures, meshes without UV, tangents or normals, emission, occlusion and a normal's
+// tilt by their textures and strengths, a texture not set left unsampled and one set on a material already drawn,
+// textures whose image is missing, the default material, and a custom shader including cog:wgsl/lighting and
+// cog:wgsl/material.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -14,29 +17,34 @@
 #include "test.h"
 
 #include <math.h>
+#include <string.h>
 
 // ---- variants, with no device
 
-TEST(lit_adapts_to_the_normal_uv_tangent_and_color_and_leaves_out_what_it_does_not_read) {
+TEST(lit_adapts_to_what_a_mesh_has_and_a_material_sets_and_leaves_out_what_it_does_not_read_or_cannot_sample) {
     cog_gfx_shader lit = gfx_api->shader_get("cog:shaders/lit");
-    CHECK_EQ_UINT(lit.id, scene_shader_variant(lit, &(cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}).id);
+    const uint32_t normal_map = scene_shader_feature_get(lit, "normal_texture"),
+                   occlusion = scene_shader_feature_get(lit, "occlusion_texture");
+    CHECK_EQ_UINT(lit.id, scene_shader_variant(lit, &(cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}, 0).id);
     const cog_mesh_layout all = {{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X2,
-                                  COG_GFX_VERTEX_FLOAT32X4, COG_GFX_VERTEX_UNORM8X4}};
-    cog_gfx_shader variant = scene_shader_variant(lit, &all);
-    CHECK(variant.id && variant.id != lit.id);
-    // Each of the four locations makes a set of its own.
-    for (int location = 1; location <= 4; location++) {
-        cog_mesh_layout one = {{COG_GFX_VERTEX_FLOAT32X3}};
-        one.formats[location] = COG_GFX_VERTEX_FLOAT32X4;
-        cog_gfx_shader made = scene_shader_variant(lit, &one);
-        CHECK(made.id != lit.id && made.id != variant.id);
-    }
-    // Joints, weights and locations no built-in shader reads are left out.
-    cog_mesh_layout more = all;
+                                  COG_GFX_VERTEX_FLOAT32X4}};
+    cog_mesh_layout no_tangent = all, no_uv = all, more = all;
+    no_tangent.formats[3] = no_uv.formats[2] = no_uv.formats[3] = COG_GFX_VERTEX_NONE;
+    // With no texture the UV and the tangents make no difference.
+    cog_gfx_shader plain = scene_shader_variant(lit, &all, 0);
+    CHECK(plain.id && plain.id != lit.id);
+    CHECK_EQ_UINT(plain.id, scene_shader_variant(lit, &no_uv, 0).id);
+    // Each set of textures makes a variant of its own; one the mesh cannot be sampled by is left out.
+    cog_gfx_shader occluded = scene_shader_variant(lit, &all, occlusion),
+                   bumped = scene_shader_variant(lit, &all, occlusion | normal_map);
+    CHECK(occluded.id != plain.id && bumped.id != plain.id && bumped.id != occluded.id);
+    CHECK_EQ_UINT(occluded.id, scene_shader_variant(lit, &no_tangent, occlusion | normal_map).id);
+    CHECK_EQ_UINT(plain.id, scene_shader_variant(lit, &no_uv, occlusion | normal_map).id);
+    // Joints, weights and other locations are not read.
     more.formats[5] = COG_GFX_VERTEX_UINT16X4;
     more.formats[6] = COG_GFX_VERTEX_UNORM8X4;
     more.formats[9] = COG_GFX_VERTEX_FLOAT32;
-    CHECK_EQ_UINT(variant.id, scene_shader_variant(lit, &more).id);
+    CHECK_EQ_UINT(bumped.id, scene_shader_variant(lit, &more, occlusion | normal_map).id);
 }
 
 #include "offscreen.h"
@@ -127,11 +135,20 @@ static d3 radiance(const light *l, d3 position, d3 *to_light) {
     return scaled(color, falloff);
 }
 
-// What the orthographic camera looking down -Z sees of s, an entity of layers: ambient times its base colour, and the
-// count lights sharing a layer with it.
+// What s reflects toward view for an ambient light of 1: 1 all round where it is not metal; where it is, a horizon of
+// 1, a sky above it and a ground below, the change from it slower the rougher s is.
+static d3 reflect_surroundings(surface s, d3 view) {
+    const d3 horizon = {1, 1, 1}, sky = {1.5, 1.6, 1.75}, ground = {0.2, 0.17, 0.14};
+    double up = 2 * dot(s.normal, view) * s.normal.y - view.y;
+    double t = clamp01(fabs(up) / (0.3 + 1.1 * s.roughness)), from_horizon = t * t * (3 - 2 * t);
+    return add(horizon, scaled(sub(up > 0 ? sky : ground, horizon), from_horizon * s.metallic));
+}
+
+// What the orthographic camera looking down -Z sees of s, an entity of layers: ambient as s reflects it times its base
+// colour, and the count lights sharing a layer with it.
 static d3 shade(surface s, uint32_t layers, d3 ambient, const light *lights, int count) {
     const d3 view = {0, 0, 1};
-    d3 color = mul(ambient, s.base_color);
+    d3 color = mul(mul(ambient, reflect_surroundings(s, view)), s.base_color);
     for (int i = 0; i < count; i++) {
         if (!(lights[i].layers & layers)) continue;
         d3 to_light;
@@ -141,16 +158,16 @@ static d3 shade(surface s, uint32_t layers, d3 ambient, const light *lights, int
     return color;
 }
 
-// The normal of a surface facing +Z with tangent +X tilted by a normal texture's texel, decoded as the GPU reads it.
-static d3 mapped_normal(const uint8_t texel[3]) {
-    d3 n = {texel[0] / 255.0 * 2 - 1, texel[1] / 255.0 * 2 - 1, texel[2] / 255.0 * 2 - 1};
+// The normal of a surface facing +Z with tangent +X tilted by a normal texture's texel, its z worked out from its x and
+// y as the shader does, times scale.
+static d3 mapped_normal(const uint8_t texel[2], double scale) {
+    double x = texel[0] / 255.0 * 2 - 1, y = texel[1] / 255.0 * 2 - 1;
     // Tangent +X, bitangent cross(+Z, +X) = +Y, normal +Z.
-    return unit(n);
+    return unit((d3){x * scale, y * scale, sqrt(1 - x * x - y * y)});
 }
 
-// The default normal texture's texel, which a mesh with normals, UV and tangents is tilted by when its material sets
-// none: (0.5, 0.5, 1) as bytes.
-static const uint8_t flat_texel[3] = {128, 128, 255};
+// The normal of a surface facing the camera, which no normal texture tilts.
+static const d3 facing = {0, 0, 1};
 
 // The point at target pixel AT(x, y), expected to read linear, within a tolerance of 2.
 static probe_point expect(int32_t x, int32_t y, d3 linear) {
@@ -165,14 +182,20 @@ static d3 pixel_centre(int32_t x, int32_t y) {
 
 // ---- scenes
 
-// A lit material of base colour, emissive, metallic and roughness, opaque.
-static cog_material lit(cog_vec3 base_color, cog_vec3 emissive, float metallic, float roughness) {
-    cog_material material = scene_api->material_create(
-        core_api->new_resource_id(), &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/lit")});
+// A material of base colour, emissive, metallic and roughness, opaque, on shader, whose "material" is lit's struct.
+static cog_material lit_by(cog_gfx_shader shader, cog_vec3 base_color, cog_vec3 emissive, float metallic,
+                           float roughness) {
+    cog_material material =
+        scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
     const float data[12] = {base_color.x, base_color.y, base_color.z, 1, emissive.x, emissive.y, emissive.z,
                             metallic,     roughness};
     scene_api->material_set_binding(material, "material", (cog_gfx_bind){.data = COG_BYTES(data)});
     return material;
+}
+
+// The same on lit.
+static cog_material lit(cog_vec3 base_color, cog_vec3 emissive, float metallic, float roughness) {
+    return lit_by(gfx_api->shader_get("cog:shaders/lit"), base_color, emissive, metallic, roughness);
 }
 
 // An entity carrying light l, at position, turned by rotation; and l as the shader reads it.
@@ -249,7 +272,7 @@ static void under_a_directional_light(void) {
         square_of(x, 50, 80, 1, material);
         cog_entity turned_square = square_of(x, -50, 1, 2, material);
         *transform_of(scene_world, turned_square) = (cog_transform){{x, -50, 0}, grazing, {240, 80, 1}};
-        surface s = {{}, mapped_normal(flat_texel), of(base), metallic[i], roughness[i]};
+        surface s = {{}, facing, of(base), metallic[i], roughness[i]};
         points[i * 2] = expect((int32_t)x, 50, shade(s, 1, (d3){}, &facing_sun, 1));
         s.normal = turned(grazing, s.normal);
         points[i * 2 + 1] = expect((int32_t)x, -50, shade(s, 2, (d3){}, &grazing_sun, 1));
@@ -286,7 +309,7 @@ static void lighting_mirrored(void) {
     turned_away->scale.x = -80;
     turned_away->rotation = away;
     // Its front, and its back, turned to the light, are lit as an unmirrored one's.
-    const d3 seen = sunlit(&sun, mapped_normal(flat_texel), of(base), 0, 1);
+    const d3 seen = sunlit(&sun, facing, of(base), 0, 1);
     CHECK(settle_lit());
     const probe_point points[] = {expect(-150, 0, seen), expect(150, 0, seen)};
     CHECK(probe_check(points, 2, __FILE__, __LINE__));
@@ -329,7 +352,7 @@ static void under_point_and_spot_lights(void) {
                           160 + 0,   160 + 10,  160 + 25,  160 + 32,  160 + 38,  160 + 50,   160 - 50};
     probe_point points[14];
     for (int i = 0; i < 14; i++) {
-        surface s = {pixel_centre(xs[i], 0), mapped_normal(flat_texel), {1, 1, 1}, 0, 1};
+        surface s = {pixel_centre(xs[i], 0), facing, {1, 1, 1}, 0, 1};
         points[i] = expect(xs[i], 0, shade(s, 1, (d3){}, lights, 2));
     }
     CHECK(settle_lit());
@@ -411,14 +434,14 @@ static void adding_up(void) {
         square_of(xs[i], 0, 100, layers[i], material);
         for (int32_t dx = -30; dx <= 30; dx += 60) {
             int32_t x = (int32_t)xs[i] + dx;
-            surface s = {pixel_centre(x, 0), mapped_normal(flat_texel), of(base), 0, 0.5};
+            surface s = {pixel_centre(x, 0), facing, of(base), 0, 0.5};
             points[n++] = expect(x, 0, shade(s, layers[i], (d3){0.05, 0.05, 0.05}, lights, 3));
         }
     }
     CHECK(settle_lit());
     CHECK(probe_check(points, n, __FILE__, __LINE__));
     // The point and spot lights do reach the square in layer 2's place: on an entity in layer 1 there, it is brighter.
-    surface s = {pixel_centre(150, 0), mapped_normal(flat_texel), of(base), 0, 0.5};
+    surface s = {pixel_centre(150, 0), facing, of(base), 0, 0.5};
     d3 outside = shade(s, 2, (d3){0.05, 0.05, 0.05}, lights, 3);
     d3 inside = shade(s, 1, (d3){0.05, 0.05, 0.05}, lights, 3);
     CHECK(inside.x + inside.y + inside.z > outside.x + outside.y + outside.z + 0.15);
@@ -495,8 +518,8 @@ static void texturing(void) {
     scene_api->material_set_binding(metal, "metallic_roughness_texture",
                              (cog_gfx_bind){.texture = texture_of(1, metal_smooth)});
     square_of(-150, 0, 80, 1, metal);
-    // A normal texture tilting the normal toward +X, the quad's tangent.
-    static const uint8_t tilted[4] = {204, 128, 230, 255};
+    // A normal texture tilting the normal toward +X, the quad's tangent, with no blue, as one in BC5 reads.
+    static const uint8_t tilted[4] = {204, 128, 0, 255};
     cog_material bumped = lit(white, (cog_vec3){}, 0, 1);
     scene_api->material_set_binding(bumped, "normal_texture", (cog_gfx_bind){.texture = texture_of(1, tilted)});
     square_of(-50, 0, 80, 1, bumped);
@@ -510,14 +533,13 @@ static void texturing(void) {
     square_mesh(150, (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X2}},
                 bumped);
     square_mesh(250, (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}, unsampled);
-    const d3 up = mapped_normal(flat_texel), facing = {0, 0, 1};
-    probe_point points[] = {
-        expect(-270, 20, sunlit(&sun, up, (d3){1, 0, 0}, 0, 1)),
-        expect(-230, 20, sunlit(&sun, up, (d3){0, 1, 0}, 0, 1)),
-        expect(-270, -20, sunlit(&sun, up, (d3){0, 0, 1}, 0, 1)),
-        expect(-230, -20, sunlit(&sun, up, (d3){128 / 255.0, 128 / 255.0, 128 / 255.0}, 0, 1)),
-        expect(-150, 0, sunlit(&sun, up, (d3){0.8, 0.6, 0.4}, 1, 0.2)),
-        expect(-50, 0, sunlit(&sun, mapped_normal(tilted), (d3){1, 1, 1}, 0, 1)),
+        probe_point points[] = {
+        expect(-270, 20, sunlit(&sun, facing, (d3){1, 0, 0}, 0, 1)),
+        expect(-230, 20, sunlit(&sun, facing, (d3){0, 1, 0}, 0, 1)),
+        expect(-270, -20, sunlit(&sun, facing, (d3){0, 0, 1}, 0, 1)),
+        expect(-230, -20, sunlit(&sun, facing, (d3){128 / 255.0, 128 / 255.0, 128 / 255.0}, 0, 1)),
+        expect(-150, 0, sunlit(&sun, facing, (d3){0.8, 0.6, 0.4}, 1, 0.2)),
+        expect(-50, 0, sunlit(&sun, mapped_normal(tilted, 1), (d3){1, 1, 1}, 0, 1)),
         expect(50, 0, sunlit(&sun, facing, (d3){1, 1, 1}, 0, 1)),
         expect(150, 0, sunlit(&sun, facing, (d3){1, 1, 1}, 0, 1)),
         expect(250, 0, sunlit(&sun, facing, (d3){1, 1, 1}, 0, 1)),
@@ -526,7 +548,7 @@ static void texturing(void) {
     CHECK(probe_check(points, sizeof points / sizeof *points, __FILE__, __LINE__));
     // The tilt and the metallic-roughness texture change the pixels: the CPU sees them differ from the defaults.
     CHECK(points[5].bytes[0] != points[6].bytes[0] || points[5].bytes[1] != points[6].bytes[1]);
-    probe_point plain = expect(-150, 0, sunlit(&sun, up, (d3){0.8, 0.6, 0.4}, 1, 1));
+    probe_point plain = expect(-150, 0, sunlit(&sun, facing, (d3){0.8, 0.6, 0.4}, 1, 1));
     CHECK(plain.bytes[2] + 10 < points[4].bytes[2] || plain.bytes[2] > points[4].bytes[2] + 10);
 }
 
@@ -545,6 +567,184 @@ TEST(base_color_metallic_roughness_and_normal_textures_shade_as_gltf_defines_and
     check_child(&child);
 }
 
+// ---- the emissive and occlusion textures, the normal's scale and the occlusion's strength
+
+// Sets material's texture named name to one texel of r, g, b, linear.
+static void set_texel(cog_material material, const char *name, uint8_t r, uint8_t g, uint8_t b) {
+    scene_api->material_set_binding(material, name,
+                                    (cog_gfx_bind){.texture = texture_of(1, (const uint8_t[]){r, g, b, 255})});
+}
+
+static void scaling(void) {
+    const d3 ambient = {0.4, 0.4, 0.4};
+    make_scene(1, (cog_vec3){0.4f, 0.4f, 0.4f});
+    const light sun = directional((cog_vec3){1, 0, 0}, -35, 1, 1);
+    // The emissive texture times the emission; the occlusion texture's red, and no other channel, on the ambient light
+    // and not on the sun's, all of it for a strength of 0 and half for one of 0.5; the normal's tilt halved.
+    cog_material glowing = lit((cog_vec3){0, 0, 0}, (cog_vec3){0.5f, 0.5f, 0.5f}, 0, 1);
+    set_texel(glowing, "emissive_texture", 255, 51, 0);
+    square_of(-240, 0, 80, 1, glowing);
+    float data[12] = {1, 1, 1, 1, 0, 0, 0, 0, 1};
+    cog_material occluded[2];
+    for (int i = 0; i < 2; i++) {
+        occluded[i] = lit((cog_vec3){1, 1, 1}, (cog_vec3){}, 0, 1);
+        data[10] = i ? 0.5f : 0;
+        scene_api->material_set_binding(occluded[i], "material", (cog_gfx_bind){.data = COG_BYTES(data)});
+        set_texel(occluded[i], "occlusion_texture", 51, 255, 255);
+        square_of(-120.0f + 120 * (float)i, 0, 80, 1, occluded[i]);
+    }
+    static const uint8_t tilted[2] = {204, 128};
+    cog_material bumped = lit((cog_vec3){1, 1, 1}, (cog_vec3){}, 0, 1);
+    data[9] = 0.5f;
+    scene_api->material_set_binding(bumped, "material", (cog_gfx_bind){.data = COG_BYTES(data)});
+    set_texel(bumped, "normal_texture", tilted[0], tilted[1], 0);
+    square_of(120, 0, 80, 1, bumped);
+    CHECK(settle_lit());
+    const d3 white = {1, 1, 1}, by_sun = sunlit(&sun, facing, white, 0, 1);
+    PROBE(expect(-240, 0, add((d3){0.5, 0.1, 0}, sunlit(&sun, facing, (d3){}, 0, 1))),
+          expect(-120, 0, add(by_sun, scaled(ambient, 0.2))), expect(0, 0, add(by_sun, scaled(ambient, 0.6))),
+          expect(120, 0, add(ambient, sunlit(&sun, mapped_normal(tilted, 0.5), white, 0, 1))));
+}
+
+BODY(scaling)
+
+TEST_CHILD(scales) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_scaling);
+}
+
+TEST(emission_ambient_light_and_a_normals_tilt_take_their_textures_by_their_strengths_a_strength_of_0_being_1) {
+    struct test_child child;
+    SPAWN(scales, &child);
+    check_child(&child);
+}
+
+// ---- what metals reflect of the ambient light
+
+static void reflecting(void) {
+    const cog_vec3 light_color = {0.3f, 0.4f, 0.5f}, base = {0.8f, 0.6f, 0.4f};
+    make_scene(1, light_color);
+    // A column each: a smooth metal, a rough one a fifth of the ambient light reaches, a half metal and none, turned up
+    // on top, facing the camera in the middle and turned down below.
+    const float metallic[4] = {1, 1, 0.5f, 0}, roughness[4] = {0, 1, 0.5f, 0.5f};
+    probe_point points[12];
+    for (int i = 0; i < 12; i++) {
+        const int column = i / 3, row = i % 3;
+        const int32_t x = -240 + 160 * column, y = 60 - 60 * row;
+        cog_material material = lit(base, (cog_vec3){}, metallic[column], roughness[column]);
+        if (column == 1) set_texel(material, "occlusion_texture", 51, 255, 255);
+        const cog_quat tilt =
+            cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, cog_deg_to_rad(-20 + 20 * (float)row));
+        transform_of(scene_world, square_of((float)x, (float)y, 40, 1, material))->rotation = tilt;
+        const surface s = {{}, turned(tilt, facing), of(base), metallic[column], roughness[column]};
+        points[i] = expect(x, y, shade(s, 1, scaled(of(light_color), column == 1 ? 0.2 : 1), nullptr, 0));
+    }
+    CHECK(settle_lit());
+    CHECK(probe_check(points, 12, __FILE__, __LINE__));
+}
+
+BODY(reflecting)
+
+TEST_CHILD(reflects) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_reflecting);
+}
+
+TEST(a_metal_reflects_a_sky_above_a_horizon_of_1_and_a_ground_below_in_the_ambient_lights_place_and_what_is_none_does_not) {
+    struct test_child child;
+    SPAWN(reflects, &child);
+    check_child(&child);
+}
+
+// ---- a texture not set is not sampled, and one set on a material already drawn
+
+static void sampling_what_is_set(void) {
+    make_scene(1, (cog_vec3){0.25f, 0.25f, 0.25f});
+    const light sun = directional((cog_vec3){1, 0, 0}, -35, 1, 1);
+    const d3 ambient = {0.25, 0.25, 0.25}, glow = {0.25, 0.25, 0.25};
+    // cog's own defaults made black, so that sampling one would show, as it does on the entity set to it.
+    const char *const defaults[] = {"cog:textures/white", "cog:textures/normal"};
+    static const uint8_t black[4] = {0, 0, 0, 255};
+    cog_material plain[2] = {lit((cog_vec3){1, 1, 1}, (cog_vec3){0.25f, 0.25f, 0.25f}, 0, 1),
+                             scene_api->material_create(core_api->new_resource_id(),
+                                                        &(cog_material_desc){
+                                                            .shader = gfx_api->shader_get("cog:shaders/unlit")})};
+    cog_material set = lit((cog_vec3){1, 1, 1}, (cog_vec3){0.25f, 0.25f, 0.25f}, 0, 1);
+    scene_api->material_set_binding(set, "base_color_texture",
+                                    (cog_gfx_bind){.texture = gfx_api->texture_get("cog:textures/white")});
+    square_of(-150, 0, 80, 1, plain[0]);
+    square_of(0, 0, 80, 1, plain[1]);
+    square_of(150, 0, 80, 1, set);
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")) && settle_lit());
+    for (int i = 0; i < 2; i++) gfx_api->texture_update(gfx_api->texture_get(defaults[i]), nullptr, COG_BYTES(black));
+    CHECK(platform_api->test_step());
+    // The light, which roughness, metallic and the normal would change, the ambient light and the emission.
+    const d3 white = {1, 1, 1}, red = {1, 0, 0}, none = {};
+    PROBE(expect(-150, 0, add(glow, add(ambient, sunlit(&sun, facing, white, 0, 1)))), {AT(0, 0), WHITE},
+          expect(150, 0, add(glow, sunlit(&sun, facing, none, 0, 1))));
+    // Each given a texture once drawn, they draw it once their variants are ready.
+    set_texel(plain[0], "base_color_texture", 255, 0, 0);
+    set_texel(plain[1], "base_color_texture", 255, 0, 0);
+    CHECK(platform_api->test_step() && settle_variants());
+    PROBE(expect(-150, 0, add(glow, add(mul(ambient, red), sunlit(&sun, facing, red, 0, 1)))), {AT(0, 0), RED});
+}
+
+BODY(sampling_what_is_set)
+
+TEST_CHILD(samples_what_is_set) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_sampling_what_is_set);
+}
+
+TEST(a_texture_a_material_does_not_set_is_not_sampled_and_one_set_once_it_is_drawn_draws) {
+    struct test_child child;
+    SPAWN(samples_what_is_set, &child);
+    check_child(&child);
+}
+
+// ---- textures whose image is missing
+
+static void missing_images(void) {
+    const d3 ambient = {0.25, 0.25, 0.25}, glow = {0.25, 0.25, 0.25}, white = {1, 1, 1};
+    make_scene(1, (cog_vec3){0.25f, 0.25f, 0.25f});
+    const light sun = directional((cog_vec3){1, 0, 0}, -35, 1, 1);
+    static const char *const names[] = {"base_color_texture", "metallic_roughness_texture", "normal_texture",
+                                        "emissive_texture", "occlusion_texture"};
+    const cog_gfx_texture missing = gfx_api->texture_get("missing.png");
+    for (int i = 0; i < 2; i++) {
+        cog_material material = lit((cog_vec3){1, 1, 1}, (cog_vec3){0.25f, 0.25f, 0.25f}, 0, 1);
+        for (size_t n = 0; n < sizeof names / sizeof *names; n++)
+            scene_api->material_set_binding(material, names[n], (cog_gfx_bind){.texture = missing});
+        square_of(-60.0f + 120 * (float)i, 0, 80, 1, material);
+    }
+    CHECK(settle_id("missing.png") && settle_lit());
+    const d3 shown = add(glow, add(ambient, sunlit(&sun, facing, white, 0, 1)));
+    PROBE(expect(-60, 0, shown), expect(60, 0, shown));
+}
+
+BODY(missing_images)
+
+TEST_CHILD(misses_images) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_missing_images);
+}
+
+TEST(a_texture_whose_image_is_missing_is_drawn_as_its_slots_default_and_logged_once_however_many_use_it) {
+    struct test_child child;
+    SPAWN(misses_images, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    const char *logged = strstr(child.output, "missing.png");
+    CHECK(logged && !strstr(logged + 1, "missing.png"));
+}
+
 // ---- the default material
 
 static void by_default(void) {
@@ -553,7 +753,7 @@ static void by_default(void) {
     cog_entity entity = square_of(0, 0, 100, 1, (cog_material){});
     CHECK(!ecs_api->entity_read(scene_world, entity, scene_api->material_component()));
     CHECK(settle_lit());
-    PROBE(expect(0, 0, sunlit(&sun, mapped_normal(flat_texel), (d3){1, 1, 1}, 0, 1)),
+    PROBE(expect(0, 0, sunlit(&sun, facing, (d3){1, 1, 1}, 0, 1)),
           {AT(60, 0), BLUE});
 }
 
@@ -572,11 +772,13 @@ TEST(an_entity_with_a_mesh_and_no_material_draws_white_and_lit_through_the_defau
     check_child(&child);
 }
 
-// ---- a custom shader including cog:wgsl/lighting
+// ---- a custom shader including cog:wgsl/lighting and cog:wgsl/material
 
-// Lights its entity as a rough, half-metallic, orange surface, with the normal its mesh gives.
+// Lights its entity as the surface its material holds, as lit's does, with the normal its mesh gives.
 static const char custom_wgsl[] =
     "#include cog:wgsl/lighting\n"
+    "#include cog:wgsl/material\n"
+    "@group(1) @binding(0) var<uniform> material: CogLitMaterial;\n"
     "struct Out {\n"
     "    @builtin(position) at: vec4f,\n"
     "    @location(0) position: vec3f,\n"
@@ -589,7 +791,8 @@ static const char custom_wgsl[] =
     "               cog_layers(i));\n"
     "}\n"
     "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
-    "    let surface = CogSurface(in.position, normalize(in.normal), vec3f(0.7, 0.5, 0.3), 0.5, 0.5);\n"
+    "    let surface = CogSurface(in.position, normalize(in.normal), material.base_color.rgb, material.metallic,\n"
+    "                             material.roughness, 1.0);\n"
     "    return vec4f(cog_lighting(surface, in.layers), 1.0);\n"
     "}\n";
 
@@ -607,7 +810,7 @@ static void customizing(void) {
     const cog_mesh_layout layout = {{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3}};
     cog_material lit_material = lit((cog_vec3){0.7f, 0.5f, 0.3f}, (cog_vec3){}, 0.5f, 0.5f);
     cog_gfx_shader custom = gfx_api->shader_create(core_api->new_resource_id(), custom_wgsl, nullptr, 0);
-    cog_material custom_material = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = custom});
+    cog_material custom_material = lit_by(custom, (cog_vec3){0.7f, 0.5f, 0.3f}, (cog_vec3){}, 0.5f, 0.5f);
     square_mesh(-100, layout, lit_material);
     put(scene_world, square_mesh(100, layout, custom_material), scene_api->visibility_component(), &(cog_visibility){true, 2});
     probe_point points[10];
@@ -632,7 +835,7 @@ TEST_CHILD(lights_custom) {
     run_offscreen(body_customizing);
 }
 
-TEST(a_custom_shader_including_cog_wgsl_lighting_gives_the_same_pixels_as_lit) {
+TEST(a_custom_shader_including_cog_wgsl_lighting_and_material_gives_the_same_pixels_as_lit) {
     struct test_child child;
     SPAWN(lights_custom, &child);
     check_child(&child);

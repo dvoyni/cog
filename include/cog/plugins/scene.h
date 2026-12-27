@@ -38,8 +38,10 @@ typedef struct cog_mesh_layout {
 // "cog:shaders/text".
 // They read vertex attributes at these locations, any float, unorm or snorm format, and adapt to the ones a mesh has:
 //   0 position, 1 normal, 2 UV, 3 tangent, 4 color, 5 joints, 6 weights.
-// Each set of them is a variant compiled in the background the first time a mesh with that set is drawn with the shader,
-// so such a mesh draws a few frames after its material reads READY, once its variant is ready.
+// Each set of them, and of the textures a material on unlit or lit sets, is a variant compiled in the background the
+// first time something with that set is drawn with the shader, so such a mesh draws a few frames after its material
+// reads READY, once its variant is ready, and is missing for a few after its material is first given a texture. A
+// texture not set costs nothing; one set from the start, "cog:textures/white" say, may be replaced with no such gap.
 typedef struct cog_material_desc {
     cog_gfx_shader  shader;
     cog_gfx_blend   blend;           // NONE = opaque; opaque draws front to back, the rest back to front
@@ -65,8 +67,8 @@ typedef struct cog_material_desc {
 //   @group(0) @binding(6) var<storage> entities: array<CogEntity>; // each entity's clip, its corners in its local
 //                                                                 // space, what it plays, animation and previous
 //                                                                 // animation: data offset, start, speed, duration
-//                                                                 // (0 = none), loop; fade start and length, and its
-//                                                                 // layers;
+//                                                                 // (0 = none), loop; fade start and length, its
+//                                                                 // layers and its tint;
 //   @group(0) @binding(7) var<storage> sprites: array<CogSprite>; // the mirror, by slot: cog_sprite_data, declared
 //                                                                 // by #include cog:wgsl/sprite; or, sharing it,
 //   @group(0) @binding(7) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text
@@ -84,9 +86,10 @@ typedef struct cog_material_desc {
 //   instance's data in the mirror through the helpers, which follow its indices. @builtin(front_facing) is true on a
 //   mesh's front faces, mirrored by its world transform or not; a sprite's or a text's read false where it is flipped.
 //   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_slot(instance), the instance's
-//   slot, read as instances[cog_slot(instance)], cog_world(instance), cog_layers(instance) and
-//   cog_animations(instance), and three functions: cog_animation_time(animation), the seconds into an animation
-//   as scene_api->animation_get_time gives them, cog_animation_fade(playing), from 0 to 1, to mix from the previous
+//   slot, read as instances[cog_slot(instance)], cog_world(instance), cog_layers(instance),
+//   cog_animations(instance) and cog_tint_get(instance), its cog_tint in linear RGB with its alpha, a vec4f, white
+//   for none, and three functions: cog_animation_time(animation), the seconds into an animation as
+//   scene_api->animation_get_time gives them, cog_animation_fade(playing), from 0 to 1, to mix from the previous
 //   animation to the current one by, and cog_clip(instance, position), which discards a fragment whose position
 //   in the entity's local space lies outside its cog_clip, called in the fragment stage after anything taking
 //   derivatives. The built-in sprite and text shaders clip, and cog:wgsl/sprite's cog_sprite_sample does.
@@ -155,6 +158,13 @@ typedef struct cog_draw_order {
 typedef struct cog_clip {
     cog_rect rect;
 } cog_clip;
+
+// A colour of the entity's own, which lit and unlit multiply into the base colour, its alpha too, so entities of
+// different ones share a material and a draw. It darkens or colours, and cannot brighten. It is the entity's alone, not
+// that of the nodes below it. An entity without it is white, and a sprite or a text, which has a colour, does not read it.
+typedef struct cog_tint {
+    cog_color color;
+} cog_tint;
 
 // Each update moves its voice to its entity's world position, visible or not, playing or not; on an entity without
 // cog_transform the voice stays where it is. Nothing removes it, and removing it or destroying its entity leaves its
@@ -273,6 +283,7 @@ COG_STATIC_ASSERT(sizeof(cog_transform) == 40 && offsetof(cog_transform, rotatio
 COG_STATIC_ASSERT(sizeof(cog_visibility) == 8 && offsetof(cog_visibility, layers) == 4, "cog_visibility's layout");
 COG_STATIC_ASSERT(sizeof(cog_draw_order) == 4, "cog_draw_order's layout");
 COG_STATIC_ASSERT(sizeof(cog_clip) == 16, "cog_clip's layout");
+COG_STATIC_ASSERT(sizeof(cog_tint) == 4, "cog_tint's layout");
 COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "cog_mesh's and cog_material's handles");
 COG_STATIC_ASSERT(sizeof(cog_sound_emitter) == 8, "cog_sound_emitter's layout");
 COG_STATIC_ASSERT(sizeof(cog_animation_track) == 24 && offsetof(cog_animation_track, start) == 8 &&
@@ -496,6 +507,9 @@ typedef struct cog_scene_api {
     // shapes whose seconds have passed by it dropped, with those whose scene is gone.
     void (*render_default)(cog_gfx_texture target);
     void (*debug_update)(double step);
+
+    // The id of one more of scene's components, as the others' above:
+    cog_component (*tint_component)(void);   // holds a cog_tint
 } cog_scene_api;
 
 #define COG_SCENE_API         "cog.scene"

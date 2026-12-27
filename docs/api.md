@@ -229,11 +229,11 @@ typedef enum cog_resource_state {
 
 // A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
 // core_api->resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
-// loader, every read it started (fs_api->resource_read) and every wait (resources_wait) have returned, and ready once
-// everything it created is.
-// file: the bytes of the file at path id, valid during the call, when the loader was registered with
+// loader, every read it started (fs_api->resource_read), every wait (resources_wait) and every piece (resource_run) have
+// returned, and ready once everything it created is.
+// file: the bytes of the file at path id, valid until the id is done, when the loader was registered with
 // COG_LOADER_READ_FILE; otherwise empty.
-// traits: the bytes of the file's traits, "<id>.traits", valid during the call, when the loader was registered with
+// traits: the bytes of the file's traits, "<id>.traits", valid as file's are, when the loader was registered with
 // COG_LOADER_READ_TRAITS; ptr NULL where there is no such file, or without the flag. A module's reader makes its desc
 // of them, as gfx_api->image_read_traits does, and a game's own are read with cog/json.h.
 // reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,
@@ -253,9 +253,12 @@ typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resourc
 // tells whether the i-th failed. See resources_wait.
 typedef COG_THREADSAFE void (*cog_resources_wait_fn)(void *payload, cog_resource res, const bool *failed, uint32_t count);
 
-// Event: overall progress of everything in flight, dependencies included, 0..1: the ids done loading, ready or failed,
-// over those that started loading since loading began, so it steps back as more start; once more with loading false
-// when done.
+// One piece of a loader's work. index is from 0 to one less than the count given. See resource_run.
+typedef COG_THREADSAFE void (*cog_resource_run_fn)(void *payload, cog_resource res, uint32_t index);
+
+// Event: overall progress of everything in flight, dependencies included, 0..1: what is done, ready or failed, over what
+// started since loading began, each id, each piece of a loader's work (resource_run) and each resource an id creates
+// counting as one, so it steps back as more start; once more with loading false when done.
 typedef void (*cog_resource_progress_fn)(void *payload, bool loading, float progress);
 
 // A plugin's type of resource, such as a texture, defined statically: its address tells types apart. destroy runs on
@@ -324,7 +327,7 @@ Never wait on a job whose items can return false: in the single-threaded web bui
 
 A job's handle answers until the game releases it with `job_release`: a finished job never released reads done with its count for good, and keeps 16 bytes for it, so a game that runs jobs every frame releases each once it no longer asks about it. Releasing a running job detaches it, as `pthread_detach` detaches a thread: its items run to the end, and its memory goes when it finishes. From the release on the handle is stale (see Handles): a call given it does nothing, returns its zero value and logs the stale use. Releasing job 0 does nothing; releasing a job twice is a stale use.
 
-The background budget is the main thread's time per frame for background work, 4 ms by default. It is soft: an item started within it finishes past it. With 0 no background item runs on the main thread, so in single-thread mode background jobs never progress; a negative budget does nothing and sets the last error. Under `cog_test_run` background items run on the main thread, inside each step, with worker threads too (see Tests).
+The background budget is the main thread's time per frame for background work, 4 ms by default: for uploading what background jobs and loaders made for gfx, at least one upload a frame, then for background items. It is soft: an upload or an item started within it finishes past it. With 0 nothing background work made is uploaded, and no background item runs on the main thread, so in single-thread mode background jobs never progress; a negative budget does nothing and sets the last error. Under `cog_test_run` background items run on the main thread, inside each step, with worker threads too (see Tests).
 
 ```c
     // Jobs.
@@ -479,7 +482,7 @@ Resource types: a plugin makes its own resources as cog's modules make theirs, w
     // (e.g. "*.png", "levels/*.json", "ui/logo.png"). The most specific match wins: the most literal characters.
     // Replaces a previous loader for the same pattern, built-in ones included; NULL fn removes it.
     // An id no pattern matches fails, and is logged.
-    // Built-in, each reading its file: "*.png", "*.jpg" and "*.webp" make textures (sRGB, full mip chain), "*.ktx2" too
+    // Built-in, each reading its file: "*.png", "*.jpg", "*.jpeg" and "*.webp" make textures (sRGB, full mip chain), "*.ktx2" too
     // (sRGB, the file's mips), "*.opus", "*.ogg", "*.mp3" and "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin"
     // buffers of every usage, "*.strings.json" string tables, "*.prefab.json" prefabs, and "*" CPU data; gfx's plugin registers gfx's, so a composition without gfx has none of them.
     // Those of images, sounds and fonts read the file's traits too, which say otherwise.
@@ -501,13 +504,14 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 |---|---|---|
 | `cog:textures/white`, `cog:textures/black` | texture | 1×1, RGBA8 |
 | `cog:textures/normal` | texture | 1×1 flat normal (0.5, 0.5, 1), linear |
-| `cog:samplers/linear_clamp`, `cog:samplers/linear_repeat` | sampler | linear filtering and mips |
-| `cog:samplers/nearest_clamp`, `cog:samplers/nearest_repeat` | sampler | nearest filtering, for pixel art |
+| `cog:samplers/linear_clamp`, `cog:samplers/linear_repeat`, `cog:samplers/linear_mirror` | sampler | linear filtering and mips |
+| `cog:samplers/nearest_clamp`, `cog:samplers/nearest_repeat`, `cog:samplers/nearest_mirror` | sampler | nearest filtering, for pixel art |
 | `cog:shaders/unlit`, `cog:shaders/lit`, `cog:shaders/sprite`, `cog:shaders/text` | shader | built-in scene shaders; lit is metallic-roughness |
 | `cog:shaders/debug` | shader | debug lines and text, for `scene_api->draw_debug`; not a material shader |
 | `cog:shaders/clear` | shader | a camera's clear over a viewport that leaves part of its target out, for `scene_api->render_forward`; not a material shader |
 | `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogAnimation`, `CogAnimations`, `CogLight`, their bindings and the mirror's helpers |
 | `cog:wgsl/lighting` | WGSL source | the metallic-roughness lighting functions of `cog:shaders/lit` |
+| `cog:wgsl/material` | WGSL source | `CogLitMaterial`, the struct of `cog:shaders/lit`'s `material` |
 | `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, the atlas in group 3, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
 | `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, the font's and the icons' atlases in group 3, and functions for SDF, bitmap and pixel glyphs and for icons |
 | `cog:sprites/white` | sprite | 1×1 white, in an atlas of its own, so a `cog_sprite` of it in a colour draws a rectangle of its size in that colour; ready from the first update |
@@ -520,16 +524,16 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 
 The built-in scene shaders read group 1 of their materials by these names. A binding left unset takes its default, and values are linear:
 
-- `material`: a uniform struct with these fields in this order: `base_color: vec4<f32>`, default white; for `cog:shaders/lit` also `emissive: vec3<f32>`, default black, `metallic: f32`, default 0, and `roughness: f32`, default 1. So `cog:materials/default` is matte white, not glTF's dark metal.
-- `base_color_texture`, default white; for lit also `metallic_roughness_texture`, with roughness in G and metallic in B as glTF has them, default white, and `normal_texture`, in tangent space, default flat. A mesh without UV draws without these textures, and one without normals, UV or tangents without `normal_texture`; lit shades a mesh without normals flat, each triangle by its own normal.
+- `material`: a uniform struct with these fields in this order: `base_color: vec4<f32>`, default white; for `cog:shaders/lit` also `emissive: vec3<f32>`, default black, `metallic: f32`, default 0, `roughness: f32`, default 1, and `normal_scale: f32` and `occlusion_strength: f32`, default 1, where lit reads 0 as 1, so data that leaves them zero draws right: 48 bytes, `CogLitMaterial` of `cog:wgsl/material`, which a custom shader may include for its own `material`. So `cog:materials/default` is matte white, not glTF's dark metal.
+- `base_color_texture`, default white; for lit also `metallic_roughness_texture`, with roughness in G and metallic in B as glTF has them, default white, `normal_texture`, in tangent space, default flat, whose Z lit works out from its X and Y, so that one of two channels works, `emissive_texture`, times `emissive`, default white, and `occlusion_texture`, whose R darkens the ambient light alone, default white. One left unset is not sampled at all. The first time one is set on a material already drawn, its meshes may be missing for a few frames; `cog:textures/white` or `cog:textures/black` set from the start counts as set and avoids it. One that reads FAILED, its image missing, not decoded or unloaded, is drawn as its default. A mesh without UV draws without these textures, and one without normals, UV or tangents without `normal_texture`; lit shades a mesh without normals flat, each triangle by its own normal.
 - `material_sampler`, for every texture above; default `cog:samplers/linear_repeat`.
 - A material is a shader, its state and its own bindings, with no atlas. Sprite and text materials, scene's own and custom ones, read the atlas from group 3, `cog_atlas`, a `texture_2d_array<f32>` with a layer per page, and `cog_atlas_sampler`, which `cog:wgsl/sprite` and `cog:wgsl/text` declare. Scene binds them itself for each batch, its sprites' atlas or its text's font's, with a sampler of the atlas's filter, nearest for pixel art and pixel fonts, so one material serves every atlas, and a batch breaks where the atlas changes. For a text it binds its icons' atlas beside them the same way, `cog_icon_atlas` and `cog_icon_atlas_sampler`, which `cog:wgsl/text` alone declares, `cog:sprites/white`'s where the text has none, and a batch breaks where that one changes too. A render pipeline's own group 2 stays its own beside it.
 - A custom sprite shader reads an instance's `CogSprite` with `cog:wgsl/sprite`'s `cog_sprite(instance)`, places its quad with `cog_sprite_position(instance, position)` and samples its atlas with `cog_sprite_sample(instance, uv)`, which reads `cog_atlas` and `cog_atlas_sampler` itself, with no binding of the material's; both slice and wrap the sprite as the built-in shader does, and show a flipbook's current frame while its entity plays one; `cog_sprite_sample` also clips it by its entity's `cog_clip`. `cog_sprite_sample` takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`. A shader reading the sprite's UV itself, through `cog_sprite_uv(sprite, uv)` or `cog_sprite_pixel(sprite, uv)`, first takes `cog_sprite_frame(instance)`, the sprite its entity shows. `cog_sprite_pixel` gives the point of the sprite in its design pixels, and `cog_sprite_design_size(sprite)` how many it has, so a shader counting in them draws alike whatever size its image is packed at. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
 - A custom text shader includes `cog:wgsl/text` after `cog:wgsl/scene`, reads an instance's `CogText` with its `cog_text(instance)`, and takes each fragment's colour from `cog_text_sample(text, uv, page)`, which samples the font's atlas or the icons', a letter's colour in `text`'s colour and outline and an icon's its own at `text`'s alpha, so a shader that changes `text.color` first, such as a gradient, leaves icons their colours. It takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`. The glyph mesh holds each corner's position at location 0, its UV at location 2 and its page, a `u32`, at location 7, whose top bit, `COG_TEXT_ICON`, says it is a page of the icons' atlas; the shader passes the UV and the page, flat, on to the fragment stage as they are. One that samples `cog_atlas` itself, whose red channel holds the letters, and gives it to `cog_text_color(text, sample)` draws a text without icons right, and icons wrongly. It clips by passing the position on to the fragment stage and calling `cog:wgsl/scene`'s `cog_clip(instance, position.xy)` after `cog_text_sample`, as a custom mesh shader clips with its own vertex positions. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
 
-`cog:wgsl/lighting` includes `cog:wgsl/scene` and gives a custom shader `cog:shaders/lit`'s lighting: `CogSurface`, a point's world position, unit world normal, linear base colour, metallic and roughness; `cog_lighting(surface, layers)`, the light it sends toward the pass's viewer, the ambient light times its base colour plus each visible light sharing a bit with `layers`, an entity's, emission left to the shader; and the pieces lit is made of: `cog_handedness(world)`, `cog_normal_to_world(world, normal)`, `cog_tangent_to_world(world, tangent)`, `cog_flat_normal(position)`, `cog_normal_from_map(normal, tangent, texel)`, `cog_view_direction(position)`, `cog_light_sample(light, position)` and `cog_brdf(surface, view, to_light)`.
+`cog:wgsl/lighting` includes `cog:wgsl/scene` and gives a custom shader `cog:shaders/lit`'s lighting: `CogSurface`, a point's world position, unit world normal, linear base colour, metallic, roughness and occlusion, how much of the ambient light reaches it, 1 where nothing darkens it; `cog_lighting(surface, layers)`, the light it sends toward the pass's viewer, the ambient light times its base colour and its occlusion, which a metal reflects as a sky, a horizon and a ground (architecture.md, Scene), plus each visible light sharing a bit with `layers`, an entity's, emission left to the shader; and the pieces lit is made of: `cog_handedness(world)`, `cog_normal_to_world(world, normal)`, `cog_tangent_to_world(world, tangent)`, `cog_flat_normal(position)`, `cog_normal_from_map(normal, tangent, texel, scale)`, which takes a normal texture's RG and works out its Z, `cog_view_direction(position)`, `cog_light_sample(light, position)` and `cog_brdf(surface, view, to_light)`. With no ambient light, the default, a metal that no light's highlight falls on is near black.
 
-Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own. Scene embeds its own, `cog:wgsl/scene`, `cog:wgsl/lighting`, `cog:wgsl/sprite` and `cog:wgsl/text`, through `gfx_api->embed_wgsl` at its first call that may need them, `scene_api->create`, `scene_api->mesh_get`, `scene_api->material_create` or `scene_api->material_get`: a game's shader including them is created after one of those.
+Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own. Scene embeds its own, `cog:wgsl/scene`, `cog:wgsl/lighting`, `cog:wgsl/material`, `cog:wgsl/sprite` and `cog:wgsl/text`, through `gfx_api->embed_wgsl` at its first call that may need them, `scene_api->create`, `scene_api->mesh_get`, `scene_api->material_create` or `scene_api->material_get`: a game's shader including them is created after one of those.
 
 ### Metrics
 
@@ -582,7 +586,8 @@ A loader called again once the resources it needs the inside of are there, as `f
     // Unloading res drops the wait: fn is never called, so payload holds nothing that only fn would free.
     // A resource may be made a moment before its id is READY: fn reads it by its handle, as resource_object does, since
     // a call that gives contents only once the id is READY, such as data_get, may still give none.
-    // Outside res's id's loader and its callbacks, or with a NULL fn or id, it does nothing and sets the last error.
+    // Outside res's id's loader, its callbacks and its pieces, or with a NULL fn or id, it does nothing and sets the last
+    // error.
     COG_THREADSAFE void (*resources_wait)(cog_resource res, const char *const *ids, uint32_t count, cog_resources_wait_fn fn, void *payload);
 ```
 
@@ -595,6 +600,41 @@ One copy of each distinct string for the whole process, for a component's `const
     // Never written nor freed. NULL gives NULL. Each distinct string stays, so it is for names, not for text that keeps
     // changing.
     COG_THREADSAFE const char *(*string_keep)(const char *text);
+```
+
+### Background work on the main thread
+
+```c
+    // 2.3.0. Whether the calling thread runs an item of a background job, a loader's work among it, or of a job started
+    // inside such an item, whatever its priority. An item of a job started elsewhere, as by the update, run by a thread
+    // that waits inside a background item, is not.
+    COG_THREADSAFE bool (*job_is_in_background)(void);
+
+    // 2.3.0. For a plugin that does on the main thread what background work left it, as gfx does its uploads: takes
+    // seconds, 0 or more, that it spent there from this frame's background budget, which the background items on the
+    // main thread take theirs from too, and tells whether any is left. 0 only asks; with a budget of 0 none ever is.
+    // The main thread's alone.
+    bool (*spend_background_time)(double seconds);
+```
+
+### A loader's work in pieces
+
+A loader with much to do, as a model's, splits it, so that a large file holds no frame, and natively its pieces run on the workers at once. Appended at the struct's end in 2.3.0. A piece that has started is not interrupted, so a loader cuts its work small: one mesh, one image. No piece can know that it is the last, and a dropped one is never called, so what they share lies in `resource_alloc`'s memory. See architecture.md, Resources.
+
+```c
+    // 2.3.0. Inside a loader: splits its work. fn is called once for each index below count, in any order and at once from
+    // several threads, as background job items, so in single-thread mode within the background budget of each frame. It
+    // creates, reads, waits, runs more or fails res, as the loader may, and res stays PENDING until all have returned.
+    // Once res fails or is unloaded, the calls not begun are dropped, so payload holds nothing that only fn would free. The
+    // bytes of the file the loader or a read's callback was given stay valid until then.
+    // Outside res's id's loader, its callbacks and its pieces, or with a NULL fn, it does nothing and sets the last error;
+    // with a count of 0 it does nothing, silently.
+    COG_THREADSAFE void (*resource_run)(cog_resource res, cog_resource_run_fn fn, void *payload, uint32_t count);
+
+    // 2.3.0. Inside a loader, as resource_run: zeroed memory for what its pieces share, aligned for any type and freed by
+    // core once all of res's work has ended, done, failed or unloaded, when none of it runs any more. NULL, setting the
+    // last error, anywhere else.
+    COG_THREADSAFE void *(*resource_alloc)(cog_resource res, size_t size);
 } cog_core_api;
 ```
 
@@ -1260,10 +1300,11 @@ A list is ready, sorted by name, when any matching mount lists the directory or 
     COG_THREADSAFE cog_file_state (*poll)(cog_file file);   // file 0 reads COG_FILE_FAILED
 
     // Inside a loader: reads a file through the file space for res's id. fn runs as a background job item, as the loader
-    // does, and gets the bytes, valid during the call, or the NOT_FOUND or FAILED state, and does the rest; the reads it
-    // starts and the ids it gets count for the id too. Unloading the id while the read is pending closes it, and fn is
-    // not called. Outside res's id's loader and its callbacks, or with a path that is absolute or contains .., it does
-    // nothing and sets the last error. A loader waits for other resources with core_api->resources_wait.
+    // does, and gets the bytes, valid until fn and all the reads, waits and pieces begun in it have ended, or the NOT_FOUND
+    // or FAILED state, and does the rest; the reads it starts and the ids it gets count for the id too. Unloading the id
+    // while the read is pending closes it, and fn is not called. Outside res's id's loader, its callbacks and its pieces,
+    // or with a path that is absolute or contains .., it does nothing and sets the last error. A loader waits for other
+    // resources with core_api->resources_wait.
     COG_THREADSAFE void (*resource_read)(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload);
 
     // Results, valid once READY, until closed
@@ -2332,7 +2373,7 @@ What a frame waits for before it reads its input, appended at the struct's end i
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after platform's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers gfx's loaders, by Resources' rules: `"*.png"`, `"*.jpg"` and `"*.webp"` as images, sRGB textures with their full mip chains, and `"*.ktx2"`, with the file's mips; `"*.wgsl"` as shaders, their relative includes resolved beside the file; `"*.ttf"` and `"*.otf"` as SDF fonts of the defaults; and `"*.bin"` as buffers of every usage. An image's traits and a font's, read by `image_read_traits` and `font_read_traits`, say otherwise. Each loader gets gfx from the registry, so a gfx composed in cog's place is the one whose creates it calls; a composition without gfx registers none of them. The default font is registered by a call of its own, `cog_gfx_default_font_register`, builtin's gfx and headless's alike. `cog_gfx_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so are gfx's readers, which read what gfx publishes with no call of gfx, since they run per entity or glyph, and UTF-8 stepping.
+Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after platform's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers gfx's loaders, by Resources' rules: `"*.png"`, `"*.jpg"`, `"*.jpeg"` and `"*.webp"` as images, sRGB textures with their full mip chains, and `"*.ktx2"`, with the file's mips; `"*.wgsl"` as shaders, their relative includes resolved beside the file; `"*.ttf"` and `"*.otf"` as SDF fonts of the defaults; and `"*.bin"` as buffers of every usage. An image's traits and a font's, read by `image_read_traits` and `font_read_traits`, say otherwise. Each loader gets gfx from the registry, so a gfx composed in cog's place is the one whose creates it calls; a composition without gfx registers none of them. The default font is registered by a call of its own, `cog_gfx_default_font_register`, builtin's gfx and headless's alike. `cog_gfx_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so are gfx's readers, which read what gfx publishes with no call of gfx, since they run per entity or glyph, and UTF-8 stepping.
 
 ```c
 #define COG_GFX_API         "cog.gfx"
@@ -2354,8 +2395,8 @@ uint32_t cog_gfx_next_codepoint(const char **text);
 uint32_t cog_gfx_next_character(const char **text);
 
 // Registers gfx's plugin, which cog_plugin_register_builtins does after platform's: cog's gfx, under COG_GFX_API, in
-// the place of whatever is there, and gfx's loaders for "*.png", "*.jpg", "*.webp", "*.ktx2", "*.wgsl", "*.ttf", "*.otf"
-// and "*.bin". Requires core and platform.
+// the place of whatever is there, and gfx's loaders for "*.png", "*.jpg", "*.jpeg", "*.webp", "*.ktx2", "*.wgsl", "*.ttf",
+// "*.otf" and "*.bin". Requires core and platform.
 void cog_gfx_builtin_register(void);
 
 // Registers headless gfx's plugin, called in the builtin's place, never after it: a gfx that has no GPU, for a server,
@@ -3411,8 +3452,10 @@ typedef struct cog_mesh_layout {
 // "cog:shaders/text".
 // They read vertex attributes at these locations, any float, unorm or snorm format, and adapt to the ones a mesh has:
 //   0 position, 1 normal, 2 UV, 3 tangent, 4 color, 5 joints, 6 weights.
-// Each set of them is a variant compiled in the background the first time a mesh with that set is drawn with the shader,
-// so such a mesh draws a few frames after its material reads READY, once its variant is ready.
+// Each set of them, and of the textures a material on unlit or lit sets, is a variant compiled in the background the
+// first time something with that set is drawn with the shader, so such a mesh draws a few frames after its material
+// reads READY, once its variant is ready, and is missing for a few after its material is first given a texture. A
+// texture not set costs nothing; one set from the start, "cog:textures/white" say, may be replaced with no such gap.
 typedef struct cog_material_desc {
     cog_gfx_shader  shader;
     cog_gfx_blend   blend;           // NONE = opaque; opaque draws front to back, the rest back to front
@@ -3438,8 +3481,8 @@ typedef struct cog_material_desc {
 //   @group(0) @binding(6) var<storage> entities: array<CogEntity>; // each entity's clip, its corners in its local
 //                                                                 // space, what it plays, animation and previous
 //                                                                 // animation: data offset, start, speed, duration
-//                                                                 // (0 = none), loop; fade start and length, and its
-//                                                                 // layers;
+//                                                                 // (0 = none), loop; fade start and length, its
+//                                                                 // layers and its tint;
 //   @group(0) @binding(7) var<storage> sprites: array<CogSprite>; // the mirror, by slot: cog_sprite_data, declared
 //                                                                 // by #include cog:wgsl/sprite; or, sharing it,
 //   @group(0) @binding(7) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text
@@ -3457,9 +3500,10 @@ typedef struct cog_material_desc {
 //   instance's data in the mirror through the helpers, which follow its indices. @builtin(front_facing) is true on a
 //   mesh's front faces, mirrored by its world transform or not; a sprite's or a text's read false where it is flipped.
 //   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_slot(instance), the instance's
-//   slot, read as instances[cog_slot(instance)], cog_world(instance), cog_layers(instance) and
-//   cog_animations(instance), and three functions: cog_animation_time(animation), the seconds into an animation
-//   as scene_api->animation_get_time gives them, cog_animation_fade(playing), from 0 to 1, to mix from the previous
+//   slot, read as instances[cog_slot(instance)], cog_world(instance), cog_layers(instance),
+//   cog_animations(instance) and cog_tint_get(instance), its cog_tint in linear RGB with its alpha, a vec4f, white
+//   for none, and three functions: cog_animation_time(animation), the seconds into an animation as
+//   scene_api->animation_get_time gives them, cog_animation_fade(playing), from 0 to 1, to mix from the previous
 //   animation to the current one by, and cog_clip(instance, position), which discards a fragment whose position
 //   in the entity's local space lies outside its cog_clip, called in the fragment stage after anything taking
 //   derivatives. The built-in sprite and text shaders clip, and cog:wgsl/sprite's cog_sprite_sample does.
@@ -3528,6 +3572,13 @@ typedef struct cog_draw_order {
 typedef struct cog_clip {
     cog_rect rect;
 } cog_clip;
+
+// A colour of the entity's own, which lit and unlit multiply into the base colour, its alpha too, so entities of
+// different ones share a material and a draw. It darkens or colours, and cannot brighten. It is the entity's alone, not
+// that of the nodes below it. An entity without it is white, and a sprite or a text, which has a colour, does not read it.
+typedef struct cog_tint {
+    cog_color color;
+} cog_tint;
 
 // Each update moves its voice to its entity's world position, visible or not, playing or not; on an entity without
 // cog_transform the voice stays where it is. Nothing removes it, and removing it or destroying its entity leaves its
@@ -3646,6 +3697,7 @@ COG_STATIC_ASSERT(sizeof(cog_transform) == 40 && offsetof(cog_transform, rotatio
 COG_STATIC_ASSERT(sizeof(cog_visibility) == 8 && offsetof(cog_visibility, layers) == 4, "cog_visibility's layout");
 COG_STATIC_ASSERT(sizeof(cog_draw_order) == 4, "cog_draw_order's layout");
 COG_STATIC_ASSERT(sizeof(cog_clip) == 16, "cog_clip's layout");
+COG_STATIC_ASSERT(sizeof(cog_tint) == 4, "cog_tint's layout");
 COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "cog_mesh's and cog_material's handles");
 COG_STATIC_ASSERT(sizeof(cog_sound_emitter) == 8, "cog_sound_emitter's layout");
 COG_STATIC_ASSERT(sizeof(cog_animation_track) == 24 && offsetof(cog_animation_track, start) == 8 &&
@@ -3927,6 +3979,9 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     // shapes whose seconds have passed by it dropped, with those whose scene is gone.
     void (*render_default)(cog_gfx_texture target);
     void (*debug_update)(double step);
+
+    // The id of one more of scene's components, as the others' above:
+    cog_component (*tint_component)(void);   // holds a cog_tint
 } cog_scene_api;
 ```
 

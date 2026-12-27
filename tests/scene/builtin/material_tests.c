@@ -2,8 +2,8 @@
 // embedded default material, and creates and bindings refused, in this process; then, each in a child stepping an
 // offscreen cog_test_run, bindings set by name before the shader is ready drawing once it is, a name the shader does
 // not declare logged once then, a material made in a background job item, one whose shader failed, managed materials
-// loaded, unloaded and bound while their id loads, a texture still loading, and the default material, all read back
-// at probe pixels, and an error in WGSL scene embeds logged at its source's line.
+// loaded, unloaded and bound while their id loads, a texture still loading, one that fails and is loaded again, and the
+// default material, all read back at probe pixels, and an error in WGSL scene embeds logged at its source's line.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -379,6 +379,58 @@ TEST(a_material_binding_a_texture_whose_id_still_loads_draws_nothing_and_logs_no
     struct test_child child;
     SPAWN(binds_a_loading_texture, &child);
     check_child(&child);
+}
+
+// ---- a texture that fails, then loads once its id is loaded again
+
+// Fails its id at its first call, then makes a green texel.
+static void load_at_second_try(void *, cog_resource res, const char *id, cog_bytes, cog_bytes, bool) {
+    static bool tried;
+    if (tried) load_green_texel(nullptr, res, id, (cog_bytes){}, (cog_bytes){}, false);
+    else core_api->resource_fail(res, "no image yet");
+    tried = true;
+}
+
+static void failing_then_loading_a_texture(void) {
+    static const char *const id = "held/late.tex";
+    mount_held();
+    make_scene_clearing_to((cog_color){0, 0, 255, 255});
+    cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit"),
+                   custom = gfx_api->shader_create(core_api->new_resource_id(), textured_wgsl, nullptr, 0);
+    cog_material on_unlit = material_from(unlit), on_custom = material_from(custom);
+    const cog_gfx_texture late = gfx_api->texture_get(id);
+    scene_api->material_set_binding(on_unlit, "base_color_texture", (cog_gfx_bind){.texture = late});
+    scene_api->material_set_binding(on_custom, "color_texture", (cog_gfx_bind){.texture = late});
+    scene_api->material_set_binding(on_custom, "color_sampler", (cog_gfx_bind){.sampler = nearest()});
+    square((cog_entity){}, -150, 0, on_unlit);
+    square((cog_entity){}, 150, 0, on_custom);
+    CHECK(settle_shader(unlit) && settle_shader(custom));
+    PROBE({AT(-150, 0), BLUE}, {AT(150, 0), BLUE});
+    CHECK(release_read() && settle_id(id));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->texture_get_state(late));
+    PROBE({AT(-150, 0), WHITE}, {AT(150, 0), BLUE});
+    core_api->resources_unload(&id, 1);
+    core_api->resources_load(&id, 1);
+    PROBE({AT(-150, 0), BLUE}, {AT(150, 0), BLUE});
+    CHECK(release_read() && settle_id(id));
+    PROBE({AT(-150, 0), GREEN}, {AT(150, 0), GREEN});
+}
+
+BODY(failing_then_loading_a_texture)
+
+TEST_CHILD(fails_then_loads_a_texture) {
+    test_register_builtins();
+    test_get_apis();
+    core_api->loader_register("held/late.tex", COG_LOADER_READ_FILE, load_at_second_try, nullptr);
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_failing_then_loading_a_texture);
+}
+
+TEST(a_texture_that_failed_is_drawn_as_its_default_on_unlit_and_not_on_a_custom_shader_and_draws_itself_once_loaded) {
+    struct test_child child;
+    SPAWN(fails_then_loads_a_texture, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK(strstr(child.output, "no image yet"));
 }
 
 // ---- managed materials: in their id's handle, gone when it unloads, and bound while it loads

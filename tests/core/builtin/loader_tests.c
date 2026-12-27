@@ -185,7 +185,7 @@ TEST_CHILD(registers_through_a_wrapped_core) {
     test_get_apis();
     cog_platform_headless_register();
     cog_gfx_headless_register();
-    CHECK_EQ_STR(" *.png *.jpg *.webp *.ktx2 *.wgsl *.ttf *.otf *.bin", arrived);
+    CHECK_EQ_STR(" *.png *.jpg *.jpeg *.webp *.ktx2 *.wgsl *.ttf *.otf *.bin", arrived);
     arrived[0] = '\0';
     cog_audio_headless_register();
     CHECK_EQ_STR(" *.opus *.ogg *.mp3 *.wav", arrived);

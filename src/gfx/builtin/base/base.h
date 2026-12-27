@@ -334,6 +334,7 @@ typedef struct cog_gfx_object {
     uint64_t handle;
     uint32_t refs;  // its handle's and its upload's, and each cog_gfx_object_hold's, atomically
     bool released;  // its handle let it go, atomically
+    uint32_t deferred_count; // its upload and writes, but its parts', waiting for the background budget, atomically
     bool decoding;  // an image texture's until its file has decoded, under the held lock: its shape is not known yet,
                     // and its updates are held
     bool screen;    // the render callback's target, whose GPU objects the device swaps, and never unmade
@@ -389,8 +390,16 @@ typedef struct cog_gfx_bitmap_write {
     bool wrap;
 } cog_gfx_bitmap_write;
 
+// What of an object is written apart from the rest, as an atlas's sprite: its writes follow each other and the object's
+// upload, and wait for no other part's. Each field is read and written atomically.
+typedef struct cog_gfx_part {
+    uint32_t deferred_count; // its writes queued and waiting for the background budget
+    bool gone;         // destroyed, so its writes still waiting write nothing
+} cog_gfx_part;
+
 typedef struct cog_gfx_write {
     cog_gfx_object *object; // the texture or the buffer written into
+    cog_gfx_part *part;     // what of it is written, which lives until done is called; NULL for the object itself
     uint64_t offset;        // a buffer's: where data goes, as data.size, a multiple of 4
     uint32_t mip, layer;
     int32_t x, y;
@@ -444,7 +453,8 @@ void cog_gfx_queue_buffer_update(uint64_t handle, uint64_t offset, cog_bytes dat
 
 // Queues write, copied with its data and holding its object, to run on the main thread after the uploads and writes
 // queued before it, its object's upload among them: at step 2 of the next frame, or at once inside the render
-// callback, waiting for the device as uploads do.
+// callback, waiting for the device as uploads do; and from a background job's item, or behind one from there into the
+// same object or part, within the background budget, as uploads from there are.
 void cog_gfx_queue_write(const cog_gfx_write *write);
 
 // cog_gfx_queue_write taking write's data, from core_api->alloc, rather than copying it.
@@ -1102,8 +1112,8 @@ void cog_gfx_readback_set_size(cog_gfx_readback_object *readback, cog_size size)
 // Lands readback with data, from core_api->alloc, which it takes; with no data, FAILED. Gives up the copy's reference.
 void cog_gfx_readback_land(cog_gfx_readback_object *readback, cog_bytes data);
 
-// Registers gfx's loaders, for "*.png", "*.jpg", "*.webp", "*.ktx2", "*.wgsl", "*.ttf", "*.otf" and "*.bin": plugin.c's,
-// called by an implementation's register function. Each creates through the registry's gfx.
+// Registers gfx's loaders, for "*.png", "*.jpg", "*.jpeg", "*.webp", "*.ktx2", "*.wgsl", "*.ttf", "*.otf" and "*.bin":
+// plugin.c's, called by an implementation's register function. Each creates through the registry's gfx.
 void cog_gfx_register_loaders(void);
 
 // ---- The api (architecture.md, Plugins): the functions of gfx's api that base implements, each named gfx_ and its

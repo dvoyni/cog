@@ -46,6 +46,7 @@ void cog_gfx_register_loaders(void) {
     } loaders[] = {
         {"*.png", load_image, with_traits},
         {"*.jpg", load_image, with_traits},
+        {"*.jpeg", load_image, with_traits},
         {"*.webp", load_image, with_traits},
         {"*.ktx2", load_image, with_traits},
         {"*.wgsl", load_shader, COG_LOADER_READ_FILE},

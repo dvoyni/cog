@@ -109,6 +109,10 @@ static const cog_core_api api = {
     .metrics_format = metrics_format_while_off,
     .resources_wait = core_resources_wait,
     .string_keep = core_string_keep,
+    .job_is_in_background = core_job_is_in_background,
+    .spend_background_time = core_spend_background_time,
+    .resource_run = core_resource_run,
+    .resource_alloc = core_resource_alloc,
 };
 
 // cog's core, in the place of whatever is there.

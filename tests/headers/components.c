@@ -46,8 +46,9 @@ int main(void) {
     expect(scene_api->sprite_component(), "cog_sprite", sizeof(cog_sprite));
     expect(scene_api->text_data_component(), "cog_text_data", sizeof(cog_text_data));
     expect(scene_api->clip_component(), "cog_clip", sizeof(cog_clip));
+    expect(scene_api->tint_component(), "cog_tint", sizeof(cog_tint));
     cog_component velocity = ecs_api->component_register("velocity", 8);
-    if (velocity <= scene_api->clip_component()) expect_id(scene_api->clip_component() + 1, velocity, "velocity");
+    if (velocity <= scene_api->tint_component()) expect_id(scene_api->tint_component() + 1, velocity, "velocity");
     cog_world world = ecs_api->world_create();
     cog_scene scene = scene_api->create(world);
     expect_id(velocity + 1, ecs_api->component_register("frozen", 0), "frozen");

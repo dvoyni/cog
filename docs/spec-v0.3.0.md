@@ -526,7 +526,17 @@ COG_THREADSAFE void (*resource_run)(cog_resource res, cog_resource_run_fn fn, vo
 COG_THREADSAFE void *(*resource_alloc)(cog_resource res, size_t size);
 ```
 
-`set_background_budget` keeps its form, and covers uploads too. What background work made is uploaded within it with [gfx: what background work made is uploaded within the frame's background budget](https://github.com/dvoyni/cog/issues/2220).
+`set_background_budget` keeps its form, and covers uploads too. What background work made is uploaded within it with [gfx: what background work made is uploaded within the frame's background budget](https://github.com/dvoyni/cog/issues/2220), which appends to `cog_core_api` what gfx learns it by:
+
+```c
+// Whether the calling thread runs an item of a background job, a loader's work among it, or of a job started
+// inside such an item, whatever its priority.
+COG_THREADSAFE bool (*job_is_in_background)(void);
+
+// Takes seconds, spent on the main thread on what background work left there, from this frame's background budget,
+// and tells whether any is left. 0 only asks. The main thread's alone.
+bool (*spend_background_time)(double seconds);
+```
 
 **gfx,** appended to `cog_gfx_api`, the first with [gfx: images decoded within a limit of memory, the game's to set](https://github.com/dvoyni/cog/issues/2221) and the second with [gltf: a model's images, beside the file or inside it, colour or data](https://github.com/dvoyni/cog/issues/2227):
 
@@ -551,8 +561,8 @@ float           alpha_cutoff;    // 0 = none; below it a fragment is not drawn. 
 The tint, with [scene: `cog_tint`, a colour of an entity's own on `lit` and `unlit`](https://github.com/dvoyni/cog/issues/2218). The component is described, its default white, and its id's function is appended to `cog_scene_api`:
 
 ```c
-// A colour of the entity's own, which lit and unlit multiply into the base colour, over 1 too. Not of those below it.
-// An entity without one is white.
+// A colour of the entity's own, which lit and unlit multiply into the base colour. Not of those below it. It darkens or
+// colours, and cannot brighten. An entity without one is white.
 typedef struct cog_tint { cog_color color; } cog_tint;
 
 cog_component (*tint_component)(void);   // holds a cog_tint
@@ -567,6 +577,7 @@ cog_component (*tint_component)(void);   // holds a cog_tint
 | `normal_scale`, `occlusion_strength` | two `f32` of `lit`'s `material`, after `roughness`, in the same 48 bytes; 0 is 1 | [scene: `lit` with emissive and occlusion textures and a normal scale, a texture not set costing nothing](https://github.com/dvoyni/cog/issues/2214) |
 | `cog:wgsl/material` | the include that declares `CogLitMaterial`, `material`'s struct | [scene: `lit` with emissive and occlusion textures and a normal scale, a texture not set costing nothing](https://github.com/dvoyni/cog/issues/2214) |
 | `occlusion` in `CogSurface` | an `f32` at its end, 1 where nothing darkens | [scene: `lit` with emissive and occlusion textures and a normal scale, a texture not set costing nothing](https://github.com/dvoyni/cog/issues/2214) |
+| `cog_normal_from_map(normal, tangent, texel, scale)` | in `cog:wgsl/lighting`: takes a normal texture's RG, its Z worked out from them, and `normal_scale` | [scene: `lit` with emissive and occlusion textures and a normal scale, a texture not set costing nothing](https://github.com/dvoyni/cog/issues/2214) |
 | `cog_tint_get(instance)` | in `cog:wgsl/scene`: the entity's tint, a `vec4f`, white where it has none | [scene: `cog_tint`, a colour of an entity's own on `lit` and `unlit`](https://github.com/dvoyni/cog/issues/2218) |
 | `cog:samplers/linear_mirror`, `cog:samplers/nearest_mirror` | samplers, each direction mirrored as it repeats | [scene, gfx: a failed image draws as its slot's default, mirrored samplers, and `*.jpeg`](https://github.com/dvoyni/cog/issues/2217) |
 

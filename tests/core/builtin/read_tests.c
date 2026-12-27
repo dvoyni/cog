@@ -352,14 +352,14 @@ TEST(cog_resource_read_outside_its_ids_loader_or_with_dotdot_does_nothing_and_se
     BEGIN(files);
     forget();
     other_handle = core_api->resource_id("misuse/other");
-    EXPECT_ERROR("fs_api->resource_read: \"misuse/other\" reads files only from its id's loader or its callbacks");
+    EXPECT_ERROR("fs_api->resource_read: \"misuse/other\" reads files only from its id's loader, its callbacks or its pieces");
     EXPECT_ERROR("fs_api->resource_read: \"../file\": paths may not contain \"..\"");
     fs_api->resource_read(other_handle, "misuse/file", first_read, nullptr);
     CHECK(strstr(core_api->get_last_error(), "fs_api->resource_read: \"misuse/other\" reads files only") != nullptr);
     core_api->loader_register("misuse/*", COG_LOADER_READ_FILE, misread, nullptr);
     load("misuse/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("misuse/a"));
-    CHECK_EQ_STR("fs_api->resource_read: \"misuse/other\" reads files only from its id's loader or its callbacks",
+    CHECK_EQ_STR("fs_api->resource_read: \"misuse/other\" reads files only from its id's loader, its callbacks or its pieces",
                  noted.errors[0]);
     // Handle 0 left the last error as the ".." path set it.
     CHECK_EQ_STR("fs_api->resource_read: \"../file\": paths may not contain \"..\"", noted.errors[1]);
@@ -371,9 +371,9 @@ TEST(cog_resource_read_outside_its_ids_loader_or_with_dotdot_does_nothing_and_se
 
 // ---- unloading while reads are pending
 
-static bool released_one(const void *) {
+static bool has_released(const void *count) {
     core_api->mutex_lock(&game.lock);
-    bool released = game.releases > 0;
+    bool released = game.releases >= *(const int *)count;
     core_api->mutex_unlock(&game.lock);
     return released;
 }
@@ -389,7 +389,7 @@ TEST(unloading_an_id_while_its_file_is_pending_closes_the_read_and_its_loader_is
     unload("pend/a");
     answer_first();
     // Closed, so the file space releases what it was given.
-    run_until(released_one, nullptr);
+    run_until(has_released, &(int){1});
     CHECK_EQ_INT(0, calls());
     CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("pend/a"));
     forget_loader("pend/*");
@@ -411,14 +411,10 @@ TEST(unloading_an_id_while_a_read_is_pending_closes_it_and_its_callback_is_never
     answer_first();
     until_held(1);
     CHECK_EQ_INT(1, calls());
-    // The loader's own file was released once it returned.
-    run_until(released_one, nullptr);
-    core_api->mutex_lock(&game.lock);
-    game.releases = 0;
-    core_api->mutex_unlock(&game.lock);
     unload("pendread/a");
     CHECK_EQ_STR("pendread/more", answer_first());
-    run_until(released_one, nullptr);
+    // The loader's own file is kept until the read it began has ended.
+    run_until(has_released, &(int){2});
     CHECK_EQ_INT(0, callbacks());
     CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("pendread/a"));
     forget_loader("pendread/*");
@@ -546,7 +542,7 @@ TEST(two_ids_waiting_for_each_other_and_one_for_its_own_sub_id_fail_with_the_cyc
 TEST(a_wait_outside_its_ids_loader_or_for_a_null_id_does_nothing_and_sets_the_last_error) {
     static const char *const with_null[] = {"wait/made", nullptr};
     cog_resource res = core_api->resource_id("wait/a");
-    EXPECT_ERROR("core_api->resources_wait: \"wait/a\" waits for resources only from its id's loader or its callbacks");
+    EXPECT_ERROR("core_api->resources_wait: \"wait/a\" waits for resources only from its id's loader, its callbacks or its pieces");
     EXPECT_ERROR("core_api->resources_wait: ids[1] is NULL");
     core_api->resources_wait(res, waited, 1, create_after_wait, nullptr);
     CHECK(strstr(core_api->get_last_error(), "waits for resources only from") != nullptr);

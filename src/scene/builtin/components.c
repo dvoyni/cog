@@ -108,6 +108,9 @@ static const cog_animation_state animation_state_default = {.current.speed = 1, 
 
 static const cog_field clip_fields[] = {COG_FIELD_RECT(cog_clip, rect)};
 
+static const cog_field tint_fields[] = {COG_FIELD_COLOR(cog_tint, color)};
+static const cog_tint tint_default = {.color = {255, 255, 255, 255}};
+
 // ---- what scene derives
 
 static const cog_field world_transform_inspected[] = {
@@ -171,6 +174,7 @@ static const struct {
      {nullptr, 0, ROWS(sprite_data_inspected)}},
     {&scene_components.text_data, "cog_text_data", sizeof(cog_text_data), {nullptr, 0, ROWS(text_data_inspected)}},
     {&scene_components.clip, "cog_clip", sizeof(cog_clip), {ROWS(clip_fields)}},
+    {&scene_components.tint, "cog_tint", sizeof(cog_tint), {ROWS(tint_fields), .default_value = &tint_default}},
     {&scene_components.entity, "cog_scene_entity", sizeof(scene_gpu_entity), {}},
     {&scene_components.atlas, "cog_scene_atlas", sizeof(scene_atlas), {}},
 };
@@ -252,4 +256,8 @@ cog_component scene_text_data_component(void) {
 
 cog_component scene_clip_component(void) {
     return scene_components.clip;
+}
+
+cog_component scene_tint_component(void) {
+    return scene_components.tint;
 }

@@ -1,14 +1,14 @@
 // Scene's embedded resources (api.md, Resources): the WGSL sources "cog:wgsl/scene", "cog:wgsl/lighting",
-// "cog:wgsl/sprite" and "cog:wgsl/text", embedded through gfx_api->embed_wgsl by scene's first call, so any shader
-// created after it can include them; and the shaders
+// "cog:wgsl/material", "cog:wgsl/sprite" and "cog:wgsl/text", embedded through gfx_api->embed_wgsl by scene's first
+// call, so any shader created after it can include them; and the shaders
 // "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear" and
 // "cog:shaders/debug", the material "cog:materials/default", and the meshes "cog:meshes/quad", "cog:meshes/plane",
 // "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids
 // that core keeps loaded for good. The WGSL is the files beside this one, in src/scene/builtin/wgsl/, which build.zig
-// takes the comments out of. Unlit and lit adapt to a mesh's attributes through variants made from defines, one for each
-// set of them that meshes drawn with the shader have, and debug text draws through debug's variant made with TEXT. The
-// variants are scene's own shaders, which no id's reload makes again: the first prepare after a device loss makes them
-// again, into handles of their own.
+// takes the comments out of. Unlit and lit adapt to a mesh's attributes and to the textures a material sets through
+// variants made from defines, one for each set of them that something is drawn with, and debug text draws through
+// debug's variant made with TEXT. The variants are scene's own shaders, which no id's reload makes again: the first
+// prepare after a device loss makes them again, into handles of their own.
 
 #include "gfx/api.h"
 #include "scene/builtin/scene.h"
@@ -16,6 +16,7 @@
 #include "core/api.h"
 
 #include <math.h>
+#include <string.h>
 
 static const char scene_wgsl[] = {
 #embed <scene/builtin/wgsl/scene.wgsl>
@@ -23,6 +24,10 @@ static const char scene_wgsl[] = {
 
 static const char lighting_wgsl[] = {
 #embed <scene/builtin/wgsl/lighting.wgsl>
+    , 0};
+
+static const char material_wgsl[] = {
+#embed <scene/builtin/wgsl/material.wgsl>
     , 0};
 
 static const char unlit_wgsl[] = {
@@ -160,21 +165,28 @@ static void load_shader(void *source, cog_resource res, const char *, cog_bytes,
     gfx_api->shader_create(res, source, nullptr, 0);
 }
 
-// What the built-in material shaders' group 1 defaults to (api.md, Resources).
+// The locations the built-in shaders read past the position, a bit each.
+enum { NORMAL = 1 << 1, UV = 1 << 2, TANGENT = 1 << 3, COLOR = 1 << 4 };
+
+// What the built-in material shaders' group 1 defaults to (api.md, Resources), and, of a texture, the define of the
+// variants sampling it and the locations sampling it takes.
 static const float white[4] = {1, 1, 1, 1};
 static const scene_default_binding unlit_defaults[] = {
     {"material", {white, sizeof white}, nullptr, nullptr},
-    {"base_color_texture", {}, "cog:textures/white", nullptr},
+    {"base_color_texture", {}, "cog:textures/white", nullptr, "HAS_BASE_COLOR_TEXTURE", UV},
     {"material_sampler", {}, nullptr, "cog:samplers/linear_repeat"},
 };
 
-// Lit's material: base_color white, emissive black, metallic 0 and roughness 1, laid out as WGSL lays out its struct.
-static const float lit_material[12] = {1, 1, 1, 1, 0, 0, 0, 0, 1};
+// Lit's material: base_color white, emissive black, metallic 0, and roughness, normal_scale and occlusion_strength 1,
+// laid out as WGSL lays out its struct.
+static const float lit_material[12] = {1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1};
 static const scene_default_binding lit_defaults[] = {
     {"material", {lit_material, sizeof lit_material}, nullptr, nullptr},
-    {"base_color_texture", {}, "cog:textures/white", nullptr},
-    {"metallic_roughness_texture", {}, "cog:textures/white", nullptr},
-    {"normal_texture", {}, "cog:textures/normal", nullptr},
+    {"base_color_texture", {}, "cog:textures/white", nullptr, "HAS_BASE_COLOR_TEXTURE", UV},
+    {"metallic_roughness_texture", {}, "cog:textures/white", nullptr, "HAS_METALLIC_ROUGHNESS_TEXTURE", UV},
+    {"normal_texture", {}, "cog:textures/normal", nullptr, "HAS_NORMAL_TEXTURE", NORMAL | UV | TANGENT},
+    {"emissive_texture", {}, "cog:textures/white", nullptr, "HAS_EMISSIVE_TEXTURE", UV},
+    {"occlusion_texture", {}, "cog:textures/white", nullptr, "HAS_OCCLUSION_TEXTURE", UV},
     {"material_sampler", {}, nullptr, "cog:samplers/linear_repeat"},
 };
 
@@ -186,16 +198,16 @@ static const char *const attribute_defines[16] = {
 // The number of items in array a.
 #define COUNT(a) (sizeof(a) / sizeof *(a))
 
-// The built-in shaders: each one's id, its source, the locations past the position it adapts to, a bit each, and its
-// group 1 defaults.
+// The built-in shaders: each one's id, its source, the locations past the position it adapts to whatever textures a
+// material sets, a bit each, and its group 1 defaults.
 static struct built_in {
     const char *id, *source;
     uint16_t reads;
     const scene_default_binding *defaults;
     uint32_t default_count;
 } built_in_shaders[] = {
-    {"cog:shaders/unlit", unlit_wgsl, 1 << 2 | 1 << 4, unlit_defaults, COUNT(unlit_defaults)},
-    {"cog:shaders/lit", lit_wgsl, 1 << 1 | 1 << 2 | 1 << 3 | 1 << 4, lit_defaults, COUNT(lit_defaults)},
+    {"cog:shaders/unlit", unlit_wgsl, COLOR, unlit_defaults, COUNT(unlit_defaults)},
+    {"cog:shaders/lit", lit_wgsl, NORMAL | COLOR, lit_defaults, COUNT(lit_defaults)},
     {"cog:shaders/sprite", sprite_shader_wgsl, 0, nullptr, 0},
     {"cog:shaders/text", text_shader_wgsl, 0, nullptr, 0},
     {"cog:shaders/clear", clear_wgsl, 0, nullptr, 0},
@@ -222,43 +234,75 @@ const scene_default_binding *scene_shader_defaults(cog_gfx_shader shader, uint32
     return b ? b->defaults : nullptr;
 }
 
-// The variants made, each for one built-in shader and one set of the locations it reads, kept for good: there are
-// at most as many as those sets. The main thread's.
+uint32_t scene_shader_feature_get(cog_gfx_shader shader, const char *name) {
+    const struct built_in *b = built_in_of(shader);
+    for (uint32_t i = 0; b && i < b->default_count; i++)
+        if (b->defaults[i].define && strcmp(b->defaults[i].name, name) == 0) return 1u << i;
+    return 0;
+}
+
+// What a variant of a built-in shader is made for, and all that tells it from the others: the locations it reads past
+// the position, and the features it has, a bit each.
+typedef struct variant_key {
+    uint16_t locations;
+    uint32_t features;
+} variant_key;
+
+// Makes the key of b's variant drawing a mesh of layout with a material of features: a texture the mesh lacks a
+// location for is left out, and a location read for textures alone is where none is sampled, so that what draws alike
+// shares one.
+static variant_key make_variant_key(const struct built_in *b, const cog_mesh_layout *layout, uint32_t features) {
+    uint16_t has = 0, reads = b->reads;
+    for (int location = 1; location < 16; location++)
+        if (scene_format_reads_as_float(layout->formats[location])) has |= 1 << location;
+    for (uint32_t i = 0; i < b->default_count; i++) {
+        if (!(features >> i & 1)) continue;
+        if (b->defaults[i].takes & ~has)
+            features &= ~(1u << i);
+        else
+            reads |= b->defaults[i].takes;
+    }
+    return (variant_key){has & reads, features};
+}
+
+// The variants made, each for one built-in shader and one key, kept for good: there are at most as many as the keys
+// something was drawn with. The main thread's.
 static struct {
     struct variant {
         const struct built_in *of;
-        uint16_t has;
+        variant_key key;
         cog_gfx_shader shader;
     } *items;
     uint32_t count, capacity;
 } variants;
 
-// b's variant reading the locations of has, a bit each, made into a handle of its own.
-static cog_gfx_shader make_variant(const struct built_in *b, uint16_t has) {
-    const char *defines[16];
+// b's variant of key, made into a handle of its own.
+static cog_gfx_shader make_variant(const struct built_in *b, variant_key key) {
+    const char *defines[16 + 32];
     uint32_t count = 0;
     for (int location = 1; location < 16; location++)
-        if (has >> location & 1) defines[count++] = attribute_defines[location];
+        if (key.locations >> location & 1) defines[count++] = attribute_defines[location];
+    for (uint32_t i = 0; i < b->default_count; i++)
+        if (key.features >> i & 1) defines[count++] = b->defaults[i].define;
     return gfx_api->shader_create(core_api->new_resource_id(), b->source, defines, count);
 }
 
-cog_gfx_shader scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout *layout) {
+cog_gfx_shader scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout *layout, uint32_t features) {
     const struct built_in *b = built_in_of(shader);
     if (!b) return shader;
-    uint16_t has = 0;
-    for (int location = 1; location < 16; location++)
-        if (b->reads >> location & 1 && scene_format_reads_as_float(layout->formats[location]))
-            has |= 1 << location;
-    // The shader itself is the variant reading none of them.
-    if (!has) return shader;
-    for (uint32_t i = 0; i < variants.count; i++)
-        if (variants.items[i].of == b && variants.items[i].has == has) return variants.items[i].shader;
+    variant_key key = make_variant_key(b, layout, features);
+    // The shader itself is the variant with none of them.
+    if (!key.locations && !key.features) return shader;
+    for (uint32_t i = 0; i < variants.count; i++) {
+        const struct variant *v = &variants.items[i];
+        if (v->of == b && v->key.locations == key.locations && v->key.features == key.features) return v->shader;
+    }
     if (variants.count == variants.capacity) {
         variants.capacity = variants.capacity ? variants.capacity * 2 : 4;
         variants.items = core_api->realloc(variants.items, variants.capacity * sizeof *variants.items);
     }
-    cog_gfx_shader made = make_variant(b, has);
-    variants.items[variants.count++] = (struct variant){b, has, made};
+    cog_gfx_shader made = make_variant(b, key);
+    variants.items[variants.count++] = (struct variant){b, key, made};
     return made;
 }
 
@@ -279,7 +323,7 @@ void scene_shader_variants_renew(void) {
     for (uint32_t i = 0; i < variants.count; i++) {
         struct variant *v = &variants.items[i];
         gfx_api->shader_destroy(v->shader);
-        v->shader = make_variant(v->of, v->has);
+        v->shader = make_variant(v->of, v->key);
     }
     // Made again as it is next asked for, by debug drawing in the same frame.
     gfx_api->shader_destroy(debug_text);
@@ -308,6 +352,7 @@ void scene_embed(void) {
         // shader including them is created after scene's first call.
         gfx_api->embed_wgsl("cog:wgsl/scene", scene_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/lighting", lighting_wgsl);
+        gfx_api->embed_wgsl("cog:wgsl/material", material_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/sprite", sprite_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/text", text_wgsl);
         for (size_t i = 0; i < built_in_count; i++)

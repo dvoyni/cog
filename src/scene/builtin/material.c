@@ -1,9 +1,10 @@
 // Materials (api.md, scene; architecture.md, Scene, Materials and Resources): a resource whose desc is checked and
 // copied at its create, from any thread, which turns READY with its shader, at step 2 of a frame or at once inside
-// the render callback, and FAILED with it. Drawing makes a pipeline for each pass, mesh layout, mirrored or not, and
-// set of target formats it draws, from the variant of its shader for the layout, with the material's render state, in
-// the render callback, and keeps it with the material until the material goes, or the device does: the first draw after
-// a loss makes them again, on the new device, as at start, while the material keeps its bindings.
+// the render callback, and FAILED with it. Drawing makes a pipeline for each pass, mesh layout, mirrored or not, set
+// of target formats and set of the textures it sets, from the variant of its shader for the layout and those textures,
+// with the material's render state, in the render callback, and keeps it with the material until the material goes, or
+// the device does: the first draw after a loss makes them again, on the new device, as at start, while the material
+// keeps its bindings.
 //
 // A material has two holds, each let go on the main thread, as a gfx pipeline's: its settling's, and its resource's,
 // which its type's destroy lets go by queueing the release. So the settling never runs on a freed material, a
@@ -12,9 +13,10 @@
 //
 // Its group 1 bindings are kept by name, data copied, and set by name into each pass that draws it, each name resolved
 // against its shader's reflection once the shader is ready, where a name its group 1 does not declare is logged; a
-// built-in shader's names left unset then take their defaults. A
-// binding set on a material whose id still loads is held until the id's create puts the material into its handle,
-// then applied after it, in order, as a texture's updates are.
+// built-in shader's names left unset then take their defaults. A built-in shader's texture that failed is drawn as its
+// name's default, looked at as each pass sets it, so one loaded again draws itself. A binding set on a material whose
+// id still loads is held until the id's create puts the material into its handle, then applied after it, in order, as
+// a texture's updates are.
 
 #include "gfx/api.h"
 #include "platform/api.h"
@@ -27,12 +29,14 @@
 #include <stdio.h>
 #include <string.h>
 
-// A pipeline made for a pass, a mesh layout, mirrored or not, and the formats of a pass's targets.
+// A pipeline made for a pass, a mesh layout, mirrored or not, the formats of a pass's targets and the features its
+// material had.
 typedef struct variant {
     char *pass;
     cog_mesh_layout layout;
     bool mirrored;
     cog_gfx_targets targets;
+    uint32_t features;
     cog_gfx_pipeline pipeline; // 0 where the material is skipped
 } variant;
 
@@ -47,8 +51,9 @@ constexpr int64_t unresolved = -2, not_declared = -1;
 
 typedef struct named {
     char *name;
-    cog_gfx_bind bind; // its data, if any, the material's own copy
-    int64_t slot;      // its @binding in group 1, unresolved, or not_declared there
+    cog_gfx_bind bind;           // its data, if any, the material's own copy
+    int64_t slot;                // its @binding in group 1, unresolved, or not_declared there
+    const char *default_texture; // the embedded one drawn where bind's texture failed, NULL for none
 } named;
 
 typedef struct material {
@@ -62,6 +67,7 @@ typedef struct material {
     uint64_t losses; // the device losses taken when variants was last emptied
     named *bindings;
     uint32_t binding_count, binding_capacity;
+    uint32_t features; // what its shader's variant is chosen by beside a mesh's layout (scene.h): the textures it set
 } material;
 
 // A binding of name to bind, unresolved, its name and bind's data copied.
@@ -220,6 +226,15 @@ typedef struct binding_set {
     named set; // its slot unresolved
 } binding_set;
 
+// The embedded texture that is shader's default for name, NULL for a shader not built in, or for no texture's name.
+static const char *find_default_texture(cog_gfx_shader shader, const char *name) {
+    uint32_t count;
+    const scene_default_binding *defaults = scene_shader_defaults(shader, &count);
+    for (uint32_t i = 0; i < count; i++)
+        if (strcmp(defaults[i].name, name) == 0) return defaults[i].texture;
+    return nullptr;
+}
+
 // Sets b->set on b->m, replacing the binding of its name, unless the material was destroyed first, and
 // resolves a new name once its shader is ready; then lets go of b->m's hold.
 static void set_binding(void *data) {
@@ -228,6 +243,7 @@ static void set_binding(void *data) {
     if (__atomic_load_n(&m->destroyed, __ATOMIC_ACQUIRE)) {
         free_named(&b->set);
     } else {
+        m->features |= scene_shader_feature_get(m->desc.shader, b->set.name);
         uint32_t i = binding_named(m, b->set.name);
         if (i < m->binding_count) {
             // Replaced: its name and resolved slot stay.
@@ -237,6 +253,7 @@ static void set_binding(void *data) {
         } else {
             add_binding(m, b->set);
         }
+        m->bindings[i].default_texture = find_default_texture(m->desc.shader, m->bindings[i].name);
         resolve(m, &m->bindings[i], gfx_api->shader_reflection(m->desc.shader));
     }
     let_go(m);
@@ -481,12 +498,13 @@ cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass
     }
     for (uint32_t i = 0; i < m->count; i++) {
         const variant *v = &m->variants[i];
-        if (v->mirrored == mirrored && !memcmp(&v->targets, targets, sizeof v->targets) && strcmp(v->pass, pass) == 0 &&
+        if (v->mirrored == mirrored && v->features == m->features &&
+            !memcmp(&v->targets, targets, sizeof v->targets) && strcmp(v->pass, pass) == 0 &&
             !memcmp(&v->layout, &mesh->layout, sizeof v->layout))
             return v->pipeline;
     }
     // Asked for again at the next frame while the variant is pending.
-    cog_gfx_shader shader = scene_shader_variant(m->desc.shader, &mesh->layout);
+    cog_gfx_shader shader = scene_shader_variant(m->desc.shader, &mesh->layout, m->features);
     if (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) return (cog_gfx_pipeline){};
     if (m->count == m->capacity) {
         m->capacity = m->capacity ? m->capacity * 2 : 4;
@@ -499,6 +517,7 @@ cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass
         .layout = mesh->layout,
         .mirrored = mirrored,
         .targets = *targets,
+        .features = m->features,
         .pipeline = make_pipeline(m, shader, pass, mesh, mirrored, targets),
     };
     return v->pipeline;
@@ -562,12 +581,24 @@ bool scene_material_ready(cog_material material, cog_component *instance_compone
 
 // Group 1.
 
+// The bind of n as a pass takes it: its default texture where its own failed. A stale handle, or one of another type,
+// which gives no why, stays, for the call setting it to fail.
+static cog_gfx_bind find_drawn_bind(const named *n) {
+    if (!n->bind.texture.id || !n->default_texture) return n->bind;
+    cog_resource_state state;
+    char why[COG_RESOURCE_WHY_SIZE];
+    core_api->resource_object_why(n->bind.texture.id, gfx_resource_type_get(COG_GFX_RESOURCE_TEXTURE), nullptr, &state,
+                                  why);
+    if (state != COG_RESOURCE_FAILED || !why[0]) return n->bind;
+    return (cog_gfx_bind){.texture = gfx_api->texture_get(n->default_texture)};
+}
+
 void scene_material_set_group_1(cog_material material, const char *call) {
     cog_resource_state state;
     struct material *m = core_api->resource_object(material.id, &material_type, call, &state, nullptr);
     if (!m || state != COG_RESOURCE_READY) return;
     for (uint32_t i = 0; i < m->binding_count; i++) {
         const named *n = &m->bindings[i];
-        if (n->slot >= 0) gfx_api->set_binding((cog_gfx_slot){1, (uint32_t)n->slot}, n->bind);
+        if (n->slot >= 0) gfx_api->set_binding((cog_gfx_slot){1, (uint32_t)n->slot}, find_drawn_bind(n));
     }
 }
