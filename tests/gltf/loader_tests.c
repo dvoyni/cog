@@ -1567,11 +1567,14 @@ static void check_transforms(void) {
                 (const float[16]){-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1});
     check_moved(3, "\"matrix\": [0, 0, 0, 0, 0, 0, 5, 0, 0, -1, 0, 0, 0, 0, 0, 1]",
                 (const float[16]){0, 0, 0, 0, 0, 0, 5, 0, 0, -1, 0, 0, 0, 0, 0, 1});
+    // What Blender writes of an object mirrored across x.
+    check_moved(4, "\"rotation\": [1, 0, 0, 0], \"scale\": [-1, -1, -1], \"translation\": [-5.5, 0.699999988079071, 0]",
+                (const float[16]){-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -5.5f, 0.7f, 0, 1});
     CHECK_EQ_STR("", logged);
     // Its x and y, each of length 1, lean toward each other alike, so neither is turned: each keeps what lies along it.
-    check_moved(4, "\"matrix\": [0.94868330, 0.31622777, 0, 0, 0.31622777, 0.94868330, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]",
+    check_moved(5, "\"matrix\": [0.94868330, 0.31622777, 0, 0, 0.31622777, 0.94868330, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]",
                 (const float[16]){0.94868330f, 0, 0, 0, 0, 0.94868330f, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1});
-    CHECK_EQ_STR("\"moved/4.gltf\": nodes[0] \"Arm\": its matrix is skewed, so it gets the nearest position, rotation "
+    CHECK_EQ_STR("\"moved/5.gltf\": nodes[0] \"Arm\": its matrix is skewed, so it gets the nearest position, rotation "
                  "and scale", logged);
 }
 
@@ -1734,7 +1737,8 @@ static void check_wrong_properties(void) {
                                 EXTRAS("\"game.spwan\": {}, \"_RNA_UI\": [1], \"game.bare\": {}, "
                                        "\"cog_node\": {\"parent\": \"Lamp\"}, "
                                        "\"game.spawn\": {\"tem\": 1, \"team\": \"red\", \"delay\": 3}, "
-                                       "\"game.button\": {\"door\": \"Dor\", \"torch\": 5}")) ", "
+                                       "\"game.button\": {\"door\": \"Dor\", \"torch\": 5, "
+                                       "\"others\": [{\"name\": \"Lamp\", \"type\": \"Object\"}]}")) ", "
             NODE(2, EXTRAS("\"game.spwan\": 1, \"cog_mesh\": {\"id\": {}}, \"game.tag\": {}")) ", "
             NODE(3, ", \"extras\": 5") "]")));
     CHECK_EQ_STR(
@@ -1743,6 +1747,7 @@ static void check_wrong_properties(void) {
         "-9223372036854775808 to 9223372036854775807\n"
         "\"wrong.gltf\": nodes[0] \"Lamp\": game.button's \"door\": no node is named \"Dor\"\n"
         "\"wrong.gltf\": nodes[0] \"Lamp\": game.button's \"torch\": expected a string\n"
+        "\"wrong.gltf\": nodes[0] \"Lamp\": game.button's \"others\": expected a string\n"
         "\"wrong.gltf\": nodes[1] \"\": cog_mesh's \"id\" is written in place, but it takes an id alone\n"
         "\"wrong.gltf\": custom properties that name no described component, ignored: game.spwan, _RNA_UI, game.bare, "
         "cog_node", logged);
@@ -1803,14 +1808,16 @@ TEST(a_file_of_many_nodes_that_name_others_loads) {
 #define LIT(name, light, fields)                                                                                       \
     NAMED(name, ", \"extensions\": {\"KHR_lights_punctual\": {\"light\": " #light "}}" fields)
 
-// What Blender writes of a sun of 1 and of lamps of 1000 W, and what else a file may have.
+// What Blender writes of a sun of 1, of lamps of 1000 W and of a spot of 500 W, 60 degrees wide with a Blend of 0.25,
+// and what else a file may have.
 static const char lights_text[] = TREE(
     "\"extensions\": {\"KHR_lights_punctual\": {\"lights\": ["
     "{\"type\": \"directional\", \"intensity\": 683, \"range\": 3}, "
     "{\"type\": \"point\", \"intensity\": 54351.41306588226, \"color\": [0.25, 1, 0.5]}, "
     "{\"type\": \"point\", \"intensity\": 54351.41306588226, \"color\": [0.25, 0.125, 0]}, "
-    "{\"type\": \"spot\", \"intensity\": 1366, \"range\": 7, \"spot\": {\"outerConeAngle\": 0.5}}, "
-    "{\"type\": \"spot\", \"spot\": {\"innerConeAngle\": 0.25}}, "
+    "{\"type\": \"spot\", \"intensity\": 27175.70653294113, \"range\": 12, \"spot\": "
+    "{\"innerConeAngle\": 0.39269909262657166, \"outerConeAngle\": 0.5235987901687622}}, "
+    "{\"type\": \"spot\", \"intensity\": 1366, \"spot\": {}}, "
     "{\"type\": \"point\", \"intensity\": 0}, "
     "{\"type\": \"point\", \"color\": [0, 0, 0]}, "
     "{\"type\": \"area\"}]}}, "
@@ -1857,12 +1864,12 @@ static void check_lights(void) {
     const cog_light *spot = read_light(prefab, "spot");
     CHECK(spot);
     CHECK_EQ_INT(COG_LIGHT_SPOT, spot->type);
-    CHECK_EQ_FLOAT(2, spot->intensity, 1e-6);
-    CHECK_EQ_FLOAT(7, spot->range, 0);
-    CHECK(spot->inner_angle > 0 && spot->inner_angle < 1e-6f);
-    CHECK_EQ_FLOAT(0.5, spot->outer_angle, 0);
+    CHECK_EQ_FLOAT(39.788736, spot->intensity, 1e-4);
+    CHECK_EQ_FLOAT(12, spot->range, 0);
+    CHECK_EQ_FLOAT(0.3926991, spot->inner_angle, 1e-6);
+    CHECK_EQ_FLOAT(0.5235988, spot->outer_angle, 1e-6);
     spot = read_light(prefab, "other spot");
-    CHECK_EQ_FLOAT(0.25, spot->inner_angle, 0);
+    CHECK(spot->inner_angle > 0 && spot->inner_angle < 1e-6f);
     CHECK_EQ_FLOAT(0.7853982, spot->outer_angle, 1e-6);
 
     CHECK(!read_light(prefab, "off"));
