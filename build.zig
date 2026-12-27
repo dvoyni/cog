@@ -3572,10 +3572,20 @@ fn addPackageBuild(b: *std.Build, folder: std.Build.LazyPath, what: []const u8, 
 
 /// The proofs' benchmarks (spec-v0.2.0.md, The proof), outside the suite,
 /// built for the host in ReleaseFast against this tree's libcog.a, which they
-/// share: `bench-sprites` and `bench-ui`.
+/// share: `bench-sprites`, `bench-ui` and `bench-prefabs`, which runs on the
+/// web too, in ReleaseSmall, as a game ships there.
 fn addBench(b: *std.Build, o: Options) void {
     const sprites = b.step("bench-sprites", "Build the sprites benchmark for the host and run it, on the world and on v0.1.0, from C and Go");
     const ui = b.step("bench-ui", "Build the UI benchmark for the host and run it, from C and Go");
+    const prefabs = b.step("bench-prefabs", "Build the prefabs benchmark for the host, or the web, and run it");
+    const web = OsDir.web.builds(o.target.result);
+    if (web) {
+        var small = o;
+        small.optimize = .small;
+        addPrefabsBench(b, small, prefabs, staticLibcog(b, small, cogLibrary(b, small, .static)));
+    } else if (!o.target.query.isNative()) {
+        prefabs.dependOn(&b.addFail("bench-prefabs runs on the host and on wasm32-wasi: leave out another -Dtarget").step);
+    }
     if (!o.target.query.isNative()) {
         sprites.dependOn(&b.addFail("bench-sprites runs on the host: leave out -Dtarget").step);
         ui.dependOn(&b.addFail("bench-ui runs on the host: leave out -Dtarget").step);
@@ -3586,6 +3596,31 @@ fn addBench(b: *std.Build, o: Options) void {
     const libcog = staticLibcog(b, fast, cogLibrary(b, fast, .static));
     addSpritesBench(b, fast, sprites, libcog);
     addUiBench(b, fast, ui, libcog);
+    addPrefabsBench(b, fast, prefabs, libcog);
+}
+
+/// `zig build bench-prefabs`: prefabs' proof, `bench/prefabs/`, on headless
+/// platform and gfx. On the web it runs as a test program does, in
+/// `tests/web/runner.js`, its page isolated for the finer clock.
+fn addPrefabsBench(b: *std.Build, o: Options, step: *std.Build.Step, libcog: std.Build.LazyPath) void {
+    const web = OsDir.web.builds(o.target.result);
+    const mod = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true, .stack_protector = if (web) false else null });
+    mod.addIncludePath(b.path("include"));
+    mod.addCSourceFile(.{ .file = b.path("bench/prefabs/bench.c"), .flags = &example_flags });
+    mod.addObjectFile(libcog);
+    linkWgpuNeeds(mod, o.target.result);
+    const exe = b.addExecutable(.{ .name = "prefabs", .root_module = mod });
+    if (!web) return runInTurn(b, step, &.{exe.getEmittedBin()}, "run the prefabs benchmark");
+    exe.wasi_exec_model = .reactor;
+    const folder = b.addWriteFiles();
+    addHarnessFiles(b, folder, "", exe, getCogJs(b, o.optimize));
+    const run = b.addSystemCommand(&.{"node"});
+    run.setName("run the prefabs benchmark");
+    run.addFileArg(b.path("tests/web/runner.js"));
+    run.addArgs(&.{ "--name=prefabs", "--isolated" });
+    run.addDirectoryArg(folder.getDirectory());
+    run.stdio = .inherit;
+    step.dependOn(&run.step);
 }
 
 /// `zig build bench-sprites`: v0.2.0's proof. `bench/sprites/` from C and

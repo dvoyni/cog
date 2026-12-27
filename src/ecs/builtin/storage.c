@@ -80,7 +80,7 @@ static ecs_table *table_make(ecs_world *world, const cog_component *components, 
     layout->capacity = ecs_chunk_layout(components, count, layout->offsets);
     for (uint32_t i = 0; i < count; i++) {
         uint32_t spawn_time_count;
-        ecs_component_get_spawn_times(components[i], &spawn_time_count);
+        ecs_component_get_items(components[i], ECS_LISTED_SPAWN_TIMES, &spawn_time_count);
         if (spawn_time_count) table->has_spawn_times = true;
     }
     table->hash = hash;
@@ -148,11 +148,13 @@ void ecs_rows_fill_spawn_times(const ecs_world *world, const ecs_table *table, e
     for (uint32_t i = 0; i < table->layout.component_count; i++) {
         cog_component component = table->layout.components[i];
         uint32_t spawn_time_count, size = table->layout.sizes[i];
-        const uint32_t *spawn_times = ecs_component_get_spawn_times(component, &spawn_time_count);
+        const ecs_field_item *spawn_times =
+            ecs_component_get_items(component, ECS_LISTED_SPAWN_TIMES, &spawn_time_count);
         if (!spawn_time_count || (source && ecs_column_of(source, component) != UINT32_MAX)) continue;
         char *value = (char *)chunk + table->layout.offsets[i] + row * size;
         for (uint32_t filled = 0; filled < count; filled++, value += size)
-            for (uint32_t at = 0; at < spawn_time_count; at++) memcpy(value + spawn_times[at], &time, sizeof time);
+            for (uint32_t at = 0; at < spawn_time_count; at++)
+                memcpy(value + spawn_times[at].offset, &time, sizeof time);
     }
 }
 

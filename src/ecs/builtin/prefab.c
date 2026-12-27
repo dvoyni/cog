@@ -26,16 +26,10 @@ typedef struct prefab_entity {
     uint32_t set;
 } prefab_entity;
 
-// One entity a component holds, in whatever array or nested struct.
-typedef struct entity_field {
-    const cog_field *field;
-    uint32_t offset; // from the component's start
-} entity_field;
-
 // A component's values, one for each row of its set, back to back from offset in the prefab's values.
 typedef struct prefab_column {
     size_t offset;
-    const entity_field *entity_fields;
+    const ecs_field_item *entity_fields; // the component's
     uint32_t entity_field_count, size;
 } prefab_column;
 
@@ -61,7 +55,6 @@ struct ecs_prefab {
     uint32_t *rows;              // what every set's entities point into
     cog_component *components;   // what every set's components point into
     prefab_column *columns;      // what every set's columns point into
-    entity_field *entity_fields; // what every column's entity_fields point into
     void *allocation;            // of values, which are ECS_COLUMN_ALIGN bytes aligned
     uint8_t *values;
     prefab_name *names;          // of the entities that have one, in tree order
@@ -86,7 +79,6 @@ static void free_prefab(ecs_prefab *destroyed) {
     core_api->free(destroyed->rows);
     core_api->free(destroyed->components);
     core_api->free(destroyed->columns);
-    core_api->free(destroyed->entity_fields);
     core_api->free(destroyed->allocation);
     core_api->free(destroyed->names);
     core_api->free(destroyed->texts);
@@ -152,39 +144,12 @@ static const ecs_record *record_get(const closing *closed, uint32_t index) {
     return &closed->world->head.pages[index / ECS_PAGE_RECORDS][index % ECS_PAGE_RECORDS];
 }
 
-// Lists the entities a table's fields hold, the table's struct base bytes into its component, after the first count of
-// list, or only counts them where list is NULL. Gives count with them.
-static uint32_t list_entity_fields(const cog_field *fields, uint32_t field_count, uint32_t base, entity_field *list,
-                                   uint32_t count) {
-    for (uint32_t i = 0; i < field_count; i++) {
-        const cog_field *field = &fields[i];
-        if (field->kind != COG_FIELD_KIND_ENTITY && field->kind != COG_FIELD_KIND_STRUCT) continue;
-        for (uint32_t item = 0; item < field->count; item++) {
-            uint32_t offset = base + field->offset + item * field->size;
-            if (field->kind == COG_FIELD_KIND_STRUCT) {
-                count = list_entity_fields(field->fields, field->field_count, offset, list, count);
-                continue;
-            }
-            if (list) list[count] = (entity_field){field, offset};
-            count++;
-        }
-    }
-    return count;
-}
-
-// list_entity_fields of a component's own fields, none for one not described.
-static uint32_t list_component_entity_fields(cog_component component, entity_field *list) {
-    cog_component_desc desc;
-    return ecs_component_get_desc(component, &desc) ? list_entity_fields(desc.fields, desc.field_count, 0, list, 0) : 0;
-}
-
 // Whether each entity that table's component holds, in every row, is the prefab's own or none; one that is not becomes
 // none where those lost are dropped, and else fails it.
 static bool has_own_entities_in(closing *closed, ecs_table *table, cog_component component) {
-    uint32_t count = list_component_entity_fields(component, nullptr);
+    uint32_t count;
+    const ecs_field_item *held = ecs_component_get_items(component, ECS_LISTED_ENTITIES, &count);
     if (!count) return true;
-    entity_field *held = COG_ARENA_ALLOC_ARRAY(core_api->get_thread_arena(), entity_field, count);
-    list_component_entity_fields(component, held);
     uint32_t size = ecs_component_size(component);
     for (uint32_t i = 0; i < table->chunk_count; i++) {
         ecs_chunk *chunk = table->chunks[i];
@@ -333,25 +298,21 @@ static uint32_t count_rows(const ecs_table *table) {
 
 // Takes every value out of the world, the entities in order already, and with them their own strings.
 static void keep_values(const closing *closed, ecs_prefab *made) {
-    uint32_t column_count = 0, entity_field_count = 0;
+    uint32_t column_count = 0;
     for (uint32_t i = 0; i < closed->world->table_count; i++) {
         const ecs_table *table = closed->world->tables[i];
         if (!table->chunk_count) continue;
         made->set_count++;
         made->has_own_strings |= table->has_own_strings;
         column_count += table->layout.component_count;
-        for (uint32_t at = 0; at < table->layout.component_count; at++)
-            entity_field_count += list_component_entity_fields(table->layout.components[at], nullptr);
     }
     made->sets = core_api->alloc(made->set_count * sizeof *made->sets);
     made->rows = core_api->alloc(made->count * sizeof *made->rows);
     made->components = core_api->alloc(column_count * sizeof *made->components);
     made->columns = core_api->alloc(column_count * sizeof *made->columns);
-    made->entity_fields = core_api->alloc(entity_field_count * sizeof *made->entity_fields);
 
     cog_component *component = made->components;
     prefab_column *column = made->columns;
-    entity_field *listed = made->entity_fields;
     uint32_t *rows = made->rows;
     size_t size = 0;
     for (uint32_t i = 0, set = 0; i < closed->world->table_count; i++) {
@@ -369,9 +330,10 @@ static void keep_values(const closing *closed, ecs_prefab *made) {
             size_t align = value_size ? value_size & -value_size : 1;
             if (align > ECS_COLUMN_ALIGN) align = ECS_COLUMN_ALIGN;
             size = (size + align - 1) & ~(align - 1);
-            uint32_t listed_count = list_component_entity_fields(table->layout.components[at], listed);
-            *column++ = (prefab_column){size, listed, listed_count, value_size};
-            listed += listed_count;
+            *column = (prefab_column){.offset = size, .size = value_size};
+            column->entity_fields = ecs_component_get_items(table->layout.components[at], ECS_LISTED_ENTITIES,
+                                                            &column->entity_field_count);
+            column++;
             size += (size_t)value_size * row_count;
         }
         for (uint32_t chunk = 0; chunk < table->chunk_count; chunk++)
@@ -432,35 +394,21 @@ void ecs_prefab_list_add(ecs_prefab_list *list, cog_prefab prefab) {
     list->prefabs[list->count++] = prefab;
 }
 
-// Keeps the prefabs named by the fields of one struct, a component or one inside it.
-static void keep_prefabs_named_in(ecs_prefab *made, const cog_field *fields, uint32_t count, const uint8_t *value) {
-    for (uint32_t i = 0; i < count; i++) {
-        const cog_field *field = &fields[i];
-        if (field->kind != COG_FIELD_KIND_PREFAB && field->kind != COG_FIELD_KIND_STRUCT) continue;
-        for (uint32_t item = 0; item < field->count; item++) {
-            const uint8_t *at = value + field->offset + (size_t)item * field->size;
-            if (field->kind == COG_FIELD_KIND_STRUCT) {
-                keep_prefabs_named_in(made, field->fields, field->field_count, at);
-                continue;
-            }
-            cog_prefab named;
-            memcpy(&named, at, sizeof named);
-            if (named.id) ecs_prefab_list_add(&made->named, named);
-        }
-    }
-}
-
 // Keeps the prefabs every value names, the values kept already.
 static void keep_named_prefabs(ecs_prefab *made) {
     for (uint32_t i = 0; i < made->set_count; i++) {
         const prefab_set *set = &made->sets[i];
         for (uint32_t at = 0; at < set->column_count; at++) {
-            cog_component_desc desc;
-            if (!ecs_component_get_desc(set->components[at], &desc)) continue;
-            const prefab_column *column = &set->columns[at];
-            for (uint32_t row = 0; row < set->count; row++)
-                keep_prefabs_named_in(made, desc.fields, desc.field_count,
-                                      made->values + column->offset + (size_t)row * column->size);
+            uint32_t count;
+            const ecs_field_item *held = ecs_component_get_items(set->components[at], ECS_LISTED_PREFABS, &count);
+            for (uint32_t item = 0; item < count; item++) {
+                const uint8_t *field = made->values + set->columns[at].offset + held[item].offset;
+                for (uint32_t row = 0; row < set->count; row++, field += set->columns[at].size) {
+                    cog_prefab named;
+                    memcpy(&named, field, sizeof named);
+                    if (named.id) ecs_prefab_list_add(&made->named, named);
+                }
+            }
         }
     }
 }
@@ -623,12 +571,8 @@ const char *ecs_prefab_get_name(const ecs_prefab *copied, uint32_t index, uint32
 
 void ecs_prefab_lead_entities(const ecs_prefab *copied, cog_component component, void *value,
                               const cog_entity *entities) {
-    uint32_t count = list_component_entity_fields(component, nullptr);
-    if (!count) return;
-    cog_arena *arena = core_api->get_thread_arena();
-    size_t mark = core_api->arena_mark(arena);
-    entity_field *held = COG_ARENA_ALLOC_ARRAY(arena, entity_field, count);
-    list_component_entity_fields(component, held);
+    uint32_t count;
+    const ecs_field_item *held = ecs_component_get_items(component, ECS_LISTED_ENTITIES, &count);
     for (uint32_t i = 0; i < count; i++) {
         uint8_t *field = (uint8_t *)value + held[i].offset;
         cog_entity named; // the prefab's own, or none, at index 0, which has NO_POSITION
@@ -637,7 +581,6 @@ void ecs_prefab_lead_entities(const ecs_prefab *copied, cog_component component,
         named = position == NO_POSITION ? (cog_entity){} : entities[position];
         memcpy(field, &named, sizeof named);
     }
-    core_api->arena_reset_to(arena, mark);
 }
 
 void ecs_prefab_fill_part_ids(const ecs_prefab *copied, uint32_t root_position, const cog_entity *entities,
