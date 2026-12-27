@@ -48,5 +48,6 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
 }
 
 void cog_ui_builtin_register(void) {
+    ui_register_components();
     cog_api_register(COG_UI_API, construct_api, nullptr);
 }

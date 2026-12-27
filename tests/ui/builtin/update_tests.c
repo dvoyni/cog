@@ -138,12 +138,11 @@ TEST(a_platform_wrapped_after_the_builtins_sees_uis_reads_of_the_loops_time_reac
 
 // ---- ui reaching ecs through the registry
 
-// ui's components registered at its first create, its queries and command buffer made, and each update walking its
-// queries and recording an element's box, applied at once, through the counting ecs.
+// ui's queries and command buffer made by its create, and each update walking its queries and recording an element's
+// box, applied at once, through the counting ecs.
 static void updating_through_a_counting_ecs(void) {
-    int64_t registered = TEST_ECS_CALLS(component_register), queries = TEST_ECS_CALLS(query_create);
+    int64_t queries = TEST_ECS_CALLS(query_create);
     cog_entity camera = make_ui(0);
-    CHECK(TEST_ECS_CALLS(component_register) > registered);
     CHECK(TEST_ECS_CALLS(query_create) > queries);
     element(camera, (cog_ui_element){.width = 200, .height = 100});
     int64_t walks = TEST_ECS_CALLS(query_chunks), recorded = TEST_ECS_CALLS(command_buffer_set_or_add);
@@ -901,38 +900,6 @@ TEST_CHILD(ui_logs_two_widths) {
 TEST(ui_update_logs_one_text_wrapped_at_two_widths_once) {
     struct test_child child;
     SPAWN(ui_logs_two_widths, &child);
-    check_child(&child);
-}
-
-// ---- the components: registered at the first ui_api->create in the process, their ids 0 before
-
-TEST_CHILD(ui_registers_its_components_at_its_first_create) {
-    test_compose_headless();
-    CHECK_EQ_UINT(0, ui_api->element_component());
-    CHECK_EQ_UINT(0, ui_api->box_component());
-    cog_world w = ecs_api->world_create();
-    cog_scene s = scene_api->create(w);
-    ui_api->destroy(ui_api->create(s));
-    const char *name = nullptr;
-    uint32_t size = 0;
-    CHECK(ecs_api->component_info(ui_api->element_component(), &name, &size));
-    CHECK_EQ_STR("cog_ui_element", name);
-    CHECK_EQ_UINT(sizeof(cog_ui_element), size);
-    CHECK(ecs_api->component_info(ui_api->box_component(), &name, &size));
-    CHECK_EQ_STR("cog_ui_box", name);
-    CHECK_EQ_UINT(sizeof(cog_ui_box), size);
-    CHECK(ecs_api->component_info(ui_api->name_component(), &name, &size));
-    CHECK_EQ_STR("cog_ui_name", name);
-    CHECK_EQ_UINT(sizeof(cog_ui_name), size);
-    // A second ui takes the same ids.
-    cog_component element = ui_api->element_component();
-    ui_api->destroy(ui_api->create(s));
-    CHECK_EQ_UINT(element, ui_api->element_component());
-}
-
-TEST(ui_components_are_registered_at_the_first_create) {
-    struct test_child child;
-    SPAWN(ui_registers_its_components_at_its_first_create, &child);
     check_child(&child);
 }
 

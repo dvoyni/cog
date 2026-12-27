@@ -194,11 +194,10 @@ TEST(a_scene_call_from_the_update_applies) {
 TEST_CHILD(makes_and_updates_a_scene_through_a_counting_ecs) {
     test_compose_counting_ecs();
     cog_world world = ecs_api->world_create();
-    int64_t registered = TEST_ECS_CALLS(component_register), queries = TEST_ECS_CALLS(query_create);
+    int64_t queries = TEST_ECS_CALLS(query_create);
     int64_t buffers = TEST_ECS_CALLS(world_get_command_buffer);
-    // The first scene registers scene's components, and each makes its queries and its command buffer.
+    // A scene makes its queries and its command buffer.
     cog_scene scene = scene_api->create(world);
-    CHECK(TEST_ECS_CALLS(component_register) > registered);
     CHECK(TEST_ECS_CALLS(query_create) > queries);
     CHECK_EQ_INT(buffers + 1, TEST_ECS_CALLS(world_get_command_buffer));
     // An update walks its queries, gets the world's head for its readers, takes versions for its stamps, and applies

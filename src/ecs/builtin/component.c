@@ -159,7 +159,10 @@ bool ecs_component_describe(cog_component id, const cog_component_desc *desc) {
     found->is_described = true;
     found->desc = *desc;
     if (!found->size) found->desc.default_value = nullptr;
-    else if (!desc->default_value) found->desc.default_value = core_api->alloc_zero(found->size);
+    else if (!desc->default_value)
+        // Not alloc_zero, through which core's own file would keep the core there is before a game wraps it, as scene
+        // and ui describe their components while the builtins are composed.
+        found->desc.default_value = memset(core_api->alloc(found->size), 0, found->size);
     return true;
 }
 

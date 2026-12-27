@@ -497,10 +497,6 @@ TEST(the_tree_of_a_stale_world_or_entity_reads_none) {
 
 TEST(the_node_functions_on_a_world_with_no_scene_do_nothing_and_log) {
     register_components();
-    // A scene over another world registers scene's components.
-    cog_world other = create_world();
-    scene_api->destroy(scene);
-    ecs_api->world_destroy(other);
     cog_world world = ecs_api->world_create();
     cog_entity nodes[2];
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);

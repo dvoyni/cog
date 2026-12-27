@@ -157,7 +157,8 @@ typedef struct cog_clip {
 
 // Each update moves its voice to its entity's world position, visible or not, playing or not; on an entity without
 // cog_transform the voice stays where it is. Nothing removes it, and removing it or destroying its entity leaves its
-// voice playing, for the game to stop or destroy.
+// voice playing, for the game to stop or destroy. It is not described (see cog_component_desc): no file or tool knows
+// its voice, which is no resource.
 typedef struct cog_sound_emitter {
     cog_voice voice;   // follows the entity
 } cog_sound_emitter;
@@ -383,8 +384,8 @@ typedef struct cog_scene_api {
     COG_THREADSAFE cog_animation (*animation_get)(const char *id);   // loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*animation_destroy)(cog_animation animation);
 
-    // Scene's components' ids, which scene registers at the first scene_api->create in the process, after any the game
-    // registered before it, then its own private ones; 0 before it:
+    // Scene's components' ids, there from cog_scene_builtin_register on, before any world, which registers and describes
+    // them, then registers its own private ones. A game registers its own after:
     cog_component (*transform_component)(void);   // holds a cog_transform
     cog_component (*node_component)(void);   // holds a cog_node
     cog_component (*visibility_component)(void);   // holds a cog_visibility
@@ -497,7 +498,9 @@ typedef struct cog_scene_api {
 static inline const cog_scene_api *cog_scene_api_get(void);   // the registered scene at this header's version, or NULL
 
 // Registers scene's plugin, which cog_plugin_register_builtins does after ecs's: cog's scene, under COG_SCENE_API, in
-// the place of whatever is there. Requires core, ecs, gfx, platform and audio.
+// the place of whatever is there. Requires core, ecs, gfx, platform and audio. It registers scene's components with
+// ecs, so ecs's plugin comes before it, and a game's own components after: without ecs, or with a component of one of
+// their names, it ends the process with a fatal log.
 COG_API void cog_scene_builtin_register(void);
 
 static inline const cog_scene_api *cog_scene_api_get(void) {

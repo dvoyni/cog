@@ -43,8 +43,16 @@ static void compose_components(void) {
     CHECK(ecs_api->component_describe(aim_component, &(cog_component_desc){.fields = aim_fields, .field_count = 1}));
 }
 
+// Without scene, whose cog_node has the parent.
+static void register_plugins(void) {
+    cog_core_builtin_register();
+    cog_platform_headless_register();
+    cog_gfx_headless_register();
+    cog_ecs_builtin_register();
+}
+
 static void compose(void) {
-    test_register_headless();
+    register_plugins();
     compose_components();
 }
 
@@ -352,7 +360,7 @@ static cog_prefab create_ten(bool strays) {
 }
 
 TEST_CHILD(holds_little_and_frees_all) {
-    test_register_headless();
+    register_plugins();
     cog_core_metrics_register();
     compose_components();
     core_api->on_log(drop_log, nullptr);
