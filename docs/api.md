@@ -84,13 +84,17 @@ COG_THREADSAFE const char *cog_plugin_get_files(uint32_t index);
 // builtins it wants one by one.
 void cog_plugin_register_builtins(void);
 
+// Registers what of cog's only a 3D game needs, after cog_plugin_register_builtins, or after core's plugin: the loader
+// of glTF models, cog_gltf_loader_register. No more than that call, and those later 3D work adds.
+void cog_plugin_register_builtins_3d(void);
+
 // Registers the tools for an agent of each of cog's modules the game registered, each as its cog_<module>_mcp_register
 // does, leaving out those of a module it did not. Called before cog_run, after the composition and
 // cog_mcp_builtin_register, without which the first tool ends the process with a fatal log.
 void cog_plugin_register_builtin_mcp_tools(void);
 ```
 
-`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, right after gfx's its default font, by `cog_gfx_default_font_register`, and right after ecs's the loader of prefabs' files, by `cog_prefab_loader_register`. gfx's, audio's and localization's register their loaders with core, as that one does, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor or lifetime, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, right after gfx's its default font, by `cog_gfx_default_font_register`, and right after ecs's the loader of prefabs' files, by `cog_prefab_loader_register`. `cog_plugin_register_builtins_3d`, which that one leaves out, registers what a 3D game alone needs, by `cog_gltf_loader_register` (see gltf). gfx's, audio's and localization's register their loaders with core, as that one does, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor or lifetime, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
 
 ## core
 
@@ -2895,6 +2899,23 @@ COG_THREADSAFE void cog_json_write_json(cog_json_writer *out, const char *name, 
 ```
 
 **Requires:** core, for a writer; none to read. **Uses if present:** none.
+
+## gltf
+
+In `cog/gltf.h`, which includes `cog/plugin.h`.
+
+The loader of glTF models, `.glb` and `.gltf`. It is no api and no plugin: one plain export, which `cog_plugin_register_builtins` does not call, and a static or web game that does not register it links none of it. A model is had and put into a world as any prefab (see ecs, Prefabs). See architecture.md, Models.
+
+```c
+// Registers the loader of glTF 2.0 models with core, for "*.gltf" and "*.glb": each a prefab, had by
+// ecs_api->prefab_get, with its meshes, materials and the images inside it under sub-ids, "hero.glb#mesh/3/0",
+// "hero.glb#material/2" and "hero.glb#image/3". cog_plugin_register_builtins_3d calls it.
+// It needs core registered before it, and ecs, scene and gfx by the time a model loads. Images are read by the
+// decoders the game registers. See architecture.md, Models.
+void cog_gltf_loader_register(void);
+```
+
+**Requires:** core, as it registers; ecs, scene and gfx as a model loads, which fails, naming the one missing, in a composition without it; and fs, through which its files are read. **Uses if present:** none.
 
 ## ecs
 

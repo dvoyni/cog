@@ -19,7 +19,7 @@ comptime {
 /// an `OsDir` compiles only for that OS or group; any other, for every target.
 const sources = [_]Sources{
     // The registry, a stretch of frames' metrics and the tool that gives one, outside every implementation.
-    .{ .dir = "core", .files = &.{ "builtin_mcp_tools.c", "builtins.c", "mcp.c", "metrics_stretch.c", "plugin.c", "traits.c" } },
+    .{ .dir = "core", .files = &.{ "builtin_mcp_tools.c", "builtins.c", "builtins_3d.c", "mcp.c", "metrics_stretch.c", "plugin.c", "traits.c" } },
     .{ .dir = "core/builtin", .files = &.{ "api.c", "arena.c", "data.c", "error.c", "handle.c", "job.c", "loader.c", "log.c", "memory.c", "metrics.c", "metrics_memory.c", "metrics_text.c", "random.c", "resource.c", "string.c", "sync.c" } },
     .{ .dir = "core/builtin/posix", .files = &.{ "folder.c", "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/builtin/apple", .files = &.{"wait.c"} },
@@ -70,6 +70,8 @@ const sources = [_]Sources{
     .{ .dir = "decoder/web", .files = &.{ "decode.c", "headers.c", "image.c", "jpeg.c", "mp3.c", "opus.c", "png.c", "sound.c", "stream.c", "vorbis.c", "wav.c", "wav_stream.c", "webp.c" } },
     // The JSON reader and writer, no module either.
     .{ .dir = "json", .files = &.{ "double.c", "json.c", "writer.c" } },
+    // The loader of glTF models, no module either.
+    .{ .dir = "gltf", .files = &.{ "loader.c", "structure.c" } },
     .{ .dir = "gfx/builtin/base", .files = &.{ "atlas.c", "buffer.c", "default_font.c", "draw.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "plugin.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/builtin", .files = &.{ "api.c", "error_scopes.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c" } },
     .{ .dir = "gfx/builtin/native", .files = &.{ "device.c", "gpu_time.c" } },
@@ -313,6 +315,7 @@ const test_programs = [_]Sources{
     .{ .dir = "gfx", .windowed = true, .files = &.{ "design_size_tests.c", "implementation_tests.c", "builtin/atlas_loss_tests.c", "builtin/atlas_tests.c", "builtin/bindings_tests.c", "builtin/buffer_tests.c", "builtin/caret_tests.c", "builtin/compressed_tests.c", "builtin/compute_tests.c", "builtin/decoder_tests.c", "builtin/device_tests.c", "builtin/draw_tests.c", "builtin/font_run_tests.c", "builtin/font_tests.c", "builtin/frame_metrics_tests.c", "builtin/glyph_tests.c", "builtin/gpu_time_tests.c", "builtin/icon_tests.c", "builtin/image_sdf_tests.c", "builtin/image_tests.c", "builtin/includes_tests.c", "builtin/indexed_tests.c", "builtin/ktx2_tests.c", "builtin/loaders_tests.c", "builtin/loss_tests.c", "builtin/metrics_tests.c", "builtin/pass_tests.c", "builtin/pipeline_tests.c", "builtin/prebaked_tests.c", "builtin/preprocessor_tests.c", "builtin/quit_tests.c", "builtin/readback_tests.c", "builtin/reflect_tests.c", "builtin/resources_tests.c", "builtin/sampler_tests.c", "builtin/screen_tests.c", "builtin/shader_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/texture_tests.c", "builtin/upload_budget_tests.c", "builtin/web_device_tests.c", "builtin/web_loss_tests.c", "headless/frames_tests.c", "headless/resources_tests.c" } },
     .{ .dir = "decoder", .files = &.{ "header_tests.c", "image_tests.c", "ktx2_tests.c", "register_tests.c", "sound_register_tests.c", "sound_tests.c" } },
     .{ .dir = "json", .files = &.{ "json_tests.c", "writer_tests.c" } },
+    .{ .dir = "gltf", .files = &.{"loader_tests.c"} },
     .{ .dir = "ecs", .files = &.{ "description_tests.c", "layout_tests.c", "metrics_tests.c", "prefab_file_copy_tests.c", "prefab_file_tests.c", "prefab_load_tests.c", "prefab_part_tests.c", "prefab_resource_tests.c", "prefab_tests.c", "spawn_time_tests.c", "string_tests.c", "builtin/addition_tests.c", "builtin/change_tests.c", "builtin/command_tests.c", "builtin/command_thread_tests.c", "builtin/component_tests.c", "builtin/destroy_tests.c", "builtin/query_tests.c", "builtin/removal_tests.c", "builtin/stamp_tests.c", "builtin/storage_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "prefab_file_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/design_size_tests.c", "builtin/draw_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/icon_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/loss_tests.c", "builtin/material_tests.c", "builtin/mesh_tests.c", "builtin/metrics_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/prebaked_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/tint_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "ui", .shards = 3, .files = &.{ "component_tests.c", "example_tests.c", "metrics_tests.c", "prefab_file_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
@@ -1867,9 +1870,10 @@ const module_headers = [_][]const u8{
     "cog/plugin.h",             "cog/core.h",            "cog/math.h",                 "cog/plugins/platform.h",
     "cog/plugins/fs.h",         "cog/plugins/locale.h",  "cog/plugins/browser.h",      "cog/plugins/text_input.h",
     "cog/plugins/gfx.h",        "cog/plugins/audio.h",   "cog/decoder.h",              "cog/json.h",
-    "cog/plugins/ecs.h",        "cog/plugins/scene.h",   "cog/plugins/ui.h",           "cog/plugins/tween.h",
-    "cog/plugins/storefront.h", "cog/plugins/network.h", "cog/plugins/localization.h", "cog/plugins/mcp.h",
-    "cog/test.h",
+    "cog/gltf.h",               "cog/plugins/ecs.h",     "cog/plugins/scene.h",        "cog/plugins/ui.h",
+    "cog/plugins/tween.h",      "cog/plugins/storefront.h",
+    "cog/plugins/network.h",    "cog/plugins/localization.h",
+    "cog/plugins/mcp.h",        "cog/test.h",
 };
 
 /// cog.h and the headers it includes, which the zips carry.
@@ -2092,13 +2096,14 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// others', nor the JSON reader, which gfx's and audio's readers of traits
 /// call and nothing in it does, ecs among it. Nor does any of those hold the
 /// loader of prefabs' files, its reading of a component or what writes such a
-/// file, nor the first two gfx's default font, which they do not register. The
+/// file, nor the loader of models and the 3D call that registers it, nor the
+/// first two gfx's default font, which they do not register. The
 /// web's libcog.a holds no libwebp, libopus, stb_vorbis or
 /// miniaudio, so none of them may. On Windows neither imports winhttp.dll,
 /// network's client; ws2_32.dll, MCP's sockets, they may, since Rust's runtime
 /// does.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
-    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network, localization and MCP, platform's, gfx's, network's and audio's devices, a decoder, the JSON reader, or gfx's default font");
+    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network, localization and MCP, platform's, gfx's, network's and audio's devices, a decoder, the JSON reader, the loader of models, or gfx's default font");
     const checker = b.addExecutable(.{
         .name = "plugins-symbols",
         .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
@@ -2121,6 +2126,7 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     const game = PluginsProgram.add(b, o, static, checker, "wickwalk", "examples/wickwalk", &(wickwalk_files ++ .{"main.c"}));
     step.dependOn(&game.check.step);
     for ([_]PluginsProgram{ no_audio, headless, game }) |program| {
+        program.checkModels();
         program.checkPart(.{ .dir = "mcp" }, "MCP's", "cog_mcp_builtin_register");
         program.checkPart(.{ .file = "mcp.c" }, "the modules' tools'", "cog_platform_mcp_register");
         // gfx's tool brings it, but on the web, which has none.
@@ -2140,6 +2146,7 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
         // Without gfx and audio, whose readers of traits call it, and with ecs, but without its loader of prefabs' files.
         program.checkPart(.{ .dir = "json" }, "the JSON reader's", "cog_json_open");
         program.checkPrefabFiles();
+        program.checkModels();
         step.dependOn(&program.check.step);
     }
     for (decoder_names, 0..) |name, i| {
@@ -2239,6 +2246,13 @@ const PluginsProgram = struct {
         p.checkPart(.{ .file = "prefab_file.c" }, "the loader of prefabs' files'", "cog_prefab_loader_register");
         p.checkPart(.{ .file = "component_json.c" }, "the reading of one component's", "cog_component_read_json");
         p.checkPart(.{ .file = "prefab_serialize.c" }, "the writing of a prefab's file's", "cog_prefab_serialize");
+    }
+
+    /// Checks the program against the loader of models, which cog_plugin_register_builtins does not register, and the
+    /// call that does.
+    fn checkModels(p: PluginsProgram) void {
+        p.checkPart(.{ .dir = "gltf" }, "the loader of models'", "cog_gltf_loader_register");
+        p.checkPart(.{ .file = "builtins_3d.c" }, "the 3D call's", "cog_plugin_register_builtins_3d");
     }
 
     /// Has `step` check that the program, a Windows one, does not import `dll`.

@@ -293,6 +293,9 @@ void *core_resource_alloc(cog_resource res, size_t size);
 // its reloads call fn again. Gets, loads and unloads of it change nothing. Embedding an id again does nothing.
 void core_resource_embed(const char *id, cog_resource_loader_fn fn, void *payload);
 
+// The type of CPU data, data.c's.
+extern const cog_resource_type cog_data_type;
+
 // The built-in "*" loader, data.c's, which cog_core_builtin_register registers: the file's bytes as CPU data.
 void cog_data_load(void *payload, cog_resource res, const char *id, cog_bytes file, cog_bytes traits,
                    bool reload);
@@ -306,7 +309,7 @@ typedef struct cog_loader {
 
 // The loader whose pattern matches id best, by Resources' rules, into *out: false with none. Two matching equally well
 // write into tie, tie_size long, what to log, the later one winning; otherwise tie is left as it was. Takes the
-// loaders' lock, never Resources', so Resources calls it under its own.
+// loaders' lock, never Resources', so Resources calls it under its own. tie may be NULL where tie_size is 0.
 bool cog_match_loader(const char *id, cog_loader *out, char *tie, size_t tie_size);
 
 // The functions cog_core_builtin_register puts in core's api, each named core_ and its field, in the struct's order,

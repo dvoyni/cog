@@ -268,11 +268,34 @@ static int name_of(const char *id, uint64_t handle, char *buffer, size_t size) {
     return id ? snprintf(buffer, size, "\"%s\"", id) : snprintf(buffer, size, "resource 0x%016" PRIx64, handle);
 }
 
+// Whether id, which holds a resource of held, was loaded as CPU data by the built-in "*" loader, since no other's
+// pattern matches it.
+static bool is_loaded_as_data(const char *id, const cog_resource_type *held) {
+    cog_loader loader;
+    return held == &cog_data_type && cog_match_loader(id, &loader, nullptr, 0) && loader.fn == cog_data_load;
+}
+
+// Fails call for the use as another resource of id, a file no loader of its own is registered for.
+static void fail_loaded_as_data(const char *call, const char *id) {
+    const char *extension = strrchr(id, '.');
+    if (!extension || strchr(extension, '/')) {
+        core_fail_at_call(call, "%s: no loader is registered for it, so it was loaded as plain data", id);
+        return;
+    }
+    bool is_model = strcmp(extension, ".glb") == 0 || strcmp(extension, ".gltf") == 0;
+    core_fail_at_call(call, "%s: no loader is registered for *%s, so it was loaded as plain data%s", id, extension,
+                      is_model ? ": call cog_plugin_register_builtins_3d" : "");
+}
+
 // Fails call for the get, use or destroy of type given handle, which holds a resource of held, the id's when id is
 // given. A NULL call fails nothing.
 static void fail_holds_another(const char *call, const char *id, uint64_t handle, const cog_resource_type *held,
                                const cog_resource_type *type) {
     if (!call) return;
+    if (id && is_loaded_as_data(id, held)) {
+        fail_loaded_as_data(call, id);
+        return;
+    }
     char name[message_size];
     name_of(id, handle, name, sizeof name);
     core_fail_at_call(call, "%s holds a %s, not a %s", name, held->name, type->name);

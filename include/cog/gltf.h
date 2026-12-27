@@ -1,0 +1,24 @@
+// cog/gltf.h: the loader of glTF models. A plain export, no api. Transcribed from docs/api.md, gltf; a change here
+// changes api.md in the same commit.
+
+#ifndef COG_PUBLIC_GLTF_H
+#define COG_PUBLIC_GLTF_H
+
+#include "plugin.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Registers the loader of glTF 2.0 models with core, for "*.gltf" and "*.glb": each a prefab, had by
+// ecs_api->prefab_get, with its meshes, materials and the images inside it under sub-ids, "hero.glb#mesh/3/0",
+// "hero.glb#material/2" and "hero.glb#image/3". cog_plugin_register_builtins_3d calls it.
+// It needs core registered before it, and ecs, scene and gfx by the time a model loads. Images are read by the
+// decoders the game registers. See architecture.md, Models.
+COG_API void cog_gltf_loader_register(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // COG_PUBLIC_GLTF_H
