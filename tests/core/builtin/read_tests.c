@@ -573,6 +573,33 @@ TEST(with_only_the_built_in_loaders_cog_data_get_gives_empty_bytes_at_once_then_
     unload("config.txt");
 }
 
+static void drop_object(void *) {}
+
+// Checks that id, loaded and got as a resource that is no CPU data, says problem.
+static void check_got_as_another(const char *id, const char *problem) {
+    static const cog_resource_type hat_type = {"hat", drop_object};
+    char expected[256];
+    snprintf(expected, sizeof expected, "hat_get: %s: no loader is registered for %s", id, problem);
+    load(id);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle(id));
+    CHECK_EQ_UINT(0, core_api->resource_get(id, &hat_type, "hat_get", nullptr).id);
+    CHECK_EQ_STR(expected, core_api->get_last_error());
+    unload(id);
+}
+
+TEST(a_file_that_fell_to_the_built_in_star_loader_got_as_another_resource_says_no_loader_is_registered_for_it) {
+    static const game_file files[] = {{"red.hat", ""}, {"hats.old/red", ""}, {"hero.glb", ""}, {"hero.gltf", ""}};
+    BEGIN(files);
+    EXPECT_ERROR("hat_get: red.hat: ");
+    EXPECT_ERROR("hat_get: hats.old/red: ");
+    EXPECT_ERROR("hat_get: hero.glb: ");
+    EXPECT_ERROR("hat_get: hero.gltf: ");
+    check_got_as_another("red.hat", "*.hat, so it was loaded as plain data");
+    check_got_as_another("hats.old/red", "it, so it was loaded as plain data");
+    check_got_as_another("hero.glb", "*.glb, so it was loaded as plain data: call cog_plugin_register_builtins_3d");
+    check_got_as_another("hero.gltf", "*.gltf, so it was loaded as plain data: call cog_plugin_register_builtins_3d");
+}
+
 TEST(a_games_own_star_loader_replaces_the_built_in_one_and_a_more_specific_pattern_wins_over_either) {
     static const game_file files[] = {{"star/a.txt", "a"}, {"special/b.txt", "b"}};
     BEGIN(files);

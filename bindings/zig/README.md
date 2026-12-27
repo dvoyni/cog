@@ -148,6 +148,7 @@ It needs exactly Zig 0.17.1, cog's own version: any other stops the build, namin
 - **The main** is a function given to `cog.exportMain`, never a `pub fn main`, whose start code breaks the web and Android.
 - **The panic and the log** are named in the root file, as above, so that both go to cog's log on every system. Without them a debug build does not run on the web.
 - **`log_level`** is named too, since a release build otherwise drops every `std.log` line below an error. For debug lines, name `.debug` and call `core.set_log_level(c.COG_LOG_DEBUG)`.
+- **A 3D game** calls `c.cog_plugin_register_builtins_3d()` after `c.cog_plugin_register_builtins()`. Then `ecs.prefab_get("hero.glb")` gives a glTF model as a prefab, which `cog.instantiatePrefab` puts into a world (see [Models](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#models)).
 - **Other packages** are added to `game.module`, as to any module: `game.module.addImport("name", module)`.
 
 ### What cannot be called

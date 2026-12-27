@@ -1,6 +1,6 @@
 // zig build check-plugins: a game that registers one decoder alone, DECODER, its register call, and reads a file through
 // it, over headless platform, with ecs beside it. It is linked, never run, and nm reads it for the other decoders'
-// symbols, the loader of prefabs' files' and the JSON reader's, which ecs alone brings neither of
+// symbols, the loader of prefabs' files', the JSON reader's and the loader of models', none of which ecs alone brings
 // (tests/build/plugins.c).
 
 #include <cog.h>
