@@ -3,7 +3,7 @@
 // kept by others, so it may be gone one day. The WebSocket is dialled again when it drops, the pattern a game copies:
 // update_server, below. On Android it needs `--permission android.permission.INTERNET` from cogtool. What to look for:
 //
-// - "Ask for cog's latest release" shows the release's name, such as "The latest release: v0.1.0". GitHub answers so
+// - "Ask for cog's latest release" shows the release's name, such as "The latest release: v0.2.0". GitHub answers so
 //   many an hour, then 403, which is an answer too, shown as "The server answered 403".
 // - "Talk to an echo server" opens the WebSocket, sends "Hello 1", then "Hello 2" and so on, one every 5 seconds, and
 //   shows each as it comes back.

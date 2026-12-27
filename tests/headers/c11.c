@@ -7,8 +7,8 @@
 #endif
 #include "cog.h"
 
-#if COG_VERSION != COG_VERSION_NUM(0, 1, 0)
-#error "COG_VERSION is not 0.1.0"
+#if COG_VERSION != COG_VERSION_NUM(0, 2, 0)
+#error "COG_VERSION is not 0.2.0"
 #endif
 
 static const cog_core_api *core_api; // got right after the composition

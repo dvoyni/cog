@@ -166,7 +166,7 @@ static int run_as_app(const char *cogtool, const char *cog, const char *program,
     char app[PATH_MAX];
     snprintf(app, sizeof app, "%s/%s.app", folder, name);
     const char *bundle[] = {cogtool, "bundle", "ios", "--simulator", "--out", folder, "--cog", cog, "--name", name,
-                            "--id", id, "--version", "0.1.0", program, nullptr};
+                            "--id", id, "--version", "0.2.0", program, nullptr};
     const char *install[] = {"xcrun", "simctl", "install", "booted", app, nullptr};
     const char *uninstall[] = {"xcrun", "simctl", "uninstall", "booted", id, nullptr};
     const char *delete_folder[] = {"rm", "-rf", folder, nullptr};
