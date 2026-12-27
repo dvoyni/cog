@@ -32,9 +32,9 @@ static char *forget_text(char *) {
 // Puts what change gives for each own string of count values of component in its place.
 static void change_own_strings(cog_component component, uint8_t *values, uint32_t count, char *(*change)(char *text)) {
     uint32_t string_count, size = ecs_component_size(component);
-    const uint32_t *offsets = ecs_component_get_own_strings(component, &string_count);
+    const ecs_field_item *strings = ecs_component_get_items(component, ECS_LISTED_OWN_STRINGS, &string_count);
     for (uint32_t i = 0; i < string_count; i++) {
-        uint8_t *at = values + offsets[i];
+        uint8_t *at = values + strings[i].offset;
         for (uint32_t row = 0; row < count; row++, at += size) {
             char *text;
             memcpy(&text, at, sizeof text);

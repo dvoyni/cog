@@ -2,7 +2,7 @@
 
 What v0.3.0 builds, framed for implementation: 3D, so that a small 3D game can ship on cog, and what it stands on.
 - Behaviour is in [architecture.md](architecture.md). For prefabs and JSON that is [Described components](architecture.md#described-components), [Prefabs](architecture.md#prefabs) and [A prefab's file](architecture.md#a-prefabs-file) in its ECS, [JSON](architecture.md#json), and what [Resources](architecture.md#resources), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [The binding](architecture.md#the-binding) say of them.
-- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. Until a ticket lands, the [API surface](#the-api-surface) below says what api.md will hold.
+- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. The [API surface](#the-api-surface) below is what each map adds to it, and until a map's tickets land, what api.md will hold. That of prefabs and JSON is built, and api.md has it.
 - v0.3.0 is made of maps, one a feature, as the [Roadmap](architecture.md#roadmap) lists them. Each map's docs ticket adds its part under every heading below, beside those there, and its stories go on from the last number. Here so far:
   - **prefabs and JSON,** every decision of the map [cog: prefabs, a set of entities kept as a value and put into a world as often as a game asks](https://github.com/dvoyni/cog/issues/2116) and of [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131).
 - This spec restates none of the behaviour. It adds:
@@ -132,9 +132,9 @@ architecture.md holds every decision. The list below frames the build and says w
 - **A prefab's file** is [A prefab's file](architecture.md#a-prefabs-file), and a loader's wait is in [Resources](architecture.md#resources), from [prefab: a file of its own, in JSON, what it holds and how it is read](https://github.com/dvoyni/cog/issues/2149).
 - **scene's first update** is in [Scene](architecture.md#scene), under Transforms and visibility, from [scene: a new entity's first update made cheaper, moved once and sorted faster](https://github.com/dvoyni/cog/issues/2152), whose research branch has the three changes working.
 - **What proves it, a changed file and Zig** are from [prefab: what proves it and its web weight, its file changed while the game runs, and what Zig adds](https://github.com/dvoyni/cog/issues/2155).
-- **JSON** is [JSON](architecture.md#json), from [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131). The reader and its exact `double` are built.
+- **JSON** is [JSON](architecture.md#json), from [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131). It is built, reader and writer.
 
-Settled as the docs were written, where the decisions left them open, each with the ticket that builds it:
+Settled as the docs were written, where the decisions left them open, each with the ticket that built it:
 
 | What | Ticket |
 |---|---|
@@ -153,11 +153,11 @@ Settled as the docs were written, where the decisions left them open, each with 
 
 ### The API surface
 
-Each ticket that lands changes api.md and its header for its part. Together they reach this. Where a comment below is short, the ticket writes the whole of it, by architecture.md: a rule its caller could trip over is on the call it governs.
+Each ticket changed api.md and its header for its part, and together they reached this. Where a comment below is short, api.md has the whole of it: a rule its caller could trip over is on the call it governs.
 
-Versions: each ticket that appends to an api raises its minor, core's from 2.2.0 and ecs's from 1.0.0. A ticket that changes a public struct's layout raises that api's major: scene's for `cog_animation_state`, ui's for `cog_ui_field`.
+Versions: each ticket that appended to an api raised its minor, core's from 2.2.0 to 2.4.0 and ecs's from 1.0.0 to 1.8.0. A ticket that changed a public struct's layout raised that api's major, to 2.0.0: scene's for `cog_animation_state`, ui's for `cog_ui_field`.
 
-**`cog/json.h`:** the reader is there, as [api.md](api.md) has it, `cog_json_read_double` included. The writer comes after it, with [json: the writer public beside the reader, and localization and MCP reading and writing by them](https://github.com/dvoyni/cog/issues/2159):
+**`cog/json.h`:** the reader was there, `cog_json_read_double` included. The writer came after it, with [json: the writer public beside the reader, and localization and MCP reading and writing by them](https://github.com/dvoyni/cog/issues/2159):
 
 ```c
 // A text of JSON being written: one value, most often an object or an array, and what is inside it, with no spaces. It
@@ -198,7 +198,7 @@ COG_API COG_THREADSAFE void cog_json_write_string(cog_json_writer *out, const ch
 COG_API COG_THREADSAFE void cog_json_write_json(cog_json_writer *out, const char *name, cog_bytes json);
 ```
 
-**core,** appended to `cog_core_api`. `resources_wait` comes with [core: a loader called again once the resources it waits for are made or have failed](https://github.com/dvoyni/cog/issues/2161), and `string_keep` with [ecs: a component's strings, one kept until the game exits or one the entity's own](https://github.com/dvoyni/cog/issues/2169):
+**core,** appended to `cog_core_api`. `resources_wait` came with [core: a loader called again once the resources it waits for are made or have failed](https://github.com/dvoyni/cog/issues/2161), and `string_keep` with [ecs: a component's strings, one kept until the game exits or one the entity's own](https://github.com/dvoyni/cog/issues/2169):
 
 ```c
 // Called once each of the count resources waited for holds something or has failed: failed[i], valid during the call,
@@ -223,7 +223,7 @@ COG_THREADSAFE void (*resources_wait)(cog_resource res, const char *const *ids, 
 COG_THREADSAFE const char *(*string_keep)(const char *text);
 ```
 
-**ecs, a component described,** in `cog/plugins/ecs.h`, with [ecs: a component's fields described by a table, its default value, and fields only for tools](https://github.com/dvoyni/cog/issues/2164). The kinds of string come with [ecs: a component's strings, one kept until the game exits or one the entity's own](https://github.com/dvoyni/cog/issues/2169), the prefab's with [ecs: prefabs loaded ahead, with those they name, and a copy of one not loaded](https://github.com/dvoyni/cog/issues/2172), the spawn time with [ecs, scene: the time a component came onto its entity, and a copy's animation starting then](https://github.com/dvoyni/cog/issues/2170) and the resource's form with [prefab file: resources and prefabs by their ids, strings, and a label's words written in place](https://github.com/dvoyni/cog/issues/2174):
+**ecs, a component described,** in `cog/plugins/ecs.h`, with [ecs: a component's fields described by a table, its default value, and fields only for tools](https://github.com/dvoyni/cog/issues/2164). The kinds of string came with [ecs: a component's strings, one kept until the game exits or one the entity's own](https://github.com/dvoyni/cog/issues/2169), the prefab's with [ecs: prefabs loaded ahead, with those they name, and a copy of one not loaded](https://github.com/dvoyni/cog/issues/2172), the spawn time with [ecs, scene: the time a component came onto its entity, and a copy's animation starting then](https://github.com/dvoyni/cog/issues/2170) and the resource's form with [prefab file: resources and prefabs by their ids, strings, and a label's words written in place](https://github.com/dvoyni/cog/issues/2174):
 
 ```c
 typedef struct cog_prefab { uint64_t id; } cog_prefab;   // a handle of core's, as any resource's; {0} none
@@ -236,8 +236,9 @@ typedef enum cog_field_kind {
     COG_FIELD_KIND_RECT, COG_FIELD_KIND_INSETS, COG_FIELD_KIND_COLOR,
     COG_FIELD_KIND_ENUM, COG_FIELD_KIND_BITS,
     COG_FIELD_KIND_ENTITY, COG_FIELD_KIND_RESOURCE, COG_FIELD_KIND_STRUCT,
-    // each appended by its ticket:
-    COG_FIELD_KIND_PREFAB, COG_FIELD_KIND_STRING_REF, COG_FIELD_KIND_STRING_COPY, COG_FIELD_KIND_SPAWN_TIME,
+    COG_FIELD_KIND_SPAWN_TIME,
+    COG_FIELD_KIND_STRING_REF, COG_FIELD_KIND_STRING_COPY,
+    COG_FIELD_KIND_PREFAB
 } cog_field_kind;
 
 // One field of a component, or of a struct inside one: a row of its table. The macros below fill it.
@@ -311,7 +312,7 @@ COG_THREADSAFE cog_entity (*prefab_find)(cog_prefab prefab, cog_entity below, co
 COG_THREADSAFE const void *(*prefab_read)(cog_prefab prefab, cog_entity entity, cog_component component);   // {0} = the root; NULL where it lacks it; valid while the prefab is there
 ```
 
-**ecs, prefabs loaded,** with [ecs: prefabs loaded ahead, with those they name, and a copy of one not loaded](https://github.com/dvoyni/cog/issues/2172). `prefab_get` and `prefab_get_state` with `recursive` false come with `prefab_create`:
+**ecs, prefabs loaded,** with [ecs: prefabs loaded ahead, with those they name, and a copy of one not loaded](https://github.com/dvoyni/cog/issues/2172). `prefab_get` and `prefab_get_state` with `recursive` false came with `prefab_create`:
 
 ```c
 COG_THREADSAFE cog_prefab (*prefab_get)(const char *id);   // starts loading it, as every get does
@@ -350,7 +351,7 @@ double (*world_get_time)(cog_world world);   // 0 until set
 
 scene sets it to its clock as it is made too, so that a world kept from an earlier scene does not give a new scene's entities that one's time. A component with a spawn time is described before a world's first entity with it.
 
-**A prefab's file,** plain exports at the end of `cog/plugins/ecs.h`. The first and the last come with [prefab file: `*.prefab.json` loaded, its entities, their components' plain values and their references](https://github.com/dvoyni/cog/issues/2173), and `cog_prefab_serialize` with [prefab: `cog_prefab_serialize`, a prefab's JSON as a string](https://github.com/dvoyni/cog/issues/2177):
+**A prefab's file,** plain exports at the end of `cog/plugins/ecs.h`. The first and the last came with [prefab file: `*.prefab.json` loaded, its entities, their components' plain values and their references](https://github.com/dvoyni/cog/issues/2173), and `cog_prefab_serialize` with [prefab: `cog_prefab_serialize`, a prefab's JSON as a string](https://github.com/dvoyni/cog/issues/2177):
 
 ```c
 COG_API void cog_prefab_loader_register(void);   // of *.prefab.json, after core is registered; cog_plugin_register_builtins calls it
@@ -396,7 +397,7 @@ typedef struct cog_ui_field {
 } cog_ui_field;
 ```
 
-`cog_ui_name`'s `name` becomes a shared string, `COG_FIELD_STRING_REF`, its type as it is. scene's and ui's functions that give a component's id give it from their plugin's registration on.
+`cog_ui_name`'s `name` is a shared string, `COG_FIELD_STRING_REF`, its type as it is. scene's and ui's functions that give a component's id give it from their plugin's registration on.
 
 **The Zig binding,** with [zig: a component described from its struct, `instantiatePrefab`, and Pop's discs from a prefab's file](https://github.com/dvoyni/cog/issues/2180): `cog.instantiatePrefab(ecs, buffer, prefab, parts)` and `cog.describeComponent(ecs, component, T, options)`, as [The binding](architecture.md#the-binding) says.
 
@@ -428,15 +429,15 @@ What proves each part, beside its tests. For prefabs:
   - bullets, which a turret's component names by their prefab, loaded ahead by `prefabs_load` and copied as it fires;
   - a tower whose file holds two turrets, one barrel recoloured;
   - a key that puts in 1000 copies at once, and another that writes a prefab made in code out by `cog_prefab_serialize`.
-- **The benchmark,** `bench/prefabs/`, `zig build bench-prefabs`, run by hand outside the suite: 1000 copies of 50 entities and one of 5000, natively, and on the web by the way its README gives. For the 1000:
+- **The benchmark,** `bench/prefabs/`, `zig build bench-prefabs`, run by hand outside the suite: 1000 copies of 50 entities and one of 5000, natively, and on the web with `-Dtarget=wasm32-wasi`. For the 1000, the aims and, as built, the least of several runs:
 
   | | Native | Web |
   |---|---|---|
-  | Copies recorded and drained | about 0.5 ms | about 0.7 ms |
-  | scene's first update after | about 5 ms | about 8 ms |
+  | Copies recorded and drained | about 0.5 ms: 0.42 | about 0.7 ms: 0.63 |
+  | scene's first update after | about 5 ms: 4.1 | about 8 ms: 8.2 |
 
-  They are aims and no test. A build well short of them goes back to the owner.
-- **The weight on the web,** in gzip, measured as built and written into architecture.md, part by part, for a game with prefabs' files and for one with scene and ui and none. It has no limit, being core, and is kept small. Expected from the research: making and copying 2.3 KB, cog's components described 1.9, scene's first update 2.1, and the JSON reader 4.7 by its sketch; the file's loader and writer are not known yet.
+  They are aims and no test.
+- **The weight on the web,** measured as built, part by part, in [Prefabs](architecture.md#prefabs): 14.4 KB in gzip for a game with scene and ui and no prefab's file, 6.9 more with their loader, and 3.2 more with `cog_prefab_serialize`. It has no limit, being core, and is kept small.
 - **`wickwalk`** stays as it is. Prefabs in a real game are the small 3D one's, [cog: v0.3.0 proved, a small 3D game and a 3D benchmark](https://github.com/dvoyni/cog/issues/2126).
 
 ## Testing Decisions

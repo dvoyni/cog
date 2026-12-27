@@ -40,8 +40,20 @@ bool ecs_component_read_json(cog_component component, cog_json *in, void *value,
 // The field described as the parent, and its component; NULL, and 0, while none is.
 const cog_field *ecs_parent_field_get(cog_component *component);
 
-// The offsets of the component's spawn times, those in its arrays and nested structs too, and how many there are.
-const uint32_t *ecs_component_get_spawn_times(cog_component component, uint32_t *count);
+// One item of a described component's, in whatever array or nested struct.
+typedef struct ecs_field_item {
+    const cog_field *field;
+    uint32_t offset; // from the component's start
+} ecs_field_item;
+
+// The items listed for good as a component is described, so that no value's use walks its tables: its entities, the
+// prefabs it names, its spawn times and its strings of the entity's own.
+typedef enum ecs_listed_kind {
+    ECS_LISTED_ENTITIES, ECS_LISTED_PREFABS, ECS_LISTED_SPAWN_TIMES, ECS_LISTED_OWN_STRINGS, ECS_LISTED_COUNT
+} ecs_listed_kind;
+
+// The component's items of kind, and how many there are: none for one not described.
+const ecs_field_item *ecs_component_get_items(cog_component component, ecs_listed_kind kind, uint32_t *count);
 
 // What every command and row asks of its components, by id, kept apart to be read inline: ECS_COMPONENT_* bits.
 extern uint8_t *ecs_component_marks;
@@ -60,12 +72,9 @@ static inline bool ecs_component_use(cog_component component) {
     return marks & ECS_COMPONENT_HAS_OWN_STRINGS;
 }
 
-// Strings of the entity's own, which string.c copies and frees: where in a component each is, in whatever array or
-// nested struct, from its start; none for a component without, which none of these then touches.
-const uint32_t *ecs_component_get_own_strings(cog_component component, uint32_t *count);
-
-// Gives each of count values of component characters of its own in place of those it shares with what it was copied
-// from; frees those of count values, leaving NULL; and makes those of one value NULL.
+// Strings of the entity's own, which string.c copies and frees; a component without any is not touched. The first gives
+// each of count values of component characters of its own in place of those it shares with what it was copied from; the
+// second frees those of count values, leaving NULL; the last makes those of one value NULL.
 void ecs_own_strings_copy(cog_component component, uint8_t *values, uint32_t count);
 void ecs_own_strings_free(cog_component component, uint8_t *values, uint32_t count);
 void ecs_own_strings_clear(cog_component component, uint8_t *value);
