@@ -279,9 +279,10 @@ const vendor_libraries = [_]VendorLibrary{
         .licences = &.{"LICENSE.md"},
         .is_cpp = true,
         .config = "src/gltf/meshopt_config.h",
-        .files = &.{"src/tangentspace.cpp"},
-        // Which would need a C++ library.
-        .flags = &.{ "-fno-exceptions", "-fno-rtti" },
+        .files = &.{ "src/indexcodec.cpp", "src/tangentspace.cpp", "src/vertexcodec.cpp", "src/vertexfilter.cpp" },
+        // Exceptions and RTTI would need a C++ library. C++20 lets a negative number be shifted left, as the filter of
+        // damaged rotations does, and Debug's checks trap that in an older one.
+        .flags = &.{ "-std=c++20", "-fno-exceptions", "-fno-rtti" },
     },
 };
 

@@ -2,11 +2,12 @@
 // cog_gltf_loader_register alone brings in. It keeps the core registered as it registers itself, and gets ecs, scene
 // and gfx once a model loads.
 //
-// A file's structure is read and checked first (gltf.h), then its buffers are found, and then each thing in it is made
-// into its sub-id's handle: its meshes, its materials and the images inside it, and into the file's own the prefab that
-// names them, with its lights and what the artist wrote on its nodes. The shaders of the game's own that its traits name
-// are waited for first, since what they declare says which textures are drawn, and so where a mesh's UVs lie, and the
-// images beside it before the materials, to be made and not decoded, but where such a shader draws them.
+// A file's structure is read and checked first (gltf.h), then its buffers are found and what meshopt packed in them is
+// unpacked, and then each thing in it is made into its sub-id's handle: its meshes, its materials and the images inside
+// it, and into the file's own the prefab that names them, with its lights and what the artist wrote on its nodes. The
+// shaders of the game's own that its traits name are waited for before the unpacking, since what they declare says
+// which textures are drawn, and so where a mesh's UVs lie, and the images beside it before the materials, to be made
+// and not decoded, but where such a shader draws them.
 
 #include "core/api.h"
 #include "core/traits.h"
@@ -165,6 +166,27 @@ static bool read_elements(model *model, uint32_t accessor, gltf_element_array *e
     if (gltf_read_elements(&model->file, accessor, elements)) return true;
     core_api->resource_fail(model->res, "%s", model->file.problem);
     return false;
+}
+
+// Unpacks the view at index. False where its data is damaged, which fails the model.
+static bool unpack_view(model *model, uint32_t index) {
+    gltf_view *view = &model->file.views[index];
+    uint8_t *unpacked = allocate(model, (size_t)view->size);
+    if (!gltf_unpack_view(&model->file, index, unpacked)) {
+        core_api->resource_fail(model->res, "bufferViews[%" PRIu32 "]: its data packed by meshopt is damaged", index);
+        return false;
+    }
+    view->unpacked = unpacked;
+    return true;
+}
+
+// Unpacks the views packed by meshopt that the model's meshes and images lie in, and not a clip's, say.
+static bool unpack_views(model *model) {
+    for (uint32_t i = 0; i < model->file.view_count; i++) {
+        const gltf_view *view = &model->file.views[i];
+        if (view->packing != GLTF_NOT_PACKED && view->is_used && !unpack_view(model, i)) return false;
+    }
+    return true;
 }
 
 constexpr uint32_t location_count = sizeof((cog_mesh_layout){}.formats);
@@ -610,9 +632,7 @@ static bool create_meshes(model *model) {
 
 // The bytes of an image inside the file: ptr NULL for data not in base64.
 static cog_bytes get_image_bytes(const gltf_file *file, const gltf_image *image) {
-    if (image->view == GLTF_NONE) return gltf_decode_data_uri(file, image->uri);
-    const gltf_view *view = &file->views[image->view];
-    return (cog_bytes){file->buffers[view->buffer].bytes + (size_t)view->offset, (size_t)view->size};
+    return image->view == GLTF_NONE ? gltf_decode_data_uri(file, image->uri) : gltf_get_view_bytes(file, image->view);
 }
 
 // Makes the texture of the image at index, one inside the file, "hero.glb#image/3". False where it has no data, which
@@ -1369,9 +1389,9 @@ static void find_images(model *model) {
     else take_image_files(model, model->res, nullptr, 0);
 }
 
-// Makes the meshes, then the rest, once the textures that the materials draw are known.
+// Unpacks what is packed and makes the meshes, then the rest, once the textures that the materials draw are known.
 static void create_parts(model *model) {
-    if (!create_meshes(model)) return;
+    if (!unpack_views(model) || !create_meshes(model)) return;
     warn_of_missing_effects(model);
     warn_of_textures(model);
     find_images(model);
@@ -1449,12 +1469,16 @@ static void read_buffer_file(model *model) {
     else core_api->resource_fail(model->res, "buffers[%" PRIu32 "]: its uri %s", model->found_buffer_count, problem);
 }
 
-// Finds the buffers left, then makes the model. A file's bytes last until the work begun in its read's callback has
-// ended, so each read begins the next, and all of them are there for the last.
+// Finds the buffers left, but for those that nothing reads, then makes the model. A file's bytes last until the work
+// begun in its read's callback has ended, so each read begins the next, and all of them are there for the last.
 static void find_buffers(model *model) {
     while (model->found_buffer_count < model->file.buffer_count) {
-        const cog_json_string uri = model->file.buffers[model->found_buffer_count].uri;
-        if (uri.ptr && !gltf_is_data_uri(uri)) {
+        const gltf_buffer *buffer = &model->file.buffers[model->found_buffer_count];
+        if (!buffer->is_read) {
+            model->found_buffer_count++;
+            continue;
+        }
+        if (buffer->uri.ptr && !gltf_is_data_uri(buffer->uri)) {
             read_buffer_file(model);
             return;
         }

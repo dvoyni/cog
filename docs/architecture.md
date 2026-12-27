@@ -1509,7 +1509,8 @@ ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){.prefab 
 
 The reader is cog's own, over the JSON reader. Decided in [gltf: how much of glTF is read, by which reader, and what a file that asks for more gets](https://github.com/dvoyni/cog/issues/2135).
 
-- **`.gltf` or `.glb` is told by the first bytes,** and not by the name. A buffer is the one packed in a `.glb`, a file beside it, found by the rules of an image's path (see Images, below), or base64 in the JSON.
+- **`.gltf` or `.glb` is told by the first bytes,** and not by the name. A buffer is the one packed in a `.glb`, a file beside it, found by the rules of an image's path (see Images, below), or base64 in the JSON. One that nothing in the file reads is not looked for, such as the one a packed view falls back to, which may have no data.
+- **A view packed by meshopt** is unpacked once, where a mesh or an image of the model lies in it. One that holds only what is not read, such as a clip, is left packed.
 - **Accessors of every kind,** interleaved or not, sparse ones too, and one with no buffer view is zeros.
 - **The extensions:**
 
@@ -1520,7 +1521,7 @@ The reader is cog's own, over the JSON reader. Decided in [gltf: how much of glT
   | `KHR_lights_punctual` | read (see Lights and cameras, below) |
   | `KHR_node_visibility` | read: a hidden node |
   | `EXT_texture_webp` | read: the game registers the WebP decoder, and the error in a game that did not names the call |
-  | `EXT_meshopt_compression`, `KHR_meshopt_compression` | read, with their filters, always, with no call to register |
+  | `EXT_meshopt_compression`, `KHR_meshopt_compression` | read, with their filters, always, with no call to register, and both alike: a view of either may be packed by the versions and the filters of the other |
   | `KHR_draco_mesh_compression` | not read; the error of a file that requires it suggests exporting with meshopt |
   | `KHR_texture_basisu` | not read, since cog's KTX2 takes no Basis Universal; the texture's PNG or JPEG is used where there is one |
   | `EXT_mesh_gpu_instancing` | not read, with a warning, since Blender does not mark it as required, and copies would be missing in silence |
@@ -1724,7 +1725,7 @@ By Blender 5.3.1's exporter. In its export window, what is off by default and a 
 
 - **A static or web game that makes neither call links none of it,** nor of meshoptimizer, which `zig build check-plugins` checks; the dynamic library carries it always.
 - **It brings the JSON reader,** and ecs's code that reads a component's value from JSON where the loader of prefabs' files is left out, and not that loader, which `zig build check-plugins` checks too.
-- **On the web,** in gzip, by the research's prototypes: the reader about 10.5 KB and meshoptimizer 4.4, its unpacking and its tangents. As built, the tangents are 2.7, with what puts them in the mesh. What makes the prefab is not measured yet. There is no limit; each part is measured as built and written here.
+- **On the web,** in gzip, by the research's prototypes: the reader about 10.5 KB and meshoptimizer 4.4, its unpacking and its tangents. As built, the tangents are 2.7, with what puts them in the mesh, and the unpacking 4.0, with 0.7 more for the reading and checking of packed views. 0.8 of the 4.0 is its SIMD, which every browser cog runs in has: vertices unpack about 3 times as fast with it, 129 600 of 12 bytes in 0.5 ms and not 1.9 in Node on a desktop, and indices the same. What makes the prefab is not measured yet. There is no limit; each part is measured as built and written here.
 - **A frame pays nothing for it:** what a model made is drawn as what a game made is.
 
 ## UI
