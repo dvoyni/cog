@@ -282,7 +282,7 @@ TEST(a_glyph_asked_for_is_placed_at_once_reading_pending_and_goes_stale_with_its
 // A loader asking for a glyph, whose sprite is the font's part, not a resource of the loader's id.
 static _Atomic uint64_t glyph_from_loader;
 
-static void ask_from_a_loader(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void ask_from_a_loader(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     cog_gfx_font font = gfx_api->font_get(default_id);
     glyph_from_loader = cog_gfx_font_glyph(font, cog_gfx_face_glyph_index(cog_gfx_font_get_face(font).face, 'B')).id;
     core_api->data_create(res, (cog_bytes){"B", 1});
@@ -290,7 +290,7 @@ static void ask_from_a_loader(void *, cog_resource res, const char *, cog_bytes,
 
 TEST(a_glyph_asked_for_from_a_loader_is_its_fonts_and_not_refused_as_the_loaders) {
     static const char id[] = "gen/glyph";
-    core_api->loader_register(id, false, ask_from_a_loader, nullptr);
+    core_api->loader_register(id, 0, ask_from_a_loader, nullptr);
     const char *ids[] = {id};
     core_api->resources_load(ids, 1);
     while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING) cog_job_run_background(nullptr);
@@ -298,7 +298,7 @@ TEST(a_glyph_asked_for_from_a_loader_is_its_fonts_and_not_refused_as_the_loaders
     CHECK(glyph_from_loader != 0);
     core_api->resources_unload(ids, 1);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, state_of(glyph_from_loader, &cog_gfx_sprite_resource));
-    core_api->loader_register(id, false, nullptr, nullptr);
+    core_api->loader_register(id, 0, nullptr, nullptr);
 }
 
 TEST(every_font_call_ignores_handle_0_silently) {

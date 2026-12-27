@@ -256,7 +256,7 @@ static cog_gfx_sprite insert_run_frame(cog_resource res, int i) {
 
 // The sheet's loader: draws and inserts each frame into its sub-id, then creates the flipbook of them into the sheet's
 // own handle, which waits until they are placed. On a reload after device loss, the same calls refill what was lost.
-static void load_run_sheet(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_run_sheet(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     cog_gfx_sprite frames[RUN_FRAMES];
     for (int i = 0; i < RUN_FRAMES; i++) {
         char sub_id[64];
@@ -281,7 +281,7 @@ static cog_gfx_atlas fields;
 // The star's loader: the image into the atlas, under its own id, and its distance field into the fields', under a
 // sub-id. The spread is static, so it outlives the transform whatever becomes of the sprite. On a reload after device
 // loss, the same calls refill both.
-static void load_star(void *, cog_resource res, const char *, cog_bytes file, bool) {
+static void load_star(void *, cog_resource res, const char *, cog_bytes file, cog_bytes, bool) {
     gfx_api->atlas_insert_image(res, atlas, file, nullptr);
     gfx_api->atlas_insert_image_transformed(core_api->resource_id(STAR_FIELD), fields, file, gfx_api->image_make_sdf,
                                             (void *)&HALO_SPREAD, nullptr);
@@ -522,12 +522,12 @@ int main(void) {
     cog_gfx_sprite critter = make_critter(), panel = make_panel(), ground = make_ground();
 
     // The sheet's loader, then its first frame and its animation by id, while they still load.
-    core_api->loader_register(RUN_SHEET, false, load_run_sheet, nullptr);
+    core_api->loader_register(RUN_SHEET, 0, load_run_sheet, nullptr);
     cog_gfx_sprite standing = gfx_api->sprite_get(RUN_SHEET "#frame/0");
     run = scene_api->animation_get(RUN_SHEET);
 
     // The star, and its field, which its loader makes with it.
-    core_api->loader_register(STAR, true, load_star, nullptr);
+    core_api->loader_register(STAR, COG_LOADER_READ_FILE, load_star, nullptr);
     cog_gfx_sprite star = gfx_api->sprite_get(STAR), star_field = gfx_api->sprite_get(STAR_FIELD);
 
     world = ecs_api->world_create();

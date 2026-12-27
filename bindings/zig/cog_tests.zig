@@ -271,8 +271,8 @@ const Payload = struct {
         return @constCast(pixels);
     }
 
-    fn load(payload: ?*Payload, _: c.cog_resource, id: [*c]const u8, file: c.cog_bytes, is_reload: bool) void {
-        if (payload) |own| own.updates += id[0] + @as(u32, @intCast(file.size)) + @intFromBool(is_reload);
+    fn load(payload: ?*Payload, _: c.cog_resource, id: [*c]const u8, file: c.cog_bytes, traits: c.cog_bytes, is_reload: bool) void {
+        if (payload) |own| own.updates += id[0] + @as(u32, @intCast(file.size + traits.size)) + @intFromBool(is_reload);
     }
 
     fn addAll(payload: *const Payload, a: u32, b: u32, d: u32, e: u32, f: u32) u32 {
@@ -303,9 +303,9 @@ fn callEachCallback() CheckError!void {
     try checkEqual(@src(), c.cog_size{ .w = 4, .h = 2 }, payload.size);
 
     const load: c.cog_resource_loader_fn = cog.makeCallback(Payload.load);
-    load.?(&payload, .{}, "\x02", cog.makeBytes("ab"), true);
-    load.?(null, .{}, "\x02", cog.makeBytes("ab"), true);
-    try checkEqual(@src(), 6, payload.updates);
+    load.?(&payload, .{}, "\x02", cog.makeBytes("ab"), cog.makeBytes("c"), true);
+    load.?(null, .{}, "\x02", cog.makeBytes("ab"), .{}, true);
+    try checkEqual(@src(), 7, payload.updates);
 
     // The most arguments a callback may take, more than any of cog's does.
     try checkEqual(@src(), 3 + 1 + 4 + 9 + 16 + 25, cog.makeCallback(Payload.addAll)(&payload, 1, 2, 3, 4, 5));

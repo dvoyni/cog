@@ -80,7 +80,7 @@ static struct {
     bool reload;
 } web_picture;
 
-static void load_web_picture(void *, cog_resource res, const char *, cog_bytes, bool reload) {
+static void load_web_picture(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool reload) {
     web_picture.loads++;
     web_picture.reload = reload;
     gfx_api->texture_create(res, &(cog_gfx_texture_desc){
@@ -111,7 +111,7 @@ static void settle_handle(uint64_t handle, const cog_resource_type *type) {
 
 // Loads the picture and makes the numbers, each settled READY, and gives the picture's GPU texture in texture.
 static void load_and_make(void **texture) {
-    core_api->loader_register("web_loss/picture", false, load_web_picture, nullptr);
+    core_api->loader_register("web_loss/picture", 0, load_web_picture, nullptr);
     web_picture.texture = gfx_api->texture_get("web_loss/picture");
     settle_handle(web_picture.texture.id, &cog_gfx_texture_resource);
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(web_picture.texture));

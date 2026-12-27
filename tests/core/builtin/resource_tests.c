@@ -89,7 +89,7 @@ static int calls_of(int loader) {
 }
 
 // Notes the call under its payload's index, then creates the id's resource.
-static void note(void *payload, cog_resource res, const char *id, cog_bytes file, bool reload) {
+static void note(void *payload, cog_resource res, const char *id, cog_bytes file, cog_bytes, bool reload) {
     int i = (int)(intptr_t)payload;
     core_api->mutex_lock(&noted.lock);
     noted.calls[i]++;
@@ -111,7 +111,7 @@ static bool is_set(const void *flag) {
 static cog_resource_state load_hearing(const char *pattern, cog_resource_loader_fn fn, void *payload, const char *id) {
     static char quoted[64];
     snprintf(quoted, sizeof quoted, "\"%s\"", id);
-    core_api->loader_register(pattern, false, fn, payload);
+    core_api->loader_register(pattern, 0, fn, payload);
     hear(quoted);
     load(id);
     cog_resource_state state = settle(id);
@@ -128,7 +128,7 @@ static const char *const table[] = {"*.png", "levels/*.json", "*.json", "ui/logo
 enum { table_rows = sizeof table / sizeof table[0] };
 
 static void register_table(cog_resource_loader_fn fn) {
-    for (int i = 0; i < table_rows; i++) core_api->loader_register(table[i], false, fn, (void *)(intptr_t)i);
+    for (int i = 0; i < table_rows; i++) core_api->loader_register(table[i], 0, fn, (void *)(intptr_t)i);
 }
 
 TEST(with_architectures_table_registered_each_id_reaches_the_loader_the_table_names) {
@@ -161,8 +161,8 @@ TEST(with_architectures_table_registered_each_id_reaches_the_loader_the_table_na
 
 TEST(two_equally_specific_patterns_log_one_error_naming_the_id_and_the_later_ones_loader_runs) {
     forget_calls();
-    core_api->loader_register("tie/*", false, note, (void *)0);
-    core_api->loader_register("*.tie", false, note, (void *)1);
+    core_api->loader_register("tie/*", 0, note, (void *)0);
+    core_api->loader_register("*.tie", 0, note, (void *)1);
     hear("\"tie/a.tie\"");
     load("tie/a.tie");
     cog_resource_state state = settle("tie/a.tie");
@@ -181,9 +181,9 @@ TEST(two_equally_specific_patterns_log_one_error_naming_the_id_and_the_later_one
 
 TEST(registering_a_pattern_again_replaces_its_loader_and_makes_it_the_later_registration) {
     forget_calls();
-    core_api->loader_register("again/*", false, note, (void *)0);
-    core_api->loader_register("*.again", false, note, (void *)1);
-    core_api->loader_register("again/*", false, note, (void *)2);
+    core_api->loader_register("again/*", 0, note, (void *)0);
+    core_api->loader_register("*.again", 0, note, (void *)1);
+    core_api->loader_register("again/*", 0, note, (void *)2);
     EXPECT_ERROR("\"again/a.again\": loader patterns \"*.again\" and \"again/*\"");
     load("again/a.again");
     cog_resource_state state = settle("again/a.again");
@@ -198,9 +198,9 @@ TEST(registering_a_pattern_again_replaces_its_loader_and_makes_it_the_later_regi
 
 TEST(a_better_pattern_registered_mid_request_does_not_move_it_and_a_null_fn_removes_a_loader) {
     forget_calls();
-    core_api->loader_register("mid/*", false, note, (void *)0);
+    core_api->loader_register("mid/*", 0, note, (void *)0);
     load("mid/x.dat");
-    core_api->loader_register("mid/x.*", false, note, (void *)1);
+    core_api->loader_register("mid/x.*", 0, note, (void *)1);
     cog_resource_state moved = settle("mid/x.dat");
     forget_loader("mid/x.*");
     forget_loader("mid/*");
@@ -220,7 +220,7 @@ TEST(a_better_pattern_registered_mid_request_does_not_move_it_and_a_null_fn_remo
 
 TEST(a_null_pattern_does_nothing_and_sets_the_last_error) {
     EXPECT_ERROR("core_api->loader_register: pattern is NULL");
-    core_api->loader_register(nullptr, false, note, nullptr);
+    core_api->loader_register(nullptr, 0, note, nullptr);
     CHECK(strstr(core_api->get_last_error(), "core_api->loader_register: pattern is NULL") != nullptr);
 }
 
@@ -231,7 +231,7 @@ static struct {
     _Atomic bool returned;
 } held;
 
-static void create_and_hold(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void create_and_hold(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     test_create(res);
     held.work = cog_resource_work_hold();
     held.returned = true;
@@ -241,7 +241,7 @@ static void create_and_hold(void *, cog_resource res, const char *, cog_bytes, b
 static void load_holding(const char *pattern, const char *id) {
     held.work = nullptr;
     held.returned = false;
-    core_api->loader_register(pattern, false, create_and_hold, nullptr);
+    core_api->loader_register(pattern, 0, create_and_hold, nullptr);
     load(id);
     run_until(is_set, &held.returned);
     forget_loader(pattern);
@@ -249,7 +249,7 @@ static void load_holding(const char *pattern, const char *id) {
 
 TEST(a_loader_runs_once_as_a_background_item_with_the_ids_handle_and_the_id) {
     forget_calls();
-    core_api->loader_register("once/*", false, note, (void *)0);
+    core_api->loader_register("once/*", 0, note, (void *)0);
     load("once/a");
     // Without workers, only a frame's background step runs it.
     if (core_api->job_get_worker_count() == 0) CHECK_EQ_INT(0, calls_of(0));
@@ -287,12 +287,12 @@ TEST(outside_any_requests_work_nothing_is_held) {
 
 // ---- failing an id
 
-static void fail_twice(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void fail_twice(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     core_api->resource_fail(res, "bad data at byte %d", 12);
     core_api->resource_fail(res, "bad data again");
 }
 
-static void create_nothing(void *, cog_resource, const char *, cog_bytes, bool) {}
+static void create_nothing(void *, cog_resource, const char *, cog_bytes, cog_bytes, bool) {}
 
 TEST(a_loader_calling_cog_resource_fail_fails_the_id_logged_once_starting_with_the_id) {
     CHECK_EQ_INT(COG_RESOURCE_FAILED, load_hearing("fail/*", fail_twice, nullptr, "fail/a"));
@@ -314,7 +314,7 @@ TEST(failing_handle_0_is_silent_and_a_stale_handle_sets_the_last_error) {
 }
 
 TEST(failing_an_id_not_loaded_does_nothing_silently) {
-    core_api->loader_register("failnot/*", false, note, (void *)0);
+    core_api->loader_register("failnot/*", 0, note, (void *)0);
     cog_resource res = test_get("failnot/a");
     cog_resource_state state = settle("failnot/a");
     forget_loader("failnot/*");
@@ -328,7 +328,7 @@ TEST(failing_an_id_not_loaded_does_nothing_silently) {
 
 TEST(a_get_of_an_id_not_loaded_gives_its_handle_at_once_the_same_every_time_and_starts_one_request) {
     forget_calls();
-    core_api->loader_register("get/*", false, note, (void *)0);
+    core_api->loader_register("get/*", 0, note, (void *)0);
     cog_resource first = test_get("get/a");
     CHECK(first.id != 0);
     CHECK_EQ_UINT(first.id, test_get("get/a").id);
@@ -354,7 +354,7 @@ TEST(a_get_of_a_null_id_gives_0_and_sets_the_last_error_naming_the_call) {
 
 TEST(an_id_loaded_twice_runs_its_loader_once_and_stays_loaded_until_unloaded_twice) {
     forget_calls();
-    core_api->loader_register("twice/*", false, note, (void *)0);
+    core_api->loader_register("twice/*", 0, note, (void *)0);
     const char *ids[] = {"twice/a", "twice/a"};
     core_api->resources_load(ids, 2);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("twice/a"));
@@ -368,7 +368,7 @@ TEST(an_id_loaded_twice_runs_its_loader_once_and_stays_loaded_until_unloaded_twi
 
 TEST(a_get_that_started_the_load_counts_as_one_and_later_gets_add_nothing) {
     forget_calls();
-    core_api->loader_register("got/*", false, note, (void *)0);
+    core_api->loader_register("got/*", 0, note, (void *)0);
     test_get("got/a");
     load("got/a");
     test_get("got/a");
@@ -425,7 +425,7 @@ static void load_then_unload_early(void) {
 
 TEST(an_id_unloaded_to_0_before_its_loader_starts_is_never_called_and_loads_again_later) {
     forget_calls();
-    core_api->loader_register("early/*", false, note, (void *)0);
+    core_api->loader_register("early/*", 0, note, (void *)0);
     with_workers_held(load_then_unload_early);
     cog_job_run_background(nullptr);
     CHECK_EQ_INT(0, calls_of(0));
@@ -441,7 +441,7 @@ TEST(an_id_unloaded_to_0_before_its_loader_starts_is_never_called_and_loads_agai
 
 static _Atomic bool unloaded_first;
 
-static void unload_then_create(void *, cog_resource res, const char *id, cog_bytes, bool) {
+static void unload_then_create(void *, cog_resource res, const char *id, cog_bytes, cog_bytes, bool) {
     unload(id);
     unloaded_first = core_api->get_resource_state(id) == COG_RESOURCE_FAILED;
     test_create(res);
@@ -455,7 +455,7 @@ static bool some_destroyed(const void *) {
 TEST(a_resource_a_running_loader_creates_after_its_id_is_unloaded_to_0_is_dropped_silently) {
     made = destroyed = 0;
     unloaded_first = false;
-    core_api->loader_register("drop/*", false, unload_then_create, nullptr);
+    core_api->loader_register("drop/*", 0, unload_then_create, nullptr);
     load("drop/a");
     run_until(some_destroyed, nullptr);
     forget_loader("drop/*");
@@ -499,7 +499,7 @@ TEST(with_the_built_in_loader_removed_an_id_no_loader_matches_reads_failed_and_i
 
 TEST(cog_ids_are_always_loaded_and_ready_and_never_requested) {
     forget_calls();
-    core_api->loader_register("cog:*", false, note, (void *)0);
+    core_api->loader_register("cog:*", 0, note, (void *)0);
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("cog:textures/white"));
     CHECK(test_get("cog:textures/white").id != 0);
     load("cog:textures/white");
@@ -515,7 +515,7 @@ TEST(cog_ids_are_always_loaded_and_ready_and_never_requested) {
 
 TEST(cog_resource_id_gives_one_handle_per_id_the_same_through_a_load_and_an_unload_and_loads_nothing) {
     forget_calls();
-    core_api->loader_register("rid/*", false, note, (void *)0);
+    core_api->loader_register("rid/*", 0, note, (void *)0);
     cog_resource first = core_api->resource_id("rid/a");
     CHECK(first.id != 0);
     CHECK_EQ_UINT(first.id, core_api->resource_id("rid/a").id);
@@ -566,13 +566,13 @@ static void note_error(void) {
     snprintf(saw.error, sizeof saw.error, "%s", core_api->get_last_error());
 }
 
-static void create_and_note(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void create_and_note(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     saw.returned[0] = test_create(res);
 }
 
 TEST(a_loaders_create_into_its_ids_handle_returns_that_handle_which_the_types_get_gives) {
     forget_saw();
-    core_api->loader_register("kind/*", false, create_and_note, nullptr);
+    core_api->loader_register("kind/*", 0, create_and_note, nullptr);
     cog_resource res = test_get("kind/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("kind/a"));
     forget_loader("kind/*");
@@ -587,19 +587,19 @@ TEST(a_loaders_create_into_its_ids_handle_returns_that_handle_which_the_types_ge
     unload("kind/a");
 }
 
-static void create_twice(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void create_twice(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     saw.returned[0] = test_create(res);
     saw.returned[1] = create_as(res, &widget_type, COG_RESOURCE_READY);
     note_error();
 }
 
-static void create_into_another_id(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void create_into_another_id(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     test_create(res);
     saw.returned[0] = test_create(core_api->resource_id("refuse/other"));
     note_error();
 }
 
-static void create_into_unmanaged(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void create_into_unmanaged(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     test_create(res);
     saw.returned[0] = test_create(core_api->new_resource_id());
     note_error();
@@ -607,7 +607,7 @@ static void create_into_unmanaged(void *, cog_resource res, const char *, cog_by
 
 // Loads id with fn as its loader, and gives the state it settled in.
 static cog_resource_state load_with(const char *pattern, cog_resource_loader_fn fn, const char *id) {
-    core_api->loader_register(pattern, false, fn, nullptr);
+    core_api->loader_register(pattern, 0, fn, nullptr);
     load(id);
     cog_resource_state state = settle(id);
     forget_loader(pattern);
@@ -647,7 +647,7 @@ TEST(a_loaders_create_into_an_unmanaged_handle_returns_0_and_sets_the_last_error
 }
 
 // A loader's create, and a part of it, as an atlas's texture is, put into a handle from core_api->new_resource_id.
-static void create_with_a_part(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void create_with_a_part(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     test_create(res);
     cog_resource part = core_api->new_resource_id();
     int *object = core_api->alloc(sizeof *object);
@@ -728,13 +728,13 @@ static void create_three(cog_resource res, const char *id, cog_resource_state st
     container_calls++;
 }
 
-static void create_container(void *, cog_resource res, const char *id, cog_bytes, bool) {
+static void create_container(void *, cog_resource res, const char *id, cog_bytes, cog_bytes, bool) {
     create_three(res, id, COG_RESOURCE_READY);
 }
 
 TEST(a_loaders_creates_into_sub_ids_are_their_gets_and_a_sub_ids_state_is_its_ids) {
     container_calls = 0;
-    core_api->loader_register("box/*", false, create_container, nullptr);
+    core_api->loader_register("box/*", 0, create_container, nullptr);
     load("box/1");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("box/1"));
     CHECK_EQ_UINT(test_get("box/1").id, container_handles[0]);
@@ -753,7 +753,7 @@ TEST(a_loaders_creates_into_sub_ids_are_their_gets_and_a_sub_ids_state_is_its_id
 TEST(getting_a_sub_id_loads_its_id_and_unloading_it_unloads_its_id) {
     container_calls = 0;
     forget_calls();
-    core_api->loader_register("box/*", false, create_container, nullptr);
+    core_api->loader_register("box/*", 0, create_container, nullptr);
     cog_resource sub = test_get("box/2#a");
     CHECK(sub.id != 0);
     CHECK(sub.id != core_api->resource_id("box/2").id);
@@ -766,7 +766,7 @@ TEST(getting_a_sub_id_loads_its_id_and_unloading_it_unloads_its_id) {
     CHECK_EQ_INT(1, container_calls);
 }
 
-static void create_sub_only(void *, cog_resource, const char *id, cog_bytes, bool) {
+static void create_sub_only(void *, cog_resource, const char *id, cog_bytes, cog_bytes, bool) {
     char sub[64];
     snprintf(sub, sizeof sub, "%s#only", id);
     test_create(core_api->resource_id(sub));
@@ -781,7 +781,7 @@ TEST(an_ids_sub_id_counts_as_created_under_it) {
 
 static _Atomic bool pending_created;
 
-static void create_pending(void *, cog_resource res, const char *id, cog_bytes, bool) {
+static void create_pending(void *, cog_resource res, const char *id, cog_bytes, cog_bytes, bool) {
     create_three(res, id, COG_RESOURCE_PENDING);
     pending_created = true;
 }
@@ -789,7 +789,7 @@ static void create_pending(void *, cog_resource res, const char *id, cog_bytes, 
 // Loads id with create_pending as its loader, until its loader has returned.
 static void load_pending(const char *pattern, const char *id) {
     pending_created = false;
-    core_api->loader_register(pattern, false, create_pending, nullptr);
+    core_api->loader_register(pattern, 0, create_pending, nullptr);
     load(id);
     run_until(is_set, &pending_created);
     forget_loader(pattern);
@@ -839,7 +839,7 @@ TEST(a_resource_failing_after_its_id_is_ready_fails_the_id_logged_once_and_destr
 
 static _Atomic bool failed_returned;
 
-static void create_then_fail(void *, cog_resource res, const char *id, cog_bytes, bool) {
+static void create_then_fail(void *, cog_resource res, const char *id, cog_bytes, cog_bytes, bool) {
     char sub[64];
     snprintf(sub, sizeof sub, "%s#a", id);
     test_create(core_api->resource_id(sub));
@@ -874,7 +874,7 @@ TEST(failing_an_unmanaged_handle_does_nothing_and_sets_the_last_error) {
 // ---- unloading
 
 TEST(unloading_destroys_an_ids_resources_and_its_sub_ids_whose_handles_then_do_nothing_and_loading_again_fills_them) {
-    core_api->loader_register("box/*", false, create_container, nullptr);
+    core_api->loader_register("box/*", 0, create_container, nullptr);
     load("box/3");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("box/3"));
     uint64_t first[3] = {container_handles[0], container_handles[1], container_handles[2]};
@@ -913,7 +913,7 @@ TEST(an_unmanaged_resource_survives_unloads_and_once_destroyed_its_handle_is_sta
     CHECK_EQ_INT(COG_RESOURCE_FAILED, test_state(res.id));
     CHECK_EQ_UINT(res.id, test_create(res));
     CHECK_EQ_INT(COG_RESOURCE_READY, test_state(res.id));
-    core_api->loader_register("box/*", false, create_container, nullptr);
+    core_api->loader_register("box/*", 0, create_container, nullptr);
     load("box/4");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("box/4"));
     unload("box/4");
@@ -936,7 +936,7 @@ TEST(an_unmanaged_resource_survives_unloads_and_once_destroyed_its_handle_is_sta
 }
 
 TEST(destroying_an_ids_resource_does_nothing_and_sets_the_last_error) {
-    core_api->loader_register("keep/*", false, note, (void *)0);
+    core_api->loader_register("keep/*", 0, note, (void *)0);
     cog_resource res = test_get("keep/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("keep/a"));
     forget_loader("keep/*");
@@ -996,13 +996,13 @@ static const char *why_refused(uint64_t handle) {
 }
 
 TEST(a_read_refused_for_an_ids_handle_reading_failed_gives_why_not_loaded_failed_or_holding_nothing) {
-    core_api->loader_register("refuse/bad", false, fail_twice, nullptr);
+    core_api->loader_register("refuse/bad", 0, fail_twice, nullptr);
     hear("\"refuse/bad\"");
     load("refuse/bad");
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle("refuse/bad"));
     CHECK_EQ_INT(1, errors_heard(1));
     forget_loader("refuse/bad");
-    core_api->loader_register("refuse/good", false, note, (void *)0);
+    core_api->loader_register("refuse/good", 0, note, (void *)0);
     load("refuse/good");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("refuse/good"));
     forget_loader("refuse/good");
@@ -1054,7 +1054,7 @@ TEST(an_unmanaged_resource_failing_is_logged_with_its_handle_and_kept_reading_fa
 
 static const char hello[] = "hello, data";
 
-static void create_data_and_hold(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void create_data_and_hold(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     core_api->data_create(res, (cog_bytes){hello, sizeof hello});
     held.work = cog_resource_work_hold();
     held.returned = true;
@@ -1063,7 +1063,7 @@ static void create_data_and_hold(void *, cog_resource res, const char *, cog_byt
 TEST(cog_data_get_gives_empty_bytes_at_once_the_copied_bytes_once_ready_and_empty_again_after_an_unload) {
     held.work = nullptr;
     held.returned = false;
-    core_api->loader_register("data/*", false, create_data_and_hold, nullptr);
+    core_api->loader_register("data/*", 0, create_data_and_hold, nullptr);
     cog_bytes bytes = core_api->data_get("data/a");
     CHECK(bytes.ptr == nullptr);
     CHECK_EQ_UINT(0, bytes.size);
@@ -1108,7 +1108,7 @@ TEST(cog_data_create_copies_empty_bytes_and_refuses_a_null_pointer_with_a_size) 
 // A loader that gets each id of its payload, a NULL-ended list, then creates the id's resource, counting its returns.
 static _Atomic int gets_returned;
 
-static void get_then_create(void *payload, cog_resource res, const char *, cog_bytes, bool) {
+static void get_then_create(void *payload, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     for (const char *const *id = payload; *id; id++) test_get(*id);
     test_create(res);
     gets_returned++;
@@ -1131,7 +1131,7 @@ static struct {
     _Atomic(void *) object;
 } gated[2];
 
-static void create_gated(void *payload, cog_resource res, const char *, cog_bytes, bool) {
+static void create_gated(void *payload, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     int i = (int)(intptr_t)payload;
     int *object = core_api->alloc(sizeof *object);
     gated[i].object = object;
@@ -1174,7 +1174,7 @@ static const char *const pair_parts[] = {"pair/b", "pair/c"};
 static _Atomic uint64_t pair_got[2];
 static _Atomic bool pair_returned;
 
-static void create_from_pair(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void create_from_pair(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     made_from *m = core_api->alloc(sizeof *m);
     for (int i = 0; i < 2; i++) pair_got[i] = m->parts[i] = test_get(pair_parts[i]).id;
     m->object = core_api->alloc(sizeof(int));
@@ -1186,9 +1186,9 @@ static void create_from_pair(void *, cog_resource res, const char *, cog_bytes, 
 TEST(a_loader_getting_two_ids_has_their_handles_at_once_and_a_resource_made_from_them_is_ready_once_both_are) {
     memset(gated, 0, sizeof gated);
     pair_returned = false;
-    core_api->loader_register("pair/a", false, create_from_pair, nullptr);
-    core_api->loader_register("pair/b", false, create_gated, (void *)0);
-    core_api->loader_register("pair/c", false, create_gated, (void *)1);
+    core_api->loader_register("pair/a", 0, create_from_pair, nullptr);
+    core_api->loader_register("pair/b", 0, create_gated, (void *)0);
+    core_api->loader_register("pair/c", 0, create_gated, (void *)1);
     load("pair/a");
     run_until(is_set, &pair_returned);
     CHECK_EQ_UINT(core_api->resource_id("pair/b").id, pair_got[0]);
@@ -1213,9 +1213,9 @@ static void share(const char *prefix, bool a_unloaded_first) {
     static const char *gets[2] = {ids[2], nullptr};
     for (int i = 0; i < 3; i++) snprintf(ids[i], sizeof ids[i], "%s/%c", prefix, 'a' + i);
     forget_calls();
-    core_api->loader_register(ids[0], false, get_then_create, gets);
-    core_api->loader_register(ids[1], false, get_then_create, gets);
-    core_api->loader_register(ids[2], false, note, (void *)0);
+    core_api->loader_register(ids[0], 0, get_then_create, gets);
+    core_api->loader_register(ids[1], 0, get_then_create, gets);
+    core_api->loader_register(ids[2], 0, note, (void *)0);
     load(ids[0]);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(ids[0]));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(ids[2]));
@@ -1245,8 +1245,8 @@ TEST(two_ids_depending_on_a_third_share_it_loaded_once_until_both_are_unloaded_t
 static const char *const rel_gets[] = {"rel/b", "rel/c", nullptr};
 
 TEST(unloading_a_dependent_unloads_a_dependency_held_by_nothing_else_with_its_resources_and_keeps_one_the_game_holds) {
-    core_api->loader_register("rel/a", false, get_then_create, (void *)rel_gets);
-    core_api->loader_register("rel/*", false, note, (void *)0);
+    core_api->loader_register("rel/a", 0, get_then_create, (void *)rel_gets);
+    core_api->loader_register("rel/*", 0, note, (void *)0);
     load("rel/c");
     load("rel/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("rel/a"));
@@ -1264,7 +1264,7 @@ TEST(unloading_a_dependent_unloads_a_dependency_held_by_nothing_else_with_its_re
 }
 
 // Gets "twice/b" twice and loads it twice, its sub-id included, then creates.
-static void depend_repeatedly(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void depend_repeatedly(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     static const char *const ids[] = {"twice/b", "twice/b#x"};
     test_get("twice/b");
     test_get("twice/b");
@@ -1273,8 +1273,8 @@ static void depend_repeatedly(void *, cog_resource res, const char *, cog_bytes,
 }
 
 TEST(a_dependency_got_and_loaded_many_times_is_held_once_and_released_with_its_dependent) {
-    core_api->loader_register("twice/a", false, depend_repeatedly, nullptr);
-    core_api->loader_register("twice/b", false, note, (void *)0);
+    core_api->loader_register("twice/a", 0, depend_repeatedly, nullptr);
+    core_api->loader_register("twice/b", 0, note, (void *)0);
     load("twice/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("twice/a"));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("twice/b"));
@@ -1285,15 +1285,15 @@ TEST(a_dependency_got_and_loaded_many_times_is_held_once_and_released_with_its_d
 }
 
 // Loads "drop/b", then unloads it, then creates.
-static void load_then_unload(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_then_unload(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     load("drop/b");
     unload("drop/b");
     test_create(res);
 }
 
 TEST(a_loader_unloading_its_dependency_releases_it_and_its_dependent_holds_it_no_more) {
-    core_api->loader_register("drop/a", false, load_then_unload, nullptr);
-    core_api->loader_register("drop/b", false, note, (void *)0);
+    core_api->loader_register("drop/a", 0, load_then_unload, nullptr);
+    core_api->loader_register("drop/b", 0, note, (void *)0);
     load("drop/b");
     load("drop/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("drop/a"));
@@ -1311,8 +1311,8 @@ static const char *const cycle_a_gets[] = {"cycle/b", nullptr};
 static const char *const cycle_b_gets[] = {"cycle/a", nullptr};
 
 TEST(when_as_loader_gets_b_and_bs_gets_a_b_fails_with_one_error_naming_the_cycle_and_a_is_ready) {
-    core_api->loader_register("cycle/a", false, get_then_create, (void *)cycle_a_gets);
-    core_api->loader_register("cycle/b", false, get_then_create, (void *)cycle_b_gets);
+    core_api->loader_register("cycle/a", 0, get_then_create, (void *)cycle_a_gets);
+    core_api->loader_register("cycle/b", 0, get_then_create, (void *)cycle_b_gets);
     gets_returned = 0;
     hear("\"cycle/");
     load("cycle/a");
@@ -1343,7 +1343,7 @@ TEST(an_id_getting_itself_fails_with_one_error_naming_the_cycle) {
 // each get gives the sub-id's handle, noted in order.
 static _Atomic uint64_t own_got[2];
 
-static void get_own_sub_ids(void *, cog_resource res, const char *id, cog_bytes, bool) {
+static void get_own_sub_ids(void *, cog_resource res, const char *id, cog_bytes, cog_bytes, bool) {
     char sub[64];
     snprintf(sub, sizeof sub, "%s#a", id);
     own_got[0] = test_get(sub).id;
@@ -1355,7 +1355,7 @@ static void get_own_sub_ids(void *, cog_resource res, const char *id, cog_bytes,
 }
 
 TEST(a_loader_getting_loading_or_unloading_its_own_sub_ids_gets_their_handles_and_holds_nothing_unlogged) {
-    core_api->loader_register("own/*", false, get_own_sub_ids, nullptr);
+    core_api->loader_register("own/*", 0, get_own_sub_ids, nullptr);
     load("own/a");
     // The harness fails the test on any error logged.
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("own/a"));
@@ -1372,9 +1372,9 @@ static const char *const long_b_gets[] = {"long/c", nullptr};
 static const char *const long_c_gets[] = {"long/a", nullptr};
 
 TEST(a_longer_cycle_fails_the_id_closing_it_naming_every_id_in_it) {
-    core_api->loader_register("long/a", false, get_then_create, (void *)long_a_gets);
-    core_api->loader_register("long/b", false, get_then_create, (void *)long_b_gets);
-    core_api->loader_register("long/c", false, get_then_create, (void *)long_c_gets);
+    core_api->loader_register("long/a", 0, get_then_create, (void *)long_a_gets);
+    core_api->loader_register("long/b", 0, get_then_create, (void *)long_b_gets);
+    core_api->loader_register("long/c", 0, get_then_create, (void *)long_c_gets);
     gets_returned = 0;
     hear("\"long/");
     load("long/a");
@@ -1434,8 +1434,8 @@ static const char *const progress_gets[] = {"prog/dep", nullptr};
 TEST(while_ids_load_each_update_delivers_one_value_from_0_to_1_then_one_with_loading_false_then_nothing) {
     record_events();
     CHECK_EQ_INT(0, deliver());
-    core_api->loader_register("prog/a", false, get_then_create, (void *)progress_gets);
-    core_api->loader_register("prog/dep", false, create_gated, (void *)0);
+    core_api->loader_register("prog/a", 0, get_then_create, (void *)progress_gets);
+    core_api->loader_register("prog/dep", 0, create_gated, (void *)0);
     load("prog/a");
     CHECK_EQ_INT(1, deliver());
     CHECK(events.loading[0]);
@@ -1464,7 +1464,7 @@ TEST(while_ids_load_each_update_delivers_one_value_from_0_to_1_then_one_with_loa
 
 TEST(a_load_started_and_finished_between_two_updates_delivers_only_loading_false) {
     record_events();
-    core_api->loader_register("quick/*", false, note, (void *)0);
+    core_api->loader_register("quick/*", 0, note, (void *)0);
     load("quick/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("quick/a"));
     CHECK_EQ_INT(1, deliver());
@@ -1478,7 +1478,7 @@ TEST(a_load_started_and_finished_between_two_updates_delivers_only_loading_false
 
 TEST(an_id_unloaded_or_failing_while_loading_counts_as_done) {
     record_events();
-    core_api->loader_register("gone/a", false, create_gated, (void *)0);
+    core_api->loader_register("gone/a", 0, create_gated, (void *)0);
     EXPECT_ERROR("\"gone/none\": no loader's pattern matches it");
     forget_loader("*");
     load("gone/a");
@@ -1499,7 +1499,7 @@ TEST(an_id_unloaded_or_failing_while_loading_counts_as_done) {
 TEST(after_the_callback_is_removed_no_event_is_delivered) {
     record_events();
     core_api->on_resource_progress(nullptr, nullptr);
-    core_api->loader_register("silent/*", false, note, (void *)0);
+    core_api->loader_register("silent/*", 0, note, (void *)0);
     load("silent/a");
     CHECK_EQ_INT(0, deliver());
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("silent/a"));
@@ -1534,7 +1534,7 @@ static void forget_reloads(void) {
 
 // Notes its call and its sub-ids' gets, then creates them as create_three does: in the order #b, #a, the id on a
 // reload when its payload says so, in create_three's otherwise.
-static void reload_container(void *payload, cog_resource res, const char *id, cog_bytes, bool reload) {
+static void reload_container(void *payload, cog_resource res, const char *id, cog_bytes, cog_bytes, bool reload) {
     int call = reloads.calls;
     if (call < 4) {
         char sub[64];
@@ -1568,7 +1568,7 @@ static cog_resource_state reload_and_settle(const char *id) {
 
 TEST(reloading_a_loaded_id_calls_its_loader_with_the_same_handle_and_reload_true_and_gets_keep_their_handles) {
     forget_reloads();
-    core_api->loader_register("rl/*", false, reload_container, nullptr);
+    core_api->loader_register("rl/*", 0, reload_container, nullptr);
     load("rl/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("rl/a"));
     uint64_t before[3];
@@ -1600,7 +1600,7 @@ TEST(reloading_a_loaded_id_calls_its_loader_with_the_same_handle_and_reload_true
 
 TEST(a_reload_makes_lost_resources_again_in_their_handles_and_keeps_live_ones_dropping_their_creates_data) {
     forget_reloads();
-    core_api->loader_register("lost/*", false, reload_container, nullptr);
+    core_api->loader_register("lost/*", 0, reload_container, nullptr);
     load("lost/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("lost/a"));
     void *objects[3];
@@ -1625,8 +1625,8 @@ TEST(a_reload_makes_lost_resources_again_in_their_handles_and_keeps_live_ones_dr
 TEST(reloading_the_lost_requests_again_only_the_ids_holding_a_lost_resource) {
     forget_reloads();
     forget_calls();
-    core_api->loader_register("lostall/a", false, reload_container, nullptr);
-    core_api->loader_register("lostall/b", false, note, (void *)0);
+    core_api->loader_register("lostall/a", 0, reload_container, nullptr);
+    core_api->loader_register("lostall/b", 0, note, (void *)0);
     load("lostall/a");
     load("lostall/b");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("lostall/a"));
@@ -1654,7 +1654,7 @@ TEST(an_embedded_id_is_made_at_once_by_its_own_loader_kept_for_good_and_made_aga
     forget_calls();
     static const char id[] = "cog:test/embedded";
     // A pattern matching it is never asked.
-    core_api->loader_register("cog:*", false, note, (void *)1);
+    core_api->loader_register("cog:*", 0, note, (void *)1);
     core_api->resource_embed(id, note, (void *)0);
     CHECK_EQ_INT(1, calls_of(0));
     CHECK_EQ_UINT(core_api->resource_id(id).id, noted.res[0]);
@@ -1685,7 +1685,7 @@ TEST(an_embedded_id_is_made_at_once_by_its_own_loader_kept_for_good_and_made_aga
 
 TEST(a_reload_creating_its_sub_ids_in_another_order_keeps_every_handle_and_resource) {
     forget_reloads();
-    core_api->loader_register("order/*", false, reload_container, (void *)1);
+    core_api->loader_register("order/*", 0, reload_container, (void *)1);
     load("order/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("order/a"));
     uint64_t handles_before[3];
@@ -1708,7 +1708,7 @@ TEST(a_reload_creating_its_sub_ids_in_another_order_keeps_every_handle_and_resou
 }
 
 // Creates the id and its sub-id #a, and #b too unless reloading; with a payload, #b as a widget when reloading.
-static void reload_missing(void *payload, cog_resource res, const char *id, cog_bytes, bool reload) {
+static void reload_missing(void *payload, cog_resource res, const char *id, cog_bytes, cog_bytes, bool reload) {
     test_create(res);
     test_create(container_handle(id, 1));
     if (!reload)
@@ -1724,7 +1724,7 @@ static void reload_failing(const char *id, void *payload) {
     char sub[64];
     snprintf(sub, sizeof sub, "%s#b", id);
     forget_reloads();
-    core_api->loader_register(id, false, reload_missing, payload);
+    core_api->loader_register(id, 0, reload_missing, payload);
     load(id);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(id));
     static char quoted[64];
@@ -1750,7 +1750,7 @@ TEST(a_reload_creating_one_of_its_resources_with_another_type_logs_one_error_nam
 }
 
 // Gets "deps/b", loads "deps/c", loads and unloads "deps/d", then creates.
-static void depend_each_way(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void depend_each_way(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     test_get("deps/b");
     load("deps/c");
     load("deps/d");
@@ -1762,8 +1762,8 @@ static void depend_each_way(void *, cog_resource res, const char *, cog_bytes, b
 TEST(dependency_gets_loads_and_unloads_during_a_reload_leave_every_reference_count_unchanged) {
     forget_reloads();
     forget_calls();
-    core_api->loader_register("deps/a", false, depend_each_way, nullptr);
-    core_api->loader_register("deps/*", false, note, (void *)0);
+    core_api->loader_register("deps/a", 0, depend_each_way, nullptr);
+    core_api->loader_register("deps/*", 0, note, (void *)0);
     load("deps/d");
     load("deps/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("deps/a"));
@@ -1788,7 +1788,7 @@ TEST(dependency_gets_loads_and_unloads_during_a_reload_leave_every_reference_cou
 
 TEST(a_reload_shows_in_the_progress_event_from_loading_to_loading_false) {
     record_events();
-    core_api->loader_register("rprog/a", false, create_gated, (void *)0);
+    core_api->loader_register("rprog/a", 0, create_gated, (void *)0);
     load("rprog/a");
     run_until(first_gated, nullptr);
     open_gate(0);
@@ -1817,14 +1817,14 @@ TEST(a_reload_shows_in_the_progress_event_from_loading_to_loading_false) {
     forget_loader("rprog/a");
 }
 
-static void fail_counted(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void fail_counted(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     reloads.calls++;
     core_api->resource_fail(res, "no data");
 }
 
 TEST(requesting_a_reload_of_an_id_not_loaded_or_failed_does_nothing) {
     forget_calls();
-    core_api->loader_register("idle/*", false, note, (void *)0);
+    core_api->loader_register("idle/*", 0, note, (void *)0);
     core_api->resource_reload("idle/never");
     load("idle/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("idle/a"));
@@ -1839,7 +1839,7 @@ TEST(requesting_a_reload_of_an_id_not_loaded_or_failed_does_nothing) {
     forget_loader("idle/*");
     // A failed id holds nothing to make again.
     forget_reloads();
-    core_api->loader_register("idle/f", false, fail_counted, nullptr);
+    core_api->loader_register("idle/f", 0, fail_counted, nullptr);
     hear("\"idle/f\"");
     load("idle/f");
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle("idle/f"));
@@ -1853,7 +1853,7 @@ TEST(requesting_a_reload_of_an_id_not_loaded_or_failed_does_nothing) {
 
 // A sub-id requested again from its own loader's first run, as a device lost while it runs: the reload waits for the
 // work's end, then runs once.
-static void reload_itself(void *, cog_resource res, const char *id, cog_bytes, bool reload) {
+static void reload_itself(void *, cog_resource res, const char *id, cog_bytes, cog_bytes, bool reload) {
     if (!reload) {
         char sub[64];
         snprintf(sub, sizeof sub, "%s#x", id);
@@ -1866,7 +1866,7 @@ static void reload_itself(void *, cog_resource res, const char *id, cog_bytes, b
 
 TEST(a_reload_requested_while_the_ids_loader_runs_runs_once_after_its_work) {
     forget_reloads();
-    core_api->loader_register("mid/*", false, reload_itself, nullptr);
+    core_api->loader_register("mid/*", 0, reload_itself, nullptr);
     load("mid/a");
     run_until(loader_called_twice, nullptr);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("mid/a"));
@@ -1882,7 +1882,7 @@ static void load_then_reload_soon(void) {
 
 TEST(a_reload_requested_before_the_ids_loader_starts_adds_nothing) {
     forget_calls();
-    core_api->loader_register("soon/*", false, note, (void *)0);
+    core_api->loader_register("soon/*", 0, note, (void *)0);
     with_workers_held(load_then_reload_soon);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("soon/a"));
     CHECK_EQ_INT(1, calls_of(0));
@@ -1954,7 +1954,7 @@ static uint64_t test_create_applying(cog_resource res) {
 static _Atomic bool held_while_reloading;
 
 // Creates the id and its sub-id #a; on a reload, first updates both, as the update might while the loader runs.
-static void reload_updated(void *, cog_resource res, const char *id, cog_bytes, bool reload) {
+static void reload_updated(void *, cog_resource res, const char *id, cog_bytes, cog_bytes, bool reload) {
     char sub[64];
     snprintf(sub, sizeof sub, "%s#a", id);
     cog_resource a = core_api->resource_id(sub);
@@ -1974,7 +1974,7 @@ TEST(while_an_id_reloads_an_update_to_its_resource_is_held_and_applied_after_the
     forget_reloads();
     memset(&updates, 0, sizeof updates);
     held_while_reloading = false;
-    core_api->loader_register("upd/*", false, reload_updated, nullptr);
+    core_api->loader_register("upd/*", 0, reload_updated, nullptr);
     load("upd/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("upd/a"));
     uint64_t root = core_api->resource_id("upd/a").id, sub = core_api->resource_id("upd/a#a").id;
@@ -2023,7 +2023,7 @@ TEST(a_create_into_an_unmanaged_handle_marked_lost_puts_its_resource_in_place_an
 TEST(cog_data_get_gives_the_kept_data_while_its_id_reloads) {
     held.work = nullptr;
     held.returned = false;
-    core_api->loader_register("kept/*", false, create_data_and_hold, nullptr);
+    core_api->loader_register("kept/*", 0, create_data_and_hold, nullptr);
     load("kept/a");
     run_until(is_set, &held.returned);
     cog_resource_work_done(held.work);

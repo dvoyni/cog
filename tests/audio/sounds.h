@@ -79,9 +79,15 @@ static inline float get_place(cog_voice voice) {
     return info.place;
 }
 
-// A sound decoded from data, or streamed, settled.
+// A sound decoded from data, or streamed, not settled.
+static inline cog_sound create_from(cog_bytes data, bool stream) {
+    const cog_sound_desc desc = {.streaming = stream ? COG_SOUND_STREAM_ALWAYS : COG_SOUND_STREAM_NEVER};
+    return audio_api->sound_create(core_api->new_resource_id(), data, &desc);
+}
+
+// create_from, settled.
 static inline cog_sound created_from(cog_bytes data, bool stream) {
-    cog_sound sound = audio_api->sound_create(core_api->new_resource_id(), data, stream);
+    cog_sound sound = create_from(data, stream);
     settle(sound);
     return sound;
 }

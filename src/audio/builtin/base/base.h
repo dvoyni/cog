@@ -290,14 +290,15 @@ extern cog_audio_base_hooks cog_audio_hooks;
 // ---- Loaders (loaders.c).
 
 // Registers audio's loaders, for "*.opus", "*.ogg", "*.mp3" and "*.wav", from the implementation's register function: each
-// creates a sound, streamed where it is longer than COG_SOUND_STREAM_SECONDS, through the registry's audio, so an
+// creates a sound, as its file's traits say, through the registry's audio, so an
 // audio a game composed in cog's place is the one whose creates they call.
 void cog_audio_register_loaders(void);
 
 // ---- The api: the functions an implementation's constructor puts in audio's api, each named audio_ and its field, but
 // for the mix's start, stop, suspend, resume, has_output and test_render, its own (api.md, audio).
 
-cog_sound audio_sound_create(cog_resource res, cog_bytes data, bool stream);
+cog_sound audio_sound_create(cog_resource res, cog_bytes data, const cog_sound_desc *desc);
+bool audio_sound_read_traits(cog_resource res, const char *path, cog_bytes traits, cog_sound_desc *desc);
 float audio_sound_get_duration(cog_sound sound);
 cog_resource_state audio_sound_get_state(cog_sound sound);
 cog_sound audio_sound_get(const char *id);

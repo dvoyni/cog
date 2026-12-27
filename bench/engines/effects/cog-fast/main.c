@@ -185,7 +185,7 @@ static cog_gfx_texture create_target(cog_size size) {
         .format = COG_GFX_FORMAT_RGBA8, .size = size, .render_target = true});
 }
 
-static void load_atlas(void *, cog_resource res, const char *, cog_bytes file, bool) {
+static void load_atlas(void *, cog_resource res, const char *, cog_bytes file, cog_bytes, bool) {
     gfx_api->atlas_create_image(res, file, &(cog_gfx_atlas_image_desc){.linear = true});
 }
 
@@ -206,7 +206,7 @@ int main(void) {
     platform_api->set_window_size((cog_size){1920, 1080});
     gfx_api->set_vsync(false);
     platform_api->set_update_rate(100000, 1.0f / 100000); // one update for each frame drawn
-    core_api->loader_register("glow.png", true, load_atlas, nullptr);
+    core_api->loader_register("glow.png", COG_LOADER_READ_FILE, load_atlas, nullptr);
     image = gfx_api->atlas_add_region(core_api->new_resource_id(), gfx_api->atlas_get("glow.png"),
                                       (cog_rect){0, 0, 256, 256}, nullptr);
     drawn = create_target((cog_size){1920, 1080});

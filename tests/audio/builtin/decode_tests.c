@@ -66,7 +66,7 @@ static void check_playing_the_sine(cog_sound sound) {
 
 static void check_decoding(cog_bytes data, double duration) {
     const int decode_count_before = browser_decode_count();
-    cog_sound sound = audio_api->sound_create(core_api->new_resource_id(), data, false);
+    cog_sound sound = audio_api->sound_create(core_api->new_resource_id(), data, nullptr);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, audio_api->sound_get_state(sound));
     CHECK_EQ_FLOAT(0, audio_api->sound_get_duration(sound), 0);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(sound));
@@ -185,7 +185,7 @@ TEST(cog_sound_get_of_a_small_ogg_id_decodes_it_and_its_handle_reads_ready_after
 
 static void check_letting_go(void) {
     const cog_bytes file = {sine_ogg, sizeof sine_ogg};
-    cog_sound early = audio_api->sound_create(core_api->new_resource_id(), file, false);
+    cog_sound early = audio_api->sound_create(core_api->new_resource_id(), file, nullptr);
     audio_api->sound_destroy(early);
     CHECK(platform_api->test_step());
     CHECK_EQ_UINT(0, cog_audio_web_sound_buffer_count());

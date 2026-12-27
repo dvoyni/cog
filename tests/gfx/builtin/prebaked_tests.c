@@ -235,12 +235,12 @@ RUNS(adds_while_decoding, adding_while_decoding, regions_added_by_a_job_while_a_
 
 // ---- failing: a rectangle that leaves the image, and an image that does not decode
 
-static void load_bad_sheet(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_bad_sheet(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     cog_gfx_atlas atlas = gfx_api->atlas_create_image(res, COG_BYTES(rgba_png), nullptr);
     gfx_api->atlas_add_region(core_api->resource_id("bad/rect#outside"), atlas, (cog_rect){0, 0, 5, 1}, nullptr);
 }
 
-static void load_bad_image(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_bad_image(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     cog_gfx_atlas atlas = gfx_api->atlas_create_image(res, (cog_bytes){rgba_png, 60}, nullptr);
     gfx_api->atlas_add_region(core_api->resource_id("bad/image#a"), atlas, (cog_rect){0, 0, 1, 1}, nullptr);
 }
@@ -283,8 +283,8 @@ static void failing_regions(void) {
 
     // An id's: the id fails, logged once, and an unmanaged region of its atlas reads FAILED.
     heard.count = 0;
-    core_api->loader_register("bad/rect", false, load_bad_sheet, nullptr);
-    core_api->loader_register("bad/image", false, load_bad_image, nullptr);
+    core_api->loader_register("bad/rect", 0, load_bad_sheet, nullptr);
+    core_api->loader_register("bad/image", 0, load_bad_image, nullptr);
     const char *ids[] = {"bad/rect", "bad/image"};
     core_api->resources_load(ids, 1);
     settle_id(ids[0]);
@@ -408,7 +408,7 @@ TEST(a_prebaked_atlas_destroyed_while_decoding_or_after_takes_its_regions_and_te
 // ---- an atlas whose id still loads
 
 // Creates its atlas, prebaked, or for "late/packed" one cog packs.
-static void load_late(void *, cog_resource res, const char *id, cog_bytes, bool) {
+static void load_late(void *, cog_resource res, const char *id, cog_bytes, cog_bytes, bool) {
     if (!strcmp(id, "late/packed"))
         gfx_api->atlas_create(res, &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64});
     else
@@ -417,7 +417,7 @@ static void load_late(void *, cog_resource res, const char *id, cog_bytes, bool)
 
 static void waiting_for_an_id(void) {
     serve(FILES({"late/packed", "x"}, {"late/sheet", "x"}), true);
-    core_api->loader_register("late/*", true, load_late, nullptr);
+    core_api->loader_register("late/*", COG_LOADER_READ_FILE, load_late, nullptr);
     core_api->on_log(hear, nullptr);
     cog_gfx_atlas sheet = gfx_api->atlas_get("late/sheet"), packed = gfx_api->atlas_get("late/packed");
     cog_gfx_sprite region = add(sheet, 1, 0, 2, 4), outside = add(sheet, 3, 0, 2, 1), refused = add(packed, 0, 0, 1, 1);
@@ -454,7 +454,7 @@ static cog_rect sheet_rect = {8, 0, 8, 8};
 static uint32_t sheet_loads; // atomically
 static bool sheet_of_pixels; // inserts pixels in its region's place, in an atlas of its own
 
-static void load_sheet(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_sheet(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     __atomic_add_fetch(&sheet_loads, 1, __ATOMIC_ACQ_REL);
     cog_gfx_atlas atlas = gfx_api->atlas_create_image(res, sheet_file, &(cog_gfx_atlas_image_desc){.mips = 2});
     cog_resource green = core_api->resource_id("sheet#green");
@@ -467,15 +467,15 @@ static void load_sheet(void *, cog_resource res, const char *, cog_bytes, bool) 
 }
 
 // A region of the sheet under an id of its own.
-static void load_apart(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_apart(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->atlas_add_region(res, gfx_api->atlas_get("sheet"), (cog_rect){0, 8, 8, 8}, nullptr);
 }
 
 static const char *const sheet_ids[] = {"sheet", "apart"};
 
 static void load_sheets(void) {
-    core_api->loader_register("sheet", false, load_sheet, nullptr);
-    core_api->loader_register("apart", false, load_apart, nullptr);
+    core_api->loader_register("sheet", 0, load_sheet, nullptr);
+    core_api->loader_register("apart", 0, load_apart, nullptr);
     core_api->resources_load(sheet_ids, 2);
     settle_id("sheet");
     settle_id("apart");

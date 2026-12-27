@@ -63,7 +63,7 @@ typedef struct served_file {
     cog_bytes bytes;
 } served_file;
 
-static served_file served[9];
+static served_file served[13];
 
 static void serve_read(void *, cog_fs_request request, const char *path) {
     for (size_t i = 0; i < sizeof served / sizeof *served; i++) {
@@ -416,7 +416,8 @@ TEST(a_decoded_ogg_opus_loops_with_no_gap_as_its_stream_does) {
 // ---- Streamed: READY with nothing decoded, and two voices started apart each at its own place.
 
 static void check_streamed_voices_apart(void) {
-    cog_sound sound = audio_api->sound_create(core_api->new_resource_id(), long_wav(), true);
+    cog_sound sound = audio_api->sound_create(core_api->new_resource_id(), long_wav(),
+                                              &(cog_sound_desc){.streaming = COG_SOUND_STREAM_ALWAYS});
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(sound));
     const cog_audio_sound *s = sound_of(sound);
     CHECK(!s->frames);
@@ -602,8 +603,8 @@ TEST(destroying_a_streamed_sound_silences_its_voices_and_makes_their_handles_sta
 }
 
 // ---- audio's loaders: a sound longer than COG_SOUND_STREAM_SECONDS streamed, in every format, and one of 10 seconds or
-// less decoded, however large its file; one whose decoder is still working as the loader looks streamed, since its length
-// is not known; and a file that does not decode, an MP3 cut inside its first frame, failing its id.
+// less decoded, however large its file, one whose decoder works on its length for a while among them; the files' traits
+// choosing instead of the length; and a file that does not decode, an MP3 cut inside its first frame, failing its id.
 
 static const unsigned char long_opus[] = {
 #embed "fixtures/long.opus"
@@ -633,19 +634,22 @@ static const struct {
     {{"ten.wav", {ten_wav, sizeof ten_wav}}, 10, false},
     {{"sine.ogg", {sine_ogg, sizeof sine_ogg}}, 1, false},
     {{"clicks.opus", {clicks_opus, sizeof clicks_opus}}, (double)clicks_frames / rate, false},
-    {{"working.wav", {gated_file, 1}}, 0.5, true},
+    {{"working.wav", {gated_file, 1}}, 0.5, false},
+    {{"always.ogg", {sine_ogg, sizeof sine_ogg}}, 1, true},
+    {{"never.wav", {longer_wav, sizeof longer_wav}}, 10.0625, false},
     {{"broken.mp3", {sine_mp3, 100}}, 0, false},
 };
 
+static const char always[] = "{\"stream\": true}", never[] = "{\"stream\": false}";
+
 static void check_loading(void) {
-    // The sounds of the gated decoder open once the loader has looked.
+    // The sounds of the gated decoder open once let.
     let_gated_open(false);
     for (size_t i = 0; i < sizeof loaded / sizeof *loaded; i++) {
         const char *id = loaded[i].file.path;
         cog_sound sound = audio_api->sound_get(id);
         if (loaded[i].file.bytes.ptr == gated_file) {
-            // The loader's look, let go of, then the create's.
-            wait_for_gated_opened(2);
+            wait_for_gated_opened(1);
             let_gated_open(true);
         }
         CHECK_EQ_INT(loaded[i].duration ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, settle_id(id));
@@ -665,10 +669,12 @@ TEST_CHILD(loads_sounds) {
     write_silent_wav(ten_wav, ten_frames, low_rate);
     write_silent_wav(longer_wav, longer_frames, low_rate);
     for (size_t i = 0; i < sizeof loaded / sizeof *loaded; i++) served[i] = loaded[i].file;
+    served[sizeof loaded / sizeof *loaded] = (served_file){"always.ogg.traits", {always, sizeof always - 1}};
+    served[sizeof loaded / sizeof *loaded + 1] = (served_file){"never.wav.traits", {never, sizeof never - 1}};
     run_without_device(nullptr, check_loading);
 }
 
-TEST(audios_loaders_stream_what_is_longer_than_10_seconds_in_every_format_and_decode_the_rest_whatever_its_size) {
+TEST(audios_loaders_stream_what_is_longer_than_10_seconds_or_what_its_traits_say_and_decode_the_rest) {
     struct test_child child;
     SPAWN(loads_sounds, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -731,12 +737,12 @@ TEST_CHILD(matches_without_and_with_audio) {
         CHECK(cog_match_loader(of_each_pattern[i], &loader, tie, sizeof tie));
         CHECK(loader.fn == cog_data_load);
     }
-    // audio registered: its own loader each, reading its file.
+    // audio registered: its own loader each, reading its file and its traits.
     cog_audio_builtin_register();
     for (size_t i = 0; i < sizeof of_each_pattern / sizeof *of_each_pattern; i++) {
         CHECK(cog_match_loader(of_each_pattern[i], &loader, tie, sizeof tie));
         CHECK(loader.fn != cog_data_load);
-        CHECK(loader.read_file);
+        CHECK_EQ_UINT(COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS, loader.flags);
     }
     CHECK_EQ_STR("", tie);
 }

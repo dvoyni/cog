@@ -632,7 +632,7 @@ TEST(the_render_callbacks_target_is_a_texture_reading_ready_with_the_screens_siz
 static const char held_id[] = "gen/held.tex";
 
 // The texture's data: black, at every load.
-static void load_held(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_held(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     uint8_t pixels[4 * 4 * 4];
     fill(pixels, black, 16);
     gfx_api->texture_create(res, &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
@@ -681,7 +681,7 @@ BODY(check_held)
 TEST_CHILD(updates_a_loading_texture) {
     test_register_builtins();
     test_get_apis();
-    core_api->loader_register(held_id, true, load_held, nullptr);
+    core_api->loader_register(held_id, COG_LOADER_READ_FILE, load_held, nullptr);
     platform_api->on_render(render_reading, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {4, 4}}, body_check_held, nullptr));
 }

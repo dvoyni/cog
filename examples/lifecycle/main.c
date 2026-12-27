@@ -110,13 +110,13 @@ static cog_gfx_atlas atlas;
 
 // gen/checker: a blue checkerboard. A loader never writes game state, and on a reload makes its resource again, the
 // same, into the same handle.
-static void load_checker(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_checker(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     create_checker(res, (cog_color){40, 90, 200, 255}, (cog_color){150, 190, 250, 255});
 }
 
 // gen/gems/<name>: a gem of the colour its name gives, inserted into the atlas. Its insert after a loss refills the
 // sprite cog kept.
-static void load_gem(void *, cog_resource res, const char *id, cog_bytes, bool) {
+static void load_gem(void *, cog_resource res, const char *id, cog_bytes, cog_bytes, bool) {
     image pixels;
     disc(pixels, strcmp(id, "gen/gems/ruby") == 0 ? (cog_color){220, 40, 60, 255} : (cog_color){40, 200, 110, 255}, 0);
     gfx_api->atlas_insert(res, atlas, COG_BYTES(pixels), (cog_size){SIZE, SIZE}, nullptr);   // copied
@@ -295,8 +295,8 @@ int main(void) {
 
     atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
-    core_api->loader_register("gen/checker", false, load_checker, nullptr);
-    core_api->loader_register("gen/gems/*", false, load_gem, nullptr);
+    core_api->loader_register("gen/checker", 0, load_checker, nullptr);
+    core_api->loader_register("gen/gems/*", 0, load_gem, nullptr);
 
     // The managed texture, and the band written over it: cog holds the write until the texture has loaded, and
     // applies it after the loader's data.

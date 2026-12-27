@@ -28,7 +28,7 @@ static cog_sound make_tone(void) {
              1, 1, RATE, RATE * 2, 2, 16, {'d', 'a', 't', 'a'}, FRAMES * 2, {}};   // PCM, mono
     for (int i = 0; i < FRAMES; i++)
         wav.samples[i] = (int16_t)(8000 * (1 - (float)i / FRAMES) * sinf(6.2831853f * 440 * i / RATE));
-    return audio_api->sound_create(core_api->new_resource_id(), COG_BYTES(wav), false);   // copied
+    return audio_api->sound_create(core_api->new_resource_id(), COG_BYTES(wav), nullptr);   // copied
 }
 
 // A 16 by 16 checkerboard of 4-pixel squares, inserted into an atlas sampled for pixel art.

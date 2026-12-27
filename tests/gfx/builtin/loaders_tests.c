@@ -296,7 +296,7 @@ static const char *const overridden[] = {checker_id, quadrants_id, "art/rgba.png
 // The game's loader for every PNG: a 1 x 1 texture, counted.
 static uint32_t pngs_loaded;
 
-static void load_png(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_png(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     static const uint8_t white[4] = {255, 255, 255, 255};
     __atomic_fetch_add(&pngs_loaded, 1, __ATOMIC_RELAXED);
     gfx_api->texture_create(res, &(cog_gfx_texture_desc){
@@ -304,7 +304,7 @@ static void load_png(void *, cog_resource res, const char *, cog_bytes, bool) {
 }
 
 // The game's loader for its pixel fonts.
-static void load_pixel_font(void *, cog_resource res, const char *, cog_bytes file, bool) {
+static void load_pixel_font(void *, cog_resource res, const char *, cog_bytes file, cog_bytes, bool) {
     gfx_api->font_create(res, file, &(cog_gfx_font_desc){.rendering = COG_GFX_FONT_PIXEL});
 }
 
@@ -335,8 +335,8 @@ TEST_CHILD(overrides_the_built_ins) {
     test_register_builtins();
     test_get_apis();
     // As a game's main() registers them, before cog_run.
-    core_api->loader_register("*.png", true, load_png, nullptr);
-    core_api->loader_register("fonts/pixel/*.ttf", true, load_pixel_font, nullptr);
+    core_api->loader_register("*.png", COG_LOADER_READ_FILE, load_png, nullptr);
+    core_api->loader_register("fonts/pixel/*.ttf", COG_LOADER_READ_FILE, load_pixel_font, nullptr);
     run_offscreen(body_overriding);
 }
 
@@ -389,7 +389,14 @@ TEST(an_id_unloaded_to_0_draws_nothing_and_a_get_loads_it_again_into_the_same_ha
 // ---- registered by gfx's plugin
 
 // One id of each of gfx's patterns.
-static const char *const of_each_pattern[] = {"a.png", "a.jpg", "a.wgsl", "a.ttf", "a.otf", "a.bin"};
+static const struct {
+    const char *id;
+    uint32_t flags;
+} of_each_pattern[] = {
+    {"a.png", COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS}, {"a.jpg", COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS},
+    {"a.wgsl", COG_LOADER_READ_FILE},                         {"a.ttf", COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS},
+    {"a.otf", COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS}, {"a.bin", COG_LOADER_READ_FILE},
+};
 
 TEST_CHILD(matches_without_and_with_gfx) {
     cog_core_builtin_register();
@@ -398,15 +405,15 @@ TEST_CHILD(matches_without_and_with_gfx) {
     char tie[256] = "";
     // Without gfx, core's "*" takes every one of them.
     for (size_t i = 0; i < COUNT(of_each_pattern); i++) {
-        CHECK(cog_match_loader(of_each_pattern[i], &loader, tie, sizeof tie));
+        CHECK(cog_match_loader(of_each_pattern[i].id, &loader, tie, sizeof tie));
         CHECK(loader.fn == cog_data_load);
     }
-    // gfx registered: its own loader each, reading its file.
+    // gfx registered: its own loader each, reading its file, and an image's or a font's traits.
     cog_gfx_builtin_register();
     for (size_t i = 0; i < COUNT(of_each_pattern); i++) {
-        CHECK(cog_match_loader(of_each_pattern[i], &loader, tie, sizeof tie));
+        CHECK(cog_match_loader(of_each_pattern[i].id, &loader, tie, sizeof tie));
         CHECK(loader.fn != cog_data_load);
-        CHECK(loader.read_file);
+        CHECK_EQ_UINT(of_each_pattern[i].flags, loader.flags);
     }
     CHECK_EQ_STR("", tie);
 }

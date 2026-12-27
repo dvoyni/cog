@@ -354,11 +354,11 @@ static bool release_read(int i) {
     return true;
 }
 
-static void load_shader(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_shader(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->shader_create(res, quad_wgsl, nullptr, 0);
 }
 
-static void load_texture(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_texture(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->texture_create(res, &texels_desc);
 }
 
@@ -396,8 +396,8 @@ BODY(waiting_for_loads)
 TEST_CHILD(draws_what_still_loads) {
     test_register_builtins();
     test_get_apis();
-    core_api->loader_register("held/*.wgsl", true, load_shader, nullptr);
-    core_api->loader_register("held/*.tex", true, load_texture, nullptr);
+    core_api->loader_register("held/*.wgsl", COG_LOADER_READ_FILE, load_shader, nullptr);
+    core_api->loader_register("held/*.tex", COG_LOADER_READ_FILE, load_texture, nullptr);
     platform_api->on_render(render_quad, nullptr);
     run_offscreen(body_waiting_for_loads);
 }

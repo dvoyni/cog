@@ -36,6 +36,6 @@ cog_bytes core_data_get(const char *id) {
     return d ? (cog_bytes){d->bytes, d->size} : (cog_bytes){};
 }
 
-void cog_data_load(void *, cog_resource res, const char *, cog_bytes file, bool) {
+void cog_data_load(void *, cog_resource res, const char *, cog_bytes file, cog_bytes, bool) {
     core_data_create(res, file);
 }

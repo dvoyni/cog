@@ -567,7 +567,7 @@ static const char tinted[] = "#include lib/tint.wgsl\n"
 static const char tinted_in_shaders[] = "#include ../lib/tint.wgsl\n"
                                         "@fragment fn fs() -> @location(0) vec4f { return tint.color; }\n";
 
-static void load_tinted(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_tinted(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->shader_create(res, tinted_in_shaders, nullptr, 0);
 }
 
@@ -596,7 +596,7 @@ BODY(including_files)
 TEST_CHILD(includes_files) {
     test_register_builtins();
     test_get_apis();
-    core_api->loader_register("shaders/tinted.wgsl", false, load_tinted, nullptr);
+    core_api->loader_register("shaders/tinted.wgsl", 0, load_tinted, nullptr);
     run_offscreen(body_including_files);
 }
 
@@ -619,7 +619,7 @@ static const char variants[] = "#const N=1\n"
                                "#endif\n";
 static const char *const wide_defines[] = {"WIDE", "N=2"};
 
-static void load_variants(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_variants(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->shader_create(res, variants, nullptr, 0);
     gfx_api->shader_create(core_api->resource_id("variants.wgsl#WIDE"), variants, wide_defines, 2);
 }
@@ -649,7 +649,7 @@ BODY(making_variants)
 TEST_CHILD(makes_variants) {
     test_register_builtins();
     test_get_apis();
-    core_api->loader_register("variants.wgsl", false, load_variants, nullptr);
+    core_api->loader_register("variants.wgsl", 0, load_variants, nullptr);
     run_offscreen(body_making_variants);
 }
 
@@ -704,7 +704,7 @@ static const char broken[] = "// fine until line 7\n"
 static const char including_broken[] = "#include lib/broken.wgsl\n"
                                        "@fragment fn fs() -> @location(0) vec4f { return vec4f(fine()); }\n";
 
-static void load_including_broken(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_including_broken(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->shader_create(res, including_broken, nullptr, 0);
 }
 
@@ -727,7 +727,7 @@ BODY(failing_in_an_include)
 TEST_CHILD(fails_in_an_include) {
     test_register_builtins();
     test_get_apis();
-    core_api->loader_register("broken.wgsl", false, load_including_broken, nullptr);
+    core_api->loader_register("broken.wgsl", 0, load_including_broken, nullptr);
     run_offscreen(body_failing_in_an_include);
 }
 
@@ -745,7 +745,7 @@ TEST(a_compile_error_on_line_7_of_an_include_is_logged_at_its_file_and_line_fail
 }
 
 // A missing include, and a preprocessing error in an include.
-static void load_misplaced(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_misplaced(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->shader_create(res, "\n#include lib/misplaced.wgsl\n", nullptr, 0);
 }
 
@@ -765,7 +765,7 @@ BODY(failing_to_preprocess)
 TEST_CHILD(fails_to_preprocess) {
     test_register_builtins();
     test_get_apis();
-    core_api->loader_register("misplaced.wgsl", false, load_misplaced, nullptr);
+    core_api->loader_register("misplaced.wgsl", 0, load_misplaced, nullptr);
     run_offscreen(body_failing_to_preprocess);
 }
 

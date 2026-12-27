@@ -215,7 +215,7 @@ static char play_error[160];
 
 static void check_playing_a_failed_sound(void) {
     cog_sound sound =
-        audio_api->sound_create(core_api->new_resource_id(), (cog_bytes){not_a_wav, sizeof not_a_wav}, false);
+        audio_api->sound_create(core_api->new_resource_id(), (cog_bytes){not_a_wav, sizeof not_a_wav}, nullptr);
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(sound));
     CHECK_EQ_UINT(0, audio_api->sound_play(sound, nullptr).id);
     snprintf(play_error, sizeof play_error, "%s", core_api->get_last_error());

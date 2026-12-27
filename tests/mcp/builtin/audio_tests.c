@@ -25,15 +25,15 @@ static cog_bytes make_silence(uint32_t updates) {
     return wav_of(samples, updates * update_frames, 1);
 }
 
-static void load_door(void *, cog_resource res, const char *, cog_bytes, bool) {
-    audio_api->sound_create(res, make_silence(6), false);
+static void load_door(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
+    audio_api->sound_create(res, make_silence(6), nullptr);
 }
 
 static void register_audio(void) {
     cog_audio_headless_register();
     cog_decoder_register_wav();
     test_get_apis();
-    core_api->loader_register("door.wav", false, load_door, nullptr);
+    core_api->loader_register("door.wav", 0, load_door, nullptr);
     cog_audio_mcp_register();
 }
 

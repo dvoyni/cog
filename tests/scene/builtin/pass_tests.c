@@ -262,7 +262,7 @@ static void render_asking(void *, cog_gfx_texture target) {
 }
 
 // A shader's source, given by "late/*.shader" once a held read lands.
-static void load_late(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_late(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->shader_create(res, colored_wgsl, nullptr, 0);
 }
 
@@ -320,7 +320,7 @@ BODY(making_pipelines_once)
 TEST_CHILD(makes_pipelines_once) {
     test_register_builtins();
     test_get_apis();
-    core_api->loader_register("held/*.shader", true, load_late, nullptr);
+    core_api->loader_register("held/*.shader", COG_LOADER_READ_FILE, load_late, nullptr);
     platform_api->on_render(render_asking, nullptr);
     run_offscreen(body_making_pipelines_once);
 }

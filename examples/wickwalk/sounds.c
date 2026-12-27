@@ -20,7 +20,7 @@ static cog_sound make_sound(uint32_t frames, float (*sample)(uint32_t i)) {
     *wav = (struct wav){{'R', 'I', 'F', 'F'}, size - 8, {'W', 'A', 'V', 'E', 'f', 'm', 't', ' '}, 16,
                         1, 1, SAMPLE_RATE, SAMPLE_RATE * 2, 2, 16, {'d', 'a', 't', 'a'}, frames * 2};   // PCM, mono
     for (uint32_t i = 0; i < frames; i++) wav->samples[i] = (int16_t)lrintf(32767 * cog_clamp(sample(i), -1, 1));
-    cog_sound sound = audio_api->sound_create(core_api->new_resource_id(), (cog_bytes){wav, size}, false);
+    cog_sound sound = audio_api->sound_create(core_api->new_resource_id(), (cog_bytes){wav, size}, nullptr);
     core_api->free(wav);   // copied
     return sound;
 }

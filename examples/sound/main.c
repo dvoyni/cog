@@ -63,7 +63,8 @@ static cog_sound make_sound(uint32_t frames, bool stream, float (*sample)(uint32
     *wav = (struct wav){{'R', 'I', 'F', 'F'}, size - 8, {'W', 'A', 'V', 'E', 'f', 'm', 't', ' '}, 16,
                         1, 1, RATE, RATE * 2, 2, 16, {'d', 'a', 't', 'a'}, frames * 2};   // PCM, mono
     for (uint32_t i = 0; i < frames; i++) wav->samples[i] = (int16_t)lrintf(32767 * sample(i));
-    cog_sound sound = audio_api->sound_create(core_api->new_resource_id(), (cog_bytes){wav, size}, stream);
+    const cog_sound_desc desc = {.streaming = stream ? COG_SOUND_STREAM_ALWAYS : COG_SOUND_STREAM_NEVER};
+    cog_sound sound = audio_api->sound_create(core_api->new_resource_id(), (cog_bytes){wav, size}, &desc);
     core_api->free(wav);   // copied
     return sound;
 }

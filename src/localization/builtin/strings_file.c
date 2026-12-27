@@ -117,7 +117,7 @@ static bool read_object(reader *in, const char *language) {
     return take(in, '}') || fail(in, "expected , or }");
 }
 
-void localization_load_strings_file(void *, cog_resource res, const char *, cog_bytes file, bool) {
+void localization_load_strings_file(void *, cog_resource res, const char *, cog_bytes file, cog_bytes, bool) {
     char *texts = core_api->alloc(file.size);
     reader in = {.res = res, .bytes = file.ptr, .size = file.size, .text = texts};
     // Makes the table for a file with no texts too.

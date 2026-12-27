@@ -32,6 +32,7 @@ static uint32_t test_render(float *, uint32_t) {
 
 static const cog_audio_api api = {
     .sound_create = audio_sound_create,
+    .sound_read_traits = audio_sound_read_traits,
     .sound_get_duration = audio_sound_get_duration,
     .sound_get_state = audio_sound_get_state,
     .sound_get = audio_sound_get,

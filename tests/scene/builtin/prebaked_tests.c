@@ -76,7 +76,7 @@ static cog_resource region_part(int way) {
     return core_api->resource_id(id);
 }
 
-static void load_sheet(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_sheet(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     cog_bytes file = pack_sheet();
     cog_gfx_atlas atlas = gfx_api->atlas_create_image(res, file, &prebaked_desc);
     core_api->free((void *)file.ptr);
@@ -118,7 +118,7 @@ static void check_halves(void) {
 
 static void drawing_as_packed(void) {
     make_scene_clearing_to((cog_color){0, 0, 96, 255});
-    core_api->loader_register("sheet", false, load_sheet, nullptr);
+    core_api->loader_register("sheet", 0, load_sheet, nullptr);
     const char *id = "sheet";
     core_api->resources_load(&id, 1);
     cog_gfx_atlas packed = gfx_api->atlas_create(

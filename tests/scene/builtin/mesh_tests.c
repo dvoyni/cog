@@ -531,7 +531,7 @@ static bool release_managed(void) {
 static uint64_t created;
 
 // Its loader's square, at the left, at every load.
-static void load_managed(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_managed(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     float vertices[12];
     uint32_t indices[6];
     square_at(-2, 4, vertices, indices);
@@ -586,7 +586,7 @@ BODY(managing)
 TEST_CHILD(mesh_manages) {
     test_register_builtins();
     test_get_apis();
-    core_api->loader_register("held/*.mesh", true, load_managed, nullptr);
+    core_api->loader_register("held/*.mesh", COG_LOADER_READ_FILE, load_managed, nullptr);
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_managing);
 }

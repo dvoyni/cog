@@ -423,7 +423,7 @@ typedef struct flipbook_of {
     float durations[2];
 } flipbook_of;
 
-static void load_flipbook(void *payload, cog_resource res, const char *, cog_bytes, bool) {
+static void load_flipbook(void *payload, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     flipbook_of *of = payload;
     scene_api->animation_create_flipbook(res, of->frames, 2, of->durations, 0);
 }
@@ -446,9 +446,9 @@ static void waiting(void) {
     ready = (flipbook_of){{decoding, green}, {0.5f, 0.25f}};
     mixed = (flipbook_of){{elsewhere, green}, {0.5f, 0.25f}};
     broken = (flipbook_of){{green, failing}, {0.5f, 0.25f}};
-    core_api->loader_register(ready_id, false, load_flipbook, &ready);
-    core_api->loader_register(mixed_id, false, load_flipbook, &mixed);
-    core_api->loader_register(broken_id, false, load_flipbook, &broken);
+    core_api->loader_register(ready_id, 0, load_flipbook, &ready);
+    core_api->loader_register(mixed_id, 0, load_flipbook, &mixed);
+    core_api->loader_register(broken_id, 0, load_flipbook, &broken);
     cog_animation run = scene_api->animation_get(ready_id);
     scene_api->animation_get(mixed_id);
     scene_api->animation_get(broken_id);

@@ -226,14 +226,22 @@ typedef enum cog_resource_state {
 // A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
 // core_api->resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
 // loader and every read it started (fs_api->resource_read) have returned, and ready once everything it created is.
-// file: the bytes of the file at path id, valid during the call, when the loader was registered with read_file; otherwise empty.
+// file: the bytes of the file at path id, valid during the call, when the loader was registered with
+// COG_LOADER_READ_FILE; otherwise empty.
+// traits: the bytes of the file's traits, "<id>.traits", valid during the call, when the loader was registered with
+// COG_LOADER_READ_TRAITS; ptr NULL where there is no such file, or without the flag. A module's reader makes its desc
+// of them, as gfx_api->image_read_traits does, and a game's own are read with cog/json.h.
 // reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,
 // loads and unloads then change no reference counts.
 // Ids it gets or loads are its dependencies, held until it is unloaded or unloads them; it never waits for them.
 // Its own sub-ids are not: they load, unload and fail with its id, so getting one only gives its handle. A dependency
 // that would close a cycle, its own id included, fails its id, and the cycle is logged.
 typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resource res, const char *id, cog_bytes file,
-                                                      bool reload);
+                                                      cog_bytes traits, bool reload);
+
+// What a loader is given, the files read before it is called.
+#define COG_LOADER_READ_FILE   (1u << 0)   // the file at path id
+#define COG_LOADER_READ_TRAITS (1u << 1)   // its traits, the file at "<id>.traits", which may not be there
 
 // Event: overall progress of everything in flight, dependencies included, 0..1: the ids done loading, ready or failed,
 // over those that started loading since loading began, so it steps back as more start; once more with loading false
@@ -444,10 +452,12 @@ Resource types: a plugin makes its own resources as cog's modules make theirs, w
     // Built-in, each reading its file: "*.png", "*.jpg" and "*.webp" make textures (sRGB, full mip chain), "*.ktx2" too
     // (sRGB, the file's mips), "*.opus", "*.ogg", "*.mp3" and "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin"
     // buffers of every usage, "*.strings.json" string tables, and "*" CPU data; gfx's plugin registers gfx's, so a composition without gfx has none of them.
-    // read_file: the engine reads the file at path id first; false for generated resources. A file not found or failed,
-    // or an id that is no valid path, fails the id without calling the loader.
+    // Those of images, sounds and fonts read the file's traits too, which say otherwise.
+    // flags: COG_LOADER_READ_*, the files the engine reads first, both asked for at once; 0 for generated resources. A
+    // file not found, one that fails to be read, its traits among them, or an id that is no valid path, fails the id
+    // without calling the loader. Traits not found are none, and nothing is logged.
     // Called from any thread, before cog_run or after; the pattern is copied.
-    COG_THREADSAFE void (*loader_register)(const char *pattern, bool read_file, cog_resource_loader_fn fn, void *payload);
+    COG_THREADSAFE void (*loader_register)(const char *pattern, uint32_t flags, cog_resource_loader_fn fn, void *payload);
     // Gets: the id's handle at once, loading the id on first use and holding it as one resources_load would;
     // 0 only if the id already holds a resource of another type.
     // Also: gfx_api->buffer_get, gfx_api->texture_get, gfx_api->sampler_get, gfx_api->shader_get, gfx_api->pipeline_get,
@@ -499,7 +509,7 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 
 ```c
 #define COG_CORE_API         "cog.core"
-#define COG_CORE_API_VERSION COG_VERSION_NUM(1, 1, 0)
+#define COG_CORE_API_VERSION COG_VERSION_NUM(2, 0, 0)
 
 const cog_core_api *cog_core_api_get(void);   // the registered core at this header's version, or NULL
 
@@ -1380,10 +1390,17 @@ typedef struct cog_gfx_atlas_desc {
                                 // need, 1 and 2^(N-1); 0 = that
 } cog_gfx_atlas_desc;
 
+// An image file's as a texture, which its traits give too. NULL or all zero = defaults: an sRGB image, a full mip chain
+typedef struct cog_gfx_image_desc {
+    bool linear;    // it is data and not colour, such as a normal map: RGBA8, not RGBA8_SRGB, or a KTX2's format in its
+                    // linear form, as BC4 and BC5 are always
+    bool no_mips;   // mip 0 alone. Not read for a KTX2, whose own mips it has
+} cog_gfx_image_desc;
+
 // A prebaked atlas's. NULL or all zero = defaults: LINEAR, an sRGB image, no mips
 typedef struct cog_gfx_atlas_image_desc {
     cog_gfx_filter filter;   // how its sprites are sampled: LINEAR, or NEAREST for pixel art
-    bool           linear;   // the image is RGBA8, not RGBA8_SRGB, as texture_create_image's linear says
+    bool           linear;   // the image is RGBA8, not RGBA8_SRGB, as cog_gfx_image_desc's linear says
     uint32_t       mips;     // what cog generates, mip 0 counted: 0 = 1 (none); COG_GFX_ALL_MIPS = full chain; more than
                              // the image's full chain fails the atlas. Not read for a KTX2, whose own mips it has. The
                              // sheet pads its sprites for N by 2^(N-1)
@@ -1809,13 +1826,20 @@ typedef struct cog_gfx_api {
     // that is no cube, of one mip and no data, and 0 for a screen_scale below 0. Until there is a screen, its size
     // reads {0, 0}.
     COG_THREADSAFE cog_gfx_texture (*texture_create)(cog_resource res, const cog_gfx_texture_desc *desc);
-    // From an image file, copied, read by the decoders the game registered: RGBA8_SRGB (linear: RGBA8), full mip chain.
-    // Decoded in the background: PENDING, of size {0, 0}, until then, and FAILED, logged with its id, if it does not
-    // decode, or if no registered decoder takes it, naming the call to add. An empty file returns 0.
+    // From an image file, copied, read by the decoders the game registered: RGBA8_SRGB, full mip chain, but as desc
+    // says. Decoded in the background: PENDING, of size {0, 0}, until then, and FAILED, logged with its id, if it does
+    // not decode, or if no registered decoder takes it, naming the call to add. An empty file returns 0.
     // A KTX2's blocks are uploaded as they are, in its format, BC1, BC4, BC5, BC7 or ASTC 4x4, 6x6 or 8x8, with the mips
-    // it holds and no others: linear says which form, sRGB or not, whatever the file says, but for BC4 and BC5, which are
-    // linear always. It fails, naming the format, where is_format_supported is false for it.
-    COG_THREADSAFE cog_gfx_texture (*texture_create_image)(cog_resource res, cog_bytes file, bool linear);
+    // it holds and no others: desc's linear says which form, sRGB or not, whatever the file says, but for BC4 and BC5,
+    // which are linear always. It fails, naming the format, where is_format_supported is false for it.
+    COG_THREADSAFE cog_gfx_texture (*texture_create_image)(cog_resource res, cog_bytes file, const cog_gfx_image_desc *desc);
+    // Reads the traits of the image at path, a loader's traits or "<path>.traits" read by fs_api->resource_read, into
+    // desc: JSON, {"linear": true, "mips": false}, each left out leaving desc's own. traits.ptr NULL, as where there
+    // are none, leaves it whole. What cog does not know is skipped, logged as a warning with its line, but for a game's
+    // own traits, under "game", and a sprite's, "scale", "pivot", "nine_slice" and "wrap". False where they are no JSON
+    // or hold a wrong value: res's id has failed, logged with the traits' path and the line, desc is of no use, and a
+    // create into the id makes nothing.
+    COG_THREADSAFE bool (*image_read_traits)(cog_resource res, const char *path, cog_bytes traits, cog_gfx_image_desc *desc);
     // Writes data, tightly packed and copied, into region (NULL: the whole of mip 0, layer 0). DEPTH16 takes a whole
     // mip at a time; DEPTH32F, DEPTH24_STENCIL8 and MSAA textures take none. An update to a texture still loading, or
     // reloading, is held and applied after its loader's data, in order.
@@ -1919,6 +1943,9 @@ A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when 
 ```c
     // Fonts.
     COG_THREADSAFE cog_gfx_font (*font_create)(cog_resource res, cog_bytes file, const cog_gfx_font_desc *desc);   // copied
+    // image_read_traits for a font: {"rendering": "sdf", "raster_size": 48, "max_outline": 0.125}, "rendering" being
+    // "sdf", "bitmap" or "pixel", and the numbers cog_gfx_font_desc's.
+    COG_THREADSAFE bool (*font_read_traits)(cog_resource res, const char *path, cog_bytes traits, cog_gfx_font_desc *desc);
     COG_THREADSAFE cog_gfx_font (*font_get)(const char *id);   // loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*font_destroy)(cog_gfx_font font);   // and its atlas
     // For the glyphs font lacks, drawn from font's atlas; chains. 0 removes it; one closing a cycle is refused.
@@ -2193,11 +2220,11 @@ What a frame waits for before it reads its input, appended at the struct's end i
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after platform's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers gfx's loaders, by Resources' rules: `"*.png"`, `"*.jpg"` and `"*.webp"` as images, sRGB textures with their full mip chains, and `"*.ktx2"`, with the file's mips; `"*.wgsl"` as shaders, their relative includes resolved beside the file; `"*.ttf"` and `"*.otf"` as SDF fonts of the defaults; and `"*.bin"` as buffers of every usage. Each loader gets gfx from the registry, so a gfx composed in cog's place is the one whose creates it calls; a composition without gfx registers none of them. The default font is registered by a call of its own, `cog_gfx_default_font_register`, builtin's gfx and headless's alike. `cog_gfx_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so are gfx's readers, which read what gfx publishes with no call of gfx, since they run per entity or glyph, and UTF-8 stepping.
+Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after platform's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers gfx's loaders, by Resources' rules: `"*.png"`, `"*.jpg"` and `"*.webp"` as images, sRGB textures with their full mip chains, and `"*.ktx2"`, with the file's mips; `"*.wgsl"` as shaders, their relative includes resolved beside the file; `"*.ttf"` and `"*.otf"` as SDF fonts of the defaults; and `"*.bin"` as buffers of every usage. An image's traits and a font's, read by `image_read_traits` and `font_read_traits`, say otherwise. Each loader gets gfx from the registry, so a gfx composed in cog's place is the one whose creates it calls; a composition without gfx registers none of them. The default font is registered by a call of its own, `cog_gfx_default_font_register`, builtin's gfx and headless's alike. `cog_gfx_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so are gfx's readers, which read what gfx publishes with no call of gfx, since they run per entity or glyph, and UTF-8 stepping.
 
 ```c
 #define COG_GFX_API         "cog.gfx"
-#define COG_GFX_API_VERSION COG_VERSION_NUM(5, 0, 0)
+#define COG_GFX_API_VERSION COG_VERSION_NUM(6, 0, 0)
 
 const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
 
@@ -2259,7 +2286,19 @@ typedef struct cog_sound { uint64_t id; } cog_sound;   // a resource: audio data
 typedef struct cog_voice { uint64_t id; } cog_voice;   // one instance of a sound, playing or kept to play
 typedef struct cog_bus   { uint64_t id; } cog_bus;     // a mixing group; 0 = master
 
-#define COG_SOUND_STREAM_SECONDS 10.0f   // audio's sound loaders: sounds longer than this are streamed
+#define COG_SOUND_STREAM_SECONDS 10.0f   // sounds longer than this are streamed by their length
+
+// Whether a sound is kept compressed and decoded while playing, as music is, or decoded once up front, as effects are.
+typedef enum cog_sound_streaming {
+    COG_SOUND_STREAM_BY_LENGTH,   // streamed where it is longer than COG_SOUND_STREAM_SECONDS
+    COG_SOUND_STREAM_ALWAYS,
+    COG_SOUND_STREAM_NEVER,
+} cog_sound_streaming;
+
+// A sound file's, which its traits give too. NULL or all zero = defaults: streamed by its length
+typedef struct cog_sound_desc {
+    cog_sound_streaming streaming;
+} cog_sound_desc;
 
 // Voices. A played voice ends by itself unless looping, and its handle is then stale; a created one is the game's own,
 // played whenever it likes, until it destroys it. A voice plays one sound at a time: overlapping sounds are several voices.
@@ -2296,8 +2335,13 @@ typedef struct cog_voice_info {
 typedef struct cog_audio_api {
     // Sounds. data: an encoded file, copied, read by the registered decoders; one none takes, or of more than
     // 2 channels, fails.
-    // stream: keep it compressed and decode while playing (music); otherwise decode once up front (effects).
-    COG_THREADSAFE cog_sound (*sound_create)(cog_resource res, cog_bytes data, bool stream);
+    COG_THREADSAFE cog_sound (*sound_create)(cog_resource res, cog_bytes data, const cog_sound_desc *desc);
+    // Reads the traits of the sound at path, a loader's traits or "<path>.traits" read by fs_api->resource_read, into
+    // desc: JSON, {"stream": true}, always streamed, or false, never; left out, desc's own stays. traits.ptr NULL, as
+    // where there are none, leaves it whole. What cog does not know is skipped, logged as a warning with its line, but
+    // for a game's own traits, under "game". False where they are no JSON or hold a wrong value: res's id has failed,
+    // logged with the traits' path and the line, desc is of no use, and a create into the id makes nothing.
+    COG_THREADSAFE bool (*sound_read_traits)(cog_resource res, const char *path, cog_bytes traits, cog_sound_desc *desc);
     COG_THREADSAFE float (*sound_get_duration)(cog_sound sound);   // seconds; 0 until it reads READY
     COG_THREADSAFE cog_resource_state (*sound_get_state)(cog_sound sound);   // PENDING until decoded, or opened if streamed; FAILED if not
     COG_THREADSAFE cog_sound (*sound_get)(const char *id);   // loads on first use; 0 if the id holds another type
@@ -2364,11 +2408,11 @@ The voices there are and what each plays, for a game's own list of them or an ag
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after network's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers audio's loaders, by Resources' rules: `"*.opus"`, `"*.ogg"`, `"*.mp3"` and `"*.wav"` as sounds, streamed when the sound is longer than `COG_SOUND_STREAM_SECONDS`, whatever its format. Each loader gets audio from the registry, so an audio composed in cog's place is the one whose creates it calls; a composition without audio registers none of them, and its sound files load as core's `"*"` loads any file. `cog_audio_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after network's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers audio's loaders, by Resources' rules: `"*.opus"`, `"*.ogg"`, `"*.mp3"` and `"*.wav"` as sounds, streamed when the sound is longer than `COG_SOUND_STREAM_SECONDS`, whatever its format, or as the file's traits say, read by `sound_read_traits`. Each loader gets audio from the registry, so an audio composed in cog's place is the one whose creates it calls; a composition without audio registers none of them, and its sound files load as core's `"*"` loads any file. `cog_audio_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_AUDIO_API         "cog.audio"
-#define COG_AUDIO_API_VERSION COG_VERSION_NUM(2, 1, 0)
+#define COG_AUDIO_API_VERSION COG_VERSION_NUM(3, 0, 0)
 
 const cog_audio_api *cog_audio_api_get(void);   // the registered audio at this header's version, or NULL
 

@@ -97,10 +97,17 @@ typedef struct cog_gfx_atlas_desc {
                                 // need, 1 and 2^(N-1); 0 = that
 } cog_gfx_atlas_desc;
 
+// An image file's as a texture, which its traits give too. NULL or all zero = defaults: an sRGB image, a full mip chain
+typedef struct cog_gfx_image_desc {
+    bool linear;    // it is data and not colour, such as a normal map: RGBA8, not RGBA8_SRGB, or a KTX2's format in its
+                    // linear form, as BC4 and BC5 are always
+    bool no_mips;   // mip 0 alone. Not read for a KTX2, whose own mips it has
+} cog_gfx_image_desc;
+
 // A prebaked atlas's. NULL or all zero = defaults: LINEAR, an sRGB image, no mips
 typedef struct cog_gfx_atlas_image_desc {
     cog_gfx_filter filter;   // how its sprites are sampled: LINEAR, or NEAREST for pixel art
-    bool           linear;   // the image is RGBA8, not RGBA8_SRGB, as texture_create_image's linear says
+    bool           linear;   // the image is RGBA8, not RGBA8_SRGB, as cog_gfx_image_desc's linear says
     uint32_t       mips;     // what cog generates, mip 0 counted: 0 = 1 (none); COG_GFX_ALL_MIPS = full chain; more than
                              // the image's full chain fails the atlas. Not read for a KTX2, whose own mips it has. The
                              // sheet pads its sprites for N by 2^(N-1)
@@ -521,13 +528,20 @@ typedef struct cog_gfx_api {
     // that is no cube, of one mip and no data, and 0 for a screen_scale below 0. Until there is a screen, its size
     // reads {0, 0}.
     COG_THREADSAFE cog_gfx_texture (*texture_create)(cog_resource res, const cog_gfx_texture_desc *desc);
-    // From an image file, copied, read by the decoders the game registered: RGBA8_SRGB (linear: RGBA8), full mip chain.
-    // Decoded in the background: PENDING, of size {0, 0}, until then, and FAILED, logged with its id, if it does not
-    // decode, or if no registered decoder takes it, naming the call to add. An empty file returns 0.
+    // From an image file, copied, read by the decoders the game registered: RGBA8_SRGB, full mip chain, but as desc
+    // says. Decoded in the background: PENDING, of size {0, 0}, until then, and FAILED, logged with its id, if it does
+    // not decode, or if no registered decoder takes it, naming the call to add. An empty file returns 0.
     // A KTX2's blocks are uploaded as they are, in its format, BC1, BC4, BC5, BC7 or ASTC 4x4, 6x6 or 8x8, with the mips
-    // it holds and no others: linear says which form, sRGB or not, whatever the file says, but for BC4 and BC5, which are
-    // linear always. It fails, naming the format, where is_format_supported is false for it.
-    COG_THREADSAFE cog_gfx_texture (*texture_create_image)(cog_resource res, cog_bytes file, bool linear);
+    // it holds and no others: desc's linear says which form, sRGB or not, whatever the file says, but for BC4 and BC5,
+    // which are linear always. It fails, naming the format, where is_format_supported is false for it.
+    COG_THREADSAFE cog_gfx_texture (*texture_create_image)(cog_resource res, cog_bytes file, const cog_gfx_image_desc *desc);
+    // Reads the traits of the image at path, a loader's traits or "<path>.traits" read by fs_api->resource_read, into
+    // desc: JSON, {"linear": true, "mips": false}, each left out leaving desc's own. traits.ptr NULL, as where there
+    // are none, leaves it whole. What cog does not know is skipped, logged as a warning with its line, but for a game's
+    // own traits, under "game", and a sprite's, "scale", "pivot", "nine_slice" and "wrap". False where they are no JSON
+    // or hold a wrong value: res's id has failed, logged with the traits' path and the line, desc is of no use, and a
+    // create into the id makes nothing.
+    COG_THREADSAFE bool (*image_read_traits)(cog_resource res, const char *path, cog_bytes traits, cog_gfx_image_desc *desc);
     // Writes data, tightly packed and copied, into region (NULL: the whole of mip 0, layer 0). DEPTH16 takes a whole
     // mip at a time; DEPTH32F, DEPTH24_STENCIL8 and MSAA textures take none. An update to a texture still loading, or
     // reloading, is held and applied after its loader's data, in order.
@@ -615,6 +629,9 @@ typedef struct cog_gfx_api {
 
     // Fonts.
     COG_THREADSAFE cog_gfx_font (*font_create)(cog_resource res, cog_bytes file, const cog_gfx_font_desc *desc);   // copied
+    // image_read_traits for a font: {"rendering": "sdf", "raster_size": 48, "max_outline": 0.125}, "rendering" being
+    // "sdf", "bitmap" or "pixel", and the numbers cog_gfx_font_desc's.
+    COG_THREADSAFE bool (*font_read_traits)(cog_resource res, const char *path, cog_bytes traits, cog_gfx_font_desc *desc);
     COG_THREADSAFE cog_gfx_font (*font_get)(const char *id);   // loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*font_destroy)(cog_gfx_font font);   // and its atlas
     // For the glyphs font lacks, drawn from font's atlas; chains. 0 removes it; one closing a cycle is refused.
@@ -811,7 +828,7 @@ typedef struct cog_gfx_api {
 } cog_gfx_api;
 
 #define COG_GFX_API         "cog.gfx"
-#define COG_GFX_API_VERSION COG_VERSION_NUM(5, 0, 0)
+#define COG_GFX_API_VERSION COG_VERSION_NUM(6, 0, 0)
 
 static inline const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
 

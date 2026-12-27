@@ -134,16 +134,17 @@ void core_handle_fail_stale(const cog_handles *handles, uint64_t id, const char 
 // loads, unloads, fails and reads its state with it. A handle from core_api->new_resource_id holds an unmanaged resource.
 //
 // Loading an id neither loaded nor in flight starts a request: the patterns are matched once, then the loader runs once
-// as a background job item, on its thread as the request's work. A loader registered with read_file is given the file
-// at the id's path, read through the file space by a background job item that returns false while the file is pending,
-// and closed once the loader returns; a file not found, failed or at no valid path fails the id instead, logged as
-// "\"<id>\": ...", with no loader called. An fs_api->resource_read is such an item too, holding the request's work
-// open until its callback has returned, which runs as the request's work. Unloading the id closes its pending reads,
-// calling nothing. The request's work is done once the loader and all the work held open on it have returned. The id is
-// then READY once every resource created under it is, or FAILED if it was failed, nothing was created under it or one
-// of its resources failed, even after. Unloading the id to 0, or its failing, destroys every resource under it, and its
-// handles hold nothing until it loads again; unloading also drops its request: a loader not yet started is never
-// called, and the creates of its running work are dropped.
+// as a background job item, on its thread as the request's work. A loader registered with COG_LOADER_READ_FILE is
+// given the file at the id's path, and one with COG_LOADER_READ_TRAITS the one at "<id>.traits", both asked of the file
+// space at once by a background job item that returns false while either is pending, and closed once the loader
+// returns; a file not found, failed or at no valid path fails the id instead, logged as "\"<id>\": ...", with no loader
+// called. Traits not found are given as none; traits that failed fail the id. An fs_api->resource_read is such an item
+// too, holding the request's work open until its callback has returned, which runs as the request's work. Unloading the
+// id closes its pending reads, calling nothing. The request's work is done once the loader and all the work held open
+// on it have returned. The id is then READY once every resource created under it is, or FAILED if it was failed,
+// nothing was created under it or one of its resources failed, even after. Unloading the id to 0, or its failing,
+// destroys every resource under it, and its handles hold nothing until it loads again; unloading also drops its
+// request: a loader not yet started is never called, and the creates of its running work are dropped.
 //
 // Inside a request's work, every get or load of an id makes it a dependency of the request's id, once, whether it was
 // loaded already or not: the dependency holds one reference for its dependent until the dependent is unloaded, and an
@@ -273,13 +274,14 @@ void core_resource_read(cog_resource res, const char *path, cog_resource_read_fn
 void core_resource_embed(const char *id, cog_resource_loader_fn fn, void *payload);
 
 // The built-in "*" loader, data.c's, which cog_core_builtin_register registers: the file's bytes as CPU data.
-void cog_data_load(void *payload, cog_resource res, const char *id, cog_bytes file, bool reload);
+void cog_data_load(void *payload, cog_resource res, const char *id, cog_bytes file, cog_bytes traits,
+                   bool reload);
 
 // What core_api->loader_register registered for a pattern.
 typedef struct cog_loader {
     cog_resource_loader_fn fn;
     void *payload;
-    bool read_file;
+    uint32_t flags; // COG_LOADER_READ_*
 } cog_loader;
 
 // The loader whose pattern matches id best, by Resources' rules, into *out: false with none. Two matching equally well
@@ -339,6 +341,6 @@ void core_resources_unload(const char *const *ids, uint32_t count);
 cog_resource_state core_get_resource_state(const char *id);
 void core_data_create(cog_resource res, cog_bytes data);
 cog_bytes core_data_get(const char *id);
-void core_loader_register(const char *pattern, bool read_file, cog_resource_loader_fn fn, void *payload);
+void core_loader_register(const char *pattern, uint32_t flags, cog_resource_loader_fn fn, void *payload);
 
 #endif // COG_CORE_H

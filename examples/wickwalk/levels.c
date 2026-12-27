@@ -43,7 +43,7 @@ static const struct {
 };
 
 // The loader of "materials/<name>": a cog:shaders/lit material of the name's colour, from no file.
-static void load_material(void *, cog_resource res, const char *id, cog_bytes, bool) {
+static void load_material(void *, cog_resource res, const char *id, cog_bytes, cog_bytes, bool) {
     const char *name = id + strlen("materials/");
     for (size_t i = 0; i < sizeof stone_materials / sizeof stone_materials[0]; i++) {
         if (strcmp(name, stone_materials[i].name) != 0) continue;
@@ -166,7 +166,7 @@ static bool read_setting(cog_resource res, level_draft *draft, const char *key, 
 }
 
 // The loader of the game's levels: reads the level file's settings, then its map.
-static void load_level(void *, cog_resource res, const char *id, cog_bytes file, bool) {
+static void load_level(void *, cog_resource res, const char *id, cog_bytes file, cog_bytes, bool) {
     level_draft *draft = nullptr;
     for (int i = 0; i < LEVEL_COUNT; i++)
         if (!strcmp(id, level_ids[i])) draft = &drafts[i];
@@ -198,6 +198,6 @@ static void load_level(void *, cog_resource res, const char *id, cog_bytes file,
 }
 
 void levels_register(void) {
-    core_api->loader_register("levels/*.level", true, load_level, nullptr);
-    core_api->loader_register("materials/*", false, load_material, nullptr);
+    core_api->loader_register("levels/*.level", COG_LOADER_READ_FILE, load_level, nullptr);
+    core_api->loader_register("materials/*", 0, load_material, nullptr);
 }

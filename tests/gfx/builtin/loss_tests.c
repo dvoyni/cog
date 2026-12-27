@@ -183,7 +183,7 @@ static struct {
     cog_resource_request *held;
 } loader;
 
-static void load_quad(void *, cog_resource res, const char *, cog_bytes, bool reload) {
+static void load_quad(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool reload) {
     loader.calls++;
     loader.res = res.id;
     loader.reload = reload;
@@ -232,7 +232,7 @@ static bool settle_id(const char *id) {
 }
 
 static void reloading_a_loaders_resources(void) {
-    core_api->loader_register("loss/quad", false, load_quad, nullptr);
+    core_api->loader_register("loss/quad", 0, load_quad, nullptr);
     core_api->on_resource_progress(heard_progress, nullptr);
     const char *id = "loss/quad";
     core_api->resources_load(&id, 1);
@@ -480,13 +480,13 @@ TEST(a_loss_asked_for_from_a_job_on_a_worker_loses_the_device_at_the_next_step) 
 
 static uint32_t data_loads;
 
-static void load_data(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_data(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     data_loads++;
     core_api->data_create(res, COG_BYTES(texels));
 }
 
 static void keeping_cpu_data(void) {
-    core_api->loader_register("loss/data", false, load_data, nullptr);
+    core_api->loader_register("loss/data", 0, load_data, nullptr);
     const char *id = "loss/data";
     core_api->resources_load(&id, 1);
     CHECK(settle_id(id));
@@ -521,7 +521,7 @@ TEST(an_id_holding_only_cpu_data_is_not_requested_again_after_a_loss) {
 static const uint8_t white[16] = {255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255};
 static const uint8_t green[16] = {0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255};
 
-static void load_picture(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_picture(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->texture_create(res, &texels_desc);
 }
 
@@ -560,7 +560,7 @@ static void update_green(void) {
 
 static void updating_a_reloading_texture(void) {
     serve(FILES({"loss/picture", "-"}), false);
-    core_api->loader_register("loss/picture", true, load_picture, nullptr);
+    core_api->loader_register("loss/picture", COG_LOADER_READ_FILE, load_picture, nullptr);
     picture.texture = gfx_api->texture_get("loss/picture");
     CHECK(settle_id("loss/picture"));
     CHECK(picture_reads(texels));
@@ -794,7 +794,7 @@ static const uint16_t strip_indices[] = {0, 1, 2, 3};
 // buffer, dispatch or indirect draw.
 static bool strip_draws_indirect;
 
-static void load_strip(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_strip(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     cog_gfx_shader shader = gfx_api->shader_create(core_api->resource_id("loss/strip#shader"), strip_wgsl, nullptr, 0);
     gfx_api->buffer_create(core_api->resource_id("loss/strip#vertices"), COG_GFX_BUFFER_VERTEX, COG_BYTES(halves));
     gfx_api->buffer_create(core_api->resource_id("loss/strip#indices"), COG_GFX_BUFFER_INDEX, COG_BYTES(strip_indices));
@@ -852,7 +852,7 @@ static probe_point right_half(void) {
 
 static void drawing_strips_again(void) {
     strip_draws_indirect = makes_indirect_buffers();
-    core_api->loader_register("loss/strip", false, load_strip, nullptr);
+    core_api->loader_register("loss/strip", 0, load_strip, nullptr);
     const char *id = "loss/strip";
     core_api->resources_load(&id, 1);
     CHECK(settle_id(id));
@@ -888,12 +888,14 @@ static void decoding_across_a_loss(void) {
     uint8_t expected[64];
     rgba_png_bytes(expected);
     // Decoded, uploaded and its mips made on the first device, whose mip objects a loss then releases.
-    picture.texture = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(rgba_png), true);
+    picture.texture = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(rgba_png),
+                                                    &(cog_gfx_image_desc){.linear = true});
     while (gfx_api->texture_get_state(picture.texture) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK(picture_reads_bytes(expected, sizeof expected));
     // Decoding while the device is lost, it lands on the new one.
     __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
-    picture.texture = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(rgba_png), true);
+    picture.texture = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(rgba_png),
+                                                    &(cog_gfx_image_desc){.linear = true});
     CHECK(lose_and_wait());
     CHECK_EQ_UINT(1, losses);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(picture.texture));
@@ -921,7 +923,7 @@ TEST(an_image_decoding_at_a_loss_is_uploaded_with_its_mips_on_the_new_device) {
 
 static const uint32_t loaded[4] = {1, 2, 3, 4}, updated_once[4] = {5, 6, 7, 8}, updated_in_lost[4] = {9, 10, 11, 12};
 
-static void load_numbers(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_numbers(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->buffer_create(res, COG_GFX_BUFFER_STORAGE, COG_BYTES(loaded));
 }
 
@@ -955,7 +957,7 @@ static void update_numbers_in_lost(void) {
 
 static void updating_a_reloading_buffer(void) {
     serve(FILES({"loss/numbers", "-"}), false);
-    core_api->loader_register("loss/numbers", true, load_numbers, nullptr);
+    core_api->loader_register("loss/numbers", COG_LOADER_READ_FILE, load_numbers, nullptr);
     numbers.buffer = gfx_api->buffer_get("loss/numbers");
     CHECK(settle_id("loss/numbers"));
     CHECK(numbers_read(loaded));

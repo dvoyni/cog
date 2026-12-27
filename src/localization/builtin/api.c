@@ -22,5 +22,5 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
 
 void cog_localization_builtin_register(void) {
     cog_api_register(COG_LOCALIZATION_API, construct_api, nullptr);
-    core_api->loader_register("*.strings.json", true, localization_load_strings_file, nullptr);
+    core_api->loader_register("*.strings.json", COG_LOADER_READ_FILE, localization_load_strings_file, nullptr);
 }

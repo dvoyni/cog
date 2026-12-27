@@ -28,7 +28,7 @@ TEST_CHILD(matches_without_and_with_core) {
     cog_core_builtin_register();
     CHECK(cog_match_loader("a.txt", &loader, tie, sizeof tie));
     CHECK(loader.fn == cog_data_load);
-    CHECK(loader.read_file);
+    CHECK_EQ_UINT(COG_LOADER_READ_FILE, loader.flags);
     CHECK_EQ_STR("", tie);
 }
 
@@ -42,7 +42,7 @@ enum { loader_ids = 64 };
 static _Atomic int reached[loader_ids];
 
 // Notes its payload for the id's last character's index into reached, "a" 0 on, and creates the id as CPU data.
-static void note_loader(void *payload, cog_resource res, const char *id, cog_bytes, bool) {
+static void note_loader(void *payload, cog_resource res, const char *id, cog_bytes, cog_bytes, bool) {
     reached[id[strlen(id) - 1] - 'a'] = (int)(intptr_t)payload;
     core_api->data_create(res, (cog_bytes){"x", 1});
 }
@@ -77,8 +77,8 @@ static int body_loading_early(void *) {
 TEST_CHILD(registers_loaders_early) {
     test_register_headless();
     test_get_apis();
-    core_api->loader_register("early/*", false, note_loader, (void *)1);
-    core_api->loader_register("early/x.dat/*", false, note_loader, (void *)2);
+    core_api->loader_register("early/*", 0, note_loader, (void *)1);
+    core_api->loader_register("early/x.dat/*", 0, note_loader, (void *)2);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){0}, body_loading_early, nullptr));
 }
 
@@ -100,14 +100,14 @@ TEST(loaders_registered_before_cog_test_run_load_their_ids_after_the_most_specif
 static bool register_in_item(void *, uint32_t index) {
     char pattern[16];
     snprintf(pattern, sizeof pattern, "jobs/%c*", 'a' + (int)index);
-    core_api->loader_register(pattern, false, note_loader, (void *)(intptr_t)(index + 1));
+    core_api->loader_register(pattern, 0, note_loader, (void *)(intptr_t)(index + 1));
     return true;
 }
 
 static bool remove_in_item(void *, uint32_t index) {
     char pattern[16];
     snprintf(pattern, sizeof pattern, "jobs/%c*", 'a' + (int)index);
-    core_api->loader_register(pattern, false, nullptr, nullptr);
+    core_api->loader_register(pattern, 0, nullptr, nullptr);
     return true;
 }
 
@@ -118,7 +118,7 @@ static void run_items(bool (*fn)(void *, uint32_t)) {
 }
 
 static void check_registering_from_jobs(void) {
-    core_api->loader_register("jobs/*", false, note_loader, (void *)100);
+    core_api->loader_register("jobs/*", 0, note_loader, (void *)100);
     run_items(register_in_item);
     char id[16];
     for (int i = 0; i < 26; i++) {
@@ -155,10 +155,10 @@ static cog_core_api loaders_wrapper;
 // The patterns that arrived, each after a space, in order.
 static char arrived[256];
 
-static void note_registration(const char *pattern, bool read_file, cog_resource_loader_fn fn, void *payload) {
+static void note_registration(const char *pattern, uint32_t flags, cog_resource_loader_fn fn, void *payload) {
     size_t length = strlen(arrived);
     snprintf(arrived + length, sizeof arrived - length, " %s", pattern);
-    wrapped_core->loader_register(pattern, read_file, fn, payload);
+    wrapped_core->loader_register(pattern, flags, fn, payload);
 }
 
 static void *wrap_loaders(void *, const void *current, uint32_t *out_version) {
@@ -169,13 +169,13 @@ static void *wrap_loaders(void *, const void *current, uint32_t *out_version) {
     return &loaders_wrapper;
 }
 
-// Checks that id is loaded by a loader that read_file and payload were registered with, not by core's own.
-static void check_handed_on(const char *id, bool read_file, void *payload) {
+// Checks that id is loaded by a loader that flags and payload were registered with, not by core's own.
+static void check_handed_on(const char *id, uint32_t flags, void *payload) {
     cog_loader loader;
     char tie[256] = "";
     CHECK(cog_match_loader(id, &loader, tie, sizeof tie));
     CHECK(loader.fn != cog_data_load);
-    CHECK_EQ_INT(read_file, loader.read_file);
+    CHECK_EQ_UINT(flags, loader.flags);
     CHECK_EQ_PTR(payload, loader.payload);
 }
 
@@ -190,11 +190,11 @@ TEST_CHILD(registers_through_a_wrapped_core) {
     cog_audio_headless_register();
     CHECK_EQ_STR(" *.opus *.ogg *.mp3 *.wav", arrived);
     arrived[0] = '\0';
-    core_api->loader_register("levels/*", false, note_loader, (void *)7);
+    core_api->loader_register("levels/*", 0, note_loader, (void *)7);
     CHECK_EQ_STR(" levels/*", arrived);
-    check_handed_on("a.png", true, nullptr);
-    check_handed_on("a.wav", true, nullptr);
-    check_handed_on("levels/a", false, (void *)7);
+    check_handed_on("a.png", COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS, nullptr);
+    check_handed_on("a.wav", COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS, nullptr);
+    check_handed_on("levels/a", 0, (void *)7);
 }
 
 TEST(a_wrapper_of_core_sees_gfxs_audios_and_a_games_registrations_and_hands_each_on) {

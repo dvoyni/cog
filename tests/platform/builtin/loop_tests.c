@@ -659,7 +659,7 @@ static void see_progress(void *, bool loading, float) {
 
 static cog_resource_request *_Atomic held_work;
 
-static void create_and_hold(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void create_and_hold(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     core_api->data_create(res, (cog_bytes){"x", 1});
     held_work = cog_resource_work_hold();
 }
@@ -670,7 +670,7 @@ TEST_CHILD(delivers_resource_progress) {
     use_fakes();
     core_api->on_resource_progress(see_progress, nullptr);
     const char *id = "held";
-    core_api->loader_register(id, false, create_and_hold, nullptr);
+    core_api->loader_register(id, 0, create_and_hold, nullptr);
     core_api->resources_load(&id, 1);
     cog_loop_start();
     run_frames(1, 1.0 / 60);

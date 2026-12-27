@@ -97,5 +97,5 @@ static inline void wait_for_gated_opened(int count) {
 
 // A sound of its file, not settled.
 static inline cog_sound create_gated(bool stream) {
-    return audio_api->sound_create(core_api->new_resource_id(), (cog_bytes){gated_file, 1}, stream);
+    return create_from((cog_bytes){gated_file, 1}, stream);
 }
