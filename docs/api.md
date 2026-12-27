@@ -225,11 +225,11 @@ typedef enum cog_resource_state {
 
 // A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
 // core_api->resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
-// loader, every read it started (fs_api->resource_read) and every wait (resources_wait) have returned, and ready once
-// everything it created is.
-// file: the bytes of the file at path id, valid during the call, when the loader was registered with
+// loader, every read it started (fs_api->resource_read), every wait (resources_wait) and every piece (resource_run) have
+// returned, and ready once everything it created is.
+// file: the bytes of the file at path id, valid until the id is done, when the loader was registered with
 // COG_LOADER_READ_FILE; otherwise empty.
-// traits: the bytes of the file's traits, "<id>.traits", valid during the call, when the loader was registered with
+// traits: the bytes of the file's traits, "<id>.traits", valid as file's are, when the loader was registered with
 // COG_LOADER_READ_TRAITS; ptr NULL where there is no such file, or without the flag. A module's reader makes its desc
 // of them, as gfx_api->image_read_traits does, and a game's own are read with cog/json.h.
 // reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,
@@ -249,9 +249,12 @@ typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resourc
 // tells whether the i-th failed. See resources_wait.
 typedef COG_THREADSAFE void (*cog_resources_wait_fn)(void *payload, cog_resource res, const bool *failed, uint32_t count);
 
-// Event: overall progress of everything in flight, dependencies included, 0..1: the ids done loading, ready or failed,
-// over those that started loading since loading began, so it steps back as more start; once more with loading false
-// when done.
+// One piece of a loader's work. index is from 0 to one less than the count given. See resource_run.
+typedef COG_THREADSAFE void (*cog_resource_run_fn)(void *payload, cog_resource res, uint32_t index);
+
+// Event: overall progress of everything in flight, dependencies included, 0..1: what is done, ready or failed, over what
+// started since loading began, each id, each piece of a loader's work (resource_run) and each resource an id creates
+// counting as one, so it steps back as more start; once more with loading false when done.
 typedef void (*cog_resource_progress_fn)(void *payload, bool loading, float progress);
 
 // A plugin's type of resource, such as a texture, defined statically: its address tells types apart. destroy runs on
@@ -579,7 +582,8 @@ A loader called again once the resources it needs the inside of are there, as `f
     // Unloading res drops the wait: fn is never called, so payload holds nothing that only fn would free.
     // A resource may be made a moment before its id is READY: fn reads it by its handle, as resource_object does, since
     // a call that gives contents only once the id is READY, such as data_get, may still give none.
-    // Outside res's id's loader and its callbacks, or with a NULL fn or id, it does nothing and sets the last error.
+    // Outside res's id's loader, its callbacks and its pieces, or with a NULL fn or id, it does nothing and sets the last
+    // error.
     COG_THREADSAFE void (*resources_wait)(cog_resource res, const char *const *ids, uint32_t count, cog_resources_wait_fn fn, void *payload);
 ```
 
@@ -607,6 +611,26 @@ One copy of each distinct string for the whole process, for a component's `const
     // main thread take theirs from too, and tells whether any is left. 0 only asks; with a budget of 0 none ever is.
     // The main thread's alone.
     bool (*spend_background_time)(double seconds);
+```
+
+### A loader's work in pieces
+
+A loader with much to do, as a model's, splits it, so that a large file holds no frame, and natively its pieces run on the workers at once. Appended at the struct's end in 2.3.0. A piece that has started is not interrupted, so a loader cuts its work small: one mesh, one image. No piece can know that it is the last, and a dropped one is never called, so what they share lies in `resource_alloc`'s memory. See architecture.md, Resources.
+
+```c
+    // 2.3.0. Inside a loader: splits its work. fn is called once for each index below count, in any order and at once from
+    // several threads, as background job items, so in single-thread mode within the background budget of each frame. It
+    // creates, reads, waits, runs more or fails res, as the loader may, and res stays PENDING until all have returned.
+    // Once res fails or is unloaded, the calls not begun are dropped, so payload holds nothing that only fn would free. The
+    // bytes of the file the loader or a read's callback was given stay valid until then.
+    // Outside res's id's loader, its callbacks and its pieces, or with a NULL fn, it does nothing and sets the last error;
+    // with a count of 0 it does nothing, silently.
+    COG_THREADSAFE void (*resource_run)(cog_resource res, cog_resource_run_fn fn, void *payload, uint32_t count);
+
+    // 2.3.0. Inside a loader, as resource_run: zeroed memory for what its pieces share, aligned for any type and freed by
+    // core once all of res's work has ended, done, failed or unloaded, when none of it runs any more. NULL, setting the
+    // last error, anywhere else.
+    COG_THREADSAFE void *(*resource_alloc)(cog_resource res, size_t size);
 } cog_core_api;
 ```
 
@@ -1272,10 +1296,11 @@ A list is ready, sorted by name, when any matching mount lists the directory or 
     COG_THREADSAFE cog_file_state (*poll)(cog_file file);   // file 0 reads COG_FILE_FAILED
 
     // Inside a loader: reads a file through the file space for res's id. fn runs as a background job item, as the loader
-    // does, and gets the bytes, valid during the call, or the NOT_FOUND or FAILED state, and does the rest; the reads it
-    // starts and the ids it gets count for the id too. Unloading the id while the read is pending closes it, and fn is
-    // not called. Outside res's id's loader and its callbacks, or with a path that is absolute or contains .., it does
-    // nothing and sets the last error. A loader waits for other resources with core_api->resources_wait.
+    // does, and gets the bytes, valid until fn and all the reads, waits and pieces begun in it have ended, or the NOT_FOUND
+    // or FAILED state, and does the rest; the reads it starts and the ids it gets count for the id too. Unloading the id
+    // while the read is pending closes it, and fn is not called. Outside res's id's loader, its callbacks and its pieces,
+    // or with a path that is absolute or contains .., it does nothing and sets the last error. A loader waits for other
+    // resources with core_api->resources_wait.
     COG_THREADSAFE void (*resource_read)(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload);
 
     // Results, valid once READY, until closed
