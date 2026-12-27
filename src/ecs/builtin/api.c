@@ -28,6 +28,7 @@ static const cog_ecs_api api = {
     .world_submit = ecs_world_submit,
     .world_drain_buffers = ecs_world_drain_buffers,
     .command_buffer_apply = ecs_command_buffer_apply,
+    .command_buffer_add_components = ecs_command_buffer_add_components,
 };
 
 // cog's ecs, in the place of whatever is there.

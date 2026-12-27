@@ -2990,6 +2990,12 @@ typedef struct cog_ecs_api {
     // and empties it, still taken: for a plugin whose calls on entities act at once, applying its own buffer as it
     // records. The number of commands dropped; 0 for a stale buffer, failing call, unless it is NULL.
     uint32_t (*command_buffer_apply)(cog_command_buffer buffer, const char *call);
+    // command_buffer_add of several components at once, moving each entity's row once: values[i]: count values of
+    // components[i], packed at its size; NULL, or values NULL, = zeroed. One an entity has keeps its value. An addition
+    // making a row more than a chunk holds beside its id is left undone whole, none of its components added, failing the
+    // drain. Refused for a component not registered or given twice, or a row of them more than a chunk holds.
+    void (*command_buffer_add_components)(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
+                                          const cog_component *components, const void *const *values, uint32_t component_count);
 } cog_ecs_api;
 ```
 
@@ -2999,7 +3005,7 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 
 ```c
 #define COG_ECS_API         "cog.ecs"
-#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 1, 0)
 
 const cog_ecs_api *cog_ecs_api_get(void);   // the registered ecs at this header's version, or NULL
 
