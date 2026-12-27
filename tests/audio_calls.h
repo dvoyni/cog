@@ -21,9 +21,9 @@ static cog_audio_api test_audio_calls_api;
 
 #define TEST_AUDIO_CALLS_COUNT(field) __atomic_add_fetch(&test_audio_calls.field, 1, __ATOMIC_RELAXED)
 
-static cog_sound test_audio_calls_sound_create(cog_resource res, cog_bytes data, bool stream) {
+static cog_sound test_audio_calls_sound_create(cog_resource res, cog_bytes data, const cog_sound_desc *desc) {
     TEST_AUDIO_CALLS_COUNT(sound_create);
-    return test_audio_calls_wrapped->sound_create(res, data, stream);
+    return test_audio_calls_wrapped->sound_create(res, data, desc);
 }
 
 static void test_audio_calls_voice_set_position(cog_voice voice, cog_vec3 position) {

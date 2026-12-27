@@ -168,7 +168,7 @@ static void update(void *) {
     scene_api->update(hud_scene);
 }
 
-static void load_atlas(void *, cog_resource res, const char *, cog_bytes file, bool) {
+static void load_atlas(void *, cog_resource res, const char *, cog_bytes file, cog_bytes, bool) {
     gfx_api->atlas_create_image(res, file, nullptr);
 }
 
@@ -271,7 +271,7 @@ int main(void) {
     platform_api->set_window_size((cog_size){1920, 1080});
     gfx_api->set_vsync(false);
     platform_api->set_update_rate(100000, 1.0f / 100000); // one update for each frame drawn
-    core_api->loader_register("*.png", true, load_atlas, nullptr);
+    core_api->loader_register("*.png", COG_LOADER_READ_FILE, load_atlas, nullptr);
     font = gfx_api->font_get("font.ttf");
     create_images();
     map_make();

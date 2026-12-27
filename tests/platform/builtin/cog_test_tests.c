@@ -258,22 +258,25 @@ TEST(once_the_update_calls_cog_quit_the_step_returns_false_and_later_steps_run_n
 // Background work in the steps: a load's jobs run on the main thread, one round a step, the same with worker threads as
 // in single-thread mode, which this test's one count of steps holds in both.
 
-// A file system whose reads background jobs complete, as the disk's, each file holding its payload, a cog_bytes.
+// A file system whose reads background jobs complete, as the disk's, each file holding its payload, a cog_bytes, and
+// none having traits.
 typedef struct file_read {
     cog_fs_request request;
+    cog_fs_result result;
     cog_bytes bytes;
 } file_read;
 
 static bool complete_file_read(void *payload, uint32_t) {
     file_read *read = payload;
-    fs_api->complete_read(read->request, COG_FS_OK, read->bytes);
+    fs_api->complete_read(read->request, read->result, read->bytes);
     core_api->free(read);
     return true;
 }
 
-static void read_file(void *payload, cog_fs_request request, const char *) {
+static void read_file(void *payload, cog_fs_request request, const char *path) {
     file_read *read = core_api->alloc(sizeof *read);
-    *read = (file_read){request, *(const cog_bytes *)payload};
+    *read = strstr(path, ".traits") ? (file_read){request, COG_FS_NOT_FOUND, {}}
+                                      : (file_read){request, COG_FS_OK, *(const cog_bytes *)payload};
     core_api->job_release(core_api->job_run(complete_file_read, read, 1, COG_JOB_BACKGROUND));
 }
 
@@ -295,7 +298,7 @@ static void mount_files(const char *path, cog_bytes *bytes) {
 static uint32_t level_loads, loads_off_the_main_thread;
 
 // The level's loader loads its part, level/b, too.
-static void load_level(void *, cog_resource res, const char *id, cog_bytes file, bool) {
+static void load_level(void *, cog_resource res, const char *id, cog_bytes file, cog_bytes, bool) {
     level_loads++;
     loads_off_the_main_thread += core_api->job_get_thread_index() != 0;
     static const char *const part = "level/b";
@@ -328,7 +331,7 @@ static void check_level_loads(void) {
 static void check_loading(void) {
     static cog_bytes level = {"level", 5};
     mount_files("level", &level);
-    core_api->loader_register("level/*", true, load_level, nullptr);
+    core_api->loader_register("level/*", COG_LOADER_READ_FILE, load_level, nullptr);
     core_api->resources_load(&level_id, 1);
     CHECK_EQ_UINT(0, level_loads);
     check_level_loads();
@@ -375,7 +378,7 @@ static void check_loading_a_picture(void) {
     // A file is read in the step after its call, and an image decoded in it, its texture made at the next.
     cog_file file = fs_api->read(picture_id);
     cog_gfx_texture texture =
-        gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(picture_png), false);
+        gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(picture_png), nullptr);
     CHECK_EQ_INT(COG_FILE_PENDING, fs_api->poll(file));
     CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_FILE_READY, fs_api->poll(file));
@@ -895,7 +898,7 @@ static void ask_from_the_update(void *) {
     reads_by_update[updates_asking] = fs_api->read(picture_id);
     writes_by_update[updates_asking] = fs_api->write("saves/slot", (cog_bytes){"save", 4});
     updates_asking++;
-    gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(picture_png), false);
+    gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(picture_png), nullptr);
 }
 
 static void ask_from_the_render(void *, cog_gfx_texture) {

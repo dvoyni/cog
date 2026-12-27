@@ -1474,7 +1474,7 @@ typedef struct cog_metric_value {   // one metric in the last finished frame
 } cog_metric_value;
 ```
 
-**`cog.core` 1.2.0** gains five functions at its end, after `loader_register`, and **1.3.0** the sixth, with the text:
+**`cog.core` 2.1.0** gains five functions at its end, after `loader_register`, and **2.2.0** the sixth, with the text:
 
 ```c
     // Metrics (cog_core_metrics_register). While profiling is off each does nothing, whatever it is given: no error, no
@@ -1501,7 +1501,7 @@ typedef struct cog_metric_value {   // one metric in the last finished frame
     // A platform of a game's own calls it, having added the frame's time to "cog.frame", in seconds, not standing.
     void (*metrics_end_frame)(void);
 
-    // 1.3.0. The mean and the highest value of each metric over the last whole second of frames, as a few short lines,
+    // 2.2.0. The mean and the highest value of each metric over the last whole second of frames, as a few short lines,
     // times in milliseconds, bytes in KB or MB; changes once a second. "" until the first second is over, and while
     // profiling is off. What does not fit in size bytes, the ending zero among them, is left out, a metric at a time. A
     // NULL text or a size of 0 does nothing.
@@ -1655,8 +1655,8 @@ Localization's order, on `main`, after formats'. The docs come first; then, each
 
 Profiling's order, on `main`, after localization's. The docs come first; then, each step once those it names are there:
 
-1. **With the docs alone,** side by side: **metrics in core,** the one call, `core_api` 1.2.0 with its five functions, the shared way to count in `src/core/api.h`, `cog.frame` with the loop ending each frame, `tests/metrics.h`, and `check-plugins`' part; and **named threads with `-Dkeep-function-names`.**
-2. **Once metrics are there,** in any order: the frame's parts, in the loop; gfx's counts and the GPU's bytes; ecs's, scene's and ui's; bytes held and allocations; the process's bytes; `cog.gpu`; and `metrics_format`, `core_api` 1.3.0, with `src/core/metrics_stretch.c` and the `debug` example. The frame's parts and the process's bytes both add to the loop's end of a frame, each its own lines.
+1. **With the docs alone,** side by side: **metrics in core,** the one call, `core_api` 2.1.0 with its five functions, the shared way to count in `src/core/api.h`, `cog.frame` with the loop ending each frame, `tests/metrics.h`, and `check-plugins`' part; and **named threads with `-Dkeep-function-names`.**
+2. **Once metrics are there,** in any order: the frame's parts, in the loop; gfx's counts and the GPU's bytes; ecs's, scene's and ui's; bytes held and allocations; the process's bytes; `cog.gpu`; and `metrics_format`, `core_api` 2.2.0, with `src/core/metrics_stretch.c` and the `debug` example. The frame's parts and the process's bytes both add to the loop's end of a frame, each its own lines.
 3. **`core_metrics`,** with `wickwalk`'s `-Dprofiling`, once the text is there, whose stretch it shares.
 4. **Shown,** last of all: the cost measured by `bench/sprites` as it is, before, off and on, and what profiling adds to a build's size; the guide, `docs/profiling.md`; and the checklist's item on the Android phone.
 

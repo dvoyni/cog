@@ -407,13 +407,13 @@ static void read_more_rows(void *, cog_resource res, cog_file_state, cog_bytes d
     insert_rows(res, data);
 }
 
-static void load_rows(void *, cog_resource res, const char *, cog_bytes bytes, bool) {
+static void load_rows(void *, cog_resource res, const char *, cog_bytes bytes, cog_bytes, bool) {
     insert_rows(res, bytes);
     fs_api->resource_read(res, "more.tsv", read_more_rows, nullptr);
 }
 
 static void check_own_loader(void) {
-    core_api->loader_register("*.strings.tsv", true, load_rows, nullptr);
+    core_api->loader_register("*.strings.tsv", COG_LOADER_READ_FILE, load_rows, nullptr);
     held_path = "more.tsv";
     localization_api->load_translations("own.strings.tsv");
     wait_for_held();
@@ -453,7 +453,7 @@ static void destroy_header(void *) {
 
 static const cog_resource_type header_type = {.name = "pack header", .destroy = destroy_header};
 
-static void load_pack(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_pack(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     static int header;
     core_api->resource_put(res, &header_type, &header, COG_RESOURCE_READY, "load_pack");
     localization_api->table_insert(core_api->resource_id("again.pack#strings"), "en",
@@ -461,7 +461,7 @@ static void load_pack(void *, cog_resource res, const char *, cog_bytes, bool) {
 }
 
 static void check_load_while_destroying(void) {
-    core_api->loader_register("*.pack", false, load_pack, nullptr);
+    core_api->loader_register("*.pack", 0, load_pack, nullptr);
     CHECK_EQ_INT(COG_RESOURCE_READY, load("again.pack"));
     loads_again = true;
     unload("again.pack");

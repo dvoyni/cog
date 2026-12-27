@@ -33,7 +33,7 @@ static const sampler samplers[] = {
      {.filter = COG_GFX_FILTER_NEAREST, .mip_filter = COG_GFX_FILTER_NEAREST, .address = COG_GFX_ADDRESS_REPEAT}},
 };
 
-static void load_texture(void *payload, cog_resource res, const char *, cog_bytes, bool) {
+static void load_texture(void *payload, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     const texel *t = payload;
     gfx_texture_create(res, &(cog_gfx_texture_desc){
                                 .format = COG_GFX_FORMAT_RGBA8,
@@ -45,12 +45,12 @@ static void load_texture(void *payload, cog_resource res, const char *, cog_byte
 // The white sprite's atlas: a single small page, the pixel's padding filled from it, so every filter reads white.
 static cog_gfx_atlas white_atlas;
 
-static void load_white_sprite(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_white_sprite(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     static const uint8_t white[4] = {255, 255, 255, 255};
     gfx_atlas_insert(res, white_atlas, COG_BYTES(white), (cog_size){1, 1}, nullptr);
 }
 
-static void load_sampler(void *payload, cog_resource res, const char *, cog_bytes, bool) {
+static void load_sampler(void *payload, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_sampler_create(res, &((const sampler *)payload)->desc);
 }
 

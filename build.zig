@@ -19,7 +19,7 @@ comptime {
 /// an `OsDir` compiles only for that OS or group; any other, for every target.
 const sources = [_]Sources{
     // The registry, a stretch of frames' metrics and the tool that gives one, outside every implementation.
-    .{ .dir = "core", .files = &.{ "builtin_mcp_tools.c", "builtins.c", "mcp.c", "metrics_stretch.c", "plugin.c" } },
+    .{ .dir = "core", .files = &.{ "builtin_mcp_tools.c", "builtins.c", "mcp.c", "metrics_stretch.c", "plugin.c", "traits.c" } },
     .{ .dir = "core/builtin", .files = &.{ "api.c", "arena.c", "data.c", "error.c", "handle.c", "job.c", "loader.c", "log.c", "memory.c", "metrics.c", "metrics_memory.c", "metrics_text.c", "random.c", "resource.c", "sync.c" } },
     .{ .dir = "core/builtin/posix", .files = &.{ "folder.c", "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/builtin/apple", .files = &.{"wait.c"} },
@@ -2011,13 +2011,14 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// holds none of those the four builtins' files outside `base/` define, nor
 /// any of MCP's or wgpu-native's, and where the target is the host it runs, with no
 /// display. Neither holds a module's tools for an agent, its `mcp.c`, nor the
-/// PNG encoder gfx's brings, nor the JSON reader, which neither calls. Nor does
+/// PNG encoder gfx's brings. Nor does
 /// the release game, built as `examples` builds it without `-Dmcp` and
 /// `-Dprofiling`. None of the three turns profiling on, so none holds what
 /// counts, core's `metrics.c` and `metrics_memory.c`, or what makes its text.
 /// The first two, which register no decoder, hold none, and a program for each,
 /// `tests/build/decoder.c`, which registers it alone, holds none of the
-/// others'. Nor do the first two hold gfx's default font, which they do not
+/// others', nor the JSON reader, which gfx's and audio's readers of traits
+/// call and nothing in it does. Nor do the first two hold gfx's default font, which they do not
 /// register. The web's libcog.a holds no libwebp, libopus, stb_vorbis or
 /// miniaudio, so none of them may. On Windows neither imports winhttp.dll,
 /// network's client; ws2_32.dll, MCP's sockets, they may, since Rust's runtime
@@ -2048,7 +2049,6 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     for ([_]PluginsProgram{ no_audio, headless, game }) |program| {
         program.checkPart(.{ .dir = "mcp" }, "MCP's", "cog_mcp_builtin_register");
         program.checkPart(.{ .file = "mcp.c" }, "the modules' tools'", "cog_platform_mcp_register");
-        program.checkPart(.{ .dir = "json" }, "the JSON reader's", "cog_json_open");
         // gfx's tool brings it, but on the web, which has none.
         if (!OsDir.web.builds(o.target.result)) program.checkPart(.{ .file = "stb_image_write.c" }, "the PNG encoder's", "cog_gfx_encode_png");
         // None of them turns profiling on.
@@ -2062,6 +2062,8 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     for (decoder_names, &decoder_programs) |name, *program| {
         program.* = PluginsProgram.add(b, o, static, checker, b.fmt("decoder_{s}", .{name}), "tests/build", &.{"decoder.c"});
         program.program.root_module.addCMacro("DECODER", b.fmt("cog_decoder_register_{s}", .{name}));
+        // Without gfx and audio, whose readers of traits call it.
+        program.checkPart(.{ .dir = "json" }, "the JSON reader's", "cog_json_open");
         step.dependOn(&program.check.step);
     }
     for (decoder_names, 0..) |name, i| {

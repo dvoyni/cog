@@ -117,5 +117,5 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
 
 void cog_core_builtin_register(void) {
     cog_api_register(COG_CORE_API, construct_api, nullptr);
-    core_loader_register("*", true, cog_data_load, nullptr);
+    core_loader_register("*", COG_LOADER_READ_FILE, cog_data_load, nullptr);
 }

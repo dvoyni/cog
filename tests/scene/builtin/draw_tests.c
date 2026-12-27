@@ -218,7 +218,7 @@ static const float square_positions[] = {
     -0.5f, -0.5f, 0, 0.5f, -0.5f, 0, 0.5f, 0.5f, 0, -0.5f, -0.5f, 0, 0.5f, 0.5f, 0, -0.5f, 0.5f, 0,
 };
 
-static void load_mesh(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_mesh(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     scene_api->mesh_create(res, position_only, COG_BYTES(square_positions), (cog_bytes){});
 }
 
@@ -252,7 +252,7 @@ BODY(skipping_what_is_not_there)
 TEST_CHILD(skips_what_is_not_there) {
     test_register_builtins();
     test_get_apis();
-    core_api->loader_register("held/*.mesh", true, load_mesh, nullptr);
+    core_api->loader_register("held/*.mesh", COG_LOADER_READ_FILE, load_mesh, nullptr);
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_skipping_what_is_not_there);
 }

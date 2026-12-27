@@ -122,14 +122,22 @@ typedef enum cog_resource_state {
 // A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
 // core_api->resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
 // loader and every read it started (fs_api->resource_read) have returned, and ready once everything it created is.
-// file: the bytes of the file at path id, valid during the call, when the loader was registered with read_file; otherwise empty.
+// file: the bytes of the file at path id, valid during the call, when the loader was registered with
+// COG_LOADER_READ_FILE; otherwise empty.
+// traits: the bytes of the file's traits, "<id>.traits", valid during the call, when the loader was registered with
+// COG_LOADER_READ_TRAITS; ptr NULL where there is no such file, or without the flag. A module's reader makes its desc
+// of them, as gfx_api->image_read_traits does, and a game's own are read with cog/json.h.
 // reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,
 // loads and unloads then change no reference counts.
 // Ids it gets or loads are its dependencies, held until it is unloaded or unloads them; it never waits for them.
 // Its own sub-ids are not: they load, unload and fail with its id, so getting one only gives its handle. A dependency
 // that would close a cycle, its own id included, fails its id, and the cycle is logged.
 typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resource res, const char *id, cog_bytes file,
-                                                      bool reload);
+                                                      cog_bytes traits, bool reload);
+
+// What a loader is given, the files read before it is called.
+#define COG_LOADER_READ_FILE   (1u << 0)   // the file at path id
+#define COG_LOADER_READ_TRAITS (1u << 1)   // its traits, the file at "<id>.traits", which may not be there
 
 // Event: overall progress of everything in flight, dependencies included, 0..1: the ids done loading, ready or failed,
 // over those that started loading since loading began, so it steps back as more start; once more with loading false
@@ -286,10 +294,12 @@ typedef struct cog_core_api {
     // Built-in, each reading its file: "*.png", "*.jpg" and "*.webp" make textures (sRGB, full mip chain), "*.ktx2" too
     // (sRGB, the file's mips), "*.opus", "*.ogg", "*.mp3" and "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin"
     // buffers of every usage, "*.strings.json" string tables, and "*" CPU data; gfx's plugin registers gfx's, so a composition without gfx has none of them.
-    // read_file: the engine reads the file at path id first; false for generated resources. A file not found or failed,
-    // or an id that is no valid path, fails the id without calling the loader.
+    // Those of images, sounds and fonts read the file's traits too, which say otherwise.
+    // flags: COG_LOADER_READ_*, the files the engine reads first, both asked for at once; 0 for generated resources. A
+    // file not found, one that fails to be read, its traits among them, or an id that is no valid path, fails the id
+    // without calling the loader. Traits not found are none, and nothing is logged.
     // Called from any thread, before cog_run or after; the pattern is copied.
-    COG_THREADSAFE void (*loader_register)(const char *pattern, bool read_file, cog_resource_loader_fn fn, void *payload);
+    COG_THREADSAFE void (*loader_register)(const char *pattern, uint32_t flags, cog_resource_loader_fn fn, void *payload);
     // Gets: the id's handle at once, loading the id on first use and holding it as one resources_load would;
     // 0 only if the id already holds a resource of another type.
     // Also: gfx_api->buffer_get, gfx_api->texture_get, gfx_api->sampler_get, gfx_api->shader_get, gfx_api->pipeline_get,
@@ -320,7 +330,7 @@ typedef struct cog_core_api {
     // A platform of a game's own calls it, having added the frame's time to "cog.frame", in seconds, not standing.
     void (*metrics_end_frame)(void);
 
-    // 1.3.0. The mean and the highest value of each metric over the last whole second of frames, as a few short lines,
+    // 2.2.0. The mean and the highest value of each metric over the last whole second of frames, as a few short lines,
     // times in milliseconds, bytes in KB or MB; changes once a second. "" until the first second is over, and while
     // profiling is off. What does not fit in size bytes, the ending zero among them, is left out, a metric at a time. A
     // NULL text or a size of 0 does nothing.
@@ -328,7 +338,7 @@ typedef struct cog_core_api {
 } cog_core_api;
 
 #define COG_CORE_API         "cog.core"
-#define COG_CORE_API_VERSION COG_VERSION_NUM(1, 3, 0)
+#define COG_CORE_API_VERSION COG_VERSION_NUM(2, 2, 0)
 
 static inline const cog_core_api *cog_core_api_get(void);   // the registered core at this header's version, or NULL
 

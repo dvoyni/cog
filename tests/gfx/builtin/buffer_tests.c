@@ -427,11 +427,11 @@ TEST(an_update_between_two_draws_in_the_render_callback_shows_its_contents_in_bo
 static const char colour_id[] = "gen/colour", sampler_id[] = "gen/sampler";
 
 // The buffer's data: green, at every load.
-static void load_colour(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_colour(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->buffer_create(res, COG_GFX_BUFFER_UNIFORM, (cog_bytes){green, 16});
 }
 
-static void load_sampler(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_sampler(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->sampler_create(res, &(cog_gfx_sampler_desc){});
 }
 
@@ -477,8 +477,8 @@ BODY(getting)
 TEST_CHILD(gets_a_buffer) {
     test_register_builtins();
     test_get_apis();
-    core_api->loader_register(colour_id, true, load_colour, nullptr);
-    core_api->loader_register(sampler_id, false, load_sampler, nullptr);
+    core_api->loader_register(colour_id, COG_LOADER_READ_FILE, load_colour, nullptr);
+    core_api->loader_register(sampler_id, 0, load_sampler, nullptr);
     platform_api->on_render(render, nullptr);
     run_offscreen(body_getting);
 }
@@ -545,7 +545,7 @@ TEST(a_buffer_destroyed_right_after_a_draw_leaves_it_drawn_goes_after_the_frame_
 static const char held_id[] = "gen/held";
 
 // The buffer's data: black, at every load.
-static void load_held(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_held(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->buffer_create(res, COG_GFX_BUFFER_UNIFORM, (cog_bytes){black, 16});
 }
 
@@ -577,7 +577,7 @@ BODY(holding)
 TEST_CHILD(updates_a_loading_buffer) {
     test_register_builtins();
     test_get_apis();
-    core_api->loader_register(held_id, true, load_held, nullptr);
+    core_api->loader_register(held_id, COG_LOADER_READ_FILE, load_held, nullptr);
     platform_api->on_render(render, nullptr);
     run_offscreen(body_holding);
 }

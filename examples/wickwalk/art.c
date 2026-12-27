@@ -75,7 +75,7 @@ static cog_gfx_sprite insert_walk_frame(cog_resource res, int i) {
 
 // The sheet's loader: draws and inserts each frame into its sub-id, then creates the flipbook of them into the sheet's
 // own handle, which waits until they are placed. On a reload after device loss, the same calls refill what was lost.
-static void load_walk(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_walk(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     cog_gfx_sprite frames[WALK_FRAMES];
     for (int i = 0; i < WALK_FRAMES; i++) {
         char sub_id[64];
@@ -180,7 +180,7 @@ static const cog_color control_ring = {206, 198, 228, 200}, control_fill = {40, 
 
 // The loader of every "art/" id but the sheet's, by its name; the most literal pattern wins, so the sheet's own loader
 // takes its id.
-static void load_art(void *, cog_resource res, const char *id, cog_bytes, bool) {
+static void load_art(void *, cog_resource res, const char *id, cog_bytes, cog_bytes, bool) {
     const char *name = id + strlen("art/");
     if (!strcmp(name, "wisp")) draw_wisp(res);
     else if (!strcmp(name, "lantern")) draw_lantern(res, false);
@@ -199,6 +199,6 @@ static void load_art(void *, cog_resource res, const char *id, cog_bytes, bool) 
 
 void art_register(cog_gfx_atlas into) {
     atlas = into;
-    core_api->loader_register("art/*", false, load_art, nullptr);
-    core_api->loader_register(WALK_SHEET, false, load_walk, nullptr);
+    core_api->loader_register("art/*", 0, load_art, nullptr);
+    core_api->loader_register(WALK_SHEET, 0, load_walk, nullptr);
 }

@@ -95,12 +95,13 @@ static void check_format(const compressed_format *format, uint32_t mips) {
     const uint32_t vk_format = vk_format_of(format->format);
     const bool linear = !is_srgb(format), single = format->plain == COG_GFX_FORMAT_R8 || format->plain == COG_GFX_FORMAT_RG8;
     if (!single) put_ktx2(&file, KTX2_VK_FORMAT, 4, linear ? vk_format + 1 : vk_format - 1);
-    cog_gfx_texture texture = gfx_api->texture_create_image(core_api->new_resource_id(), ktx2_bytes(&file), linear);
+    cog_gfx_texture texture = gfx_api->texture_create_image(core_api->new_resource_id(), ktx2_bytes(&file),
+                                                            &(cog_gfx_image_desc){.linear = linear});
     CHECK(step_until_settled(texture));
     CHECK(draws_file(format, texture, mips, false));
     // BC4 and BC5 are linear whatever is asked for.
     if (single) {
-        texture = gfx_api->texture_create_image(core_api->new_resource_id(), ktx2_bytes(&file), false);
+        texture = gfx_api->texture_create_image(core_api->new_resource_id(), ktx2_bytes(&file), nullptr);
         CHECK(step_until_settled(texture));
         CHECK(draws_file(format, texture, mips, false));
     }
@@ -151,7 +152,7 @@ static void check_real(cog_gfx_format format, cog_bytes file, const real_mip mip
         printf("%s%s\n", lacks, find_compressed_format(format)->feature);
         return;
     }
-    cog_gfx_texture texture = gfx_api->texture_create_image(core_api->new_resource_id(), file, false);
+    cog_gfx_texture texture = gfx_api->texture_create_image(core_api->new_resource_id(), file, nullptr);
     CHECK(step_until_settled(texture));
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(texture));
     CHECK_EQ_UINT(3, shape_of(texture)->mips);
@@ -217,7 +218,7 @@ static void updating(void) {
     uint8_t block[16];
     make_block(format, block_colours[5], block);
     hold_images(true);
-    cog_gfx_texture texture = gfx_api->texture_create_image(core_api->new_resource_id(), ktx2_bytes(&file), false);
+    cog_gfx_texture texture = gfx_api->texture_create_image(core_api->new_resource_id(), ktx2_bytes(&file), nullptr);
     // Held until it has decoded, whatever format that gives it: a block into mip 1, and one of no block's size.
     gfx_api->texture_update(texture, &(cog_gfx_texture_region){.mip = 1}, (cog_bytes){block, format->block_bytes});
     gfx_api->texture_update(texture, &(cog_gfx_texture_region){.mip = 2}, (cog_bytes){block, 4});
@@ -277,7 +278,7 @@ RUNS(packs_files, packing, an_atlas_cog_packs_and_a_transform_refuse_a_ktx2_with
 static void lacking(void) {
     core_api->on_log(hear, nullptr);
     cog_gfx_texture texture =
-        gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(quadrants_bc7_ktx2), false);
+        gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(quadrants_bc7_ktx2), nullptr);
     cog_gfx_atlas atlas = gfx_api->atlas_create_image(core_api->new_resource_id(), COG_BYTES(quadrants_astc_ktx2),
                                                       &(cog_gfx_atlas_image_desc){.linear = true});
     cog_gfx_sprite sprite =
@@ -316,7 +317,7 @@ static ktx2_file sheet_file;
 static uint32_t sheet_loads; // atomically
 static bool sheet_is_png;
 
-static void load_sheet(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_sheet(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     __atomic_add_fetch(&sheet_loads, 1, __ATOMIC_ACQ_REL);
     static const uint8_t pixels[16 * 16 * 4];
     const int32_t side = 2 * find_supported()->block;
@@ -330,7 +331,7 @@ static void losing(void) {
     const compressed_format *format = find_supported();
     sheet_file = make_ktx2(format, 3);
     serve(FILES({"art/picture.ktx2", (const char *)sheet_file.bytes, sheet_file.size}), false);
-    core_api->loader_register("sheet", false, load_sheet, nullptr);
+    core_api->loader_register("sheet", 0, load_sheet, nullptr);
     cog_gfx_texture picture = gfx_api->texture_get("art/picture.ktx2");
     cog_gfx_atlas sheet = gfx_api->atlas_get("sheet");
     const cog_gfx_sprite region = {core_api->resource_id("sheet#region").id};
@@ -375,7 +376,7 @@ static void give_a_png(void) {
 static void failing_changed(void) {
     const compressed_format *format = find_supported();
     core_api->on_log(hear, nullptr);
-    core_api->loader_register("sheet", false, load_sheet, nullptr);
+    core_api->loader_register("sheet", 0, load_sheet, nullptr);
     char why[96];
     snprintf(why, sizeof why, "is %s with 1 mips, not the %s with 3 it had", format->name, format->name);
     check_changed(give_one_mip, why);

@@ -17,11 +17,11 @@
 // PENDING; unloaded, it reads FAILED. Messages are logged, and resources destroyed, once the lock is given up, since
 // the game's log callback and a module's destroy may call back in.
 //
-// A read, of a loader's own file or one fs_api->resource_read asked for, starts its file through the file space
-// and a background job item of its own holding one piece of its request's work open, which returns false while the file
-// is pending, so it blocks no thread. Once its file settles it calls the loader or the read's callback as the request's
-// work, unless the request was dropped, and closes the file; a dropped request's read closes its file at its next call,
-// pending or not.
+// A request starts its loader's own files, the id's and its traits', through the file space, both at once, and a
+// background job item, which returns false while either is pending, so it blocks no thread. Once they settle it calls
+// the loader, or fails the id, and closes them. A read fs_api->resource_read asked for is such an item too, of one
+// file, which holds one piece of its request's work open and calls the read's callback as the request's work. Once the
+// request is dropped, each closes its files at its next call, pending or not, calling nothing.
 
 #include "core/builtin/core.h"
 #include "platform/api.h"
@@ -42,10 +42,12 @@ struct cog_resource_request {
     entry *entry; // a root
     cog_resource_loader_fn fn;
     void *payload;
-    uint32_t open;  // work not yet returned: the loader's, its file's read first, and each hold's
-    bool created;   // something was created under the id
-    bool reload;    // the id is loaded already, and its loader runs again
-    bool read_file; // the loader is given the id's file, read first
+    uint32_t open;  // work not yet returned: the loader's, its files' reads first, and each hold's
+    uint32_t flags; // COG_LOADER_READ_*, the files the loader is given
+    cog_file file;  // the id's, and its traits', being read for the loader; 0 for one it is not given
+    cog_file traits;
+    bool created; // something was created under the id
+    bool reload;  // the id is loaded already, and its loader runs again
 };
 
 // What a handle holds.
@@ -120,6 +122,14 @@ static thread_local cog_resource_request *current;
 // Whether r's id was unloaded to 0 since r started, so r changes nothing. Under the lock.
 static bool dropped(const cog_resource_request *r) {
     return r->entry->active != r;
+}
+
+// dropped, taking the lock.
+static bool is_dropped(const cog_resource_request *r) {
+    core_mutex_lock(&registry.lock);
+    bool gone = dropped(r);
+    core_mutex_unlock(&registry.lock);
+    return gone;
 }
 
 // A copy of text's first length characters, terminated.
@@ -330,7 +340,7 @@ cog_resource core_new_resource_id(void) {
 // ---- requests
 
 // Starts root's request, a reload or not, its loader matched now, or an embedded id's own, and gives it to be run once
-// the lock is given up; with no loader matching, or one reading its file for an id that is no path, fails root
+// the lock is given up; with no loader matching, or one reading files for an id that is no path, fails root
 // instead. Under the lock.
 static cog_resource_request *start_request(entry *root, bool reload, after *a) {
     cog_loader loader = {.fn = root->embed, .payload = root->embed_payload}, *p = &loader;
@@ -338,14 +348,14 @@ static cog_resource_request *start_request(entry *root, bool reload, after *a) {
         fail_root(root, a, "\"%s\": no loader's pattern matches it", root->id);
         return nullptr;
     }
-    const char *problem = p->read_file ? fs_api->get_path_problem(root->id) : nullptr;
+    const char *problem = p->flags ? fs_api->get_path_problem(root->id) : nullptr;
     if (problem) {
         fail_root(root, a, "\"%s\": not a path to read: %s", root->id, problem);
         return nullptr;
     }
     cog_resource_request *r = root->active = core_api->alloc(sizeof *r);
     *r = (cog_resource_request){
-        .entry = root, .fn = p->fn, .payload = p->payload, .open = 1, .reload = reload, .read_file = p->read_file};
+        .entry = root, .fn = p->fn, .payload = p->payload, .open = 1, .flags = p->flags, .reload = reload};
     return r;
 }
 
@@ -410,8 +420,8 @@ static void end_work(cog_resource_request *r) {
     run_request(owed);
 }
 
-// Calls r's loader with file, as r's work, unless the id was unloaded first.
-static void call_loader(cog_resource_request *r, cog_bytes file) {
+// Calls r's loader with file and traits, as r's work, unless the id was unloaded first.
+static void call_loader(cog_resource_request *r, cog_bytes file, cog_bytes traits) {
     core_mutex_lock(&registry.lock);
     bool run = !dropped(r);
     // A loader starting now makes what a reload asked for before it would.
@@ -421,20 +431,58 @@ static void call_loader(cog_resource_request *r, cog_bytes file) {
     cog_resource_request *outer = current;
     current = r;
     entry *root = r->entry;
-    r->fn(r->payload, (cog_resource){root->handle}, root->id, file, r->reload);
+    r->fn(r->payload, (cog_resource){root->handle}, root->id, file, traits, r->reload);
     current = outer;
 }
 
-// The job item running r's loader, for a loader given no file.
+// Fails the id of r, whose loader's files settled in file and traits, if one of them keeps the loader from being
+// called: false where none does. Traits not found are none.
+static bool fail_unread(cog_resource_request *r, cog_file_state file, cog_file_state traits) {
+    const bool is_unread = (r->flags & COG_LOADER_READ_FILE) && file != COG_FILE_READY;
+    if (!is_unread && traits != COG_FILE_FAILED) return false;
+    entry *root = r->entry;
+    after a = {};
+    core_mutex_lock(&registry.lock);
+    if (!dropped(r)) {
+        if (is_unread)
+            fail_root(root, &a, "\"%s\": %s", root->id,
+                      file == COG_FILE_NOT_FOUND ? "file not found" : "file could not be read");
+        else
+            fail_root(root, &a, "\"%s\": its traits, \"%s.traits\", could not be read", root->id, root->id);
+    }
+    core_mutex_unlock(&registry.lock);
+    finish(&a);
+    return true;
+}
+
+// How far a loader's file is; one the loader is not given is not found.
+static cog_file_state poll_file(cog_file file) {
+    return file.id ? fs_api->poll(file) : COG_FILE_NOT_FOUND;
+}
+
+// The bytes of a loader's file, whose ptr is NULL only where there is none, an empty file's too.
+static cog_bytes get_file_data(cog_file file, cog_file_state state) {
+    if (state != COG_FILE_READY) return (cog_bytes){};
+    cog_bytes data = fs_api->get_data(file);
+    return data.ptr ? data : (cog_bytes){"", 0};
+}
+
+// The job item running r's loader: returns false while a file it is given is pending and r is not dropped. Once they
+// have settled it calls the loader with them, or fails the id, and closes them.
 static bool run_loader(void *payload, uint32_t) {
     cog_resource_request *r = payload;
-    call_loader(r, (cog_bytes){});
+    cog_file_state file = poll_file(r->file), traits = poll_file(r->traits);
+    const bool is_pending = file == COG_FILE_PENDING || traits == COG_FILE_PENDING;
+    if (is_pending && !is_dropped(r)) return false;
+    if (!is_pending && !fail_unread(r, file, traits))
+        call_loader(r, get_file_data(r->file, file), get_file_data(r->traits, traits));
+    if (r->file.id) fs_api->close(r->file);
+    if (r->traits.id) fs_api->close(r->traits);
     end_work(r);
     return true;
 }
 
-// A read holding a piece of its request's work open: the loader's own file's, or one fs_api->resource_read asked
-// for.
+// A read fs_api->resource_read asked for, holding a piece of its request's work open.
 typedef struct resource_read {
     cog_resource_request *request;
     uint64_t res; // the handle fn is given
@@ -443,23 +491,6 @@ typedef struct resource_read {
     cog_file file;
 } resource_read;
 
-// The read callback of the loader's own file, as its request's work: the loader gets the file, ready; otherwise the id
-// fails.
-static void read_loader_file(void *, cog_resource, cog_file_state state, cog_bytes data) {
-    cog_resource_request *r = current;
-    if (state == COG_FILE_READY) {
-        call_loader(r, data);
-        return;
-    }
-    after a = {};
-    core_mutex_lock(&registry.lock);
-    if (!dropped(r))
-        fail_root(r->entry, &a, "\"%s\": %s", r->entry->id,
-                  state == COG_FILE_NOT_FOUND ? "file not found" : "file could not be read");
-    core_mutex_unlock(&registry.lock);
-    finish(&a);
-}
-
 // The job item of a read: returns false while its file is pending and its request is not dropped. Once settled, or
 // dropped, it gives the file to its callback as the request's work unless dropped, closes it and ends its piece of the
 // request's work.
@@ -467,9 +498,7 @@ static bool run_read(void *payload, uint32_t) {
     resource_read *read = payload;
     cog_resource_request *r = read->request;
     cog_file_state state = fs_api->poll(read->file);
-    core_mutex_lock(&registry.lock);
-    bool gone = dropped(r);
-    core_mutex_unlock(&registry.lock);
+    bool gone = is_dropped(r);
     if (state == COG_FILE_PENDING && !gone) return false;
     if (!gone) {
         cog_resource_request *outer = current;
@@ -494,14 +523,22 @@ static void start_read(cog_resource_request *r, uint64_t res, const char *path, 
     core_job_release(core_job_run(run_read, read, 1, COG_JOB_BACKGROUND));
 }
 
-// Runs r's loader as a background job item, after reading its id's file when its pattern asked for it; nothing for
-// NULL.
+// Starts reading "<id>.traits", id a valid path.
+static cog_file read_traits(const char *id) {
+    const size_t size = strlen(id) + sizeof ".traits";
+    char *path = core_api->alloc(size);
+    snprintf(path, size, "%s.traits", id);
+    cog_file file = fs_api->read(path);
+    core_api->free(path);
+    return file;
+}
+
+// Runs r's loader as a background job item, after reading the files its pattern asked for; nothing for NULL.
 static void run_request(cog_resource_request *r) {
     if (!r) return;
-    if (r->read_file)
-        start_read(r, r->entry->handle, r->entry->id, read_loader_file, nullptr);
-    else
-        core_job_release(core_job_run(run_loader, r, 1, COG_JOB_BACKGROUND));
+    if (r->flags & COG_LOADER_READ_FILE) r->file = fs_api->read(r->entry->id);
+    if (r->flags & COG_LOADER_READ_TRAITS) r->traits = read_traits(r->entry->id);
+    core_job_release(core_job_run(run_loader, r, 1, COG_JOB_BACKGROUND));
 }
 
 // Adds a reference to root, starting its request on its load from 0 references, which it gives to be run once the lock
@@ -690,7 +727,7 @@ void core_resource_embed(const char *id, cog_resource_loader_fn fn, void *payloa
     core_mutex_unlock(&registry.lock);
     finish(&a);
     if (!r) return;
-    call_loader(r, (cog_bytes){});
+    call_loader(r, (cog_bytes){}, (cog_bytes){});
     end_work(r);
 }
 

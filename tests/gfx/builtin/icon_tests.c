@@ -537,7 +537,7 @@ static int take_written_heard(void) {
 // The game's loader of icons into its atlas, those under icons/second into another.
 static cog_gfx_atlas loaded_atlas, second_atlas;
 
-static void load_icon(void *, cog_resource res, const char *id, cog_bytes file, bool) {
+static void load_icon(void *, cog_resource res, const char *id, cog_bytes file, cog_bytes, bool) {
     bool second = !strncmp(id, "icons/second/", strlen("icons/second/"));
     gfx_api->atlas_insert_image(res, second ? second_atlas : loaded_atlas, file, nullptr);
 }
@@ -855,7 +855,7 @@ static int body_followed(void *) {
 
 TEST_CHILD(icons_followed) {
     test_compose_counting_core();
-    core_api->loader_register("icons/*.png", true, load_icon, nullptr);
+    core_api->loader_register("icons/*.png", COG_LOADER_READ_FILE, load_icon, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_followed, nullptr));
 }
 

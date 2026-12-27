@@ -9,6 +9,7 @@
 #include "gfx/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
+#include "core/traits.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -185,11 +186,28 @@ void cog_gfx_image_texture_decode(cog_gfx_object *texture, cog_bytes file, uint3
     core_api->job_release(core_api->job_run(decode_item, d, 1, COG_JOB_BACKGROUND));
 }
 
-cog_gfx_texture gfx_texture_create_image(cog_resource res, cog_bytes file, bool linear) {
+cog_gfx_texture gfx_texture_create_image(cog_resource res, cog_bytes file, const cog_gfx_image_desc *desc) {
     static const char call[] = "gfx_api->texture_create_image";
     if (!res.id || !cog_gfx_image_file_ok(file, call)) return (cog_gfx_texture){};
-    cog_gfx_object *texture = cog_gfx_image_texture_new(COG_GFX_TEXTURE_2D, linear);
+    cog_gfx_object *texture = cog_gfx_image_texture_new(COG_GFX_TEXTURE_2D, desc && desc->linear);
     cog_gfx_texture made = {cog_gfx_put(res, &cog_gfx_texture_resource, texture, call)};
-    if (made.id) cog_gfx_image_texture_decode(texture, file, COG_GFX_ALL_MIPS, (cog_gfx_image_owner){});
+    const uint32_t mips = desc && desc->no_mips ? 1 : COG_GFX_ALL_MIPS;
+    if (made.id) cog_gfx_image_texture_decode(texture, file, mips, (cog_gfx_image_owner){});
     return made;
+}
+
+static void read_linear(cog_json *in, void *desc) {
+    ((cog_gfx_image_desc *)desc)->linear = cog_json_read_bool(in);
+}
+
+static void read_mips(cog_json *in, void *desc) {
+    ((cog_gfx_image_desc *)desc)->no_mips = !cog_json_read_bool(in);
+}
+
+bool gfx_image_read_traits(cog_resource res, const char *path, cog_bytes traits, cog_gfx_image_desc *desc) {
+    // A sprite's are read by its own reader.
+    static const cog_trait known[] = {
+        {"linear", read_linear}, {"mips", read_mips}, {"scale"}, {"pivot"}, {"nine_slice"}, {"wrap"},
+    };
+    return cog_traits_read("gfx_api->image_read_traits", res, path, traits, known, sizeof known / sizeof *known, desc);
 }

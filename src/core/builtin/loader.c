@@ -8,6 +8,7 @@
 #include "core/builtin/core.h"
 #include "cog.h"
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -62,7 +63,7 @@ static loader *find_loader(const char *pattern) {
 }
 
 // Registers fn for pattern, as core_api->loader_register does. Under the lock.
-static void put_loader(const char *pattern, bool read_file, cog_resource_loader_fn fn, void *payload) {
+static void put_loader(const char *pattern, uint32_t flags, cog_resource_loader_fn fn, void *payload) {
     loader *item = find_loader(pattern);
     if (!fn) {
         if (!item) return;
@@ -79,16 +80,21 @@ static void put_loader(const char *pattern, bool read_file, cog_resource_loader_
                          .literals = count_literals(pattern)};
     }
     item->order = ++loaders.registrations;
-    item->loader = (cog_loader){.fn = fn, .payload = payload, .read_file = read_file};
+    item->loader = (cog_loader){.fn = fn, .payload = payload, .flags = flags};
 }
 
-void core_loader_register(const char *pattern, bool read_file, cog_resource_loader_fn fn, void *payload) {
+void core_loader_register(const char *pattern, uint32_t flags, cog_resource_loader_fn fn, void *payload) {
     if (!pattern) {
         core_fail_at_call("core_api->loader_register", "pattern is NULL");
         return;
     }
+    if (flags & ~(COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS)) {
+        core_fail_at_call("core_api->loader_register", "\"%s\": flags are 0x%" PRIx32 ", more than COG_LOADER_READ_*",
+                          pattern, flags);
+        return;
+    }
     core_mutex_lock(&loaders.lock);
-    put_loader(pattern, read_file, fn, payload);
+    put_loader(pattern, flags, fn, payload);
     core_mutex_unlock(&loaders.lock);
 }
 

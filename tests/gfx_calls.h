@@ -19,9 +19,10 @@ static cog_gfx_api test_gfx_calls_api;
 
 #define TEST_GFX_CALLS_COUNT(field) __atomic_add_fetch(&test_gfx_calls.field, 1, __ATOMIC_RELAXED)
 
-static cog_gfx_texture test_gfx_calls_texture_create_image(cog_resource res, cog_bytes file, bool linear) {
+static cog_gfx_texture test_gfx_calls_texture_create_image(cog_resource res, cog_bytes file,
+                                                             const cog_gfx_image_desc *desc) {
     TEST_GFX_CALLS_COUNT(texture_create_image);
-    return test_gfx_calls_wrapped->texture_create_image(res, file, linear);
+    return test_gfx_calls_wrapped->texture_create_image(res, file, desc);
 }
 
 static cog_gfx_shader test_gfx_calls_shader_create(cog_resource res, const char *wgsl, const char *const *defines,

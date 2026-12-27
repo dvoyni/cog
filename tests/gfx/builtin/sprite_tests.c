@@ -914,7 +914,7 @@ TEST(a_transformed_sprite_updated_destroyed_or_its_atlas_destroyed_while_its_tra
 
 static const char first_id[] = "gfx/gets first";
 
-static void load_getting_first(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_getting_first(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->texture_get("cog:textures/black");
     gfx_api->sampler_create(res, &(cog_gfx_sampler_desc){});
 }
@@ -937,7 +937,7 @@ BODY(check_white_after_a_loader)
 TEST_CHILD(gets_first_inside_a_loader) {
     test_register_builtins();
     test_get_apis();
-    core_api->loader_register(first_id, false, load_getting_first, nullptr);
+    core_api->loader_register(first_id, 0, load_getting_first, nullptr);
     run_shown(body_check_white_after_a_loader);
 }
 

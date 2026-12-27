@@ -311,7 +311,7 @@ static struct {
     cog_gfx_texture texture; // the game's own, made again by the lost event
 } loss;
 
-static void load_buffer(void *, cog_resource res, const char *, cog_bytes, bool reload) {
+static void load_buffer(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool reload) {
     loss.loads++;
     loss.reloads += reload;
     gfx_api->buffer_create(res, COG_GFX_BUFFER_STORAGE, (cog_bytes){"0123", 4});
@@ -330,7 +330,7 @@ static void hear_loss(void *) {
 
 static void check_loss(void) {
     static const char id[] = "implementation/buffer";
-    core_api->loader_register(id, false, load_buffer, nullptr);
+    core_api->loader_register(id, 0, load_buffer, nullptr);
     gfx_api->on_lost(hear_loss, nullptr);
     uint64_t count = 0;
     CHECK(!gfx_api->lost_since(&count));

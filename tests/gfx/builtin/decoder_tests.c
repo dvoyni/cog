@@ -105,7 +105,7 @@ static struct {
 // Makes one of each, and checks that it is ready at the image's size, with what was read let go of.
 static void make_from_raw(void) {
     const cog_bytes file = COG_BYTES(raw_file);
-    made.texture = gfx_api->texture_create_image(core_api->new_resource_id(), file, false);
+    made.texture = gfx_api->texture_create_image(core_api->new_resource_id(), file, nullptr);
     made.atlas = gfx_api->atlas_create(core_api->new_resource_id(),
                                        &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .page_size = 16});
     made.sprite = gfx_api->atlas_insert_image(core_api->new_resource_id(), made.atlas, file, nullptr);
@@ -133,7 +133,7 @@ static void make_from_raw(void) {
 
 // Gives up a texture and a sprite whose decoder is still working, and checks that it lets go of them.
 static void give_up_raw(void) {
-    cog_gfx_texture texture = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(raw_file), false);
+    cog_gfx_texture texture = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(raw_file), nullptr);
     cog_gfx_sprite sprite =
         gfx_api->atlas_insert_image(core_api->new_resource_id(), made.atlas, COG_BYTES(raw_file), nullptr);
     while (__atomic_load_n(&begun, __ATOMIC_ACQUIRE) < 6) CHECK(platform_api->test_step());
@@ -251,7 +251,7 @@ TEST(a_sprite_that_fails_while_its_decoder_works_lets_go_of_what_it_read_though_
     CHECK(strstr(child.output, "it failed, was destroyed, or its id was unloaded"));
 }
 
-static void load_raw_sprite(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_raw_sprite(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->atlas_insert_image(res, made.atlas, COG_BYTES(raw_file), nullptr);
 }
 
@@ -288,7 +288,7 @@ static int body_refilling_from_raw(void *) {
 TEST_CHILD(refills_from_own_decoder) {
     cog_plugin_register_builtins();
     register_raw();
-    core_api->loader_register("raw", false, load_raw_sprite, nullptr);
+    core_api->loader_register("raw", 0, load_raw_sprite, nullptr);
     test_get_apis();
     run_shown(body_refilling_from_raw);
 }
@@ -327,11 +327,11 @@ static size_t failing_count;
 
 static const char *const kinds[] = {"texture", "sprite", "atlas"};
 
-static void load_failing_image(void *, cog_resource res, const char *id, cog_bytes, bool) {
+static void load_failing_image(void *, cog_resource res, const char *id, cog_bytes, cog_bytes, bool) {
     const char *name = strchr(id, '/') + 1;
     for (size_t i = 0; i < failing_count; i++) {
         if (strcmp(name, failing[i].name)) continue;
-        if (id[0] == 't') gfx_api->texture_create_image(res, failing[i].file, false);
+        if (id[0] == 't') gfx_api->texture_create_image(res, failing[i].file, nullptr);
         if (id[0] == 's') gfx_api->atlas_insert_image(res, made.atlas, failing[i].file, nullptr);
         if (id[0] == 'a') gfx_api->atlas_create_image(res, failing[i].file, nullptr);
     }
@@ -367,7 +367,7 @@ static void run_failing(const struct failing *files, size_t count) {
     for (int kind = 0; kind < 3; kind++) {
         char pattern[16];
         snprintf(pattern, sizeof pattern, "%s/*", kinds[kind]);
-        core_api->loader_register(pattern, false, load_failing_image, nullptr);
+        core_api->loader_register(pattern, 0, load_failing_image, nullptr);
     }
     test_get_apis();
     run_undrawn(body_failing_to_load);
@@ -440,7 +440,7 @@ static void keeping_pixels_from_memory(void) {
                         "const close = ImageBitmap.prototype.close;"
                         "ImageBitmap.prototype.close = function () { closedBitmaps++; close.call(this); };");
     const cog_bytes file = COG_BYTES(rgba_png);
-    cog_gfx_texture texture = gfx_api->texture_create_image(core_api->new_resource_id(), file, false);
+    cog_gfx_texture texture = gfx_api->texture_create_image(core_api->new_resource_id(), file, nullptr);
     cog_gfx_atlas atlas = gfx_api->atlas_create(
         core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .page_size = 64});
     cog_gfx_sprite sprite = gfx_api->atlas_insert_image(core_api->new_resource_id(), atlas, file, nullptr);

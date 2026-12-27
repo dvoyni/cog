@@ -623,14 +623,14 @@ TEST(updating_a_text_keeps_the_glyphs_drawn_before_until_the_new_layout_is_whole
 }
 
 // Fonts from their files, as a game's loader makes them.
-static void load_font(void *, cog_resource res, const char *, cog_bytes file, bool) {
+static void load_font(void *, cog_resource res, const char *, cog_bytes file, cog_bytes, bool) {
     gfx_api->font_create(res, file, nullptr);
 }
 
 static void loading_the_font(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     mount_held();
-    core_api->loader_register("held/*.ttf", true, load_font, nullptr);
+    core_api->loader_register("held/*.ttf", COG_LOADER_READ_FILE, load_font, nullptr);
     cog_gfx_font font = gfx_api->font_get("held/text.ttf");
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->font_get_state(font));
     cog_entity entity = text_entity(scene_world, text_in(font, "H", &size_32), white, 0, 0);

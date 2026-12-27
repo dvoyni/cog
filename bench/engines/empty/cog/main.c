@@ -11,7 +11,7 @@ static cog_gfx_atlas atlas;
 static cog_world world;
 static cog_scene scene;
 
-static void load_png(void *, cog_resource res, const char *, cog_bytes file, bool) {
+static void load_png(void *, cog_resource res, const char *, cog_bytes file, cog_bytes, bool) {
     gfx_api->atlas_insert_image(res, atlas, file, nullptr);
 }
 
@@ -36,7 +36,7 @@ int main(void) {
     platform_api->set_window_title("empty");
     platform_api->set_window_size((cog_size){1920, 1080});
     atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB});
-    core_api->loader_register("*.png", true, load_png, nullptr);
+    core_api->loader_register("*.png", COG_LOADER_READ_FILE, load_png, nullptr);
 
     world = ecs_api->world_create();
     scene = scene_api->create(world);

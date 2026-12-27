@@ -274,7 +274,7 @@ static const char checker[] = "gen/checker";
 static const char checker_sampler[] = "gen/checker#sampler";
 static bool loaded;
 
-static void load_checker(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_checker(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     cog_gfx_texture_desc desc = rgba8_2x2();
     gfx_api->texture_create(res, &desc);
     gfx_api->sampler_create(core_api->resource_id(checker_sampler), &(cog_gfx_sampler_desc){});
@@ -307,7 +307,7 @@ static int body_loading(void *) {
 TEST_CHILD(loads_a_texture_and_a_sampler) {
     test_register_builtins();
     test_get_apis();
-    core_api->loader_register(checker, false, load_checker, nullptr);
+    core_api->loader_register(checker, 0, load_checker, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_loading, nullptr));
 }
 

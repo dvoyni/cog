@@ -10,6 +10,7 @@
 #include "audio/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
+#include "core/traits.h"
 
 #include <string.h>
 
@@ -54,24 +55,10 @@ bool cog_audio_sound_is_gone(uint64_t handle) {
 // A sound's read, its background job's, from its create to its answer.
 typedef struct sound_read {
     cog_audio_sound *sound;
+    bool is_by_length;         // its length says whether it is streamed, once open_file has it
     cog_sound_stream stream;   // a streamed one's file, open for its format
     cog_decoded_sound decoded; // a decoded one's samples
 } sound_read;
-
-// Opens a streamed sound's file for its format, and leaves it to the implementation, or to its voices' streams.
-static cog_decoder_answer open_file(sound_read *read, char why[COG_DECODER_WHY_SIZE]) {
-    cog_audio_sound *sound = read->sound;
-    cog_sound_stream *stream = &read->stream;
-    cog_decoder_answer answer = cog_decoder_open_sound((cog_bytes){sound->file, sound->file_size}, stream);
-    if (answer == COG_DECODER_DONE) {
-        sound->channels = stream->channels;
-        sound->sample_rate = stream->sample_rate;
-        sound->frame_count = stream->frame_count;
-        cog_decoder_close_stream(stream);
-        if (cog_audio_hooks.take_file) cog_audio_hooks.take_file(sound);
-    } else if (answer != COG_DECODER_WORKING) memcpy(why, stream->why, sizeof stream->why);
-    return answer;
-}
 
 // Reads the whole of a decoded sound, and hands its samples to sound, or to the implementation.
 static cog_decoder_answer read_whole(sound_read *read, char why[COG_DECODER_WHY_SIZE]) {
@@ -88,6 +75,30 @@ static cog_decoder_answer read_whole(sound_read *read, char why[COG_DECODER_WHY_
             decoded->samples = nullptr;
         }
     } else if (answer != COG_DECODER_WORKING) memcpy(why, decoded->why, sizeof decoded->why);
+    return answer;
+}
+
+// Opens a streamed sound's file for its format, and leaves it to the implementation, or to its voices' streams; one
+// streamed by its length that is no longer than COG_SOUND_STREAM_SECONDS is read whole instead.
+static cog_decoder_answer open_file(sound_read *read, char why[COG_DECODER_WHY_SIZE]) {
+    cog_audio_sound *sound = read->sound;
+    cog_sound_stream *stream = &read->stream;
+    cog_decoder_answer answer = cog_decoder_open_sound((cog_bytes){sound->file, sound->file_size}, stream);
+    if (answer == COG_DECODER_WORKING) return answer;
+    if (answer != COG_DECODER_DONE) {
+        memcpy(why, stream->why, sizeof stream->why);
+        return answer;
+    }
+    sound->streamed = !read->is_by_length ||
+                      (double)stream->frame_count > (double)COG_SOUND_STREAM_SECONDS * stream->sample_rate;
+    if (sound->streamed) {
+        sound->channels = stream->channels;
+        sound->sample_rate = stream->sample_rate;
+        sound->frame_count = stream->frame_count;
+    }
+    cog_decoder_close_stream(stream);
+    if (!sound->streamed) return read_whole(read, why);
+    if (cog_audio_hooks.take_file) cog_audio_hooks.take_file(sound);
     return answer;
 }
 
@@ -122,15 +133,23 @@ static bool read_item(void *payload, uint32_t) {
     return true;
 }
 
-cog_sound audio_sound_create(cog_resource res, cog_bytes data, bool stream) {
+cog_sound audio_sound_create(cog_resource res, cog_bytes data, const cog_sound_desc *desc) {
     if (!res.id) return (cog_sound){};
+    const cog_sound_streaming streaming = desc ? desc->streaming : COG_SOUND_STREAM_BY_LENGTH;
+    if ((uint32_t)streaming > COG_SOUND_STREAM_NEVER) {
+        core_api->fail_at_call("audio_api->sound_create", "streaming is no cog_sound_streaming");
+        return (cog_sound){};
+    }
     if (!data.ptr && data.size) {
         core_api->fail_at_call("audio_api->sound_create", "data.ptr is NULL with a size of %zu", data.size);
         return (cog_sound){};
     }
     cog_audio_sound *sound = core_api->alloc(sizeof *sound);
-    *sound = (cog_audio_sound){.handle = res.id, .refs = 2, .state = COG_RESOURCE_PENDING, .streamed = stream,
-                                .file_size = data.size};
+    *sound = (cog_audio_sound){.handle = res.id,
+                               .refs = 2,
+                               .state = COG_RESOURCE_PENDING,
+                               .streamed = streaming != COG_SOUND_STREAM_NEVER,
+                               .file_size = data.size};
     if (data.size) sound->file = memcpy(core_api->alloc(data.size), data.ptr, data.size);
     uint64_t handle =
         core_api->resource_put(res, &sound_resource, sound, COG_RESOURCE_PENDING, "audio_api->sound_create");
@@ -140,9 +159,19 @@ cog_sound audio_sound_create(cog_resource res, cog_bytes data, bool stream) {
         return (cog_sound){};
     }
     sound_read *read = core_api->alloc(sizeof *read);
-    *read = (sound_read){.sound = sound};
+    *read = (sound_read){.sound = sound, .is_by_length = streaming == COG_SOUND_STREAM_BY_LENGTH};
     core_api->job_release(core_api->job_run(read_item, read, 1, COG_JOB_BACKGROUND));
     return (cog_sound){handle};
+}
+
+static void read_stream(cog_json *in, void *desc) {
+    ((cog_sound_desc *)desc)->streaming = cog_json_read_bool(in) ? COG_SOUND_STREAM_ALWAYS : COG_SOUND_STREAM_NEVER;
+}
+
+bool audio_sound_read_traits(cog_resource res, const char *path, cog_bytes traits, cog_sound_desc *desc) {
+    static const cog_trait known[] = {{"stream", read_stream}};
+    return cog_traits_read("audio_api->sound_read_traits", res, path, traits, known, sizeof known / sizeof *known,
+                           desc);
 }
 
 float audio_sound_get_duration(cog_sound sound) {

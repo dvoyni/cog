@@ -89,7 +89,7 @@ static void face(cog_vec3 centre, cog_vec3 normal, cog_vec3 tangent, vertex *ver
 // -Z: each one face, centred, its normal the payload.
 static const cog_vec3 quad_normal = {0, 0, 1}, plane_normal = {0, 1, 0};
 
-static void load_face(void *normal, cog_resource res, const char *, cog_bytes, bool) {
+static void load_face(void *normal, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     vertex vertices[4];
     uint32_t indices[6];
     face((cog_vec3){0, 0, 0}, *(const cog_vec3 *)normal, (cog_vec3){1, 0, 0}, vertices, 0, indices);
@@ -98,7 +98,7 @@ static void load_face(void *normal, cog_resource res, const char *, cog_bytes, b
 
 // The cube: 1 by 1 by 1, centred, each face its own four corners, facing out; the side faces' tops toward +Y, the top
 // face's toward -Z and the bottom face's toward +Z.
-static void load_cube(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_cube(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     static const cog_vec3 faces[6][2] = {
         {{1, 0, 0}, {0, 0, -1}}, {{-1, 0, 0}, {0, 0, 1}}, {{0, 1, 0}, {1, 0, 0}},
         {{0, -1, 0}, {1, 0, 0}}, {{0, 0, 1}, {1, 0, 0}},  {{0, 0, -1}, {-1, 0, 0}},
@@ -117,7 +117,7 @@ constexpr float pi = 3.14159265358979323846f;
 // The sphere: diameter 1, centred, its poles on Y, U around it from -Z toward -X, seen from outside, and V from +Y
 // down. A ring of segments + 1 vertices, the first and last at the seam, at each of rings + 1 heights; triangles at the
 // poles only where they have area.
-static void load_sphere(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_sphere(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     constexpr uint32_t vertex_count = (rings + 1) * (segments + 1), index_count = segments * (rings - 1) * 6;
     vertex *vertices = core_api->alloc(vertex_count * sizeof *vertices);
     uint32_t *indices = core_api->alloc(index_count * sizeof *indices), n = 0;
@@ -156,7 +156,7 @@ static void load_sphere(void *, cog_resource res, const char *, cog_bytes, bool)
 }
 
 // A built-in shader, its source the payload.
-static void load_shader(void *source, cog_resource res, const char *, cog_bytes, bool) {
+static void load_shader(void *source, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->shader_create(res, source, nullptr, 0);
 }
 
@@ -293,7 +293,7 @@ bool scene_shader_variants_pending(void) {
 }
 
 // "cog:materials/default": "cog:shaders/lit", opaque.
-static void load_default_material(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_default_material(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     scene_material_make(res, &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/lit")},
                           "cog:materials/default");
 }

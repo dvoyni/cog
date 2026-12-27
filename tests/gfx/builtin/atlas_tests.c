@@ -992,7 +992,7 @@ TEST(two_inserts_into_one_page_and_none_into_another_in_one_frame_make_the_first
 static const char sprites_id[] = "gen/sprites";
 static cog_gfx_atlas shared_atlas;
 
-static void load_sprite(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_sprite(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->atlas_insert(res, shared_atlas, COG_BYTES(pixels_4x4), (cog_size){4, 4}, nullptr);
 }
 
@@ -1032,7 +1032,7 @@ static int body_managed_and_unmanaged(void *) {
 TEST_CHILD(inserts_managed_and_unmanaged_sprites) {
     test_register_builtins();
     test_get_apis();
-    core_api->loader_register(sprites_id, false, load_sprite, nullptr);
+    core_api->loader_register(sprites_id, 0, load_sprite, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_managed_and_unmanaged, nullptr));
 }
 
@@ -1070,7 +1070,7 @@ static bool read_asked(void) {
 
 static const char held_atlas[] = "held/page.atlas";
 
-static void load_atlas(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_atlas(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->atlas_create(res, &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64});
 }
 
@@ -1106,7 +1106,7 @@ static int body_waiting_for_the_atlas(void *) {
 TEST_CHILD(inserts_into_an_atlas_still_loading) {
     test_register_builtins();
     test_get_apis();
-    core_api->loader_register("held/*.atlas", true, load_atlas, nullptr);
+    core_api->loader_register("held/*.atlas", COG_LOADER_READ_FILE, load_atlas, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_waiting_for_the_atlas, nullptr));
 }
 

@@ -15,7 +15,19 @@ typedef struct cog_sound { uint64_t id; } cog_sound;   // a resource: audio data
 typedef struct cog_voice { uint64_t id; } cog_voice;   // one instance of a sound, playing or kept to play
 typedef struct cog_bus   { uint64_t id; } cog_bus;     // a mixing group; 0 = master
 
-#define COG_SOUND_STREAM_SECONDS 10.0f   // audio's sound loaders: sounds longer than this are streamed
+#define COG_SOUND_STREAM_SECONDS 10.0f   // sounds longer than this are streamed by their length
+
+// Whether a sound is kept compressed and decoded while playing, as music is, or decoded once up front, as effects are.
+typedef enum cog_sound_streaming {
+    COG_SOUND_STREAM_BY_LENGTH,   // streamed where it is longer than COG_SOUND_STREAM_SECONDS
+    COG_SOUND_STREAM_ALWAYS,
+    COG_SOUND_STREAM_NEVER,
+} cog_sound_streaming;
+
+// A sound file's, which its traits give too. NULL or all zero = defaults: streamed by its length
+typedef struct cog_sound_desc {
+    cog_sound_streaming streaming;
+} cog_sound_desc;
 
 // Voices. A played voice ends by itself unless looping, and its handle is then stale; a created one is the game's own,
 // played whenever it likes, until it destroys it. A voice plays one sound at a time: overlapping sounds are several voices.
@@ -46,8 +58,13 @@ typedef struct cog_voice_info {
 typedef struct cog_audio_api {
     // Sounds. data: an encoded file, copied, read by the registered decoders; one none takes, or of more than
     // 2 channels, fails.
-    // stream: keep it compressed and decode while playing (music); otherwise decode once up front (effects).
-    COG_THREADSAFE cog_sound (*sound_create)(cog_resource res, cog_bytes data, bool stream);
+    COG_THREADSAFE cog_sound (*sound_create)(cog_resource res, cog_bytes data, const cog_sound_desc *desc);
+    // Reads the traits of the sound at path, a loader's traits or "<path>.traits" read by fs_api->resource_read, into
+    // desc: JSON, {"stream": true}, always streamed, or false, never; left out, desc's own stays. traits.ptr NULL, as
+    // where there are none, leaves it whole. What cog does not know is skipped, logged as a warning with its line, but
+    // for a game's own traits, under "game". False where they are no JSON or hold a wrong value: res's id has failed,
+    // logged with the traits' path and the line, desc is of no use, and a create into the id makes nothing.
+    COG_THREADSAFE bool (*sound_read_traits)(cog_resource res, const char *path, cog_bytes traits, cog_sound_desc *desc);
     COG_THREADSAFE float (*sound_get_duration)(cog_sound sound);   // seconds; 0 until it reads READY
     COG_THREADSAFE cog_resource_state (*sound_get_state)(cog_sound sound);   // PENDING until decoded, or opened if streamed; FAILED if not
     COG_THREADSAFE cog_sound (*sound_get)(const char *id);   // loads on first use; 0 if the id holds another type
@@ -88,7 +105,7 @@ typedef struct cog_audio_api {
 } cog_audio_api;
 
 #define COG_AUDIO_API         "cog.audio"
-#define COG_AUDIO_API_VERSION COG_VERSION_NUM(2, 1, 0)
+#define COG_AUDIO_API_VERSION COG_VERSION_NUM(3, 0, 0)
 
 static inline const cog_audio_api *cog_audio_api_get(void);   // the registered audio at this header's version, or NULL
 
