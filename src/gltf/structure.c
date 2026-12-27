@@ -45,7 +45,7 @@ static void *make_room(const gltf_file *file, void *items, uint32_t count, size_
 // ---- the container
 
 static uint32_t read_uint32(const uint8_t *at) {
-    return at[0] | (uint32_t)at[1] << 8 | (uint32_t)at[2] << 16 | (uint32_t)at[3] << 24;
+    return gltf_read_index(at, GLTF_UINT32);
 }
 
 // Finds a .glb's JSON and its packed buffer, its chunks: each a size, a type and that many bytes.
@@ -134,21 +134,26 @@ static void read_view(gltf_file *file, cog_json *in) {
     file->views[file->view_count++] = view;
 }
 
-// The components of one element of the type due, such as "VEC3".
-static uint32_t read_component_count(cog_json *in) {
+// Reads the type due, such as "VEC3".
+static void read_type(cog_json *in, gltf_accessor *accessor) {
     static const struct {
         const char *type;
         uint32_t component_count;
-    } types[] = {{"SCALAR", 1}, {"VEC2", 2}, {"VEC3", 3}, {"VEC4", 4}, {"MAT2", 4}, {"MAT3", 9}, {"MAT4", 16}};
+        bool is_matrix;
+    } types[] = {{"SCALAR", 1},     {"VEC2", 2},       {"VEC3", 3},       {"VEC4", 4},
+                 {"MAT2", 4, true}, {"MAT3", 9, true}, {"MAT4", 16, true}};
     const cog_json_string type = cog_json_read_string(in);
-    for (size_t i = 0; i < sizeof types / sizeof *types; i++)
-        if (cog_json_is_equal(type, types[i].type)) return types[i].component_count;
+    for (size_t i = 0; i < sizeof types / sizeof *types; i++) {
+        if (!cog_json_is_equal(type, types[i].type)) continue;
+        accessor->component_count = types[i].component_count;
+        accessor->is_matrix = types[i].is_matrix;
+        return;
+    }
     cog_json_fail(in, "no accessor is of type \"%.*s\"", type.size < 16 ? (int)type.size : 16, type.ptr);
-    return 0;
 }
 
-// The bytes of one component, 0 for a number that is none of glTF's.
-static uint32_t get_component_size(gltf_component component) {
+// 0 for a number that is none of glTF's.
+uint32_t gltf_get_component_size(gltf_component component) {
     switch (component) {
     case GLTF_INT8:
     case GLTF_UINT8: return 1;
@@ -160,6 +165,33 @@ static uint32_t get_component_size(gltf_component component) {
     return 0;
 }
 
+// Reads where a sparse accessor's indices or values lie, component NULL for the values, which have the accessor's.
+static void read_sparse_part(cog_json *in, uint32_t *view, uint64_t *offset, gltf_component *component) {
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "bufferView")) *view = read_index(in);
+        else if (cog_json_is_equal(name, "byteOffset")) *offset = cog_json_read_uint64(in);
+        else if (component && cog_json_is_equal(name, "componentType")) *component = (gltf_component)read_index(in);
+        else cog_json_skip(in);
+    }
+}
+
+static gltf_sparse read_sparse(cog_json *in) {
+    gltf_sparse sparse = {.index_view = GLTF_NONE, .value_view = GLTF_NONE};
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "count")) sparse.count = read_index(in);
+        else if (cog_json_is_equal(name, "indices"))
+            read_sparse_part(in, &sparse.index_view, &sparse.index_offset, &sparse.index_component);
+        else if (cog_json_is_equal(name, "values"))
+            read_sparse_part(in, &sparse.value_view, &sparse.value_offset, nullptr);
+        else cog_json_skip(in);
+    }
+    return sparse;
+}
+
 static void read_accessor(gltf_file *file, cog_json *in) {
     gltf_accessor accessor = {.view = GLTF_NONE};
     cog_json_string name;
@@ -169,30 +201,40 @@ static void read_accessor(gltf_file *file, cog_json *in) {
         else if (cog_json_is_equal(name, "byteOffset")) accessor.offset = cog_json_read_uint64(in);
         else if (cog_json_is_equal(name, "count")) accessor.count = read_index(in);
         else if (cog_json_is_equal(name, "componentType")) accessor.component = (gltf_component)read_index(in);
-        else if (cog_json_is_equal(name, "type")) accessor.component_count = read_component_count(in);
+        else if (cog_json_is_equal(name, "type")) read_type(in, &accessor);
+        else if (cog_json_is_equal(name, "normalized")) accessor.is_normalized = cog_json_read_bool(in);
+        else if (cog_json_is_equal(name, "sparse")) accessor.sparse = read_sparse(in);
         else cog_json_skip(in);
     }
     file->accessors = make_room(file, file->accessors, file->accessor_count, sizeof *file->accessors);
     file->accessors[file->accessor_count++] = accessor;
 }
 
-static void read_attributes(cog_json *in, gltf_primitive *primitive) {
+static void read_attributes(gltf_file *file, cog_json *in, gltf_primitive *primitive) {
+    primitive->first_attribute = file->attribute_count;
     cog_json_string name;
     cog_json_begin_object(in);
     while (cog_json_take_field(in, &name)) {
-        if (cog_json_is_equal(name, "POSITION")) primitive->positions = read_index(in);
-        else cog_json_skip(in);
+        char *text = allocate(file, (uint64_t)name.size + 1);
+        cog_json_copy_string(in, name, text, name.size + 1);
+        const gltf_attribute attribute = {text, read_index(in)};
+        if (strcmp(text, "POSITION") == 0) primitive->positions = attribute.accessor;
+        file->attributes = make_room(file, file->attributes, file->attribute_count, sizeof *file->attributes);
+        file->attributes[file->attribute_count++] = attribute;
     }
+    primitive->attribute_count = file->attribute_count - primitive->first_attribute;
 }
 
 static void read_primitive(gltf_file *file, cog_json *in) {
-    gltf_primitive primitive = {.positions = GLTF_NONE, .indices = GLTF_NONE, .material = GLTF_NONE};
+    gltf_primitive primitive = {
+        .positions = GLTF_NONE, .indices = GLTF_NONE, .material = GLTF_NONE, .mode = GLTF_TRIANGLES};
     cog_json_string name;
     cog_json_begin_object(in);
     while (cog_json_take_field(in, &name)) {
-        if (cog_json_is_equal(name, "attributes")) read_attributes(in, &primitive);
+        if (cog_json_is_equal(name, "attributes")) read_attributes(file, in, &primitive);
         else if (cog_json_is_equal(name, "indices")) primitive.indices = read_index(in);
         else if (cog_json_is_equal(name, "material")) primitive.material = read_index(in);
+        else if (cog_json_is_equal(name, "mode")) primitive.mode = (gltf_mode)read_index(in);
         else cog_json_skip(in);
     }
     file->primitives = make_room(file, file->primitives, file->primitive_count, sizeof *file->primitives);
@@ -363,7 +405,36 @@ static bool check_views(gltf_file *file) {
 }
 
 static uint32_t get_element_size(const gltf_accessor *accessor) {
-    return get_component_size(accessor->component) * accessor->component_count;
+    return gltf_get_component_size(accessor->component) * accessor->component_count;
+}
+
+// Checks that count elements of element_size bytes, stride apart, lie in a view from offset, those of the accessor at
+// index, or of its part, ".sparse". The last needs its own bytes alone, and not the stride's.
+static bool check_elements(gltf_file *file, uint32_t index, const char *part, uint32_t view, uint64_t offset,
+                           uint32_t count, uint64_t element_size, uint64_t stride) {
+    if (view >= file->view_count) return fail(file, "accessors[%" PRIu32 "]%s names no bufferView", index, part);
+    const uint64_t size = file->views[view].size, room = offset > size ? 0 : size - offset;
+    if (count && (room < element_size || count - 1 > (room - element_size) / stride))
+        return fail(file, "accessors[%" PRIu32 "]%s goes past the end of bufferViews[%" PRIu32 "]", index, part, view);
+    return true;
+}
+
+static bool is_index_component(gltf_component component) {
+    return component == GLTF_UINT8 || component == GLTF_UINT16 || component == GLTF_UINT32;
+}
+
+static bool check_sparse(gltf_file *file, uint32_t index, const gltf_accessor *accessor) {
+    const gltf_sparse *sparse = &accessor->sparse;
+    if (!is_index_component(sparse->index_component))
+        return fail(file, "accessors[%" PRIu32 "].sparse: its indices are not whole numbers from 0", index);
+    const uint64_t index_size = gltf_get_component_size(sparse->index_component);
+    const uint64_t element_size = get_element_size(accessor);
+    if (accessor->count > GLTF_LARGEST_BUFFER / element_size)
+        return fail(file, "accessors[%" PRIu32 "] has more data than a buffer holds", index);
+    return check_elements(file, index, ".sparse", sparse->index_view, sparse->index_offset, sparse->count, index_size,
+                          index_size) &&
+           check_elements(file, index, ".sparse", sparse->value_view, sparse->value_offset, sparse->count,
+                          element_size, element_size);
 }
 
 static bool check_accessors(gltf_file *file) {
@@ -372,18 +443,30 @@ static bool check_accessors(gltf_file *file) {
         const uint64_t element_size = get_element_size(accessor);
         if (!element_size)
             return fail(file, "accessors[%" PRIu32 "] has no type, or no componentType of glTF's", i);
+        if (accessor->sparse.count && !check_sparse(file, i, accessor)) return false;
         if (accessor->view == GLTF_NONE) continue;
-        if (accessor->view >= file->view_count) return fail(file, "accessors[%" PRIu32 "] names no bufferView", i);
-        const gltf_view *view = &file->views[accessor->view];
-        if (view->stride && view->stride < element_size)
+        const uint64_t stride = accessor->view < file->view_count ? file->views[accessor->view].stride : 0;
+        if (stride && stride < element_size)
             return fail(file, "accessors[%" PRIu32 "]: its elements are larger than the byteStride of bufferViews[%"
                               PRIu32 "]", i, accessor->view);
-        const uint64_t stride = view->stride ? view->stride : element_size;
-        // The last element needs its own bytes alone, and not the stride's.
-        const uint64_t room = accessor->offset > view->size ? 0 : view->size - accessor->offset;
-        if (accessor->count && (room < element_size || accessor->count - 1 > (room - element_size) / stride))
-            return fail(file, "accessors[%" PRIu32 "] goes past the end of bufferViews[%" PRIu32 "]", i,
-                        accessor->view);
+        if (!check_elements(file, i, "", accessor->view, accessor->offset, accessor->count, element_size,
+                            stride ? stride : element_size))
+            return false;
+    }
+    return true;
+}
+
+// Checks that each of a primitive's attributes is there, and has as many elements as its positions.
+static bool check_attributes(gltf_file *file, const char *place, const gltf_primitive *primitive) {
+    const uint32_t vertex_count = file->accessors[primitive->positions].count;
+    for (uint32_t i = 0; i < primitive->attribute_count; i++) {
+        const gltf_attribute *attribute = &file->attributes[primitive->first_attribute + i];
+        if (attribute->accessor >= file->accessor_count)
+            return fail(file, "%s: its %.32s names no accessor", place, attribute->name);
+        const uint32_t count = file->accessors[attribute->accessor].count;
+        if (count != vertex_count)
+            return fail(file, "%s: its %.32s has %" PRIu32 " elements, and its POSITION %" PRIu32, place,
+                        attribute->name, count, vertex_count);
     }
     return true;
 }
@@ -391,20 +474,20 @@ static bool check_accessors(gltf_file *file) {
 static bool check_primitive(gltf_file *file, uint32_t mesh, uint32_t index, const gltf_primitive *primitive) {
     char place[64];
     snprintf(place, sizeof place, "meshes[%" PRIu32 "].primitives[%" PRIu32 "]", mesh, index);
+    if (primitive->mode > GLTF_TRIANGLE_FAN)
+        return fail(file, "%s: its mode is %" PRIu32 ", none of glTF's", place, (uint32_t)primitive->mode);
     if (primitive->positions >= file->accessor_count) return fail(file, "%s has no POSITION", place);
     const gltf_accessor *positions = &file->accessors[primitive->positions];
-    if (positions->component != GLTF_FLOAT || positions->component_count != 3)
-        return fail(file, "%s: its POSITION is not of 3 floats", place);
-    if (positions->view == GLTF_NONE || !positions->count) return fail(file, "%s: its POSITION has no data", place);
+    if (positions->component_count != 3) return fail(file, "%s: its POSITION is no VEC3", place);
+    if (!positions->count) return fail(file, "%s: its POSITION has no data", place);
+    if (!check_attributes(file, place, primitive)) return false;
     if (primitive->material != GLTF_NONE && primitive->material >= file->material_count)
         return fail(file, "%s names no material", place);
     if (primitive->indices == GLTF_NONE) return true;
     if (primitive->indices >= file->accessor_count) return fail(file, "%s: its indices name no accessor", place);
     const gltf_accessor *indices = &file->accessors[primitive->indices];
-    if (indices->component_count != 1 || (indices->component != GLTF_UINT8 && indices->component != GLTF_UINT16 &&
-                                          indices->component != GLTF_UINT32))
+    if (indices->component_count != 1 || !is_index_component(indices->component))
         return fail(file, "%s: its indices are not whole numbers from 0", place);
-    if (indices->view == GLTF_NONE) return fail(file, "%s: its indices have no data", place);
     return true;
 }
 
@@ -440,14 +523,45 @@ bool gltf_set_buffer(gltf_file *file, uint32_t index, cog_bytes bytes) {
     return true;
 }
 
-gltf_element_array gltf_get_elements(const gltf_file *file, uint32_t index) {
+// Where the bytes of the view at index lie: the one place that finds them.
+static const uint8_t *get_view_bytes(const gltf_file *file, uint32_t index) {
+    const gltf_view *view = &file->views[index];
+    return file->buffers[view->buffer].bytes + (size_t)view->offset;
+}
+
+// A sparse accessor's elements, base's but for those it changes, one right after another. at NULL with file->problem
+// where it changes one past the last.
+static gltf_element_array copy_sparse_elements(gltf_file *file, uint32_t index, gltf_element_array base) {
     const gltf_accessor *accessor = &file->accessors[index];
-    const gltf_view *view = &file->views[accessor->view];
-    return (gltf_element_array){
-        .at = file->buffers[view->buffer].bytes + (size_t)(view->offset + accessor->offset),
-        .stride = view->stride ? (size_t)view->stride : get_element_size(accessor),
-        .count = accessor->count,
-    };
+    const gltf_sparse *sparse = &accessor->sparse;
+    const size_t size = get_element_size(accessor), index_size = gltf_get_component_size(sparse->index_component);
+    uint8_t *copy = allocate(file, (uint64_t)accessor->count * size);
+    for (size_t i = 0; i < accessor->count; i++) memcpy(copy + i * size, base.at + i * base.stride, size);
+    const uint8_t *indices = get_view_bytes(file, sparse->index_view) + (size_t)sparse->index_offset;
+    const uint8_t *values = get_view_bytes(file, sparse->value_view) + (size_t)sparse->value_offset;
+    for (size_t i = 0; i < sparse->count; i++) {
+        const uint32_t changed = gltf_read_index(indices + i * index_size, sparse->index_component);
+        if (changed >= accessor->count) {
+            fail(file, "accessors[%" PRIu32 "].sparse changes element %" PRIu32 " of its %" PRIu32, index, changed,
+                 accessor->count);
+            return (gltf_element_array){};
+        }
+        memcpy(copy + changed * size, values + i * size, size);
+    }
+    return (gltf_element_array){copy, size, accessor->count};
+}
+
+bool gltf_read_elements(gltf_file *file, uint32_t index, gltf_element_array *elements) {
+    static const uint8_t zeros[16 * sizeof(float)] = {}; // the largest element, a MAT4's
+    const gltf_accessor *accessor = &file->accessors[index];
+    *elements = (gltf_element_array){zeros, 0, accessor->count};
+    if (accessor->view != GLTF_NONE) {
+        const uint64_t stride = file->views[accessor->view].stride;
+        elements->at = get_view_bytes(file, accessor->view) + (size_t)accessor->offset;
+        elements->stride = stride ? (size_t)stride : get_element_size(accessor);
+    }
+    if (accessor->sparse.count) *elements = copy_sparse_elements(file, index, *elements);
+    return elements->at;
 }
 
 // ---- uris

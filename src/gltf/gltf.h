@@ -12,6 +12,7 @@
 
 #define GLTF_NONE UINT32_MAX   // the index of nothing: what the file leaves out
 #define GLTF_PROBLEM_SIZE 256
+#define GLTF_LARGEST_BUFFER (256u << 20) // bytes of WebGPU's largest buffer, so a mesh's data is never more
 
 // Where a structure's memory comes from. alloc never gives NULL, and what it gave stays for as long as the structure is
 // used, whose owner frees it all at once.
@@ -42,18 +43,52 @@ typedef enum gltf_component {
     GLTF_FLOAT = 5126
 } gltf_component;
 
+// The elements of a sparse accessor that differ from those in its view: the number of each, then its value.
+typedef struct gltf_sparse {
+    uint32_t count;      // 0 for an accessor that is not sparse
+    uint32_t index_view, value_view;
+    uint64_t index_offset, value_offset; // in their views
+    gltf_component index_component;
+} gltf_sparse;
+
 typedef struct gltf_accessor {
-    uint32_t view; // GLTF_NONE for none
+    uint32_t view; // GLTF_NONE for zeros
     uint32_t count;
     uint64_t offset;         // in the view
     gltf_component component;
     uint32_t component_count; // of one element: 3 for a VEC3
+    bool is_normalized;       // whole numbers that stand for 0 to 1, or -1 to 1
+    bool is_matrix;
+    gltf_sparse sparse;
 } gltf_accessor;
+
+typedef struct gltf_attribute {
+    const char *name; // "POSITION", or "_WIND" of the artist's own
+    uint32_t accessor;
+} gltf_attribute;
+
+// How a primitive's vertices are joined, by glTF's own numbers.
+typedef enum gltf_mode {
+    GLTF_POINTS,
+    GLTF_LINES,
+    GLTF_LINE_LOOP,
+    GLTF_LINE_STRIP,
+    GLTF_TRIANGLES,
+    GLTF_TRIANGLE_STRIP,
+    GLTF_TRIANGLE_FAN
+} gltf_mode;
 
 typedef struct gltf_primitive {
     uint32_t positions, indices; // accessors; indices GLTF_NONE for none
     uint32_t material;           // GLTF_NONE for none
+    uint32_t first_attribute, attribute_count; // among the file's attributes, POSITION too, all of as many elements
+    gltf_mode mode;
 } gltf_primitive;
+
+// Whether a mesh of cog's is made of a primitive: not of points or lines.
+static inline bool gltf_has_triangles(const gltf_primitive *primitive) {
+    return primitive->mode >= GLTF_TRIANGLES;
+}
 
 typedef struct gltf_mesh {
     uint32_t first_primitive, primitive_count; // among the file's primitives
@@ -84,20 +119,21 @@ typedef struct gltf_file {
     gltf_buffer *buffers;
     gltf_view *views;
     gltf_accessor *accessors;
+    gltf_attribute *attributes; // every primitive's, one primitive's after another's
     gltf_primitive *primitives; // every mesh's, one mesh's after another's
     gltf_mesh *meshes;
     gltf_material *materials;
     gltf_node *nodes;
     cog_json_string *required_extensions; // those the file says it cannot be read without
-    uint32_t buffer_count, view_count, accessor_count, primitive_count, mesh_count, material_count, node_count,
-        required_extension_count;
+    uint32_t buffer_count, view_count, accessor_count, attribute_count, primitive_count, mesh_count, material_count,
+        node_count, required_extension_count;
     char problem[GLTF_PROBLEM_SIZE]; // the first thing wrong, naming its place; "" while nothing is
 } gltf_file;
 
 // An accessor's elements where they lie, for whoever reads them: nothing says that they are aligned.
 typedef struct gltf_element_array {
     const uint8_t *at;
-    size_t stride;
+    size_t stride; // 0 where they are all the one at at
     uint32_t count;
 } gltf_element_array;
 
@@ -122,7 +158,20 @@ cog_bytes gltf_decode_data_uri(const gltf_file *file, cog_json_string uri);
 // .. folded. NULL, with a phrase in problem, for one that names no file of the game's.
 const char *gltf_make_path(const gltf_file *file, const char *id, cog_json_string uri, const char **problem);
 
-// The elements of the accessor at index, which has a view whose buffer has its bytes.
-gltf_element_array gltf_get_elements(const gltf_file *file, uint32_t index);
+// Reads the elements of the accessor at index, its buffers having their bytes, into elements: where they lie, but for a
+// sparse one's, a copy in file's memory. False with file->problem where a sparse one changes an element past its last.
+bool gltf_read_elements(gltf_file *file, uint32_t index, gltf_element_array *elements);
+
+// The bytes of one component.
+uint32_t gltf_get_component_size(gltf_component component);
+
+// The whole number at at, of a component from 0.
+static inline uint32_t gltf_read_index(const uint8_t *at, gltf_component component) {
+    switch (component) {
+    case GLTF_UINT8: return at[0];
+    case GLTF_UINT16: return at[0] | (uint32_t)at[1] << 8;
+    default: return at[0] | (uint32_t)at[1] << 8 | (uint32_t)at[2] << 16 | (uint32_t)at[3] << 24;
+    }
+}
 
 #endif // COG_GLTF_H

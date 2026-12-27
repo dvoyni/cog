@@ -1,5 +1,5 @@
-// Models of one mesh loaded as prefabs (architecture.md, Models), each file a text here, or bytes made of one: as a
-// .gltf and as a .glb, what the prefab and its mesh are made of, a copy drawn, and what fails a file, by its message.
+// Models loaded as prefabs (architecture.md, Models), each file a text here, or bytes made of one: as a
+// .gltf and as a .glb, what the prefab and its meshes are made of, a copy drawn, and what fails a file, by its message.
 // cog_test_run runs once per process, so each body is a child's, on headless but where only pixels tell.
 
 #include "run.h"
@@ -86,8 +86,11 @@ static cog_bytes make_packed_file(uint32_t version, bool has_data) {
 
 static cog_bytes file_bytes; // the file loaded, whatever its id
 
-// The files beside it, the triangle's data in two.
+static cog_bytes data_bytes; // of the file "data.bin" beside it
+
+// The files beside it, the triangle's data in two among them.
 static cog_bytes get_file(const char *path) {
+    if (strcmp(path, "data.bin") == 0) return data_bytes;
     if (strcmp(path, "models/hero 1.bin") == 0) return (cog_bytes){triangle_positions, sizeof triangle_positions};
     if (strcmp(path, "shared/indices.bin") == 0) return (cog_bytes){triangle_indices, sizeof triangle_indices};
     return strstr(path, ".traits") || strstr(path, ".bin") ? (cog_bytes){} : file_bytes;
@@ -96,6 +99,7 @@ static cog_bytes get_file(const char *path) {
 // ---- running
 
 static char logged[1024];
+static uint32_t made_mesh_count; // since the last load, where scene is wrapped
 
 static void keep_log(void *, cog_log_level level, const char *text) {
     if (level < COG_LOG_WARN) return;
@@ -107,6 +111,7 @@ static void keep_log(void *, cog_log_level level, const char *text) {
 static cog_prefab load(const char *id, cog_bytes bytes) {
     file_bytes = bytes;
     *logged = '\0';
+    made_mesh_count = 0;
     cog_prefab prefab = ecs_api->prefab_get(id);
     while (ecs_api->prefab_get_state(prefab, false) == COG_RESOURCE_PENDING && platform_api->test_step()) {}
     return prefab;
@@ -140,22 +145,28 @@ static void run(void (*checks)(void)) {
 
 // ---- what a model is made of
 
-// What scene was last given to make a mesh of, by a wrapper of it, as a game's plugin wraps an api.
-static struct {
+// What scene was given to make a mesh of, by a wrapper of it, as a game's plugin wraps an api.
+typedef struct made_mesh {
     cog_resource res;
     cog_mesh_layout layout;
-    float positions[9];
-    uint32_t indices[3];
+    _Alignas(float) uint8_t vertices[256];
+    uint32_t indices[12];
     size_t vertices_size, indices_size;
 } made_mesh;
+
+static made_mesh made_meshes[4]; // the first of those made since the last load
 
 static const cog_scene_api *wrapped_scene;
 
 static cog_mesh note_mesh(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices) {
-    made_mesh = (typeof(made_mesh)){
-        .res = res, .layout = layout, .vertices_size = vertices.size, .indices_size = indices.size};
-    if (vertices.size <= sizeof made_mesh.positions) memcpy(made_mesh.positions, vertices.ptr, vertices.size);
-    if (indices.size == sizeof made_mesh.indices) memcpy(made_mesh.indices, indices.ptr, indices.size);
+    if (made_mesh_count < sizeof made_meshes / sizeof *made_meshes) {
+        made_mesh *made = &made_meshes[made_mesh_count];
+        *made = (made_mesh){
+            .res = res, .layout = layout, .vertices_size = vertices.size, .indices_size = indices.size};
+        if (vertices.size <= sizeof made->vertices) memcpy(made->vertices, vertices.ptr, vertices.size);
+        if (indices.size && indices.size <= sizeof made->indices) memcpy(made->indices, indices.ptr, indices.size);
+    }
+    made_mesh_count++;
     return wrapped_scene->mesh_create(res, layout, vertices, indices);
 }
 
@@ -216,13 +227,15 @@ static void check_triangle(const char *id, cog_bytes bytes) {
     CHECK(material);
     CHECK_EQ_UINT(scene_api->material_get(material_id).id, material->id);
 
-    CHECK_EQ_UINT(mesh.id, made_mesh.res.id);
-    CHECK_EQ_UINT(COG_GFX_VERTEX_FLOAT32X3, made_mesh.layout.formats[0]);
-    CHECK_EQ_UINT(COG_GFX_VERTEX_NONE, made_mesh.layout.formats[1]);
-    CHECK_EQ_UINT(sizeof triangle_positions, made_mesh.vertices_size);
-    CHECK(memcmp(triangle_positions, made_mesh.positions, sizeof triangle_positions) == 0);
-    CHECK_EQ_UINT(sizeof made_mesh.indices, made_mesh.indices_size);
-    for (uint32_t i = 0; i < 3; i++) CHECK_EQ_UINT(triangle_indices[i], made_mesh.indices[i]);
+    const made_mesh *made = &made_meshes[0];
+    CHECK_EQ_UINT(1, made_mesh_count);
+    CHECK_EQ_UINT(mesh.id, made->res.id);
+    CHECK_EQ_UINT(COG_GFX_VERTEX_FLOAT32X3, made->layout.formats[0]);
+    CHECK_EQ_UINT(COG_GFX_VERTEX_NONE, made->layout.formats[1]);
+    CHECK_EQ_UINT(sizeof triangle_positions, made->vertices_size);
+    CHECK(memcmp(triangle_positions, made->vertices, sizeof triangle_positions) == 0);
+    CHECK_EQ_UINT(3 * sizeof(uint32_t), made->indices_size);
+    for (uint32_t i = 0; i < 3; i++) CHECK_EQ_UINT(triangle_indices[i], made->indices[i]);
 }
 
 static void check_containers(void) {
@@ -263,14 +276,15 @@ static void check_strided_mesh(void) {
     while (core_api->get_resource_state("strided.gltf") == COG_RESOURCE_PENDING && platform_api->test_step()) {}
     CHECK_EQ_STR("", logged);
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("strided.gltf"));
-    CHECK_EQ_UINT(mesh.id, made_mesh.res.id);
-    CHECK_EQ_UINT(24, made_mesh.vertices_size);
-    CHECK(memcmp(triangle_positions, made_mesh.positions, 12) == 0);
-    CHECK(memcmp(triangle_positions + 6, made_mesh.positions + 3, 12) == 0);
-    CHECK_EQ_UINT(12, made_mesh.indices_size);
-    CHECK_EQ_UINT(0, made_mesh.indices[0]);
-    CHECK_EQ_UINT(0, made_mesh.indices[1]);
-    CHECK_EQ_UINT(1, made_mesh.indices[2]);
+    const made_mesh *made = &made_meshes[0];
+    CHECK_EQ_UINT(mesh.id, made->res.id);
+    CHECK_EQ_UINT(24, made->vertices_size);
+    CHECK(memcmp(triangle_positions, made->vertices, 12) == 0);
+    CHECK(memcmp(triangle_positions + 6, made->vertices + 12, 12) == 0);
+    CHECK_EQ_UINT(12, made->indices_size);
+    CHECK_EQ_UINT(0, made->indices[0]);
+    CHECK_EQ_UINT(0, made->indices[1]);
+    CHECK_EQ_UINT(1, made->indices[2]);
 }
 
 TEST_CHILD(loads_a_strided_mesh) {
@@ -361,6 +375,236 @@ TEST(each_material_of_a_file_is_made_once_as_the_specification_has_it) {
     CHECK_CHILD_PASSED(loads_materials);
 }
 
+// ---- every attribute
+
+// A vertex of a file, whose attributes come in no order of their locations.
+typedef struct file_vertex {
+    float weights_1[4];
+    uint16_t own_c[3], color_1[3];
+    int8_t normal[3], padding;
+    uint8_t own_a, color_0[3];
+    uint16_t uv_0[2], uv_2[2];
+    float own_b, position[3], uv_1[2];
+    int16_t tangent[4];
+    int8_t uv_3[2];
+    uint8_t joints_0[4], weights_0[4], filler[2];
+    uint16_t joints_1[4];
+    int16_t small_position[3], small_uv[2], end;
+} file_vertex;
+
+static const file_vertex file_vertices[2] = {
+    {.weights_1 = {0.1f, 0.2f, 0.3f, 0.4f}, .own_c = {1, 2, 65535}, .color_1 = {4, 5, 6}, .normal = {-127, 0, 127},
+     .own_a = 9, .color_0 = {10, 11, 12}, .uv_0 = {65535, 1}, .uv_2 = {2, 65535}, .own_b = 0.7f, .position = {1, 2, 3},
+     .uv_1 = {-0.5f, 1.5f}, .tangent = {32767, -32767, 3, 4}, .uv_3 = {-128, 5}, .joints_0 = {1, 2, 3, 255},
+     .weights_0 = {4, 5, 6, 240}, .joints_1 = {256, 257, 258, 65535}, .small_position = {-32768, 7, 32767},
+     .small_uv = {-2, 3}},
+    {.weights_1 = {0.5f, 0.6f, 0.7f, 0.8f}, .own_c = {21, 22, 23}, .color_1 = {24, 25, 26}, .normal = {1, 2, 3},
+     .own_a = 29, .color_0 = {30, 31, 32}, .uv_0 = {33, 34}, .uv_2 = {35, 36}, .own_b = 1.7f, .position = {4, 5, 6},
+     .uv_1 = {2.5f, 3.5f}, .tangent = {41, 42, 43, 44}, .uv_3 = {45, -46}, .joints_0 = {47, 48, 49, 50},
+     .weights_0 = {51, 52, 53, 54}, .joints_1 = {55, 56, 57, 58}, .small_position = {59, 60, 61},
+     .small_uv = {62, 63}},
+};
+
+// The same vertex in the mesh.
+typedef struct mesh_vertex {
+    float position[3];
+    int8_t normal[4];
+    uint16_t uv_0[2];
+    int16_t tangent[4];
+    uint8_t color_0[4], joints_0[4], weights_0[4];
+    float uv_1[2], uv_2[2], uv_3[2];
+    uint16_t color_1[4], joints_1[4];
+    float weights_1[4];
+    uint8_t own_a[2], filler[2];
+    float own_b;
+    uint16_t own_c[4];
+} mesh_vertex;
+
+static const mesh_vertex mesh_vertices[2] = {
+    {.position = {1, 2, 3}, .normal = {-127, 0, 127, 127}, .uv_0 = {65535, 1}, .tangent = {32767, -32767, 3, 4},
+     .color_0 = {10, 11, 12, 255}, .joints_0 = {1, 2, 3, 255}, .weights_0 = {4, 5, 6, 240}, .uv_1 = {-0.5f, 1.5f},
+     .uv_2 = {2, 65535}, .uv_3 = {-128, 5}, .color_1 = {4, 5, 6, 65535}, .joints_1 = {256, 257, 258, 65535},
+     .weights_1 = {0.1f, 0.2f, 0.3f, 0.4f}, .own_a = {9}, .own_b = 0.7f, .own_c = {1, 2, 65535, 1}},
+    {.position = {4, 5, 6}, .normal = {1, 2, 3, 127}, .uv_0 = {33, 34}, .tangent = {41, 42, 43, 44},
+     .color_0 = {30, 31, 32, 255}, .joints_0 = {47, 48, 49, 50}, .weights_0 = {51, 52, 53, 54}, .uv_1 = {2.5f, 3.5f},
+     .uv_2 = {35, 36}, .uv_3 = {45, -46}, .color_1 = {24, 25, 26, 65535}, .joints_1 = {55, 56, 57, 58},
+     .weights_1 = {0.5f, 0.6f, 0.7f, 0.8f}, .own_a = {29}, .own_b = 1.7f, .own_c = {21, 22, 23, 1}},
+};
+
+static const uint8_t mesh_formats[16] = {
+    COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_SNORM8X4, COG_GFX_VERTEX_UNORM16X2, COG_GFX_VERTEX_SNORM16X4,
+    COG_GFX_VERTEX_UNORM8X4,  COG_GFX_VERTEX_UINT8X4,  COG_GFX_VERTEX_UNORM8X4,  COG_GFX_VERTEX_FLOAT32X2,
+    COG_GFX_VERTEX_FLOAT32X2, COG_GFX_VERTEX_FLOAT32X2, COG_GFX_VERTEX_UNORM16X4, COG_GFX_VERTEX_UINT16X4,
+    COG_GFX_VERTEX_FLOAT32X4, COG_GFX_VERTEX_UINT8X2,  COG_GFX_VERTEX_FLOAT32,   COG_GFX_VERTEX_UINT16X4};
+
+// The accessors of file_vertices.
+static const struct {
+    const char *name, *type;
+    size_t offset;
+    int component;
+    bool is_normalized;
+} file_attributes[] = {
+    // One of the artist's own too many, and one with its name escaped, _B.
+    {"_D", "SCALAR", offsetof(file_vertex, own_b), 5126, false},
+    {"_C", "VEC3", offsetof(file_vertex, own_c), 5123, false},
+    {"_A", "SCALAR", offsetof(file_vertex, own_a), 5121, false},
+    {"_\\u0042", "SCALAR", offsetof(file_vertex, own_b), 5126, false},
+    {"_AA", "MAT2", offsetof(file_vertex, weights_1), 5126, false},
+    {"WEIGHTS_1", "VEC4", offsetof(file_vertex, weights_1), 5126, false},
+    {"JOINTS_1", "VEC4", offsetof(file_vertex, joints_1), 5123, false},
+    {"COLOR_1", "VEC3", offsetof(file_vertex, color_1), 5123, true},
+    {"COLOR_2", "VEC3", offsetof(file_vertex, color_1), 5123, true},
+    {"TEXCOORD_3", "VEC2", offsetof(file_vertex, uv_3), 5120, false},
+    {"TEXCOORD_2", "VEC2", offsetof(file_vertex, uv_2), 5123, false},
+    {"TEXCOORD_1", "VEC2", offsetof(file_vertex, uv_1), 5126, false},
+    {"WEIGHTS_0", "VEC4", offsetof(file_vertex, weights_0), 5121, true},
+    {"JOINTS_0", "VEC4", offsetof(file_vertex, joints_0), 5121, false},
+    {"COLOR_0", "VEC3", offsetof(file_vertex, color_0), 5121, true},
+    {"TANGENT", "VEC4", offsetof(file_vertex, tangent), 5122, true},
+    {"TEXCOORD_0", "VEC2", offsetof(file_vertex, uv_0), 5123, true},
+    {"NORMAL", "VEC3", offsetof(file_vertex, normal), 5120, true},
+    {"POSITION", "VEC3", offsetof(file_vertex, position), 5126, false},
+    // The second primitive's.
+    {"POSITION", "VEC3", offsetof(file_vertex, small_position), 5122, false},
+    {"TEXCOORD_0", "VEC2", offsetof(file_vertex, small_uv), 5122, false},
+};
+
+static void check_attributes(void) {
+    constexpr size_t first_attribute_count = 19;
+    core_api->on_log(keep_log, nullptr);
+    data_bytes = (cog_bytes){file_vertices, sizeof file_vertices};
+    static char text[8192];
+    char attributes[2][1024] = {}, accessors[4096] = "";
+    for (size_t i = 0; i < sizeof file_attributes / sizeof *file_attributes; i++) {
+        char *names = attributes[i >= first_attribute_count];
+        size_t used = strlen(names);
+        snprintf(names + used, sizeof attributes[0] - used, "%s\"%s\": %zu", used ? ", " : "", file_attributes[i].name,
+                 i);
+        used = strlen(accessors);
+        snprintf(accessors + used, sizeof accessors - used,
+                 "%s{\"bufferView\": 0, \"byteOffset\": %zu, \"componentType\": %d, \"count\": 2, \"type\": \"%s\", "
+                 "\"normalized\": %s}", used ? ", " : "", file_attributes[i].offset, file_attributes[i].component,
+                 file_attributes[i].type, file_attributes[i].is_normalized ? "true" : "false");
+    }
+    snprintf(text, sizeof text,
+             MODEL(ASSET, NODES, "{\"attributes\": {%s}}, {\"attributes\": {%s}}", "%s",
+                   "{\"buffer\": 0, \"byteLength\": %zu, \"byteStride\": %zu}",
+                   "{\"byteLength\": %zu, \"uri\": \"data.bin\"}"),
+             attributes[0], attributes[1], accessors, sizeof file_vertices, sizeof *file_vertices,
+             sizeof file_vertices);
+    CHECK_EQ_INT(COG_RESOURCE_READY, ecs_api->prefab_get_state(load("full.gltf", get_text_bytes(text)), false));
+    CHECK_EQ_STR("\"full.gltf\": meshes[0].primitives[0]: a mesh has no location for its _D, _AA, COLOR_2, left out",
+                 logged);
+    CHECK_EQ_UINT(2, made_mesh_count);
+    const made_mesh *made = &made_meshes[0];
+    for (uint32_t i = 0; i < 16; i++) CHECK_EQ_UINT(mesh_formats[i], made->layout.formats[i]);
+    CHECK_EQ_UINT(sizeof mesh_vertices, made->vertices_size);
+    for (uint32_t i = 0; i < sizeof mesh_vertices; i++)
+        CHECK_EQ_UINT(((const uint8_t *)mesh_vertices)[i], made->vertices[i]);
+
+    static const float small_vertices[2][5] = {{-32768, 7, 32767, -2, 3}, {59, 60, 61, 62, 63}};
+    made = &made_meshes[1];
+    CHECK_EQ_UINT(COG_GFX_VERTEX_FLOAT32X3, made->layout.formats[0]);
+    CHECK_EQ_UINT(COG_GFX_VERTEX_FLOAT32X2, made->layout.formats[2]);
+    CHECK_EQ_UINT(sizeof small_vertices, made->vertices_size);
+    CHECK(memcmp(small_vertices, made->vertices, sizeof small_vertices) == 0);
+}
+
+TEST_CHILD(loads_every_attribute) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    cog_api_register(COG_SCENE_API, wrap_scene, nullptr);
+    run(check_attributes);
+}
+
+TEST(a_mesh_has_each_attribute_of_the_file_at_its_location_as_it_is_there) {
+    CHECK_CHILD_PASSED(loads_every_attribute);
+}
+
+// ---- every kind of triangles, and sparse accessors
+
+static const struct {
+    float positions[5][3], changed_position[3];
+    uint8_t fan[4], changed_vertex[4];
+    float normal[3];
+} shape = {
+    .positions = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0}, {0, 2, 0}},
+    .changed_position = {7, 8, 9},
+    .fan = {4, 0, 1, 2},
+    .changed_vertex = {3},
+    .normal = {0, 0, 1},
+};
+
+#define FIVE "\"componentType\": 5126, \"count\": 5, \"type\": \"VEC3\""
+
+static void check_joined(const made_mesh *made, uint32_t primitive, const uint32_t *indices, uint32_t count) {
+    char id[64];
+    snprintf(id, sizeof id, "shapes.gltf#mesh/0/%u", primitive);
+    CHECK_EQ_UINT(core_api->resource_id(id).id, made->res.id);
+    CHECK_EQ_UINT(count * sizeof *indices, made->indices_size);
+    for (uint32_t i = 0; i < count; i++) CHECK_EQ_UINT(indices[i], made->indices[i]);
+}
+
+static void check_shapes(void) {
+    core_api->on_log(keep_log, nullptr);
+    data_bytes = (cog_bytes){&shape, sizeof shape};
+    char text[2560];
+    snprintf(text, sizeof text,
+             MODEL(ASSET, "{\"mesh\": 0}, {\"mesh\": 0}",
+                   "{\"mode\": 5, \"attributes\": {\"POSITION\": 0}}, "
+                   "{\"mode\": 6, \"attributes\": {\"POSITION\": 0}, \"indices\": 1}, "
+                   "{\"mode\": 0, \"attributes\": {\"POSITION\": 0}}, "
+                   "{\"mode\": 3, \"attributes\": {\"POSITION\": 0}}, "
+                   "{\"attributes\": {\"POSITION\": 2, \"NORMAL\": 3, \"COLOR_0\": 4}}",
+                   "{\"bufferView\": 0, " FIVE "}, "
+                   "{\"bufferView\": 0, \"byteOffset\": %zu, \"componentType\": 5121, \"count\": 4, "
+                   "\"type\": \"SCALAR\"}, "
+                   "{\"bufferView\": 0, " FIVE ", \"sparse\": {\"count\": 1, "
+                   "\"indices\": {\"bufferView\": 0, \"byteOffset\": %zu, \"componentType\": 5121}, "
+                   "\"values\": {\"bufferView\": 0, \"byteOffset\": %zu}}}, "
+                   "{" FIVE ", \"sparse\": {\"count\": 1, "
+                   "\"indices\": {\"bufferView\": 0, \"byteOffset\": %zu, \"componentType\": 5121}, "
+                   "\"values\": {\"bufferView\": 0, \"byteOffset\": %zu}}}, "
+                   "{" FIVE "}",
+                   "{\"buffer\": 0, \"byteLength\": %zu}", "{\"byteLength\": %zu, \"uri\": \"data.bin\"}"),
+             offsetof(typeof(shape), fan), offsetof(typeof(shape), changed_vertex),
+             offsetof(typeof(shape), changed_position), offsetof(typeof(shape), changed_vertex),
+             offsetof(typeof(shape), normal), sizeof shape, sizeof shape);
+    CHECK_EQ_INT(COG_RESOURCE_READY, ecs_api->prefab_get_state(load("shapes.gltf", get_text_bytes(text)), false));
+    CHECK_EQ_STR("\"shapes.gltf\": meshes[0].primitives[2] is of points or lines, which a mesh does not draw, left out"
+                 "\n"
+                 "\"shapes.gltf\": meshes[0].primitives[3] is of points or lines, which a mesh does not draw, left out",
+                 logged);
+    // Once each, though two nodes have them.
+    CHECK_EQ_UINT(3, made_mesh_count);
+    check_joined(&made_meshes[0], 0, (const uint32_t[]){0, 1, 2, 1, 3, 2, 2, 3, 4}, 9);
+    check_joined(&made_meshes[1], 1, (const uint32_t[]){0, 1, 4, 1, 2, 4}, 6);
+    for (uint32_t i = 0; i < 2; i++) {
+        CHECK_EQ_UINT(sizeof shape.positions, made_meshes[i].vertices_size);
+        CHECK(memcmp(shape.positions, made_meshes[i].vertices, sizeof shape.positions) == 0);
+    }
+
+    // The fourth position and normal changed, the other normals and every colour zeros.
+    check_joined(&made_meshes[2], 4, nullptr, 0);
+    float expected[5][9] = {};
+    for (uint32_t i = 0; i < 5; i++) memcpy(expected[i], shape.positions[i], sizeof shape.positions[i]);
+    memcpy(expected[3], shape.changed_position, sizeof shape.changed_position);
+    memcpy(expected[3] + 3, shape.normal, sizeof shape.normal);
+    CHECK_EQ_UINT(sizeof expected, made_meshes[2].vertices_size);
+    CHECK(memcmp(expected, made_meshes[2].vertices, sizeof expected) == 0);
+}
+
+TEST_CHILD(loads_shapes) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    cog_api_register(COG_SCENE_API, wrap_scene, nullptr);
+    run(check_shapes);
+}
+
+TEST(strips_and_fans_become_lists_points_and_lines_are_left_out_and_sparse_elements_are_read) {
+    CHECK_CHILD_PASSED(loads_shapes);
+}
+
 // ---- a copy, drawn
 
 // The colour in the middle of the next frame, its bytes in the target's order; 0 where no more frames come.
@@ -388,10 +632,17 @@ static void check_drawn_copy(void) {
     drawn_scene = scene_api->create(world);
     scene_api->set_ambient_light(drawn_scene, (cog_vec3){1, 1, 1});
     platform_api->on_update(update_scene, nullptr);
+    // Yellow, and every vertex cyan: green.
     const cog_prefab prefab = load(
-        "hero.gltf", get_text_bytes(WITH_MATERIALS(
-                         PRIMITIVE_OF("0"), "{\"pbrMetallicRoughness\": {\"baseColorFactor\": [0, 1, 0, 1]}, "
-                                            "\"extensions\": {\"KHR_materials_unlit\": {}}}", "")));
+        "hero.gltf",
+        get_text_bytes(MODEL(
+            ASSET, NODES, "{\"attributes\": {\"POSITION\": 0, \"COLOR_0\": 2}, \"indices\": 1, \"material\": 0}",
+            POSITIONS ", " INDICES ", {\"bufferView\": 2, \"componentType\": 5121, \"normalized\": true, \"count\": 3, "
+                      "\"type\": \"VEC4\"}",
+            VIEWS ", {\"buffer\": 1, \"byteLength\": 12}",
+            BUFFER ", {\"byteLength\": 12, \"uri\": \"data:application/octet-stream;base64,AP///wD///8A////\"}],\n"
+                   "\"materials\": [{\"pbrMetallicRoughness\": {\"baseColorFactor\": [1, 1, 0, 1]}, "
+                   "\"extensions\": {\"KHR_materials_unlit\": {}}}")));
 
     const cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
@@ -422,7 +673,7 @@ TEST_CHILD(draws_a_copy) {
     run(check_drawn_copy);
 }
 
-TEST(a_copy_of_a_model_shows_its_mesh_in_its_materials_colour) {
+TEST(a_copy_of_a_model_shows_its_mesh_in_its_materials_colour_times_its_vertices) {
     CHECK_CHILD_PASSED(draws_a_copy);
 }
 
@@ -439,6 +690,13 @@ TEST(a_copy_of_a_model_shows_its_mesh_in_its_materials_colour) {
 
 // The largest number of 64 bits, which an addition to it wraps around.
 #define LARGEST "18446744073709551615"
+
+#define SPARSE(count, indices, value_offset)                                                                           \
+    "{\"count\": " count ", \"indices\": {\"bufferView\": 0, " indices "}, "                                           \
+    "\"values\": {\"bufferView\": 0, \"byteOffset\": " value_offset "}}"
+#define WITH_SPARSE(count, indices, value_offset)                                                                      \
+    WITH_POSITIONS("{\"bufferView\": 0, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\", \"sparse\": "       \
+                   SPARSE(count, indices, value_offset) "}")
 
 static const struct {
     const char *text, *problem;
@@ -470,14 +728,42 @@ static const struct {
     {WITH_NODES("{\"mesh\": 1}"), "nodes[0] names no mesh"},
     {WITH_PRIMITIVE("{\"attributes\": {\"POSITION\": 2}}"), "meshes[0].primitives[0] has no POSITION"},
     {WITH_PRIMITIVE("{\"attributes\": {\"POSITION\": 1}}"),
-     "meshes[0].primitives[0]: its POSITION is not of 3 floats"},
+     "meshes[0].primitives[0]: its POSITION is no VEC3"},
     {WITH_PRIMITIVE("{\"attributes\": {\"POSITION\": 0}, \"indices\": 2}"),
      "meshes[0].primitives[0]: its indices name no accessor"},
     {WITH_PRIMITIVE(PRIMITIVE_OF("0")), "meshes[0].primitives[0] names no material"},
     {WITH_PRIMITIVE("{\"attributes\": {\"POSITION\": 0}, \"indices\": 0}"),
      "meshes[0].primitives[0]: its indices are not whole numbers from 0"},
-    {WITH_POSITIONS("{\"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\"}"),
+    {WITH_POSITIONS("{\"componentType\": 5126, \"count\": 0, \"type\": \"VEC3\"}"),
      "meshes[0].primitives[0]: its POSITION has no data"},
+    {WITH_PRIMITIVE("{\"attributes\": {\"POSITION\": 0, \"NORMAL\": 2}}"),
+     "meshes[0].primitives[0]: its NORMAL names no accessor"},
+    {MODEL(ASSET, NODES, "{\"attributes\": {\"POSITION\": 0, \"_WIND\": 1}}",
+           POSITIONS ", {\"bufferView\": 1, \"componentType\": 5123, \"count\": 2, \"type\": \"SCALAR\"}",
+           VIEWS, BUFFER),
+     "meshes[0].primitives[0]: its _WIND has 2 elements, and its POSITION 3"},
+    {WITH_PRIMITIVE("{\"attributes\": {\"POSITION\": 0}, \"mode\": 7}"),
+     "meshes[0].primitives[0]: its mode is 7, none of glTF's"},
+    {MODEL(ASSET, NODES, "{\"attributes\": {\"POSITION\": 0}, \"mode\": 5}",
+           "{\"bufferView\": 0, \"componentType\": 5126, \"count\": 2, \"type\": \"VEC3\"}", VIEWS, BUFFER),
+     "meshes[0].primitives[0]: its vertices make no triangle"},
+    // Zeros by the count alone, which no data bounds.
+    {WITH_POSITIONS("{\"componentType\": 5126, \"count\": 4294967294, \"type\": \"VEC3\"}"),
+     "meshes[0].primitives[0]: its vertices are more than a buffer holds"},
+    {WITH_POSITIONS("{\"componentType\": 5126, \"count\": 4294967294, \"type\": \"VEC3\", \"sparse\": "
+                    SPARSE("1", "\"componentType\": 5123", "0") "}"),
+     "accessors[0] has more data than a buffer holds"},
+    // A sparse accessor's parts. The 16-bit number at byte 14 is 0x3f80.
+    {WITH_SPARSE("1", "\"byteOffset\": 14, \"componentType\": 5123", "0"),
+     "accessors[0].sparse changes element 16256 of its 3"},
+    {WITH_SPARSE("19", "\"componentType\": 5123", "0"), "accessors[0].sparse goes past the end of bufferViews[0]"},
+    {WITH_SPARSE("1", "\"componentType\": 5123", LARGEST),
+     "accessors[0].sparse goes past the end of bufferViews[0]"},
+    {WITH_SPARSE("1", "\"componentType\": 5126", "0"),
+     "accessors[0].sparse: its indices are not whole numbers from 0"},
+    {WITH_POSITIONS("{\"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\", \"sparse\": {\"count\": 1, "
+                    "\"indices\": {\"bufferView\": 0, \"componentType\": 5123}}}"),
+     "accessors[0].sparse names no bufferView"},
     {WITH_POSITIONS("{\"bufferView\": 2, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\"}"),
      "accessors[0] names no bufferView"},
     {WITH_POSITIONS("{\"bufferView\": 0, \"componentType\": 5124, \"count\": 3, \"type\": \"VEC3\"}"),

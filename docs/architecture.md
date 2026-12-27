@@ -1567,7 +1567,7 @@ Decided in [gltf: a file's meshes in cog's one interleaved layout, and what a fi
   | 11, 12 | `JOINTS_1`, `WEIGHTS_1` |
   | 13, 14, 15 | the artist's own, such as `_WIND`, in the order of their names |
 
-  Those that do not fit are named in a warning.
+  Those that do not fit are named in a warning, a matrix of the artist's own among them, since it takes several.
 - **What differs from the file:**
 
   | In the file | In the mesh | Why |
@@ -1575,6 +1575,7 @@ Decided in [gltf: a file's meshes in cog's one interleaved layout, and what a fi
   | 8-bit indices | 16-bit ones | WebGPU has none of 8 |
   | positions and UVs in plain integers, of `KHR_mesh_quantization` | floats of the same value | `lit` reads floats |
   | a colour of three parts in 8 or 16 bits | an alpha of 1 beside them | WebGPU has no such format |
+  | any other attribute of three parts in 8 or 16 bits, or of one | a part of 1 after the three, or of 0 after the one, as a shader reads what a format lacks | the same |
   | a normal map and no tangents | tangents added | the map cannot be shown without them |
   | a base colour texture that is moved, or on another UV set | the UVs at location 2 moved, or that set and `TEXCOORD_0` swapped | else every shader would do it |
   | strips and fans | the same vertices, their indices as a list of triangles | a mesh draws only that |
