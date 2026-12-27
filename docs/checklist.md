@@ -23,6 +23,7 @@ Each section opens with how to run it, then its items, each saying what to do an
 - [Steam](#steam)
 - [Network](#network)
 - [Localization](#localization)
+- [Prefabs](#prefabs)
 
 ## macOS
 
@@ -1875,3 +1876,14 @@ On each system the sections above name, and in each browser. It checks the local
 - [ ] With 1 coin press the last of the count's buttons: it reads `+1 000` in Russian, and the count `1 001 монета`; in English they read `+1,000` and `1,001 coins`, and in Japanese `+1,000` and `1,001枚`.
 - [ ] Press `Winter sale`: the greeting becomes `Winter sale: everything at half price…`, in the other languages too as they are switched to. Press it again: the first greeting is back.
 - [ ] The last line shows `shop.forgotten`, a key with no translation, as it is. The log has one error for each language shown, `"shop.forgotten": no translation in "en"`, and no other.
+
+## Prefabs
+
+On each system the sections above name, and in each browser. It checks the prefabs example, [`examples/prefabs`](../examples/prefabs/main.c). Build and bundle it as each system's section says, with `prefabs` among the names. On a phone a tap is the click, and the steps with a key are left out.
+
+1. [ ] Start the example. On a dark ground a grey tower at the left holds two blue turrets, its left one's barrel yellow and its right one's red; a turret stands in the middle, its barrel yellow; and a square target, white, red and white, is at the right. `Turret` is written under each of the three turrets.
+2. [ ] Move the mouse around the turrets; on a phone drag a finger. Every barrel points at it, and each turret fires a small bullet that way, more than one a second. Each bullet leaves from its barrel's end and vanishes after about 300 pixels in a window of the size it opens at.
+3. [ ] Click an empty place, then two more. A turret appears at each as the button goes down, with its label and a yellow barrel, and aims and fires as the others do.
+4. [ ] Press W. The log says `wrote saves/target.prefab.json:`, then the file: three entities, the first named `target` and the last `middle`, each with `cog_transform`, `cog_node` and `cog_sprite`.
+5. [ ] Press M. At once 1000 small turrets stand in 25 rows over the window, all aiming at the mouse, and bullets stream towards it. Move the mouse in a circle: they all follow it.
+6. [ ] The log has `the prefabs are loaded` once, and no error and no warning.

@@ -1,0 +1,12 @@
+[
+  {"entity": 1, "name": "turret",
+   "cog_node": {}, "cog_transform": {},
+   "cog_sprite": {"sprite": "cog:sprites/white", "size": [36, 36], "color": "#5b78b0"},
+   "game.turret": {"barrel": 2, "bullet": "bullet.prefab.json", "reach": 30, "period": 0.8}},
+  {"entity": 2, "name": "barrel",
+   "cog_node": {"parent": 1}, "cog_transform": {},
+   "cog_sprite": {"sprite": "cog:sprites/white", "size": [30, 10], "color": "#ffcc55"}},
+  {"entity": 3, "name": "label",
+   "cog_node": {"parent": 1}, "cog_transform": {"position": [0, -28, 0]},
+   "cog_text": {"text": {"font": "cog:fonts/default", "string": "Turret", "style": {"size": 12}}}}
+]
