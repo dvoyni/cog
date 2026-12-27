@@ -2935,10 +2935,14 @@ typedef struct cog_world_head {
 typedef struct cog_prefab_copies {
     cog_prefab           prefab;
     uint32_t             count;
+    cog_entity           from;         // {0} = the whole prefab; else one of its entities, which is each copy's root, and all below it
     const cog_component *components;   // given to each copy's root, over the prefab's own
     const void *const   *values;       // values[i]: count values of components[i], packed at its size; NULL, or values NULL, = zeroed
     uint32_t             component_count;
     cog_entity          *roots;        // filled with count ids; NULL = not wanted
+    const cog_entity    *parts;        // entities of the prefab, whose ids in each copy are wanted
+    uint32_t             part_count;
+    cog_entity          *part_ids;     // filled with count * part_count ids, copy by copy in the order of parts; NULL = not wanted
 } cog_prefab_copies;
 ```
 
@@ -3134,7 +3138,8 @@ A prefab is recorded by the commands that put entities into a world, so a functi
     // world's. world_submit and command_buffer_apply refuse it.
     COG_THREADSAFE cog_command_buffer (*prefab_get_command_buffer)(void);
     // Names an entity of a prefab for prefab_find: copied, the last one given standing, NULL or "" for none. Names may
-    // repeat, and a copy carries none. On a world's buffer it does nothing, silently, so one function records for both.
+    // repeat, and a copy carries them into another prefab alone. On a world's buffer it does nothing, silently, so one
+    // function records for both.
     void (*command_buffer_set_entity_name)(cog_command_buffer buffer, cog_entity entity, const char *name);
     // Closes a prefab's buffer into a prefab, and takes it whether that fails or not; a world's is refused, and stays the
     // caller's. res: the loader's id's handle, or one from core_api->new_resource_id, then freed by prefab_destroy. The
@@ -3156,14 +3161,18 @@ A prefab is recorded by the commands that put entities into a world, so a functi
     // unloaded or destroyed. NULL where the entity lacks it or is not the prefab's, and where the prefab is not there;
     // for a tag it has, a pointer with nothing to read at it.
     COG_THREADSAFE const void *(*prefab_read)(cog_prefab prefab, cog_entity entity, cog_component component);
-    // Copies of a prefab, with every entity and value of it, siblings in the order recorded, and no names: their roots'
-    // ids at once, alive once drained, and tied to the prefab no longer. A component given replaces the root's whole
-    // value, and one the root lacks is added; with no parent given, a copy's root is a root of its world. A described
-    // entity field that names an entity of the prefab names the copy's own; one not described keeps the prefab's id,
-    // which names nothing alive. The command holds the prefab, which may be unloaded or destroyed before the drain.
-    // False, with nothing recorded and roots {0}: silently where the prefab is not loaded, or failed; failing the call
-    // for a stale prefab or buffer, a prefab's buffer, a component not registered or given twice, or a root's row more
-    // than a chunk holds.
+    // Copies of a prefab, or of an entity of it and all below it, with every value, siblings in the order recorded:
+    // their roots' ids and those of the parts named at once, alive once drained, and tied to the prefab no longer. A
+    // component given replaces the root's whole value, and one the root lacks is added; with no parent given, a copy's
+    // root has none, a part's too. A described entity field that names an entity copied names the copy's own, and
+    // becomes {0} where that one is left out; one not described keeps the prefab's id, which names nothing alive. from
+    // {0} is the whole prefab, so check what prefab_find gave before it goes there; a part {0}, another prefab's or
+    // outside what is copied gets {0}. In another prefab's buffer the copies' entities are that prefab's, their names
+    // with them, for commands to change as any it recorded, and in a world's they have no names. The command holds the
+    // prefab, which may be unloaded or destroyed before the drain, or before the other prefab is closed.
+    // False, with nothing recorded and roots and part_ids {0}: silently where the prefab is not loaded, or failed;
+    // failing the call for a stale prefab or buffer, a from that is not the prefab's, parts NULL for a part_count, a
+    // component not registered or given twice, or a root's row more than a chunk holds.
     bool (*command_buffer_instantiate_prefab)(cog_command_buffer buffer, const cog_prefab_copies *copies);
 } cog_ecs_api;
 ```
@@ -3174,7 +3183,7 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 
 ```c
 #define COG_ECS_API         "cog.ecs"
-#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 4, 0)
+#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 5, 0)
 
 const cog_ecs_api *cog_ecs_api_get(void);   // the registered ecs at this header's version, or NULL
 

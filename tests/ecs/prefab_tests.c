@@ -382,10 +382,6 @@ TEST_CHILD(refuses_what_is_no_tree) {
     // Copies that cannot be: nothing is recorded, and no root is given.
     cog_entity copy = root;
     cog_prefab_copies copies = {.prefab = prefab, .count = 1, .roots = &copy};
-    buffer = ecs_api->prefab_get_command_buffer();
-    CHECK(!ecs_api->command_buffer_instantiate_prefab(buffer, &copies));
-    CHECK(strstr(core_api->get_last_error(), "is a prefab's") && cog_entity_equal(copy, none));
-    ecs_api->command_buffer_discard(buffer);
     buffer = ecs_api->world_get_command_buffer(world);
     copies.component_count = 1;
     copies.components = &(cog_component){1000};
@@ -540,6 +536,9 @@ static void copy_and_drop(void) {
     cog_world world = ecs_api->world_create();
     cog_prefab prefab = create_ten(false);
     ecs_api->command_buffer_discard(record_copies(world, prefab));
+    cog_command_buffer outer = ecs_api->prefab_get_command_buffer();
+    ecs_api->command_buffer_instantiate_prefab(outer, &(cog_prefab_copies){.prefab = prefab, .count = 2});
+    ecs_api->command_buffer_discard(outer);
     ecs_api->world_submit(world, record_copies(world, prefab));
     CHECK_EQ_UINT(31, ecs_api->world_head(world, "test")->next_index); // the ids came again
     ecs_api->world_drain_buffers(world);

@@ -9,6 +9,7 @@
 // the entity.
 //
 // A copy is the same rows put into a world's tables, their entity fields then led through positions to the copy's ids.
+// One of a part is a run of each set's rows, its ids counted from the part's position.
 
 #include "ecs/builtin/ecs.h"
 #include "core/api.h"
@@ -447,6 +448,21 @@ cog_entity ecs_prefab_find(cog_prefab handle, cog_entity below, const char *name
     return (cog_entity){};
 }
 
+// The first of the set's rows whose entity is at position or past it; the set's count where none is.
+static uint32_t find_row(const prefab_set *set, uint32_t position) {
+    uint32_t row = 0;
+    for (uint32_t count = set->count; count > 0;) {
+        uint32_t half = count / 2;
+        if (set->entities[row + half] < position) {
+            row += half + 1;
+            count -= half + 1;
+        } else {
+            count = half;
+        }
+    }
+    return row;
+}
+
 const void *ecs_prefab_read(cog_prefab handle, cog_entity entity, cog_component component) {
     const ecs_prefab *asked =
         core_api->resource_object(handle.id, &prefab_type, "ecs_api->prefab_read", nullptr, nullptr);
@@ -457,36 +473,54 @@ const void *ecs_prefab_read(cog_prefab handle, cog_entity entity, cog_component 
     uint32_t at = 0;
     while (at < set->column_count && set->components[at] != component) at++;
     if (at == set->column_count) return nullptr;
-    uint32_t row = 0; // the last of the rows whose entity is at or before position
-    for (uint32_t count = set->count; count > 1;) {
-        uint32_t half = count / 2;
-        if (set->entities[row + half] <= position) row += half;
-        count -= half;
-    }
-    return asked->values + set->columns[at].offset + (size_t)row * set->columns[at].size;
+    return asked->values + set->columns[at].offset + (size_t)find_row(set, position) * set->columns[at].size;
 }
 
 // ---- copies
 
-uint32_t ecs_prefab_get_entity_count(const ecs_prefab *copied) {
-    return copied->count;
+bool ecs_prefab_find_copied_root(const ecs_prefab *copied, cog_entity from, uint32_t *root_position) {
+    *root_position = cog_entity_equal(from, (cog_entity){}) ? 0 : position_get(copied, from);
+    return *root_position != NO_POSITION;
 }
 
-// The root's components and those given over them, ascending, in the thread's arena.
-static cog_component *merge_root_components(const ecs_prefab *copied, const cog_component *given, uint32_t given_count,
-                                            uint32_t *count) {
-    const prefab_set *set = &copied->sets[copied->entities[0].set];
+uint32_t ecs_prefab_get_entity_count(const ecs_prefab *copied, uint32_t root_position) {
+    return copied->entities[root_position].end - root_position;
+}
+
+const char *ecs_prefab_get_name(const ecs_prefab *copied, uint32_t index, uint32_t *position) {
+    if (index >= copied->name_count) return nullptr;
+    *position = copied->names[index].entity;
+    return copied->texts + copied->names[index].text;
+}
+
+void ecs_prefab_fill_part_ids(const ecs_prefab *copied, uint32_t root_position, const cog_entity *entities,
+                              const cog_prefab_copies *copies) {
+    uint32_t entity_count = ecs_prefab_get_entity_count(copied, root_position);
+    for (uint32_t part = 0; part < copies->part_count; part++) {
+        // Past the copy's entities for one before the part copied too, and for NO_POSITION.
+        uint32_t at = position_get(copied, copies->parts[part]) - root_position;
+        if (at >= entity_count) continue;
+        for (uint32_t i = 0; i < copies->count; i++)
+            copies->part_ids[(size_t)i * copies->part_count + part] = entities[(size_t)i * entity_count + at];
+    }
+}
+
+// The components of the entity at root_position and those given over them, ascending, in the thread's arena.
+static cog_component *merge_root_components(const ecs_prefab *copied, uint32_t root_position,
+                                            const cog_component *given, uint32_t given_count, uint32_t *count) {
+    const prefab_set *set = &copied->sets[copied->entities[root_position].set];
     cog_component *merged =
         COG_ARENA_ALLOC_ARRAY(core_api->get_thread_arena(), cog_component, set->column_count + given_count);
     *count = ecs_components_merge(set->components, set->column_count, given, given_count, merged);
     return merged;
 }
 
-bool ecs_prefab_root_fits(const ecs_prefab *copied, const cog_component *given, uint32_t given_count) {
+bool ecs_prefab_root_fits(const ecs_prefab *copied, uint32_t root_position, const cog_component *given,
+                          uint32_t given_count) {
     cog_arena *arena = core_api->get_thread_arena();
     size_t mark = core_api->arena_mark(arena);
     uint32_t count;
-    const cog_component *merged = merge_root_components(copied, given, given_count, &count);
+    const cog_component *merged = merge_root_components(copied, root_position, given, given_count, &count);
     bool fits = ecs_row_fits(merged, count);
     core_api->arena_reset_to(arena, mark);
     return fits;
@@ -513,7 +547,8 @@ static void put_rows(ecs_world *world, ecs_table *table, const ecs_copies *copie
     const ecs_prefab *copied = copies->prefab;
     const uint32_t *members = set->entities + first;
     const uint32_t *positions = copied->positions;
-    uint32_t entity_count = copied->count;
+    uint32_t root_position = copies->root_position;
+    uint32_t entity_count = ecs_prefab_get_entity_count(copied, root_position);
     uint32_t total = period * copies->count;
     for (uint32_t done = 0; done < total;) {
         ecs_chunk *chunk = ecs_chunk_with_room(world, table);
@@ -524,7 +559,7 @@ static void put_rows(ecs_world *world, ecs_table *table, const ecs_copies *copie
 
         const cog_entity *copy = first_copy;
         for (uint32_t i = 0, row = phase; i < count; i++) {
-            cog_entity entity = ecs_chunk_ids(chunk)[at + i] = copy[members[row]];
+            cog_entity entity = ecs_chunk_ids(chunk)[at + i] = copy[members[row] - root_position];
             ecs_entity_place(world, entity, table, chunk, at + i);
             if (++row == period) row = 0, copy += entity_count;
         }
@@ -540,7 +575,11 @@ static void put_rows(ecs_world *world, ecs_table *table, const ecs_copies *copie
                 for (uint32_t j = 0, row = phase; j < count; j++, field += size) {
                     cog_entity named; // the prefab's own, or none
                     memcpy(&named, field, sizeof named);
-                    if (named.index) memcpy(field, &copy[positions[named.index]], sizeof named);
+                    // Past the copy's entities for one left out, before the part or after it, and for none, at index 0,
+                    // which has NO_POSITION.
+                    uint32_t target = positions[named.index] - root_position;
+                    named = target < entity_count ? copy[target] : (cog_entity){};
+                    memcpy(field, &named, sizeof named);
                     if (++row == period) row = 0, copy += entity_count;
                 }
             }
@@ -564,17 +603,20 @@ void ecs_prefab_put_copies(ecs_world *world, const ecs_copies *copies) {
     size_t mark = core_api->arena_mark(arena);
     uint32_t root_component_count;
     const cog_component *root_components =
-        merge_root_components(copied, copies->components, copies->component_count, &root_component_count);
+        merge_root_components(copied, copies->root_position, copies->components, copies->component_count,
+                              &root_component_count);
     ecs_table *root_table = ecs_table_get(world, root_components, root_component_count);
     core_api->arena_reset_to(arena, mark);
-    // The root is the first row of its set, and what it is given may put it in a table of its own.
-    uint32_t root_set = copied->entities[0].set;
-    put_rows(world, root_table, copies, &copied->sets[root_set], 0, 1, true);
+    // The root is the first row copied of its set, and what it is given may put it in a table of its own.
+    uint32_t root_position = copies->root_position, end = copied->entities[root_position].end;
+    uint32_t root_set = copied->entities[root_position].set;
+    put_rows(world, root_table, copies, &copied->sets[root_set], find_row(&copied->sets[root_set], root_position), 1,
+             true);
     for (uint32_t i = 0; i < copied->set_count; i++) {
         const prefab_set *set = &copied->sets[i];
-        uint32_t first = i == root_set ? 1 : 0;
-        if (first == set->count) continue;
-        put_rows(world, ecs_table_get(world, set->components, set->column_count), copies, set, first,
-                 set->count - first, false);
+        uint32_t first = find_row(set, root_position + 1), past = find_row(set, end);
+        if (first == past) continue;
+        put_rows(world, ecs_table_get(world, set->components, set->column_count), copies, set, first, past - first,
+                 false);
     }
 }

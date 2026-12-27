@@ -30,12 +30,14 @@ enum { COMMAND_CREATE = 1, COMMAND_DESTROY, COMMAND_ADD, COMMAND_REMOVE, COMMAND
 // then, but for a removal, their count values. An addition of several components': its components, ascending; the
 // entities given; then, unless it is valueless, the values as a creation's. A naming's: its one entity; then the name,
 // terminated. A prefab's copies': the components given to their roots, ascending; the ids it reserved, each copy's in
-// the prefab's tree order, one copy after another; then the values as a creation's, one of each for each copy.
+// the prefab's tree order, one copy after another; then the values as a creation's, one of each for each copy. In a
+// prefab's buffer a naming of each copied entity that has a name follows it.
 typedef struct command {
     uint64_t size; // with its arrays, up to the next command
-    uint32_t kind;
     uint32_t count;
     uint32_t component_count;
+    uint32_t root_position; // of copies: in the prefab, of the entity each is a copy of
+    uint8_t kind;
     bool valueless; // an addition of several components, all zeroed: no values follow
     ecs_prefab *prefab; // of copies, held until they are applied or dropped
 } command;
@@ -67,7 +69,7 @@ static command *command_append(ecs_command_buffer *buffer, uint32_t kind, uint32
     }
     command *appended = (command *)(buffer->bytes + buffer->size);
     buffer->size += size;
-    *appended = (command){.size = size, .kind = kind, .count = count, .component_count = component_count};
+    *appended = (command){.size = size, .kind = (uint8_t)kind, .count = count, .component_count = component_count};
     return appended;
 }
 
@@ -301,21 +303,54 @@ void ecs_command_buffer_add_components(cog_command_buffer handle, const cog_enti
     if (recorded) memcpy(command_entities(recorded), entities, count * sizeof *entities);
 }
 
+static void append_name(ecs_command_buffer *buffer, cog_entity entity, const char *name) {
+    size_t size = strlen(name) + 1;
+    command *recorded = command_append(buffer, COMMAND_SET_NAME, 1, 0, size);
+    *command_entities(recorded) = entity;
+    memcpy(command_values(recorded), name, size);
+}
+
+// Names the entities of the copies recorded last as the prefab's are.
+static void append_copies_names(ecs_command_buffer *buffer, const command *copies) {
+    // Each append may move the buffer's bytes, and the copies with them.
+    size_t at = (size_t)((const uint8_t *)copies - buffer->bytes);
+    const ecs_prefab *prefab = copies->prefab;
+    uint32_t root_position = copies->root_position, count = copies->count;
+    uint32_t entity_count = ecs_prefab_get_entity_count(prefab, root_position);
+    uint32_t position;
+    const char *name;
+    for (uint32_t i = 0; (name = ecs_prefab_get_name(prefab, i, &position)); i++) {
+        uint32_t entity = position - root_position; // past the copy's for one before the part copied too
+        if (entity >= entity_count) continue;
+        for (; entity < count; entity += entity_count)
+            append_name(buffer, command_entities((command *)(buffer->bytes + at))[entity], name);
+    }
+}
+
 bool ecs_command_buffer_instantiate_prefab(cog_command_buffer handle, const cog_prefab_copies *copies) {
     static const char call[] = "ecs_api->command_buffer_instantiate_prefab";
     if (copies->roots) memset(copies->roots, 0, copies->count * sizeof *copies->roots);
+    if (copies->part_ids)
+        memset(copies->part_ids, 0, (size_t)copies->count * copies->part_count * sizeof *copies->part_ids);
     ecs_command_buffer *buffer = cog_handle_get(&buffers, handle.id, call, nullptr);
     if (!buffer) return false;
-    if (buffer->world->records_prefab) {
-        core_api->fail_at_call(call, "command buffer 0x%016llx is a prefab's", (unsigned long long)handle.id);
+    if (copies->part_count && !copies->parts) {
+        core_api->fail_at_call(call, "parts is NULL for %u parts", copies->part_count);
         return false;
     }
     ecs_prefab *prefab = ecs_prefab_hold(copies->prefab, call);
     if (!prefab) return false;
-    uint32_t entity_count = ecs_prefab_get_entity_count(prefab);
+    uint32_t root_position;
+    if (!ecs_prefab_find_copied_root(prefab, copies->from, &root_position)) {
+        core_api->fail_at_call(call, "from, entity %u, is not one of the prefab's", copies->from.index);
+        ecs_prefab_release(prefab);
+        return false;
+    }
+    uint32_t entity_count = ecs_prefab_get_entity_count(prefab, root_position);
     command *recorded = record_components(buffer, COMMAND_COPY_PREFAB, copies->count * entity_count, copies->count,
                                           copies->components, copies->values, copies->component_count, call);
-    if (recorded && !ecs_prefab_root_fits(prefab, command_components(recorded), copies->component_count)) {
+    if (recorded && !ecs_prefab_root_fits(prefab, root_position, command_components(recorded),
+                                          copies->component_count)) {
         core_api->fail_at_call(call, "the root's row with the %u components given is more than a chunk holds beside "
                                      "its id", copies->component_count);
         buffer->size -= recorded->size;
@@ -326,21 +361,19 @@ bool ecs_command_buffer_instantiate_prefab(cog_command_buffer handle, const cog_
         return false;
     }
     recorded->prefab = prefab;
+    recorded->root_position = root_position;
     cog_entity *reserved = command_entities(recorded);
     reserve_entities(buffer->world, reserved, recorded->count);
     for (uint32_t i = 0; copies->roots && i < copies->count; i++) copies->roots[i] = reserved[(size_t)i * entity_count];
+    if (copies->part_ids) ecs_prefab_fill_part_ids(prefab, root_position, reserved, copies);
+    if (buffer->world->records_prefab) append_copies_names(buffer, recorded);
     return true;
 }
 
 void ecs_command_buffer_set_entity_name(cog_command_buffer handle, cog_entity entity, const char *name) {
     ecs_command_buffer *buffer =
         cog_handle_get(&buffers, handle.id, "ecs_api->command_buffer_set_entity_name", nullptr);
-    if (!buffer || !buffer->world->records_prefab) return;
-    if (!name) name = "";
-    size_t size = strlen(name) + 1;
-    command *recorded = command_append(buffer, COMMAND_SET_NAME, 1, 0, size);
-    *command_entities(recorded) = entity;
-    memcpy(command_values(recorded), name, size);
+    if (buffer && buffer->world->records_prefab) append_name(buffer, entity, name ? name : "");
 }
 
 // ---- draining
@@ -451,7 +484,8 @@ static uint32_t apply_components(ecs_world *world, command *recorded, const char
 static void apply_copies(ecs_world *world, command *recorded) {
     ecs_prefab_put_copies(world, &(ecs_copies){
         .prefab = recorded->prefab,
-        .count = recorded->count / ecs_prefab_get_entity_count(recorded->prefab),
+        .root_position = recorded->root_position,
+        .count = recorded->count / ecs_prefab_get_entity_count(recorded->prefab, recorded->root_position),
         .component_count = recorded->component_count,
         .entities = command_entities(recorded),
         .components = command_components(recorded),
