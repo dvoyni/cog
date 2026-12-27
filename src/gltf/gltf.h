@@ -1,5 +1,5 @@
 // The loader of glTF models' private header: a file's structure, which structure.c reads and checks, over the JSON
-// reader and libc alone, so that cogtool reads a model by the same code (architecture.md, Models).
+// reader, cog's math and libc alone, so that cogtool reads a model by the same code (architecture.md, Models).
 //
 // The structure is plain data: arrays in the file's order, each naming another's item by its index. Once gltf_open has
 // given true, every index is within its array and every accessor within its view, and that within its buffer, so what
@@ -9,6 +9,7 @@
 #define COG_GLTF_H
 
 #include "cog/json.h"
+#include "cog/math.h"
 
 #define GLTF_NONE UINT32_MAX   // the index of nothing: what the file leaves out
 #define GLTF_PROBLEM_SIZE 256
@@ -52,15 +53,38 @@ typedef struct gltf_accessor {
 
 typedef struct gltf_primitive {
     uint32_t positions, indices; // accessors; indices GLTF_NONE for none
+    uint32_t material;           // GLTF_NONE for none
 } gltf_primitive;
+
+typedef struct gltf_material {
+    cog_json_string name; // ptr NULL for none
+} gltf_material;
 
 typedef struct gltf_mesh {
     uint32_t first_primitive, primitive_count; // among the file's primitives
 } gltf_mesh;
 
+// Some of the file's nodes, one after another among its node_indices.
+typedef struct gltf_node_list {
+    uint32_t first, count;
+} gltf_node_list;
+
 typedef struct gltf_node {
-    uint32_t mesh; // GLTF_NONE for none
+    cog_json_string name; // ptr NULL for none
+    uint32_t mesh;        // GLTF_NONE for none
+    uint32_t parent;      // GLTF_NONE for a top node, one whose parent the scene leaves out among them
+    gltf_node_list children;
+    cog_vec3 position;
+    cog_quat rotation;
+    cog_vec3 scale;
+    bool is_skewed; // its matrix is no position, rotation and scale, and these are the nearest
+    bool is_hidden;
 } gltf_node;
+
+typedef struct gltf_scene {
+    cog_json_string name; // ptr NULL for none
+    gltf_node_list nodes;
+} gltf_scene;
 
 typedef struct gltf_file {
     gltf_memory memory;
@@ -71,8 +95,16 @@ typedef struct gltf_file {
     gltf_accessor *accessors;
     gltf_primitive *primitives; // every mesh's, one mesh's after another's
     gltf_mesh *meshes;
+    gltf_material *materials;
     gltf_node *nodes;
-    uint32_t buffer_count, view_count, accessor_count, primitive_count, mesh_count, node_count;
+    gltf_scene *scenes;
+    uint32_t *node_indices; // what every node's list and every scene's point into
+    uint32_t buffer_count, view_count, accessor_count, primitive_count, mesh_count, material_count, node_count,
+        scene_count, node_index_count;
+    uint32_t scene;      // the one the model is made of; GLTF_NONE where the file has none
+    uint32_t *tree;      // the nodes the model is made of, in tree order: each before those below it
+    uint32_t tree_count;
+    uint32_t top_count;  // how many of them are top nodes
     char problem[GLTF_PROBLEM_SIZE]; // the first thing wrong, naming its place; "" while nothing is
 } gltf_file;
 
@@ -90,6 +122,10 @@ bool gltf_open(gltf_file *file, cog_bytes bytes, gltf_memory memory);
 // Gives the buffer at index its bytes, which stay valid for as long as file is used. False with file->problem where
 // they are fewer than the file says.
 bool gltf_set_buffer(gltf_file *file, uint32_t index, cog_bytes bytes);
+
+// A copy of a string of the file's in its memory, its escapes read, terminated: NULL for none, and for one that no such
+// text holds.
+char *gltf_copy_text(const gltf_file *file, cog_json_string string);
 
 // Whether a uri holds its data itself, "data:...", rather than naming a file.
 bool gltf_is_data_uri(cog_json_string uri);

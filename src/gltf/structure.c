@@ -1,5 +1,5 @@
 // A glTF file's structure read and checked (gltf.h; architecture.md, Models, What of a file is read), over the JSON
-// reader and libc alone, so that cogtool is built with it too.
+// reader, cog's math and libc alone, so that cogtool is built with it too.
 //
 // The JSON is walked once, each array of the file's into one of the structure's, in whatever order they come: what one
 // names in another is checked once all are read. A field that cog does not read is passed over. What is wrong while
@@ -186,12 +186,13 @@ static void read_attributes(cog_json *in, gltf_primitive *primitive) {
 }
 
 static void read_primitive(gltf_file *file, cog_json *in) {
-    gltf_primitive primitive = {.positions = GLTF_NONE, .indices = GLTF_NONE};
+    gltf_primitive primitive = {.positions = GLTF_NONE, .indices = GLTF_NONE, .material = GLTF_NONE};
     cog_json_string name;
     cog_json_begin_object(in);
     while (cog_json_take_field(in, &name)) {
         if (cog_json_is_equal(name, "attributes")) read_attributes(in, &primitive);
         else if (cog_json_is_equal(name, "indices")) primitive.indices = read_index(in);
+        else if (cog_json_is_equal(name, "material")) primitive.material = read_index(in);
         else cog_json_skip(in);
     }
     file->primitives = make_room(file, file->primitives, file->primitive_count, sizeof *file->primitives);
@@ -215,16 +216,160 @@ static void read_mesh(gltf_file *file, cog_json *in) {
     file->meshes[file->mesh_count++] = mesh;
 }
 
-static void read_node(gltf_file *file, cog_json *in) {
-    gltf_node node = {.mesh = GLTF_NONE};
+static void read_material(gltf_file *file, cog_json *in) {
+    gltf_material material = {};
     cog_json_string name;
     cog_json_begin_object(in);
     while (cog_json_take_field(in, &name)) {
-        if (cog_json_is_equal(name, "mesh")) node.mesh = read_index(in);
+        if (cog_json_is_equal(name, "name")) material.name = cog_json_read_string(in);
         else cog_json_skip(in);
     }
+    file->materials = make_room(file, file->materials, file->material_count, sizeof *file->materials);
+    file->materials[file->material_count++] = material;
+}
+
+static gltf_node_list read_node_list(gltf_file *file, cog_json *in) {
+    gltf_node_list list = {.first = file->node_index_count};
+    cog_json_begin_array(in);
+    while (cog_json_take_item(in)) {
+        file->node_indices = make_room(file, file->node_indices, file->node_index_count, sizeof *file->node_indices);
+        file->node_indices[file->node_index_count++] = read_index(in);
+    }
+    list.count = file->node_index_count - list.first;
+    return list;
+}
+
+// Reads an array of exactly count numbers.
+static void read_floats(cog_json *in, float *values, uint32_t count) {
+    uint32_t taken = 0;
+    cog_json_begin_array(in);
+    while (cog_json_take_item(in)) {
+        const float value = cog_json_read_float(in);
+        if (taken < count) values[taken] = value;
+        taken++;
+    }
+    if (taken != count) cog_json_fail(in, "%" PRIu32 " numbers, where %" PRIu32 " are due", taken, count);
+}
+
+static double get_dot(const double a[3], const double b[3]) {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+// Splits a node's matrix, its columns one after another, into its position, rotation and scale. A skewed one, whose
+// axes are not at right angles, gets the rotation nearest to its axes' directions and the scale that fits it best.
+//
+// That rotation is the quaternion which a symmetric matrix made of the directions stretches the most (Horn, 1987), and
+// a matrix multiplied by itself over and over keeps that alone. So an axis scaled to 0 leaves the others theirs.
+static void split_matrix(gltf_node *node, const float matrix[16]) {
+    constexpr int squarings = 20;
+    constexpr double right_angle = 1e-3; // the cosine that still counts as one, about a 20th of a degree off
+    double axes[3][3], lengths[3];
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) axes[i][j] = matrix[i * 4 + j];
+        lengths[i] = sqrt(get_dot(axes[i], axes[i]));
+        for (int j = 0; j < 3 && lengths[i] > 0; j++) axes[i][j] /= lengths[i];
+    }
+    const double *x = axes[0], *y = axes[1], *z = axes[2];
+    const double across[3] = {y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0]};
+    if (get_dot(x, across) < 0) { // mirrored, which no rotation is: along x, as good as along any
+        lengths[0] = -lengths[0];
+        for (int j = 0; j < 3; j++) axes[0][j] = -axes[0][j];
+    }
+    node->is_skewed = fabs(get_dot(x, y)) > right_angle || fabs(get_dot(y, z)) > right_angle ||
+                      fabs(get_dot(z, x)) > right_angle;
+
+    // By x, y, z and w, with 1 added along the diagonal, so that none is turned round and stretched more.
+    double stretch[4][4] = {
+        {1 + x[0] - y[1] - z[2], x[1] + y[0], x[2] + z[0], y[2] - z[1]},
+        {x[1] + y[0], 1 - x[0] + y[1] - z[2], y[2] + z[1], z[0] - x[2]},
+        {x[2] + z[0], y[2] + z[1], 1 - x[0] - y[1] + z[2], x[1] - y[0]},
+        {y[2] - z[1], z[0] - x[2], x[1] - y[0], 1 + x[0] + y[1] + z[2]},
+    };
+    for (int n = 0; n < squarings; n++) {
+        double squared[4][4] = {}, trace = 0;
+        for (int i = 0; i < 4; i++)
+            for (int j = 0; j < 4; j++)
+                for (int k = 0; k < 4; k++) squared[i][j] += stretch[i][k] * stretch[k][j];
+        for (int i = 0; i < 4; i++) trace += squared[i][i];
+        for (int i = 0; i < 4; i++)
+            for (int j = 0; j < 4; j++) stretch[i][j] = squared[i][j] / trace;
+    }
+    int longest = 3;
+    for (int i = 0; i < 3; i++)
+        if (stretch[i][i] > stretch[longest][longest]) longest = i;
+    const double *q = stretch[longest];
+    const double length = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    node->rotation = (cog_quat){(float)(q[0] / length), (float)(q[1] / length), (float)(q[2] / length),
+                                (float)(q[3] / length)};
+
+    const cog_mat4 rotated = cog_mat4_from_quat(node->rotation);
+    float scale[3];
+    for (int i = 0; i < 3; i++) {
+        const double turned[3] = {rotated.m[i * 4], rotated.m[i * 4 + 1], rotated.m[i * 4 + 2]};
+        scale[i] = (float)(lengths[i] * get_dot(axes[i], turned));
+    }
+    node->scale = (cog_vec3){scale[0], scale[1], scale[2]};
+    node->position = (cog_vec3){matrix[12], matrix[13], matrix[14]};
+}
+
+static bool read_visibility(cog_json *in) {
+    bool is_visible = true;
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "visible")) is_visible = cog_json_read_bool(in);
+        else cog_json_skip(in);
+    }
+    return is_visible;
+}
+
+static void read_node_extensions(cog_json *in, gltf_node *node) {
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "KHR_node_visibility")) node->is_hidden = !read_visibility(in);
+        else cog_json_skip(in);
+    }
+}
+
+static void read_node(gltf_file *file, cog_json *in) {
+    gltf_node node = {.mesh = GLTF_NONE, .parent = GLTF_NONE};
+    float position[3] = {}, rotation[4] = {0, 0, 0, 1}, scale[3] = {1, 1, 1}, matrix[16];
+    bool has_matrix = false;
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "name")) node.name = cog_json_read_string(in);
+        else if (cog_json_is_equal(name, "mesh")) node.mesh = read_index(in);
+        else if (cog_json_is_equal(name, "children")) node.children = read_node_list(file, in);
+        else if (cog_json_is_equal(name, "translation")) read_floats(in, position, 3);
+        else if (cog_json_is_equal(name, "rotation")) read_floats(in, rotation, 4);
+        else if (cog_json_is_equal(name, "scale")) read_floats(in, scale, 3);
+        else if (cog_json_is_equal(name, "extensions")) read_node_extensions(in, &node);
+        else if (cog_json_is_equal(name, "matrix")) {
+            read_floats(in, matrix, 16);
+            has_matrix = !in->problem[0];
+        } else cog_json_skip(in);
+    }
+    node.position = (cog_vec3){position[0], position[1], position[2]};
+    node.rotation = (cog_quat){rotation[0], rotation[1], rotation[2], rotation[3]};
+    node.scale = (cog_vec3){scale[0], scale[1], scale[2]};
+    if (has_matrix) split_matrix(&node, matrix);
     file->nodes = make_room(file, file->nodes, file->node_count, sizeof *file->nodes);
     file->nodes[file->node_count++] = node;
+}
+
+static void read_scene(gltf_file *file, cog_json *in) {
+    gltf_scene scene = {};
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "name")) scene.name = cog_json_read_string(in);
+        else if (cog_json_is_equal(name, "nodes")) scene.nodes = read_node_list(file, in);
+        else cog_json_skip(in);
+    }
+    file->scenes = make_room(file, file->scenes, file->scene_count, sizeof *file->scenes);
+    file->scenes[file->scene_count++] = scene;
 }
 
 // The file's arrays that are read, and what reads an item of each.
@@ -236,7 +381,9 @@ static const struct {
     {"bufferViews", read_view},
     {"accessors", read_accessor},
     {"meshes", read_mesh},
+    {"materials", read_material},
     {"nodes", read_node},
+    {"scenes", read_scene},
 };
 
 static bool read_json(gltf_file *file) {
@@ -245,6 +392,10 @@ static bool read_json(gltf_file *file) {
     cog_json_string name;
     cog_json_begin_object(&in);
     while (cog_json_take_field(&in, &name)) {
+        if (cog_json_is_equal(name, "scene")) {
+            file->scene = read_index(&in);
+            continue;
+        }
         size_t i = 0;
         while (i < array_count && !cog_json_is_equal(name, arrays[i].name)) i++;
         if (i == array_count) {
@@ -304,6 +455,8 @@ static bool check_primitive(gltf_file *file, uint32_t mesh, uint32_t index, cons
     if (positions->component != GLTF_FLOAT || positions->component_count != 3)
         return fail(file, "%s: its POSITION is not of 3 floats", place);
     if (positions->view == GLTF_NONE || !positions->count) return fail(file, "%s: its POSITION has no data", place);
+    if (primitive->material != GLTF_NONE && primitive->material >= file->material_count)
+        return fail(file, "%s names no material", place);
     if (primitive->indices == GLTF_NONE) return true;
     if (primitive->indices >= file->accessor_count) return fail(file, "%s: its indices name no accessor", place);
     const gltf_accessor *indices = &file->accessors[primitive->indices];
@@ -321,19 +474,107 @@ static bool check_meshes(gltf_file *file) {
     return true;
 }
 
+// Checks what each node names, and tells each child its parent.
 static bool check_nodes(gltf_file *file) {
-    for (uint32_t i = 0; i < file->node_count; i++)
-        if (file->nodes[i].mesh != GLTF_NONE && file->nodes[i].mesh >= file->mesh_count)
+    for (uint32_t i = 0; i < file->node_count; i++) {
+        const gltf_node *node = &file->nodes[i];
+        if (node->mesh != GLTF_NONE && node->mesh >= file->mesh_count)
             return fail(file, "nodes[%" PRIu32 "] names no mesh", i);
+        for (uint32_t at = 0; at < node->children.count; at++) {
+            const uint32_t child = file->node_indices[node->children.first + at];
+            if (child >= file->node_count) return fail(file, "nodes[%" PRIu32 "] has a child that is no node", i);
+            const uint32_t parent = file->nodes[child].parent;
+            if (parent != GLTF_NONE)
+                return fail(file, "nodes[%" PRIu32 "] is a child twice, of nodes[%" PRIu32 "] and of nodes[%" PRIu32
+                                  "]", child, parent, i);
+            file->nodes[child].parent = i;
+        }
+    }
+    return true;
+}
+
+static bool check_scenes(gltf_file *file) {
+    if (file->scene == GLTF_NONE && file->scene_count) file->scene = 0;
+    if (file->scene != GLTF_NONE && file->scene >= file->scene_count) return fail(file, "scene names no scene");
+    for (uint32_t i = 0; i < file->scene_count; i++) {
+        const gltf_node_list nodes = file->scenes[i].nodes;
+        for (uint32_t at = 0; at < nodes.count; at++)
+            if (file->node_indices[nodes.first + at] >= file->node_count)
+                return fail(file, "scenes[%" PRIu32 "] names no node", i);
+    }
+    return true;
+}
+
+// ---- the tree
+
+// Puts the top nodes and all below them into the file's tree, in tree order. Those waiting for their turn stand at the
+// tree's end, the next one first, where there is always room, as each node has one parent and so comes once.
+static void order_tree(gltf_file *file, const uint32_t *tops, uint32_t top_count) {
+    uint32_t next = file->node_count;
+    for (uint32_t i = top_count; i > 0; i--) file->tree[--next] = tops[i - 1];
+    file->top_count = top_count;
+    file->tree_count = 0;
+    while (next < file->node_count) {
+        const uint32_t index = file->tree[next++];
+        file->tree[file->tree_count++] = index;
+        const gltf_node_list children = file->nodes[index].children;
+        for (uint32_t i = children.count; i > 0; i--) file->tree[--next] = file->node_indices[children.first + i - 1];
+    }
+}
+
+// Puts the scene's top nodes into tops, their parents dropped, and gives how many they are: those it names, once each,
+// but for one below another that it names. The tree is the whole file's.
+static uint32_t choose_scene_tops(gltf_file *file, uint32_t *tops) {
+    const gltf_node_list named = file->scenes[file->scene].nodes;
+    bool *is_named = allocate(file, file->node_count), *is_below = allocate(file, file->node_count);
+    memset(is_named, 0, file->node_count);
+    for (uint32_t i = 0; i < named.count; i++) is_named[file->node_indices[named.first + i]] = true;
+    for (uint32_t i = 0; i < file->tree_count; i++) {
+        const uint32_t index = file->tree[i], parent = file->nodes[index].parent;
+        is_below[index] = parent != GLTF_NONE && (is_named[parent] || is_below[parent]);
+    }
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < named.count; i++) {
+        const uint32_t index = file->node_indices[named.first + i];
+        if (!is_named[index] || is_below[index]) continue;
+        is_named[index] = false; // so that one named twice comes once
+        file->nodes[index].parent = GLTF_NONE;
+        tops[count++] = index;
+    }
+    return count;
+}
+
+// Fails the file for the nodes that go round, whose tree is without them.
+static bool fail_round(gltf_file *file) {
+    bool *is_reached = allocate(file, file->node_count);
+    memset(is_reached, 0, file->node_count);
+    for (uint32_t i = 0; i < file->tree_count; i++) is_reached[file->tree[i]] = true;
+    uint32_t index = 0;
+    while (is_reached[index]) index++;
+    // It has a parent, not reached either, so climbing as often as there are nodes ends on a round.
+    for (uint32_t i = 0; i < file->node_count; i++) index = file->nodes[index].parent;
+    return fail(file, "nodes[%" PRIu32 "] is below itself: its parents go round", index);
+}
+
+// Finds the nodes the model is made of. False where nodes go round, wherever they are.
+static bool make_tree(gltf_file *file) {
+    uint32_t *tops = allocate(file, (uint64_t)file->node_count * sizeof *tops);
+    file->tree = allocate(file, (uint64_t)file->node_count * sizeof *file->tree);
+    uint32_t top_count = 0;
+    for (uint32_t i = 0; i < file->node_count; i++)
+        if (file->nodes[i].parent == GLTF_NONE) tops[top_count++] = i;
+    order_tree(file, tops, top_count);
+    if (file->tree_count < file->node_count) return fail_round(file);
+    if (file->scene != GLTF_NONE) order_tree(file, tops, choose_scene_tops(file, tops));
     return true;
 }
 
 bool gltf_open(gltf_file *file, cog_bytes bytes, gltf_memory memory) {
-    *file = (gltf_file){.memory = memory};
+    *file = (gltf_file){.memory = memory, .scene = GLTF_NONE};
     if (bytes.size < 4 || memcmp(bytes.ptr, "glTF", 4) != 0) file->json = bytes;
     else if (!open_packed(file, bytes)) return false;
     return check_version(file) && read_json(file) && check_views(file) && check_accessors(file) &&
-           check_meshes(file) && check_nodes(file);
+           check_meshes(file) && check_nodes(file) && check_scenes(file) && make_tree(file);
 }
 
 // ---- the data
@@ -356,10 +597,10 @@ gltf_element_array gltf_get_elements(const gltf_file *file, uint32_t index) {
     };
 }
 
-// ---- uris
+// ---- texts and uris
 
-// A copy of a string of the JSON's, its escapes read, terminated: NULL for one that no such text holds.
-static char *copy_text(const gltf_file *file, cog_json_string string) {
+char *gltf_copy_text(const gltf_file *file, cog_json_string string) {
+    if (!string.ptr) return nullptr;
     cog_json in = cog_json_open(file->json); // where the string lies, since a bad escape counts the lines up to it
     char *text = allocate(file, (uint64_t)string.size + 1);
     cog_json_copy_string(&in, string, text, string.size + 1);
@@ -380,7 +621,7 @@ static int get_base64_bits(char character) {
 
 cog_bytes gltf_decode_data_uri(const gltf_file *file, cog_json_string uri) {
     static const char marker[] = ";base64,";
-    char *text = copy_text(file, uri);
+    char *text = gltf_copy_text(file, uri);
     const char *at = text ? strstr(text, marker) : nullptr;
     if (!at) return (cog_bytes){};
     // Over the text itself, since what is written is always behind what is read.
@@ -446,7 +687,7 @@ static size_t fold_path(char *folded, size_t size, const char *path, size_t path
 }
 
 const char *gltf_make_path(const gltf_file *file, const char *id, cog_json_string uri, const char **problem) {
-    char *name = copy_text(file, uri);
+    char *name = gltf_copy_text(file, uri);
     if (!name || !decode_percents(name)) {
         *problem = "is no path";
         return nullptr;
