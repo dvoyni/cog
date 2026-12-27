@@ -68,6 +68,8 @@ const sources = [_]Sources{
     // files in vendor_libraries.
     .{ .dir = "decoder", .files = &.{ "builtins.c", "decoder.c", "ktx2.c", "ogg.c" } },
     .{ .dir = "decoder/web", .files = &.{ "decode.c", "headers.c", "image.c", "jpeg.c", "mp3.c", "opus.c", "png.c", "sound.c", "stream.c", "vorbis.c", "wav.c", "wav_stream.c", "webp.c" } },
+    // The JSON reader, no module either.
+    .{ .dir = "json", .files = &.{"json.c"} },
     .{ .dir = "gfx/builtin/base", .files = &.{ "atlas.c", "buffer.c", "default_font.c", "design_size.c", "draw.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "plugin.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/builtin", .files = &.{ "api.c", "error_scopes.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c" } },
     .{ .dir = "gfx/builtin/native", .files = &.{ "device.c", "gpu_time.c" } },
@@ -309,6 +311,7 @@ const test_programs = [_]Sources{
     .{ .dir = "platform", .windowed = true, .web_files = "platform/served", .library = "platform/builtin/library/carried.c", .files = &.{ "implementation_tests.c", "locale_browser_tests.c", "registry_tests.c", "web_disk_tests.c", "builtin/android_activity_tests.c", "builtin/android_assets_tests.c", "builtin/android_gamepad_tests.c", "builtin/android_input_tests.c", "builtin/android_insets_tests.c", "builtin/android_lifecycle_tests.c", "builtin/android_log_tests.c", "builtin/android_text_tests.c", "builtin/cog_test_tests.c", "builtin/compose_tests.c", "builtin/cursor_tests.c", "builtin/device_tests.c", "builtin/dinput_tests.c", "builtin/disk_tests.c", "builtin/display_tests.c", "builtin/evdev_tests.c", "builtin/event_tests.c", "builtin/files_tests.c", "builtin/gamecontroller_tests.c", "builtin/gamepad_family_tests.c", "builtin/gamepad_mapping_tests.c", "builtin/gamepad_tests.c", "builtin/ibus_tests.c", "builtin/input_tests.c", "builtin/ios_keys_tests.c", "builtin/ios_touch_tests.c", "builtin/ios_window_tests.c", "builtin/keys_tests.c", "builtin/library_tests.c", "builtin/lifecycle_tests.c", "builtin/loop_tests.c", "builtin/mouse_tests.c", "builtin/pack_tests.c", "builtin/text_tests.c", "builtin/wayland_keys_tests.c", "builtin/wayland_mouse_tests.c", "builtin/wayland_tests.c", "builtin/web_audio_tests.c", "builtin/web_device_tests.c", "builtin/web_gamepad_tests.c", "builtin/web_keyboard_tests.c", "builtin/web_pointer_tests.c", "builtin/web_window_tests.c", "builtin/win32_keys_tests.c", "builtin/win32_mouse_tests.c", "builtin/win32_tests.c", "builtin/win32_window_tests.c", "builtin/window_tests.c", "builtin/x11_keys_tests.c", "builtin/x11_mouse_tests.c", "builtin/x11_tests.c", "builtin/xinput_tests.c", "headless/metrics_tests.c", "headless/run_tests.c", "headless/window_tests.c" } },
     .{ .dir = "gfx", .windowed = true, .files = &.{ "design_size_tests.c", "implementation_tests.c", "metrics_tests.c", "builtin/atlas_loss_tests.c", "builtin/atlas_tests.c", "builtin/bindings_tests.c", "builtin/buffer_tests.c", "builtin/caret_tests.c", "builtin/compressed_tests.c", "builtin/compute_tests.c", "builtin/decoder_tests.c", "builtin/device_tests.c", "builtin/draw_tests.c", "builtin/font_run_tests.c", "builtin/font_tests.c", "builtin/glyph_tests.c", "builtin/gpu_time_tests.c", "builtin/icon_tests.c", "builtin/image_sdf_tests.c", "builtin/image_tests.c", "builtin/includes_tests.c", "builtin/indexed_tests.c", "builtin/ktx2_tests.c", "builtin/loaders_tests.c", "builtin/loss_tests.c", "builtin/metrics_tests.c", "builtin/pass_tests.c", "builtin/pipeline_tests.c", "builtin/prebaked_tests.c", "builtin/preprocessor_tests.c", "builtin/quit_tests.c", "builtin/readback_tests.c", "builtin/reflect_tests.c", "builtin/resources_tests.c", "builtin/sampler_tests.c", "builtin/screen_tests.c", "builtin/shader_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/texture_tests.c", "builtin/web_device_tests.c", "builtin/web_loss_tests.c", "headless/frames_tests.c", "headless/resources_tests.c" } },
     .{ .dir = "decoder", .files = &.{ "header_tests.c", "image_tests.c", "ktx2_tests.c", "register_tests.c", "sound_register_tests.c", "sound_tests.c" } },
+    .{ .dir = "json", .files = &.{"json_tests.c"} },
     .{ .dir = "ecs", .files = &.{ "layout_tests.c", "metrics_tests.c", "builtin/change_tests.c", "builtin/command_tests.c", "builtin/command_thread_tests.c", "builtin/component_tests.c", "builtin/destroy_tests.c", "builtin/query_tests.c", "builtin/removal_tests.c", "builtin/stamp_tests.c", "builtin/storage_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/design_size_tests.c", "builtin/draw_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/icon_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/loss_tests.c", "builtin/material_tests.c", "builtin/mesh_tests.c", "builtin/metrics_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/prebaked_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "ui", .shards = 3, .files = &.{ "example_tests.c", "metrics_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
@@ -1789,11 +1792,12 @@ fn makeTranslationObject(b: *std.Build, o: Options) *std.Build.Step.Compile {
 /// The headers under include/cog/, each api's but core's in plugins/, by their paths under include/, in cog.h's order,
 /// each a section of api.md's.
 const module_headers = [_][]const u8{
-    "cog/plugin.h",          "cog/core.h",                 "cog/math.h",            "cog/plugins/platform.h",
-    "cog/plugins/fs.h",      "cog/plugins/locale.h",       "cog/plugins/browser.h", "cog/plugins/text_input.h",
-    "cog/plugins/gfx.h",     "cog/plugins/audio.h",        "cog/decoder.h",         "cog/plugins/ecs.h",
-    "cog/plugins/scene.h",   "cog/plugins/ui.h",           "cog/plugins/tween.h",   "cog/plugins/storefront.h",
-    "cog/plugins/network.h", "cog/plugins/localization.h", "cog/plugins/mcp.h",     "cog/test.h",
+    "cog/plugin.h",             "cog/core.h",            "cog/math.h",                 "cog/plugins/platform.h",
+    "cog/plugins/fs.h",         "cog/plugins/locale.h",  "cog/plugins/browser.h",      "cog/plugins/text_input.h",
+    "cog/plugins/gfx.h",        "cog/plugins/audio.h",   "cog/decoder.h",              "cog/json.h",
+    "cog/plugins/ecs.h",        "cog/plugins/scene.h",   "cog/plugins/ui.h",           "cog/plugins/tween.h",
+    "cog/plugins/storefront.h", "cog/plugins/network.h", "cog/plugins/localization.h", "cog/plugins/mcp.h",
+    "cog/test.h",
 };
 
 /// cog.h and the headers it includes, which the zips carry.
@@ -2007,17 +2011,19 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// holds none of those the four builtins' files outside `base/` define, nor
 /// any of MCP's or wgpu-native's, and where the target is the host it runs, with no
 /// display. Neither holds a module's tools for an agent, its `mcp.c`, nor the
-/// PNG encoder gfx's brings. Nor does the release game, built as `examples`
-/// builds it without `-Dmcp` and `-Dprofiling`. None of the three turns
-/// profiling on, so none holds what counts, core's `metrics.c` and `metrics_memory.c`, or what makes
-/// its text. The first two, which register no decoder, hold none, and a program for each, `tests/build/decoder.c`, which registers it
-/// alone, holds none of the others'. Nor do the first two hold gfx's default
-/// font, which they do not register. The web's libcog.a holds no libwebp,
-/// libopus, stb_vorbis or miniaudio, so none of them may. On Windows neither
-/// imports winhttp.dll, network's client; ws2_32.dll, MCP's sockets, they may,
-/// since Rust's runtime does.
+/// PNG encoder gfx's brings, nor the JSON reader, which neither calls. Nor does
+/// the release game, built as `examples` builds it without `-Dmcp` and
+/// `-Dprofiling`. None of the three turns profiling on, so none holds what
+/// counts, core's `metrics.c` and `metrics_memory.c`, or what makes its text.
+/// The first two, which register no decoder, hold none, and a program for each,
+/// `tests/build/decoder.c`, which registers it alone, holds none of the
+/// others'. Nor do the first two hold gfx's default font, which they do not
+/// register. The web's libcog.a holds no libwebp, libopus, stb_vorbis or
+/// miniaudio, so none of them may. On Windows neither imports winhttp.dll,
+/// network's client; ws2_32.dll, MCP's sockets, they may, since Rust's runtime
+/// does.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
-    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network, localization and MCP, platform's, gfx's, network's and audio's devices, a decoder, or gfx's default font");
+    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network, localization and MCP, platform's, gfx's, network's and audio's devices, a decoder, the JSON reader, or gfx's default font");
     const checker = b.addExecutable(.{
         .name = "plugins-symbols",
         .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
@@ -2042,6 +2048,7 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     for ([_]PluginsProgram{ no_audio, headless, game }) |program| {
         program.checkPart(.{ .dir = "mcp" }, "MCP's", "cog_mcp_builtin_register");
         program.checkPart(.{ .file = "mcp.c" }, "the modules' tools'", "cog_platform_mcp_register");
+        program.checkPart(.{ .dir = "json" }, "the JSON reader's", "cog_json_open");
         // gfx's tool brings it, but on the web, which has none.
         if (!OsDir.web.builds(o.target.result)) program.checkPart(.{ .file = "stb_image_write.c" }, "the PNG encoder's", "cog_gfx_encode_png");
         // None of them turns profiling on.

@@ -156,6 +156,24 @@ TEST(a_baseline_and_a_progressive_jpeg_read_as_their_pixels_opaque) {
     SPAWN_SILENT(reads_jpegs);
 }
 
+TEST_CHILD(reads_a_jpeg_of_short_scans) {
+    compose_core();
+    cog_decoder_register_jpeg();
+    cog_decoded_image image = {};
+    read_pixels(COG_BYTES(short_scans_jpg), 16, 16, &image);
+    CHECK(image.data);
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 16; x++) {
+            uint8_t grey = (uint8_t)(x * 4 ^ y);
+            check_pixel(&image, x, y, (const uint8_t[]){grey, grey, grey, 255}, 4);
+        }
+    cog_decoder_release_image(&image);
+}
+
+TEST(a_progressive_jpegs_last_blocks_read_whole_where_the_next_marker_is_read_ahead_of_them) {
+    SPAWN_SILENT(reads_a_jpeg_of_short_scans);
+}
+
 TEST_CHILD(reads_lossless_webps) {
     compose_core();
     cog_decoder_register_webp();

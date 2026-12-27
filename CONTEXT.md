@@ -58,6 +58,10 @@ _Avoid_: variant, flavour, asset bundle, profile
 What is said of one file in an optional file beside it, such as that an image holds data and not colour, or how much larger than its pixels it draws. What a file's traits leave out has its default.
 _Avoid_: meta, import settings, info, options
 
+**Loader**:
+What makes a file's resources when the game first asks for the file, chosen by the file's name. cog registers its own, and a game may register others or replace cog's. It is no plugin: it has no API.
+_Avoid_: importer, decoder, which reads one format's bytes and may be called by a loader
+
 ## Storefront
 
 **Store**:

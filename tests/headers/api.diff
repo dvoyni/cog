@@ -250,6 +250,21 @@
 +}
 +#endif
 +#endif // COG_PUBLIC_DECODER_H
+=== cog/json.h
+@@
++// cog/json.h: a reader of JSON: walks a file once and reads each value where it stands, keeping and allocating nothing.
++// Plain exports, no api. Transcribed from docs/api.md, json; a change here changes api.md in the same commit.
++#ifndef COG_PUBLIC_JSON_H
++#define COG_PUBLIC_JSON_H
++#include "core.h"
++#ifdef __cplusplus
++extern "C" {
++#endif
+@@
++#ifdef __cplusplus
++}
++#endif
++#endif // COG_PUBLIC_JSON_H
 === cog/plugins/ecs.h
 @@
 +// cog/plugins/ecs.h: ecs's api: worlds, entities, components, queries and command buffers. Transcribed from

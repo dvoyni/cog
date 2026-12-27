@@ -1,6 +1,6 @@
 # Cog API
 
-The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`. `include/cog/` itself holds what every plugin is built on and what is no api: the headers of core, the registry, the decoders, math and the tests. `include/cog/plugins/` holds the header of every api but core's. Each is transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, decoder, ecs, scene, ui, tween, storefront, network, localization, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`. `include/cog/` itself holds what every plugin is built on and what is no api: the headers of core, the registry, the decoders, the JSON reader, math and the tests. `include/cog/plugins/` holds the header of every api but core's. Each is transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, decoder, json, ecs, scene, ui, tween, storefront, network, localization, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
 
@@ -2631,6 +2631,104 @@ COG_THREADSAFE void cog_decoder_close_stream(cog_sound_stream *stream);
 A read that may still be working is called again later with the same arguments, usually the next frame: natively only a decoder of the game's own answers so, on the web each of cog's does for a whole file, but KTX2's. A job's item returns false meanwhile, and runs again.
 
 **Requires:** core, for a read. **Uses if present:** none.
+
+## json
+
+In `cog/json.h`, which includes `cog/core.h`.
+
+A reader of JSON for a game's own files, its levels, its server's answers, and for cog's modules. It is no api and no plugin: plain exports, as the decoders are, with nothing to register, and a static or web game that calls none of them links none. The caller walks the file once, in its order, and reads or skips each value where it stands. Nothing is kept and nothing allocated: the bytes stay the caller's, and outlive the reading. The first thing wrong stops it, so the caller checks once, at the end. See architecture.md, JSON.
+
+```c
+typedef enum cog_json_type {
+    COG_JSON_NONE,   // no value: none is due, or what is there begins none
+    COG_JSON_NULL,
+    COG_JSON_BOOL,
+    COG_JSON_NUMBER,
+    COG_JSON_STRING,
+    COG_JSON_ARRAY,
+    COG_JSON_OBJECT
+} cog_json_type;
+
+#define COG_JSON_MAX_DEPTH 64   // how many objects and arrays may be inside one another; one more is a problem
+#define COG_JSON_PROBLEM_SIZE 256
+
+// A string or a field's name as it stands in the file: the bytes between its quotes, not terminated, its escapes not
+// read. cog_json_is_equal and cog_json_copy_string read them. It points into the file.
+typedef struct cog_json_string { const char *ptr; size_t size; } cog_json_string;
+
+// A reading of one file: where it stands, and the first problem. A game reads problem alone. It is a plain value with
+// nothing to free, and a copy of it reads on by itself from where it was copied, with the same lines, so a copy made
+// where a value is due keeps the value's place, to be read later and in any order.
+typedef struct cog_json {
+    char        problem[COG_JSON_PROBLEM_SIZE];   // "line 12: expected , or }", cut to fit; "" while nothing is wrong
+    const char *file, *file_end; // its bytes. This and the rest are cog's
+    const char *at;              // what is not read yet
+    const char *latest;          // what cog_json_get_line gives the line of
+    uint64_t    objects;         // a bit for each object or array at is inside, the innermost lowest: 1 for an object
+    uint32_t    depth;           // how many they are
+    bool        is_first;        // nothing of the innermost has been taken yet, so no comma is due
+    bool        is_value_due;    // the next call reads or skips a value
+} cog_json;
+
+// Begins reading a file, its one value due. Nothing is copied or allocated: the bytes stay valid until the last call on
+// the reading, and for as long as a cog_json_string it gave is used. One thread's at a time.
+COG_THREADSAFE cog_json cog_json_open(cog_bytes file);
+
+// Ends the reading, and is where it is checked: true where the file held one value, read or skipped to its end, with
+// nothing after it but spaces. False with problem set by the first thing wrong, whenever it was. After that every read
+// has given zero and every loop has ended, so a caller checks nothing before.
+COG_THREADSAFE bool cog_json_close(cog_json *in);
+
+// Begins the object or the array that is due, whose fields or items are then taken one after another, until there is no
+// other: a loop left early leaves the reading inside, and what follows is a problem.
+COG_THREADSAFE void cog_json_begin_object(cog_json *in);
+COG_THREADSAFE void cog_json_begin_array(cog_json *in);
+
+// Takes the next field's name, its value then due: read or skipped, once, before the next is taken, else that is a
+// problem. False at the object's end, which it takes, or once something is wrong. The fields come in the file's order,
+// one of a name given twice coming twice.
+COG_THREADSAFE bool cog_json_take_field(cog_json *in, cog_json_string *name);
+
+// Takes the array's next item, a value then due, as cog_json_take_field takes an object's field.
+COG_THREADSAFE bool cog_json_take_item(cog_json *in);
+
+// What kind of value is due, which stays so.
+COG_THREADSAFE cog_json_type cog_json_get_type(cog_json *in);
+
+// Each reads the value due. One of another kind is a problem, and gives false, 0 or an empty string.
+COG_THREADSAFE void cog_json_read_null(cog_json *in);
+COG_THREADSAFE bool cog_json_read_bool(cog_json *in);
+// The nearest float or, rarely, the one beside it; one written with 9 digits, as "%.9g" does, reads back the same. One
+// past a float's range is a problem, and one too small for it is 0.
+COG_THREADSAFE float cog_json_read_float(cog_json *in);
+// Exact. One the type does not hold is a problem, and so is one written with a fraction or an exponent, such as 1.0.
+COG_THREADSAFE int64_t cog_json_read_int64(cog_json *in);
+COG_THREADSAFE uint64_t cog_json_read_uint64(cog_json *in);
+// As it stands in the file, its escapes not read: see cog_json_string.
+COG_THREADSAFE cog_json_string cog_json_read_string(cog_json *in);
+
+// Passes over the value due, whatever it is, with all inside it, checked to be JSON as what is read is.
+COG_THREADSAFE void cog_json_skip(cog_json *in);
+
+// Whether a string or a name, its escapes read, is text, which is terminated and in UTF-8. Nothing is copied.
+COG_THREADSAFE bool cog_json_is_equal(cog_json_string string, const char *text);
+
+// Copies a string or a name that in gave, its escapes read, terminated, into copy, which holds size bytes, at least 1,
+// and returns how many it took but for the terminator. string.size + 1 always hold it. One that does not fit, or holds
+// what no terminated UTF-8 does, a \u0000 or half a surrogate pair, is a problem, and gives "" and 0, as any string
+// does once something is wrong.
+COG_THREADSAFE size_t cog_json_copy_string(cog_json *in, cog_json_string string, char *copy, size_t size);
+
+// Adds a problem of the caller's, formatted as printf does, which stops the reading as any other: "line 40: no component
+// named 'turet'", the line cog_json_get_line's. Where one was found before, it does nothing.
+COG_THREADSAFE void cog_json_fail(cog_json *in, const char *fmt, ...);
+
+// The line, from 1, of what was reached last: a field's name, an item, a value, an object's or an array's end, or the
+// problem. For a warning, which stops nothing. It counts from the file's start at each call.
+COG_THREADSAFE uint32_t cog_json_get_line(const cog_json *in);
+```
+
+**Requires:** none. **Uses if present:** none.
 
 ## ecs
 
