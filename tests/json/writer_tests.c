@@ -110,6 +110,7 @@ TEST(json_writes_numbers_that_read_back_the_same) {
     cog_json_writer_end_array(&out);
     CHECK_EQ_STR("[null,null]", out.ptr);
     core_api->free(out.ptr);
+    setlocale(LC_NUMERIC, "C"); // the next tests' printf and strtod take a point
 }
 
 #define CHECK_REFUSED(text, call)                                                                                      \

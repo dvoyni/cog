@@ -194,6 +194,7 @@ TEST_WITH_TOOLS(a_call_is_answered_or_its_arguments_refused, register_echo) {
             printf("%s: %d %s%s\nin place of: %s\n", calls[i].what, status, has_run ? "run, " : "", result,
                    calls[i].result);
     }
+    setlocale(LC_NUMERIC, "C"); // the next tests' printf and strtod take a point
 }
 
 // Nothing of a call is kept, whatever its bytes were and whether its agent stayed for the answer.
