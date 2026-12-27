@@ -100,9 +100,43 @@ typedef struct gltf_node_list {
     uint32_t first, count;
 } gltf_node_list;
 
+// An image, a file beside the model or bytes inside it (gltf_is_image_inside).
+typedef struct gltf_image {
+    cog_json_string uri; // ptr NULL for none
+    uint32_t view;       // GLTF_NONE for none
+    uint32_t slots;      // a bit, 1 << gltf_slot, for each that a material of the file uses it in; 0 for an unused one
+} gltf_image;
+
+// How a texture repeats past its edges, by glTF's own numbers.
+typedef enum gltf_wrap { GLTF_REPEAT = 10497, GLTF_CLAMP = 33071, GLTF_MIRROR = 33648 } gltf_wrap;
+
+typedef struct gltf_sampler {
+    gltf_wrap wrap_u, wrap_v;
+    bool is_nearest; // its magnification filter
+} gltf_sampler;
+
+typedef struct gltf_texture {
+    uint32_t image;   // GLTF_NONE for none that cog reads
+    uint32_t sampler; // GLTF_NONE for the specification's default: linear, repeating
+} gltf_texture;
+
+// What a material uses a texture for.
+typedef enum gltf_slot {
+    GLTF_BASE_COLOR,
+    GLTF_METALLIC_ROUGHNESS,
+    GLTF_NORMAL,
+    GLTF_EMISSIVE,
+    GLTF_OCCLUSION,
+    GLTF_SLOT_COUNT
+} gltf_slot;
+
+// The slots whose images hold data, and are linear; the others' are colour.
+#define GLTF_DATA_SLOTS (1u << GLTF_METALLIC_ROUGHNESS | 1u << GLTF_NORMAL | 1u << GLTF_OCCLUSION)
+
 typedef enum gltf_alpha_mode { GLTF_OPAQUE, GLTF_MASK, GLTF_BLEND } gltf_alpha_mode;
 
-// A material's numbers, the specification's default where the file leaves one out. Colours are linear.
+// A material's numbers, the specification's default where the file leaves one out, and its textures. Colours are
+// linear.
 typedef struct gltf_material {
     cog_json_string name; // ptr NULL for none
     float base_color[4];
@@ -113,6 +147,9 @@ typedef struct gltf_material {
     gltf_alpha_mode alpha_mode;
     bool is_double_sided;
     bool is_unlit; // KHR_materials_unlit
+    // Each slot's texture. GLTF_NONE for none, and for one that is not drawn with: a normal scale's or an occlusion
+    // strength's of 0, and an unlit material's but for its base colour.
+    uint32_t textures[GLTF_SLOT_COUNT];
 } gltf_material;
 
 typedef struct gltf_node {
@@ -142,13 +179,17 @@ typedef struct gltf_file {
     gltf_attribute *attributes; // every primitive's, one primitive's after another's
     gltf_primitive *primitives; // every mesh's, one mesh's after another's
     gltf_mesh *meshes;
+    gltf_image *images;
+    gltf_sampler *samplers;
+    gltf_texture *textures;
     gltf_material *materials;
     gltf_node *nodes;
     cog_json_string *required_extensions; // those the file says it cannot be read without
     gltf_scene *scenes;
     uint32_t *node_indices; // what every node's list and every scene's point into
-    uint32_t buffer_count, view_count, accessor_count, attribute_count, primitive_count, mesh_count, material_count,
-        node_count, required_extension_count, scene_count, node_index_count;
+    uint32_t buffer_count, view_count, accessor_count, attribute_count, primitive_count, mesh_count, image_count,
+        sampler_count, texture_count, material_count, node_count, required_extension_count, scene_count,
+        node_index_count;
     uint32_t scene;      // the one the model is made of; GLTF_NONE where the file has none
     uint32_t *tree;      // the nodes the model is made of, in tree order: each before those below it
     uint32_t tree_count;
@@ -177,6 +218,10 @@ bool gltf_set_buffer(gltf_file *file, uint32_t index, cog_bytes bytes);
 // A copy of a string of the file's in its memory, its escapes read, terminated: NULL for none, and for one that no such
 // text holds.
 char *gltf_copy_text(const gltf_file *file, cog_json_string string);
+
+// Whether an image is inside the file, in a view or its uri, rather than a file that its uri names. One with neither is
+// not.
+bool gltf_is_image_inside(const gltf_image *image);
 
 // Whether a uri holds its data itself, "data:...", rather than naming a file.
 bool gltf_is_data_uri(cog_json_string uri);

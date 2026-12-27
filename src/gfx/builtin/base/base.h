@@ -337,6 +337,7 @@ typedef struct cog_gfx_object {
     uint32_t deferred_count; // its upload and writes, but its parts', waiting for the background budget, atomically
     bool decoding;  // an image texture's until its file has decoded, under the held lock: its shape is not known yet,
                     // and its updates are held
+    bool format_pending; // a KTX2's, whose format is its file's own, until that has decoded, atomically
     bool screen;    // the render callback's target, whose GPU objects the device swaps, and never unmade
     bool kept;      // an atlas's pages, set before its put: a device loss makes it again, empty, rather than losing it
     cog_gfx_made made; // listed while made, but the screen's
@@ -662,8 +663,9 @@ typedef struct cog_gfx_image_owner {
 } cog_gfx_image_owner;
 
 // A new image texture, of a 2D type of one layer, RGBA8 where linear and else RGBA8_SRGB until a compressed image gives
-// it its own format, decoding, to be put with cog_gfx_put or cog_gfx_put_part.
-cog_gfx_object *cog_gfx_image_texture_new(cog_gfx_texture_type type, bool linear);
+// it its own format, decoding, to be put with cog_gfx_put or cog_gfx_put_part. file is what it will be decoded from, one
+// cog_gfx_image_file_ok passes, looked at alone.
+cog_gfx_object *cog_gfx_image_texture_new(cog_gfx_texture_type type, bool linear, cog_bytes file);
 
 // Decodes file, one cog_gfx_image_file_ok passes, copied, into texture, put, in a background job item, with mips as a
 // desc gives them, more than its full chain failing it, or for a compressed image those it came with, whatever mips says. One decoding still is uploaded with it, taking its upload's
@@ -1133,6 +1135,7 @@ void gfx_texture_generate_mips(cog_gfx_texture texture);
 cog_size gfx_texture_get_size(cog_gfx_texture texture);
 bool gfx_texture_ready(cog_gfx_texture texture, uint32_t mip, const char *call, cog_size *size, uint32_t *samples);
 cog_resource_state gfx_texture_get_state(cog_gfx_texture texture);
+cog_gfx_format gfx_texture_get_format(cog_gfx_texture texture);
 cog_gfx_texture gfx_texture_get(const char *id);
 void gfx_texture_destroy(cog_gfx_texture texture);
 cog_gfx_sampler gfx_sampler_create(cog_resource res, const cog_gfx_sampler_desc *desc);

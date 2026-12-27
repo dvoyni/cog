@@ -840,7 +840,7 @@ cog_gfx_atlas gfx_atlas_create_image(cog_resource res, cog_bytes file, const cog
     if (again) decode_into(again, file);
     if (kept || again) return (cog_gfx_atlas){res.id};
     cog_gfx_atlas_image_desc made = desc ? *desc : (cog_gfx_atlas_image_desc){};
-    cog_gfx_object *object = cog_gfx_image_texture_new(COG_GFX_TEXTURE_2D_ARRAY, made.linear);
+    cog_gfx_object *object = cog_gfx_image_texture_new(COG_GFX_TEXTURE_2D_ARRAY, made.linear, file);
     object->kept = true;
     cog_gfx_object_hold(object);
     atlas *a = core_api->alloc(sizeof *a);

@@ -158,7 +158,12 @@ bool cog_gfx_image_file_ok(cog_bytes file, const char *call) {
     return true;
 }
 
-cog_gfx_object *cog_gfx_image_texture_new(cog_gfx_texture_type type, bool linear) {
+static bool is_ktx2(cog_bytes file) {
+    static const uint8_t start[] = {0xab, 'K', 'T', 'X', ' ', '2', '0', 0xbb, '\r', '\n', 0x1a, '\n'};
+    return file.size >= sizeof start && memcmp(file.ptr, start, sizeof start) == 0;
+}
+
+cog_gfx_object *cog_gfx_image_texture_new(cog_gfx_texture_type type, bool linear, cog_bytes file) {
     cog_gfx_object *texture = cog_gfx_object_new(COG_GFX_KIND_TEXTURE, nullptr, 0);
     texture->texture = (cog_gfx_texture_shape){
         .type = type,
@@ -169,6 +174,7 @@ cog_gfx_object *cog_gfx_image_texture_new(cog_gfx_texture_type type, bool linear
         .images = true,
     };
     texture->decoding = true;
+    texture->format_pending = is_ktx2(file);
     return texture;
 }
 
@@ -189,7 +195,7 @@ void cog_gfx_image_texture_decode(cog_gfx_object *texture, cog_bytes file, uint3
 cog_gfx_texture gfx_texture_create_image(cog_resource res, cog_bytes file, const cog_gfx_image_desc *desc) {
     static const char call[] = "gfx_api->texture_create_image";
     if (!res.id || !cog_gfx_image_file_ok(file, call)) return (cog_gfx_texture){};
-    cog_gfx_object *texture = cog_gfx_image_texture_new(COG_GFX_TEXTURE_2D, desc && desc->linear);
+    cog_gfx_object *texture = cog_gfx_image_texture_new(COG_GFX_TEXTURE_2D, desc && desc->linear, file);
     cog_gfx_texture made = {cog_gfx_put(res, &cog_gfx_texture_resource, texture, call)};
     const uint32_t mips = desc && desc->no_mips ? 1 : COG_GFX_ALL_MIPS;
     if (made.id) cog_gfx_image_texture_decode(texture, file, mips, (cog_gfx_image_owner){});
