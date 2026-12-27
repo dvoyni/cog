@@ -1,10 +1,11 @@
 # cog v0.3.0 spec
 
 What v0.3.0 builds, framed for implementation: 3D, so that a small 3D game can ship on cog, and what it stands on.
-- Behaviour is in [architecture.md](architecture.md). For prefabs and JSON that is [Described components](architecture.md#described-components), [Prefabs](architecture.md#prefabs) and [A prefab's file](architecture.md#a-prefabs-file) in its ECS, [JSON](architecture.md#json), and what [Resources](architecture.md#resources), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [The binding](architecture.md#the-binding) say of them.
-- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. The [API surface](#the-api-surface) below is what each map adds to it, and until a map's tickets land, what api.md will hold. That of prefabs and JSON is built, and api.md has it.
+- Behaviour is in [architecture.md](architecture.md). For prefabs and JSON that is [Described components](architecture.md#described-components), [Prefabs](architecture.md#prefabs) and [A prefab's file](architecture.md#a-prefabs-file) in its ECS, [JSON](architecture.md#json), and what [Resources](architecture.md#resources), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [The binding](architecture.md#the-binding) say of them. For glTF it is [Models](architecture.md#models), and what [Composition](architecture.md#composition), [Jobs](architecture.md#jobs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene) and [Resources](architecture.md#resources) say of it.
+- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. The [API surface](#the-api-surface) below is what each map adds to it, and until a map's tickets land, what api.md will hold. That of prefabs and JSON is built, and api.md has it; glTF's is not yet.
 - v0.3.0 is made of maps, one a feature, as the [Roadmap](architecture.md#roadmap) lists them. Each map's docs ticket adds its part under every heading below, beside those there, and its stories go on from the last number. Here so far:
   - **prefabs and JSON,** every decision of the map [cog: prefabs, a set of entities kept as a value and put into a world as often as a game asks](https://github.com/dvoyni/cog/issues/2116) and of [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131).
+  - **glTF models,** every decision of the map [cog: glTF models, a file's meshes, materials and nodes loaded and put into a world](https://github.com/dvoyni/cog/issues/2115).
 - This spec restates none of the behaviour. It adds:
   - the user stories;
   - the API surface api.md is built to;
@@ -31,6 +32,12 @@ cog cannot see inside a component: it is bytes. So nothing of cog's can write a 
 - cog has two parsers of its own, in localization and in MCP, neither for a game to call, and a game brings a third.
 - A third-party reader is 32 KB on the web and holds a level's file several times over in memory.
 
+**glTF.** A 3D game's models come from Blender and from packs, as glTF, and cog cannot read one.
+- A game would write its own loader: find a library, turn its nodes into entities, its vertices into cog's layout and its materials into cog's shaders, and do it again for every case a real file holds. A fifth of the free packs' files break the specification somewhere.
+- `lit` lacks what those materials say: a texture that glows, one that darkens corners, a leaf cut out of its square. And metal in a scene with one flat ambient light looks like black plastic.
+- An artist has no way to say in Blender that this object is where the enemies come from.
+- A level of 54 MB holds the web's one thread for 82 to 98 ms at a time as it loads, so a loading screen stands still, and its images all stand decoded in memory at once.
+
 ## Solution
 
 **Prefabs.** A game describes its components' fields once, in a table, as cog's own are. It then keeps any set of entities as a prefab, made by the commands that make living ones, in code, by a loader, or in a JSON file, and one command puts any number of copies into a world, each pointing at its own parts.
@@ -41,6 +48,14 @@ cog cannot see inside a component: it is bytes. So nothing of cog's can write a 
 - The same descriptions serve a world's save, [ecs: a world saved and loaded](https://github.com/dvoyni/cog/issues/2150), and an agent's tools, [mcp: an agent's tools over a world, its entities and components read and changed](https://github.com/dvoyni/cog/issues/2151), each with a design of its own.
 
 **JSON.** One reader and one writer, plain functions in `cog/json.h`, small, strict, with no memory of their own to free but the text written. cog's own files go through them, and a game may use them for its own.
+
+**glTF.** A game makes one more call as it starts, and `ecs_api->prefab_get("hero.glb")` gives the model as a prefab: its nodes entities, with their names, meshes, materials and lights as the artist made them.
+- It is put into a world, changed by its parts' names and shared as any prefab, and a prefab's file wraps it with the game's own components.
+- What the artist writes on an object becomes the component it names.
+- `lit` gains what glTF's materials need, and a mesh without it pays nothing. A pack's materials can be given a shader of the game's own by a file beside the model.
+- A copy has a colour of its own, in the same draw as the others.
+- A file loads in pieces within a frame's budget, and any loader of a game's own may do the same. The game sets that budget, and how much memory images decode in.
+- A 2D game carries none of it.
 
 ## User Stories
 
@@ -115,6 +130,47 @@ Speed, and other languages:
 49. As a loader author, I want to be called again once the resources I need are made or have failed, so that I build on what is inside them with no thread waiting.
 50. As a game developer in Zig, I want a component described from its struct alone, and a copy made as an entity is.
 
+Models:
+
+51. As a game developer, I want a `.glb` or a `.gltf` loaded by its path as any resource, so that a model an artist gave me is on the screen in a few lines.
+52. As a game developer, I want a model to be a prefab, so that I put it in, copy it by the hundred, wrap it in a file and search it by what I know already.
+53. As a game developer of a 2D game, I want to carry no reader of models, so that my web build stays small.
+54. As a game developer who forgot the call, I want the error to name it.
+55. As a game developer, I want the parts of a model found by the names the artist gave them, so that a new export breaks nothing.
+56. As a game developer, I want a model of several materials to give me each part by its material's name, so that I change the glass and not the car.
+57. As a game developer, I want the vertices exactly as they are in the file, so that a shader or a tool of mine may rely on them.
+58. As a game developer, I want a free pack's files to load though they break the specification somewhere, with a warning where something is lost.
+59. As a game developer, I want a damaged file to fail with the place named, and never to crash the game.
+60. As a game developer, I want files packed by meshopt read with no call of mine, so that a level is smaller to download.
+
+Materials and images:
+
+61. As an artist, I want my materials to look in the game as in Blender: a normal map, occlusion, a glow, a leaf cut out, two sides or one.
+62. As a game developer, I want a texture I do not set to cost nothing.
+63. As a game developer, I want metal to look like metal before a scene has an environment.
+64. As a game developer, I want models that name one image to share its texture.
+65. As a game developer, I want to be told which image is a normal map loaded as colour and what to write beside it, or to have a tool write it for a whole folder.
+66. As a game developer, I want a wall whose picture is missing still to stand there.
+67. As a game developer, I want a pack's water on my own shader, named in a file beside the model, so that nobody edits the pack.
+68. As a shader author, I want the material's values and textures under `lit`'s names, so that one shader serves every model.
+69. As a game developer, I want one copy darkened or flashed white with no material of its own, so that a hundred units stay one draw.
+
+What an artist says:
+
+70. As an artist, I want to write a component on an object in Blender, so that a spawn point, a team or a door is placed where I see it.
+71. As an artist, I want a button to name its door by the door's name.
+72. As an artist, I want my lights in the game as bright as in Blender.
+73. As a game developer, I want a camera in a file to do nothing unless it is marked, so that a prop does not take the screen.
+74. As an artist, I want one table of what to tick in Blender's export.
+
+Large files:
+
+75. As a player, I want the loading screen to move while a level loads, on the web too.
+76. As a game developer, I want one budget for all that loading takes of a frame, uploads included, high behind a loading screen and low in play.
+77. As a game developer, I want a limit on the memory images decode in, so that a level does not run a phone out of it.
+78. As a player, I want a progress bar that moves within one large file.
+79. As a loader author, I want to split my loader's work over workers and frames by one call, so that a format of mine loads as smoothly as cog's.
+
 ## Implementation Decisions
 
 architecture.md holds every decision. The list below frames the build and says where to read.
@@ -134,7 +190,21 @@ architecture.md holds every decision. The list below frames the build and says w
 - **What proves it, a changed file and Zig** are from [prefab: what proves it and its web weight, its file changed while the game runs, and what Zig adds](https://github.com/dvoyni/cog/issues/2155).
 - **JSON** is [JSON](architecture.md#json), from [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131). It is built, reader and writer.
 
-Settled as the docs were written, where the decisions left them open, each with the ticket that built it:
+- **glTF adds no module,** no api and no plugin: a loader, `src/gltf/`, laid out as the decoders are, with one header of one function, and one call that registers what 3D games need. What it needs of the others is added to them: `lit`'s textures and cutoff, the tint, mirrored samplers and failed images to scene; a loader's pieces to core; the budget of uploads and the limit of images to gfx.
+- **Models** are [Models](architecture.md#models), from:
+  - the loader and its calls: [gltf: the 3D plugins and their register call, and what glTF's is made of](https://github.com/dvoyni/cog/issues/2140);
+  - the reader: [gltf: how much of glTF is read, by which reader, and what a file that asks for more gets](https://github.com/dvoyni/cog/issues/2135), on the research [gltf: what Blender's exporter and the free packs write in their files](https://github.com/dvoyni/cog/issues/2129) and [json: the readers there are, and cog's own two, by speed and by what they add to a build](https://github.com/dvoyni/cog/issues/2128);
+  - meshes: [gltf: a file's meshes in cog's one interleaved layout, and what a file leaves out](https://github.com/dvoyni/cog/issues/2134);
+  - the tree: [gltf: a model as a prefab, what it holds and what its file's nodes become](https://github.com/dvoyni/cog/issues/2137);
+  - images: [gltf: a model's images, shared by path between models, colour or data, and their samplers](https://github.com/dvoyni/cog/issues/2132);
+  - names and custom properties: [gltf: a node found by its name, and what an artist writes on it for the game](https://github.com/dvoyni/cog/issues/2138);
+  - lights and cameras: [gltf: the lights and cameras in a file, taken or left, and their units](https://github.com/dvoyni/cog/issues/2139);
+  - a shader of the game's own, and the tint: [gltf: a model's materials on a shader of the game's own, and a copy's own colour](https://github.com/dvoyni/cog/issues/2195).
+- **What `lit` gains** is in [Scene](architecture.md#scene), under Materials, from [scene: what lit gains for glTF's materials, and what a mesh without them pays](https://github.com/dvoyni/cog/issues/2133).
+- **A large file** is in [Resources](architecture.md#resources), under Loaders, in [Jobs](architecture.md#jobs) and in [Graphics](architecture.md#graphics-gfx), from [gltf: a large file loaded without a hitch, on the web above all](https://github.com/dvoyni/cog/issues/2136), on the research [gltf: what loading a large file costs, and what cgltf, meshopt and Draco change](https://github.com/dvoyni/cog/issues/2130).
+- **What proves glTF** is from [gltf: what proves it, an example and its models, the tests' files, and what it weighs and takes to load](https://github.com/dvoyni/cog/issues/2198). It also changed the reader's decision twice: a file that requires a material extension cog has not loads with a warning, and `KHR_node_visibility` is read.
+
+Settled as the docs were written, where the decisions left them open, each with the ticket that built it. For prefabs:
 
 | What | Ticket |
 |---|---|
@@ -151,11 +221,27 @@ Settled as the docs were written, where the decisions left them open, each with 
 | The code of prefabs' files is in `src/ecs/builtin/`, its three plain exports declared in `cog/plugins/ecs.h` | [prefab file: `*.prefab.json` loaded, its entities, their components' plain values and their references](https://github.com/dvoyni/cog/issues/2173), [prefab: `cog_prefab_serialize`, a prefab's JSON as a string](https://github.com/dvoyni/cog/issues/2177) |
 | ecs is registered before scene and scene before ui; another order ends the process with a fatal log | [scene, ui: their components registered with their plugins, and described](https://github.com/dvoyni/cog/issues/2165) |
 
+For glTF, each with the ticket that builds it, the second, the fifth, the seventh and the eighth settled with the owner on 2026-12-27:
+
+| What | Ticket |
+|---|---|
+| The limit of images is `gfx_api->set_image_decode_memory(bytes)`, beside `core_api->set_background_budget`; 0 decodes one at a time | [gfx: images decoded within a limit of memory, the game's to set](https://github.com/dvoyni/cog/issues/2221) |
+| What a loader's pieces share lies in `core_api->resource_alloc(res, size)`, which core frees once the id's work has ended, since no piece can know it is the last and a dropped one is never called | [core: a loader's work done in pieces, and the progress that counts them](https://github.com/dvoyni/cog/issues/2219) |
+| The include of `lit`'s `material` is `cog:wgsl/material`, and its struct `CogLitMaterial`, as `lit` has it already; `unlit`'s, of a colour alone, stays its own | [scene: `lit` with emissive and occlusion textures and a normal scale, a texture not set costing nothing](https://github.com/dvoyni/cog/issues/2214) |
+| The loader writes 1 for a normal scale or an occlusion strength the file leaves out, so a custom shader reads plain numbers and needs no rule of 0 | [gltf: a file's materials on `lit` and `unlit`](https://github.com/dvoyni/cog/issues/2225) |
+| A tint is read in WGSL by `cog_tint_get(instance)`, and its component's id is `scene_api->tint_component()`, as its neighbours' are | [scene: `cog_tint`, a colour of an entity's own on `lit` and `unlit`](https://github.com/dvoyni/cog/issues/2218) |
+| A material's sub-id is `hero.glb#material/2`, and `hero.glb#material/default` that of a primitive with none; `"*"` in the traits takes that one too | [gltf: a file's materials on `lit` and `unlit`](https://github.com/dvoyni/cog/issues/2225), [gltf: a model's material on a shader of the game's own, by its traits](https://github.com/dvoyni/cog/issues/2235) |
+| A loader learns that a texture came out as colour by `gfx_api->texture_get_format`, `COG_GFX_FORMAT_NONE` until it is known | [gltf: a model's images, beside the file or inside it, colour or data](https://github.com/dvoyni/cog/issues/2227) |
+| An image inside a file that does not decode fails the model, as a resource of its own; one beside it leaves the model loaded | [gltf: a model's images, beside the file or inside it, colour or data](https://github.com/dvoyni/cog/issues/2227) |
+| `cogtool`'s command is `write-traits <folder>`, and `--dry-run` writes nothing | [cogtool: the traits a folder of models lacks, written beside their images](https://github.com/dvoyni/cog/issues/2237) |
+| `zig build fuzz-gltf` takes `-Dfuzz-seconds=<seconds>` | [gltf: what a broken file or one asking for more gets, and `fuzz-gltf`](https://github.com/dvoyni/cog/issues/2231) |
+| The 3D call is in `src/core/builtins_3d.c`, declared in `cog/plugin.h` beside the builtins' | [gltf: a `.glb` or a `.gltf` of one mesh loaded as a prefab, by a call of its own](https://github.com/dvoyni/cog/issues/2222) |
+
 ### The API surface
 
 Each ticket changed api.md and its header for its part, and together they reached this. Where a comment below is short, api.md has the whole of it: a rule its caller could trip over is on the call it governs.
 
-Versions, each moved once since v0.2.0 (see [Versions](architecture.md#versions)): core's from 2.2.0 to 2.3.0 and ecs's from 1.0.0 to 1.1.0, for what was appended, and scene's from 1.0.0 and ui's from 1.1.0 to 2.0.0, for a public struct's layout changed, `cog_animation_state`'s and `cog_ui_field`'s.
+Versions, each moved once since v0.2.0 (see [Versions](architecture.md#versions)): core's from 2.2.0 to 2.3.0 and ecs's from 1.0.0 to 1.1.0, for what was appended, and scene's from 1.0.0 and ui's from 1.1.0 to 2.0.0, for a public struct's layout changed, `cog_animation_state`'s and `cog_ui_field`'s. glTF takes gfx's from 6.0.0 to 7.0.0, for `front_clockwise` in `cog_gfx_pipeline_desc`; what it appends to gfx's stays within it, and what it adds to core's and scene's within the versions they have moved to already.
 
 **`cog/json.h`:** the reader was there, `cog_json_read_double` included. The writer came after it, with [json: the writer public beside the reader, and localization and MCP reading and writing by them](https://github.com/dvoyni/cog/issues/2159):
 
@@ -401,6 +487,110 @@ typedef struct cog_ui_field {
 
 **The Zig binding,** with [zig: a component described from its struct, `instantiatePrefab`, and Pop's discs from a prefab's file](https://github.com/dvoyni/cog/issues/2180): `cog.instantiatePrefab(ecs, buffer, prefab, parts)` and `cog.describeComponent(ecs, component, T, options)`, as [The binding](architecture.md#the-binding) says.
 
+**`cog/gltf.h`,** which `cog.h` includes, a header of its own as `cog/decoder.h` is, with [gltf: a `.glb` or a `.gltf` of one mesh loaded as a prefab, by a call of its own](https://github.com/dvoyni/cog/issues/2222):
+
+```c
+// Registers the loader of glTF 2.0 models with core, for "*.gltf" and "*.glb": each a prefab, had by
+// ecs_api->prefab_get, with its meshes, materials and the images inside it under sub-ids, "hero.glb#mesh/3/0",
+// "hero.glb#material/2" and "hero.glb#image/3". cog_plugin_register_builtins_3d calls it.
+// It needs core registered before it, and ecs, scene and gfx by the time a model loads. Images are read by the
+// decoders the game registers. See architecture.md, Models.
+COG_API void cog_gltf_loader_register(void);
+```
+
+**`cog/plugin.h`,** with [gltf: a `.glb` or a `.gltf` of one mesh loaded as a prefab, by a call of its own](https://github.com/dvoyni/cog/issues/2222):
+
+```c
+// Registers what of cog's only a 3D game needs, after cog_plugin_register_builtins, or after core's plugin: the loader
+// of glTF models, cog_gltf_loader_register. No more than that call, and those later 3D work adds.
+COG_API void cog_plugin_register_builtins_3d(void);
+```
+
+**core,** appended to `cog_core_api`, with [core: a loader's work done in pieces, and the progress that counts them](https://github.com/dvoyni/cog/issues/2219):
+
+```c
+// One piece of a loader's work. index is from 0 to the count given. See resource_run.
+typedef COG_THREADSAFE void (*cog_resource_run_fn)(void *payload, cog_resource res, uint32_t index);
+
+// Inside a loader: splits its work. fn is called once for each index below count, in any order and at once from
+// several threads, as background job items, so in single-thread mode within the background budget of each frame. It
+// creates, reads, waits, runs more or fails res, as the loader may, and res stays PENDING until all have returned.
+// Once res fails or is unloaded, the calls not begun are dropped. The bytes of the file the loader or a read's
+// callback was given stay valid until then.
+// Outside res's id's loader, its callbacks and its pieces, or with a NULL fn, it does nothing and sets the last error;
+// so does a count of 0, but silently.
+COG_THREADSAFE void (*resource_run)(cog_resource res, cog_resource_run_fn fn, void *payload, uint32_t count);
+
+// Inside a loader, as resource_run: zeroed memory for what its pieces share, freed by core once all of res's work has
+// ended, done, failed or unloaded, when none of it runs any more. NULL, setting the last error, anywhere else.
+COG_THREADSAFE void *(*resource_alloc)(cog_resource res, size_t size);
+```
+
+`set_background_budget` keeps its form, and covers uploads too. What background work made is uploaded within it with [gfx: what background work made is uploaded within the frame's background budget](https://github.com/dvoyni/cog/issues/2220).
+
+**gfx,** appended to `cog_gfx_api`, the first with [gfx: images decoded within a limit of memory, the game's to set](https://github.com/dvoyni/cog/issues/2221) and the second with [gltf: a model's images, beside the file or inside it, colour or data](https://github.com/dvoyni/cog/issues/2227):
+
+```c
+// How much memory the pixels of images being decoded may take, for textures and sprites alike, from the decode's start
+// to the upload; 128 MB until set. At least one always decodes, so 0 is one at a time. From the next decode on.
+COG_THREADSAFE void (*set_image_decode_memory)(size_t bytes);
+
+// COG_GFX_FORMAT_NONE for a texture not made yet, failed, or not there. An image's is known before it is decoded,
+// but for a KTX2's.
+COG_THREADSAFE cog_gfx_format (*texture_get_format)(cog_gfx_texture texture);
+```
+
+`*.jpeg` joins gfx's patterns of images, with [scene, gfx: a failed image draws as its slot's default, mirrored samplers, and `*.jpeg`](https://github.com/dvoyni/cog/issues/2217).
+
+**scene.** In `cog_material_desc`, right after `blend`, with [scene: an alpha cutoff on a material, paid for by those that set one](https://github.com/dvoyni/cog/issues/2215):
+
+```c
+float           alpha_cutoff;    // 0 = none; below it a fragment is not drawn. For lit and unlit: with another shader the desc is refused
+```
+
+The tint, with [scene: `cog_tint`, a colour of an entity's own on `lit` and `unlit`](https://github.com/dvoyni/cog/issues/2218). The component is described, its default white, and its id's function is appended to `cog_scene_api`:
+
+```c
+// A colour of the entity's own, which lit and unlit multiply into the base colour, over 1 too. Not of those below it.
+// An entity without one is white.
+typedef struct cog_tint { cog_color color; } cog_tint;
+
+cog_component (*tint_component)(void);   // holds a cog_tint
+```
+
+**scene's shaders and embedded ids:**
+
+| Name | What it is | Ticket |
+|---|---|---|
+| `emissive_texture` | a texture of `lit`, times the material's `emissive`, white by default | [scene: `lit` with emissive and occlusion textures and a normal scale, a texture not set costing nothing](https://github.com/dvoyni/cog/issues/2214) |
+| `occlusion_texture` | a texture of `lit`, its red channel, on the ambient light alone, white by default | [scene: `lit` with emissive and occlusion textures and a normal scale, a texture not set costing nothing](https://github.com/dvoyni/cog/issues/2214) |
+| `normal_scale`, `occlusion_strength` | two `f32` of `lit`'s `material`, after `roughness`, in the same 48 bytes; 0 is 1 | [scene: `lit` with emissive and occlusion textures and a normal scale, a texture not set costing nothing](https://github.com/dvoyni/cog/issues/2214) |
+| `cog:wgsl/material` | the include that declares `CogLitMaterial`, `material`'s struct | [scene: `lit` with emissive and occlusion textures and a normal scale, a texture not set costing nothing](https://github.com/dvoyni/cog/issues/2214) |
+| `occlusion` in `CogSurface` | an `f32` at its end, 1 where nothing darkens | [scene: `lit` with emissive and occlusion textures and a normal scale, a texture not set costing nothing](https://github.com/dvoyni/cog/issues/2214) |
+| `cog_tint_get(instance)` | in `cog:wgsl/scene`: the entity's tint, a `vec4f`, white where it has none | [scene: `cog_tint`, a colour of an entity's own on `lit` and `unlit`](https://github.com/dvoyni/cog/issues/2218) |
+| `cog:samplers/linear_mirror`, `cog:samplers/nearest_mirror` | samplers, each direction mirrored as it repeats | [scene, gfx: a failed image draws as its slot's default, mirrored samplers, and `*.jpeg`](https://github.com/dvoyni/cog/issues/2217) |
+
+What metals reflect changes `cog:wgsl/lighting`'s functions and no name, with [scene: metals reflect a sky, a horizon and a ground until environment light comes](https://github.com/dvoyni/cog/issues/2216).
+
+**A model's traits,** `hero.glb.traits`, read by the loader:
+
+```json
+{
+  "light_scale": 1,
+  "materials": {
+    "Water": {"shader": "shaders/water.wgsl", "textures": {"noise_texture": "textures/noise.png"}},
+    "Ghost": {"shader": "shaders/dissolve.wgsl", "instance_component": "game.dissolve"},
+    "*":     {"shader": "shaders/toon.wgsl"}
+  }
+}
+```
+
+`light_scale` comes with [gltf: a file's lights, as bright as in Blender, and the cameras an artist marks](https://github.com/dvoyni/cog/issues/2234), and `materials` with [gltf: a model's material on a shader of the game's own, by its traits](https://github.com/dvoyni/cog/issues/2235). As in every file's traits, a key cog does not know is warned of, a wrong value fails the id, and `game` is the game's.
+
+**`cogtool`,** with [cogtool: the traits a folder of models lacks, written beside their images](https://github.com/dvoyni/cog/issues/2237): `cogtool write-traits [--dry-run] <folder>`.
+
+**The Zig binding** needs nothing new: the calls come through the translated headers, and its guide says which to add, with [gltf: a `.glb` or a `.gltf` of one mesh loaded as a prefab, by a call of its own](https://github.com/dvoyni/cog/issues/2222).
+
 ### Build order
 
 The tickets' blocking edges, each step once those it names are there. For prefabs and JSON, on the map's branch:
@@ -418,7 +608,24 @@ The tickets' blocking edges, each step once those it names are there. For prefab
 7. **Writing one,** [prefab: `cog_prefab_serialize`, a prefab's JSON as a string](https://github.com/dvoyni/cog/issues/2177), once the writer, parts and the file's resources are there.
 8. **Shown and measured,** last of all: the example, [prefab: the `prefabs` example, and the checklist's items](https://github.com/dvoyni/cog/issues/2178); the benchmark and the weight, [prefab: `bench-prefabs`, and what prefabs, described fields and their files weigh on the web](https://github.com/dvoyni/cog/issues/2179); and Zig, [zig: a component described from its struct, `instantiatePrefab`, and Pop's discs from a prefab's file](https://github.com/dvoyni/cog/issues/2180), which needs only the file's resources.
 
-glTF comes after prefabs, since its loader makes them.
+For glTF, after prefabs, since its loader makes them, on the map's branch:
+
+1. **The docs,** [gltf: the decisions in architecture.md, spec-v0.3.0.md and the Roadmap, done first](https://github.com/dvoyni/cog/issues/2213).
+2. **With the docs alone,** in any order:
+   - scene: [scene: `lit` with emissive and occlusion textures and a normal scale, a texture not set costing nothing](https://github.com/dvoyni/cog/issues/2214), [scene: metals reflect a sky, a horizon and a ground until environment light comes](https://github.com/dvoyni/cog/issues/2216) and [scene: `cog_tint`, a colour of an entity's own on `lit` and `unlit`](https://github.com/dvoyni/cog/issues/2218);
+   - core and gfx: [core: a loader's work done in pieces, and the progress that counts them](https://github.com/dvoyni/cog/issues/2219) and [gfx: what background work made is uploaded within the frame's background budget](https://github.com/dvoyni/cog/issues/2220);
+   - the loader's first form, with its calls, its header and its vendored code's place: [gltf: a `.glb` or a `.gltf` of one mesh loaded as a prefab, by a call of its own](https://github.com/dvoyni/cog/issues/2222);
+   - and, with no decision of these docs in it, [scene: a mirrored mesh shows its inside, its faces culled and lit the wrong way round](https://github.com/dvoyni/cog/issues/2197).
+3. **Once `lit` has its variants by textures:** [scene: an alpha cutoff on a material, paid for by those that set one](https://github.com/dvoyni/cog/issues/2215) and [scene, gfx: a failed image draws as its slot's default, mirrored samplers, and `*.jpeg`](https://github.com/dvoyni/cog/issues/2217), side by side. Once uploads share the budget: [gfx: images decoded within a limit of memory, the game's to set](https://github.com/dvoyni/cog/issues/2221).
+4. **Once a file of one mesh loads,** side by side: [gltf: a mesh with the file's vertices exactly, every attribute, index and kind of triangles](https://github.com/dvoyni/cog/issues/2223) and [gltf: a file's tree, its root, scenes and names](https://github.com/dvoyni/cog/issues/2224). And materials, once `lit` has its cutoff too: [gltf: a file's materials on `lit` and `unlit`](https://github.com/dvoyni/cog/issues/2225).
+5. **Once there are materials and failed images have their defaults:** [gltf: a model's images, beside the file or inside it, colour or data](https://github.com/dvoyni/cog/issues/2227). **Once there is a tree:** [gltf: an artist's custom property made the component it names](https://github.com/dvoyni/cog/issues/2232), then [gltf: a file's lights, as bright as in Blender, and the cameras an artist marks](https://github.com/dvoyni/cog/issues/2234).
+6. **Once there are images,** side by side: [gltf: a model's material on a shader of the game's own, by its traits](https://github.com/dvoyni/cog/issues/2235) and [cogtool: the traits a folder of models lacks, written beside their images](https://github.com/dvoyni/cog/issues/2237); and, with every attribute read too, [gltf: a moved texture and a second UV set, applied to the mesh's UVs](https://github.com/dvoyni/cog/issues/2228) and [gltf: tangents made for a mesh with a normal map and none of its own](https://github.com/dvoyni/cog/issues/2229), then [gltf: a file packed by meshopt read, always](https://github.com/dvoyni/cog/issues/2230), once tangents have brought meshoptimizer.
+7. **Once all it reads is there:** [gltf: what a broken file or one asking for more gets, and `fuzz-gltf`](https://github.com/dvoyni/cog/issues/2231); and [gltf: a large file loaded in pieces](https://github.com/dvoyni/cog/issues/2236), once core runs a loader's work in pieces.
+8. **Shown and measured,** last:
+   - [gltf: Khronos' sample models fetched by a script, and `check-models` loading them all](https://github.com/dvoyni/cog/issues/2238) and [gltf: the `models` example, a small level of cog's own, and the checklist's items](https://github.com/dvoyni/cog/issues/2239);
+   - [gltf: Khronos' models compared by eye with their screenshots](https://github.com/dvoyni/cog/issues/2240), once both are there, metals reflect and mirrored meshes are right;
+   - [gltf: an export from Blender checked, and its light beside Blender's own](https://github.com/dvoyni/cog/issues/2241), once lights and mirrored meshes are;
+   - [gltf: what a large level takes to load, and what models weigh on the web](https://github.com/dvoyni/cog/issues/2242), once the example, the images' limit and broken files are.
 
 ### The proof
 
@@ -440,6 +647,15 @@ What proves each part, beside its tests. For prefabs:
 - **The weight on the web,** measured as built, part by part, in [Prefabs](architecture.md#prefabs): 14.4 KB in gzip for a game with scene and ui and no prefab's file, 6.9 more with their loader, and 3.2 more with `cog_prefab_serialize`. It has no limit, being core, and is kept small.
 - **`wickwalk`** stays as it is. Prefabs in a real game are the small 3D one's, [cog: v0.3.0 proved, a small 3D game and a 3D benchmark](https://github.com/dvoyni/cog/issues/2126).
 
+For glTF:
+
+- **Khronos' sample models,** all 157 at one commit, fetched by a script, never committed, and loaded by `zig build check-models` by hand. Each is compared once by eye with its own picture, and those that look different are listed with why.
+- **The example,** `examples/models`, a small level of cog's own, run with the others on every platform: a sun, a lamp, a camera marked for the game, spawn points by a custom property, a material on a shader of its own by the traits, a click placing a tinted copy, and the loading's progress. On a desktop the arrow keys page through Khronos' models, where they were fetched, each beside its picture.
+- **An export from Blender,** made once by a script, checked, and its light compared with Blender's own render.
+- **Broken files:** an hour of `zig build fuzz-gltf`.
+- **Speed on the web,** once, with the research's level of 54 MB: ready no later than 0.9 to 1.1 s, and no frame held longer than 20 ms. Well short of either goes back to the owner. No benchmark is kept: a 3D one comes with [cog: v0.3.0 proved, a small 3D game and a 3D benchmark](https://github.com/dvoyni/cog/issues/2126).
+- **The weight on the web,** measured part by part into [Models](architecture.md#models), with no limit: about 10.5 KB in gzip for the reader and 4.4 for meshoptimizer are expected.
+
 ## Testing Decisions
 
 As [Testing](architecture.md#testing), and AGENTS.md for which tests a change runs.
@@ -455,6 +671,15 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
   7. **The benchmark:** measured, not asserted.
 - **What is not tested:** cog's own tables row by row. One test writes and reads back every described component through its table.
 
+- **The seams** for glTF, highest first:
+  1. **The api, driven by `cog/test.h`,** in `tests/gltf/`, on models that are small texts in the source: a file loaded, its prefab asked for its parts, their components and what they name. On headless, but for what only pixels tell. Natively and on the web.
+  2. **`tests/scene/`** for what `lit` gains, by pixels, and that a texture not set adds nothing, by scene's private header; the tint, and what it uploads. **`tests/core/`** for a loader's pieces: their order free, a failure, an unload midway, the progress. **`tests/gfx/`** for the budget of uploads and the images' limit.
+  3. **`cogtool`'s tests** for `write-traits`.
+  4. **The fuzz program,** half a second from a fixed seed in `test-gltf` on the host.
+  5. **`zig build check-plugins`:** a program that registers no loader of models holds none of it, nor of meshoptimizer.
+  6. **The `models` example's smoke runs.**
+- **What is not tested** of glTF by the suite: Khronos' models, Blender's export, and any time.
+
 ## Out of Scope
 
 - **For prefabs,** as the map [cog: prefabs, a set of entities kept as a value and put into a world as often as a game asks](https://github.com/dvoyni/cog/issues/2116) rules out:
@@ -468,8 +693,17 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
 - **For JSON,** as [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131) settled: comments, trailing commas and any other form than RFC 8259's; a tree of a file kept in memory; and a third-party reader.
 - Everything the [Roadmap](architecture.md#roadmap) places in v0.4.0 or later: physics, the deferred pipeline and the rest.
 
+- **For glTF,** as the map [cog: glTF models, a file's meshes, materials and nodes loaded and put into a world](https://github.com/dvoyni/cog/issues/2115) rules out:
+  - skins and clips, [cog: skeletal animation, a model's skins and clips played, blended and asked for a joint's place](https://github.com/dvoyni/cog/issues/2117), and [cog: morph targets, a mesh's shape moved between the ones its model holds](https://github.com/dvoyni/cog/issues/2118), each a map of its own;
+  - a converted format of cog's own, made by a tool and put in a glTF's place by a resource set: after v0.3.0;
+  - glass, clearcoat, sheen and what else glTF's core material lacks: a game's own shader draws them;
+  - Draco, and Basis Universal's KTX2;
+  - writing glTF, and any other format of models;
+  - downloading: its progress, resuming and versions.
+
 ## Further Notes
 
 - **Prior art,** in the research: [how other engines make, copy, change and file theirs](https://github.com/dvoyni/cog/blob/research/prefabs-elsewhere/docs/research/prefabs-elsewhere.md), Unity's Entities, flecs, Godot, Defold and O3DE among them; [how a component's fields can be described](https://github.com/dvoyni/cog/blob/research/component-fields/docs/research/component-fields.md); [what copies cost](https://github.com/dvoyni/cog/blob/research/prefab-copies-cost/docs/research/prefab-copies-cost.md), whose sketch keeps a prefab's values packed; and [what scene's first update can cost](https://github.com/dvoyni/cog/blob/research/scene-first-update/docs/research/scene-first-update.md).
 - **The words** are in [CONTEXT.md](../CONTEXT.md): prefab, copy, part, described component, inspected field, kept string, spawn time.
+- **For glTF:** [what Blender's exporter and the free packs write](https://github.com/dvoyni/cog/blob/research/gltf-files/docs/research/gltf-files.md) and [what loading a large file costs](https://github.com/dvoyni/cog/blob/research/gltf-loading-cost/docs/research/gltf-loading-cost.md).
 - **The prefabs map stays open** as the umbrella its tickets hang from, and its Decisions-so-far is the design.
