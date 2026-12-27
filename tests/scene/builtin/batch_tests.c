@@ -1,9 +1,10 @@
 // Culling, sorting by blend and instanced batching (api.md, scene; architecture.md, Scene, Materials, Instancing and
 // Render pipelines), read through scene's inspection hook (spec-v0.1.0.md, Testing Decisions) and at probe pixels: the
 // world bounds of boxes under transforms and the frustum's reach, in this process; then, each in a child stepping an
-// offscreen cog_test_run, a thousand entities as one draw, a crowd over several threads, culling to the frustum,
-// entities left out, the order by blend and depth, draws per mesh and material, stale and loading meshes and materials,
-// blended sprites in tree order, and blended sprites by cog_draw_order before depth and the tree.
+// offscreen cog_test_run, a thousand entities as one draw, a crowd over several threads, thousands of many materials,
+// depths and orders, culling to the frustum, entities left out, the order by blend and depth, draws per mesh and
+// material, stale and loading meshes and materials, blended sprites in tree order, and blended sprites by
+// cog_draw_order before depth and the tree.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -278,6 +279,91 @@ TEST_CHILD(batch_draws_a_crowd) {
 TEST(thousands_of_entities_are_each_derived_culled_and_drawn_in_order_after_a_move_and_after_half_are_made_again) {
     struct test_child child;
     SPAWN(batch_draws_a_crowd, &child);
+    check_child(&child);
+}
+
+// ---- thousands of entities of many materials, depths and draw orders: each in one draw, all in order
+
+// Each opaque one's material is one of opaque_looks, more than a thread remembers at once.
+constexpr uint32_t mixed = 4000, opaque_looks = 41;
+
+// Whether a of the mixed draws before b, both opaque, the nearest first, or both blended.
+static bool is_drawn_before(cog_entity a, cog_entity b, bool blended) {
+    float a_z = transform_of(scene_world, a)->position.z, b_z = transform_of(scene_world, b)->position.z;
+    if (blended) {
+        const cog_draw_order *a_order = ecs_api->entity_read(scene_world, a, scene_api->draw_order_component());
+        const cog_draw_order *b_order = ecs_api->entity_read(scene_world, b, scene_api->draw_order_component());
+        if (a_order->order != b_order->order) return a_order->order < b_order->order;
+        if (a_z != b_z) return a_z < b_z;
+    } else if (a_z != b_z) return a_z > b_z;
+    return a.index < b.index;
+}
+
+static void drawing_the_mixed(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    static cog_transform transforms[mixed];
+    static cog_mesh meshes[mixed];
+    static cog_material materials[mixed];
+    static cog_draw_order orders[mixed];
+    static cog_entity entities[mixed];
+    static const int32_t some_orders[] = {0, INT32_MAX, -1, 256, INT32_MIN, 70000, -300, 1};
+    cog_material opaque[opaque_looks], blended[] = {unlit(COG_GFX_BLEND_ALPHA), unlit(COG_GFX_BLEND_ADD)};
+    for (uint32_t i = 0; i < opaque_looks; i++) opaque[i] = unlit(COG_GFX_BLEND_NONE);
+    uint32_t opaque_count = 0;
+    for (uint32_t i = 0; i < mixed; i++) {
+        // Few enough depths that some are shared, most of them no whole numbers, on both sides of 0.
+        float z = (float)(i * 7919 % 301) * 0.05f - 7.5f;
+        cog_vec3 at = {(float)(i % 500) - 250, (float)(i / 100) - 20, z};
+        transforms[i] = (cog_transform){at, cog_quat_identity(), {2, 2, 1}};
+        meshes[i] = scene_api->mesh_get("cog:meshes/quad");
+        bool blends = i * 31 % 5 < 2;
+        materials[i] = blends ? blended[i % 2] : opaque[i * 13 % opaque_looks];
+        opaque_count += !blends;
+        orders[i].order = some_orders[i / 3 % 8];
+    }
+    const cog_component components[] = {scene_api->transform_component(), scene_api->mesh_component(),
+                                        scene_api->material_component(), scene_api->draw_order_component()};
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_create_entities(buffer, mixed, components,
+                                            (const void *[]){transforms, meshes, materials, orders}, 4, entities);
+    drain(scene_world, buffer);
+    scene_inspect(true);
+    CHECK(settle_unlit());
+    const scene_inspected_pass *pass = only_pass();
+    if (!pass) return;
+    CHECK_EQ_UINT(0, pass->culled_count);
+    // One draw for each opaque material, by its nearest entity, then the blended ones.
+    uint32_t drawn = 0;
+    const cog_entity *last = nullptr;
+    for (uint32_t i = 0; i < pass->draw_count; i++) {
+        const scene_inspected_draw *draw = &pass->draws[i];
+        bool blends = i >= opaque_looks;
+        CHECK_EQ_INT(blends, draw->material.id == blended[0].id || draw->material.id == blended[1].id);
+        if (i && i != opaque_looks) CHECK(is_drawn_before(*last, draw->entities[0], blends));
+        for (uint32_t j = 0; j < draw->instance_count; j++) {
+            CHECK_EQ_UINT(draw->material.id, material_of(scene_world, draw->entities[j]).id);
+            if (j) CHECK(is_drawn_before(draw->entities[j - 1], draw->entities[j], blends));
+        }
+        // The next opaque draw starts farther than this one, the next blended one after this one's last.
+        last = &draw->entities[blends ? draw->instance_count - 1 : 0];
+        drawn += draw->instance_count;
+        if (i == opaque_looks - 1) CHECK_EQ_UINT(opaque_count, drawn);
+    }
+    CHECK_EQ_UINT(mixed, drawn);
+}
+
+BODY(drawing_the_mixed)
+
+TEST_CHILD(batch_draws_the_mixed) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_the_mixed);
+}
+
+TEST(thousands_of_many_materials_are_each_drawn_once_opaque_ones_by_material_and_others_by_order_depth_and_index) {
+    struct test_child child;
+    SPAWN(batch_draws_the_mixed, &child);
     check_child(&child);
 }
 

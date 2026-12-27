@@ -12,22 +12,23 @@
 // (mirror.c), and keeps each entity of the mirror's chunks that is shown, in some layer, with a mesh and a material
 // both ready, and not wholly outside its clip: its slot in the mirror, its world bounds, its cog_bounds or, before its
 // update gave it one, its mesh's under its world transform, and its look: its mesh, its material, that one's instance
-// component and the atlas its sprite or text draws from, held once for neighbours sharing it. Many chunks are gone
-// through on several threads at once, each entity kept at its slot. The slots kept are then listed in tree order, depth
-// first over the forest with its roots in order, then those outside the tree by entity index: each entity has a number
-// in that order, so they are put in their places, not sorted. It also keeps each camera's visible lights.
+// component and the atlas its sprite or text draws from, held once for most sharing it. Many chunks are gone through on
+// several threads at once, each entity kept at its slot. The slots kept are then listed in tree order, depth first over
+// the forest with its roots in order, then those outside the tree by entity index: each entity has a number in that
+// order, so they are put in their places, not sorted. It also keeps each camera's visible lights.
 //
 // The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse it:
-// the entities in its layers whose world bounds reach its frustum, the rest culled, sorted opaque first, front to back,
-// then the others by cog_draw_order, then back to front, those at one order and depth in tree order, which sorts
-// nothing where tree order is already that, as in a 2D scene at one depth, and batched into instanced draws of entities
-// sharing a mesh, a material and the atlases they draw from. Opaque entities batch whatever their order; the others
-// only in runs, so their order holds. The layout is group 0's one buffer for the view, kept until the next prepare,
-// since WebGPU applies a frame's buffer writes before its draws: the view with the scene's time and ambient light, the
-// lights the view sees, then the indices, each instance's slot in the mirror, one draw's after another's, bound once
-// for the view: a draw reads its own from its first instance, so a view of many draws makes no bind group for each. Each
-// draw binds the mirror's buffer of its material's instance component, beside the mirror's other columns, its
-// material's group 1 where the material changes, and its atlas in group 3 where the atlas changes.
+// the entities in its layers whose world bounds reach its frustum, the rest culled, ordered opaque first, front to
+// back, then the others by cog_draw_order, then back to front, those at one order and depth in tree order. Each has a
+// number that says so, and they are ordered by its bytes, comparing none, or left where tree order is already that, as
+// in a 2D scene at one depth. They are batched into instanced draws of entities sharing a mesh, a material and the
+// atlases they draw from. Opaque entities batch whatever their order; the others only in runs, so their order holds.
+// The layout is group 0's one buffer for the view, kept until the next prepare, since WebGPU applies a frame's buffer
+// writes before its draws: the view with the scene's time and ambient light, the lights the view sees, then the
+// indices, each instance's slot in the mirror, one draw's after another's, bound once for the view: a draw reads its
+// own from its first instance, so a view of many draws makes no bind group for each. Each draw binds the mirror's
+// buffer of its material's instance component, beside the mirror's other columns, its material's group 1 where the
+// material changes, and its atlas in group 3 where the atlas changes.
 //
 // A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
 // material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
@@ -86,12 +87,14 @@ static uint32_t lights_size(uint32_t count) {
     return (count ? count : 1) * (uint32_t)sizeof(scene_light);
 }
 
-// What entities a prepare kept draw with, held once for neighbours sharing it: their mesh and material, both ready.
+// What entities a prepare kept draw with, held once for most sharing it (found_looks): their mesh and material, both
+// ready.
 typedef struct look {
     cog_mesh mesh;
     cog_material material;
     const scene_mesh *drawn;
     bool blended;           // its material blends: drawn by draw order, then back to front
+    uint32_t rank;          // where it sorts among the prepare's opaque looks, one for those that batch together
     cog_component instance; // its material's instance component, 0 for none
     scene_atlas atlas;      // what a sprite or text draws from, bound in group 3; zeros for none
 } look;
@@ -117,7 +120,7 @@ typedef struct view {
 // order, and where it sorts among opaque draws: its nearest entity's depth and tree order.
 typedef struct batch {
     uint32_t first, count;
-    float depth;
+    uint32_t depth; // depth_key's
     uint32_t tree;
 } batch;
 
@@ -132,6 +135,15 @@ typedef struct depth_buffer {
 
 // The depth buffers' format.
 constexpr cog_gfx_format depth_format = COG_GFX_FORMAT_DEPTH32F;
+
+// A node in a view's layout, as it sorts, by key alone: opaque ones, by look, so those batching together are
+// neighbours, then front to back; the others, by draw order, then back to front. Those of one key keep the order they
+// were listed in, the tree's, index being its place among the prepared nodes in that order.
+typedef struct entry {
+    uint64_t key;
+    uint32_t index;
+    uint32_t look;
+} entry;
 
 // A view's draws in a frame, as its first draw laid them out, and their buffer: 0 with nothing to draw.
 typedef struct layout {
@@ -157,6 +169,9 @@ struct scene_render {
     prepared *nodes;
     uint32_t *ordered; // the count slots kept, in tree order
     uint32_t count, capacity;
+    // Room for every prepared entity in each, for a layout to order its opaque and its blended ones in: kept, since an
+    // arena would take memory this large from the system again every frame.
+    entry *opaque, *blended, *spare;
     look *looks;
     uint32_t look_count, look_capacity;
     uint32_t *tree; // by entity index: its number in tree order, UINT32_MAX outside the tree
@@ -204,6 +219,9 @@ void scene_render_free(scene_render *r) {
     core_api->free(r->depths);
     core_api->free(r->nodes);
     core_api->free(r->ordered);
+    core_api->free(r->opaque);
+    core_api->free(r->blended);
+    core_api->free(r->spare);
     core_api->free(r->looks);
     core_api->free(r->tree);
     core_api->free(r->places);
@@ -280,13 +298,26 @@ static cog_material default_material(void) {
     return material;
 }
 
-// The last mesh and material a gather looked up, as neighbours mostly share both: drawn is NULL and usable false while
-// one is not ready, and kept tells that r's look at place is this one.
-typedef struct looked_up {
-    look look;
-    bool usable, kept;
+// What an entity drawing mesh and material from atlas draws with: its look's place among the render's, no_look while
+// either is not ready.
+typedef struct found_look {
+    cog_mesh mesh;
+    cog_material material;
+    scene_atlas atlas;
     uint32_t place;
-} looked_up;
+} found_look;
+
+constexpr uint32_t no_look = UINT32_MAX;
+
+// The looks one thread's share of a gather found, each at its hash's place, the last to land there: so entities whose
+// looks alternate, as a game's sprites of several atlases do, take the locks a lookup takes once each, not every time
+// two neighbours differ. last is the last entity's, as neighbours mostly share theirs.
+typedef struct found_looks {
+    found_look items[32];
+    const found_look *last;
+    look looked_up; // the last mesh and material looked up, drawn NULL while the mesh is not ready
+    bool usable;    // whether that material is
+} found_looks;
 
 // A gather over the mirror's chunks, on several threads.
 typedef struct gathering {
@@ -298,42 +329,61 @@ typedef struct gathering {
     cog_mutex looks; // guards render's looks
 } gathering;
 
-// Looks mesh and material up, unless last holds them: false while either is not ready, a stale one failing call.
-static bool look_up(looked_up *last, cog_mesh mesh, cog_material material, const char *call) {
-    look *l = &last->look;
+// Looks mesh and material up, unless found last looked them up: false while either is not ready, a stale one failing
+// call.
+static bool look_up(found_looks *found, cog_mesh mesh, cog_material material, const char *call) {
+    look *l = &found->looked_up;
     if (mesh.id != l->mesh.id) {
         l->mesh = mesh;
         l->drawn = scene_mesh_ready(mesh, call);
-        last->kept = false;
     }
     if (!l->drawn) return false;
     if (material.id != l->material.id) {
         l->material = material;
         cog_material_desc desc;
-        last->usable = scene_material_ready(material, &l->instance, call) && scene_material_desc(material, &desc, call);
-        l->blended = last->usable && desc.blend != COG_GFX_BLEND_NONE;
-        last->kept = false;
+        found->usable = scene_material_ready(material, &l->instance, call) &&
+                        scene_material_desc(material, &desc, call);
+        l->blended = found->usable && desc.blend != COG_GFX_BLEND_NONE;
     }
-    return last->usable;
+    return found->usable;
 }
 
-// The place among g's render's looks of what last looked up, with atlas, NULL for none: the last one's, or a new one.
-static uint32_t keep_look(gathering *g, looked_up *last, const scene_atlas *atlas) {
-    static const scene_atlas none;
-    if (!atlas) atlas = &none;
-    if (last->kept && !memcmp(&last->look.atlas, atlas, sizeof *atlas)) return last->place;
+// Adds a look to r's, giving its place.
+static uint32_t add_look(gathering *g, const look *added) {
     scene_render *r = g->render;
     core_api->mutex_lock(&g->looks);
     if (r->look_count == r->look_capacity) {
         r->look_capacity = r->look_capacity ? r->look_capacity * 2 : 16;
         r->looks = core_api->realloc(r->looks, r->look_capacity * sizeof *r->looks);
     }
-    last->look.atlas = *atlas;
-    last->kept = true;
-    last->place = r->look_count++;
-    r->looks[last->place] = last->look;
+    uint32_t place = r->look_count++;
+    r->looks[place] = *added;
     core_api->mutex_unlock(&g->looks);
-    return last->place;
+    return place;
+}
+
+static inline bool is_look_of(const found_look *f, cog_mesh mesh, cog_material material, const scene_atlas *atlas) {
+    return f->mesh.id == mesh.id && f->material.id == material.id && !memcmp(&f->atlas, atlas, sizeof *atlas);
+}
+
+// The place among g's render's looks of mesh, not 0, and material with atlas, NULL for none: one found holds, or a new
+// one. no_look while either is not ready, a stale one failing the call.
+static inline uint32_t find_look(gathering *g, found_looks *found, cog_mesh mesh, cog_material material,
+                                 const scene_atlas *atlas) {
+    static const scene_atlas none;
+    if (!atlas) atlas = &none;
+    if (found->last && is_look_of(found->last, mesh, material, atlas)) return found->last->place;
+    // Multiplied, so that ids apart in any bits are apart in the highest, which pick the place.
+    uint64_t hash = (mesh.id * 31 + material.id) * 31 + atlas->texture.id;
+    found_look *item = &found->items[hash * 0x9e3779b97f4a7c15 >> 59];
+    found->last = item;
+    if (is_look_of(item, mesh, material, atlas)) return item->place;
+    *item = (found_look){mesh, material, *atlas, no_look};
+    if (look_up(found, mesh, material, g->call)) {
+        found->looked_up.atlas = *atlas;
+        item->place = add_look(g, &found->looked_up);
+    }
+    return item->place;
 }
 
 // The columns of a mirror's chunk an entity is kept from, NULL for each it lacks.
@@ -353,7 +403,7 @@ typedef struct kept_from {
 // Keeps the entity at row of the columns c in *node if it is shown, has layers, has a mesh and a material, its own or
 // the default, both ready, and is not wholly outside its clip: false for one that is not. One not ready, such as one
 // whose id still loads, is left out silently, and a stale one failing the call.
-static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared *node, looked_up *last) {
+static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared *node, found_looks *found) {
     const char *call = g->call;
     const cog_world_transform *world = &c->worlds[row];
     const scene_gpu_entity *own = &c->own[row];
@@ -362,7 +412,8 @@ static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared
     if (!world->shown || !own->layers || !mesh.id) return false;
     cog_material material = c->materials ? c->materials[row] : (cog_material){};
     if (!material.id) material = g->unnamed;
-    if (!look_up(last, mesh, material, call)) return false;
+    uint32_t look = find_look(g, found, mesh, material, c->atlases ? &c->atlases[row] : nullptr);
+    if (look == no_look) return false;
     // Its mesh's bounds, placed as its sprite places them, in its own space.
     cog_box placed = {};
     bool clipped = memcmp(own->clip, (float[])scene_unclipped, sizeof own->clip);
@@ -375,7 +426,7 @@ static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared
     *node = (prepared){
         .entity = c->ids[row],
         .layers = own->layers,
-        .look = keep_look(g, last, c->atlases ? &c->atlases[row] : nullptr),
+        .look = look,
         .draw_order = c->draw_orders ? c->draw_orders[row].order : 0,
         // Bounds its update derived, or those under its world transform.
         .bounds = c->bounds ? c->bounds[row].box : scene_box_transform(placed, world->matrix),
@@ -386,7 +437,7 @@ static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared
 // Keeps the entities of a gather's chunks from first to end.
 static void keep_chunks(void *payload, uint32_t first, uint32_t end) {
     gathering *g = payload;
-    looked_up last = {};
+    found_looks found = {};
     for (uint32_t i = first; i < end; i++) {
         const cog_chunk *chunk = &g->chunks[i];
         const kept_from columns = {
@@ -403,7 +454,7 @@ static void keep_chunks(void *payload, uint32_t first, uint32_t end) {
         };
         prepared *nodes = g->render->nodes + g->starts[i];
         for (uint32_t row = 0; row < chunk->count; row++)
-            if (!keep(g, &columns, row, &nodes[row], &last)) nodes[row].entity = (cog_entity){};
+            if (!keep(g, &columns, row, &nodes[row], &found)) nodes[row].entity = (cog_entity){};
     }
 }
 
@@ -459,6 +510,41 @@ static void order_nodes(const gathering *g, uint32_t chunk_count, uint32_t tree_
         if (r->places[i] != UINT32_MAX) r->ordered[r->count++] = r->places[i];
 }
 
+static int by_id(uint64_t a, uint64_t b) {
+    return a < b ? -1 : a > b;
+}
+
+// How looks a and b sort: by material, mesh and atlases; 0 for two that batch together.
+static int compare_looks(const look *a, const look *b) {
+    int order = by_id(a->material.id, b->material.id);
+    if (!order) order = by_id(a->mesh.id, b->mesh.id);
+    if (!order) order = by_id(a->atlas.texture.id, b->atlas.texture.id);
+    return order ? order : by_id(a->atlas.icon_texture.id, b->atlas.icon_texture.id);
+}
+
+static int by_look(const void *a, const void *b) {
+    return compare_looks(*(look *const *)a, *(look *const *)b);
+}
+
+// Ranks the opaque looks r's gather kept, one rank for those that batch together.
+static void rank_looks(scene_render *r) {
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < r->look_count; i++) count += !r->looks[i].blended;
+    if (!count) return;
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t start = core_api->arena_mark(arena);
+    look **opaque = COG_ARENA_ALLOC_ARRAY(arena, look *, count);
+    count = 0;
+    for (uint32_t i = 0; i < r->look_count; i++)
+        if (!r->looks[i].blended) opaque[count++] = &r->looks[i];
+    qsort(opaque, count, sizeof *opaque, by_look);
+    for (uint32_t i = 0, rank = 0; i < count; i++) {
+        if (i && compare_looks(opaque[i - 1], opaque[i])) rank++;
+        opaque[i]->rank = rank;
+    }
+    core_api->arena_reset_to(arena, start);
+}
+
 // Keeps the entities of the chunks r's mirror holds in r, in tree order, then those outside the tree by entity index.
 static void gather(scene_render *r, const scene_tree *tree, const char *call) {
     const cog_world_head *world = ecs_api->world_head(r->world, call);
@@ -473,11 +559,18 @@ static void gather(scene_render *r, const scene_tree *tree, const char *call) {
         while (r->capacity < slots) r->capacity = r->capacity ? r->capacity * 2 : 64;
         core_api->free(r->nodes);
         core_api->free(r->ordered);
+        core_api->free(r->opaque);
+        core_api->free(r->blended);
+        core_api->free(r->spare);
         r->nodes = core_api->alloc(r->capacity * sizeof *r->nodes);
         r->ordered = core_api->alloc(r->capacity * sizeof *r->ordered);
+        r->opaque = core_api->alloc(r->capacity * sizeof *r->opaque);
+        r->blended = core_api->alloc(r->capacity * sizeof *r->blended);
+        r->spare = core_api->alloc(r->capacity * sizeof *r->spare);
     }
     scene_split_chunks(count, keep_chunks, &g);
     order_nodes(&g, count, tree_count, world->next_index);
+    rank_looks(r);
 }
 
 // The size of texture at mip, {0, 0} while it is not ready, and for 0 silently and a stale one, failing call.
@@ -614,46 +707,51 @@ bool scene_frustum_reaches_sphere(const scene_frustum *f, cog_vec3 center, float
     return true;
 }
 
-// A node in a view's layout, as it sorts: opaque first, by material, mesh and atlases, so those sharing them all batch,
-// then front to back; then the others, by draw order, then back to front; those at one order and depth in tree order,
-// index being its place among the prepared nodes in that order.
-typedef struct entry {
-    uint32_t index;
-    uint32_t look;
-    int32_t draw_order;
-    float depth; // along the view's -Z
-} entry;
+// A view's opaque or its blended entries, and whether they were listed in order.
+typedef struct entry_list {
+    entry *items;
+    uint32_t count;
+    bool sorted;
+} entry_list;
 
-static int by_id(uint64_t a, uint64_t b) {
-    return a < b ? -1 : a > b;
+// Lists an entry.
+static inline void list_entry(entry_list *list, entry e) {
+    list->sorted = list->sorted && (!list->count || list->items[list->count - 1].key <= e.key);
+    list->items[list->count++] = e;
 }
 
-// How looks a and b sort: opaque first, by material, mesh and atlases; 0 for two that batch together, blended or not.
-static int compare_looks(const look *a, const look *b) {
-    if (a->blended != b->blended) return a->blended ? 1 : -1;
-    int order = by_id(a->material.id, b->material.id);
-    if (!order) order = by_id(a->mesh.id, b->mesh.id);
-    if (!order) order = by_id(a->atlas.texture.id, b->atlas.texture.id);
-    return order ? order : by_id(a->atlas.icon_texture.id, b->atlas.icon_texture.id);
+// A number as its bits, in depth's order: a negative float's bits count away from zero. -0 is 0.
+static inline uint32_t depth_key(float depth) {
+    uint32_t bits;
+    memcpy(&bits, &(float){depth + 0.0f}, sizeof bits);
+    return bits >> 31 ? ~bits : bits | 1u << 31;
 }
 
-// The looks of the entries being sorted, which qsort passes to no comparison: the main thread's.
-static const look *sorted_looks;
-
-static int by_entry_order(const void *a_, const void *b_) {
-    const entry *a = a_, *b = b_;
-    const look *drawn = &sorted_looks[a->look], *other = &sorted_looks[b->look];
-    if (drawn->blended != other->blended) return drawn->blended ? 1 : -1;
-    if (!drawn->blended) {
-        int order = a->look == b->look ? 0 : compare_looks(drawn, other);
-        if (order) return order;
-        if (a->depth != b->depth) return a->depth < b->depth ? -1 : 1;
-    } else if (a->draw_order != b->draw_order) {
-        return a->draw_order < b->draw_order ? -1 : 1;
-    } else if (a->depth != b->depth) {
-        return a->depth > b->depth ? -1 : 1;
+// Orders list by its keys, those of one key left in their order: a byte of the key at a time, from the lowest, each
+// entry put in its place by how many have a lower one, comparing none. A byte they all share, as most of a game's draw
+// orders are, is passed over. spare has room for them all, and may be the list's own array after, its own the spare.
+static void order_entries(entry_list *list, entry **spare) {
+    if (list->sorted) return;
+    uint32_t counts[sizeof(uint64_t)][256] = {};
+    for (uint32_t i = 0; i < list->count; i++)
+        for (size_t byte = 0; byte < sizeof(uint64_t); byte++) counts[byte][list->items[i].key >> byte * 8 & 0xff]++;
+    entry *from = list->items, *to = *spare;
+    for (size_t byte = 0; byte < sizeof(uint64_t); byte++) {
+        uint32_t *places = counts[byte];
+        if (places[from[0].key >> byte * 8 & 0xff] == list->count) continue;
+        for (uint32_t value = 0, place = 0; value < 256; value++) {
+            uint32_t count = places[value];
+            places[value] = place;
+            place += count;
+        }
+        for (uint32_t i = 0; i < list->count; i++) to[places[from[i].key >> byte * 8 & 0xff]++] = from[i];
+        entry *ordered = to;
+        to = from;
+        from = ordered;
     }
-    return a->index < b->index ? -1 : a->index > b->index;
+    list->items = from;
+    *spare = to;
+    list->sorted = true;
 }
 
 // Opaque draws, front to back by their nearest nodes, those at one depth in tree order.
@@ -663,27 +761,22 @@ static int by_batch_order(const void *a_, const void *b_) {
     return a->tree < b->tree ? -1 : a->tree > b->tree;
 }
 
-// Sorts, unless they are sorted, and batches the count entries of r's nodes into l's order and draws. Draws are where
-// an entry's mesh, material, atlas or blending differs from the one before it. With none, l's arrays may not be made
-// yet, and qsort takes no null base.
-static void batch_entries(const scene_render *r, layout *l, entry *entries, uint32_t count, bool sorted) {
-    if (!count) return;
-    if (!sorted) qsort(entries, count, sizeof *entries, by_entry_order);
-    uint32_t opaque = 0;
-    for (uint32_t i = 0; i < count; i++) {
-        const entry *e = &entries[i];
-        l->order[i] = r->ordered[e->index];
-        if (!i || (e->look != e[-1].look && compare_looks(&r->looks[e->look], &r->looks[e[-1].look]))) {
-            l->batches[l->batch_count++] = (batch){.first = i, .depth = e->depth, .tree = e->index};
-            if (!r->looks[e->look].blended) opaque++;
-        }
+// Adds list's entries, in order, to l's order and draws: a draw is where an entry's mesh, material or atlas differs
+// from the one before it.
+static void batch_entries(const scene_render *r, layout *l, const entry_list *list) {
+    const look *looks = r->looks;
+    for (uint32_t i = 0; i < list->count; i++) {
+        const entry *e = &list->items[i];
+        if (!i || (e->look != e[-1].look && compare_looks(&looks[e->look], &looks[e[-1].look])))
+            l->batches[l->batch_count++] =
+                (batch){.first = l->order_count, .depth = (uint32_t)e->key, .tree = e->index};
+        l->order[l->order_count++] = r->ordered[e->index];
         l->batches[l->batch_count - 1].count++;
     }
-    qsort(l->batches, opaque, sizeof *l->batches, by_batch_order);
 }
 
 // Lays out r's nodes for v into l: those in v's layers, culled to its frustum, sorted and batched.
-static void lay_out(const scene_render *r, const view *v, layout *l, cog_arena *arena) {
+static void lay_out(scene_render *r, const view *v, layout *l) {
     if (r->count > l->capacity) {
         l->capacity = r->count;
         l->order = core_api->realloc(l->order, l->capacity * sizeof *l->order);
@@ -693,10 +786,7 @@ static void lay_out(const scene_render *r, const view *v, layout *l, cog_arena *
     l->v = *v;
     l->order_count = l->culled_count = l->batch_count = 0;
     scene_frustum frustum = scene_frustum_of(cog_mat4_mul(v->projection, v->view));
-    entry *entries = COG_ARENA_ALLOC_ARRAY(arena, entry, r->count);
-    uint32_t count = 0;
-    bool sorted = true;
-    sorted_looks = r->looks;
+    entry_list opaque = {r->opaque, 0, true}, blended = {r->blended, 0, true};
     for (uint32_t i = 0; i < r->count; i++) {
         const prepared *p = &r->nodes[r->ordered[i]];
         if (!(p->layers & v->layers)) continue;
@@ -705,16 +795,21 @@ static void lay_out(const scene_render *r, const view *v, layout *l, cog_arena *
             continue;
         }
         cog_vec3 c = cog_vec3_scale(cog_vec3_add(p->bounds.min, p->bounds.max), 0.5f);
-        entries[count++] = (entry){
-            .index = i,
-            .look = p->look,
-            .draw_order = p->draw_order,
-            .depth = -cog_mat4_transform_point(v->view, c).z,
-        };
-        sorted = sorted && (count < 2 || by_entry_order(&entries[count - 2], &entries[count - 1]) < 0);
+        uint32_t depth = depth_key(-cog_mat4_transform_point(v->view, c).z);
+        const look *drawn = &r->looks[p->look];
+        // A draw order's sign flipped, so a negative one is the lower number.
+        if (drawn->blended)
+            list_entry(&blended, (entry){(uint64_t)((uint32_t)p->draw_order ^ 1u << 31) << 32 | ~depth, i, p->look});
+        else list_entry(&opaque, (entry){(uint64_t)drawn->rank << 32 | depth, i, p->look});
     }
-    l->order_count = count;
-    batch_entries(r, l, entries, count, sorted);
+    order_entries(&opaque, &r->spare);
+    order_entries(&blended, &r->spare);
+    r->opaque = opaque.items;
+    r->blended = blended.items;
+    batch_entries(r, l, &opaque);
+    // With none, l's draws may not be made yet, and qsort takes no null base.
+    if (l->batch_count) qsort(l->batches, l->batch_count, sizeof *l->batches, by_batch_order);
+    batch_entries(r, l, &blended);
 }
 
 // Where l's order sits in its buffer, after its lights.
@@ -761,7 +856,7 @@ static const layout *layout_of(scene_render *r, const view *v, cog_arena *arena)
         r->layout_capacity = capacity;
     }
     layout *l = &r->layouts[r->layout_count++];
-    lay_out(r, v, l, arena);
+    lay_out(r, v, l);
     if (l->batch_count) l->buffer = upload(r, l, arena);
     return l;
 }
