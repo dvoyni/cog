@@ -2369,6 +2369,11 @@ What a frame waits for before it reads its input, appended at the struct's end i
     // waits for nothing, but where the window or vsync has changed since. Called again before it, it does nothing, as
     // on the web and on headless gfx. An acquire_window with no wait before it waits itself.
     void (*wait_for_surface)(void);
+
+    // The format a texture is in, sRGB or not, so that a loader sees whether an image came out as colour or as data.
+    // COG_GFX_FORMAT_NONE for a texture not made yet, failed, or not there. An image's is known before it is decoded,
+    // but for a KTX2's.
+    COG_THREADSAFE cog_gfx_format (*texture_get_format)(cog_gfx_texture texture);
 } cog_gfx_api;
 ```
 

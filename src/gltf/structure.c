@@ -216,6 +216,71 @@ static void read_mesh(gltf_file *file, cog_json *in) {
     file->meshes[file->mesh_count++] = mesh;
 }
 
+static void read_image(gltf_file *file, cog_json *in) {
+    gltf_image image = {.view = GLTF_NONE};
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "uri")) image.uri = cog_json_read_string(in);
+        else if (cog_json_is_equal(name, "bufferView")) image.view = read_index(in);
+        else cog_json_skip(in);
+    }
+    file->images = make_room(file, file->images, file->image_count, sizeof *file->images);
+    file->images[file->image_count++] = image;
+}
+
+// The wrap due, repeating for a number that is none of glTF's.
+static gltf_wrap read_wrap(cog_json *in) {
+    const uint32_t wrap = read_index(in);
+    return wrap == GLTF_CLAMP || wrap == GLTF_MIRROR ? (gltf_wrap)wrap : GLTF_REPEAT;
+}
+
+static void read_sampler(gltf_file *file, cog_json *in) {
+    constexpr uint32_t nearest = 9728;
+    gltf_sampler sampler = {.wrap_u = GLTF_REPEAT, .wrap_v = GLTF_REPEAT};
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "wrapS")) sampler.wrap_u = read_wrap(in);
+        else if (cog_json_is_equal(name, "wrapT")) sampler.wrap_v = read_wrap(in);
+        else if (cog_json_is_equal(name, "magFilter")) sampler.is_nearest = read_index(in) == nearest;
+        else cog_json_skip(in);
+    }
+    file->samplers = make_room(file, file->samplers, file->sampler_count, sizeof *file->samplers);
+    file->samplers[file->sampler_count++] = sampler;
+}
+
+// Reads the one index of that name in the object due, which stays where the object lacks it.
+static void read_index_field(cog_json *in, const char *field, uint32_t *index) {
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, field)) *index = read_index(in);
+        else cog_json_skip(in);
+    }
+}
+
+static void read_texture(gltf_file *file, cog_json *in) {
+    gltf_texture texture = {.image = GLTF_NONE, .sampler = GLTF_NONE};
+    uint32_t webp_image = GLTF_NONE; // the one to use, source being what it falls back to
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "source")) texture.image = read_index(in);
+        else if (cog_json_is_equal(name, "sampler")) texture.sampler = read_index(in);
+        else if (cog_json_is_equal(name, "extensions")) {
+            cog_json_begin_object(in);
+            while (cog_json_take_field(in, &name)) {
+                if (cog_json_is_equal(name, "EXT_texture_webp")) read_index_field(in, "source", &webp_image);
+                else cog_json_skip(in);
+            }
+        } else cog_json_skip(in);
+    }
+    if (webp_image != GLTF_NONE) texture.image = webp_image;
+    file->textures = make_room(file, file->textures, file->texture_count, sizeof *file->textures);
+    file->textures[file->texture_count++] = texture;
+}
+
 gltf_material gltf_make_default_material(void) {
     return (gltf_material){
         .base_color = {1, 1, 1, 1},
@@ -224,6 +289,7 @@ gltf_material gltf_make_default_material(void) {
         .normal_scale = 1,
         .occlusion_strength = 1,
         .alpha_cutoff = 0.5f,
+        .textures = {GLTF_NONE, GLTF_NONE, GLTF_NONE, GLTF_NONE, GLTF_NONE},
     };
 }
 
@@ -247,6 +313,17 @@ static void read_float_field(cog_json *in, const char *field, float *value) {
     }
 }
 
+// Reads the texture of a slot, and its own number, of the name field, where it has one.
+static void read_slot(cog_json *in, uint32_t *texture, const char *field, float *value) {
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "index")) *texture = read_index(in);
+        else if (field && cog_json_is_equal(name, field)) *value = cog_json_read_float(in);
+        else cog_json_skip(in);
+    }
+}
+
 static void read_metallic_roughness(cog_json *in, gltf_material *material) {
     cog_json_string name;
     cog_json_begin_object(in);
@@ -254,6 +331,10 @@ static void read_metallic_roughness(cog_json *in, gltf_material *material) {
         if (cog_json_is_equal(name, "baseColorFactor")) read_floats(in, material->base_color, 4);
         else if (cog_json_is_equal(name, "metallicFactor")) material->metallic = cog_json_read_float(in);
         else if (cog_json_is_equal(name, "roughnessFactor")) material->roughness = cog_json_read_float(in);
+        else if (cog_json_is_equal(name, "baseColorTexture"))
+            read_slot(in, &material->textures[GLTF_BASE_COLOR], nullptr, nullptr);
+        else if (cog_json_is_equal(name, "metallicRoughnessTexture"))
+            read_slot(in, &material->textures[GLTF_METALLIC_ROUGHNESS], nullptr, nullptr);
         else cog_json_skip(in);
     }
 }
@@ -276,6 +357,13 @@ static gltf_alpha_mode read_alpha_mode(cog_json *in) {
     return cog_json_is_equal(mode, "MASK") ? GLTF_MASK : cog_json_is_equal(mode, "BLEND") ? GLTF_BLEND : GLTF_OPAQUE;
 }
 
+static void leave_out_unused_textures(gltf_material *material) {
+    if (material->normal_scale == 0) material->textures[GLTF_NORMAL] = GLTF_NONE;
+    if (material->occlusion_strength == 0) material->textures[GLTF_OCCLUSION] = GLTF_NONE;
+    for (uint32_t slot = 0; material->is_unlit && slot < GLTF_SLOT_COUNT; slot++)
+        if (slot != GLTF_BASE_COLOR) material->textures[slot] = GLTF_NONE;
+}
+
 static void read_material(gltf_file *file, cog_json *in) {
     gltf_material material = gltf_make_default_material();
     float emissive_strength = 1;
@@ -284,9 +372,12 @@ static void read_material(gltf_file *file, cog_json *in) {
     while (cog_json_take_field(in, &name)) {
         if (cog_json_is_equal(name, "pbrMetallicRoughness")) read_metallic_roughness(in, &material);
         else if (cog_json_is_equal(name, "emissiveFactor")) read_floats(in, material.emissive, 3);
-        else if (cog_json_is_equal(name, "normalTexture")) read_float_field(in, "scale", &material.normal_scale);
+        else if (cog_json_is_equal(name, "emissiveTexture"))
+            read_slot(in, &material.textures[GLTF_EMISSIVE], nullptr, nullptr);
+        else if (cog_json_is_equal(name, "normalTexture"))
+            read_slot(in, &material.textures[GLTF_NORMAL], "scale", &material.normal_scale);
         else if (cog_json_is_equal(name, "occlusionTexture"))
-            read_float_field(in, "strength", &material.occlusion_strength);
+            read_slot(in, &material.textures[GLTF_OCCLUSION], "strength", &material.occlusion_strength);
         else if (cog_json_is_equal(name, "alphaMode")) material.alpha_mode = read_alpha_mode(in);
         else if (cog_json_is_equal(name, "alphaCutoff")) material.alpha_cutoff = cog_json_read_float(in);
         else if (cog_json_is_equal(name, "doubleSided")) material.is_double_sided = cog_json_read_bool(in);
@@ -294,6 +385,7 @@ static void read_material(gltf_file *file, cog_json *in) {
         else cog_json_skip(in);
     }
     for (uint32_t i = 0; i < 3; i++) material.emissive[i] *= emissive_strength;
+    leave_out_unused_textures(&material);
     file->materials = make_room(file, file->materials, file->material_count, sizeof *file->materials);
     file->materials[file->material_count++] = material;
 }
@@ -326,6 +418,9 @@ static const struct {
     {"bufferViews", read_view},
     {"accessors", read_accessor},
     {"meshes", read_mesh},
+    {"images", read_image},
+    {"samplers", read_sampler},
+    {"textures", read_texture},
     {"materials", read_material},
     {"nodes", read_node},
     {"extensionsRequired", read_required_extension},
@@ -415,6 +510,45 @@ static bool check_meshes(gltf_file *file) {
     return true;
 }
 
+static bool check_textures(gltf_file *file) {
+    for (uint32_t i = 0; i < file->image_count; i++)
+        if (file->images[i].view != GLTF_NONE && file->images[i].view >= file->view_count)
+            return fail(file, "images[%" PRIu32 "] names no bufferView", i);
+    for (uint32_t i = 0; i < file->texture_count; i++) {
+        const gltf_texture *texture = &file->textures[i];
+        if (texture->image != GLTF_NONE && texture->image >= file->image_count)
+            return fail(file, "textures[%" PRIu32 "] names no image", i);
+        if (texture->sampler != GLTF_NONE && texture->sampler >= file->sampler_count)
+            return fail(file, "textures[%" PRIu32 "] names no sampler", i);
+    }
+    return true;
+}
+
+// Checks each material's textures, and notes on each one's image what it is used for.
+static bool check_materials(gltf_file *file) {
+    static const char *const names[GLTF_SLOT_COUNT] = {"baseColorTexture", "metallicRoughnessTexture", "normalTexture",
+                                                       "emissiveTexture", "occlusionTexture"};
+    for (uint32_t i = 0; i < file->material_count; i++) {
+        for (uint32_t slot = 0; slot < GLTF_SLOT_COUNT; slot++) {
+            const uint32_t texture = file->materials[i].textures[slot];
+            if (texture == GLTF_NONE) continue;
+            if (texture >= file->texture_count)
+                return fail(file, "materials[%" PRIu32 "]: its %s names no texture", i, names[slot]);
+            const uint32_t image = file->textures[texture].image;
+            if (image != GLTF_NONE) file->images[image].slots |= 1u << slot;
+        }
+    }
+    return true;
+}
+
+static bool check_required_extensions(gltf_file *file) {
+    for (uint32_t i = 0; i < file->required_extension_count; i++)
+        if (cog_json_is_equal(file->required_extensions[i], "KHR_texture_basisu"))
+            return fail(file, "it requires KHR_texture_basisu, which cog does not read: export its images as PNG, JPEG "
+                              "or WebP");
+    return true;
+}
+
 static bool check_nodes(gltf_file *file) {
     for (uint32_t i = 0; i < file->node_count; i++)
         if (file->nodes[i].mesh != GLTF_NONE && file->nodes[i].mesh >= file->mesh_count)
@@ -426,8 +560,9 @@ bool gltf_open(gltf_file *file, cog_bytes bytes, gltf_memory memory) {
     *file = (gltf_file){.memory = memory};
     if (bytes.size < 4 || memcmp(bytes.ptr, "glTF", 4) != 0) file->json = bytes;
     else if (!open_packed(file, bytes)) return false;
-    return check_version(file) && read_json(file) && check_views(file) && check_accessors(file) &&
-           check_meshes(file) && check_nodes(file);
+    return check_version(file) && read_json(file) && check_required_extensions(file) && check_views(file) &&
+           check_accessors(file) && check_meshes(file) && check_textures(file) && check_materials(file) &&
+           check_nodes(file);
 }
 
 // ---- the data
@@ -462,6 +597,10 @@ static char *copy_text(const gltf_file *file, cog_json_string string) {
 
 bool gltf_is_data_uri(cog_json_string uri) {
     return uri.size >= 5 && memcmp(uri.ptr, "data:", 5) == 0;
+}
+
+bool gltf_is_image_inside(const gltf_image *image) {
+    return image->view != GLTF_NONE || (image->uri.ptr && gltf_is_data_uri(image->uri));
 }
 
 // The 6 bits a character of base64 stands for, or -1.

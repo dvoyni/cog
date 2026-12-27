@@ -1,7 +1,9 @@
 // Models of one mesh loaded as prefabs (architecture.md, Models), each file a text here, or bytes made of one: as a
-// .gltf and as a .glb, what the prefab and its mesh are made of, a copy drawn, and what fails a file, by its message.
-// cog_test_run runs once per process, so each body is a child's, on headless but where only pixels tell.
+// .gltf and as a .glb, what the prefab, its mesh and its materials are made of, its images, a copy drawn, and what fails
+// a file, by its message. cog_test_run runs once per process, so each body is a child's, on headless but where only
+// pixels tell.
 
+#include "gfx/images.h"
 #include "run.h"
 #include "test.h"
 #include "text_files.h"
@@ -86,16 +88,20 @@ static cog_bytes make_packed_file(uint32_t version, bool has_data) {
 
 static cog_bytes file_bytes; // the file loaded, whatever its id
 
-// The files beside it, the triangle's data in two.
+static const char rough_traits[] = "{\"linear\": true}";
+
+// The files beside it: the triangle's data in two, and images.
 static cog_bytes get_file(const char *path) {
     if (strcmp(path, "models/hero 1.bin") == 0) return (cog_bytes){triangle_positions, sizeof triangle_positions};
     if (strcmp(path, "shared/indices.bin") == 0) return (cog_bytes){triangle_indices, sizeof triangle_indices};
-    return strstr(path, ".traits") || strstr(path, ".bin") ? (cog_bytes){} : file_bytes;
+    if (strcmp(path, "shared/rough.png.traits") == 0) return (cog_bytes){rough_traits, sizeof rough_traits - 1};
+    if (strstr(path, "shared/") && strstr(path, ".png") && !strstr(path, ".traits")) return COG_BYTES(grey_128_png);
+    return strstr(path, ".traits") || strstr(path, ".png") || strstr(path, ".bin") ? (cog_bytes){} : file_bytes;
 }
 
 // ---- running
 
-static char logged[1024];
+static char logged[2048];
 
 static void keep_log(void *, cog_log_level level, const char *text) {
     if (level < COG_LOG_WARN) return;
@@ -165,7 +171,12 @@ typedef struct made_material {
     cog_material_desc desc;
     float values[12];
     size_t values_size;
+    uint64_t textures[5]; // in the order of texture_names
+    uint64_t sampler;
 } made_material;
+
+static const char *const texture_names[] = {"base_color_texture", "metallic_roughness_texture", "normal_texture",
+                                            "emissive_texture", "occlusion_texture"};
 
 static made_material made_materials[8]; // the last ones, where more are made
 static uint32_t made_material_count;
@@ -180,10 +191,20 @@ static cog_material note_material(cog_resource res, const cog_material_desc *des
 static void note_binding(cog_material material, const char *name, cog_gfx_bind bind) {
     made_material *made = last_made_material;
     CHECK_EQ_UINT(made->id, material.id);
-    CHECK_EQ_STR("material", name);
-    CHECK(bind.data.size <= sizeof made->values);
-    memcpy(made->values, bind.data.ptr, bind.data.size);
-    made->values_size = bind.data.size;
+    if (bind.data.ptr) {
+        CHECK_EQ_STR("material", name);
+        CHECK(bind.data.size <= sizeof made->values);
+        memcpy(made->values, bind.data.ptr, bind.data.size);
+        made->values_size = bind.data.size;
+    } else if (bind.sampler.id) {
+        CHECK_EQ_STR("material_sampler", name);
+        made->sampler = bind.sampler.id;
+    } else {
+        uint32_t slot = 0;
+        while (slot < 5 && strcmp(name, texture_names[slot]) != 0) slot++;
+        CHECK(slot < 5);
+        made->textures[slot] = bind.texture.id;
+    }
     wrapped_scene->material_set_binding(material, name, bind);
 }
 
@@ -290,8 +311,8 @@ static const char materials_text[] = WITH_MATERIALS(
     PRIMITIVE_OF("1") ", " PRIMITIVE_OF("1") ", " PRIMITIVE,
     "{},"
     "{\"pbrMetallicRoughness\": {\"baseColorFactor\": [0.5, 0.25, 0.125, 0.75], \"metallicFactor\": 0,"
-    " \"roughnessFactor\": 0.25}, \"normalTexture\": {\"index\": 0, \"scale\": 0.5},"
-    " \"occlusionTexture\": {\"index\": 0, \"strength\": 0.75}, \"doubleSided\": true, \"alphaMode\": \"BLEND\","
+    " \"roughnessFactor\": 0.25}, \"normalTexture\": {\"scale\": 0.5},"
+    " \"occlusionTexture\": {\"strength\": 0.75}, \"doubleSided\": true, \"alphaMode\": \"BLEND\","
     " \"alphaCutoff\": 0.25, \"extensions\": {\"KHR_materials_emissive_strength\": {\"emissiveStrength\": 4}},"
     " \"emissiveFactor\": [0.5, 1, 0]},"
     "{\"alphaMode\": \"MASK\", \"extensions\": {\"KHR_materials_unlit\": {}}},"
@@ -359,6 +380,132 @@ TEST_CHILD(loads_materials) {
 
 TEST(each_material_of_a_file_is_made_once_as_the_specification_has_it) {
     CHECK_CHILD_PASSED(loads_materials);
+}
+
+// ---- its images
+
+// grey_128_png's 71 bytes.
+#define PNG_BASE64 \
+    "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAAAAACMmsGiAAAADklEQVR42mNoAAIGVAIAUBQIAW1N4EkAAAAASUVORK5CYII="
+
+static const char images_text[] = MODEL(ASSET, NODES, PRIMITIVE_OF("0"), POSITIONS ", " INDICES,
+    VIEWS ", {\"buffer\": 1, \"byteLength\": 71}",
+    BUFFER ", {\"byteLength\": 71, \"uri\": \"data:;base64," PNG_BASE64 "\"}],\n\"images\": ["
+    "{\"uri\": \"../shared/rock%20color.png\"}, "
+    "{\"uri\": \"../shared/./rock_normal.png\"}, "
+    "{\"bufferView\": 2}, "
+    "{\"uri\": \"data:image/png;base64," PNG_BASE64 "\"}, "
+    "{\"bufferView\": 2}, "
+    "{\"bufferView\": 2}, "
+    "{\"uri\": \"https://example.com/rock.png\"}, "
+    "{\"uri\": \"gone.png\"}, "
+    "{\"uri\": \"rock.tga\"}, "
+    "{\"uri\": \"../shared/rough.png\"}, "
+    "{\"bufferView\": 2}"
+    "],\n\"samplers\": [{}, {\"magFilter\": 9728, \"wrapS\": 33071, \"wrapT\": 33071}, "
+    "{\"magFilter\": 9729, \"minFilter\": 9728, \"wrapS\": 33071, \"wrapT\": 33648}],\n\"textures\": ["
+    "{\"source\": 0, \"sampler\": 1}, "
+    "{\"source\": 1, \"sampler\": 1}, "
+    "{\"source\": 9, \"sampler\": 0}, "
+    "{\"source\": 5, \"sampler\": 2, \"extensions\": {\"EXT_texture_webp\": {\"source\": 2}}}, "
+    "{\"source\": 3, \"sampler\": 2}, "
+    "{\"source\": 4, \"sampler\": 2}, "
+    "{\"source\": 6}, "
+    "{\"source\": 7}, "
+    "{\"source\": 4}, "
+    "{\"source\": 8}, "
+    "{\"source\": 0, \"sampler\": 1, \"extensions\": {\"KHR_texture_basisu\": {\"source\": 5}}}, "
+    "{\"source\": 10}, "
+    "{\"extensions\": {\"KHR_texture_basisu\": {\"source\": 5}}}"
+    "],\n\"materials\": ["
+    "{\"pbrMetallicRoughness\": {\"baseColorTexture\": {\"index\": 0}, "
+    "\"metallicRoughnessTexture\": {\"index\": 2}}, \"normalTexture\": {\"index\": 1}}, "
+    "{\"pbrMetallicRoughness\": {\"baseColorTexture\": {\"index\": 3}, "
+    "\"metallicRoughnessTexture\": {\"index\": 4}}, \"occlusionTexture\": {\"index\": 4}, "
+    "\"emissiveTexture\": {\"index\": 5}}, "
+    "{\"pbrMetallicRoughness\": {\"baseColorTexture\": {\"index\": 6}, "
+    "\"metallicRoughnessTexture\": {\"index\": 8}}, \"normalTexture\": {\"index\": 7}, "
+    "\"occlusionTexture\": {\"index\": 9}}, "
+    "{\"normalTexture\": {\"index\": 11, \"scale\": 0}, \"occlusionTexture\": {\"index\": 11, \"strength\": 0}, "
+    "\"emissiveTexture\": {\"index\": 10}}, "
+    "{\"pbrMetallicRoughness\": {\"baseColorTexture\": {\"index\": 12}}, \"normalTexture\": {\"index\": 11}, "
+    "\"extensions\": {\"KHR_materials_unlit\": {}}}");
+
+#define INSIDE(image) "models/hero.gltf#image/" image
+
+// What each material is bound, in the order of texture_names: NULL for nothing.
+static const struct {
+    const char *textures[5], *sampler;
+} expected_images[] = {
+    {{"shared/rock color.png", "shared/rough.png", "shared/rock_normal.png"}, "cog:samplers/nearest_clamp"},
+    {{INSIDE("2"), INSIDE("3"), nullptr, INSIDE("4"), INSIDE("3")}, "cog:samplers/linear_mirror"},
+    {{nullptr, INSIDE("4"), "models/gone.png"}, "cog:samplers/linear_repeat"},
+    {{nullptr, nullptr, nullptr, "shared/rock color.png"}, "cog:samplers/nearest_clamp"},
+    {{}, "cog:samplers/linear_repeat"},
+};
+
+#define HERO "models/hero.gltf: "
+#define MISSING ", so it counts as missing"
+
+static const char *const expected_warnings[] = {
+    HERO "textures[12] has no image that cog reads" MISSING,
+    HERO "samplers[2] wraps its two directions differently, so cog:samplers/linear_mirror is used for it",
+    HERO "images[4] is used as colour and as data, so it is made as data",
+    HERO "images[6]: its uri is an address or an absolute path, and not a file beside the model" MISSING,
+    "\"models/gone.png\"",
+    HERO "images[8]: its file \"models/rock.tga\" is not loaded as a texture" MISSING,
+    "shared/rock_normal.png is a normal map in models/hero.gltf: add {\"linear\": true} to "
+    "shared/rock_normal.png.traits",
+    HERO "materials[0]: its metallic_roughness_texture asks for cog:samplers/linear_repeat, and is drawn with "
+         "cog:samplers/nearest_clamp, as the material's first",
+};
+
+// Steps until everything of the model is there, and not its prefab alone.
+static cog_resource_state settle_model(const char *id) {
+    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING && platform_api->test_step()) {}
+    return core_api->get_resource_state(id);
+}
+
+static void check_images(void) {
+    core_api->on_log(keep_log, nullptr);
+    load("models/hero.gltf", get_text_bytes(images_text));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_model("models/hero.gltf"));
+    uint32_t line_count = 1;
+    for (const char *at = logged; (at = strchr(at, '\n')); at++) line_count++;
+    for (uint32_t i = 0; i < sizeof expected_warnings / sizeof *expected_warnings; i++)
+        if (!strstr(logged, expected_warnings[i])) CHECK_EQ_STR(expected_warnings[i], logged);
+    if (line_count != sizeof expected_warnings / sizeof *expected_warnings) CHECK_EQ_STR("one line each", logged);
+
+    CHECK_EQ_UINT(sizeof expected_images / sizeof *expected_images, made_material_count);
+    for (uint32_t i = 0; i < made_material_count; i++) {
+        for (uint32_t slot = 0; slot < 5; slot++) {
+            const char *id = expected_images[i].textures[slot];
+            CHECK_EQ_UINT(id ? core_api->resource_id(id).id : 0, made_materials[i].textures[slot]);
+        }
+        CHECK_EQ_UINT(core_api->resource_id(expected_images[i].sampler).id, made_materials[i].sampler);
+    }
+    CHECK_EQ_INT(COG_GFX_FORMAT_RGBA8_SRGB, gfx_api->texture_get_format(gfx_api->texture_get(INSIDE("2"))));
+    CHECK_EQ_INT(COG_GFX_FORMAT_RGBA8, gfx_api->texture_get_format(gfx_api->texture_get(INSIDE("3"))));
+    CHECK_EQ_INT(COG_GFX_FORMAT_RGBA8, gfx_api->texture_get_format(gfx_api->texture_get(INSIDE("4"))));
+    // Those that no material draws with are not made.
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->texture_get_state(gfx_api->texture_get(INSIDE("5"))));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->texture_get_state(gfx_api->texture_get(INSIDE("10"))));
+
+    gfx_api->lose_device();
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_model("models/hero.gltf"));
+    CHECK_EQ_INT(COG_GFX_FORMAT_RGBA8, gfx_api->texture_get_format(gfx_api->texture_get(INSIDE("3"))));
+}
+
+TEST_CHILD(loads_images) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    cog_api_register(COG_SCENE_API, wrap_scene, nullptr);
+    run(check_images);
+}
+
+TEST(images_are_shared_by_path_or_the_files_own_colour_or_data_and_a_missing_one_leaves_the_model_loaded) {
+    CHECK_CHILD_PASSED(loads_images);
 }
 
 // ---- a copy, drawn
@@ -437,6 +584,12 @@ TEST(a_copy_of_a_model_shows_its_mesh_in_its_materials_colour) {
 #define WITH_VIEWS(views) MODEL(ASSET, NODES, PRIMITIVE, POSITIONS ", " INDICES, views, BUFFER)
 #define WITH_URI(uri) TRIANGLE("{\"byteLength\": 42, \"uri\": \"" uri "\"}")
 
+// The same with an image, a texture and a material of it, inside the arrays' braces.
+#define WITH_IMAGE(image, texture, index)                                                                              \
+    MODEL(ASSET, NODES, PRIMITIVE, POSITIONS ", " INDICES, VIEWS,                                                      \
+          BUFFER "],\n\"images\": [{" image "}], \"textures\": [{" texture "}],\n\"materials\": [{"                  \
+          "\"emissiveTexture\": {\"index\": " index "}}")
+
 // The largest number of 64 bits, which an addition to it wraps around.
 #define LARGEST "18446744073709551615"
 
@@ -498,6 +651,14 @@ static const struct {
      "buffers[0]: its uri is an address or an absolute path, and not a file beside the model"},
     {WITH_URI("hero%2.bin"), "buffers[0]: its uri is no path"},
     {WITH_URI("hero\\ud800.bin"), "buffers[0]: its uri is no path"},
+    // Its images.
+    {WITH_IMAGE("\"bufferView\": 2", "\"source\": 0", "0"), "images[0] names no bufferView"},
+    {WITH_IMAGE("\"bufferView\": 0", "\"source\": 1", "0"), "textures[0] names no image"},
+    {WITH_IMAGE("\"bufferView\": 0", "\"source\": 0, \"sampler\": 0", "0"), "textures[0] names no sampler"},
+    {WITH_IMAGE("\"bufferView\": 0", "\"source\": 0", "1"), "materials[0]: its emissiveTexture names no texture"},
+    {WITH_IMAGE("\"uri\": \"data:image/png,AAAA\"", "\"source\": 0", "0"), "images[0]: its data is not in base64"},
+    {WITH_MATERIALS(PRIMITIVE, "", "\"KHR_texture_basisu\""),
+     "it requires KHR_texture_basisu, which cog does not read: export its images as PNG, JPEG or WebP"},
 };
 
 // Checks that bytes fail as the index-th file, its log naming it and problem alone.
@@ -539,6 +700,32 @@ TEST_CHILD(loads_broken_files) {
 
 TEST(a_broken_file_fails_its_model_naming_the_place) {
     CHECK_CHILD_PASSED(loads_broken_files);
+}
+
+// The start of a WebP, inside the file, in a game that registered no decoder.
+static void check_unread_image(void) {
+    core_api->on_log(keep_log, nullptr);
+    const cog_prefab prefab =
+        load("hero.gltf", get_text_bytes(WITH_IMAGE("\"uri\": \"data:image/webp;base64,UklGRgAAAABXRUJQ\"",
+                                                    "\"source\": 0", "0")));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle_model("hero.gltf"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, ecs_api->prefab_get_state(prefab, false));
+    CHECK(strstr(logged, "\"hero.gltf#image/0\""));
+    CHECK(strstr(logged, "call cog_decoder_register_webp"));
+}
+
+TEST_CHILD(loads_without_a_decoder) {
+    cog_core_builtin_register();
+    cog_platform_headless_register();
+    cog_gfx_headless_register();
+    cog_ecs_builtin_register();
+    cog_scene_builtin_register();
+    cog_gltf_loader_register();
+    run(check_unread_image);
+}
+
+TEST(an_image_inside_a_file_that_no_decoder_takes_fails_its_model_naming_the_call_to_add) {
+    CHECK_CHILD_PASSED(loads_without_a_decoder);
 }
 
 // ---- a composition without what a model is made of

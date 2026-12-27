@@ -122,6 +122,7 @@ static const cog_gfx_api api = {
     .set_vsync = gfx_set_vsync,
     .is_vsync_on = gfx_is_vsync_on,
     .wait_for_surface = cog_gfx_wait_for_surface,
+    .texture_get_format = gfx_texture_get_format,
 };
 
 // cog's gfx, in the place of whatever is there.

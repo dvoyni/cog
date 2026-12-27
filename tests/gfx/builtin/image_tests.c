@@ -9,6 +9,7 @@
 #include "gfx/builtin/gfx.h"
 #include "cog.h"
 #include "gfx/images.h"
+#include "gfx/ktx2.h"
 #include "gfx/served.h"
 #include "gfx/builtin/probe.h"
 #include "gfx/builtin/shown.h"
@@ -99,10 +100,22 @@ static void check_decoded(void) {
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(jpeg));
     CHECK_EQ_INT(0, gfx_api->texture_get_size(png).w);
     CHECK_EQ_INT(0, gfx_api->texture_get_size(jpeg).h);
+    // Known before it is decoded, but not a KTX2's.
+    CHECK_EQ_INT(COG_GFX_FORMAT_RGBA8_SRGB, gfx_api->texture_get_format(png));
+    const bool has_bc7 = gfx_api->is_format_supported(COG_GFX_FORMAT_BC7_SRGB);
+    const cog_gfx_texture ktx2 =
+        has_bc7 ? gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(quadrants_bc7_ktx2), nullptr)
+                : (cog_gfx_texture){};
+    CHECK_EQ_INT(COG_GFX_FORMAT_NONE, gfx_api->texture_get_format(ktx2));
     // Drawn while pending: skipped, and nothing logged.
     PROBE({0, 0, MAGENTA}, {3, 3, MAGENTA}, {15, 15, MAGENTA});
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
     CHECK(step_until_settled(png) && step_until_settled(jpeg));
+    CHECK_EQ_INT(COG_GFX_FORMAT_RGBA8_SRGB, gfx_api->texture_get_format(png));
+    if (has_bc7) {
+        CHECK(step_until_settled(ktx2));
+        CHECK_EQ_INT(COG_GFX_FORMAT_BC7_SRGB, gfx_api->texture_get_format(ktx2));
+    }
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(png));
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(jpeg));
     CHECK_EQ_INT(4, gfx_api->texture_get_size(png).w);

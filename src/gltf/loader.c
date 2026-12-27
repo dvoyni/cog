@@ -3,7 +3,8 @@
 // and gfx once a model loads.
 //
 // A file's structure is read and checked first (gltf.h), then its buffers are found, and then each thing in it is made
-// into its sub-id's handle: its meshes and its materials, and into the file's own the prefab that names them.
+// into its sub-id's handle: its meshes, its materials and the images inside it, and into the file's own the prefab that
+// names them. The images beside it are waited for, before the materials, to be made and not decoded.
 
 #include "core/api.h"
 #include "ecs/api.h"
@@ -17,6 +18,12 @@
 #include <stdio.h>
 #include <string.h>
 
+// An image that a material uses, as a texture.
+typedef struct model_image {
+    cog_gfx_texture texture; // 0 for a missing one, and one that no material uses
+    const char *path;        // its id, for one beside the model; NULL for one inside it
+} model_image;
+
 // A model being loaded. It and all of its file's structure are core_api->resource_alloc's, so they last as long as its
 // loading does.
 typedef struct model {
@@ -25,6 +32,7 @@ typedef struct model {
     gltf_file file;
     uint32_t found_buffer_count; // the first of the file's buffers, whose bytes are found
     const char *path;            // of the one after them, while it is read from a file beside the model
+    model_image *images;         // the file's, in its order
 } model;
 
 static void *allocate(void *payload, size_t size) {
@@ -108,6 +116,89 @@ static bool create_meshes(const model *model) {
     return true;
 }
 
+// ---- images
+
+// The bytes of an image inside the file: ptr NULL for data not in base64.
+static cog_bytes get_image_bytes(const gltf_file *file, const gltf_image *image) {
+    if (image->view == GLTF_NONE) return gltf_decode_data_uri(file, image->uri);
+    const gltf_view *view = &file->views[image->view];
+    return (cog_bytes){file->buffers[view->buffer].bytes + (size_t)view->offset, (size_t)view->size};
+}
+
+// Makes the texture of the image at index, one inside the file, "hero.glb#image/3". False where it has no data, which
+// fails the model, as an image that does not decode does later.
+static bool create_image(model *model, uint32_t index) {
+    const gltf_image *image = &model->file.images[index];
+    const cog_bytes bytes = get_image_bytes(&model->file, image);
+    if (!bytes.ptr || !bytes.size) {
+        core_api->resource_fail(model->res, "images[%" PRIu32 "]: %s", index,
+                                bytes.ptr ? "it is empty" : "its data is not in base64");
+        return false;
+    }
+    const bool is_data = image->slots & GLTF_DATA_SLOTS;
+    if (is_data && image->slots & ~GLTF_DATA_SLOTS)
+        core_api->log(COG_LOG_WARN, "%s: images[%" PRIu32 "] is used as colour and as data, so it is made as data",
+                      model->id, index);
+    const size_t size = strlen(model->id) + sizeof "#image/4294967295";
+    char *id = core_api->arena_alloc(core_api->get_thread_arena(), size, 1);
+    snprintf(id, size, "%s#image/%" PRIu32, model->id, index);
+    model->images[index].texture =
+        gfx_api->texture_create_image(core_api->resource_id(id), bytes, &(cog_gfx_image_desc){.linear = is_data});
+    return true;
+}
+
+// Names the file of the image at index, one beside the model. One that names none is missing.
+static void find_image_file(model *model, uint32_t index) {
+    const gltf_image *image = &model->file.images[index];
+    const char *problem = "is left out";
+    const char *path = image->uri.ptr ? gltf_make_path(&model->file, model->id, image->uri, &problem) : nullptr;
+    if (path)
+        model->images[index] = (model_image){.texture = {core_api->resource_id(path).id}, .path = path};
+    else
+        core_api->log(COG_LOG_WARN, "%s: images[%" PRIu32 "]: its uri %s, so it counts as missing", model->id, index,
+                      problem);
+}
+
+static bool is_srgb(cog_gfx_format format) {
+    switch (format) {
+    case COG_GFX_FORMAT_RGBA8_SRGB:
+    case COG_GFX_FORMAT_BGRA8_SRGB:
+    case COG_GFX_FORMAT_BC1_SRGB:
+    case COG_GFX_FORMAT_BC7_SRGB:
+    case COG_GFX_FORMAT_ASTC_4X4_SRGB:
+    case COG_GFX_FORMAT_ASTC_6X6_SRGB:
+    case COG_GFX_FORMAT_ASTC_8X8_SRGB: return true;
+    default: return false;
+    }
+}
+
+// Whether the id of handle holds a resource that is no texture, as an image of a format that no loader is registered
+// for is, loaded as plain data. The one state that has no reason to tell.
+static bool has_another_type(cog_gfx_texture handle) {
+    cog_resource_state state;
+    char why[COG_RESOURCE_WHY_SIZE];
+    core_api->resource_object_why(handle.id, gfx_resource_type_get(COG_GFX_RESOURCE_TEXTURE), nullptr, &state, why);
+    return state == COG_RESOURCE_FAILED && !why[0];
+}
+
+// Looks at an image beside the model, made or failed. One that failed keeps its handle, drawn as its slot's default.
+static void check_image_file(model *model, uint32_t index) {
+    model_image *image = &model->images[index];
+    if (has_another_type(image->texture)) {
+        core_api->log(COG_LOG_WARN, "%s: images[%" PRIu32 "]: its file \"%s\" is not loaded as a texture, so it "
+                                    "counts as missing", model->id, index, image->path);
+        image->texture = (cog_gfx_texture){};
+        return;
+    }
+    const uint32_t data_slots = model->file.images[index].slots & GLTF_DATA_SLOTS;
+    if (!data_slots || !is_srgb(gfx_api->texture_get_format(image->texture))) return;
+    core_api->log(COG_LOG_WARN, "%s is %s in %s: add {\"linear\": true} to %s.traits", image->path,
+                  data_slots & 1u << GLTF_NORMAL               ? "a normal map"
+                  : data_slots & 1u << GLTF_METALLIC_ROUGHNESS ? "a metallic-roughness map"
+                                                               : "an occlusion map",
+                  model->id, image->path);
+}
+
 // ---- materials
 
 // The uniform data of cog:shaders/lit's "material" binding, as WGSL lays out its CogLitMaterial.
@@ -130,7 +221,42 @@ static cog_material get_material(const model *model, uint32_t index) {
     return scene_api->material_get(id);
 }
 
-// Makes the material of handle, whole: its state, then its bindings.
+// The one of cog's samplers that is the file's at index, or for GLTF_NONE the specification's default. One whose two
+// directions wrap differently wraps both as the one that is not clamp does, or as the first where neither is.
+static const char *get_sampler_id(const gltf_file *file, uint32_t index) {
+    if (index == GLTF_NONE) return "cog:samplers/linear_repeat";
+    const gltf_sampler *sampler = &file->samplers[index];
+    switch (sampler->wrap_u == GLTF_CLAMP ? sampler->wrap_v : sampler->wrap_u) {
+    case GLTF_CLAMP: return sampler->is_nearest ? "cog:samplers/nearest_clamp" : "cog:samplers/linear_clamp";
+    case GLTF_MIRROR: return sampler->is_nearest ? "cog:samplers/nearest_mirror" : "cog:samplers/linear_mirror";
+    default: return sampler->is_nearest ? "cog:samplers/nearest_repeat" : "cog:samplers/linear_repeat";
+    }
+}
+
+// Binds the textures of the material at index, and the one sampler of them all: the base colour's, else its first's.
+static void bind_textures(const model *model, cog_material handle, uint32_t index) {
+    static const char *const names[GLTF_SLOT_COUNT] = {"base_color_texture", "metallic_roughness_texture",
+                                                       "normal_texture", "emissive_texture", "occlusion_texture"};
+    const char *sampler = nullptr;
+    for (uint32_t slot = 0; slot < GLTF_SLOT_COUNT; slot++) {
+        const uint32_t used = model->file.materials[index].textures[slot];
+        if (used == GLTF_NONE) continue;
+        const gltf_texture *texture = &model->file.textures[used];
+        const char *asked = get_sampler_id(&model->file, texture->sampler);
+        if (!sampler) sampler = asked;
+        else if (strcmp(sampler, asked) != 0)
+            core_api->log(COG_LOG_WARN, "%s: materials[%" PRIu32 "]: its %s asks for %s, and is drawn with %s, as the "
+                                        "material's first", model->id, index, names[slot], asked, sampler);
+        const cog_gfx_texture image =
+            texture->image == GLTF_NONE ? (cog_gfx_texture){} : model->images[texture->image].texture;
+        if (image.id) scene_api->material_set_binding(handle, names[slot], (cog_gfx_bind){.texture = image});
+    }
+    if (sampler)
+        scene_api->material_set_binding(handle, "material_sampler",
+                                        (cog_gfx_bind){.sampler = gfx_api->sampler_get(sampler)});
+}
+
+// Makes the material of handle: its state, then its numbers.
 static void create_material(cog_material handle, const gltf_material *material) {
     // A cutoff of 0, as one below it, hides nothing, and is none to scene.
     const bool has_cutoff = material->alpha_mode == GLTF_MASK && material->alpha_cutoff > 0;
@@ -163,8 +289,11 @@ static bool has_primitive_without_material(const gltf_file *file) {
 }
 
 static void create_materials(const model *model) {
-    for (uint32_t i = 0; i < model->file.material_count; i++)
-        create_material(get_material(model, i), &model->file.materials[i]);
+    for (uint32_t i = 0; i < model->file.material_count; i++) {
+        const cog_material handle = get_material(model, i);
+        create_material(handle, &model->file.materials[i]);
+        bind_textures(model, handle, i);
+    }
     if (!has_primitive_without_material(&model->file)) return;
     const gltf_material material = gltf_make_default_material();
     create_material(get_material(model, GLTF_NONE), &material);
@@ -183,6 +312,19 @@ static void warn_of_missing_effects(const model *model) {
         core_api->log(COG_LOG_WARN, "%s: it requires %.*s, which cog does not read, so it is loaded without its effect",
                       model->id, name.size < 64 ? (int)name.size : 64, name.ptr);
     }
+}
+
+// Warns of what in the file's textures cog draws otherwise than the file says, whichever materials use them.
+static void warn_of_textures(const model *model) {
+    for (uint32_t i = 0; i < model->file.texture_count; i++)
+        if (model->file.textures[i].image == GLTF_NONE)
+            core_api->log(COG_LOG_WARN, "%s: textures[%" PRIu32 "] has no image that cog reads, so it counts as "
+                                        "missing", model->id, i);
+    for (uint32_t i = 0; i < model->file.sampler_count; i++)
+        if (model->file.samplers[i].wrap_u != model->file.samplers[i].wrap_v)
+            core_api->log(COG_LOG_WARN,
+                          "%s: samplers[%" PRIu32 "] wraps its two directions differently, so %s is used for it",
+                          model->id, i, get_sampler_id(&model->file, i));
 }
 
 // ---- the tree
@@ -220,11 +362,37 @@ static const char *find_missing_api(void) {
                                                                                                       : nullptr;
 }
 
-static void create_model(const model *model) {
-    if (!create_meshes(model)) return;
-    warn_of_missing_effects(model);
+// Makes the rest of the model, once each image beside it is made or has failed.
+static void take_image_files(void *payload, cog_resource, const bool *, uint32_t) {
+    model *model = payload;
+    for (uint32_t i = 0; i < model->file.image_count; i++)
+        if (model->images[i].path) check_image_file(model, i);
     create_materials(model);
     create_prefab(model);
+}
+
+// Makes the images inside the file, and waits for those beside it, whose paths' resources are made as their files have
+// been read; then makes the rest of the model.
+static void find_images(model *model) {
+    const uint32_t count = model->file.image_count;
+    model->images = allocate(model, count * sizeof *model->images);
+    const char **paths = allocate(model, count * sizeof *paths);
+    uint32_t path_count = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        if (!model->file.images[i].slots) continue;
+        if (!gltf_is_image_inside(&model->file.images[i])) find_image_file(model, i);
+        else if (!create_image(model, i)) return;
+        if (model->images[i].path) paths[path_count++] = model->images[i].path;
+    }
+    if (path_count) core_api->resources_wait(model->res, paths, path_count, take_image_files, model);
+    else take_image_files(model, model->res, nullptr, 0);
+}
+
+static void create_model(model *model) {
+    if (!create_meshes(model)) return;
+    warn_of_missing_effects(model);
+    warn_of_textures(model);
+    find_images(model);
 }
 
 // Gives the next buffer its bytes. False where they are too few, which fails the model.

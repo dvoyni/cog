@@ -660,7 +660,8 @@ void cog_gfx_image_decoded(cog_gfx_object *texture, cog_decoded_image *image, co
     *l = (landed){.texture = texture, .image = image, .owner = owner};
     core_api->mutex_lock(&holding.lock);
     texture->texture.size = image->size;
-    texture->texture.format = format;
+    __atomic_store_n(&texture->texture.format, format, __ATOMIC_RELAXED);
+    __atomic_store_n(&texture->format_pending, false, __ATOMIC_RELEASE);
     texture->texture.mips = mips;
     texture->decoding = false;
     // Taken before its upload's reference goes to the main thread, which may let it go, and run with the upload.
