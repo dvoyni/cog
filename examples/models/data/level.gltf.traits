@@ -1,0 +1,1 @@
+{"materials": {"Water": {"shader": "water.wgsl", "textures": {"waves_texture": "waves.png"}}}}
