@@ -202,8 +202,9 @@ WGPUCommandEncoder cog_gfx_frame_encoder(void);
 // ---- The GPU's time (native/gpu_time.c)
 
 // Starts measuring a frame, unless the earlier ones' answers are still on their way; gives what its next pass is begun
-// with, NULL where it is not measured, as without profiling; encodes, after its last pass, the copy of its timestamps;
-// and, once it is submitted, asks for them, for cog.gpu to be told as they come. On the web none of it is there.
+// with, NULL where it is not measured, as without profiling; encodes, after its last pass, the copy of its timestamps,
+// or on Metal of those of the earlier frames the GPU has finished; and, once it is submitted, asks for those copied,
+// for cog.gpu to be told as they come. On the web none of it is there.
 #if defined(__wasm__)
 static inline void cog_gfx_begin_gpu_measure(void) {}
 static inline const WGPUPassTimestampWrites *cog_gfx_measure_pass(void) {

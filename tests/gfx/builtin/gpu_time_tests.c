@@ -1,7 +1,8 @@
 // The GPU's time of a frame, cog.gpu (architecture.md, The GPU's time), read through core_api's list alone, in a child
 // stepping offscreen on a device with timestamps: in the list from its first answer, of a frame of compute alone too
-// and of one with more passes than have timestamps of their own, all of them, never longer than by the clock; standing
-// through frames with no pass and a device loss; and frames that find the earlier answers on their way left out.
+// and of one with more passes than have timestamps of their own, all of them, never longer than by the clock, though
+// its first pass and its last only clear, which Metal gives no end; standing through frames with no pass and a device
+// loss; and frames that find the earlier answers on their way left out.
 
 #include "gfx/builtin/gfx.h"
 #include "cog.h"
@@ -29,12 +30,20 @@ static struct {
     uint32_t dispatch_count; // the next frame's
 } busy;
 
-static void render_busy(void *, cog_gfx_texture) {
+static void clear_only(cog_gfx_texture target) {
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target}});
+    gfx_api->pass_end();
+}
+
+static void render_busy(void *, cog_gfx_texture target) {
+    if (!busy.dispatch_count) return;
+    clear_only(target);
     for (uint32_t i = 0; i < busy.dispatch_count; i++) {
         gfx_api->set_pipeline(busy.pipeline);
         COG_GFX_SET_GROUP(0, {.buffer = busy.out});
         gfx_api->dispatch(1, 1, 1);
     }
+    clear_only(target);
 }
 
 static bool make_busy(void) {
@@ -48,14 +57,16 @@ static bool make_busy(void) {
     return gfx_api->pipeline_get_state(busy.pipeline) == COG_RESOURCE_READY;
 }
 
-// Steps a frame of dispatch_count dispatches, waits for the GPU's answer, and steps one of none, whose end reads it:
-// cog.gpu then.
+// Steps a frame of dispatch_count dispatches, then twice waits for the GPU and steps one of none: on Metal the first
+// copies the timestamps, whose answer the second's end reads. cog.gpu then.
 static cog_metric_value measure_dispatches(uint32_t dispatch_count) {
     busy.dispatch_count = dispatch_count;
     platform_api->test_step();
-    cog_gfx_wait_for_gpu();
     busy.dispatch_count = 0;
-    platform_api->test_step();
+    for (int i = 0; i < 2; i++) {
+        cog_gfx_wait_for_gpu();
+        platform_api->test_step();
+    }
     return find_metric("cog.gpu");
 }
 

@@ -2,9 +2,10 @@
 // each implementation in turn: its draws and passes, the same on both, one refused counting none; and what only a GPU
 // has, the writes of creates, updates, images and uniforms, their bytes, and the pipelines made, a strip's for its
 // indices among them, on builtin, and out of the list on headless. The numbers are the same on every system, the web's
-// among them.
+// among them, but for an indirect draw, left out where the device lacks indirect buffers.
 
 #include "cog.h"
+#include "gfx/builtin/lacks.h"
 #include "gfx/compose.h"
 #include "gfx/images.h"
 #include "metrics.h"
@@ -22,7 +23,8 @@ static struct {
     cog_gfx_buffer vertices, indices, arguments;
     cog_gfx_texture target, picture;
     cog_gfx_pipeline strip, compute;
-    bool wanted; // the next render draws
+    bool indirect; // whether one draw is
+    bool wanted;   // the next render draws
 } calls;
 
 static const float vertices[] = {-1, -1, 1, -1, 0, 1};
@@ -44,7 +46,7 @@ static void render_calls(void *, cog_gfx_texture) {
     gfx_api->set_index_buffer(calls.indices, COG_GFX_INDEX_U16);
     gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = {&white, sizeof white}});
     gfx_api->draw_indexed(0, 3, 0, 5);
-    gfx_api->draw_indirect(calls.arguments, 0);
+    if (calls.indirect) gfx_api->draw_indirect(calls.arguments, 0);
     gfx_api->draw(0, 3, 0, 1);
     gfx_api->pass_end();
     gfx_api->set_pipeline(calls.compute);
@@ -55,8 +57,9 @@ static void render_calls(void *, cog_gfx_texture) {
 static void create_all(void) {
     calls.vertices = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
     calls.indices = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDEX, COG_BYTES(indices));
-    calls.arguments =
-        gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(arguments));
+    if (calls.indirect)
+        calls.arguments =
+            gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(arguments));
     calls.picture = gfx_api->texture_create(
         core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .size = {2, 2}, .data = COG_BYTES(pixels)});
@@ -95,10 +98,12 @@ static void check_gpu_count(const char *name, uint64_t expected) {
 }
 
 static void check_counts(void) {
+    calls.indirect = !has_gpu || makes_indirect_buffers();
     create_all();
     CHECK(platform_api->test_step());
-    check_gpu_count("cog.gfx.writes", 4);
-    check_gpu_count("cog.gfx.written_bytes", sizeof vertices + sizeof indices + sizeof arguments + sizeof pixels);
+    check_gpu_count("cog.gfx.writes", 3 + calls.indirect);
+    check_gpu_count("cog.gfx.written_bytes",
+                    sizeof vertices + sizeof indices + calls.indirect * sizeof arguments + sizeof pixels);
 
     // However many steps the shader takes.
     double pipelines_made = find_metric("cog.gfx.pipelines_made").value;
@@ -112,7 +117,7 @@ static void check_counts(void) {
     gfx_api->buffer_update(calls.vertices, 8, (cog_bytes){vertices, 8});
     calls.wanted = true;
     platform_api->test_step();
-    check_count("cog.gfx.draws", 3);
+    check_count("cog.gfx.draws", 2 + calls.indirect);
     check_count("cog.gfx.passes", 2);
     // The update, and the frame's uniforms one block of two bindings, each at a 256-byte alignment.
     check_gpu_count("cog.gfx.writes", 2);
@@ -167,8 +172,8 @@ TEST_CHILD(counts_on_headless) {
 
 TEST(a_frames_draws_and_passes_are_counted_on_each_implementation_and_its_writes_and_pipelines_on_builtin_alone) {
     struct test_child child;
-    SPAWN(counts_on_builtin, &child);
-    check_child(&child);
     SPAWN(counts_on_headless, &child);
     check_child(&child);
+    SPAWN(counts_on_builtin, &child);
+    CHECK_CHILD_OR_SKIP(&child);
 }
