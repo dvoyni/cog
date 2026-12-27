@@ -245,13 +245,75 @@ TEST(a_prefabs_files_root_may_be_a_copy_of_a_file_that_is_one) {
     CHECK_CHILD(a_file_copies_a_copy);
 }
 
+// ---- what a changed model breaks
+
+// The turret has no scope, nor its lens, whose child goes with them; and "second", moved onto what is not there, goes
+// with the tip the file does not number, from the copy too, whose barrel names it.
+static const text_file broken_files[] = {
+    {"broken.prefab.json",
+     "[{\"entity\": 1, \"prefab\": \"d.turret\", \"gun\": {\"range\": 5, \"heat\": \"hot\", \"targets\": [2, 5]}},\n"
+     " {\"entity\": 3, \"part\": \"lens\", \"of\": 2, \"gun\": {\"range\": \"far\"}},\n"
+     " {\"entity\": 4, \"name\": \"glint\", \"link\": {\"parent\": 3}, \"gun\": {\"label\": \"own\"}},\n"
+     " {\"entity\": 2,\n"
+     "  \"part\": \"scope\", \"of\": 1, \"name\": \"scope\"},\n"
+     " {\"entity\": 5, \"part\": \"second\", \"of\": 1, \"link\": {\"parent\": 77}},\n"
+     " {\"entity\": 6, \"part\": \"barrel\", \"of\": 1, \"gun\": {\"range\": \"far\", \"heat\": 3}},\n"
+     " {\"entity\": 7, \"prefab\": \"d.turret\", \"name\": \"copy\", \"link\": {\"parent\": 4}},\n"
+     " {\"entity\": 8, \"part\": \"tip\", \"of\": 7, \"gun\": {}}]"},
+    {"missing.prefab.json",
+     "[{\"entity\": 1, \"gun\": {\"tip\": 4}},\n"
+     " {\"entity\": 2, \"name\": \"bare\",\n"
+     "  \"prefab\": \"d.bytes\", \"link\": {\"parent\": 1}, \"gun\": {\"heat\": 7}},\n"
+     " {\"entity\": 3, \"name\": \"child\", \"link\": {\"parent\": 2}},\n"
+     " {\"entity\": 4, \"part\": \"barrel\", \"of\": 2, \"gun\": {}},\n"
+     " {\"entity\": 5, \"part\": \"tip\", \"of\": 4}]"},
+    {},
+};
+
+static void check_broken(void) {
+    cog_prefab broken = load("broken.prefab.json");
+    CHECK_EQ_STR("broken.prefab.json: line 1: gun's \"heat\": expected a number\n"
+                 "broken.prefab.json: line 5: no part \"scope\" is below entity 1, so entity 2 is dropped with all "
+                 "below it\n"
+                 "broken.prefab.json: line 6: link's \"parent\": no entity is numbered 77, so entity 5 is dropped with "
+                 "all below it\n"
+                 "broken.prefab.json: line 7: gun's \"range\": expected a number",
+                 logged);
+    cog_entity base = find(broken, none, "base"), barrel = find(broken, base, "barrel");
+    CHECK(find(broken, barrel, "tip").index);
+    static const char *const dropped[] = {"glint", "scope", "second", "copy"};
+    for (int i = 0; i < 4; i++) CHECK(!ecs_api->prefab_find(broken, none, dropped[i]).index);
+    const gun *own = ecs_api->prefab_read(broken, none, gun_component);
+    CHECK(own && own->range == 5 && own->heat == 1 && !own->targets[0].index && !own->targets[1].index);
+    // The copy's own value where the file's is wrong, and none where it names what is dropped.
+    const gun *changed = ecs_api->prefab_read(broken, barrel, gun_component);
+    CHECK(changed && changed->range == 6 && changed->heat == 3);
+    CHECK(cog_entity_equal(base, changed->targets[0]) && !changed->targets[1].index);
+
+    cog_prefab missing = load("missing.prefab.json");
+    CHECK(strstr(logged, "missing.prefab.json: line 3: \"d.bytes\" failed to load, or is no prefab: entity 2 has what "
+                         "the file gives it alone"));
+    CHECK(!strstr(logged, "line 5")); // its parts are gone with it
+    cog_entity bare = find(missing, none, "bare");
+    CHECK(cog_entity_equal(bare, parent_get(missing, find(missing, bare, "child"))));
+    const gun *given = ecs_api->prefab_read(missing, bare, gun_component);
+    CHECK(given && given->range == 4 && given->heat == 7);
+    CHECK(!((const gun *)ecs_api->prefab_read(missing, none, gun_component))->tip.index);
+}
+
+TEST_CHILD(a_file_copies_a_changed_model) {
+    run_with_files(broken_files, check_broken);
+}
+
+TEST(what_a_changed_model_lacks_is_warned_of_once_and_left_out_of_the_file_that_copies_it) {
+    CHECK_CHILD(a_file_copies_a_changed_model);
+}
+
 // ---- what fails
 
 #define TURRET "{\"entity\": 1, \"prefab\": \"c.turret\"}"
 
 static const text_file wrong_files[] = {
-    {"0.prefab.json", "[{\"entity\": 1},\n {\"entity\": 2, \"prefab\": \"c.bytes\", \"link\": {\"parent\": 1}}]"},
-    {"1.prefab.json", "[" TURRET ",\n {\"entity\": 2, \"part\": \"base\", \"of\": 1}]"},
     {"2.prefab.json", "[" TURRET ",\n {\"entity\": 2, \"part\": \"tip\", \"of\": 3}]"},
     {"3.prefab.json", "[{\"entity\": 1},\n {\"entity\": 2, \"part\": \"tip\", \"of\": 1}]"},
     {"4.prefab.json", "[" TURRET ",\n {\"entity\": 2, \"part\": \"tip\", \"of\": 3},"
@@ -270,8 +332,6 @@ static const text_file wrong_files[] = {
 };
 
 static const char *const wrong_messages[] = {
-    "line 2: \"c.bytes\" failed to load, or is no prefab",
-    "line 2: no part \"base\" is below entity 1", // the root is not below itself
     "line 2: no entity is numbered 3",
     "line 2: entity 1 is no copy of a prefab, nor a part of one",
     "line 2: entity 2 is a part of itself: their \"of\" go round",
@@ -291,10 +351,13 @@ static void check_wrong(void) {
         snprintf(expected, sizeof expected, "\"%s\": %s", wrong_files[i].path, wrong_messages[i]);
         CHECK(strstr(logged, expected));
     }
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, ecs_api->prefab_get_state(load("11.prefab.json"), false));
+    // The one loaded second would close the cycle and fails, and the other, which copies it in, loads without it.
+    CHECK_EQ_INT(COG_RESOURCE_READY, ecs_api->prefab_get_state(load("11.prefab.json"), false));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("12.prefab.json"));
     CHECK_EQ_STR("\"12.prefab.json\": depending on \"11.prefab.json\" would close a cycle: \"12.prefab.json\" -> "
                  "\"11.prefab.json\" -> \"12.prefab.json\"\n"
-                 "\"11.prefab.json\": line 1: \"12.prefab.json\" failed to load, or is no prefab",
+                 "11.prefab.json: line 1: \"12.prefab.json\" failed to load, or is no prefab: entity 1 has what the "
+                 "file gives it alone",
                  logged);
 }
 
@@ -302,6 +365,6 @@ TEST_CHILD(a_file_copies_wrongly) {
     run_with_files(wrong_files, check_wrong);
 }
 
-TEST(a_prefabs_file_that_copies_wrongly_fails_with_the_line_and_a_cycle_as_one) {
+TEST(a_prefabs_file_that_copies_wrongly_fails_with_the_line_and_so_does_one_that_closes_a_cycle) {
     CHECK_CHILD(a_file_copies_wrongly);
 }

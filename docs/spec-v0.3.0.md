@@ -361,7 +361,7 @@ typedef struct cog_component_reading {
     cog_resource res;       // the id being loaded: what it names becomes its dependency, and what is made in place its sub-ids
     void        *payload;
     cog_entity (*read_entity)(void *payload, cog_json *in);              // reads an entity field's value, as its file writes one; never called for a null, which is {0}
-    void       (*warn)(void *payload, cog_json *in, const char *text);   // of what was skipped, in standing where it is
+    void       (*warn)(void *payload, cog_json *in, const char *text);   // of what was skipped, a value of the wrong kind among it, in standing where it is
     uint32_t     made;      // how many resources were made in place so far; cog's
 } cog_component_reading;
 

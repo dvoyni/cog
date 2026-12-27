@@ -6,6 +6,10 @@
 // are. What is wrong with the file as a whole is found between the two and after them, so a third walk, to the entity
 // that is wrong, gives its line.
 //
+// What a changed game or model breaks is warned of and skipped, all in the last walk, so in the file's order. An entity
+// that a field names and is not there is led to LOST_ENTITY, and closing the prefab drops those below it and makes
+// the other fields none.
+//
 // A file that copies others in waits for them after the first walk, and is read again once they are there: the wait
 // may be dropped with no call, so nothing is kept for it. Each copy is a command of its own, and what its entries give
 // is recorded after it. A value taken from the prefab inside, to be changed in part, holds that one's ids, which are
@@ -17,14 +21,20 @@
 #include "cog/json.h"
 
 #include <inttypes.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
-// An entity's parent by its place: none, or one that the file does not number, above a part in its copy.
-constexpr uint32_t NO_PARENT = UINT32_MAX, UNNUMBERED_PARENT = UINT32_MAX - 1;
+// An entity's parent by its place: none, one that the file does not number, above a part in its copy, or one that is
+// not there.
+constexpr uint32_t NO_PARENT = UINT32_MAX, UNNUMBERED_PARENT = UINT32_MAX - 1, LOST_PARENT = UINT32_MAX - 2;
 
-// The position of a part while those it is below are found.
-constexpr uint32_t FINDING = UINT32_MAX;
+// The position of a part that is not there, as ecs_prefab_find_below gives it, and of one while those it is below are
+// found.
+constexpr uint32_t LOST = UINT32_MAX, FINDING = UINT32_MAX - 1;
+
+// What a number that names no entity, or a part that is not there, is read as: an id that no buffer reserves.
+static const cog_entity LOST_ENTITY = {UINT32_MAX, UINT32_MAX};
 
 typedef struct file_entity {
     uint64_t number;
@@ -32,10 +42,10 @@ typedef struct file_entity {
     const char *part;         // its name in the copy it is a part of; NULL for none
     uint64_t of;              // the number of the entity that part is below
     cog_entity entity;        // recorded in the file's buffer
-    const ecs_prefab *copied; // of a copy and of a part, once found; NULL for an entity of the file's own
+    const ecs_prefab *copied; // of a copy and of a part, once found; NULL for any other entity
     uint32_t copy_index;      // its copy's root's, which its others' follow in tree order
-    uint32_t position;        // in copied
-    uint32_t parent;          // a place, or one of the two above
+    uint32_t position;        // in copied, or one of the two above
+    uint32_t parent;          // a place, or one of the three parents above
 } file_entity;
 
 // A file being loaded. Its entities are told by their place in its array.
@@ -49,6 +59,12 @@ typedef struct prefab_file {
     cog_command_buffer buffer;
     const cog_entity *recorded; // every entity in buffer by its index, a copy's that the file does not number too
     uint32_t *recorded_places;  // by the same index, its place plus 1, 0 for one not numbered
+    bool has_lost;              // something names an entity that is not there
+    uint32_t warned_line;       // of the last warning, which the next one's is counted on from
+    const char *warned_at;
+    const char *component;      // the name of the one being read
+    const cog_field *entity_field; // and its field that read_entity is asked for
+    uint64_t number;            // of the entity being read
     cog_component_reading reading;
 } prefab_file;
 
@@ -65,6 +81,22 @@ static const char *read_text(cog_json *in) {
     char *text = core_api->arena_alloc(core_api->get_thread_arena(), string.size + 1, 1);
     cog_json_copy_string(in, string, text, string.size + 1);
     return text;
+}
+
+// Warns of what in, the last walk or a copy of it, reached last. Those walks go on from one warning to the next, so
+// the lines are counted once.
+[[gnu::format(printf, 3, 4)]] static void warn(prefab_file *file, const cog_json *in, const char *fmt, ...) {
+    char text[COG_JSON_PROBLEM_SIZE];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(text, sizeof text, fmt, args);
+    va_end(args);
+    for (; file->warned_at < in->latest; file->warned_at++) file->warned_line += *file->warned_at == '\n';
+    core_api->log(COG_LOG_WARN, "%s: line %" PRIu32 ": %s", file->id, file->warned_line, text);
+}
+
+static void warn_of_component(void *payload, cog_json *in, const char *text) {
+    warn(payload, in, "%s", text);
 }
 
 // ---- numbers, and what is a copy
@@ -135,8 +167,8 @@ static void read_identities(prefab_file *file, cog_json *in) {
 // ---- copies
 
 // Records every entity, in the array's order, which siblings keep: the file's own, bare for now, for the ids that
-// fields name, and the copies.
-static void record_entities(prefab_file *file, cog_json *in) {
+// fields name, and the copies. A copy whose prefab failed to load is recorded as one of the file's own.
+static void record_entities(prefab_file *file) {
     cog_entity *made = COG_ARENA_ALLOC_ARRAY(core_api->get_thread_arena(), cog_entity, file->count);
     for (uint32_t i = 0; i < file->count;) {
         file_entity *first = &file->entities[i];
@@ -144,11 +176,8 @@ static void record_entities(prefab_file *file, cog_json *in) {
         if (first->prefab) {
             first->copied = ecs_command_buffer_copy_prefab(file->buffer, &(cog_prefab_copies){
                 .prefab = {core_api->resource_id(first->prefab).id}, .count = 1, .roots = &first->entity});
-            if (!first->copied) {
-                open_at_entity(file, i, in);
-                cog_json_fail(in, "\"%.128s\" failed to load, or is no prefab", first->prefab);
-                return;
-            }
+            if (!first->copied)
+                ecs_command_buffer_create_entities(file->buffer, 1, nullptr, nullptr, 0, &first->entity);
             first->copy_index = first->entity.index;
         } else if (!first->part) {
             while (i + run < file->count && !first[run].prefab && !first[run].part) run++;
@@ -166,7 +195,7 @@ static void record_entities(prefab_file *file, cog_json *in) {
 // Finds the part at index, and before it each part it is below. climbed has room for every entity.
 static void find_part(prefab_file *file, cog_json *in, uint32_t index, uint32_t *climbed) {
     uint32_t depth = 0, at = index;
-    for (; file->entities[at].part && !file->entities[at].copied; depth++) {
+    for (; file->entities[at].part && !file->entities[at].copied && file->entities[at].position != LOST; depth++) {
         file_entity *part = &file->entities[at];
         uint32_t place = *find_place(file, part->of);
         if (part->position == FINDING || !place) {
@@ -183,14 +212,16 @@ static void find_part(prefab_file *file, cog_json *in, uint32_t index, uint32_t 
         const file_entity *above = &file->entities[at];
         at = climbed[depth - 1];
         file_entity *part = &file->entities[at];
-        if (above->copied) part->position = ecs_prefab_find_below(above->copied, above->position, part->part);
-        if (!above->copied || part->position == UINT32_MAX) {
+        if (!above->prefab && !above->part) {
             open_at_entity(file, at, in);
-            if (above->copied)
-                cog_json_fail(in, "no part \"%.128s\" is below entity %" PRIu64, part->part, part->of);
-            else
-                cog_json_fail(in, "entity %" PRIu64 " is no copy of a prefab, nor a part of one", part->of);
+            cog_json_fail(in, "entity %" PRIu64 " is no copy of a prefab, nor a part of one", part->of);
             return;
+        }
+        part->position = above->copied ? ecs_prefab_find_below(above->copied, above->position, part->part) : LOST;
+        if (part->position == LOST) {
+            part->entity = LOST_ENTITY;
+            file->has_lost = true;
+            continue;
         }
         part->copied = above->copied;
         part->copy_index = above->copy_index;
@@ -204,6 +235,7 @@ static void find_parts(prefab_file *file, cog_json *in) {
     for (uint32_t i = 0; i < file->count; i++) {
         find_part(file, in, i, climbed);
         if (in->problem[0]) return;
+        if (file->entities[i].position == LOST) continue;
         uint32_t *place = &file->recorded_places[file->entities[i].entity.index];
         if (*place) {
             open_at_entity(file, i, in);
@@ -218,17 +250,22 @@ static void find_parts(prefab_file *file, cog_json *in) {
 // ---- entities
 
 static cog_entity read_entity(void *payload, cog_json *in) {
-    const prefab_file *file = payload;
+    prefab_file *file = payload;
+    const char *start = in->file;
+    in->file = in->at; // a problem's line, which nobody reads, is counted from here
     uint64_t number = cog_json_read_uint64(in);
+    in->file = start;
+    if (in->problem[0]) return (cog_entity){};
     uint32_t place = *find_place(file, number);
     if (place) return file->entities[place - 1].entity;
-    cog_json_fail(in, "no entity is numbered %" PRIu64, number);
-    return (cog_entity){};
-}
-
-static void warn(void *payload, cog_json *in, const char *text) {
-    const prefab_file *file = payload;
-    core_api->log(COG_LOG_WARN, "%s: line %" PRIu32 ": %s", file->id, cog_json_get_line(in), text);
+    if (file->entity_field->is_parent)
+        warn(file, in, "%s's \"%s\": no entity is numbered %" PRIu64 ", so entity %" PRIu64
+             " is dropped with all below it", file->component, file->entity_field->name, number, file->number);
+    else
+        warn(file, in, "%s's \"%s\": no entity is numbered %" PRIu64, file->component, file->entity_field->name,
+             number);
+    file->has_lost = true;
+    return LOST_ENTITY;
 }
 
 // The component a file names, and its description; 0, warned of, for one that no file holds.
@@ -237,11 +274,12 @@ static cog_component find_component(prefab_file *file, cog_json *in, cog_json_st
     const char *registered = nullptr;
     for (; component; component--)
         if (ecs_component_info(component, &registered, nullptr) && cog_json_is_equal(name, registered)) break;
-    if (component && ecs_component_get_file_desc(component, desc)) return component;
-    char text[128];
-    snprintf(text, sizeof text, component ? "component \"%.*s\" is not described" : "no component is named \"%.*s\"",
-             name.size < 64 ? (int)name.size : 64, name.ptr);
-    warn(file, in, text);
+    if (component && ecs_component_get_file_desc(component, desc)) {
+        file->component = registered;
+        return component;
+    }
+    warn(file, in, component ? "component \"%.*s\" is not described" : "no component is named \"%.*s\"",
+         name.size < 64 ? (int)name.size : 64, name.ptr);
     return 0;
 }
 
@@ -288,7 +326,7 @@ static void read_component(prefab_file *file, cog_json *in, cog_json_string name
         read->values[at] = core_api->arena_alloc(core_api->get_thread_arena(), size ? size : 1, alignof(max_align_t));
         begin_value(file, entity, component, &desc, is_first, read->values[at]);
     }
-    cog_component_read_json(component, in, read->values[at], &file->reading);
+    ecs_component_read_json(component, in, read->values[at], &file->reading, &file->entity_field);
 }
 
 // Drops the components to be removed.
@@ -311,6 +349,7 @@ static uint32_t find_parent(const prefab_file *file, const file_entity *entity, 
         cog_entity parent = {};
         if (read->values[i]) memcpy(&parent, (const uint8_t *)read->values[i] + field->offset, sizeof parent);
         if (!parent.index) return NO_PARENT;
+        if (cog_entity_equal(parent, LOST_ENTITY)) return LOST_PARENT;
         uint32_t place = file->recorded_places[parent.index];
         return place ? place - 1 : UNNUMBERED_PARENT;
     }
@@ -342,13 +381,34 @@ static void record_changes(const prefab_file *file, const file_entity *entity, c
             ecs_command_buffer_set_or_add(file->buffer, &entity->entity, 1, read->components[i], read->values[i]);
 }
 
+// Passes over the entity due, a part that is not there, warning of it unless what it is a part of is not there either.
+static void skip_lost_part(prefab_file *file, cog_json *in, const file_entity *part) {
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "part") && file->entities[*find_place(file, part->of) - 1].copied)
+            warn(file, in, "no part \"%.128s\" is below entity %" PRIu64 ", so entity %" PRIu64
+                 " is dropped with all below it", part->part, part->of, part->number);
+        cog_json_skip(in);
+    }
+}
+
 // Records what the entity due is given.
 static void read_file_entity(prefab_file *file, cog_json *in, uint32_t index, entity_components *read) {
     file_entity *entity = &file->entities[index];
+    if (entity->position == LOST) {
+        entity->parent = LOST_PARENT;
+        skip_lost_part(file, in, entity);
+        return;
+    }
     cog_json_string name;
     read->count = 0;
+    file->number = entity->number;
     cog_json_begin_object(in);
     while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "prefab") && !entity->copied)
+            warn(file, in, "\"%.128s\" failed to load, or is no prefab: entity %" PRIu64 " has what the file gives it "
+                 "alone", entity->prefab, entity->number);
         if (cog_json_is_equal(name, "name"))
             ecs_command_buffer_set_entity_name(file->buffer, entity->entity, read_text(in));
         else if (cog_json_is_equal(name, "entity") || cog_json_is_equal(name, "prefab") ||
@@ -435,13 +495,13 @@ static void create_prefab(prefab_file *file, cog_json *in, cog_resource res) {
     cog_entity root = {};
     if (!in->problem[0]) {
         file->buffer = ecs_prefab_get_command_buffer();
-        record_entities(file, in);
+        record_entities(file);
+        find_parts(file, in);
     }
-    if (!in->problem[0]) find_parts(file, in);
     if (!in->problem[0]) read_entities(file, in);
     if (!in->problem[0]) root = find_root(file, in);
     if (!in->problem[0]) {
-        ecs_prefab_create(res, file->buffer, root);
+        ecs_prefab_close(res, file->buffer, root, file->has_lost);
         return;
     }
     ecs_command_buffer_discard(file->buffer);
@@ -450,8 +510,9 @@ static void create_prefab(prefab_file *file, cog_json *in, cog_resource res) {
 
 // Loads the file, or, unless the prefabs it copies in were waited for, starts waiting for them.
 static void load_file(cog_resource res, const char *id, cog_bytes bytes, bool has_waited) {
-    prefab_file file = {.id = id, .bytes = bytes};
-    file.reading = (cog_component_reading){.res = res, .payload = &file, .read_entity = read_entity, .warn = warn};
+    prefab_file file = {.id = id, .bytes = bytes, .warned_line = 1, .warned_at = bytes.ptr};
+    file.reading = (cog_component_reading){
+        .res = res, .payload = &file, .read_entity = read_entity, .warn = warn_of_component};
     cog_json in = cog_json_open(bytes);
     read_identities(&file, &in);
     if (in.problem[0] || has_waited || !wait_for_prefabs(&file, res)) create_prefab(&file, &in, res);

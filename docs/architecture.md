@@ -1169,7 +1169,7 @@ Another prefab inside:
 - **`prefab`** makes the entity a copy of that one, from a model or a file, and the components beside it change the copy's root. The file's own root may be such a copy, which is how a game puts its components on a model.
 - **`part` and `of`** give a number to an entity inside a copy, found by its name below the entity numbered `of`, that one left out, since the name alone lasts when a model is exported again. Components beside it change it, fields may name it, and other entities may be its children. `of` may itself be a part, for a name that repeats. Either may stand before the other in the array. One part has one number: two entries that find the same entity fail the load.
 - **Only the fields written change,** so a model moved keeps its scale. A component the entity lacks is added, its other fields at their defaults, and `null` for a component removes it. A whole entity is not removed, only hidden. A `name` beside either renames the entity in this prefab; left out, it keeps the one it has.
-- **The loader waits for it,** by `core_api->resources_wait` (see Resources), and only for the prefab itself, not for its meshes. Two files that copy each other in fail, as any cycle of dependencies does; two that name each other by a field load.
+- **The loader waits for it,** by `core_api->resources_wait` (see Resources), and only for the prefab itself, not for its meshes. Of two files that copy each other in, the one whose wait would close the cycle fails, as any cycle of dependencies does, and the other loads without it, warned of as any prefab inside that failed: which of the two fails depends on which was loaded first. Two that name each other by a field load.
 - **The file is read again once they are there,** since an unload drops the wait with no call, so the loader keeps nothing for it. Each copy is a command of its own, and its place among its siblings is its entry's in the array.
 - **What a component changed in part keeps** is the copy's: an entity field not written names the copy's own entity, and an own string is the outer prefab's.
 - **What it costs:** a file of 1000 copies of a prefab of 5 entities, 85 KB, each given a parent and a component of its own, takes about 1.4 ms natively, 0.3 of it before the wait.
@@ -1184,18 +1184,22 @@ What is wrong in one: an older file still loads in a changed game, and a file th
 | | What happens |
 |---|---|
 | a component not known, not described or with inspected fields alone; a field not known | warned of and skipped |
-| a value of the wrong kind; a name an enum or bits lack | warned of; the field keeps its default, or in a copy the inner prefab's value |
-| an array's items past the field's | warned of and skipped |
+| a value of the wrong kind, a number out of its range or a vector of another count among them; a name an enum lacks | warned of; the field keeps its default, or in a copy the inner prefab's value, and what is beside it is read |
+| such an item of an array, or of a list of bits; an array's items past the field's | warned of and skipped alone |
+| a component whose value is no object | warned of; the entity has it at its default, or in a copy as the inner prefab has it |
 | a field naming a number that is not there | warned of; the field is none |
-| a part the prefab inside no longer has | warned of and skipped, and fields naming it are none |
-| a parent that is not there | warned of; the entity is dropped with all below it |
-| a prefab inside that failed to load | warned of; the entity has what the file gives it alone |
+| a part the prefab inside no longer has | warned of and skipped, with the parts and all else below it, and fields naming any of them are none |
+| a parent that is not there | warned of; the entity is dropped with all below it, copies and parts among them, and fields naming any of them are none, wherever they stand |
+| a prefab inside that failed to load | warned of; the entity has what the file gives it alone, and its parts are not there |
+| two files that copy each other in | the one loaded second, whose wait would close the cycle, fails with the cycle logged; the other is warned of it as of any prefab inside that failed, and loads |
 | a mesh or an image that is missing | it fails by itself, and the prefab loads |
 | a label's font that is missing | the font fails by itself, an error names the label's text, which draws nothing, and the prefab loads |
-| a label with no font written, or a resource in place where the field takes none | the load fails |
-| no JSON, or no such array; a number used twice; no root, or two; parents that go round; `part` without `of`, or beside `prefab`; an `of` that names no entity, or one that is no copy nor a part, or that goes round; two numbers for one part | the load fails |
+| a label with no font written, or one that is no string; a resource in place where the field takes none | the load fails |
+| no JSON, or no such array; a number used twice; no root, one dropped among them, or two; parents that go round; `part` without `of`, or beside `prefab`; an `of` that names no entity, or one that is no copy nor a part, or that goes round; two numbers for one part | the load fails |
 
-- **A warning names the file and the line,** `level.prefab.json: line 6: game.turret has no field "rnage"`, and so does a failure where there is a line.
+- **A warning names the file and the line,** `level.prefab.json: line 6: game.turret has no field "rnage"`, and so does a failure where there is a line. They come in the file's order.
+- **One cause is warned of once, where it stands.** A number that is not there is warned of at each field that names it, so 1000 entities naming one log 1000 lines. An entity dropped, a part the model lacks and a prefab inside that failed are warned of at their own entry alone: 1000 entities below one of them, or naming it, log nothing more.
+- **What it costs:** a warning costs its line in the log, the file's lines being counted once for all of them: 1000 warnings add about 0.6 ms natively to the 2 ms of such a file.
 
 A changed file:
 
@@ -1215,7 +1219,7 @@ Writing one:
 
 One component read from another file:
 
-- **`cog_component_read_json`** reads one component's value from a JSON object by itself, by the code that reads a prefab's file, and is there where that loader is left out. A loader of another format calls it, as glTF's does for what an artist wrote on a node. The caller gives the value as it stands, its default or a copy's, over which only the fields written go, and says what an entity field's value names in its file, but for `null`, which is none in any, and where a warning goes.
+- **`cog_component_read_json`** reads one component's value from a JSON object by itself, by the code that reads a prefab's file, and is there where that loader is left out. A loader of another format calls it, as glTF's does for what an artist wrote on a node. The caller gives the value as it stands, its default or a copy's, over which only the fields written go, and says what an entity field's value names in its file, but for `null`, which is none in any, and where a warning goes. What a field cannot take is warned of and skipped there as in a prefab's file.
 
 ## Scene
 

@@ -416,15 +416,46 @@ TEST(a_prefab_is_written_with_its_resources_by_their_ids_or_in_place) {
     CHECK_CHILD(a_prefab_of_resources_is_written);
 }
 
+// ---- what is wrong and skipped
+
+static void check_skipped(void) {
+    const shop *read = shop_get(load("shop.prefab.json",
+        "[{\"entity\": 1, \"shop\": {\"sounds\": [1, \"bell.sound\"], \"goods\": 2,\n"
+        " \"kind\": false, \"name\": \"\\u0000\",\n"
+        " \"posters\": [5, {\"title\": \"Open\", \"size\": \"big\",\n"
+        "  \"frame\": 1, \"paint\": \"red.sound\"}]}}]"));
+    CHECK_EQ_STR("shop.prefab.json: line 1: shop's \"sounds\": expected a string\n"
+                 "shop.prefab.json: line 1: shop's \"goods\": expected a string\n"
+                 "shop.prefab.json: line 2: shop's \"kind\": expected a string\n"
+                 "shop.prefab.json: line 2: shop's \"name\": a string holds \\u0000 or half a surrogate pair\n"
+                 "shop.prefab.json: line 3: shop's \"posters\": expected a string\n"
+                 "shop.prefab.json: line 3: shop's \"size\": expected a number\n"
+                 "shop.prefab.json: line 4: shop has no field \"frame\"",
+                 logged);
+    CHECK(read && !read->sounds[0].id && !read->goods.id && !read->posters[0].id);
+    CHECK_EQ_STR("bell.sound", core_api->resource_id_of(read->sounds[1].id));
+    CHECK_EQ_STR("small", read->kind);
+    CHECK_EQ_STR("nameless", read->name);
+    poster_source source = {};
+    CHECK(read_poster(nullptr, read->posters[1].id, &source));
+    CHECK_EQ_STR("Open", source.title);
+    CHECK(source.size == 0 && source.paint.id);
+}
+
+TEST_CHILD(a_file_gives_wrong_values) {
+    run(check_skipped);
+}
+
+TEST(a_prefabs_files_wrong_resource_string_and_part_of_a_form_are_skipped_alone) {
+    CHECK_CHILD(a_file_gives_wrong_values);
+}
+
 // ---- what fails
 
 static void check_wrong(void) {
     static const char *const wrong[][2] = {
-        {"{\"sounds\": [1]}", "expected a string"},
-        {"{\"sounds\": [{}]}", "expected a string"},
-        {"{\"name\": \"\\u0000\"}", "a string holds \\u0000 or half a surrogate pair"},
+        {"{\"sounds\": [{}]}", "shop's \"sounds\" is written in place, but it takes an id alone"},
         // The first of the two is made, and goes with the load.
-        {"{\"posters\": [{\"title\": \"Open\"},\n {\"title\": 5}]}", "expected a string"},
         {"{\"posters\": [{\"title\": \"Open\"},\n {\"size\": 1}]}", "shop's \"posters\" makes no poster"},
     };
     for (uint32_t i = 0; i < sizeof wrong / sizeof *wrong; i++) {
@@ -432,12 +463,12 @@ static void check_wrong(void) {
         snprintf(id, sizeof id, "%u.prefab.json", i);
         snprintf(text, sizeof text, "[{\"entity\": 1,\n\"shop\": %s}]", wrong[i][0]);
         CHECK_EQ_INT(COG_RESOURCE_FAILED, ecs_api->prefab_get_state(load(id, text), false));
-        snprintf(expected, sizeof expected, "%s\"%s\": line %d: %s", i == 4 ? "make_poster: no title\n" : "", id,
-                 i > 2 ? 3 : 2, wrong[i][1]);
+        snprintf(expected, sizeof expected, "%s\"%s\": line %d: %s", i == 1 ? "make_poster: no title\n" : "", id,
+                 i == 1 ? 3 : 2, wrong[i][1]);
         CHECK_EQ_STR(expected, logged);
         CHECK_EQ_UINT(0, poster_count);
     }
-    CHECK_EQ_UINT(2, posters_made);
+    CHECK_EQ_UINT(1, posters_made);
 
     // Itself, which it would wait for.
     cog_prefab prefab = load("self.prefab.json",
