@@ -19,6 +19,9 @@ constexpr uint32_t ECS_COMPONENT_MAX_SIZE = ECS_CHUNK_SIZE - ECS_CHUNK_HEADER_SI
 uint32_t ecs_component_count(void);
 uint32_t ecs_component_size(cog_component component);
 
+// The field described as the parent, and its component; NULL, and 0, while none is.
+const cog_field *ecs_parent_field_get(cog_component *component);
+
 // Tables and chunks (architecture.md, ECS, Storage). A table holds every entity of exactly one set of components, its
 // rows split into chunks. A chunk is a block of ECS_CHUNK_SIZE bytes, ECS_COLUMN_ALIGN bytes aligned: this header, then
 // the entity ids' column at ECS_CHUNK_HEADER_SIZE, then each component's column at its table's offset. A table's
@@ -145,6 +148,15 @@ typedef struct ecs_command_buffer ecs_command_buffer;
 
 void ecs_command_buffers_destroy(ecs_world *world);
 
+// A buffer taken from world's pool.
+cog_command_buffer ecs_command_buffer_take(ecs_world *world);
+
+// Takes a prefab's buffer for good and applies its commands, which puts its entities into its world, for the caller to
+// read and free. names, in the thread's arena, gets the name each entity was given last by its index, NULL or empty
+// for none, valid until the world is freed. NULL for {0}, silently, for a stale buffer and for a world's, which stays
+// taken, failing call.
+ecs_world *ecs_command_buffer_close(cog_command_buffer buffer, const char *call, const char *const **names);
+
 // Queries, which query.c defines. ecs_queries_match matches a table just made against world's queries;
 // ecs_queries_forget drops a table about to be freed from those that matched it; ecs_queries_destroy frees world's and
 // makes their handles stale.
@@ -239,10 +251,16 @@ struct ecs_world {
     ecs_query **queries; // in no order
     uint32_t query_count, query_capacity;
 
+    bool records_prefab;     // a prefab's own, of no handle, which goes with its one buffer, closed or discarded
+
     bool stamps_pending;     // a query's handed-out chunks or a write wait to be stamped
     ecs_stamp *writes;       // ecs_api->entity_write's pending stamps
     uint32_t write_count, write_capacity;
 };
+
+// A world of no handle, and its freeing, with everything it holds.
+ecs_world *ecs_world_make(void);
+void ecs_world_free(ecs_world *world);
 
 // The world a handle holds: NULL for {0}, silently, and for a stale world, failing call.
 ecs_world *ecs_world_get(cog_world world, const char *call);
@@ -300,5 +318,13 @@ void ecs_command_buffer_add_components(cog_command_buffer buffer, const cog_enti
                                        uint32_t component_count);
 bool ecs_component_describe(cog_component component, const cog_component_desc *desc);
 bool ecs_component_get_desc(cog_component component, cog_component_desc *desc);
+cog_command_buffer ecs_prefab_get_command_buffer(void);
+void ecs_command_buffer_set_entity_name(cog_command_buffer buffer, cog_entity entity, const char *name);
+cog_prefab ecs_prefab_create(cog_resource res, cog_command_buffer buffer, cog_entity root);
+void ecs_prefab_destroy(cog_prefab prefab);
+cog_prefab ecs_prefab_get(const char *id);
+cog_resource_state ecs_prefab_get_state(cog_prefab prefab, bool recursive);
+cog_entity ecs_prefab_find(cog_prefab prefab, cog_entity below, const char *name);
+const void *ecs_prefab_read(cog_prefab prefab, cog_entity entity, cog_component component);
 
 #endif
