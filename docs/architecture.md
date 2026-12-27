@@ -1650,6 +1650,9 @@ Decided in [gltf: the lights and cameras in a file, taken or left, and their uni
 - **`light_scale` in the model's traits** takes the place of 1/683, for a file whose numbers are in other units: `{"light_scale": 1}` for one exported as Unitless, and 0 leaves the lights out. The file does not say which mode wrote it, and the loader does not guess.
 - **A lamp with no range,** as most of Blender's are, gets the distance where a white surface that faces it has 1% of full white, by its brightest colour channel: the square root of its intensity × 100 / π, about 50 m for 1000 W and 5 m for 10 W. One the file gives is kept. A directional light's is not read.
 - **One with no intensity or a black colour is left out,** since `cog_light` reads zeros as its defaults. A spot's inner angle of 0, glTF's default, is given as the smallest above 0, as `cog_light`'s 0 is 30 degrees.
+- **Beside Blender's own render,** in its Standard view transform with no light that bounces, a floor, plastic and smooth metal are within about 3% in linear light. Two things differ, as cog follows glTF's formulas, and the loader changes nothing for either:
+  - **The edge of a spot is softer:** Blender fades it over a narrower rim than the inner angle it writes says, so a spot of 50° with a Blend of 0.3 gives 0.75 of Blender's light in all, though its middle is within 3%.
+  - **Rough metal is darker:** gold is 0.97 of Blender's at a roughness of 0.4, and 0.63 at 0.8. Blender's materials give back the light that a rough surface scatters more than once, "Multiscatter GGX", their default; with its plain "GGX" all are within 2%. That is what a white floor's 2 to 3% is, too.
 - **It casts no shadows unless the artist asks,** by the property `"cog_light": {"cast_shadows": true}`. Other fields written so are `cog_light`'s own numbers, not scaled. Where the file's own light on the node is left out, by its brightness or by a `light_scale` of 0, its `cog_light` property is left out with it, while one on a node with no light in the file makes a light.
 - **A camera is taken only where its node has the property `"cog_camera": {}`,** since a `cog_camera` in a copy draws at once and clears what the game's own drew. It then has the file's vertical field of view, or for an orthographic one its height, twice `ymag`, and its near and far planes, and what the property holds goes over them. A perspective one with no far plane has `cog_camera`'s default, and an orthographic one's near plane of 0 is given as the smallest above 0, as `cog_camera`'s 0 is 1000 behind it. `aspectRatio` is not read, as cog takes the viewport's. Without the property the node is an ordinary entity with a name and a place, where a game puts a camera of its own.
 
@@ -1694,24 +1697,27 @@ Decided in [gltf: a large file loaded without a hitch, on the web above all](htt
 
 ### What an artist ticks in Blender
 
-By Blender 5.3.1's exporter. In its export window, what is off by default and a game may need:
+By Blender 5.3.1's exporter, File > Export > glTF 2.0, whose window these steps were followed in. It opens with its panels closed, and in them, off by default, what a game may need:
 
-| Tick | Without it |
-|---|---|
-| Custom Properties | no component from what the artist wrote |
-| Punctual Lights, its Lighting Mode left at Standard | no light, and no node where one was |
-| Cameras | no camera, and no node where one was |
-| Apply Modifiers | Array, Mirror, Bevel and Geometry Nodes are left out |
-| Tangents | cog makes them where there is a normal map, as the file loads; a shader that reads them without one gets none |
-| Attributes | none of the artist's own, whose names begin with `_` |
-| meshopt, for a smaller file | the file is larger; Draco is not read |
+| Tick | In the panel | Without it |
+|---|---|---|
+| Custom Properties | Include | no component from what the artist wrote |
+| Punctual Lights | Include | no light, and no node where one was |
+| Cameras | Include | no camera, and no node where one was |
+| Apply Modifiers | Data, Mesh | Array, Mirror, Bevel and Geometry Nodes are left out |
+| Tangents | Data, Mesh | cog makes them where there is a normal map, as the file loads; a shader that reads them without one gets none |
+| Attributes | Data, Mesh | none of the artist's own, whose names begin with `_` and are written in capitals, `_Wind` as `_WIND` |
+| Meshopt Compression | Data | the file is larger; Draco is not read |
 
-- **Format:** glTF Binary, `.glb`, for a prop, and glTF Separate, `.gltf` with its `.bin` and images beside it, for a level.
-- **A custom property** is of the type Python, its name the component's, its value written as in a prefab's file but by Python's rules: a boolean is `True`. A name has at most 63 characters.
+- **Lighting Mode,** in Data, Lighting, stays at Standard.
+- **Remember Export Settings,** at the top, keeps the ticks in the `.blend`.
+- **Format:** glTF Binary, `.glb`, for a prop, and glTF Separate, `.gltf` with its `.bin` and images beside it, for a level. `cogtool write-traits` on a level's folder then marks which of its images are data; without it the normal maps are drawn wrong, with a warning (see Images, above).
+- **A custom property** is made on the object, in the Object tab of its properties, under Custom Properties: New, then the gear beside it. There its Type is Python, its Property Name the component's, and its Value what a prefab's file has, but by Python's rules: a boolean is `True`. Another object is named by a string, `{"door": "Door.003"}`, and not given as a data-block, which is written otherwise and warned of. A name has at most 63 characters.
 - **Backface Culling** on the material, for one seen from outside alone; without it, both sides are drawn.
-- **A leaf or a fence** has its alpha go through a Round, or a compare of a Math node, and is cut out; plugged straight in, it is blended, and sorts as a blended thing does.
-- **Occlusion** comes only through a node group named "glTF Material Output".
-- **Hidden objects and every scene** are exported too. The one open in Blender as it exports is the one loaded.
+- **A leaf or a fence** has its alpha go through a Math node, its operation Round, or Greater Than with the cutoff as its second value, and is cut out. Plugged straight in, or through another operation, Compare among them, it is blended, and sorts as a blended thing does.
+- **Occlusion** comes only through a node group named "glTF Material Output", its input named Occlusion. The shader editor's Add > Output has it once Shader Editor Add-ons is ticked in the preferences of the glTF add-on.
+- **Hidden objects** are exported too, and shown, as are those of a collection left out of the view, beside the copies made of it: Visible Objects, in Include, leaves them out, and Renderable Objects those hidden in renders.
+- **Every scene** is exported. The one open in Blender as it exports is the one loaded.
 
 ### What is the game's
 
@@ -3465,7 +3471,7 @@ cog's own tests:
   - **What is read** is checked through the public calls: the tree and its names, a mesh's vertices and layout, materials and samplers, custom properties, lights and cameras; each thing warned of, by its message; and each that fails the file, naming the place.
   - **Damaged files:** half a second of a fuzz program, from a fixed seed, on the host: models of the tests' with bytes changed, cut and joined, each laid against a page of memory that may not be read, so that one byte too far ends the program, and each loading or failing. `zig build fuzz-gltf` runs it for as long as `-Dfuzz-seconds=<seconds>` says, by hand; it prints its seed, and keeps the file that broke it. A change to what reads a file runs it.
   - **Khronos' sample models,** 157 of them, 577 MB: `tests/gltf/fetch_models.sh` fetches one commit of them, `6927e3f7`, into `tests/gltf/models/`, and `zig build check-models` loads every one with no window and says which failed. It is run by hand when what reads a file changes, and by neither the suite nor CI; with nothing fetched it passes and says how to fetch. No model, image or export that was downloaded is ever committed. What each looks like is compared with Khronos' own pictures once, by eye, and those that differ are listed in the docs with why.
-  - **Blender's own export:** a scene made by a script in Blender with no window, exported and loaded, by hand.
+  - **Blender's own export:** a scene made by a script in Blender with no window, exported and loaded, by hand, and its light compared with Blender's render. What the exporter wrote is in the tests' texts.
   - **Speed** is measured once as it is built, on the research's level, against the aim in Models, and no test asks how long anything took.
   - The `models` example's smoke runs show one on screen, and the checklist has its items.
 - **ui**, through its private header, `src/ui/builtin/ui.h`, runs Go's layout tests on the layout function over its flat array, measuring text with Go's stand-in, each character 10 wide and 20 high, so their numbers stay round, its text infos and writes reaching the stand-in through a gfx wrapper each test's child composes after the builtins, and reads its allocation counter, so a still screen is shown to allocate nothing after its first frame, stamp nothing by ecs's versions and upload nothing by the mirror's per-column counts. Through `cog.h`, offscreen with a real font, its tests check boxes, wrapping and what is drawn through scene's inspection hook, and Go's interaction, focus, scrolling and text field tests run on entities, driven by injected events and `ui_api->test_click`, which clicks an element's centre and fails, injecting nothing, where another target covers it; a text field's tests see the text input ui turns on and the candidates' place it gives, through a text input wrapper, and pick the system whose habits it follows, through a platform wrapper, both of which their child composes the same way. On headless the platform wrapper says Linux unless a test names another system, so the shortcuts tested never follow the machine's, and macOS's are tested everywhere. ui keeps no pointers for tests to swap: it reaches gfx, platform and text input through the registry alone.
