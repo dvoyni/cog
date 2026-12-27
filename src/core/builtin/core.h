@@ -352,4 +352,11 @@ void core_data_create(cog_resource res, cog_bytes data);
 cog_bytes core_data_get(const char *id);
 void core_loader_register(const char *pattern, bool read_file, cog_resource_loader_fn fn, void *payload);
 
+// The metrics' functions that metrics.c, which cog_core_metrics_register alone links, shares with their text's,
+// metrics_text.c, and that takes of it. core_metrics_gather_frame, on the main thread as each frame ends, adds the
+// finished one to the second that core_metrics_format gives once it is whole.
+uint32_t core_metrics_read(cog_metric_value *out_values, uint32_t capacity, uint64_t *out_frame);
+void core_metrics_gather_frame(void);
+void core_metrics_format(char *text, size_t size);
+
 #endif // COG_CORE_H

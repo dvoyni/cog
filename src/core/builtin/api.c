@@ -23,6 +23,10 @@ static uint32_t metrics_read_while_off(cog_metric_value *, uint32_t, uint64_t *o
 
 static void metrics_end_frame_while_off(void) {}
 
+static void metrics_format_while_off(char *text, size_t size) {
+    if (text && size) *text = 0;
+}
+
 static const cog_core_api api = {
     .alloc = core_alloc,
     .alloc_zero = core_alloc_zero,
@@ -102,6 +106,7 @@ static const cog_core_api api = {
     .metric_read = metric_read_while_off,
     .metrics_read = metrics_read_while_off,
     .metrics_end_frame = metrics_end_frame_while_off,
+    .metrics_format = metrics_format_while_off,
 };
 
 // cog's core, in the place of whatever is there.

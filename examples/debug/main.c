@@ -6,6 +6,8 @@
 // - A label over each mesh, its name, a game component of its entity, as world text facing the camera; boxes and
 //   labels both come from one walk of one query over the derived bounds and the names. The scene time is overlay text
 //   at the target's top left, with a legend of the colours below it.
+// - The metrics under the legend, with profiling on: each one's mean and highest value over the last second, cog's and
+//   the example's own, game.raycast, the time of the update's raycast.
 // - A yellow ray swept back and forth across the meshes each update from a marked origin at the left. Its
 //   scene_api->raycast_all hits are marked by small spheres kept for two seconds, so they trail the ray: the nearest
 //   red, the others orange. Each hit is an entity: the overlay names the nearest one's, read from its name component,
@@ -41,6 +43,7 @@ static const cog_color WHITE = {255, 255, 255, 255}, YELLOW = {255, 230, 0, 255}
 static cog_world world;
 static cog_scene scene;
 static float seconds;   // the updates' time
+static cog_metric raycast_metric;   // the raycast's time
 
 // The meshes, resting on the ground behind the axes: three in a row across the ray's sweep and one behind them.
 static struct {
@@ -148,7 +151,9 @@ static void update(void *payload) {
     scene_api->debug_sphere(scene, ray.origin, 0.15f, YELLOW, 0);
     scene_api->debug_line(scene, ray.origin, cog_vec3_add(ray.origin, cog_vec3_scale(ray.direction, 14)), YELLOW, 0);
     cog_scene_hit hits[4];
+    double start = core_api->get_time();
     uint32_t count = scene_api->raycast_all(scene, ray, PICKED, hits, sizeof hits / sizeof hits[0]);
+    core_api->metric_add(raycast_metric, core_api->get_time() - start);
     for (uint32_t i = 0; i < count; i++)
         scene_api->debug_sphere(scene, hits[i].position, 0.06f,
                                i == 0 ? (cog_color){255, 40, 40, 255} : (cog_color){255, 160, 30, 255}, 2);
@@ -170,14 +175,14 @@ static void update(void *payload) {
     core_api->job_wait(job);
     core_api->job_release(job);
 
-    // The scene time at the target's top left, and the legend under it.
-    char text[256];
-    snprintf(text, sizeof text,
-             "scene time %.2f s; nearest hit: %s\n"
-             "yellow: the swept ray and its nearest hit's box\n"
-             "red: its nearest hits; orange: the others\n"
-             "white: bounds; magenta: faint where hidden",
-             scene_api->get_time(scene), nearest);
+    // The scene time at the target's top left, the legend under it, in two lines so that a phone held sideways has room
+    // for the metrics, and those, once their first second is over.
+    char text[2048];
+    int length = snprintf(text, sizeof text,
+                          "scene time %.2f s; yellow: the ray, its nearest hit: %s\n"
+                          "red: nearest hits; orange: others; white: bounds; magenta: faint\n",
+                          scene_api->get_time(scene), nearest);
+    core_api->metrics_format(text + length, sizeof text - (size_t)length);
     scene_api->debug_text_2d(scene, (cog_vec2){16, 16}, text, WHITE, 0);
 
     scene_api->update(scene);
@@ -185,12 +190,14 @@ static void update(void *payload) {
 
 int main(void) {
     cog_plugin_register_builtins();
+    cog_core_metrics_register();   // profiling, before core_api is got
     cog_decoder_register_builtins();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
     gfx_api = cog_gfx_api_get();
     ecs_api = cog_ecs_api_get();
     scene_api = cog_scene_api_get();
+    raycast_metric = core_api->metric_get("game.raycast", COG_METRIC_SECONDS, false);
     platform_api->set_window_title("cog: debug shapes");
     platform_api->set_update_rate(RATE, 0);
 

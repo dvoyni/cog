@@ -517,7 +517,7 @@ What a frame cost, as named numbers, cog's, a plugin's and the game's own in one
 
 ```c
     // Metrics (cog_core_metrics_register). While profiling is off each does nothing, whatever it is given: no error, no
-    // log, no clock read, and 0.
+    // log, no clock read, and 0, or "" for the text.
 
     // The metric of that name, made the first time; asked for once and kept. "cog." is reserved for cog's names; the
     // part before the last '.' is the group it is shown in. stands: its value is kept as a frame ends, such as units
@@ -539,6 +539,12 @@ What a frame cost, as named numbers, cog's, a plugin's and the game's own in one
     // the main thread, once the render is over or skipped and before the plugins' between_updates; a game does not.
     // A platform of a game's own calls it, having added the frame's time to "cog.frame", in seconds, not standing.
     void (*metrics_end_frame)(void);
+
+    // 1.3.0. The mean and the highest value of each metric over the last whole second of frames, as a few short lines,
+    // times in milliseconds, bytes in KB or MB; changes once a second. "" until the first second is over, and while
+    // profiling is off. What does not fit in size bytes, the ending zero among them, is left out, a metric at a time. A
+    // NULL text or a size of 0 does nothing.
+    COG_THREADSAFE void (*metrics_format)(char *text, size_t size);
 } cog_core_api;
 ```
 
@@ -548,7 +554,7 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 
 ```c
 #define COG_CORE_API         "cog.core"
-#define COG_CORE_API_VERSION COG_VERSION_NUM(1, 2, 0)
+#define COG_CORE_API_VERSION COG_VERSION_NUM(1, 3, 0)
 
 const cog_core_api *cog_core_api_get(void);   // the registered core at this header's version, or NULL
 

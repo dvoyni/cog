@@ -108,7 +108,7 @@ static double core_metric_read(cog_metric handle) {
     return value;
 }
 
-static uint32_t core_metrics_read(cog_metric_value *out_values, uint32_t capacity, uint64_t *out_frame) {
+uint32_t core_metrics_read(cog_metric_value *out_values, uint32_t capacity, uint64_t *out_frame) {
     if (!out_values && capacity) {
         core_fail_at_call("core_api->metrics_read", "out_values is NULL, with a capacity of %u", capacity);
         if (out_frame) *out_frame = 0;
@@ -143,6 +143,7 @@ static void core_metrics_end_frame(void) {
     list.finished_count = list.count;
     list.finished_frame_count++;
     core_mutex_unlock(&list.lock);
+    core_metrics_gather_frame();
 }
 
 // The core there is, with the metrics' functions in the place of those that do nothing, and its allocation counted.
@@ -154,6 +155,7 @@ static void *construct_counting_core(void *, const void *current, uint32_t *out_
     counting.metric_read = core_metric_read;
     counting.metrics_read = core_metrics_read;
     counting.metrics_end_frame = core_metrics_end_frame;
+    counting.metrics_format = core_metrics_format;
     core_metrics_count_memory(&counting);
     *out_version = COG_CORE_API_VERSION;
     return &counting;

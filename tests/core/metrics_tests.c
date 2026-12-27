@@ -1,6 +1,7 @@
 // Metrics, by frames the test ends itself (api.md, Metrics; architecture.md, Profiling): names, units and what stands;
-// a read whole and of the last finished frame; adds from jobs at once; each call while profiling is off; and the call
-// that turns it on, made too late or with no core. Each runs in a child, since profiling is on for a whole process.
+// a read whole and of the last finished frame; adds from jobs at once; the text, over seconds the test adds, none
+// waited for; each call while profiling is off; and the call that turns it on, made too late or with no core. Each runs
+// in a child, since profiling is on for a whole process.
 
 #include "metrics.h"
 #include "test.h"
@@ -129,6 +130,95 @@ TEST(adds_from_jobs_at_once_are_each_in_one_frame_and_none_is_lost_while_frames_
     CHECK_CHILD_PASSED(adds_from_jobs);
 }
 
+// ---- as text
+
+// Ends a frame that took seconds, a fraction with no rounding, so that a test knows which ends a second.
+static void end_frame(double frame_seconds) {
+    core_api->metric_add(core_api->metric_get("cog.frame", COG_METRIC_SECONDS, false), frame_seconds);
+    core_api->metrics_end_frame();
+}
+
+static const char *format_metrics(void) {
+    static char text[1024];
+    core_api->metrics_format(text, sizeof text);
+    return text;
+}
+
+TEST_CHILD(formats_each_second) {
+    compose_counting_core();
+    cog_metric ai = core_api->metric_get("game.ai", COG_METRIC_SECONDS, false);
+    cog_metric alive = core_api->metric_get("game.alive", COG_METRIC_COUNT, true);
+    core_api->metric_add(alive, 10);
+    core_api->metric_add(ai, 0.004);
+    end_frame(0.5);
+    CHECK_EQ_STR("", format_metrics());
+    // One that joins is told over the frames it was there for.
+    core_api->metric_add(core_api->metric_get("score", COG_METRIC_COUNT, false), 3);
+    core_api->metric_add(alive, 5);
+    core_api->metric_add(ai, 0.0005);
+    end_frame(0.5);
+    static const char first[] = "game: ai 2.25/4ms, alive 12.5/15\ncog: frame 500/500ms\nscore 3/3";
+    CHECK_EQ_STR(first, format_metrics());
+
+    // Within the next second it stays; after it, it is that second's alone.
+    core_api->metric_add(ai, 9);
+    end_frame(0.75);
+    CHECK_EQ_STR(first, format_metrics());
+    core_api->metric_add(alive, -15);
+    end_frame(0.25);
+    CHECK_EQ_STR("game: ai 4500/9000ms, alive 7.50/15\ncog: frame 500/750ms\nscore 0/0", format_metrics());
+}
+
+TEST(the_text_is_each_metrics_mean_and_highest_over_the_last_whole_second_and_stays_within_the_next) {
+    CHECK_CHILD_PASSED(formats_each_second);
+}
+
+TEST_CHILD(formats_lines) {
+    compose_counting_core();
+    const struct {
+        const char *name;
+        cog_metric_unit unit;
+        double value;
+    } added[] = {
+        {"cog.gfx.draws", COG_METRIC_COUNT, 1200},
+        {"cog.gfx.written_bytes", COG_METRIC_BYTES, 1536},
+        {"cog.gfx.texture_bytes", COG_METRIC_BYTES, 12.5 * 1024 * 1024},
+        {"cog.gfx.buffer_bytes", COG_METRIC_BYTES, 256 * 1024},
+        {"game.raycast", COG_METRIC_SECONDS, 0.0000123},
+    };
+    for (size_t i = 0; i < sizeof added / sizeof added[0]; i++)
+        core_api->metric_add(core_api->metric_get(added[i].name, added[i].unit, false), added[i].value);
+    end_frame(1);
+    static const char whole[] = "cog.gfx: draws 1200/1200, written_bytes 1.50/1.50KB,\n"
+                                "  texture_bytes 12.5/12.5MB, buffer_bytes 256/256KB\n"
+                                "game: raycast 0.012/0.012ms\n"
+                                "cog: frame 1000/1000ms";
+    CHECK_EQ_STR(whole, format_metrics());
+
+    // Cut to any size, it ends in a zero after a whole metric, and nothing past the size is written.
+    for (size_t size = 1; size <= sizeof whole; size++) {
+        char text[sizeof whole + 1];
+        memset(text, '#', sizeof text);
+        core_api->metrics_format(text, size);
+        const char *end = memchr(text, 0, size);
+        CHECK(end != nullptr);
+        size_t length = (size_t)(end - text);
+        CHECK_EQ_INT('#', text[size]);
+        CHECK(memcmp(whole, text, length) == 0);
+        CHECK(!length || whole[length] == ',' || whole[length] == '\n' || whole[length] == 0);
+    }
+    char text[] = "#";
+    core_api->metrics_format(text, 0);
+    CHECK_EQ_STR("#", text);
+    core_api->metrics_format(nullptr, 5);
+}
+
+TEST(the_text_is_grouped_in_short_lines_and_a_small_buffer_gets_the_metrics_that_fit_whole) {
+    CHECK_CHILD_PASSED(formats_lines);
+}
+
+// ---- profiling off, and the call
+
 TEST_CHILD(does_nothing_while_off) {
     cog_core_builtin_register();
     test_get_apis();
@@ -137,6 +227,10 @@ TEST_CHILD(does_nothing_while_off) {
     core_api->metric_add(7, NAN);
     core_api->metrics_end_frame();
     CHECK_EQ_FLOAT(0, core_api->metric_read(7), 0);
+    char text[8] = "before";
+    core_api->metrics_format(text, sizeof text);
+    CHECK_EQ_STR("", text);
+    core_api->metrics_format(nullptr, 5);
     uint64_t frame = 99;
     CHECK_EQ_UINT(0, core_api->metrics_read(nullptr, 5, &frame));
     CHECK_EQ_UINT(0, frame);
