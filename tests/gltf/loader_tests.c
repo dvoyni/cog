@@ -1,6 +1,6 @@
 // Models loaded as prefabs (architecture.md, Models), each file a text here, or bytes made of one: as a .gltf and as a
-// .glb, what the prefab, its meshes and its materials are made of, its images, a copy drawn, its nodes' tree, names and
-// transforms, what an artist wrote on them, and what fails a file, by its message.
+// .glb, what the prefab, its meshes and its materials are made of, its images, what meshopt packed, a copy drawn, its
+// nodes' tree, names and transforms, what an artist wrote on them, and what fails a file, by its message.
 // cog_test_run runs once per process, so each body is a child's, on headless but where only pixels tell.
 
 #include "gfx/images.h"
@@ -12,7 +12,9 @@
 #include "cog/test.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // ---- the files
@@ -870,6 +872,136 @@ TEST(images_are_shared_by_path_or_the_files_own_colour_or_data_and_a_missing_one
     CHECK_CHILD_PASSED(loads_images);
 }
 
+// ---- views packed by meshopt
+
+// Four vertices and what else a file has, each packed by meshoptimizer's own encoder: the positions and the rotations
+// by its version 0, the rest by 1.
+static const uint8_t packed_data[] = {
+    // its positions, with the exponential filter: from byte 0, 77.
+    0xa0, 0x00, 0x01, 0x3f, 0x00, 0x00, 0x00, 0x40, 0x3f, 0x40, 0x00, 0x01, 0x30, 0x00, 0x00, 0x00, 0xca, 0x00, 0x01,
+    0x0c, 0x00, 0x00, 0x00, 0x40, 0x00, 0x01, 0x30, 0x00, 0x00, 0x00, 0xca, 0x00, 0x01, 0x03, 0x00, 0x00, 0x00, 0x20,
+    0x00, 0x01, 0x30, 0x00, 0x00, 0x00, 0xca, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x8e, 0x00, 0x00, 0x00, 0x8e, 0x00, 0x00, 0x00,
+    0x8e,
+    // normals, octahedral: from byte 77, 34.
+    0xa1, 0xaf, 0x00, 0xfe, 0xfd, 0xfe, 0x00, 0x00, 0xfd, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x7f, 0x00, 0x00,
+    // UVs, with no filter: from byte 111, 34.
+    0xa1, 0xbb, 0x00, 0x01, 0x02, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+    // colours, with the colour filter: from byte 145, 42.
+    0xa1, 0xff, 0x00, 0x7e, 0x7d, 0x81, 0x00, 0xfd, 0xfd, 0xfe, 0x00, 0x83, 0x82, 0x80, 0x00, 0x00, 0x00, 0xfd, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40,
+    0x7f, 0xc1, 0xff, 0x00,
+    // rotations, with the quaternion filter: from byte 187, 76.
+    0xa0, 0x01, 0x03, 0x00, 0x00, 0x00, 0xfb, 0x01, 0x03, 0x00, 0x00, 0x00, 0xb4, 0x01, 0x03, 0x00, 0x00, 0x00, 0xfb,
+    0x01, 0x03, 0x00, 0x00, 0x00, 0xb4, 0x01, 0x03, 0x00, 0x00, 0x00, 0xfb, 0x01, 0x03, 0x00, 0x00, 0x00, 0xb4, 0x01,
+    0x39, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x7f,
+    // two triangles: from byte 263, 19.
+    0xe1, 0xf0, 0x10, 0x00, 0x76, 0x87, 0x56, 0x67, 0x78, 0xa9, 0x86, 0x65, 0x89, 0x68, 0x98, 0x01, 0x69, 0x00, 0x00,
+    // four indices: from byte 282, 9.
+    0xd1, 0x0c, 0x02, 0x02, 0x02, 0x00, 0x00, 0x00, 0x00,
+    // and grey_128_png with a 0 after it: from byte 291, 98.
+    0xa1, 0xff, 0x00, 0xf7, 0x19, 0x92, 0x91, 0x00, 0x10, 0x0f, 0xbb, 0xd8, 0x8c, 0x28, 0x27, 0x7f, 0x72, 0x99, 0x8a,
+    0x05, 0x00, 0x8b, 0x13, 0x90, 0x8f, 0x00, 0x00, 0xe7, 0xe8, 0x92, 0x5e, 0xef, 0x04, 0x0c, 0x4f, 0x40, 0x9c, 0x24,
+    0x00, 0x67, 0x33, 0x88, 0x87, 0x00, 0x00, 0xcb, 0xcc, 0x88, 0xd3, 0x50, 0x03, 0x02, 0x90, 0x91, 0x88, 0x7c, 0x00,
+    0x79, 0x06, 0x8a, 0x9b, 0x00, 0x07, 0x7d, 0x7e, 0x82, 0x44, 0xb9, 0x94, 0x3a, 0xd9, 0x92, 0xca, 0xa4, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x89, 0x50,
+    0x4e, 0x47, 0x00,
+};
+
+// A view of count elements of stride bytes, whose own buffer is 1, as a file has it for a reader that cannot unpack.
+#define PACKED_VIEW(vendor, offset, packed_size, stride, count, size, mode)                                            \
+    "{\"buffer\": 1, \"byteLength\": " size ", \"extensions\": {\"" vendor "_meshopt_compression\": {"                 \
+    "\"buffer\": 0, \"byteOffset\": " offset ", \"byteLength\": " packed_size ", \"byteStride\": " stride ", "        \
+    "\"count\": " count ", \"mode\": " mode "}}}"
+
+// A square whose data is all packed, its image too, then a triangle of it by other indices. Buffer 1 has no data, and
+// what is in the last view, damaged, nothing uses.
+static const char packed_text[] = MODEL(
+    ASSET, NODES,
+    "{\"attributes\": {\"POSITION\": 0, \"NORMAL\": 1, \"TEXCOORD_0\": 2, \"COLOR_0\": 3, \"_TURN\": 4}, "
+    "\"indices\": 5, \"material\": 0}, {\"attributes\": {\"POSITION\": 0}, \"indices\": 6}",
+    "{\"bufferView\": 0, \"componentType\": 5126, \"count\": 4, \"type\": \"VEC3\"}, "
+    "{\"bufferView\": 1, \"componentType\": 5120, \"normalized\": true, \"count\": 4, \"type\": \"VEC3\"}, "
+    "{\"bufferView\": 2, \"componentType\": 5123, \"normalized\": true, \"count\": 4, \"type\": \"VEC2\"}, "
+    "{\"bufferView\": 3, \"componentType\": 5121, \"normalized\": true, \"count\": 4, \"type\": \"VEC4\"}, "
+    "{\"bufferView\": 4, \"componentType\": 5122, \"normalized\": true, \"count\": 4, \"type\": \"VEC4\"}, "
+    "{\"bufferView\": 5, \"componentType\": 5123, \"count\": 6, \"type\": \"SCALAR\"}, "
+    "{\"bufferView\": 6, \"componentType\": 5125, \"count\": 3, \"type\": \"SCALAR\"}",
+    PACKED_VIEW("EXT", "0", "77", "12", "4", "48", "\"ATTRIBUTES\", \"filter\": \"EXPONENTIAL\"") ", "
+    PACKED_VIEW("KHR", "77", "34", "4", "4", "16, \"byteStride\": 4", "\"ATTRIBUTES\", \"filter\": \"OCTAHEDRAL\"")
+    ", "
+    PACKED_VIEW("KHR", "111", "34", "4", "4", "16", "\"ATTRIBUTES\"") ", "
+    PACKED_VIEW("KHR", "145", "42", "4", "4", "16", "\"ATTRIBUTES\", \"filter\": \"COLOR\"") ", "
+    PACKED_VIEW("EXT", "187", "76", "8", "4", "32", "\"ATTRIBUTES\", \"filter\": \"QUATERNION\"") ", "
+    PACKED_VIEW("KHR", "263", "19", "2", "6", "12", "\"TRIANGLES\"") ", "
+    PACKED_VIEW("EXT", "282", "9", "4", "4", "16", "\"INDICES\", \"filter\": \"NONE\"") ", "
+    PACKED_VIEW("KHR", "291", "98", "4", "18", "72", "\"ATTRIBUTES\"") ", "
+    PACKED_VIEW("EXT", "1", "40", "4", "4", "16", "\"ATTRIBUTES\""),
+    "{\"byteLength\": 389, \"uri\": \"../data.bin\"}, {\"byteLength\": 1000}],\n"
+    "\"extensionsRequired\": [\"EXT_meshopt_compression\", \"KHR_meshopt_compression\", \"KHR_mesh_quantization\"],\n"
+    "\"images\": [{\"bufferView\": 7}], \"textures\": [{\"source\": 0}],\n"
+    "\"materials\": [{\"pbrMetallicRoughness\": {\"baseColorTexture\": {\"index\": 0}}}");
+
+typedef struct packed_vertex {
+    float position[3];
+    int8_t normal[4];
+    uint16_t uv[2];
+    uint8_t color[4];
+    int16_t turn[4];
+} packed_vertex;
+
+// What was packed. The filters of colours and of rotations round it.
+static const packed_vertex packed_vertices[4] = {
+    {{0, 0, 0}, {0, 0, 127, 127}, {0, 0}, {255, 0, 0, 255}, {0, 0, 0, 32767}},
+    {{1, 0, 0}, {127, 0, 0, 127}, {65535, 0}, {0, 255, 0, 255}, {32767, 0, 0, 0}},
+    {{0, 1, 0}, {0, -127, 0, 127}, {0, 65535}, {0, 0, 255, 255}, {0, 32767, 0, 0}},
+    {{1, 1, 0.5f}, {0, 0, -127, 127}, {65535, 65535}, {255, 255, 255, 0}, {16384, 16384, 16384, 16384}},
+};
+
+static void check_packed_file(void) {
+    core_api->on_log(keep_log, nullptr);
+    data_bytes = COG_BYTES(packed_data);
+    load("models/packed.gltf", get_text_bytes(packed_text));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_model("models/packed.gltf"));
+    CHECK_EQ_STR("", logged);
+    CHECK_EQ_UINT(2, made_mesh_count);
+
+    const made_mesh *made = &made_meshes[0];
+    static const cog_mesh_layout layout = {.formats = {COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_SNORM8X4,
+                                                       COG_GFX_VERTEX_UNORM16X2, [4] = COG_GFX_VERTEX_UNORM8X4,
+                                                       [13] = COG_GFX_VERTEX_SNORM16X4}};
+    CHECK(memcmp(&layout, &made->layout, sizeof layout) == 0);
+    CHECK_EQ_UINT(sizeof packed_vertices, made->vertices_size);
+    for (uint32_t i = 0; i < 4; i++) {
+        const packed_vertex *expected = &packed_vertices[i];
+        packed_vertex vertex;
+        memcpy(&vertex, made->vertices + i * sizeof vertex, sizeof vertex);
+        CHECK(memcmp(expected, &vertex, offsetof(packed_vertex, color)) == 0);
+        for (uint32_t c = 0; c < 4; c++) {
+            CHECK(abs(expected->color[c] - vertex.color[c]) <= 1);
+            CHECK(abs(expected->turn[c] - vertex.turn[c]) <= 1);
+        }
+    }
+    CHECK_EQ_UINT(6 * sizeof(uint32_t), made->indices_size);
+    CHECK(memcmp((uint32_t[]){0, 1, 2, 2, 1, 3}, made->indices, made->indices_size) == 0);
+    CHECK_EQ_UINT(3 * sizeof(uint32_t), made_meshes[1].indices_size);
+    CHECK(memcmp((uint32_t[]){3, 2, 1}, made_meshes[1].indices, made_meshes[1].indices_size) == 0);
+}
+
+TEST_CHILD(loads_a_packed_file) {
+    test_register_headless();
+    cog_plugin_register_builtins_3d();
+    cog_api_register(COG_SCENE_API, wrap_scene, nullptr);
+    run(check_packed_file);
+}
+
+TEST(a_file_packed_by_meshopt_loads_as_what_was_packed_with_nothing_registered_and_no_fallback_buffer) {
+    CHECK_CHILD_PASSED(loads_a_packed_file);
+}
+
 // ---- where its textures lie
 
 static const struct {
@@ -1471,6 +1603,8 @@ TEST(a_file_of_many_nodes_that_name_others_loads) {
     WITH_POSITIONS("{\"bufferView\": 0, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\", \"sparse\": "       \
                    SPARSE(count, indices, value_offset) "}")
 
+#define WRONG_PACKING "bufferViews[0]: its meshopt compression has a byteStride or a count that it cannot have"
+
 static const struct {
     const char *text, *problem;
 } broken_files[] = {
@@ -1551,6 +1685,24 @@ static const struct {
     {WITH_POSITIONS("{\"bufferView\": 0, \"componentType\": 5124, \"count\": 3, \"type\": \"VEC3\"}"),
      "accessors[0] has no type, or no componentType of glTF's"},
     {WITH_VIEWS("{\"buffer\": 1, \"byteLength\": 36}"), "bufferViews[0] names no buffer"},
+    // A packed view: how it is packed, and where, by numbers that do not fit.
+    {WITH_VIEWS(PACKED_VIEW("EXT", "0", "36", "12", "3", "36", "\"MESHLETS\"")),
+     "line 5: meshopt packs nothing as \"MESHLETS\""},
+    {WITH_VIEWS("{\"buffer\": 0, \"byteLength\": 36, \"extensions\": {\"EXT_meshopt_compression\": {}}}"),
+     "line 5: a view packed by meshopt has no mode"},
+    {WITH_VIEWS(PACKED_VIEW("EXT", LARGEST, "36", "12", "3", "36", "\"ATTRIBUTES\"")),
+     "bufferViews[0] goes past the end of buffers[0]"},
+    {WITH_VIEWS(PACKED_VIEW("EXT", "0", "43", "12", "3", "36", "\"ATTRIBUTES\"")),
+     "bufferViews[0] goes past the end of buffers[0]"},
+    {WITH_VIEWS(PACKED_VIEW("EXT", "0", "36", "12", "4", "36", "\"ATTRIBUTES\"")), WRONG_PACKING},
+    {WITH_VIEWS(PACKED_VIEW("EXT", "0", "36", "18", "2", "36", "\"ATTRIBUTES\"")), WRONG_PACKING},
+    {WITH_VIEWS(PACKED_VIEW("EXT", "0", "36", "260", "2", "520", "\"ATTRIBUTES\"")), WRONG_PACKING},
+    {WITH_VIEWS(PACKED_VIEW("EXT", "0", "36", "12", "3", "36", "\"ATTRIBUTES\", \"filter\": \"OCTAHEDRAL\"")),
+     WRONG_PACKING},
+    {WITH_VIEWS(PACKED_VIEW("EXT", "0", "36", "12", "3", "36", "\"INDICES\"")), WRONG_PACKING},
+    {WITH_VIEWS(PACKED_VIEW("EXT", "0", "36", "4", "10", "40", "\"TRIANGLES\"")), WRONG_PACKING},
+    {WITH_VIEWS(PACKED_VIEW("EXT", "0", "36", "4", "67108865", "268435460", "\"ATTRIBUTES\"")),
+     "bufferViews[0] has more data than a buffer holds"},
     {TRIANGLE(PACKED_BUFFER), "buffers[0] has no uri, and nothing is packed in the file"},
     {TRIANGLE("{\"byteLength\": 43, \"uri\": \"data:;base64," TRIANGLE_BASE64 "\"}"),
      "buffers[0] has 42 bytes of its 43"},
@@ -1574,6 +1726,9 @@ static const struct {
     {WITH_IMAGE("\"uri\": \"data:image/png,AAAA\"", "\"source\": 0", "0"), "images[0]: its data is not in base64"},
     {WITH_MATERIALS(PRIMITIVE, "", "\"KHR_texture_basisu\""),
      "it requires KHR_texture_basisu, which cog does not read: export its images as PNG, JPEG or WebP"},
+    {WITH_MATERIALS(PRIMITIVE, "", "\"KHR_draco_mesh_compression\""),
+     "it requires KHR_draco_mesh_compression, which cog does not read: export it with meshopt's compression, or with "
+     "none"},
 };
 
 // Checks that bytes fail as the index-th file, its log naming it and problem alone.
@@ -1605,6 +1760,27 @@ static void check_broken_files(void) {
     memset((uint8_t *)cut.ptr + 12, 0xff, 4);
     cut.size++;
     check_failing(text_count + 4, cut, "the .glb's chunk at byte 12 goes past its end");
+
+    // One byte changed in what is packed: a start that is none of meshopt's, or more or less data than is there.
+    static const struct {
+        uint32_t view, at;
+        uint8_t byte;
+    } damages[] = {{0, 0, 0xb0},   {0, 3, 0xff},   {1, 77, 0xa2},  {1, 78, 0xaa}, {5, 263, 0xd1},
+                   {5, 264, 0xff}, {6, 282, 0xe1}, {6, 283, 0x8c}, {7, 291, 0}};
+    uint8_t data[sizeof packed_data];
+    data_bytes = COG_BYTES(data);
+    for (uint32_t i = 0; i < sizeof damages / sizeof *damages; i++) {
+        memcpy(data, packed_data, sizeof data);
+        data[damages[i].at] = damages[i].byte;
+        snprintf(problem, sizeof problem, "bufferViews[%u]: its data packed by meshopt is damaged", damages[i].view);
+        check_failing(text_count + 5 + i, get_text_bytes(packed_text), problem);
+    }
+    // Rotations of senseless values, which are read all the same.
+    memcpy(data, packed_data, sizeof data);
+    data[262] = 0xff;
+    load("models/senseless.gltf", get_text_bytes(packed_text));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_model("models/senseless.gltf"));
+    data_bytes = (cog_bytes){};
 }
 
 TEST_CHILD(loads_broken_files) {

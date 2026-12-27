@@ -15,6 +15,31 @@ void cog_meshopt_free(void *ptr) {
     core_api->free(ptr);
 }
 
+bool gltf_unpack_view(const gltf_file *file, uint32_t index, uint8_t *unpacked) {
+    const gltf_view *view = &file->views[index];
+    const uint8_t *packed = file->buffers[view->buffer].bytes + (size_t)view->offset;
+    const size_t packed_size = (size_t)view->packed_size, size = (size_t)view->element_size;
+    const uint32_t count = view->element_count;
+    int problem = 0;
+    switch (view->packing) {
+    case GLTF_NOT_PACKED: return false;
+    case GLTF_PACKED_ATTRIBUTES:
+        problem = meshopt_decodeVertexBuffer(unpacked, count, size, packed, packed_size);
+        break;
+    case GLTF_PACKED_TRIANGLES: problem = meshopt_decodeIndexBuffer(unpacked, count, size, packed, packed_size); break;
+    case GLTF_PACKED_INDICES: problem = meshopt_decodeIndexSequence(unpacked, count, size, packed, packed_size); break;
+    }
+    if (problem) return false;
+    switch (view->filter) {
+    case GLTF_NO_FILTER: break;
+    case GLTF_OCTAHEDRAL: meshopt_decodeFilterOct(unpacked, count, size); break;
+    case GLTF_QUATERNION: meshopt_decodeFilterQuat(unpacked, count, size); break;
+    case GLTF_EXPONENTIAL: meshopt_decodeFilterExp(unpacked, count, size); break;
+    case GLTF_COLOR: meshopt_decodeFilterColor(unpacked, count, size); break;
+    }
+    return true;
+}
+
 void gltf_make_tangents(cog_vec4 *tangents, const uint32_t *indices, size_t corner_count,
                         const gltf_surface_point *points, size_t point_count) {
     constexpr size_t stride = sizeof *points;

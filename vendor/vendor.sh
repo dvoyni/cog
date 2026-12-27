@@ -225,14 +225,15 @@ libopus() {
 	EOF
 }
 
-# The file that makes tangents alone (src/gltf/meshopt_config.h).
+# The files that unpack views and make tangents alone (src/gltf/meshopt_config.h).
 meshoptimizer() {
 	local d
 	d=$(fresh meshoptimizer)
-	github zeux/meshoptimizer $MESHOPTIMIZER_REV "$d/src" src/meshoptimizer.h src/tangentspace.cpp
+	github zeux/meshoptimizer $MESHOPTIMIZER_REV "$d/src" src/meshoptimizer.h \
+		src/{indexcodec,tangentspace,vertexcodec,vertexfilter}.cpp
 	github zeux/meshoptimizer $MESHOPTIMIZER_REV "$d" LICENSE.md
 	cat > "$d/VERSION" <<- EOF
-		meshoptimizer 1.3, the file that makes tangents alone
+		meshoptimizer 1.3, the files that unpack views and make tangents alone
 		https://github.com/zeux/meshoptimizer commit $MESHOPTIMIZER_REV
 	EOF
 }

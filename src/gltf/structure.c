@@ -119,8 +119,38 @@ static void read_buffer(gltf_file *file, cog_json *in) {
     file->buffers[file->buffer_count++] = buffer;
 }
 
+// Reads the name due, one of count names, and gives its place among them, 0 for none, which stops the reading.
+static uint32_t read_name(cog_json *in, const char *const *names, uint32_t count) {
+    const cog_json_string name = cog_json_read_string(in);
+    for (uint32_t i = 0; i < count; i++)
+        if (names[i] && cog_json_is_equal(name, names[i])) return i;
+    cog_json_fail(in, "meshopt packs nothing as \"%.*s\"", name.size < 16 ? (int)name.size : 16, name.ptr);
+    return 0;
+}
+
+// Reads what meshopt's extension says of a view: where its packed bytes lie, and how they are packed.
+static void read_packing(cog_json *in, gltf_view *view) {
+    static const char *const packings[] = {nullptr, "ATTRIBUTES", "TRIANGLES", "INDICES"}; // by gltf_packing
+    static const char *const filters[] = {"NONE", "OCTAHEDRAL", "QUATERNION", "EXPONENTIAL", "COLOR"}; // by gltf_filter
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "buffer")) view->buffer = read_index(in);
+        else if (cog_json_is_equal(name, "byteOffset")) view->offset = cog_json_read_uint64(in);
+        else if (cog_json_is_equal(name, "byteLength")) view->packed_size = cog_json_read_uint64(in);
+        else if (cog_json_is_equal(name, "byteStride")) view->element_size = cog_json_read_uint64(in);
+        else if (cog_json_is_equal(name, "count")) view->element_count = read_index(in);
+        else if (cog_json_is_equal(name, "mode"))
+            view->packing = (gltf_packing)read_name(in, packings, sizeof packings / sizeof *packings);
+        else if (cog_json_is_equal(name, "filter"))
+            view->filter = (gltf_filter)read_name(in, filters, sizeof filters / sizeof *filters);
+        else cog_json_skip(in);
+    }
+    if (view->packing == GLTF_NOT_PACKED) cog_json_fail(in, "a view packed by meshopt has no mode");
+}
+
 static void read_view(gltf_file *file, cog_json *in) {
-    gltf_view view = {.buffer = GLTF_NONE};
+    gltf_view view = {.buffer = GLTF_NONE}, packed = {.buffer = GLTF_NONE};
     cog_json_string name;
     cog_json_begin_object(in);
     while (cog_json_take_field(in, &name)) {
@@ -128,7 +158,20 @@ static void read_view(gltf_file *file, cog_json *in) {
         else if (cog_json_is_equal(name, "byteOffset")) view.offset = cog_json_read_uint64(in);
         else if (cog_json_is_equal(name, "byteLength")) view.size = cog_json_read_uint64(in);
         else if (cog_json_is_equal(name, "byteStride")) view.stride = cog_json_read_uint64(in);
-        else cog_json_skip(in);
+        else if (cog_json_is_equal(name, "extensions")) {
+            cog_json_begin_object(in);
+            while (cog_json_take_field(in, &name)) {
+                if (cog_json_is_equal(name, "EXT_meshopt_compression") ||
+                    cog_json_is_equal(name, "KHR_meshopt_compression"))
+                    read_packing(in, &packed);
+                else cog_json_skip(in);
+            }
+        } else cog_json_skip(in);
+    }
+    if (packed.packing != GLTF_NOT_PACKED) { // its own buffer is for a reader without the extension
+        packed.size = view.size;
+        packed.stride = view.stride;
+        view = packed;
     }
     file->views = make_room(file, file->views, file->view_count, sizeof *file->views);
     file->views[file->view_count++] = view;
@@ -679,13 +722,38 @@ static bool read_json(gltf_file *file) {
 
 // ---- the checks
 
+// Whether a packed view's elements are of a size that its packing and its filter have, and fill the view.
+static bool is_packing_right(const gltf_view *view) {
+    const uint64_t size = view->element_size;
+    const uint32_t count = view->element_count;
+    if (!count || !size || size > 256 || view->size != size * count) return false;
+    if (view->packing != GLTF_PACKED_ATTRIBUTES)
+        return (size == 2 || size == 4) && view->filter == GLTF_NO_FILTER &&
+               (view->packing != GLTF_PACKED_TRIANGLES || count % 3 == 0);
+    switch (view->filter) {
+    case GLTF_OCTAHEDRAL:
+    case GLTF_COLOR: return size == 4 || size == 8;
+    case GLTF_QUATERNION: return size == 8;
+    default: return size % 4 == 0;
+    }
+}
+
 static bool check_views(gltf_file *file) {
     for (uint32_t i = 0; i < file->view_count; i++) {
         const gltf_view *view = &file->views[i];
         if (view->buffer >= file->buffer_count) return fail(file, "bufferViews[%" PRIu32 "] names no buffer", i);
-        const uint64_t size = file->buffers[view->buffer].size;
-        if (view->offset > size || view->size > size - view->offset)
+        gltf_buffer *buffer = &file->buffers[view->buffer];
+        const bool is_packed = view->packing != GLTF_NOT_PACKED;
+        const uint64_t size = is_packed ? view->packed_size : view->size;
+        if (view->offset > buffer->size || size > buffer->size - view->offset)
             return fail(file, "bufferViews[%" PRIu32 "] goes past the end of buffers[%" PRIu32 "]", i, view->buffer);
+        buffer->is_read = true;
+        if (!is_packed) continue;
+        if (!is_packing_right(view))
+            return fail(file, "bufferViews[%" PRIu32 "]: its meshopt compression has a byteStride or a count that it "
+                              "cannot have", i);
+        if (view->size > GLTF_LARGEST_BUFFER)
+            return fail(file, "bufferViews[%" PRIu32 "] has more data than a buffer holds", i);
     }
     return true;
 }
@@ -777,10 +845,26 @@ static bool check_primitive(gltf_file *file, uint32_t mesh, uint32_t index, cons
     return true;
 }
 
+// Notes that the views of the accessor at index are used.
+static void use_accessor_views(gltf_file *file, uint32_t index) {
+    const gltf_accessor *accessor = &file->accessors[index];
+    if (accessor->view != GLTF_NONE) file->views[accessor->view].is_used = true;
+    if (!accessor->sparse.count) return;
+    file->views[accessor->sparse.index_view].is_used = true;
+    file->views[accessor->sparse.value_view].is_used = true;
+}
+
+// Checks each mesh's primitives, and notes which views are used by those that a mesh of cog's is made of.
 static bool check_meshes(gltf_file *file) {
     for (uint32_t i = 0; i < file->mesh_count; i++)
-        for (uint32_t at = 0; at < file->meshes[i].primitive_count; at++)
-            if (!check_primitive(file, i, at, &file->primitives[file->meshes[i].first_primitive + at])) return false;
+        for (uint32_t at = 0; at < file->meshes[i].primitive_count; at++) {
+            const gltf_primitive *primitive = &file->primitives[file->meshes[i].first_primitive + at];
+            if (!check_primitive(file, i, at, primitive)) return false;
+            if (!gltf_has_triangles(primitive)) continue;
+            for (uint32_t j = 0; j < primitive->attribute_count; j++)
+                use_accessor_views(file, file->attributes[primitive->first_attribute + j].accessor);
+            if (primitive->indices != GLTF_NONE) use_accessor_views(file, primitive->indices);
+        }
     return true;
 }
 
@@ -798,7 +882,7 @@ static bool check_textures(gltf_file *file) {
     return true;
 }
 
-// Checks each material's textures, and notes on each one's image what it is used for.
+// Checks each material's textures, and notes on each one's image what it is used for, and that its view is used.
 static bool check_materials(gltf_file *file) {
     static const char *const names[GLTF_SLOT_COUNT] = {"baseColorTexture", "metallicRoughnessTexture", "normalTexture",
                                                        "emissiveTexture", "occlusionTexture"};
@@ -809,17 +893,25 @@ static bool check_materials(gltf_file *file) {
             if (texture >= file->texture_count)
                 return fail(file, "materials[%" PRIu32 "]: its %s names no texture", i, names[slot]);
             const uint32_t image = file->textures[texture].image;
-            if (image != GLTF_NONE) file->images[image].slots |= 1u << slot;
+            if (image == GLTF_NONE) continue;
+            file->images[image].slots |= 1u << slot;
+            if (file->images[image].view != GLTF_NONE) file->views[file->images[image].view].is_used = true;
         }
     }
     return true;
 }
 
 static bool check_required_extensions(gltf_file *file) {
+    static const struct {
+        const char *name, *advice;
+    } unread[] = {
+        {"KHR_draco_mesh_compression", "export it with meshopt's compression, or with none"},
+        {"KHR_texture_basisu", "export its images as PNG, JPEG or WebP"},
+    };
     for (uint32_t i = 0; i < file->required_extension_count; i++)
-        if (cog_json_is_equal(file->required_extensions[i], "KHR_texture_basisu"))
-            return fail(file, "it requires KHR_texture_basisu, which cog does not read: export its images as PNG, JPEG "
-                              "or WebP");
+        for (size_t j = 0; j < sizeof unread / sizeof *unread; j++)
+            if (cog_json_is_equal(file->required_extensions[i], unread[j].name))
+                return fail(file, "it requires %s, which cog does not read: %s", unread[j].name, unread[j].advice);
     return true;
 }
 
@@ -937,10 +1029,16 @@ bool gltf_set_buffer(gltf_file *file, uint32_t index, cog_bytes bytes) {
     return true;
 }
 
-// Where the bytes of the view at index lie: the one place that finds them.
-static const uint8_t *get_view_bytes(const gltf_file *file, uint32_t index) {
+// The one place that finds a view's bytes.
+cog_bytes gltf_get_view_bytes(const gltf_file *file, uint32_t index) {
     const gltf_view *view = &file->views[index];
-    return file->buffers[view->buffer].bytes + (size_t)view->offset;
+    const bool is_packed = view->packing != GLTF_NOT_PACKED;
+    return (cog_bytes){is_packed ? view->unpacked : file->buffers[view->buffer].bytes + (size_t)view->offset,
+                       (size_t)view->size};
+}
+
+static const uint8_t *find_in_view(const gltf_file *file, uint32_t view, uint64_t offset) {
+    return (const uint8_t *)gltf_get_view_bytes(file, view).ptr + (size_t)offset;
 }
 
 // A sparse accessor's elements, base's but for those it changes, one right after another. at NULL with file->problem
@@ -951,8 +1049,8 @@ static gltf_element_array copy_sparse_elements(gltf_file *file, uint32_t index, 
     const size_t size = get_element_size(accessor), index_size = gltf_get_component_size(sparse->index_component);
     uint8_t *copy = allocate(file, (uint64_t)accessor->count * size);
     for (size_t i = 0; i < accessor->count; i++) memcpy(copy + i * size, base.at + i * base.stride, size);
-    const uint8_t *indices = get_view_bytes(file, sparse->index_view) + (size_t)sparse->index_offset;
-    const uint8_t *values = get_view_bytes(file, sparse->value_view) + (size_t)sparse->value_offset;
+    const uint8_t *indices = find_in_view(file, sparse->index_view, sparse->index_offset);
+    const uint8_t *values = find_in_view(file, sparse->value_view, sparse->value_offset);
     for (size_t i = 0; i < sparse->count; i++) {
         const uint32_t changed = gltf_read_index(indices + i * index_size, sparse->index_component);
         if (changed >= accessor->count) {
@@ -971,7 +1069,7 @@ bool gltf_read_elements(gltf_file *file, uint32_t index, gltf_element_array *ele
     *elements = (gltf_element_array){zeros, 0, accessor->count};
     if (accessor->view != GLTF_NONE) {
         const uint64_t stride = file->views[accessor->view].stride;
-        elements->at = get_view_bytes(file, accessor->view) + (size_t)accessor->offset;
+        elements->at = find_in_view(file, accessor->view, accessor->offset);
         elements->stride = stride ? (size_t)stride : get_element_size(accessor);
     }
     if (accessor->sparse.count) *elements = copy_sparse_elements(file, index, *elements);

@@ -4,7 +4,8 @@
 //
 // The structure is plain data: arrays in the file's order, each naming another's item by its index. Once gltf_open has
 // given true, every index is within its array and every accessor within its view, and that within its buffer, so what
-// reads the data checks nothing but the data itself. A buffer's own bytes come later, by gltf_set_buffer.
+// reads the data checks nothing but the data itself. The bytes come later: a buffer's by gltf_set_buffer, and then a
+// packed view's from gltf_unpack_view.
 
 #ifndef COG_GLTF_H
 #define COG_GLTF_H
@@ -27,12 +28,34 @@ typedef struct gltf_buffer {
     cog_json_string uri; // ptr NULL for the one packed in a .glb
     uint64_t size;       // as the file says
     const uint8_t *bytes; // at least size of them; NULL until gltf_set_buffer
+    bool is_read;         // false for one that no view lies in, such as packed views' fallback, which needs no bytes
 } gltf_buffer;
 
+// How a view's bytes are packed, by the modes of EXT_meshopt_compression and KHR_meshopt_compression, which cog reads
+// alike: each may use what the other alone describes.
+typedef enum gltf_packing {
+    GLTF_NOT_PACKED,
+    GLTF_PACKED_ATTRIBUTES,
+    GLTF_PACKED_TRIANGLES,
+    GLTF_PACKED_INDICES
+} gltf_packing;
+
+// What is undone to a packed view's elements once they are unpacked.
+typedef enum gltf_filter { GLTF_NO_FILTER, GLTF_OCTAHEDRAL, GLTF_QUATERNION, GLTF_EXPONENTIAL, GLTF_COLOR } gltf_filter;
+
 typedef struct gltf_view {
-    uint32_t buffer;
-    uint64_t offset, size;
+    uint32_t buffer; // where its bytes lie, packed or not
+    uint64_t offset;
+    uint64_t size;   // of its bytes, once unpacked
     uint64_t stride; // 0 for elements one right after another
+    gltf_packing packing;
+    // Of a packed one alone:
+    gltf_filter filter;
+    uint64_t packed_size;
+    uint64_t element_size;
+    uint32_t element_count;
+    bool is_used;            // by a mesh or an image that a model is made of, and so to be unpacked
+    const uint8_t *unpacked; // size bytes; NULL until whoever unpacks it sets it
 } gltf_view;
 
 // The kind of an accessor's components, by glTF's own numbers.
@@ -227,6 +250,9 @@ gltf_material gltf_make_default_material(void);
 // they are fewer than the file says.
 bool gltf_set_buffer(gltf_file *file, uint32_t index, cog_bytes bytes);
 
+// The bytes of the view at index, its buffer having its own, and a packed one's unpacked set.
+cog_bytes gltf_get_view_bytes(const gltf_file *file, uint32_t index);
+
 // A copy of a string of the file's in its memory, its escapes read, terminated: NULL for none, and for one that no such
 // text holds.
 char *gltf_copy_text(const gltf_file *file, cog_json_string string);
@@ -262,6 +288,10 @@ static inline uint32_t gltf_read_index(const uint8_t *at, gltf_component compone
 }
 
 // ---- meshopt.c, for the loader alone
+
+// Unpacks the packed view at index, its buffer having its bytes, into its size bytes at unpacked, aligned to 4. False
+// where its data is damaged. It keeps and changes nothing else, so threads may each unpack a view of one file.
+bool gltf_unpack_view(const gltf_file *file, uint32_t index, uint8_t *unpacked);
 
 // What of a vertex its tangent is made from, all as glTF has it.
 typedef struct gltf_surface_point {
