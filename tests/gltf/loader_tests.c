@@ -1,9 +1,11 @@
 // Models loaded as prefabs (architecture.md, Models), each file a text here, or bytes made of one: as a .gltf and as a
 // .glb, what the prefab, its meshes and its materials are made of, on lit and on a shader its traits name, its images,
 // what meshopt packed, a copy drawn, its nodes' tree, names and transforms, what an artist wrote on them, its lights
-// and cameras, and what fails a file, by its message.
+// and cameras, what fails a file, by its message, and the pieces it loads in, in another order, cut short and on the
+// workers at once.
 // cog_test_run runs once per process, so each body is a child's, on headless but where only pixels tell.
 
+#include "allocations.h"
 #include "gfx/images.h"
 #include "run.h"
 #include "test.h"
@@ -206,13 +208,18 @@ typedef struct made_mesh {
     size_t vertices_size, indices_size;
 } made_mesh;
 
-static made_mesh made_meshes[6]; // the first of those made since the last load
+// The first of those made since the last load, in the order of their sub-ids, whichever was made first.
+static made_mesh made_meshes[6];
 
 static const cog_scene_api *wrapped_scene;
 
 static cog_mesh note_mesh(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices) {
     if (made_mesh_count < sizeof made_meshes / sizeof *made_meshes) {
-        made_mesh *made = &made_meshes[made_mesh_count];
+        uint32_t at = made_mesh_count;
+        const char *id = core_api->resource_id_of(res.id);
+        for (; at && strcmp(core_api->resource_id_of(made_meshes[at - 1].res.id), id) > 0; at--)
+            made_meshes[at] = made_meshes[at - 1];
+        made_mesh *made = &made_meshes[at];
         *made = (made_mesh){
             .res = res, .layout = layout, .vertices_size = vertices.size, .indices_size = indices.size};
         if (vertices.size <= sizeof made->vertices) memcpy(made->vertices, vertices.ptr, vertices.size);
@@ -764,6 +771,9 @@ static void check_tangents(void) {
         memcpy(tangent, made->vertices + i * 36 + 20, sizeof tangent);
         check_tangent((const float[]){0, 0, 1, 1}, tangent);
     }
+    // The vertex of no triangle has none, and nothing of the mesh made before it.
+    const float no_tangent[4] = {};
+    CHECK(memcmp(no_tangent, made->vertices + 3 * 36 + 20, sizeof no_tangent) == 0);
 
     // Those the file gives, as they are.
     made = &made_meshes[2];
@@ -2216,4 +2226,195 @@ TEST(a_model_fails_naming_the_api_that_the_game_did_not_register) {
     CHECK_CHILD_PASSED(loads_without_ecs);
     CHECK_CHILD_PASSED(loads_without_scene);
     CHECK_CHILD_PASSED(loads_without_gfx);
+}
+
+// ---- the pieces a model loads in
+
+static const cog_core_api *wrapped_core;
+
+// The pieces of the loads since the last begin_pieces, called last first.
+static struct {
+    struct piece_call {
+        cog_resource_run_fn fn;
+        void *payload;
+        uint32_t count;
+    } calls[64];
+    uint32_t call_count, piece_count;
+    uint32_t stop_at; // the piece in whose place the model is unloaded or failed, from 1; 0 for none
+    bool is_failed;
+} pieces;
+
+static void begin_pieces(uint32_t stop_at, bool is_failed) {
+    memset(&pieces, 0, sizeof pieces);
+    pieces.stop_at = stop_at;
+    pieces.is_failed = is_failed;
+}
+
+static void run_from_last(void *payload, cog_resource res, uint32_t index) {
+    const struct piece_call *call = payload;
+    if (++pieces.piece_count != pieces.stop_at) call->fn(call->payload, res, call->count - 1 - index);
+    else if (pieces.is_failed) core_api->resource_fail(res, "stopped");
+    else core_api->resources_unload(&(const char *){core_api->resource_id_of(res.id)}, 1);
+}
+
+static void note_run(cog_resource res, cog_resource_run_fn fn, void *payload, uint32_t count) {
+    struct piece_call *call = &pieces.calls[pieces.call_count++];
+    CHECK(pieces.call_count <= sizeof pieces.calls / sizeof *pieces.calls);
+    *call = (struct piece_call){fn, payload, count};
+    wrapped_core->resource_run(res, run_from_last, call, count);
+}
+
+static void *wrap_core(void *, const void *current, uint32_t *) {
+    static cog_core_api api;
+    wrapped_core = current;
+    api = *wrapped_core;
+    api.resource_run = note_run;
+    return &api;
+}
+
+// Composes a child whose pieces are counted and called last first, and whose allocations are counted. The loader keeps
+// the core that is there as it registers.
+static void compose_counted_pieces(void) {
+    test_register_headless();
+    cog_api_register(COG_CORE_API, test_allocations_core, nullptr);
+    cog_api_register(COG_CORE_API, wrap_core, nullptr);
+    cog_api_register(COG_SCENE_API, wrap_scene, nullptr);
+    cog_gltf_loader_register();
+}
+
+static void check_last_first(void) {
+    static void (*const checks[])(void) = {check_images, check_packed_file, check_tangents, check_shapes,
+                                           check_attributes};
+    for (size_t i = 0; i < sizeof checks / sizeof *checks; i++) {
+        begin_pieces(0, false);
+        checks[i]();
+        CHECK(pieces.piece_count > 1);
+    }
+}
+
+TEST_CHILD(loads_last_first) {
+    compose_counted_pieces();
+    run(check_last_first);
+}
+
+TEST(a_model_whose_pieces_run_last_first_is_the_same_with_the_same_log) {
+    CHECK_CHILD_PASSED(loads_last_first);
+}
+
+// Loads the packed model, stopped at a piece, and lets go of it.
+static void load_stopped(uint32_t stop_at, bool is_failed) {
+    static const char *const id = "models/packed.gltf";
+    begin_pieces(stop_at, is_failed);
+    load(id, get_text_bytes(packed_text));
+    settle_model(id);
+    CHECK_EQ_INT(stop_at ? COG_RESOURCE_FAILED : COG_RESOURCE_READY, core_api->get_resource_state(id));
+    if (stop_at) CHECK_EQ_UINT(stop_at, pieces.piece_count);
+    if (!stop_at || is_failed) core_api->resources_unload(&id, 1);
+    // What was made is let go of over the next frames.
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
+}
+
+static void check_stopped(void) {
+    core_api->on_log(keep_log, nullptr);
+    data_bytes = COG_BYTES(packed_data);
+    load_stopped(0, false);
+    const uint32_t piece_count = pieces.piece_count;
+    CHECK_EQ_UINT(8 + 1 + 2, piece_count); // its views in use, its image and its primitives
+    for (uint32_t kind = 0; kind < 2; kind++) {
+        // What is kept for good, such as the tables of handles, is there after the first time.
+        for (uint32_t i = 1; i <= piece_count; i++) load_stopped(i, kind);
+        const int64_t live = test_allocations_count_live();
+        for (uint32_t i = 1; i <= piece_count; i++) load_stopped(i, kind);
+        CHECK_EQ_INT(live, test_allocations_count_live());
+    }
+    load_stopped(0, false);
+}
+
+TEST_CHILD(stops_midway) {
+    compose_counted_pieces();
+    run(check_stopped);
+}
+
+TEST(a_model_unloaded_or_failed_at_any_of_its_pieces_leaves_nothing_behind) {
+    CHECK_CHILD_PASSED(stops_midway);
+}
+
+// Primitives of ever more vertices, all from one list of positions, and every other one's first changed by a sparse
+// accessor, so that workers each read, copy and interleave at once.
+constexpr uint32_t many_count = 60;
+static struct {
+    float positions[many_count * 3][3], changed_position[3];
+    uint8_t changed_vertex[4];
+} many;
+static uint32_t right_mesh_count; // atomically
+
+static cog_mesh check_many_mesh(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices) {
+    const uint32_t primitive = (uint32_t)atoi(strrchr(core_api->resource_id_of(res.id), '/') + 1);
+    const float *first = primitive % 2 ? many.changed_position : many.positions[0];
+    const size_t size = (primitive + 1) * 3 * sizeof *many.positions, first_size = sizeof *many.positions;
+    if (vertices.size == size && memcmp(first, vertices.ptr, first_size) == 0 &&
+        memcmp(many.positions[1], (const uint8_t *)vertices.ptr + first_size, size - first_size) == 0)
+        __atomic_add_fetch(&right_mesh_count, 1, __ATOMIC_RELAXED);
+    return wrapped_scene->mesh_create(res, layout, vertices, indices);
+}
+
+static void *wrap_scene_for_many(void *, const void *current, uint32_t *) {
+    static cog_scene_api api;
+    wrapped_scene = current;
+    api = *wrapped_scene;
+    api.mesh_create = check_many_mesh;
+    return &api;
+}
+
+static void write_many(char *text, size_t size) {
+    static char primitives[many_count * 40], accessors[many_count * 320];
+    for (uint32_t i = 0, used = 0, accessor_used = 0; i < many_count; i++) {
+        const char *separator = i ? ", " : "";
+        used += (uint32_t)snprintf(primitives + used, sizeof primitives - used,
+                                   "%s{\"attributes\": {\"POSITION\": %u}}", separator, i);
+        accessor_used += (uint32_t)snprintf(
+            accessors + accessor_used, sizeof accessors - accessor_used,
+            "%s{\"bufferView\": 0, \"componentType\": 5126, \"count\": %u, \"type\": \"VEC3\"", separator, (i + 1) * 3);
+        if (i % 2)
+            accessor_used += (uint32_t)snprintf(
+                accessors + accessor_used, sizeof accessors - accessor_used,
+                ", \"sparse\": {\"count\": 1, \"indices\": {\"bufferView\": 0, \"byteOffset\": %zu, "
+                "\"componentType\": 5121}, \"values\": {\"bufferView\": 0, \"byteOffset\": %zu}}",
+                offsetof(typeof(many), changed_vertex), offsetof(typeof(many), changed_position));
+        accessor_used += (uint32_t)snprintf(accessors + accessor_used, sizeof accessors - accessor_used, "}");
+    }
+    snprintf(text, size,
+             MODEL(ASSET, NODES, "%s", "%s", "{\"buffer\": 0, \"byteLength\": %zu}",
+                   "{\"byteLength\": %zu, \"uri\": \"data.bin\"}"), primitives, accessors, sizeof many, sizeof many);
+}
+
+static cog_resource_state many_state;
+
+static void quit_once_loaded(void *) {
+    many_state = ecs_api->prefab_get_state(ecs_api->prefab_get("many.gltf"), false);
+    if (many_state != COG_RESOURCE_PENDING) platform_api->quit();
+}
+
+TEST_CHILD(loads_on_the_workers) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    cog_api_register(COG_SCENE_API, wrap_scene_for_many, nullptr);
+    test_get_apis();
+    core_api->set_log_level(COG_LOG_WARN);
+    static char text[many_count * 400];
+    write_many(text, sizeof text);
+    for (uint32_t i = 0; i < many_count * 3; i++) many.positions[i][i % 3] = (float)(i + 1);
+    many.changed_position[1] = -1;
+    file_bytes = get_text_bytes(text);
+    data_bytes = (cog_bytes){&many, sizeof many};
+    mount_file_bytes(get_file);
+    platform_api->on_update(quit_once_loaded, nullptr);
+    cog_run();
+    CHECK_EQ_INT(COG_RESOURCE_READY, many_state);
+    CHECK_EQ_UINT(many_count, right_mesh_count);
+}
+
+TEST(meshes_made_on_the_workers_at_once_are_each_its_own_primitives) {
+    SKIP_QUITTING_ON_IOS();
+    CHECK_CHILD_PASSED(loads_on_the_workers);
 }

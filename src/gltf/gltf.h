@@ -307,8 +307,10 @@ cog_bytes gltf_decode_data_uri(const gltf_file *file, cog_json_string uri);
 const char *gltf_make_path(const gltf_file *file, const char *id, cog_json_string uri, const char **problem);
 
 // Reads the elements of the accessor at index, its buffers having their bytes, into elements: where they lie, but for a
-// sparse one's, a copy in file's memory. False with file->problem where a sparse one changes an element past its last.
-bool gltf_read_elements(gltf_file *file, uint32_t index, gltf_element_array *elements);
+// sparse one's, a copy in file's memory. False where a sparse one changes an element past its last, with what is
+// wrong in problem, which has room for GLTF_PROBLEM_SIZE bytes. It changes nothing of file, so threads may each read an
+// accessor where the memory's alloc may be called from them.
+bool gltf_read_elements(const gltf_file *file, uint32_t index, gltf_element_array *elements, char *problem);
 
 // The bytes of one component.
 uint32_t gltf_get_component_size(gltf_component component);

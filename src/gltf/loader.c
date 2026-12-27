@@ -8,6 +8,11 @@
 // shaders of the game's own that its traits name are waited for before the unpacking, since what they declare says
 // which textures are drawn, and so where a mesh's UVs lie, and the images beside it before the materials, to be made
 // and not decoded, but where such a shader draws them.
+//
+// Each packed view, each mesh and each image inside the file is a piece of the work by itself, run in any order and at
+// once. The last view unpacked begins the meshes and the images, and the last of those, or of the images beside the
+// model, makes the rest. What the file's structure alone tells is warned of before the pieces, so that the log keeps
+// the file's order.
 
 #include "core/api.h"
 #include "core/traits.h"
@@ -50,6 +55,18 @@ typedef struct material_trait {
     bool has_values, has_sampler;
 } material_trait;
 
+// A primitive or an image inside the file, which a piece of the work makes.
+typedef struct model_part {
+    uint32_t mesh;  // the primitive's; GLTF_NONE for an image
+    uint32_t index; // among the mesh's primitives, or the file's images
+} model_part;
+
+// Memory that a thread interleaves vertices in, one primitive's after another's.
+typedef struct vertex_memory {
+    uint8_t *bytes;
+    size_t size;
+} vertex_memory;
+
 // A model being loaded. It and all of its file's structure are core_api->resource_alloc's, so they last as long as its
 // loading does.
 typedef struct model {
@@ -64,6 +81,12 @@ typedef struct model {
     material_trait *traits;      // the one written last first; once the shaders are chosen, those a material has
     material_trait **own;        // each material's of them, then the default material's; NULL for lit or unlit
     uint32_t settled_image_count; // the first of the images, which no shader of the game's own waits for
+    uint32_t *packed_views;       // those to unpack
+    model_part *parts;
+    uint32_t part_count;
+    uint32_t open_view_count; // atomically: the packed views not yet unpacked
+    uint32_t open_part_count; // atomically: the parts not yet made, and one more until the images beside it are
+    vertex_memory *vertex_memories; // each thread's, by core_api->job_get_thread_index
 } model;
 
 static void *allocate(void *payload, size_t size) {
@@ -153,6 +176,10 @@ static bool read_traits(model *model, cog_bytes traits) {
 
 // ---- meshes
 
+static const gltf_primitive *get_primitive(const gltf_file *file, uint32_t mesh, uint32_t index) {
+    return &file->primitives[file->meshes[mesh].first_primitive + index];
+}
+
 // The handle of a primitive's mesh, "hero.glb#mesh/3/0".
 static cog_mesh get_primitive_mesh(const model *model, uint32_t mesh, uint32_t primitive) {
     const size_t size = strlen(model->id) + sizeof "#mesh/4294967295/4294967295";
@@ -163,30 +190,10 @@ static cog_mesh get_primitive_mesh(const model *model, uint32_t mesh, uint32_t p
 
 // Reads an accessor's elements. False where its data is wrong, which fails the model.
 static bool read_elements(model *model, uint32_t accessor, gltf_element_array *elements) {
-    if (gltf_read_elements(&model->file, accessor, elements)) return true;
-    core_api->resource_fail(model->res, "%s", model->file.problem);
+    char problem[GLTF_PROBLEM_SIZE];
+    if (gltf_read_elements(&model->file, accessor, elements, problem)) return true;
+    core_api->resource_fail(model->res, "%s", problem);
     return false;
-}
-
-// Unpacks the view at index. False where its data is damaged, which fails the model.
-static bool unpack_view(model *model, uint32_t index) {
-    gltf_view *view = &model->file.views[index];
-    uint8_t *unpacked = allocate(model, (size_t)view->size);
-    if (!gltf_unpack_view(&model->file, index, unpacked)) {
-        core_api->resource_fail(model->res, "bufferViews[%" PRIu32 "]: its data packed by meshopt is damaged", index);
-        return false;
-    }
-    view->unpacked = unpacked;
-    return true;
-}
-
-// Unpacks the views packed by meshopt that the model's meshes and images lie in, and not a clip's, say.
-static bool unpack_views(model *model) {
-    for (uint32_t i = 0; i < model->file.view_count; i++) {
-        const gltf_view *view = &model->file.views[i];
-        if (view->packing != GLTF_NOT_PACKED && view->is_used && !unpack_view(model, i)) return false;
-    }
-    return true;
 }
 
 constexpr uint32_t location_count = sizeof((cog_mesh_layout){}.formats);
@@ -362,21 +369,36 @@ static bool move_uvs(model *model, const char *place, const gltf_coordinates *co
     return true;
 }
 
+static gltf_coordinates get_coordinates(const model *model, const gltf_primitive *primitive) {
+    return primitive->material == GLTF_NONE ? gltf_make_default_material().coordinates
+                                            : model->file.materials[primitive->material].coordinates;
+}
+
+// Warns of what a primitive has and its mesh does not, or of one that no mesh is made of.
+static void warn_of_primitive(const model *model, const gltf_primitive *primitive, const char *place) {
+    if (!gltf_has_triangles(primitive)) {
+        core_api->log(COG_LOG_WARN, "\"%s\": %s is of points or lines, which a mesh does not draw, left out", model->id,
+                      place);
+        return;
+    }
+    const uint32_t uv_set = get_coordinates(model, primitive).uv_set;
+    attribute_locations locations;
+    find_locations(model, primitive, uv_set, &locations);
+    if (locations.left_out[0])
+        core_api->log(COG_LOG_WARN, "\"%s\": %s: a mesh has no location for its %s, left out", model->id, place,
+                      locations.left_out);
+    if (uv_set && !locations.at[UV])
+        core_api->log(COG_LOG_WARN, "\"%s\": %s has no TEXCOORD_%" PRIu32 ", which its material's textures need, so it "
+                                    "is drawn without them", model->id, place, uv_set);
+}
+
 // Gathers what a primitive's vertices have at each location, before they are interleaved: the one place that says what
 // a mesh is made of. False where its data is wrong, which fails the model.
 static bool gather_attributes(model *model, const gltf_primitive *primitive, const char *place,
                               vertex_attributes *vertices) {
-    const gltf_coordinates coordinates = primitive->material == GLTF_NONE
-                                             ? gltf_make_default_material().coordinates
-                                             : model->file.materials[primitive->material].coordinates;
+    const gltf_coordinates coordinates = get_coordinates(model, primitive);
     attribute_locations locations;
     find_locations(model, primitive, coordinates.uv_set, &locations);
-    if (locations.left_out[0])
-        core_api->log(COG_LOG_WARN, "\"%s\": %s: a mesh has no location for its %s, left out", model->id, place,
-                      locations.left_out);
-    if (coordinates.uv_set && !locations.at[UV])
-        core_api->log(COG_LOG_WARN, "\"%s\": %s has no TEXCOORD_%" PRIu32 ", which its material's textures need, so it "
-                                    "is drawn without them", model->id, place, coordinates.uv_set);
     *vertices = (vertex_attributes){.vertex_count = model->file.accessors[primitive->positions].count};
     for (uint32_t i = 0; i < location_count; i++) {
         if (!locations.at[i]) continue;
@@ -421,9 +443,25 @@ static void write_attribute(uint8_t *to, size_t stride, const vertex_attribute *
     for (size_t i = 0; i < from.count; i++) memcpy(to + i * stride + size, bytes, component_size);
 }
 
-// Interleaves vertices as scene lays a mesh of layout out, for the caller to free. False where they are too many, which
-// fails the model.
-static bool interleave_vertices(const model *model, const char *place, vertex_attributes *vertices,
+// This thread's memory for interleaved vertices, of size bytes or more, up to a buffer's most, with the first kept_size
+// of them as they are. It is the model's, so nobody frees it: memory in use already is far quicker to fill than new,
+// above all WebAssembly's.
+static uint8_t *reserve_vertex_memory(model *model, size_t size, size_t kept_size) {
+    vertex_memory *memory = &model->vertex_memories[core_api->job_get_thread_index()];
+    if (memory->size < size) {
+        // At least twice as much each time, so that what is outgrown stays little.
+        const size_t doubled = memory->size < GLTF_LARGEST_BUFFER / 2 ? memory->size * 2 : GLTF_LARGEST_BUFFER;
+        const size_t larger = doubled > size ? doubled : size;
+        uint8_t *bytes = allocate(model, larger);
+        if (kept_size) memcpy(bytes, memory->bytes, kept_size);
+        *memory = (vertex_memory){bytes, larger};
+    }
+    return memory->bytes;
+}
+
+// Interleaves vertices as scene lays a mesh of layout out, in this thread's memory for them. False where they are too
+// many, which fails the model.
+static bool interleave_vertices(model *model, const char *place, vertex_attributes *vertices,
                                 cog_mesh_layout *layout, cog_bytes *made) {
     size_t end = 0;
     for (uint32_t i = 0; i < location_count; i++) {
@@ -441,10 +479,12 @@ static bool interleave_vertices(const model *model, const char *place, vertex_at
         core_api->resource_fail(model->res, "%s: its vertices are more than a buffer holds", place);
         return false;
     }
-    uint8_t *bytes = core_api->alloc_zero(vertices->vertex_count * stride);
+    const size_t size = vertices->vertex_count * stride;
+    uint8_t *bytes = reserve_vertex_memory(model, size, 0);
+    memset(bytes, 0, size); // what no attribute fills is 0, and not what the last primitive left there
     for (uint32_t i = 0; i < location_count; i++)
         if (vertices->at[i].format) write_attribute(bytes + vertices->at[i].offset, stride, &vertices->at[i]);
-    *made = (cog_bytes){bytes, vertices->vertex_count * stride};
+    *made = (cog_bytes){bytes, size};
     return true;
 }
 
@@ -555,7 +595,7 @@ static uint32_t share_out_tangents(const cog_vec4 *tangents, uint32_t *indices, 
 // Makes the tangents of interleaved vertices with room for them, from the values the vertices have there. A vertex that
 // needs several is repeated at the end, and indices changed to match. False where they are then too many, which fails
 // the model.
-static bool add_tangents(const model *model, const char *place, const vertex_attributes *vertices, cog_bytes *made,
+static bool add_tangents(model *model, const char *place, const vertex_attributes *vertices, cog_bytes *made,
                          cog_bytes indices) {
     const uint32_t count = vertices->vertex_count;
     const uint32_t corner_count = indices.ptr ? (uint32_t)(indices.size / sizeof(uint32_t)) : count / 3 * 3;
@@ -576,7 +616,7 @@ static bool add_tangents(const model *model, const char *place, const vertex_att
     const uint32_t made_count = share_out_tangents(tangents, (uint32_t *)indices.ptr, corner_count, count, uses);
     const bool is_right = made_count <= GLTF_LARGEST_BUFFER / vertices->stride;
     if (is_right) {
-        bytes = core_api->realloc(bytes, made_count * vertices->stride);
+        bytes = reserve_vertex_memory(model, made_count * vertices->stride, made->size);
         *made = (cog_bytes){bytes, made_count * vertices->stride};
         for (uint32_t i = 0; i < made_count; i++) {
             uint8_t *vertex = bytes + i * vertices->stride;
@@ -593,17 +633,15 @@ static bool add_tangents(const model *model, const char *place, const vertex_att
     return is_right;
 }
 
-// Makes the mesh of one primitive, or leaves out one of points or lines. False where its data is wrong, which fails the
-// model.
+static void write_place(char *place, size_t size, uint32_t mesh, uint32_t index) {
+    snprintf(place, size, "meshes[%" PRIu32 "].primitives[%" PRIu32 "]", mesh, index);
+}
+
+// Makes the mesh of one primitive of triangles. False where its data is wrong, which fails the model.
 static bool create_mesh(model *model, uint32_t mesh, uint32_t index) {
-    const gltf_primitive *primitive = &model->file.primitives[model->file.meshes[mesh].first_primitive + index];
+    const gltf_primitive *primitive = get_primitive(&model->file, mesh, index);
     char place[64];
-    snprintf(place, sizeof place, "meshes[%" PRIu32 "].primitives[%" PRIu32 "]", mesh, index);
-    if (!gltf_has_triangles(primitive)) {
-        core_api->log(COG_LOG_WARN, "\"%s\": %s is of points or lines, which a mesh does not draw, left out", model->id,
-                      place);
-        return true;
-    }
+    write_place(place, sizeof place, mesh, index);
     vertex_attributes attributes;
     cog_mesh_layout layout;
     cog_bytes vertices = {}, indices = {};
@@ -616,16 +654,18 @@ static bool create_mesh(model *model, uint32_t mesh, uint32_t index) {
     }
     if (is_right)
         scene_api->mesh_create((cog_resource){get_primitive_mesh(model, mesh, index).id}, layout, vertices, indices);
-    core_api->free((void *)vertices.ptr);
     core_api->free((void *)indices.ptr);
     return is_right;
 }
 
-static bool create_meshes(model *model) {
-    for (uint32_t mesh = 0; mesh < model->file.mesh_count; mesh++)
-        for (uint32_t i = 0; i < model->file.meshes[mesh].primitive_count; i++)
-            if (!create_mesh(model, mesh, i)) return false;
-    return true;
+static void warn_of_primitives(const model *model) {
+    for (uint32_t mesh = 0; mesh < model->file.mesh_count; mesh++) {
+        for (uint32_t i = 0; i < model->file.meshes[mesh].primitive_count; i++) {
+            char place[64];
+            write_place(place, sizeof place, mesh, i);
+            warn_of_primitive(model, get_primitive(&model->file, mesh, i), place);
+        }
+    }
 }
 
 // ---- images
@@ -646,15 +686,19 @@ static bool create_image(model *model, uint32_t index) {
         return false;
     }
     const bool is_data = image->slots & GLTF_DATA_SLOTS;
-    if (is_data && image->slots & ~GLTF_DATA_SLOTS)
-        core_api->log(COG_LOG_WARN, "%s: images[%" PRIu32 "] is used as colour and as data, so it is made as data",
-                      model->id, index);
     const size_t size = strlen(model->id) + sizeof "#image/4294967295";
     char *id = core_api->arena_alloc(core_api->get_thread_arena(), size, 1);
     snprintf(id, size, "%s#image/%" PRIu32, model->id, index);
     model->images[index].texture =
         gfx_api->texture_create_image(core_api->resource_id(id), bytes, &(cog_gfx_image_desc){.linear = is_data});
     return true;
+}
+
+static void warn_of_mixed_use(const model *model, uint32_t index) {
+    const uint32_t slots = model->file.images[index].slots;
+    if (slots & GLTF_DATA_SLOTS && slots & ~GLTF_DATA_SLOTS)
+        core_api->log(COG_LOG_WARN, "%s: images[%" PRIu32 "] is used as colour and as data, so it is made as data",
+                      model->id, index);
 }
 
 // Names the file of the image at index, one beside the model. One that names none is missing.
@@ -965,7 +1009,7 @@ typedef struct shown_primitive {
 } shown_primitive;
 
 static shown_primitive get_shown(const model *model, uint32_t mesh, uint32_t index) {
-    const gltf_primitive *primitive = &model->file.primitives[model->file.meshes[mesh].first_primitive + index];
+    const gltf_primitive *primitive = get_primitive(&model->file, mesh, index);
     if (!gltf_has_triangles(primitive)) return (shown_primitive){};
     return (shown_primitive){get_primitive_mesh(model, mesh, index), get_material(model, primitive->material)};
 }
@@ -1086,7 +1130,7 @@ static void record_primitives(const model *model, cog_command_buffer buffer, uin
     for (uint32_t i = 0; i < file->meshes[mesh].primitive_count; i++) {
         const shown_primitive shown = get_shown(model, mesh, i);
         if (!shown.mesh.id) continue;
-        const uint32_t material = file->primitives[file->meshes[mesh].first_primitive + i].material;
+        const uint32_t material = get_primitive(file, mesh, i)->material;
         const char *name = material == GLTF_NONE ? nullptr : gltf_copy_text(file, file->materials[material].name);
         loaded_components loaded;
         begin_loaded(&loaded, model->entities[index], unmoved, shown);
@@ -1351,27 +1395,73 @@ static const char *find_missing_api(void) {
                                                                                                       : nullptr;
 }
 
-// Makes the rest of the model, once each image beside it is made or has failed, and those that a shader of the game's
-// own draws have decoded.
-static void take_image_files(void *payload, cog_resource res, const bool *, uint32_t) {
-    model *model = payload;
-    const char *decoding = find_decoding_image(model);
-    if (decoding) {
-        core_api->resources_wait(res, &decoding, 1, take_image_files, model);
-        return;
-    }
+// Ends one of the model's parts, or the wait for the images beside it. The last makes what is made of them all.
+static void end_part(model *model) {
+    if (__atomic_sub_fetch(&model->open_part_count, 1, __ATOMIC_ACQ_REL)) return;
     for (uint32_t i = 0; i < model->file.image_count; i++)
         if (model->images[i].path) check_image_file(model, i);
     create_materials(model);
     create_prefab(model);
 }
 
-// Makes the images inside the file, and waits for those beside it, whose paths' resources are made as their files have
-// been read; then makes the rest of the model.
-static void find_images(model *model) {
+// The piece of the work of the part at index. One that fails the model never ends, so nothing more is made of it.
+static void create_part(void *payload, cog_resource, uint32_t index) {
+    model *model = payload;
+    const model_part part = model->parts[index];
+    if (part.mesh == GLTF_NONE ? create_image(model, part.index) : create_mesh(model, part.mesh, part.index))
+        end_part(model);
+}
+
+// The piece of the work of the packed view at index in the model's list. The last begins the parts, which lie in them.
+static void unpack_view(void *payload, cog_resource res, uint32_t index) {
+    model *model = payload;
+    const uint32_t view = model->packed_views[index];
+    uint8_t *unpacked = allocate(model, (size_t)model->file.views[view].size);
+    if (!gltf_unpack_view(&model->file, view, unpacked)) {
+        core_api->resource_fail(res, "bufferViews[%" PRIu32 "]: its data packed by meshopt is damaged", view);
+        return;
+    }
+    model->file.views[view].unpacked = unpacked;
+    if (__atomic_sub_fetch(&model->open_view_count, 1, __ATOMIC_ACQ_REL)) return;
+    core_api->resource_run(res, create_part, model, model->part_count);
+}
+
+// Lists the views packed by meshopt that the model's meshes and images lie in, and not a clip's, say.
+static void list_packed_views(model *model) {
+    model->packed_views = allocate(model, model->file.view_count * sizeof *model->packed_views);
+    for (uint32_t i = 0; i < model->file.view_count; i++) {
+        const gltf_view *view = &model->file.views[i];
+        if (view->packing != GLTF_NOT_PACKED && view->is_used) model->packed_views[model->open_view_count++] = i;
+    }
+}
+
+static void add_part(model *model, uint32_t mesh, uint32_t index) {
+    model->parts[model->part_count++] = (model_part){mesh, index};
+}
+
+// Lists the images inside the file, which the system decodes while the meshes are made, then the primitives.
+static void list_parts(model *model) {
+    const gltf_file *file = &model->file;
+    model->parts = allocate(model, ((size_t)file->image_count + file->primitive_count) * sizeof *model->parts);
+    for (uint32_t i = 0; i < file->image_count; i++)
+        if (file->images[i].slots && gltf_is_image_inside(&file->images[i])) add_part(model, GLTF_NONE, i);
+    for (uint32_t mesh = 0; mesh < file->mesh_count; mesh++)
+        for (uint32_t i = 0; i < file->meshes[mesh].primitive_count; i++)
+            if (gltf_has_triangles(get_primitive(file, mesh, i))) add_part(model, mesh, i);
+}
+
+// Ends the wait once each image beside the model is made or has failed, and those that a shader of the game's own draws
+// have decoded.
+static void take_image_files(void *payload, cog_resource res, const bool *, uint32_t) {
+    model *model = payload;
+    const char *decoding = find_decoding_image(model);
+    if (decoding) core_api->resources_wait(res, &decoding, 1, take_image_files, model);
+    else end_part(model);
+}
+
+// Finds which images are inside the file and which beside it, and lists the paths of these. Gives how many they are.
+static uint32_t find_images(model *model, const char **paths) {
     const uint32_t count = model->file.image_count;
-    model->images = allocate(model, count * sizeof *model->images);
-    const char **paths = allocate(model, count * sizeof *paths);
     uint32_t path_count = 0;
     for (uint32_t i = 0; i < model->file.material_count; i++) {
         for (uint32_t slot = 0; model->own[i] && slot < GLTF_SLOT_COUNT; slot++) {
@@ -1381,20 +1471,34 @@ static void find_images(model *model) {
     }
     for (uint32_t i = 0; i < count; i++) {
         if (!model->file.images[i].slots) continue;
-        if (!gltf_is_image_inside(&model->file.images[i])) find_image_file(model, i);
-        else if (!create_image(model, i)) return;
+        if (gltf_is_image_inside(&model->file.images[i])) warn_of_mixed_use(model, i);
+        else find_image_file(model, i);
         if (model->images[i].path) paths[path_count++] = model->images[i].path;
     }
-    if (path_count) core_api->resources_wait(model->res, paths, path_count, take_image_files, model);
-    else take_image_files(model, model->res, nullptr, 0);
+    return path_count;
 }
 
-// Unpacks what is packed and makes the meshes, then the rest, once the textures that the materials draw are known.
+// Begins the pieces that the model is made in, once the textures that the materials draw are known, and waits for the
+// images beside it, whose paths' resources are made as their files have been read.
 static void create_parts(model *model) {
-    if (!unpack_views(model) || !create_meshes(model)) return;
+    warn_of_primitives(model);
     warn_of_missing_effects(model);
     warn_of_textures(model);
-    find_images(model);
+    const uint32_t image_count = model->file.image_count;
+    model->images = allocate(model, image_count * sizeof *model->images);
+    const char **paths = allocate(model, image_count * sizeof *paths);
+    const uint32_t path_count = find_images(model, paths);
+    list_packed_views(model);
+    list_parts(model);
+    model->vertex_memories =
+        allocate(model, (core_api->job_get_worker_count() + (size_t)1) * sizeof *model->vertex_memories);
+    model->open_part_count = model->part_count + 1;
+    // A piece may run and end before resource_run returns, but the wait's one keeps the last from being it.
+    const uint32_t view_count = model->open_view_count;
+    if (view_count) core_api->resource_run(model->res, unpack_view, model, view_count);
+    else core_api->resource_run(model->res, create_part, model, model->part_count);
+    if (path_count) core_api->resources_wait(model->res, paths, path_count, take_image_files, model);
+    else end_part(model);
 }
 
 // Makes the model once the shaders of the game's own have compiled: a shader is made before that, so the one that has
