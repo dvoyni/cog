@@ -9,6 +9,8 @@
 
 static cog_handles worlds = {.name = "world"};
 
+static cog_kept_metric entities_alive = {"cog.ecs.entities", COG_METRIC_COUNT, true}; // command.c's too
+
 // The last generation given, in any world: each reserve takes the next, skipping 0.
 static _Atomic uint32_t last_generation;
 
@@ -18,9 +20,21 @@ cog_world ecs_world_create(void) {
     return (cog_world){core_api->handle_make(&worlds, world)};
 }
 
+// Takes world's entities, about to go with it, off those alive.
+static void count_destroyed_entities(const ecs_world *world) {
+    if (!is_metric_on(&entities_alive)) return;
+    double count = 0;
+    for (uint32_t i = 0; i < world->table_count; i++) {
+        const ecs_table *table = world->tables[i];
+        for (uint32_t chunk = 0; chunk < table->chunk_count; chunk++) count += table->chunks[chunk]->count;
+    }
+    metric_count(&entities_alive, -count);
+}
+
 void ecs_world_destroy(cog_world handle) {
     ecs_world *world = core_api->handle_retire(&worlds, handle.id, "ecs_api->world_destroy");
     if (!world) return;
+    count_destroyed_entities(world);
     ecs_command_buffers_destroy(world);
     ecs_queries_destroy(world);
     ecs_tables_destroy(world);

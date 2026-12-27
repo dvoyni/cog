@@ -2081,7 +2081,7 @@ The modules':
 | `cog.ecs.commands` | count | no | Commands applied, one for each entity made, destroyed or given another component or value by a command buffer; one dropped counts none |
 | `cog.scene.update` | seconds | no | `scene_api->update`, inside the update |
 | `cog.scene.draw` | seconds | no | Scene drawing its scenes, `scene_api->render_forward`, inside the render |
-| `cog.scene.drawn` | count | no | Entities drawn after culling, once for each camera |
+| `cog.scene.drawn` | count | no | Entities drawn after culling, once for each camera, whatever passes it draws, and once for each pass with a view of its own |
 | `cog.ui.update` | seconds | no | `ui_api->input` and `ui_api->update`, inside the update |
 | `cog.ui.elements` | count | no | Elements laid out, summed over the frame's updates |
 | `cog.core.allocated_bytes` | bytes | yes | Held now through `core_api->alloc` and `realloc`: cog's own, and what a game takes through them |
@@ -2786,7 +2786,7 @@ cog's own tests:
   - **wickwalk's** first level is played through MCP alone, from the menu to its end, on headless, by one of the game's own tests.
   - **By hand,** by whoever builds it: Claude Code plays that level on Linux and on a Mac, where a picture is taken with another window over the game. No agent runs in the suite. Windows is CI's tests' alone, and a real iPhone is not checked.
 - **profiling** is tested by each module for its own metrics, in its own program, on headless where it can be, through `core_api`'s list alone, as a game reads it:
-  - **In a `SPAWN`ed child,** since it is on for the whole process and before anything else: it composes with `test_register_headless()` or `test_register_builtins()`, then `cog_core_metrics_register()`, then `test_get_apis()`. `tests/metrics.h` finds a metric in the list by its name.
+  - **In a `SPAWN`ed child,** since it is on for the whole process and before anything else: it composes with `test_register_headless()` or `test_register_builtins()`, then `cog_core_metrics_register()`, then `test_get_apis()`. `tests/metrics.h` finds a metric in the list by its name, and puts a clock that moves at each read in core's place, for a test that a module's time is counted.
   - **core's,** in `tests/core/`: names, units and what stands; adds from jobs at once, none lost; a frame whole; what each call does while it is off; the call made too late; the text.
   - **The parts of a frame** add up to `cog.frame` within a small margin, which is the only check of a time. No test waits for a second to pass: the text's second is made of frames whose `cog.frame` a test adds itself.
   - **`cog.gpu`** is tested on the builtin, where the machine's device has timestamps, and skips saying so where it has none.

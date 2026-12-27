@@ -340,6 +340,7 @@ typedef struct scene_cameras {
     struct scene_rendered {
         cog_entity camera;
         cog_size size;
+        uint64_t counted_frame; // the last frame cog.scene.drawn counted it in, 0 for none
     } *rendered;
     uint32_t rendered_count, rendered_capacity;
 } scene_cameras;
@@ -356,6 +357,9 @@ cog_size scene_camera_rendered(const scene_cameras *cameras, cog_entity camera);
 
 // Keeps size as the size of the target camera last rendered into.
 void scene_camera_set_rendered(scene_cameras *cameras, cog_entity camera, cog_size size);
+
+// Whether cog.scene.drawn has yet to count camera, one rendered into, in frame, which it then has.
+bool scene_camera_begin_count(scene_cameras *cameras, cog_entity camera, uint64_t frame);
 
 // camera's cog_camera in scene's world, the world in *world: NULL, silently, for scene 0 or camera 0, and for a scene
 // that cannot be used, or an entity without a camera there, a stale one included, failing call, naming it name.

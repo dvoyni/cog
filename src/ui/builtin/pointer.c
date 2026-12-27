@@ -21,6 +21,8 @@
 // Go's defaults: the drag threshold in points, and the double-click time in seconds.
 static const float default_threshold = 4, default_double_click_time = 0.5f;
 
+static cog_kept_metric update_time = {"cog.ui.update", COG_METRIC_SECONDS, false}; // ui.c's too
+
 // Whether point lies in rect, whose far edges lie outside it, so that an edge two rectangles share is one's.
 static bool holds_point(cog_rect rect, cog_vec2 point) {
     return point.x >= rect.x && point.x < rect.x + rect.w && point.y >= rect.y && point.y < rect.y + rect.h;
@@ -400,6 +402,7 @@ static void hover(ui_object *u, double now) {
 void ui_input(cog_ui id) {
     ui_object *u = ui_usable(id, "ui_api->input");
     if (!u) return;
+    double began = metric_begin_timing(&update_time);
     u->interaction_count = 0;
     ui_pointer *pointer = &u->pointer;
     double now = platform_api->loop_time();
@@ -465,6 +468,7 @@ void ui_input(cog_ui id) {
         ui_field_drag(u, hold, passed, now);
         if (hold->draggable && hold->past_threshold) drag(u, hold, COG_UI_DRAG);
     }
+    metric_end_timing(&update_time, began);
 }
 
 const cog_ui_interaction *ui_get_interactions(cog_ui id, uint32_t *count) {
