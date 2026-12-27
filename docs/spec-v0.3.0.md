@@ -1,0 +1,462 @@
+# cog v0.3.0 spec
+
+What v0.3.0 builds, framed for implementation: 3D, so that a small 3D game can ship on cog, and what it stands on.
+- Behaviour is in [architecture.md](architecture.md). For prefabs and JSON that is [Described components](architecture.md#described-components), [Prefabs](architecture.md#prefabs) and [A prefab's file](architecture.md#a-prefabs-file) in its ECS, [JSON](architecture.md#json), and what [Resources](architecture.md#resources), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [The binding](architecture.md#the-binding) say of them.
+- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. Until a ticket lands, the [API surface](#the-api-surface) below says what api.md will hold.
+- v0.3.0 is made of maps, one a feature, as the [Roadmap](architecture.md#roadmap) lists them. Each map's docs ticket adds its part under every heading below, beside those there, and its stories go on from the last number. Here so far:
+  - **prefabs and JSON,** every decision of the map [cog: prefabs, a set of entities kept as a value and put into a world as often as a game asks](https://github.com/dvoyni/cog/issues/2116) and of [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131).
+- This spec restates none of the behaviour. It adds:
+  - the user stories;
+  - the API surface api.md is built to;
+  - the build order and the seams the tests use;
+  - what proves each part.
+
+  For everything else it points into architecture.md.
+- If this spec and the docs disagree, the docs win, and this spec is corrected.
+
+[spec-v0.2.0.md](spec-v0.2.0.md) frames what is there before it.
+
+## Problem Statement
+
+**Prefabs.** A game makes each thing it has many of, a turret, a bullet, a menu's row, by its own code, one entity at a time.
+- What a turret is lives in that code. An artist, an agent or a tool cannot make one or change one without a build.
+- A thing of several entities names its own, a turret its barrel, and each copy must name its own again. Every game writes that by hand, and gets it wrong once.
+- Putting many in at once is slow where it matters: 1000 of 50 entities take 4.2 ms by a creation an entity, and scene's first update after them 13.3, and 28.2 on the web.
+- A 3D model is a tree of entities with meshes and materials. A loader that reads one off the game's thread has nowhere to put it, since there is no world there.
+- A label, a text field and an animation each hold something of one entity's own, so a plain copy of their values shares what must not be shared, or plays from the wrong moment.
+
+cog cannot see inside a component: it is bytes. So nothing of cog's can write a game's entities to a file, read them back, or show them to an agent.
+
+**JSON.** A game's levels, its settings and its server's answers are JSON, and so are glTF, prefabs' files, localization's strings and MCP's messages.
+- cog has two parsers of its own, in localization and in MCP, neither for a game to call, and a game brings a third.
+- A third-party reader is 32 KB on the web and holds a level's file several times over in memory.
+
+## Solution
+
+**Prefabs.** A game describes its components' fields once, in a table, as cog's own are. It then keeps any set of entities as a prefab, made by the commands that make living ones, in code, by a loader, or in a JSON file, and one command puts any number of copies into a world, each pointing at its own parts.
+- A prefab is a resource like any other: got by an id, loaded ahead, shared and unloaded.
+- One prefab goes inside another, and a file changes parts of a model by their names, so a model exported again keeps the game's own components.
+- Copies share every resource. An entity's own string and the moment it appeared are the two things cog gives each for itself, and an input's text and an animation's start come from them.
+- Every new entity is cheaper to scene, a prefab's or not.
+- The same descriptions serve a world's save, [ecs: a world saved and loaded](https://github.com/dvoyni/cog/issues/2150), and an agent's tools, [mcp: an agent's tools over a world, its entities and components read and changed](https://github.com/dvoyni/cog/issues/2151), each with a design of its own.
+
+**JSON.** One reader and one writer, plain functions in `cog/json.h`, small, strict, with no memory of their own to free but the text written. cog's own files go through them, and a game may use them for its own.
+
+## User Stories
+
+Components described:
+
+1. As a game developer, I want to describe a component's fields once, in a table beside its struct, so that files, saves and an agent's tools can hold it with no code of mine for each.
+2. As a game developer, I want the macro that fills a row to refuse a field of another type as it compiles, so that a changed struct does not quietly write wrong data.
+3. As a game developer, I want only what I declare to be kept, so that a scratch value, a pointer or a voice never lands in a file.
+4. As a game developer, I want a default value for the whole component, so that a file says only what differs and an older one still loads.
+5. As a game developer, I want fields that tools may read and no file holds, so that an agent sees what my update works out.
+6. As a game developer, I want enums and flags written by name, so that a file can be read and survives a reordered enum.
+7. As a game developer, I want to be told why a description is refused, so that a wrong table is found as the game starts.
+8. As a plugin author, I want to describe a resource by what it is made from, so that files can hold it in place.
+9. As a binding author, I want a description to be plain data and to read any component's back, so that my language makes its table from its own types.
+10. As a developer who composes a game, I want cog's components to have their ids as soon as their plugins are registered, so that a loader finds them before there is a scene.
+
+Prefabs made:
+
+11. As a game developer, I want the function that puts a turret into a world to make a prefab of it unchanged, so that I write it once.
+12. As a loader author, I want to make a prefab on a loader's thread into an id's handle, so that a model or a level loads as any resource does.
+13. As a game developer, I want to name a prefab's entities, so that I can find a barrel in a model I did not write.
+14. As a game developer, I want a prefab that is put together wrongly to fail with the entity and the component named, so that I fix it without a debugger.
+15. As a game developer, I want to read a prefab's values with no copy made, so that a shop shows a turret's price before one is built.
+16. As a game developer, I want one prefab inside another, so that a tower holds two turrets.
+17. As a game developer, I want a component to name another prefab, so that a turret knows its bullet, and holding it loads nothing.
+
+Copies:
+
+18. As a game developer, I want one command to put a thousand copies in, each at its own place, so that a wave costs a call.
+19. As a game developer, I want each copy's entity fields to name its own entities, in my components as in cog's, so that a turret turns its own barrel.
+20. As a game developer, I want the ids of each copy's root and of the parts I name at once, so that I can change them in the same buffer.
+21. As a game developer, I want a component I give to replace the root's own, so that a copy stands where I say and under the parent I say.
+22. As a game developer, I want to copy one part with all below it, so that one prop comes out of a kit.
+23. As a game developer, I want a copy to be ordinary entities, so that I change, animate and destroy it as any other.
+24. As a game developer, I want a copy of a prefab not loaded to make nothing, say so and start loading it, so that a late bullet is no crash.
+25. As a game developer, I want a level's prefab loaded with every prefab it names, and to know when all are there, so that a loading screen is one call and one question.
+26. As a game developer, I want to unload exactly what that load reached, so that a level's end leaves nothing and takes nothing of another's.
+
+What a copy has of its own:
+
+27. As a game developer, I want a component's string to be the entity's own, copied and freed by cog, so that each player has a name with no allocator of mine.
+28. As a game developer, I want a string kept once for the process, so that a thousand entities share a name for a pointer each.
+29. As a game developer, I want a copy's animation to start as it appears, so that a hundred explosions do not all show their last frame.
+30. As a game developer, I want a component to know when it came onto its entity, so that a bullet's age needs no code.
+31. As a player, I want two fields of one menu, made from one prefab, to take what I type apart.
+32. As a game developer, I want an input to hold its string and ui to make its text, so that a form is prefabs and no texts to destroy.
+
+A prefab's file:
+
+33. As a game developer, I want to write a prefab in a JSON file by hand, so that a turret changes with no build.
+34. As a game developer, I want a label's words, font and style in that file, so that a dialog is one file.
+35. As a game developer, I want to copy a model into a prefab's file and add my components to it and to its parts by name, so that the artist and I each have a file of our own.
+36. As an artist, I want to export a model again without breaking the files around it, a part I removed being told of and skipped.
+37. As a game developer, I want an older file to load in a changed game, each thing that no longer fits told with its file and line.
+38. As a game developer, I want a file whose form is broken to fail with its line, so that half a level never loads.
+39. As a tool author, or an agent, I want a prefab recorded by commands written out as its file's JSON, so that a script makes levels.
+40. As a loader author, I want to read one component from JSON of my own, so that an artist's custom property on a node becomes a component.
+41. As a game developer whose game has no such files, I want to carry neither their loader nor their writer.
+
+JSON:
+
+42. As a game developer, I want to read my levels and my server's answers with cog, so that I bring no library.
+43. As a game developer, I want one check at the end to tell me a file was wrong and at which line, so that reading is not half error handling.
+44. As a game developer, I want a `double` and a 64-bit number to come back exactly as they were written, so that a save is not a little wrong each time.
+45. As a game developer, I want to write JSON with the commas and escapes done for me.
+46. As a web developer, I want to pay for the reader, the exact `double` and the writer only where I call each.
+
+Speed, and other languages:
+
+47. As a game developer, I want scene's first update of many new entities to cost about a third of what it did, so that a wave or a level drops no frame.
+48. As a game developer, I want to add several components to entities in one move, so that dressing them does not cost a move for each.
+49. As a loader author, I want to be called again once the resources I need are made or have failed, so that I build on what is inside them with no thread waiting.
+50. As a game developer in Zig, I want a component described from its struct alone, and a copy made as an entity is.
+
+## Implementation Decisions
+
+architecture.md holds every decision. The list below frames the build and says where to read.
+
+- **The contract:**
+  - [api.md](api.md) is the headers under `include/cog/`, a section each. Each ticket changes api.md, the headers and the stubs together, for the functions it adds, as AGENTS.md requires and `zig build check-headers` checks.
+  - [architecture.md](architecture.md) is the behaviour each function's tests check.
+- **Modules:** none is added. Descriptions and prefabs are ecs's, and part of every game with ecs. The code of prefabs' files is ecs's too, each of its three functions in an object file of its own. JSON stays plain functions, `src/json/`.
+- **ecs stays generic.** It names no scene, no tree, no component of another module's and no type of gfx's. The parent is a field a description marks, a resource any handle of core's, and a text in a file a form its field's row points at.
+- **Described components** are [Described components](architecture.md#described-components), from [ecs: a component's fields described, so an agent's tools can read and write a world and a game can save one](https://github.com/dvoyni/cog/issues/1995), on the research [ecs: how a component's fields can be described, from C, Zig and Go, and what each way costs](https://github.com/dvoyni/cog/issues/2143).
+- **Prefabs** are [Prefabs](architecture.md#prefabs), from:
+  - what one is and how it is made: [prefab: what one is, how code and a loader make one, and how an entity in it is named](https://github.com/dvoyni/cog/issues/2146);
+  - copies: [prefab: copies, the call that makes them, many at once, and what it gives back](https://github.com/dvoyni/cog/issues/2147), on the research [prefab: what copies cost, by the hundred, through command buffers as they are and by a path of ecs' own](https://github.com/dvoyni/cog/issues/2144) and [prefab: how other engines make, copy, change and file theirs](https://github.com/dvoyni/cog/issues/2145);
+  - what copies share: [prefab: what copies share, and what each has of its own](https://github.com/dvoyni/cog/issues/2148).
+- **A prefab's file** is [A prefab's file](architecture.md#a-prefabs-file), and a loader's wait is in [Resources](architecture.md#resources), from [prefab: a file of its own, in JSON, what it holds and how it is read](https://github.com/dvoyni/cog/issues/2149).
+- **scene's first update** is in [Scene](architecture.md#scene), under Transforms and visibility, from [scene: a new entity's first update made cheaper, moved once and sorted faster](https://github.com/dvoyni/cog/issues/2152), whose research branch has the three changes working.
+- **What proves it, a changed file and Zig** are from [prefab: what proves it and its web weight, its file changed while the game runs, and what Zig adds](https://github.com/dvoyni/cog/issues/2155).
+- **JSON** is [JSON](architecture.md#json), from [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131). The reader and its exact `double` are built.
+
+Settled as the docs were written, where the decisions left them open, each with the ticket that builds it:
+
+| What | Ticket |
+|---|---|
+| An enum's value or a bit with no name is written as its number, and read so | [prefab file: `*.prefab.json` loaded, its entities, their components' plain values and their references](https://github.com/dvoyni/cog/issues/2173), [prefab: `cog_prefab_serialize`, a prefab's JSON as a string](https://github.com/dvoyni/cog/issues/2177) |
+| A file's `entity` is a whole number from 1; an entity field that names none is `null` | [prefab file: `*.prefab.json` loaded, its entities, their components' plain values and their references](https://github.com/dvoyni/cog/issues/2173), [prefab: `cog_prefab_serialize`, a prefab's JSON as a string](https://github.com/dvoyni/cog/issues/2177) |
+| An array of vectors is an array of arrays; fewer items leave the rest as they were, items past the field's end are warned of and skipped, and a vector of the wrong count is a value of the wrong kind | [prefab file: `*.prefab.json` loaded, its entities, their components' plain values and their references](https://github.com/dvoyni/cog/issues/2173), [prefab file: what a changed game or model breaks is warned of and skipped](https://github.com/dvoyni/cog/issues/2176) |
+| `name` beside `prefab` or `part` renames the entity in the outer prefab; left out, the inner name stays | [prefab file: another prefab copied in, and its parts changed by name](https://github.com/dvoyni/cog/issues/2175) |
+| A resource whose row has a form is always written in place, else by its id, else as `null` with a warning | [prefab: `cog_prefab_serialize`, a prefab's JSON as a string](https://github.com/dvoyni/cog/issues/2177) |
+| `command_buffer_set_entity_name` on a world's buffer does nothing, silently | [ecs: a prefab recorded with a command buffer of no world, closed, and asked for its entities](https://github.com/dvoyni/cog/issues/2166) |
+| One entity field in the whole process is the parent; a second is refused | [ecs: a component's fields described by a table, its default value, and fields only for tools](https://github.com/dvoyni/cog/issues/2164) |
+| `{0}` is the root in `prefab_read`, and the whole prefab in `prefab_find` and in a copy's `from`; no call gives the root's id | [ecs: a prefab recorded with a command buffer of no world, closed, and asked for its entities](https://github.com/dvoyni/cog/issues/2166), [ecs: a part of a prefab copied alone, parts' ids given back, and one prefab recorded into another](https://github.com/dvoyni/cog/issues/2168) |
+| `cog_animation_state`'s default has both tracks at speed 1 | [scene, ui: their components registered with their plugins, and described](https://github.com/dvoyni/cog/issues/2165) |
+| The code of prefabs' files is in `src/ecs/builtin/`, its three plain exports declared in `cog/plugins/ecs.h` | [prefab file: `*.prefab.json` loaded, its entities, their components' plain values and their references](https://github.com/dvoyni/cog/issues/2173), [prefab: `cog_prefab_serialize`, a prefab's JSON as a string](https://github.com/dvoyni/cog/issues/2177) |
+| ecs is registered before scene and scene before ui; another order ends the process with a fatal log | [scene, ui: their components registered with their plugins, and described](https://github.com/dvoyni/cog/issues/2165) |
+
+### The API surface
+
+Each ticket that lands changes api.md and its header for its part. Together they reach this. Where a comment below is short, the ticket writes the whole of it, by architecture.md: a rule its caller could trip over is on the call it governs.
+
+Versions: each ticket that appends to an api raises its minor, core's from 2.2.0 and ecs's from 1.0.0. A ticket that changes a public struct's layout raises that api's major: scene's for `cog_animation_state`, ui's for `cog_ui_field`.
+
+**`cog/json.h`:** the reader is there, as [api.md](api.md) has it, `cog_json_read_double` included. The writer comes after it, with [json: the writer public beside the reader, and localization and MCP reading and writing by them](https://github.com/dvoyni/cog/issues/2159):
+
+```c
+// A text of JSON being written: one value, most often an object or an array, and what is inside it, with no spaces. It
+// begins zeroed, with nothing to open, and a game reads ptr and size once it has ended what it began. ptr is
+// core_api->alloc's, NULL until something is written, and the game's to free with core_api->free. One thread's at a
+// time.
+//
+// Each call below adds one value, after a comma where one is due. name is its field's in an object, and NULL in an
+// array and for the outermost value. Both strings are terminated and in UTF-8. What does not fit where it is written, a
+// name in an array, none in an object, an end of what is not begun, one more than COG_JSON_MAX_DEPTH inside one
+// another, or a second outermost value, is left out and sets the last error.
+typedef struct cog_json_writer {
+    char    *ptr;        // what is written so far, terminated
+    size_t   size;       // but for the terminator
+    size_t   capacity;   // this and the rest are cog's
+    uint64_t objects;    // a bit for each object or array that is open, the innermost lowest: 1 for an object
+    uint32_t depth;      // how many they are
+} cog_json_writer;
+
+// Begins an object or an array, whose fields or items the calls after it add until it is ended.
+COG_API COG_THREADSAFE void cog_json_writer_begin_object(cog_json_writer *out, const char *name);
+COG_API COG_THREADSAFE void cog_json_writer_end_object(cog_json_writer *out);
+COG_API COG_THREADSAFE void cog_json_writer_begin_array(cog_json_writer *out, const char *name);
+COG_API COG_THREADSAFE void cog_json_writer_end_array(cog_json_writer *out);
+
+COG_API COG_THREADSAFE void cog_json_write_null(cog_json_writer *out, const char *name);
+COG_API COG_THREADSAFE void cog_json_write_bool(cog_json_writer *out, const char *name, bool value);
+// In few digits, that read back as the same number: 0.1 is written 0.1. NaN and the infinities, which JSON lacks, are
+// written null.
+COG_API COG_THREADSAFE void cog_json_write_float(cog_json_writer *out, const char *name, float value);
+COG_API COG_THREADSAFE void cog_json_write_double(cog_json_writer *out, const char *name, double value);
+// Every digit. Another reader than cog's may lose the last ones of a number past 2 to the 53rd.
+COG_API COG_THREADSAFE void cog_json_write_int64(cog_json_writer *out, const char *name, int64_t value);
+COG_API COG_THREADSAFE void cog_json_write_uint64(cog_json_writer *out, const char *name, uint64_t value);
+// Escaped as JSON asks, and null for NULL. A byte that is not UTF-8 is written as U+FFFD.
+COG_API COG_THREADSAFE void cog_json_write_string(cog_json_writer *out, const char *name, const char *value);
+// A value that is JSON already, copied as it is and not checked.
+COG_API COG_THREADSAFE void cog_json_write_json(cog_json_writer *out, const char *name, cog_bytes json);
+```
+
+**core,** appended to `cog_core_api`. `resources_wait` comes with [core: a loader called again once the resources it waits for are made or have failed](https://github.com/dvoyni/cog/issues/2161), and `string_keep` with [ecs: a component's strings, one kept until the game exits or one the entity's own](https://github.com/dvoyni/cog/issues/2169):
+
+```c
+// Called once, as a background job item, when each of the count resources waited for holds something or has failed:
+// failed[i] tells which failed. Runs as the loader does: it creates, reads, waits again or fails the id.
+typedef COG_THREADSAFE void (*cog_resources_wait_fn)(void *payload, cog_resource res, const bool *failed, uint32_t count);
+
+// Calls fn once each of ids has made its own resource, pending or ready, or has failed; res stays pending meanwhile.
+// From res's loader or its callbacks alone, in a reload too: from anywhere else it does nothing and sets the last
+// error. The ids become res's dependencies, as those a loader gets do, so one that would close a cycle, res itself
+// included, fails res, logged. Unloading res drops the wait, and fn is never called.
+COG_THREADSAFE void (*resources_wait)(cog_resource res, const char *const *ids, uint32_t count, cog_resources_wait_fn fn, void *payload);
+
+// The one copy cog keeps of text until the game exits: the same pointer for equal strings. NULL gives NULL.
+COG_THREADSAFE const char *(*string_keep)(const char *text);
+```
+
+**ecs, a component described,** in `cog/plugins/ecs.h`, with [ecs: a component's fields described by a table, its default value, and fields only for tools](https://github.com/dvoyni/cog/issues/2164). The kinds of string come with [ecs: a component's strings, one kept until the game exits or one the entity's own](https://github.com/dvoyni/cog/issues/2169), the prefab's with [ecs: prefabs loaded ahead, with those they name, and a copy of one not loaded](https://github.com/dvoyni/cog/issues/2172), the spawn time with [ecs, scene: the time a component came onto its entity, and a copy's animation starting then](https://github.com/dvoyni/cog/issues/2170) and the resource's form with [prefab file: resources and prefabs by their ids, strings, and a label's words written in place](https://github.com/dvoyni/cog/issues/2174):
+
+```c
+typedef struct cog_prefab { uint64_t id; } cog_prefab;   // a handle of core's, as any resource's; {0} none
+
+typedef enum cog_field_kind {
+    COG_FIELD_KIND_FLOAT, COG_FIELD_KIND_DOUBLE, COG_FIELD_KIND_BOOL,
+    COG_FIELD_KIND_INT8, COG_FIELD_KIND_INT16, COG_FIELD_KIND_INT32, COG_FIELD_KIND_INT64,
+    COG_FIELD_KIND_UINT8, COG_FIELD_KIND_UINT16, COG_FIELD_KIND_UINT32, COG_FIELD_KIND_UINT64,
+    COG_FIELD_KIND_VEC2, COG_FIELD_KIND_VEC3, COG_FIELD_KIND_VEC4, COG_FIELD_KIND_QUAT, COG_FIELD_KIND_MAT4,
+    COG_FIELD_KIND_RECT, COG_FIELD_KIND_INSETS, COG_FIELD_KIND_COLOR,
+    COG_FIELD_KIND_ENUM, COG_FIELD_KIND_BITS,
+    COG_FIELD_KIND_ENTITY, COG_FIELD_KIND_RESOURCE, COG_FIELD_KIND_STRUCT,
+    // each appended by its ticket:
+    COG_FIELD_KIND_PREFAB, COG_FIELD_KIND_STRING_REF, COG_FIELD_KIND_STRING_COPY, COG_FIELD_KIND_SPAWN_TIME,
+} cog_field_kind;
+
+// One field of a component, or of a struct inside one: a row of its table. The macros below fill it.
+typedef struct cog_field {
+    const char        *name;
+    uint32_t           offset;
+    uint32_t           size;        // of one item
+    uint32_t           count;       // 1, or how many items its array has
+    uint8_t            kind;        // a cog_field_kind
+    bool               is_parent;   // this entity is the parent of the one that has the component
+    const char *const *names;       // an enum's, of 0, 1 and on; bits', of the lowest and on. NULL where one has none
+    uint32_t           name_count;
+    const struct cog_field         *fields;   // a nested struct's own table
+    uint32_t                        field_count;
+    const struct cog_resource_form *form;     // how a resource is written in place; NULL = by its id alone
+} cog_field;
+
+// All it points at is kept and not copied, so it lasts until the process ends.
+typedef struct cog_component_desc {
+    const cog_field *fields;          // what files, saves and copies know of; none for a tag
+    uint32_t         field_count;
+    const cog_field *inspected;       // what tools may read besides, and nothing holds
+    uint32_t         inspected_count;
+    const void      *default_value;   // the whole component's; NULL = zeros
+} cog_component_desc;
+
+// What a resource is made from, written in a file where its id would stand. value is a struct of the game's or the
+// plugin's own, which fields describes; its strings are COG_FIELD_STRING_REF, valid during make, and until the next
+// call for what read gives. A field left out of a file is zero.
+typedef struct cog_resource_form {
+    const char      *label;   // its sub-ids', "text" for turret.prefab.json#text/0
+    const cog_field *fields;
+    uint32_t         field_count;
+    uint32_t         size;    // of value
+    void            *payload;
+    COG_THREADSAFE void (*make)(void *payload, cog_resource res, const void *value);   // creates it into res
+    COG_THREADSAFE bool (*read)(void *payload, uint64_t resource, void *value);        // false where it cannot: then its id is written, or null
+} cog_resource_form;
+
+// in cog_ecs_api:
+bool (*component_describe)(cog_component component, const cog_component_desc *desc);   // false, the last error saying why, and nothing described
+bool (*component_get_desc)(cog_component component, cog_component_desc *desc);         // false for one not described; default_value is given whole, zeros where none was
+```
+
+The macros each take the struct's type and its field, and give a row:
+
+- `COG_FIELD_FLOAT`, `_DOUBLE`, `_BOOL`, `_INT8`, `_INT16`, `_INT32`, `_INT64`, `_UINT8`, `_UINT16`, `_UINT32`, `_UINT64`, `_VEC2`, `_VEC3`, `_VEC4`, `_QUAT`, `_MAT4`, `_RECT`, `_INSETS`, `_COLOR`, `_ENTITY`, `_PARENT`, `_RESOURCE`, `_PREFAB`, `_STRING_REF`, `_STRING_COPY` and `_SPAWN_TIME`, of `(type, field)`;
+- `COG_FIELD_ENUM(type, field, ...)` and `COG_FIELD_BITS(type, field, ...)`, the names after the field;
+- `COG_FIELD_STRUCT(type, field, item, table)`, the nested struct's type and its table;
+- `COG_FIELD_RESOURCE_FORM(type, field, form)`, a pointer to its form.
+
+A prototype of them compiled as C11 and as C++11, with clang and GCC, gave the same rows in both and refused a field of the wrong type in both. In C the count and the check are `_Generic` over the field, and the names a compound literal, so such a table stands at file scope. In C++ they are a template over `decltype` of the field, outside the header's `extern "C"`, and the names a `static` in a lambda that captures nothing.
+
+**ecs, several components at once,** with [ecs: several components added to entities at once, moved in memory once](https://github.com/dvoyni/cog/issues/2162):
+
+```c
+// Adds component_count components to each entity, values[i] being count values of components[i], packed, NULL =
+// zeroed, and moves its row once. One an entity has keeps its value, as with command_buffer_add.
+void (*command_buffer_add_components)(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
+                                      const cog_component *components, const void *const *values, uint32_t component_count);
+```
+
+**ecs, a prefab,** with [ecs: a prefab recorded with a command buffer of no world, closed, and asked for its entities](https://github.com/dvoyni/cog/issues/2166):
+
+```c
+COG_THREADSAFE cog_command_buffer (*prefab_get_command_buffer)(void);   // of no world: for prefab_create, or command_buffer_discard
+void (*command_buffer_set_entity_name)(cog_command_buffer buffer, cog_entity entity, const char *name);   // copied; on a world's buffer nothing, silently
+COG_THREADSAFE cog_prefab (*prefab_create)(cog_resource res, cog_command_buffer buffer, cog_entity root);   // takes the buffer either way; {0} where it fails, logged
+COG_THREADSAFE void (*prefab_destroy)(cog_prefab prefab);   // an unmanaged one
+cog_entity (*prefab_find)(cog_prefab prefab, cog_entity below, const char *name);   // the first in tree order, or {0}; below {0} = the whole prefab
+const void *(*prefab_read)(cog_prefab prefab, cog_entity entity, cog_component component);   // {0} = the root; NULL where it lacks it; valid while the prefab is there
+```
+
+**ecs, prefabs loaded,** with [ecs: prefabs loaded ahead, with those they name, and a copy of one not loaded](https://github.com/dvoyni/cog/issues/2172). `prefab_get` and `prefab_get_state` with `recursive` false come with `prefab_create`:
+
+```c
+cog_prefab (*prefab_get)(const char *id);   // starts loading it, as every get does
+cog_resource_state (*prefab_get_state)(cog_prefab prefab, bool recursive);   // recursive: of all it names too, and those they name
+void (*prefabs_load)(const cog_prefab *prefabs, uint32_t count, bool recursive);
+void (*prefabs_unload)(const cog_prefab *prefabs, uint32_t count, bool recursive);   // what a load with the same flag reached
+```
+
+**ecs, copies,** with [ecs: copies of a prefab put into a world by one command](https://github.com/dvoyni/cog/issues/2167); `from`, `parts` and a prefab's buffer with [ecs: a part of a prefab copied alone, parts' ids given back, and one prefab recorded into another](https://github.com/dvoyni/cog/issues/2168):
+
+```c
+typedef struct cog_prefab_copies {
+    cog_prefab           prefab;
+    uint32_t             count;
+    cog_entity           from;         // {0} = the whole prefab; else this entity and all below it
+    const cog_component *components;   // given to each copy's root, over the prefab's own
+    const void *const   *values;       // of each component, count values, packed
+    uint32_t             component_count;
+    cog_entity          *roots;        // filled with count ids; NULL = not wanted
+    const cog_entity    *parts;        // entities of the prefab, whose ids in each copy are wanted
+    uint32_t             part_count;
+    cog_entity          *part_ids;     // filled with count * part_count ids, copy by copy; {0} for one not copied
+} cog_prefab_copies;
+
+// Records them; false, with no ids given, where the prefab is not loaded, which starts loading it, or failed.
+bool (*command_buffer_instantiate_prefab)(cog_command_buffer buffer, const cog_prefab_copies *copies);
+```
+
+**ecs, an entity's string and a world's time,** the first with [ecs: a component's strings, one kept until the game exits or one the entity's own](https://github.com/dvoyni/cog/issues/2169), the others with [ecs, scene: the time a component came onto its entity, and a copy's animation starting then](https://github.com/dvoyni/cog/issues/2170):
+
+```c
+void (*string_set)(char **string, const char *text);   // of a component's COG_FIELD_STRING_COPY field: copies text, frees what was there; NULL for none
+void   (*world_set_time)(cog_world world, double seconds);
+double (*world_get_time)(cog_world world);   // 0 until set
+```
+
+**A prefab's file,** plain exports at the end of `cog/plugins/ecs.h`. The first and the last come with [prefab file: `*.prefab.json` loaded, its entities, their components' plain values and their references](https://github.com/dvoyni/cog/issues/2173), and `cog_prefab_serialize` with [prefab: `cog_prefab_serialize`, a prefab's JSON as a string](https://github.com/dvoyni/cog/issues/2177):
+
+```c
+COG_API void cog_prefab_loader_register(void);   // of *.prefab.json, after core is registered; cog_plugin_register_builtins calls it
+COG_API COG_THREADSAFE char *cog_prefab_serialize(cog_prefab prefab);   // its file's JSON, freed with core_api->free; NULL, with the last error, for one not made
+
+// How one file's components are read: one for all of them, zeroed but for what the caller fills.
+typedef struct cog_component_reading {
+    cog_resource res;       // the id being loaded: what it names becomes its dependency, and what is made in place its sub-ids
+    void        *payload;
+    cog_entity (*read_entity)(void *payload, cog_json *in);              // takes an entity field's value, as its file writes one
+    void       (*warn)(void *payload, cog_json *in, const char *text);   // of what was skipped, in standing where it is
+    uint32_t     made;      // how many resources were made in place so far; cog's
+} cog_component_reading;
+
+// Reads the object due over value, only the fields written. false, the object skipped, for a component not described.
+// value's strings of the entity's own are the thread arena's until the job item returns, since a command copies them.
+COG_API COG_THREADSAFE bool cog_component_read_json(cog_component component, cog_json *in, void *value, cog_component_reading *reading);
+```
+
+**scene,** with [ecs, scene: the time a component came onto its entity, and a copy's animation starting then](https://github.com/dvoyni/cog/issues/2170). `spawned` is `COG_FIELD_SPAWN_TIME` and comes last, so the tracks and fades stay where shaders' code has them; the struct is 64 bytes for its 56:
+
+```c
+typedef struct cog_animation_state {
+    cog_animation_track current, previous;        // previous: what current fades from
+    float               fade_start, fade_length;  // seconds since spawned; fade_length 0 = a cut
+    float               spawned;                  // the world's time it came onto its entity, filled by ecs
+} cog_animation_state;
+```
+
+A track's `start` is the time since `spawned`, times its speed, at which its own time was 0.
+
+**ui,** with [ui: an input holds what is typed, and ui makes its laid-out text](https://github.com/dvoyni/cog/issues/2171). `string` is `COG_FIELD_STRING_COPY`:
+
+```c
+typedef struct cog_ui_field {
+    char    *string;       // what the player has typed, the entity's own, changed by ecs_api->string_set; NULL = empty
+    uint32_t flags;        // and the rest as today
+    uint32_t max_length;
+    uint8_t  kind;
+    bool   (*allow)(void *payload, uint32_t code_point);
+    void    *allow_payload;
+} cog_ui_field;
+```
+
+`cog_ui_name`'s `name` becomes a shared string, `COG_FIELD_STRING_REF`, its type as it is. scene's and ui's functions that give a component's id give it from their plugin's registration on.
+
+**The Zig binding,** with [zig: a component described from its struct, `instantiatePrefab`, and Pop's discs from a prefab's file](https://github.com/dvoyni/cog/issues/2180): `cog.instantiatePrefab(ecs, buffer, prefab, parts)` and `cog.describeComponent(ecs, component, T, options)`, as [The binding](architecture.md#the-binding) says.
+
+### Build order
+
+The tickets' blocking edges, each step once those it names are there. For prefabs and JSON, on the map's branch:
+
+1. **The docs,** [prefab: the decisions in architecture.md, spec-v0.3.0.md and the Roadmap, done first](https://github.com/dvoyni/cog/issues/2157). JSON needs only the reader, which is on `main`: the exact `double`, [json: a `double` read exactly, and only its callers paying for it](https://github.com/dvoyni/cog/issues/2160), and the writer with the two modules moved, [json: the writer public beside the reader, and localization and MCP reading and writing by them](https://github.com/dvoyni/cog/issues/2159), beside each other.
+2. **With the docs alone,** in any order: a loader's wait, [core: a loader called again once the resources it waits for are made or have failed](https://github.com/dvoyni/cog/issues/2161); several components at once, [ecs: several components added to entities at once, moved in memory once](https://github.com/dvoyni/cog/issues/2162); and components described, [ecs: a component's fields described by a table, its default value, and fields only for tools](https://github.com/dvoyni/cog/issues/2164).
+3. **Once several components go at once:** scene's first update, [scene: a new entity's first update made cheaper, its nodes merged in order and linked by one look](https://github.com/dvoyni/cog/issues/2163).
+4. **Once components are described,** side by side: cog's own, [scene, ui: their components registered with their plugins, and described](https://github.com/dvoyni/cog/issues/2165), and a prefab made and asked, [ecs: a prefab recorded with a command buffer of no world, closed, and asked for its entities](https://github.com/dvoyni/cog/issues/2166).
+5. **Copies,** [ecs: copies of a prefab put into a world by one command](https://github.com/dvoyni/cog/issues/2167), once a prefab can be made. Then side by side:
+   - parts, and one prefab in another: [ecs: a part of a prefab copied alone, parts' ids given back, and one prefab recorded into another](https://github.com/dvoyni/cog/issues/2168);
+   - strings, once cog's components are described too: [ecs: a component's strings, one kept until the game exits or one the entity's own](https://github.com/dvoyni/cog/issues/2169); then an input's: [ui: an input holds what is typed, and ui makes its laid-out text](https://github.com/dvoyni/cog/issues/2171);
+   - the spawn time, the same: [ecs, scene: the time a component came onto its entity, and a copy's animation starting then](https://github.com/dvoyni/cog/issues/2170);
+   - loading ahead: [ecs: prefabs loaded ahead, with those they name, and a copy of one not loaded](https://github.com/dvoyni/cog/issues/2172).
+6. **The file,** once the exact `double`, cog's own descriptions and loading ahead are there: its plain values, [prefab file: `*.prefab.json` loaded, its entities, their components' plain values and their references](https://github.com/dvoyni/cog/issues/2173); then side by side resources and strings, [prefab file: resources and prefabs by their ids, strings, and a label's words written in place](https://github.com/dvoyni/cog/issues/2174), once strings are there, and another prefab copied in, [prefab file: another prefab copied in, and its parts changed by name](https://github.com/dvoyni/cog/issues/2175), once a loader waits and parts are copied; then what is warned of, [prefab file: what a changed game or model breaks is warned of and skipped](https://github.com/dvoyni/cog/issues/2176).
+7. **Writing one,** [prefab: `cog_prefab_serialize`, a prefab's JSON as a string](https://github.com/dvoyni/cog/issues/2177), once the writer, parts and the file's resources are there.
+8. **Shown and measured,** last of all: the example, [prefab: the `prefabs` example, and the checklist's items](https://github.com/dvoyni/cog/issues/2178); the benchmark and the weight, [prefab: `bench-prefabs`, and what prefabs, described fields and their files weigh on the web](https://github.com/dvoyni/cog/issues/2179); and Zig, [zig: a component described from its struct, `instantiatePrefab`, and Pop's discs from a prefab's file](https://github.com/dvoyni/cog/issues/2180), which needs only the file's resources.
+
+glTF comes after prefabs, since its loader makes them.
+
+### The proof
+
+What proves each part, beside its tests. For prefabs:
+
+- **The example,** `examples/prefabs`, small and in 2D, run with the others on every platform:
+  - turrets from `turret.prefab.json`, a base, a barrel and a label, a click placing a copy with its transform given in the call;
+  - bullets, which a turret's component names by their prefab, loaded ahead by `prefabs_load` and copied as it fires;
+  - a tower whose file holds two turrets, one barrel recoloured;
+  - a key that puts in 1000 copies at once, and another that writes a prefab made in code out by `cog_prefab_serialize`.
+- **The benchmark,** `bench/prefabs/`, `zig build bench-prefabs`, run by hand outside the suite: 1000 copies of 50 entities and one of 5000, natively, and on the web by the way its README gives. For the 1000:
+
+  | | Native | Web |
+  |---|---|---|
+  | Copies recorded and drained | about 0.5 ms | about 0.7 ms |
+  | scene's first update after | about 5 ms | about 8 ms |
+
+  They are aims and no test. A build well short of them goes back to the owner.
+- **The weight on the web,** in gzip, measured as built and written into architecture.md, part by part, for a game with prefabs' files and for one with scene and ui and none. It has no limit, being core, and is kept small. Expected from the research: making and copying 2.3 KB, cog's components described 1.9, scene's first update 2.1, and the JSON reader 4.7 by its sketch; the file's loader and writer are not known yet.
+- **`wickwalk`** stays as it is. Prefabs in a real game are the small 3D one's, [cog: v0.3.0 proved, a small 3D game and a 3D benchmark](https://github.com/dvoyni/cog/issues/2126).
+
+## Testing Decisions
+
+As [Testing](architecture.md#testing), and AGENTS.md for which tests a change runs.
+
+- **A good test** checks what a game would see, through the api, on headless where it can, and lasts well under a second. A lower seam is used only where the higher one cannot see.
+- **The seams** for prefabs and JSON, highest first:
+  1. **The api, driven by `cog/test.h`:** `tests/ecs/` with components and loaders of the test's own; `tests/scene/` for a copy drawn, its animation and its label; `tests/ui/` for an input's string; `tests/core/` for a loader's wait and kept strings. All natively and on the web.
+  2. **ecs's private header:** that a prefab's values are packed, that a component's rows move once, and that no string is lost or freed twice.
+  3. **`tests/json/`,** over the plain functions with no engine.
+  4. **`zig build check-plugins`:** a program that registers no loader of prefabs' files and calls no `cog_prefab_serialize` holds neither, nor by them JSON.
+  5. **`zig build check-headers`:** the macros, in C11 and C++, refusing a wrong type in both.
+  6. **The `prefabs` example's smoke runs,** and Pop's.
+  7. **The benchmark:** measured, not asserted.
+- **What is not tested:** cog's own tables row by row. One test writes and reads back every described component through its table.
+
+## Out of Scope
+
+- **For prefabs,** as the map [cog: prefabs, a set of entities kept as a value and put into a world as often as a game asks](https://github.com/dvoyni/cog/issues/2116) rules out:
+  - a world saved and loaded, [ecs: a world saved and loaded](https://github.com/dvoyni/cog/issues/2150), and an agent's tools over one, [mcp: an agent's tools over a world, its entities and components read and changed](https://github.com/dvoyni/cog/issues/2151): both in v0.3.0, each with a design of its own;
+  - a copy that follows its prefab's later changes: a prefab is a mould;
+  - a prefab made from entities of a living world;
+  - an editor;
+  - files reloaded as they change, which the [Roadmap](architecture.md#roadmap) keeps for later, for every resource at once;
+  - scene's links and derived components kept in a prefab: scene is made faster for every entity instead;
+  - a kind of field for a `char` array, a count of who uses a kept string, and a call from cog as a copy is made.
+- **For JSON,** as [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131) settled: comments, trailing commas and any other form than RFC 8259's; a tree of a file kept in memory; and a third-party reader.
+- Everything the [Roadmap](architecture.md#roadmap) places in v0.4.0 or later: physics, the deferred pipeline and the rest.
+
+## Further Notes
+
+- **Prior art,** in the research: [how other engines make, copy, change and file theirs](https://github.com/dvoyni/cog/blob/research/prefabs-elsewhere/docs/research/prefabs-elsewhere.md), Unity's Entities, flecs, Godot, Defold and O3DE among them; [how a component's fields can be described](https://github.com/dvoyni/cog/blob/research/component-fields/docs/research/component-fields.md); [what copies cost](https://github.com/dvoyni/cog/blob/research/prefab-copies-cost/docs/research/prefab-copies-cost.md), whose sketch keeps a prefab's values packed; and [what scene's first update can cost](https://github.com/dvoyni/cog/blob/research/scene-first-update/docs/research/scene-first-update.md).
+- **The words** are in [CONTEXT.md](../CONTEXT.md): prefab, copy, part, described component, inspected field, kept string, spawn time.
+- **The prefabs map stays open** as the umbrella its tickets hang from, and its Decisions-so-far is the design.
