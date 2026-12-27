@@ -77,23 +77,297 @@ pub fn getIds(chunk: *const c.cog_chunk) []c.cog_entity {
 /// `.{ .{ component, value }, ... }`, and gives the entity, alive once the buffer is drained. A tag's value is `{}`. The
 /// values are copied. It panics where a value's size is not its component's.
 pub fn createEntity(ecs: *const Api(c.cog_ecs_api), buffer: c.cog_command_buffer, parts: anytype) c.cog_entity {
-    comptime var Values: [parts.len]type = undefined;
-    inline for (&Values, parts) |*Value, part| Value.* = @TypeOf(part[1]);
-    // A value known at compile time has no address, so each is stored first.
-    var stored: @Tuple(&Values) = undefined;
-    var components: [parts.len]c.cog_component = undefined;
-    var values: [parts.len]?*const anyopaque = undefined;
-    inline for (parts, 0..) |part, i| {
-        var size: u32 = undefined;
-        if (ecs.component_info(part[0], null, &size) and size != @sizeOf(Values[i]))
-            @panic("createEntity: a value's size is not its component's: " ++ @typeName(Values[i]));
-        stored[i] = part[1];
-        components[i] = part[0];
-        values[i] = &stored[i];
-    }
+    var given: GivenComponents(@TypeOf(parts)) = undefined;
+    given.fill("createEntity", ecs, parts);
     var entity: c.cog_entity = .{};
-    ecs.command_buffer_create_entities(buffer, 1, &components, &values, parts.len, &entity);
+    ecs.command_buffer_create_entities(buffer, 1, &given.components, &given.values, parts.len, &entity);
     return entity;
+}
+
+/// Records one copy of a prefab, its root given the components of `parts`, as `createEntity`'s, each in place of the
+/// prefab's own, whole, or beside them: `ecs.prefab_read` gives the prefab's value to begin from. It gives the root,
+/// alive once the buffer is drained, or null where the prefab is not loaded, which starts loading it, or failed. Many
+/// copies at once, the ids of other parts, and a part copied alone are `ecs.command_buffer_instantiate_prefab`'s.
+pub fn instantiatePrefab(ecs: *const Api(c.cog_ecs_api), buffer: c.cog_command_buffer, prefab: c.cog_prefab, parts: anytype) ?c.cog_entity {
+    var given: GivenComponents(@TypeOf(parts)) = undefined;
+    given.fill("instantiatePrefab", ecs, parts);
+    var root: c.cog_entity = .{};
+    const is_made = ecs.command_buffer_instantiate_prefab(buffer, &.{
+        .prefab = prefab,
+        .count = 1,
+        .components = &given.components,
+        .values = &given.values,
+        .component_count = parts.len,
+        .roots = &root,
+    });
+    return if (is_made) root else null;
+}
+
+/// Pairs of a component and its value, of the type `Parts`, as cog's commands take them, once `fill` has run.
+fn GivenComponents(comptime Parts: type) type {
+    const Pairs = @typeInfo(Parts).@"struct".field_types;
+    const Values = types: {
+        var types: [Pairs.len]type = undefined;
+        for (&types, Pairs) |*Value, Pair| Value.* = @typeInfo(Pair).@"struct".field_types[1];
+        break :types types;
+    };
+    return struct {
+        /// A value known at compile time has no address, so each is stored first.
+        stored: @Tuple(&Values),
+        components: [Pairs.len]c.cog_component,
+        values: [Pairs.len]?*const anyopaque, // into stored
+
+        fn fill(given: *@This(), comptime caller: []const u8, ecs: *const Api(c.cog_ecs_api), parts: Parts) void {
+            inline for (parts, 0..) |part, i| {
+                var size: u32 = undefined;
+                if (ecs.component_info(part[0], null, &size) and size != @sizeOf(Values[i]))
+                    @panic(caller ++ ": a value's size is not its component's: " ++ @typeName(Values[i]));
+                given.stored[i] = part[1];
+                given.components[i] = part[0];
+                given.values[i] = &given.stored[i];
+            }
+        }
+    };
+}
+
+/// Describes a component from its struct, so that files and saves hold it, an agent's tools show it and a prefab's
+/// copies have its entities as their own: `_ = cog.describeComponent(ecs, component, Turret, .{})`. False where
+/// `ecs.component_describe` refuses it, logged. It panics where the struct's size is not the component's. A tag is
+/// described from `void`.
+///
+/// The struct is `extern`, laid out as C's are, and a field's default is the component's, zero where it has none. Its
+/// type tells what it is: a number, a `bool`, a type of cog's, another extern struct, or an array of any of them, and
+///   - an enum, by its names. One a file may give a number that has no name is `enum(u32) { ..., _ }`;
+///   - a `packed struct(u32)`, whose `bool` fields are bits by their names, and the rest are bits with none;
+///   - `?[*:0]const u8`, a string shared by all that hold it, and `?[*:0]u8`, one of the entity's own
+///     (`COG_FIELD_STRING_REF` and `COG_FIELD_STRING_COPY` in cog/plugins/ecs.h).
+/// `options` tells what it cannot (`DescribeOptions`). A field of another type is a compile error unless it is skipped,
+/// a voice's handle, a pointer or an array of arrays among them. An enum of C's is an integer here, with no names.
+pub fn describeComponent(ecs: *const Api(c.cog_ecs_api), component: c.cog_component, comptime T: type, comptime options: DescribeOptions) bool {
+    var size: u32 = undefined;
+    if (ecs.component_info(component, null, &size) and size != @sizeOf(T))
+        @panic("describeComponent: the struct's size is not its component's: " ++ @typeName(T));
+    const kept = struct { // cog keeps the pointers
+        const desc = makeDesc(T, options);
+    };
+    return ecs.component_describe(component, &kept.desc);
+}
+
+/// What a struct's types do not tell of its fields, which are named as in it, one inside a nested struct by its path,
+/// "track.start". A name that is no field's is a compile error.
+const DescribeOptions = struct {
+    /// The entity that is the parent of the one that has the component. scene's `cog_node` has the process's one, so
+    /// only a game without scene names its own.
+    parent: ?[]const u8 = null,
+    /// For an agent's tools alone, in no file or save.
+    inspected: []const []const u8 = &.{},
+    /// Left out: cog knows nothing of them.
+    skipped: []const []const u8 = &.{},
+    /// An `f32` that ecs fills with the world's time as the component comes onto an entity.
+    spawn_times: []const []const u8 = &.{},
+    /// The handle of a resource whose type is not cog's, or of one with a form, by which a file writes it in place.
+    resources: []const Resource = &.{},
+
+    const Resource = struct { field: []const u8, form: ?*const c.cog_resource_form = null };
+};
+
+fn makeDesc(comptime T: type, comptime options: DescribeOptions) c.cog_component_desc {
+    @setEvalBranchQuota(1_000_000); // each option is looked for in each field
+    if (T == void) return .{};
+    if (@typeInfo(T) != .@"struct" or @typeInfo(T).@"struct".layout != .@"extern")
+        @compileError(@typeName(T) ++ " is not laid out as C's structs are: declare it an extern struct");
+    if (isHandle(T)) @compileError(@typeName(T) ++ " is a handle by itself: make the component a struct that has it");
+    for (options.inspected ++ if (options.parent) |parent| .{parent} else .{}) |name|
+        if (!@hasField(T, name)) @compileError(@typeName(T) ++ " has no field " ++ name);
+    for (options.skipped ++ options.spawn_times) |path| checkPath(T, path);
+    for (options.resources) |resource| checkPath(T, resource.field);
+
+    const fields = makeFields(T, "", options, false);
+    const inspected = makeFields(T, "", options, true);
+    const default_value = makeDefault(T, @typeName(T));
+    return .{
+        .fields = fields.ptr,
+        .field_count = fields.len,
+        .inspected = inspected.ptr,
+        .inspected_count = inspected.len,
+        .default_value = &default_value,
+    };
+}
+
+/// Fails the compile unless `path` names a field of `T`, or of a struct inside it.
+fn checkPath(comptime T: type, comptime path: []const u8) void {
+    var Struct = T;
+    var names = std.mem.splitScalar(u8, path, '.');
+    while (names.next()) |name| {
+        if (@typeInfo(Struct) != .@"struct" or !@hasField(Struct, name)) @compileError(@typeName(T) ++ " has no field " ++ path);
+        Struct = @FieldType(Struct, name);
+        if (@typeInfo(Struct) == .array) Struct = @typeInfo(Struct).array.child;
+    }
+}
+
+/// The table of `T`'s fields, `parent_path` before their names in the options: the inspected ones, or the rest.
+fn makeFields(comptime T: type, comptime parent_path: []const u8, comptime options: DescribeOptions, comptime is_inspected: bool) []const c.cog_field {
+    const info = @typeInfo(T).@"struct";
+    var fields: []const c.cog_field = &.{};
+    for (info.field_names, info.field_types) |name, Field| {
+        const path = parent_path ++ name;
+        if (hasName(options.skipped, path)) continue;
+        // A nested struct's fields are all in the table their struct is.
+        if (parent_path.len == 0 and hasName(options.inspected, path) != is_inspected) continue;
+        var field = makeField(Field, path, @typeName(T) ++ "." ++ name, options);
+        field.name = name;
+        field.offset = @offsetOf(T, name);
+        if (options.parent) |parent| field.is_parent = std.mem.eql(u8, parent, path);
+        if (field.is_parent and Field != c.cog_entity) @compileError(@typeName(T) ++ "." ++ name ++ " is not one entity, as the parent is");
+        fields = fields ++ .{field};
+    }
+    return fields;
+}
+
+fn hasName(comptime names: []const []const u8, comptime name: []const u8) bool {
+    for (names) |each| if (std.mem.eql(u8, each, name)) return true;
+    return false;
+}
+
+/// The types that tell a field's kind by themselves.
+const plain_kinds = .{
+    .{ f32, c.COG_FIELD_KIND_FLOAT },               .{ f64, c.COG_FIELD_KIND_DOUBLE },
+    .{ bool, c.COG_FIELD_KIND_BOOL },               .{ c.cog_vec2, c.COG_FIELD_KIND_VEC2 },
+    .{ c.cog_vec3, c.COG_FIELD_KIND_VEC3 },         .{ c.cog_vec4, c.COG_FIELD_KIND_VEC4 },
+    .{ c.cog_quat, c.COG_FIELD_KIND_QUAT },         .{ c.cog_mat4, c.COG_FIELD_KIND_MAT4 },
+    .{ c.cog_rect, c.COG_FIELD_KIND_RECT },         .{ c.cog_insets, c.COG_FIELD_KIND_INSETS },
+    .{ c.cog_color, c.COG_FIELD_KIND_COLOR },       .{ c.cog_entity, c.COG_FIELD_KIND_ENTITY },
+    .{ c.cog_prefab, c.COG_FIELD_KIND_PREFAB },     .{ ?[*:0]const u8, c.COG_FIELD_KIND_STRING_REF },
+    .{ [*c]const u8, c.COG_FIELD_KIND_STRING_REF }, .{ ?[*:0]u8, c.COG_FIELD_KIND_STRING_COPY },
+    .{ [*c]u8, c.COG_FIELD_KIND_STRING_COPY },
+};
+
+/// A field's row but for what its place gives: its name, its offset and whether it is the parent. `title` names it in a
+/// compile error.
+fn makeField(comptime Field: type, comptime path: []const u8, comptime title: []const u8, comptime options: DescribeOptions) c.cog_field {
+    const Item, const count = switch (@typeInfo(Field)) {
+        .array => |array| .{ array.child, array.len },
+        else => .{ Field, 1 },
+    };
+    var field: c.cog_field = .{ .size = @sizeOf(Item), .count = count };
+    if (hasName(options.spawn_times, path)) {
+        if (Item != f32) @compileError(title ++ " is not an f32, as a spawn time is");
+        field.kind = c.COG_FIELD_KIND_SPAWN_TIME;
+        return field;
+    }
+    for (options.resources) |resource| {
+        if (!std.mem.eql(u8, resource.field, path)) continue;
+        if (!isHandle(Item) or Item == c.cog_prefab) @compileError(title ++ " is no resource's handle, a struct of one u64, id");
+        field.kind = c.COG_FIELD_KIND_RESOURCE;
+        field.form = resource.form;
+        return field;
+    }
+    for (plain_kinds) |plain| if (Item == plain[0]) {
+        field.kind = plain[1];
+        return field;
+    };
+    switch (@typeInfo(Item)) {
+        .int => |int| if (getIntegerKind(int)) |kind| {
+            field.kind = kind;
+            return field;
+        },
+        .@"enum" => |info| if (@sizeOf(Item) <= 8) {
+            field.kind = c.COG_FIELD_KIND_ENUM;
+            setNames(&field, info.field_names, info.field_values);
+            return field;
+        },
+        .@"struct" => |info| if (info.layout == .@"packed" and @sizeOf(Item) <= 8) {
+            field.kind = c.COG_FIELD_KIND_BITS;
+            var names: []const [:0]const u8 = &.{};
+            var bits: []const comptime_int = &.{};
+            for (info.field_names, info.field_types) |name, Bit| if (Bit == bool) {
+                names = names ++ .{name};
+                bits = bits ++ .{@bitOffsetOf(Item, name)};
+            };
+            setNames(&field, names, bits);
+            return field;
+        } else if (info.layout == .@"extern" and isHandle(Item)) {
+            if (!isResource(Item)) @compileError(title ++ " is a handle, but of no resource of cog's: name it in the options' resources or skipped");
+            field.kind = c.COG_FIELD_KIND_RESOURCE;
+            return field;
+        } else if (info.layout == .@"extern" and @sizeOf(Item) > 0) {
+            field.kind = c.COG_FIELD_KIND_STRUCT;
+            const nested = makeFields(Item, path ++ ".", options, false);
+            field.fields = nested.ptr;
+            field.field_count = nested.len;
+            return field;
+        },
+        else => {},
+    }
+    @compileError(title ++ " cannot be described, being of type " ++ @typeName(Field) ++ ": name it in the options' skipped");
+}
+
+fn getIntegerKind(comptime int: std.lang.Type.Int) ?u8 {
+    const is_signed = int.signedness == .signed;
+    return switch (int.bits) {
+        8 => if (is_signed) c.COG_FIELD_KIND_INT8 else c.COG_FIELD_KIND_UINT8,
+        16 => if (is_signed) c.COG_FIELD_KIND_INT16 else c.COG_FIELD_KIND_UINT16,
+        32 => if (is_signed) c.COG_FIELD_KIND_INT32 else c.COG_FIELD_KIND_UINT32,
+        64 => if (is_signed) c.COG_FIELD_KIND_INT64 else c.COG_FIELD_KIND_UINT64,
+        else => null,
+    };
+}
+
+/// Gives a row the names of values, an enum's or bits', in a table that begins at 0. Those below 0 or past 1023 get
+/// none, and are written as their numbers, so that no value makes a table of millions.
+fn setNames(comptime field: *c.cog_field, comptime names: []const [:0]const u8, comptime values: []const comptime_int) void {
+    var count = 0;
+    for (values) |value| if (value >= 0 and value <= 1023) {
+        count = @max(count, value + 1);
+    };
+    var filled: [count][*c]const u8 = @splat(null);
+    for (names, values) |name, value| if (value >= 0 and value < count) {
+        filled[value] = name;
+    };
+    const table = filled;
+    field.names = &table;
+    field.name_count = table.len;
+}
+
+/// Whether a type is a handle, as every one of cog's is: a struct of one `u64`, `id`.
+fn isHandle(comptime T: type) bool {
+    if (@typeInfo(T) != .@"struct") return false;
+    const info = @typeInfo(T).@"struct";
+    return info.field_names.len == 1 and std.mem.eql(u8, info.field_names[0], "id") and info.field_types[0] == u64;
+}
+
+/// Whether a handle's type is a resource's of cog's: one a function of an api creates into a `cog_resource`, as
+/// `gfx.sprite_get`'s is by `gfx.atlas_insert`. A voice's is created into none.
+fn isResource(comptime Handle: type) bool {
+    @setEvalBranchQuota(10_000_000); // every function of every api
+    if (Handle == c.cog_resource) return true;
+    for (@typeInfo(c).@"struct".decl_names) |name| {
+        if (!std.mem.startsWith(u8, name, "cog_") or !std.mem.endsWith(u8, name, "_api")) continue;
+        for (@typeInfo(Api(@field(c, name))).@"struct".field_types) |Function| {
+            const function = @typeInfo(@typeInfo(Function).pointer.child).@"fn";
+            if (function.return_type == Handle and function.param_types.len > 0 and function.param_types[0] == c.cog_resource) return true;
+        }
+    }
+    return false;
+}
+
+/// A value of the defaults of its struct's fields, and of the structs' inside it, zero where there is none.
+fn makeDefault(comptime T: type, comptime title: []const u8) T {
+    switch (@typeInfo(T)) {
+        .@"struct" => |info| {
+            var value: T = undefined;
+            for (info.field_names, info.field_types, info.field_attrs) |name, Field, attributes|
+                @field(value, name) = attributes.defaultValue(Field) orelse makeDefault(Field, title ++ "." ++ name);
+            return value;
+        },
+        .array => |array| return @splat(makeDefault(array.child, title)),
+        .@"enum" => |info| if (info.mode == .exhaustive and std.mem.findScalar(comptime_int, info.field_values, 0) == null)
+            @compileError(title ++ " needs a default, since none of its enum's values is 0"),
+        .pointer => |pointer| if (pointer.size != .c and !pointer.attrs.@"allowzero")
+            @compileError(title ++ " needs a default, since a pointer that is not optional is never null"),
+        else => {},
+    }
+    return std.mem.zeroes(T);
 }
 
 /// A callback for cog, which gives each its payload as a `?*anyopaque`, from a function that takes the payload as a pointer

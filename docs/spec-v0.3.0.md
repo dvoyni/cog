@@ -448,7 +448,7 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
   2. **ecs's private header:** that a prefab's values are packed, that a component's rows move once, and that no string is lost or freed twice.
   3. **`tests/json/`,** over the plain functions with no engine.
   4. **`zig build check-plugins`:** a program that registers no loader of prefabs' files and calls no `cog_prefab_serialize` holds neither, nor by them JSON.
-  5. **`zig build check-headers`:** the macros, in C11 and C++, refusing a wrong type in both.
+  5. **`zig build check-headers`:** the macros, in C11 and C++, refusing a wrong type in both, and Zig's `describeComponent` refusing what it cannot describe.
   6. **The `prefabs` example's smoke runs,** and Pop's.
   7. **The benchmark:** measured, not asserted.
 - **What is not tested:** cog's own tables row by row. One test writes and reads back every described component through its table.

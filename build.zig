@@ -536,7 +536,7 @@ fn withOldestOs(query: std.Target.Query) std.Target.Query {
             q.os_version_min = .{ .semver = .{ .major = 15, .minor = 0, .patch = 0 } };
         },
         // Every browser with WebGPU has it.
-        .wasi => q.cpu_features_add.addFeature(@intFromEnum(std.Target.wasm.Feature.simd128)),
+        .wasi => q.cpu_features_add.addFeature(@backingInt(std.Target.wasm.Feature.simd128)),
         else => {},
     }
     return q;
@@ -1455,6 +1455,21 @@ const refused_rows = [_]struct { row: []const u8, c_error: []const u8, cxx_error
     },
 };
 
+/// The components of tests/headers/component_refused.zig, and how the Zig binding refuses each, but for the struct's name,
+/// which Zig makes.
+const refused_components = [_]struct { name: []const u8, zig_error: []const u8 }{
+    .{ .name = "automatic_layout", .zig_error = " is not laid out as C's structs are: declare it an extern struct" },
+    .{ .name = "pointer", .zig_error = ".next cannot be described, being of type ?*u32: name it in the options' skipped" },
+    .{ .name = "nested_pointer", .zig_error = ".next cannot be described, being of type ?*u32: name it in the options' skipped" },
+    .{ .name = "array_of_arrays", .zig_error = ".rows cannot be described, being of type [2][3]f32: name it in the options' skipped" },
+    .{ .name = "voice", .zig_error = ".voice is a handle, but of no resource of cog's: name it in the options' resources or skipped" },
+    .{ .name = "unknown_field", .zig_error = " has no field inner.nubmer" },
+    .{ .name = "parent", .zig_error = ".above is not one entity, as the parent is" },
+    .{ .name = "spawn_time", .zig_error = ".spawned is not an f32, as a spawn time is" },
+    .{ .name = "resource", .zig_error = ".bullet is no resource's handle, a struct of one u64, id" },
+    .{ .name = "enum_default", .zig_error = ".aim needs a default, since none of its enum's values is 0" },
+};
+
 /// `zig build check-headers`: the public headers against api.md, compiled as C11, alone and as C++, math's
 /// bodies as C++, and against the libraries, which must export exactly their functions, whose composed builtins
 /// and other implementations fill every field of every api at its header's version, and whose stubs return zero values
@@ -1502,6 +1517,15 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     step.dependOn(&makeTranslationObject(b, o).step);
     // The Zig binding's every function compiles against it: its tests, which leave none out, and exportMain's program.
     for ([_][]const u8{ "bindings/zig/cog_tests.zig", zig_main_test }) |file| step.dependOn(&buildBindingObject(b, o, file).step);
+    // Which refuses a component it cannot describe, naming the field.
+    for (refused_components) |component| {
+        const object = buildBindingObject(b, o, "tests/headers/component_refused.zig");
+        const options = b.addOptions();
+        options.addOption([]const u8, "component", component.name);
+        object.root_module.addOptions("options", options);
+        object.expect_errors = .{ .contains = component.zig_error };
+        step.dependOn(&object.step);
+    }
 
     // Every function's address links against each library, every api is composed at its header's version with every
     // field filled, and every stub returns its zero value.

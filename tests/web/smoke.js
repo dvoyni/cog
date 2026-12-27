@@ -633,7 +633,7 @@ const scenarios = {
     const { context, page, messages } = await load(gpuBrowser, origin, "pop", { bundled: true, watchDevices: true });
     const isLogged = (text) => texts(messages).includes(`INFO: ${text}`);
     const runUntilLogged = (text, act) => runUntilPopLogs(page, messages, text, act);
-    await runUntilLogged("hint.txt and pop.wav are loaded");
+    await runUntilLogged("hint.txt, pop.wav and disc.prefab.json are loaded");
     const { width, height } = page.viewportSize();
     await runUntilLogged("a disc is popped: score 1", () => page.mouse.click(width * 3 / 4, height * 3 / 4));
     await runUntilLogged("the best score is saved: 1");
@@ -651,7 +651,7 @@ const scenarios = {
 
   async "Pop's bundle, by cog.addBundle, starts with its files and its own icon"(_, origin, failures, folder, gpuBrowser) {
     const { context, page, messages } = await load(gpuBrowser, origin, "bundle-pop", { bundled: true, watchDevices: true });
-    await runUntilPopLogs(page, messages, "hint.txt and pop.wav are loaded");
+    await runUntilPopLogs(page, messages, "hint.txt, pop.wav and disc.prefab.json are loaded");
     const errors = getExampleErrors(messages).map((m) => m.text);
     check(failures, errors.length === 0, `no errors, but: ${errors.join(" | ")}`);
     const favicon = (game) => fs.readFileSync(path.join(folder, game, "favicon.png"));
