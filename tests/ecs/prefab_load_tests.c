@@ -264,18 +264,16 @@ static void unload_within_a_load(void) {
     *failure = '\0';
 }
 
-static double count_bytes_at_rest(void) {
-    platform_api->test_step(); // the last jobs end
-    return count_bytes();
-}
-
 static void check_let_go(void) {
     unload_at_each_step();
     unload_within_a_load();
-    double before = count_bytes_at_rest();
+    CHECK(platform_api->test_step()); // the last items end
+    double before = count_bytes();
     unload_at_each_step();
     unload_within_a_load();
-    CHECK_EQ_FLOAT(before, count_bytes_at_rest(), 0);
+    // A thread may still be reading a file closed already, whose memory goes once it is done: what leaks never goes.
+    do CHECK(platform_api->test_step());
+    while (count_bytes() > before);
     CHECK_EQ_STR("", failure);
 }
 
