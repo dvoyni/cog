@@ -355,16 +355,17 @@ scene sets it to its clock as it is made too, so that a world kept from an earli
 COG_API void cog_prefab_loader_register(void);   // of *.prefab.json, after core is registered; cog_plugin_register_builtins calls it
 COG_API COG_THREADSAFE char *cog_prefab_serialize(cog_prefab prefab);   // its file's JSON, freed with core_api->free; NULL, with the last error, for one not made
 
-// How one file's components are read: one for all of them, zeroed but for what the caller fills.
+// How a file's components are read: one for all of them, zeroed but for res, payload and both functions.
 typedef struct cog_component_reading {
     cog_resource res;       // the id being loaded: what it names becomes its dependency, and what is made in place its sub-ids
     void        *payload;
-    cog_entity (*read_entity)(void *payload, cog_json *in);              // takes an entity field's value, as its file writes one
+    cog_entity (*read_entity)(void *payload, cog_json *in);              // reads an entity field's value, as its file writes one; never called for a null, which is {0}
     void       (*warn)(void *payload, cog_json *in, const char *text);   // of what was skipped, in standing where it is
     uint32_t     made;      // how many resources were made in place so far; cog's
 } cog_component_reading;
 
-// Reads the object due over value, only the fields written. false, the object skipped, for a component not described.
+// Reads the object due over value, only the fields written. false, the object skipped, for a component not described or
+// with inspected fields alone.
 // value's strings of the entity's own are the thread arena's until the job item returns, since a command copies them.
 COG_API COG_THREADSAFE bool cog_component_read_json(cog_component component, cog_json *in, void *value, cog_component_reading *reading);
 ```

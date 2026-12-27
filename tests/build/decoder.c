@@ -1,5 +1,6 @@
 // zig build check-plugins: a game that registers one decoder alone, DECODER, its register call, and reads a file through
-// it, over headless platform. It is linked, never run, and nm reads it for the other decoders' symbols
+// it, over headless platform, with ecs beside it. It is linked, never run, and nm reads it for the other decoders'
+// symbols, the loader of prefabs' files' and the JSON reader's, which ecs alone brings neither of
 // (tests/build/plugins.c).
 
 #include <cog.h>
@@ -17,6 +18,7 @@ static void update(void *payload) {
 int main(void) {
     cog_core_builtin_register();
     cog_platform_headless_register();
+    cog_ecs_builtin_register();
     DECODER();
     platform_api = cog_platform_api_get();
     platform_api->on_update(update, NULL);

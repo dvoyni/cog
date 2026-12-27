@@ -19,6 +19,19 @@ constexpr uint32_t ECS_COMPONENT_MAX_SIZE = ECS_CHUNK_SIZE - ECS_CHUNK_HEADER_SI
 uint32_t ecs_component_count(void);
 uint32_t ecs_component_size(cog_component component);
 
+bool ecs_component_get_desc(cog_component component, cog_component_desc *desc);
+
+// A component's description where files hold it: false, silently, for one not described or with inspected fields alone.
+static inline bool ecs_component_get_file_desc(cog_component component, cog_component_desc *desc) {
+    return ecs_component_get_desc(component, desc) && (desc->field_count || !desc->inspected_count);
+}
+
+// The floats an item of a math type is, which a file has as an array of that many numbers; 0 for any other kind.
+static inline uint32_t ecs_field_get_float_count(const cog_field *field) {
+    bool is_math_type = field->kind >= COG_FIELD_KIND_VEC2 && field->kind <= COG_FIELD_KIND_INSETS;
+    return is_math_type ? field->size / (uint32_t)sizeof(float) : 0;
+}
+
 // The field described as the parent, and its component; NULL, and 0, while none is.
 const cog_field *ecs_parent_field_get(cog_component *component);
 

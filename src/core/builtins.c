@@ -13,6 +13,7 @@ void cog_plugin_register_builtins(void) {
     cog_network_builtin_register();
     cog_audio_builtin_register();
     cog_ecs_builtin_register();
+    cog_prefab_loader_register();
     cog_scene_builtin_register();
     cog_ui_builtin_register();
     cog_tween_builtin_register();

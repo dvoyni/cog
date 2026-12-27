@@ -5,6 +5,7 @@
 #define COG_PUBLIC_ECS_H
 
 #include "../core.h"
+#include "../json.h"
 #include "../math.h"
 
 #ifdef __cplusplus
@@ -505,6 +506,31 @@ static inline void cog_chunk_stamp(const cog_table *table, cog_chunk_head *chunk
 static inline void cog_record_stamp(const cog_record *record, cog_component component, uint64_t version) {
     if (record && record->table) cog_chunk_stamp(record->table, record->chunk, component, version);
 }
+
+// A prefab's file, "*.prefab.json": plain exports, which a static or web game carries only where it calls them.
+// Registers the loader of "*.prefab.json" with core, which cog_plugin_register_builtins does after ecs's plugin, for
+// ecs_api->prefab_get and the rest that load an id: an array of entities, each an object from its described components'
+// names to their fields, with its number, "entity", from 1 and unique in the file, by which the others' entity fields
+// name it, and its "name" for prefab_find where it has one. A game registers and describes its components before it
+// loads such a file. Requires core, registered before it, and ecs. See architecture.md, A prefab's file.
+COG_API void cog_prefab_loader_register(void);
+
+// How a file's components are read: one for all of them, zeroed but for res, payload and both functions.
+typedef struct cog_component_reading {
+    cog_resource res;       // the id being loaded: what it names becomes its dependency, and what is made in place its sub-ids
+    void        *payload;
+    cog_entity (*read_entity)(void *payload, cog_json *in);              // reads an entity field's value, as its file writes one; never called for a null, which is {0}
+    void       (*warn)(void *payload, cog_json *in, const char *text);   // of what was skipped: cog_json_get_line(in) is its line, and text names the component
+    uint32_t     made;      // how many resources were made in place so far; cog's
+} cog_component_reading;
+
+// Reads one component from a loader's own JSON, by its description, as a prefab's file writes it: the object due, over
+// value, whose fields it does not name stay as they are. So value begins as the component's default, which
+// component_get_desc gives, or as a copy's. A field given twice takes the last. False, with the object skipped and no
+// warning, for a component not registered, not described or with inspected fields alone, and, failing the call, for a
+// reading without its functions. A value of the wrong kind is a problem of in, as with cog_json's own reads:
+// true, value then partly read, and cog_json_close tells.
+COG_API COG_THREADSAFE bool cog_component_read_json(cog_component component, cog_json *in, void *value, cog_component_reading *reading);
 
 #ifdef __cplusplus
 }
