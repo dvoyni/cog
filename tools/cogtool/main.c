@@ -1,8 +1,8 @@
 // cogtool, cog's command-line program (architecture.md, Files: Pack files; Shipping; Repository):
 //
 //     cogtool pack [--resource-set <set>] <folder> <out.pack>
-//                                                   packs every file under the folder, the set's versions in place of
-//                                                   the originals
+//                                                   packs every file under the folder, the set's versions
+//                                                   under their plain names
 //     cogtool list <pack>                           prints each path in the pack and its size
 //     cogtool bundle <platform> <flags> <binary>... packages a built game for a platform
 //

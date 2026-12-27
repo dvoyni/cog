@@ -269,7 +269,7 @@ bundle bundle_read(int argc, char **args) {
     }
     check_folder("--cog", b.cog);
     if (b.files) check_folder("--files", b.files);
-    b.shipped = shipped_files(b.files, b.cog, b.resource_set, &b.shipped_count, &b.replaced_count);
+    b.shipped = shipped_files(b.files, b.cog, b.resource_set, p->ignores_case, &b.shipped_count, &b.version_counts);
     for (size_t i = 0; i < b.plugin_folder_count; i++) check_plugin_folder(b.plugin_folders[i]);
     ship_plugin_files(&b, "all");
     ship_plugin_files(&b, p->name);
@@ -288,19 +288,20 @@ int bundle_command(int argc, char **args) {
     bundle b = bundle_read(argc, args);
     b.platform->write(&b);
     // None where Windows' resources alone are written, which ships no file.
-    if (b.binary_count) print_replaced_count(b.resource_set, b.replaced_count);
+    if (b.binary_count) print_version_counts(b.resource_set, b.version_counts);
     return 0;
 }
 
 // ---- the files
 
-found_file *shipped_files(const char *files, const char *cog, const char *set, size_t *count, size_t *replaced_count) {
+found_file *shipped_files(const char *files, const char *cog, const char *set, bool ignore_case, size_t *count,
+                          version_counts *counts) {
     found_file *found = nullptr;
     *count = 0;
-    if (files) found = find_files_to_ship(files, set, count, replaced_count);
+    if (files) found = find_files_to_ship(files, set, ignore_case, count, counts);
     char *notices = join(cog, "NOTICES.txt");
     for (size_t i = 0; i < *count; i++)
-        if (strcmp(found[i].path, "NOTICES.txt") == 0)
+        if (has_path_conflict(found[i].path, "NOTICES.txt", ignore_case))
             fail("%s: in the place of %s, which every bundle carries beside the files; rename it", found[i].source,
                  notices);
     entry_kind kind = system_kind(notices);
@@ -319,18 +320,6 @@ found_file file_at(const char *source, const char *path) {
     if (!in || !system_size(in, &size)) fail("%s: cannot read it: %s", source, system_error());
     fclose(in);
     return (found_file){join("", path), source, size};
-}
-
-static char lower_ascii(char c) {
-    return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
-}
-
-// Whether files at the paths a and b cannot both be in a bundle: they are one path, ASCII letters in either case where
-// ignore_case, or one is a folder the other needs.
-static bool has_path_conflict(const char *a, const char *b, bool ignore_case) {
-    while (*a && (*a == *b || (ignore_case && lower_ascii(*a) == lower_ascii(*b)))) a++, b++;
-    // Both stopped at the end of a name.
-    return (!*a || *a == '/') && (!*b || *b == '/');
 }
 
 // The one of files that cannot be in b's bundle with one at path, in the same place; NULL for none.
@@ -356,12 +345,13 @@ static void ship_file(const bundle *b, found_file **files, size_t *count, found_
 }
 
 // Adds the files under folder, a part's lib/ or res/, to *files as ship_file does, each by its path under place, those
-// of b's resource set in their originals' places. Nothing where the folder is missing.
+// of b's resource set under their plain names. Nothing where the folder is missing.
 static void ship_files_under(bundle *b, found_file **files, size_t *count, const char *folder,
                              const char *place) {
     if (system_kind(folder) == entry_missing) return;
     size_t found_count;
-    found_file *found = find_files_to_ship(folder, b->resource_set, &found_count, &b->replaced_count);
+    found_file *found =
+        find_files_to_ship(folder, b->resource_set, b->platform->ignores_case, &found_count, &b->version_counts);
     for (size_t i = 0; i < found_count; i++) {
         found_file file = found[i];
         file.path = join(place, found[i].path);
@@ -424,6 +414,19 @@ static bool has_steam_mark(const char *path) {
     return found;
 }
 
+// Whether b ships library, in the libraries' place, from folder, a part's lib/, as itself or as its resource set's
+// version of it.
+static bool has_library_from(const bundle *b, const char *folder, const char *library) {
+    size_t folder_length = strlen(folder), length = strlen(library);
+    for (size_t i = 0; i < b->shipped_count + b->library_count; i++) {
+        const found_file *f = i < b->shipped_count ? &b->shipped[i] : &b->libraries[i - b->shipped_count];
+        if (strncmp(f->source, folder, folder_length) == 0 && f->source[folder_length] == '/' &&
+            strlen(f->path) == length && has_path_conflict(f->path, library, b->platform->ignores_case))
+            return true;
+    }
+    return false;
+}
+
 void check_steam(bundle *b, bool imports_steam_plugin, const char *library, const char *cpu_part) {
     const char *binary = b->binaries[0];
     b->uses_steam = imports_steam_plugin || has_steam_mark(binary);
@@ -437,10 +440,8 @@ void check_steam(bundle *b, bool imports_steam_plugin, const char *library, cons
     const char *const parts[] = {"all", b->platform->name, cpu_part};
     for (size_t p = 0; p < sizeof parts / sizeof *parts; p++)
         for (size_t i = 0; i < b->plugin_folder_count; i++) {
-            char *part = join(b->plugin_folders[i], parts[p]), *folder = join(part, "lib"),
-                 *path = join(folder, library);
-            bool there = system_kind(path) == entry_file;
-            free(path);
+            char *part = join(b->plugin_folders[i], parts[p]), *folder = join(part, "lib");
+            bool there = has_library_from(b, folder, library);
             free(folder);
             free(part);
             if (there) return;

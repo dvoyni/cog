@@ -47,18 +47,29 @@ typedef struct found_file {
 // entry that is neither a file nor a folder.
 found_file *find_files(const char *folder, size_t *count);
 
+// Whether files at the paths a and b cannot both ship: they are one path, ASCII letters in either case where
+// ignore_case, or one is a folder the other needs.
+bool has_path_conflict(const char *a, const char *b, bool ignore_case);
+
 // Fails naming --resource-set where set, its value, is empty or holds a dot, a slash or an @; NULL, for none given,
 // passes.
 void check_resource_set(const char *set);
 
-// The files under folder a pack or a bundle ships, as find_files gives them: those named <name>.@<set>.<extension>, a
-// resource set's versions of the <name>.<extension> beside them, are left out, but for those of set, where not NULL,
-// each of which is read in its original's place, under the original's path, and counted in *replaced_count, added to.
-// Fails naming a version, of any set, with no original beside it, or a name holding ".@" that is not a version's.
-found_file *find_files_to_ship(const char *folder, const char *set, size_t *count, size_t *replaced_count);
+// How many of the files shipped are a resource set's versions, by whether an original was beside them.
+typedef struct version_counts {
+    size_t replaced, added;
+} version_counts;
 
-// Prints how many files set's versions replaced; nothing where set is NULL.
-void print_replaced_count(const char *set, size_t count);
+// The files under folder a pack or a bundle ships, as find_files gives them, but for those named
+// <name>.@<set>.<extension>, resource sets' versions of files: those of set, where not NULL, ship as
+// <name>.<extension>, in the place of the original of that name beside them where there is one, and are counted in
+// *counts, added to; all others are left out. Fails naming a name holding ".@" that is not a version's, whatever set
+// is, and both files where a version with no original has a path conflict with another that ships, by ignore_case.
+found_file *find_files_to_ship(const char *folder, const char *set, bool ignore_case, size_t *count,
+                               version_counts *counts);
+
+// Prints how many files set's versions replaced and how many they added; nothing where set is NULL.
+void print_version_counts(const char *set, version_counts counts);
 
 // Writes the size bytes to out, written at out_path; fails naming it.
 void put_bytes(FILE *out, const char *out_path, const void *bytes, size_t size);
@@ -150,7 +161,7 @@ typedef struct bundle {
     const platform *platform;
     const char *out, *cog, *name, *id, *version, *category, *files; // id, version and files NULL when not given
     const char *resource_set;                          // NULL when not given
-    size_t replaced_count;                             // of the files it ships, those resource_set's versions replace
+    version_counts version_counts;                     // resource_set's versions among the files it ships
     const char *sign, *notarize, *resources, *profile; // a platform's own flags, NULL when not given
     bool simulator;                                    // iOS's --simulator
     // Android's own flags, NULL when not given: the orientation, the target SDK and the release key, its passwords
@@ -184,9 +195,10 @@ bundle bundle_read(int argc, char **args);
 const char *id_problem(const char *id);
 
 // The files a bundle ships at its read-only disk root: every file under files, as find_files_to_ship gives them for
-// set, none where files is NULL, then the cog zip's NOTICES.txt, from the folder cog. Fails naming both files where
-// files holds a NOTICES.txt of its own, and cog where it holds none.
-found_file *shipped_files(const char *files, const char *cog, const char *set, size_t *count, size_t *replaced_count);
+// set and ignore_case, none where files is NULL, then the cog zip's NOTICES.txt, from the folder cog. Fails naming both
+// files where files holds a NOTICES.txt of its own, and cog where it holds none.
+found_file *shipped_files(const char *files, const char *cog, const char *set, bool ignore_case, size_t *count,
+                          version_counts *counts);
 
 // The file at source, to be copied to path, with its size; fails naming source where it cannot be read.
 found_file file_at(const char *source, const char *path);
