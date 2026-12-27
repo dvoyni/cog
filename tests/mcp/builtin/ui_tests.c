@@ -47,6 +47,14 @@ static cog_ui_element label(const char *string, uint32_t mask) {
     return (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .text = make_text(string, mask)};
 }
 
+// A text field in world under parent, holding string, its text sharing mask.
+static void add_field(cog_world world, cog_entity parent, const char *string, uint32_t mask) {
+    cog_ui_element element = panel(0, 300, 100, 30, 0);
+    element.text = make_text("not shown", mask);
+    put(world, add(world, parent, nullptr, element), ui_api->field_component(),
+        &(cog_ui_field){.string = (char *)string});
+}
+
 // A camera of one unit a pixel, with a root as large as the window, which shows nothing.
 static cog_entity make_screen(int i) {
     worlds[i] = ecs_api->world_create();
@@ -77,6 +85,8 @@ static void make_menu(void) {
     cog_entity hidden = add(worlds[0], root, "hidden", panel(100, 200, 200, 40, COG_UI_TARGET));
     put(worlds[0], hidden, scene_api->visibility_component(), &(cog_visibility){.visible = false, .layers = 1});
     add(worlds[0], root, nullptr, label("secret", '*'));
+    add_field(worlds[0], root, "typed", 0);
+    add_field(worlds[0], root, "secret", '*');
     // Half of it is cut away by the box it is in.
     cog_entity box = add(worlds[0], root, nullptr, panel(400, 50, 100, 100, 0));
     add(worlds[0], box, "cut", panel(50, 0, 100, 20, COG_UI_DRAGGABLE));
@@ -134,27 +144,27 @@ static const char *find(const char *arguments) {
     return read_found();
 }
 
-static double read_number(cog_mcp_text object, const char *name) {
-    cog_mcp_text field = cog_mcp_json_get_field(object, name);
-    char copy[64];
-    double number = -1;
-    if (field.ptr && field.size < sizeof copy) cog_mcp_json_read_number(field, copy, &number);
-    return number;
+static double read_number(cog_json object, const char *name) {
+    cog_json field = cog_mcp_json_find_field(object, name);
+    return cog_json_get_type(&field) == COG_JSON_NUMBER ? cog_json_read_double(&field) : -1;
 }
 
 static double read_field(const char *answer, const char *name) {
-    cog_mcp_text object = {};
-    cog_mcp_json_read((cog_mcp_text){answer, strlen(answer)}, &object);
-    return read_number(object, name);
+    return read_number(open_json(answer), name);
 }
 
-// The first element of answer, and in *rest the others.
-static cog_mcp_text get_first_element(const char *answer, cog_mcp_text *rest) {
-    cog_mcp_text object = {}, name, element = {};
-    cog_mcp_json_read((cog_mcp_text){answer, strlen(answer)}, &object);
-    *rest = cog_mcp_json_get_field(object, "elements");
-    if (!rest->ptr || !cog_mcp_json_take_next(rest, &name, &element)) return (cog_mcp_text){};
-    return element;
+// The elements an answer lists, at the first of them, or nothing where there is none.
+static cog_json open_elements(const char *answer) {
+    cog_json elements = cog_mcp_json_find_field(open_json(answer), "elements");
+    if (cog_json_get_type(&elements) != COG_JSON_ARRAY) return (cog_json){};
+    cog_json_begin_array(&elements);
+    return cog_json_take_item(&elements) ? elements : (cog_json){};
+}
+
+// Moves on to the next element; false where there is none.
+static bool take_next_element(cog_json *elements) {
+    cog_json_skip(elements);
+    return cog_json_take_item(elements);
 }
 
 // The elements an answer lists, each by its name, else its text in brackets, else a dot.
@@ -162,16 +172,16 @@ static const char *read_names(const char *answer) {
     static char names[1024];
     size_t size = 0;
     names[0] = 0;
-    cog_mcp_text rest, key;
-    for (cog_mcp_text element = get_first_element(answer, &rest); element.ptr;) {
+    cog_json elements = open_elements(answer);
+    if (cog_json_get_type(&elements) == COG_JSON_NONE) return names;
+    do {
         char copy[64];
-        cog_mcp_text name = cog_mcp_json_get_field(element, "name"), text = cog_mcp_json_get_field(element, "text");
-        bool has_label = name.ptr || text.ptr;
-        if (has_label) cog_mcp_json_copy_string(name.ptr ? name : text, copy, sizeof copy);
-        const char *format = name.ptr ? "%s " : has_label ? "[%s] " : ". ";
+        cog_json name = cog_mcp_json_find_field(elements, "name"), text = cog_mcp_json_find_field(elements, "text");
+        const char *format = ". ";
+        if (cog_mcp_json_copy_string(name, copy, sizeof copy)) format = "%s ";
+        else if (cog_mcp_json_copy_string(text, copy, sizeof copy)) format = "[%s] ";
         size += (size_t)snprintf(names + size, sizeof names - size, format, copy);
-        if (!cog_mcp_json_take_next(&rest, &key, &element)) break;
-    }
+    } while (take_next_element(&elements));
     return names;
 }
 
@@ -179,19 +189,20 @@ static const struct {
     const char *what, *arguments, *names;
     int count;
 } searches[] = {
-    {"by default", "", "start [Start the \"game\"] options [Options] picture cut timer ", 7},
+    {"by default", "", "start [Start the \"game\"] options [Options] picture [typed] . cut timer ", 9},
     {"all", "\"all\":true",
-     ". start [Start the \"game\"] options [Options] . picture hidden . . cut . timer ", 13},
+     ". start [Start the \"game\"] options [Options] . picture hidden . [typed] . . cut . timer ", 15},
     {"by a name", "\"name\":\"options\"", "options ", 1},
     {"by a part of a name", "\"name\":\"option\"", "", 0},
     {"by a hidden one's name", "\"name\":\"hidden\"", "", 0},
     {"by a hidden one's name, among all", "\"name\":\"hidden\",\"all\":true", "hidden ", 1},
     {"by a part of the text", "\"text\":\"t the \\\"\"", "[Start the \"game\"] ", 1},
+    {"by what is typed in a field", "\"text\":\"type\"", "[typed] ", 1},
     {"by a text in another case", "\"text\":\"options\"", "", 0},
     {"by a masked text", "\"text\":\"secret\",\"all\":true", "", 0},
     {"by a name and a text of two", "\"name\":\"start\",\"text\":\"Start\"", "", 0},
-    {"fewer than there are", "\"max_count\":2", "start [Start the \"game\"] ", 7},
-    {"none, counted", "\"max_count\":0", "", 7},
+    {"fewer than there are", "\"max_count\":2", "start [Start the \"game\"] ", 9},
+    {"none, counted", "\"max_count\":0", "", 9},
 };
 
 TEST_WITH_TOOLS(ui_elements_lists_what_an_agent_could_name_or_click, register_menu) {
@@ -208,9 +219,9 @@ TEST_WITH_TOOLS(ui_elements_lists_what_an_agent_could_name_or_click, register_me
     CHECK(platform_api->test_step());
     const char *answer = find("\"name\":\"one of many\"");
     CHECK_EQ_INT(101, (int)read_field(answer, "count"));
-    cog_mcp_text rest, key, element = get_first_element(answer, &rest);
-    int listed = element.ptr != nullptr;
-    while (cog_mcp_json_take_next(&rest, &key, &element)) listed++;
+    cog_json elements = open_elements(answer);
+    int listed = 1;
+    while (take_next_element(&elements)) listed++;
     CHECK_EQ_INT(100, listed);
 }
 
@@ -218,9 +229,9 @@ TEST_WITH_TOOLS(ui_elements_lists_what_an_agent_could_name_or_click, register_me
 static const char *read_first(const char *answer, cog_entity entity) {
     static char text[1024];
     char id[64];
-    cog_mcp_text rest, element = get_first_element(answer, &rest);
+    cog_bytes element = cog_mcp_json_get_bytes(open_elements(answer));
     int size = snprintf(id, sizeof id, "{\"id\":\"%u:%u\",", (unsigned)entity.index, (unsigned)entity.generation);
-    snprintf(text, sizeof text, "%.*s", (int)element.size, element.ptr ? element.ptr : "");
+    snprintf(text, sizeof text, "%.*s", (int)element.size, element.ptr ? (const char *)element.ptr : "");
     if (entity.index && strncmp(text, id, (size_t)size) != 0) printf("%s has not the id %s\n", text, id);
     char *end = strchr(text, ',');
     return end ? end + 1 : text;
@@ -261,7 +272,7 @@ TEST_WITH_TOOLS(ui_elements_says_where_an_element_is_and_what_a_click_there_reac
     static const char start_text[] = "\"name\":\"start\",\"rect\":{\"x\":100,\"y\":50,\"width\":200,\"height\":40},"
                                      "\"states\":[%s],\"is_reachable\":%s}";
     const char *answer = find("\"name\":\"start\"");
-    cog_mcp_text rest, rect = cog_mcp_json_get_field(get_first_element(answer, &rest), "rect");
+    cog_json rect = cog_mcp_json_find_field(open_elements(answer), "rect");
     char expected[256];
     snprintf(expected, sizeof expected, "\"steps\":[{\"kind\":\"click\",\"x\":%g,\"y\":%g}]",
              read_number(rect, "x") + read_number(rect, "width") / 2,

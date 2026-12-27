@@ -275,18 +275,27 @@ uint32_t scene_animation_get_flipbook_frame(cog_animation id, float time) {
 
 // What an entity plays: its cog_animation_state, written through its scene's buffer.
 
-// entity's state in *state, playing nothing at speed 1 where it has none, and in *carried, its component, NULL for
-// none: false if scene or entity cannot be used.
+// entity's state in *state, where it has none playing nothing at speed 1, spawned as ecs will fill it once added, and
+// in *carried, its component, NULL for none: false if scene or entity cannot be used.
 static bool state_of(cog_scene scene, cog_entity entity, cog_animation_state *state,
                      const cog_animation_state **carried, const char *call) {
     const void *value;
     if (!scene_entity_get(scene, entity, scene_components.animation_state, &value, call)) return false;
     *carried = value;
-    *state = value ? *(const cog_animation_state *)value : (cog_animation_state){.current.speed = 1};
+    *state = value ? *(const cog_animation_state *)value
+                   : (cog_animation_state){
+                         .current.speed = 1,
+                         .spawned = (float)ecs_api->world_get_time(scene_get_world(scene, call)),
+                     };
     return true;
 }
 
-// The seconds into playing at time, unwrapped.
+// The seconds on scene's clock since state came onto its entity, which its starts and fades count from.
+static double state_get_age(cog_scene scene, const cog_animation_state *state) {
+    return scene_get_time(scene) - state->spawned;
+}
+
+// The seconds into playing at time since it spawned, unwrapped.
 static double into(const cog_animation_track *playing, double time) {
     return time * playing->speed - playing->start;
 }
@@ -308,7 +317,7 @@ static void play(cog_scene scene, cog_entity entity, cog_animation id, bool loop
         if (why[0]) core_api->fail_at_call(call, "%s", why);
         return;
     }
-    double time = scene_get_time(scene);
+    double time = state_get_age(scene, &record);
     bool fade = fade_seconds > 0 && record.current.animation.id;
     record.previous = fade ? record.current : (cog_animation_track){};
     record.fade_start = fade ? (float)time : 0;
@@ -327,7 +336,7 @@ static void set_speed(cog_scene scene, cog_entity entity, float speed, const cha
         return;
     }
     // The start moves so that the time into the animation is the same at the new speed.
-    double time = scene_get_time(scene);
+    double time = state_get_age(scene, &record);
     record.current.start = (float)(time * speed - into(&record.current, time));
     record.current.speed = speed;
     scene_entity_put(scene, entity, scene_components.animation_state, &record);
@@ -338,7 +347,7 @@ static void stop(cog_scene scene, cog_entity entity, const char *call) {
     const cog_animation_state *carried;
     if (state_of(scene, entity, &record, &carried, call) && carried)
         scene_entity_put(scene, entity, scene_components.animation_state,
-                         &(cog_animation_state){.current.speed = record.current.speed});
+                         &(cog_animation_state){.current.speed = record.current.speed, .spawned = record.spawned});
 }
 
 const scene_flipbook_frame *scene_flipbook_of(const cog_animation_state *playing, uint32_t *count,
@@ -348,8 +357,8 @@ const scene_flipbook_frame *scene_flipbook_of(const cog_animation_state *playing
     return *count ? table_of(a) : nullptr;
 }
 
-// The seconds into playing at time, wrapped at its duration when it loops, held between 0 and it otherwise, as
-// cog:wgsl/scene's cog_animation_time gives it.
+// The seconds into playing at time since it spawned, wrapped at its duration when it loops, held between 0 and it
+// otherwise, as cog:wgsl/scene's cog_animation_time gives it.
 static double wrapped(const cog_animation_track *playing, double time, float duration) {
     double t = into(playing, time);
     if (!playing->loop) return t < 0 ? 0 : t > duration ? duration : t;
@@ -361,7 +370,7 @@ static float time_of(cog_scene scene, cog_entity entity, const char *call) {
     const cog_animation_state *carried;
     if (!state_of(scene, entity, &record, &carried, call)) return 0;
     const animation *a = record.current.animation.id ? ready(record.current.animation, call) : nullptr;
-    return a ? (float)wrapped(&record.current, scene_get_time(scene), a->duration) : 0;
+    return a ? (float)wrapped(&record.current, state_get_age(scene, &record), a->duration) : 0;
 }
 
 void scene_animation_play(cog_scene scene, cog_entity entity, cog_animation animation, bool loop, float fade_seconds) {
@@ -435,8 +444,9 @@ void scene_animation_data_free(scene_animation_data *data) {
     core_api->free(data->packed);
 }
 
-// playing's CogAnimation, at the offset data's pack gave its animation: none where it left it out.
-static scene_gpu_animation gpu_of(const cog_animation_track *playing, const scene_animation_data *data,
+// playing's CogAnimation, of a state that spawned then, at the offset data's pack gave its animation: none where it
+// left it out.
+static scene_gpu_animation gpu_of(const cog_animation_track *playing, float spawned, const scene_animation_data *data,
                                   const char *call) {
     const animation *a = playing->animation.id ? ready(playing->animation, call) : nullptr;
     const scene_packed_animation key = {playing->animation.id}, *packed =
@@ -444,7 +454,7 @@ static scene_gpu_animation gpu_of(const cog_animation_track *playing, const scen
     if (!packed) return (scene_gpu_animation){};
     return (scene_gpu_animation){
         .data_offset = packed->at,
-        .start = playing->start,
+        .start = (float)((double)spawned * playing->speed + playing->start), // shaders count from the clock's 0
         .speed = playing->speed,
         .duration = a->duration,
         .looping = playing->loop,
@@ -453,10 +463,11 @@ static scene_gpu_animation gpu_of(const cog_animation_track *playing, const scen
 
 scene_gpu_animations scene_animations_of(const cog_animation_state *record,
                                          const scene_animation_data *data, const char *call) {
-    scene_gpu_animations gpu = {gpu_of(&record->current, data, call), gpu_of(&record->previous, data, call)};
+    scene_gpu_animations gpu = {gpu_of(&record->current, record->spawned, data, call),
+                                gpu_of(&record->previous, record->spawned, data, call)};
     // With nothing to fade from, the animation shows alone.
     if (gpu.previous.duration > 0) {
-        gpu.fade_start = record->fade_start;
+        gpu.fade_start = record->spawned + record->fade_start;
         gpu.fade_length = record->fade_length;
     }
     return gpu;

@@ -150,8 +150,8 @@ void core_handle_fail_stale(const cog_handles *handles, uint64_t id, const char 
 // space at once by a background job item that returns false while either is pending, and closed once the loader
 // returns; a file not found, failed or at no valid path fails the id instead, logged as "\"<id>\": ...", with no loader
 // called. Traits not found are given as none; traits that failed fail the id. An fs_api->resource_read is such an item
-// too, holding the request's work open until its callback has returned, which runs as the request's work. Unloading the
-// id closes its pending reads, calling nothing. The request's work is done once the loader and all the work held open
+// too, holding the request's work open until its callback has returned, which runs as the request's work, and so is a
+// core_api->resources_wait. Unloading the id closes its pending reads and drops its waits, calling nothing. The request's work is done once the loader and all the work held open
 // on it have returned. The id is then READY once every resource created under it is, or FAILED if it was failed,
 // nothing was created under it or one of its resources failed, even after. Unloading the id to 0, or its failing,
 // destroys every resource under it, and its handles hold nothing until it loads again; unloading also drops its
@@ -276,8 +276,13 @@ cog_resource_request *cog_resource_work_hold(void);
 void cog_resource_work_done(cog_resource_request *request);
 
 // fs_api->resource_read, which files' api holds over the requests kept here: reads path through the file
-// space for res's id, from inside its loader or read callbacks, as api.md, Files, says.
+// space for res's id, from inside its loader or its callbacks, as api.md, Files, says.
 void core_resource_read(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload);
+
+// core_api->resources_wait: calls fn as the work of res's id's request, held open until then, once each of ids holds a
+// resource in its own handle, in whatever state, or can get none, being failed, not loaded or with no work running.
+void core_resources_wait(cog_resource res, const char *const *ids, uint32_t count, cog_resources_wait_fn fn,
+                         void *payload);
 
 // Loads id, an embedded "cog:" one, for good, with fn as its loader, which no pattern matched or registered replaces:
 // its request runs at once on the calling thread, so what fn creates is in the id's handles when this returns, and
@@ -360,5 +365,8 @@ void core_loader_register(const char *pattern, uint32_t flags, cog_resource_load
 uint32_t core_metrics_read(cog_metric_value *out_values, uint32_t capacity, uint64_t *out_frame);
 void core_metrics_gather_frame(void);
 void core_metrics_format(char *text, size_t size);
+
+// core_api->string_keep: the one copy kept of text until the process ends.
+const char *core_string_keep(const char *text);
 
 #endif // COG_CORE_H

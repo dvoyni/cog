@@ -14,10 +14,14 @@ static cog_kept_metric entities_alive = {"cog.ecs.entities", COG_METRIC_COUNT, t
 // The last generation given, in any world: each reserve takes the next, skipping 0.
 static _Atomic uint32_t last_generation;
 
-cog_world ecs_world_create(void) {
+ecs_world *ecs_world_make(void) {
     ecs_world *world = core_api->alloc_zero(sizeof *world);
     world->head.next_index = 1;
-    return (cog_world){core_api->handle_make(&worlds, world)};
+    return world;
+}
+
+cog_world ecs_world_create(void) {
+    return (cog_world){core_api->handle_make(&worlds, ecs_world_make())};
 }
 
 // Takes world's entities, about to go with it, off those alive.
@@ -31,10 +35,7 @@ static void count_destroyed_entities(const ecs_world *world) {
     metric_count(&entities_alive, -count);
 }
 
-void ecs_world_destroy(cog_world handle) {
-    ecs_world *world = core_api->handle_retire(&worlds, handle.id, "ecs_api->world_destroy");
-    if (!world) return;
-    count_destroyed_entities(world);
+void ecs_world_free(ecs_world *world) {
     ecs_command_buffers_destroy(world);
     ecs_queries_destroy(world);
     ecs_tables_destroy(world);
@@ -44,6 +45,13 @@ void ecs_world_destroy(cog_world handle) {
     for (uint32_t i = 0; i < world->retired_count; i++) core_api->free(world->retired_pages[i]);
     core_api->free(world->retired_pages);
     core_api->free(world);
+}
+
+void ecs_world_destroy(cog_world handle) {
+    ecs_world *world = core_api->handle_retire(&worlds, handle.id, "ecs_api->world_destroy");
+    if (!world) return;
+    count_destroyed_entities(world);
+    ecs_world_free(world);
 }
 
 ecs_world *ecs_world_get(cog_world world, const char *call) {
@@ -64,6 +72,16 @@ const cog_world_head *ecs_world_head(cog_world handle, const char *call) {
 uint64_t ecs_world_take_version(cog_world handle) {
     ecs_world *world = ecs_world_get(handle, "ecs_api->world_take_version");
     return world ? ++world->head.version : 0;
+}
+
+void ecs_world_set_time(cog_world handle, double seconds) {
+    ecs_world *world = ecs_world_get(handle, "ecs_api->world_set_time");
+    if (world) world->time = seconds;
+}
+
+double ecs_world_get_time(cog_world handle) {
+    const ecs_world *world = ecs_world_get(handle, "ecs_api->world_get_time");
+    return world ? world->time : 0;
 }
 
 static ecs_record *record_at(ecs_record **pages, uint32_t index) {

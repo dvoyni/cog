@@ -139,12 +139,12 @@ It needs exactly Zig 0.17.1, cog's own version: any other stops the build, namin
 
    Any static server does. Open `http://localhost:8000` in a [browser with WebGPU](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#targets).
 
-[Pop](example/), a whole small game, has the rest: a component of its own, sprites, a click, sound, a panel with a button, and a save. Its folder is a game's folder; only its path to cog differs.
+[Pop](example/), a whole small game, has the rest: a component of its own, copies of a prefab from a file, sprites, a click, sound, a panel with a button, and a save. Its folder is a game's folder; only its path to cog differs.
 
 ## Calling cog
 
 - `cog.c` is `cog.h`, translated, under its C names, so [api.md](https://github.com/dvoyni/cog/blob/main/docs/api.md), the [headers](../../include/cog/) and the C examples read the same for you. C's `scene_api->update(scene)` is `scene.update(scene)` on what `cog.getApi("scene")` gives.
-- [`cog.zig`](cog.zig) adds what the translation cannot give: slices from cog's arrays, entities from component and value pairs, callbacks that take your own type. Each function's comment says how to use it.
+- [`cog.zig`](cog.zig) adds what the translation cannot give: slices from cog's arrays, entities and copies of a prefab from component and value pairs, components described from their structs, callbacks that take your own type. Each function's comment says how to use it.
 - **The main** is a function given to `cog.exportMain`, never a `pub fn main`, whose start code breaks the web and Android.
 - **The panic and the log** are named in the root file, as above, so that both go to cog's log on every system. Without them a debug build does not run on the web.
 - **`log_level`** is named too, since a release build otherwise drops every `std.log` line below an error. For debug lines, name `.debug` and call `core.set_log_level(c.COG_LOG_DEBUG)`.
@@ -159,8 +159,50 @@ It needs exactly Zig 0.17.1, cog's own version: any other stops the build, namin
 | `COG_BYTES` | `cog.makeBytes`; the macro compiles, but points at a copy |
 | `COG_GFX_SET_GROUP` | `gfx.set_group` |
 | `COG_ARENA_ALLOC`, `COG_ARENA_ALLOC_ARRAY` | `core.arena_alloc` |
+| `COG_FIELD_FLOAT` and the other `COG_FIELD_*` | `cog.describeComponent` |
 | `cog_world_record` | `ecs.entity_read` |
 | `cog_gfx_sprite_placement`, `cog_handle_get` | Only a plugin replacing a part of cog needs them: call them from a small C file of its own |
+
+## Components and prefabs
+
+A component of your own is an `extern struct`. Describe it once, right after it is registered and before a file with it is loaded, and prefabs' files hold it by its fields' names:
+
+```zig
+const Turret = extern struct {
+    const Aim = enum(u32) { nearest, weakest, _ };
+    const Targets = packed struct(u32) { ground: bool = true, air: bool = false, _: u30 = 0 };
+
+    aim: Aim = .nearest,          // "weakest" in a file
+    targets: Targets = .{},       // ["ground", "air"]
+    range: f32 = 4,               // a file that gives none has 4
+    muzzles: [2]c.cog_vec2 = @splat(.{}),
+    barrel: c.cog_entity = .{},   // an entity of the same prefab
+    bullet: c.cog_prefab = .{},   // another prefab, by its id
+    title: ?[*:0]const u8 = null, // a string
+    heat: f32 = 0,
+    hum: c.cog_voice = .{},
+};
+
+turret_component = ecs.component_register("game.turret", @sizeOf(Turret));
+_ = cog.describeComponent(ecs, turret_component, Turret, .{
+    .inspected = &.{"heat"}, // an agent's tools show it, and no file has it
+    .skipped = &.{"hum"}, // cog knows nothing of it
+});
+```
+
+What cannot be described does not compile until you skip it: a pointer, or a handle of what is no resource, as a voice. An enum of C's is an integer in the translation, so a file has its number; an enum of yours has names. End yours with `_` where a file may hold a number it does not name. The other options, and how a string of the entity's own is told, are in the comments of `describeComponent` in [`cog.zig`](cog.zig).
+
+One copy of a prefab is made as an entity is, its root given components in place of the prefab's own:
+
+```zig
+const turret_prefab = ecs.prefab_get("turret.prefab.json"); // starts loading it
+...
+const turret = cog.instantiatePrefab(ecs, buffer, turret_prefab, .{
+    .{ scene.transform_component(), transform },
+}) orelse return; // not loaded yet
+```
+
+For many copies at once call `ecs.command_buffer_instantiate_prefab`. Pop's discs are copies of [`disc.prefab.json`](example/data/disc.prefab.json). What a file holds is in [A prefab's file](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#a-prefabs-file).
 
 ## Files
 

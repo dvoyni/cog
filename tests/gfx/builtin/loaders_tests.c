@@ -3,11 +3,12 @@
 // chain of mips, a WGSL file as a shader whose include resolves beside it, a TTF as an SDF font, and a BIN as a buffer
 // of every usage, each got at once and drawing nothing until it is ready; an image loads whatever format its id's
 // extension names; a corrupt PNG, a WGSL file that does not compile and a TTF that is no font each fail their id,
-// logged once with it; a game's loaders registered before cog_test_run replace the built-ins for the same pattern, or
-// take a more specific one; and ids unloaded to 0 draw nothing until got again into the same handles. Probes draw into
-// a 16 x 16 target: the texture's last mip over its top half, and the buffer's quad, green, over its bottom left
-// quarter. The loaders are gfx's plugin's: a composition without gfx has none of them, and each reaches gfx through the
-// registry, so a gfx wrapped after the builtins sees each file's create.
+// logged once with it; a text a loader makes stays, drawing nothing, where its font fails; a game's loaders registered
+// before cog_test_run replace the built-ins for the same pattern, or take a more specific one; and ids unloaded to 0
+// draw nothing until got again into the same handles. Probes draw into a 16 x 16 target: the texture's last mip over
+// its top half, and the buffer's quad, green, over its bottom left quarter. The loaders are gfx's plugin's: a
+// composition without gfx has none of them, and each reaches gfx through the registry, so a gfx wrapped after the
+// builtins sees each file's create.
 
 #include "core/builtin/core.h"
 #include "gfx/builtin/gfx.h"
@@ -287,6 +288,70 @@ TEST(a_corrupt_png_a_wgsl_file_that_does_not_compile_and_a_ttf_no_font_fail_thei
     }
     // Nothing else.
     CHECK_EQ_INT((int)COUNT(failing), count_of(output, "\n"));
+}
+
+// ---- a text a loader makes whose font fails
+
+static cog_gfx_text find_label(int index) {
+    return (cog_gfx_text){core_api->resource_id(index ? "game.labels#1" : "game.labels#0").id};
+}
+
+// Two texts, the first of a font that fails.
+static void load_labels(void *, cog_resource, const char *, cog_bytes, cog_bytes, bool) {
+    static const char *const fonts[] = {"bad/not_a_font.ttf", "fonts/lato.ttf"};
+    for (int i = 0; i < 2; i++)
+        gfx_api->text_create((cog_resource){find_label(i).id}, gfx_api->font_get(fonts[i]), "Hi",
+                             &(cog_gfx_text_style){.size = 10});
+}
+
+static bool draws_nothing(cog_gfx_text text) {
+    cog_gfx_text_info info = gfx_api->text_get_info(text);
+    return gfx_api->text_get_state(text) == COG_RESOURCE_READY && info.size.x == 0 && info.size.y == 0 &&
+           gfx_api->text_get_caret(text, 1).h == 0;
+}
+
+static void failing_font(void) {
+    serve(files, false);
+    core_api->loader_register("*.labels", 0, load_labels, nullptr);
+    static const char *const id = "game.labels";
+    core_api->resources_load(&id, 1);
+    CHECK(settle(&id, 1));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(id));
+    CHECK(draws_nothing(find_label(0)));
+    CHECK(gfx_api->text_get_info(find_label(1)).size.x > 0 && gfx_api->text_get_caret(find_label(1), 1).h > 0);
+
+    // Its words changed, then loaded again, it logs nothing more.
+    gfx_api->text_update(find_label(0), "Hello", nullptr);
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
+    CHECK(draws_nothing(find_label(0)));
+    CHECK_EQ_STR("Hello", gfx_api->text_get_info(find_label(0)).string);
+    core_api->resource_reload(id);
+    CHECK(settle(&id, 1));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(id));
+
+    // A game's own text fails with its font.
+    cog_gfx_text own = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("bad/not_a_font.ttf"), "Hi",
+                                            &(cog_gfx_text_style){.size = 10});
+    while (gfx_api->text_get_state(own) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->text_get_state(own));
+}
+
+BODY(failing_font)
+
+TEST_CHILD(loads_a_text_of_a_failing_font) {
+    test_register_headless();
+    test_get_apis();
+    run_offscreen(body_failing_font);
+}
+
+TEST(a_text_a_loader_makes_draws_nothing_once_its_font_fails_and_its_id_loads) {
+    struct test_child child;
+    SPAWN(loads_a_text_of_a_failing_font, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_INT(1, count_of(child.output, "ERROR: \"game.labels#0\": text: it draws nothing: its font "
+                                           "bad/not_a_font.ttf failed or is gone\n"));
+    CHECK_EQ_INT(1, count_of(child.output, "ERROR: text 0x"));
+    CHECK_EQ_INT(3, count_of(child.output, "ERROR: ")); // and the font's own
 }
 
 // ---- a game's loaders in place of the built-ins

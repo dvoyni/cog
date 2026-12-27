@@ -19,6 +19,66 @@ constexpr uint32_t ECS_COMPONENT_MAX_SIZE = ECS_CHUNK_SIZE - ECS_CHUNK_HEADER_SI
 uint32_t ecs_component_count(void);
 uint32_t ecs_component_size(cog_component component);
 
+bool ecs_component_get_desc(cog_component component, cog_component_desc *desc);
+
+// A component's description where files hold it: false, silently, for one not described or with inspected fields alone.
+static inline bool ecs_component_get_file_desc(cog_component component, cog_component_desc *desc) {
+    return ecs_component_get_desc(component, desc) && (desc->field_count || !desc->inspected_count);
+}
+
+// The floats an item of a math type is, which a file has as an array of that many numbers; 0 for any other kind.
+static inline uint32_t ecs_field_get_float_count(const cog_field *field) {
+    bool is_math_type = field->kind >= COG_FIELD_KIND_VEC2 && field->kind <= COG_FIELD_KIND_INSETS;
+    return is_math_type ? field->size / (uint32_t)sizeof(float) : 0;
+}
+
+// cog_component_read_json, telling in *read_field which entity field it asks reading's read_entity for, where read_field
+// is not NULL.
+bool ecs_component_read_json(cog_component component, cog_json *in, void *value, cog_component_reading *reading,
+                             const cog_field **read_field);
+
+// The field described as the parent, and its component; NULL, and 0, while none is.
+const cog_field *ecs_parent_field_get(cog_component *component);
+
+// One item of a described component's, in whatever array or nested struct.
+typedef struct ecs_field_item {
+    const cog_field *field;
+    uint32_t offset; // from the component's start
+} ecs_field_item;
+
+// The items listed for good as a component is described, so that no value's use walks its tables: its entities, the
+// prefabs it names, its spawn times and its strings of the entity's own.
+typedef enum ecs_listed_kind {
+    ECS_LISTED_ENTITIES, ECS_LISTED_PREFABS, ECS_LISTED_SPAWN_TIMES, ECS_LISTED_OWN_STRINGS, ECS_LISTED_COUNT
+} ecs_listed_kind;
+
+// The component's items of kind, and how many there are: none for one not described.
+const ecs_field_item *ecs_component_get_items(cog_component component, ecs_listed_kind kind, uint32_t *count);
+
+// What every command and row asks of its components, by id, kept apart to be read inline: ECS_COMPONENT_* bits.
+extern uint8_t *ecs_component_marks;
+constexpr uint8_t ECS_COMPONENT_HAS_OWN_STRINGS = 1, ECS_COMPONENT_USED = 2;
+
+static inline bool ecs_component_has_own_strings(cog_component component) {
+    return __atomic_load_n(&ecs_component_marks[component], __ATOMIC_RELAXED) & ECS_COMPONENT_HAS_OWN_STRINGS;
+}
+
+// Notes that a command names component, registered, so its strings can no longer come to be the entity's own; whether
+// they are. From any thread that records.
+static inline bool ecs_component_use(cog_component component) {
+    uint8_t marks = __atomic_load_n(&ecs_component_marks[component], __ATOMIC_RELAXED);
+    if (!(marks & ECS_COMPONENT_USED))
+        __atomic_store_n(&ecs_component_marks[component], marks | ECS_COMPONENT_USED, __ATOMIC_RELAXED);
+    return marks & ECS_COMPONENT_HAS_OWN_STRINGS;
+}
+
+// Strings of the entity's own, which string.c copies and frees; a component without any is not touched. The first gives
+// each of count values of component characters of its own in place of those it shares with what it was copied from; the
+// second frees those of count values, leaving NULL; the last makes those of one value NULL.
+void ecs_own_strings_copy(cog_component component, uint8_t *values, uint32_t count);
+void ecs_own_strings_free(cog_component component, uint8_t *values, uint32_t count);
+void ecs_own_strings_clear(cog_component component, uint8_t *value);
+
 // Tables and chunks (architecture.md, ECS, Storage). A table holds every entity of exactly one set of components, its
 // rows split into chunks. A chunk is a block of ECS_CHUNK_SIZE bytes, ECS_COLUMN_ALIGN bytes aligned: this header, then
 // the entity ids' column at ECS_CHUNK_HEADER_SIZE, then each component's column at its table's offset. A table's
@@ -58,6 +118,8 @@ struct ecs_table {
     uint32_t edge_count, edge_capacity;
     ecs_watcher *watchers;     // the removal queries matching it, in no order
     uint32_t watcher_count, watcher_capacity;
+    bool has_spawn_times;      // one of its components has a spawn time
+    bool has_own_strings;      // one of its components has strings of the entity's own
 };
 
 static inline cog_entity *ecs_chunk_ids(ecs_chunk *chunk) {
@@ -91,6 +153,14 @@ ecs_table *ecs_table_get(ecs_world *world, const cog_component *components, uint
 void ecs_table_append(ecs_world *world, ecs_table *table, uint32_t count, const cog_entity *entities,
                       const uint8_t *values);
 
+// The table's last chunk, or a new one where it is full or there is none, stamped for the rows about to arrive.
+ecs_chunk *ecs_chunk_with_room(ecs_world *world, ecs_table *table);
+
+// Gives world's time to the spawn times of count rows of chunk, a chunk of table, from row on, but for those of the
+// components source has, the table the rows came from, NULL for none.
+void ecs_rows_fill_spawn_times(const ecs_world *world, const ecs_table *table, ecs_chunk *chunk, uint32_t row,
+                               uint32_t count, const ecs_table *source);
+
 // Removes a row of table, filling it with the table's last row, whose entity's record follows it, so rows
 // 0..count-1 of each chunk stay live. A last chunk emptied goes to world's pool. The removed entity's record is left
 // as it is.
@@ -101,10 +171,35 @@ void ecs_table_remove(ecs_world *world, ecs_table *table, ecs_chunk *chunk, uint
 ecs_table *ecs_table_with(ecs_world *world, ecs_table *table, cog_component component);
 ecs_table *ecs_table_without(ecs_world *world, ecs_table *table, cog_component component);
 
+// The components of both lists, each ascending, once each and ascending, into merged, with room for both. Their number.
+uint32_t ecs_components_merge(const cog_component *own, uint32_t own_count, const cog_component *added,
+                              uint32_t added_count, cog_component *merged);
+
+// The table of table's components and these, ascending: table itself where it has them all, NULL where a row of them all
+// would not fit a chunk.
+ecs_table *ecs_table_with_all(ecs_world *world, ecs_table *table, const cog_component *components, uint32_t count);
+
+// The values an addition gives the rows it moves, for the components the table they leave lacks: its components,
+// ascending, and value_count values of each, in their order, back to back at the component's size, the first row moved
+// taking the ones at row and each next row the next; values NULL is zeroed.
+typedef struct ecs_addition {
+    const cog_component *components;
+    uint32_t component_count, value_count;
+    const uint8_t *values;
+    uint32_t row;
+} ecs_addition;
+
 // Moves an alive entity's row to target, a memcpy per component both tables have, and fills the place it leaves with
-// its old table's last row. value, given, is for a component target has and the table it left lacks, at its size;
-// NULL is zeroed.
-void ecs_entity_move(ecs_world *world, cog_entity entity, ecs_table *target, const void *value);
+// its old table's last row. addition gives the components target has and the table it left lacks; NULL where there are
+// none.
+void ecs_entity_move(ecs_world *world, cog_entity entity, ecs_table *target, const ecs_addition *addition);
+
+// The number of table's rows where entities, count of them, begin with every one of them, in order; else 0.
+uint32_t ecs_table_count_leading_rows(const ecs_table *table, const cog_entity *entities, uint32_t count);
+
+// Moves every row of source to target, which has all its components and more, in order, a memcpy per column and chunk,
+// and leaves source empty, its chunks in world's pool. No row loses a component, so no removal is buffered.
+void ecs_table_move_rows(ecs_world *world, ecs_table *source, ecs_table *target, ecs_addition addition);
 
 // Stamps every component of chunk, a chunk of table, with its world's version: a drain does so wherever it changes
 // rows.
@@ -116,13 +211,116 @@ void ecs_chunk_stamp_component(ecs_world *world, ecs_table *table, ecs_chunk *ch
 // The column of table's component in chunk, NULL where table lacks it or it is a tag.
 void *ecs_chunk_column(ecs_table *table, ecs_chunk *chunk, cog_component component);
 
-// Frees every table of world and its chunks, the pooled ones too.
+// Frees the own strings of count rows of chunk, a chunk of table, from its row first on, in the components target lacks,
+// or in all of them where it is NULL. For a table with has_own_strings alone.
+void ecs_table_free_own_strings(const ecs_table *table, ecs_chunk *chunk, uint32_t first, uint32_t count,
+                                const ecs_table *target);
+
+// Frees every table of world, its rows' own strings and its chunks, the pooled ones too.
 void ecs_tables_destroy(ecs_world *world);
 
 // Command buffers, which command.c defines; ecs_command_buffers_destroy frees world's and retires the handles taken.
 typedef struct ecs_command_buffer ecs_command_buffer;
 
 void ecs_command_buffers_destroy(ecs_world *world);
+
+// A buffer taken from world's pool.
+cog_command_buffer ecs_command_buffer_take(ecs_world *world);
+
+// Takes a prefab's buffer for good and applies its commands, which puts its entities into its world, for the caller to
+// read and free. names, in the thread's arena, gets the name each entity was given last by its index, NULL or empty
+// for none, valid until the world is freed. NULL for {0}, silently, for a stale buffer and for a world's, which stays
+// taken, failing call.
+ecs_world *ecs_command_buffer_close(cog_command_buffer buffer, const char *call, const char *const **names);
+
+// The id of every entity recorded into a prefab's buffer, by its index, {0} at 0, in the thread's arena; their number
+// with that one. Those of one creation, and those of one copy, in the prefab's tree order, follow one another.
+const cog_entity *ecs_command_buffer_list_entities(cog_command_buffer buffer, uint32_t *count);
+
+// Prefabs, which prefab.c defines. ecs_prefab_hold gives what a handle holds, there until its ecs_prefab_release
+// whatever becomes of the handle: NULL, silently, where there is none.
+typedef struct ecs_prefab ecs_prefab;
+
+ecs_prefab *ecs_prefab_hold(cog_prefab prefab);
+void ecs_prefab_release(ecs_prefab *prefab);
+
+// The position, in the prefab's tree order, of the entity that from asks copies of: the root's for {0}. False where it
+// is not the prefab's.
+bool ecs_prefab_find_copied_root(const ecs_prefab *prefab, cog_entity from, uint32_t *root_position);
+
+// ecs_prefab_hold for a command that copies it: one not loaded starts loading, as prefab_get does, and a stale handle
+// fails call.
+ecs_prefab *ecs_prefab_hold_or_load(cog_prefab prefab, const char *call);
+
+// command_buffer_instantiate_prefab, giving the prefab copied, which the command holds until it is applied or dropped;
+// NULL where that gives false.
+const ecs_prefab *ecs_command_buffer_copy_prefab(cog_command_buffer buffer, const cog_prefab_copies *copies);
+
+// ecs_prefab_create for a loader that has lost some of the entities its file names. With drops_lost an entity whose
+// parent is not there is dropped with all below it, and another entity field that names one not there is none, where
+// prefab_create fails.
+cog_prefab ecs_prefab_close(cog_resource res, cog_command_buffer buffer, cog_entity root, bool drops_lost);
+
+// Prefabs, each once; zeroed when empty.
+typedef struct ecs_prefab_list {
+    cog_prefab *prefabs;
+    uint32_t count, capacity;
+} ecs_prefab_list;
+
+// Adds prefab unless it is there.
+void ecs_prefab_list_add(ecs_prefab_list *list, cog_prefab prefab);
+
+// The prefabs that a prefab's described fields name, each once, itself among them where it does; there while it is held.
+const ecs_prefab_list *ecs_prefab_get_named(const ecs_prefab *prefab);
+
+// A handle's own state, failing call, unless it is NULL, for a stale one and for one of another type.
+cog_resource_state ecs_prefab_get_own_state(cog_prefab prefab, const char *call);
+
+// The entity's position in the prefab's tree order; UINT32_MAX where it is not one of its entities, as for {0}.
+uint32_t ecs_prefab_get_position(const ecs_prefab *prefab, cog_entity entity);
+
+// The number of entities a copy of the one at root_position has: it and all below it.
+uint32_t ecs_prefab_get_entity_count(const ecs_prefab *prefab, uint32_t root_position);
+
+// The name at index among those the prefab's entities have, and its entity's position; NULL past the last.
+const char *ecs_prefab_get_name(const ecs_prefab *prefab, uint32_t index, uint32_t *position);
+
+// The position of the first entity of that name below the one at position, itself left out; UINT32_MAX for none.
+uint32_t ecs_prefab_find_below(const ecs_prefab *prefab, uint32_t position, const char *name);
+
+// The components of the entity at position, ascending.
+const cog_component *ecs_prefab_get_components(const ecs_prefab *prefab, uint32_t position, uint32_t *count);
+
+// The value the entity at position has of component; NULL where it lacks it.
+const void *ecs_prefab_get_value(const ecs_prefab *prefab, uint32_t position, cog_component component);
+
+// Leads the entity fields of value, one of component's taken from the prefab, to a copy of the whole prefab, whose ids
+// in tree order entities is.
+void ecs_prefab_lead_entities(const ecs_prefab *prefab, cog_component component, void *value,
+                              const cog_entity *entities);
+
+// Whether a row of the components of the entity at root_position and these, ascending, fits a chunk.
+bool ecs_prefab_root_fits(const ecs_prefab *prefab, uint32_t root_position, const cog_component *components,
+                          uint32_t count);
+
+// Fills copies' part_ids, zeroed, from entities, the ids of its copies as ecs_copies has them.
+void ecs_prefab_fill_part_ids(const ecs_prefab *prefab, uint32_t root_position, const cog_entity *entities,
+                              const cog_prefab_copies *copies);
+
+// Copies as a command recorded them, each of the entity at root_position and all below it: the ids reserved, those of
+// each copy's entities in tree order, one copy after another; and the components given to each copy's root, ascending,
+// with count values of each, in their order, back to back at the component's size.
+typedef struct ecs_copies {
+    const ecs_prefab *prefab;
+    uint32_t root_position;
+    uint32_t count, component_count;
+    const cog_entity *entities;
+    const cog_component *components;
+    const uint8_t *values;
+} ecs_copies;
+
+// Puts copies into world, alive.
+void ecs_prefab_put_copies(ecs_world *world, const ecs_copies *copies);
 
 // Queries, which query.c defines. ecs_queries_match matches a table just made against world's queries;
 // ecs_queries_forget drops a table about to be freed from those that matched it; ecs_queries_destroy frees world's and
@@ -133,11 +331,11 @@ void ecs_queries_destroy(ecs_world *world);
 
 // Removal buffers (architecture.md, ECS, Changes). A query of a COG_TERM_REMOVED term watches every table it matches; a
 // row leaving one and losing any of its REMOVED terms' components, by a destruction or a move, is copied first into the
-// query's buffer, its id and its terms' values. The buffer's chunks are laid out as the query's terms are: the ids'
-// column at ECS_CHUNK_HEADER_SIZE, then each term's but excluded ones', its capacity fitting them all. Its rows are
-// grouped by the optional terms they had, a group's offset of one they lacked being COG_NO_COLUMN, so each group's
-// chunks are ordinary cog_chunks of its offsets. ecs_api->query_chunks hands out every group's rows, and its next call,
-// or the first row buffered after, empties the groups, keeping their blocks.
+// query's buffer, its id and its terms' values, an own string among them NULL. The buffer's chunks are laid out as the
+// query's terms are: the ids' column at ECS_CHUNK_HEADER_SIZE, then each term's but excluded ones', its capacity
+// fitting them all. Its rows are grouped by the optional terms they had, a group's offset of one they lacked being
+// COG_NO_COLUMN, so each group's chunks are ordinary cog_chunks of its offsets. ecs_api->query_chunks hands out every
+// group's rows, and its next call, or the first row buffered after, empties the groups, keeping their blocks.
 typedef struct ecs_removal_group {
     uint32_t *offsets;  // as cog_chunk gives them: the ids' column's, then each term's
     ecs_chunk **chunks; // the first used hold rows, every one but the last used full; the rest are blocks kept
@@ -218,10 +416,18 @@ struct ecs_world {
     ecs_query **queries; // in no order
     uint32_t query_count, query_capacity;
 
+    double time;             // what spawn times take
+
+    bool records_prefab;     // a prefab's own, of no handle, which goes with its one buffer, closed or discarded
+
     bool stamps_pending;     // a query's handed-out chunks or a write wait to be stamped
     ecs_stamp *writes;       // ecs_api->entity_write's pending stamps
     uint32_t write_count, write_capacity;
 };
+
+// A world of no handle, and its freeing, with everything it holds.
+ecs_world *ecs_world_make(void);
+void ecs_world_free(ecs_world *world);
 
 // The world a handle holds: NULL for {0}, silently, and for a stale world, failing call.
 ecs_world *ecs_world_get(cog_world world, const char *call);
@@ -274,5 +480,24 @@ void ecs_command_buffer_set_or_add(cog_command_buffer buffer, const cog_entity *
 void ecs_world_submit(cog_world world, cog_command_buffer buffer);
 uint32_t ecs_world_drain_buffers(cog_world world);
 uint32_t ecs_command_buffer_apply(cog_command_buffer buffer, const char *call);
+void ecs_command_buffer_add_components(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
+                                       const cog_component *components, const void *const *values,
+                                       uint32_t component_count);
+bool ecs_component_describe(cog_component component, const cog_component_desc *desc);
+bool ecs_component_get_desc(cog_component component, cog_component_desc *desc);
+cog_command_buffer ecs_prefab_get_command_buffer(void);
+void ecs_command_buffer_set_entity_name(cog_command_buffer buffer, cog_entity entity, const char *name);
+cog_prefab ecs_prefab_create(cog_resource res, cog_command_buffer buffer, cog_entity root);
+void ecs_prefab_destroy(cog_prefab prefab);
+cog_prefab ecs_prefab_get(const char *id);
+cog_resource_state ecs_prefab_get_state(cog_prefab prefab, bool recursive);
+cog_entity ecs_prefab_find(cog_prefab prefab, cog_entity below, const char *name);
+const void *ecs_prefab_read(cog_prefab prefab, cog_entity entity, cog_component component);
+bool ecs_command_buffer_instantiate_prefab(cog_command_buffer buffer, const cog_prefab_copies *copies);
+void ecs_world_set_time(cog_world world, double seconds);
+double ecs_world_get_time(cog_world world);
+void ecs_string_set(char **string, const char *text);
+void ecs_prefabs_load(const cog_prefab *prefabs, uint32_t count, bool recursive);
+void ecs_prefabs_unload(const cog_prefab *prefabs, uint32_t count, bool recursive);
 
 #endif

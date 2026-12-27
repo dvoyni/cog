@@ -207,6 +207,7 @@ scene_render *scene_render_make(cog_world world) {
     r->animated = ecs_api->query_create(world, animated, 3);
     r->time_scale = 1;
     r->updated_at = platform_api->loop_time();
+    ecs_api->world_set_time(world, r->time);
     return r;
 }
 
@@ -629,13 +630,14 @@ void scene_update(cog_scene scene) {
     scene_render *r = scene_get_render(scene, call);
     if (!r) return;
     double began = metric_begin_timing(&update_time);
-    scene_tree_settle(scene_get_tree(scene, call), ecs_api->world_head(r->world, call));
     double now = platform_api->loop_time();
     r->time += (now - r->updated_at) * r->time_scale;
     r->updated_at = now;
+    ecs_api->world_set_time(r->world, r->time);
     scene_sprites_derive(scene, call);
     scene_texts_derive(scene, call);
-    scene_entities_settle(scene, call);
+    scene_settle_components(scene, call);
+    scene_tree_settle(scene_get_tree(scene, call), ecs_api->world_head(r->world, call));
     scene_derive(scene, call);
     scene_animations_pack(&r->animation_data, r->animated, call);
     scene_entities_derive(scene, &r->animation_data, call);

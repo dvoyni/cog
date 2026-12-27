@@ -1,6 +1,6 @@
 # Cog API
 
-The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`. `include/cog/` itself holds what every plugin is built on and what is no api: the headers of core, the registry, the decoders, the JSON reader, math and the tests. `include/cog/plugins/` holds the header of every api but core's. Each is transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, decoder, json, ecs, scene, ui, tween, storefront, network, localization, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`. `include/cog/` itself holds what every plugin is built on and what is no api: the headers of core, the registry, the decoders, the JSON reader and writer, math and the tests. `include/cog/plugins/` holds the header of every api but core's. Each is transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, decoder, json, ecs, scene, ui, tween, storefront, network, localization, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
 
@@ -16,7 +16,7 @@ The game composes first, at the top of `main()`, before any other call of cog's:
 
 The folders of the files the game and its plugins carry are registered through it as well, `cog_plugin_register_files("files")`, from which the game reads its `res` files while it is developed, with nothing copied. See architecture.md, Files a plugin carries.
 
-An api's version is packed by `COG_VERSION_NUM`. Appending a function at the struct's end bumps the minor; removing, reordering or changing one bumps the major; a fix bumps the patch or nothing. A wrapper reports no higher than its own header's version, and no higher than `current`'s unless it fills the newer functions itself; given a `current` of another major, it keeps it with `*out_version` as given, or replaces it whole.
+An api's version is packed by `COG_VERSION_NUM`. Appending a function at the struct's end bumps the minor; removing, reordering or changing one bumps the major; a fix bumps the patch or nothing. Each is counted from the version in cog's last release, so an api's version moves at most once per release. A wrapper reports no higher than its own header's version, and no higher than `current`'s unless it fills the newer functions itself; given a `current` of another major, it keeps it with `*out_version` as given, or replaces it whole.
 
 ```c
 #define COG_THREADSAFE   // see core, Thread safety
@@ -90,7 +90,7 @@ void cog_plugin_register_builtins(void);
 void cog_plugin_register_builtin_mcp_tools(void);
 ```
 
-`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, and right after gfx's its default font, by `cog_gfx_default_font_register`. gfx's, audio's and localization's register their loaders with core, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor or lifetime, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, right after gfx's its default font, by `cog_gfx_default_font_register`, and right after ecs's the loader of prefabs' files, by `cog_prefab_loader_register`. gfx's, audio's and localization's register their loaders with core, as that one does, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor or lifetime, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
 
 ## core
 
@@ -225,7 +225,8 @@ typedef enum cog_resource_state {
 
 // A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
 // core_api->resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
-// loader and every read it started (fs_api->resource_read) have returned, and ready once everything it created is.
+// loader, every read it started (fs_api->resource_read) and every wait (resources_wait) have returned, and ready once
+// everything it created is.
 // file: the bytes of the file at path id, valid during the call, when the loader was registered with
 // COG_LOADER_READ_FILE; otherwise empty.
 // traits: the bytes of the file's traits, "<id>.traits", valid during the call, when the loader was registered with
@@ -233,7 +234,8 @@ typedef enum cog_resource_state {
 // of them, as gfx_api->image_read_traits does, and a game's own are read with cog/json.h.
 // reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,
 // loads and unloads then change no reference counts.
-// Ids it gets or loads are its dependencies, held until it is unloaded or unloads them; it never waits for them.
+// Ids it gets or loads are its dependencies, held until it is unloaded or unloads them; it waits for none, but for
+// those it gives resources_wait.
 // Its own sub-ids are not: they load, unload and fail with its id, so getting one only gives its handle. A dependency
 // that would close a cycle, its own id included, fails its id, and the cycle is logged.
 typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resource res, const char *id, cog_bytes file,
@@ -242,6 +244,10 @@ typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resourc
 // What a loader is given, the files read before it is called.
 #define COG_LOADER_READ_FILE   (1u << 0)   // the file at path id
 #define COG_LOADER_READ_TRAITS (1u << 1)   // its traits, the file at "<id>.traits", which may not be there
+
+// Called once each of the count resources waited for holds something or has failed: failed[i], valid during the call,
+// tells whether the i-th failed. See resources_wait.
+typedef COG_THREADSAFE void (*cog_resources_wait_fn)(void *payload, cog_resource res, const bool *failed, uint32_t count);
 
 // Event: overall progress of everything in flight, dependencies included, 0..1: the ids done loading, ready or failed,
 // over those that started loading since loading began, so it steps back as more start; once more with loading false
@@ -471,7 +477,7 @@ Resource types: a plugin makes its own resources as cog's modules make theirs, w
     // An id no pattern matches fails, and is logged.
     // Built-in, each reading its file: "*.png", "*.jpg" and "*.webp" make textures (sRGB, full mip chain), "*.ktx2" too
     // (sRGB, the file's mips), "*.opus", "*.ogg", "*.mp3" and "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin"
-    // buffers of every usage, "*.strings.json" string tables, and "*" CPU data; gfx's plugin registers gfx's, so a composition without gfx has none of them.
+    // buffers of every usage, "*.strings.json" string tables, "*.prefab.json" prefabs, and "*" CPU data; gfx's plugin registers gfx's, so a composition without gfx has none of them.
     // Those of images, sounds and fonts read the file's traits too, which say otherwise.
     // flags: COG_LOADER_READ_*, the files the engine reads first, both asked for at once; 0 for generated resources. A
     // file not found, one that fails to be read, its traits among them, or an id that is no valid path, fails the id
@@ -482,7 +488,7 @@ Resource types: a plugin makes its own resources as cog's modules make theirs, w
     // 0 only if the id already holds a resource of another type.
     // Also: gfx_api->buffer_get, gfx_api->texture_get, gfx_api->sampler_get, gfx_api->shader_get, gfx_api->pipeline_get,
     // gfx_api->atlas_get, gfx_api->sprite_get, gfx_api->font_get (gfx); audio_api->sound_get (audio); scene_api->mesh_get,
-    // scene_api->material_get, scene_api->animation_get (scene).
+    // scene_api->material_get, scene_api->animation_get (scene); ecs_api->prefab_get (ecs).
 ```
 
 Embedded resources: ids starting with `cog:` are reserved, built into the engine and always loaded. Get them as usual, such as `scene_api->mesh_get("cog:meshes/quad")`.
@@ -555,6 +561,36 @@ What a frame cost, as named numbers, cog's, a plugin's and the game's own in one
     // profiling is off. What does not fit in size bytes, the ending zero among them, is left out, a metric at a time. A
     // NULL text or a size of 0 does nothing.
     COG_THREADSAFE void (*metrics_format)(char *text, size_t size);
+```
+
+### Waiting for other resources
+
+A loader called again once the resources it needs the inside of are there, as `fs_api->resource_read` calls it with a file (see Files). Appended at the struct's end in 2.3.0. See architecture.md, Resources.
+
+```c
+    // 2.3.0. Inside a loader: waits for what is inside other resources, which a get's handle does not tell. fn runs once,
+    // as a background job item, as the loader does, when each of ids has its own resource made, READY or still PENDING,
+    // or has failed; it creates, reads, waits again or fails res, which stays PENDING until it returns.
+    // The ids become res's dependencies, held as those a loader gets are. One that would close a cycle, res's own id or a
+    // sub-id of it included, fails res, logged, and fn is still called. An id whose work ends with nothing in its own
+    // handle, as a container's may, counts as failed. In a reload no id is loaded or held anew, so one that res's load
+    // did not keep counts as failed.
+    // Unloading res drops the wait: fn is never called, so payload holds nothing that only fn would free.
+    // A resource may be made a moment before its id is READY: fn reads it by its handle, as resource_object does, since
+    // a call that gives contents only once the id is READY, such as data_get, may still give none.
+    // Outside res's id's loader and its callbacks, or with a NULL fn or id, it does nothing and sets the last error.
+    COG_THREADSAFE void (*resources_wait)(cog_resource res, const char *const *ids, uint32_t count, cog_resources_wait_fn fn, void *payload);
+```
+
+### Strings kept
+
+One copy of each distinct string for the whole process, for a component's `const char *` (see ecs, A component's fields). Appended at the struct's end in 2.3.0. See architecture.md, Described components.
+
+```c
+    // 2.3.0. The one copy core keeps of text until the game exits: the same pointer for equal strings, from any thread.
+    // Never written nor freed. NULL gives NULL. Each distinct string stays, so it is for names, not for text that keeps
+    // changing.
+    COG_THREADSAFE const char *(*string_keep)(const char *text);
 } cog_core_api;
 ```
 
@@ -564,7 +600,7 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 
 ```c
 #define COG_CORE_API         "cog.core"
-#define COG_CORE_API_VERSION COG_VERSION_NUM(2, 2, 0)
+#define COG_CORE_API_VERSION COG_VERSION_NUM(2, 3, 0)
 
 const cog_core_api *cog_core_api_get(void);   // the registered core at this header's version, or NULL
 
@@ -1222,8 +1258,8 @@ A list is ready, sorted by name, when any matching mount lists the directory or 
     // Inside a loader: reads a file through the file space for res's id. fn runs as a background job item, as the loader
     // does, and gets the bytes, valid during the call, or the NOT_FOUND or FAILED state, and does the rest; the reads it
     // starts and the ids it gets count for the id too. Unloading the id while the read is pending closes it, and fn is
-    // not called. Outside res's id's loader and read callbacks, or with a path that is absolute or contains .., it does
-    // nothing and sets the last error.
+    // not called. Outside res's id's loader and its callbacks, or with a path that is absolute or contains .., it does
+    // nothing and sets the last error. A loader waits for other resources with core_api->resources_wait.
     COG_THREADSAFE void (*resource_read)(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload);
 
     // Results, valid once READY, until closed
@@ -1557,8 +1593,9 @@ typedef struct cog_gfx_text_glyph {
 // Laid-out text as a resource, usable without scene: string and style, copied, laid out by font as
 // gfx_api->font_layout_text lays them out, on the main thread before the next render. PENDING while its font's id, or a
 // run's, loads and until every glyph it needs, fallbacks' and its icons' sprites included, is uploaded; READY then. An
-// update keeps the layout before, READY, until the new one is whole. FAILED, and logged, once its font has failed or
-// gone.
+// update keeps the layout before, READY, until the new one is whole. Once its font has failed or gone it is FAILED, and
+// logged; but one in an id's handle or a sub-id's, which would fail its id with it, is READY, the font logged once: it
+// draws nothing and measures 0, and an update lays it out again if the font is there by then.
 typedef struct cog_gfx_text { uint64_t id; } cog_gfx_text;   // a resource
 
 // A text measured, as a sprite's size is the sprite's: at once, on any thread, from the string and style last asked
@@ -1823,7 +1860,7 @@ typedef struct cog_gfx_glyph_place {
 // and the text's end, by offset and so line by line, every line holding one at least. A line broken with no space
 // ends with a place at the offset the next line starts at, which stands for that next line's start.
 typedef struct cog_gfx_text_layout {
-    cog_gfx_font                font;          // the text's font, which laid it out
+    cog_gfx_font                font;          // the text's font, which laid it out; 0 where it had failed or gone
     uint64_t                    generation;    // 1 for the text's first whole layout, and one more for each after
     uint32_t                    refs;          // its text's and each gfx_api->text_hold_layout's, atomically
     float                       top, line_height;   // its block's top, +Y up, and each line's height, in the text's units
@@ -2681,7 +2718,7 @@ A read that may still be working is called again later with the same arguments, 
 
 In `cog/json.h`, which includes `cog/core.h`.
 
-A reader of JSON for a game's own files, its levels, its server's answers, and for cog's modules. It is no api and no plugin: plain exports, as the decoders are, with nothing to register, and a static or web game that calls none of them links none. The caller walks the file once, in its order, and reads or skips each value where it stands. Nothing is kept and nothing allocated: the bytes stay the caller's, and outlive the reading. The first thing wrong stops it, so the caller checks once, at the end. See architecture.md, JSON.
+A reader and a writer of JSON for a game's own files, its levels, its server's answers, and for cog's modules. They are no api and no plugin: plain exports, as the decoders are, with nothing to register, and a static or web game that calls none of them links none. The caller walks the file once, in its order, and reads or skips each value where it stands. Nothing is kept and nothing allocated: the bytes stay the caller's, and outlive the reading. The first thing wrong stops it, so the caller checks once, at the end. The writer adds one value after another to a text of its own, which the caller frees. See architecture.md, JSON.
 
 ```c
 typedef enum cog_json_type {
@@ -2746,6 +2783,10 @@ COG_THREADSAFE bool cog_json_read_bool(cog_json *in);
 // The nearest float or, rarely, the one beside it; one written with 9 digits, as "%.9g" does, reads back the same. One
 // past a float's range is a problem, and one too small for it is 0.
 COG_THREADSAFE float cog_json_read_float(cog_json *in);
+// The nearest double, as strtod gives; one written with 17 digits, as "%.17g" does, reads back the same. One past a
+// double's range is a problem, and one too small for it is 0. Slower than a float's, and a static or web game that does
+// not call it links none of it.
+COG_THREADSAFE double cog_json_read_double(cog_json *in);
 // Exact. One the type does not hold is a problem, and so is one written with a fraction or an exponent, such as 1.0.
 COG_THREADSAFE int64_t cog_json_read_int64(cog_json *in);
 COG_THREADSAFE uint64_t cog_json_read_uint64(cog_json *in);
@@ -2771,13 +2812,50 @@ COG_THREADSAFE void cog_json_fail(cog_json *in, const char *fmt, ...);
 // The line, from 1, of what was reached last: a field's name, an item, a value, an object's or an array's end, or the
 // problem. For a warning, which stops nothing. It counts from the file's start at each call.
 COG_THREADSAFE uint32_t cog_json_get_line(const cog_json *in);
+
+// A text of JSON being written: one value, most often an object or an array, and what is inside it, with no spaces. It
+// begins zeroed, with nothing to open, and a game reads ptr and size once it has ended what it began. ptr is
+// core_api->alloc's, NULL until something is written, and the game's to free with core_api->free. One thread's at a
+// time.
+//
+// Each call below adds one value, after a comma where one is due. name is its field's in an object, and NULL in an
+// array and for the outermost value. Both strings are terminated and in UTF-8. What does not fit where it is written, a
+// name in an array, none in an object, an end of what is not begun, one more than COG_JSON_MAX_DEPTH inside one
+// another, or a second outermost value, is left out and sets the last error.
+typedef struct cog_json_writer {
+    char    *ptr;        // what is written so far, terminated
+    size_t   size;       // but for the terminator
+    size_t   capacity;   // this and the rest are cog's
+    uint64_t objects;    // a bit for each object or array that is open, the innermost lowest: 1 for an object
+    uint32_t depth;      // how many they are
+} cog_json_writer;
+
+// Begins an object or an array, whose fields or items the calls after it add until it is ended.
+COG_THREADSAFE void cog_json_writer_begin_object(cog_json_writer *out, const char *name);
+COG_THREADSAFE void cog_json_writer_end_object(cog_json_writer *out);
+COG_THREADSAFE void cog_json_writer_begin_array(cog_json_writer *out, const char *name);
+COG_THREADSAFE void cog_json_writer_end_array(cog_json_writer *out);
+
+COG_THREADSAFE void cog_json_write_null(cog_json_writer *out, const char *name);
+COG_THREADSAFE void cog_json_write_bool(cog_json_writer *out, const char *name, bool value);
+// In few digits, that read back as the same number: 0.1 is written 0.1. NaN and the infinities, which JSON lacks, are
+// written null.
+COG_THREADSAFE void cog_json_write_float(cog_json_writer *out, const char *name, float value);
+COG_THREADSAFE void cog_json_write_double(cog_json_writer *out, const char *name, double value);
+// Every digit. Another reader than cog's may lose the last ones of a number past 2 to the 53rd.
+COG_THREADSAFE void cog_json_write_int64(cog_json_writer *out, const char *name, int64_t value);
+COG_THREADSAFE void cog_json_write_uint64(cog_json_writer *out, const char *name, uint64_t value);
+// Escaped as JSON asks, and null for NULL. A byte that is not UTF-8 is written as U+FFFD.
+COG_THREADSAFE void cog_json_write_string(cog_json_writer *out, const char *name, const char *value);
+// A value that is JSON already, copied as it is and not checked.
+COG_THREADSAFE void cog_json_write_json(cog_json_writer *out, const char *name, cog_bytes json);
 ```
 
-**Requires:** none. **Uses if present:** none.
+**Requires:** core, for a writer; none to read. **Uses if present:** none.
 
 ## ecs
 
-The api's header, in `cog/plugins/ecs.h`, which includes `cog/core.h` and `cog/math.h`.
+The api's header, in `cog/plugins/ecs.h`, which includes `cog/core.h`, `cog/json.h` and `cog/math.h`.
 
 Worlds of entities and their components, stored in archetype tables of 16 KiB chunks, walked by queries a chunk at a time, and changed in batches through command buffers. ecs knows nothing of drawing, of scenes or of scene's components, which scene registers and whose tree it keeps. A world is not thread-safe: no world call runs beside another on the same world, nor beside a walk or a render that reads it; taking, discarding and submitting a command buffer are the exceptions, sharing a mutex per world with draining. ecs is an api, `cog_ecs_api`, got as `ecs_api` from the registry by `cog_ecs_api_get()`, its fields named in this section by that pointer, `ecs_api->query_chunks`. A call's log lines name it by its field, as `ecs_api->world_drain_buffers: ...`. Every other module reaches ecs through the registry, so a wrapper of ecs sees the queries scene and ui walk and the commands they record. See architecture.md, ECS and Plugins.
 
@@ -2791,6 +2869,7 @@ typedef struct cog_entity         { uint32_t index, generation; } cog_entity;   
 typedef uint32_t                  cog_component;   // dense, in registration order; 0 = none
 typedef struct cog_query          { uint64_t id; } cog_query;
 typedef struct cog_command_buffer { uint64_t id; } cog_command_buffer;
+typedef struct cog_prefab         { uint64_t id; } cog_prefab;   // a resource's handle; {0} = none
 
 // Queries: kept, made once. A term without flags requires its component.
 #define COG_TERM_OPTIONAL (1u << 0)   // may lack it
@@ -2863,6 +2942,140 @@ typedef struct cog_world_head {
     uint32_t     next_index;   // the first index never given, published atomically after pages
     uint64_t     version;      // the last version a call took
 } cog_world_head;
+
+// Copies of a prefab, for ecs_api->command_buffer_instantiate_prefab.
+typedef struct cog_prefab_copies {
+    cog_prefab           prefab;
+    uint32_t             count;
+    cog_entity           from;         // {0} = the whole prefab; else one of its entities, which is each copy's root, and all below it
+    const cog_component *components;   // given to each copy's root, over the prefab's own
+    const void *const   *values;       // values[i]: count values of components[i], packed at its size; NULL, or values NULL, = zeroed
+    uint32_t             component_count;
+    cog_entity          *roots;        // filled with count ids; NULL = not wanted
+    const cog_entity    *parts;        // entities of the prefab, whose ids in each copy are wanted
+    uint32_t             part_count;
+    cog_entity          *part_ids;     // filled with count * part_count ids, copy by copy in the order of parts; NULL = not wanted
+} cog_prefab_copies;
+```
+
+### A component's fields
+
+Outside the struct: what a component's fields are, told once to ecs, so that files, saves, an agent's tools and a prefab's copies can hold its values. A table is plain data, which the macros fill in C and C++, and which another language's binding, or a game by hand, may fill as well. See architecture.md, Described components, which has an example.
+
+```c
+typedef enum cog_field_kind {
+    COG_FIELD_KIND_FLOAT, COG_FIELD_KIND_DOUBLE, COG_FIELD_KIND_BOOL,
+    COG_FIELD_KIND_INT8, COG_FIELD_KIND_INT16, COG_FIELD_KIND_INT32, COG_FIELD_KIND_INT64,
+    COG_FIELD_KIND_UINT8, COG_FIELD_KIND_UINT16, COG_FIELD_KIND_UINT32, COG_FIELD_KIND_UINT64,
+    COG_FIELD_KIND_VEC2, COG_FIELD_KIND_VEC3, COG_FIELD_KIND_VEC4, COG_FIELD_KIND_QUAT, COG_FIELD_KIND_MAT4,
+    COG_FIELD_KIND_RECT, COG_FIELD_KIND_INSETS, COG_FIELD_KIND_COLOR,
+    COG_FIELD_KIND_ENUM, COG_FIELD_KIND_BITS,
+    COG_FIELD_KIND_ENTITY, COG_FIELD_KIND_RESOURCE, COG_FIELD_KIND_STRUCT,
+    COG_FIELD_KIND_SPAWN_TIME,
+    COG_FIELD_KIND_STRING_REF, COG_FIELD_KIND_STRING_COPY,
+    COG_FIELD_KIND_PREFAB
+} cog_field_kind;
+
+// One field of a component, or of a struct inside one: a row of its table. The COG_FIELD_* macros below fill it.
+typedef struct cog_field {
+    const char             *name;
+    uint32_t                offset;        // in the component, or in the struct whose table this is
+    uint32_t                size;          // of one item
+    uint32_t                count;         // 1, or how many items its array has
+    uint8_t                 kind;          // a cog_field_kind
+    bool                    is_parent;     // this entity is the parent of the one that has the component
+    const char *const      *names;         // an enum's, of 0, 1 and on; bits', of the lowest and on. NULL where one has none
+    uint32_t                name_count;
+    const struct cog_field *fields;        // a nested struct's own table
+    uint32_t                field_count;
+    const struct cog_resource_form *form;  // how a file writes a resource in place; NULL = by its id alone
+} cog_field;
+
+// What a resource is made from, which a file writes as an object where the resource's id would stand: a text's font,
+// string and style. A plugin or a game gives one for a resource of its own by COG_FIELD_RESOURCE_FORM. It all lasts
+// until the process ends, as a component's description does.
+//
+// value is a struct of its giver's own, which fields describes; a field a file leaves out is zero. Its resources are
+// loaded for the id being loaded, and may be pending still. Its strings are COG_FIELD_STRING_REF, valid during make
+// alone, so make copies what it keeps, and, as read gives them, until the resource changes or goes.
+typedef struct cog_resource_form {
+    const char      *label;         // names its sub-ids: "text" for "turret.prefab.json#text/0"
+    const cog_field *fields;
+    uint32_t         field_count;
+    uint32_t         size;          // of value
+    void            *payload;
+    // Creates the resource into res, a sub-id of the id being loaded, inside its loader: a reload calls it again for
+    // the same sub-id. False where value makes none, saying why through core_api->fail_at_call, which fails the load at
+    // the object's line. One that fails later fails the whole id, as any of its sub-ids does.
+    COG_THREADSAFE bool (*make)(void *payload, cog_resource res, const void *value);
+    // Fills value, zeroed, with what the resource is made from now; false where it cannot tell, as for one gone.
+    COG_THREADSAFE bool (*read)(void *payload, uint64_t resource, void *value);
+} cog_resource_form;
+
+// What a component's bytes hold. ecs keeps the pointers and copies nothing they point at, so it all lasts until the
+// process ends. {0} describes a tag, so that files hold it.
+typedef struct cog_component_desc {
+    const cog_field *fields;            // what files, saves and copies know of: every entity field the game fills among them
+    uint32_t         field_count;
+    const cog_field *inspected;         // what tools may read besides, and no file, save or copy knows of
+    uint32_t         inspected_count;
+    const void      *default_value;     // the whole component's, which a field no file gives takes; NULL = zeros
+} cog_component_desc;
+
+// A row of a component's table, from its struct's type and the field, its name the field's: the field is of the C type
+// the macro takes, or an array of it, whose items it counts, and another does not compile, where the compiler can tell.
+#define COG_FIELD_FLOAT(type, field)        // float
+#define COG_FIELD_DOUBLE(type, field)       // double
+#define COG_FIELD_BOOL(type, field)         // bool
+#define COG_FIELD_INT8(type, field)         // int8_t
+#define COG_FIELD_INT16(type, field)        // int16_t
+#define COG_FIELD_INT32(type, field)        // int32_t
+#define COG_FIELD_INT64(type, field)        // int64_t
+#define COG_FIELD_UINT8(type, field)        // uint8_t
+#define COG_FIELD_UINT16(type, field)       // uint16_t
+#define COG_FIELD_UINT32(type, field)       // uint32_t
+#define COG_FIELD_UINT64(type, field)       // uint64_t
+#define COG_FIELD_VEC2(type, field)         // cog_vec2
+#define COG_FIELD_VEC3(type, field)         // cog_vec3
+#define COG_FIELD_VEC4(type, field)         // cog_vec4
+#define COG_FIELD_QUAT(type, field)         // cog_quat
+#define COG_FIELD_MAT4(type, field)         // cog_mat4
+#define COG_FIELD_RECT(type, field)         // cog_rect
+#define COG_FIELD_INSETS(type, field)       // cog_insets
+#define COG_FIELD_COLOR(type, field)        // cog_color
+#define COG_FIELD_ENTITY(type, field)       // cog_entity
+// A cog_entity that is the parent of the one that has the component: one field of the whole process, in the main table
+// by itself, in no array and no nested struct.
+#define COG_FIELD_PARENT(type, field)
+// The handle of any resource but a prefab, whatever its type. C's compiler refuses the types of the other macros alone,
+// not another struct; C++'s refuses all but another struct of one uint64_t, its id.
+#define COG_FIELD_RESOURCE(type, field)
+// COG_FIELD_RESOURCE, but a file may write the resource in place, by a pointer to its cog_resource_form, as well as by
+// its id.
+#define COG_FIELD_RESOURCE_FORM(type, field, form)
+// A cog_prefab, naming another prefab whole: held, it loads nothing (ecs_api->prefabs_load).
+#define COG_FIELD_PREFAB(type, field)
+// An enum, or an integer of any width that holds one, the names of its values 0, 1 and on after the field, NULL where a
+// value has none; and an integer of bits, or an enum of them, the names of its bits from the lowest. In C a table with
+// names stands at file scope, since they last as long as what is around them.
+#define COG_FIELD_ENUM(type, field, ...)
+#define COG_FIELD_BITS(type, field, ...)
+// A const char *, shared by all that hold it: a literal, or what core_api->string_keep gives. ecs copies the pointer
+// and frees nothing.
+#define COG_FIELD_STRING_REF(type, field)
+// A char *, the entity's own: every command given a value copies its characters, NULL staying NULL, so a literal may be
+// given and the caller keeps what it gave; each copy of a prefab has its own; and ecs frees them as the entity, the
+// component or the world goes, or a command sets the component. In either table of the desc. In a living entity only
+// ecs_api->string_set changes one: what its pointer points at is freed, so a literal, or another entity's, is never
+// written there, alone or with the whole value.
+#define COG_FIELD_STRING_COPY(type, field)
+// A nested struct: its type, and its own table, an array defined before, whose offsets are in that struct.
+#define COG_FIELD_STRUCT(type, field, item, table)
+// A float ecs fills with the world's time, ecs_api->world_get_time's, as its component comes onto an entity, by a
+// creation, an addition or a copy, whatever value was given, as the drain applies it; a set by command, or a write,
+// keeps what it is given. No file or save holds it. It stands in the main table, in an array or a nested struct too,
+// and its component is described before a world's first entity with it.
+#define COG_FIELD_SPAWN_TIME(type, field)
 ```
 
 ### Worlds and entities
@@ -2893,8 +3106,8 @@ typedef struct cog_ecs_api {
 ```c
     // Components, registered once per process, so any world may hold any of them; registering is not thread-safe.
     // name: unique, copied, for logs, tools and saves; size: bytes, 0 for a tag, at most what a chunk holds beside its
-    // ids. Columns start 64 bytes aligned, so no alignment is given. 0 if the name is NULL, empty or taken, or the size
-    // does not fit.
+    // ids. Columns start 64 bytes aligned, so no alignment is given. 0 if the name is NULL, empty or taken, or one a
+    // prefab's file uses, "entity", "name", "prefab", "part" and "of", or the size does not fit.
     cog_component (*component_register)(const char *name, uint32_t size);
     bool (*component_info)(cog_component component, const char **name, uint32_t *size);   // false for 0 or an id not registered; either pointer may be NULL
 ```
@@ -2910,6 +3123,8 @@ typedef struct cog_ecs_api {
     // previous call, or any of its components with several, from a buffer of its own, stamping nothing; one never
     // called grows without bound. The array and what it points to stay valid until the world's next drain or scene
     // update, this query's next call, or the query's or world's destruction.
+    // A COG_FIELD_STRING_COPY in a removed row is NULL, whatever it was: its characters went with the component, or are
+    // still the living entity's.
     cog_chunk *(*query_chunks)(cog_query query, uint32_t *count);
 ```
 
@@ -2949,16 +3164,112 @@ typedef struct cog_ecs_api {
     // and empties it, still taken: for a plugin whose calls on entities act at once, applying its own buffer as it
     // records. The number of commands dropped; 0 for a stale buffer, failing call, unless it is NULL.
     uint32_t (*command_buffer_apply)(cog_command_buffer buffer, const char *call);
+    // command_buffer_add of several components at once, moving each entity's row once: values[i]: count values of
+    // components[i], packed at its size; NULL, or values NULL, = zeroed. One an entity has keeps its value. An addition
+    // making a row more than a chunk holds beside its id is left undone whole, none of its components added, failing the
+    // drain. Refused for a component not registered or given twice, or a row of them more than a chunk holds.
+    void (*command_buffer_add_components)(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
+                                          const cog_component *components, const void *const *values, uint32_t component_count);
+```
+
+### Components described
+
+```c
+    // Components described, once per process each, on the thread that registers: the tables and the default value are
+    // kept, not copied. False, the last error saying why and nothing described, for a component not registered or
+    // described already, a row outside the component, two rows of one name in one table or across both, a parent where
+    // another component has one or a row that cannot be it, and a COG_FIELD_STRING_COPY in one a command has named, whose
+    // strings ecs did not copy.
+    bool (*component_describe)(cog_component component, const cog_component_desc *desc);
+    // A component's description as given, but for default_value, which is the whole component's always, zeros where none
+    // was given and NULL for a tag; false for one not described, desc left as it is.
+    bool (*component_get_desc)(cog_component component, cog_component_desc *desc);
+```
+
+### Prefabs
+
+A prefab is recorded by the commands that put entities into a world, so a function that records into a world's buffer records into a prefab's. See architecture.md, Prefabs, which has an example.
+
+```c
+    // Prefabs: entities with their components' values, kept outside any world under one root, which never change once
+    // made (architecture.md, Prefabs).
+    // A buffer of no world, for prefab_create, or command_buffer_discard: every command records into it as into a
+    // world's. world_submit and command_buffer_apply refuse it.
+    COG_THREADSAFE cog_command_buffer (*prefab_get_command_buffer)(void);
+    // Names an entity of a prefab for prefab_find: copied, the last one given standing, NULL or "" for none. Names may
+    // repeat, and a copy carries them into another prefab alone. On a world's buffer it does nothing, silently, so one
+    // function records for both.
+    void (*command_buffer_set_entity_name)(cog_command_buffer buffer, cog_entity entity, const char *name);
+    // Closes a prefab's buffer into a prefab, and takes it whether that fails or not; a world's is refused, and stays the
+    // caller's. res: the loader's id's handle, or one from core_api->new_resource_id, then freed by prefab_destroy. The
+    // ids given while recording stay good for prefab_find and prefab_read, and are no living entity's. Commands on an
+    // entity not of the buffer are dropped, as a drain drops them. {0}, logged with the entity's number, from 1 in the
+    // order recorded, and its name, where root is not one of its entities, one is neither the root nor below it by the
+    // field described with COG_FIELD_PARENT, parents go round, or a described entity field names an entity that is not
+    // the prefab's, a living one included: a target in the world is set on the copy. A loader's id then fails.
+    COG_THREADSAFE cog_prefab (*prefab_create)(cog_resource res, cog_command_buffer buffer, cog_entity root);
+    COG_THREADSAFE void (*prefab_destroy)(cog_prefab prefab);   // an unmanaged one; an id's is refused
+    COG_THREADSAFE cog_prefab (*prefab_get)(const char *id);   // loading the id on first use
+    // READY though its meshes are not. recursive: of every prefab it names in a described field too, and those they name:
+    // PENDING while any is, then READY, or FAILED where any failed or is not loaded, as those it names are not until
+    // prefabs_load is given true.
+    COG_THREADSAFE cog_resource_state (*prefab_get_state)(cog_prefab prefab, bool recursive);
+    // The first entity of that name in tree order, a parent before its children and siblings in the order recorded:
+    // below {0} in the whole prefab, its root included, else among those below that entity, itself left out. {0} for
+    // none, and where the prefab is not there or below is not its. One loaded again has new ids, so find them again.
+    COG_THREADSAFE cog_entity (*prefab_find)(cog_prefab prefab, cog_entity below, const char *name);
+    // An entity's value of a component, {0} standing for the root: never written, and valid until the prefab is
+    // unloaded or destroyed. NULL where the entity lacks it or is not the prefab's, and where the prefab is not there;
+    // for a tag it has, a pointer with nothing to read at it.
+    COG_THREADSAFE const void *(*prefab_read)(cog_prefab prefab, cog_entity entity, cog_component component);
+    // Copies of a prefab, or of an entity of it and all below it, with every value, siblings in the order recorded:
+    // their roots' ids and those of the parts named at once, alive once drained, and tied to the prefab no longer. A
+    // component given replaces the root's whole value, and one the root lacks is added; with no parent given, a copy's
+    // root has none, a part's too. A described entity field that names an entity copied names the copy's own, and
+    // becomes {0} where that one is left out; one not described keeps the prefab's id, which names nothing alive. from
+    // {0} is the whole prefab, so check what prefab_find gave before it goes there; a part {0}, another prefab's or
+    // outside what is copied gets {0}. In another prefab's buffer the copies' entities are that prefab's, their names
+    // with them, for commands to change as any it recorded, and in a world's they have no names. The command holds the
+    // prefab, which may be unloaded or destroyed before the drain, or before the other prefab is closed.
+    // False, with nothing recorded and roots and part_ids {0}: silently where the prefab failed, or is not loaded, which
+    // starts loading it as prefab_get does, so a later call works; failing the call for a stale prefab or buffer, a from
+    // that is not the prefab's, parts NULL for a part_count, a component not registered or given twice, or a root's row
+    // more than a chunk holds.
+    bool (*command_buffer_instantiate_prefab)(cog_command_buffer buffer, const cog_prefab_copies *copies);
+
+    // A world's time, in seconds, which a COG_FIELD_SPAWN_TIME field takes: 0 until set, and nothing in ecs moves it.
+    // scene sets it to its clock as it is made and at each scene_api->update, over what a game gave it; a game without
+    // scene sets it before its drain.
+    void (*world_set_time)(cog_world world, double seconds);
+    double (*world_get_time)(cog_world world);   // 0 for {0} silently, and for a stale world
+
+    // Sets a component's COG_FIELD_STRING_COPY field, ecs_api->string_set(&player->name, "Bob"), through a pointer
+    // entity_write or a query gave, or an element of an array of them: copies text, which may be part of what is there,
+    // and frees what was there. NULL for none. For a living entity's alone: one set in a value of the caller's own is
+    // the caller's to set to NULL again, since a command given that value copies it.
+    void (*string_set)(char **string, const char *text);
+
+    // Loads prefabs by their handles, as a component holds them, each held as core_api->resources_load holds an id
+    // and let go of by prefabs_unload with the same recursive. One made in code, not by an id, is there already. {0} is
+    // passed over. recursive: also every prefab each names in a described field, as it arrives, and those they name, each
+    // once, so prefabs may name each other or themselves; ask prefab_get_state with true for when all are there, since
+    // core_api->on_resource_progress may say all is loaded between one's arrival and the loading of those it names.
+    // Never called in a loader, where what it loads becomes the loading id's dependency.
+    void (*prefabs_load)(const cog_prefab *prefabs, uint32_t count, bool recursive);
+    // Lets go of what one prefabs_load with the same recursive reached, though it is still arriving, a prefab of it
+    // failed, or the one given, made in code, was destroyed since; what anything else holds stays. recursive for one not
+    // so loaded fails the call.
+    void (*prefabs_unload)(const cog_prefab *prefabs, uint32_t count, bool recursive);
 } cog_ecs_api;
 ```
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin's register function, which `cog_plugin_register_builtins` calls after audio's. ecs registers no loader. `cog_ecs_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so are ecs's readers of its storage, which read what ecs publishes with no call of ecs, since they run per entity: an entity's record in a world's head, a component's index, size and column in a table, an entity's value, a chunk's and a row's version, and stamps. A record, and a table's chunks, are as the world's last call left them, so a plugin reads them between its own calls, never across a drain.
+Its name, version and getter, and its plugin's register function, which `cog_plugin_register_builtins` calls after audio's. ecs's own registers no loader: that of prefabs' files is registered apart (see A prefab's file). `cog_ecs_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so are ecs's readers of its storage, which read what ecs publishes with no call of ecs, since they run per entity: an entity's record in a world's head, a component's index, size and column in a table, an entity's value, a chunk's and a row's version, and stamps. A record, and a table's chunks, are as the world's last call left them, so a plugin reads them between its own calls, never across a drain.
 
 ```c
 #define COG_ECS_API         "cog.ecs"
-#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 1, 0)
 
 const cog_ecs_api *cog_ecs_api_get(void);   // the registered ecs at this header's version, or NULL
 
@@ -2983,7 +3294,65 @@ void cog_chunk_stamp(const cog_table *table, cog_chunk_head *chunk, cog_componen
 void cog_record_stamp(const cog_record *record, cog_component component, uint64_t version);   // nothing for a NULL record or one not placed
 ```
 
-**Requires:** core. **Uses if present:** none.
+### A prefab's file
+
+Plain exports, no part of `cog_ecs_api`. A game that lists its plugins and leaves `cog_prefab_loader_register` out carries neither the loader nor, by it, the JSON reader, and may still call `cog_component_read_json` in a loader of its own. `cog_prefab_serialize`, and by it the JSON writer, is carried by its callers alone. See architecture.md, A prefab's file.
+
+```c
+// A prefab's file, "*.prefab.json": plain exports, which a static or web game carries only where it calls them.
+// Registers the loader of "*.prefab.json" with core, which cog_plugin_register_builtins does after ecs's plugin, for
+// ecs_api->prefab_get and the rest that load an id: an array of entities, each an object from its described components'
+// names to their fields, with its number, "entity", from 1 and unique in the file, by which the others' entity fields
+// name it, and its "name" for prefab_find where it has one. "prefab", an id, makes one a copy of that prefab, which the
+// load waits for, and "part", a name, with "of", a number, names one inside a copy, below the entity of that number;
+// the fields written beside either change what the copy has, and null for a component removes it. What a changed game or
+// model no longer fits is warned of, with its line, and skipped: a component or a field not known, a value of the wrong
+// kind, a prefab inside that failed to load, a part it lacks; an entity whose parent is not there is dropped with all
+// below it. A game registers and describes its components before it loads such a file. Requires core, registered before
+// it, fs and ecs. See architecture.md, A prefab's file.
+void cog_prefab_loader_register(void);
+
+// The JSON of a prefab's file, "*.prefab.json", which loaded makes the same prefab: every entity, numbered in its
+// order, with every field of its described components, a default's too, but spawn times. So a tool records a prefab by
+// commands and writes its file; ecs saves nothing. The string is terminated and the caller's, freed with
+// core_api->free; NULL, failing the call, for a prefab not made: {0}, destroyed, failed or not loaded yet, which starts
+// no load.
+//
+// A component not described, or with inspected fields alone, is left out, with no warning. What was a copy of another
+// prefab comes out as ordinary entities. A resource whose field has a cog_resource_form is written in place, any other
+// by its id, and one with neither, as a mesh made in code, as null. NaN is written as 0 and an infinity as the largest
+// number of its type. Each of these last three logs a warning naming the entity and the field.
+COG_THREADSAFE char *cog_prefab_serialize(cog_prefab prefab);
+
+// How a file's components are read: one for all of them, zeroed but for res, payload and both functions.
+typedef struct cog_component_reading {
+    cog_resource res;       // the id being loaded, whose loader calls: a resource named becomes its dependency, and one made in place its sub-id
+    void        *payload;
+    cog_entity (*read_entity)(void *payload, cog_json *in);              // reads an entity field's value, as its file writes one; never called for a null, which is {0}. A problem it leaves in in is a wrong value's
+    void       (*warn)(void *payload, cog_json *in, const char *text);   // of what was skipped: cog_json_get_line(in) is its line, and text names the component
+    uint32_t     made;      // how many resources were made in place so far; cog's
+} cog_component_reading;
+
+// Reads one component from a loader's own JSON, by its description, as a prefab's file writes it: the object due, over
+// value, whose fields it does not name stay as they are. So value begins as the component's default, which
+// component_get_desc gives, or as a copy's. A field given twice takes the last. False, with the object skipped and no
+// warning, for a component not registered, not described or with inspected fields alone, and, failing the call, for a
+// reading without its functions.
+//
+// What a field cannot take is passed over whole and warned of, no problem of in, and what is beside it is read: a value
+// of the wrong kind, a number out of its range, a vector of another count or a name an enum lacks leaves what value
+// has, one item of an array that item alone, and one of a list of bits is left out. An object that is none leaves all
+// of value. What is no JSON is a problem of in, as is a resource written in place where the field takes none, with no
+// id being loaded, or that cannot be made: true, value then partly read, and cog_json_close tells.
+//
+// A resource named by its id is loaded, a prefab named is not, and neither needs to be there; one written in place is
+// made under the id being loaded, "<id>#<label>/0" and on. A COG_FIELD_STRING_REF is core_api->string_keep's. A
+// COG_FIELD_STRING_COPY read is the calling thread's arena's, so nobody frees it: record value with a command, which
+// copies it, before the arena is reset or the job item returns. The pointer it replaces is not freed.
+COG_THREADSAFE bool cog_component_read_json(cog_component component, cog_json *in, void *value, cog_component_reading *reading);
+```
+
+**Requires:** core, and for the loader of prefabs' files fs. **Uses if present:** none.
 
 ## scene
 
@@ -3139,23 +3508,28 @@ typedef struct cog_clip {
 
 // Each update moves its voice to its entity's world position, visible or not, playing or not; on an entity without
 // cog_transform the voice stays where it is. Nothing removes it, and removing it or destroying its entity leaves its
-// voice playing, for the game to stop or destroy.
+// voice playing, for the game to stop or destroy. It is not described (see cog_component_desc): no file or tool knows
+// its voice, which is no resource.
 typedef struct cog_sound_emitter {
     cog_voice voice;   // follows the entity
 } cog_sound_emitter;
 
-// What an entity plays, written through the animation calls, laid out as WGSL reads it: a track as
+// What an entity plays, written through the animation calls, or given in a creation, an addition or a prefab, whose
+// entities then play it from when each appears. Its times count from then, spawned: a track with a start of 0 is at its
+// beginning there, and at a speed of 1 one of 0.5 begins half a second later, held at time 0 until then, or, where it
+// loops, coming round to it. Laid out as WGSL reads it: a track as
 // struct { animation: vec2u, start: f32, speed: f32, loop: u32 }, the handle's low half first.
 typedef struct cog_animation_track {
     cog_animation animation;   // 0 = none
-    float         start;       // the scene time times speed at which its time was 0
+    float         start;       // the time since spawned, times speed, at which its own time was 0
     float         speed;       // 1 by default, kept for the animations played next
     uint32_t      loop;        // nonzero wraps it at its duration
 } cog_animation_track;
 
 typedef struct cog_animation_state {
     cog_animation_track current, previous;    // previous: what current fades from
-    float               fade_start, fade_length;   // scene seconds; fade_length 0 = a cut
+    float               fade_start, fade_length;   // seconds since spawned; fade_length 0 = a cut
+    float               spawned;   // the world's time it came onto its entity, filled by ecs: COG_FIELD_SPAWN_TIME; a set keeps what it is given
 } cog_animation_state;
 
 // A sprite drawn at the entity. On a change, scene_api->update gives the entity the quad mesh, scene's sprite material
@@ -3253,8 +3627,9 @@ COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "cog_mesh'
 COG_STATIC_ASSERT(sizeof(cog_sound_emitter) == 8, "cog_sound_emitter's layout");
 COG_STATIC_ASSERT(sizeof(cog_animation_track) == 24 && offsetof(cog_animation_track, start) == 8 &&
                   offsetof(cog_animation_track, loop) == 16, "cog_animation_track's layout");
-COG_STATIC_ASSERT(sizeof(cog_animation_state) == 56 && offsetof(cog_animation_state, previous) == 24 &&
-                  offsetof(cog_animation_state, fade_start) == 48, "cog_animation_state's layout");
+COG_STATIC_ASSERT(sizeof(cog_animation_state) == 64 && offsetof(cog_animation_state, previous) == 24 &&
+                  offsetof(cog_animation_state, fade_start) == 48 && offsetof(cog_animation_state, spawned) == 56,
+                  "cog_animation_state's layout");
 COG_STATIC_ASSERT(sizeof(cog_world_transform) == 68 && offsetof(cog_world_transform, shown) == 64,
                   "cog_world_transform's layout");
 COG_STATIC_ASSERT(sizeof(cog_bounds) == 24, "cog_bounds' layout");
@@ -3391,8 +3766,8 @@ typedef struct cog_scene_api {
 ### Components
 
 ```c
-    // Scene's components' ids, which scene registers at the first scene_api->create in the process, after any the game
-    // registered before it, then its own private ones; 0 before it:
+    // Scene's components' ids, there from cog_scene_builtin_register on, before any world, which registers and describes
+    // them, then registers its own private ones. A game registers its own after:
     cog_component (*transform_component)(void);   // holds a cog_transform
     cog_component (*node_component)(void);   // holds a cog_node
     cog_component (*visibility_component)(void);   // holds a cog_visibility
@@ -3538,12 +3913,14 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 
 ```c
 #define COG_SCENE_API         "cog.scene"
-#define COG_SCENE_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_SCENE_API_VERSION COG_VERSION_NUM(2, 0, 0)
 
 const cog_scene_api *cog_scene_api_get(void);   // the registered scene at this header's version, or NULL
 
 // Registers scene's plugin, which cog_plugin_register_builtins does after ecs's: cog's scene, under COG_SCENE_API, in
-// the place of whatever is there. Requires core, ecs, gfx, platform and audio.
+// the place of whatever is there. Requires core, ecs, gfx, platform and audio. It registers scene's components with
+// ecs, so ecs's plugin comes before it, and a game's own components after: without ecs, or with a component of one of
+// their names, it ends the process with a fatal log.
 void cog_scene_builtin_register(void);
 ```
 
@@ -3702,7 +4079,7 @@ typedef struct cog_ui_neighbours {
 // Written by the game beside an element, for an agent to find it by, whatever the language (see MCP): no player sees it,
 // ui does nothing with it, and several elements may share one.
 typedef struct cog_ui_name {
-    const char *name;   // the game's own text, not copied, which outlives the component
+    const char *name;   // shared, not copied: a literal, or what core_api->string_keep gives
 } cog_ui_name;
 
 // On a scroll area, an element with COG_UI_SCROLL_X or _SCROLL_Y, added by ui_api->update as cog_ui_box is: how far its
@@ -3798,23 +4175,28 @@ typedef struct cog_ui_settings {
 } cog_ui_settings;
 
 // A text field: an element that also carries the game's cog_ui_field, focusable, and so a target, as though it had
-// COG_UI_FOCUSABLE, and showing the text cursor shape unless it has COG_UI_OWN_CURSOR. Its string is the game's cog_gfx_text the element shows: ui reads it through
-// gfx_api->text_get_info's string, applies an edit, writes the result back with gfx_api->text_update(text, new, NULL)
-// and tells COG_UI_EDIT, so typing costs the game no calls; the game reads the string when it cares and may set it
-// at any time. Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it;
-// control characters and line and paragraph separators are never typed. The text never sets its width, but sets its
-// height: a single line sits in the middle of its content box and, while it is edited, slides across just far enough
-// to keep the caret in view; a multi-line field's text sits at the top and wraps, as COG_UI_WRAP has it, and the field
-// is a scroll area along Y, as COG_UI_SCROLL_Y has it, growing up to its maximum height and then scrolling, at once,
-// just far enough to keep the caret in view as it is typed at or moved.
+// COG_UI_FOCUSABLE, and showing the text cursor shape unless it has COG_UI_OWN_CURSOR. Its string is its own: ui writes
+// an edit into it and tells COG_UI_EDIT, so typing costs the game no calls; the game reads it when it cares, through
+// ecs_api->entity_read, and may set it at any time by ecs_api->string_set, the caret staying where it was, or at the
+// end where that is past it. The element's text gives the font and the style alone, its own string shown nowhere: any
+// number of fields may share one, but no label that wraps, whose width ui writes into its style. From it ui makes each
+// field the text it draws at the first ui_api->update to lay it out, follows a change of either, and destroys it once
+// the field is gone or no field, or with the ui; a field whose element has no text shows none and cannot be edited.
+// Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it; control
+// characters and line and paragraph separators are never typed. The text never sets its width, but sets its height: a
+// single line sits in the middle of its content box and, while it is edited, slides across just far enough to keep the
+// caret in view; a multi-line field's text sits at the top and wraps, as COG_UI_WRAP has it, and the field is a scroll
+// area along Y, as COG_UI_SCROLL_Y has it, growing up to its maximum height and then scrolling, at once, just far
+// enough to keep the caret in view as it is typed at or moved.
 #define COG_UI_FIELD_MULTILINE       (1u << 0)   // many lines, wrapping and scrolling along Y; Enter breaks a line, a line break counting as a character
 #define COG_UI_FIELD_SUBMIT_ON_ENTER (1u << 1)   // a multi-line field submits on Enter, and Shift+Enter breaks a line
 
 typedef struct cog_ui_field {
+    char    *string;       // UTF-8, what the player has typed, the entity's own, a COG_FIELD_STRING_COPY: changed in a living field by ecs_api->string_set alone; NULL = empty. A command and a prefab copy what they are given
     uint32_t flags;        // its COG_UI_FIELD_* flags; 0 for one line
     uint32_t max_length;   // in characters; 0 = none. An insert takes the whole characters that fit once the selection is gone; where none fit nothing changes
     uint8_t  kind;         // the cog_text_input turned on while it is edited; COG_TEXT_INPUT_OFF = text, or password where its text's style has a mask
-    bool   (*allow)(void *payload, uint32_t code_point);   // asked of each code point typed, before ui writes; NULL allows everything
+    bool   (*allow)(void *payload, uint32_t code_point);   // asked of each code point typed, before ui writes; NULL allows everything. No file or tool knows of it or its payload, so the game gives them again to a field it loads
     void    *allow_payload;
 } cog_ui_field;
 
@@ -3853,8 +4235,10 @@ COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 64 && offsetof(cog_ui_settings, alw
                   offsetof(cog_ui_settings, scroll_coast) == 56 &&
                   offsetof(cog_ui_settings, text_drag_scroll_time) == 60,
                   "cog_ui_settings' layout");
-COG_STATIC_ASSERT(offsetof(cog_ui_field, max_length) == 4 && offsetof(cog_ui_field, kind) == 8 &&
-                  sizeof(cog_ui_selection) == 8, "cog_ui_field's and cog_ui_selection's layout");
+COG_STATIC_ASSERT(offsetof(cog_ui_field, flags) == sizeof(char *) &&
+                  offsetof(cog_ui_field, max_length) == sizeof(char *) + 4 &&
+                  offsetof(cog_ui_field, kind) == sizeof(char *) + 8 && sizeof(cog_ui_selection) == 8,
+                   "cog_ui_field's and cog_ui_selection's layout");
 ```
 
 Sizing: an exact value counts towards the parent, or the content with `COG_UI_AUTO_*`, and a share is taken of the parent once it is sized and added to the exact value, so `.width_share = 1, .width = -40` counts 0 and ends as the parent less 40. Two opposite edges always give the size, within the limits; one edge places, with the pivot counted in from its side. A parent's `COG_UI_STRETCH` reaches only children `COG_UI_AUTO_*` along the axis it stretches, so across a vertical it widens a child with `COG_UI_AUTO_WIDTH` but not one with `COG_UI_AUTO_HEIGHT` alone. Mistakes stop nothing: a negative size counts as 0 once its share is added, a negative limit or padding as 0, and NaN or infinity as 0, the first a ui object meets logged at `COG_LOG_ERROR` with its entity. See architecture.md, UI, Layout.
@@ -3871,7 +4255,7 @@ Focus: an element with `COG_UI_FOCUSABLE` takes focus, and is a target. One elem
 
 Scroll areas: an element with `COG_UI_SCROLL_X` or `COG_UI_SCROLL_Y` shows its content moved by the `cog_ui_scroll` ui adds beside it, its `position` from the content's start in its root's units and its `range`, how far it can go, which ui writes. Along a scrolled axis its parent sees its content's size and its minimum is 0, and its content is never shrunk. The game writes `position` to jump, ending any glide or coast along that axis; ui holds it within the range, a position past the end meaning the end, so a log follows its end by writing `FLT_MAX` as it adds a row. The wheel, in the update's ordered events, moves the innermost area from the topmost element under the pointer up that can still go that way and is not disabled, each axis on its own, a notch along Y going sideways where nothing there scrolls along Y, and Shift turning it sideways: a notch glides a `scroll_step` from where a glide is headed for `scroll_glide`, slowing by the square of the time left, and a precise turn applies at once. `ui_api->scroll_into_view` brings an element into view at the next `ui_api->update`, gliding every area around it from the innermost outwards just far enough; `instant` has nothing glide or coast. Glides and coasts step by the time passed between `ui_api->input`s. With `COG_UI_DRAG_SCROLL` the left button drags an area's content: pressed on it, or on anything in it, once the pointer is past the drag threshold the innermost such area around the press that is not disabled and can still move that way takes the drag, along both axes it scrolls, and what holds the button gets `COG_UI_CANCEL`, but a `COG_UI_DRAGGABLE` target or a text field, which keeps its hold; released, the content coasts on at the pointer's speed for `scroll_coast`, slowing evenly and stopping at an end, and a press by any button on the area or in it stops the coast and tells of nothing. Scrollbars are the game's own elements: a child of an area with `COG_UI_TRACK_X` or `COG_UI_TRACK_Y` is its track along that axis, lying over the area's bottom or right edge, as long as the area less the other bar where both show and as thick as its own width or height says, and a child of the track with `COG_UI_THUMB` its thumb, filling the track's content box across, as much of its length as shows of the content and no shorter than its own minimum or else the track's thickness, as far along as the area has scrolled. Both are targets, out of the area's layout and unmoved by its scroll, hidden with all inside them while there is nothing to scroll along their axis, and a track takes its area's states but hovered and pressed. The left button held on the thumb drags it, from the press, with no threshold; pressed on the track, it brings the thumb's middle there and drags it. An element wholly out of sight keeps its transform, so a scroll uploads only the rows in sight and at the area's edges. See architecture.md, UI, Scroll areas.
 
-Text fields: a text field is an element that also carries the game's `cog_ui_field`, focusable as though it had `COG_UI_FOCUSABLE`. Its string is the game's own `cog_gfx_text` the element shows: `ui_api->input` reads it through `gfx_api->text_get_info`'s `string`, applies each edit of the update's ordered key and text events in their order, writes the result back with `gfx_api->text_update(text, new, NULL)` and tells `COG_UI_EDIT`, so typing costs the game no calls; the game reads the string when it cares, usually on `COG_UI_EDIT` or `COG_UI_SUBMIT`, and may set it at any time, the caret's place kept until the text reaches it. Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it, over the selection, `cog_ui_selection` in bytes, which ui adds as editing starts, writes as it edits and keeps once editing ends, and the game writes to set it. Control characters and line and paragraph separators are never typed; `allow`, where set, is asked of each code point typed, and `max_length` takes the whole characters that fit once the selection is gone, where none fit changing nothing and keeping the selection, so a text the game set longer takes nothing new. Editing is apart from focus, one field at a time: a left press on a field starts it, `COG_UI_EDIT_START`, placing the caret at the nearest place, and the press action on a focused field at its release, the caret at the end; a click on a field moves focus onto it though nothing has it, and that focus goes back to what had it as editing ends. Enter, or the press action on the field edited, submits and ends it, `COG_UI_SUBMIT` then `COG_UI_EDIT_END`, a repeat never submitting, but in a field with `COG_UI_FIELD_MULTILINE`, where Enter breaks the line, held or not, and the press action ends editing unsubmitted, unless it has `COG_UI_FIELD_SUBMIT_ON_ENTER`, where Shift+Enter breaks it; dismiss, a press anywhere else, focus moving, and the field disabled, gone or out of sight end it without submitting. While a field is edited its keys are its own, so they move no focus, but for next and previous, which end editing and move focus, and a key held as editing starts types nothing until it is released; `ui_api->is_navigation_taken` is true. ui turns text input on, through `text_input_api->set_text_input`, as editing starts, of the field's `kind`, a masked text's a password's where it is `COG_TEXT_INPUT_OFF`, and off as it ends, and gives the field edited `COG_UI_EDITING`. `ui_api->start_editing` and `ui_api->stop_editing` move no focus, and what they do is told at the next `ui_api->input`. A child of a field with `COG_UI_CARET` stands at the caret, from gfx's caret calls on the layout the text draws, as high as its line and as wide as the game set it, cut to the field's box, while the field is edited, blinking each `caret_blink_time` and solid while typing unless `steady_caret`; otherwise ui hides it with an empty `cog_clip`. While a field is edited its keys follow the system's habits, Go's table, picked by `platform_api->get_platform_info()` as the ui object is created, and on the web by the browser's OS: macOS's on macOS and iOS, Windows' on Windows and Linux's elsewhere. The arrows move the caret by characters, and Up and Down by lines, keeping the column the first of several started from, Home and End to the line's ends; Ctrl on Windows and Linux, or Option and Cmd on macOS, moves by words and to the text's ends, deletes by words, and with A, by its key's place, selects all; Shift selects from where the caret was. Up from the first line and down from the last go nowhere, but to the text's ends on macOS, a word forward ends where the next one starts on Windows and where it ends elsewhere, and words split at spaces and punctuation, each ideograph one of its own. Nothing typed with Ctrl or Cmd held types, but with Ctrl and Alt, as AltGr; there is no clipboard, so copy, cut and paste change nothing. The left button places the caret at the nearest place on the line under it, a drag selects at once, by words after two clicks and by lines after three, two clicks select all of a masked field, Shift and a press on the field edited extend the selection, and a drag past the content box's side selects on by itself, as far in `text_drag_scroll_time` as the pointer is past it; a key that moves the caret or edits, or the game's `cog_ui_selection`, ends the drag. Children of a field with `COG_UI_SELECTION` cover its selection while it is edited, used in order, at most three: the rest of its first line, the block of whole lines between, as wide as the text's block, and the start of its last; ui hides the rest, and all of them for a bare caret. They draw over the text, as the tree draws a child after its parent, so the game gives them a translucent colour: an opaque one hides the text it selects. The text never sets the field's width, but sets its height, and is cut to the field's box where it sticks out. A single line sits in the middle of the content box and, while it is edited, slides across on whole pixels just far enough to keep the caret in view, with room for the caret behind its end. A multi-line field wraps, as `COG_UI_WRAP` has it, its text at the top, and is a scroll area along Y, as `COG_UI_SCROLL_Y` has it, growing up to its maximum height and then scrolling through `cog_ui_scroll`; typing, moving the caret, the game's selection and a press bring the caret into view at once, moving no area around the field, while the wheel and scrollbars move it freely until the caret moves. Page Up and Page Down move its caret by as many lines as show whole, at least one, no further than its first line or its last, and do nothing in a field of one line; a line break counts as a character and is put to `allow`; a drag past its top or bottom selects on by itself, scrolling it, and past a side stays on its line. A masked field, its text's style's `mask` set, shows a mask glyph for each character, which gfx alone lays out, so no password reaches the log. `ui_api->insert_text` and `ui_api->delete_backward` act as typing and Backspace do, limits included, at the next `ui_api->input` before the player's input, in the order called, telling `COG_UI_EDIT` in its interactions: at the caret of the field edited, at the selection a field edited before kept, which they then write, or at the end of a field with no `cog_ui_selection`, which they leave without one; a disabled field takes none. An IME's composition is set on the text of the field edited, at its caret, with `gfx_api->text_set_composition`, so the string never holds it and no `COG_UI_EDIT` is told for it; children with `COG_UI_COMPOSITION` underline it, in order, at most three as the selection's are, and the caret child stands at the composition's caret, at the end of its range. A caret, selection or composition child's own children are laid out within the box ui gives it and hidden with it, so a game draws an underline as a thin child, as wide as its composition child and at its bottom. A composition starting over a selection deletes the selection first, told as `COG_UI_EDIT`. Leaving a field mid-composition turns text input off, which commits the composition, and the committed text, coming while no field is edited, goes to the field left, at the selection it kept, told as `COG_UI_EDIT`, until another field starts editing or the composition changes again; other text typed while no field is edited goes nowhere. Each update ui gives text input the line of the field edited, across its content box, and its caret within it, in window pixels, through `text_input_api->set_text_input_area`. While a field is edited and `text_input_api->get_keyboard_area` covers part of it across, the scroll areas around it scroll it above the keyboard's top as `ui_api->scroll_into_view` would, and what still reaches below that top moves its root up by the rest, on whole pixels, until editing ends or the keyboard goes; a `COG_UI_COVER_SCREEN` root and a free root never move. See architecture.md, UI, Text fields.
+Text fields: a text field is an element that also carries the game's `cog_ui_field`, focusable as though it had `COG_UI_FOCUSABLE`. Its string is `cog_ui_field.string`, the entity's own: `ui_api->input` applies each edit of the update's ordered key and text events to it in their order and tells `COG_UI_EDIT`, so typing costs the game no calls; the game reads the string when it cares, usually on `COG_UI_EDIT` or `COG_UI_SUBMIT`, and may set it at any time by `ecs_api->string_set`, the caret's place kept until the text reaches it. The element's text gives the font and the style alone, so any number of fields may share one, and ui makes each the text it draws, which it destroys as the field goes: its changes, the shared text's font or style's or the string's, are followed at the next `ui_api->update`, and the field edited's at the next `ui_api->input` too. Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it, over the selection, `cog_ui_selection` in bytes, which ui adds as editing starts, writes as it edits and keeps once editing ends, and the game writes to set it. Control characters and line and paragraph separators are never typed; `allow`, where set, is asked of each code point typed, and `max_length` takes the whole characters that fit once the selection is gone, where none fit changing nothing and keeping the selection, so a text the game set longer takes nothing new. Editing is apart from focus, one field at a time: a left press on a field starts it, `COG_UI_EDIT_START`, placing the caret at the nearest place, and the press action on a focused field at its release, the caret at the end; a click on a field moves focus onto it though nothing has it, and that focus goes back to what had it as editing ends. Enter, or the press action on the field edited, submits and ends it, `COG_UI_SUBMIT` then `COG_UI_EDIT_END`, a repeat never submitting, but in a field with `COG_UI_FIELD_MULTILINE`, where Enter breaks the line, held or not, and the press action ends editing unsubmitted, unless it has `COG_UI_FIELD_SUBMIT_ON_ENTER`, where Shift+Enter breaks it; dismiss, a press anywhere else, focus moving, and the field disabled, gone or out of sight end it without submitting. While a field is edited its keys are its own, so they move no focus, but for next and previous, which end editing and move focus, and a key held as editing starts types nothing until it is released; `ui_api->is_navigation_taken` is true. ui turns text input on, through `text_input_api->set_text_input`, as editing starts, of the field's `kind`, a masked text's a password's where it is `COG_TEXT_INPUT_OFF`, and off as it ends, and gives the field edited `COG_UI_EDITING`. `ui_api->start_editing` and `ui_api->stop_editing` move no focus, and what they do is told at the next `ui_api->input`. A child of a field with `COG_UI_CARET` stands at the caret, from gfx's caret calls on the layout the text draws, as high as its line and as wide as the game set it, cut to the field's box, while the field is edited, blinking each `caret_blink_time` and solid while typing unless `steady_caret`; otherwise ui hides it with an empty `cog_clip`. While a field is edited its keys follow the system's habits, Go's table, picked by `platform_api->get_platform_info()` as the ui object is created, and on the web by the browser's OS: macOS's on macOS and iOS, Windows' on Windows and Linux's elsewhere. The arrows move the caret by characters, and Up and Down by lines, keeping the column the first of several started from, Home and End to the line's ends; Ctrl on Windows and Linux, or Option and Cmd on macOS, moves by words and to the text's ends, deletes by words, and with A, by its key's place, selects all; Shift selects from where the caret was. Up from the first line and down from the last go nowhere, but to the text's ends on macOS, a word forward ends where the next one starts on Windows and where it ends elsewhere, and words split at spaces and punctuation, each ideograph one of its own. Nothing typed with Ctrl or Cmd held types, but with Ctrl and Alt, as AltGr; there is no clipboard, so copy, cut and paste change nothing. The left button places the caret at the nearest place on the line under it, a drag selects at once, by words after two clicks and by lines after three, two clicks select all of a masked field, Shift and a press on the field edited extend the selection, and a drag past the content box's side selects on by itself, as far in `text_drag_scroll_time` as the pointer is past it; a key that moves the caret or edits, or the game's `cog_ui_selection`, ends the drag. Children of a field with `COG_UI_SELECTION` cover its selection while it is edited, used in order, at most three: the rest of its first line, the block of whole lines between, as wide as the text's block, and the start of its last; ui hides the rest, and all of them for a bare caret. They draw over the text, as the tree draws a child after its parent, so the game gives them a translucent colour: an opaque one hides the text it selects. The text never sets the field's width, but sets its height, and is cut to the field's box where it sticks out. A single line sits in the middle of the content box and, while it is edited, slides across on whole pixels just far enough to keep the caret in view, with room for the caret behind its end. A multi-line field wraps, as `COG_UI_WRAP` has it, its text at the top, and is a scroll area along Y, as `COG_UI_SCROLL_Y` has it, growing up to its maximum height and then scrolling through `cog_ui_scroll`; typing, moving the caret, the game's selection and a press bring the caret into view at once, moving no area around the field, while the wheel and scrollbars move it freely until the caret moves. Page Up and Page Down move its caret by as many lines as show whole, at least one, no further than its first line or its last, and do nothing in a field of one line; a line break counts as a character and is put to `allow`; a drag past its top or bottom selects on by itself, scrolling it, and past a side stays on its line. A masked field, its text's style's `mask` set, shows a mask glyph for each character, which gfx alone lays out, so no password reaches the log. `ui_api->insert_text` and `ui_api->delete_backward` act as typing and Backspace do, limits included, at the next `ui_api->input` before the player's input, in the order called, telling `COG_UI_EDIT` in its interactions: at the caret of the field edited, at the selection a field edited before kept, which they then write, or at the end of a field with no `cog_ui_selection`, which they leave without one; a disabled field takes none. An IME's composition is set on the text of the field edited, at its caret, with `gfx_api->text_set_composition`, so the string never holds it and no `COG_UI_EDIT` is told for it; children with `COG_UI_COMPOSITION` underline it, in order, at most three as the selection's are, and the caret child stands at the composition's caret, at the end of its range. A caret, selection or composition child's own children are laid out within the box ui gives it and hidden with it, so a game draws an underline as a thin child, as wide as its composition child and at its bottom. A composition starting over a selection deletes the selection first, told as `COG_UI_EDIT`. Leaving a field mid-composition turns text input off, which commits the composition, and the committed text, coming while no field is edited, goes to the field left, at the selection it kept, told as `COG_UI_EDIT`, until another field starts editing or the composition changes again; other text typed while no field is edited goes nowhere. Each update ui gives text input the line of the field edited, across its content box, and its caret within it, in window pixels, through `text_input_api->set_text_input_area`. While a field is edited and `text_input_api->get_keyboard_area` covers part of it across, the scroll areas around it scroll it above the keyboard's top as `ui_api->scroll_into_view` would, and what still reaches below that top moves its root up by the rest, on whole pixels, until editing ends or the keyboard goes; a `COG_UI_COVER_SCREEN` root and a free root never move. See architecture.md, UI, Text fields.
 
 ### Its struct
 
@@ -3882,7 +4266,7 @@ typedef struct cog_ui_api {
     // Objects and updates.
     // One ui object over a scene, one per scene; {0} for a scene that cannot be used or has one already. The scene
     // knows nothing of it: whoever creates it destroys it, before its scene. Destroying it leaves the entities as they
-    // are.
+    // are, but takes off each text field the text ui made it.
     cog_ui (*create)(cog_scene scene);
     void (*destroy)(cog_ui ui);
     // An update with UI: ui_api->input, which takes the update's input against the last layout; the game, which reacts,
@@ -3891,7 +4275,8 @@ typedef struct cog_ui_api {
     void (*input)(cog_ui ui);
     void (*update)(cog_ui ui);
 
-    // ui's components' ids, which ui registers at the first ui_api->create in the process; 0 before it:
+    // ui's components' ids, there from cog_ui_builtin_register on, before any world, which registers and describes them.
+    // A game registers its own after:
     cog_component (*element_component)(void);   // holds a cog_ui_element
     cog_component (*box_component)(void);       // holds a cog_ui_box
     cog_component (*state_component)(void);     // holds a cog_ui_state
@@ -3986,7 +4371,7 @@ An element clicked from a test's body (see Tests, at the end, and Testing in arc
 
 ### The uis there are
 
-Each ui and its scene, and the component that names an element for an agent (see ui_elements, below), appended at the struct's end in 1.1.0.
+Each ui and its scene, and the component that names an element for an agent (see ui_elements, below), appended at the struct's end in 1.1.0. 2.0.0 gave `cog_ui_field` its `string`.
 
 ```c
     // Every ui there is, in the order made; valid until the next ui_api->create or ui_api->destroy.
@@ -4002,12 +4387,14 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 
 ```c
 #define COG_UI_API         "cog.ui"
-#define COG_UI_API_VERSION COG_VERSION_NUM(1, 1, 0)
+#define COG_UI_API_VERSION COG_VERSION_NUM(2, 0, 0)
 
 const cog_ui_api *cog_ui_api_get(void);   // the registered ui at this header's version, or NULL
 
 // Registers ui's plugin, which cog_plugin_register_builtins does after scene's: cog's ui, under COG_UI_API, in the
-// place of whatever is there. Requires core, ecs, scene, gfx, platform and text_input.
+// place of whatever is there. Requires core, ecs, scene, gfx, platform and text_input. It registers ui's components with
+// ecs, so ecs's and scene's plugins come before it, and a game's own components after: without either, or with a
+// component of one of their names, it ends the process with a fatal log.
 void cog_ui_builtin_register(void);
 
 // Registers ui's tool for agents, ui_elements, with MCP: called after MCP's plugin is registered and before cog_run;
@@ -4016,7 +4403,7 @@ void cog_ui_builtin_register(void);
 void cog_ui_mcp_register(void);
 ```
 
-`ui_elements`, the tool, tells an agent of the elements that are visible and have a name, a `cog_ui_name`, or a text, or are targets, each with where to click it. It reads names and texts as the last `ui_api->update` left the tree, and gives no text whose style has a `mask`. A name is read where the game keeps it, so it stays valid as long as its element has the component. See architecture.md, MCP, cog's tools.
+`ui_elements`, the tool, tells an agent of the elements that are visible and have a name, a `cog_ui_name`, or a text, or are targets, each with where to click it. It reads names and texts as the last `ui_api->update` left the tree, a text field's being what is typed in it, and gives no text whose style has a `mask`. A name is read where the game keeps it, so it stays valid as long as its element has the component. See architecture.md, MCP, cog's tools.
 
 **Requires:** core, ecs, scene, gfx, platform, text_input, and for its tool mcp. **Uses if present:** none.
 
@@ -4522,7 +4909,7 @@ A tool's author must know:
 
 - **All of it is for the main thread,** where a tool runs, between updates, so it may read and change what an update may (see When a tool runs in architecture.md). A string got from a call may be read on another thread until the call ends.
 - **A game gets `mcp_api` after it registers MCP** and under the same flag, since `cog_mcp_api_get` gives NULL where none is registered. cog's own tools, registered then, end the game with a fatal log naming `cog.mcp`. On the web tools are registered as elsewhere and never called.
-- **What a tool reads is there and right:** a required argument that is missing, one of another type, a choice that is none, a number no double holds, a string with a U+0000 in it and an argument the table does not name are refused before the tool runs, in words the agent reads. A `null` counts as not given. What only the tool can know, such as whether a unit has that id, or whether a number is whole or in range, it checks itself and answers with `call_fail`.
+- **What a tool reads is there and right:** a required argument that is missing, one of another type, a choice that is none, a number no double holds, a string with a U+0000 or half a surrogate pair in it and an argument the table does not name are refused before the tool runs, in words the agent reads. A `null` counts as not given. What only the tool can know, such as whether a unit has that id, or whether a number is whole or in range, it checks itself and answers with `call_fail`.
 - **A tool that needs more frames returns false** and is called again the next frame, with the same `state`, which is freed once it has answered. What it wrote stays in the answer, and it may go on writing it. It waits for nothing itself, since it runs on the main thread: whatever takes long is a job it looks at each frame.
 - **A call that has not answered is given up** 30 seconds after it came, by the machine's clock, so while the game is paused too; as the agent hangs up; and as the game quits. `cancel` then runs once, on the main thread with no update running, as `call` does, and frees or takes back what the tool holds: the `state` is freed after it, and what was got from the call stays valid until it returns. Where the game quits before the tool was called at all, the `state` it is given is still zeroed. It never runs once the tool has answered. As the game quits it runs in MCP's `shutdown`, so before that of a plugin registered before MCP and after that of one registered later.
 - **`"update"` is MCP's,** written last in every answer, so a tool writes no field of that name. A list or an object still open as the tool answers is closed.

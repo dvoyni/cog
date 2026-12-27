@@ -1,7 +1,7 @@
 // cog's reader of JSON, RFC 8259's and no more, in UTF-8: a file is walked once, in place, and nothing of it is kept
 // (architecture.md, JSON).
 
-#include "cog/json.h"
+#include "json/json.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -70,8 +70,7 @@ static inline bool is_digit(const char *at, const char *end) {
     return at < end && *at >= '0' && *at <= '9';
 }
 
-// The bytes the character past ASCII at at takes, or 0 where it is not UTF-8.
-static size_t get_character_size(const char *at, const char *end) {
+size_t cog_json_get_character_size(const char *at, const char *end) {
     unsigned char first = (unsigned char)*at;
     size_t size = first >= 0xf0 ? 4 : first >= 0xe0 ? 3 : 2;
     if (first < 0xc0 || first >= 0xf8 || (size_t)(end - at) < size) return 0;
@@ -125,7 +124,7 @@ static bool take_string(cog_json *in, const char *expected, cog_json_string *str
         if (c == '"') break;
         if (c < ' ') return fail_at(in, at, "a string holds a control character");
         if (c >= 0x80) {
-            size_t size = get_character_size(at, end);
+            size_t size = cog_json_get_character_size(at, end);
             if (!size) return fail_at(in, at, "a string is not UTF-8");
             at += size;
         } else if (c == '\\') {

@@ -44,6 +44,8 @@ void add_looks(screen_builder *builder, cog_entity entity, cog_ui_looks looks);
 
 // The text an element shows, {0} for none.
 cog_gfx_text text_of(cog_world world, cog_entity element);
+// What the player has typed into a text field, "" for nothing: valid until it changes.
+const char *get_typed_string(cog_world world, cog_entity field);
 // Sets the string of the text an element shows, printf's way, only where it changed, so a still screen writes nothing.
 [[gnu::format(printf, 3, 4)]] void set_label(cog_world world, cog_entity element, const char *format, ...);
 

@@ -204,7 +204,7 @@ int main(void) {
     world = ecs_api->world_create();
     scene = scene_api->create(world);
     scene_api->set_ambient_light(scene, (cog_vec3){0.08f, 0.09f, 0.11f});
-    name_component = ecs_api->component_register("name", sizeof(name));
+    name_component = ecs_api->component_register("debug.name", sizeof(name));
     labelled = ecs_api->query_create(world, (cog_term[]){{scene_api->bounds_component(), COG_TERM_READONLY},
                                                          {name_component, COG_TERM_READONLY}}, 2);
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);

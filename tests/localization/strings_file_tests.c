@@ -316,23 +316,24 @@ static void check_wrong(const char *text, const char *error) {
 
 static void check_wrong_files(void) {
     core_api->on_log(keep_error, nullptr);
-    check_wrong("", "line 1: expected {");
-    check_wrong("\n\nstrings", "line 3: expected {");
-    check_wrong("[]", "line 1: expected {");
-    check_wrong("{\n\"en\": \"text\"}", "line 2: expected {");
+    check_wrong("", "line 1: expected an object");
+    check_wrong("\n\nstrings", "line 3: expected an object");
+    check_wrong("[]", "line 1: expected an object");
+    check_wrong("{\n\"en\": \"text\"}", "line 2: expected an object");
     check_wrong("{\"en\": {\"left\": \"behind\",\n\"count\": 1}}", "line 2: expected a string");
     check_wrong("{\"en\": {\"left\": \"behind\",\n\"more\": {\"deep\": \"er\"}}}", "line 2: expected a string");
-    check_wrong("{\"en\": {\"left\": \"behind\",\n\n}}", "line 3: expected a string");
+    check_wrong("{\"en\": {\"left\": \"behind\",\n\n}}", "line 3: expected a field's name");
     check_wrong("{\"en\": {\"left\": \"behind\"\n\"more\": \"text\"}}", "line 2: expected , or }");
     check_wrong("{\"en\": {\"left\" \"behind\"}}", "line 1: expected :");
     check_wrong("{\"en\": {\"left\": \"behind\"}}\n{}", "line 2: expected the end of the file");
-    check_wrong("{\"en\": {\"left\": \"beh\nind\"}}", "line 1: a string holds a control character or does not end");
+    check_wrong("{\"en\": {\"left\": \"beh\nind\"}}", "line 1: a string holds a control character");
     static const char *const escapes[] = {"\\x", "\\\n", "\\u12", "\\u12g4", "\\u0000", "\\ud800", "\\ud800\\n",
-                                          "\\ud800\\u0041", "\\udc00", "\\ud800\\ud800"};
+                                          "\\ud800\\u0041", "\\udc00", "\\ud800\\ud800"}; // the first four are no JSON
     for (size_t i = 0; i < sizeof escapes / sizeof *escapes; i++) {
         char text[64];
         snprintf(text, sizeof text, "{\"en\": {\"left\": \"%s\"}}", escapes[i]);
-        check_wrong(text, "line 1: wrong escape in a string");
+        check_wrong(text, i < 4 ? "line 1: wrong escape in a string"
+                                : "line 1: a string holds \\u0000 or half a surrogate pair");
     }
     errors[0] = '\0';
     CHECK_EQ_STR("left", localization_api->get("left"));
@@ -365,7 +366,7 @@ static void check_cut_files(void) {
     }
     static char deep[100001];
     memset(deep, '{', sizeof deep - 1);
-    check_wrong(deep, "line 1: expected a string");
+    check_wrong(deep, "line 1: expected a field's name");
 }
 
 TEST_CHILD(cut_files) {

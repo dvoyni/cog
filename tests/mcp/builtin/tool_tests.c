@@ -97,14 +97,14 @@ TEST_WITH_TOOLS(an_agent_reads_each_tool_with_the_schema_of_its_parameters, regi
         "\"id\":{\"type\":\"number\",\"description\":\"The unit's id.\"},"
         "\"text\":{\"type\":\"string\"},"
         "\"flag\":{\"type\":\"boolean\"},"
-        "\"terrain\":{\"type\":\"string\",\"enum\":[\"grass\",\"deep \\u0022water\\u0022\"]},"
+        "\"terrain\":{\"type\":\"string\",\"enum\":[\"grass\",\"deep \\\"water\\\"\"]},"
         "\"units\":{\"type\":\"array\",\"description\":\"Some units.\",\"items\":{\"type\":\"object\",\"properties\":{"
         "\"x\":{\"type\":\"number\"},"
         "\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"tag\":{\"type\":\"string\"}},"
         "\"additionalProperties\":false}}},"
         "\"required\":[\"x\"],\"additionalProperties\":false}}},"
         "\"required\":[\"id\"],\"additionalProperties\":false},\"annotations\":{\"readOnlyHint\":false}},"
-        "{\"name\":\"fail\",\"description\":\"Always \\u0022fails\\u0022.\",\"inputSchema\":{\"type\":\"object\","
+        "{\"name\":\"fail\",\"description\":\"Always \\\"fails\\\".\",\"inputSchema\":{\"type\":\"object\","
         "\"properties\":{},\"additionalProperties\":false},\"annotations\":{\"readOnlyHint\":true}}]}}",
         agent.body);
 }
@@ -125,7 +125,7 @@ static const struct {
      ECHO("{\"units\":[{\"x\":1},{\"tags\":[{\"tag\":\"a\"},{}],\"x\":-2.5}], \"terrain\":\"deep \\\"water\\\"\" ,"
           "\"flag\":false,\"te\\u0078t\":\"\\u00e9\\n\\\"\",\"id\":0}"),
      200, false,
-     "{\"id\":0,\"text\":\"\xc3\xa9\\u000a\\u0022\",\"flag\":false,\"terrain\":1,\"units\":[{\"x\":1},"
+     "{\"id\":0,\"text\":\"\xc3\xa9\\n\\\"\",\"flag\":false,\"terrain\":1,\"units\":[{\"x\":1},"
      "{\"x\":-2.5,\"tag\":\"a\",\"tag\":null}],\"update\":"},
     {"a null, as none given", HOST, ECHO("{\"id\":3,\"text\":null,\"units\":null}"), 200, false,
      "{\"id\":3," DEFAULTS ",\"update\":"},
@@ -194,6 +194,7 @@ TEST_WITH_TOOLS(a_call_is_answered_or_its_arguments_refused, register_echo) {
             printf("%s: %d %s%s\nin place of: %s\n", calls[i].what, status, has_run ? "run, " : "", result,
                    calls[i].result);
     }
+    setlocale(LC_NUMERIC, "C"); // the next tests' printf and strtod take a point
 }
 
 // Nothing of a call is kept, whatever its bytes were and whether its agent stayed for the answer.
@@ -212,9 +213,9 @@ TEST_WITH_TOOLS(a_call_cut_off_or_broken_at_any_byte_or_left_harms_nothing, regi
             memcpy(body, message, size);
             body[at] = broken_bytes[i];
             int status = post(&agent, HOST, body, size);
-            cog_mcp_text value;
-            const char *why = cog_mcp_json_read((cog_mcp_text){agent.body, strlen(agent.body)}, &value);
-            if ((status != 200 && status != 202 && status != 400) || (why && status != 202))
+            cog_json value = open_json(agent.body);
+            bool is_json = cog_json_get_type(&value) != COG_JSON_NONE;
+            if ((status != 200 && status != 202 && status != 400) || (!is_json && status != 202))
                 printf("byte %zu made %d: %d %s\n", at, broken_bytes[i], status, agent.body);
         }
     }
@@ -529,7 +530,7 @@ static void misuse_call(cog_mcp_call call) {
     mcp_api->call_write_json(call, nullptr, "{ \"b\" : 1, \"c\" : \"}\" }");
     CHECK_REFUSED("mcp_api->call_write_json: name is NULL outside a list",
                   mcp_api->call_write_json(call, nullptr, "[1]"));
-    CHECK_REFUSED("mcp_api->call_write_json: the text is not JSON",
+    CHECK_REFUSED("mcp_api->call_write_json: the text is not JSON: line 1: expected , or }",
                   mcp_api->call_write_json(call, "broken", "{\"a\":1"));
     static const uint8_t png[] = "\x89PNG\r\n\x1a\n"; // as much of one as is checked
     CHECK_REFUSED("mcp_api->call_write_picture: the bytes are no PNG",
@@ -607,9 +608,8 @@ TEST_WITH_TOOLS(a_tool_that_is_wrong_is_refused_and_one_that_writes_wrongly_stil
         "{\"list\":[null,null,{\"a\":[1, 2]}],\"piece\":[true], \"b\" : 1, \"c\" : \"}\" ,\"o\":{";
     const char *result = read_result(&agent, &has_failed);
     CHECK_EQ_INT(0, strncmp(expected, result, sizeof expected - 1));
-    cog_mcp_text value;
-    CHECK(!cog_mcp_json_read((cog_mcp_text){result, strlen(result)}, &value));
-    CHECK(cog_mcp_json_get_field(value, "update").ptr && !has_failed);
+    cog_json update = cog_mcp_json_find_field(open_json(result), "update");
+    CHECK(cog_json_get_type(&update) == COG_JSON_NUMBER && !has_failed);
     CHECK_REFUSED("mcp_api->call_write_bool: the call has ended, or is none",
                   mcp_api->call_write_bool(kept_call, "a", true));
 }

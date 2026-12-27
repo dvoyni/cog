@@ -4,12 +4,14 @@
 // console on stderr, as a native test program reports, and exits with the program's exit code, or 1 if it trapped, hung
 // or could not start.
 //
-//   node runner.js [--name=<program>] [--test-timeout=<seconds>] [--chromium-arg=<flag>]... <folder> [<argument>...]
+//   node runner.js [--name=<program>] [--test-timeout=<seconds>] [--isolated] [--chromium-arg=<flag>]... <folder>
+//     [<argument>...]
 //
 // The arguments after the folder are the program's after argv[0]: the filter, then those its tests read. A test that
 // runs longer than the timeout, 120 s unless given, fails the program, naming it: it hangs, or stopped stepping. Each
 // --chromium-arg is added to Chromium's command line, for programs whose tests need a launch option of their own,
-// such as the autoplay rule's. A program that a server runs through this, as network's is run by
+// such as the autoplay rule's. --isolated serves the page isolated from other origins, whose clock then steps by 5 µs in
+// place of 100, for a benchmark. A program that a server runs through this, as network's is run by
 // tests/network/server.js, is given that server's port as natively, COG_NETWORK_SERVER in its environment, and with it
 // GITHUB_ACTIONS, where its tests fail rather than skip.
 //
@@ -30,8 +32,8 @@ const path = require("node:path");
 const contentTypes = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
 
 // Serves the files under folder at their paths, a HEAD request with the file's Content-Length and no body. Anything
-// else, a folder or a path leading out of folder included, is not found.
-function serve(folder) {
+// else, a folder or a path leading out of folder included, is not found. Isolated, as --isolated has it.
+function serve(folder, isolated = false) {
   const root = path.resolve(folder);
   const server = http.createServer((request, response) => {
     let filePath;
@@ -48,6 +50,7 @@ function serve(folder) {
     response.writeHead(200, {
       "Content-Type": contentTypes[path.extname(filePath)] ?? "application/octet-stream",
       "Content-Length": bytes.length,
+      ...(isolated ? { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp" } : {}),
     });
     response.end(request.method === "HEAD" ? undefined : bytes);
   });
@@ -55,11 +58,12 @@ function serve(folder) {
 }
 
 function parseArguments(args) {
-  const options = { name: "test program", testTimeout: 120, chromiumArgs: [], folder: null, programArgs: [] };
+  const options = { name: "test program", testTimeout: 120, isolated: false, chromiumArgs: [], folder: null, programArgs: [] };
   for (const [i, arg] of args.entries()) {
     const [flag, value] = arg.split(/=(.*)/s);
     if (flag === "--name") options.name = value;
     else if (flag === "--test-timeout") options.testTimeout = Number(value);
+    else if (flag === "--isolated") options.isolated = true;
     else if (flag === "--chromium-arg") options.chromiumArgs.push(value);
     else {
       options.folder = arg;
@@ -68,7 +72,7 @@ function parseArguments(args) {
     }
   }
   if (!options.folder || !(options.testTimeout > 0)) {
-    console.error("usage: node runner.js [--name=<program>] [--test-timeout=<seconds>] [--chromium-arg=<flag>]... <folder> [<argument>...]");
+    console.error("usage: node runner.js [--name=<program>] [--test-timeout=<seconds>] [--isolated] [--chromium-arg=<flag>]... <folder> [<argument>...]");
     process.exit(2);
   }
   return options;
@@ -95,7 +99,7 @@ function launchChromium(programName, chromiumArgs = []) {
 async function runProgram(options) {
   const launching = launchChromium(options.name, options.chromiumArgs);
   if (!launching) return 1;
-  const server = await serve(options.folder);
+  const server = await serve(options.folder, options.isolated);
   const browser = await launching;
   try {
     const page = await browser.newPage();

@@ -1,6 +1,7 @@
 //! Pop, the example of a game in Zig: discs drift about the window, and a click pops one, with a sound. The best score is
-//! kept in a save. In it are a component of the game's own, sprites, a text in the scene, a panel with a button, and the
-//! files a game ships: hint.txt as it is, and pop.wav in data.pack.
+//! kept in a save. In it are a component of the game's own, described so that a file may hold it, copies of a prefab,
+//! sprites, a text in the scene, a panel with a button, and the files a game ships: hint.txt as it is, and pop.wav and
+//! disc.prefab.json in data.pack.
 
 const std = @import("std");
 const cog = @import("cog");
@@ -28,13 +29,14 @@ const app_name = "cog-example-pop"; // names the save folder, so a shipped game 
 const save_path = "saves/best.bin";
 const hint_path = "hint.txt"; // from files/
 const pop_path = "pop.wav"; // from data/, so from data.pack
+const disc_path = "disc.prefab.json"; // from data/ too
 
 const update_seconds = 1.0 / 60.0;
 const disc_count = 12;
 const disc_pixels = 64;
 const view_height = 720; // the world's units the camera shows from top to bottom
 
-/// The game's own component.
+/// The game's own component. In the prefab's file it is the fastest disc, and one of the middle size.
 const Disc = extern struct {
     velocity: c.cog_vec2, // units a second
     radius: f32,
@@ -57,8 +59,8 @@ fn makeColor(r: u8, g: u8, b: u8, a: u8) c.cog_color {
     return .{ .r = r, .g = g, .b = b, .a = a };
 }
 
-fn makeTransform(x: f32, y: f32) c.cog_transform {
-    return .{ .position = .{ .x = x, .y = y }, .rotation = c.cog_quat_identity(), .scale = .{ .x = 1, .y = 1, .z = 1 } };
+fn makeTransform(x: f32, y: f32, scale: f32) c.cog_transform {
+    return .{ .position = .{ .x = x, .y = y }, .rotation = c.cog_quat_identity(), .scale = .{ .x = scale, .y = scale, .z = scale } };
 }
 
 fn makeText(string: [*:0]const u8, size: f32) c.cog_gfx_text {
@@ -109,6 +111,7 @@ const Game = struct {
     random: c.cog_rng,
     disc_component: c.cog_component,
     discs: c.cog_query, // each chunk's transforms, then its discs
+    disc_prefab: c.cog_prefab,
     disc_sprite: c.cog_gfx_sprite,
     pop_sound: c.cog_sound,
     hint_text: c.cog_gfx_text,
@@ -122,21 +125,20 @@ const Game = struct {
     best: u32 = 0,
     is_loaded: bool = false,
 
-    /// Makes the camera, the discs, the hint and the panel.
+    /// Makes the camera, the hint and the panel. The discs come once their prefab is loaded.
     fn addEntities(game: *Game) void {
         const buffer = ecs.world_get_command_buffer(game.world);
         game.camera = cog.createEntity(ecs, buffer, .{
             .{ scene.node_component(), c.cog_node{} },
-            .{ scene.transform_component(), makeTransform(0, 0) },
+            .{ scene.transform_component(), makeTransform(0, 0, 1) },
             .{ scene.camera_component(), c.cog_camera{
                 .projection = c.COG_CAMERA_ORTHOGRAPHIC,
                 .height = view_height,
                 .clear_color = makeColor(24, 24, 40, 255),
             } },
         });
-        for (0..disc_count) |_| game.addDisc(buffer);
         _ = cog.createEntity(ecs, buffer, .{
-            .{ scene.transform_component(), makeTransform(0, -320) },
+            .{ scene.transform_component(), makeTransform(0, -320, 1) },
             .{ scene.text_component(), c.cog_text{ .text = game.hint_text, .color = makeColor(150, 154, 176, 255) } },
         });
 
@@ -165,20 +167,29 @@ const Game = struct {
         game.showScore();
     }
 
+    /// Puts a copy of the prefab somewhere in the window, of a size, a speed and a colour of its own.
     fn addDisc(game: *Game, buffer: c.cog_command_buffer) void {
-        const radius = game.pickBetween(24, 56);
-        _ = cog.createEntity(ecs, buffer, .{
-            .{ game.disc_component, Disc{
-                .velocity = .{ .x = game.pickBetween(-200, 200), .y = game.pickBetween(-200, 200) },
-                .radius = radius,
-            } },
-            .{ scene.transform_component(), makeTransform(game.pickBetween(-400, 400), game.pickBetween(-250, 250)) },
-            .{ scene.sprite_component(), c.cog_sprite{
-                .sprite = game.disc_sprite,
-                .size = .{ .x = radius * 2, .y = radius * 2 },
-                .color = disc_colors[@intCast(core.rng_range(&game.random, 0, disc_colors.len - 1))],
-            } },
+        const scale = game.pickBetween(0.6, 1.4);
+        var disc = game.readPrefab(Disc, game.disc_component);
+        disc.radius *= scale;
+        disc.velocity.x *= game.pickBetween(-1, 1);
+        disc.velocity.y *= game.pickBetween(-1, 1);
+        const transform = makeTransform(game.pickBetween(-400, 400), game.pickBetween(-250, 250), scale);
+        var sprite = game.readPrefab(c.cog_sprite, scene.sprite_component());
+        sprite.sprite = game.disc_sprite;
+        sprite.color = disc_colors[@intCast(core.rng_range(&game.random, 0, disc_colors.len - 1))];
+        _ = cog.instantiatePrefab(ecs, buffer, game.disc_prefab, .{
+            .{ game.disc_component, disc },
+            .{ scene.transform_component(), transform },
+            .{ scene.sprite_component(), sprite },
         });
+    }
+
+    /// A component of the disc's prefab, once it is loaded.
+    fn readPrefab(game: *Game, comptime T: type, component: c.cog_component) T {
+        const value = ecs.prefab_read(game.disc_prefab, .{}, component) orelse
+            std.debug.panic("{s} has no {s}", .{ disc_path, @typeName(T) });
+        return @as(*const T, @ptrCast(@alignCast(value))).*;
     }
 
     fn pickBetween(game: *Game, low: f32, high: f32) f32 {
@@ -191,7 +202,6 @@ const Game = struct {
     }
 
     fn update(game: *Game) void {
-        game.pollShippedFiles();
         game.pollSave();
         ui.input(game.ui);
         for (cog.getSlice(ui.get_interactions, .{game.ui})) |interaction|
@@ -201,6 +211,7 @@ const Game = struct {
             };
 
         const buffer = ecs.world_get_command_buffer(game.world);
+        game.pollShippedFiles(buffer);
         game.moveDiscs();
         if (platform.is_mouse_button_pressed(c.COG_MOUSE_LEFT) and !ui.is_pointer_taken(game.ui)) {
             var ray: c.cog_ray = undefined;
@@ -214,10 +225,10 @@ const Game = struct {
         scene.update(game.scene);
     }
 
-    /// Shows the hint once its file is read. A file of the game's own that does not load ends it.
-    fn pollShippedFiles(game: *Game) void {
+    /// Shows the hint and adds the discs once the files are read. A file of the game's own that does not load ends it.
+    fn pollShippedFiles(game: *Game, buffer: c.cog_command_buffer) void {
         if (game.is_loaded) return;
-        for ([_][*:0]const u8{ hint_path, pop_path }) |path| switch (core.get_resource_state(path)) {
+        for ([_][*:0]const u8{ hint_path, pop_path, disc_path }) |path| switch (core.get_resource_state(path)) {
             c.COG_RESOURCE_READY => {},
             c.COG_RESOURCE_FAILED => std.debug.panic("{s}, which Pop ships, did not load", .{path}),
             else => return,
@@ -225,8 +236,9 @@ const Game = struct {
         const hint = core.data_get(hint_path);
         const string = @as([*]const u8, @ptrCast(hint.ptr))[0..hint.size];
         updateText(game.hint_text, "{s}", .{std.mem.trimEnd(u8, string, "\r\n")});
+        for (0..disc_count) |_| game.addDisc(buffer);
         game.is_loaded = true;
-        std.log.info("{s} and {s} are loaded", .{ hint_path, pop_path });
+        std.log.info("{s}, {s} and {s} are loaded", .{ hint_path, pop_path, disc_path });
     }
 
     /// Takes in the best score once its read is done, and closes a write that is.
@@ -334,8 +346,9 @@ fn start() void {
     fs.mount_read_write(fs.rw_create_disk(app_name, ""), "saves/", 0);
 
     const world = ecs.world_create();
-    const game_scene = scene.create(world); // registers scene's components
+    const game_scene = scene.create(world);
     const disc_component = ecs.component_register("pop.disc", @sizeOf(Disc));
+    _ = cog.describeComponent(ecs, disc_component, Disc, .{}); // before a file with one is loaded
     const terms = [_]c.cog_term{ .{ .component = scene.transform_component() }, .{ .component = disc_component } };
     _ = core.data_get(hint_path); // starts loading it
     const game = &game_state;
@@ -346,6 +359,7 @@ fn start() void {
         .random = core.rng_seed(7),
         .disc_component = disc_component,
         .discs = ecs.query_create(world, &terms, terms.len),
+        .disc_prefab = ecs.prefab_get(disc_path),
         .disc_sprite = makeDiscSprite(),
         .pop_sound = audio.sound_get(pop_path),
         .hint_text = makeText("", 28),

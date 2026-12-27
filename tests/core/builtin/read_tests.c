@@ -1,6 +1,6 @@
 // Loaders' reads through cog.h: loaders given their file and its traits, missing, failed and invalid files failing the
-// id, fs_api->resource_read's reads and their callbacks, reads closed by an unload, the built-in "*" loader's CPU data,
-// and reloads reading again. Files come from a game file system mounted alone at the root. Frames' background steps and
+// id, fs_api->resource_read's reads and their callbacks, reads closed by an unload, core_api->resources_wait's waits for
+// ids whose files are still read, the built-in "*" loader's CPU data, and reloads reading again. Files come from a game file system mounted alone at the root. Frames' background steps and
 // reloads come through core's private header, as the main loop and device loss give them.
 
 // threads.h's nanosleep and sysconf, which glibc declares under -std=c23 only when asked, before the first header.
@@ -352,14 +352,14 @@ TEST(cog_resource_read_outside_its_ids_loader_or_with_dotdot_does_nothing_and_se
     BEGIN(files);
     forget();
     other_handle = core_api->resource_id("misuse/other");
-    EXPECT_ERROR("fs_api->resource_read: \"misuse/other\" reads files only from its id's loader or read callbacks");
+    EXPECT_ERROR("fs_api->resource_read: \"misuse/other\" reads files only from its id's loader or its callbacks");
     EXPECT_ERROR("fs_api->resource_read: \"../file\": paths may not contain \"..\"");
     fs_api->resource_read(other_handle, "misuse/file", first_read, nullptr);
     CHECK(strstr(core_api->get_last_error(), "fs_api->resource_read: \"misuse/other\" reads files only") != nullptr);
     core_api->loader_register("misuse/*", COG_LOADER_READ_FILE, misread, nullptr);
     load("misuse/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("misuse/a"));
-    CHECK_EQ_STR("fs_api->resource_read: \"misuse/other\" reads files only from its id's loader or read callbacks",
+    CHECK_EQ_STR("fs_api->resource_read: \"misuse/other\" reads files only from its id's loader or its callbacks",
                  noted.errors[0]);
     // Handle 0 left the last error as the ".." path set it.
     CHECK_EQ_STR("fs_api->resource_read: \"../file\": paths may not contain \"..\"", noted.errors[1]);
@@ -422,6 +422,137 @@ TEST(unloading_an_id_while_a_read_is_pending_closes_it_and_its_callback_is_never
     CHECK_EQ_INT(0, callbacks());
     CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("pendread/a"));
     forget_loader("pendread/*");
+}
+
+// ---- waits for other resources
+
+// The ids each waiting loader waits for, and which had failed when its callback was last called.
+static const char *const waited[] = {"wait/made", "wait/none"};
+static _Atomic bool had_failed[2];
+static _Atomic int waits_ended;
+
+static void note_wait(const bool *failed, uint32_t count) {
+    for (uint32_t i = 0; i < count && i < 2; i++) had_failed[i] = failed[i];
+    waits_ended++;
+}
+
+static bool has_ended_waits(const void *count) {
+    return waits_ended >= *(const int *)count;
+}
+
+static void create_after_wait(void *, cog_resource res, const bool *failed, uint32_t count) {
+    note_wait(failed, count);
+    core_api->data_create(res, (cog_bytes){"waited", 6});
+}
+
+static void wait_again(void *payload, cog_resource res, const bool *failed, uint32_t count) {
+    note_wait(failed, count);
+    core_api->resources_wait(res, waited, 1, create_after_wait, payload);
+}
+
+static void wait_for_both(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
+    core_api->resources_wait(res, waited, 2, wait_again, nullptr);
+}
+
+TEST(a_wait_is_called_once_every_id_is_made_or_failed_told_which_and_its_ids_are_dependencies) {
+    static const game_file files[] = {{"wait/made", "made"}};
+    BEGIN(files);
+    game.later = true;
+    waits_ended = 0;
+    EXPECT_ERROR("\"wait/none\": file not found");
+    core_api->loader_register("wait/a", 0, wait_for_both, nullptr);
+    load("wait/a");
+    until_held(2);
+    CHECK_EQ_STR("wait/made", answer_first());
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("wait/made"));
+    cog_job_run_background(nullptr);
+    CHECK_EQ_INT(0, waits_ended);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("wait/a"));
+    CHECK_EQ_STR("wait/none", answer_first());
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("wait/a"));
+    // The first callback, and the one it waited again with.
+    CHECK_EQ_INT(2, waits_ended);
+    CHECK(!had_failed[0]);
+    CHECK(had_failed[1]);
+    unload("wait/a");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("wait/made"));
+    forget_loader("wait/a");
+}
+
+static void wait_for_one(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
+    core_api->resources_wait(res, waited, 1, create_after_wait, nullptr);
+}
+
+TEST(unloading_an_id_while_it_waits_drops_the_wait_and_loading_it_again_waits_anew) {
+    static const game_file files[] = {{"wait/made", "made"}};
+    BEGIN(files);
+    game.later = true;
+    waits_ended = 0;
+    core_api->loader_register("wait/a", 0, wait_for_one, nullptr);
+    load("wait/a");
+    until_held(1);
+    unload("wait/a");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("wait/made"));
+    load("wait/a");
+    until_held(2);
+    answer_first();
+    answer_first();
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("wait/a"));
+    CHECK_EQ_INT(1, waits_ended);
+    unload("wait/a");
+    forget_loader("wait/a");
+}
+
+static void fail_if_waited_failed(void *, cog_resource res, const bool *failed, uint32_t count) {
+    if (failed[0]) core_api->resource_fail(res, "what it waited for failed");
+    note_wait(failed, count);
+}
+
+// Waits for its payload, an id.
+static void wait_for_payload(void *payload, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
+    const char *id = payload;
+    core_api->resources_wait(res, &id, 1, fail_if_waited_failed, nullptr);
+}
+
+TEST(two_ids_waiting_for_each_other_and_one_for_its_own_sub_id_fail_with_the_cycle_logged) {
+    static const int both = 2, one = 1;
+    core_api->loader_register("ring/a", 0, wait_for_payload, "ring/b");
+    core_api->loader_register("ring/b", 0, wait_for_payload, "ring/a");
+    core_api->loader_register("ring/self", 0, wait_for_payload, "ring/self#part");
+    waits_ended = 0;
+    hear("\"ring/");
+    load("ring/a");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle("ring/a"));
+    run_until(has_ended_waits, &both);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("ring/b"));
+    CHECK_EQ_INT(2, errors_heard(2));
+    CHECK(heard_one("\"ring/b\": depending on \"ring/a\" would close a cycle: \"ring/b\" -> \"ring/a\" -> \"ring/b\""));
+    CHECK(heard_one("\"ring/a\": what it waited for failed"));
+    unload("ring/a");
+
+    waits_ended = 0;
+    hear("\"ring/");
+    load("ring/self");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle("ring/self"));
+    run_until(has_ended_waits, &one);
+    CHECK_EQ_INT(1, errors_heard(1));
+    CHECK(heard_one("would close a cycle: \"ring/self\" -> \"ring/self\""));
+    unload("ring/self");
+    forget_loader("ring/a");
+    forget_loader("ring/b");
+    forget_loader("ring/self");
+}
+
+TEST(a_wait_outside_its_ids_loader_or_for_a_null_id_does_nothing_and_sets_the_last_error) {
+    static const char *const with_null[] = {"wait/made", nullptr};
+    cog_resource res = core_api->resource_id("wait/a");
+    EXPECT_ERROR("core_api->resources_wait: \"wait/a\" waits for resources only from its id's loader or its callbacks");
+    EXPECT_ERROR("core_api->resources_wait: ids[1] is NULL");
+    core_api->resources_wait(res, waited, 1, create_after_wait, nullptr);
+    CHECK(strstr(core_api->get_last_error(), "waits for resources only from") != nullptr);
+    core_api->resources_wait(res, with_null, 2, create_after_wait, nullptr);
+    CHECK(strstr(core_api->get_last_error(), "ids[1] is NULL") != nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("wait/made"));
 }
 
 // ---- the built-in "*" loader

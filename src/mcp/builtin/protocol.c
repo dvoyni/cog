@@ -33,117 +33,117 @@ static bool is_same(cog_mcp_text text, const char *expected) {
 
 // ---- answers
 
-static void begin_answer(cog_mcp_json_writer *answer, cog_mcp_text id) {
-    cog_mcp_json_begin_object(answer, nullptr);
-    cog_mcp_json_write_string(answer, "jsonrpc", "2.0");
-    if (id.ptr) cog_mcp_json_write_value(answer, "id", id);
+static void begin_answer(cog_json_writer *answer, cog_bytes id) {
+    cog_json_writer_begin_object(answer, nullptr);
+    cog_json_write_string(answer, "jsonrpc", "2.0");
+    if (id.ptr) cog_json_write_json(answer, "id", id);
 }
 
 // Begins an error, which end_error ends.
-static void begin_error(cog_mcp_json_writer *answer, cog_mcp_text id, int code, const char *message) {
+static void begin_error(cog_json_writer *answer, cog_bytes id, int code, const char *message) {
     begin_answer(answer, id);
-    cog_mcp_json_begin_object(answer, "error");
-    cog_mcp_json_write_integer(answer, "code", code);
-    cog_mcp_json_write_string(answer, "message", message);
+    cog_json_writer_begin_object(answer, "error");
+    cog_json_write_int64(answer, "code", code);
+    cog_json_write_string(answer, "message", message);
 }
 
-static void end_error(cog_mcp_json_writer *answer) {
-    cog_mcp_json_end_object(answer);
-    cog_mcp_json_end_object(answer);
+static void end_error(cog_json_writer *answer) {
+    cog_json_writer_end_object(answer);
+    cog_json_writer_end_object(answer);
 }
 
-static int refuse(cog_mcp_json_writer *answer, cog_mcp_text id, int status, int code, const char *message) {
+static int refuse(cog_json_writer *answer, cog_bytes id, int status, int code, const char *message) {
     begin_error(answer, id, code, message);
     end_error(answer);
     return status;
 }
 
-static int refuse_version(cog_mcp_json_writer *answer, cog_mcp_text id, const char *requested) {
+static int refuse_version(cog_json_writer *answer, cog_bytes id, const char *requested) {
     begin_error(answer, id, unsupported_version, "Unsupported protocol version");
-    cog_mcp_json_begin_object(answer, "data");
-    cog_mcp_json_begin_list(answer, "supported");
-    cog_mcp_json_write_string(answer, nullptr, newer_version);
-    for (size_t i = 0; i < older_version_count; i++) cog_mcp_json_write_string(answer, nullptr, older_versions[i]);
-    cog_mcp_json_end_list(answer);
-    cog_mcp_json_write_string(answer, "requested", requested);
-    cog_mcp_json_end_object(answer);
+    cog_json_writer_begin_object(answer, "data");
+    cog_json_writer_begin_array(answer, "supported");
+    cog_json_write_string(answer, nullptr, newer_version);
+    for (size_t i = 0; i < older_version_count; i++) cog_json_write_string(answer, nullptr, older_versions[i]);
+    cog_json_writer_end_array(answer);
+    cog_json_write_string(answer, "requested", requested);
+    cog_json_writer_end_object(answer);
     end_error(answer);
     return 400;
 }
 
 // The game's name, with cog's version, since the protocol asks for one and the game gives none of its own.
-static void write_server(cog_mcp_json_writer *answer, const char *name) {
+static void write_server(cog_json_writer *answer, const char *name) {
     int number = core_api->get_version();
     char version[32];
     snprintf(version, sizeof version, "%d.%d.%d", number / 1000000, number / 1000 % 1000, number % 1000);
-    cog_mcp_json_begin_object(answer, name);
-    cog_mcp_json_write_string(answer, "name", cog_mcp_registered.name);
-    cog_mcp_json_write_string(answer, "version", version);
-    cog_mcp_json_end_object(answer);
+    cog_json_writer_begin_object(answer, name);
+    cog_json_write_string(answer, "name", cog_mcp_registered.name);
+    cog_json_write_string(answer, "version", version);
+    cog_json_writer_end_object(answer);
 }
 
 // What the server can do, which is tools alone, and what the agent is told of the game.
-static void write_offer(cog_mcp_json_writer *answer) {
-    cog_mcp_json_begin_object(answer, "capabilities");
-    cog_mcp_json_begin_object(answer, "tools");
-    cog_mcp_json_end_object(answer);
-    cog_mcp_json_end_object(answer);
-    cog_mcp_json_write_string(answer, "instructions", cog_mcp_registered.instructions);
+static void write_offer(cog_json_writer *answer) {
+    cog_json_writer_begin_object(answer, "capabilities");
+    cog_json_writer_begin_object(answer, "tools");
+    cog_json_writer_end_object(answer);
+    cog_json_writer_end_object(answer);
+    cog_json_write_string(answer, "instructions", cog_mcp_registered.instructions);
 }
 
 // What every result of the newer era has.
-static void write_newer_fields(cog_mcp_json_writer *answer) {
-    cog_mcp_json_write_string(answer, "resultType", "complete");
-    cog_mcp_json_begin_object(answer, "_meta");
+static void write_newer_fields(cog_json_writer *answer) {
+    cog_json_write_string(answer, "resultType", "complete");
+    cog_json_writer_begin_object(answer, "_meta");
     write_server(answer, "io.modelcontextprotocol/serverInfo");
-    cog_mcp_json_end_object(answer);
+    cog_json_writer_end_object(answer);
 }
 
 // Begins a result, which end_result ends.
-static void begin_result(cog_mcp_json_writer *answer, cog_mcp_text id, bool is_newer) {
+static void begin_result(cog_json_writer *answer, cog_bytes id, bool is_newer) {
     begin_answer(answer, id);
-    cog_mcp_json_begin_object(answer, "result");
+    cog_json_writer_begin_object(answer, "result");
     if (is_newer) write_newer_fields(answer);
 }
 
-static void end_result(cog_mcp_json_writer *answer) {
-    cog_mcp_json_end_object(answer);
-    cog_mcp_json_end_object(answer);
+static void end_result(cog_json_writer *answer) {
+    cog_json_writer_end_object(answer);
+    cog_json_writer_end_object(answer);
 }
 
 // Has the agent keep no copy, since the game may be another one the next time.
-static void write_no_caching(cog_mcp_json_writer *answer) {
-    cog_mcp_json_write_integer(answer, "ttlMs", 0);
-    cog_mcp_json_write_string(answer, "cacheScope", "private");
+static void write_no_caching(cog_json_writer *answer) {
+    cog_json_write_int64(answer, "ttlMs", 0);
+    cog_json_write_string(answer, "cacheScope", "private");
 }
 
 // ---- requests
 
-static void write_discovery(cog_mcp_json_writer *answer, cog_mcp_text) {
-    cog_mcp_json_begin_list(answer, "supportedVersions"); // those with no handshake
-    cog_mcp_json_write_string(answer, nullptr, newer_version);
-    cog_mcp_json_end_list(answer);
+static void write_discovery(cog_json_writer *answer, cog_json) {
+    cog_json_writer_begin_array(answer, "supportedVersions"); // those with no handshake
+    cog_json_write_string(answer, nullptr, newer_version);
+    cog_json_writer_end_array(answer);
     write_offer(answer);
     write_no_caching(answer);
 }
 
-static void write_handshake(cog_mcp_json_writer *answer, cog_mcp_text parameters) {
+static void write_handshake(cog_json_writer *answer, cog_json parameters) {
     char version[64];
-    cog_mcp_json_copy_string(cog_mcp_json_get_field(parameters, "protocolVersion"), version, sizeof version);
-    cog_mcp_json_write_string(answer, "protocolVersion", is_older_version(version) ? version : older_versions[0]);
+    cog_mcp_json_copy_string(cog_mcp_json_find_field(parameters, "protocolVersion"), version, sizeof version);
+    cog_json_write_string(answer, "protocolVersion", is_older_version(version) ? version : older_versions[0]);
     write_server(answer, "serverInfo");
     write_offer(answer);
 }
 
-static void write_nothing(cog_mcp_json_writer *, cog_mcp_text) {}
+static void write_nothing(cog_json_writer *, cog_json) {}
 
-static void write_tools(cog_mcp_json_writer *answer, cog_mcp_text) {
-    cog_mcp_json_begin_list(answer, "tools");
+static void write_tools(cog_json_writer *answer, cog_json) {
+    cog_json_writer_begin_array(answer, "tools");
     cog_mcp_write_tools(answer);
-    cog_mcp_json_end_list(answer);
+    cog_json_writer_end_array(answer);
 }
 
-static void write_newer_tools(cog_mcp_json_writer *answer, cog_mcp_text parameters) {
+static void write_newer_tools(cog_json_writer *answer, cog_json parameters) {
     write_no_caching(answer);
     write_tools(answer, parameters);
 }
@@ -151,7 +151,7 @@ static void write_newer_tools(cog_mcp_json_writer *answer, cog_mcp_text paramete
 static const struct {
     const char *name;
     bool is_newer;
-    void (*write_result)(cog_mcp_json_writer *answer, cog_mcp_text parameters); // its fields
+    void (*write_result)(cog_json_writer *answer, cog_json parameters); // its fields
 } methods[] = {
     {"server/discover", true, write_discovery},
     {"tools/list", true, write_newer_tools},
@@ -165,32 +165,32 @@ static const struct {
 // Writes what a tool answered, an object of JSON, or the text it failed with, as the text an agent reads: every era has
 // it, and an agent given the object as structuredContent too would read it twice. After it comes the picture, NULL for
 // none.
-static int write_tool_result(cog_mcp_json_writer *answer, cog_mcp_text id, bool is_newer, bool has_failed,
-                             cog_mcp_text text, const cog_mcp_picture *picture) {
+static int write_tool_result(cog_json_writer *answer, cog_bytes id, bool is_newer, bool has_failed,
+                             const char *text, const cog_mcp_picture *picture) {
     begin_result(answer, id, is_newer);
-    cog_mcp_json_begin_list(answer, "content");
-    cog_mcp_json_begin_object(answer, nullptr);
-    cog_mcp_json_write_string(answer, "type", "text");
-    cog_mcp_json_write_text(answer, "text", text);
-    cog_mcp_json_end_object(answer);
+    cog_json_writer_begin_array(answer, "content");
+    cog_json_writer_begin_object(answer, nullptr);
+    cog_json_write_string(answer, "type", "text");
+    cog_json_write_string(answer, "text", text);
+    cog_json_writer_end_object(answer);
     if (picture) {
-        cog_mcp_json_begin_object(answer, nullptr);
-        cog_mcp_json_write_string(answer, "type", "image");
-        cog_mcp_json_write_string(answer, "mimeType", "image/png");
-        cog_mcp_json_write_value(answer, "data", (cog_mcp_text){picture->base64, picture->base64_size});
-        cog_mcp_json_end_object(answer);
+        cog_json_writer_begin_object(answer, nullptr);
+        cog_json_write_string(answer, "type", "image");
+        cog_json_write_string(answer, "mimeType", "image/png");
+        cog_json_write_json(answer, "data", (cog_bytes){picture->base64, picture->base64_size});
+        cog_json_writer_end_object(answer);
     }
-    cog_mcp_json_end_list(answer);
-    if (has_failed) cog_mcp_json_write_bool(answer, "isError", true);
+    cog_json_writer_end_array(answer);
+    if (has_failed) cog_json_write_bool(answer, "isError", true);
     end_result(answer);
     return 200;
 }
 
 // Opens the call a request makes of a tool, or answers why there is none.
-static int open_call(const cog_mcp_request *request, cog_mcp_json_writer *answer, cog_mcp_text id, bool is_newer,
-                     cog_mcp_text parameters, cog_mcp_open_call **call) {
+static int open_call(const cog_mcp_request *request, cog_json_writer *answer, cog_bytes id, bool is_newer,
+                     cog_json parameters, cog_mcp_open_call **call) {
     char name[cog_mcp_most_tool_name + 1], problem[1024];
-    cog_mcp_json_copy_string(cog_mcp_json_get_field(parameters, "name"), name, sizeof name);
+    cog_mcp_json_copy_string(cog_mcp_json_find_field(parameters, "name"), name, sizeof name);
     if (is_newer && !is_same(request->name, name))
         return refuse(answer, id, 400, header_mismatch,
                       "Header mismatch: Mcp-Name must say what the body says");
@@ -199,52 +199,55 @@ static int open_call(const cog_mcp_request *request, cog_mcp_json_writer *answer
         snprintf(problem, sizeof problem, "Unknown tool: %s", name);
         return refuse(answer, id, 200, invalid_parameters, problem);
     }
-    cog_mcp_text object = cog_mcp_json_get_field(parameters, "arguments");
-    cog_mcp_json_type type = cog_mcp_json_get_type(object);
-    if (type == COG_MCP_JSON_NULL) object = (cog_mcp_text){};
-    else if (type != COG_MCP_JSON_NONE && type != COG_MCP_JSON_OBJECT)
+    cog_json object = cog_mcp_json_find_field(parameters, "arguments");
+    cog_json_type type = cog_json_get_type(&object);
+    if (type == COG_JSON_NULL) object = (cog_json){};
+    else if (type != COG_JSON_NONE && type != COG_JSON_OBJECT)
         return refuse(answer, id, 200, invalid_parameters, "arguments is not an object");
     cog_mcp_arguments arguments;
     if (!cog_mcp_arguments_read(&arguments, tool, object, problem, sizeof problem)) {
         cog_mcp_arguments_free(&arguments);
-        return write_tool_result(answer, id, is_newer, true, (cog_mcp_text){problem, strlen(problem)}, nullptr);
+        return write_tool_result(answer, id, is_newer, true, problem, nullptr);
     }
     *call = cog_mcp_call_open(tool, &arguments, id, is_newer);
     return 0;
 }
 
-int cog_mcp_protocol_answer_call(const cog_mcp_open_call *call, cog_mcp_json_writer *answer) {
+int cog_mcp_protocol_answer_call(const cog_mcp_open_call *call, cog_json_writer *answer) {
     COG_ASSERT(cog_mcp_call_has_answer(call));
-    cog_mcp_text text = {call->answer.ptr, call->answer.size};
-    if (call->failure) text = (cog_mcp_text){call->failure, strlen(call->failure)};
-    return write_tool_result(answer, (cog_mcp_text){call->request_id, call->request_id_size}, call->is_newer,
-                             call->failure, text, call->picture.png && !call->failure ? &call->picture : nullptr);
+    return write_tool_result(answer, (cog_bytes){call->request_id, call->request_id_size}, call->is_newer,
+                             call->failure, call->failure ? call->failure : call->answer.ptr,
+                             call->picture.png && !call->failure ? &call->picture : nullptr);
 }
 
-int cog_mcp_protocol_answer(const cog_mcp_request *request, cog_mcp_json_writer *answer, cog_mcp_open_call **call) {
-    cog_mcp_text message;
-    const char *why = cog_mcp_json_read(request->body, &message);
-    if (why) return refuse(answer, (cog_mcp_text){}, 400, parse_error, why);
+int cog_mcp_protocol_answer(const cog_mcp_request *request, cog_json_writer *answer, cog_mcp_open_call **call) {
+    cog_json message;
+    if (!cog_mcp_json_open((cog_bytes){request->body.ptr, request->body.size}, &message)) {
+        char why[COG_JSON_PROBLEM_SIZE + 32];
+        snprintf(why, sizeof why, "the text is not JSON: %s", message.problem);
+        return refuse(answer, (cog_bytes){}, 400, parse_error, why);
+    }
 
-    cog_mcp_text id = cog_mcp_json_get_field(message, "id");
-    cog_mcp_json_type id_type = cog_mcp_json_get_type(id);
-    bool has_id = id_type == COG_MCP_JSON_NUMBER || id_type == COG_MCP_JSON_STRING;
+    cog_json id_value = cog_mcp_json_find_field(message, "id");
+    cog_json_type id_type = cog_json_get_type(&id_value);
+    bool has_id = id_type == COG_JSON_NUMBER || id_type == COG_JSON_STRING;
+    cog_bytes id = has_id ? cog_mcp_json_get_bytes(id_value) : (cog_bytes){};
     char method[64], json_rpc[8];
-    cog_mcp_text method_value = cog_mcp_json_get_field(message, "method");
+    cog_json method_value = cog_mcp_json_find_field(message, "method");
     cog_mcp_json_copy_string(method_value, method, sizeof method);
-    cog_mcp_json_copy_string(cog_mcp_json_get_field(message, "jsonrpc"), json_rpc, sizeof json_rpc);
-    if (strcmp(json_rpc, "2.0") != 0 || cog_mcp_json_get_type(method_value) != COG_MCP_JSON_STRING ||
-        (id.ptr && !has_id))
-        return refuse(answer, has_id ? id : (cog_mcp_text){}, 400, invalid_request,
-                      "the body is not one JSON-RPC 2.0 request or notification");
+    cog_mcp_json_copy_string(cog_mcp_json_find_field(message, "jsonrpc"), json_rpc, sizeof json_rpc);
+    if (strcmp(json_rpc, "2.0") != 0 || cog_json_get_type(&method_value) != COG_JSON_STRING ||
+        (id_type != COG_JSON_NONE && !has_id))
+        return refuse(answer, id, 400, invalid_request, "the body is not one JSON-RPC 2.0 request or notification");
     if (!has_id) return 202; // a notification: none asks for anything here
 
     // The version is the message's own, else the header's, which agents of the older era send after the handshake.
-    cog_mcp_text parameters = cog_mcp_json_get_field(message, "params");
-    cog_mcp_text meta = cog_mcp_json_get_field(parameters, "_meta");
-    cog_mcp_text own_version = cog_mcp_json_get_field(meta, "io.modelcontextprotocol/protocolVersion");
+    cog_json parameters = cog_mcp_json_find_field(message, "params");
+    cog_json meta = cog_mcp_json_find_field(parameters, "_meta");
+    cog_json own_version = cog_mcp_json_find_field(meta, "io.modelcontextprotocol/protocolVersion");
+    bool has_own_version = cog_json_get_type(&own_version) != COG_JSON_NONE;
     char version[64];
-    if (own_version.ptr) cog_mcp_json_copy_string(own_version, version, sizeof version);
+    if (has_own_version) cog_mcp_json_copy_string(own_version, version, sizeof version);
     else if (request->protocol_version.ptr)
         snprintf(version, sizeof version, "%.*s", (int)request->protocol_version.size, request->protocol_version.ptr);
     else snprintf(version, sizeof version, "%s", older_versions[older_version_count - 1]);
@@ -252,8 +255,8 @@ int cog_mcp_protocol_answer(const cog_mcp_request *request, cog_mcp_json_writer 
     bool is_newer = strcmp(version, newer_version) == 0;
     if (!is_newer && !is_older_version(version)) return refuse_version(answer, id, version);
     if (is_newer) {
-        cog_mcp_text abilities = cog_mcp_json_get_field(meta, "io.modelcontextprotocol/clientCapabilities");
-        if (!own_version.ptr || cog_mcp_json_get_type(abilities) != COG_MCP_JSON_OBJECT)
+        cog_json abilities = cog_mcp_json_find_field(meta, "io.modelcontextprotocol/clientCapabilities");
+        if (!has_own_version || cog_json_get_type(&abilities) != COG_JSON_OBJECT)
             return refuse(answer, id, 400, invalid_parameters,
                           "_meta lacks io.modelcontextprotocol/protocolVersion or "
                           "io.modelcontextprotocol/clientCapabilities");

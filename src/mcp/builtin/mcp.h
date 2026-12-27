@@ -58,57 +58,23 @@ typedef struct cog_mcp_request {
 // Reads the request the size bytes at bytes begin with, as far as it has come.
 cog_mcp_request cog_mcp_request_read(const char *bytes, size_t size);
 
-// ---- JSON (json.c)
+// ---- A message's JSON (json.c)
 
-typedef enum cog_mcp_json_type {
-    COG_MCP_JSON_NONE, // no value
-    COG_MCP_JSON_NULL,
-    COG_MCP_JSON_BOOL,
-    COG_MCP_JSON_NUMBER,
-    COG_MCP_JSON_STRING,
-    COG_MCP_JSON_LIST,
-    COG_MCP_JSON_OBJECT,
-} cog_mcp_json_type;
+// A value is a reading with it due, and none is one with nothing due, whose type is COG_JSON_NONE.
 
-// Checks that text is one JSON value in UTF-8 and gives it, the text itself with no spaces around it, which the calls
-// below read in place; or gives none and returns why not.
-const char *cog_mcp_json_read(cog_mcp_text text, cog_mcp_text *value);
+// Gives the value text is, checked to be JSON to its end; false where it is not, with none given and its problem saying
+// why. The calls below read what was checked so.
+bool cog_mcp_json_open(cog_bytes text, cog_json *value);
 
-cog_mcp_json_type cog_mcp_json_get_type(cog_mcp_text value);
+// An object's field of that name, the first of several, or none where it has none or is no object.
+cog_json cog_mcp_json_find_field(cog_json object, const char *name);
 
-// An object's field, or none where it has none of that name or is no object. A name of 64 bytes or more is not found.
-cog_mcp_text cog_mcp_json_get_field(cog_mcp_text object, const char *name);
+// A value as it stands in the message, with no spaces around it; no bytes for none.
+cog_bytes cog_mcp_json_get_bytes(cog_json value);
 
-// Takes the next item of a list or field of an object, its name none in a list, off the front of *rest, which is first
-// the list or the object itself; false where there is none left.
-bool cog_mcp_json_take_next(cog_mcp_text *rest, cog_mcp_text *name, cog_mcp_text *value);
-
-// Reads a number; false for one no double holds. copy has room for cog_mcp_number_room bytes more than its value's
-// size, for the system's decimal point and an end.
-constexpr size_t cog_mcp_number_room = 8;
-bool cog_mcp_json_read_number(cog_mcp_text value, char *copy, double *number);
-
-// Copies a string's characters, terminated, its escapes read, which never takes more than its value's size; false,
-// with "" copied, where the value is no string, does not fit in size bytes or holds a NUL.
-bool cog_mcp_json_copy_string(cog_mcp_text value, char *copy, size_t size);
-
-// JSON being written: each call adds one value, after a comma where one is due, with its name inside an object and
-// with NULL for it elsewhere.
-typedef struct cog_mcp_json_writer {
-    char *ptr; // from core_api->alloc, freed by whom it is for
-    size_t size, capacity;
-} cog_mcp_json_writer;
-
-void cog_mcp_json_begin_object(cog_mcp_json_writer *writer, const char *name);
-void cog_mcp_json_end_object(cog_mcp_json_writer *writer);
-void cog_mcp_json_begin_list(cog_mcp_json_writer *writer, const char *name);
-void cog_mcp_json_end_list(cog_mcp_json_writer *writer);
-void cog_mcp_json_write_integer(cog_mcp_json_writer *writer, const char *name, int64_t value);
-void cog_mcp_json_write_number(cog_mcp_json_writer *writer, const char *name, double value); // null for one JSON lacks
-void cog_mcp_json_write_bool(cog_mcp_json_writer *writer, const char *name, bool value);
-void cog_mcp_json_write_string(cog_mcp_json_writer *writer, const char *name, const char *value); // whatever its bytes
-void cog_mcp_json_write_text(cog_mcp_json_writer *writer, const char *name, cog_mcp_text value);  // a string too
-void cog_mcp_json_write_value(cog_mcp_json_writer *writer, const char *name, cog_mcp_text value); // JSON, as it is
+// Copies a string, terminated, its escapes read, which never takes more than its value's bytes; false, with "" copied,
+// where the value is no string, does not fit in size bytes, or holds a NUL or half a surrogate pair.
+bool cog_mcp_json_copy_string(cog_json value, char *copy, size_t size);
 
 // ---- The tools (tool.c)
 
@@ -131,7 +97,7 @@ void cog_mcp_end_registering(void);
 const cog_mcp_tool_desc *cog_mcp_find_tool(const char *name);
 
 // Writes each tool as tools/list gives it, in the order they were registered, into an open list.
-void cog_mcp_write_tools(cog_mcp_json_writer *answer);
+void cog_mcp_write_tools(cog_json_writer *answer);
 
 // ---- A call's arguments (arguments.c)
 
@@ -161,9 +127,9 @@ typedef struct cog_mcp_arguments {
     char *texts; // the strings, each terminated
 } cog_mcp_arguments;
 
-// Reads object, JSON already checked or none, by the tool's parameters; false, with what is wrong written for the
-// agent, where one is missing, wrong or unknown. Either way cog_mcp_arguments_free frees them.
-bool cog_mcp_arguments_read(cog_mcp_arguments *arguments, const cog_mcp_tool_desc *tool, cog_mcp_text object,
+// Reads object, an object or none, by the tool's parameters; false, with what is wrong written for the agent, where one
+// is missing, wrong or unknown. Either way cog_mcp_arguments_free frees them.
+bool cog_mcp_arguments_read(cog_mcp_arguments *arguments, const cog_mcp_tool_desc *tool, cog_json object,
                             char *problem, size_t problem_size);
 void cog_mcp_arguments_free(cog_mcp_arguments *arguments);
 
@@ -202,9 +168,7 @@ typedef struct cog_mcp_open_call {
     double opened_at;               // by core_api->get_time
     bool has_ended;                 // the tool has answered, or was given up: it is not called again
     char *failure;                  // the text the tool failed with, NULL for none
-    cog_mcp_json_writer answer;
-    bool is_list[64];               // whether each object or list open in the answer is a list; the first is the answer
-    size_t depth;                   // the innermost's place there
+    cog_json_writer answer;         // whose outermost object is open until the tool has ended
     cog_mcp_picture picture;
     bool is_update_kept;            // the tool said which moment its answer describes
     uint64_t kept_update;           // how many updates had run at it
@@ -215,7 +179,7 @@ void cog_mcp_register_api(void);
 
 // Opens a call, which takes the arguments and copies the request's id.
 cog_mcp_open_call *cog_mcp_call_open(const cog_mcp_tool_desc *tool, const cog_mcp_arguments *arguments,
-                                     cog_mcp_text request_id, bool is_newer);
+                                     cog_bytes request_id, bool is_newer);
 
 // Frees a call, and has its tool cancel it first where it has not ended.
 void cog_mcp_call_close(cog_mcp_open_call *call);
@@ -230,8 +194,8 @@ void cog_mcp_calls_run(uint64_t updates);
 
 // Answers a POST's message, writing the answer's body where it has one, and returns its HTTP status; or opens the call
 // it makes of a tool, in *call, whose answer cog_mcp_protocol_answer_call writes once cog_mcp_call_has_answer says so.
-int cog_mcp_protocol_answer(const cog_mcp_request *request, cog_mcp_json_writer *answer, cog_mcp_open_call **call);
-int cog_mcp_protocol_answer_call(const cog_mcp_open_call *call, cog_mcp_json_writer *answer);
+int cog_mcp_protocol_answer(const cog_mcp_request *request, cog_json_writer *answer, cog_mcp_open_call **call);
+int cog_mcp_protocol_answer_call(const cog_mcp_open_call *call, cog_json_writer *answer);
 
 // ---- The system's sockets, in its own directory: none blocks, raises a signal or passes to a child process
 

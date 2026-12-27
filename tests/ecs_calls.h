@@ -11,7 +11,7 @@
 // The calls the wrapper saw since the child composed it, counted atomically, since command buffers are recorded from
 // any thread.
 static struct test_ecs_calls {
-    int64_t component_register, query_create, query_chunks, world_head, world_take_version, world_get_command_buffer,
+    int64_t query_create, query_chunks, world_head, world_take_version, world_get_command_buffer,
         command_buffer_set_or_add, command_buffer_apply;
 } test_ecs_calls;
 
@@ -19,11 +19,6 @@ static const cog_ecs_api *test_ecs_calls_wrapped;
 static cog_ecs_api test_ecs_calls_api;
 
 #define TEST_ECS_CALLS_COUNT(field) __atomic_add_fetch(&test_ecs_calls.field, 1, __ATOMIC_RELAXED)
-
-static cog_component test_ecs_calls_component_register(const char *name, uint32_t size) {
-    TEST_ECS_CALLS_COUNT(component_register);
-    return test_ecs_calls_wrapped->component_register(name, size);
-}
 
 static cog_query test_ecs_calls_query_create(cog_world world, const cog_term *terms, uint32_t count) {
     TEST_ECS_CALLS_COUNT(query_create);
@@ -66,7 +61,6 @@ static void *test_ecs_calls_ecs(void *, const void *current, uint32_t *out_versi
     (void)out_version; // current's, which the wrapper reports as it is
     test_ecs_calls_wrapped = (const cog_ecs_api *)current;
     test_ecs_calls_api = *test_ecs_calls_wrapped;
-    test_ecs_calls_api.component_register = test_ecs_calls_component_register;
     test_ecs_calls_api.query_create = test_ecs_calls_query_create;
     test_ecs_calls_api.query_chunks = test_ecs_calls_query_chunks;
     test_ecs_calls_api.world_head = test_ecs_calls_world_head;

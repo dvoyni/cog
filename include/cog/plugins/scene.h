@@ -157,23 +157,28 @@ typedef struct cog_clip {
 
 // Each update moves its voice to its entity's world position, visible or not, playing or not; on an entity without
 // cog_transform the voice stays where it is. Nothing removes it, and removing it or destroying its entity leaves its
-// voice playing, for the game to stop or destroy.
+// voice playing, for the game to stop or destroy. It is not described (see cog_component_desc): no file or tool knows
+// its voice, which is no resource.
 typedef struct cog_sound_emitter {
     cog_voice voice;   // follows the entity
 } cog_sound_emitter;
 
-// What an entity plays, written through the animation calls, laid out as WGSL reads it: a track as
+// What an entity plays, written through the animation calls, or given in a creation, an addition or a prefab, whose
+// entities then play it from when each appears. Its times count from then, spawned: a track with a start of 0 is at its
+// beginning there, and at a speed of 1 one of 0.5 begins half a second later, held at time 0 until then, or, where it
+// loops, coming round to it. Laid out as WGSL reads it: a track as
 // struct { animation: vec2u, start: f32, speed: f32, loop: u32 }, the handle's low half first.
 typedef struct cog_animation_track {
     cog_animation animation;   // 0 = none
-    float         start;       // the scene time times speed at which its time was 0
+    float         start;       // the time since spawned, times speed, at which its own time was 0
     float         speed;       // 1 by default, kept for the animations played next
     uint32_t      loop;        // nonzero wraps it at its duration
 } cog_animation_track;
 
 typedef struct cog_animation_state {
     cog_animation_track current, previous;    // previous: what current fades from
-    float               fade_start, fade_length;   // scene seconds; fade_length 0 = a cut
+    float               fade_start, fade_length;   // seconds since spawned; fade_length 0 = a cut
+    float               spawned;   // the world's time it came onto its entity, filled by ecs: COG_FIELD_SPAWN_TIME; a set keeps what it is given
 } cog_animation_state;
 
 // A sprite drawn at the entity. On a change, scene_api->update gives the entity the quad mesh, scene's sprite material
@@ -271,8 +276,9 @@ COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "cog_mesh'
 COG_STATIC_ASSERT(sizeof(cog_sound_emitter) == 8, "cog_sound_emitter's layout");
 COG_STATIC_ASSERT(sizeof(cog_animation_track) == 24 && offsetof(cog_animation_track, start) == 8 &&
                   offsetof(cog_animation_track, loop) == 16, "cog_animation_track's layout");
-COG_STATIC_ASSERT(sizeof(cog_animation_state) == 56 && offsetof(cog_animation_state, previous) == 24 &&
-                  offsetof(cog_animation_state, fade_start) == 48, "cog_animation_state's layout");
+COG_STATIC_ASSERT(sizeof(cog_animation_state) == 64 && offsetof(cog_animation_state, previous) == 24 &&
+                  offsetof(cog_animation_state, fade_start) == 48 && offsetof(cog_animation_state, spawned) == 56,
+                  "cog_animation_state's layout");
 COG_STATIC_ASSERT(sizeof(cog_world_transform) == 68 && offsetof(cog_world_transform, shown) == 64,
                   "cog_world_transform's layout");
 COG_STATIC_ASSERT(sizeof(cog_bounds) == 24, "cog_bounds' layout");
@@ -383,8 +389,8 @@ typedef struct cog_scene_api {
     COG_THREADSAFE cog_animation (*animation_get)(const char *id);   // loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*animation_destroy)(cog_animation animation);
 
-    // Scene's components' ids, which scene registers at the first scene_api->create in the process, after any the game
-    // registered before it, then its own private ones; 0 before it:
+    // Scene's components' ids, there from cog_scene_builtin_register on, before any world, which registers and describes
+    // them, then registers its own private ones. A game registers its own after:
     cog_component (*transform_component)(void);   // holds a cog_transform
     cog_component (*node_component)(void);   // holds a cog_node
     cog_component (*visibility_component)(void);   // holds a cog_visibility
@@ -492,12 +498,14 @@ typedef struct cog_scene_api {
 } cog_scene_api;
 
 #define COG_SCENE_API         "cog.scene"
-#define COG_SCENE_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_SCENE_API_VERSION COG_VERSION_NUM(2, 0, 0)
 
 static inline const cog_scene_api *cog_scene_api_get(void);   // the registered scene at this header's version, or NULL
 
 // Registers scene's plugin, which cog_plugin_register_builtins does after ecs's: cog's scene, under COG_SCENE_API, in
-// the place of whatever is there. Requires core, ecs, gfx, platform and audio.
+// the place of whatever is there. Requires core, ecs, gfx, platform and audio. It registers scene's components with
+// ecs, so ecs's plugin comes before it, and a game's own components after: without ecs, or with a component of one of
+// their names, it ends the process with a fatal log.
 COG_API void cog_scene_builtin_register(void);
 
 static inline const cog_scene_api *cog_scene_api_get(void) {

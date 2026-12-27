@@ -55,6 +55,11 @@ cog_gfx_text text_of(cog_world world, cog_entity element) {
     return shown ? shown->text : (cog_gfx_text){};
 }
 
+const char *get_typed_string(cog_world world, cog_entity field) {
+    const cog_ui_field *typed = ecs_api->entity_read(world, field, ui_api->field_component());
+    return typed && typed->string ? typed->string : "";
+}
+
 void set_label(cog_world world, cog_entity element, const char *format, ...) {
     char string[128];
     va_list arguments;

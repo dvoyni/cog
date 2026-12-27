@@ -61,6 +61,14 @@ TEST(a_name_is_required) {
     CHECK_EQ_UINT(0, ecs_api->component_register("", 4));
 }
 
+TEST(a_name_prefabs_files_use_is_refused) {
+    static const char *const names[] = {"entity", "name", "prefab", "part", "of"};
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+        EXPECT_ERROR("is a name prefabs' files use");
+        CHECK_EQ_UINT(0, ecs_api->component_register(names[i], 4));
+    }
+}
+
 TEST(a_size_over_a_chunk_s_room_fails) {
     CHECK_EQ_UINT(16 * 1024 - 64 - 64, ECS_COMPONENT_MAX_SIZE);
     uint32_t count = ecs_component_count();

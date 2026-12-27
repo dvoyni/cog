@@ -79,12 +79,16 @@ static cog_ui_element *element_of(cog_entity entity) {
     return ecs_api->entity_write(scene_world, entity, ui_api->element_component());
 }
 
+// The text ui made field, which it draws: {0} before the first ui_api->update.
 static cog_gfx_text text_in(cog_entity field) {
-    return element_of(field)->text;
+    const cog_text *drawn = ecs_api->entity_read(scene_world, field, scene_api->text_component());
+    return drawn ? drawn->text : (cog_gfx_text){};
 }
 
 static const char *string_in(cog_entity field) {
-    return gfx_api->text_get_info(text_in(field)).string;
+    const char *string =
+        ((const cog_ui_field *)ecs_api->entity_read(scene_world, field, ui_api->field_component()))->string;
+    return string ? string : "";
 }
 
 static cog_entity field;
@@ -92,13 +96,13 @@ static cog_entity field;
 // Steps until field's text is READY with its string laid out, which a text changed is once its glyphs are, so carets
 // answer on its layout: its last line ends at the string's end.
 static void settle_text(void) {
-    cog_gfx_text text = text_in(field);
     uint32_t length = (uint32_t)strlen(string_in(field));
     do CHECK(platform_api->test_step());
-    while (gfx_api->text_get_state(text) != COG_RESOURCE_READY || gfx_api->text_get_line(text, length).last != length);
+    while (gfx_api->text_get_state(text_in(field)) != COG_RESOURCE_READY ||
+           gfx_api->text_get_line(text_in(field), length).last != length);
 }
 
-// A field showing a text of string in the default font at 20 units an em, placed by its left and top edges at the
+// A field holding string, in the default font at 20 units an em, placed by its left and top edges at the
 // root's top left, 200 wide and height high.
 static void make_field(const char *string, float height) {
     cog_entity root = make_ui();
@@ -106,10 +110,10 @@ static void make_field(const char *string, float height) {
         .flags = COG_UI_LEFT | COG_UI_TOP,
         .width = 200,
         .height = height,
-        .text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), string,
+        .text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "",
                                      &(cog_gfx_text_style){.size = 20}),
     };
-    const cog_ui_field limits = {};
+    const cog_ui_field limits = {.string = (char *)string};
     field = node_with(root, (const cog_component[]){ui_api->element_component(), ui_api->field_component()},
                       (const void *const[]){&e, &limits}, 2);
     CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
@@ -118,7 +122,8 @@ static void make_field(const char *string, float height) {
 
 // Sets field's string, as the game may at any time, and steps until it is laid out.
 static void set_string(const char *string) {
-    gfx_api->text_update(text_in(field), string, nullptr);
+    cog_ui_field *typed = ecs_api->entity_write(scene_world, field, ui_api->field_component());
+    ecs_api->string_set(&typed->string, string);
     settle_text();
 }
 
@@ -868,7 +873,8 @@ static void clicking(void) {
     release_and_wait();
 
     // Two clicks select all of a masked field.
-    gfx_api->text_update(text_in(field), "ab cde", &(cog_gfx_text_style){.size = 20, .mask = '*'});
+    gfx_api->text_update(element_of(field)->text, nullptr, &(cog_gfx_text_style){.size = 20, .mask = '*'});
+    set_string("ab cde");
     settle_text();
     click_times(2, 1);
     CHECK(platform_api->test_step());

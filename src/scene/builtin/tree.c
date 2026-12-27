@@ -9,7 +9,6 @@
 #include "scene/builtin/scene.h"
 #include "core/api.h"
 
-#include <stdlib.h>
 #include <string.h>
 
 // An alive entity's cog_node, NULL where it is no node.
@@ -158,15 +157,86 @@ static void splice_departed(relink *run, const cog_chunk *chunks, uint32_t chunk
     }
 }
 
-// A node not yet linked, and the parent its value names.
+// A node not yet linked: the parent its value names, and its links, which stay where they are as the settle runs.
 typedef struct arrival {
     cog_entity entity, parent;
+    cog_node *node;
 } arrival;
 
-// Earlier generations first, by wrapping difference: generations come from one counter taken as ids are reserved.
-static int arrival_order(const void *a, const void *b) {
-    int32_t difference = (int32_t)(((const arrival *)a)->entity.generation - ((const arrival *)b)->entity.generation);
-    return (difference > 0) - (difference < 0);
+// Whether a goes after b, its generation later, by wrapping difference: generations come from one counter taken as ids
+// are reserved.
+static bool is_after(const arrival *a, const arrival *b) {
+    return (int32_t)(a->entity.generation - b->entity.generation) > 0;
+}
+
+// The end of the run of arrivals in order that begins at start, start itself at their end.
+static uint32_t find_run_end(const arrival *arrivals, uint32_t start, uint32_t count) {
+    if (start == count) return count;
+    uint32_t end = start + 1;
+    while (end < count && !is_after(&arrivals[end - 1], &arrivals[end])) end++;
+    return end;
+}
+
+// Merges the two runs from start on into merged, at the same place: where they end.
+static uint32_t merge_two_runs(const arrival *arrivals, uint32_t start, uint32_t count, arrival *merged) {
+    uint32_t middle = find_run_end(arrivals, start, count), end = find_run_end(arrivals, middle, count);
+    uint32_t first = start, second = middle, to = start;
+    while (first < middle && second < end)
+        merged[to++] = is_after(&arrivals[first], &arrivals[second]) ? arrivals[second++] : arrivals[first++];
+    memcpy(merged + to, arrivals + first, (middle - first) * sizeof *arrivals);
+    to += middle - first;
+    memcpy(merged + to, arrivals + second, (end - second) * sizeof *arrivals);
+    return end;
+}
+
+// Puts arrivals in order by merging the runs they come in, two at a time, since a table's new rows are one run most
+// often: where they are then, arrivals itself or an array of the thread's arena.
+static arrival *merge_runs(arrival *arrivals, uint32_t count) {
+    arrival *merged = nullptr;
+    while (find_run_end(arrivals, 0, count) < count) {
+        if (!merged) merged = COG_ARENA_ALLOC_ARRAY(core_api->get_thread_arena(), arrival, count);
+        for (uint32_t start = 0; start < count;) start = merge_two_runs(arrivals, start, count, merged);
+        arrival *ordered = merged;
+        merged = arrivals;
+        arrivals = ordered;
+    }
+    return arrivals;
+}
+
+// Links a node not yet linked, its links cleared and its chunk stamped, last under the parent its value names, looking
+// up that parent and the sibling before it once each; as a root where it may not go there.
+static void link_arrival(const relink *run, const arrival *arrived) {
+    const cog_world_head *world = run->world;
+    uint64_t version = cog_world_version(world);
+    cog_entity parent = arrived->parent;
+    const cog_record *record = parent.index ? cog_world_record(world, parent) : nullptr;
+    cog_node *parent_node = cog_record_value(record, scene_components.node);
+    const char *refusal = nullptr;
+    if (parent.index && !parent_node) refusal = "is no node";
+    // Only arrivals linked before it can be below it, so without a child its parent's ancestors need no walk.
+    else if (arrived->node->first_child.index || cog_entity_equal(arrived->entity, parent))
+        refusal = parent_refusal(world, arrived->entity, parent);
+    if (refusal) {
+        // A parent that left before either was linked makes it a root silently, as its children become.
+        if (!departed_find(run, parent))
+            core_api->fail_later("node %u: its parent %u %s, so it is made a root", arrived->entity.index, parent.index,
+                                 refusal);
+        parent = (cog_entity){};
+        parent_node = nullptr;
+    }
+    if (parent_node) cog_record_stamp(record, scene_components.node, version);
+    cog_entity *first = parent_node ? &parent_node->first_child : &run->tree->first_root;
+    cog_entity *last = parent_node ? &parent_node->last_child : &run->tree->last_root;
+    arrived->node->parent = parent;
+    arrived->node->prev_sibling = *last;
+    if (last->index) {
+        const cog_record *sibling = cog_world_record(world, *last);
+        cog_record_stamp(sibling, scene_components.node, version);
+        ((cog_node *)cog_record_value(sibling, scene_components.node))->next_sibling = arrived->entity;
+    } else {
+        *first = arrived->entity;
+    }
+    *last = arrived->entity;
 }
 
 // Links each node not yet linked in chunks, last under the parent its value names, in the order of their ids'
@@ -179,26 +249,21 @@ static void link_arrivals(const relink *run, const cog_chunk *chunks, uint32_t c
     uint32_t count = 0;
     for (uint32_t i = 0; i < chunk_count; i++) {
         const cog_entity *ids = cog_chunk_ids(&chunks[i]);
-        const cog_node *nodes = cog_chunk_column(&chunks[i], 0);
+        cog_node *nodes = cog_chunk_column(&chunks[i], 0);
+        uint32_t before = count;
         for (uint32_t row = 0; row < chunks[i].count; row++) {
-            if (!linked(run, ids[row], &nodes[row])) arrivals[count++] = (arrival){ids[row], nodes[row].parent};
+            if (linked(run, ids[row], &nodes[row])) continue;
+            arrivals[count++] = (arrival){ids[row], nodes[row].parent, &nodes[row]};
         }
+        // Read-only to the query, so the links the new ones are about to be given are stamped here.
+        if (count > before)
+            cog_chunk_stamp(cog_world_record(world, ids[0])->table, chunks[i].base, scene_components.node,
+                            cog_world_version(world));
     }
-    if (!count) return;
-    qsort(arrivals, count, sizeof *arrivals, arrival_order);
+    arrivals = merge_runs(arrivals, count);
     // Every new node's links are cleared before any is linked, so a parent's ancestors are walked through links alone.
-    for (uint32_t i = 0; i < count; i++) *node_of(world, arrivals[i].entity) = (cog_node){};
-    for (uint32_t i = 0; i < count; i++) {
-        cog_entity entity = arrivals[i].entity, parent = arrivals[i].parent;
-        const char *refusal = parent_refusal(world, entity, parent);
-        if (refusal && departed_find(run, parent)) {
-            parent = (cog_entity){}; // its parent left before either was linked: a root, as its children become
-        } else if (refusal) {
-            core_api->fail_later("node %u: its parent %u %s, so it is made a root", entity.index, parent.index, refusal);
-            parent = (cog_entity){};
-        }
-        attach(run, entity, parent, *last_of(run, parent));
-    }
+    for (uint32_t i = 0; i < count; i++) *arrivals[i].node = (cog_node){};
+    for (uint32_t i = 0; i < count; i++) link_arrival(run, &arrivals[i]);
 }
 
 void scene_tree_settle(scene_tree *tree, const cog_world_head *world) {

@@ -34,6 +34,13 @@ const tests = [_]Test{
     .{ .name = "getIds_gives_the_rows_entities", .body = getRowIds },
     .{ .name = "createEntity_takes_values_known_at_compile_time_and_at_run_time", .body = createEntities },
     .{ .name = "createEntity_panics_on_a_value_of_another_size", .body = createWrongEntity, .output = "FATAL: createEntity: a value's size is not its component's: u64\n", .is_aborted = true },
+    .{ .name = "instantiatePrefab_gives_a_copys_root_its_parts_or_null_for_one_not_loaded", .body = instantiatePrefabs },
+    .{ .name = "instantiatePrefab_panics_on_a_value_of_another_size", .body = instantiateWrongPrefab, .output = "FATAL: instantiatePrefab: a value's size is not its component's: u64\n", .is_aborted = true },
+    .{ .name = "describeComponent_makes_the_table_from_the_struct", .body = describeTurret },
+    .{ .name = "describeComponent_takes_the_structs_defaults", .body = describeDefaults },
+    .{ .name = "describeComponent_tells_a_parent_and_a_tag", .body = describeParent, .is_empty = true },
+    .{ .name = "describeComponent_reads_a_component_of_a_file_into_the_struct", .body = readTurret },
+    .{ .name = "describeComponent_panics_on_a_struct_of_another_size", .body = describeWrongComponent, .output = "FATAL: describeComponent: the struct's size is not its component's: cog_tests.World.Speed\n", .is_aborted = true },
     .{ .name = "makeCallback_gives_the_payload_typed_and_the_rest_as_it_is", .body = callEachCallback },
     .{ .name = "panic_logs_the_message_as_it_is_and_ends_the_process", .body = panicWithPercent, .output = "FATAL: 100%s of it\n", .is_aborted = true },
     .{ .name = "log_writes_each_level_and_scope_through_cog", .body = logEachLevel, .output = "ERROR: one 1\nWARN: two\nINFO: game: three\nDEBUG: 100%s\n" },
@@ -241,6 +248,211 @@ fn createEntities() CheckError!void {
 fn createWrongEntity() CheckError!void {
     const world: World = .make();
     _ = cog.createEntity(world.ecs, world.ecs.world_get_command_buffer(world.world), .{.{ world.mass, @as(u64, 1) }});
+}
+
+fn instantiatePrefabs() CheckError!void {
+    const world: World = .make();
+    const ecs = world.ecs;
+    const recording = ecs.prefab_get_command_buffer();
+    const root = cog.createEntity(ecs, recording, .{ .{ world.mass, @as(u32, 7) }, .{ world.speed, World.Speed{ .x = 1, .y = 2 } } });
+    const prefab = ecs.prefab_create(cog.getApi("core").new_resource_id(), recording, root);
+
+    const buffer = ecs.world_get_command_buffer(world.world);
+    var runtime_mass: u32 = 8;
+    _ = &runtime_mass;
+    const plain = cog.instantiatePrefab(ecs, buffer, prefab, .{}).?;
+    const given = cog.instantiatePrefab(ecs, buffer, prefab, .{.{ world.mass, runtime_mass }}).?;
+    try checkEqual(@src(), null, cog.instantiatePrefab(ecs, buffer, .{}, .{.{ world.mass, runtime_mass }}));
+    ecs.world_submit(world.world, buffer);
+    _ = ecs.world_drain_buffers(world.world);
+    try checkEqual(@src(), 7, world.readComponent(u32, plain, world.mass));
+    try checkEqual(@src(), 8, world.readComponent(u32, given, world.mass));
+    try checkEqual(@src(), World.Speed{ .x = 1, .y = 2 }, world.readComponent(World.Speed, given, world.speed));
+}
+
+fn instantiateWrongPrefab() CheckError!void {
+    const world: World = .make();
+    _ = cog.instantiatePrefab(world.ecs, world.ecs.world_get_command_buffer(world.world), .{}, .{.{ world.mass, @as(u64, 1) }});
+}
+
+/// A field of each kind, and of each way to tell one.
+const Turret = extern struct {
+    const Aim = enum(i16) { nearest, weakest = 2, none = -1, _ };
+    const Targets = packed struct(u32) { ground: bool = true, armour: u3 = 0, air: bool = false, rest: u27 = 0 };
+    const Barrel = extern struct {
+        length: f32 = 2,
+        heat: f32 = 0,
+        placed: f32 = 0,
+        tip: c.cog_entity = .{},
+    };
+    /// A resource of a plugin's own.
+    const Model = extern struct { id: u64 = 0 };
+
+    hits: u8,
+    aim: Aim = .weakest,
+    range: f64 = 4,
+    targets: Targets = .{},
+    muzzles: [2]c.cog_vec2,
+    barrels: [3]Barrel,
+    tint: c.cog_color = .{ .r = 255, .a = 255 },
+    target: c.cog_entity,
+    shot: c.cog_sound,
+    label: c.cog_gfx_text,
+    bullet: c.cog_prefab,
+    model: Model,
+    title: ?[*:0]const u8 = "turret",
+    owner: ?[*:0]u8,
+    voice: c.cog_voice,
+    heat: f32,
+};
+
+const text_form: c.cog_resource_form = .{ .label = "text", .size = 1, .make = makeNoText, .read = readNoText };
+
+fn makeNoText(_: ?*anyopaque, _: c.cog_resource, _: ?*const anyopaque) callconv(.c) bool {
+    return false;
+}
+
+fn readNoText(_: ?*anyopaque, _: u64, _: ?*anyopaque) callconv(.c) bool {
+    return false;
+}
+
+/// Registers the turret, describes it, and gives its id and what ecs has of it.
+fn registerTurret(ecs: *const cog.Api(c.cog_ecs_api)) CheckError!struct { c.cog_component, c.cog_component_desc } {
+    const component = ecs.component_register("turret", @sizeOf(Turret));
+    try checkEqual(@src(), true, cog.describeComponent(ecs, component, Turret, .{
+        .inspected = &.{"heat"},
+        .skipped = &.{ "voice", "barrels.heat" },
+        .spawn_times = &.{"barrels.placed"},
+        .resources = &.{ .{ .field = "label", .form = &text_form }, .{ .field = "model" } },
+    }));
+    var desc: c.cog_component_desc = undefined;
+    try checkEqual(@src(), true, ecs.component_get_desc(component, &desc));
+    return .{ component, desc };
+}
+
+fn checkFields(source: std.lang.SourceLocation, comptime T: type, fields: []const c.cog_field, comptime expected: anytype) CheckError!void {
+    try checkEqual(source, expected.len, fields.len);
+    inline for (expected, 0..) |row, i| {
+        const name, const kind, const count = row;
+        try checkEqual(source, true, std.mem.eql(u8, name, std.mem.span(fields[i].name)));
+        try checkEqual(source, @offsetOf(T, name), @as(usize, fields[i].offset));
+        try checkEqual(source, @sizeOf(@FieldType(T, name)), @as(usize, fields[i].size) * count);
+        try checkEqual(source, count, fields[i].count);
+        try checkEqual(source, @as(u8, kind), fields[i].kind);
+        try checkEqual(source, false, fields[i].is_parent);
+    }
+}
+
+/// `expected` holds null for a value or a bit with no name.
+fn checkNames(source: std.lang.SourceLocation, field: c.cog_field, expected: []const ?[]const u8) CheckError!void {
+    try checkEqual(source, expected.len, @as(usize, field.name_count));
+    for (expected, field.names[0..field.name_count]) |expected_name, name| {
+        try checkEqual(source, expected_name == null, name == null);
+        if (expected_name) |given| try checkEqual(source, true, std.mem.eql(u8, given, std.mem.span(name)));
+    }
+}
+
+fn describeTurret() CheckError!void {
+    _, const desc = try registerTurret(cog.getApi("ecs"));
+    const fields = desc.fields[0..desc.field_count];
+    try checkFields(@src(), Turret, fields, .{
+        .{ "hits", c.COG_FIELD_KIND_UINT8, 1 },
+        .{ "aim", c.COG_FIELD_KIND_ENUM, 1 },
+        .{ "range", c.COG_FIELD_KIND_DOUBLE, 1 },
+        .{ "targets", c.COG_FIELD_KIND_BITS, 1 },
+        .{ "muzzles", c.COG_FIELD_KIND_VEC2, 2 },
+        .{ "barrels", c.COG_FIELD_KIND_STRUCT, 3 },
+        .{ "tint", c.COG_FIELD_KIND_COLOR, 1 },
+        .{ "target", c.COG_FIELD_KIND_ENTITY, 1 },
+        .{ "shot", c.COG_FIELD_KIND_RESOURCE, 1 },
+        .{ "label", c.COG_FIELD_KIND_RESOURCE, 1 },
+        .{ "bullet", c.COG_FIELD_KIND_PREFAB, 1 },
+        .{ "model", c.COG_FIELD_KIND_RESOURCE, 1 },
+        .{ "title", c.COG_FIELD_KIND_STRING_REF, 1 },
+        .{ "owner", c.COG_FIELD_KIND_STRING_COPY, 1 },
+    });
+    try checkFields(@src(), Turret, desc.inspected[0..desc.inspected_count], .{.{ "heat", c.COG_FIELD_KIND_FLOAT, 1 }});
+    try checkFields(@src(), Turret.Barrel, fields[5].fields[0..fields[5].field_count], .{
+        .{ "length", c.COG_FIELD_KIND_FLOAT, 1 },
+        .{ "placed", c.COG_FIELD_KIND_SPAWN_TIME, 1 },
+        .{ "tip", c.COG_FIELD_KIND_ENTITY, 1 },
+    });
+    try checkNames(@src(), fields[1], &.{ "nearest", null, "weakest" });
+    try checkNames(@src(), fields[3], &.{ "ground", null, null, null, "air" });
+    try checkEqual(@src(), @intFromPtr(&text_form), @intFromPtr(fields[9].form));
+    try checkEqual(@src(), 0, @intFromPtr(fields[8].form));
+}
+
+fn describeDefaults() CheckError!void {
+    _, const desc = try registerTurret(cog.getApi("ecs"));
+    const value = @as(*const Turret, @ptrCast(@alignCast(desc.default_value))).*;
+    try checkEqual(@src(), 0, value.hits);
+    try checkEqual(@src(), .weakest, value.aim);
+    try checkEqual(@src(), 4, value.range);
+    try checkEqual(@src(), Turret.Targets{ .ground = true }, value.targets);
+    try checkEqual(@src(), c.cog_vec2{}, value.muzzles[1]);
+    try checkEqual(@src(), 2, value.barrels[2].length); // the nested struct's own default
+    try checkEqual(@src(), c.cog_color{ .r = 255, .a = 255 }, value.tint);
+    try checkEqual(@src(), true, std.mem.eql(u8, "turret", std.mem.span(value.title.?)));
+    try checkEqual(@src(), null, value.owner);
+}
+
+fn describeParent() CheckError!void {
+    // With no scene, whose cog_node has the process's one parent.
+    c.cog_core_builtin_register();
+    c.cog_ecs_builtin_register();
+    const ecs = cog.getApi("ecs");
+    const Link = extern struct { target: c.cog_entity, parent: c.cog_entity };
+    const link = ecs.component_register("link", @sizeOf(Link));
+    try checkEqual(@src(), true, cog.describeComponent(ecs, link, Link, .{ .parent = "parent" }));
+    var desc: c.cog_component_desc = undefined;
+    try checkEqual(@src(), true, ecs.component_get_desc(link, &desc));
+    try checkEqual(@src(), .{ false, true }, .{ desc.fields[0].is_parent, desc.fields[1].is_parent });
+
+    const tag = ecs.component_register("tag", 0);
+    try checkEqual(@src(), true, cog.describeComponent(ecs, tag, void, .{}));
+    try checkEqual(@src(), true, ecs.component_get_desc(tag, &desc));
+    try checkEqual(@src(), 0, desc.field_count);
+}
+
+fn readTurret() CheckError!void {
+    const component, const desc = try registerTurret(cog.getApi("ecs"));
+    var value = @as(*const Turret, @ptrCast(@alignCast(desc.default_value))).*;
+    var in = c.cog_json_open(cog.makeBytes(
+        \\{"hits": 3, "aim": -1, "targets": ["air", 2], "muzzles": [[0, 1], [2, 3]], "barrels": [{}, {"length": 5}],
+        \\ "tint": "#00ff00", "title": "Tower"}
+    ));
+    const Reading = struct {
+        fn readEntity(_: *u32, _: [*c]c.cog_json) c.cog_entity {
+            return .{};
+        }
+
+        fn warn(warnings: *u32, _: [*c]c.cog_json, _: [*c]const u8) void {
+            warnings.* += 1;
+        }
+    };
+    var warnings: u32 = 0;
+    var reading: c.cog_component_reading = .{
+        .payload = &warnings,
+        .read_entity = cog.makeCallback(Reading.readEntity),
+        .warn = cog.makeCallback(Reading.warn),
+    };
+    try checkEqual(@src(), true, c.cog_component_read_json(component, &in, &value, &reading));
+    try checkEqual(@src(), true, c.cog_json_close(&in));
+    try checkEqual(@src(), 0, warnings);
+    try checkEqual(@src(), 3, value.hits);
+    try checkEqual(@src(), .none, value.aim);
+    try checkEqual(@src(), 4, value.range);
+    try checkEqual(@src(), Turret.Targets{ .ground = false, .armour = 1, .air = true }, value.targets);
+    try checkEqual(@src(), c.cog_vec2{ .x = 2, .y = 3 }, value.muzzles[1]);
+    try checkEqual(@src(), .{ 2, 5, 2 }, .{ value.barrels[0].length, value.barrels[1].length, value.barrels[2].length });
+    try checkEqual(@src(), c.cog_color{ .g = 255, .a = 255 }, value.tint);
+    try checkEqual(@src(), true, std.mem.eql(u8, "Tower", std.mem.span(value.title.?)));
+}
+
+fn describeWrongComponent() CheckError!void {
+    const ecs = cog.getApi("ecs");
+    _ = cog.describeComponent(ecs, ecs.component_register("small", 4), World.Speed, .{});
 }
 
 /// A game's own type, as its callbacks take it, and what each was called with.

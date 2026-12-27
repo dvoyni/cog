@@ -3,13 +3,14 @@
 // copies straight, as it copies every column.
 //
 // Each entity carrying cog_transform and cog_mesh, so cog_world_transform once the update derives it, has
-// cog_scene_entity. An update first gives it to the entities that lack it and takes it from those that no longer
-// qualify, through scene's buffer, applied at once, before world transforms are derived, so the rows those move are
-// stamped before the derivation's queries look and no later update sees them as changed. After the animations are
-// packed it walks every chunk carrying it, and derives the rows of those whose cog_scene_entity, cog_visibility or
-// cog_clip were stamped since its last walk, and of those playing animations, whose offsets in the update's animation
-// data move as what plays changes. It writes a chunk's rows and stamps them only where they differ from what the chunk
-// holds, so a still entity's row is stamped once and uploaded once.
+// cog_scene_entity. An update first takes it from those that no longer qualify, through scene's buffer, applied at
+// once, and gives it to those that lack it with all else scene adds to them (scene_derived_give), before the tree is
+// settled and world transforms are derived, so the rows those move are stamped before their queries look and no later
+// update sees them as changed. After the animations are packed it walks every chunk carrying it, and derives the rows
+// of those whose cog_scene_entity, cog_visibility or cog_clip were stamped since its last walk, and of those playing
+// animations, whose offsets in the update's animation data move as what plays changes. It writes a chunk's rows and
+// stamps them only where they differ from what the chunk holds, so a still entity's row is stamped once and uploaded
+// once.
 
 #include "scene/builtin/scene.h"
 #include "cog.h"
@@ -19,12 +20,11 @@
 
 static const char call[] = "scene_api->update";
 
-// The queries a scene keeps: what lacks or keeps its row wrongly, and every row.
+// The queries a scene keeps: what keeps its row wrongly, and every row.
 typedef enum query_kind {
-    UNDERIVED, // cog_transform and cog_mesh without cog_scene_entity
-    UNMESHED,  // cog_scene_entity without cog_mesh
-    UNPLACED,  // cog_scene_entity without cog_transform
-    ROWS,      // cog_scene_entity, with cog_visibility, cog_clip and cog_animation_state where there are
+    UNMESHED, // cog_scene_entity without cog_mesh
+    UNPLACED, // cog_scene_entity without cog_transform
+    ROWS,     // cog_scene_entity, with cog_visibility, cog_clip and cog_animation_state where there are
     QUERY_COUNT,
 } query_kind;
 
@@ -40,14 +40,11 @@ struct scene_entities {
     cog_world world;
     cog_query queries[QUERY_COUNT];
     uint64_t walked; // the world's version after the last walk
-    entities add, drop;
+    entities stripped;
 };
 
 scene_entities *scene_entities_make(cog_world world) {
     const cog_term terms[QUERY_COUNT][4] = {
-        [UNDERIVED] = {{scene_components.transform, COG_TERM_READONLY},
-                       {scene_components.mesh, COG_TERM_READONLY},
-                       {scene_components.entity, COG_TERM_WITHOUT}},
         [UNMESHED] = {{scene_components.entity, COG_TERM_READONLY}, {scene_components.mesh, COG_TERM_WITHOUT}},
         [UNPLACED] = {{scene_components.entity, COG_TERM_READONLY}, {scene_components.transform, COG_TERM_WITHOUT}},
         [ROWS] = {[ROW] = {scene_components.entity, COG_TERM_READONLY},
@@ -68,8 +65,7 @@ scene_entities *scene_entities_make(cog_world world) {
 
 void scene_entities_free(scene_entities *e) {
     for (query_kind kind = 0; kind < QUERY_COUNT; kind++) scene_query_destroy(e->world, e->queries[kind]);
-    core_api->free(e->add.items);
-    core_api->free(e->drop.items);
+    core_api->free(e->stripped.items);
     core_api->free(e);
 }
 
@@ -124,15 +120,14 @@ static void derive_chunk(scene_entities *e, const cog_world_head *world, const c
     cog_chunk_stamp(table, block, scene_components.entity, version);
 }
 
-void scene_entities_place(scene_entities *e, cog_command_buffer buffer) {
+void scene_entities_strip(scene_entities *e, cog_command_buffer buffer) {
     if (!ecs_api->world_head(e->world, call)) return;
-    e->add.count = e->drop.count = 0;
-    collect(e->queries[UNDERIVED], &e->add);
-    collect(e->queries[UNMESHED], &e->drop);
-    collect(e->queries[UNPLACED], &e->drop);
-    if (e->add.count) ecs_api->command_buffer_add(buffer, e->add.items, e->add.count, scene_components.entity, nullptr);
-    if (e->drop.count) ecs_api->command_buffer_remove(buffer, e->drop.items, e->drop.count, scene_components.entity);
-    if (e->add.count || e->drop.count) ecs_api->command_buffer_apply(buffer, call);
+    e->stripped.count = 0;
+    collect(e->queries[UNMESHED], &e->stripped);
+    collect(e->queries[UNPLACED], &e->stripped);
+    if (!e->stripped.count) return;
+    ecs_api->command_buffer_remove(buffer, e->stripped.items, e->stripped.count, scene_components.entity);
+    ecs_api->command_buffer_apply(buffer, call);
 }
 
 void scene_entities_update(scene_entities *e, const scene_animation_data *data) {

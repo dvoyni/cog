@@ -21,6 +21,12 @@ static inline cog_metric_value find_metric(const char *name) {
     return (cog_metric_value){};
 }
 
+// The bytes allocated now, ending the frame.
+static inline double count_bytes(void) {
+    core_api->metrics_end_frame();
+    return find_metric("cog.core.allocated_bytes").value;
+}
+
 static double spent_time; // an atomic: what core_api->get_time gives once register_spent_clock has run
 
 static inline double read_spent_time(void) {

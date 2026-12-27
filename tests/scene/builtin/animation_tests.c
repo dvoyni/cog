@@ -3,8 +3,8 @@
 // stepping an offscreen cog_test_run a quarter of a second at a time, whose update callback updates the scene, a test
 // shader reading each entity's animation data, its time and its fade through cog:wgsl/scene, read back at probe pixels:
 // the time advanced by the real time times the time scale, looped or held, continued at a new speed, a fade halfway, a
-// cut, a stop, an animation created in a background job, and a managed animation gone with its id; and a scene not
-// updated keeping its time until its next update.
+// cut, a stop, an entity made playing one, an animation created in a background job, and a managed animation gone with
+// its id; and a scene not updated keeping its time until its next update.
 
 #include "scene/builtin/scene.h"
 #include "cog.h"
@@ -428,6 +428,55 @@ TEST_CHILD(changes_speed) {
 TEST(after_a_speed_change_the_animation_time_continues_from_where_it_was_at_the_new_rate) {
     struct test_child child;
     SPAWN(changes_speed, &child);
+    check_child(&child);
+}
+
+// ---- entities made playing: each from when it appears
+
+// A new entity of the scene's world playing animation, given at start.
+static cog_entity create_playing_entity(cog_animation animation, float start) {
+    const cog_animation_state state = {.current = {animation, start, 1, false}, .spawned = 7}; // whatever was given
+    return entity_of(scene_world, (const cog_component[]){scene_api->animation_state_component()},
+                     (const void *const[]){&state}, 1);
+}
+
+static void appearing(void) {
+    scene_world = ecs_api->world_create();
+    ecs_api->world_set_time(scene_world, 100); // an earlier scene's
+    scene = scene_api->create(scene_world);
+    cog_animation animation = animation_of(timed, 4);
+    cog_entity first = create_playing_entity(animation, 0);
+    STEP_TO(first, 0.25f);
+    scene_api->set_time_scale(scene, 2);
+    cog_entity second = create_playing_entity(animation, 0), delayed = create_playing_entity(animation, 0.5f);
+    STEP_TO(second, 0.5f);
+    CHECK_EQ_FLOAT(0.75f, scene_api->animation_get_time(scene, first), 0);
+    CHECK_EQ_FLOAT(0, scene_api->animation_get_time(scene, delayed), 0);
+    STEP_TO(delayed, 0.5f);
+    // One that appears while the scene is paused waits.
+    scene_api->set_time_scale(scene, 0);
+    cog_entity third = create_playing_entity(animation, 0);
+    STEP_TO(third, 0);
+    scene_api->set_time_scale(scene, 1);
+    STEP_TO(third, 0.25f);
+    // Played over what it was made with, from then.
+    scene_api->animation_play(scene, first, animation, false, 0.5f);
+    CHECK_EQ_FLOAT(0, scene_api->animation_get_time(scene, first), 0);
+    STEP_TO(first, 0.25f);
+}
+
+BODY(appearing)
+
+TEST_CHILD(appears) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_update(update_scene, nullptr);
+    run_in_quarters(body_appearing);
+}
+
+TEST(an_entity_made_playing_an_animation_plays_it_from_when_it_appears_by_the_scene_s_clock) {
+    struct test_child child;
+    SPAWN(appears, &child);
     check_child(&child);
 }
 

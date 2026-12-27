@@ -5,6 +5,7 @@
 #define COG_PUBLIC_ECS_H
 
 #include "../core.h"
+#include "../json.h"
 #include "../math.h"
 
 #ifdef __cplusplus
@@ -16,6 +17,7 @@ typedef struct cog_entity         { uint32_t index, generation; } cog_entity;   
 typedef uint32_t                  cog_component;   // dense, in registration order; 0 = none
 typedef struct cog_query          { uint64_t id; } cog_query;
 typedef struct cog_command_buffer { uint64_t id; } cog_command_buffer;
+typedef struct cog_prefab         { uint64_t id; } cog_prefab;   // a resource's handle; {0} = none
 
 // Queries: kept, made once. A term without flags requires its component.
 #define COG_TERM_OPTIONAL (1u << 0)   // may lack it
@@ -89,6 +91,198 @@ typedef struct cog_world_head {
     uint64_t     version;      // the last version a call took
 } cog_world_head;
 
+// Copies of a prefab, for ecs_api->command_buffer_instantiate_prefab.
+typedef struct cog_prefab_copies {
+    cog_prefab           prefab;
+    uint32_t             count;
+    cog_entity           from;         // {0} = the whole prefab; else one of its entities, which is each copy's root, and all below it
+    const cog_component *components;   // given to each copy's root, over the prefab's own
+    const void *const   *values;       // values[i]: count values of components[i], packed at its size; NULL, or values NULL, = zeroed
+    uint32_t             component_count;
+    cog_entity          *roots;        // filled with count ids; NULL = not wanted
+    const cog_entity    *parts;        // entities of the prefab, whose ids in each copy are wanted
+    uint32_t             part_count;
+    cog_entity          *part_ids;     // filled with count * part_count ids, copy by copy in the order of parts; NULL = not wanted
+} cog_prefab_copies;
+
+typedef enum cog_field_kind {
+    COG_FIELD_KIND_FLOAT, COG_FIELD_KIND_DOUBLE, COG_FIELD_KIND_BOOL,
+    COG_FIELD_KIND_INT8, COG_FIELD_KIND_INT16, COG_FIELD_KIND_INT32, COG_FIELD_KIND_INT64,
+    COG_FIELD_KIND_UINT8, COG_FIELD_KIND_UINT16, COG_FIELD_KIND_UINT32, COG_FIELD_KIND_UINT64,
+    COG_FIELD_KIND_VEC2, COG_FIELD_KIND_VEC3, COG_FIELD_KIND_VEC4, COG_FIELD_KIND_QUAT, COG_FIELD_KIND_MAT4,
+    COG_FIELD_KIND_RECT, COG_FIELD_KIND_INSETS, COG_FIELD_KIND_COLOR,
+    COG_FIELD_KIND_ENUM, COG_FIELD_KIND_BITS,
+    COG_FIELD_KIND_ENTITY, COG_FIELD_KIND_RESOURCE, COG_FIELD_KIND_STRUCT,
+    COG_FIELD_KIND_SPAWN_TIME,
+    COG_FIELD_KIND_STRING_REF, COG_FIELD_KIND_STRING_COPY,
+    COG_FIELD_KIND_PREFAB
+} cog_field_kind;
+
+// One field of a component, or of a struct inside one: a row of its table. The COG_FIELD_* macros below fill it.
+typedef struct cog_field {
+    const char             *name;
+    uint32_t                offset;        // in the component, or in the struct whose table this is
+    uint32_t                size;          // of one item
+    uint32_t                count;         // 1, or how many items its array has
+    uint8_t                 kind;          // a cog_field_kind
+    bool                    is_parent;     // this entity is the parent of the one that has the component
+    const char *const      *names;         // an enum's, of 0, 1 and on; bits', of the lowest and on. NULL where one has none
+    uint32_t                name_count;
+    const struct cog_field *fields;        // a nested struct's own table
+    uint32_t                field_count;
+    const struct cog_resource_form *form;  // how a file writes a resource in place; NULL = by its id alone
+} cog_field;
+
+// What a resource is made from, which a file writes as an object where the resource's id would stand: a text's font,
+// string and style. A plugin or a game gives one for a resource of its own by COG_FIELD_RESOURCE_FORM. It all lasts
+// until the process ends, as a component's description does.
+//
+// value is a struct of its giver's own, which fields describes; a field a file leaves out is zero. Its resources are
+// loaded for the id being loaded, and may be pending still. Its strings are COG_FIELD_STRING_REF, valid during make
+// alone, so make copies what it keeps, and, as read gives them, until the resource changes or goes.
+typedef struct cog_resource_form {
+    const char      *label;         // names its sub-ids: "text" for "turret.prefab.json#text/0"
+    const cog_field *fields;
+    uint32_t         field_count;
+    uint32_t         size;          // of value
+    void            *payload;
+    // Creates the resource into res, a sub-id of the id being loaded, inside its loader: a reload calls it again for
+    // the same sub-id. False where value makes none, saying why through core_api->fail_at_call, which fails the load at
+    // the object's line. One that fails later fails the whole id, as any of its sub-ids does.
+    COG_THREADSAFE bool (*make)(void *payload, cog_resource res, const void *value);
+    // Fills value, zeroed, with what the resource is made from now; false where it cannot tell, as for one gone.
+    COG_THREADSAFE bool (*read)(void *payload, uint64_t resource, void *value);
+} cog_resource_form;
+
+// What a component's bytes hold. ecs keeps the pointers and copies nothing they point at, so it all lasts until the
+// process ends. {0} describes a tag, so that files hold it.
+typedef struct cog_component_desc {
+    const cog_field *fields;            // what files, saves and copies know of: every entity field the game fills among them
+    uint32_t         field_count;
+    const cog_field *inspected;         // what tools may read besides, and no file, save or copy knows of
+    uint32_t         inspected_count;
+    const void      *default_value;     // the whole component's, which a field no file gives takes; NULL = zeros
+} cog_component_desc;
+
+// A row of a component's table, from its struct's type and the field, its name the field's: the field is of the C type
+// the macro takes, or an array of it, whose items it counts, and another does not compile, where the compiler can tell.
+#define COG_FIELD_FLOAT(type, field)  COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, float, COG_FIELD_KIND_FLOAT, false)
+#define COG_FIELD_DOUBLE(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, double, COG_FIELD_KIND_DOUBLE, false)
+#define COG_FIELD_BOOL(type, field)   COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, bool, COG_FIELD_KIND_BOOL, false)
+#define COG_FIELD_INT8(type, field)   COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, int8_t, COG_FIELD_KIND_INT8, false)
+#define COG_FIELD_INT16(type, field)  COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, int16_t, COG_FIELD_KIND_INT16, false)
+#define COG_FIELD_INT32(type, field)  COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, int32_t, COG_FIELD_KIND_INT32, false)
+#define COG_FIELD_INT64(type, field)  COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, int64_t, COG_FIELD_KIND_INT64, false)
+#define COG_FIELD_UINT8(type, field)  COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, uint8_t, COG_FIELD_KIND_UINT8, false)
+#define COG_FIELD_UINT16(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, uint16_t, COG_FIELD_KIND_UINT16, false)
+#define COG_FIELD_UINT32(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, uint32_t, COG_FIELD_KIND_UINT32, false)
+#define COG_FIELD_UINT64(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, uint64_t, COG_FIELD_KIND_UINT64, false)
+#define COG_FIELD_VEC2(type, field)   COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_vec2, COG_FIELD_KIND_VEC2, false)
+#define COG_FIELD_VEC3(type, field)   COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_vec3, COG_FIELD_KIND_VEC3, false)
+#define COG_FIELD_VEC4(type, field)   COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_vec4, COG_FIELD_KIND_VEC4, false)
+#define COG_FIELD_QUAT(type, field)   COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_quat, COG_FIELD_KIND_QUAT, false)
+#define COG_FIELD_MAT4(type, field)   COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_mat4, COG_FIELD_KIND_MAT4, false)
+#define COG_FIELD_RECT(type, field)   COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_rect, COG_FIELD_KIND_RECT, false)
+#define COG_FIELD_INSETS(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_insets, COG_FIELD_KIND_INSETS, false)
+#define COG_FIELD_COLOR(type, field)  COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_color, COG_FIELD_KIND_COLOR, false)
+#define COG_FIELD_ENTITY(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_entity, COG_FIELD_KIND_ENTITY, false)
+// A cog_entity that is the parent of the one that has the component: one field of the whole process, in the main table
+// by itself, in no array and no nested struct.
+#define COG_FIELD_PARENT(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_entity, COG_FIELD_KIND_ENTITY, true)
+// The handle of any resource but a prefab, whatever its type. C's compiler refuses the types of the other macros alone,
+// not another struct; C++'s refuses all but another struct of one uint64_t, its id.
+#define COG_FIELD_RESOURCE(type, field) \
+    COG_FIELD_MAKE_ROW(type, field, #field, COG_FIELD_CHECK_RESOURCE(type, field), sizeof(uint64_t), \
+                       COG_FIELD_KIND_RESOURCE, false, NULL, 0, NULL, 0, NULL)
+// COG_FIELD_RESOURCE, but a file may write the resource in place, by a pointer to its cog_resource_form, as well as by
+// its id.
+#define COG_FIELD_RESOURCE_FORM(type, field, form) \
+    COG_FIELD_MAKE_ROW(type, field, #field, COG_FIELD_CHECK_RESOURCE(type, field), sizeof(uint64_t), \
+                       COG_FIELD_KIND_RESOURCE, false, NULL, 0, NULL, 0, form)
+// A cog_prefab, naming another prefab whole: held, it loads nothing (ecs_api->prefabs_load).
+#define COG_FIELD_PREFAB(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_prefab, COG_FIELD_KIND_PREFAB, false)
+// An enum, or an integer of any width that holds one, the names of its values 0, 1 and on after the field, NULL where a
+// value has none; and an integer of bits, or an enum of them, the names of its bits from the lowest. In C a table with
+// names stands at file scope, since they last as long as what is around them.
+#define COG_FIELD_ENUM(type, field, ...) COG_FIELD_MAKE_NAMED_ROW(type, field, #field, COG_FIELD_KIND_ENUM, __VA_ARGS__)
+#define COG_FIELD_BITS(type, field, ...) COG_FIELD_MAKE_NAMED_ROW(type, field, #field, COG_FIELD_KIND_BITS, __VA_ARGS__)
+// A const char *, shared by all that hold it: a literal, or what core_api->string_keep gives. ecs copies the pointer
+// and frees nothing.
+#define COG_FIELD_STRING_REF(type, field) \
+    COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, const char *, COG_FIELD_KIND_STRING_REF, false)
+// A char *, the entity's own: every command given a value copies its characters, NULL staying NULL, so a literal may be
+// given and the caller keeps what it gave; each copy of a prefab has its own; and ecs frees them as the entity, the
+// component or the world goes, or a command sets the component. In either table of the desc. In a living entity only
+// ecs_api->string_set changes one: what its pointer points at is freed, so a literal, or another entity's, is never
+// written there, alone or with the whole value.
+#define COG_FIELD_STRING_COPY(type, field) \
+    COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, char *, COG_FIELD_KIND_STRING_COPY, false)
+// A nested struct: its type, and its own table, an array defined before, whose offsets are in that struct.
+#define COG_FIELD_STRUCT(type, field, item, table) \
+    COG_FIELD_MAKE_ROW(type, field, #field, COG_FIELD_CHECK_TYPE(type, field, item), sizeof(item), \
+                       COG_FIELD_KIND_STRUCT, false, NULL, 0, table, COG_FIELD_COUNT_ROWS(table), NULL)
+// A float ecs fills with the world's time, ecs_api->world_get_time's, as its component comes onto an entity, by a
+// creation, an addition or a copy, whatever value was given, as the drain applies it; a set by command, or a write,
+// keeps what it is given. No file or save holds it. It stands in the main table, in an array or a nested struct too,
+// and its component is described before a world's first entity with it.
+#define COG_FIELD_SPAWN_TIME(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, float, COG_FIELD_KIND_SPAWN_TIME, false)
+
+// What those are made of, for them alone. size is the item's, from a check that refuses the field; item_size the same
+// with no check, so that a refusal is told once.
+#define COG_FIELD_MAKE_ROW(type, field, name, size, item_size, kind, is_parent, names, name_count, fields, field_count, \
+                           form) \
+    { name, (uint32_t)offsetof(type, field), size, (uint32_t)(sizeof(((type *)0)->field) / (item_size)), kind, \
+      is_parent, names, name_count, fields, field_count, form }
+#define COG_FIELD_MAKE_PLAIN_ROW(type, field, name, item, kind, is_parent) \
+    COG_FIELD_MAKE_ROW(type, field, name, COG_FIELD_CHECK_TYPE(type, field, item), sizeof(item), kind, is_parent, \
+                       NULL, 0, NULL, 0, NULL)
+#define COG_FIELD_MAKE_NAMED_ROW(type, field, name, kind, ...) \
+    COG_FIELD_MAKE_ROW(type, field, name, COG_FIELD_CHECK_INTEGER(type, field), COG_FIELD_CHECK_INTEGER(type, field), \
+                       kind, false, COG_FIELD_MAKE_NAMES(__VA_ARGS__), COG_FIELD_COUNT_NAMES(__VA_ARGS__), NULL, 0, \
+                       NULL)
+#ifndef __cplusplus
+// The field's address tells its type: a pointer to the item, or to an array of any length of it.
+#define COG_FIELD_MATCH(item, result) item *: (result), item (*)[]: (result)
+#define COG_FIELD_CHECK_TYPE(type, field, item) \
+    _Generic(&((type *)0)->field, COG_FIELD_MATCH(item, (uint32_t)sizeof(item)))
+#if defined(_MSC_VER) && !defined(__clang__)
+#define COG_FIELD_MATCH_ENUM , default: 4u   // to MSVC an enum is of no integer's type, but as large as an int
+#else
+#define COG_FIELD_MATCH_ENUM
+#endif
+#define COG_FIELD_CHECK_INTEGER(type, field) \
+    _Generic(&((type *)0)->field, \
+             COG_FIELD_MATCH(int8_t, 1u), COG_FIELD_MATCH(int16_t, 2u), COG_FIELD_MATCH(int32_t, 4u), \
+             COG_FIELD_MATCH(int64_t, 8u), COG_FIELD_MATCH(uint8_t, 1u), COG_FIELD_MATCH(uint16_t, 2u), \
+             COG_FIELD_MATCH(uint32_t, 4u), COG_FIELD_MATCH(uint64_t, 8u) COG_FIELD_MATCH_ENUM)
+// C cannot ask a type for its members, so each kind's own type is refused by name, as no number.
+typedef struct cog_field_is_no_resource { char unused; } cog_field_is_no_resource;
+#define COG_FIELD_REFUSE(item) COG_FIELD_MATCH(item, *(cog_field_is_no_resource *)0)
+#define COG_FIELD_CHECK_RESOURCE(type, field) \
+    _Generic(&((type *)0)->field, \
+             COG_FIELD_REFUSE(cog_entity), COG_FIELD_REFUSE(float), COG_FIELD_REFUSE(double), COG_FIELD_REFUSE(bool), \
+             COG_FIELD_REFUSE(int8_t), COG_FIELD_REFUSE(int16_t), COG_FIELD_REFUSE(int32_t), \
+             COG_FIELD_REFUSE(int64_t), COG_FIELD_REFUSE(uint8_t), COG_FIELD_REFUSE(uint16_t), \
+             COG_FIELD_REFUSE(uint32_t), COG_FIELD_REFUSE(uint64_t), COG_FIELD_REFUSE(cog_vec2), \
+             COG_FIELD_REFUSE(cog_vec3), COG_FIELD_REFUSE(cog_vec4), COG_FIELD_REFUSE(cog_quat), \
+             COG_FIELD_REFUSE(cog_mat4), COG_FIELD_REFUSE(cog_rect), COG_FIELD_REFUSE(cog_insets), \
+             COG_FIELD_REFUSE(cog_color), COG_FIELD_REFUSE(const char *), COG_FIELD_REFUSE(char *), \
+             COG_FIELD_REFUSE(cog_prefab), default: 8u)
+#define COG_FIELD_MAKE_NAMES(...) (const char *const[]){__VA_ARGS__}
+#define COG_FIELD_COUNT_NAMES(...) (uint32_t)(sizeof((const char *const[]){__VA_ARGS__}) / sizeof(const char *))
+#define COG_FIELD_COUNT_ROWS(table) \
+    _Generic(&(table), COG_FIELD_MATCH(const cog_field, (uint32_t)(sizeof(table) / sizeof(cog_field))), \
+             COG_FIELD_MATCH(cog_field, (uint32_t)(sizeof(table) / sizeof(cog_field))))
+#else   // over the templates at this header's end
+#define COG_FIELD_CHECK_TYPE(type, field, item) cog_field_check_type<decltype(((type *)0)->field), item>::size
+#define COG_FIELD_CHECK_INTEGER(type, field) cog_field_check_integer<decltype(((type *)0)->field)>::size
+#define COG_FIELD_CHECK_RESOURCE(type, field) cog_field_check_resource<decltype(((type *)0)->field)>::size
+#define COG_FIELD_MAKE_NAMES(...) \
+    []() -> const char *const * { static const char *const names[] = {__VA_ARGS__}; return names; }()
+#define COG_FIELD_COUNT_NAMES(...) (uint32_t)sizeof(cog_field_count_names(__VA_ARGS__))
+#define COG_FIELD_COUNT_ROWS(table) (uint32_t)sizeof(cog_field_count_rows(table))
+#endif
+
 typedef struct cog_ecs_api {
     // Worlds
     cog_world (*world_create)(void);
@@ -108,8 +302,8 @@ typedef struct cog_ecs_api {
 
     // Components, registered once per process, so any world may hold any of them; registering is not thread-safe.
     // name: unique, copied, for logs, tools and saves; size: bytes, 0 for a tag, at most what a chunk holds beside its
-    // ids. Columns start 64 bytes aligned, so no alignment is given. 0 if the name is NULL, empty or taken, or the size
-    // does not fit.
+    // ids. Columns start 64 bytes aligned, so no alignment is given. 0 if the name is NULL, empty or taken, or one a
+    // prefab's file uses, "entity", "name", "prefab", "part" and "of", or the size does not fit.
     cog_component (*component_register)(const char *name, uint32_t size);
     bool (*component_info)(cog_component component, const char **name, uint32_t *size);   // false for 0 or an id not registered; either pointer may be NULL
 
@@ -121,6 +315,8 @@ typedef struct cog_ecs_api {
     // previous call, or any of its components with several, from a buffer of its own, stamping nothing; one never
     // called grows without bound. The array and what it points to stay valid until the world's next drain or scene
     // update, this query's next call, or the query's or world's destruction.
+    // A COG_FIELD_STRING_COPY in a removed row is NULL, whatever it was: its characters went with the component, or are
+    // still the living entity's.
     cog_chunk *(*query_chunks)(cog_query query, uint32_t *count);
 
     // One entity's component: a pointer into its chunk, valid as a query's, or NULL for a stale entity or one without it
@@ -152,10 +348,96 @@ typedef struct cog_ecs_api {
     // and empties it, still taken: for a plugin whose calls on entities act at once, applying its own buffer as it
     // records. The number of commands dropped; 0 for a stale buffer, failing call, unless it is NULL.
     uint32_t (*command_buffer_apply)(cog_command_buffer buffer, const char *call);
+    // command_buffer_add of several components at once, moving each entity's row once: values[i]: count values of
+    // components[i], packed at its size; NULL, or values NULL, = zeroed. One an entity has keeps its value. An addition
+    // making a row more than a chunk holds beside its id is left undone whole, none of its components added, failing the
+    // drain. Refused for a component not registered or given twice, or a row of them more than a chunk holds.
+    void (*command_buffer_add_components)(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
+                                          const cog_component *components, const void *const *values, uint32_t component_count);
+
+    // Components described, once per process each, on the thread that registers: the tables and the default value are
+    // kept, not copied. False, the last error saying why and nothing described, for a component not registered or
+    // described already, a row outside the component, two rows of one name in one table or across both, a parent where
+    // another component has one or a row that cannot be it, and a COG_FIELD_STRING_COPY in one a command has named, whose
+    // strings ecs did not copy.
+    bool (*component_describe)(cog_component component, const cog_component_desc *desc);
+    // A component's description as given, but for default_value, which is the whole component's always, zeros where none
+    // was given and NULL for a tag; false for one not described, desc left as it is.
+    bool (*component_get_desc)(cog_component component, cog_component_desc *desc);
+
+    // Prefabs: entities with their components' values, kept outside any world under one root, which never change once
+    // made (architecture.md, Prefabs).
+    // A buffer of no world, for prefab_create, or command_buffer_discard: every command records into it as into a
+    // world's. world_submit and command_buffer_apply refuse it.
+    COG_THREADSAFE cog_command_buffer (*prefab_get_command_buffer)(void);
+    // Names an entity of a prefab for prefab_find: copied, the last one given standing, NULL or "" for none. Names may
+    // repeat, and a copy carries them into another prefab alone. On a world's buffer it does nothing, silently, so one
+    // function records for both.
+    void (*command_buffer_set_entity_name)(cog_command_buffer buffer, cog_entity entity, const char *name);
+    // Closes a prefab's buffer into a prefab, and takes it whether that fails or not; a world's is refused, and stays the
+    // caller's. res: the loader's id's handle, or one from core_api->new_resource_id, then freed by prefab_destroy. The
+    // ids given while recording stay good for prefab_find and prefab_read, and are no living entity's. Commands on an
+    // entity not of the buffer are dropped, as a drain drops them. {0}, logged with the entity's number, from 1 in the
+    // order recorded, and its name, where root is not one of its entities, one is neither the root nor below it by the
+    // field described with COG_FIELD_PARENT, parents go round, or a described entity field names an entity that is not
+    // the prefab's, a living one included: a target in the world is set on the copy. A loader's id then fails.
+    COG_THREADSAFE cog_prefab (*prefab_create)(cog_resource res, cog_command_buffer buffer, cog_entity root);
+    COG_THREADSAFE void (*prefab_destroy)(cog_prefab prefab);   // an unmanaged one; an id's is refused
+    COG_THREADSAFE cog_prefab (*prefab_get)(const char *id);   // loading the id on first use
+    // READY though its meshes are not. recursive: of every prefab it names in a described field too, and those they name:
+    // PENDING while any is, then READY, or FAILED where any failed or is not loaded, as those it names are not until
+    // prefabs_load is given true.
+    COG_THREADSAFE cog_resource_state (*prefab_get_state)(cog_prefab prefab, bool recursive);
+    // The first entity of that name in tree order, a parent before its children and siblings in the order recorded:
+    // below {0} in the whole prefab, its root included, else among those below that entity, itself left out. {0} for
+    // none, and where the prefab is not there or below is not its. One loaded again has new ids, so find them again.
+    COG_THREADSAFE cog_entity (*prefab_find)(cog_prefab prefab, cog_entity below, const char *name);
+    // An entity's value of a component, {0} standing for the root: never written, and valid until the prefab is
+    // unloaded or destroyed. NULL where the entity lacks it or is not the prefab's, and where the prefab is not there;
+    // for a tag it has, a pointer with nothing to read at it.
+    COG_THREADSAFE const void *(*prefab_read)(cog_prefab prefab, cog_entity entity, cog_component component);
+    // Copies of a prefab, or of an entity of it and all below it, with every value, siblings in the order recorded:
+    // their roots' ids and those of the parts named at once, alive once drained, and tied to the prefab no longer. A
+    // component given replaces the root's whole value, and one the root lacks is added; with no parent given, a copy's
+    // root has none, a part's too. A described entity field that names an entity copied names the copy's own, and
+    // becomes {0} where that one is left out; one not described keeps the prefab's id, which names nothing alive. from
+    // {0} is the whole prefab, so check what prefab_find gave before it goes there; a part {0}, another prefab's or
+    // outside what is copied gets {0}. In another prefab's buffer the copies' entities are that prefab's, their names
+    // with them, for commands to change as any it recorded, and in a world's they have no names. The command holds the
+    // prefab, which may be unloaded or destroyed before the drain, or before the other prefab is closed.
+    // False, with nothing recorded and roots and part_ids {0}: silently where the prefab failed, or is not loaded, which
+    // starts loading it as prefab_get does, so a later call works; failing the call for a stale prefab or buffer, a from
+    // that is not the prefab's, parts NULL for a part_count, a component not registered or given twice, or a root's row
+    // more than a chunk holds.
+    bool (*command_buffer_instantiate_prefab)(cog_command_buffer buffer, const cog_prefab_copies *copies);
+
+    // A world's time, in seconds, which a COG_FIELD_SPAWN_TIME field takes: 0 until set, and nothing in ecs moves it.
+    // scene sets it to its clock as it is made and at each scene_api->update, over what a game gave it; a game without
+    // scene sets it before its drain.
+    void (*world_set_time)(cog_world world, double seconds);
+    double (*world_get_time)(cog_world world);   // 0 for {0} silently, and for a stale world
+
+    // Sets a component's COG_FIELD_STRING_COPY field, ecs_api->string_set(&player->name, "Bob"), through a pointer
+    // entity_write or a query gave, or an element of an array of them: copies text, which may be part of what is there,
+    // and frees what was there. NULL for none. For a living entity's alone: one set in a value of the caller's own is
+    // the caller's to set to NULL again, since a command given that value copies it.
+    void (*string_set)(char **string, const char *text);
+
+    // Loads prefabs by their handles, as a component holds them, each held as core_api->resources_load holds an id
+    // and let go of by prefabs_unload with the same recursive. One made in code, not by an id, is there already. {0} is
+    // passed over. recursive: also every prefab each names in a described field, as it arrives, and those they name, each
+    // once, so prefabs may name each other or themselves; ask prefab_get_state with true for when all are there, since
+    // core_api->on_resource_progress may say all is loaded between one's arrival and the loading of those it names.
+    // Never called in a loader, where what it loads becomes the loading id's dependency.
+    void (*prefabs_load)(const cog_prefab *prefabs, uint32_t count, bool recursive);
+    // Lets go of what one prefabs_load with the same recursive reached, though it is still arriving, a prefab of it
+    // failed, or the one given, made in code, was destroyed since; what anything else holds stays. recursive for one not
+    // so loaded fails the call.
+    void (*prefabs_unload)(const cog_prefab *prefabs, uint32_t count, bool recursive);
 } cog_ecs_api;
 
 #define COG_ECS_API         "cog.ecs"
-#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 1, 0)
 
 static inline const cog_ecs_api *cog_ecs_api_get(void);   // the registered ecs at this header's version, or NULL
 
@@ -254,8 +536,100 @@ static inline void cog_record_stamp(const cog_record *record, cog_component comp
     if (record && record->table) cog_chunk_stamp(record->table, record->chunk, component, version);
 }
 
+// A prefab's file, "*.prefab.json": plain exports, which a static or web game carries only where it calls them.
+// Registers the loader of "*.prefab.json" with core, which cog_plugin_register_builtins does after ecs's plugin, for
+// ecs_api->prefab_get and the rest that load an id: an array of entities, each an object from its described components'
+// names to their fields, with its number, "entity", from 1 and unique in the file, by which the others' entity fields
+// name it, and its "name" for prefab_find where it has one. "prefab", an id, makes one a copy of that prefab, which the
+// load waits for, and "part", a name, with "of", a number, names one inside a copy, below the entity of that number;
+// the fields written beside either change what the copy has, and null for a component removes it. What a changed game or
+// model no longer fits is warned of, with its line, and skipped: a component or a field not known, a value of the wrong
+// kind, a prefab inside that failed to load, a part it lacks; an entity whose parent is not there is dropped with all
+// below it. A game registers and describes its components before it loads such a file. Requires core, registered before
+// it, fs and ecs. See architecture.md, A prefab's file.
+COG_API void cog_prefab_loader_register(void);
+
+// The JSON of a prefab's file, "*.prefab.json", which loaded makes the same prefab: every entity, numbered in its
+// order, with every field of its described components, a default's too, but spawn times. So a tool records a prefab by
+// commands and writes its file; ecs saves nothing. The string is terminated and the caller's, freed with
+// core_api->free; NULL, failing the call, for a prefab not made: {0}, destroyed, failed or not loaded yet, which starts
+// no load.
+//
+// A component not described, or with inspected fields alone, is left out, with no warning. What was a copy of another
+// prefab comes out as ordinary entities. A resource whose field has a cog_resource_form is written in place, any other
+// by its id, and one with neither, as a mesh made in code, as null. NaN is written as 0 and an infinity as the largest
+// number of its type. Each of these last three logs a warning naming the entity and the field.
+COG_API COG_THREADSAFE char *cog_prefab_serialize(cog_prefab prefab);
+
+// How a file's components are read: one for all of them, zeroed but for res, payload and both functions.
+typedef struct cog_component_reading {
+    cog_resource res;       // the id being loaded, whose loader calls: a resource named becomes its dependency, and one made in place its sub-id
+    void        *payload;
+    cog_entity (*read_entity)(void *payload, cog_json *in);              // reads an entity field's value, as its file writes one; never called for a null, which is {0}. A problem it leaves in in is a wrong value's
+    void       (*warn)(void *payload, cog_json *in, const char *text);   // of what was skipped: cog_json_get_line(in) is its line, and text names the component
+    uint32_t     made;      // how many resources were made in place so far; cog's
+} cog_component_reading;
+
+// Reads one component from a loader's own JSON, by its description, as a prefab's file writes it: the object due, over
+// value, whose fields it does not name stay as they are. So value begins as the component's default, which
+// component_get_desc gives, or as a copy's. A field given twice takes the last. False, with the object skipped and no
+// warning, for a component not registered, not described or with inspected fields alone, and, failing the call, for a
+// reading without its functions.
+//
+// What a field cannot take is passed over whole and warned of, no problem of in, and what is beside it is read: a value
+// of the wrong kind, a number out of its range, a vector of another count or a name an enum lacks leaves what value
+// has, one item of an array that item alone, and one of a list of bits is left out. An object that is none leaves all
+// of value. What is no JSON is a problem of in, as is a resource written in place where the field takes none, with no
+// id being loaded, or that cannot be made: true, value then partly read, and cog_json_close tells.
+//
+// A resource named by its id is loaded, a prefab named is not, and neither needs to be there; one written in place is
+// made under the id being loaded, "<id>#<label>/0" and on. A COG_FIELD_STRING_REF is core_api->string_keep's. A
+// COG_FIELD_STRING_COPY read is the calling thread's arena's, so nobody frees it: record value with a command, which
+// copies it, before the arena is reset or the job item returns. The pointer it replaces is not freed.
+COG_API COG_THREADSAFE bool cog_component_read_json(cog_component component, cog_json *in, void *value, cog_component_reading *reading);
+
 #ifdef __cplusplus
 }
+#endif
+
+#ifdef __cplusplus
+// What the COG_FIELD_* macros check a field with in C++, and count by, needing nothing of C++'s own library.
+template <typename Field> struct cog_field_item { typedef Field type; };
+template <typename Item, size_t Count> struct cog_field_item<Item[Count]> { typedef Item type; };
+
+template <typename Item, typename Other> struct cog_field_is_same { static constexpr bool value = false; };
+template <typename Item> struct cog_field_is_same<Item, Item> { static constexpr bool value = true; };
+
+// What converts to an integer, an enum class too, but the numbers that hold none.
+template <typename Item, typename Integer = long long> struct cog_field_is_integer { static constexpr bool value = false; };
+template <typename Item> struct cog_field_is_integer<Item, decltype(static_cast<long long>(Item()))> {
+    static constexpr bool value = !cog_field_is_same<Item, bool>::value && !cog_field_is_same<Item, float>::value &&
+                                  !cog_field_is_same<Item, double>::value;
+};
+
+template <typename Item, typename Id = uint64_t> struct cog_field_is_resource { static constexpr bool value = false; };
+template <typename Item> struct cog_field_is_resource<Item, decltype(Item::id)> {
+    static constexpr bool value = sizeof(Item) == sizeof(uint64_t) && !cog_field_is_same<Item, cog_prefab>::value;
+};
+
+template <typename Field, typename Item> struct cog_field_check_type {
+    static_assert(cog_field_is_same<typename cog_field_item<Field>::type, Item>::value,
+                  "the field is not of the type its COG_FIELD_ macro takes, nor an array of it");
+    static constexpr uint32_t size = sizeof(Item);
+};
+template <typename Field> struct cog_field_check_integer {
+    static_assert(cog_field_is_integer<typename cog_field_item<Field>::type>::value,
+                  "the field is no enum or integer, nor an array of them");
+    static constexpr uint32_t size = sizeof(typename cog_field_item<Field>::type);
+};
+template <typename Field> struct cog_field_check_resource {
+    static_assert(cog_field_is_resource<typename cog_field_item<Field>::type>::value,
+                  "the field is no resource's handle, nor an array of them");
+    static constexpr uint32_t size = sizeof(uint64_t);
+};
+
+template <typename... Names> char (&cog_field_count_names(Names...))[sizeof...(Names)];
+template <size_t Count> char (&cog_field_count_rows(const cog_field (&table)[Count]))[Count];
 #endif
 
 #endif // COG_PUBLIC_ECS_H

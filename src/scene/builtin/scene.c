@@ -16,115 +16,6 @@
 #include <inttypes.h>
 #include <string.h>
 
-// Scene's components (architecture.md, ECS, Components), registered at the first scene_create in the process, in
-// this order, its own last: 0 before.
-scene_component_ids scene_components;
-
-static const struct {
-    cog_component *id;
-    const char *name;
-    uint32_t size;
-} components[] = {
-    {&scene_components.transform, "cog_transform", sizeof(cog_transform)},
-    {&scene_components.node, "cog_node", sizeof(cog_node)},
-    {&scene_components.visibility, "cog_visibility", sizeof(cog_visibility)},
-    {&scene_components.draw_order, "cog_draw_order", sizeof(cog_draw_order)},
-    {&scene_components.mesh, "cog_mesh", sizeof(cog_mesh)},
-    {&scene_components.material, "cog_material", sizeof(cog_material)},
-    {&scene_components.camera, "cog_camera", sizeof(cog_camera)},
-    {&scene_components.light, "cog_light", sizeof(cog_light)},
-    {&scene_components.sprite, "cog_sprite", sizeof(cog_sprite)},
-    {&scene_components.text, "cog_text", sizeof(cog_text)},
-    {&scene_components.sound_emitter, "cog_sound_emitter", sizeof(cog_sound_emitter)},
-    {&scene_components.animation_state, "cog_animation_state", sizeof(cog_animation_state)},
-    {&scene_components.world_transform, "cog_world_transform", sizeof(cog_world_transform)},
-    {&scene_components.bounds, "cog_bounds", sizeof(cog_bounds)},
-    {&scene_components.sprite_data, "cog_sprite_data", sizeof(cog_sprite_data)},
-    {&scene_components.text_data, "cog_text_data", sizeof(cog_text_data)},
-    {&scene_components.clip, "cog_clip", sizeof(cog_clip)},
-    {&scene_components.entity, "cog_scene_entity", sizeof(scene_gpu_entity)},
-    {&scene_components.atlas, "cog_scene_atlas", sizeof(scene_atlas)},
-};
-
-cog_component scene_transform_component(void) {
-    return scene_components.transform;
-}
-
-cog_component scene_node_component(void) {
-    return scene_components.node;
-}
-
-cog_component scene_visibility_component(void) {
-    return scene_components.visibility;
-}
-
-cog_component scene_draw_order_component(void) {
-    return scene_components.draw_order;
-}
-
-cog_component scene_mesh_component(void) {
-    return scene_components.mesh;
-}
-
-cog_component scene_material_component(void) {
-    return scene_components.material;
-}
-
-cog_component scene_camera_component(void) {
-    return scene_components.camera;
-}
-
-cog_component scene_light_component(void) {
-    return scene_components.light;
-}
-
-cog_component scene_sprite_component(void) {
-    return scene_components.sprite;
-}
-
-cog_component scene_text_component(void) {
-    return scene_components.text;
-}
-
-cog_component scene_sound_emitter_component(void) {
-    return scene_components.sound_emitter;
-}
-
-cog_component scene_animation_state_component(void) {
-    return scene_components.animation_state;
-}
-
-cog_component scene_world_transform_component(void) {
-    return scene_components.world_transform;
-}
-
-cog_component scene_bounds_component(void) {
-    return scene_components.bounds;
-}
-
-cog_component scene_sprite_data_component(void) {
-    return scene_components.sprite_data;
-}
-
-cog_component scene_text_data_component(void) {
-    return scene_components.text_data;
-}
-
-cog_component scene_clip_component(void) {
-    return scene_components.clip;
-}
-
-// Registers scene's components, once: false, failing call, where a name is taken.
-static bool register_components(const char *call) {
-    bool registered = true;
-    for (size_t i = 0; i < sizeof components / sizeof *components; i++) {
-        if (!*components[i].id) *components[i].id = ecs_api->component_register(components[i].name, components[i].size);
-        registered &= *components[i].id != 0;
-    }
-    if (!registered) core_api->fail_at_call(call, "a name of scene's components is a component's name already");
-    return registered;
-}
-
 typedef struct scene {
     cog_scene handle;
     cog_world world;
@@ -206,7 +97,6 @@ cog_scene scene_create(cog_world world) {
                          over->handle.id);
         return (cog_scene){};
     }
-    if (!register_components("scene_api->create")) return (cog_scene){};
     scene_embed();
     scene *s = core_api->alloc_zero(sizeof *s);
     s->handle = (cog_scene){core_api->handle_make(&scenes, s)};
@@ -296,14 +186,16 @@ void scene_texts_sync(cog_scene id, const char *call) {
     if (s) scene_texts_upload(s->texts);
 }
 
+void scene_settle_components(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    if (!s) return;
+    scene_entities_strip(s->entities, s->buffer);
+    scene_derived_give(s->derived, s->buffer);
+}
+
 void scene_derive(cog_scene id, const char *call) {
     scene *s = find_scene(id, call);
     if (s) scene_derived_update(s->derived, s->buffer);
-}
-
-void scene_entities_settle(cog_scene id, const char *call) {
-    scene *s = find_scene(id, call);
-    if (s) scene_entities_place(s->entities, s->buffer);
 }
 
 void scene_entities_derive(cog_scene id, const scene_animation_data *data, const char *call) {

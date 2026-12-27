@@ -88,5 +88,6 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
 }
 
 void cog_scene_builtin_register(void) {
+    scene_register_components();
     cog_api_register(COG_SCENE_API, construct_api, nullptr);
 }
