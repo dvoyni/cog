@@ -1291,8 +1291,8 @@ Links. browser is an api, `cog_browser_api`, got as `browser_api` from the regis
 #define COG_BROWSER_EXTERNAL (1u << 0)   // the system's browser, where a store's would open
 
 typedef struct cog_browser_api {
-    // url with its scheme ("https:"); flags 0 or COG_BROWSER_*. On web a new tab, at the next click or key press, of the
-    // last url asked.
+    // url with its scheme ("https:"); flags 0 or COG_BROWSER_*. On web a new tab, of the last url
+    // asked: at once within half a second of a click or key press, as in the update that hears of it, else at the next.
     COG_THREADSAFE void (*open_url)(const char *url, uint32_t flags);
 } cog_browser_api;
 ```
