@@ -408,12 +408,12 @@ SCRATCH_TEST(a_resource_set_reaches_the_plugin_files_libraries_and_prints_its_co
     CHECK(write_scratch("plugin/linux/lib/libstore.@beta.so", "the beta's"));
     struct test_child child;
     BUNDLE(&child, "linux", in, "--plugin-files", in_scratch("plugin"), "--resource-set", "beta", game);
-    CHECK_EQ_STR("resource set beta: 1 file replaced\n", child.output);
+    CHECK_EQ_STR("resource set beta: 1 file replaced, 0 added\n", child.output);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK(has_text(in_folder(in.out, "libstore.so"), "the beta's"));
     CHECK(!exists(in_folder(in.out, "libstore.@beta.so")));
     BUNDLE(&child, "linux", in, "--plugin-files", in_scratch("plugin"), "--resource-set", "web", game);
-    CHECK_EQ_STR("resource set web: 0 files replaced\n", child.output);
+    CHECK_EQ_STR("resource set web: 0 files replaced, 0 added\n", child.output);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK(has_text(in_folder(in.out, "libstore.so"), "the original"));
 }
@@ -565,6 +565,40 @@ SCRATCH_TEST(a_game_using_steams_plugin_needs_steams_library_for_its_target_but_
     CHECK(strncmp(child.output, "cogtool: warning: ", 18) == 0);
     CHECK(strstr(child.output, "arm64.exe: it uses cog's Steam plugin, and Steam has no library for windows-aarch64"));
     CHECK(exists(in_folder(in.out, "arm64.exe")));
+}
+
+SCRATCH_TEST(a_version_whose_plain_name_differs_from_a_files_in_case_alone_is_in_its_place_on_windows_disks) {
+    inputs in = make_inputs("bundle", nullptr, nullptr);
+    const char *exe = fake_exe("game.exe", nullptr), *elf = fake_elf("game", nullptr, nullptr);
+    const char *original = write_scratch("files/hero.png", "the original");
+    const char *version = write_scratch("files/Hero.@web.png", "the web's");
+    CHECK(original && version);
+    path_buffer text;
+    snprintf(text, sizeof text, "%s: ships as Hero.png, in the place of %s", version, original);
+    BUNDLE_FAILS("windows", in, text, "--resource-set", "web", exe);
+#if defined(__linux__)
+    // Two files on Linux's.
+    struct test_child child;
+    BUNDLE(&child, "linux", in, "--resource-set", "web", elf);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK(has_text(in_folder(in.out, "hero.png"), "the original"));
+    CHECK(has_text(in_folder(in.out, "Hero.png"), "the web's"));
+#else
+    (void)elf;
+#endif
+}
+
+SCRATCH_TEST(steams_library_shipped_by_a_resource_set_alone_is_found_for_that_set) {
+    inputs in = make_inputs("bundle", nullptr, nullptr);
+    const char *elf = fake_elf("game", nullptr, nullptr), *plugin = in_scratch("plugin");
+    CHECK(add_steam_mark(elf));
+    CHECK(write_scratch("plugin/linux-x86_64/lib/libsteam_api.@steam.so", "a stand-in"));
+    BUNDLE_FAILS("linux", in, "libsteam_api.so", "--plugin-files", plugin, elf);
+    struct test_child child;
+    BUNDLE(&child, "linux", in, "--plugin-files", plugin, "--resource-set", "steam", elf);
+    CHECK_EQ_STR("resource set steam: 0 files replaced, 1 added\n", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK(has_text(in_folder(in.out, "libsteam_api.so"), "a stand-in"));
 }
 
 SCRATCH_TEST(steams_library_among_the_files_is_not_a_plugin_folders) {

@@ -1,6 +1,6 @@
 // cogtool through its command line (spec, Testing Decisions: the seams): its packs read back through
 // fs_api->create_memory and checked against the format's reader in platform's private header, its listings,
-// a resource set's files in the originals' place, and its failures. The build passes cogtool's path and the fixture
+// a resource set's files under their plain names, and its failures. The build passes cogtool's path and the fixture
 // folder's as the arguments after the filter.
 
 // ftruncate and fileno, which glibc declares under -std=c23 only when asked, before the first header.
@@ -262,7 +262,7 @@ SCRATCH_TEST(a_set_ships_its_versions_under_the_originals_names_as_a_plain_folde
     CHECK(folder);
     struct test_child child;
     COGTOOL(&child, "pack", "--resource-set", "web", folder, in_scratch("web.pack"));
-    CHECK_EQ_STR("resource set web: 2 files replaced\n", child.output);
+    CHECK_EQ_STR("resource set web: 2 files replaced, 0 added\n", child.output);
     CHECK_EQ_INT(0, child.exit_code);
 
     CHECK(write_scratch("plain/a.m", "a.m, the same in every build"));
@@ -302,40 +302,73 @@ SCRATCH_TEST(without_a_set_or_with_one_of_no_files_the_originals_alone_ship) {
     for (size_t i = 0; i < sizeof sets / sizeof *sets; i++) {
         COGTOOL(&child, "pack", "--resource-set", sets[i], folder, in_scratch("other.pack"));
         path_buffer text;
-        snprintf(text, sizeof text, "resource set %s: 0 files replaced\n", sets[i]);
+        snprintf(text, sizeof text, "resource set %s: 0 files replaced, 0 added\n", sets[i]);
         CHECK_EQ_STR(text, child.output);
         CHECK_EQ_INT(0, child.exit_code);
         CHECK_SAME_PACK("plain.pack", "other.pack");
     }
     COGTOOL(&child, "pack", "--resource-set", "phone", folder, in_scratch("phone.pack"));
-    CHECK_EQ_STR("resource set phone: 1 file replaced\n", child.output);
+    CHECK_EQ_STR("resource set phone: 1 file replaced, 0 added\n", child.output);
 }
 
-SCRATCH_TEST(a_version_with_no_original_fails_naming_it_for_the_set_asked_for_another_and_none) {
-    static const struct {
-        const char *version, *says; // its name, and what the line says of it
-    } wrong[] = {
-        {"folder/sounds/sum_sound.@web.wav", "no original sum_sound.wav beside it"},
-        {"folder/sounds/some_sound.@web.mp3", "no original some_sound.mp3 beside it"},
-        {"folder/some_sound.@web.wav", "no original some_sound.wav beside it"}, // which is in sounds/
-        {"folder/sounds/Some_sound.@web.wav", "no original Some_sound.wav beside it"},
-        {"folder/a.@web.@hd.z", "no original a.@web.z beside it"}, // a version itself
-        // Of no version's form.
-        {"folder/a.@web", "<name>.@<set>.<extension>"},
-        {"folder/a.@.z", "<name>.@<set>.<extension>"},
-        {"folder/a.@web.b.z", "<name>.@<set>.<extension>"},
+SCRATCH_TEST(a_version_with_no_original_ships_under_its_plain_name_for_its_set_alone) {
+    const char *folder = folder_of_sets();
+    CHECK(folder);
+    // Each sorts under its plain name: hero.png.traits between a.z and sounds/, b.txt before it.
+    CHECK(write_scratch("folder/hero.png.@web.traits", "the web's traits"));
+    CHECK(write_scratch("folder/b.@web.txt", "b"));
+    CHECK(write_scratch("folder/sounds/some_sound.@web.mp3", "of another extension"));
+    CHECK(write_scratch("folder/some_sound.@web.wav", "its namesake is in sounds/"));
+    struct test_child child;
+    COGTOOL(&child, "pack", "--resource-set", "web", folder, in_scratch("web.pack"));
+    CHECK_EQ_STR("resource set web: 2 files replaced, 4 added\n", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
+
+    CHECK(write_scratch("plain/a.m", "a.m, the same in every build"));
+    CHECK(write_scratch("plain/a.z", "a.z, the web's, longer than the original"));
+    CHECK(write_scratch("plain/sounds/some_sound.wav", "the web's"));
+    CHECK(write_scratch("plain/hero.png.traits", "the web's traits"));
+    CHECK(write_scratch("plain/b.txt", "b"));
+    CHECK(write_scratch("plain/sounds/some_sound.mp3", "of another extension"));
+    CHECK(write_scratch("plain/some_sound.wav", "its namesake is in sounds/"));
+    COGTOOL(&child, "pack", in_scratch("plain"), in_scratch("plain.pack"));
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_SAME_PACK("plain.pack", "web.pack");
+
+    // Left out with no error for another set and for none.
+    COGTOOL(&child, "pack", "--resource-set", "phone", folder, in_scratch("phone.pack"));
+    CHECK_EQ_STR("resource set phone: 1 file replaced, 0 added\n", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
+    COGTOOL(&child, "list", in_scratch("phone.pack"));
+    CHECK_EQ_STR("a.m\t28\na.z\t17\nsounds/some_sound.wav\t11\n", child.output);
+    COGTOOL(&child, "pack", folder, in_scratch("none.pack"));
+    CHECK_EQ_STR("", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
+    COGTOOL(&child, "list", in_scratch("none.pack"));
+    CHECK_EQ_STR("a.m\t28\na.z\t17\nsounds/some_sound.wav\t23\n", child.output);
+}
+
+SCRATCH_TEST(a_name_of_no_versions_form_fails_naming_it_for_the_set_asked_for_another_and_none) {
+    static const char *const wrong[] = {
+        "folder/a.@web",
+        "folder/a.@.z",
+        "folder/a.@web.",
+        "folder/a.@web.b.z",
+        "folder/hero.@web.png.traits",
+        "folder/a.@web.@hd.z", // a version of a version
+        "folder/a.@@web.z",    // a set no flag can name
 #if !defined(_WIN32)
-        {"folder/a.@web\\b", "<name>.@<set>.<extension>"}, // a backslash in its name
+        "folder/a.@web\\b", // a backslash in its name
 #endif
     };
+    const char *folder = folder_of_sets(), *out = in_scratch("out.pack");
+    CHECK(folder);
     for (size_t i = 0; i < sizeof wrong / sizeof *wrong; i++) {
-        const char *folder = folder_of_sets();
-        CHECK(folder);
-#if defined(_WIN32) || defined(__APPLE__)
-        // One file with some_sound.@web.wav on a disk that ignores case, whose name stays.
-        if (strstr(wrong[i].version, "Some_sound")) continue;
+#if defined(_WIN32)
+        // Windows drops a dot that ends a name.
+        if (strcmp(wrong[i], "folder/a.@web.") == 0) continue;
 #endif
-        const char *version = write_scratch(wrong[i].version, "x"), *out = in_scratch("out.pack");
+        const char *version = write_scratch(wrong[i], "x");
         CHECK(version);
         struct test_child children[3];
         COGTOOL(&children[0], "pack", "--resource-set", "web", folder, out);
@@ -344,11 +377,28 @@ SCRATCH_TEST(a_version_with_no_original_fails_naming_it_for_the_set_asked_for_an
         for (int run = 0; run < 3; run++) {
             CHECK(failed_in_one_line(&children[run], 1));
             CHECK(strstr(children[run].output, version));
-            CHECK(strstr(children[run].output, wrong[i].says));
+            CHECK(strstr(children[run].output, "<name>.@<set>.<extension>"));
         }
         CHECK(!exists(out));
         system_remove(version);
     }
+}
+
+SCRATCH_TEST(a_version_shipping_under_a_folders_name_fails_naming_both) {
+    const char *folder = in_scratch("folder"), *out = in_scratch("out.pack");
+    const char *version = write_scratch("folder/art.@web.d", "a file");
+    // Between art.d and art.d/ in the paths' order.
+    CHECK(version && write_scratch("folder/art.d-1.txt", "beside"));
+    const char *inside = write_scratch("folder/art.d/a.@web.txt", "the web's");
+    CHECK(inside);
+    struct test_child child;
+    COGTOOL(&child, "pack", "--resource-set", "web", folder, out);
+    CHECK(failed_in_one_line(&child, 1));
+    CHECK(strstr(child.output, version) && strstr(child.output, inside));
+    CHECK(!exists(out));
+    // Where neither ships, they are in no one's place.
+    COGTOOL(&child, "pack", "--resource-set", "phone", folder, out);
+    CHECK_EQ_INT(0, child.exit_code);
 }
 
 SCRATCH_TEST(a_name_holding_an_at_sign_elsewhere_is_a_plain_files) {
@@ -358,7 +408,7 @@ SCRATCH_TEST(a_name_holding_an_at_sign_elsewhere_is_a_plain_files) {
     CHECK(write_scratch("folder/art.@web.d/a.txt", "a"));
     struct test_child child;
     COGTOOL(&child, "pack", "--resource-set", "web", in_scratch("folder"), in_scratch("out.pack"));
-    CHECK_EQ_STR("resource set web: 0 files replaced\n", child.output);
+    CHECK_EQ_STR("resource set web: 0 files replaced, 0 added\n", child.output);
     COGTOOL(&child, "list", in_scratch("out.pack"));
     CHECK_EQ_STR("@home.txt\t4\nart.@web.d/a.txt\t1\nicon@2x.png\t5\n", child.output);
 }

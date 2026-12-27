@@ -180,17 +180,22 @@ SCRATCH_TEST(a_resource_set_reaches_the_files_and_the_plugin_files_folders_alike
     CHECK(write_scratch("plugin/all/res/art/logo.@web.png", "the web's logo"));
     CHECK(write_scratch("plugin/web-wasm32/res/font.ttf", "the original font"));
     CHECK(write_scratch("plugin/web-wasm32/res/font.@web.ttf", "the web's font"));
+    // With no original beside them.
+    CHECK(write_scratch("files/sub/hero.png.@web.traits", "the web's traits"));
+    CHECK(write_scratch("plugin/web/res/art/icon.@web.png", "the web's icon"));
 
     struct test_child child;
     BUNDLE(&child, in, "--plugin-files", plugin, "--resource-set", "web", in.game);
-    CHECK_EQ_STR("resource set web: 3 files replaced\n", child.output);
+    CHECK_EQ_STR("resource set web: 3 files replaced, 2 added\n", child.output);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK(has_text(in_bundle(&in, "sub/sound.wav"), "the web's"));
     CHECK(has_text(in_bundle(&in, "art/logo.png"), "the web's logo"));
     CHECK(has_text(in_bundle(&in, "font.ttf"), "the web's font"));
+    CHECK(has_text(in_bundle(&in, "sub/hero.png.traits"), "the web's traits"));
+    CHECK(has_text(in_bundle(&in, "art/icon.png"), "the web's icon"));
     CHECK(has_text(in_bundle(&in, "level.txt"), level_text));
-    static const char *const versions[] = {"sub/sound.@web.wav", "sub/sound.@phone.wav", "art/logo.@web.png",
-                                           "font.@web.ttf"};
+    static const char *const versions[] = {"sub/sound.@web.wav", "sub/sound.@phone.wav",     "art/logo.@web.png",
+                                           "font.@web.ttf",      "sub/hero.png.@web.traits", "art/icon.@web.png"};
     for (size_t i = 0; i < sizeof versions / sizeof *versions; i++) CHECK(!exists(in_bundle(&in, versions[i])));
     CHECK(system_remove_tree(in.out));
 
@@ -201,25 +206,26 @@ SCRATCH_TEST(a_resource_set_reaches_the_files_and_the_plugin_files_folders_alike
     CHECK(has_text(in_bundle(&in, "sub/sound.wav"), "the original"));
     CHECK(has_text(in_bundle(&in, "art/logo.png"), "the original logo"));
     CHECK(has_text(in_bundle(&in, "font.ttf"), "the original font"));
+    CHECK(!exists(in_bundle(&in, "sub/hero.png.traits")) && !exists(in_bundle(&in, "art/icon.png")));
     for (size_t i = 0; i < sizeof versions / sizeof *versions; i++) CHECK(!exists(in_bundle(&in, versions[i])));
 }
 
-SCRATCH_TEST(bundle_refuses_a_version_with_no_original_in_either_folder_and_a_set_given_twice_or_ill_named) {
+SCRATCH_TEST(bundle_refuses_a_version_in_anothers_place_or_ill_named_and_a_set_given_twice_or_ill_named) {
     inputs in = make_inputs();
     const char *plugin = in_scratch("plugin/");
     BUNDLE_FAILS(in, TEXTS("--resource-set: given twice"), "--resource-set", "web", "--resource-set", "web", in.game);
     BUNDLE_FAILS(in, TEXTS("--resource-set: needs a value"), in.game, "--resource-set");
     BUNDLE_FAILS(in, TEXTS("--resource-set web.wav"), "--resource-set", "web.wav", in.game);
-    // Its original in another part of the folder is not beside it.
-    CHECK(write_scratch("plugin/all/res/logo.png", "the original"));
-    const char *version = write_scratch("plugin/web/res/logo.@phone.png", "the phone's");
-    BUNDLE_FAILS(in, TEXTS(version, "no original logo.png"), "--plugin-files", plugin, "--resource-set", "web",
+    // A file of its plain name in another part of the folder is no original of it, and has its place.
+    const char *logo = write_scratch("plugin/all/res/logo.png", "the original");
+    const char *version = write_scratch("plugin/web/res/logo.@web.png", "the web's");
+    CHECK(logo && version);
+    BUNDLE_FAILS(in, TEXTS(version, "in the place of", logo), "--plugin-files", plugin, "--resource-set", "web",
                  in.game);
-    BUNDLE_FAILS(in, TEXTS(version, "no original logo.png"), "--plugin-files", plugin, in.game);
     system_remove(version);
-    version = write_scratch("files/levle.@web.txt", "the web's");
-    BUNDLE_FAILS(in, TEXTS(version, "no original levle.txt"), "--resource-set", "web", in.game);
-    BUNDLE_FAILS(in, TEXTS(version, "no original levle.txt"), in.game);
+    version = write_scratch("files/hero.@web.png.traits", "the web's");
+    BUNDLE_FAILS(in, TEXTS(version, "<name>.@<set>.<extension>"), "--resource-set", "web", in.game);
+    BUNDLE_FAILS(in, TEXTS(version, "<name>.@<set>.<extension>"), in.game);
 }
 
 // ---- wasm-opt
