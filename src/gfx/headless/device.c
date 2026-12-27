@@ -81,9 +81,13 @@ cog_gfx_uniform cog_gfx_headless_uniform_write(cog_bytes) {
     return (cog_gfx_uniform){.buffer = &made};
 }
 
-void cog_gfx_headless_encode_draw(const cog_gfx_draw_plan *, const char *) {}
+bool cog_gfx_headless_encode_draw(const cog_gfx_draw_plan *, const char *) {
+    return true;
+}
 
-void cog_gfx_headless_encode_dispatch(const cog_gfx_dispatch_plan *, const char *) {}
+bool cog_gfx_headless_encode_dispatch(const cog_gfx_dispatch_plan *, const char *) {
+    return true;
+}
 
 void cog_gfx_headless_encode_viewport(cog_rect) {}
 

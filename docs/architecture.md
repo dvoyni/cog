@@ -2071,10 +2071,10 @@ The modules':
 | Metric | Unit | Stands | What it is |
 |---|---|---|---|
 | `cog.gfx.draws` | count | no | Draws gfx took, scene's and ui's among them; an instanced one and an indirect one count one each, one refused none |
-| `cog.gfx.passes` | count | no | Render and compute passes begun through gfx |
-| `cog.gfx.writes` | count | no | Writes to the GPU's buffers and textures, a create's data and gfx's own uniforms among them |
+| `cog.gfx.passes` | count | no | Render passes begun through gfx and dispatches, each a compute pass of its own; one refused, or waiting for a texture, none |
+| `cog.gfx.writes` | count | no | Writes to the GPU's buffers and textures, a create's data and gfx's own uniforms among them, a frame's uniforms one write for each block of 64 KB |
 | `cog.gfx.written_bytes` | bytes | no | Their bytes |
-| `cog.gfx.pipelines_made` | count | no | Pipelines made on the device, which make one long frame |
+| `cog.gfx.pipelines_made` | count | no | Pipelines made on the device, a strip's for each index format and those generating mips among them, which make one long frame |
 | `cog.gfx.texture_bytes` | bytes | yes | Textures gfx made and has not released |
 | `cog.gfx.buffer_bytes` | bytes | yes | Buffers gfx made and has not released |
 | `cog.ecs.entities` | count | yes | Entities alive, in all worlds |
@@ -2107,7 +2107,7 @@ The modules':
 - **A block's size is asked of the system's allocator,** `malloc_usable_size`, `_msize` or `malloc_size`, about 2 ns a call, with no header added to a block. So `cog.core.allocated_bytes` is what the blocks take, a little over what was asked.
 - **What was allocated before the call,** or through a core got before it, was never added, so freeing it takes off what was not there: the number may be a little low by as much for good, but it does not grow by it. No file of cog's that keeps an earlier core, with the call where it belongs (see Turning it on), frees what another allocated, which would make it grow, or allocates what another frees, which would make it fall.
 - **A game's own allocator is not counted,** since only it knows its sizes. Where the core that `cog_core_metrics_register` finds already has allocation replaced, it leaves `alloc`, `alloc_zero`, `realloc` and `free` as they are and names neither metric. A wrapper composed after it counts by what it passes on, each block once, and nothing where it passes none. Such a game may add to the two metrics itself.
-- **The GPU's bytes are cog's own reckoning,** the same on every platform: each texture by its format, size, layers, mips and samples, compressed ones and grown atlases among them, and each buffer by its size, gfx's own for uniforms and readback among them. The window's own images and the driver's padding are not in it, so it is a little under the truth. A device loss takes off what was lost, and its reload adds it again.
+- **The GPU's bytes are cog's own reckoning,** the same on every platform: each texture by its format, size, layers, mips and samples, compressed ones and grown atlases among them, and each buffer by its size, gfx's own for uniforms and readback among them. The window's own images, a test's offscreen target in their place, and the driver's padding are not in it, so it is a little under the truth. A device loss takes off what was lost, and its reload adds it again.
 - **The process's bytes** hold everything, the driver's, wgpu-native's and a game's own allocations among it. They are read as the first frame ends and then once a second, since a read costs more than a frame's other counting together. What it is on each platform:
 
 | Platform | `cog.platform.process_bytes` |

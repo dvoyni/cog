@@ -1023,9 +1023,10 @@ typedef struct cog_gfx_device_hooks {
     // until the GPU reads them.
     cog_gfx_uniform (*uniform_write)(cog_bytes data);
     // Encodes a checked draw into the pass, and a checked dispatch into a compute pass of its own on the frame's
-    // commands, in order with the passes around it: nothing, failing call, if the device refuses what it needs.
-    void (*encode_draw)(const cog_gfx_draw_plan *plan, const char *call);
-    void (*encode_dispatch)(const cog_gfx_dispatch_plan *plan, const char *call);
+    // commands, in order with the passes around it: false, encoding nothing and failing call, if the device refuses what
+    // it needs.
+    bool (*encode_draw)(const cog_gfx_draw_plan *plan, const char *call);
+    bool (*encode_dispatch)(const cog_gfx_dispatch_plan *plan, const char *call);
     // Sets the pass's viewport, and its scissor, its edges rounded to whole pixels: rect lies inside the target.
     void (*encode_viewport)(cog_rect rect);
     void (*encode_scissor)(cog_rect rect);

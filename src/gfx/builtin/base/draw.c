@@ -509,6 +509,12 @@ static cog_gfx_draw_plan plan_draw(const cog_gfx_pipeline_object *p, bool indexe
     };
 }
 
+// Has the implementation encode plan, counting it as a draw where profiling is on, unless the device refused it.
+static void encode_draw(const cog_gfx_draw_plan *plan, const char *call) {
+    static cog_kept_metric draws = {"cog.gfx.draws", COG_METRIC_COUNT, false};
+    if (cog_gfx_hooks.encode_draw(plan, call)) metric_count(&draws, 1);
+}
+
 void gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t first_instance, uint32_t instance_count) {
     static const char call[] = "gfx_api->draw";
     if (!cog_gfx_may_draw(call)) return;
@@ -520,7 +526,7 @@ void gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t first_insta
     plan.count = vertex_count;
     plan.first_instance = first_instance;
     plan.instance_count = instance_count;
-    cog_gfx_hooks.encode_draw(&plan, call);
+    encode_draw(&plan, call);
 }
 
 void gfx_draw_indexed(uint32_t first_index, uint32_t index_count, uint32_t first_instance, uint32_t instance_count) {
@@ -534,7 +540,7 @@ void gfx_draw_indexed(uint32_t first_index, uint32_t index_count, uint32_t first
     plan.count = index_count;
     plan.first_instance = first_instance;
     plan.instance_count = instance_count;
-    cog_gfx_hooks.encode_draw(&plan, call);
+    encode_draw(&plan, call);
 }
 
 // The bytes of an indirect draw's arguments, and an indexed one's: vertex or index count, instance count, first vertex
@@ -550,7 +556,7 @@ void gfx_draw_indirect(cog_gfx_buffer buffer, uint64_t offset) {
     cog_gfx_draw_plan plan = plan_draw(p, false);
     plan.arguments = args;
     plan.arguments_offset = offset;
-    cog_gfx_hooks.encode_draw(&plan, call);
+    encode_draw(&plan, call);
 }
 
 void gfx_draw_indexed_indirect(cog_gfx_buffer buffer, uint64_t offset) {
@@ -563,7 +569,7 @@ void gfx_draw_indexed_indirect(cog_gfx_buffer buffer, uint64_t offset) {
     cog_gfx_draw_plan plan = plan_draw(p, true);
     plan.arguments = args;
     plan.arguments_offset = offset;
-    cog_gfx_hooks.encode_draw(&plan, call);
+    encode_draw(&plan, call);
 }
 
 // The compute pipeline set, checked for a dispatch with its bindings before anything is encoded: NULL, failing call,
@@ -586,6 +592,12 @@ static const cog_gfx_pipeline_object *dispatch_ready(const char *call) {
     return p && bindings_ready(p, call) ? p : nullptr;
 }
 
+// Has the implementation encode plan, counting its compute pass where profiling is on, unless the device refused it.
+static void encode_dispatch(const cog_gfx_dispatch_plan *plan, const char *call) {
+    static cog_kept_metric passes = {"cog.gfx.passes", COG_METRIC_COUNT, false};
+    if (cog_gfx_hooks.encode_dispatch(plan, call)) metric_count(&passes, 1);
+}
+
 void gfx_dispatch(uint32_t x, uint32_t y, uint32_t z) {
     static const char call[] = "gfx_api->dispatch";
     if (!cog_gfx_may_draw(call)) return;
@@ -597,7 +609,7 @@ void gfx_dispatch(uint32_t x, uint32_t y, uint32_t z) {
         return;
     }
     cog_gfx_dispatch_plan plan = {.bound_pipeline = make_bound_pipeline(p), .x = x, .y = y, .z = z};
-    cog_gfx_hooks.encode_dispatch(&plan, call);
+    encode_dispatch(&plan, call);
 }
 
 // The bytes of an indirect dispatch's arguments: its workgroups along x, y and z, 32 bits each.
@@ -611,7 +623,7 @@ void gfx_dispatch_indirect(cog_gfx_buffer buffer, uint64_t offset) {
     if (!args) return;
     cog_gfx_dispatch_plan plan = {
         .bound_pipeline = make_bound_pipeline(p), .arguments = args, .arguments_offset = offset};
-    cog_gfx_hooks.encode_dispatch(&plan, call);
+    encode_dispatch(&plan, call);
 }
 
 // The viewport and the scissor are WebGPU's own state of the pass, which each pass starts as the whole target.

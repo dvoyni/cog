@@ -43,7 +43,7 @@ static block *free_block(void) {
     }
     block *b = core_api->alloc(sizeof *b);
     *b = (block){
-        .buffer = wgpuDeviceCreateBuffer(
+        .buffer = cog_gfx_make_gpu_buffer(
             cog_gfx_device(), &(WGPUBufferDescriptor){.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst,
                                                       .size = cog_gfx_uniform_block_size}),
         .bytes = core_api->alloc(cog_gfx_uniform_block_size),
@@ -77,6 +77,7 @@ void cog_gfx_uniforms_submit(WGPUQueue queue, WGPUCommandBuffer commands) {
         block *b = uniforms.blocks[i];
         if (!b->used) continue;
         wgpuQueueWriteBuffer(queue, b->buffer, 0, b->bytes, b->used);
+        cog_gfx_count_write(b->used);
         b->used = 0;
     }
     wgpuQueueSubmit(queue, 1, &commands);
@@ -92,7 +93,7 @@ void cog_gfx_uniforms_submit(WGPUQueue queue, WGPUCommandBuffer commands) {
 
 void cog_gfx_uniforms_lose(void) {
     for (uint32_t i = 0; i < uniforms.count; i++) {
-        wgpuBufferRelease(uniforms.blocks[i]->buffer);
+        cog_gfx_release_gpu_buffer(uniforms.blocks[i]->buffer, cog_gfx_uniform_block_size);
         core_api->free(uniforms.blocks[i]->bytes);
         core_api->free(uniforms.blocks[i]);
     }

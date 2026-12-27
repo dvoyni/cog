@@ -29,8 +29,8 @@ void cog_gfx_headless_pipeline_release(cog_gfx_pipeline_gpu *gpu);
 void cog_gfx_headless_encode_pass_begin(const cog_gfx_pass_plan *plan);
 void cog_gfx_headless_encode_pass_end(void);
 cog_gfx_uniform cog_gfx_headless_uniform_write(cog_bytes data);
-void cog_gfx_headless_encode_draw(const cog_gfx_draw_plan *plan, const char *call);
-void cog_gfx_headless_encode_dispatch(const cog_gfx_dispatch_plan *plan, const char *call);
+bool cog_gfx_headless_encode_draw(const cog_gfx_draw_plan *plan, const char *call);
+bool cog_gfx_headless_encode_dispatch(const cog_gfx_dispatch_plan *plan, const char *call);
 void cog_gfx_headless_encode_viewport(cog_rect rect);
 void cog_gfx_headless_encode_scissor(cog_rect rect);
 void cog_gfx_headless_encode_texture_read(const cog_gfx_object *texture, const cog_gfx_read_plan *plan,

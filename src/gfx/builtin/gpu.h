@@ -135,6 +135,9 @@ struct cog_gfx_pipeline_gpu {
     WGPUBindGroupLayout groups[];
 };
 
+// Counts, where profiling is on, a pipeline as the device is asked to make it.
+void cog_gfx_count_pipeline_made(void);
+
 // The index format of indices in format.
 static inline WGPUIndexFormat cog_gfx_index_format_of(cog_gfx_index_format format) {
     return format == COG_GFX_INDEX_U16 ? WGPUIndexFormat_Uint16 : WGPUIndexFormat_Uint32;
@@ -163,11 +166,19 @@ WGPUTextureFormat cog_gfx_texture_format(cog_gfx_format format);
 WGPUTextureDescriptor cog_gfx_texture_descriptor(const cog_gfx_texture_shape *shape);
 WGPUTextureViewDescriptor cog_gfx_texture_view_descriptor(const cog_gfx_texture_shape *shape);
 
+// Makes a GPU buffer of descriptor on device, NULL where the device made none, and releases it, given the size it was
+// made with: every one of gfx's own, its bytes counted where profiling is on.
+WGPUBuffer cog_gfx_make_gpu_buffer(WGPUDevice device, const WGPUBufferDescriptor *descriptor);
+void cog_gfx_release_gpu_buffer(WGPUBuffer buffer, uint64_t size);
+
+// Counts, where profiling is on, a write of bytes into a buffer or a texture.
+void cog_gfx_count_write(uint64_t bytes);
+
 // Makes texture's GPU texture as its shape gives it, into texture->gpu, and its view, given.
 void cog_gfx_make_texture(cog_gfx_object *texture);
 WGPUTextureView cog_gfx_make_view(const cog_gfx_object *texture);
 
-// For tests: how many GPU buffers the device has made, and how many of them it has released, atomically.
+// For tests: how many of buffers' GPU buffers the device has made, and how many of them it has released, atomically.
 extern uint32_t cog_gfx_gpu_buffers_made, cog_gfx_gpu_buffers_released;
 
 // ---- Frames and passes (gpu_frame.c)
