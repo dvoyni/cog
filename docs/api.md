@@ -90,7 +90,7 @@ void cog_plugin_register_builtins(void);
 void cog_plugin_register_builtin_mcp_tools(void);
 ```
 
-`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, and right after gfx's its default font, by `cog_gfx_default_font_register`. gfx's, audio's and localization's register their loaders with core, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor or lifetime, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, right after gfx's its default font, by `cog_gfx_default_font_register`, and right after ecs's the loader of prefabs' files, by `cog_prefab_loader_register`. gfx's, audio's and localization's register their loaders with core, as that one does, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor or lifetime, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
 
 ## core
 
@@ -477,7 +477,7 @@ Resource types: a plugin makes its own resources as cog's modules make theirs, w
     // An id no pattern matches fails, and is logged.
     // Built-in, each reading its file: "*.png", "*.jpg" and "*.webp" make textures (sRGB, full mip chain), "*.ktx2" too
     // (sRGB, the file's mips), "*.opus", "*.ogg", "*.mp3" and "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin"
-    // buffers of every usage, "*.strings.json" string tables, and "*" CPU data; gfx's plugin registers gfx's, so a composition without gfx has none of them.
+    // buffers of every usage, "*.strings.json" string tables, "*.prefab.json" prefabs, and "*" CPU data; gfx's plugin registers gfx's, so a composition without gfx has none of them.
     // Those of images, sounds and fonts read the file's traits too, which say otherwise.
     // flags: COG_LOADER_READ_*, the files the engine reads first, both asked for at once; 0 for generated resources. A
     // file not found, one that fails to be read, its traits among them, or an id that is no valid path, fails the id
@@ -2854,7 +2854,7 @@ COG_THREADSAFE void cog_json_write_json(cog_json_writer *out, const char *name, 
 
 ## ecs
 
-The api's header, in `cog/plugins/ecs.h`, which includes `cog/core.h` and `cog/math.h`.
+The api's header, in `cog/plugins/ecs.h`, which includes `cog/core.h`, `cog/json.h` and `cog/math.h`.
 
 Worlds of entities and their components, stored in archetype tables of 16 KiB chunks, walked by queries a chunk at a time, and changed in batches through command buffers. ecs knows nothing of drawing, of scenes or of scene's components, which scene registers and whose tree it keeps. A world is not thread-safe: no world call runs beside another on the same world, nor beside a walk or a render that reads it; taking, discarding and submitting a command buffer are the exceptions, sharing a mutex per world with draining. ecs is an api, `cog_ecs_api`, got as `ecs_api` from the registry by `cog_ecs_api_get()`, its fields named in this section by that pointer, `ecs_api->query_chunks`. A call's log lines name it by its field, as `ecs_api->world_drain_buffers: ...`. Every other module reaches ecs through the registry, so a wrapper of ecs sees the queries scene and ui walk and the commands they record. See architecture.md, ECS and Plugins.
 
@@ -3239,7 +3239,7 @@ A prefab is recorded by the commands that put entities into a world, so a functi
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin's register function, which `cog_plugin_register_builtins` calls after audio's. ecs registers no loader. `cog_ecs_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so are ecs's readers of its storage, which read what ecs publishes with no call of ecs, since they run per entity: an entity's record in a world's head, a component's index, size and column in a table, an entity's value, a chunk's and a row's version, and stamps. A record, and a table's chunks, are as the world's last call left them, so a plugin reads them between its own calls, never across a drain.
+Its name, version and getter, and its plugin's register function, which `cog_plugin_register_builtins` calls after audio's. ecs's own registers no loader: that of prefabs' files is registered apart (see A prefab's file). `cog_ecs_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so are ecs's readers of its storage, which read what ecs publishes with no call of ecs, since they run per entity: an entity's record in a world's head, a component's index, size and column in a table, an entity's value, a chunk's and a row's version, and stamps. A record, and a table's chunks, are as the world's last call left them, so a plugin reads them between its own calls, never across a drain.
 
 ```c
 #define COG_ECS_API         "cog.ecs"
@@ -3266,6 +3266,37 @@ uint64_t cog_chunk_version(const cog_table *table, const cog_chunk_head *chunk, 
 uint64_t cog_record_version(const cog_record *record, cog_component component);   // its row's chunk's; 0 for a NULL record or one not placed
 void cog_chunk_stamp(const cog_table *table, cog_chunk_head *chunk, cog_component component, uint64_t version);
 void cog_record_stamp(const cog_record *record, cog_component component, uint64_t version);   // nothing for a NULL record or one not placed
+```
+
+### A prefab's file
+
+Plain exports, no part of `cog_ecs_api`. A game that lists its plugins and leaves `cog_prefab_loader_register` out carries neither the loader nor, by it, the JSON reader, and may still call `cog_component_read_json` in a loader of its own. See architecture.md, A prefab's file.
+
+```c
+// A prefab's file, "*.prefab.json": plain exports, which a static or web game carries only where it calls them.
+// Registers the loader of "*.prefab.json" with core, which cog_plugin_register_builtins does after ecs's plugin, for
+// ecs_api->prefab_get and the rest that load an id: an array of entities, each an object from its described components'
+// names to their fields, with its number, "entity", from 1 and unique in the file, by which the others' entity fields
+// name it, and its "name" for prefab_find where it has one. A game registers and describes its components before it
+// loads such a file. Requires core, registered before it, and ecs. See architecture.md, A prefab's file.
+void cog_prefab_loader_register(void);
+
+// How a file's components are read: one for all of them, zeroed but for res, payload and both functions.
+typedef struct cog_component_reading {
+    cog_resource res;       // the id being loaded: what it names becomes its dependency, and what is made in place its sub-ids
+    void        *payload;
+    cog_entity (*read_entity)(void *payload, cog_json *in);              // reads an entity field's value, as its file writes one; never called for a null, which is {0}
+    void       (*warn)(void *payload, cog_json *in, const char *text);   // of what was skipped: cog_json_get_line(in) is its line, and text names the component
+    uint32_t     made;      // how many resources were made in place so far; cog's
+} cog_component_reading;
+
+// Reads one component from a loader's own JSON, by its description, as a prefab's file writes it: the object due, over
+// value, whose fields it does not name stay as they are. So value begins as the component's default, which
+// component_get_desc gives, or as a copy's. A field given twice takes the last. False, with the object skipped and no
+// warning, for a component not registered, not described or with inspected fields alone, and, failing the call, for a
+// reading without its functions. A value of the wrong kind is a problem of in, as with cog_json's own reads:
+// true, value then partly read, and cog_json_close tells.
+COG_THREADSAFE bool cog_component_read_json(cog_component component, cog_json *in, void *value, cog_component_reading *reading);
 ```
 
 **Requires:** core. **Uses if present:** none.
