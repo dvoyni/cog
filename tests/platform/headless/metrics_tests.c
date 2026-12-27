@@ -1,7 +1,8 @@
-// The loop's ending of a frame's metrics, and cog.frame (architecture.md, Profiling: Which frame a read is of): once
-// each step of cog_test_run and each frame of cog_run, before the plugins' between_updates, minimised too; the time
-// the real clock's; no frame while suspended, whose time is in none; and with profiling off no clock read. The rounds
-// that draw nothing while an update runs are loop_tests.c's.
+// The loop's ending of a frame's metrics, cog.frame and the parts it is made of (architecture.md, Profiling: Which
+// frame a read is of): once each step of cog_test_run and each frame of cog_run, before the plugins' between_updates,
+// minimised too; the time the real clock's; no frame while suspended, whose time is in none; and with profiling off no
+// clock read. The rounds that draw nothing while an update runs are loop_tests.c's. The parts are read by a clock the
+// test moves alone, each part spending a time of its own.
 
 #include "cog.h"
 #include "metrics.h"
@@ -63,6 +64,128 @@ TEST(each_step_ends_a_frame_timed_by_the_real_clock_the_suspending_one_too_and_n
     check_child(&child);
 }
 
+// ---- the frame's parts
+
+static void spend_queued_time(void *) {
+    spend_time(2);
+}
+
+static bool spend_background_time(void *, uint32_t) {
+    spend_time(4);
+    return true;
+}
+
+static void spend_update_time(void *) {
+    spend_time(8);
+    platform_api->loop_queue(spend_queued_time, nullptr, 0);
+}
+
+static void spend_render_time(void *, cog_gfx_texture) {
+    spend_time(32);
+}
+
+static const cog_gfx_api *wrapped_gfx;
+
+static cog_gfx_texture spend_acquire_time(void) {
+    spend_time(128);
+    return wrapped_gfx->acquire_offscreen();
+}
+
+static void spend_present_time(void) {
+    spend_time(64);
+    wrapped_gfx->present_offscreen();
+}
+
+static void *construct_spending_gfx(void *, const void *current, uint32_t *) {
+    static cog_gfx_api wrapper;
+    wrapped_gfx = current;
+    wrapper = *wrapped_gfx;
+    wrapper.acquire_offscreen = spend_acquire_time;
+    wrapper.present_offscreen = spend_present_time;
+    return &wrapper;
+}
+
+typedef struct frame_parts {
+    double wait, uploads, background, update, updates, render, present;
+} frame_parts;
+
+// The last finished frame's parts, which add up to its time exactly.
+static void check_frame_parts(frame_parts expected) {
+    CHECK_EQ_FLOAT(expected.wait, find_metric("cog.wait").value, 0);
+    CHECK_EQ_FLOAT(expected.uploads, find_metric("cog.uploads").value, 0);
+    CHECK_EQ_FLOAT(expected.background, find_metric("cog.background").value, 0);
+    CHECK_EQ_FLOAT(expected.update, find_metric("cog.update").value, 0);
+    CHECK_EQ_FLOAT(expected.updates, find_metric("cog.updates").value, 0);
+    CHECK_EQ_FLOAT(expected.render, find_metric("cog.render").value, 0);
+    CHECK_EQ_FLOAT(expected.present, find_metric("cog.present").value, 0);
+    CHECK_EQ_FLOAT(expected.wait + expected.uploads + expected.background + expected.update + expected.render +
+                       expected.present,
+                   find_metric("cog.frame").value, 0);
+}
+
+static int body_spending_time(void *) {
+    platform_api->set_update_rate(120, 0); // two a step
+    platform_api->loop_queue(spend_queued_time, nullptr, 0);
+    core_api->job_release(core_api->job_run(spend_background_time, nullptr, 1, COG_JOB_BACKGROUND));
+    spend_time(1);
+    platform_api->test_step();
+    check_frame_parts((frame_parts){
+        .wait = 1 + 128,
+        .uploads = 3 * 2,
+        .background = 4,
+        .update = 2 * 8,
+        .updates = 2,
+        .render = 32,
+        .present = 64,
+    });
+
+    platform_api->loop_pause();
+    platform_api->test_step();
+    check_frame_parts((frame_parts){.wait = 128, .render = 32, .present = 64});
+    platform_api->loop_step(1);
+    platform_api->test_step();
+    check_frame_parts(
+        (frame_parts){.wait = 128, .uploads = 2, .update = 8, .updates = 1, .render = 32, .present = 64});
+    platform_api->loop_resume();
+
+    platform_api->test_app_suspend();
+    spend_time(1);
+    platform_api->test_step();
+    check_frame_parts((frame_parts){.wait = 1, .update = 8, .updates = 1});
+    spend_time(1000);
+    platform_api->loop_queue(spend_queued_time, nullptr, 0);
+    platform_api->test_step();
+    platform_api->test_app_resume();
+    spend_time(1);
+    platform_api->test_step();
+    check_frame_parts((frame_parts){
+        .wait = 1 + 128, .uploads = 2 * 2, .update = 2 * 8, .updates = 2, .render = 32, .present = 64});
+
+    platform_api->test_window_minimize(true);
+    platform_api->test_step();
+    check_frame_parts((frame_parts){.uploads = 2 * 2, .update = 2 * 8, .updates = 2});
+    return 0;
+}
+
+TEST_CHILD(times_a_frame_s_parts) {
+    test_register_headless();
+    cog_core_metrics_register();
+    register_spent_clock();
+    cog_api_register(COG_GFX_API, construct_spending_gfx, nullptr);
+    test_get_apis();
+    platform_api->on_update(spend_update_time, nullptr);
+    platform_api->on_render(spend_render_time, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_spending_time, nullptr));
+}
+
+TEST(a_frame_s_parts_add_up_to_its_time_with_no_update_s_while_paused_and_none_of_a_suspended_time) {
+    struct test_child child;
+    SPAWN(times_a_frame_s_parts, &child);
+    CHECK_EQ_INT(0, child.exit_code); // its output tells of the pause and the resume
+}
+
+// ---- before between_updates
+
 static uint64_t late_frames;
 
 static void check_frame_ended(void *, uint64_t) {
@@ -107,10 +230,15 @@ static void *wrap_clock(void *, const void *current, uint32_t *) {
     return &wrapper;
 }
 
+static void count_an_update(void *) {
+    updates++;
+}
+
 static int body_stepping(void *) {
+    platform_api->on_update(count_an_update, nullptr);
     __atomic_store_n(&clock_reads, 0, __ATOMIC_RELAXED);
     for (int i = 0; i < 3; i++) platform_api->test_step();
-    if (__atomic_load_n(&clock_reads, __ATOMIC_RELAXED) != 0) return 1;
+    if (updates != 3 || __atomic_load_n(&clock_reads, __ATOMIC_RELAXED) != 0) return 1;
     return core_api->metrics_read(nullptr, 0, nullptr) == 0 && read_frame_number() == 0 ? 0 : 2;
 }
 
