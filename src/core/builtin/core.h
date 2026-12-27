@@ -66,12 +66,13 @@ void *cog_grow_system_items(const char *call, void *items, size_t *capacity, siz
 
 char *cog_join_current_folder(const char *call, const char *folder);
 
-// Threads, for the job system's workers (architecture.md, Threading), native only. cog_cpu_count gives the CPU cores
-// the system has online, at least 1. cog_thread_start starts a thread running fn(arg) that is never joined, false if
-// it could not start.
+// Threads, for the job system's workers (architecture.md, Threading) and network's own, native only. cog_cpu_count
+// gives the CPU cores the system has online, at least 1. cog_thread_start starts a thread running fn(arg) that is never
+// joined, false if it could not start. name, ASCII and copied, is what a profiler shows it by, cut to 15 characters,
+// Linux's most.
 
 uint32_t cog_cpu_count(void);
-bool cog_thread_start(void (*fn)(void *arg), void *arg);
+bool cog_thread_start(const char *name, void (*fn)(void *arg), void *arg);
 
 #if defined(__ANDROID__)
 #include <jni.h>

@@ -343,8 +343,9 @@ void cog_network_builtin_send_request(cog_network_request *request) {
     exchange **end = &client.exchanges;
     while (*end) end = &(*end)->next;
     *end = sending;
-    if (!client.is_watched) client.is_watched = cog_thread_start(watch_requests, nullptr);
-    if (client.thread_count < max_running && cog_thread_start(send_requests, nullptr)) client.thread_count++;
+    if (!client.is_watched) client.is_watched = cog_thread_start("cog requests", watch_requests, nullptr);
+    if (client.thread_count < max_running && cog_thread_start("cog requests", send_requests, nullptr))
+        client.thread_count++;
     if (!client.is_watched || client.thread_count == 0) request = take_request(sending);
     else request = nullptr;
     client.wakes++;
