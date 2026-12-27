@@ -192,7 +192,7 @@ TEST(on_headless_gfx_files_load_under_cog_run_with_no_window_and_a_screen_sized_
 
 // What a texture's traits say, cog's own and its sprite's and game's beside them, and what is wrong in others.
 static const char normal_traits[] = "{\"linear\": true, \"mips\": false, \"scale\": 2, \"pivot\": [0, 1],\n"
-                                    " \"nine_slice\": [1, 1, 1, 1], \"wrap\": true, \"game\": {\"linear\": 7}}";
+                                    " \"nine_slice\": [1, 2, 3, 4], \"wrap\": true, \"game\": {\"linear\": 7}}";
 
 static const cog_gfx_texture_shape *get_shape(cog_gfx_texture texture) {
     const cog_gfx_object *object =
@@ -259,6 +259,66 @@ TEST(a_files_traits_make_its_texture_or_font_and_wrong_ones_fail_the_id_with_the
                  "ERROR: \"shape.ttf\": \"shape.ttf.traits\": line 1: rendering is none of \"sdf\", \"bitmap\" and "
                  "\"pixel\"\n"
                  "ERROR: \"big.ttf\": \"big.ttf.traits\": line 1: raster_size is not from 0 to 8192\n",
+                 after_version(&child));
+}
+
+// A game's loader of sprites, one atlas for all.
+static cog_gfx_atlas sprites_atlas;
+
+static void load_sprite(void *, cog_resource res, const char *id, cog_bytes file, cog_bytes traits, bool) {
+    cog_gfx_sprite_desc desc = {.flags = COG_GFX_SPRITE_WRAP};
+    if (gfx_api->sprite_read_traits(res, id, traits, &desc)) gfx_api->atlas_insert_image(res, sprites_atlas, file, &desc);
+}
+
+static void loading_sprites_with_traits(void) {
+    serve(FILES(BINARY("plain.png", checker_png), BINARY("hero.png", checker_png), {"hero.png.traits", normal_traits},
+                BINARY("flat.png", checker_png), {"flat.png.traits", "{\n\"scales\": 3,\n\"wrap\": false}"},
+                BINARY("less.png", checker_png), {"less.png.traits", "{\"scale\": -2}"},
+                BINARY("short.png", checker_png), {"short.png.traits", "{\"nine_slice\": [6, 6]}"},
+                BINARY("long.png", checker_png), {"long.png.traits", "{\n\"pivot\": [0, 1, 2]}"},
+                BINARY("huge.png", checker_png), {"huge.png.traits", "{\"scale\": 65535}"}),
+          false);
+    sprites_atlas = gfx_api->atlas_create(core_api->new_resource_id(),
+                                          &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .page_size = 64});
+    core_api->loader_register("*.png", COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS, load_sprite, nullptr);
+    cog_gfx_sprite plain = gfx_api->sprite_get("plain.png"), hero = gfx_api->sprite_get("hero.png");
+    cog_gfx_sprite flat = gfx_api->sprite_get("flat.png");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle(plain.id, COG_GFX_RESOURCE_SPRITE));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle(hero.id, COG_GFX_RESOURCE_SPRITE));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle(flat.id, COG_GFX_RESOURCE_SPRITE));
+    // What the traits leave out stays as the loader had it.
+    cog_gfx_sprite_info info = gfx_api->sprite_get_info(plain);
+    CHECK_EQ_UINT(COG_GFX_SPRITE_WRAP, info.desc.flags);
+    CHECK_EQ_INT(info.size.w, info.design_size.w);
+    CHECK_EQ_UINT(COG_GFX_SPRITE_NONE, gfx_api->sprite_get_info(flat).desc.flags);
+    info = gfx_api->sprite_get_info(hero);
+    CHECK_EQ_INT(2 * info.size.w, info.design_size.w);
+    CHECK_EQ_INT(2 * info.size.h, info.design_size.h);
+    CHECK(info.desc.pivot.x == 0 && info.desc.pivot.y == 1 && info.desc.flags == COG_GFX_SPRITE_WRAP);
+    CHECK(info.desc.nine_slice.left == 1 && info.desc.nine_slice.top == 2 && info.desc.nine_slice.right == 3 &&
+          info.desc.nine_slice.bottom == 4);
+    static const char *const failing[] = {"less.png", "short.png", "long.png", "huge.png"};
+    for (size_t i = 0; i < COUNT(failing); i++)
+        CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(gfx_api->sprite_get(failing[i]).id, COG_GFX_RESOURCE_SPRITE));
+}
+
+BODY(loading_sprites_with_traits)
+
+TEST_CHILD(loads_sprites_with_traits) {
+    compose_headless_gfx();
+    run_offscreen(body_loading_sprites_with_traits);
+}
+
+TEST(a_files_traits_describe_the_sprite_a_games_loader_makes_and_wrong_ones_fail_the_id_with_their_path_and_line) {
+    struct test_child child;
+    SPAWN(loads_sprites_with_traits, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_STR("WARN: \"flat.png.traits\": line 2: cog knows no trait \"scales\"\n"
+                 "ERROR: \"less.png\": \"less.png.traits\": line 1: scale is below 0 or not finite\n"
+                 "ERROR: \"short.png\": \"short.png.traits\": line 1: nine_slice has 2 numbers, not 4\n"
+                 "ERROR: \"long.png\": \"long.png.traits\": line 2: pivot has 3 numbers, not 2\n"
+                 "ERROR: \"huge.png\": sprite: into atlas 0x0000000100000001: its scale of 65535 gives {4, 4} the "
+                 "design size {262140, 262140}, a side above 65535\n",
                  after_version(&child));
 }
 
@@ -361,7 +421,7 @@ static void losing_a_sheet(void) {
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(part.id, COG_GFX_RESOURCE_SPRITE));
     cog_gfx_sprite_info after = gfx_api->sprite_get_info(part);
-    CHECK(!memcmp(&before, &after, sizeof before));
+    CHECK(is_same_info(&before, &after));
     CHECK(after.size.w == 8 && after.uv.x == 0.5f && after.uv.h == 0.25f);
 }
 
@@ -425,7 +485,7 @@ static void print_sprite(const char *name, cog_gfx_sprite sprite) {
     cog_resource_state state = settle(sprite.id, COG_GFX_RESOURCE_SPRITE);
     cog_gfx_sprite_info info = gfx_api->sprite_get_info(sprite);
     printf("%s: state %d, %d x %d for %d x %d, page %" PRIu32 " at %g %g %g %g\n", name, state, info.size.w,
-           info.size.h, info.desc.size.w, info.desc.size.h, info.layer, info.uv.x, info.uv.y, info.uv.w, info.uv.h);
+           info.size.h, info.design_size.w, info.design_size.h, info.layer, info.uv.x, info.uv.y, info.uv.w, info.uv.h);
 }
 
 static void print_texture(const char *name, cog_gfx_texture texture) {
@@ -461,11 +521,9 @@ static void print_atlases(void) {
     for (size_t i = 0; i < COUNT(sprites); i++) print_sprite("sprite", sprites[i]);
     print_sprite("image sprite",
                  gfx_api->atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(rgba_png), nullptr));
-    print_sprite("image sprite of a design size",
+    print_sprite("scaled image sprite",
                  gfx_api->atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(rgba_png),
-                                             &(cog_gfx_sprite_desc){.size = {9, 7}}));
-    cog_size design = gfx_api->image_get_design_size(COG_BYTES(quadrants_jpg));
-    printf("a file's design size: %d x %d\n", design.w, design.h);
+                                             &(cog_gfx_sprite_desc){.scale = 1.5f}));
     print_sprite("transformed sprite",
                  gfx_api->atlas_insert_image_transformed(core_api->new_resource_id(), atlas, COG_BYTES(rgba_png),
                                                          make_clear, &atlas, nullptr));
@@ -476,7 +534,7 @@ static void print_atlases(void) {
     cog_gfx_atlas sheet = gfx_api->atlas_create_image(core_api->new_resource_id(), COG_BYTES(quadrants_jpg),
                                                       &(cog_gfx_atlas_image_desc){.mips = 4});
     print_sprite("region", gfx_api->atlas_add_region(core_api->new_resource_id(), sheet, (cog_rect){4, 8, 12, 6},
-                                                     &(cog_gfx_sprite_desc){.size = {25, 13}}));
+                                                     &(cog_gfx_sprite_desc){.scale = 2.1f}));
     print_sprite("region outside", gfx_api->atlas_add_region(core_api->new_resource_id(), sheet,
                                                              (cog_rect){4, 8, 13, 6}, nullptr));
     print_texture("sheet", gfx_api->atlas_get_texture(sheet));

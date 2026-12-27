@@ -210,7 +210,6 @@ TEST_CHILD(reads_lossy_webps) {
     compose_core();
     cog_decoder_register_webp();
     check_gradient(COG_BYTES(gradient_webp), 0);
-    check_gradient(COG_BYTES(gradient_36_144_dpi_webp), 0);
     check_gradient(COG_BYTES(soft_webp), 2);
 }
 

@@ -102,7 +102,7 @@ TEST(a_region_of_parts_of_pixels_of_no_pixels_or_of_a_wrong_desc_returns_0_with_
     EXPECT_ERROR("gfx_api->atlas_add_region: rect {0, 0, 2, 0} is not whole pixels, of at least 1 a side");
     EXPECT_ERROR("gfx_api->atlas_add_region: rect {0, nan, 2, 2} is not whole pixels, of at least 1 a side");
     EXPECT_ERROR("gfx_api->atlas_add_region: desc->flags 0x4 has flags no COG_GFX_SPRITE_* names");
-    EXPECT_ERROR("gfx_api->atlas_add_region: desc->size {3, 0}: only one side is 0");
+    EXPECT_ERROR("gfx_api->atlas_add_region: desc->scale -1 is below 0 or not finite");
     cog_gfx_atlas atlas = create(COG_BYTES(rgba_png));
     CHECK_EQ_UINT(0, add(atlas, 0.5f, 0, 2, 2).id);
     CHECK_EQ_UINT(0, add(atlas, 0, 0, 2, 0).id);
@@ -111,7 +111,7 @@ TEST(a_region_of_parts_of_pixels_of_no_pixels_or_of_a_wrong_desc_returns_0_with_
     CHECK_EQ_UINT(0, gfx_api->atlas_add_region(core_api->new_resource_id(), atlas, rect,
                                                &(cog_gfx_sprite_desc){.flags = 4}).id);
     CHECK_EQ_UINT(0, gfx_api->atlas_add_region(core_api->new_resource_id(), atlas, rect,
-                                               &(cog_gfx_sprite_desc){.size = {3, 0}}).id);
+                                               &(cog_gfx_sprite_desc){.scale = -1}).id);
     gfx_api->atlas_destroy(atlas);
 }
 
@@ -168,7 +168,7 @@ static void adding_regions(void) {
     cog_gfx_sprite before = add(atlas, 4, 2, 8, 6);
     cog_gfx_sprite designed = gfx_api->atlas_add_region(
         core_api->new_resource_id(), atlas, (cog_rect){0, 0, 16, 16},
-        &(cog_gfx_sprite_desc){.flags = COG_GFX_SPRITE_WRAP, .pivot = {0, -0.5f}, .nine_slice = {1, 2, 3, 4}, .size = {31, 33}});
+        &(cog_gfx_sprite_desc){.flags = COG_GFX_SPRITE_WRAP, .pivot = {0, -0.5f}, .nine_slice = {1, 2, 3, 4}, .scale = 2});
     static job_regions jobs[2];
     jobs[0].atlas = jobs[1].atlas = atlas;
     run_job(add_one, &jobs[0], 16);
@@ -176,18 +176,18 @@ static void adding_regions(void) {
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->sprite_get_state(before));
     CHECK_EQ_UINT(atlas.id, gfx_api->sprite_get_info(before).atlas.id);
     CHECK(has_size(before, 0, 0) && has_uv(before, 0, 0, 0, 0));
-    CHECK_EQ_INT(0, gfx_api->sprite_get_info(before).desc.size.w);
-    CHECK_EQ_INT(31, gfx_api->sprite_get_info(designed).desc.size.w);
+    CHECK_EQ_INT(0, gfx_api->sprite_get_info(before).design_size.w);
+    CHECK_EQ_INT(0, gfx_api->sprite_get_info(designed).design_size.w);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, state_of(atlas.id, &cog_gfx_atlas_resource));
 
     hold_images(false);
     settle(before);
     CHECK(is_ready(before) && has_size(before, 8, 6) && has_uv(before, 0.25f, 0.125f, 0.5f, 0.375f));
     CHECK_EQ_UINT(0, gfx_api->sprite_get_info(before).layer);
-    CHECK_EQ_INT(8, gfx_api->sprite_get_info(before).desc.size.w);
+    CHECK_EQ_INT(8, gfx_api->sprite_get_info(before).design_size.w);
     cog_gfx_sprite_info info = gfx_api->sprite_get_info(designed);
     CHECK(is_ready(designed) && has_size(designed, 16, 16) && has_uv(designed, 0, 0, 1, 1));
-    CHECK(info.desc.size.w == 31 && info.desc.size.h == 33 && info.desc.pivot.y == -0.5f);
+    CHECK(info.design_size.w == 32 && info.design_size.h == 32 && info.desc.pivot.y == -0.5f);
     CHECK(info.desc.nine_slice.left == 1 && info.desc.nine_slice.bottom == 4);
     CHECK_EQ_UINT(COG_GFX_SPRITE_WRAP, info.desc.flags);
     CHECK_EQ_INT(COG_RESOURCE_READY, state_of(atlas.id, &cog_gfx_atlas_resource));
@@ -259,6 +259,12 @@ static void failing_regions(void) {
     CHECK_EQ_INT(4, heard.count);
     CHECK_EQ_INT(1, heard_times("rect {1, 0, 4, 1} leaves the image of {4, 4}"));
     CHECK_EQ_INT(1, heard_times("rect {0, 2, 1, 3} leaves the image of {4, 4}"));
+    // So does a design size too large.
+    cog_gfx_sprite huge = gfx_api->atlas_add_region(core_api->new_resource_id(), atlas, (cog_rect){0, 0, 2, 1},
+                                                    &(cog_gfx_sprite_desc){.scale = 32768});
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->sprite_get_state(huge));
+    CHECK(has_size(huge, 0, 0));
+    CHECK_EQ_INT(1, heard_times("its scale of 32768 gives {2, 1} the design size {65536, 32768}, a side above 65535"));
     // Each destroyed with its atlas, failed or not.
     gfx_api->atlas_destroy(atlas);
 
@@ -508,7 +514,7 @@ static void keeping_regions(void) {
         for (int i = 0; i < ADDED; i++) {
             CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->sprite_get_state(sprites[i]));
             cog_gfx_sprite_info info = gfx_api->sprite_get_info(sprites[i]);
-            CHECK(!memcmp(&infos[i], &info, sizeof info));
+            CHECK(is_same_info(&infos[i], &info));
         }
         CHECK_EQ_INT(COG_RESOURCE_PENDING, state_of(own.id, &cog_gfx_atlas_resource));
         // Their textures are there, empty, as a packed atlas's are.
@@ -526,7 +532,7 @@ static void keeping_regions(void) {
         for (int i = 0; i < ADDED; i++) {
             CHECK(is_ready(sprites[i]));
             cog_gfx_sprite_info info = gfx_api->sprite_get_info(sprites[i]);
-            CHECK(!memcmp(&infos[i], &info, sizeof info));
+            CHECK(is_same_info(&infos[i], &info));
         }
         CHECK(is_ready(sprites[ADDED]));
         CHECK_EQ_UINT(textures[0].id, gfx_api->atlas_get_texture(sheet).id);

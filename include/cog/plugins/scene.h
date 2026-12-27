@@ -186,7 +186,7 @@ typedef struct cog_animation_state {
 // until a change of cog_sprite changes what it shows.
 typedef struct cog_sprite {
     cog_gfx_sprite sprite;
-    cog_vec2       size;    // world units; {0, 0} = the sprite's design size, its info's desc.size
+    cog_vec2       size;    // world units; {0, 0} = the sprite's design size, its info's design_size
     cog_color      color;   // multiplies the sprite: white shows it as it is, and {0} shows nothing
 } cog_sprite;
 

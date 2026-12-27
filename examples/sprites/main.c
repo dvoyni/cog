@@ -1,8 +1,9 @@
 // The sprites and flipbooks example, on the world, its frame shaped as a binding's: thousands of sprites moved by one
 // query walk, spawned and despawned a wave at a time through one command buffer, one drain and one scene_api->update,
 // whatever their number. One window, a pixel-perfect orthographic camera, and one atlas whose sprites are made from
-// pixels in code, but for a star read from star.png. Everything is pixel art at a whole-number zoom, as large as fits
-// the window. It is drawn by the default render, since it sets no render callback of its own. What to look for:
+// pixels in code, but for a panel and a star read from panel.png and star.png. Everything is pixel art at a whole-number
+// zoom, as large as fits the window. It is drawn by the default render, since it sets no render callback of its own.
+// What to look for:
 //
 // - Waves of 400 sparks, each tinted its own colour, bursting out from a point and drifting about the window above the
 //   ground strip, bouncing off its sides. A new wave comes every 1.5 seconds and the oldest goes once 8 are out, so
@@ -12,7 +13,8 @@
 // - At the top left, the calls this example made into cog at its last update, with the sprites alive: about ten,
 //   whatever their number. Each wave also logs it: "wave <n>: <s> sprites, <c> calls into cog at the last update".
 // - A 9-slice panel at the left, stretched to a wide size and a tall one: its rounded corners, their light rivets and
-//   its gold frame keep their pixel size in both, and only its edges and middle stretch.
+//   its gold frame keep their pixel size in both, and only its edges and middle stretch. Its image's traits,
+//   panel.png.traits, say it is 9-slice, not the code.
 // - A grass and dirt tile wrapped along the ground strip at the bottom, repeating at its own pixel size with no seam.
 // - At the right, three critters and a runner under a custom sprite material, a dissolve: each crumbles away pixel by
 //   pixel behind a glowing orange edge and comes back, at its own pace, the shader timing it from the scene's clock,
@@ -21,6 +23,8 @@
 // - Between the panels and the dissolving critters, a gold star with a smooth blue halo around it, which swells and
 //   shrinks, and a thin light line that keeps to the star's outline. The halo is a sprite of its own, the star's
 //   distance field, made from star.png as it loads, under a material whose shader turns the field into distances.
+//   The web ships the star at half its size, star.@web.png, with traits of the web's own that give it a scale of 2, so
+//   it is as large there, in pixels twice as big, with the same code.
 // - A runner on the ground strip playing a run cycle, a flipbook of 8 frames of uneven durations and sizes, standing on
 //   its feet in each. Its speed eases from 0.4 to 1.6 times and back every 8 seconds, its legs and its pace along the
 //   strip together, moved by the same walk as the sparks and the critters, and it turns at the strip's ends. Each time
@@ -46,6 +50,7 @@
 
 static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
+static const cog_fs_api *fs_api;             // got right after the composition
 static const cog_gfx_api *gfx_api;           // got right after the composition
 static const cog_ecs_api *ecs_api;           // got right after the composition
 static const cog_scene_api *scene_api;       // got right after the composition
@@ -140,28 +145,6 @@ static cog_gfx_sprite make_spark(void) {
     static const char *const rows[] = {".##.", "####", "####", ".##."};
     static const cog_color palette[] = {WHITE};
     return insert_art(ROWS(rows), "#", palette, nullptr);
-}
-
-// A 24 by 24 panel whose 6-pixel border keeps its size: a dark outline with rounded corners, a gold frame with a light
-// rivet in each corner, and a deep blue middle.
-static cog_gfx_sprite make_panel(void) {
-    enum { SIZE = 24, LAST = SIZE - 1 };
-    static const cog_color outline = {36, 26, 54, 255}, gold = {232, 176, 56, 255}, rivet = {255, 244, 208, 255},
-                           middle = {40, 54, 112, 235};
-    cog_color pixels[SIZE * SIZE] = {};
-    canvas c = {pixels, SIZE, SIZE};
-    for (int y = 0; y < SIZE; y++)
-        for (int x = 0; x < SIZE; x++) {
-            int from_x = x < LAST - x ? x : LAST - x, from_y = y < LAST - y ? y : LAST - y;
-            int edge = from_x < from_y ? from_x : from_y;
-            if (from_x + from_y == 0) continue;   // the rounded corner's outer pixel, left clear
-            plot(c, x, y, from_x + from_y == 1                                  ? outline
-                          : from_x >= 1 && from_x <= 2 && from_y >= 1 && from_y <= 2 ? rivet
-                          : edge == 0 || edge == 3                                ? outline
-                          : edge < 3                                              ? gold
-                                                                                  : middle);
-        }
-    return insert(core_api->new_resource_id(), c, &(cog_gfx_sprite_desc){.nine_slice = {6, 6, 6, 6}});
 }
 
 // A 16 by 8 tile of grass over dirt whose ends meet, wrapped to repeat at its pixel size.
@@ -266,29 +249,47 @@ static void load_run_sheet(void *, cog_resource res, const char *, cog_bytes, co
     scene_api->animation_create_flipbook(res, frames, RUN_FRAMES, run_durations, 0);
 }
 
+// ---- the panel: an image, its 9-slice in its traits
+
+#define PANEL "panel.png"
+
+// A loader of sprites: the image into the atlas, as its traits describe it. cog has none, since only a game knows its
+// atlases.
+static void load_sprite(void *, cog_resource res, const char *id, cog_bytes file, cog_bytes traits, bool) {
+    cog_gfx_sprite_desc desc = {};
+    if (gfx_api->sprite_read_traits(res, id, traits, &desc)) gfx_api->atlas_insert_image(res, atlas, file, &desc);
+}
+
 // ---- the star and its halo: an image, and its distance field made as it loads
 
 #define STAR "star.png"
 #define STAR_FIELD STAR "#field"
 
-// The star's size, and how far its field reaches past it, both in its pixels, as much as its halo needs.
-enum { STAR_SIZE = 32 };
+// How far the star's field reaches past it, in its design pixels, as much as its halo needs.
 static const float HALO_SPREAD = 10;
+// The same in its image's own pixels, fewer where the image is shrunk. Static, so it outlives the transform that reads
+// it, whatever becomes of the sprite.
+static float field_spread;
 
 // The fields' atlas: distances in one channel, sampled linearly so they stay smooth between its pixels.
 static cog_gfx_atlas fields;
 
 // The star's loader: the image into the atlas, under its own id, and its distance field into the fields', under a
-// sub-id. The spread is static, so it outlives the transform whatever becomes of the sprite. On a reload after device
+// sub-id, at twice the image's scale, since a field's pixel covers 2 by 2 of the image's. On a reload after device
 // loss, the same calls refill both.
-static void load_star(void *, cog_resource res, const char *, cog_bytes file, cog_bytes, bool) {
-    gfx_api->atlas_insert_image(res, atlas, file, nullptr);
+static void load_star(void *, cog_resource res, const char *id, cog_bytes file, cog_bytes traits, bool reload) {
+    cog_gfx_sprite_desc desc = {.scale = 1};
+    if (!gfx_api->sprite_read_traits(res, id, traits, &desc)) return;
+    gfx_api->atlas_insert_image(res, atlas, file, &desc);
+    // A transform may still be reading it at a reload, and it is the same then.
+    if (!reload) field_spread = HALO_SPREAD / desc.scale;
     gfx_api->atlas_insert_image_transformed(core_api->resource_id(STAR_FIELD), fields, file, gfx_api->image_make_sdf,
-                                            (void *)&HALO_SPREAD, nullptr);
+                                            &field_spread, &(cog_gfx_sprite_desc){.scale = 2 * desc.scale});
 }
 
-// The halo: how far each of its fragments is from the star's outline, in the star's pixels, read from its field; blue
-// fading out from the outline to a reach that swells and shrinks, and a light line beside it. SPREAD is HALO_SPREAD.
+// The halo: how far each of its fragments is from the star's outline, in the star's design pixels, read from its field;
+// blue fading out from the outline to a reach that swells and shrinks, and a light line beside it. SPREAD is
+// HALO_SPREAD.
 static const char halo_wgsl[] =
     "#include cog:wgsl/scene\n"
     "#include cog:wgsl/sprite\n"
@@ -509,6 +510,7 @@ int main(void) {
     cog_decoder_register_builtins();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
+    fs_api = cog_fs_api_get();
     gfx_api = cog_gfx_api_get();
     ecs_api = cog_ecs_api_get();
     scene_api = cog_scene_api_get();
@@ -519,15 +521,19 @@ int main(void) {
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
     fields = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_R8});
     spark = make_spark();
-    cog_gfx_sprite critter = make_critter(), panel = make_panel(), ground = make_ground();
+    cog_gfx_sprite critter = make_critter(), ground = make_ground();
 
     // The sheet's loader, then its first frame and its animation by id, while they still load.
     core_api->loader_register(RUN_SHEET, 0, load_run_sheet, nullptr);
     cog_gfx_sprite standing = gfx_api->sprite_get(RUN_SHEET "#frame/0");
     run = scene_api->animation_get(RUN_SHEET);
 
+    // The images and their traits, packed at build time from data/, the web's versions in the web's pack.
+    fs_api->mount_read_only(fs_api->create_pack("data.pack"), "", 10);
+    core_api->loader_register(PANEL, COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS, load_sprite, nullptr);
+    cog_gfx_sprite panel = gfx_api->sprite_get(PANEL);
     // The star, and its field, which its loader makes with it.
-    core_api->loader_register(STAR, COG_LOADER_READ_FILE, load_star, nullptr);
+    core_api->loader_register(STAR, COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS, load_star, nullptr);
     cog_gfx_sprite star = gfx_api->sprite_get(STAR), star_field = gfx_api->sprite_get(STAR_FIELD);
 
     world = ecs_api->world_create();
@@ -564,11 +570,10 @@ int main(void) {
     ecs_api->command_buffer_create_entities(buffer, 4, (cog_component[]){scene_api->transform_component(), scene_api->sprite_component()},
                                             (const void *[]){transforms, sprites}, 2, nullptr);
 
-    // The star's halo, behind it. A field's pixel covers 2 by 2 of the image's, so it is drawn at the image's size
-    // and the spread past every side, and, both pivots at their centres, in the same place.
-    static const float HALO_SIZE = STAR_SIZE + 2 * HALO_SPREAD;
+    // The star's halo, behind it: the field at its own design size, which is the star's and the spread past every side,
+    // and, both pivots at their centres, in the same place.
     cog_transform halo_transform = placed(36, -28, GLOWING, 1);
-    cog_sprite halo_sprite = {star_field, {HALO_SIZE, HALO_SIZE}, {70, 150, 255, 255}};
+    cog_sprite halo_sprite = {star_field, {0, 0}, {70, 150, 255, 255}};
     ecs_api->command_buffer_create_entities(
         buffer, 1, (cog_component[]){scene_api->transform_component(), scene_api->sprite_component(), scene_api->material_component()},
         (const void *[]){&halo_transform, &halo_sprite, &halo}, 3, nullptr);

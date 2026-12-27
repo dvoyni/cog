@@ -314,7 +314,7 @@ static void keeping_atlases(void) {
     for (int i = 0; i < 6; i++) {
         CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->sprite_get_state(sprites[i]));
         cog_gfx_sprite_info info = gfx_api->sprite_get_info(sprites[i]);
-        CHECK(!memcmp(&infos[i], &info, sizeof info));
+        CHECK(is_same_info(&infos[i], &info));
     }
     CHECK_EQ_STR("", core_api->get_last_error());
 }
@@ -582,7 +582,7 @@ static void refilling_an_unmanaged_sprite(void) {
     while (losses < 1) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->sprite_get_state(unmanaged_sprite));
     cog_gfx_sprite_info kept = gfx_api->sprite_get_info(unmanaged_sprite);
-    CHECK(!memcmp(&info, &kept, sizeof info));
+    CHECK(is_same_info(&info, &kept));
     settle_id(drawn_id);
     for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     PROBE(CELL_0(0, 0, 0, 0));

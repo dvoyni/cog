@@ -112,8 +112,8 @@ static void fill(scene_flipbook_frame *frame, const cog_gfx_sprite_info *info) {
     frame->page = info->layer;
     frame->uv = info->uv;
     frame->pivot = info->desc.pivot;
-    frame->design_size[0] = (uint16_t)info->desc.size.w;
-    frame->design_size[1] = (uint16_t)info->desc.size.h;
+    frame->design_size[0] = (uint16_t)info->design_size.w;
+    frame->design_size[1] = (uint16_t)info->design_size.h;
 }
 
 // How filling a flipbook's table from its frames went.

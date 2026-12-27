@@ -376,7 +376,7 @@ static void find_icon(marker_target *n, const char *name, size_t length, cog_gfx
         *atlas = info.atlas;
     else
         *loading = true;
-    cog_size design = info.desc.size;
+    cog_size design = info.design_size;
     if (design.w && design.h) n->shape = (float)design.w / (float)design.h;
 }
 

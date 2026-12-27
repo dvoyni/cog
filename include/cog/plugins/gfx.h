@@ -117,14 +117,15 @@ typedef struct cog_gfx_atlas_image_desc {
 #define COG_GFX_SPRITE_WRAP (1u << 0)   // repeats seamlessly: its padding is filled from the opposite edges; a 9-slice
                                         // one repeats only its edges and centre, between its corners
 
-// NULL or all zero = defaults: no flags, pivot at the center, no 9-slice, its image's own size
+// Which the traits of its image's file give too. NULL or all zero = defaults: no flags, pivot at the center, no 9-slice,
+// its image's own size
 typedef struct cog_gfx_sprite_desc {
     uint32_t   flags;        // COG_GFX_SPRITE_*
     cog_vec2   pivot;        // from the center, in sprite sizes, +Y up: (0, -0.5) = bottom center
     cog_insets nine_slice;   // design pixels from each edge that keep their size when stretched, shrunk alike to meet
                              // when drawn smaller than both together; all 0 = none
-    cog_size   size;         // the design size, the one it was designed for, in whole pixels, at most 65535: what it
-                             // draws at, whatever its image's own size; {0, 0} = its image's own
+    float      scale;        // how many times its image's own pixels it draws at, 2 for art shrunk to half, which gives
+                             // its design size; 0 = 1
 } cog_gfx_sprite_desc;
 
 // Makes a sprite's pixels from its decoded image: rgba, RGBA8, rows from the top, tightly packed, straight alpha, valid
@@ -137,8 +138,9 @@ typedef struct cog_gfx_sprite_info {
     uint32_t            layer;   // page
     cog_rect            uv;      // 0..1 within the page
     cog_size            size;    // its image's own pixels, which sprite_update takes; 0 until an image is decoded
-    cog_gfx_sprite_desc desc;    // its size is the design size, for laying out and drawing: where none was given, the
-                                 // image's own, 0 until then
+    cog_size            design_size;   // the size it draws at where none is given, for laying out and drawing: size × its
+                                 // desc's scale, each side rounded to a whole pixel, at least 1; 0 while size is
+    cog_gfx_sprite_desc desc;    // as given
 } cog_gfx_sprite_info;
 
 // Fonts
@@ -586,8 +588,8 @@ typedef struct cog_gfx_api {
 
     // pixels: tightly packed, in the atlas format. Returns at once; the upload follows. Placed on the first page with
     // room for it, adding a page when none has; 0 for a sprite larger than a page, and once all 256 pages are full.
-    // This, the two below and atlas_add_region return 0 for a design size with a side negative or above 65535, or
-    // only one side 0.
+    // This, the two below and atlas_add_region return 0 for a scale below 0 or not finite. A design size above 65535 a
+    // side returns 0 here, and in those fails the sprite, logged.
     // res: a sprite is a resource, managed in an id's handle and unmanaged in one from core_api->new_resource_id; its
     // atlas may be another id's.
     COG_THREADSAFE cog_gfx_sprite (*atlas_insert)(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
@@ -600,7 +602,7 @@ typedef struct cog_gfx_api {
         const cog_gfx_sprite_desc *desc);
     // atlas_insert_image, but the sprite is what transform makes of the decoded image, in a background job item: its
     // size, and pixels in the atlas's format, so any uncompressed atlas takes one. NULL, or a size larger than a page,
-    // fails the sprite, logged. desc describes the sprite made: its pivot, nine_slice and size are that sprite's,
+    // fails the sprite, logged. desc describes the sprite made: its pivot, nine_slice and scale are that sprite's,
     // not the file's. payload is not copied: it stays valid until the sprite reads READY or FAILED, and where the
     // sprite, its id or its atlas goes while it is PENDING, for good, since a transform may still be running.
     COG_THREADSAFE cog_gfx_sprite (*atlas_insert_image_transformed)(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
@@ -612,11 +614,10 @@ typedef struct cog_gfx_api {
     // spread, rounded up, which leaves the spread's room past every side of the image. A byte of it is 128 on the edge,
     // 0 the spread or more outside it and 255 the spread or more inside it.
     COG_THREADSAFE void *(*image_make_sdf)(void *payload, const uint8_t *rgba, cog_size size, cog_size *out_size);
-    // The size a PNG, JPEG or WebP file was designed for, for a sprite desc's size: its pixels × 72 / its DPI, in whole
-    // pixels, at least 1, each axis by its own DPI. Read with no decoding from a PNG's pHYs, a JPEG's JFIF density or a
-    // WebP's EXIF resolution. A file that gives no DPI counts as 72. {0, 0}, silently, for bytes of none of the three,
-    // a KTX2's among them, or cut short. gfx applies no file's DPI by itself: a game that wants it passes this on.
-    COG_THREADSAFE cog_size (*image_get_design_size)(cog_bytes file);
+    // image_read_traits for a sprite, whose loader is a game's own, since only a game knows its atlas: {"scale": 2,
+    // "pivot": [0, -0.5], "nine_slice": [6, 6, 6, 6], "wrap": true}, "nine_slice" being the left, top, right and bottom,
+    // in design pixels, and "wrap" COG_GFX_SPRITE_WRAP. What it skips silently is a texture's, "linear" and "mips".
+    COG_THREADSAFE bool (*sprite_read_traits)(cog_resource res, const char *path, cog_bytes traits, cog_gfx_sprite_desc *desc);
     COG_THREADSAFE cog_gfx_sprite (*sprite_get)(const char *id);   // loads on first use; 0 if the id holds another type
     // pixels: in the atlas format, of its info's size, not the design size. An update of a sprite not placed yet, its
     // image decoding or its atlas loading, is held and applied in order once it is placed, its size checked then.
