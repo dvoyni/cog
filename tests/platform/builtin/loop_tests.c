@@ -5,6 +5,7 @@
 #include "core/builtin/core.h"
 #include "platform/builtin/platform.h"
 #include "cog.h"
+#include "metrics.h"
 #include "test.h"
 
 #include <stdio.h>
@@ -487,6 +488,57 @@ TEST(an_update_longer_than_its_frame_holds_up_no_frame_and_is_drawn_before_the_n
     if (core_api->job_get_worker_count() == 0) SKIP("one core: the update runs inline, never during a frame");
     struct test_child child;
     SPAWN(skips_render_while_an_update_runs, &child);
+    check_child(&child);
+#endif
+}
+
+static void spend_queued_time(void *) {
+    spend_time(4);
+}
+
+static void spend_time_and_hold_update(void *) {
+    spend_time(1);
+    hold_update(nullptr);
+}
+
+static void spend_surface_time(void) {
+    spend_time(32);
+}
+
+TEST_CHILD(times_an_update_over_several_frames) {
+    test_register_headless();
+    cog_core_metrics_register();
+    register_spent_clock();
+    test_get_apis();
+    use_fakes();
+    cog_hooks.wait_for_surface = spend_surface_time; // the first frame's and the last's, with no update running
+    platform_api->on_update(spend_time_and_hold_update, nullptr);
+    __atomic_store_n(&held, 1, __ATOMIC_SEQ_CST);
+    cog_loop_start();
+    cog_loop_frame();
+    spend_time(2);
+    platform_loop_queue(spend_queued_time, nullptr, 0);
+    cog_loop_frame();
+    spend_time(8);
+    __atomic_store_n(&held, 0, __ATOMIC_SEQ_CST);
+    cog_wake_all(&held);
+    cog_loop_wait_for_update();
+    spend_time(16);
+    cog_loop_frame();
+    CHECK_EQ_FLOAT(1 + 2 + 4 + 8, find_metric("cog.update").value, 0);
+    CHECK_EQ_FLOAT(1, find_metric("cog.updates").value, 0);
+    CHECK_EQ_FLOAT(0, find_metric("cog.uploads").value, 0);
+    CHECK_EQ_FLOAT(32 + 16 + 32, find_metric("cog.wait").value, 0);
+    CHECK_EQ_FLOAT(32 + 1 + 2 + 4 + 8 + 16 + 32, find_metric("cog.frame").value, 0);
+}
+
+TEST(what_the_main_thread_does_while_an_update_runs_is_the_update_s_time_alone_and_after_its_end_a_wait) {
+#ifdef COG_SINGLE_THREAD
+    SKIP("in single-thread mode the update runs inline, never during a frame");
+#else
+    if (core_api->job_get_worker_count() == 0) SKIP("one core: the update runs inline, never during a frame");
+    struct test_child child;
+    SPAWN(times_an_update_over_several_frames, &child);
     check_child(&child);
 #endif
 }

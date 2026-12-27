@@ -1,5 +1,7 @@
-// A metric looked up in core's list, as a game reads it (architecture.md, Testing: profiling). A test's child composes
-// with test_register_headless or test_register_builtins, then calls cog_core_metrics_register, then test_get_apis.
+// A metric looked up in core's list, as a game reads it (architecture.md, Testing: profiling), and a clock that only
+// the test moves, so that times are exact. A test's child composes with test_register_headless or
+// test_register_builtins, then calls cog_core_metrics_register, then register_spent_clock where it wants that clock,
+// then test_get_apis.
 
 #pragma once
 
@@ -16,4 +18,28 @@ static inline cog_metric_value find_metric(const char *name) {
     for (uint32_t i = 0; i < count && i < 256; i++)
         if (strcmp(values[i].name, name) == 0) return values[i];
     return (cog_metric_value){};
+}
+
+static double spent_time; // an atomic: what core_api->get_time gives once register_spent_clock has run
+
+static inline double read_spent_time(void) {
+    double time;
+    __atomic_load(&spent_time, &time, __ATOMIC_SEQ_CST);
+    return time;
+}
+
+// Moves the clock on, from any thread. Whole seconds add up exactly.
+static inline void spend_time(double seconds) {
+    __atomic_fetch_add(&spent_time, seconds, __ATOMIC_SEQ_CST);
+}
+
+static inline void *construct_core_of_spent_clock(void *, const void *current, uint32_t *) {
+    static cog_core_api wrapper;
+    wrapper = *(const cog_core_api *)current;
+    wrapper.get_time = read_spent_time;
+    return &wrapper;
+}
+
+static inline void register_spent_clock(void) {
+    cog_api_register(COG_CORE_API, construct_core_of_spent_clock, nullptr);
 }
