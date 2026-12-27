@@ -1,9 +1,9 @@
 // cog:shaders/unlit (api.md, scene and Resources; architecture.md, Scene, Materials): its variants for the sets of
-// attributes meshes have, shared between meshes with one set, in this process; then, each in a child stepping an
-// offscreen cog_test_run, meshes with only a position, with a colour, with UV and a texture, and the built-in meshes
-// drawn through it, positions in each float, half-float and normalized format drawing alike, the material's colour
-// multiplying the texture and the vertex colour, and attributes unlit does not read, or a texture a mesh without UV
-// cannot sample, left out silently, all read back at probe pixels.
+// attributes meshes have and of textures materials set, shared between those with one set, in this process; then, each
+// in a child stepping an offscreen cog_test_run, meshes with only a position, with a colour, with UV and a texture, and
+// the built-in meshes drawn through it, positions in each float, half-float and normalized format drawing alike, the
+// material's colour multiplying the texture and the vertex colour, and attributes unlit does not read, or a texture a
+// mesh without UV cannot sample, left out silently, all read back at probe pixels.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -29,32 +29,33 @@ static const cog_mesh_layout textured = {{[0] = COG_GFX_VERTEX_FLOAT32X3, [2] = 
 
 // ---- variants, with no device
 
-TEST(meshes_with_the_same_set_of_attributes_share_one_variant_and_a_mesh_with_a_new_set_adds_one) {
+TEST(meshes_and_materials_with_the_same_set_of_attributes_and_textures_share_one_variant_and_a_new_set_adds_one) {
     cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");
+    const uint32_t texture = scene_shader_feature_get(unlit, "base_color_texture");
+    CHECK(texture != 0);
     // A position alone, in any format, is unlit itself.
-    CHECK_EQ_UINT(unlit.id, scene_shader_variant(unlit, &(cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}).id);
-    CHECK_EQ_UINT(unlit.id, scene_shader_variant(unlit, &(cog_mesh_layout){{COG_GFX_VERTEX_SNORM16X4}}).id);
-    // Locations unlit does not read, and an integer format where it reads a float, are left out of the set.
-    cog_gfx_shader color = scene_shader_variant(unlit, &colored);
+    CHECK_EQ_UINT(unlit.id, scene_shader_variant(unlit, &(cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}, 0).id);
+    CHECK_EQ_UINT(unlit.id, scene_shader_variant(unlit, &(cog_mesh_layout){{COG_GFX_VERTEX_SNORM16X4}}, 0).id);
+    // Locations unlit does not read, and an integer format where it reads a float, are left out of the set, and the
+    // texture with the UV.
+    cog_gfx_shader color = scene_shader_variant(unlit, &colored, 0);
     CHECK(color.id != 0 && color.id != unlit.id);
-    CHECK_EQ_UINT(color.id, scene_shader_variant(unlit, &everything).id);
+    CHECK_EQ_UINT(color.id, scene_shader_variant(unlit, &everything, texture).id);
     const cog_mesh_layout integer_uv = {
         {[0] = COG_GFX_VERTEX_FLOAT16X4, [2] = COG_GFX_VERTEX_UINT16X2, [4] = COG_GFX_VERTEX_FLOAT32X3}};
-    CHECK_EQ_UINT(color.id, scene_shader_variant(unlit, &integer_uv).id);
-    CHECK_EQ_UINT(unlit.id, scene_shader_variant(unlit, &(cog_mesh_layout){{[0] = COG_GFX_VERTEX_FLOAT32X3,
-                                                                                [2] = COG_GFX_VERTEX_SINT16X2}})
-                                .id);
-    // A new set adds one, and the sets before keep theirs.
-    cog_gfx_shader uv = scene_shader_variant(unlit, &textured);
+    CHECK_EQ_UINT(color.id, scene_shader_variant(unlit, &integer_uv, texture).id);
+    // The UV alone, with no texture to sample by it, adds none; with one it does, and the sets before keep theirs.
+    CHECK_EQ_UINT(unlit.id, scene_shader_variant(unlit, &textured, 0).id);
+    cog_gfx_shader uv = scene_shader_variant(unlit, &textured, texture);
     CHECK(uv.id != 0 && uv.id != unlit.id && uv.id != color.id);
     CHECK_EQ_UINT(COG_RESOURCE_PENDING, gfx_api->shader_get_state(uv));
-    CHECK_EQ_UINT(uv.id, scene_shader_variant(unlit, &textured).id);
-    CHECK_EQ_UINT(color.id, scene_shader_variant(unlit, &colored).id);
+    CHECK_EQ_UINT(uv.id, scene_shader_variant(unlit, &textured, texture).id);
+    CHECK_EQ_UINT(color.id, scene_shader_variant(unlit, &colored, 0).id);
     // Each adapting shader has its own; any other shader is its own variant.
     cog_gfx_shader lit = gfx_api->shader_get("cog:shaders/lit");
-    CHECK(scene_shader_variant(lit, &colored).id != color.id);
+    CHECK(scene_shader_variant(lit, &colored, 0).id != color.id);
     cog_gfx_shader sprite = gfx_api->shader_get("cog:shaders/sprite");
-    CHECK_EQ_UINT(sprite.id, scene_shader_variant(sprite, &textured).id);
+    CHECK_EQ_UINT(sprite.id, scene_shader_variant(sprite, &textured, 0).id);
 }
 
 // ---- drawn offscreen, read back at probe pixels

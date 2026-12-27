@@ -1,8 +1,8 @@
 // cog:wgsl/lighting: the metallic-roughness lighting of cog:shaders/lit (api.md, Resources; architecture.md, Scene,
 // Materials and Lights), so a custom shader including it lights the same way. The BRDF is the glTF 2.0
 // specification's (Appendix B), the range falloff and spot cone KHR_lights_punctual's, each light scaled by its colour
-// times its intensity, and the scene's ambient light a flat term, its colour times the base colour. It includes
-// cog:wgsl/scene, whose scene and lights it reads.
+// times its intensity, and the scene's ambient light a flat term, its colour times the base colour, darkened by
+// occlusion. It includes cog:wgsl/scene, whose scene and lights it reads.
 
 #include cog:wgsl/scene
 
@@ -16,6 +16,7 @@ struct CogSurface {
     base_color: vec3f,
     metallic: f32,  // 0 to 1
     roughness: f32, // 0 to 1, perceptual: squared into the BRDF's alpha
+    occlusion: f32, // 0 to 1, how much of the ambient light reaches it: 1 where nothing darkens it
 }
 
 // What one light gives a point: the unit direction toward the light, and the radiance arriving along it.
@@ -52,13 +53,15 @@ fn cog_flat_normal(position: vec3f) -> vec3f {
     return normalize(cross(dpdy(position), dpdx(position)));
 }
 
-// normal tilted by texel, a normal texture's RGB in tangent space, through the tangent frame of normal and tangent,
-// whose w is the bitangent's sign, as glTF defines its normal texture.
-fn cog_normal_from_map(normal: vec3f, tangent: vec4f, texel: vec3f) -> vec3f {
+// normal tilted by texel, a normal texture's RG in tangent space, through the tangent frame of normal and tangent,
+// whose w is the bitangent's sign, as glTF defines its normal texture, the tilt multiplied by scale. Z is worked out
+// from the two, so a texture of two channels, as BC5, works as one of three.
+fn cog_normal_from_map(normal: vec3f, tangent: vec4f, texel: vec2f, scale: f32) -> vec3f {
     let t = normalize(tangent.xyz);
     let b = cross(normal, t) * tangent.w;
-    let n = texel * 2.0 - 1.0;
-    return normalize(t * n.x + b * n.y + normal * n.z);
+    let xy = texel * 2.0 - 1.0;
+    let z = sqrt(saturate(1.0 - dot(xy, xy)));
+    return normalize((t * xy.x + b * xy.y) * scale + normal * z);
 }
 
 // The unit direction from position toward the viewer of the pass: toward the camera under a perspective projection,
@@ -117,11 +120,11 @@ fn cog_brdf(surface: CogSurface, view: vec3f, to_light: vec3f) -> vec3f {
     return (diffuse + fresnel * distribution * visibility) * n_dot_l;
 }
 
-// The light surface sends toward the pass's viewer, emission aside: the scene's ambient light times its base colour,
-// and every light in lights whose layers share a bit with layers, a node's own.
+// The light surface sends toward the pass's viewer, emission aside: the scene's ambient light times its base colour and
+// its occlusion, and every light in lights whose layers share a bit with layers, a node's own.
 fn cog_lighting(surface: CogSurface, layers: u32) -> vec3f {
     let view = cog_view_direction(surface.position);
-    var color = scene.ambient_light * surface.base_color;
+    var color = scene.ambient_light * surface.base_color * surface.occlusion;
     for (var i = 0u; i < scene.light_count; i++) {
         if (lights[i].layers & layers) == 0u { continue; }
         let arriving = cog_light_sample(lights[i], surface.position);

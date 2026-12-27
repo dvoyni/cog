@@ -118,7 +118,7 @@ const sources = [_]Sources{
 /// writes it.
 const wgsl_sources = [_]Sources{
     .{ .dir = "gfx/builtin/wgsl", .files = &.{"mips.wgsl"} },
-    .{ .dir = "scene/builtin/wgsl", .files = &.{ "clear.wgsl", "debug.wgsl", "lighting.wgsl", "lit.wgsl", "scene.wgsl", "sprite.wgsl", "sprite_shader.wgsl", "text.wgsl", "text_shader.wgsl", "unlit.wgsl" } },
+    .{ .dir = "scene/builtin/wgsl", .files = &.{ "clear.wgsl", "debug.wgsl", "lighting.wgsl", "lit.wgsl", "material.wgsl", "scene.wgsl", "sprite.wgsl", "sprite_shader.wgsl", "text.wgsl", "text_shader.wgsl", "unlit.wgsl" } },
 };
 
 /// The systems whose libraries embed SDL_GameControllerDB (architecture.md, Input).

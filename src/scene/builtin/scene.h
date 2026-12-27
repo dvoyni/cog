@@ -435,29 +435,39 @@ scene_lights *scene_get_lights(cog_scene scene, const char *call);
 // "cog:shaders/text", "cog:shaders/clear", "cog:shaders/debug", "cog:materials/default" and the meshes
 // "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call
 // that may need them: a scene's create, a mesh's get, or a material's create or get, which first embeds
-// "cog:wgsl/scene", "cog:wgsl/lighting", "cog:wgsl/sprite" and "cog:wgsl/text" through gfx_api->embed_wgsl.
+// "cog:wgsl/scene", "cog:wgsl/lighting", "cog:wgsl/material", "cog:wgsl/sprite" and "cog:wgsl/text" through
+// gfx_api->embed_wgsl.
 COG_THREADSAFE void scene_embed(void);
 
 // The built-in shaders (api.md, scene: the locations they read). "cog:shaders/unlit" and "cog:shaders/lit" draw a mesh
-// through their variant for the set of those locations the mesh has in a float, unorm or snorm format, from defines
-// naming them: HAS_UV for location 2 and HAS_COLOR for 4, and HAS_NORMAL, HAS_TANGENT, HAS_JOINTS and HAS_WEIGHTS for
-// 1, 3, 5 and 6. Locations a shader does not read, or holding an integer format, are left out of the set. A variant is
-// made the first time it is asked for, shared by every mesh with its set and kept for good; the shader itself is the
-// variant for the empty set. The main thread's.
+// through their variant for the set of those locations the mesh has in a float, unorm or snorm format and for the
+// material's features, the textures it sets, from defines naming them: HAS_UV for location 2 and HAS_COLOR for 4,
+// HAS_NORMAL, HAS_TANGENT, HAS_JOINTS and HAS_WEIGHTS for 1, 3, 5 and 6, and HAS_BASE_COLOR_TEXTURE and the like for
+// the textures. Locations a shader does not read, or holding an integer format, are left out of the set, and so are a
+// texture the mesh lacks a location for and the UV and tangents where no texture takes them. A variant is made the
+// first time it is asked for, shared by every draw with its set and kept for good; the shader itself is the variant for
+// the empty set. The main thread's.
 
 // A group 1 binding a built-in shader's material takes while it sets none of that name: a uniform's bytes, or an
-// embedded texture's or sampler's id.
+// embedded texture's or sampler's id. A texture's has the define of the variants sampling it and the locations it takes
+// of a mesh, a bit each; it is the feature of its place among the defaults, a bit too.
 typedef struct scene_default_binding {
     const char *name;
     cog_bytes data;
     const char *texture, *sampler;
+    const char *define;
+    uint16_t takes;
 } scene_default_binding;
 
 // shader's group 1 defaults (api.md, Resources), their count in *count: none for a shader not built in.
 const scene_default_binding *scene_shader_defaults(cog_gfx_shader shader, uint32_t *count);
 
-// shader's variant for a mesh of layout; shader itself for any other shader.
-cog_gfx_shader scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout *layout);
+// The feature a material on shader has once it sets its binding named name: a texture's bit, 0 for any other name or
+// shader.
+uint32_t scene_shader_feature_get(cog_gfx_shader shader, const char *name);
+
+// shader's variant for a mesh of layout and a material of features; shader itself for any other shader.
+cog_gfx_shader scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout *layout, uint32_t features);
 
 // Whether a variant made so far is still PENDING: for tests, which step until the variants a render asked for draw.
 bool scene_shader_variants_pending(void);
@@ -524,13 +534,13 @@ COG_THREADSAFE cog_material scene_material_make(cog_resource res, const cog_mate
 bool scene_material_desc(cog_material material, cog_material_desc *desc, const char *call);
 
 // The pipeline that draws mesh with material, its render state, in the pass named pass into targets of those formats
-// and samples, made the first time it is asked for and kept with the material: one for each pass, mesh layout,
-// mirrored or not, and targets, from the variant of the material's shader for mesh's layout. mirrored is for entities
-// whose world transforms mirror mesh, turning its triangles' winding around: their front faces are clockwise. Its
-// fragment entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only and leaving any
-// colour targets as they are. 0 while the material or that variant is not ready, for 0 silently and a stale handle
-// failing call, and where the material is skipped in the pass: the variant failed, or has no vs_<pass>, silently, or it
-// reads a location mesh does not have, logged once. The render callback's.
+// and samples, made the first time it is asked for and kept with the material: one for each pass, mesh layout, mirrored
+// or not, targets and features of the material's, from the variant of its shader for mesh's layout and them. mirrored
+// is for entities whose world transforms mirror mesh, turning its triangles' winding around: their front faces are
+// clockwise. Its fragment entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only and
+// leaving any colour targets as they are. 0 while the material or that variant is not ready, for 0 silently and a stale
+// handle failing call, and where the material is skipped in the pass: the variant failed, or has no vs_<pass>,
+// silently, or it reads a location mesh does not have, logged once. The render callback's.
 cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
                                          bool mirrored, const cog_gfx_targets *targets, const char *call);
 
