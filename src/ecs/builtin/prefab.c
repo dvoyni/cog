@@ -558,6 +558,18 @@ static void put_rows(ecs_world *world, ecs_table *table, const ecs_copies *copie
     }
 }
 
+// put_rows, then the spawn times of the rows it put, where table has any: apart from put_rows,
+// whose loop every copy pays for.
+static void put_spawned_rows(ecs_world *world, ecs_table *table, const ecs_copies *copies, const prefab_set *set,
+                             uint32_t first, uint32_t period, bool is_root) {
+    // Where its rows begin: past the last chunk's, if it has room.
+    uint32_t at = table->chunk_count ? table->chunk_count - 1 : 0;
+    uint32_t row = table->chunk_count ? table->chunks[at]->count : 0;
+    put_rows(world, table, copies, set, first, period, is_root);
+    for (; table->has_spawn_times && at < table->chunk_count; at++, row = 0)
+        ecs_rows_fill_spawn_times(world, table, table->chunks[at], row, table->chunks[at]->count - row, nullptr);
+}
+
 void ecs_prefab_put_copies(ecs_world *world, const ecs_copies *copies) {
     const ecs_prefab *copied = copies->prefab;
     cog_arena *arena = core_api->get_thread_arena();
@@ -569,12 +581,12 @@ void ecs_prefab_put_copies(ecs_world *world, const ecs_copies *copies) {
     core_api->arena_reset_to(arena, mark);
     // The root is the first row of its set, and what it is given may put it in a table of its own.
     uint32_t root_set = copied->entities[0].set;
-    put_rows(world, root_table, copies, &copied->sets[root_set], 0, 1, true);
+    put_spawned_rows(world, root_table, copies, &copied->sets[root_set], 0, 1, true);
     for (uint32_t i = 0; i < copied->set_count; i++) {
         const prefab_set *set = &copied->sets[i];
         uint32_t first = i == root_set ? 1 : 0;
         if (first == set->count) continue;
-        put_rows(world, ecs_table_get(world, set->components, set->column_count), copies, set, first,
-                 set->count - first, false);
+        put_spawned_rows(world, ecs_table_get(world, set->components, set->column_count), copies, set, first,
+                         set->count - first, false);
     }
 }

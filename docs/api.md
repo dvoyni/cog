@@ -2954,7 +2954,8 @@ typedef enum cog_field_kind {
     COG_FIELD_KIND_VEC2, COG_FIELD_KIND_VEC3, COG_FIELD_KIND_VEC4, COG_FIELD_KIND_QUAT, COG_FIELD_KIND_MAT4,
     COG_FIELD_KIND_RECT, COG_FIELD_KIND_INSETS, COG_FIELD_KIND_COLOR,
     COG_FIELD_KIND_ENUM, COG_FIELD_KIND_BITS,
-    COG_FIELD_KIND_ENTITY, COG_FIELD_KIND_RESOURCE, COG_FIELD_KIND_STRUCT
+    COG_FIELD_KIND_ENTITY, COG_FIELD_KIND_RESOURCE, COG_FIELD_KIND_STRUCT,
+    COG_FIELD_KIND_SPAWN_TIME
 } cog_field_kind;
 
 // One field of a component, or of a struct inside one: a row of its table. The COG_FIELD_* macros below fill it.
@@ -3016,6 +3017,11 @@ typedef struct cog_component_desc {
 #define COG_FIELD_BITS(type, field, ...)
 // A nested struct: its type, and its own table, an array defined before, whose offsets are in that struct.
 #define COG_FIELD_STRUCT(type, field, item, table)
+// A float ecs fills with the world's time, ecs_api->world_get_time's, as its component comes onto an entity, by a
+// creation, an addition or a copy, whatever value was given, as the drain applies it; a set by command, or a write,
+// keeps what it is given. No file or save holds it. It stands in the main table, in an array or a nested struct too,
+// and its component is described before a world's first entity with it.
+#define COG_FIELD_SPAWN_TIME(type, field)
 ```
 
 ### Worlds and entities
@@ -3165,6 +3171,12 @@ A prefab is recorded by the commands that put entities into a world, so a functi
     // for a stale prefab or buffer, a prefab's buffer, a component not registered or given twice, or a root's row more
     // than a chunk holds.
     bool (*command_buffer_instantiate_prefab)(cog_command_buffer buffer, const cog_prefab_copies *copies);
+
+    // A world's time, in seconds, which a COG_FIELD_SPAWN_TIME field takes: 0 until set, and nothing in ecs moves it.
+    // scene sets it to its clock as it is made and at each scene_api->update, over what a game gave it; a game without
+    // scene sets it before its drain.
+    void (*world_set_time)(cog_world world, double seconds);
+    double (*world_get_time)(cog_world world);   // 0 for {0} silently, and for a stale world
 } cog_ecs_api;
 ```
 
@@ -3174,7 +3186,7 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 
 ```c
 #define COG_ECS_API         "cog.ecs"
-#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 4, 0)
+#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 5, 0)
 
 const cog_ecs_api *cog_ecs_api_get(void);   // the registered ecs at this header's version, or NULL
 
@@ -3361,18 +3373,22 @@ typedef struct cog_sound_emitter {
     cog_voice voice;   // follows the entity
 } cog_sound_emitter;
 
-// What an entity plays, written through the animation calls, laid out as WGSL reads it: a track as
+// What an entity plays, written through the animation calls, or given in a creation, an addition or a prefab, whose
+// entities then play it from when each appears. Its times count from then, spawned: a track with a start of 0 is at its
+// beginning there, and at a speed of 1 one of 0.5 begins half a second later, held at time 0 until then, or, where it
+// loops, coming round to it. Laid out as WGSL reads it: a track as
 // struct { animation: vec2u, start: f32, speed: f32, loop: u32 }, the handle's low half first.
 typedef struct cog_animation_track {
     cog_animation animation;   // 0 = none
-    float         start;       // the scene time times speed at which its time was 0
+    float         start;       // the time since spawned, times speed, at which its own time was 0
     float         speed;       // 1 by default, kept for the animations played next
     uint32_t      loop;        // nonzero wraps it at its duration
 } cog_animation_track;
 
 typedef struct cog_animation_state {
     cog_animation_track current, previous;    // previous: what current fades from
-    float               fade_start, fade_length;   // scene seconds; fade_length 0 = a cut
+    float               fade_start, fade_length;   // seconds since spawned; fade_length 0 = a cut
+    float               spawned;   // the world's time it came onto its entity, filled by ecs: COG_FIELD_SPAWN_TIME; a set keeps what it is given
 } cog_animation_state;
 
 // A sprite drawn at the entity. On a change, scene_api->update gives the entity the quad mesh, scene's sprite material
@@ -3470,8 +3486,9 @@ COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "cog_mesh'
 COG_STATIC_ASSERT(sizeof(cog_sound_emitter) == 8, "cog_sound_emitter's layout");
 COG_STATIC_ASSERT(sizeof(cog_animation_track) == 24 && offsetof(cog_animation_track, start) == 8 &&
                   offsetof(cog_animation_track, loop) == 16, "cog_animation_track's layout");
-COG_STATIC_ASSERT(sizeof(cog_animation_state) == 56 && offsetof(cog_animation_state, previous) == 24 &&
-                  offsetof(cog_animation_state, fade_start) == 48, "cog_animation_state's layout");
+COG_STATIC_ASSERT(sizeof(cog_animation_state) == 64 && offsetof(cog_animation_state, previous) == 24 &&
+                  offsetof(cog_animation_state, fade_start) == 48 && offsetof(cog_animation_state, spawned) == 56,
+                  "cog_animation_state's layout");
 COG_STATIC_ASSERT(sizeof(cog_world_transform) == 68 && offsetof(cog_world_transform, shown) == 64,
                   "cog_world_transform's layout");
 COG_STATIC_ASSERT(sizeof(cog_bounds) == 24, "cog_bounds' layout");
@@ -3755,7 +3772,7 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 
 ```c
 #define COG_SCENE_API         "cog.scene"
-#define COG_SCENE_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_SCENE_API_VERSION COG_VERSION_NUM(2, 0, 0)
 
 const cog_scene_api *cog_scene_api_get(void);   // the registered scene at this header's version, or NULL
 

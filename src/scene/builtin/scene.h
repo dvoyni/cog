@@ -576,9 +576,9 @@ void scene_material_set_group_1(cog_material material, const char *call);
 // Animations (api.md, scene; architecture.md, Scene, Time and animation): a resource holding its data and duration in
 // CPU memory, READY at its create, from any thread.
 
-// What an entity plays is its cog_animation_state: the time into a track is scene_time * speed - start, so a change of
-// speed moves start and the time continues from where it was; current.speed is the entity's, kept while nothing
-// plays, which the next animation played takes.
+// What an entity plays is its cog_animation_state: the time into a track is the scene time since spawned * speed -
+// start, so a change of speed moves start and the time continues from where it was; current.speed is the entity's, kept
+// while nothing plays, which the next animation played takes.
 
 // cog:wgsl/scene's CogAnimation and CogAnimations, as WGSL lays them out.
 typedef struct scene_gpu_animation {
@@ -615,9 +615,9 @@ void scene_animations_pack(scene_animation_data *data, cog_query query, const ch
 
 void scene_animation_data_free(scene_animation_data *data);
 
-// What record, an entity's cog_animation_state, gives cog:wgsl/scene's CogAnimations, at the offsets data's pack gave
-// its animations. An animation data's pack left out, as one READY only since, reads as none until the next pack; a
-// stale one fails call. The update's.
+// What record, an entity's cog_animation_state, gives cog:wgsl/scene's CogAnimations, its times on the scene's clock,
+// at the offsets data's pack gave its animations. An animation data's pack left out, as one READY only since, reads as
+// none until the next pack; a stale one fails call. The update's.
 scene_gpu_animations scene_animations_of(const cog_animation_state *record,
                                          const scene_animation_data *data, const char *call);
 

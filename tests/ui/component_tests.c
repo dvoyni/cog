@@ -17,6 +17,7 @@ static uint32_t count_floats(const cog_field *field) {
     switch (field->kind) {
     case COG_FIELD_KIND_FLOAT: case COG_FIELD_KIND_VEC2: case COG_FIELD_KIND_VEC3: case COG_FIELD_KIND_VEC4:
     case COG_FIELD_KIND_QUAT: case COG_FIELD_KIND_MAT4: case COG_FIELD_KIND_RECT: case COG_FIELD_KIND_INSETS:
+    case COG_FIELD_KIND_SPAWN_TIME:
         return field->size / sizeof(float);
     default: return 0;
     }
@@ -149,7 +150,7 @@ TEST(every_described_component_of_cogs_is_written_and_read_back_through_its_tabl
         VALUE(scene_api, light, cog_light, COG_LIGHT_SPOT, {1, 2, 3}, 4, 5, 6, 7, true, 8),
         VALUE(scene_api, sprite, cog_sprite, {1}, {2, 3}, {4, 5, 6, 7}),
         VALUE(scene_api, text, cog_text, {1}, {2, 3, 4, 5}, {6, 7, 8, 9}, 10),
-        VALUE(scene_api, animation_state, cog_animation_state, {{1}, 2, 3, 4}, {{5}, 6, 7, 8}, 9, 10),
+        VALUE(scene_api, animation_state, cog_animation_state, {{1}, 2, 3, 4}, {{5}, 6, 7, 8}, 9, 10, 11),
         VALUE(scene_api, clip, cog_clip, {1, 2, 3, 4}),
         VALUE(scene_api, world_transform, cog_world_transform,
               {{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}}, true),

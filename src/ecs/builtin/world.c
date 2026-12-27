@@ -74,6 +74,16 @@ uint64_t ecs_world_take_version(cog_world handle) {
     return world ? ++world->head.version : 0;
 }
 
+void ecs_world_set_time(cog_world handle, double seconds) {
+    ecs_world *world = ecs_world_get(handle, "ecs_api->world_set_time");
+    if (world) world->time = seconds;
+}
+
+double ecs_world_get_time(cog_world handle) {
+    const ecs_world *world = ecs_world_get(handle, "ecs_api->world_get_time");
+    return world ? world->time : 0;
+}
+
 static ecs_record *record_at(ecs_record **pages, uint32_t index) {
     return &pages[index / ECS_PAGE_RECORDS][index % ECS_PAGE_RECORDS];
 }

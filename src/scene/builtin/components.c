@@ -101,6 +101,7 @@ static const cog_field animation_state_fields[] = {
     COG_FIELD_STRUCT(cog_animation_state, previous, cog_animation_track, track_fields),
     COG_FIELD_FLOAT(cog_animation_state, fade_start),
     COG_FIELD_FLOAT(cog_animation_state, fade_length),
+    COG_FIELD_SPAWN_TIME(cog_animation_state, spawned),
 };
 static const cog_animation_state animation_state_default = {.current.speed = 1, .previous.speed = 1};
 

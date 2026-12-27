@@ -22,6 +22,9 @@ uint32_t ecs_component_size(cog_component component);
 // The field described as the parent, and its component; NULL, and 0, while none is.
 const cog_field *ecs_parent_field_get(cog_component *component);
 
+// The offsets of the component's spawn times, those in its arrays and nested structs too, and how many there are.
+const uint32_t *ecs_component_get_spawn_times(cog_component component, uint32_t *count);
+
 // Tables and chunks (architecture.md, ECS, Storage). A table holds every entity of exactly one set of components, its
 // rows split into chunks. A chunk is a block of ECS_CHUNK_SIZE bytes, ECS_COLUMN_ALIGN bytes aligned: this header, then
 // the entity ids' column at ECS_CHUNK_HEADER_SIZE, then each component's column at its table's offset. A table's
@@ -61,6 +64,7 @@ struct ecs_table {
     uint32_t edge_count, edge_capacity;
     ecs_watcher *watchers;     // the removal queries matching it, in no order
     uint32_t watcher_count, watcher_capacity;
+    bool has_spawn_times;      // one of its components has a spawn time
 };
 
 static inline cog_entity *ecs_chunk_ids(ecs_chunk *chunk) {
@@ -96,6 +100,11 @@ void ecs_table_append(ecs_world *world, ecs_table *table, uint32_t count, const 
 
 // The table's last chunk, or a new one where it is full or there is none, stamped for the rows about to arrive.
 ecs_chunk *ecs_chunk_with_room(ecs_world *world, ecs_table *table);
+
+// Gives world's time to the spawn times of count rows of chunk, a chunk of table, from row on, but for those of the
+// components source has, the table the rows came from, NULL for none.
+void ecs_rows_fill_spawn_times(const ecs_world *world, const ecs_table *table, ecs_chunk *chunk, uint32_t row,
+                               uint32_t count, const ecs_table *source);
 
 // Removes a row of table, filling it with the table's last row, whose entity's record follows it, so rows
 // 0..count-1 of each chunk stay live. A last chunk emptied goes to world's pool. The removed entity's record is left
@@ -285,6 +294,8 @@ struct ecs_world {
     ecs_query **queries; // in no order
     uint32_t query_count, query_capacity;
 
+    double time;             // what spawn times take
+
     bool records_prefab;     // a prefab's own, of no handle, which goes with its one buffer, closed or discarded
 
     bool stamps_pending;     // a query's handed-out chunks or a write wait to be stamped
@@ -361,5 +372,7 @@ cog_resource_state ecs_prefab_get_state(cog_prefab prefab, bool recursive);
 cog_entity ecs_prefab_find(cog_prefab prefab, cog_entity below, const char *name);
 const void *ecs_prefab_read(cog_prefab prefab, cog_entity entity, cog_component component);
 bool ecs_command_buffer_instantiate_prefab(cog_command_buffer buffer, const cog_prefab_copies *copies);
+void ecs_world_set_time(cog_world world, double seconds);
+double ecs_world_get_time(cog_world world);
 
 #endif

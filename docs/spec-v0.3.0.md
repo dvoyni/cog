@@ -346,6 +346,8 @@ void   (*world_set_time)(cog_world world, double seconds);
 double (*world_get_time)(cog_world world);   // 0 until set
 ```
 
+scene sets it to its clock as it is made too, so that a world kept from an earlier scene does not give a new scene's entities that one's time. A component with a spawn time is described before a world's first entity with it.
+
 **A prefab's file,** plain exports at the end of `cog/plugins/ecs.h`. The first and the last come with [prefab file: `*.prefab.json` loaded, its entities, their components' plain values and their references](https://github.com/dvoyni/cog/issues/2173), and `cog_prefab_serialize` with [prefab: `cog_prefab_serialize`, a prefab's JSON as a string](https://github.com/dvoyni/cog/issues/2177):
 
 ```c
