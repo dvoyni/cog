@@ -71,7 +71,7 @@ const sources = [_]Sources{
     // The JSON reader and writer, no module either.
     .{ .dir = "json", .files = &.{ "double.c", "json.c", "writer.c" } },
     // The loader of glTF models, no module either.
-    .{ .dir = "gltf", .files = &.{ "loader.c", "structure.c" } },
+    .{ .dir = "gltf", .files = &.{ "loader.c", "structure.c" } }, // and meshopt.c, in vendor_libraries
     .{ .dir = "gfx/builtin/base", .files = &.{ "atlas.c", "buffer.c", "default_font.c", "draw.c", "embedded.c", "font.c", "image.c", "image_memory.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "plugin.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/builtin", .files = &.{ "api.c", "error_scopes.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c" } },
     .{ .dir = "gfx/builtin/native", .files = &.{ "device.c", "gpu_time.c" } },
@@ -162,6 +162,8 @@ const VendorLibrary = struct {
     include_dirs: []const []const u8 = &.{"."},
     /// Its licences, in its folder, for NOTICES.txt.
     licences: []const []const u8,
+    /// Whether its files are C++, which must need no C++ library.
+    is_cpp: bool = false,
     /// The header included ahead of each file, which names its symbols after
     /// cog, by its path in cog's folder.
     config: []const u8,
@@ -190,7 +192,8 @@ const VendorLibrary = struct {
     /// on Linux and Windows, as Apple's does unasked.
     fn addToCog(l: VendorLibrary, b: *std.Build, mod: *std.Build.Module) void {
         const config = b.root.joinString(b.allocator, l.config) catch @panic("OOM");
-        l.addFiles(b, mod, &(c_flags ++ .{ "-ffunction-sections", "-fdata-sections", "-include", config }));
+        const own_flags: []const []const u8 = if (l.is_cpp) &.{"-fvisibility=hidden"} else &c_flags;
+        l.addFiles(b, mod, std.mem.concat(b.allocator, []const u8, &.{ own_flags, &.{ "-ffunction-sections", "-fdata-sections", "-include", config } }) catch @panic("OOM"));
         const flags = std.mem.concat(b.allocator, []const u8, &.{ &c_flags, l.includeFlags(b) }) catch @panic("OOM");
         mod.addCSourceFiles(.{ .root = b.path(b.fmt("src/{s}", .{l.caller.dir})), .files = l.caller.files, .flags = flags });
     }
@@ -269,6 +272,16 @@ const vendor_libraries = [_]VendorLibrary{
         },
         // Its scratch memory is on the stack, and it warns where it is built with no optimization, as Debug is.
         .flags = &.{ "-DOPUS_BUILD", "-DVAR_ARRAYS", "-DHAVE_LRINT", "-DHAVE_LRINTF", "-DOPUS_WILL_BE_SLOW" },
+    },
+    .{
+        .name = "meshoptimizer",
+        .caller = .{ .dir = "gltf", .files = &.{"meshopt.c"} },
+        .licences = &.{"LICENSE.md"},
+        .is_cpp = true,
+        .config = "src/gltf/meshopt_config.h",
+        .files = &.{"src/tangentspace.cpp"},
+        // Which would need a C++ library.
+        .flags = &.{ "-fno-exceptions", "-fno-rtti" },
     },
 };
 
@@ -1956,8 +1969,8 @@ fn skipForeignRun(run: *std.Build.Step.Run, exe: *std.Build.Step.Compile) *std.B
     return if (OsDir.ios.builds(exe.rootModuleTarget())) &exe.step else &run.step;
 }
 
-/// `zig build check-vendor`: the vendored C libraries leave no global symbol
-/// in cog's libraries for `-Dtarget`, a program with its own copies links
+/// `zig build check-vendor`: the vendored libraries leave no global symbol
+/// in cog's libraries for `-Dtarget` and need no C++ library, a program with its own copies links
 /// against all of `libcog.a`, SDL_GameControllerDB is in Windows' and Linux's
 /// `libcog.a` and in no other system's library, on Linux neither that program
 /// nor the dynamic library needs an X11, xkbcommon, Wayland or D-Bus library, and the
@@ -1981,7 +1994,8 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     if (dynamic) |lib| addSymbolCheck(b, step, checker, nm, lib.getEmittedBin(), if (t.ofmt == .elf) &(globals ++ .{"--dynamic"}) else &globals, &.{});
 
     // The vendored libraries allocate through cog's allocator, so their
-    // members in libcog.a call no malloc, calloc, realloc or free.
+    // members in libcog.a call no malloc, calloc, realloc or free, nor
+    // anything of a C++ library.
     var members: std.ArrayList([]const u8) = .empty;
     var renamed: std.ArrayList([]const u8) = .empty;
     members.append(b.allocator, "allocations") catch @panic("OOM");
@@ -2023,6 +2037,8 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
         .root_module = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true, .sanitize_c = .off }),
     });
     for (vendor_libraries) |l| l.addFiles(b, game_libraries.root_module, &.{});
+    // What the C++ ones take from the game's C++ library, without linking one, which would hide that cog's needs it.
+    game_libraries.root_module.addCSourceFile(.{ .file = b.path("tests/vendor/clash_cxx.cpp"), .flags = &.{"-fno-exceptions"} });
     useNdk(o, game_libraries);
 
     // The game's toolchain is zig cc here.

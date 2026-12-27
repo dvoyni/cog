@@ -11,6 +11,7 @@
 #include "cog.h"
 #include "cog/test.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -155,12 +156,12 @@ static void run(void (*checks)(void)) {
 typedef struct made_mesh {
     cog_resource res;
     cog_mesh_layout layout;
-    _Alignas(float) uint8_t vertices[256];
+    _Alignas(float) uint8_t vertices[288];
     uint32_t indices[12];
     size_t vertices_size, indices_size;
 } made_mesh;
 
-static made_mesh made_meshes[4]; // the first of those made since the last load
+static made_mesh made_meshes[6]; // the first of those made since the last load
 
 static const cog_scene_api *wrapped_scene;
 
@@ -625,6 +626,122 @@ TEST_CHILD(loads_shapes) {
 
 TEST(strips_and_fans_become_lists_points_and_lines_are_left_out_and_sparse_elements_are_read) {
     CHECK_CHILD_PASSED(loads_shapes);
+}
+
+// ---- tangents made for a normal map
+
+typedef struct surface_vertex {
+    float position[3], normal[3], uv[2], tangent[4];
+} surface_vertex;
+
+// Two triangles facing +Z that share the edge x = 0, the image mirrored there: U grows away from it on both sides, and
+// V down. The same in whole numbers, and tangents that no one would make.
+static const struct {
+    surface_vertex vertices[4];
+    struct {
+        int16_t position[3], filler_0;
+        int8_t normal[3], filler_1;
+        uint8_t uv[2], filler_2[2];
+    } small[4];
+    uint8_t indices[6];
+} mirrored = {
+    .vertices = {{{0, 0, 0}, {0, 0, 1}, {0, 1}, {5, 6, 7, 8}},
+                 {{1, 0, 0}, {0, 0, 1}, {1, 1}, {5, 6, 7, 8}},
+                 {{0, 1, 0}, {0, 0, 1}, {0, 0}, {5, 6, 7, 8}},
+                 {{-1, 0, 0}, {0, 0, 1}, {1, 1}, {5, 6, 7, 8}}},
+    // Turned to face -X, its image upright.
+    .small = {{{-9, 0, 0}, 0, {-127, 0, 0}, 0, {0, 255}},
+              {{-9, 0, 7}, 0, {-127, 0, 0}, 0, {255, 255}},
+              {{-9, 7, 0}, 0, {-127, 0, 0}, 0, {0, 0}},
+              {{-9, 7, 7}, 0, {-127, 0, 0}, 0, {255, 0}}},
+    .indices = {0, 1, 2, 0, 2, 3},
+};
+
+#define MIRRORED(material, attributes)                                                                                 \
+    "{\"material\": " material ", \"indices\": 7, \"attributes\": {\"POSITION\": 0" attributes "}}"
+#define FOUR(view, offset, type, kind)                                                                                 \
+    "{\"bufferView\": " view ", \"byteOffset\": " offset ", \"componentType\": " type ", \"count\": 4, "              \
+    "\"type\": \"" kind "\"}, "
+#define NORMALIZED_FOUR(view, offset, type, kind)                                                                      \
+    "{\"normalized\": true, \"bufferView\": " view ", \"byteOffset\": " offset ", \"componentType\": " type ", "       \
+    "\"count\": 4, \"type\": \"" kind "\"}, "
+
+static void check_tangent(const float *expected, const float *tangent) {
+    for (uint32_t i = 0; i < 4; i++) CHECK(fabsf(expected[i] - tangent[i]) < 1e-6f);
+}
+
+static void check_tangents(void) {
+    core_api->on_log(keep_log, nullptr);
+    data_bytes = (cog_bytes){&mirrored, sizeof mirrored};
+    char text[3072];
+    snprintf(text, sizeof text,
+             MODEL(ASSET, NODES,
+                   MIRRORED("0", ", \"NORMAL\": 1, \"TEXCOORD_0\": 2") ", "
+                   "{\"material\": 0, \"attributes\": {\"POSITION\": 4, \"NORMAL\": 5, \"TEXCOORD_0\": 6}}, "
+                   MIRRORED("0", ", \"NORMAL\": 1, \"TEXCOORD_0\": 2, \"TANGENT\": 3") ", "
+                   MIRRORED("1", ", \"NORMAL\": 1, \"TEXCOORD_0\": 2") ", "
+                   MIRRORED("0", ", \"TEXCOORD_0\": 2") ", "
+                   MIRRORED("0", ", \"NORMAL\": 1"),
+                   FOUR("0", "0", "5126", "VEC3") FOUR("0", "12", "5126", "VEC3") FOUR("0", "24", "5126", "VEC2")
+                   FOUR("0", "32", "5126", "VEC4") FOUR("1", "0", "5122", "VEC3")
+                   NORMALIZED_FOUR("1", "8", "5120", "VEC3") NORMALIZED_FOUR("1", "12", "5121", "VEC2")
+                   "{\"bufferView\": 2, \"componentType\": 5121, \"count\": 6, \"type\": \"SCALAR\"}",
+                   "{\"buffer\": 0, \"byteLength\": 192, \"byteStride\": 48}, "
+                   "{\"buffer\": 0, \"byteOffset\": 192, \"byteLength\": 64, \"byteStride\": 16}, "
+                   "{\"buffer\": 0, \"byteOffset\": 256, \"byteLength\": 6}",
+                   "{\"byteLength\": %zu, \"uri\": \"data.bin\"}], \"images\": [{\"uri\": \"shared/rough.png\"}], "
+                   "\"textures\": [{\"source\": 0}], \"materials\": [{\"normalTexture\": {\"index\": 0}}, {}"),
+             sizeof mirrored);
+    CHECK_EQ_INT(COG_RESOURCE_READY, ecs_api->prefab_get_state(load("tangents.gltf", get_text_bytes(text)), false));
+    CHECK_EQ_STR("", logged);
+    CHECK_EQ_UINT(6, made_mesh_count);
+
+    // The two vertices of the edge once more at the end, for the second triangle.
+    const made_mesh *made = &made_meshes[0];
+    CHECK_EQ_UINT(COG_GFX_VERTEX_FLOAT32X4, made->layout.formats[3]);
+    CHECK_EQ_UINT(6 * sizeof(surface_vertex), made->vertices_size);
+    CHECK_EQ_UINT(6 * sizeof(uint32_t), made->indices_size);
+    static const uint32_t sources[6] = {0, 1, 2, 3, 0, 2}, indices[6] = {0, 1, 2, 4, 5, 3};
+    for (uint32_t i = 0; i < 6; i++) {
+        const surface_vertex *vertex = (const surface_vertex *)made->vertices + i;
+        CHECK(memcmp(&mirrored.vertices[sources[i]], vertex, offsetof(surface_vertex, tangent)) == 0);
+        const float side = i < 3 ? 1 : -1;
+        check_tangent((const float[]){side, 0, 0, side}, vertex->tangent);
+        CHECK_EQ_UINT(indices[i], made->indices[i]);
+    }
+
+    // In whole numbers, and of no indices, with a vertex past its whole triangles.
+    made = &made_meshes[1];
+    CHECK_EQ_UINT(0, made->indices_size);
+    CHECK_EQ_UINT(4 * 36, made->vertices_size);
+    for (uint32_t i = 0; i < 3; i++) {
+        float tangent[4];
+        memcpy(tangent, made->vertices + i * 36 + 20, sizeof tangent);
+        check_tangent((const float[]){0, 0, 1, 1}, tangent);
+    }
+
+    // Those the file gives, as they are.
+    made = &made_meshes[2];
+    CHECK_EQ_UINT(sizeof mirrored.vertices, made->vertices_size);
+    CHECK(memcmp(mirrored.vertices, made->vertices, sizeof mirrored.vertices) == 0);
+
+    // None without a normal map, without normals or without UVs.
+    for (uint32_t i = 3; i < 6; i++) {
+        CHECK_EQ_UINT(COG_GFX_VERTEX_NONE, made_meshes[i].layout.formats[3]);
+        CHECK_EQ_UINT(6 * sizeof(uint32_t), made_meshes[i].indices_size);
+        for (uint32_t j = 0; j < 6; j++) CHECK_EQ_UINT(mirrored.indices[j], made_meshes[i].indices[j]);
+    }
+}
+
+TEST_CHILD(loads_tangents) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    cog_api_register(COG_SCENE_API, wrap_scene, nullptr);
+    run(check_tangents);
+}
+
+TEST(tangents_are_made_for_a_normal_map_alone_the_files_kept_and_a_vertex_of_two_repeated_at_the_end) {
+    CHECK_CHILD_PASSED(loads_tangents);
 }
 
 // ---- its images

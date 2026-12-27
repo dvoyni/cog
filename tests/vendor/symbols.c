@@ -12,7 +12,8 @@
 //   symbols allocations <member>... <nm --undefined-only output of libcog.a>
 //       Fails where an archive member named <member> (with any extension)
 //       calls malloc's family by name: the vendored libraries allocate through
-//       cog's allocator (architecture.md, Errors).
+//       cog's allocator (architecture.md, Errors). Nor may it call anything
+//       of a C++ library, which a game in C does not link.
 
 #include <stdio.h>
 #include <string.h>
@@ -66,13 +67,21 @@ static bool is_member(const char *name, int count, char **members) {
     return false;
 }
 
-static bool complain_of_allocator(const char *path, const char *member, const char *sym) {
+// Whether sym is mangled as C++ names are, however many '_' the target puts before it.
+static bool is_cxx_name(const char *sym) {
+    return sym[strspn(sym, "_")] == 'Z';
+}
+
+static bool complain_of_need(const char *path, const char *member, const char *sym) {
     for (size_t i = 0; i < sizeof allocators / sizeof *allocators; i++) {
         if (strcmp(sym, allocators[i]) != 0) continue;
         fprintf(stderr, "%s: %s calls %s, not cog's allocator\n", path, member, sym);
         return true;
     }
-    return false;
+    const char *bare = sym + strspn(sym, "_");
+    if (!is_cxx_name(sym) && strncmp(bare, "cxa_", 4) != 0 && strncmp(bare, "gxx_", 4) != 0) return false;
+    fprintf(stderr, "%s: %s calls %s, of a C++ library\n", path, member, sym);
+    return true;
 }
 
 static bool complain_of_name(const char *path, const char *member, const char *sym) {
@@ -83,6 +92,8 @@ static bool complain_of_name(const char *path, const char *member, const char *s
         if (!strcmp(sym, "__stack_chk_guard")) return false;
     }
     if (!strncmp(sym, "cog_", 4)) return false;
+    // A C++ one in a namespace or a class of cog's.
+    if (is_cxx_name(sym) && strstr(sym, "cog_")) return false;
     fprintf(stderr, "%s: %s defines %s, not under a name of cog's\n", path, member, sym);
     return true;
 }
@@ -114,7 +125,7 @@ static int check_members(const char *path, int count, char **members, bool (*com
 int main(int argc, char **argv) {
     if (argc == 2) return check_globals(argv[1]);
     if (argc >= 3 && !strcmp(argv[1], "allocations"))
-        return check_members(argv[argc - 1], argc - 3, argv + 2, complain_of_allocator);
+        return check_members(argv[argc - 1], argc - 3, argv + 2, complain_of_need);
     if (argc >= 3 && !strcmp(argv[1], "renamed"))
         return check_members(argv[argc - 1], argc - 3, argv + 2, complain_of_name);
     fprintf(stderr, "usage: see the top of %s\n", __FILE__);

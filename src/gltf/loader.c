@@ -63,6 +63,9 @@ static bool read_elements(model *model, uint32_t accessor, gltf_element_array *e
 constexpr uint32_t location_count = sizeof((cog_mesh_layout){}.formats);
 constexpr uint32_t first_own_location = 13; // of the artist's own, to the last
 
+// The locations of what tangents are made from, the only UVs that lit reads among them, and theirs.
+enum { POSITION, NORMAL, UV, TANGENT };
+
 // What a primitive's vertices have at one location: the file's elements, and what they are stored as. its format
 // NONE for nothing.
 typedef struct vertex_attribute {
@@ -73,11 +76,13 @@ typedef struct vertex_attribute {
     bool is_made_float;     // plain whole numbers stored as floats of the same value
     uint8_t format;         // a cog_gfx_vertex_format
     uint32_t format_count;  // its components: more than the element's where WebGPU has no format of as few
+    size_t offset;          // in an interleaved vertex
 } vertex_attribute;
 
 typedef struct vertex_attributes {
     vertex_attribute at[location_count];
     uint32_t vertex_count;
+    size_t stride; // of the vertices once interleaved
 } vertex_attributes;
 
 // Sets what an attribute of the accessor's is stored as: the file's own format, or the nearest that WebGPU has.
@@ -144,9 +149,7 @@ static uint32_t get_named_location(const char *name) {
     return location_count;
 }
 
-constexpr uint32_t uv_location = 2; // the only UVs that lit reads
-
-// Finds the location of each attribute, the UVs of uv_set at uv_location, and TEXCOORD_0 at theirs.
+// Finds the location of each attribute, the UVs of uv_set at UV, and TEXCOORD_0 at theirs.
 static void find_locations(const model *model, const gltf_primitive *primitive, uint32_t uv_set,
                            attribute_locations *locations) {
     char uv_name[sizeof "TEXCOORD_4294967295"];
@@ -155,8 +158,8 @@ static void find_locations(const model *model, const gltf_primitive *primitive, 
     for (uint32_t i = 0; i < primitive->attribute_count; i++) {
         const gltf_attribute *attribute = &model->file.attributes[primitive->first_attribute + i];
         uint32_t location = get_named_location(attribute->name);
-        if (strcmp(attribute->name, uv_name) == 0) location = uv_location;
-        else if (location == uv_location) location = get_named_location(uv_name);
+        if (strcmp(attribute->name, uv_name) == 0) location = UV;
+        else if (location == UV) location = get_named_location(uv_name);
         if (model->file.accessors[attribute->accessor].is_matrix) leave_out(locations, attribute); // of several
         else if (location < location_count) locations->at[location] = attribute;
         else if (attribute->name[0] == '_') insert_own_attribute(locations, attribute);
@@ -166,7 +169,7 @@ static void find_locations(const model *model, const gltf_primitive *primitive, 
 
 // lit reads floats at these, whole numbers never.
 static bool is_position_or_uv(uint32_t location) {
-    return location == 0 || location == uv_location || (location >= 7 && location <= 9);
+    return location == 0 || location == UV || (location >= 7 && location <= 9);
 }
 
 static float read_integer_as_float(const uint8_t *at, gltf_component component) {
@@ -175,6 +178,12 @@ static float read_integer_as_float(const uint8_t *at, gltf_component component) 
     case GLTF_INT16: return (int16_t)gltf_read_index(at, GLTF_UINT16);
     default: return (float)gltf_read_index(at, component);
     }
+}
+
+// The whole number that stands for 1 in a normalized component, of 8 or 16 bits.
+static uint32_t get_normalized_one(gltf_component component) {
+    const bool is_signed = component == GLTF_INT8 || component == GLTF_INT16;
+    return (1u << (8 * gltf_get_component_size(component) - is_signed)) - 1;
 }
 
 // The number that a shader reads of a component.
@@ -186,8 +195,7 @@ static float read_component(const uint8_t *at, gltf_component component, bool is
     }
     value = read_integer_as_float(at, component);
     if (!is_normalized) return value;
-    const bool is_signed = component == GLTF_INT8 || component == GLTF_INT16;
-    value /= (float)((1u << (8 * gltf_get_component_size(component) - is_signed)) - 1);
+    value /= (float)get_normalized_one(component);
     return value < -1 ? -1 : value;
 }
 
@@ -237,7 +245,7 @@ static bool gather_attributes(model *model, const gltf_primitive *primitive, con
     if (locations.left_out[0])
         core_api->log(COG_LOG_WARN, "\"%s\": %s: a mesh has no location for its %s, left out", model->id, place,
                       locations.left_out);
-    if (coordinates.uv_set && !locations.at[uv_location])
+    if (coordinates.uv_set && !locations.at[UV])
         core_api->log(COG_LOG_WARN, "\"%s\": %s has no TEXCOORD_%" PRIu32 ", which its material's textures need, so it "
                                     "is drawn without them", model->id, place, coordinates.uv_set);
     *vertices = (vertex_attributes){.vertex_count = model->file.accessors[primitive->positions].count};
@@ -247,7 +255,7 @@ static bool gather_attributes(model *model, const gltf_primitive *primitive, con
         set_format(&vertices->at[i], &model->file.accessors[accessor], is_position_or_uv(i));
         if (!read_elements(model, accessor, &vertices->at[i].elements)) return false;
     }
-    vertex_attribute *uvs = &vertices->at[uv_location];
+    vertex_attribute *uvs = &vertices->at[UV];
     return !uvs->format || !is_moved(&coordinates) || move_uvs(model, place, &coordinates, uvs);
 }
 
@@ -279,35 +287,34 @@ static void write_attribute(uint8_t *to, size_t stride, const vertex_attribute *
     }
     if (attribute->component_count != 3 || attribute->format_count != 4) return;
     // The fourth, which the file has not: 1, as a shader reads what a format lacks.
-    const bool is_signed = attribute->component == GLTF_INT8 || attribute->component == GLTF_INT16;
-    const uint32_t one = attribute->is_normalized ? (1u << (8 * component_size - is_signed)) - 1 : 1;
+    const uint32_t one = attribute->is_normalized ? get_normalized_one(attribute->component) : 1;
     const uint8_t bytes[] = {(uint8_t)one, (uint8_t)(one >> 8)};
     for (size_t i = 0; i < from.count; i++) memcpy(to + i * stride + size, bytes, component_size);
 }
 
 // Interleaves vertices as scene lays a mesh of layout out, for the caller to free. False where they are too many, which
 // fails the model.
-static bool interleave_vertices(const model *model, const char *place, const vertex_attributes *vertices,
+static bool interleave_vertices(const model *model, const char *place, vertex_attributes *vertices,
                                 cog_mesh_layout *layout, cog_bytes *made) {
-    size_t offsets[location_count] = {}, end = 0;
+    size_t end = 0;
     for (uint32_t i = 0; i < location_count; i++) {
-        const vertex_attribute *attribute = &vertices->at[i];
+        vertex_attribute *attribute = &vertices->at[i];
         layout->formats[i] = attribute->format;
         if (!attribute->format) continue;
         const size_t component_size =
             attribute->is_made_float ? sizeof(float) : gltf_get_component_size(attribute->component);
         const size_t size = attribute->format_count * component_size, alignment = size < 4 ? size : 4;
-        offsets[i] = (end + alignment - 1) / alignment * alignment;
-        end = offsets[i] + size;
+        attribute->offset = (end + alignment - 1) / alignment * alignment;
+        end = attribute->offset + size;
     }
-    const size_t stride = (end + 3) / 4 * 4;
+    const size_t stride = vertices->stride = (end + 3) / 4 * 4;
     if (vertices->vertex_count > GLTF_LARGEST_BUFFER / stride) {
         core_api->resource_fail(model->res, "%s: its vertices are more than a buffer holds", place);
         return false;
     }
     uint8_t *bytes = core_api->alloc_zero(vertices->vertex_count * stride);
     for (uint32_t i = 0; i < location_count; i++)
-        if (vertices->at[i].format) write_attribute(bytes + offsets[i], stride, &vertices->at[i]);
+        if (vertices->at[i].format) write_attribute(bytes + vertices->at[i].offset, stride, &vertices->at[i]);
     *made = (cog_bytes){bytes, vertices->vertex_count * stride};
     return true;
 }
@@ -359,6 +366,104 @@ static bool make_indices(model *model, const gltf_primitive *primitive, const ch
     return true;
 }
 
+// Leaves room at location 3 for tangents where the primitive needs them: its material has a normal map, and the file
+// gives none. Without normals or UVs none can be made, and lit leaves the normal map out.
+static bool reserve_tangents(const gltf_file *file, const gltf_primitive *primitive, vertex_attributes *vertices) {
+    if (primitive->material == GLTF_NONE || file->materials[primitive->material].textures[GLTF_NORMAL] == GLTF_NONE)
+        return false;
+    if (!vertices->at[NORMAL].format || !vertices->at[UV].format || vertices->at[TANGENT].format) return false;
+    vertices->at[TANGENT] = (vertex_attribute){
+        .component = GLTF_FLOAT, .component_count = 4, .format = COG_GFX_VERTEX_FLOAT32X4, .format_count = 4};
+    return true;
+}
+
+// Reads the first count components of an interleaved vertex's attribute, as a shader reads them, 0 for those it lacks.
+static void read_floats(const uint8_t *vertex, const vertex_attribute *attribute, float *values, uint32_t count) {
+    const uint8_t *at = vertex + attribute->offset;
+    if (attribute->component_count < count) count = attribute->component_count;
+    const gltf_component component = attribute->is_made_float ? GLTF_FLOAT : attribute->component;
+    const size_t size = gltf_get_component_size(component);
+    for (uint32_t i = 0; i < count; i++)
+        values[i] = read_component(at + i * size, component, attribute->is_normalized);
+}
+
+// What a vertex, the file's or one added, has a tangent from.
+typedef struct tangent_use {
+    uint32_t corner; // the first of the triangles' corners with it; GLTF_NONE for none
+    uint32_t source; // the file's vertex that this one is
+    uint32_t repeat; // the next vertex that is the same one with another tangent; GLTF_NONE for none
+} tangent_use;
+
+// Whether two tangents differ by no more than rounding, as those of triangles that meet at a vertex and share no edge
+// may.
+static bool is_same_tangent(cog_vec4 a, cog_vec4 b) {
+    constexpr float rounding = 1e-4f;
+    return fabsf(a.x - b.x) < rounding && fabsf(a.y - b.y) < rounding && fabsf(a.z - b.z) < rounding && a.w == b.w;
+}
+
+// Gives each corner a vertex with its tangent, the file's own one for the first, and further ones at the end for those
+// that need another, into indices, NULL where each corner has a vertex of its own. Gives how many vertices there are.
+static uint32_t share_out_tangents(const cog_vec4 *tangents, uint32_t *indices, uint32_t corner_count,
+                                   uint32_t vertex_count, tangent_use *uses) {
+    for (uint32_t i = 0; i < vertex_count; i++) uses[i] = (tangent_use){GLTF_NONE, i, GLTF_NONE};
+    for (uint32_t corner = 0; corner < corner_count; corner++) {
+        const uint32_t source = indices ? indices[corner] : corner;
+        uint32_t vertex = source;
+        while (uses[vertex].corner != GLTF_NONE &&
+               !is_same_tangent(tangents[uses[vertex].corner], tangents[corner])) {
+            if (uses[vertex].repeat == GLTF_NONE) {
+                uses[vertex].repeat = vertex_count;
+                uses[vertex_count++] = (tangent_use){GLTF_NONE, source, GLTF_NONE};
+            }
+            vertex = uses[vertex].repeat;
+        }
+        if (uses[vertex].corner == GLTF_NONE) uses[vertex].corner = corner;
+        if (indices) indices[corner] = vertex;
+    }
+    return vertex_count;
+}
+
+// Makes the tangents of interleaved vertices with room for them, from the values the vertices have there. A vertex that
+// needs several is repeated at the end, and indices changed to match. False where they are then too many, which fails
+// the model.
+static bool add_tangents(const model *model, const char *place, const vertex_attributes *vertices, cog_bytes *made,
+                         cog_bytes indices) {
+    const uint32_t count = vertices->vertex_count;
+    const uint32_t corner_count = indices.ptr ? (uint32_t)(indices.size / sizeof(uint32_t)) : count / 3 * 3;
+    if (!corner_count) return true;
+    uint8_t *bytes = (uint8_t *)made->ptr;
+    gltf_surface_point *points = core_api->alloc_zero(count * sizeof *points);
+    for (uint32_t i = 0; i < count; i++) {
+        const uint8_t *vertex = bytes + i * vertices->stride;
+        read_floats(vertex, &vertices->at[POSITION], points[i].position, 3);
+        read_floats(vertex, &vertices->at[NORMAL], points[i].normal, 3);
+        read_floats(vertex, &vertices->at[UV], points[i].uv, 2);
+    }
+    cog_vec4 *tangents = core_api->alloc(corner_count * sizeof *tangents);
+    gltf_make_tangents(tangents, indices.ptr, corner_count, points, indices.ptr ? count : corner_count);
+    core_api->free(points);
+
+    tangent_use *uses = core_api->alloc(((size_t)count + corner_count) * sizeof *uses);
+    const uint32_t made_count = share_out_tangents(tangents, (uint32_t *)indices.ptr, corner_count, count, uses);
+    const bool is_right = made_count <= GLTF_LARGEST_BUFFER / vertices->stride;
+    if (is_right) {
+        bytes = core_api->realloc(bytes, made_count * vertices->stride);
+        *made = (cog_bytes){bytes, made_count * vertices->stride};
+        for (uint32_t i = 0; i < made_count; i++) {
+            uint8_t *vertex = bytes + i * vertices->stride;
+            if (i >= count) memcpy(vertex, bytes + uses[i].source * vertices->stride, vertices->stride);
+            if (uses[i].corner != GLTF_NONE)
+                memcpy(vertex + vertices->at[TANGENT].offset, &tangents[uses[i].corner], sizeof *tangents);
+        }
+    } else {
+        core_api->resource_fail(model->res, "%s: its vertices, with those repeated for their tangents, are more than a "
+                                            "buffer holds", place);
+    }
+    core_api->free(uses);
+    core_api->free(tangents);
+    return is_right;
+}
+
 // Makes the mesh of one primitive, or leaves out one of points or lines. False where its data is wrong, which fails the
 // model.
 static bool create_mesh(model *model, uint32_t mesh, uint32_t index) {
@@ -373,9 +478,13 @@ static bool create_mesh(model *model, uint32_t mesh, uint32_t index) {
     vertex_attributes attributes;
     cog_mesh_layout layout;
     cog_bytes vertices = {}, indices = {};
-    const bool is_right = make_indices(model, primitive, place, &indices) &&
-                          gather_attributes(model, primitive, place, &attributes) &&
-                          interleave_vertices(model, place, &attributes, &layout, &vertices);
+    bool is_right = make_indices(model, primitive, place, &indices) &&
+                    gather_attributes(model, primitive, place, &attributes);
+    if (is_right) {
+        const bool has_tangents_to_make = reserve_tangents(&model->file, primitive, &attributes);
+        is_right = interleave_vertices(model, place, &attributes, &layout, &vertices) &&
+                   (!has_tangents_to_make || add_tangents(model, place, &attributes, &vertices, indices));
+    }
     if (is_right)
         scene_api->mesh_create((cog_resource){get_primitive_mesh(model, mesh, index).id}, layout, vertices, indices);
     core_api->free((void *)vertices.ptr);
