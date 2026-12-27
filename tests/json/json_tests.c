@@ -7,6 +7,7 @@
 #include "test.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 static cog_json open_text(const char *text) {
@@ -159,6 +160,7 @@ static void read_object(cog_json *in) { cog_json_begin_object(in); }
 static void read_array(cog_json *in) { cog_json_begin_array(in); }
 static void read_bool(cog_json *in) { cog_json_read_bool(in); }
 static void read_float(cog_json *in) { cog_json_read_float(in); }
+static void read_double(cog_json *in) { cog_json_read_double(in); }
 static void read_int64(cog_json *in) { cog_json_read_int64(in); }
 static void read_uint64(cog_json *in) { cog_json_read_uint64(in); }
 static void read_string(cog_json *in) { cog_json_read_string(in); }
@@ -178,6 +180,10 @@ TEST(json_refuses_a_value_the_caller_did_not_ask_for) {
         {read_float, "\n\"1\"", "line 2: expected a number"},
         {read_float, "\n-3.5e38", "line 2: a number is past a float's range"},
         {read_float, "\n1e99999999999999999999", "line 2: a number is past a float's range"},
+        {read_double, "\n\"1\"", "line 2: expected a number"},
+        {read_double, "\n-", "line 2: expected a value"},
+        {read_double, "\n-1.7976931348623159e308", "line 2: a number is past a double's range"},
+        {read_double, "\n1e99999999999999999999", "line 2: a number is past a double's range"},
         {read_int64, "\ntrue", whole},
         {read_int64, "\n1.0", whole},
         {read_int64, "\n1e2", whole},
@@ -242,6 +248,65 @@ TEST(json_reads_a_float_back_from_its_nine_digits) {
     }
     cog_json in = open_text("-0.0");
     CHECK(signbit(cog_json_read_float(&in)));
+}
+
+// Compares them in hexadecimal, which tells each bit, and -0 from 0.
+static void check_double(double expected, const char *text) {
+    char expected_bits[64], bits[64];
+    cog_json in = open_text(text);
+    snprintf(expected_bits, sizeof expected_bits, "%.24s is %a", text, expected);
+    snprintf(bits, sizeof bits, "%.24s is %a", text, cog_json_read_double(&in));
+    CHECK(cog_json_close(&in));
+    CHECK_EQ_STR(expected_bits, bits);
+}
+
+TEST(json_reads_the_hardest_doubles_to_the_bit) {
+    static const struct {
+        const char *text;
+        double value;
+    } cases[] = {
+        {"-0.0", -0.0},
+        {"0e999", 0},
+        {"-1.5", -1.5},
+        {"1E+23", 0x1.52d02c7e14af6p+76}, // where a product of exact powers is one off
+        {"1.7976931348623157e308", 0x1.fffffffffffffp+1023},
+        {"1.7976931348623158e308", 0x1.fffffffffffffp+1023}, // past the largest, by less than half a step
+        {"2.2250738585072014e-308", 0x1p-1022},
+        {"2.2250738585072011e-308", 0x0.fffffffffffffp-1022}, // the largest below the normal range
+        {"4.9406564584124654e-324", 0x1p-1074},
+        {"2.4703282292062328e-324", 0x1p-1074}, // just past half of the smallest, and just before it
+        {"2.4703282292062327e-324", 0},
+        {"1e-99999999999999999999", 0},
+        {"9007199254740993", 0x1p+53}, // halfway goes to the even one, here below and there above
+        {"9007199254740995", 0x1.0000000000002p+53},
+        {"1.00000000000000011102230246251565404236316680908203125", 1},
+        {"1.00000000000000011102230246251565404236316680908203126", 0x1.0000000000001p+0},
+        {"0.000000000000000000000000000000000000000000000000001e51", 1},
+        {"1000000000000000000000000000000000000000000000000000e-51", 1},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) check_double(cases[i].value, cases[i].text);
+    // Halfway but for its last digit, the thousandth.
+    char text[1002];
+    memset(text, '0', sizeof text);
+    memcpy(text, "9007199254740993.", 17);
+    text[1000] = '1';
+    text[1001] = 0;
+    check_double(0x1.0000000000001p+53, text);
+}
+
+TEST(json_reads_a_double_as_strtod_does) {
+    uint64_t bits = 0x9e3779b97f4a7c15;
+    for (int i = 0; i < 10000; i++) {
+        bits ^= bits << 13; // xorshift's
+        bits ^= bits >> 7;
+        bits ^= bits << 17;
+        double value;
+        memcpy(&value, &bits, sizeof value);
+        if (!isfinite(value)) continue;
+        char text[32];
+        snprintf(text, sizeof text, "%.17g", value);
+        check_double(strtod(text, nullptr), text);
+    }
 }
 
 TEST(json_reads_the_escapes_of_a_string) {
