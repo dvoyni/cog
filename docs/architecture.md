@@ -1977,19 +1977,19 @@ What MCP and its tools add, stripped: to a static game's program, by building th
 
 | System | Program, ReleaseFast | Compressed, by gzip | Program, ReleaseSmall | Dynamic library, ReleaseFast |
 |---|---|---|---|---|
-| Windows, x86_64 | 108 KB | 52 KB | 91 KB | 106 KB |
-| Windows, arm64 | 103 KB | 44 KB | 89 KB | 102 KB |
+| Windows, x86_64 | 114 KB | 53 KB | 96 KB | 111 KB |
+| Windows, arm64 | 108 KB | 46 KB | 94 KB | 106 KB |
 | macOS, arm64 | 100 KB | not measured | not measured | 100 KB |
-| Linux, x86_64 | 108 KB | 52 KB | 90 KB | 113 KB |
-| Linux, arm64 | 105 KB | 45 KB | 88 KB | 110 KB |
-| Android, x86_64 | 123 KB | 55 KB | 101 KB | 122 KB |
-| Android, arm64 | 120 KB | 46 KB | 101 KB | 119 KB |
+| Linux, x86_64 | 114 KB | 54 KB | 94 KB | 118 KB |
+| Linux, arm64 | 110 KB | 46 KB | 94 KB | 114 KB |
+| Android, x86_64 | 129 KB | 57 KB | 107 KB | 127 KB |
+| Android, arm64 | 125 KB | 51 KB | 106 KB | 124 KB |
 
-Those are kilobytes of 1000 bytes. iOS is not measured.
+Those are kilobytes of 1000 bytes. iOS is not measured, and macOS was measured before `core_metrics` was among the tools, since when the others have grown by 3 to 6 KB. With profiling on as well, MCP adds up to 1 KB less, since `core_metrics` and the text share what gathers a stretch of frames.
 
 ## Profiling
 
-Profiling tells what a running game's frame costs, its time, its draws and its memory, as **metrics**: named numbers with one value for each frame, cog's, a plugin's and the game's own in one list in core, which a game reads, draws as text or lets an agent read. It is off until the game turns it on by one call. Decided in the map [cog: profiling, where a game's frame goes, in time, draws and memory](https://github.com/dvoyni/cog/issues/2062); the word is [CONTEXT.md](../CONTEXT.md)'s: metric. Which function is slow is a sampling profiler's to tell (see Desktop profilers). `docs/profiling.md` is the guide for a game's author, written once the rest is built: what each metric means and what to do about it.
+Profiling tells what a running game's frame costs, its time, its draws and its memory, as **metrics**: named numbers with one value for each frame, cog's, a plugin's and the game's own in one list in core, which a game reads, draws as text or lets an agent read. It is off until the game turns it on by one call. Decided in the map [cog: profiling, where a game's frame goes, in time, draws and memory](https://github.com/dvoyni/cog/issues/2062); the word is [CONTEXT.md](../CONTEXT.md)'s: metric. Which function is slow is a sampling profiler's to tell (see Desktop profilers). [`docs/profiling.md`](profiling.md) is the guide for a game's author: what each metric means and what to do about it, a game's own, and the desktop profilers.
 
 ```c
 int main(void) {
@@ -2024,8 +2024,7 @@ core_api->metric_add(game_ai, core_api->get_time() - start);
 
 - `core_api->alloc`, `alloc_zero`, `realloc` and `free` are the ones every game has, no clock is read, nothing is counted and no metric exists.
 - A game's own code is the same either way: `metric_get` gives 0, `metric_add` does nothing, `metric_read` gives 0, `metrics_read` gives 0 metrics and frame 0, `metrics_end_frame` does nothing and `metrics_format` gives `""`. None of them logs or sets the last error, whatever it is given.
-- What is left is a test of one kept word where cog would count: about 20 places a frame, and one for each draw and each write to the GPU. By [the research](https://github.com/dvoyni/cog/blob/research/profiling-in-cog/docs/research/profiling-in-cog.md)'s 0.3 ns for such a test, 1000 draws would cost about 0.3 µs a frame.
-- **Not measured yet:** that estimate, what profiling costs while on, and what either adds to a build's size, natively and on the web.
+- What is left is a test of one kept word where cog would count: about 20 places a frame, and one for each draw and each write to the GPU. It is not told from a cog without profiling (see What it costs).
 
 ### A metric
 
@@ -2130,7 +2129,7 @@ So it is compared with itself, over time, and not between platforms. Where the s
 - **A GPU that is not busy lowers its clock,** so an easy frame may read longer than at full speed: with vsync on, at 60 frames a second, by up to 5.5 times on a GeForce RTX 4070 SUPER and 3.6 on a Ryzen's Radeon. Compare times taken at the same frame rate.
 - **The wait for the window's image is not in it.** With vsync on, a frame that waited 16 ms for the display read 0.007 ms on that GeForce and 0.26 ms on that Radeon, as long there as with vsync off and frames as easy paced by a sleep. So it was measured on Vulkan under X11; the other systems were not.
 - **On phones neighbouring frames' work can overlap,** so the time may read too long.
-- **Not checked yet:** what measuring costs on a phone. On NVIDIA nothing was told from noise.
+- **Not checked yet:** what measuring costs on a phone, which the checklist's item on the Android phone asks. On NVIDIA nothing was told from noise.
 
 ### As text
 
@@ -2172,6 +2171,35 @@ So it is compared with itself, over time, and not between platforms. Where the s
 - **cog's worker threads are named,** `cog worker 1` and on, by `core_api->job_get_thread_index`, on Windows, Linux and macOS, with profiling or without, so `perf`, Instruments and Windows' analyzer show them so. network's own threads, on Linux and Android, are `cog requests` and `cog websocket`: on Linux a new thread keeps the name of the one that starts it, so without a name of its own one started in an update would be shown as that worker.
 - **`-Dkeep-function-names`** builds cog's release libraries with their function names kept, the same code otherwise, for a profiler to name what it samples. Their debug info stays with them, since on Windows the names are in it. It is off by default, and the published zips are built without it.
 - **Android's `profileable` line is not added,** nor Tracy or Perfetto's SDK, each of which brings a C++ runtime.
+
+### What it costs
+
+**A frame's time,** measured with `bench/sprites` against the library from before profiling, `1875e743`, and this one, with profiling off and on, the three taking turns. To it was added a scene whose 1000 sprites, of two materials by turns, take a draw each, since the bench's own draw all at once. The machine was Linux on a Ryzen 9 7950X3D and a GeForce RTX 4070 SUPER, with nothing else running. Natively, in ReleaseFast and offscreen, each number is the median of 10 runs of 1200 frames, in µs, with the middle half of the runs beside it:
+
+| Sprites | Before | Off | On | On, more than off, turn by turn |
+|---|---|---|---|---|
+| 100 | 72.4 (71.6 to 74.5) | 74.6 (73.1 to 75.2) | 82.4 (82.0 to 83.4) | 8.2 (7.2 to 10.3) |
+| 1000 | 156.5 (154.7 to 158.3) | 157.5 (157.0 to 159.2) | 164.9 (163.2 to 168.3) | 6.4 (4.8 to 9.9) |
+| 10 000 | 618.5 (617.4 to 619.9) | 622.1 (617.2 to 624.9) | 628.8 (627.0 to 631.3) | 8.0 (3.1 to 10.7) |
+| 1000, a draw each | 961.1 (959.4 to 966.0) | 972.0 (956.0 to 974.2) | 990.1 (985.1 to 998.1) | 21.9 (16.0 to 27.3) |
+
+- **Off is not told from before.** A second round of 20 runs each, taking turns, had off differ from before by 0.1, -1.5, 0.4 and -2.1 µs at the median, in the table's order, where linking either program again in another order moved it by up to 5.7 µs. So what off costs is below what this can see, about 1 % of a frame. [The research](https://github.com/dvoyni/cog/blob/research/profiling-in-cog/docs/research/profiling-in-cog.md)'s estimate, 0.3 ns for a test and so 0.3 µs for 1000 draws, is far under that, and stays an estimate.
+- **On costs about 6 to 8 µs a frame here,** `cog.gpu`'s measuring in it, and about 14 ns more for each draw. It is in the frame, not in the update, whose time did not change by more than it differs between runs. That is 0.05 % of a frame at 60 frames a second.
+- **On the web,** in ReleaseSmall, in Chrome through WebGPU on the same machine, 5 runs each in a page whose clock moves by 5 µs: off is not told from before, and on adds about 1 µs to an update, of 48 with 1000 sprites. A whole frame there has the browser's own work in it and differs by up to 250 µs between runs of one kind, so it tells nothing of either.
+- **On a phone** it is not measured: the checklist's item on the Android phone asks for it.
+
+**A build's size,** stripped, by building the release game, `wickwalk`, before profiling, with it off, and with `-Dprofiling`. A game that never makes the call still carries where cog's modules count, and the desktops' named threads, which came with it:
+
+| System | Off, more than before | By gzip | On, more than off | By gzip | Off, ReleaseSmall | On, ReleaseSmall | Dynamic library, off or on |
+|---|---|---|---|---|---|---|---|
+| Windows, x86_64 | 13 KB | 6 KB | 7 KB | 3 KB | 12 KB | 6 KB | 25 KB |
+| Windows, arm64 | 11 KB | 5 KB | 6 KB | 3 KB | 23 KB | 5 KB | 35 KB |
+| Linux, x86_64 | 26 KB | 10 KB | 7 KB | 4 KB | 24 KB | 6 KB | 39 KB |
+| Linux, arm64 | 25 KB | 10 KB | 7 KB | 4 KB | 24 KB | 6 KB | 38 KB |
+| Android, x86_64 | 15 KB | 8 KB | 7 KB | 2 KB | 13 KB | 7 KB | 41 KB |
+| Android, arm64 | 15 KB | 6 KB | 7 KB | 4 KB | 13 KB | 7 KB | 40 KB |
+
+Those are kilobytes of 1000 bytes, of programs of 8 to 13 MB, in ReleaseFast where no mode is named. On the web, in ReleaseSmall, `game.wasm`, of 894 KB, grows by 13 KB with profiling off, 3 by gzip, and by 6 KB more with it on, 2 by gzip; `cog.js` does not grow. macOS and iOS are not measured.
 
 ### How cog's modules count
 

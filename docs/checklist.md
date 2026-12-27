@@ -1782,6 +1782,33 @@ On a desktop host with the NDK, the Android SDK with its build-tools, a JDK and 
 - [ ] Watch the sprites example for 30 seconds: the critters and the runner move evenly at the display's rate with no hitch or stutter.
 - [ ] Play wickwalk for a minute: the lamplighter and the wisps move evenly, with no hitch or stutter, also while a level loads.
 
+**Profiling**
+
+- [ ] The debug example's text, and what profiling costs on the phone. The bench draws offscreen, so the screen shows nothing of it.
+  1. Start debug from the launcher and turn the phone sideways: from the second second on, lines of numbers stand under the legend, `game: raycast` the first and those of `cog.gfx:` the last. Each can be read, and none runs off the screen.
+  2. Look for `gpu` in the group that begins `cog: frame`, and write down whether it is there and its two numbers.
+  3. Build the sprites benchmark with profiling off and on, `<host>` being the one folder in the NDK's `toolchains/llvm/prebuilt/`:
+
+     ```sh
+     zig build -Dtarget=aarch64-linux-android -Doptimize=ReleaseFast -Dndk=<NDK> --prefix stage/bench
+     cp bench/sprites/bench.c stage/bench/off.c
+     sed 's/^    cog_plugin_register_builtins();/& cog_core_metrics_register();/' bench/sprites/bench.c > stage/bench/on.c
+     for kind in off on; do
+       <NDK>/toolchains/llvm/prebuilt/<host>/bin/aarch64-linux-android29-clang -std=c23 -O2 -Iinclude -Ibench/sprites \
+         stage/bench/$kind.c bench/sprites/world.c stage/bench/lib/libcog.a -lm -llog -landroid -o stage/bench/bench-$kind
+     done
+     adb push stage/bench/bench-off stage/bench/bench-on /data/local/tmp/
+     ```
+
+  4. Run the two in turn, three times, the phone's screen on and nothing else running:
+
+     ```sh
+     for round in 1 2 3; do for kind in off on; do echo $kind; adb shell /data/local/tmp/bench-$kind; done; done
+     adb shell rm /data/local/tmp/bench-off /data/local/tmp/bench-on
+     ```
+
+     Each prints a row for 100, 1000 and 10000 sprites, and logs no error. Write down `frame ms`, on beside off. Where on is longer by more than the runs of one kind differ among themselves, and `gpu` was there in step 2, tell the owner before ticking: whether `cog.gpu` stays with the one call is theirs to decide.
+
 ## Steam
 
 On the owner's Windows box, Linux box and Mac, and a Steam Deck, or Big Picture on one of the three. It checks the storefront example, [`examples/storefront`](../examples/storefront/README.md), on Valve's test app, 480, Spacewar. Get it ready:

@@ -65,7 +65,7 @@ cog_core_metrics_register();
 #endif
 ```
 
-It is off otherwise, and the tool then fails, naming that call. To try it: `zig build run-wickwalk -Dmcp -Dprofiling`, then ask: "What makes this game's longest frames long?" To judge a change, have the agent call it before and after. What each metric means is in [architecture.md](architecture.md#cogs-metrics).
+It is off otherwise, and the tool then fails, naming that call. To try it: `zig build run-wickwalk -Dmcp -Dprofiling`, then ask: "What makes this game's longest frames long?" To judge a change, have the agent call it before and after. What each metric means, and what to do about it, is in [What your game's frame costs](profiling.md).
 
 ## 5. Add a tool of your own
 
