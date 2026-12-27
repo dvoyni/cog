@@ -51,8 +51,12 @@ _Avoid_: storage, kernel, plugin store
 ## Files
 
 **Resource set**:
-A named group of files' versions for one build, each beside its original and shipped in its place under the original's name when `cogtool` is asked for that set. The game never sees which it was given.
+A named group of files' versions for one build, each shipped under its plain name, in the original's place where there is one, when `cogtool` is asked for that set. The game never sees which it was given.
 _Avoid_: variant, flavour, asset bundle, profile
+
+**Traits**:
+What is said of one file in an optional file beside it, such as that an image holds data and not colour, or how much larger than its pixels it draws. What a file's traits leave out has its default.
+_Avoid_: meta, import settings, info, options
 
 ## Storefront
 
@@ -109,8 +113,12 @@ A signed distance field: a one-channel picture whose every pixel holds how far i
 _Avoid_: distance map, outline texture, glow map
 
 **Design size**:
-The size an image was designed for, in whole pixels, which its sprite draws at however many pixels the image is packed at.
-_Avoid_: logical size, original size, scale, points
+The size a sprite draws at where it is given none, in whole pixels: its image's own pixels times its sprite scale.
+_Avoid_: logical size, original size, points
+
+**Sprite scale**:
+How many times larger than its image's own pixels a sprite draws, 2 for art shrunk to half, so that a build's smaller images draw as the originals do.
+_Avoid_: downscale, density, DPI, @2x
 
 **Design pixel**:
 One pixel of a sprite's design size, which its 9-slice borders and its repeats count in.
