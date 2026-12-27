@@ -1,5 +1,6 @@
-// Models loaded as prefabs (architecture.md, Models), each file a text here, or bytes made of one: as a
-// .gltf and as a .glb, what the prefab and its meshes are made of, a copy drawn, and what fails a file, by its message.
+// Models loaded as prefabs (architecture.md, Models), each file a text here, or bytes made of one: as a .gltf and as a
+// .glb, what the prefab, its meshes and its materials are made of, a copy drawn, its nodes' tree, names and transforms,
+// and what fails a file, by its message.
 // cog_test_run runs once per process, so each body is a child's, on headless but where only pixels tell.
 
 #include "run.h"
@@ -303,8 +304,8 @@ TEST(a_mesh_had_by_its_sub_id_alone_reads_its_elements_by_their_stride_and_whole
 static const char materials_text[] = WITH_MATERIALS(
     PRIMITIVE_OF("1") ", " PRIMITIVE_OF("1") ", " PRIMITIVE,
     "{},"
-    "{\"pbrMetallicRoughness\": {\"baseColorFactor\": [0.5, 0.25, 0.125, 0.75], \"metallicFactor\": 0,"
-    " \"roughnessFactor\": 0.25}, \"normalTexture\": {\"index\": 0, \"scale\": 0.5},"
+    "{\"name\": \"glass\", \"pbrMetallicRoughness\": {\"baseColorFactor\": [0.5, 0.25, 0.125, 0.75],"
+    " \"metallicFactor\": 0, \"roughnessFactor\": 0.25}, \"normalTexture\": {\"index\": 0, \"scale\": 0.5},"
     " \"occlusionTexture\": {\"index\": 0, \"strength\": 0.75}, \"doubleSided\": true, \"alphaMode\": \"BLEND\","
     " \"alphaCutoff\": 0.25, \"extensions\": {\"KHR_materials_emissive_strength\": {\"emissiveStrength\": 4}},"
     " \"emissiveFactor\": [0.5, 1, 0]},"
@@ -359,7 +360,8 @@ static void check_materials(void) {
         CHECK_EQ_UINT(expected->values_size, made->values_size);
         CHECK(memcmp(expected->values, made->values, sizeof made->values) == 0);
     }
-    const cog_material *shown = ecs_api->prefab_read(prefab, (cog_entity){}, scene_api->material_component());
+    const cog_entity glass = ecs_api->prefab_find(prefab, (cog_entity){}, "glass");
+    const cog_material *shown = ecs_api->prefab_read(prefab, glass, scene_api->material_component());
     CHECK(shown);
     CHECK_EQ_UINT(made_materials[1].id, shown->id);
 }
@@ -677,6 +679,231 @@ TEST(a_copy_of_a_model_shows_its_mesh_in_its_materials_colour_times_its_vertices
     CHECK_CHILD_PASSED(draws_a_copy);
 }
 
+// ---- the tree
+
+// A model of nodes alone, and one whose nodes have meshes: 0 of one primitive, 1 of three.
+#define TREE(fields) "{\"asset\": " ASSET ", " fields "}"
+#define TREE_WITH_MESHES(fields)                                                                                       \
+    TREE("\"meshes\": [{\"primitives\": [" PRIMITIVE "]}, {\"primitives\": ["                                          \
+         "{\"attributes\": {\"POSITION\": 0}, \"material\": 1}, "                                                      \
+         "{\"attributes\": {\"POSITION\": 0}, \"material\": 0}, " PRIMITIVE "]}], "                                    \
+         "\"materials\": [{}, {\"name\": \"glass\"}], \"accessors\": [" POSITIONS ", " INDICES "], "                   \
+         "\"bufferViews\": [" VIEWS "], \"buffers\": [" BUFFER "], " fields)
+
+// A node told from the others by its x, and what else it has.
+#define NODE(x, fields) "{\"translation\": [" #x ", 0, 0]" fields "}"
+
+static const struct {
+    const char *text;
+    const char *outline; // as outline_copy writes it
+    const char *log;
+} trees[] = {
+    // One top node is the root; several, or none, get one of the loader's, at 0.
+    {TREE("\"nodes\": [" NODE(1, ", \"children\": [2, 1]") ", " NODE(2, "") ", " NODE(3, "") "]"), "1(3 2)", ""},
+    {TREE("\"nodes\": [" NODE(1, ", \"children\": [2]") ", " NODE(2, "") ", " NODE(3, "") "]"), "0(1(3) 2)", ""},
+    {TREE("\"nodes\": []"), "0", ""},
+    // One of several primitives has a child for each, after its own.
+    {TREE_WITH_MESHES("\"nodes\": [" NODE(1, ", \"mesh\": 1, \"children\": [1]") ", " NODE(2, ", \"mesh\": 0") "]"),
+     "1(2#0/0 0#1/0 0#1/1 0#1/2)", ""},
+    // The file's own scene is followed, in its order, or its first, and the others are named.
+    {TREE("\"scene\": 1, \"scenes\": [{\"name\": \"old\", \"nodes\": [0]}, {\"nodes\": [2, 1]}, {}], "
+          "\"nodes\": [" NODE(1, "") ", " NODE(2, "") ", " NODE(3, "") "]"),
+     "0(3 2)", "\"trees/4.gltf\" is made of scenes[1], and leaves out scenes[0] \"old\", scenes[2] \"\""},
+    {TREE("\"scenes\": [{\"nodes\": [1]}, {}], \"nodes\": [" NODE(1, "") ", " NODE(2, "") "]"), "2",
+     "\"trees/5.gltf\" is made of scenes[0], and leaves out scenes[1] \"\""},
+    // One whose parent is outside the scene stands without it, as Kenney's do.
+    {TREE("\"scenes\": [{\"nodes\": [1]}], \"nodes\": [" NODE(1, ", \"children\": [1]") ", "
+          NODE(2, ", \"children\": [2]") ", " NODE(3, "") "]"),
+     "2(3)", ""},
+    // One named with a node two above it, or twice, stands once.
+    {TREE("\"scenes\": [{\"nodes\": [2, 0, 0]}], \"nodes\": [" NODE(1, ", \"children\": [1]") ", "
+          NODE(2, ", \"children\": [2]") ", " NODE(3, "") "]"),
+     "1(2(3))", ""},
+    // Nothing stands for a primitive of points.
+    {TREE("\"meshes\": [{\"primitives\": [{\"attributes\": {\"POSITION\": 0}, \"mode\": 0}, " PRIMITIVE "]}], "
+          "\"accessors\": [" POSITIONS ", " INDICES "], \"bufferViews\": [" VIEWS "], \"buffers\": [" BUFFER "], "
+          "\"nodes\": [" NODE(1, ", \"mesh\": 0") "]"),
+     "1(0#0/1)",
+     "\"trees/8.gltf\": meshes[0].primitives[0] is of points or lines, which a mesh does not draw, left out"},
+};
+
+// Writes the node, by its x, and its mesh's sub-id, then those below it.
+static void outline_node(cog_world world, cog_entity node, char *outline, size_t size) {
+    const cog_transform *transform = ecs_api->entity_read(world, node, scene_api->transform_component());
+    const cog_mesh *mesh = ecs_api->entity_read(world, node, scene_api->mesh_component());
+    const char *id = mesh ? core_api->resource_id_of(mesh->id) : nullptr;
+    size_t used = strlen(outline);
+    snprintf(outline + used, size - used, "%g%s%s", (double)transform->position.x, id ? "#" : "",
+             id ? strstr(id, "#mesh/") + 6 : "");
+    const cog_entity first = scene_api->node_get_first_child(world, node);
+    for (cog_entity child = first; child.index; child = scene_api->node_get_next_sibling(world, child)) {
+        used = strlen(outline);
+        snprintf(outline + used, size - used, child.index == first.index ? "(" : " ");
+        outline_node(world, child, outline, size);
+    }
+    used = strlen(outline);
+    if (first.index) snprintf(outline + used, size - used, ")");
+}
+
+// Writes the tree of a copy of the prefab, "1(2 3(4))".
+static void outline_copy(cog_world world, cog_prefab prefab, char *outline, size_t size) {
+    cog_entity root;
+    const cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    CHECK(ecs_api->command_buffer_instantiate_prefab(
+        buffer, &(cog_prefab_copies){.prefab = prefab, .count = 1, .roots = &root}));
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
+    outline_node(world, root, outline, size);
+}
+
+static void keep_info_log(void *, cog_log_level, const char *text) {
+    snprintf(logged, sizeof logged, "%s", text);
+}
+
+static void check_trees(void) {
+    const cog_world world = ecs_api->world_create();
+    scene_api->create(world);
+    core_api->set_log_level(COG_LOG_INFO);
+    core_api->on_log(keep_info_log, nullptr);
+    for (uint32_t i = 0; i < sizeof trees / sizeof *trees; i++) {
+        char id[32], outline[128] = "";
+        snprintf(id, sizeof id, "trees/%u.gltf", i);
+        const cog_prefab prefab = load(id, get_text_bytes(trees[i].text));
+        CHECK_EQ_STR(trees[i].log, logged);
+        outline_copy(world, prefab, outline, sizeof outline);
+        CHECK_EQ_STR(trees[i].outline, outline);
+    }
+}
+
+TEST_CHILD(loads_trees) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    run(check_trees);
+}
+
+TEST(a_model_has_the_tree_of_its_files_scene_under_one_root) {
+    CHECK_CHILD_PASSED(loads_trees);
+}
+
+// The x of the first of that name, below an entity or {0}; -1 for none.
+static float find_x(cog_prefab prefab, cog_entity below, const char *name) {
+    const cog_entity found = ecs_api->prefab_find(prefab, below, name);
+    if (!found.index) return -1;
+    return ((const cog_transform *)ecs_api->prefab_read(prefab, found, scene_api->transform_component()))->position.x;
+}
+
+static void check_names(void) {
+    core_api->on_log(keep_log, nullptr);
+    const cog_prefab prefab = load(
+        "names.gltf", get_text_bytes(TREE_WITH_MESHES(
+                          "\"nodes\": [" NODE(1, ", \"name\": \"Car \\u00e9\\\"1\\\"\", \"mesh\": 1, "
+                                                 "\"children\": [1, 2]") ", "
+                          NODE(2, ", \"name\": \"wheel\", \"children\": [3]") ", " NODE(3, ", \"name\": \"wheel\"") ", "
+                          NODE(4, ", \"name\": \"wheel\", \"extensions\": {\"KHR_node_visibility\": "
+                                  "{\"visible\": false}}") "]")));
+    CHECK_EQ_STR("", logged);
+    CHECK_EQ_FLOAT(1, find_x(prefab, (cog_entity){}, "Car é\"1\""), 0);
+    CHECK_EQ_FLOAT(2, find_x(prefab, (cog_entity){}, "wheel"), 0);
+    const cog_entity wheel = ecs_api->prefab_find(prefab, (cog_entity){}, "wheel");
+    CHECK_EQ_FLOAT(4, find_x(prefab, wheel, "wheel"), 0);
+    // A primitive's child, by its material's name.
+    const cog_entity glass = ecs_api->prefab_find(prefab, (cog_entity){}, "glass");
+    const cog_mesh *mesh = ecs_api->prefab_read(prefab, glass, scene_api->mesh_component());
+    CHECK(mesh);
+    CHECK_EQ_UINT(scene_api->mesh_get("names.gltf#mesh/1/0").id, mesh->id);
+
+    // The hidden one alone says whether it is seen.
+    const cog_component visibility = scene_api->visibility_component();
+    const cog_entity below = ecs_api->prefab_find(prefab, wheel, "wheel");
+    const cog_visibility *hidden = ecs_api->prefab_read(prefab, below, visibility);
+    CHECK(hidden);
+    CHECK(!hidden->visible);
+    CHECK_EQ_UINT(1, hidden->layers);
+    CHECK(!ecs_api->prefab_read(prefab, wheel, visibility));
+    CHECK(!ecs_api->prefab_read(prefab, glass, visibility));
+}
+
+TEST_CHILD(loads_names) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    run(check_names);
+}
+
+TEST(a_node_and_a_primitives_child_are_found_by_name_and_a_hidden_node_is_not_visible) {
+    CHECK_CHILD_PASSED(loads_names);
+}
+
+// Checks what the root of a file whose one node has these fields moves points by, against a matrix by columns.
+static void check_moved(uint32_t index, const char *fields, const float expected[16]) {
+    char id[32], text[512];
+    snprintf(id, sizeof id, "moved/%u.gltf", index);
+    snprintf(text, sizeof text, TREE("\"nodes\": [{\"name\": \"Arm\", %s}]"), fields);
+    const cog_prefab prefab = load(id, get_text_bytes(text));
+    const cog_transform *made = ecs_api->prefab_read(prefab, (cog_entity){}, scene_api->transform_component());
+    CHECK(made);
+    const cog_mat4 matrix = cog_mat4_trs(made->position, made->rotation, made->scale);
+    for (int i = 0; i < 16; i++) CHECK_EQ_FLOAT(expected[i], matrix.m[i], 1e-5f);
+}
+
+static void check_transforms(void) {
+    core_api->on_log(keep_log, nullptr);
+    // A quarter turn about z, and a negative scale kept.
+    check_moved(0, "\"translation\": [1, 2, 3], \"rotation\": [0, 0, 0.70710678, 0.70710678], \"scale\": [2, -3, 4]",
+                (const float[16]){0, 2, 0, 0, 3, 0, 0, 0, 0, 0, 4, 0, 1, 2, 3, 1});
+    // Its like as a matrix, a half turn, which no axis moves off its line, and one flattened.
+    check_moved(1, "\"matrix\": [0, 2, 0, 0, 3, 0, 0, 0, 0, 0, 4, 0, 1, 2, 3, 1]",
+                (const float[16]){0, 2, 0, 0, 3, 0, 0, 0, 0, 0, 4, 0, 1, 2, 3, 1});
+    check_moved(2, "\"matrix\": [-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]",
+                (const float[16]){-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1});
+    check_moved(3, "\"matrix\": [0, 0, 0, 0, 0, 0, 5, 0, 0, -1, 0, 0, 0, 0, 0, 1]",
+                (const float[16]){0, 0, 0, 0, 0, 0, 5, 0, 0, -1, 0, 0, 0, 0, 0, 1});
+    CHECK_EQ_STR("", logged);
+    // Its x and y, each of length 1, lean toward each other alike, so neither is turned: each keeps what lies along it.
+    check_moved(4, "\"matrix\": [0.94868330, 0.31622777, 0, 0, 0.31622777, 0.94868330, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]",
+                (const float[16]){0.94868330f, 0, 0, 0, 0, 0.94868330f, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1});
+    CHECK_EQ_STR("\"moved/4.gltf\": nodes[0] \"Arm\": its matrix is skewed, so it gets the nearest position, rotation "
+                 "and scale", logged);
+}
+
+TEST_CHILD(loads_transforms) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    run(check_transforms);
+}
+
+TEST(a_nodes_matrix_is_split_into_position_rotation_and_scale_the_nearest_for_a_skewed_one) {
+    CHECK_CHILD_PASSED(loads_transforms);
+}
+
+// A crafted file: each node below the one before it, and the scene naming them all, the last one first.
+static void check_deep_tree(void) {
+    constexpr uint32_t count = 50'000;
+    core_api->on_log(keep_log, nullptr);
+    const size_t size = count * 40 + 128;
+    char *text = core_api->alloc(size);
+    size_t used = (size_t)snprintf(text, size, "{\"asset\": " ASSET ", \"nodes\": [{");
+    for (uint32_t i = 1; i < count; i++)
+        used += (size_t)snprintf(text + used, size - used, "\"children\": [%u]}, {", i);
+    used += (size_t)snprintf(text + used, size - used, "\"name\": \"bottom\"}], \"scenes\": [{\"nodes\": [%u",
+                             count - 1);
+    for (uint32_t i = count - 1; i > 0; i--) used += (size_t)snprintf(text + used, size - used, ", %u", i - 1);
+    snprintf(text + used, size - used, "]}]}");
+    const cog_prefab prefab = load("deep.gltf", get_text_bytes(text));
+    CHECK_EQ_STR("", logged);
+    CHECK_EQ_FLOAT(0, find_x(prefab, (cog_entity){}, "bottom"), 0);
+    core_api->free(text);
+}
+
+TEST_CHILD(loads_a_deep_tree) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    run(check_deep_tree);
+}
+
+TEST(a_file_of_nodes_far_below_one_another_loads) {
+    CHECK_CHILD_PASSED(loads_a_deep_tree);
+}
+
 // ---- what fails
 
 // The triangle's file but for one part of it.
@@ -726,6 +953,15 @@ static const struct {
      "meshes[0].primitives[0]: its indices make no triangle"},
     // What is not there, or of another kind.
     {WITH_NODES("{\"mesh\": 1}"), "nodes[0] names no mesh"},
+    {WITH_NODES("{\"children\": [1]}"), "nodes[0] has a child that is no node"},
+    {WITH_NODES("{\"children\": [2]}, {\"children\": [2]}, {}"),
+     "nodes[2] is a child twice, of nodes[0] and of nodes[1]"},
+    // A round apart from the rest, with a node below it.
+    {WITH_NODES("{}, {}, {\"children\": [3]}, {\"children\": [2, 1]}"),
+     "nodes[2] is below itself: its parents go round"},
+    {WITH_NODES("{\"scale\": [1, 1]}"), "line 2: 2 numbers, where 3 are due"},
+    {TREE("\"scenes\": [{\"nodes\": [0]}]"), "scenes[0] names no node"},
+    {TREE("\"scene\": 0"), "scene names no scene"},
     {WITH_PRIMITIVE("{\"attributes\": {\"POSITION\": 2}}"), "meshes[0].primitives[0] has no POSITION"},
     {WITH_PRIMITIVE("{\"attributes\": {\"POSITION\": 1}}"),
      "meshes[0].primitives[0]: its POSITION is no VEC3"},

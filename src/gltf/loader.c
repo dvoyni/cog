@@ -25,6 +25,7 @@ typedef struct model {
     gltf_file file;
     uint32_t found_buffer_count; // the first of the file's buffers, whose bytes are found
     const char *path;            // of the one after them, while it is read from a file beside the model
+    cog_entity *entities;        // each node's, by its index in the file; {0} for one the model is not made of
 } model;
 
 static void *allocate(void *payload, size_t size) {
@@ -394,32 +395,95 @@ static void warn_of_missing_effects(const model *model) {
 
 // ---- the tree
 
-// Records the entity of the node at index, with its mesh and that one's material.
-static cog_entity record_node(const model *model, cog_command_buffer buffer, uint32_t index) {
-    const uint32_t mesh = index < model->file.node_count ? model->file.nodes[index].mesh : GLTF_NONE;
-    const cog_node node = {};
-    const cog_transform transform = {.rotation = cog_quat_identity(), .scale = {1, 1, 1}};
-    cog_mesh shown = {};
-    cog_material material = {};
-    if (mesh != GLTF_NONE && model->file.meshes[mesh].primitive_count) {
-        const gltf_primitive *primitive = &model->file.primitives[model->file.meshes[mesh].first_primitive];
-        if (gltf_has_triangles(primitive)) {
-            shown = get_primitive_mesh(model, mesh, 0);
-            material = get_material(model, primitive->material);
-        }
-    }
+static const cog_transform unmoved = {.rotation = {0, 0, 0, 1}, .scale = {1, 1, 1}};
+
+// What an entity shows of a mesh: one primitive. No mesh for one of points or lines.
+typedef struct shown_primitive {
+    cog_mesh mesh;
+    cog_material material;
+} shown_primitive;
+
+static shown_primitive get_shown(const model *model, uint32_t mesh, uint32_t index) {
+    const gltf_primitive *primitive = &model->file.primitives[model->file.meshes[mesh].first_primitive + index];
+    if (!gltf_has_triangles(primitive)) return (shown_primitive){};
+    return (shown_primitive){get_primitive_mesh(model, mesh, index), get_material(model, primitive->material)};
+}
+
+// Records an entity below parent, {0} for the root, with the mesh and material of shown where it has them.
+static cog_entity record_entity(cog_command_buffer buffer, cog_entity parent, const cog_transform *transform,
+                                shown_primitive shown, const char *name) {
+    const cog_node node = {.parent = parent};
     const cog_component components[] = {scene_api->node_component(), scene_api->transform_component(),
                                         scene_api->mesh_component(), scene_api->material_component()};
-    const void *const values[] = {&node, &transform, &shown, &material};
+    const void *const values[] = {&node, transform, &shown.mesh, &shown.material};
     cog_entity entity;
-    ecs_api->command_buffer_create_entities(buffer, 1, components, values, shown.id ? 4 : 2, &entity);
+    ecs_api->command_buffer_create_entities(buffer, 1, components, values, shown.mesh.id ? 4 : 2, &entity);
+    if (name) ecs_api->command_buffer_set_entity_name(buffer, entity, name);
     return entity;
 }
 
-static void create_prefab(const model *model) {
+// Records the entity of the node at index, with all it has but the children made for its mesh's primitives.
+static cog_entity record_node(const model *model, cog_command_buffer buffer, cog_entity parent, uint32_t index) {
+    const gltf_node *node = &model->file.nodes[index];
+    const cog_transform transform = {node->position, node->rotation, node->scale};
+    const char *name = gltf_copy_text(&model->file, node->name);
+    shown_primitive shown = {};
+    if (node->mesh != GLTF_NONE && model->file.meshes[node->mesh].primitive_count == 1)
+        shown = get_shown(model, node->mesh, 0);
+    const cog_entity entity = record_entity(buffer, parent, &transform, shown, name);
+    if (node->is_hidden) {
+        const cog_visibility hidden = {.visible = false, .layers = 1};
+        ecs_api->command_buffer_add(buffer, &entity, 1, scene_api->visibility_component(), &hidden);
+    }
+    if (node->is_skewed)
+        core_api->log(COG_LOG_WARN, "\"%s\": nodes[%" PRIu32 "] \"%s\": its matrix is skewed, so it gets the nearest "
+                                    "position, rotation and scale", model->id, index, name ? name : "");
+    return entity;
+}
+
+// Records a child of the node at index, named after its material, for each primitive shown of a mesh of several.
+static void record_primitives(const model *model, cog_command_buffer buffer, uint32_t index) {
+    const gltf_file *file = &model->file;
+    const uint32_t mesh = file->nodes[index].mesh;
+    if (mesh == GLTF_NONE || file->meshes[mesh].primitive_count < 2) return;
+    for (uint32_t i = 0; i < file->meshes[mesh].primitive_count; i++) {
+        const shown_primitive shown = get_shown(model, mesh, i);
+        if (!shown.mesh.id) continue;
+        const uint32_t material = file->primitives[file->meshes[mesh].first_primitive + i].material;
+        const char *name = material == GLTF_NONE ? nullptr : gltf_copy_text(file, file->materials[material].name);
+        record_entity(buffer, model->entities[index], &unmoved, shown, name);
+    }
+}
+
+// Names in the log the scenes that the model leaves out, as many as fit a line.
+static void log_scenes_left_out(const model *model) {
+    if (model->file.scene_count < 2) return;
+    char names[512] = "";
+    for (uint32_t i = 0, used = 0; i < model->file.scene_count && used < sizeof names; i++) {
+        if (i == model->file.scene) continue;
+        const char *name = gltf_copy_text(&model->file, model->file.scenes[i].name);
+        used += (uint32_t)snprintf(names + used, sizeof names - used, "%sscenes[%" PRIu32 "] \"%s\"",
+                                   used ? ", " : "", i, name ? name : "");
+    }
+    core_api->log(COG_LOG_INFO, "\"%s\" is made of scenes[%" PRIu32 "], and leaves out %s", model->id,
+                  model->file.scene, names);
+}
+
+static void create_prefab(model *model) {
+    const gltf_file *file = &model->file;
+    log_scenes_left_out(model);
+    model->entities = core_api->resource_alloc(model->res, file->node_count * sizeof *model->entities);
     const cog_command_buffer buffer = ecs_api->prefab_get_command_buffer();
-    const cog_entity root = record_node(model, buffer, 0);
-    ecs_api->prefab_create(model->res, buffer, root);
+    cog_entity root = {};
+    if (file->top_count != 1) root = record_entity(buffer, (cog_entity){}, &unmoved, (shown_primitive){}, nullptr);
+    for (uint32_t i = 0; i < file->tree_count; i++) {
+        const uint32_t index = file->tree[i], parent = file->nodes[index].parent;
+        model->entities[index] =
+            record_node(model, buffer, parent == GLTF_NONE ? root : model->entities[parent], index);
+    }
+    // Siblings stand as they are recorded, so these come after the nodes' own children.
+    for (uint32_t i = 0; i < file->tree_count; i++) record_primitives(model, buffer, file->tree[i]);
+    ecs_api->prefab_create(model->res, buffer, file->top_count == 1 ? model->entities[file->tree[0]] : root);
 }
 
 // ---- loading
