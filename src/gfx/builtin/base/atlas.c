@@ -43,6 +43,7 @@
 #include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"
+#include "core/traits.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -95,6 +96,7 @@ struct sprite {
     bool region;    // a rectangle of a prebaked atlas's image, with no pixels of its own
     cog_rect rect;  // a region's, in the image's pixels
     cog_size size;  // {0, 0} until its image, or its atlas's, decodes, set under the lock
+    cog_size design_size; // set with it
     cog_gfx_sprite_desc desc;
     void *pixels; // a copy while it waits for its atlas, or its image's file until decoded
     size_t bytes; // its pixels'
@@ -383,6 +385,32 @@ static bool pixels_fit(const atlas *a, cog_size size, size_t bytes, char *why, s
 
 static cog_gfx_sprite_info info_of(const sprite *s);
 
+// The side of the design size of a side of an image, in its own pixels, at scale, 0 for 1: whole, at least 1.
+static float get_design_side(int32_t pixels, float scale) {
+    return fmaxf(1, roundf((float)pixels * (scale != 0 ? scale : 1)));
+}
+
+// Whether a sprite of size at scale has a design size no larger than one may be, then in *design: false, with why, if
+// not.
+static bool find_design_size(cog_size size, float scale, cog_size *design, char *why, size_t why_size) {
+    float w = get_design_side(size.w, scale), h = get_design_side(size.h, scale);
+    if (w <= largest_design_side && h <= largest_design_side) {
+        *design = (cog_size){(int32_t)w, (int32_t)h};
+        return true;
+    }
+    snprintf(why, why_size, "its scale of %g gives {%" PRId32 ", %" PRId32 "} the design size {%g, %g}, a side above %" PRId32,
+             (double)scale, size.w, size.h, (double)w, (double)h, largest_design_side);
+    return false;
+}
+
+// Gives s its size and its design size: false, with why, leaving it with none where the design size is too large. Under
+// the lock once s is in its handle.
+static bool set_size(sprite *s, cog_size size, char *why, size_t why_size) {
+    if (!find_design_size(size, s->desc.scale, &s->design_size, why, why_size)) return false;
+    s->size = size;
+    return true;
+}
+
 // Lists s among a's sprites, holding a. Under the lock.
 static void list_sprite(atlas *a, sprite *s) {
     if (a->sprite_count == a->sprite_capacity) {
@@ -520,8 +548,9 @@ static cog_decoder_answer decode_image(const atlas *a, sprite *s, char *why, siz
     s->pixels = cog_gfx_image_take_data(&s->decoded);
     s->bytes = (size_t)size.w * (size_t)size.h * cog_gfx_pixel_bytes(a->format);
     core_api->mutex_lock(&lock);
-    s->size = size;
+    const bool sized = set_size(s, size, why, why_size);
     core_api->mutex_unlock(&lock);
+    if (!sized) return COG_DECODER_BROKEN;
     tell_texts(s);
     return answer;
 }
@@ -646,46 +675,55 @@ static const char *why_other_kind(const atlas *a) {
 
 // ---- a prebaked atlas's regions
 
-// Lays s, a region, out on a's image, decoded, and publishes it: false where its rectangle leaves the image, when its
-// size stays 0. Under the lock.
-static bool lay_out(const atlas *a, sprite *s) {
+// Whether s, a region, may lie on an image of size: false, with why, where its rectangle leaves the image or its design
+// size is too large.
+static bool can_lay_out(const sprite *s, cog_size size, char *why, size_t why_size) {
     cog_rect r = s->rect;
-    if (r.x < 0 || r.y < 0 || (double)r.x + r.w > a->image_size.w || (double)r.y + r.h > a->image_size.h) return false;
+    cog_size design;
+    if (r.x >= 0 && r.y >= 0 && (double)r.x + r.w <= size.w && (double)r.y + r.h <= size.h)
+        return find_design_size((cog_size){(int32_t)r.w, (int32_t)r.h}, s->desc.scale, &design, why, why_size);
+    snprintf(why, why_size, "rect {%g, %g, %g, %g} leaves the image of {%" PRId32 ", %" PRId32 "}", (double)r.x,
+             (double)r.y, (double)r.w, (double)r.h, size.w, size.h);
+    return false;
+}
+
+// Lays s, a region, out on a's image, decoded, and publishes it: false where it does not fit, when its size stays 0.
+// Under the lock.
+static bool lay_out(const atlas *a, sprite *s) {
+    if (!can_lay_out(s, a->image_size, nullptr, 0)) return false;
+    cog_rect r = s->rect;
     s->x = (int32_t)r.x;
     s->y = (int32_t)r.y;
-    s->size = (cog_size){(int32_t)r.w, (int32_t)r.h};
+    set_size(s, (cog_size){(int32_t)r.w, (int32_t)r.h}, nullptr, 0);
     publish(s);
     return true;
 }
 
-// Fails s, a region whose rectangle leaves an image of size.
-static void fail_outside(const sprite *s, cog_size size) {
+// Fails s, a region that does not fit an image of size.
+static void fail_region(const sprite *s, cog_size size) {
     char why[256];
-    cog_rect r = s->rect;
-    snprintf(why, sizeof why, "rect {%g, %g, %g, %g} leaves the image of {%" PRId32 ", %" PRId32 "}", (double)r.x,
-             (double)r.y, (double)r.w, (double)r.h, size.w, size.h);
+    can_lay_out(s, size, why, sizeof why);
     fail_sprite(s, why);
 }
 
 // Lists s, a region put into its handle, in a, prebaked: laid out where a's image has decoded, READY where it is
-// uploaded, and failed where its rectangle leaves it, or a is failed or destroyed. Gives up the caller's references to
-// both.
+// uploaded, and failed where it does not fit it, or a is failed or destroyed. Gives up the caller's references to both.
 static void add_to(atlas *a, sprite *s) {
     core_api->mutex_lock(&lock);
     const char *why = a->destroyed ? "the atlas was destroyed" : a->failed ? "the atlas failed" : nullptr;
     cog_size size = a->image_size;
-    bool outside = false;
+    bool misfit = false;
     if (!a->destroyed && !s->gone) {
         list_sprite(a, s);
-        outside = !why && size.w && !lay_out(a, s);
+        misfit = !why && size.w && !lay_out(a, s);
         // Under the lock, so no loss comes between.
         if (s->size.w && a->uploaded) core_api->resource_ready(s->handle, s);
     }
     core_api->mutex_unlock(&lock);
     if (why)
         fail_sprite(s, why);
-    else if (outside)
-        fail_outside(s, size);
+    else if (misfit)
+        fail_region(s, size);
     else
         tell_texts(s);
     unref_sprite(s);
@@ -708,7 +746,7 @@ static void release_held(sprite **sprites, uint32_t count) {
     core_api->free(sprites);
 }
 
-// A prebaked atlas's image has decoded: its regions are laid out, those leaving it failed. One decoded again, after a
+// A prebaked atlas's image has decoded: its regions are laid out, those that do not fit it failed. One decoded again, after a
 // loss, has them laid out already: false, with why, where it is of another size.
 static bool image_decoded(void *payload, cog_size size, char *why, size_t why_size) {
     atlas *a = payload;
@@ -731,7 +769,7 @@ static bool image_decoded(void *payload, cog_size size, char *why, size_t why_si
         if (sprites[i]->size.w)
             tell_texts(sprites[i]);
         else
-            fail_outside(sprites[i], size);
+            fail_region(sprites[i], size);
     }
     release_held(sprites, count);
     return true;
@@ -1064,6 +1102,11 @@ void cog_gfx_atlases_lose(void) {
 
 // ---- inserts
 
+// What is wrong with scale as a sprite's, NULL for nothing.
+static const char *get_scale_problem(float scale) {
+    return scale >= 0 && isfinite(scale) ? nullptr : "below 0 or not finite";
+}
+
 // Whether a sprite with desc, a region or one with pixels, may go into atlas, failing call with why if not: its atlas in
 // *a, NULL while the atlas's id still loads.
 static bool insertable(cog_gfx_atlas atlas, const cog_gfx_sprite_desc *desc, bool region, const char *call,
@@ -1072,13 +1115,9 @@ static bool insertable(cog_gfx_atlas atlas, const cog_gfx_sprite_desc *desc, boo
         core_api->fail_at_call(call, "desc->flags 0x%" PRIx32 " has flags no COG_GFX_SPRITE_* names", desc->flags);
         return false;
     }
-    cog_size size = desc ? desc->size : (cog_size){};
-    const char *wrong = size.w < 0 || size.h < 0                                       ? "a side is negative"
-                        : !size.w != !size.h                                           ? "only one side is 0"
-                        : size.w > largest_design_side || size.h > largest_design_side ? "a side is above 65535"
-                                                                                       : nullptr;
-    if (wrong) {
-        core_api->fail_at_call(call, "desc->size {%" PRId32 ", %" PRId32 "}: %s", size.w, size.h, wrong);
+    const char *problem = desc ? get_scale_problem(desc->scale) : nullptr;
+    if (problem) {
+        core_api->fail_at_call(call, "desc->scale %g is %s", (double)desc->scale, problem);
         return false;
     }
     cog_resource_state state;
@@ -1132,10 +1171,10 @@ static cog_gfx_sprite insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pi
         return (cog_gfx_sprite){handle};
     }
     sprite *s = core_api->alloc(sizeof *s);
-    *s = (sprite){.handle = res.id, .atlas = atlas.id, .size = size, .desc = desc ? *desc : (cog_gfx_sprite_desc){},
+    *s = (sprite){.handle = res.id, .atlas = atlas.id, .desc = desc ? *desc : (cog_gfx_sprite_desc){},
                   .bytes = pixels.size, .make = make, .make_payload = make_payload, .refs = 2};
     char why[256];
-    if (a && !place(a, s, pixels.size, why, sizeof why)) {
+    if (!set_size(s, size, why, sizeof why) || (a && !place(a, s, pixels.size, why, sizeof why))) {
         core_api->fail_at_call(call, "%s", why);
         s->refs = 1;
         unref_sprite(s);
@@ -1306,8 +1345,7 @@ void gfx_sprite_destroy(cog_gfx_sprite sprite) {
 
 // s's info. Under the lock.
 static cog_gfx_sprite_info info_of(const sprite *s) {
-    cog_gfx_sprite_info info = {.atlas = {s->atlas}, .size = s->size, .desc = s->desc};
-    if (!info.desc.size.w) info.desc.size = s->size;
+    cog_gfx_sprite_info info = {.atlas = {s->atlas}, .size = s->size, .design_size = s->design_size, .desc = s->desc};
     // A region is in its atlas before it is laid out.
     if (s->placed_in && s->size.w) {
         const atlas *a = s->placed_in;
@@ -1330,6 +1368,50 @@ cog_gfx_sprite_info cog_gfx_sprite_read(cog_gfx_sprite sprite, const char *call,
 
 cog_gfx_sprite_info gfx_sprite_get_info(cog_gfx_sprite sprite) {
     return cog_gfx_sprite_read(sprite, "gfx_api->sprite_get_info", nullptr);
+}
+
+static void read_scale(cog_json *in, void *desc) {
+    const float scale = cog_json_read_float(in);
+    const char *problem = get_scale_problem(scale);
+    if (problem) cog_json_fail(in, "scale is %s", problem);
+    ((cog_gfx_sprite_desc *)desc)->scale = scale;
+}
+
+// Reads the array due, of count numbers, into numbers, a problem where it has more or fewer.
+static void read_numbers(cog_json *in, const char *name, float *numbers, uint32_t count) {
+    uint32_t given = 0;
+    cog_json_begin_array(in);
+    for (; cog_json_take_item(in); given++) {
+        const float number = cog_json_read_float(in);
+        if (given < count) numbers[given] = number;
+    }
+    if (given != count) cog_json_fail(in, "%s has %" PRIu32 " numbers, not %" PRIu32, name, given, count);
+}
+
+static void read_pivot(cog_json *in, void *desc) {
+    float at[2] = {};
+    read_numbers(in, "pivot", at, 2);
+    ((cog_gfx_sprite_desc *)desc)->pivot = (cog_vec2){at[0], at[1]};
+}
+
+static void read_nine_slice(cog_json *in, void *desc) {
+    float from[4] = {};
+    read_numbers(in, "nine_slice", from, 4);
+    ((cog_gfx_sprite_desc *)desc)->nine_slice = (cog_insets){from[0], from[1], from[2], from[3]};
+}
+
+static void read_wrap(cog_json *in, void *desc) {
+    uint32_t *flags = &((cog_gfx_sprite_desc *)desc)->flags;
+    *flags = cog_json_read_bool(in) ? *flags | COG_GFX_SPRITE_WRAP : *flags & ~COG_GFX_SPRITE_WRAP;
+}
+
+bool gfx_sprite_read_traits(cog_resource res, const char *path, cog_bytes traits, cog_gfx_sprite_desc *desc) {
+    // A texture's are read by its own reader, gfx_image_read_traits.
+    static const cog_trait known[] = {
+        {"scale", read_scale}, {"pivot", read_pivot}, {"nine_slice", read_nine_slice}, {"wrap", read_wrap},
+        {"linear"}, {"mips"},
+    };
+    return cog_traits_read("gfx_api->sprite_read_traits", res, path, traits, known, sizeof known / sizeof *known, desc);
 }
 
 cog_resource_state gfx_sprite_get_state(cog_gfx_sprite sprite) {

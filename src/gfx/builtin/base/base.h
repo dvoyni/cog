@@ -7,7 +7,7 @@
 #include "core/api.h"
 #include "cog.h"
 
-// The big-endian integers at p, as font, PNG and JPEG files store them.
+// The big-endian integers at p, as font files store them.
 static inline uint32_t cog_gfx_be16(const uint8_t *p) {
     return (uint32_t)p[0] << 8 | p[1];
 }
@@ -1143,7 +1143,7 @@ cog_gfx_sprite gfx_atlas_insert_image_transformed(cog_resource res, cog_gfx_atla
                                                   cog_gfx_image_transform_fn transform, void *payload,
                                                   const cog_gfx_sprite_desc *desc);
 void *gfx_image_make_sdf(void *payload, const uint8_t *rgba, cog_size size, cog_size *out_size);
-cog_size gfx_image_get_design_size(cog_bytes file);
+bool gfx_sprite_read_traits(cog_resource res, const char *path, cog_bytes traits, cog_gfx_sprite_desc *desc);
 cog_gfx_sprite gfx_sprite_get(const char *id);
 void gfx_sprite_update(cog_gfx_sprite sprite, cog_bytes pixels);
 void gfx_sprite_destroy(cog_gfx_sprite sprite);

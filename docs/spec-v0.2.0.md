@@ -1407,7 +1407,7 @@ What the declarations do not say, settled here since the map's answers left it o
     COG_GFX_FORMAT_ASTC_6X6_SRGB, COG_GFX_FORMAT_ASTC_8X8, COG_GFX_FORMAT_ASTC_8X8_SRGB,
 ```
 
-`BC3` and the two of `ETC2` are gone. `texture_create_image`, `atlas_insert_image`, `atlas_insert_image_transformed` and `image_get_design_size` keep their signatures. The calls of a prebaked atlas are appended, by [their own ticket](https://github.com/dvoyni/cog/issues/2035). gfx registers `*.webp` and `*.ktx2` beside `*.png` and `*.jpg`.
+`BC3` and the two of `ETC2` are gone. `texture_create_image`, `atlas_insert_image` and `atlas_insert_image_transformed` keep their signatures. The calls of a prebaked atlas are appended, by [their own ticket](https://github.com/dvoyni/cog/issues/2035). gfx registers `*.webp` and `*.ktx2` beside `*.png` and `*.jpg`.
 
 **`cog.audio`** keeps every call. `COG_SOUND_STREAM_SIZE` gives way to `COG_SOUND_STREAM_SECONDS`, `10.0f`, and audio registers `*.opus`. Its loader opens the file as a stream for its length, closes it, and passes `stream` to `audio_api->sound_create`. It cannot wait, so a sound whose decoder is still working there is streamed, and one that does not open is created decoded, which fails with the reason.
 

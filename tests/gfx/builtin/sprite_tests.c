@@ -651,7 +651,7 @@ static void check_transformed(void) {
     cog_gfx_atlas atlas = atlas_of(rgba);
     hold_images(true);
     cog_gfx_sprite_desc desc = {
-        .flags = COG_GFX_SPRITE_WRAP, .pivot = {0, -0.5f}, .nine_slice = {1, 1, 1, 1}, .size = {4, 5}};
+        .flags = COG_GFX_SPRITE_WRAP, .pivot = {0, -0.5f}, .nine_slice = {1, 1, 1, 1}, .scale = 2};
     cog_gfx_sprite sprite = gfx_api->atlas_insert_image_transformed(
         core_api->new_resource_id(), atlas, COG_BYTES(every_alpha_png), keep_and_make, &rgba, &desc);
     CHECK(sprite.id != 0);
@@ -676,6 +676,7 @@ static void check_transformed(void) {
     // The sprite is what it made, at its size, its desc's.
     cog_gfx_sprite_info info = gfx_api->sprite_get_info(sprite);
     CHECK(info.size.w == 2 && info.size.h == 3);
+    CHECK(info.design_size.w == 4 && info.design_size.h == 6);
     CHECK(!memcmp(&info.desc, &desc, sizeof desc));
     CHECK(show(sprite));
     PROBE({0, 0, BGRA(255, 255, 255, 255)}, {1, 2, BGRA(255, 255, 255, 255)});

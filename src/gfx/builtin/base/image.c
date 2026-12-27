@@ -205,7 +205,7 @@ static void read_mips(cog_json *in, void *desc) {
 }
 
 bool gfx_image_read_traits(cog_resource res, const char *path, cog_bytes traits, cog_gfx_image_desc *desc) {
-    // A sprite's are read by its own reader.
+    // A sprite's are read by its own reader, gfx_sprite_read_traits.
     static const cog_trait known[] = {
         {"linear", read_linear}, {"mips", read_mips}, {"scale"}, {"pivot"}, {"nine_slice"}, {"wrap"},
     };

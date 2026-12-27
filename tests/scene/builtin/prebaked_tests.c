@@ -62,8 +62,8 @@ static const struct {
     {{}, {8, 6}}, // its mip 1
     {{.nine_slice = {3, 3, 3, 3}}, {90, 60}},
     {{.flags = COG_GFX_SPRITE_WRAP}, {80, 60}},
-    {{.flags = COG_GFX_SPRITE_WRAP, .nine_slice = {3, 3, 3, 3}, .size = {32, 24}}, {90, 60}},
-    {{.pivot = {0.5f, -0.5f}, .size = {40, 30}}, {}},
+    {{.flags = COG_GFX_SPRITE_WRAP, .nine_slice = {3, 3, 3, 3}, .scale = 2}, {90, 60}},
+    {{.pivot = {0.5f, -0.5f}, .scale = 2.5f}, {}},
 };
 constexpr int way_count = sizeof ways / sizeof *ways;
 
@@ -230,7 +230,7 @@ static void playing_regions(void) {
     for (int i = 0; i < 2; i++)
         frames[i] = gfx_api->atlas_add_region(core_api->new_resource_id(), atlas,
                                               (cog_rect){(float)(border + i * 10), border, 6, 4},
-                                              &(cog_gfx_sprite_desc){.size = {60, 40}});
+                                              &(cog_gfx_sprite_desc){.scale = 10});
     cog_animation run = scene_api->animation_create_flipbook(core_api->new_resource_id(), frames, 2, nullptr, 4);
     cog_entity entity = sprite_entity(scene_world, frames[0], (cog_vec2){0, 0}, 0, 0);
     CHECK(settle_sprite(frames[1]));

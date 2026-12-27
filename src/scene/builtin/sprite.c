@@ -122,7 +122,7 @@ static bool strip(cog_command_buffer buffer, cog_entity entity, derived has) {
 
 // The CogSprite of the placed sprite of info at its design size, its colour 0.
 static cog_sprite_data data_of(const cog_gfx_sprite_info *info) {
-    cog_size design = info->desc.size;
+    cog_size design = info->design_size;
     return (cog_sprite_data){
         .uv = info->uv,
         .nine_slice = info->desc.nine_slice,
