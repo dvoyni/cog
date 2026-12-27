@@ -849,8 +849,8 @@ static inline uint32_t cog_gfx_next_codepoint(const char **text);
 static inline uint32_t cog_gfx_next_character(const char **text);
 
 // Registers gfx's plugin, which cog_plugin_register_builtins does after platform's: cog's gfx, under COG_GFX_API, in
-// the place of whatever is there, and gfx's loaders for "*.png", "*.jpg", "*.webp", "*.ktx2", "*.wgsl", "*.ttf", "*.otf"
-// and "*.bin". Requires core and platform.
+// the place of whatever is there, and gfx's loaders for "*.png", "*.jpg", "*.jpeg", "*.webp", "*.ktx2", "*.wgsl", "*.ttf",
+// "*.otf" and "*.bin". Requires core and platform.
 COG_API void cog_gfx_builtin_register(void);
 
 // Registers headless gfx's plugin, called in the builtin's place, never after it: a gfx that has no GPU, for a server,

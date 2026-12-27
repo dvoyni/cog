@@ -459,8 +459,9 @@ static const struct {
     uint32_t flags;
 } of_each_pattern[] = {
     {"a.png", COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS}, {"a.jpg", COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS},
-    {"a.wgsl", COG_LOADER_READ_FILE},                         {"a.ttf", COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS},
-    {"a.otf", COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS}, {"a.bin", COG_LOADER_READ_FILE},
+    {"a.jpeg", COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS}, {"a.wgsl", COG_LOADER_READ_FILE},
+    {"a.ttf", COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS}, {"a.otf", COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS},
+    {"a.bin", COG_LOADER_READ_FILE},
 };
 
 TEST_CHILD(matches_without_and_with_gfx) {

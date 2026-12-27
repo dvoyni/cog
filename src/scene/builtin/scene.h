@@ -580,8 +580,8 @@ cog_material scene_kept_material(cog_gfx_shader shader);
 bool scene_material_kept(cog_material material);
 
 // Sets material's group 1 bindings into the pass begun, each at the @binding its shader declares its name at in group
-// 1; one its shader does not declare there is left out. Nothing until the material is ready, for 0 silently, and for a
-// stale handle, failing call. The render callback's.
+// 1; one its shader does not declare there is left out, and a built-in shader's texture that failed is its default.
+// Nothing until the material is ready, for 0 silently, and for a stale handle, failing call. The render callback's.
 void scene_material_set_group_1(cog_material material, const char *call);
 
 // Animations (api.md, scene; architecture.md, Scene, Time and animation): a resource holding its data and duration in

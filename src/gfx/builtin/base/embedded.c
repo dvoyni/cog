@@ -27,10 +27,13 @@ typedef struct sampler {
 static const sampler samplers[] = {
     {"cog:samplers/linear_clamp", {.address = COG_GFX_ADDRESS_CLAMP}},
     {"cog:samplers/linear_repeat", {.address = COG_GFX_ADDRESS_REPEAT}},
+    {"cog:samplers/linear_mirror", {.address = COG_GFX_ADDRESS_MIRROR}},
     {"cog:samplers/nearest_clamp",
      {.filter = COG_GFX_FILTER_NEAREST, .mip_filter = COG_GFX_FILTER_NEAREST, .address = COG_GFX_ADDRESS_CLAMP}},
     {"cog:samplers/nearest_repeat",
      {.filter = COG_GFX_FILTER_NEAREST, .mip_filter = COG_GFX_FILTER_NEAREST, .address = COG_GFX_ADDRESS_REPEAT}},
+    {"cog:samplers/nearest_mirror",
+     {.filter = COG_GFX_FILTER_NEAREST, .mip_filter = COG_GFX_FILTER_NEAREST, .address = COG_GFX_ADDRESS_MIRROR}},
 };
 
 static void load_texture(void *payload, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {

@@ -297,7 +297,7 @@ typedef struct cog_core_api {
     // (e.g. "*.png", "levels/*.json", "ui/logo.png"). The most specific match wins: the most literal characters.
     // Replaces a previous loader for the same pattern, built-in ones included; NULL fn removes it.
     // An id no pattern matches fails, and is logged.
-    // Built-in, each reading its file: "*.png", "*.jpg" and "*.webp" make textures (sRGB, full mip chain), "*.ktx2" too
+    // Built-in, each reading its file: "*.png", "*.jpg", "*.jpeg" and "*.webp" make textures (sRGB, full mip chain), "*.ktx2" too
     // (sRGB, the file's mips), "*.opus", "*.ogg", "*.mp3" and "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin"
     // buffers of every usage, "*.strings.json" string tables, "*.prefab.json" prefabs, and "*" CPU data; gfx's plugin registers gfx's, so a composition without gfx has none of them.
     // Those of images, sounds and fonts read the file's traits too, which say otherwise.

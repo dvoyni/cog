@@ -354,21 +354,23 @@ static const struct {
 } embedded_samplers[] = {
     {"cog:samplers/linear_clamp", COG_GFX_FILTER_LINEAR, COG_GFX_ADDRESS_CLAMP},
     {"cog:samplers/linear_repeat", COG_GFX_FILTER_LINEAR, COG_GFX_ADDRESS_REPEAT},
+    {"cog:samplers/linear_mirror", COG_GFX_FILTER_LINEAR, COG_GFX_ADDRESS_MIRROR},
     {"cog:samplers/nearest_clamp", COG_GFX_FILTER_NEAREST, COG_GFX_ADDRESS_CLAMP},
     {"cog:samplers/nearest_repeat", COG_GFX_FILTER_NEAREST, COG_GFX_ADDRESS_REPEAT},
+    {"cog:samplers/nearest_mirror", COG_GFX_FILTER_NEAREST, COG_GFX_ADDRESS_MIRROR},
 };
 
 static void embedding(void) {
     cog_gfx_texture textures[3];
-    cog_gfx_sampler samplers[4];
+    cog_gfx_sampler samplers[6];
     for (int i = 0; i < 3; i++) textures[i] = gfx_api->texture_get(embedded_textures[i]);
-    for (int i = 0; i < 4; i++) samplers[i] = gfx_api->sampler_get(embedded_samplers[i].id);
+    for (int i = 0; i < 6; i++) samplers[i] = gfx_api->sampler_get(embedded_samplers[i].id);
     CHECK(platform_api->test_step());
     for (int i = 0; i < 3; i++) {
         CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(embedded_textures[i]));
         CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(textures[i]));
     }
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 6; i++) {
         CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(embedded_samplers[i].id));
         CHECK_EQ_INT(COG_RESOURCE_READY, state_of(samplers[i].id, &cog_gfx_sampler_resource));
     }
@@ -376,13 +378,13 @@ static void embedding(void) {
     // Each texture's one texel: white, black, and the normal unencoded, 128 / 255 of linear, encoded by the target.
     drawn.pipeline = shared.sample;
     drawn.quad = shared.unit;
-    drawn.sampler = samplers[2];
+    drawn.sampler = samplers[3];
     static const uint8_t expected[3][4] = {{255, 255, 255, 255}, {0, 0, 0, 255}, {255, 188, 188, 255}};
     for (int i = 0; i < 3; i++) {
         drawn.texture = textures[i];
         PROBE({6, 1, {expected[i][0], expected[i][1], expected[i][2], expected[i][3]}, 1});
     }
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 6; i++) {
         check_magnified(samplers[i], embedded_samplers[i].filter);
         check_mips(samplers[i], embedded_samplers[i].filter);
         check_bands(samplers[i], embedded_samplers[i].address);
