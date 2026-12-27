@@ -483,7 +483,7 @@ static bool create_yellow(void *payload, uint32_t) {
 
 static const char managed_id[] = "gen/grey.animation";
 
-static void load_grey(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_grey(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     scene_api->animation_create(res, (cog_bytes){grey, sizeof grey}, 1000);
 }
 
@@ -498,7 +498,7 @@ static void creating_elsewhere(void) {
     core_api->job_release(job);
     scene_api->animation_play(scene, from_job, (cog_animation){res.id}, true, 0);
     // A managed one is played while it loads, and shows once it is READY.
-    core_api->loader_register(managed_id, false, load_grey, nullptr);
+    core_api->loader_register(managed_id, 0, load_grey, nullptr);
     cog_animation grey_one = scene_api->animation_get(managed_id);
     CHECK_EQ_UINT(core_api->resource_id(managed_id).id, grey_one.id);
     scene_api->animation_play(scene, managed, grey_one, true, 0);

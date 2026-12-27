@@ -47,7 +47,7 @@ TEST_CHILD(registers_builtins_loaders) {
     cog_audio_register_loaders(); // as builtin's register function does
     for (size_t i = 0; i < 4; i++) {
         CHECK(cog_match_loader(names[i], &builtins[i], tie, sizeof tie));
-        core_api->loader_register(patterns[i], true, nullptr, nullptr);
+        core_api->loader_register(patterns[i], COG_LOADER_READ_FILE, nullptr, nullptr);
         CHECK(cog_match_loader(names[i], &loader, tie, sizeof tie));
         CHECK(loader.fn == cog_data_load);
     }
@@ -55,7 +55,7 @@ TEST_CHILD(registers_builtins_loaders) {
     for (size_t i = 0; i < 4; i++) {
         CHECK(cog_match_loader(names[i], &loader, tie, sizeof tie));
         CHECK(loader.fn == builtins[i].fn);
-        CHECK(loader.read_file);
+        CHECK_EQ_UINT(COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS, loader.flags);
     }
 }
 

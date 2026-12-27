@@ -21,6 +21,7 @@
 #include "gfx/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
+#include "core/traits.h"
 
 #include <math.h>
 #include <string.h>
@@ -166,14 +167,19 @@ static void destroy_font(void *object) {
 
 const cog_resource_type cog_gfx_font_resource = {.name = "font", .destroy = destroy_font};
 
+// Why no font can be created with desc's numbers, or NULL where one can.
+static const char *get_number_problem(const cog_gfx_font_desc *desc) {
+    // Comparisons written to fail for NaN.
+    return !(desc->raster_size >= 0 && desc->raster_size <= 8192) ? "raster_size is not from 0 to 8192"
+           : !(desc->max_outline >= 0 && desc->max_outline <= 1)  ? "max_outline is not from 0 to 1"
+                                                                  : nullptr;
+}
+
 // Whether desc asks for what a font can be created with, failing call with why if not.
 static bool valid(const char *call, cog_bytes file, const cog_gfx_font_desc *desc) {
-    // Comparisons written to fail for NaN.
-    const char *wrong = !file.ptr || !file.size                   ? "file is empty"
-                        : desc->rendering > COG_GFX_FONT_PIXEL    ? "rendering is no cog_gfx_font_rendering"
-                        : !(desc->raster_size >= 0 && desc->raster_size <= 8192) ? "raster_size is not from 0 to 8192"
-                        : !(desc->max_outline >= 0 && desc->max_outline <= 1)    ? "max_outline is not from 0 to 1"
-                                                                                 : nullptr;
+    const char *wrong = !file.ptr || !file.size                ? "file is empty"
+                        : desc->rendering > COG_GFX_FONT_PIXEL ? "rendering is no cog_gfx_font_rendering"
+                                                               : get_number_problem(desc);
     if (wrong) core_api->fail_at_call(call, "%s", wrong);
     return !wrong;
 }
@@ -216,13 +222,13 @@ static cog_gfx_font create(cog_resource res, cog_bytes file, const cog_gfx_font_
     return (cog_gfx_font){handle};
 }
 
-static void load_default(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_default(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     create(res, default_file, &(cog_gfx_font_desc){.raster_size = default_font_raster_size}, true,
            "gfx_api->font_get");
 }
 
 // The default font's loader where the game has not registered it.
-static void fail_default(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void fail_default(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     __atomic_store_n(&default_failed, true, __ATOMIC_RELEASE);
     core_api->resource_fail(res, "font: it is not registered: call cog_gfx_default_font_register");
 }
@@ -258,6 +264,39 @@ static font *font_of(cog_gfx_font font, const char *call, cog_resource_state *st
 cog_gfx_font gfx_font_create(cog_resource res, cog_bytes file, const cog_gfx_font_desc *desc) {
     embed_default();
     return create(res, file, desc, false, "gfx_api->font_create");
+}
+
+static void read_rendering(cog_json *in, void *desc) {
+    static const char *const names[] = {
+        [COG_GFX_FONT_SDF] = "sdf", [COG_GFX_FONT_BITMAP] = "bitmap", [COG_GFX_FONT_PIXEL] = "pixel"};
+    const cog_json_string name = cog_json_read_string(in);
+    for (int i = 0; i <= COG_GFX_FONT_PIXEL; i++) {
+        if (!cog_json_is_equal(name, names[i])) continue;
+        ((cog_gfx_font_desc *)desc)->rendering = (cog_gfx_font_rendering)i;
+        return;
+    }
+    cog_json_fail(in, "rendering is none of \"sdf\", \"bitmap\" and \"pixel\"");
+}
+
+// Reads the number due into number, one of desc's.
+static void read_number(cog_json *in, const cog_gfx_font_desc *desc, float *number) {
+    *number = cog_json_read_float(in);
+    const char *problem = get_number_problem(desc);
+    if (problem) cog_json_fail(in, "%s", problem);
+}
+
+static void read_raster_size(cog_json *in, void *desc) {
+    read_number(in, desc, &((cog_gfx_font_desc *)desc)->raster_size);
+}
+
+static void read_max_outline(cog_json *in, void *desc) {
+    read_number(in, desc, &((cog_gfx_font_desc *)desc)->max_outline);
+}
+
+bool gfx_font_read_traits(cog_resource res, const char *path, cog_bytes traits, cog_gfx_font_desc *desc) {
+    static const cog_trait known[] = {
+        {"rendering", read_rendering}, {"raster_size", read_raster_size}, {"max_outline", read_max_outline}};
+    return cog_traits_read("gfx_api->font_read_traits", res, path, traits, known, sizeof known / sizeof *known, desc);
 }
 
 cog_gfx_font gfx_font_get(const char *id) {

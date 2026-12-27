@@ -1,7 +1,7 @@
 // Headless gfx's resources, with no GPU (architecture.md, Headless gfx): each in a child composing headless gfx over
 // the other builtins, buffers, textures and samplers READY at the next frame, their data freed; loads under cog_run
-// with no window, a texture following the screen reading {0, 0} there; every format supported and the device unnamed;
-// what only a GPU refuses ready; atlases' textures let go of where no frame renders; a prebaked atlas through a device
+// with no window, a texture following the screen reading {0, 0} there; files loaded as
+// their traits say; every format supported and the device unnamed; what only a GPU refuses ready; atlases' textures let go of where no frame renders; a prebaked atlas through a device
 // loss; a mesh's bounds; and what is made of files, images, sprites, fonts, texts, shaders and pipelines, the broken ones
 // too, described the same, errors included, as builtin gfx describes them in a child of its own.
 
@@ -188,6 +188,80 @@ TEST(on_headless_gfx_files_load_under_cog_run_with_no_window_and_a_screen_sized_
     check_child(&child);
 }
 
+// ---- A file's traits
+
+// What a texture's traits say, cog's own and its sprite's and game's beside them, and what is wrong in others.
+static const char normal_traits[] = "{\"linear\": true, \"mips\": false, \"scale\": 2, \"pivot\": [0, 1],\n"
+                                    " \"nine_slice\": [1, 1, 1, 1], \"wrap\": true, \"game\": {\"linear\": 7}}";
+
+static const cog_gfx_texture_shape *get_shape(cog_gfx_texture texture) {
+    const cog_gfx_object *object =
+        core_api->resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);
+    return &object->texture;
+}
+
+static void loading_with_traits(void) {
+    static ktx2_file blocks;
+    blocks = make_ktx2(find_compressed_format(COG_GFX_FORMAT_ASTC_8X8), 3);
+    serve(FILES(BINARY("plain.png", checker_png), BINARY("normal.png", checker_png),
+                {"normal.png.traits", normal_traits},
+                BINARY("typo.png", checker_png), {"typo.png.traits", "{\n\"liner\": true,\n\"mips\": false}"},
+                BINARY("cut.png", checker_png), {"cut.png.traits", "{\"linear\": true"},
+                BINARY("wrong.png", checker_png), {"wrong.png.traits", "{\n\"mips\": 4}"},
+                BINARY("lato.ttf", lato),
+                {"lato.ttf.traits", "{\"rendering\": \"bitmap\", \"raster_size\": 20, \"max_outline\": 0.25}"},
+                BINARY("shape.ttf", lato), {"shape.ttf.traits", "{\"rendering\": \"round\"}"},
+                BINARY("big.ttf", lato), {"big.ttf.traits", "{\"raster_size\": -1}"},
+                {"blocks.ktx2", ktx2_bytes(&blocks).ptr, ktx2_bytes(&blocks).size},
+                {"blocks.ktx2.traits", normal_traits}, {"odd.wgsl", "// nothing"}, {"odd.wgsl.traits", "no JSON"}),
+          false);
+    cog_gfx_texture plain = gfx_api->texture_get("plain.png"), normal = gfx_api->texture_get("normal.png");
+    cog_gfx_texture typo = gfx_api->texture_get("typo.png"), compressed = gfx_api->texture_get("blocks.ktx2");
+    cog_gfx_font font = gfx_api->font_get("lato.ttf");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle(plain.id, COG_GFX_RESOURCE_TEXTURE));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle(normal.id, COG_GFX_RESOURCE_TEXTURE));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle(typo.id, COG_GFX_RESOURCE_TEXTURE));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle(compressed.id, COG_GFX_RESOURCE_TEXTURE));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle(font.id, COG_GFX_RESOURCE_FONT));
+    CHECK_EQ_INT(COG_GFX_FORMAT_RGBA8_SRGB, get_shape(plain)->format);
+    CHECK_EQ_UINT(3, get_shape(plain)->mips);
+    CHECK_EQ_INT(COG_GFX_FORMAT_RGBA8, get_shape(normal)->format);
+    CHECK_EQ_UINT(1, get_shape(normal)->mips);
+    CHECK_EQ_INT(COG_GFX_FORMAT_RGBA8_SRGB, get_shape(typo)->format);
+    // A KTX2 in its linear form, with the mips it holds.
+    CHECK_EQ_INT(COG_GFX_FORMAT_ASTC_8X8, get_shape(compressed)->format);
+    CHECK_EQ_UINT(3, get_shape(compressed)->mips);
+    CHECK_EQ_UINT(1, get_shape(typo)->mips);
+    CHECK_EQ_INT(COG_GFX_FONT_BITMAP, cog_gfx_font_get_face(font).rendering);
+    CHECK_EQ_FLOAT(20, cog_gfx_font_get_face(font).raster_size, 0);
+    static const char *const failing[] = {"cut.png", "wrong.png"};
+    for (size_t i = 0; i < COUNT(failing); i++)
+        CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(gfx_api->texture_get(failing[i]).id, COG_GFX_RESOURCE_TEXTURE));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(gfx_api->font_get("shape.ttf").id, COG_GFX_RESOURCE_FONT));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(gfx_api->font_get("big.ttf").id, COG_GFX_RESOURCE_FONT));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle(gfx_api->shader_get("odd.wgsl").id, COG_GFX_RESOURCE_SHADER));
+}
+
+BODY(loading_with_traits)
+
+TEST_CHILD(loads_with_traits) {
+    compose_headless_gfx();
+    run_offscreen(body_loading_with_traits);
+}
+
+TEST(a_files_traits_make_its_texture_or_font_and_wrong_ones_fail_the_id_with_their_path_and_line) {
+    struct test_child child;
+    SPAWN(loads_with_traits, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_STR("WARN: \"typo.png.traits\": line 2: cog knows no trait \"liner\"\n"
+                 "ERROR: \"cut.png\": \"cut.png.traits\": line 1: expected , or }\n"
+                 "ERROR: \"wrong.png\": \"wrong.png.traits\": line 2: expected true or false\n"
+                 "ERROR: \"shape.ttf\": \"shape.ttf.traits\": line 1: rendering is none of \"sdf\", \"bitmap\" and "
+                 "\"pixel\"\n"
+                 "ERROR: \"big.ttf\": \"big.ttf.traits\": line 1: raster_size is not from 0 to 8192\n",
+                 after_version(&child));
+}
+
 // ---- The device's facts, and what only a GPU refuses
 
 static void asking_and_passing(void) {
@@ -268,13 +342,13 @@ TEST(on_headless_gfx_atlases_with_mips_destroyed_leave_nothing_behind_where_no_f
 
 // ---- A prebaked atlas through a device loss
 
-static void load_sheet(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_sheet(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     cog_gfx_atlas atlas = gfx_api->atlas_create_image(res, COG_BYTES(quadrants_jpg), nullptr);
     gfx_api->atlas_add_region(core_api->resource_id("sheet#part"), atlas, (cog_rect){8, 0, 8, 4}, nullptr);
 }
 
 static void losing_a_sheet(void) {
-    core_api->loader_register("sheet", false, load_sheet, nullptr);
+    core_api->loader_register("sheet", 0, load_sheet, nullptr);
     const char *id = "sheet";
     core_api->resources_load(&id, 1);
     cog_gfx_sprite part = {core_api->resource_id("sheet#part").id};
@@ -407,7 +481,7 @@ static void print_atlases(void) {
                                                              (cog_rect){4, 8, 13, 6}, nullptr));
     print_texture("sheet", gfx_api->atlas_get_texture(sheet));
     const cog_bytes compressed = compressed_file(gfx_api->is_format_supported(COG_GFX_FORMAT_BC7));
-    print_texture("compressed", gfx_api->texture_create_image(core_api->new_resource_id(), compressed, false));
+    print_texture("compressed", gfx_api->texture_create_image(core_api->new_resource_id(), compressed, nullptr));
     cog_gfx_atlas prebaked = gfx_api->atlas_create_image(core_api->new_resource_id(), compressed, nullptr);
     print_sprite("region of blocks", gfx_api->atlas_add_region(core_api->new_resource_id(), prebaked,
                                                                (cog_rect){4, 8, 12, 6}, nullptr));

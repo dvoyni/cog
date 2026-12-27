@@ -158,7 +158,7 @@ const cog_vec2 goal_at = {4 * LIVES, YARD_HEIGHT / 2 - WALL + 10}, controls_at =
 // a distance field. Its id is more literal than that pattern, so this loader takes it. The same file is also made a
 // distance field, into HUD_FONT's sub-id, rasterized at 4 pixels a design pixel so its squares keep their corners, and
 // with room for an outline of a design pixel.
-static void load_font(void *, cog_resource res, const char *, cog_bytes file, bool) {
+static void load_font(void *, cog_resource res, const char *, cog_bytes file, cog_bytes, bool) {
     gfx_api->font_create(res, file, &(cog_gfx_font_desc){.rendering = COG_GFX_FONT_PIXEL, .raster_size = FONT_PIXELS});
     gfx_api->font_create(core_api->resource_id(HUD_FONT), file, &(cog_gfx_font_desc){.raster_size = 4 * FONT_PIXELS});
 }
@@ -834,7 +834,7 @@ void game_start(cog_fs data) {
 
     // The game's data, mounted over the disk before anything reads it.
     fs_api->mount_read_only(data, "", 10);
-    core_api->loader_register(HELP_FONT, true, load_font, nullptr);
+    core_api->loader_register(HELP_FONT, COG_LOADER_READ_FILE, load_font, nullptr);
     game.font = gfx_api->font_get(HELP_FONT);
     game.hud_font = gfx_api->font_get(HUD_FONT);
     levels_register();

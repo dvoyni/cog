@@ -92,7 +92,7 @@ static void update(void *) {
     scene_api->update(scene);
 }
 
-static void load_atlas(void *, cog_resource res, const char *, cog_bytes file, bool) {
+static void load_atlas(void *, cog_resource res, const char *, cog_bytes file, cog_bytes, bool) {
     gfx_api->atlas_create_image(res, file, nullptr);
 }
 
@@ -113,7 +113,7 @@ int main(void) {
     platform_api->set_window_size((cog_size){1920, 1080});
     gfx_api->set_vsync(false);
     platform_api->set_update_rate(100000, 1.0f / 100000); // one update for each frame drawn
-    core_api->loader_register("sprites.png", true, load_atlas, nullptr);
+    core_api->loader_register("sprites.png", COG_LOADER_READ_FILE, load_atlas, nullptr);
     atlas = gfx_api->atlas_get("sprites.png");
     for (int i = 0; i < 16; i++)
         images[i] = gfx_api->atlas_add_region(core_api->new_resource_id(), atlas,

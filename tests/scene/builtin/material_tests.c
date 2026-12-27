@@ -345,7 +345,7 @@ TEST(an_error_in_wgsl_cog_embeds_is_logged_at_the_line_of_its_source_file) {
 
 // ---- a texture whose id still loads draws nothing and logs nothing, then draws once ready
 
-static void load_green_texel(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_green_texel(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     texel(res, (uint8_t[]){0, 255, 0, 255});
 }
 
@@ -370,7 +370,7 @@ BODY(binding_a_loading_texture)
 TEST_CHILD(binds_a_loading_texture) {
     test_register_builtins();
     test_get_apis();
-    core_api->loader_register("held/*.tex", true, load_green_texel, nullptr);
+    core_api->loader_register("held/*.tex", COG_LOADER_READ_FILE, load_green_texel, nullptr);
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_binding_a_loading_texture);
 }
@@ -383,11 +383,11 @@ TEST(a_material_binding_a_texture_whose_id_still_loads_draws_nothing_and_logs_no
 
 // ---- managed materials: in their id's handle, gone when it unloads, and bound while it loads
 
-static void load_unlit(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_unlit(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     scene_api->material_create(res, &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit")});
 }
 
-static void load_tinted(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_tinted(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     scene_api->material_create(res, &(cog_material_desc){
                                  .shader = gfx_api->shader_create(core_api->resource_id("held/tinted.mat#shader"), tint_wgsl,
                                                                   nullptr, 0)});
@@ -426,8 +426,8 @@ BODY(managing)
 TEST_CHILD(material_manages) {
     test_register_builtins();
     test_get_apis();
-    core_api->loader_register("materials/*.mat", false, load_unlit, nullptr);
-    core_api->loader_register("held/*.mat", true, load_tinted, nullptr);
+    core_api->loader_register("materials/*.mat", 0, load_unlit, nullptr);
+    core_api->loader_register("held/*.mat", COG_LOADER_READ_FILE, load_tinted, nullptr);
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_managing);
 }

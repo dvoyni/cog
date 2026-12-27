@@ -91,7 +91,7 @@ static const struct {
 
 // A sheet: an sRGB atlas of the payload's filter, and 4×4 frames of solid colours in its sub-ids, white and green for
 // the linear one, blue for the nearest.
-static void load_sheet(void *payload, cog_resource res, const char *id, cog_bytes, bool) {
+static void load_sheet(void *payload, cog_resource res, const char *id, cog_bytes, cog_bytes, bool) {
     cog_gfx_filter filter = *(const cog_gfx_filter *)payload;
     cog_gfx_atlas atlas =
         gfx_api->atlas_create(res, &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = filter,
@@ -117,12 +117,12 @@ static void load_sheet(void *payload, cog_resource res, const char *id, cog_byte
 
 static const cog_gfx_filter linear_filter = COG_GFX_FILTER_LINEAR, nearest_filter = COG_GFX_FILTER_NEAREST;
 
-static void load_colored(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_colored(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->shader_create(res, colored_wgsl, nullptr, 0);
 }
 
 // The texture the second camera renders into: 64 by 64.
-static void load_mirror(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_mirror(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->texture_create(res, &(cog_gfx_texture_desc){
                                      .format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 64}, .render_target = true});
 }
@@ -378,10 +378,10 @@ BODY(drawing_again_after_two_losses)
 
 // Registers the game's loaders and the lost event, keeps the inspection hook on, and runs body, rendering with render.
 static void run_loss(cog_render_fn render, cog_test_fn body) {
-    core_api->loader_register("loss/linear", false, load_sheet, (void *)&linear_filter);
-    core_api->loader_register("loss/nearest", false, load_sheet, (void *)&nearest_filter);
-    core_api->loader_register("loss/colored.wgsl", false, load_colored, nullptr);
-    core_api->loader_register("loss/mirror", false, load_mirror, nullptr);
+    core_api->loader_register("loss/linear", 0, load_sheet, (void *)&linear_filter);
+    core_api->loader_register("loss/nearest", 0, load_sheet, (void *)&nearest_filter);
+    core_api->loader_register("loss/colored.wgsl", 0, load_colored, nullptr);
+    core_api->loader_register("loss/mirror", 0, load_mirror, nullptr);
     gfx_api->on_lost(lost, nullptr);
     scene_inspect(true);
     platform_api->on_render(render, nullptr);

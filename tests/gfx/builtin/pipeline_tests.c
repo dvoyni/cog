@@ -582,12 +582,12 @@ static const char piped[] = "pipes/white.pipe", shaded[] = "pipes/white.wgsl";
 static cog_gfx_shader unmanaged;
 static uint64_t loaded_into;
 
-static void load_pipeline(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_pipeline(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     cog_gfx_pipeline_desc desc = white_desc(unmanaged);
     __atomic_store_n(&loaded_into, gfx_api->pipeline_create(res, &desc).id, __ATOMIC_RELEASE);
 }
 
-static void load_shader(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_shader(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     gfx_api->shader_create(res, white_wgsl, nullptr, 0);
 }
 
@@ -612,8 +612,8 @@ BODY(getting)
 TEST_CHILD(gets_pipelines) {
     test_register_builtins();
     test_get_apis();
-    core_api->loader_register("pipes/*.pipe", false, load_pipeline, nullptr);
-    core_api->loader_register("pipes/*.wgsl", false, load_shader, nullptr);
+    core_api->loader_register("pipes/*.pipe", 0, load_pipeline, nullptr);
+    core_api->loader_register("pipes/*.wgsl", 0, load_shader, nullptr);
     run_offscreen(body_getting);
 }
 

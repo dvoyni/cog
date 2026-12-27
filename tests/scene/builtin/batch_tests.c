@@ -660,11 +660,11 @@ TEST(an_entity_whose_unmanaged_material_was_destroyed_draws_nothing_and_the_stal
 
 // ---- a mesh or material still loading, or unloaded with its id: in no draw, nothing logged
 
-static void load_mesh(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_mesh(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     square_mesh(res);
 }
 
-static void load_material(void *, cog_resource res, const char *, cog_bytes, bool) {
+static void load_material(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     scene_api->material_create(res, &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit")});
 }
 
@@ -698,8 +698,8 @@ BODY(drawing_what_loads)
 TEST_CHILD(draws_what_loads) {
     test_register_builtins();
     test_get_apis();
-    core_api->loader_register("held/*.mesh", true, load_mesh, nullptr);
-    core_api->loader_register("materials/*.mat", false, load_material, nullptr);
+    core_api->loader_register("held/*.mesh", COG_LOADER_READ_FILE, load_mesh, nullptr);
+    core_api->loader_register("materials/*.mat", 0, load_material, nullptr);
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_what_loads);
 }

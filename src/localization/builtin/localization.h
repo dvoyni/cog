@@ -53,6 +53,7 @@ const char *localization_format(const char *text, const char *const *values, uin
 const char *localization_find_closest(const char *wanted, const char *const *languages, uint32_t count);
 
 // strings_file.c: cog's loader of "*.strings.json".
-void localization_load_strings_file(void *payload, cog_resource res, const char *id, cog_bytes file, bool reload);
+void localization_load_strings_file(void *payload, cog_resource res, const char *id, cog_bytes file,
+                                    cog_bytes traits, bool reload);
 
 #endif
