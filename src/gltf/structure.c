@@ -346,10 +346,10 @@ bool gltf_set_buffer(gltf_file *file, uint32_t index, cog_bytes bytes) {
     return true;
 }
 
-gltf_elements gltf_get_elements(const gltf_file *file, uint32_t index) {
+gltf_element_array gltf_get_elements(const gltf_file *file, uint32_t index) {
     const gltf_accessor *accessor = &file->accessors[index];
     const gltf_view *view = &file->views[accessor->view];
-    return (gltf_elements){
+    return (gltf_element_array){
         .at = file->buffers[view->buffer].bytes + (size_t)(view->offset + accessor->offset),
         .stride = view->stride ? (size_t)view->stride : get_element_size(accessor),
         .count = accessor->count,

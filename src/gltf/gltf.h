@@ -77,11 +77,11 @@ typedef struct gltf_file {
 } gltf_file;
 
 // An accessor's elements where they lie, for whoever reads them: nothing says that they are aligned.
-typedef struct gltf_elements {
+typedef struct gltf_element_array {
     const uint8_t *at;
     size_t stride;
     uint32_t count;
-} gltf_elements;
+} gltf_element_array;
 
 // Reads a .glb's or a .gltf's structure, told apart by the first bytes, into file, and checks it. bytes stay valid for
 // as long as file is used. False with file->problem where it cannot be used.
@@ -102,6 +102,6 @@ cog_bytes gltf_decode_data_uri(const gltf_file *file, cog_json_string uri);
 const char *gltf_make_path(const gltf_file *file, const char *id, cog_json_string uri, const char **problem);
 
 // The elements of the accessor at index, which has a view whose buffer has its bytes.
-gltf_elements gltf_get_elements(const gltf_file *file, uint32_t index);
+gltf_element_array gltf_get_elements(const gltf_file *file, uint32_t index);
 
 #endif // COG_GLTF_H

@@ -80,8 +80,11 @@ static cog_bytes make_packed_file(uint32_t version, bool has_data) {
 
 static cog_bytes file_bytes; // the file loaded, whatever its id
 
+// The files beside it, the triangle's data in two.
 static cog_bytes get_file(const char *path) {
-    return strstr(path, ".traits") ? (cog_bytes){} : file_bytes;
+    if (strcmp(path, "models/hero 1.bin") == 0) return (cog_bytes){triangle_positions, sizeof triangle_positions};
+    if (strcmp(path, "shared/indices.bin") == 0) return (cog_bytes){triangle_indices, sizeof triangle_indices};
+    return strstr(path, ".traits") || strstr(path, ".bin") ? (cog_bytes){} : file_bytes;
 }
 
 // ---- running
@@ -138,15 +141,15 @@ static struct {
     float positions[9];
     uint32_t indices[3];
     size_t vertices_size, indices_size;
-} made;
+} made_mesh;
 
 static const cog_scene_api *wrapped_scene;
 
 static cog_mesh note_mesh(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices) {
-    made = (typeof(made)){
+    made_mesh = (typeof(made_mesh)){
         .res = res, .layout = layout, .vertices_size = vertices.size, .indices_size = indices.size};
-    if (vertices.size <= sizeof made.positions) memcpy(made.positions, vertices.ptr, vertices.size);
-    if (indices.size == sizeof made.indices) memcpy(made.indices, indices.ptr, indices.size);
+    if (vertices.size <= sizeof made_mesh.positions) memcpy(made_mesh.positions, vertices.ptr, vertices.size);
+    if (indices.size == sizeof made_mesh.indices) memcpy(made_mesh.indices, indices.ptr, indices.size);
     return wrapped_scene->mesh_create(res, layout, vertices, indices);
 }
 
@@ -173,13 +176,13 @@ static void check_triangle(const char *id, cog_bytes bytes) {
     CHECK(ecs_api->prefab_read(prefab, (cog_entity){}, scene_api->transform_component()));
     CHECK(!ecs_api->prefab_read(prefab, (cog_entity){}, scene_api->material_component()));
 
-    CHECK_EQ_UINT(mesh.id, made.res.id);
-    CHECK_EQ_UINT(COG_GFX_VERTEX_FLOAT32X3, made.layout.formats[0]);
-    CHECK_EQ_UINT(COG_GFX_VERTEX_NONE, made.layout.formats[1]);
-    CHECK_EQ_UINT(sizeof triangle_positions, made.vertices_size);
-    CHECK(memcmp(triangle_positions, made.positions, sizeof triangle_positions) == 0);
-    CHECK_EQ_UINT(sizeof made.indices, made.indices_size);
-    for (uint32_t i = 0; i < 3; i++) CHECK_EQ_UINT(triangle_indices[i], made.indices[i]);
+    CHECK_EQ_UINT(mesh.id, made_mesh.res.id);
+    CHECK_EQ_UINT(COG_GFX_VERTEX_FLOAT32X3, made_mesh.layout.formats[0]);
+    CHECK_EQ_UINT(COG_GFX_VERTEX_NONE, made_mesh.layout.formats[1]);
+    CHECK_EQ_UINT(sizeof triangle_positions, made_mesh.vertices_size);
+    CHECK(memcmp(triangle_positions, made_mesh.positions, sizeof triangle_positions) == 0);
+    CHECK_EQ_UINT(sizeof made_mesh.indices, made_mesh.indices_size);
+    for (uint32_t i = 0; i < 3; i++) CHECK_EQ_UINT(triangle_indices[i], made_mesh.indices[i]);
 }
 
 static void check_containers(void) {
@@ -188,6 +191,12 @@ static void check_containers(void) {
     // Told by its bytes, and not by its name.
     check_triangle("hero.glb", make_packed_file(2, true));
     check_triangle("named_wrong.glb", get_text_bytes(TRIANGLE(BUFFER)));
+    // Its data in files beside it, one after another, with one in the JSON between them.
+    check_triangle("models/beside.gltf",
+                   get_text_bytes(MODEL(ASSET, NODES, PRIMITIVE, POSITIONS ", " INDICES,
+                                        "{\"buffer\": 0, \"byteLength\": 36}, {\"buffer\": 2, \"byteLength\": 6}",
+                                        "{\"byteLength\": 36, \"uri\": \"hero%201.bin\"}, " BUFFER
+                                        ", {\"byteLength\": 6, \"uri\": \"../shared/./indices.bin\"}")));
 }
 
 TEST_CHILD(loads_a_triangle) {
@@ -214,14 +223,14 @@ static void check_strided_mesh(void) {
     while (core_api->get_resource_state("strided.gltf") == COG_RESOURCE_PENDING && platform_api->test_step()) {}
     CHECK_EQ_STR("", logged);
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("strided.gltf"));
-    CHECK_EQ_UINT(mesh.id, made.res.id);
-    CHECK_EQ_UINT(24, made.vertices_size);
-    CHECK(memcmp(triangle_positions, made.positions, 12) == 0);
-    CHECK(memcmp(triangle_positions + 6, made.positions + 3, 12) == 0);
-    CHECK_EQ_UINT(12, made.indices_size);
-    CHECK_EQ_UINT(0, made.indices[0]);
-    CHECK_EQ_UINT(0, made.indices[1]);
-    CHECK_EQ_UINT(1, made.indices[2]);
+    CHECK_EQ_UINT(mesh.id, made_mesh.res.id);
+    CHECK_EQ_UINT(24, made_mesh.vertices_size);
+    CHECK(memcmp(triangle_positions, made_mesh.positions, 12) == 0);
+    CHECK(memcmp(triangle_positions + 6, made_mesh.positions + 3, 12) == 0);
+    CHECK_EQ_UINT(12, made_mesh.indices_size);
+    CHECK_EQ_UINT(0, made_mesh.indices[0]);
+    CHECK_EQ_UINT(0, made_mesh.indices[1]);
+    CHECK_EQ_UINT(1, made_mesh.indices[2]);
 }
 
 TEST_CHILD(loads_a_strided_mesh) {
@@ -306,6 +315,7 @@ TEST(a_copy_of_a_model_shows_its_mesh) {
 #define WITH_POSITIONS(positions) MODEL(ASSET, NODES, PRIMITIVE, positions ", " INDICES, VIEWS, BUFFER)
 #define WITH_INDICES(indices) MODEL(ASSET, NODES, PRIMITIVE, POSITIONS ", " indices, VIEWS, BUFFER)
 #define WITH_VIEWS(views) MODEL(ASSET, NODES, PRIMITIVE, POSITIONS ", " INDICES, views, BUFFER)
+#define WITH_URI(uri) TRIANGLE("{\"byteLength\": 42, \"uri\": \"" uri "\"}")
 
 // The largest number of 64 bits, which an addition to it wraps around.
 #define LARGEST "18446744073709551615"
@@ -355,7 +365,18 @@ static const struct {
     {TRIANGLE(PACKED_BUFFER), "buffers[0] has no uri, and nothing is packed in the file"},
     {TRIANGLE("{\"byteLength\": 43, \"uri\": \"data:;base64," TRIANGLE_BASE64 "\"}"),
      "buffers[0] has 42 bytes of its 43"},
-    {TRIANGLE("{\"byteLength\": 42, \"uri\": \"data:;base64,AAA*\"}"), "buffers[0]: its data is not in base64"},
+    {WITH_URI("data:;base64,AAA*"), "buffers[0]: its data is not in base64"},
+    // The files beside it, from its folder, "broken".
+    {WITH_URI("hero.bin"), "buffers[0]: its file \"broken/hero.bin\" is not found"},
+    {WITH_URI("../shared/indices.bin"), "buffers[0] has 6 bytes of its 42"},
+    {WITH_URI("../../hero.bin"), "buffers[0]: its uri leaves the game's root"},
+    {WITH_URI("%2e%2e/%2e%2e/hero.bin"), "buffers[0]: its uri leaves the game's root"},
+    {WITH_URI("/hero.bin"),
+     "buffers[0]: its uri is an address or an absolute path, and not a file beside the model"},
+    {WITH_URI("https://example.com/hero.bin"),
+     "buffers[0]: its uri is an address or an absolute path, and not a file beside the model"},
+    {WITH_URI("hero%2.bin"), "buffers[0]: its uri is no path"},
+    {WITH_URI("hero\\ud800.bin"), "buffers[0]: its uri is no path"},
 };
 
 // Checks that bytes fail as the index-th file, its log naming it and problem alone.

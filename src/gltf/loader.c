@@ -8,6 +8,7 @@
 #include "core/api.h"
 #include "ecs/api.h"
 #include "gltf/gltf.h"
+#include "platform/api.h"
 #include "scene/api.h"
 #include "cog/gltf.h"
 
@@ -15,15 +16,18 @@
 #include <stdio.h>
 #include <string.h>
 
-// A model being loaded.
+// A model being loaded. It and all of its file's structure are core_api->resource_alloc's, so they last as long as its
+// loading does.
 typedef struct model {
     cog_resource res;
     const char *id;
     gltf_file file;
+    uint32_t found_buffer_count; // the first of the file's buffers, whose bytes are found
+    const char *path;            // of the one after them, while it is read from a file beside the model
 } model;
 
-static void *allocate(void *, size_t size) {
-    return core_api->arena_alloc(core_api->get_thread_arena(), size, alignof(max_align_t));
+static void *allocate(void *payload, size_t size) {
+    return core_api->resource_alloc(((const model *)payload)->res, size);
 }
 
 // ---- meshes
@@ -39,7 +43,7 @@ static cog_mesh get_primitive_mesh(const model *model, uint32_t mesh, uint32_t p
 // The vertices of a primitive, each its position alone, for the caller to free.
 static cog_bytes make_vertices(const model *model, const gltf_primitive *primitive) {
     constexpr size_t vertex_size = sizeof(cog_vec3);
-    const gltf_elements positions = gltf_get_elements(&model->file, primitive->positions);
+    const gltf_element_array positions = gltf_get_elements(&model->file, primitive->positions);
     const size_t size = positions.count * vertex_size;
     uint8_t *vertices = core_api->alloc(size);
     for (uint32_t i = 0; i < positions.count; i++)
@@ -61,7 +65,7 @@ static bool make_indices(const model *model, const gltf_primitive *primitive, co
     if (primitive->indices == GLTF_NONE) return true;
     const uint32_t vertex_count = model->file.accessors[primitive->positions].count;
     const gltf_component component = model->file.accessors[primitive->indices].component;
-    const gltf_elements elements = gltf_get_elements(&model->file, primitive->indices);
+    const gltf_element_array elements = gltf_get_elements(&model->file, primitive->indices);
     const uint32_t count = elements.count - elements.count % 3;
     if (!count) {
         core_api->resource_fail(model->res, "%s: its indices make no triangle", place);
@@ -134,40 +138,77 @@ static const char *find_missing_api(void) {
                                                                                                       : nullptr;
 }
 
-// Finds the bytes of the buffer at index. False where they are missing or too few, which fails the model.
-static bool find_buffer(model *model, uint32_t index) {
-    const cog_json_string uri = model->file.buffers[index].uri;
-    cog_bytes bytes = model->file.packed;
-    if (uri.ptr) bytes = gltf_decode_data_uri(&model->file, uri);
-    if (!bytes.ptr) {
-        core_api->resource_fail(model->res, uri.ptr ? "buffers[%" PRIu32 "]: its data is not in base64"
-                                                    : "buffers[%" PRIu32 "] has no uri, and nothing is packed in the file",
-                                index);
-        return false;
-    }
-    if (gltf_set_buffer(&model->file, index, bytes)) return true;
-    core_api->resource_fail(model->res, "%s", model->file.problem);
-    return false;
-}
-
 static void create_model(const model *model) {
     if (create_meshes(model)) create_prefab(model);
 }
 
-static void load_model(void *, cog_resource res, const char *id, cog_bytes bytes, cog_bytes, bool) {
+// Gives the next buffer its bytes. False where they are too few, which fails the model.
+static bool set_next_buffer(model *model, cog_bytes bytes) {
+    if (gltf_set_buffer(&model->file, model->found_buffer_count, bytes)) {
+        model->found_buffer_count++;
+        return true;
+    }
+    core_api->resource_fail(model->res, "%s", model->file.problem);
+    return false;
+}
+
+// Finds the bytes of the next buffer in the model's own file. False where they are not there, which fails the model.
+static bool find_own_buffer(model *model) {
+    const cog_json_string uri = model->file.buffers[model->found_buffer_count].uri;
+    const cog_bytes bytes = uri.ptr ? gltf_decode_data_uri(&model->file, uri) : model->file.packed;
+    if (bytes.ptr) return set_next_buffer(model, bytes);
+    core_api->resource_fail(model->res,
+                            uri.ptr ? "buffers[%" PRIu32 "]: its data is not in base64"
+                                    : "buffers[%" PRIu32 "] has no uri, and nothing is packed in the file",
+                            model->found_buffer_count);
+    return false;
+}
+
+static void take_buffer_file(void *payload, cog_resource res, cog_file_state state, cog_bytes bytes);
+
+// Starts reading the next buffer from the file its uri names. One that names none fails the model.
+static void read_buffer_file(model *model) {
+    const char *problem;
+    model->path = gltf_make_path(&model->file, model->id, model->file.buffers[model->found_buffer_count].uri, &problem);
+    if (model->path) fs_api->resource_read(model->res, model->path, take_buffer_file, model);
+    else core_api->resource_fail(model->res, "buffers[%" PRIu32 "]: its uri %s", model->found_buffer_count, problem);
+}
+
+// Finds the buffers left, then makes the model. A file's bytes last until the work begun in its read's callback has
+// ended, so each read begins the next, and all of them are there for the last.
+static void find_buffers(model *model) {
+    while (model->found_buffer_count < model->file.buffer_count) {
+        const cog_json_string uri = model->file.buffers[model->found_buffer_count].uri;
+        if (uri.ptr && !gltf_is_data_uri(uri)) {
+            read_buffer_file(model);
+            return;
+        }
+        if (!find_own_buffer(model)) return;
+    }
+    create_model(model);
+}
+
+static void take_buffer_file(void *payload, cog_resource res, cog_file_state state, cog_bytes bytes) {
+    model *model = payload;
+    if (state != COG_FILE_READY) {
+        core_api->resource_fail(res, "buffers[%" PRIu32 "]: its file \"%s\" %s", model->found_buffer_count, model->path,
+                                state == COG_FILE_NOT_FOUND ? "is not found" : "could not be read");
+        return;
+    }
+    if (set_next_buffer(model, bytes)) find_buffers(model);
+}
+
+static void load_model(void *, cog_resource res, const char *, cog_bytes bytes, cog_bytes, bool) {
     const char *missing = find_missing_api();
     if (missing) {
         core_api->resource_fail(res, "a model needs %s, which is not registered", missing);
         return;
     }
-    model model = {.res = res, .id = id};
-    if (!gltf_open(&model.file, bytes, (gltf_memory){.alloc = allocate})) {
-        core_api->resource_fail(res, "%s", model.file.problem);
-        return;
-    }
-    for (uint32_t i = 0; i < model.file.buffer_count; i++)
-        if (!find_buffer(&model, i)) return;
-    create_model(&model);
+    model *model = core_api->resource_alloc(res, sizeof *model);
+    model->res = res;
+    model->id = core_api->resource_id_of(res.id); // the one given may not outlast this call
+    if (gltf_open(&model->file, bytes, (gltf_memory){.alloc = allocate, .payload = model})) find_buffers(model);
+    else core_api->resource_fail(res, "%s", model->file.problem);
 }
 
 void cog_gltf_loader_register(void) {
