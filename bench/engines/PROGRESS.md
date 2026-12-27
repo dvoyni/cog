@@ -749,3 +749,31 @@ cog's middle run of three, before and after:
 No place changed.
 
 **The builds:** each web build is 0.2 to 0.6 KB larger in brotli, counted as in the section above: the empty game 180 KB, Sprites 184, Shaders 185, Effects 199, Text 190, the small game 267. Desktop's are as they were.
+
+## cog measured again with main merged in, 2026-12-27
+
+[benchmark: cog measured again with main merged in, for the page](https://github.com/dvoyni/cog/issues/2189). cog at `2724cdc5`, every scene from that one commit; the other engines' speed is the first tables', since their versions have not changed. The full suite was green on Linux and on a Mac before it. These are the numbers for `docs/engine-comparison.md`.
+
+| Scene | Desktop (Vulkan): held at 60 | at the shared load, ms | place | times the others' median | Web (WebGPU): held at 60 | at the shared load, ms | place | times the others' median |
+|---|---|---|---|---|---|---|---|---|
+| Sprites | 248 300 | 2.5 | 1 of 7 | 4.22 | 109 000 | 6.3 | 2 of 8 | 7.68 |
+| Shaders | 270 800 | 2.7 | 1 of 7 | 15.93 | 100 000 | 7.1 | 1 of 8 | 12.20 |
+| Effects | 27 100 | 3.2 | 5 of 7 | 0.79 | 27 100 | 3.1 | 4 of 8 | 2.01 |
+| Effects, the sRGB numbers blended | 54 200 | 1.7 | | | 51 900 | 1.7 | | |
+| Text | 349 000 | 0.5 | 2 of 7 | 3.44 | 247 000 | 1.2 | 1 of 8 | 7.26 |
+| The small game | 2 470 | 1.8 | 3 of 7 | 1.46 | 1 130 | 2.5 | 3 of 8 | 1.41 |
+
+**One place is lost: Text on desktop,** level with LÖVE (OpenGL) before, 397 500 characters, and now second to it. And cog's fast way in Effects on the web holds 51 900, level with PixiJS' ParticleContainer (WebGPU), where it held 54 200; its three runs held 51 900, 51 900 and 54 200.
+
+Sprites, Text and the small game held less on desktop than the same morning, so the build of `b2c70a13` and this one were run in turns at one high load, the median frame in ms:
+
+| Threads | Sprites, 270 000: before | now | Text, 370 000: before | now | The small game, 2 600: before | now |
+|---|---|---|---|---|---|---|
+| where the system puts them, 4 runs | 14.6 | 14.8 | 15.4 | 17.2 | 14.7 | 14.6 |
+| on the processor's half with the larger cache, 2 runs | 12.3 | 12.3 | 14.4 | 15.1 | 11.8 | 11.7 |
+| on its other half, 2 runs | 16.7 | 16.8 | 15.6 | 17.0 | 14.0 | 14.2 |
+
+- **Sprites and the small game are as they were.** What differs is the half of the 7950X3D their threads land on, which changes from start to start and makes a frame up to a third longer. The numbers above are kept as the runs gave them, as every other engine's are.
+- **Text is slower by the new loop:** the main thread now sleeps while the update runs, where it applied the GPU work the update queued beside it. It is a ticket of its own, [platform: the main thread applies the GPU work an update queues while it waits for it](https://github.com/dvoyni/cog/issues/2194).
+
+**The builds,** counted again for every engine, all but cog's as they were, or within 1 KB in two of Bevy's: cog's web build in brotli is 181 KB empty, 184 in Sprites and Shaders, 199 in Effects, 190 in Text and 267 in the small game; its Linux build 11.5 to 11.8 MB.
