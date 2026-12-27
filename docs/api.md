@@ -320,7 +320,7 @@ Never wait on a job whose items can return false: in the single-threaded web bui
 
 A job's handle answers until the game releases it with `job_release`: a finished job never released reads done with its count for good, and keeps 16 bytes for it, so a game that runs jobs every frame releases each once it no longer asks about it. Releasing a running job detaches it, as `pthread_detach` detaches a thread: its items run to the end, and its memory goes when it finishes. From the release on the handle is stale (see Handles): a call given it does nothing, returns its zero value and logs the stale use. Releasing job 0 does nothing; releasing a job twice is a stale use.
 
-The background budget is the main thread's time per frame for background work, 4 ms by default. It is soft: an item started within it finishes past it. With 0 no background item runs on the main thread, so in single-thread mode background jobs never progress; a negative budget does nothing and sets the last error. Under `cog_test_run` background items run on the main thread, inside each step, with worker threads too (see Tests).
+The background budget is the main thread's time per frame for background work, 4 ms by default: for uploading what background jobs and loaders made for gfx, at least one upload a frame, then for background items. It is soft: an upload or an item started within it finishes past it. With 0 nothing background work made is uploaded, and no background item runs on the main thread, so in single-thread mode background jobs never progress; a negative budget does nothing and sets the last error. Under `cog_test_run` background items run on the main thread, inside each step, with worker threads too (see Tests).
 
 ```c
     // Jobs.
@@ -591,6 +591,21 @@ One copy of each distinct string for the whole process, for a component's `const
     // Never written nor freed. NULL gives NULL. Each distinct string stays, so it is for names, not for text that keeps
     // changing.
     COG_THREADSAFE const char *(*string_keep)(const char *text);
+```
+
+### Background work on the main thread
+
+```c
+    // 2.3.0. Whether the calling thread runs an item of a background job, a loader's work among it, or of a job started
+    // inside such an item, whatever its priority. An item of a job started elsewhere, as by the update, run by a thread
+    // that waits inside a background item, is not.
+    COG_THREADSAFE bool (*job_is_in_background)(void);
+
+    // 2.3.0. For a plugin that does on the main thread what background work left it, as gfx does its uploads: takes
+    // seconds, 0 or more, that it spent there from this frame's background budget, which the background items on the
+    // main thread take theirs from too, and tells whether any is left. 0 only asks; with a budget of 0 none ever is.
+    // The main thread's alone.
+    bool (*spend_background_time)(double seconds);
 } cog_core_api;
 ```
 

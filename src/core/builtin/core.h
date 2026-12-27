@@ -98,9 +98,10 @@ JavaVM *cog_android_java_vm_get(void);
 // Jobs (architecture.md, Main loop and Jobs), for the main loop, which calls them on the main thread. Where there are
 // no workers, in single-thread mode or on one core, cog_job_run_high_items runs the high-priority items the update
 // left, right after it; each that returns false is called again at the next call. cog_job_run_background is a frame's
-// background step: where the main thread runs background work, it runs background items while less than the background
-// budget has passed since it began, by clock, so an item it starts within the budget finishes past it, and each that
-// returns false is called again in the next frame. Where workers run them, each does nothing.
+// background step: where the main thread runs background work, it runs background items while what the frame has spent
+// of the background budget is less than it, by clock, so an item it starts within the budget finishes past it, and each
+// that returns false is called again in the next frame. Where workers run them, each does nothing.
+// cog_job_renew_background_budget begins a frame's budget, workers or none, none of it spent.
 //
 // cog_job_keep_background_on_main keeps background work on the main thread though there are workers, which still run
 // high-priority items, until called with false: cog_test_run's switch, on while it runs, so that loads take the same
@@ -109,13 +110,9 @@ JavaVM *cog_android_java_vm_get(void);
 
 void cog_job_run_high_items(void);
 void cog_job_run_background(double (*clock)(void));
+void cog_job_renew_background_budget(void);
 void cog_job_keep_background_on_main(bool keep);
 bool cog_job_is_background_on_main(void);
-
-// Whether the calling thread is running an item of a background job, or of a job started inside such an item, whatever
-// its priority: work a background job started. An item of a job started elsewhere, such as the update's, run by a
-// thread waiting inside a background item, is not.
-bool cog_job_in_background_item(void);
 
 // Handles (api.md, Handles; architecture.md, Resources and Errors). A table holds one type's handles, each a 64-bit id
 // never reused, from any thread at once. An id is its slot's index in bits 0 to 31, its table's tag in bits 32 to 39,
@@ -330,6 +327,8 @@ void core_job_release(cog_job job);
 void core_set_background_budget(float seconds);
 uint32_t core_job_get_worker_count(void);
 uint32_t core_job_get_thread_index(void);
+bool core_job_is_in_background(void);
+bool core_spend_background_time(double seconds);
 uint64_t core_atomic_load(volatile uint64_t *p);
 void core_atomic_store(volatile uint64_t *p, uint64_t v);
 uint64_t core_atomic_add(volatile uint64_t *p, uint64_t v);

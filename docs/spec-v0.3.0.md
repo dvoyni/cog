@@ -526,7 +526,17 @@ COG_THREADSAFE void (*resource_run)(cog_resource res, cog_resource_run_fn fn, vo
 COG_THREADSAFE void *(*resource_alloc)(cog_resource res, size_t size);
 ```
 
-`set_background_budget` keeps its form, and covers uploads too. What background work made is uploaded within it with [gfx: what background work made is uploaded within the frame's background budget](https://github.com/dvoyni/cog/issues/2220).
+`set_background_budget` keeps its form, and covers uploads too. What background work made is uploaded within it with [gfx: what background work made is uploaded within the frame's background budget](https://github.com/dvoyni/cog/issues/2220), which appends to `cog_core_api` what gfx learns it by:
+
+```c
+// Whether the calling thread runs an item of a background job, a loader's work among it, or of a job started
+// inside such an item, whatever its priority.
+COG_THREADSAFE bool (*job_is_in_background)(void);
+
+// Takes seconds, spent on the main thread on what background work left there, from this frame's background budget,
+// and tells whether any is left. 0 only asks. The main thread's alone.
+bool (*spend_background_time)(double seconds);
+```
 
 **gfx,** appended to `cog_gfx_api`, the first with [gfx: images decoded within a limit of memory, the game's to set](https://github.com/dvoyni/cog/issues/2221) and the second with [gltf: a model's images, beside the file or inside it, colour or data](https://github.com/dvoyni/cog/issues/2227):
 

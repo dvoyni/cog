@@ -530,7 +530,7 @@ static struct {
 } measured;
 
 static bool measure_in_background(void *, uint32_t) {
-    measured.in_background = cog_job_in_background_item();
+    measured.in_background = core_job_is_in_background();
     measured.size = measure(gfx_api->font_get("cog:fonts/default"), hello, &size_32);
     return true;
 }
@@ -1166,7 +1166,7 @@ static struct {
 } read_info;
 
 static bool read_info_in_background(void *, uint32_t) {
-    read_info.in_background = cog_job_in_background_item();
+    read_info.in_background = core_job_is_in_background();
     read_info.info = gfx_api->text_get_info(read_info.text);
     return true;
 }
@@ -1244,13 +1244,13 @@ static struct {
 } asked;
 
 static bool create_in_background(void *, uint32_t) {
-    asked.in_background = cog_job_in_background_item();
+    asked.in_background = core_job_is_in_background();
     asked.text = gfx_api->text_create(core_api->new_resource_id(), asked.font, first, &first_style);
     return true;
 }
 
 static bool update_in_background(void *, uint32_t) {
-    asked.in_background = cog_job_in_background_item();
+    asked.in_background = core_job_is_in_background();
     gfx_api->text_update(asked.text, second, &second_style);
     return true;
 }
