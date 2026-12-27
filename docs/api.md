@@ -1593,8 +1593,9 @@ typedef struct cog_gfx_text_glyph {
 // Laid-out text as a resource, usable without scene: string and style, copied, laid out by font as
 // gfx_api->font_layout_text lays them out, on the main thread before the next render. PENDING while its font's id, or a
 // run's, loads and until every glyph it needs, fallbacks' and its icons' sprites included, is uploaded; READY then. An
-// update keeps the layout before, READY, until the new one is whole. FAILED, and logged, once its font has failed or
-// gone.
+// update keeps the layout before, READY, until the new one is whole. Once its font has failed or gone it is FAILED, and
+// logged; but one in an id's handle or a sub-id's, which would fail its id with it, is READY, the font logged once: it
+// draws nothing and measures 0, and an update lays it out again if the font is there by then.
 typedef struct cog_gfx_text { uint64_t id; } cog_gfx_text;   // a resource
 
 // A text measured, as a sprite's size is the sprite's: at once, on any thread, from the string and style last asked
@@ -1859,7 +1860,7 @@ typedef struct cog_gfx_glyph_place {
 // and the text's end, by offset and so line by line, every line holding one at least. A line broken with no space
 // ends with a place at the offset the next line starts at, which stands for that next line's start.
 typedef struct cog_gfx_text_layout {
-    cog_gfx_font                font;          // the text's font, which laid it out
+    cog_gfx_font                font;          // the text's font, which laid it out; 0 where it had failed or gone
     uint64_t                    generation;    // 1 for the text's first whole layout, and one more for each after
     uint32_t                    refs;          // its text's and each gfx_api->text_hold_layout's, atomically
     float                       top, line_height;   // its block's top, +Y up, and each line's height, in the text's units
@@ -2987,7 +2988,29 @@ typedef struct cog_field {
     uint32_t                name_count;
     const struct cog_field *fields;        // a nested struct's own table
     uint32_t                field_count;
+    const struct cog_resource_form *form;  // how a file writes a resource in place; NULL = by its id alone
 } cog_field;
+
+// What a resource is made from, which a file writes as an object where the resource's id would stand: a text's font,
+// string and style. A plugin or a game gives one for a resource of its own by COG_FIELD_RESOURCE_FORM. It all lasts
+// until the process ends, as a component's description does.
+//
+// value is a struct of its giver's own, which fields describes; a field a file leaves out is zero. Its resources are
+// loaded for the id being loaded, and may be pending still. Its strings are COG_FIELD_STRING_REF, valid during make
+// alone, so make copies what it keeps, and, as read gives them, until the resource changes or goes.
+typedef struct cog_resource_form {
+    const char      *label;         // names its sub-ids: "text" for "turret.prefab.json#text/0"
+    const cog_field *fields;
+    uint32_t         field_count;
+    uint32_t         size;          // of value
+    void            *payload;
+    // Creates the resource into res, a sub-id of the id being loaded, inside its loader: a reload calls it again for
+    // the same sub-id. False where value makes none, saying why through core_api->fail_at_call, which fails the load at
+    // the object's line. One that fails later fails the whole id, as any of its sub-ids does.
+    COG_THREADSAFE bool (*make)(void *payload, cog_resource res, const void *value);
+    // Fills value, zeroed, with what the resource is made from now; false where it cannot tell, as for one gone.
+    COG_THREADSAFE bool (*read)(void *payload, uint64_t resource, void *value);
+} cog_resource_form;
 
 // What a component's bytes hold. ecs keeps the pointers and copies nothing they point at, so it all lasts until the
 // process ends. {0} describes a tag, so that files hold it.
@@ -3027,6 +3050,9 @@ typedef struct cog_component_desc {
 // The handle of any resource but a prefab, whatever its type. C's compiler refuses the types of the other macros alone,
 // not another struct; C++'s refuses all but another struct of one uint64_t, its id.
 #define COG_FIELD_RESOURCE(type, field)
+// COG_FIELD_RESOURCE, but a file may write the resource in place, by a pointer to its cog_resource_form, as well as by
+// its id.
+#define COG_FIELD_RESOURCE_FORM(type, field, form)
 // A cog_prefab, naming another prefab whole: held, it loads nothing (ecs_api->prefabs_load).
 #define COG_FIELD_PREFAB(type, field)
 // An enum, or an integer of any width that holds one, the names of its values 0, 1 and on after the field, NULL where a
@@ -3283,7 +3309,7 @@ void cog_prefab_loader_register(void);
 
 // How a file's components are read: one for all of them, zeroed but for res, payload and both functions.
 typedef struct cog_component_reading {
-    cog_resource res;       // the id being loaded: what it names becomes its dependency, and what is made in place its sub-ids
+    cog_resource res;       // the id being loaded, whose loader calls: a resource named becomes its dependency, and one made in place its sub-id
     void        *payload;
     cog_entity (*read_entity)(void *payload, cog_json *in);              // reads an entity field's value, as its file writes one; never called for a null, which is {0}
     void       (*warn)(void *payload, cog_json *in, const char *text);   // of what was skipped: cog_json_get_line(in) is its line, and text names the component
@@ -3296,6 +3322,11 @@ typedef struct cog_component_reading {
 // warning, for a component not registered, not described or with inspected fields alone, and, failing the call, for a
 // reading without its functions. A value of the wrong kind is a problem of in, as with cog_json's own reads:
 // true, value then partly read, and cog_json_close tells.
+//
+// A resource named by its id is loaded, a prefab named is not, and neither needs to be there; one written in place is
+// made under the id being loaded, "<id>#<label>/0" and on. A COG_FIELD_STRING_REF is core_api->string_keep's. A
+// COG_FIELD_STRING_COPY read is the calling thread's arena's, so nobody frees it: record value with a command, which
+// copies it, before the arena is reset or the job item returns. The pointer it replaces is not freed.
 COG_THREADSAFE bool cog_component_read_json(cog_component component, cog_json *in, void *value, cog_component_reading *reading);
 ```
 

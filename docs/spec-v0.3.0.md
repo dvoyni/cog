@@ -272,7 +272,7 @@ typedef struct cog_resource_form {
     uint32_t         field_count;
     uint32_t         size;    // of value
     void            *payload;
-    COG_THREADSAFE void (*make)(void *payload, cog_resource res, const void *value);   // creates it into res
+    COG_THREADSAFE bool (*make)(void *payload, cog_resource res, const void *value);   // creates it into res; false where value makes none
     COG_THREADSAFE bool (*read)(void *payload, uint64_t resource, void *value);        // false where it cannot: then its id is written, or null
 } cog_resource_form;
 

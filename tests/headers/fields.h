@@ -53,12 +53,14 @@ static const cog_field fields_barrel_rows[] = {
     COG_FIELD_INT32(fields_barrel, shots),
 };
 
+static const cog_resource_form fields_form = {"sound", fields_barrel_rows, 2, sizeof(fields_barrel), NULL, NULL, NULL};
+
 static const cog_field fields_turret_rows[] = {
     COG_FIELD_DOUBLE(fields_turret, a_double),
     COG_FIELD_INT64(fields_turret, an_int64),
     COG_FIELD_UINT64(fields_turret, a_uint64),
     COG_FIELD_RESOURCE(fields_turret, mesh),
-    COG_FIELD_RESOURCE(fields_turret, sounds),
+    COG_FIELD_RESOURCE_FORM(fields_turret, sounds, &fields_form),
     COG_FIELD_PREFAB(fields_turret, prefabs),
     COG_FIELD_VEC2(fields_turret, vec2s),
     COG_FIELD_VEC3(fields_turret, vec3),
@@ -95,6 +97,7 @@ static inline bool has_right_rows(void) {
         if (row->kind == COG_FIELD_KIND_ENUM) right &= row->name_count == 2 && strcmp(row->names[1], "weakest") == 0;
         if (row->kind == COG_FIELD_KIND_BITS) right &= row->name_count == 3 && !row->names[1];
         if (row->kind == COG_FIELD_KIND_STRUCT) right &= row->fields == fields_barrel_rows && row->field_count == 2;
+        right &= row->form == (strcmp(row->name, "sounds") == 0 ? &fields_form : NULL);
         if (right) continue;
         printf("%s's row is wrong: %u of %u bytes at %u\n", row->name, row->count, row->size, row->offset);
         return false;

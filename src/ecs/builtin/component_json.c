@@ -16,6 +16,7 @@ typedef struct value_reading {
     cog_json *in;
     cog_component_reading *reading;
     const char *component; // its name
+    bool is_in_form;       // it is what a resource is made from, whose strings last until it is made
 } value_reading;
 
 // What a file wrote as a name, cut to fit a message.
@@ -112,7 +113,56 @@ static cog_color read_color(cog_json *in) {
     return (cog_color){channels[0], channels[1], channels[2], channels[3]};
 }
 
+// Reads a string into the thread's arena; NULL for null, and once the reading has failed.
+static char *read_string(cog_json *in) {
+    if (cog_json_get_type(in) == COG_JSON_NULL) {
+        cog_json_read_null(in);
+        return nullptr;
+    }
+    cog_json_string string = cog_json_read_string(in);
+    char *text = core_api->arena_alloc(core_api->get_thread_arena(), string.size + 1, 1);
+    cog_json_copy_string(in, string, text, string.size + 1);
+    return in->problem[0] ? nullptr : text;
+}
+
 static void read_fields(const value_reading *with, const cog_field *fields, uint32_t field_count, uint8_t *value);
+
+// Makes a resource of the form due, under the id being loaded. Its handle.
+static uint64_t read_form(const value_reading *with, const cog_field *field) {
+    const cog_resource_form *form = field->form;
+    cog_json *in = with->in;
+    const char *loading = core_api->resource_id_of(with->reading->res.id);
+    if (!loading) {
+        cog_json_fail(in, "%s's \"%s\" is written in place, but no id is being loaded", with->component, field->name);
+        return 0;
+    }
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t mark = core_api->arena_mark(arena);
+    void *value = core_api->arena_alloc_zero(arena, form->size, alignof(max_align_t));
+    value_reading in_form = *with;
+    in_form.is_in_form = true;
+    read_fields(&in_form, form->fields, form->field_count, value);
+    cog_resource res = {};
+    if (!in->problem[0]) {
+        size_t size = strlen(loading) + strlen(form->label) + sizeof "#/4294967295";
+        char *id = core_api->arena_alloc(arena, size, 1);
+        snprintf(id, size, "%s#%s/%" PRIu32, loading, form->label, with->reading->made++);
+        res = core_api->resource_id(id);
+        if (!form->make(form->payload, res, value))
+            cog_json_fail(in, "%s's \"%s\" makes no %s", with->component, field->name, form->label);
+    }
+    core_api->arena_reset_to(arena, mark);
+    return res.id;
+}
+
+// The handle of the resource due: loaded for the id being loaded, or, a prefab, only named.
+static uint64_t read_resource(const value_reading *with, const cog_field *field) {
+    if (field->form && cog_json_get_type(with->in) == COG_JSON_OBJECT) return read_form(with, field);
+    const char *id = read_string(with->in);
+    if (!id) return 0;
+    if (field->kind == COG_FIELD_KIND_RESOURCE) core_api->resources_load(&id, 1);
+    return core_api->resource_id(id).id;
+}
 
 // Reads one item of field into at. Once the reading has failed what is written there is dropped with the file.
 static void read_item(const value_reading *with, const cog_field *field, uint8_t *at) {
@@ -148,11 +198,15 @@ static void read_item(const value_reading *with, const cog_field *field, uint8_t
     case COG_FIELD_KIND_UINT64: whole = read_whole_number(in, field->size, false); break;
     case COG_FIELD_KIND_ENUM: whole = read_enum(with, field); break;
     case COG_FIELD_KIND_BITS: whole = read_bits(with, field); break;
-    default: // a resource, a prefab or a string, whose null is all zeros
-        if (cog_json_get_type(in) == COG_JSON_NULL) cog_json_read_null(in);
-        else
-            cog_json_fail(in, "%s's \"%s\": cog does not read a resource, a prefab or a string from a file yet",
-                          with->component, field->name);
+    case COG_FIELD_KIND_RESOURCE:
+    case COG_FIELD_KIND_PREFAB: whole = read_resource(with, field); break;
+    case COG_FIELD_KIND_STRING_REF: {
+        const char *text = read_string(in);
+        *(const char **)at = with->is_in_form ? text : core_api->string_keep(text);
+        return;
+    }
+    case COG_FIELD_KIND_STRING_COPY: *(char **)at = read_string(in); return;
+    default: return; // a math type, read above, and a spawn time, which no file names
     }
     memcpy(at, &whole, field->size);
 }
@@ -206,7 +260,7 @@ bool cog_component_read_json(cog_component component, cog_json *in, void *value,
         return false;
     }
     cog_component_desc desc;
-    value_reading with = {in, reading, nullptr};
+    value_reading with = {.in = in, .reading = reading};
     if (!ecs_component_info(component, &with.component, nullptr) || !ecs_component_get_file_desc(component, &desc)) {
         cog_json_skip(in);
         return false;

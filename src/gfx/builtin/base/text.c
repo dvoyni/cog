@@ -43,6 +43,7 @@
 #include <inttypes.h>
 #include <math.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 
 // What a string with markup holds that shows as written: where, in bytes, and why, NULL for nothing.
@@ -747,6 +748,7 @@ typedef struct text {
     cog_gfx_text_style taken_style;
     target_list taken_names;
     cog_gfx_text_layout *waiting; // laid out, waiting for its glyphs; NULL for none
+    bool is_font_lost; // logged, and laid out as nothing
 } text;
 
 static text *followers; // the texts whose markers name anything, under the lock
@@ -877,9 +879,9 @@ static bool renew_names(text *t) {
     return changed;
 }
 
-// t's taken string laid out by its font, ready, as gfx_api->font_layout_text lays it out, with its caret places: every
-// glyph it asks for starts rasterizing.
-static cog_gfx_text_layout *lay_out_taken(const text *t) {
+// t's taken string laid out by font, its own, ready, as gfx_api->font_layout_text lays it out, with its caret places:
+// every glyph it asks for starts rasterizing. Nothing, with no caret place, for font 0.
+static cog_gfx_text_layout *lay_out_taken(const text *t, cog_gfx_font font) {
     uint32_t max = (uint32_t)strlen(t->taken);
     kept_layout *kept = core_api->alloc_zero(sizeof *kept + max * sizeof *kept->layout.glyphs +
                                              max * sizeof *kept->layout.glyph_places +
@@ -887,7 +889,7 @@ static cog_gfx_text_layout *lay_out_taken(const text *t) {
     kept->laid_out_at = kept->checked_at = cog_gfx_losses_get();
     cog_gfx_text_layout *layout = &kept->layout;
     layout->refs = 1;
-    layout->font = t->font;
+    layout->font = font;
     // Its glyphs, then their places, then its caret places, follow it in the same allocation.
     cog_gfx_text_glyph *glyphs = (cog_gfx_text_glyph *)(kept + 1);
     cog_gfx_glyph_place *glyph_places = (cog_gfx_glyph_place *)&glyphs[max];
@@ -896,7 +898,7 @@ static cog_gfx_text_layout *lay_out_taken(const text *t) {
     layout->glyph_places = glyph_places;
     layout->places = places;
     measures measured;
-    layout->count = lay_out(t->font, t->taken, &t->taken_names, &t->taken_style, glyphs, glyph_places, max, places,
+    layout->count = lay_out(font, t->taken, &t->taken_names, &t->taken_style, glyphs, glyph_places, max, places,
                             &measured, "gfx_api->font_layout_text");
     report_mistake(t->taken, measured.wrong);
     layout->place_count = measured.placed;
@@ -921,26 +923,43 @@ uint64_t cog_gfx_text_layouts_made(void) {
     return __atomic_load_n(&layouts_made, __ATOMIC_ACQUIRE);
 }
 
-// Moves t on, on the main thread: lays out what it took once its font and its runs' are ready, failing t if its own
-// failed or went, and makes the layout whole once none of its glyphs is pending. Whether t is still busy.
+// Fails t, whose font failed or went; an id's is only logged, once, and then laid out as nothing, since failing it would
+// fail its id with all else it holds. Whether it is one.
+static bool lose_font(text *t) {
+    char number[sizeof "0x0123456789abcdef"];
+    snprintf(number, sizeof number, "0x%016" PRIx64, t->font.id);
+    if (!core_api->resource_managed(t->handle)) {
+        core_api->resource_failed(t->handle, t, "its font %s failed or is gone", number);
+        return false;
+    }
+    const char *font_id = core_api->resource_id_of(t->font.id);
+    if (!t->is_font_lost)
+        core_api->fail_later("\"%s\": text: it draws nothing: its font %s failed or is gone",
+                             core_api->resource_id_of(t->handle), font_id ? font_id : number);
+    return t->is_font_lost = true;
+}
+
+// Moves t on, on the main thread: lays out what it took once its font and its runs' are ready, or its own failed or
+// went, and makes the layout whole once none of its glyphs is pending. Whether t is still busy.
 static bool advance(text *t) {
     if (t->taken) {
         cog_resource_state state;
         core_api->resource_object(t->font.id, &cog_gfx_font_resource, nullptr, &state, nullptr);
-        if (state == COG_RESOURCE_FAILED) {
+        if (state == COG_RESOURCE_PENDING) return true;
+        if (state == COG_RESOURCE_READY) {
+            t->is_font_lost = false;
+        } else if (!lose_font(t)) {
             drop_taken(t);
-            core_api->resource_failed(t->handle, t, "its font 0x%016" PRIx64 " failed or is gone", t->font.id);
             return false;
         }
-        if (state == COG_RESOURCE_PENDING) return true;
-        if (t->taken_names.font_loading) {
+        if (t->taken_names.font_loading && !t->is_font_lost) {
             // Asked for anew once the run's font is ready, or here once its id failed, which nothing tells of.
             core_api->mutex_lock(&lock);
             if (renew_names(t)) ask(t);
             core_api->mutex_unlock(&lock);
             return true;
         }
-        t->waiting = lay_out_taken(t);
+        t->waiting = lay_out_taken(t, t->is_font_lost ? (cog_gfx_font){} : t->font);
         drop_taken(t);
     }
     cog_gfx_text_layout *layout = t->waiting;

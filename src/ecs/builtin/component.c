@@ -116,10 +116,29 @@ static bool fail_same_name(const component *owner, const char *name) {
     return false;
 }
 
-// Whether each row of a table of owner's, or of a struct inside it, lies within size bytes, has a name of its own and
-// is the parent only where that may be, one entity in the main table; fails where one does not.
+// Whose rows a table's are.
+typedef enum table_place { TABLE_MAIN, TABLE_NESTED, TABLE_FORM } table_place;
+
 static bool has_valid_rows(const component *owner, uint32_t size, const cog_field *fields, uint32_t count,
-                           bool is_main) {
+                           table_place place);
+
+// Whether the form of a field of owner's has what a file needs, its table's rows valid too, but not the forms of those,
+// which may be this one again.
+static bool has_valid_form(const component *owner, const cog_field *field, table_place place) {
+    const cog_resource_form *form = field->form;
+    if (!form) return true;
+    if (!form->label || !form->make || !form->read || !form->size) {
+        core_api->fail_at_call(describe_call, "\"%s\"'s \"%s\" has a form without its label, make, read or size",
+                               owner->name, field->name);
+        return false;
+    }
+    return place == TABLE_FORM || has_valid_rows(owner, form->size, form->fields, form->field_count, TABLE_FORM);
+}
+
+// Whether each row of a table of owner's, of a struct inside it or of a form, lies within size bytes, has a name of its
+// own and is the parent only where that may be, one entity in the main table; fails where one does not.
+static bool has_valid_rows(const component *owner, uint32_t size, const cog_field *fields, uint32_t count,
+                           table_place place) {
     for (uint32_t i = 0; i < count; i++) {
         const cog_field *field = &fields[i];
         if (!field->name || !*field->name) {
@@ -132,7 +151,7 @@ static bool has_valid_rows(const component *owner, uint32_t size, const cog_fiel
                                    owner->name, field->name, field->count, field->size, field->offset, size);
             return false;
         }
-        if (field->is_parent && (!is_main || field->kind != COG_FIELD_KIND_ENTITY || field->count != 1)) {
+        if (field->is_parent && (place != TABLE_MAIN || field->kind != COG_FIELD_KIND_ENTITY || field->count != 1)) {
             core_api->fail_at_call(describe_call, "\"%s\"'s \"%s\" cannot be the parent, which is one entity in the "
                                                   "main table, by itself", owner->name, field->name);
             return false;
@@ -148,8 +167,10 @@ static bool has_valid_rows(const component *owner, uint32_t size, const cog_fiel
             return false;
         }
         if (field->kind == COG_FIELD_KIND_STRUCT &&
-            !has_valid_rows(owner, field->size, field->fields, field->field_count, false))
+            !has_valid_rows(owner, field->size, field->fields, field->field_count,
+                            place == TABLE_FORM ? TABLE_FORM : TABLE_NESTED))
             return false;
+        if (!has_valid_form(owner, field, place)) return false;
     }
     return true;
 }
@@ -195,8 +216,8 @@ bool ecs_component_describe(cog_component id, const cog_component_desc *desc) {
                                found->name);
         return false;
     }
-    if (!has_valid_rows(found, found->size, desc->fields, desc->field_count, true) ||
-        !has_valid_rows(found, found->size, desc->inspected, desc->inspected_count, false))
+    if (!has_valid_rows(found, found->size, desc->fields, desc->field_count, TABLE_MAIN) ||
+        !has_valid_rows(found, found->size, desc->inspected, desc->inspected_count, TABLE_NESTED))
         return false;
     for (uint32_t i = 0; i < desc->field_count; i++)
         for (uint32_t j = 0; j < desc->inspected_count; j++)

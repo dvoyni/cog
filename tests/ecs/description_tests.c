@@ -86,6 +86,14 @@ static bool is_refused(cog_component component, const cog_field *fields, uint32_
 
 #define ROWS(...) (const cog_field[]){__VA_ARGS__}, sizeof((const cog_field[]){__VA_ARGS__}) / sizeof(cog_field)
 
+static bool make_nothing(void *, cog_resource, const void *) {
+    return false;
+}
+
+static bool read_nothing(void *, uint64_t, void *) {
+    return false;
+}
+
 TEST(a_table_with_a_wrong_row_is_refused) {
     cog_component component = ecs_api->component_register("refused_turret", offsetof(turret, heat));
     EXPECT_ERROR("ecs_api->component_describe: ");
@@ -97,6 +105,13 @@ TEST(a_table_with_a_wrong_row_is_refused) {
     static const cog_field outside[] = {{.name = "outside", .offset = 8, .size = 4, .count = 1}};
     CHECK(is_refused(component, ROWS(COG_FIELD_STRUCT(turret, barrels, barrel, outside)), nullptr, 0,
                      "\"outside\", 1 of 4 bytes at 8, is not within its 8 bytes"));
+    // A form by itself, and its own table's rows.
+    cog_resource_form form = {.label = "mesh", .fields = outside, .field_count = 1, .size = 8, .make = make_nothing};
+    cog_field mesh = {.name = "mesh", .size = 8, .count = 1, .kind = COG_FIELD_KIND_RESOURCE, .form = &form};
+    CHECK(is_refused(component, &mesh, 1, nullptr, 0,
+                     "\"refused_turret\"'s \"mesh\" has a form without its label, make, read or size"));
+    form.read = read_nothing;
+    CHECK(is_refused(component, &mesh, 1, nullptr, 0, "\"outside\", 1 of 4 bytes at 8, is not within its 8 bytes"));
     CHECK(is_refused(component, ROWS({.offset = 4, .size = 4, .count = 1}), nullptr, 0, "row 0, has no name"));
     CHECK(is_refused(component, ROWS(COG_FIELD_FLOAT(turret, range), COG_FIELD_FLOAT(turret, range)), nullptr, 0,
                      "\"refused_turret\" has two fields named \"range\""));

@@ -195,8 +195,9 @@ typedef struct cog_gfx_text_glyph {
 // Laid-out text as a resource, usable without scene: string and style, copied, laid out by font as
 // gfx_api->font_layout_text lays them out, on the main thread before the next render. PENDING while its font's id, or a
 // run's, loads and until every glyph it needs, fallbacks' and its icons' sprites included, is uploaded; READY then. An
-// update keeps the layout before, READY, until the new one is whole. FAILED, and logged, once its font has failed or
-// gone.
+// update keeps the layout before, READY, until the new one is whole. Once its font has failed or gone it is FAILED, and
+// logged; but one in an id's handle or a sub-id's, which would fail its id with it, is READY, the font logged once: it
+// draws nothing and measures 0, and an update lays it out again if the font is there by then.
 typedef struct cog_gfx_text { uint64_t id; } cog_gfx_text;   // a resource
 
 // A text measured, as a sprite's size is the sprite's: at once, on any thread, from the string and style last asked
@@ -470,7 +471,7 @@ typedef struct cog_gfx_glyph_place {
 // and the text's end, by offset and so line by line, every line holding one at least. A line broken with no space
 // ends with a place at the offset the next line starts at, which stands for that next line's start.
 typedef struct cog_gfx_text_layout {
-    cog_gfx_font                font;          // the text's font, which laid it out
+    cog_gfx_font                font;          // the text's font, which laid it out; 0 where it had failed or gone
     uint64_t                    generation;    // 1 for the text's first whole layout, and one more for each after
     uint32_t                    refs;          // its text's and each gfx_api->text_hold_layout's, atomically
     float                       top, line_height;   // its block's top, +Y up, and each line's height, in the text's units
