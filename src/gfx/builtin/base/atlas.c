@@ -103,6 +103,7 @@ struct sprite {
     bool image;   // pixels is an image file, still to decode
     image_transform transform; // its image's
     cog_decoded_image *decoded; // its image being decoded, then the browser's, until its first write; or NULL
+    uint64_t claimed; // its image's, of the memory images decode within, until its first write
     cog_gfx_sprite_make_fn make; // what makes its pixels, set once
     void *make_payload;
     uint32_t refs; // atomically
@@ -185,6 +186,7 @@ static void unref_sprite(sprite *s) {
     core_api->free(s->updates);
     core_api->free(s->pixels);
     cog_gfx_image_free(s->decoded);
+    cog_gfx_image_return_memory(s->claimed);
     core_api->free(s);
 }
 
@@ -511,7 +513,7 @@ static bool transform_image(cog_decoded_image *image, image_transform transform,
 // no image goes into with no transform too, for a transform that gives nothing, for a compressed image, which has
 // no pixels, and for image_make_sdf into any format but R8.
 static cog_decoder_answer decode(const atlas *a, cog_bytes file, image_transform transform, cog_decoded_image *image,
-                                 char *why, size_t why_size) {
+                                 uint64_t *claimed, char *why, size_t why_size) {
     if (!transform.fn && !takes_images(a->format)) {
         refuses_images(a->format, why, why_size);
         return COG_DECODER_BROKEN;
@@ -522,7 +524,7 @@ static cog_decoder_answer decode(const atlas *a, cog_bytes file, image_transform
                  cog_gfx_format_name(a->format));
         return COG_DECODER_BROKEN;
     }
-    cog_decoder_answer answer = cog_gfx_image_decode(file, image, why, why_size);
+    cog_decoder_answer answer = cog_gfx_image_decode(file, image, claimed, why, why_size);
     if (answer != COG_DECODER_DONE) return answer;
     if (cog_gfx_format_layout_of(image->format).compressed) {
         snprintf(why, why_size,
@@ -538,7 +540,8 @@ static cog_decoder_answer decode(const atlas *a, cog_bytes file, image_transform
 // Decodes s's image, its file in its pixels, into its pixels in a's format, or into s->decoded where the browser keeps
 // it, and its size, as decode does.
 static cog_decoder_answer decode_image(const atlas *a, sprite *s, char *why, size_t why_size) {
-    cog_decoder_answer answer = decode(a, (cog_bytes){s->pixels, s->bytes}, s->transform, s->decoded, why, why_size);
+    cog_decoder_answer answer =
+        decode(a, (cog_bytes){s->pixels, s->bytes}, s->transform, s->decoded, &s->claimed, why, why_size);
     if (answer == COG_DECODER_WORKING) return answer;
     core_api->free(s->pixels);
     s->pixels = nullptr;
@@ -574,8 +577,8 @@ static void update_written(void *payload, bool, const char *) {
 
 // Queues the write of s's pixels, tightly packed in its atlas's format, or on the web of the browser's image, which it
 // takes, to its cell, filled around them, with done called once it has run, which gives up a reference to s the
-// caller holds. Every write of a sprite's pixels comes through here.
-static void write_pixels(sprite *s, const void *pixels, cog_decoded_image *in_browser,
+// caller holds, and claimed, its image's memory, given back then. Every write of a sprite's pixels comes through here.
+static void write_pixels(sprite *s, const void *pixels, cog_decoded_image *in_browser, uint64_t claimed,
                          void (*done)(void *payload, bool ok, const char *why)) {
     atlas *a = s->placed_in;
     cog_gfx_cell cell;
@@ -587,6 +590,7 @@ static void write_pixels(sprite *s, const void *pixels, cog_decoded_image *in_br
                            .x = s->x - cell.lead,
                            .y = s->y - cell.lead,
                            .size = cell.size,
+                           .claimed = claimed,
                            .layer_mips = true,
                            .done = done,
                            .payload = s};
@@ -606,8 +610,8 @@ static void write_pixels(sprite *s, const void *pixels, cog_decoded_image *in_br
 
 // Queues s's first write, of pixels, or on the web of the browser's image, which it takes, or its refill's after a
 // device loss, then the updates held for it, in order, until none is left, from when on its updates queue as they
-// come. The first write gives up the reference its write or its wait held.
-static void write_first(sprite *s, const void *pixels, cog_decoded_image *in_browser) {
+// come. The first write gives up the reference its write or its wait held, and claimed, its image's memory.
+static void write_first(sprite *s, const void *pixels, cog_decoded_image *in_browser, uint64_t claimed) {
     // Its own, while it queues, since the first write may run, and give up its reference, before it is done.
     __atomic_add_fetch(&s->refs, 1, __ATOMIC_ACQ_REL);
     bool first = pixels || in_browser;
@@ -635,11 +639,11 @@ static void write_first(sprite *s, const void *pixels, cog_decoded_image *in_bro
             updates[i].pixels = nullptr;
             unref_sprite(s);
         }
-        if (first) write_pixels(s, pixels, in_browser, sprite_written);
+        if (first) write_pixels(s, pixels, in_browser, claimed, sprite_written);
         first = false;
         for (uint32_t i = 0; i < count; i++) {
             if (!updates[i].pixels) continue;
-            write_pixels(s, updates[i].pixels, nullptr, update_written);
+            write_pixels(s, updates[i].pixels, nullptr, 0, update_written);
             core_api->free(updates[i].pixels);
         }
         core_api->free(updates);
@@ -664,6 +668,8 @@ static void fail_waiting(sprite *s, const char *why) {
     s->pixels = nullptr;
     cog_gfx_image_free(s->decoded);
     s->decoded = nullptr;
+    cog_gfx_image_return_memory(s->claimed);
+    s->claimed = 0;
     fail_sprite(s, why);
     unref_sprite(s);
 }
@@ -865,7 +871,7 @@ cog_gfx_atlas gfx_atlas_create_image(cog_resource res, cog_bytes file, const cog
 
 // The background job item a sprite waits in, inserted into an atlas whose id still loads, from an image or with its
 // pixels to make, or a region added to one: returns false while its atlas is still to come, or while images are held,
-// then decodes its image, places the sprite, unless placed already, and writes its pixels, made now if they are to be,
+// then, where its image has no room yet, waits for it in no job (cog_gfx_image_decode_later), then decodes its image, places the sprite, unless placed already, and writes its pixels, made now if they are to be,
 // or fails it. Gives up its wait once its handle let it go.
 static bool fill(void *payload, uint32_t) {
     sprite *s = payload;
@@ -900,6 +906,11 @@ static bool fill(void *payload, uint32_t) {
             unref_atlas(a);
             return false;
         }
+        if (s->image && !s->claimed) {
+            unref_atlas(a);
+            cog_gfx_image_decode_later(&s->claimed, (cog_bytes){s->pixels, s->bytes}, fill, s);
+            return true;
+        }
         char why[256];
         cog_decoder_answer decoded = s->image ? decode_image(a, s, why, sizeof why) : COG_DECODER_DONE;
         bool placed = decoded == COG_DECODER_DONE && place(a, s, s->bytes, why, sizeof why);
@@ -917,9 +928,11 @@ static bool fill(void *payload, uint32_t) {
     // Taken out of s first: the first write gives up the wait's reference, after which s may be gone.
     void *pixels = s->pixels;
     cog_decoded_image *in_browser = s->decoded;
+    const uint64_t claimed = s->claimed;
     s->pixels = nullptr;
     s->decoded = nullptr;
-    write_first(s, pixels, in_browser);
+    s->claimed = 0;
+    write_first(s, pixels, in_browser, claimed);
     core_api->free(pixels);
     return true;
 }
@@ -933,6 +946,7 @@ typedef struct refilling {
     cog_bytes file;
     image_transform transform;
     cog_decoded_image *image;
+    uint64_t claimed; // of the memory images decode within
 } refilling;
 
 // The background job item refilling a sprite after a device loss: its pixels made again, or its image decoded again,
@@ -950,11 +964,12 @@ static bool refill(void *payload, uint32_t) {
     } else if (!r->file.ptr) {
         void *pixels = core_api->alloc(s->bytes);
         s->make(s->make_payload, pixels);
-        write_first(s, pixels, nullptr);
+        write_first(s, pixels, nullptr, 0);
         core_api->free(pixels);
     } else {
         char why[256];
-        cog_decoder_answer decoded = decode(s->placed_in, r->file, r->transform, r->image, why, sizeof why);
+        cog_decoder_answer decoded =
+            decode(s->placed_in, r->file, r->transform, r->image, &r->claimed, why, sizeof why);
         if (decoded == COG_DECODER_WORKING) return false;
         cog_size size = r->image->size;
         if (decoded == COG_DECODER_DONE && (size.w != s->size.w || size.h != s->size.h)) {
@@ -965,8 +980,9 @@ static bool refill(void *payload, uint32_t) {
         }
         if (decoded == COG_DECODER_DONE) {
             uint8_t *pixels = cog_gfx_image_take_data(&r->image);
-            write_first(s, pixels, r->image);
+            write_first(s, pixels, r->image, r->claimed);
             r->image = nullptr;
+            r->claimed = 0;
             core_api->free(pixels);
         } else {
             // Its first insert's pixels are not this job's to let go of.
@@ -975,6 +991,7 @@ static bool refill(void *payload, uint32_t) {
         }
     }
     cog_gfx_image_free(r->image);
+    cog_gfx_image_return_memory(r->claimed);
     core_api->free((void *)r->file.ptr);
     core_api->free(r);
     return true;
@@ -990,7 +1007,10 @@ static void refill_later(sprite *s, cog_bytes file, image_transform transform) {
         r->image = cog_gfx_image_new();
     }
     __atomic_add_fetch(&s->refs, 1, __ATOMIC_ACQ_REL);
-    core_api->job_release(core_api->job_run(refill, r, 1, COG_JOB_BACKGROUND));
+    if (file.ptr)
+        cog_gfx_image_decode_later(&r->claimed, r->file, refill, r);
+    else
+        core_api->job_release(core_api->job_run(refill, r, 1, COG_JOB_BACKGROUND));
 }
 
 // The sprite the handle of res holds, held, where its id's reload has not created into it yet, with whether it is lost:
@@ -1034,7 +1054,7 @@ static uint64_t keep(cog_resource res, sprite *s, bool lost, cog_bytes pixels, c
                             size.w, size.h, s->size.w, s->size.h);
     } else {
         __atomic_add_fetch(&s->refs, 1, __ATOMIC_ACQ_REL);
-        write_first(s, pixels.ptr, nullptr);
+        write_first(s, pixels.ptr, nullptr, 0);
     }
     return res.id;
 }
@@ -1142,7 +1162,9 @@ static uint64_t put_sprite(cog_resource res, sprite *s, const void *pixels, put_
     }
     tell_texts(s);
     if (s->placed_in && !s->make)
-        write_first(s, pixels, nullptr);
+        write_first(s, pixels, nullptr, 0);
+    else if (s->image && core_api->resource_object(s->atlas, &cog_gfx_atlas_resource, nullptr, nullptr, nullptr))
+        cog_gfx_image_decode_later(&s->claimed, (cog_bytes){s->pixels, s->bytes}, fill, s);
     else
         core_api->job_release(core_api->job_run(fill, s, 1, COG_JOB_BACKGROUND));
     return handle;
@@ -1337,7 +1359,7 @@ void gfx_sprite_update(cog_gfx_sprite sprite, cog_bytes pixels) {
         hold(s, pixels);
     core_api->mutex_unlock(&lock);
     if (*why) core_api->fail_at_call("gfx_api->sprite_update", "%s", why);
-    if (now) write_pixels(s, pixels.ptr, 0, update_written);
+    if (now) write_pixels(s, pixels.ptr, nullptr, 0, update_written);
 }
 
 void gfx_sprite_destroy(cog_gfx_sprite sprite) {

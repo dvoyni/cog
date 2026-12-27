@@ -4,7 +4,8 @@
 // To add a decoder: its format in cog_decoder_image_format or cog_decoder_sound_format and in decoder.c's formats of the
 // same kind, its file in native/ and in web/, png.c being the shortest example of each for an image and wav.c for a
 // sound, or one file here for every target, as ktx2.c is, its register call in builtins.c, and its name in build.zig's
-// sources and in its decoder_names, which check-plugins checks. One over a vendored library of several files is as
+// sources and in its decoder_names, which check-plugins checks. An image's has count_bytes too, in image_headers.h,
+// which its two files share. One over a vendored library of several files is as
 // webp.c: the library in vendor.sh and, with the file in native/, in build.zig's vendor_libraries in place of its
 // sources, and a header that names its symbols after cog, webp_config.h, or opus_config.h, whose library has each
 // CPU's SIMD in files of its own.
@@ -80,6 +81,9 @@ typedef struct cog_registered_image_decoder {
     // On the web, copies what the browser keeps for a DONE image, whose data_size is set, to its data, allocated: false,
     // with why, where the browser does not give it. NULL where a read gives data itself.
     bool (*take_pixels)(cog_decoded_image *image);
+    // The bytes file's image takes once decoded, as its header tells, decoding nothing: 0 for another format's file, or
+    // one whose header is broken or cut short (image_headers.h). NULL for a game's own.
+    uint64_t (*count_bytes)(cog_bytes file);
     struct cog_registered_image_decoder *next; // the one asked after it: decoder.c's
 } cog_registered_image_decoder;
 

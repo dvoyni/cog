@@ -513,9 +513,15 @@ bool cog_job_is_background_on_main(void) {
 static void run_round(cog_job_priority priority, double (*clock)(void)) {
     core_mutex_lock(&jobs.lock);
     start_round(priority);
-    double start = clock ? clock() - jobs.budget_spent : 0;
-    for (record *j; (j = startable_job(priority)) && (!clock || clock() - start < jobs.budget);) run_item(j);
-    if (clock) jobs.budget_spent = clock() - start;
+    double before = clock ? clock() : 0;
+    for (record *j; (!clock || jobs.budget_spent < jobs.budget) && (j = startable_job(priority));) {
+        run_item(j);
+        if (!clock) continue;
+        // Added, since the item may have spent some itself, on what it starts and the main thread does later.
+        const double after = clock();
+        jobs.budget_spent += after - before;
+        before = after;
+    }
     core_mutex_unlock(&jobs.lock);
 }
 

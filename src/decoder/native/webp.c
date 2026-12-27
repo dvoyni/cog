@@ -14,6 +14,7 @@
 
 #include "core/api.h"
 #include "decoder/decoder.h"
+#include "decoder/image_headers.h"
 
 #include <stdio.h>
 
@@ -64,7 +65,8 @@ static cog_decoder_answer read_webp(void *, cog_bytes file, cog_decoded_image *i
     return COG_DECODER_BROKEN;
 }
 
-static cog_registered_image_decoder webp_decoder = {.decoder = {.name = "WebP", .read = read_webp}};
+static cog_registered_image_decoder webp_decoder = {.decoder = {.name = "WebP", .read = read_webp},
+                                                   .count_bytes = cog_decoder_count_webp_bytes};
 
 void cog_decoder_register_webp(void) {
     cog_decoder_register_builtin_image(&webp_decoder);

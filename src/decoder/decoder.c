@@ -221,6 +221,14 @@ cog_decoder_answer cog_decoder_read_image(cog_bytes file, cog_decoded_image *ima
     return refuse_format(&image_formats[cog_decoder_find_image_format(file)], image->why);
 }
 
+uint64_t cog_decoder_count_image_bytes(cog_bytes file) {
+    for (const cog_registered_image_decoder *registered = *first_builtin; registered; registered = registered->next) {
+        const uint64_t bytes = registered->count_bytes(file);
+        if (bytes) return bytes;
+    }
+    return 0;
+}
+
 bool cog_decoder_take_pixels(cog_decoded_image *image) {
     if (image->data) return true;
     const cog_registered_image_decoder *registered = image->decoder;

@@ -612,9 +612,9 @@ One copy of each distinct string for the whole process, for a component's `const
     COG_THREADSAFE bool (*job_is_in_background)(void);
 
     // 2.3.0. For a plugin that does on the main thread what background work left it, as gfx does its uploads: takes
-    // seconds, 0 or more, that it spent there from this frame's background budget, which the background items on the
-    // main thread take theirs from too, and tells whether any is left. 0 only asks; with a budget of 0 none ever is.
-    // The main thread's alone.
+    // seconds, 0 or more, that it spent there, or has a browser spend, from this frame's background budget, which the
+    // background items on the main thread take theirs from too, and tells whether any is left. 0 only asks; with a
+    // budget of 0 none ever is. The main thread's alone.
     bool (*spend_background_time)(double seconds);
 ```
 
@@ -2374,6 +2374,12 @@ What a frame waits for before it reads its input, appended at the struct's end i
     // COG_GFX_FORMAT_NONE for a texture not made yet, failed, or not there. An image's is known before it is decoded,
     // but for a KTX2's.
     COG_THREADSAFE cog_gfx_format (*texture_get_format)(cog_gfx_texture texture);
+
+    // Images.
+    // How many bytes the pixels of images being decoded may take, for textures and sprites alike, from the decode's
+    // start to the upload: 128 MB until set. The rest wait their turn, in order. At least one always decodes, however
+    // large, so 0 is one at a time. At any time: what is decoding goes on, and the next follow it.
+    COG_THREADSAFE void (*set_image_decode_memory)(size_t bytes);
 } cog_gfx_api;
 ```
 

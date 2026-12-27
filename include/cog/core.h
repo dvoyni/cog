@@ -370,9 +370,9 @@ typedef struct cog_core_api {
     COG_THREADSAFE bool (*job_is_in_background)(void);
 
     // 2.3.0. For a plugin that does on the main thread what background work left it, as gfx does its uploads: takes
-    // seconds, 0 or more, that it spent there from this frame's background budget, which the background items on the
-    // main thread take theirs from too, and tells whether any is left. 0 only asks; with a budget of 0 none ever is.
-    // The main thread's alone.
+    // seconds, 0 or more, that it spent there, or has a browser spend, from this frame's background budget, which the
+    // background items on the main thread take theirs from too, and tells whether any is left. 0 only asks; with a
+    // budget of 0 none ever is. The main thread's alone.
     bool (*spend_background_time)(double seconds);
 
     // 2.3.0. Inside a loader: splits its work. fn is called once for each index below count, in any order and at once from

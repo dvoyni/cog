@@ -1,4 +1,5 @@
-// The readers of sounds' headers, the web's (web.h; architecture.md, Decoders: On the web) and an Ogg's (ogg.h), checked by
+// The readers of images' headers, against what each file's decoder gives, whole, cut short and lying; and of sounds'
+// headers, the web's (web.h; architecture.md, Decoders: On the web) and an Ogg's (ogg.h), checked by
 // themselves: an Ogg Opus's, whose native decoder opens by it too; natively, where cog's decoders are beside it, each other
 // format's rate, channels and exact length against what they tell, of each file whole and cut short at every one of its
 // first bytes and at many of its others; an Ogg's packets, and an MP3's, decoded natively by cog's decoder; and a WAV's
@@ -10,8 +11,11 @@
 
 #include "audio/sounds.h"
 #include "decoder/files.h"
+#include "decoder/memory.h"
 #include "decoder/ogg.h"
 #include "decoder/reads.h"
+#include "gfx/images.h"
+#include "gfx/ktx2.h"
 #include "test.h"
 
 #include <stdio.h>
@@ -27,6 +31,72 @@
 static const uint8_t checksums_mp3[] = {
 #embed "fixtures/checksums.mp3"
 };
+
+// ---- Images
+
+typedef struct image_file {
+    cog_bytes file;
+    uint64_t bytes; // of its image, decoded
+    size_t header;  // how much of the file tells it
+} image_file;
+
+static const image_file image_files[] = {
+    {COG_BYTES(rgba_png), 4 * 4 * 4, 24},
+    {COG_BYTES(quadrants_jpg), 16 * 16 * 4, 0},
+    {COG_BYTES(progressive_jpg), 16 * 16 * 4, 0},
+    {COG_BYTES(gradient_webp), 70 * 38 * 4, 30},       // lossy
+    {COG_BYTES(soft_webp), 70 * 38 * 4, 30},           // extended, with an alpha
+    {COG_BYTES(every_alpha_webp), 16 * 16 * 4, 25},    // lossless
+    {COG_BYTES(quadrants_bc7_ktx2), 336, 80},          // 16, 4 and 1 blocks of 16 bytes
+};
+
+TEST_CHILD(counts_images) {
+    cog_decoder_register_builtins();
+    for (size_t i = 0; i < sizeof image_files / sizeof *image_files; i++) {
+        const image_file *image = &image_files[i];
+        CHECK_EQ_UINT(image->bytes, cog_decoder_count_image_bytes(image->file));
+        size_t cut = image->file.size;
+        while (cut && cog_decoder_count_image_bytes((cog_bytes){image->file.ptr, cut - 1})) cut--;
+        if (image->header) CHECK_EQ_UINT(image->header, cut);
+        else CHECK(cut > 2 && cut < image->file.size);
+        for (; cut; cut--) CHECK_EQ_UINT(0, cog_decoder_count_image_bytes((cog_bytes){image->file.ptr, cut - 1}));
+    }
+}
+
+// Files whose sizes are not to be believed: none overflows, and a KTX2 tells no more than it holds.
+TEST_CHILD(counts_lies) {
+    cog_decoder_register_builtins();
+    uint8_t png[sizeof rgba_png];
+    memcpy(png, rgba_png, sizeof png);
+    memset(png + 16, 0xff, 8);
+    CHECK_EQ_UINT(UINT32_MAX * 4ull, cog_decoder_count_image_bytes(COG_BYTES(png)));
+    ktx2_file ktx2 = make_ktx2(&compressed_formats[0], 1);
+    put_ktx2(&ktx2, KTX2_PIXEL_WIDTH, 4, INT32_MAX & ~0xff);
+    put_ktx2(&ktx2, KTX2_PIXEL_HEIGHT, 4, INT32_MAX & ~0xff);
+    put_ktx2(&ktx2, KTX2_LEVEL_COUNT, 4, UINT32_MAX);
+    CHECK_EQ_UINT(ktx2.size, cog_decoder_count_image_bytes(ktx2_bytes(&ktx2)));
+    // A JPEG with nothing but segments of no length after its start, and one that goes round no segment for good.
+    static const uint8_t endless[] = {0xff, 0xd8, 0xff, 0xe0, 0, 0, 0xff, 0xe0, 0, 0, 0xff};
+    CHECK_EQ_UINT(0, cog_decoder_count_image_bytes(COG_BYTES(endless)));
+}
+
+TEST_CHILD(counts_registered_alone) {
+    cog_decoder_register_jpeg();
+    CHECK_EQ_UINT(0, cog_decoder_count_image_bytes(COG_BYTES(rgba_png)));
+    CHECK_EQ_UINT(16 * 16 * 4, cog_decoder_count_image_bytes(COG_BYTES(quadrants_jpg)));
+}
+
+TEST(an_images_header_tells_the_bytes_it_decodes_to_and_a_cut_or_lying_ones_no_more_than_can_be) {
+    struct test_child child;
+    SPAWN(counts_images, &child);
+    CHECK_EQ_STR("", child.output);
+    SPAWN(counts_lies, &child);
+    CHECK_EQ_STR("", child.output);
+    SPAWN(counts_registered_alone, &child);
+    CHECK_EQ_STR("", child.output);
+}
+
+// ---- Sounds
 
 static void check_opus(cog_bytes file, uint64_t frames) {
     cog_sound_stream stream = {};
