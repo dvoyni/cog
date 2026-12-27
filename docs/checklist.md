@@ -44,13 +44,13 @@ On the owner's Mac. The log is Terminal's, where each bundle's executable is run
    zig build -Doptimize=ReleaseFast
    zig build examples -Dtarget=aarch64-macos -Doptimize=ReleaseFast
    gh run download <run id> --repo dvoyni/cog --name zips-macos --dir zips
-   unzip -q zips/cog-0.1.0-macos-aarch64-release.zip -d zips/macos
+   unzip -q zips/cog-0.2.0-macos-aarch64-release.zip -d zips/macos
    mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name
    done
    for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
      zig-out/bin/cogtool bundle macos --out bundles/macos --cog zips/macos --name $name \
-       --id com.dvoyni.cog.$name --version 0.1.0 --files stage/$name zig-out/examples/$name/$name
+       --id com.dvoyni.cog.$name --version 0.2.0 --files stage/$name zig-out/examples/$name/$name
    done
    ```
 
@@ -59,7 +59,7 @@ On the owner's Mac. The log is Terminal's, where each bundle's executable is run
 **Each example and the release game running**
 
 - [ ] Open each `.app` in `bundles/macos` from Finder: each starts, and the Dock shows it by its name with cog's icon.
-- [ ] Run `bundles/macos/minimal.app/Contents/MacOS/minimal`: it logs `cog 0.1.0`, opens no window and ends at once, and `echo $?` then prints `0`.
+- [ ] Run `bundles/macos/minimal.app/Contents/MacOS/minimal`: it logs `cog 0.2.0`, opens no window and ends at once, and `echo $?` then prints `0`.
 - [ ] Run `bundles/macos/files.app/Contents/MacOS/files`, and read its log: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `fs_api->read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Run it again: the run number is one more.
 - [ ] Run `bundles/macos/slice.app/Contents/MacOS/slice`: a window titled "cog: the thin slice" shows a sprite and a line of text, and a short tone is heard once as it starts. Close the window: it ends, and its log holds no error.
 - [ ] Run `bundles/macos/sprites.app/Contents/MacOS/sprites`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. Between the panels and the critters at the right, a gold star has a smooth blue halo around it, which swells and shrinks, and a thin light line all along its outline. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
@@ -149,7 +149,7 @@ On the owner's Mac: the release game once more, signed with the owner's Develope
    ```sh
    xcrun notarytool store-credentials cog-notary --apple-id <Apple ID> --team-id <team id>
    zig-out/bin/cogtool bundle macos --out bundles/macos-notarized --cog zips/macos --name wickwalk \
-     --id com.dvoyni.cog.wickwalk --version 0.1.0 --sign "Developer ID Application: <name> (<team id>)" \
+     --id com.dvoyni.cog.wickwalk --version 0.2.0 --sign "Developer ID Application: <name> (<team id>)" \
      --notarize cog-notary --files stage/wickwalk zig-out/examples/wickwalk/wickwalk
    ditto -c -k --keepParent bundles/macos-notarized/wickwalk.app wickwalk-notarized.zip
    ```
@@ -177,18 +177,18 @@ On the owner's Windows box, in Git Bash. The log is Git Bash's, where each exe i
    zig build -Doptimize=ReleaseFast
    zig build examples -Doptimize=ReleaseFast
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
-   powershell -NoProfile -Command "Expand-Archive -Force zips/cog-0.1.0-windows-x86_64-release.zip zips/windows"
+   powershell -NoProfile -Command "Expand-Archive -Force zips/cog-0.2.0-windows-x86_64-release.zip zips/windows"
    mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.exe
    done
    for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
      zig-out/bin/cogtool bundle windows --out bundles/windows/$name --cog zips/windows --name $name \
-       --version 0.1.0 --resources build/$name
+       --version 0.2.0 --resources build/$name
      zig cc -target x86_64-windows-gnu -O2 -std=c23 -Izips/windows/include examples/$name/*.c \
        build/$name/resources.rc zips/windows/lib/libcog.a -lws2_32 -luserenv -lunwind -ladvapi32 \
        -lole32 -lshell32 -luser32 -limm32 -lwinhttp -o build/$name/$name.exe
      zig-out/bin/cogtool bundle windows --out bundles/windows/$name --cog zips/windows --name $name \
-       --version 0.1.0 --files stage/$name build/$name/$name.exe
+       --version 0.2.0 --files stage/$name build/$name/$name.exe
    done
    ```
 
@@ -196,8 +196,8 @@ On the owner's Windows box, in Git Bash. The log is Git Bash's, where each exe i
 
 **Each example and the release game running**
 
-- [ ] Open each folder in `bundles\windows` in Explorer: each exe shows cog's icon, and its Properties > Details show its name and version 0.1.0. Double-click it: it starts, with cog's icon on the taskbar.
-- [ ] Run `bundles/windows/minimal/minimal.exe`: it logs `cog 0.1.0`, opens no window and ends at once, and `echo $?` then prints `0`.
+- [ ] Open each folder in `bundles\windows` in Explorer: each exe shows cog's icon, and its Properties > Details show its name and version 0.2.0. Double-click it: it starts, with cog's icon on the taskbar.
+- [ ] Run `bundles/windows/minimal/minimal.exe`: it logs `cog 0.2.0`, opens no window and ends at once, and `echo $?` then prints `0`.
 - [ ] Run `bundles/windows/files/files.exe`, and read its log: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `fs_api->read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Run it again: the run number is one more.
 - [ ] Run `bundles/windows/slice/slice.exe`: a window titled "cog: the thin slice" shows a sprite and a line of text, and a short tone is heard once as it starts. Close the window: it ends, and its log holds no error.
 - [ ] Run `bundles/windows/sprites/sprites.exe`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. Between the panels and the critters at the right, a gold star has a smooth blue halo around it, which swells and shrinks, and a thin light line all along its outline. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
@@ -294,7 +294,7 @@ On the owner's Linux box, natively, in its X11 desktop session, in a clone such 
    zig build -Doptimize=ReleaseFast
    zig build examples -Doptimize=ReleaseFast
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
-   unzip -q zips/cog-0.1.0-linux-x86_64-release.zip -d zips/linux
+   unzip -q zips/cog-0.2.0-linux-x86_64-release.zip -d zips/linux
    mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name
    done
@@ -326,7 +326,7 @@ On the owner's Linux box, natively, in its X11 desktop session, in a clone such 
 **Each example and the release game running**
 
 - [ ] Check the release game's entry: `desktop-file-validate ~/.local/share/applications/wickwalk.desktop` prints nothing, and the desktop's application menu lists `wickwalk` with cog's icon, as the desktop makes it from the entry.
-- [ ] Run `bundles/linux/minimal/minimal`: it logs `cog 0.1.0`, opens no window and ends at once, and `echo $?` then prints `0`.
+- [ ] Run `bundles/linux/minimal/minimal`: it logs `cog 0.2.0`, opens no window and ends at once, and `echo $?` then prints `0`.
 - [ ] Run `bundles/linux/files/files`, and read its log: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `fs_api->read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Run it again: the run number is one more.
 - [ ] Run `bundles/linux/slice/slice`: a window titled "cog: the thin slice" shows a sprite and a line of text, and a short tone is heard once as it starts. Close the window: it ends, and its log holds no error.
 - [ ] Run `bundles/linux/sprites/sprites`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. Between the panels and the critters at the right, a gold star has a smooth blue halo around it, which swells and shrinks, and a thin light line all along its outline. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
@@ -421,7 +421,7 @@ On the owner's Linux box, natively, in a mutter nested in its X11 desktop sessio
    zig build -Doptimize=ReleaseFast
    zig build examples -Doptimize=ReleaseFast
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
-   unzip -q zips/cog-0.1.0-linux-x86_64-release.zip -d zips/linux
+   unzip -q zips/cog-0.2.0-linux-x86_64-release.zip -d zips/linux
    mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name
    done
@@ -468,7 +468,7 @@ On the owner's Linux box, natively, in a mutter nested in its X11 desktop sessio
 **Each example and the release game running**
 
 - [ ] Check the release game's entry: `desktop-file-validate ~/.local/share/applications/wickwalk.desktop` prints nothing, and the desktop's application menu lists `wickwalk` with cog's icon, as the desktop makes it from the entry.
-- [ ] Run `bundles/linux/minimal/minimal`: it logs `cog 0.1.0`, opens no window and ends at once, and `echo $?` then prints `0`.
+- [ ] Run `bundles/linux/minimal/minimal`: it logs `cog 0.2.0`, opens no window and ends at once, and `echo $?` then prints `0`.
 - [ ] Run `bundles/linux/files/files`, and read its log: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `fs_api->read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Run it again: the run number is one more.
 - [ ] Run `bundles/linux/slice/slice`: a window titled "cog: the thin slice" shows a sprite and a line of text, and a short tone is heard once as it starts. Close the window: it ends, and its log holds no error.
 - [ ] Run `bundles/linux/sprites/sprites`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. Between the panels and the critters at the right, a gold star has a smooth blue halo around it, which swells and shrinks, and a thin light line all along its outline. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
@@ -558,7 +558,7 @@ On the owner's Windows box, in Git Bash. The log is the browser's console, in it
    zig build -Doptimize=ReleaseFast
    zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
-   powershell -NoProfile -Command "Expand-Archive -Force zips/cog-0.1.0-web-wasm32-release.zip zips/web"
+   powershell -NoProfile -Command "Expand-Archive -Force zips/cog-0.2.0-web-wasm32-release.zip zips/web"
    mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
    done
@@ -566,7 +566,7 @@ On the owner's Windows box, in Git Bash. The log is the browser's console, in it
      zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
        --files stage/$name zig-out/examples/$name/$name.wasm
    done
-   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+   { echo '<!doctype html><title>cog 0.2.0</title><ul>'
      for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
        echo "<li><a href=\"$name/\">$name</a></li>"
      done
@@ -583,8 +583,8 @@ On the owner's Windows box, in Git Bash. The log is the browser's console, in it
 
 **Each example and the release game running**
 
-- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.1.0` and no error.
-- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.1.0` and no error, and the page shows no failure message.
+- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.2.0` and no error.
+- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.2.0` and no error, and the page shows no failure message.
 - [ ] Open `http://localhost:8080/files/`, and read the console: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `fs_api->read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Reload the page: the run number is one more, kept in the browser's IndexedDB.
 - [ ] Open `http://localhost:8080/slice/`: the tab is titled "cog: the thin slice", a sprite and a line of text show, and a short tone is heard once at the first click on the page, since the browser holds sound back until then. The console holds no error.
 - [ ] Open `http://localhost:8080/sprites/`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. Between the panels and the critters at the right, a gold star has a smooth blue halo around it, which swells and shrinks, and a thin light line all along its outline. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
@@ -670,7 +670,7 @@ On the owner's Windows box, in Git Bash. The log is the browser's console, in it
    zig build -Doptimize=ReleaseFast
    zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
-   powershell -NoProfile -Command "Expand-Archive -Force zips/cog-0.1.0-web-wasm32-release.zip zips/web"
+   powershell -NoProfile -Command "Expand-Archive -Force zips/cog-0.2.0-web-wasm32-release.zip zips/web"
    mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
    done
@@ -678,7 +678,7 @@ On the owner's Windows box, in Git Bash. The log is the browser's console, in it
      zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
        --files stage/$name zig-out/examples/$name/$name.wasm
    done
-   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+   { echo '<!doctype html><title>cog 0.2.0</title><ul>'
      for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
        echo "<li><a href=\"$name/\">$name</a></li>"
      done
@@ -695,8 +695,8 @@ On the owner's Windows box, in Git Bash. The log is the browser's console, in it
 
 **Each example and the release game running**
 
-- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.1.0` and no error.
-- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.1.0` and no error, and the page shows no failure message.
+- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.2.0` and no error.
+- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.2.0` and no error, and the page shows no failure message.
 - [ ] Open `http://localhost:8080/files/`, and read the console: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `fs_api->read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Reload the page: the run number is one more, kept in the browser's IndexedDB.
 - [ ] Open `http://localhost:8080/slice/`: the tab is titled "cog: the thin slice", a sprite and a line of text show, and a short tone is heard once at the first click on the page, since the browser holds sound back until then. The console holds no error.
 - [ ] Open `http://localhost:8080/sprites/`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. Between the panels and the critters at the right, a gold star has a smooth blue halo around it, which swells and shrinks, and a thin light line all along its outline. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
@@ -782,7 +782,7 @@ On the owner's Windows box, in Git Bash. The log is the browser's console, in it
    zig build -Doptimize=ReleaseFast
    zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
-   powershell -NoProfile -Command "Expand-Archive -Force zips/cog-0.1.0-web-wasm32-release.zip zips/web"
+   powershell -NoProfile -Command "Expand-Archive -Force zips/cog-0.2.0-web-wasm32-release.zip zips/web"
    mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
    done
@@ -790,7 +790,7 @@ On the owner's Windows box, in Git Bash. The log is the browser's console, in it
      zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
        --files stage/$name zig-out/examples/$name/$name.wasm
    done
-   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+   { echo '<!doctype html><title>cog 0.2.0</title><ul>'
      for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
        echo "<li><a href=\"$name/\">$name</a></li>"
      done
@@ -807,8 +807,8 @@ On the owner's Windows box, in Git Bash. The log is the browser's console, in it
 
 **Each example and the release game running**
 
-- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.1.0` and no error.
-- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.1.0` and no error, and the page shows no failure message.
+- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.2.0` and no error.
+- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.2.0` and no error, and the page shows no failure message.
 - [ ] Open `http://localhost:8080/files/`, and read the console: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `fs_api->read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Reload the page: the run number is one more, kept in the browser's IndexedDB.
 - [ ] Open `http://localhost:8080/slice/`: the tab is titled "cog: the thin slice", a sprite and a line of text show, and a short tone is heard once at the first click on the page, since the browser holds sound back until then. The console holds no error.
 - [ ] Open `http://localhost:8080/sprites/`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. Between the panels and the critters at the right, a gold star has a smooth blue halo around it, which swells and shrinks, and a thin light line all along its outline. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
@@ -895,7 +895,7 @@ On the owner's Mac. The log is the browser's console, in its developer tools. Th
    zig build -Doptimize=ReleaseFast
    zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
-   unzip -q zips/cog-0.1.0-web-wasm32-release.zip -d zips/web
+   unzip -q zips/cog-0.2.0-web-wasm32-release.zip -d zips/web
    mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
    done
@@ -903,7 +903,7 @@ On the owner's Mac. The log is the browser's console, in its developer tools. Th
      zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
        --files stage/$name zig-out/examples/$name/$name.wasm
    done
-   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+   { echo '<!doctype html><title>cog 0.2.0</title><ul>'
      for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
        echo "<li><a href=\"$name/\">$name</a></li>"
      done
@@ -920,8 +920,8 @@ On the owner's Mac. The log is the browser's console, in its developer tools. Th
 
 **Each example and the release game running**
 
-- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.1.0` and no error.
-- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.1.0` and no error, and the page shows no failure message.
+- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.2.0` and no error.
+- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.2.0` and no error, and the page shows no failure message.
 - [ ] Open `http://localhost:8080/files/`, and read the console: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `fs_api->read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Reload the page: the run number is one more, kept in the browser's IndexedDB.
 - [ ] Open `http://localhost:8080/slice/`: the tab is titled "cog: the thin slice", a sprite and a line of text show, and a short tone is heard once at the first click on the page, since the browser holds sound back until then. The console holds no error.
 - [ ] Open `http://localhost:8080/sprites/`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. Between the panels and the critters at the right, a gold star has a smooth blue halo around it, which swells and shrinks, and a thin light line all along its outline. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
@@ -1007,7 +1007,7 @@ On the owner's Mac. The log is the browser's console, in its developer tools. Th
    zig build -Doptimize=ReleaseFast
    zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
-   unzip -q zips/cog-0.1.0-web-wasm32-release.zip -d zips/web
+   unzip -q zips/cog-0.2.0-web-wasm32-release.zip -d zips/web
    mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
    done
@@ -1015,7 +1015,7 @@ On the owner's Mac. The log is the browser's console, in its developer tools. Th
      zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
        --files stage/$name zig-out/examples/$name/$name.wasm
    done
-   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+   { echo '<!doctype html><title>cog 0.2.0</title><ul>'
      for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
        echo "<li><a href=\"$name/\">$name</a></li>"
      done
@@ -1032,8 +1032,8 @@ On the owner's Mac. The log is the browser's console, in its developer tools. Th
 
 **Each example and the release game running**
 
-- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.1.0` and no error.
-- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.1.0` and no error, and the page shows no failure message.
+- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.2.0` and no error.
+- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.2.0` and no error, and the page shows no failure message.
 - [ ] Open `http://localhost:8080/files/`, and read the console: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `fs_api->read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Reload the page: the run number is one more, kept in the browser's IndexedDB.
 - [ ] Open `http://localhost:8080/slice/`: the tab is titled "cog: the thin slice", a sprite and a line of text show, and a short tone is heard once at the first click on the page, since the browser holds sound back until then. The console holds no error.
 - [ ] Open `http://localhost:8080/sprites/`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. Between the panels and the critters at the right, a gold star has a smooth blue halo around it, which swells and shrinks, and a thin light line all along its outline. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
@@ -1120,7 +1120,7 @@ On the owner's Mac. The log is the browser's console, in its developer tools. Th
    zig build -Doptimize=ReleaseFast
    zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
-   unzip -q zips/cog-0.1.0-web-wasm32-release.zip -d zips/web
+   unzip -q zips/cog-0.2.0-web-wasm32-release.zip -d zips/web
    mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
    done
@@ -1128,7 +1128,7 @@ On the owner's Mac. The log is the browser's console, in its developer tools. Th
      zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
        --files stage/$name zig-out/examples/$name/$name.wasm
    done
-   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+   { echo '<!doctype html><title>cog 0.2.0</title><ul>'
      for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
        echo "<li><a href=\"$name/\">$name</a></li>"
      done
@@ -1145,8 +1145,8 @@ On the owner's Mac. The log is the browser's console, in its developer tools. Th
 
 **Each example and the release game running**
 
-- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.1.0` and no error.
-- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.1.0` and no error, and the page shows no failure message.
+- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.2.0` and no error.
+- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.2.0` and no error, and the page shows no failure message.
 - [ ] Open `http://localhost:8080/files/`, and read the console: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `fs_api->read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Reload the page: the run number is one more, kept in the browser's IndexedDB.
 - [ ] Open `http://localhost:8080/slice/`: the tab is titled "cog: the thin slice", a sprite and a line of text show, and a short tone is heard once at the first click on the page, since the browser holds sound back until then. The console holds no error.
 - [ ] Open `http://localhost:8080/sprites/`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. Between the panels and the critters at the right, a gold star has a smooth blue halo around it, which swells and shrinks, and a thin light line all along its outline. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
@@ -1234,7 +1234,7 @@ On the owner's Linux box, in its X11 desktop session, where neither browser give
    zig build -Doptimize=ReleaseFast
    zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
-   unzip -q zips/cog-0.1.0-web-wasm32-release.zip -d zips/web
+   unzip -q zips/cog-0.2.0-web-wasm32-release.zip -d zips/web
    mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
    done
@@ -1242,7 +1242,7 @@ On the owner's Linux box, in its X11 desktop session, where neither browser give
      zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
        --files stage/$name zig-out/examples/$name/$name.wasm
    done
-   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+   { echo '<!doctype html><title>cog 0.2.0</title><ul>'
      for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
        echo "<li><a href=\"$name/\">$name</a></li>"
      done
@@ -1274,7 +1274,7 @@ On a desktop host with `adb`, the Android phone attached by USB with USB debuggi
    zig build -Doptimize=ReleaseFast
    zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
-   unzip -q zips/cog-0.1.0-web-wasm32-release.zip -d zips/web
+   unzip -q zips/cog-0.2.0-web-wasm32-release.zip -d zips/web
    mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
    done
@@ -1282,7 +1282,7 @@ On a desktop host with `adb`, the Android phone attached by USB with USB debuggi
      zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
        --files stage/$name zig-out/examples/$name/$name.wasm
    done
-   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+   { echo '<!doctype html><title>cog 0.2.0</title><ul>'
      for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
        echo "<li><a href=\"$name/\">$name</a></li>"
      done
@@ -1303,8 +1303,8 @@ On a desktop host with `adb`, the Android phone attached by USB with USB debuggi
 
 **Each example and the release game running**
 
-- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.1.0` and no error.
-- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.1.0` and no error, and the page shows no failure message.
+- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.2.0` and no error.
+- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.2.0` and no error, and the page shows no failure message.
 - [ ] Open `http://localhost:8080/files/`, and read the console: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `fs_api->read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Reload the page: the run number is one more, kept in the browser's IndexedDB.
 - [ ] Open `http://localhost:8080/slice/`: the tab is titled "cog: the thin slice", a sprite and a line of text show, and a short tone is heard once at the first tap on the page, since the browser holds sound back until then. The console holds no error.
 - [ ] Open `http://localhost:8080/sprites/`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. Between the panels and the critters at the right, a gold star has a smooth blue halo around it, which swells and shrinks, and a thin light line all along its outline. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
@@ -1390,7 +1390,7 @@ On a desktop host, with an HTTPS host to copy the bundles to. The log is the bro
    zig build -Doptimize=ReleaseFast
    zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
-   unzip -q zips/cog-0.1.0-web-wasm32-release.zip -d zips/web
+   unzip -q zips/cog-0.2.0-web-wasm32-release.zip -d zips/web
    mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
    done
@@ -1398,7 +1398,7 @@ On a desktop host, with an HTTPS host to copy the bundles to. The log is the bro
      zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
        --files stage/$name zig-out/examples/$name/$name.wasm
    done
-   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+   { echo '<!doctype html><title>cog 0.2.0</title><ul>'
      for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
        echo "<li><a href=\"$name/\">$name</a></li>"
      done
@@ -1409,11 +1409,11 @@ On a desktop host, with an HTTPS host to copy the bundles to. The log is the bro
 
    ```sh
    git clone https://github.com/<owner>/<pages repository>.git pages
-   mkdir -p pages/cog-0.1.0 && cp -R bundles/web/. pages/cog-0.1.0/
-   git -C pages add -A && git -C pages commit -m "cog 0.1.0 checklist" && git -C pages push
+   mkdir -p pages/cog-0.2.0 && cp -R bundles/web/. pages/cog-0.2.0/
+   git -C pages add -A && git -C pages commit -m "cog 0.2.0 checklist" && git -C pages push
    ```
 
-3. On the iPhone, open `https://<owner>.github.io/<pages repository>/cog-0.1.0/` in Safari, and each example from it.
+3. On the iPhone, open `https://<owner>.github.io/<pages repository>/cog-0.2.0/` in Safari, and each example from it.
 
 4. The decoders', audio's and gfx's test programs, as pages that need no runner, copied to the same host. Building them runs them in Playwright's Chromium first, as `zig build test` does for the web:
 
@@ -1422,30 +1422,30 @@ On a desktop host, with an HTTPS host to copy the bundles to. The log is the bro
    for page in $(find .zig-cache/o -name harness.html); do
      for program in decoder:a_lossless_webp_reads audio:a_streamed_ogg_opus_loops gfx:draws_astc; do
        if /usr/bin/grep -qa ${program#*:} $(dirname $page)/game.wasm; then
-         mkdir -p pages/cog-0.1.0/tests/${program%%:*} && cp $(dirname $page)/* pages/cog-0.1.0/tests/${program%%:*}/
+         mkdir -p pages/cog-0.2.0/tests/${program%%:*} && cp $(dirname $page)/* pages/cog-0.2.0/tests/${program%%:*}/
        fi
      done
    done
-   git -C pages add -A && git -C pages commit -m "cog 0.1.0 test pages" && git -C pages push
+   git -C pages add -A && git -C pages commit -m "cog 0.2.0 test pages" && git -C pages push
    ```
 
 **Each example and the release game running**
 
-- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.1.0` and no error.
-- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/minimal/`: the console logs `cog 0.1.0` and no error, and the page shows no failure message.
-- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/files/`, and read the console: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `fs_api->read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Reload the page: the run number is one more, kept in the browser's IndexedDB.
-- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/slice/`: the tab is titled "cog: the thin slice", a sprite and a line of text show, and a short tone is heard once at the first tap on the page, since the browser holds sound back until then. The console holds no error.
-- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/sprites/`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. Between the panels and the critters at the right, a gold star has a smooth blue halo around it, which swells and shrinks, and a thin light line all along its outline. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
+- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.2.0` and no error.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.2.0/minimal/`: the console logs `cog 0.2.0` and no error, and the page shows no failure message.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.2.0/files/`, and read the console: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `fs_api->read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Reload the page: the run number is one more, kept in the browser's IndexedDB.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.2.0/slice/`: the tab is titled "cog: the thin slice", a sprite and a line of text show, and a short tone is heard once at the first tap on the page, since the browser holds sound back until then. The console holds no error.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.2.0/sprites/`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. Between the panels and the critters at the right, a gold star has a smooth blue halo around it, which swells and shrinks, and a thin light line all along its outline. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
 - [ ] In the sprites example, watch the runner on the ground strip for 16 seconds: it plays its run cycle standing on its feet in every frame, its legs and its pace easing from slow to fast and back every 8 seconds, and it turns at the strip's ends. The console reads `run cycle: foot down, frame <n> at <s> s into the cycle, speed <x>` for frames 0 and 4 alone, and holds no error.
 - [ ] Resize the browser's window with the sprites example open, smaller and larger: the art is redrawn at the largest whole-number zoom that fits, its pixels square at every size.
-- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/text/`: the default font at 12 to 64 pixels per em, sharp at each size, in five colours and with two outlines; one paragraph three times, wrapped and aligned left, centre and right; a counter changing every second, never half drawn; the same line in a bitmap font and in a pixel font; a line with a gold coin, a blue gem and a red heart among its yellow letters, each as tall as the line, in its own colours and smooth, the letters alone outlined in red, and its words "mends one" in the larger letters of a second font, on the same baseline; a line waving in a custom material, a gem waving with it in its own blue; and a caret stepping through a line twice a second, its byte offset written beside it.
-- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/meshes/`: a ground plane, spheres, a cube and a pyramid under a camera looking down. A back row of spheres runs from glossy and matte plastic to gold and copper; the teal cube and the terracotta pyramid turn; a blue light circles the meshes beside its marker, its highlights moving over them; a warm spot light shines down on the pyramid; a marker glows on its own; and the sphere at the front right, lit only by the circling light and the ambient colour, reads darker than the rest.
-- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/debug/`: red, green and blue axes at the origin; each mesh's bounds as a white wireframe box; a cyan wireframe sphere circling the meshes; each mesh's name over it, facing the camera; the scene time and a legend at the top left. A yellow ray sweeps across the meshes from a marked origin at the left, its hits marked by small spheres that trail it for two seconds, the nearest red and the others orange, the ground never hit. A ring of twelve posts rises and falls in turn, each with a sphere on top, and a magenta line passes behind the meshes, its hidden parts faint.
-- [ ] In headphones, open `https://<owner>.github.io/<pages repository>/cog-0.1.0/sound/`, tap the page once to let sound start, and listen through two loops of its 8-second script: four chords (C, A minor, F, G), two seconds each, with no gap or click where the loop starts again; four short blips a second, each at its own pitch and from its own side; at 2 s the music fading to half over a second, and at 6 s back to full; just after 4 s the blips held for half a second, the two held sounding together as they resume. The line at the bottom names each step as it comes. Nothing clicks.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.2.0/text/`: the default font at 12 to 64 pixels per em, sharp at each size, in five colours and with two outlines; one paragraph three times, wrapped and aligned left, centre and right; a counter changing every second, never half drawn; the same line in a bitmap font and in a pixel font; a line with a gold coin, a blue gem and a red heart among its yellow letters, each as tall as the line, in its own colours and smooth, the letters alone outlined in red, and its words "mends one" in the larger letters of a second font, on the same baseline; a line waving in a custom material, a gem waving with it in its own blue; and a caret stepping through a line twice a second, its byte offset written beside it.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.2.0/meshes/`: a ground plane, spheres, a cube and a pyramid under a camera looking down. A back row of spheres runs from glossy and matte plastic to gold and copper; the teal cube and the terracotta pyramid turn; a blue light circles the meshes beside its marker, its highlights moving over them; a warm spot light shines down on the pyramid; a marker glows on its own; and the sphere at the front right, lit only by the circling light and the ambient colour, reads darker than the rest.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.2.0/debug/`: red, green and blue axes at the origin; each mesh's bounds as a white wireframe box; a cyan wireframe sphere circling the meshes; each mesh's name over it, facing the camera; the scene time and a legend at the top left. A yellow ray sweeps across the meshes from a marked origin at the left, its hits marked by small spheres that trail it for two seconds, the nearest red and the others orange, the ground never hit. A ring of twelve posts rises and falls in turn, each with a sphere on top, and a magenta line passes behind the meshes, its hidden parts faint.
+- [ ] In headphones, open `https://<owner>.github.io/<pages repository>/cog-0.2.0/sound/`, tap the page once to let sound start, and listen through two loops of its 8-second script: four chords (C, A minor, F, G), two seconds each, with no gap or click where the loop starts again; four short blips a second, each at its own pitch and from its own side; at 2 s the music fading to half over a second, and at 6 s back to full; just after 4 s the blips held for half a second, the two held sounding together as they resume. The line at the bottom names each step as it comes. Nothing clicks.
 - [ ] In headphones, follow the sound example's orange disc circling the blue one: a buzzing hum circles your head with it once every four seconds, loud and fully in one ear as the disc passes beside the blue one, quiet and centred as it swings far above or below. The console holds no error.
-- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/lifecycle/` and watch for 30 seconds: every five seconds the device is lost, the `devices lost` count at the bottom rises, and everything on screen comes back as it was: the managed texture with its yellow band, the unmanaged texture, the two gem sprites, the ring sprite and every line of text. The console has `device lost and made again: loss <n>` for each, and no error.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.2.0/lifecycle/` and watch for 30 seconds: every five seconds the device is lost, the `devices lost` count at the bottom rises, and everything on screen comes back as it was: the managed texture with its yellow band, the unmanaged texture, the two gem sprites, the ring sprite and every line of text. The console has `device lost and made again: loss <n>` for each, and no error.
 - [ ] Open `http://localhost:8080/ui/`: the tab is titled "cog: ui", and the page shows three panels at its left: `Inventory (5)`, five rows, each a swatch, an item's name and its count, `x1`, above Add, Loot and Shuffle and a bin reading `Drop a row in the bin`; `Form`, a name field, a password field and a notes field, each showing its placeholder dimmed, a `Volume` slider at `50%`, a ticked `Music` checkbox and `Nothing happened yet`; and `Tiles`, a scroll area of numbered tiles with a scrollbar along its bottom and its right. At its top right, in a viewport of its own, `A screen in a viewport` stands above a `Pressed 0 times` button; at its bottom right, a panel turned in 3D, `A panel in 3D` above `Turn it`. The console holds no error.
-- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/wickwalk/`: the tab is titled "Wickwalk", and the page shows its title menu over the dimmed yard, `Wickwalk` above Play and Settings, with no Quit, since a page never quits. Tap Play: the menu goes, leaving the yard named "The Lantern Yard" at one top corner of the floor and `Score 0` at the other, the lamplighter, five dark lanterns, drifting wisps and standing stones lit by the moon. Until the lamplighter first walks, a prompt in the middle names the walking keys as the layout labels them, and the bottom wall reads `WASD/arrows: walk  Click: throw spark  H: hitboxes  F11/Alt+Enter: fullscreen`.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.2.0/wickwalk/`: the tab is titled "Wickwalk", and the page shows its title menu over the dimmed yard, `Wickwalk` above Play and Settings, with no Quit, since a page never quits. Tap Play: the menu goes, leaving the yard named "The Lantern Yard" at one top corner of the floor and `Score 0` at the other, the lamplighter, five dark lanterns, drifting wisps and standing stones lit by the moon. Until the lamplighter first walks, a prompt in the middle names the walking keys as the layout labels them, and the bottom wall reads `WASD/arrows: walk  Click: throw spark  H: hitboxes  F11/Alt+Enter: fullscreen`.
 - [ ] Touch the page in wickwalk: the stick shows in its lower left and the button in its lower right, and the bottom wall reads `Left stick: walk  Right button: throw spark`.
 
 **Input**
@@ -1486,16 +1486,16 @@ On a desktop host, with an HTTPS host to copy the bundles to. The log is the bro
 
 Each opens a test program's page, whose tests run by themselves; the console's last line counts them. The page needs WebAssembly's JSPI, which games do not: a Safari without it throws at `WebAssembly.Suspending`, and tells nothing of the decoders. What fails is a ticket of its own.
 
-- [ ] WebP: open `https://<owner>.github.io/<pages repository>/cog-0.1.0/tests/decoder/harness.html?args=["webp"]`: the lossless and the lossy one read as their pixels, the console ending with `test: 2 passed, 0 failed, 0 skipped`.
-- [ ] Ogg Opus, decoded whole and streamed: open `https://<owner>.github.io/<pages repository>/cog-0.1.0/tests/decoder/harness.html?args=["ogg_opus"]`: the console ends with `test: 9 passed, 0 failed, 0 skipped`.
-- [ ] Ogg Vorbis, streamed: open `https://<owner>.github.io/<pages repository>/cog-0.1.0/tests/audio/harness.html?args=["with_no_gap"]`: the console ends with `test: 5 passed, 0 failed, 0 skipped`, the loops of Vorbis, Opus, MP3 and WAV streamed and of Opus decoded.
-- [ ] Ogg Vorbis, decoded whole: open `https://<owner>.github.io/<pages repository>/cog-0.1.0/tests/decoder/harness.html?args=["an_ogg_vorbis_reads_whole"]`: it may fail as it does in the Mac's Safari, which drops the first 128 frames, so that `CHECK_EQ_FLOAT(0, worst)` alone fails. A failed `CHECK_EQ_INT(COG_DECODER_DONE, ...)` would be new: the file refused.
-- [ ] An ASTC image: open `https://<owner>.github.io/<pages repository>/cog-0.1.0/tests/gfx/harness.html?args=["astc"]`: the console ends with `test: 4 passed, 0 failed, 0 skipped`, none skipped for a GPU without the format.
+- [ ] WebP: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/decoder/harness.html?args=["webp"]`: the lossless and the lossy one read as their pixels, the console ending with `test: 2 passed, 0 failed, 0 skipped`.
+- [ ] Ogg Opus, decoded whole and streamed: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/decoder/harness.html?args=["ogg_opus"]`: the console ends with `test: 9 passed, 0 failed, 0 skipped`.
+- [ ] Ogg Vorbis, streamed: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/audio/harness.html?args=["with_no_gap"]`: the console ends with `test: 5 passed, 0 failed, 0 skipped`, the loops of Vorbis, Opus, MP3 and WAV streamed and of Opus decoded.
+- [ ] Ogg Vorbis, decoded whole: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/decoder/harness.html?args=["an_ogg_vorbis_reads_whole"]`: it may fail as it does in the Mac's Safari, which drops the first 128 frames, so that `CHECK_EQ_FLOAT(0, worst)` alone fails. A failed `CHECK_EQ_INT(COG_DECODER_DONE, ...)` would be new: the file refused.
+- [ ] An ASTC image: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/gfx/harness.html?args=["astc"]`: the console ends with `test: 4 passed, 0 failed, 0 skipped`, none skipped for a GPU without the format.
 
 **Loading from a pack**
 
 - [ ] In wickwalk, light all five lanterns: the last rings an arpeggio and the next yard, "The Mossy Court", comes in, named at the floor's corner, then "The Verdigris Walk", then "The Lantern Yard" again with more wisps. Each level, its map and its stones' materials are read from data.pack, so each yard coming in is a load from the pack, under a loading screen counting `Loading <n>%` where it was not ready in time.
-- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/files/`: the console reads `hello.txt reads "Hello from data.pack."`, a file data.pack alone holds, and `levels/2.txt reads "Level 2, patched."`, the packed file overridden by the loose patch/ folder mounted above it.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.2.0/files/`: the console reads `hello.txt reads "Hello from data.pack."`, a file data.pack alone holds, and `levels/2.txt reads "Level 2, patched."`, the packed file overridden by the loose patch/ folder mounted above it.
 
 **Going to the background and back**
 
@@ -1530,11 +1530,11 @@ On the owner's Mac, with the iPhone attached, Developer Mode on, and a free Appl
    zig version                                   # 0.17.1
    zig build -Doptimize=ReleaseFast
    gh run download <run id> --repo dvoyni/cog --name zips-macos --dir zips
-   unzip -q zips/cog-0.1.0-ios-aarch64-release.zip -d zips/ios
+   unzip -q zips/cog-0.2.0-ios-aarch64-release.zip -d zips/ios
    zig build test -Dtarget=aarch64-ios
    for program in $(find .zig-cache/o -name 'test-*' -type f -perm -u+x); do
      zig-out/bin/cogtool bundle ios --out bundles/ios-tests --cog zips/ios --name $(basename $program) \
-       --id <id> --version 0.1.0 --profile <profile> --sign "Apple Development: <name> (<team id>)" $program
+       --id <id> --version 0.2.0 --profile <profile> --sign "Apple Development: <name> (<team id>)" $program
      xcrun devicectl device install app --device <device> bundles/ios-tests/$(basename $program).app
      xcrun devicectl device process launch --console --terminate-existing --device <device> <id>
    done
@@ -1549,7 +1549,7 @@ On the owner's Mac, with the iPhone attached, Developer Mode on, and a free Appl
    done
    for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
      zig-out/bin/cogtool bundle ios --out bundles/ios --cog zips/ios --name $name --id <id> \
-       --version 0.1.0 --profile <profile> --sign "Apple Development: <name> (<team id>)" \
+       --version 0.2.0 --profile <profile> --sign "Apple Development: <name> (<team id>)" \
        --files stage/$name zig-out/examples/$name/$name
    done
    ```
@@ -1575,7 +1575,7 @@ On the owner's Mac, with the iPhone attached, Developer Mode on, and a free Appl
 **Each example and the release game running**
 
 - [ ] Each app but Pop, as it installs over the last, shows on the home screen by its name with cog's icon.
-- [ ] Launch minimal (step 3): the terminal shows `cog 0.1.0` and no error, and the app stays open with nothing drawn, since an iOS app cannot quit itself.
+- [ ] Launch minimal (step 3): the terminal shows `cog 0.2.0` and no error, and the app stays open with nothing drawn, since an iOS app cannot quit itself.
 - [ ] Launch files (step 3), and read the terminal: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `fs_api->read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Start it again: the run number is one more.
 - [ ] Launch slice (step 3): a sprite and a line of text show, and a short tone is heard once as it starts. The terminal holds no error.
 - [ ] Launch sprites (step 3): a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. Between the panels and the critters at the right, a gold star has a smooth blue halo around it, which swells and shrinks, and a thin light line all along its outline. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
@@ -1673,13 +1673,13 @@ On a desktop host with the NDK, the Android SDK with its build-tools, a JDK and 
    zig build -Doptimize=ReleaseFast
    zig build examples -Dtarget=aarch64-linux-android -Doptimize=ReleaseFast -Dndk=<NDK>
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
-   unzip -q zips/cog-0.1.0-android-aarch64-release.zip -d zips/android
+   unzip -q zips/cog-0.2.0-android-aarch64-release.zip -d zips/android
    mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/lib$name.so
    done
    for name in debug files input lifecycle meshes minimal slice sound sprites text ui wickwalk; do
      zig-out/bin/cogtool bundle android --out bundles/android --cog zips/android --name $name \
-       --id com.dvoyni.cog.$name --version 0.1.0 --files stage/$name zig-out/examples/$name/lib$name.so
+       --id com.dvoyni.cog.$name --version 0.2.0 --files stage/$name zig-out/examples/$name/lib$name.so
    done
    ```
 
@@ -1703,7 +1703,7 @@ On a desktop host with the NDK, the Android SDK with its build-tools, a JDK and 
 **Each example and the release game running**
 
 - [ ] Each APK installs, and the launcher shows it by its name with cog's icon, but for Pop's own.
-- [ ] Start minimal from the launcher: the app closes at once, back to the launcher, and logcat shows `cog 0.1.0` and no error.
+- [ ] Start minimal from the launcher: the app closes at once, back to the launcher, and logcat shows `cog 0.2.0` and no error.
 - [ ] Start files from the launcher, and read logcat: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `fs_api->read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Start it again: the run number is one more.
 - [ ] Start slice from the launcher: a sprite and a line of text show, and a short tone is heard once as it starts. Logcat holds no error.
 - [ ] Start sprites from the launcher: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. Between the panels and the critters at the right, a gold star has a smooth blue halo around it, which swells and shrinks, and a thin light line all along its outline. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.

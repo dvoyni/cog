@@ -207,7 +207,7 @@ typedef COG_THREADSAFE void (*cog_log_fn)(void *payload, cog_log_level level, co
 #define COG_ASSERT(cond)   // unless NDEBUG: logs the failed condition, file and line at COG_LOG_FATAL; with NDEBUG: nothing
 
 #define COG_VERSION_MAJOR 0
-#define COG_VERSION_MINOR 1
+#define COG_VERSION_MINOR 2
 #define COG_VERSION_PATCH 0
 #define COG_VERSION COG_VERSION_NUM(COG_VERSION_MAJOR, COG_VERSION_MINOR, COG_VERSION_PATCH)   // this header's
 ```
@@ -1327,8 +1327,8 @@ Links. browser is an api, `cog_browser_api`, got as `browser_api` from the regis
 #define COG_BROWSER_EXTERNAL (1u << 0)   // the system's browser, where a store's would open
 
 typedef struct cog_browser_api {
-    // url with its scheme ("https:"); flags 0 or COG_BROWSER_*. On web a new tab, at the next click or key press, of the
-    // last url asked.
+    // url with its scheme ("https:"); flags 0 or COG_BROWSER_*. On web a new tab, of the last url
+    // asked: at once within half a second of a click or key press, as in the update that hears of it, else at the next.
     COG_THREADSAFE void (*open_url)(const char *url, uint32_t flags);
 } cog_browser_api;
 ```

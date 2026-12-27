@@ -39,7 +39,7 @@ static void allocate_on_a_thread(int index) {
 }
 
 static void allocate_blocks(void) {
-#if defined(__wasm__)
+#if defined(__wasm__) || defined(COG_SINGLE_THREAD) // where the mutex that guards the list does nothing
     for (int i = 0; i < thread_count; i++) allocate_on_a_thread(i);
 #else
     CHECK(run_threads(thread_count, allocate_on_a_thread));

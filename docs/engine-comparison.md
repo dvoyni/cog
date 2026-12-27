@@ -6,7 +6,7 @@ The same five 2D scenes, built in cog and in eight engines a game's author would
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="engine-comparison/sprites-desktop-dark.svg"><img src="engine-comparison/sprites-desktop-light.svg" alt="Bar chart of the sprites each engine holds at 60 frames a second on desktop; its table is under Sprites"></picture>
 
-**To have this speed, build cog from `main`.** The newest release, v0.1.0, does not have it; v0.2.0 will.
+**To have this speed, take cog v0.2.0 or later.** v0.1.0 does not have it.
 
 This page is made by cog's authors. The scenes were used to make cog faster, and the other engines are taken as they are released, each used the way its own documentation teaches. If one of them is used wrongly here, [tell us](#corrections).
 

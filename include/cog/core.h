@@ -107,7 +107,7 @@ typedef COG_THREADSAFE void (*cog_log_fn)(void *payload, cog_log_level level, co
 #endif
 
 #define COG_VERSION_MAJOR 0
-#define COG_VERSION_MINOR 1
+#define COG_VERSION_MINOR 2
 #define COG_VERSION_PATCH 0
 #define COG_VERSION COG_VERSION_NUM(COG_VERSION_MAJOR, COG_VERSION_MINOR, COG_VERSION_PATCH)   // this header's
 

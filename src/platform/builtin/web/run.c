@@ -11,10 +11,14 @@
 [[clang::import_module("cog"), clang::import_name("watch_page_focus_and_visibility")]] void
 cog_web_watch_page_focus_and_visibility(void);
 
+// cog.js's: from the loop's start, sets the timers that do what is asked just after an input, as opening a URL.
+COG_JS("watch_input") void cog_web_watch_input(void);
+
 static void start_loop(void) {
     cog_loop_start();
     cog_device_start();
     cog_web_watch_page_focus_and_visibility();
+    cog_web_watch_input();
 }
 
 // cog_run's step 1: the gamepads read, then the window's.

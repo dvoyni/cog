@@ -23,6 +23,6 @@ unzip -q "$zip" -d "$work/cog"
 mkdir "$work/files"
 find "$example" -mindepth 1 -maxdepth 1 ! -name "$name" -exec cp -R {} "$work/files/" \;
 "$cogtool" bundle ios --simulator --out "$work/out" --cog "$work/cog" --name "$name" --id "com.dvoyni.cog.test.$name" \
-  --version 0.1.0 --files "$work/files" "$example/$name"
+  --version 0.2.0 --files "$work/files" "$example/$name"
 
 "$(dirname "$0")/simulator_start.sh" "$work/out/$name.app" '^INFO: cog [0-9]+\.[0-9]+\.[0-9]+$'
