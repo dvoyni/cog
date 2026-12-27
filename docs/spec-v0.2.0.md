@@ -755,7 +755,7 @@ architecture.md holds every decision. The list below frames the build and says w
   The research behind it is [what cog's frame can tell and what counting costs](https://github.com/dvoyni/cog/issues/2064), in `docs/research/profiling-in-cog.md` on `research/profiling-in-cog`, and [the profilers there are, and GPU timestamps](https://github.com/dvoyni/cog/issues/2063), in `docs/research/profiling-tools.md` on `research/profiling-tools`.
 - **It is core's,** no module and no api of its own: its functions are at the end of core's struct, so nobody has to ask whether they are there. `cog_core_metrics_register` registers a core with them filled over the one that has them do nothing, so what counts is linked only by the call.
 - **What several tickets share is settled there:** how a module names, keeps and tests its metrics, in `src/core/api.h`; that the loop, and nothing else, ends a frame; and what gathers a stretch of frames for the text and the tool, in `src/core/metrics_stretch.c`, under [How cog's modules count](architecture.md#how-cogs-modules-count).
-- **What only a build can find out** is left to its ticket, and the docs say it once it is known: what profiling costs a frame and adds to a build, off and on, natively and on the web; whether the GPU's wait for the window's image falls into `cog.gpu` with vsync on; what measuring the GPU costs on a phone; and what each system calls the process's memory, as built.
+- **What only a build can find out** is left to its ticket, and the docs say it once it is known: what profiling costs a frame and adds to a build, off and on, natively and on the web; what measuring the GPU costs on a phone; and what each system calls the process's memory, as built.
 
 ### The API surface
 

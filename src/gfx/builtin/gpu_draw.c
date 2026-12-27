@@ -120,7 +120,8 @@ bool cog_gfx_encode_draw(const cog_gfx_draw_plan *plan, const char *call) {
 bool cog_gfx_encode_dispatch(const cog_gfx_dispatch_plan *plan, const char *call) {
     bind_groups b;
     if (!make_bind_groups(&plan->bound_pipeline, &b, call)) return false;
-    WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(cog_gfx_frame_encoder(), nullptr);
+    WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(
+        cog_gfx_frame_encoder(), &(WGPUComputePassDescriptor){.timestampWrites = cog_gfx_measure_pass()});
     for (uint32_t g = 0, *offsets = b.offsets; g < b.count; offsets += b.dynamic[g++])
         wgpuComputePassEncoderSetBindGroup(pass, g, b.groups[g], b.dynamic[g], offsets);
     wgpuComputePassEncoderSetPipeline(pass, plan->bound_pipeline.pipeline->gpu->compute);
