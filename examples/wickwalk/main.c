@@ -46,7 +46,9 @@
 // the music, Night Rounds, made for it by music.py beside this file.
 //
 // Built with GAME_MCP, a flag of its own that cog's build sets with -Dmcp, an agent can play it, by cog's tools and
-// one of the game's own (mcp.c). Without it, as players get it, the game carries none of that.
+// one of the game's own (mcp.c). Without it, as players get it, the game carries none of that. Built with
+// GAME_PROFILING, which -Dprofiling sets, alone or beside it, cog counts what each frame costs, which core_metrics tells
+// an agent.
 
 #include "game.h"
 
@@ -64,6 +66,9 @@ const cog_mcp_api *mcp_api;
 
 int main(void) {
     cog_plugin_register_builtins();
+#ifdef GAME_PROFILING
+    cog_core_metrics_register(); // before MCP and before the game gets core_api
+#endif
     // Its effects are WAVs and its music, under one name in every build, Opus on the web and Vorbis elsewhere, so each
     // build links the decoders of its own and no other.
     cog_decoder_register_wav();

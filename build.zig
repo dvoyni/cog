@@ -18,8 +18,8 @@ comptime {
 /// it, builtin's first (architecture.md, Repository). A directory named after
 /// an `OsDir` compiles only for that OS or group; any other, for every target.
 const sources = [_]Sources{
-    // The registry, and a stretch of frames' metrics, outside every implementation.
-    .{ .dir = "core", .files = &.{ "builtin_mcp_tools.c", "builtins.c", "metrics_stretch.c", "plugin.c" } },
+    // The registry, a stretch of frames' metrics and the tool that gives one, outside every implementation.
+    .{ .dir = "core", .files = &.{ "builtin_mcp_tools.c", "builtins.c", "mcp.c", "metrics_stretch.c", "plugin.c" } },
     .{ .dir = "core/builtin", .files = &.{ "api.c", "arena.c", "data.c", "error.c", "handle.c", "job.c", "loader.c", "log.c", "memory.c", "metrics.c", "metrics_memory.c", "metrics_text.c", "random.c", "resource.c", "sync.c" } },
     .{ .dir = "core/builtin/posix", .files = &.{ "folder.c", "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/builtin/apple", .files = &.{"wait.c"} },
@@ -316,7 +316,7 @@ const test_programs = [_]Sources{
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
     .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "android_request_tests.c", "quit_tests.c", "web_request_tests.c", "web_websocket_tests.c", "websocket_tests.c", "builtin/android_websocket_tests.c", "builtin/curl_tests.c", "builtin/framing_tests.c", "builtin/redirect_tests.c", "builtin/request_tests.c", "builtin/session_tests.c", "builtin/websocket_tests.c", "builtin/winhttp_tests.c", "headless/request_tests.c", "headless/websocket_tests.c" } },
     .{ .dir = "localization", .files = &.{ "closest_language_tests.c", "format_tests.c", "number_tests.c", "plural_tests.c", "string_table_tests.c", "strings_file_tests.c" } },
-    .{ .dir = "mcp", .files = &.{ "builtin/audio_tests.c", "builtin/capture_tests.c", "builtin/input_tests.c", "builtin/protocol_tests.c", "builtin/server_tests.c", "builtin/time_tests.c", "builtin/tool_tests.c", "builtin/ui_tests.c" } },
+    .{ .dir = "mcp", .files = &.{ "builtin/audio_tests.c", "builtin/capture_tests.c", "builtin/input_tests.c", "builtin/metrics_tests.c", "builtin/protocol_tests.c", "builtin/server_tests.c", "builtin/time_tests.c", "builtin/tool_tests.c", "builtin/ui_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "decoder_tests.c", "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/hold_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     // The binding's tests, in Zig, for a game in Zig.
@@ -438,6 +438,7 @@ pub fn build(b: *std.Build) !void {
     const ndk_path = b.option([]const u8, "ndk", "Android's NDK, whose sysroot the Android targets build against");
     const sdk_path = b.option([]const u8, "sdk", "Apple's SDK to build macOS or iOS against, instead of the one xcrun finds");
     const mcp = b.option(bool, "mcp", "examples: build the release game, wickwalk, with MCP and its tools, for an agent to play it") orelse false;
+    const profiling = b.option(bool, "profiling", "examples: build the release game, wickwalk, with profiling on") orelse false;
     const tests: TestOptions = .{
         .filter = b.option([]const u8, "test-filter", "Run only the tests whose names contain this text"),
         .kcov = b.option(bool, "kcov", "test: run each program under kcov, merging their coverage into zig-out/kcov/") orelse false,
@@ -488,7 +489,7 @@ pub fn build(b: *std.Build) !void {
         addMinifyJs(b);
         const package_copy = copyPackage(b);
         addWebSteps(b, options, package_copy);
-        addExamples(b, options, static, cogtool, mcp, package_copy);
+        addExamples(b, options, static, cogtool, mcp, profiling, package_copy);
         addBench(b, options);
         addPackageCheck(b, options, package_copy);
     } else |_| {}
@@ -2007,8 +2008,8 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// any of MCP's or wgpu-native's, and where the target is the host it runs, with no
 /// display. Neither holds a module's tools for an agent, its `mcp.c`, nor the
 /// PNG encoder gfx's brings. Nor does the release game, built as `examples`
-/// builds it without `-Dmcp`. None of the three turns profiling on, so none
-/// holds what counts, core's `metrics.c` and `metrics_memory.c`, or what makes
+/// builds it without `-Dmcp` and `-Dprofiling`. None of the three turns
+/// profiling on, so none holds what counts, core's `metrics.c` and `metrics_memory.c`, or what makes
 /// its text. The first two, which register no decoder, hold none, and a program for each, `tests/build/decoder.c`, which registers it
 /// alone, holds none of the others'. Nor do the first two hold gfx's default
 /// font, which they do not register. The web's libcog.a holds no libwebp,
@@ -2035,7 +2036,7 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
         const dir = b.fmt("{s}/builtin", .{module});
         headless.checkPart(.{ .dir = dir, .except = b.fmt("{s}/base", .{dir}) }, b.fmt("builtin {s}'s", .{module}), b.fmt("cog_{s}_builtin_register", .{module}));
     }
-    // A real game that has MCP under a flag, built without it.
+    // A real game that has MCP and profiling each under a flag, built without them.
     const game = PluginsProgram.add(b, o, static, checker, "wickwalk", "examples/wickwalk", &(wickwalk_files ++ .{"main.c"}));
     step.dependOn(&game.check.step);
     for ([_]PluginsProgram{ no_audio, headless, game }) |program| {
@@ -3304,6 +3305,9 @@ fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
 /// The flag a game registers MCP under, its own (examples/wickwalk/main.c).
 const game_mcp = "GAME_MCP";
 
+/// The flag a game turns profiling on under, its own (examples/wickwalk/main.c).
+const game_profiling = "GAME_PROFILING";
+
 /// The resource set the examples' data is packed with for the web (architecture.md, Pack files).
 const web_resource_set = "web";
 
@@ -3316,8 +3320,9 @@ const example_flags = [_][]const u8{ "-std=c23", "-Wall", "-Wextra", "-Werror" }
 /// `zig-out/examples/<name>/` with the files it ships (`exampleFolder`).
 /// Folders are read while configuring, which Zig repeats when one is added or
 /// its files change, so a new example needs no change here. `mcp`, `-Dmcp`,
-/// sets `game_mcp`, wickwalk's own flag, which no other example reads.
-fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?*std.Build.Step.Compile, mcp: bool, package_copy: std.Build.LazyPath) void {
+/// sets `game_mcp`, and `profiling`, `-Dprofiling`, `game_profiling`: wickwalk's
+/// own flags, which no other example reads.
+fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?*std.Build.Step.Compile, mcp: bool, profiling: bool, package_copy: std.Build.LazyPath) void {
     const t = o.target.result;
     const web = OsDir.web.builds(t);
     const step = b.step("examples", "Build every example for -Dtarget into zig-out/examples");
@@ -3333,6 +3338,7 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
 
         const mod = exampleModule(b, o, libcog, path, files);
         if (mcp) mod.addCMacro(game_mcp, "1");
+        if (profiling) mod.addCMacro(game_profiling, "1");
 
         const compile = addGameProgram(b, o, name, mod);
         const folder = exampleFolder(b, path, compile, cog_js, packer);
