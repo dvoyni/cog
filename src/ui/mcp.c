@@ -94,7 +94,9 @@ static void add_match(search *search, cog_ui ui, cog_world world, cog_entity ent
     const char *name = named ? named->name : nullptr, *text = nullptr;
     if (element->text.id) {
         cog_gfx_text_info info = gfx_api->text_get_info(element->text);
-        if (!info.style.mask) text = info.string; // a password is the player's alone
+        const cog_ui_field *field = ecs_api->entity_read(world, entity, ui_api->field_component());
+        // A text field shows what is typed, and a password is the player's alone.
+        if (!info.style.mask) text = !field ? info.string : field->string ? field->string : "";
     }
     if (search->name && (!name || strcmp(name, search->name) != 0)) return;
     if (search->text && (!text || !strstr(text, search->text))) return;

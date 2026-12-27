@@ -253,19 +253,24 @@ typedef struct cog_ui_settings {
 } cog_ui_settings;
 
 // A text field: an element that also carries the game's cog_ui_field, focusable, and so a target, as though it had
-// COG_UI_FOCUSABLE, and showing the text cursor shape unless it has COG_UI_OWN_CURSOR. Its string is the game's cog_gfx_text the element shows: ui reads it through
-// gfx_api->text_get_info's string, applies an edit, writes the result back with gfx_api->text_update(text, new, NULL)
-// and tells COG_UI_EDIT, so typing costs the game no calls; the game reads the string when it cares and may set it
-// at any time. Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it;
-// control characters and line and paragraph separators are never typed. The text never sets its width, but sets its
-// height: a single line sits in the middle of its content box and, while it is edited, slides across just far enough
-// to keep the caret in view; a multi-line field's text sits at the top and wraps, as COG_UI_WRAP has it, and the field
-// is a scroll area along Y, as COG_UI_SCROLL_Y has it, growing up to its maximum height and then scrolling, at once,
-// just far enough to keep the caret in view as it is typed at or moved.
+// COG_UI_FOCUSABLE, and showing the text cursor shape unless it has COG_UI_OWN_CURSOR. Its string is its own: ui writes
+// an edit into it and tells COG_UI_EDIT, so typing costs the game no calls; the game reads it when it cares, through
+// ecs_api->entity_read, and may set it at any time by ecs_api->string_set, the caret staying where it was, or at the
+// end where that is past it. The element's text gives the font and the style alone, its own string shown nowhere: any
+// number of fields may share one, but no label that wraps, whose width ui writes into its style. From it ui makes each
+// field the text it draws at the first ui_api->update to lay it out, follows a change of either, and destroys it once
+// the field is gone or no field, or with the ui; a field whose element has no text shows none and cannot be edited.
+// Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it; control
+// characters and line and paragraph separators are never typed. The text never sets its width, but sets its height: a
+// single line sits in the middle of its content box and, while it is edited, slides across just far enough to keep the
+// caret in view; a multi-line field's text sits at the top and wraps, as COG_UI_WRAP has it, and the field is a scroll
+// area along Y, as COG_UI_SCROLL_Y has it, growing up to its maximum height and then scrolling, at once, just far
+// enough to keep the caret in view as it is typed at or moved.
 #define COG_UI_FIELD_MULTILINE       (1u << 0)   // many lines, wrapping and scrolling along Y; Enter breaks a line, a line break counting as a character
 #define COG_UI_FIELD_SUBMIT_ON_ENTER (1u << 1)   // a multi-line field submits on Enter, and Shift+Enter breaks a line
 
 typedef struct cog_ui_field {
+    char    *string;       // UTF-8, what the player has typed, the entity's own, a COG_FIELD_STRING_COPY: changed in a living field by ecs_api->string_set alone; NULL = empty. A command and a prefab copy what they are given
     uint32_t flags;        // its COG_UI_FIELD_* flags; 0 for one line
     uint32_t max_length;   // in characters; 0 = none. An insert takes the whole characters that fit once the selection is gone; where none fit nothing changes
     uint8_t  kind;         // the cog_text_input turned on while it is edited; COG_TEXT_INPUT_OFF = text, or password where its text's style has a mask
@@ -308,14 +313,16 @@ COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 64 && offsetof(cog_ui_settings, alw
                   offsetof(cog_ui_settings, scroll_coast) == 56 &&
                   offsetof(cog_ui_settings, text_drag_scroll_time) == 60,
                   "cog_ui_settings' layout");
-COG_STATIC_ASSERT(offsetof(cog_ui_field, max_length) == 4 && offsetof(cog_ui_field, kind) == 8 &&
-                  sizeof(cog_ui_selection) == 8, "cog_ui_field's and cog_ui_selection's layout");
+COG_STATIC_ASSERT(offsetof(cog_ui_field, flags) == sizeof(char *) &&
+                  offsetof(cog_ui_field, max_length) == sizeof(char *) + 4 &&
+                  offsetof(cog_ui_field, kind) == sizeof(char *) + 8 && sizeof(cog_ui_selection) == 8,
+                  "cog_ui_field's and cog_ui_selection's layout");
 
 typedef struct cog_ui_api {
     // Objects and updates.
     // One ui object over a scene, one per scene; {0} for a scene that cannot be used or has one already. The scene
     // knows nothing of it: whoever creates it destroys it, before its scene. Destroying it leaves the entities as they
-    // are.
+    // are, but takes off each text field the text ui made it.
     cog_ui (*create)(cog_scene scene);
     void (*destroy)(cog_ui ui);
     // An update with UI: ui_api->input, which takes the update's input against the last layout; the game, which reacts,
@@ -418,7 +425,7 @@ typedef struct cog_ui_api {
 } cog_ui_api;
 
 #define COG_UI_API         "cog.ui"
-#define COG_UI_API_VERSION COG_VERSION_NUM(1, 1, 0)
+#define COG_UI_API_VERSION COG_VERSION_NUM(2, 0, 0)
 
 static inline const cog_ui_api *cog_ui_api_get(void);   // the registered ui at this header's version, or NULL
 

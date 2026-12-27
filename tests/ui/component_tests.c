@@ -26,7 +26,7 @@ static uint32_t count_floats(const cog_field *field) {
 // A value or a bit with no name is written as its number, and so is every kind that is neither floats, a string, names
 // nor a struct, whose bytes are one integer's.
 static void write_item(cog_json_writer *out, const cog_field *field, const char *item) {
-    if (field->kind == COG_FIELD_KIND_STRING_REF) {
+    if (field->kind == COG_FIELD_KIND_STRING_REF || field->kind == COG_FIELD_KIND_STRING_COPY) {
         cog_json_write_string(out, nullptr, *(const char *const *)item);
         return;
     }
@@ -80,7 +80,7 @@ static uint64_t read_named(cog_json *in, const cog_field *field) {
 }
 
 static void read_item(cog_json *in, const cog_field *field, char *item) {
-    if (field->kind == COG_FIELD_KIND_STRING_REF) {
+    if (field->kind == COG_FIELD_KIND_STRING_REF || field->kind == COG_FIELD_KIND_STRING_COPY) {
         char name[32];
         cog_json_copy_string(in, cog_json_read_string(in), name, sizeof name);
         *(const char **)item = core_api->string_keep(name);
@@ -182,7 +182,7 @@ TEST(every_described_component_of_cogs_is_written_and_read_back_through_its_tabl
                {COG_UI_EDITING, {11, 12, 13, 14}, {15}}, {COG_UI_GAME_STATE, {16, 17, 18, 19}, {20}}}),
         VALUE(ui_api, neighbours, cog_ui_neighbours, {1, 2}, {3, 4}, {5, 6}, {7, 8}),
         VALUE(ui_api, name, cog_ui_name, core_api->string_keep("start button")),
-        VALUE(ui_api, field, cog_ui_field, .flags = COG_UI_FIELD_MULTILINE | COG_UI_FIELD_SUBMIT_ON_ENTER,
+        VALUE(ui_api, field, cog_ui_field, .string = (char *)core_api->string_keep("typed"), .flags = COG_UI_FIELD_MULTILINE | COG_UI_FIELD_SUBMIT_ON_ENTER,
               .max_length = 1, .kind = COG_TEXT_INPUT_PASSWORD),
         VALUE(ui_api, scroll, cog_ui_scroll, {1, 2}, {3, 4}),
         VALUE(ui_api, box, cog_ui_box, {1, 2, 3, 4}, {5, 6, 7, 8}),

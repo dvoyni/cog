@@ -1,15 +1,16 @@
 // Text fields (api.md, ui; architecture.md, UI, Text fields), each in a child stepping a headless cog_test_run of a
 // 640 by 200 target under an orthographic camera of one unit a pixel, eight steps a second, one update each, whose
 // update takes the input, keeps its interactions and lays the tree out: editing started by a left press and by the
-// press action, typing, Backspace and Delete into the game's own text by gfx's characters, max_length and allow, Enter
-// submitting, dismiss, a press elsewhere, focus moving and the field disabled or gone ending editing, focus a click
+// press action, typing, Backspace and Delete into the field's own string by gfx's characters, max_length and allow,
+// Enter submitting, dismiss, a press elsewhere, focus moving and the field disabled or gone ending editing, focus a click
 // gave going back, keys held as editing starts, the game starting and stopping editing, text input of the
-// field's kind, the editing state, and the caret child at gfx's caret, blinking.
+// field's kind, the editing state, the caret child at gfx's caret, blinking, and the text ui makes each field, its own
+// where fields share an element's text or are a prefab's copies, and gone with the field.
 //
 // Go's text field tests at 6986f91c (libs/ui/textfield_test.go, editedtext_test.go and textfieldrequest_test.go) are
 // each named where they are ported, with where cog changed. Throughout: an element is its entity, and a field's
-// string is the game's text, which ui rewrites itself, so where Go's typist answered each edit and listed its string,
-// these read the text once the update is done; what is told is listed as Go's typist listed it, its editing, focus
+// string is cog_ui_field's, which ui rewrites itself, so where Go's typist answered each edit and listed its string,
+// these read it once the update is done; what is told is listed as Go's typist listed it, its editing, focus
 // and clicks, and its other kinds left out; and the caret is placed through the press's place or the game's
 // cog_ui_selection, where Go's moving keys placed it, which caret_tests.c ports.
 
@@ -85,24 +86,29 @@ static cog_ui_element *element_of(cog_entity entity) {
     return ecs_api->entity_write(scene_world, entity, ui_api->element_component());
 }
 
-// A text of string in the default font at 20 units an em, the game's own.
-static cog_gfx_text text_of(const char *string) {
-    return gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), string,
-                                &(cog_gfx_text_style){.size = 20});
+// The text ui made field, which it draws: {0} before the first ui_api->update.
+static cog_gfx_text text_in(cog_entity field) {
+    const cog_text *drawn = ecs_api->entity_read(scene_world, field, scene_api->text_component());
+    return drawn ? drawn->text : (cog_gfx_text){};
 }
 
 static const char *string_in(cog_entity field) {
-    return gfx_api->text_get_info(element_of(field)->text).string;
+    const char *string =
+        ((const cog_ui_field *)ecs_api->entity_read(scene_world, field, ui_api->field_component()))->string;
+    return string ? string : "";
 }
 
-// A field of field's showing a text of string, placed by its left and top edges at x, y, 200 by 30, higher than a
-// line.
+// A field of field's, holding string, in the default font at 20 units an em, by a text of its own, placed by its left
+// and top edges at x, y, 200 by 30, higher than a line.
 static cog_entity field_at(cog_entity parent, float x, float y, const char *string, cog_ui_field field) {
+    field.string = (char *)string;
     const cog_ui_element e = {.flags = COG_UI_LEFT | COG_UI_TOP,
                               .edges = {x, y, 0, 0},
                               .width = 200,
                               .height = 30,
-                              .text = text_of(string)};
+                              .text = gfx_api->text_create(core_api->new_resource_id(),
+                                                           gfx_api->font_get("cog:fonts/default"), "",
+                                                           &(cog_gfx_text_style){.size = 20})};
     return node_with(parent, (const cog_component[]){ui_api->element_component(), ui_api->field_component()},
                      (const void *const[]){&e, &field}, 2);
 }
@@ -127,9 +133,9 @@ static void make_screen(const char *string, cog_ui_field limits) {
     fields[1] = field_at(root, 0, 80, "", (cog_ui_field){});
     CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     // Carets answer once the texts are READY.
-    while (gfx_api->text_get_state(element_of(fields[0])->text) != COG_RESOURCE_READY ||
-           gfx_api->text_get_state(element_of(fields[1])->text) != COG_RESOURCE_READY)
-        CHECK(platform_api->test_step());
+    do CHECK(platform_api->test_step());
+    while (gfx_api->text_get_state(text_in(fields[0])) != COG_RESOURCE_READY ||
+           gfx_api->text_get_state(text_in(fields[1])) != COG_RESOURCE_READY);
     CHECK(platform_api->test_step());
 }
 
@@ -230,7 +236,8 @@ static void select_in(cog_entity field, uint32_t anchor, uint32_t caret) {
 
 // Sets field's string, as the game may at any time.
 static void set_string(cog_entity field, const char *string) {
-    gfx_api->text_update(element_of(field)->text, string, nullptr);
+    cog_ui_field *typed = ecs_api->entity_write(scene_world, field, ui_api->field_component());
+    ecs_api->string_set(&typed->string, string);
 }
 
 // What the children's log sink heard: the messages holding heard.text.
@@ -266,10 +273,10 @@ static uint32_t ui_states_of(cog_entity entity) {
 // e and U+0301, its acute accent: one character.
 #define ACCENT "\xCC\x81"
 
-// ---- a press starts editing, and typing rewrites the game's text in the same update
+// ---- a press starts editing, and typing rewrites its string in the same update
 // Go's TestAPressOnAFieldStartsEditingItAndWhatIsTypedIsToldOfInTheSameUpdate,
 // TestWhatIsTypedInOneUpdateIsKeptInItsOrder and TestAnInteractionOfEditingIsOfTheFieldAndNoButton. Changed: each edit
-// is told, and the string read from the text once the update is done; the press places the caret, here past the
+// is told, and the string read once the update is done; the press places the caret, here past the
 // text's end, where Go's moved it there by a key; and text input, of the field's kind, is checked on as
 // editing starts and off as it ends.
 
@@ -563,9 +570,9 @@ static void make_kept_screen(void) {
     fields[1] = field_at(root, 0, 80, "", (cog_ui_field){});
     button = (cog_entity){};
     CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
-    while (gfx_api->text_get_state(element_of(fields[0])->text) != COG_RESOURCE_READY ||
-           gfx_api->text_get_state(element_of(fields[1])->text) != COG_RESOURCE_READY)
-        CHECK(platform_api->test_step());
+    do CHECK(platform_api->test_step());
+    while (gfx_api->text_get_state(text_in(fields[0])) != COG_RESOURCE_READY ||
+           gfx_api->text_get_state(text_in(fields[1])) != COG_RESOURCE_READY);
     CHECK(platform_api->test_step());
 }
 
@@ -938,7 +945,7 @@ static bool caret_shows(void) {
 // the root's top left, +Y up, two wide as the game set it and a line high.
 static bool caret_placed(cog_entity field) {
     const cog_ui_box *box = ecs_api->entity_read(scene_world, caret, ui_api->box_component());
-    cog_rect at = gfx_api->text_get_caret(element_of(field)->text, selection_of(field).caret);
+    cog_rect at = gfx_api->text_get_caret(text_in(field), selection_of(field).caret);
     const cog_transform *drawn = ecs_api->entity_read(scene_world, field, scene_api->transform_component());
     cog_rect want = {drawn->position.x + at.x, -drawn->position.y - at.y - at.h, 2, at.h};
     return !memcmp(&box->rect, &want, sizeof want);
@@ -954,7 +961,7 @@ static void placing_the_caret(void) {
     CHECK(platform_api->test_step());
     CHECK(caret_shows());
     CHECK(caret_placed(fields[0]));
-    CHECK(gfx_api->text_get_caret(element_of(fields[0])->text, 2).x > 0);
+    CHECK(gfx_api->text_get_caret(text_in(fields[0]), 2).x > 0);
     for (int i = 0; i < 3; i++) {
         CHECK(platform_api->test_step());
         CHECK(caret_shows());
@@ -1056,7 +1063,8 @@ static void hearing_no_password(void) {
     core_api->on_log(hear, nullptr);
     core_api->set_log_level(COG_LOG_TRACE);
     cog_gfx_text text = element_of(fields[0])->text;
-    gfx_api->text_update(text, SECRET, &(cog_gfx_text_style){.size = 20, .mask = '*'});
+    set_string(fields[0], SECRET);
+    gfx_api->text_update(text, nullptr, &(cog_gfx_text_style){.size = 20, .mask = '*'});
     CHECK(platform_api->test_step());
     press_at_end();
     platform_api->test_text(SECRET);
@@ -1095,7 +1103,7 @@ static void driving_by_the_game(void) {
     CHECK_EQ_UINT(UINT32_MAX, selection_of(fields[0]).caret);
     CHECK_EDITING((cog_entity){});
     // The press finds its place once gfx has laid the text out anew.
-    cog_gfx_text text = element_of(fields[0])->text;
+    cog_gfx_text text = text_in(fields[0]);
     while (gfx_api->text_get_line(text, 3).last != 3) CHECK(platform_api->test_step());
 
     // At the caret of the field edited, before what the player types in the same update.
@@ -1173,3 +1181,130 @@ static void driving_by_the_game(void) {
 }
 
 FIELD_TEST(ui_inserts_and_deletes_as_the_game_asks_at_the_next_input, driving_by_the_game)
+
+// ---- the text ui makes each field
+
+// An element's text in the default font at 20 units an em, for fields, its own string shown nowhere.
+static cog_gfx_text make_shared_text(void) {
+    return gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "shared",
+                                &(cog_gfx_text_style){.size = 20});
+}
+
+// Whether text is still there, asked silently.
+static bool is_there(cog_gfx_text text) {
+    return text.id && core_api->resource_object(text.id, &cog_gfx_text_resource, nullptr, nullptr, nullptr);
+}
+
+static void sharing_a_text(void) {
+    make_screen("ab", (cog_ui_field){});
+    cog_gfx_text shared = make_shared_text(), others = element_of(fields[1])->text;
+    element_of(fields[0])->text = element_of(fields[1])->text = shared;
+    press_at_end();
+    platform_api->test_text("c");
+    STEP_TOLD("start 1, edit 1");
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
+    press_at(5, 85);
+    platform_api->test_text("xy");
+    STEP_TOLD("click 1, in 1, end 1, out 1, start 3, edit 3");
+    CHECK_EQ_STR("abc", string_in(fields[0]));
+    CHECK_EQ_STR("xy", string_in(fields[1]));
+    CHECK_EQ_STR("abc", gfx_api->text_get_info(text_in(fields[0])).string);
+    CHECK_EQ_STR("xy", gfx_api->text_get_info(text_in(fields[1])).string);
+    CHECK_EQ_STR("shared", gfx_api->text_get_info(shared).string);
+
+    // A change of the shared style reaches each.
+    gfx_api->text_update(shared, nullptr, &(cog_gfx_text_style){.size = 10, .mask = '*'});
+    CHECK(platform_api->test_step());
+    for (int i = 0; i < 2; i++) CHECK_EQ_INT('*', gfx_api->text_get_info(text_in(fields[i])).style.mask);
+
+    // With no text a field shows nothing, is edited no more, mid-composition too, and keeps its string.
+    cog_gfx_text drawn = text_in(fields[1]);
+    platform_api->test_composition("zz", 2, 2);
+    CHECK(platform_api->test_step());
+    element_of(fields[1])->text = (cog_gfx_text){};
+    CHECK(platform_api->test_step());
+    CHECK_EDITING((cog_entity){});
+    CHECK(!is_there(drawn));
+    CHECK(!text_in(fields[1]).id);
+    element_of(fields[1])->text = others;
+    CHECK(platform_api->test_step());
+    CHECK_EQ_STR("xy", gfx_api->text_get_info(text_in(fields[1])).string);
+}
+
+FIELD_TEST(ui_gives_each_of_two_fields_sharing_a_text_its_own, sharing_a_text)
+
+// Copies of a prefab of one field holding "ab", under parent, count of them, into copies.
+static void copy_field(cog_command_buffer buffer, cog_prefab prefab, cog_entity parent, uint32_t count,
+                       cog_entity *copies) {
+    cog_node nodes[3] = {{.parent = parent}, {.parent = parent}, {.parent = parent}};
+    CHECK(ecs_api->command_buffer_instantiate_prefab(
+        buffer, &(cog_prefab_copies){.prefab = prefab,
+                                     .count = count,
+                                     .components = (const cog_component[]){scene_api->node_component()},
+                                     .values = (const void *const[]){nodes},
+                                     .component_count = 1,
+                                     .roots = copies}));
+}
+
+static void copying_and_ending(void) {
+    make_screen("", (cog_ui_field){});
+    cog_command_buffer buffer = ecs_api->prefab_get_command_buffer();
+    const cog_ui_element e = {.flags = COG_UI_FLOATING, .width = 200, .height = 30, .text = make_shared_text()};
+    const cog_component components[] = {scene_api->node_component(), ui_api->element_component(),
+                                        ui_api->field_component()};
+    cog_entity recorded, copies[3], brief;
+    ecs_api->command_buffer_create_entities(
+        buffer, 1, components, (const void *const[]){&(cog_node){}, &e, &(cog_ui_field){.string = "ab"}}, 3, &recorded);
+    cog_prefab prefab = ecs_api->prefab_create(core_api->new_resource_id(), buffer, recorded);
+    buffer = ecs_api->world_get_command_buffer(scene_world);
+    copy_field(buffer, prefab, button, 3, copies);
+    // One gone in the drain that makes it leaves nothing.
+    copy_field(buffer, prefab, button, 1, &brief);
+    ecs_api->command_buffer_destroy_entities(buffer, &brief, 1);
+    drain(scene_world, buffer);
+    CHECK(platform_api->test_step());
+
+    // Each begins with the prefab's string, and then has its own.
+    ui_api->insert_text(ui, copies[0], "c");
+    CHECK(platform_api->test_step());
+    CHECK_EQ_STR("abc", string_in(copies[0]));
+    CHECK_EQ_STR("ab", string_in(copies[1]));
+    CHECK_EQ_STR("ab", ((const cog_ui_field *)ecs_api->prefab_read(prefab, recorded, ui_api->field_component()))->string);
+    cog_gfx_text drawn[3];
+    for (int i = 0; i < 3; i++) CHECK(is_there(drawn[i] = text_in(copies[i])));
+    CHECK_EQ_STR("abc", gfx_api->text_get_info(drawn[0]).string);
+    CHECK_EQ_STR("ab", gfx_api->text_get_info(drawn[1]).string);
+
+    // The text goes with the entity, with its cog_ui_field, the element's own then showing, hidden or not, and with
+    // the ui, which leaves no entity showing it.
+    put(scene_world, copies[1], scene_api->visibility_component(), &(cog_visibility){.visible = false});
+    CHECK(platform_api->test_step());
+    CHECK(is_there(drawn[1]));
+    buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_destroy_entities(buffer, &copies[0], 1);
+    ecs_api->command_buffer_remove(buffer, &copies[1], 1, ui_api->field_component());
+    drain(scene_world, buffer);
+    CHECK(platform_api->test_step());
+    CHECK(!is_there(drawn[0]) && !is_there(drawn[1]) && is_there(drawn[2]));
+    CHECK(!text_in(copies[1]).id);
+    put(scene_world, copies[1], scene_api->visibility_component(), &(cog_visibility){.visible = true, .layers = 1});
+    CHECK(platform_api->test_step());
+    CHECK_EQ_UINT(e.text.id, text_in(copies[1]).id);
+    ui_api->destroy(ui);
+    CHECK(!is_there(drawn[2]));
+    CHECK(!text_in(copies[2]).id);
+    platform_api->on_update(nullptr, nullptr);
+    CHECK(platform_api->test_step());
+
+    // A ui outliving its world destroys them too.
+    ui = ui_api->create(scene);
+    ui_api->update(ui);
+    drawn[2] = text_in(copies[2]);
+    CHECK(is_there(drawn[2]));
+    platform_api->on_render(nullptr, nullptr);
+    ecs_api->world_destroy(scene_world);
+    ui_api->destroy(ui);
+    CHECK(!is_there(drawn[2]));
+}
+
+FIELD_TEST(ui_gives_a_copy_of_a_field_its_own_string_and_leaves_no_text_of_one_gone, copying_and_ending)

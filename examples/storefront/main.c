@@ -147,6 +147,12 @@ static cog_gfx_text get_text(cog_entity element) {
     return ((const cog_ui_element *)ecs_api->entity_read(world, element, ui_api->element_component()))->text;
 }
 
+// What the player has typed into the field, "" for nothing.
+static const char *get_typed_string(void) {
+    const cog_ui_field *typed = ecs_api->entity_read(world, field, ui_api->field_component());
+    return typed && typed->string ? typed->string : "";
+}
+
 [[gnu::format(printf, 1, 2)]] static void show_action(const char *format, ...) {
     char string[160];
     va_list arguments;
@@ -185,9 +191,9 @@ static void update(void *) {
         if (told->kind == COG_UI_CLICK) press_button(told->entity);
         if (told->kind == COG_UI_EDIT) {
             cog_visibility *hint = ecs_api->entity_write(world, field_hint, scene_api->visibility_component());
-            hint->visible = !gfx_api->text_get_info(get_text(field)).string[0];
+            hint->visible = !get_typed_string()[0];
         }
-        if (told->kind == COG_UI_SUBMIT) show_action("Entered \"%s\"", gfx_api->text_get_info(get_text(field)).string);
+        if (told->kind == COG_UI_SUBMIT) show_action("Entered \"%s\"", get_typed_string());
     }
     ui_api->update(ui);
     scene_api->update(scene);
