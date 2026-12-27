@@ -147,12 +147,14 @@ void core_handle_fail_stale(const cog_handles *handles, uint64_t id, const char 
 // Loading an id neither loaded nor in flight starts a request: the patterns are matched once, then the loader runs once
 // as a background job item, on its thread as the request's work. A loader registered with COG_LOADER_READ_FILE is
 // given the file at the id's path, and one with COG_LOADER_READ_TRAITS the one at "<id>.traits", both asked of the file
-// space at once by a background job item that returns false while either is pending, and closed once the loader
-// returns; a file not found, failed or at no valid path fails the id instead, logged as "\"<id>\": ...", with no loader
+// space at once by a background job item that returns false while either is pending, and closed once the
+// request's work is done; a file not found, failed or at no valid path fails the id instead, logged as "\"<id>\": ...", with no loader
 // called. Traits not found are given as none; traits that failed fail the id. An fs_api->resource_read is such an item
 // too, holding the request's work open until its callback has returned, which runs as the request's work, and so is a
-// core_api->resources_wait. Unloading the id closes its pending reads and drops its waits, calling nothing. The request's work is done once the loader and all the work held open
-// on it have returned. The id is then READY once every resource created under it is, or FAILED if it was failed,
+// core_api->resources_wait. A read's file stays open until all the work begun in its callback has ended too. The pieces of
+// a core_api->resource_run hold the work open together, each run as the request's work. Unloading the id closes its
+// pending reads and drops its waits and its pieces not begun, calling nothing, and its failing drops those pieces too.
+// The request's work is done once the loader and all the work held open on it have returned. The id is then READY once every resource created under it is, or FAILED if it was failed,
 // nothing was created under it or one of its resources failed, even after. Unloading the id to 0, or its failing,
 // destroys every resource under it, and its handles hold nothing until it loads again; unloading also drops its
 // request: a loader not yet started is never called, and the creates of its running work are dropped.
@@ -263,26 +265,31 @@ void core_resource_reload(const char *id);
 void core_resource_reload_lost(void);
 
 // Delivers core_api->on_resource_progress's event, once at the start of each update, on its thread, before the update
-// callback: while ids are in flight, the ids landed, ready, failed or unloaded, over those that went in flight since
-// loading began; then once with loading false and 1; with nothing loaded since, nothing.
+// callback: while ids are in flight, what is done over what started since loading began: ids, landed once ready,
+// failed or unloaded, the pieces of their loaders' work, and the resources they create, an id that lands taking what it
+// waited for with it; then once with loading false and 1; with nothing loaded since, nothing.
 void cog_resource_deliver_progress(void);
 
 // A request whose work stays open after its loader returns, such as a read the loader started.
 typedef struct cog_resource_request cog_resource_request;
 
 // Holds open the request whose work the calling thread runs, so the id is not done until cog_resource_work_done is
-// called with what it gave; NULL outside any request's work.
+// called with what it gave, and the files its loader was given with it; NULL outside any request's work.
 cog_resource_request *cog_resource_work_hold(void);
 void cog_resource_work_done(cog_resource_request *request);
 
 // fs_api->resource_read, which files' api holds over the requests kept here: reads path through the file
-// space for res's id, from inside its loader or its callbacks, as api.md, Files, says.
+// space for res's id, from inside its loader, its callbacks or its pieces, as api.md, Files, says.
 void core_resource_read(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload);
 
 // core_api->resources_wait: calls fn as the work of res's id's request, held open until then, once each of ids holds a
 // resource in its own handle, in whatever state, or can get none, being failed, not loaded or with no work running.
 void core_resources_wait(cog_resource res, const char *const *ids, uint32_t count, cog_resources_wait_fn fn,
                          void *payload);
+
+// core_api->resource_run and resource_alloc, a loader's work in pieces and the memory they share, as api.md says.
+void core_resource_run(cog_resource res, cog_resource_run_fn fn, void *payload, uint32_t count);
+void *core_resource_alloc(cog_resource res, size_t size);
 
 // Loads id, an embedded "cog:" one, for good, with fn as its loader, which no pattern matched or registered replaces:
 // its request runs at once on the calling thread, so what fn creates is in the id's handles when this returns, and
