@@ -323,6 +323,8 @@ static void read_texture(gltf_file *file, cog_json *in) {
     file->textures[file->texture_count++] = texture;
 }
 
+static const gltf_coordinates unmoved = {.scale = {1, 1}};
+
 gltf_material gltf_make_default_material(void) {
     return (gltf_material){
         .base_color = {1, 1, 1, 1},
@@ -332,6 +334,7 @@ gltf_material gltf_make_default_material(void) {
         .occlusion_strength = 1,
         .alpha_cutoff = 0.5f,
         .textures = {GLTF_NONE, GLTF_NONE, GLTF_NONE, GLTF_NONE, GLTF_NONE},
+        .coordinates = unmoved,
     };
 }
 
@@ -357,18 +360,42 @@ static void read_float_field(cog_json *in, const char *field, float *value) {
     }
 }
 
-// Reads the texture of a slot, and its own number, of the name field, where it has one.
-static void read_slot(cog_json *in, uint32_t *texture, const char *field, float *value) {
+static void read_texture_transform(cog_json *in, gltf_coordinates *coordinates, uint32_t *uv_set) {
     cog_json_string name;
     cog_json_begin_object(in);
     while (cog_json_take_field(in, &name)) {
-        if (cog_json_is_equal(name, "index")) *texture = read_index(in);
-        else if (field && cog_json_is_equal(name, field)) *value = cog_json_read_float(in);
+        if (cog_json_is_equal(name, "offset")) read_floats(in, coordinates->offset, 2);
+        else if (cog_json_is_equal(name, "rotation")) coordinates->rotation = cog_json_read_float(in);
+        else if (cog_json_is_equal(name, "scale")) read_floats(in, coordinates->scale, 2);
+        else if (cog_json_is_equal(name, "texCoord")) *uv_set = read_index(in);
         else cog_json_skip(in);
     }
 }
 
-static void read_metallic_roughness(cog_json *in, gltf_material *material) {
+// Reads the texture of a slot, its coordinates, and its own number, of the name field, where it has one.
+static void read_slot(cog_json *in, uint32_t *texture, gltf_coordinates *coordinates, const char *field, float *value) {
+    uint32_t moved_uv_set = GLTF_NONE; // the one to use, texCoord being for a reader without the extension
+    *coordinates = unmoved;
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "index")) *texture = read_index(in);
+        else if (cog_json_is_equal(name, "texCoord")) coordinates->uv_set = read_index(in);
+        else if (field && cog_json_is_equal(name, field)) *value = cog_json_read_float(in);
+        else if (cog_json_is_equal(name, "extensions")) {
+            cog_json_begin_object(in);
+            while (cog_json_take_field(in, &name)) {
+                if (cog_json_is_equal(name, "KHR_texture_transform"))
+                    read_texture_transform(in, coordinates, &moved_uv_set);
+                else cog_json_skip(in);
+            }
+        } else cog_json_skip(in);
+    }
+    if (moved_uv_set != GLTF_NONE) coordinates->uv_set = moved_uv_set;
+}
+
+static void read_metallic_roughness(cog_json *in, gltf_material *material,
+                                    gltf_coordinates coordinates[GLTF_SLOT_COUNT]) {
     cog_json_string name;
     cog_json_begin_object(in);
     while (cog_json_take_field(in, &name)) {
@@ -376,9 +403,10 @@ static void read_metallic_roughness(cog_json *in, gltf_material *material) {
         else if (cog_json_is_equal(name, "metallicFactor")) material->metallic = cog_json_read_float(in);
         else if (cog_json_is_equal(name, "roughnessFactor")) material->roughness = cog_json_read_float(in);
         else if (cog_json_is_equal(name, "baseColorTexture"))
-            read_slot(in, &material->textures[GLTF_BASE_COLOR], nullptr, nullptr);
+            read_slot(in, &material->textures[GLTF_BASE_COLOR], &coordinates[GLTF_BASE_COLOR], nullptr, nullptr);
         else if (cog_json_is_equal(name, "metallicRoughnessTexture"))
-            read_slot(in, &material->textures[GLTF_METALLIC_ROUGHNESS], nullptr, nullptr);
+            read_slot(in, &material->textures[GLTF_METALLIC_ROUGHNESS], &coordinates[GLTF_METALLIC_ROUGHNESS], nullptr,
+                      nullptr);
         else cog_json_skip(in);
     }
 }
@@ -408,21 +436,41 @@ static void leave_out_unused_textures(gltf_material *material) {
         if (slot != GLTF_BASE_COLOR) material->textures[slot] = GLTF_NONE;
 }
 
+static bool has_same_values(const gltf_coordinates *a, const gltf_coordinates *b) {
+    return a->uv_set == b->uv_set && a->offset[0] == b->offset[0] && a->offset[1] == b->offset[1] &&
+           a->rotation == b->rotation && a->scale[0] == b->scale[0] && a->scale[1] == b->scale[1];
+}
+
+// Chooses the coordinates of a material's textures, given each slot's, and leaves out those that need others.
+static void choose_coordinates(gltf_material *material, const gltf_coordinates coordinates[GLTF_SLOT_COUNT]) {
+    const gltf_coordinates *chosen = nullptr;
+    for (uint32_t slot = 0; slot < GLTF_SLOT_COUNT; slot++) {
+        if (material->textures[slot] == GLTF_NONE) continue;
+        if (!chosen) chosen = &coordinates[slot];
+        if (has_same_values(chosen, &coordinates[slot])) continue;
+        material->textures[slot] = GLTF_NONE;
+        material->misplaced_slots |= 1u << slot;
+    }
+    if (chosen) material->coordinates = *chosen;
+}
+
 static void read_material(gltf_file *file, cog_json *in) {
     gltf_material material = gltf_make_default_material();
+    gltf_coordinates coordinates[GLTF_SLOT_COUNT] = {};
     float emissive_strength = 1;
     cog_json_string name;
     cog_json_begin_object(in);
     while (cog_json_take_field(in, &name)) {
         if (cog_json_is_equal(name, "name")) material.name = cog_json_read_string(in);
-        else if (cog_json_is_equal(name, "pbrMetallicRoughness")) read_metallic_roughness(in, &material);
+        else if (cog_json_is_equal(name, "pbrMetallicRoughness")) read_metallic_roughness(in, &material, coordinates);
         else if (cog_json_is_equal(name, "emissiveFactor")) read_floats(in, material.emissive, 3);
         else if (cog_json_is_equal(name, "emissiveTexture"))
-            read_slot(in, &material.textures[GLTF_EMISSIVE], nullptr, nullptr);
+            read_slot(in, &material.textures[GLTF_EMISSIVE], &coordinates[GLTF_EMISSIVE], nullptr, nullptr);
         else if (cog_json_is_equal(name, "normalTexture"))
-            read_slot(in, &material.textures[GLTF_NORMAL], "scale", &material.normal_scale);
+            read_slot(in, &material.textures[GLTF_NORMAL], &coordinates[GLTF_NORMAL], "scale", &material.normal_scale);
         else if (cog_json_is_equal(name, "occlusionTexture"))
-            read_slot(in, &material.textures[GLTF_OCCLUSION], "strength", &material.occlusion_strength);
+            read_slot(in, &material.textures[GLTF_OCCLUSION], &coordinates[GLTF_OCCLUSION], "strength",
+                      &material.occlusion_strength);
         else if (cog_json_is_equal(name, "alphaMode")) material.alpha_mode = read_alpha_mode(in);
         else if (cog_json_is_equal(name, "alphaCutoff")) material.alpha_cutoff = cog_json_read_float(in);
         else if (cog_json_is_equal(name, "doubleSided")) material.is_double_sided = cog_json_read_bool(in);
@@ -431,6 +479,7 @@ static void read_material(gltf_file *file, cog_json *in) {
     }
     for (uint32_t i = 0; i < 3; i++) material.emissive[i] *= emissive_strength;
     leave_out_unused_textures(&material);
+    choose_coordinates(&material, coordinates);
     file->materials = make_room(file, file->materials, file->material_count, sizeof *file->materials);
     file->materials[file->material_count++] = material;
 }

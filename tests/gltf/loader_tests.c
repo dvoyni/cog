@@ -753,6 +753,93 @@ TEST(images_are_shared_by_path_or_the_files_own_colour_or_data_and_a_missing_one
     CHECK_CHILD_PASSED(loads_images);
 }
 
+// ---- where its textures lie
+
+static const struct {
+    float uv_1[3][2];
+    uint16_t uv_0[3][2];
+} uvs = {{{-0.5f, 1.5f}, {2, 3}, {4, 5}}, {{0, 0}, {65535, 0}, {0, 65535}}};
+
+#define TEXTURE(fields) "{\"index\": 0" fields "}"
+#define TRANSFORM(fields) ", \"extensions\": {\"KHR_texture_transform\": {" fields "}}"
+#define LOWER_LEFT TRANSFORM("\"offset\": [0, 1], \"rotation\": 1.57079632679, \"scale\": [0.5, 0.5]")
+#define WITH_UVS(uv_sets, material)                                                                                    \
+    "{\"attributes\": {\"POSITION\": 0, " uv_sets "}, \"indices\": 1, \"material\": " material "}"
+
+static const char uvs_text[] = MODEL(ASSET, NODES,
+    WITH_UVS("\"TEXCOORD_0\": 2, \"TEXCOORD_1\": 3", "0") ", "
+    WITH_UVS("\"TEXCOORD_0\": 2, \"TEXCOORD_1\": 3", "1") ", "
+    WITH_UVS("\"TEXCOORD_0\": 2", "2") ", " WITH_UVS("\"TEXCOORD_0\": 2", "3"),
+    POSITIONS ", " INDICES ", "
+    "{\"bufferView\": 2, \"byteOffset\": 24, \"componentType\": 5123, \"normalized\": true, \"count\": 3, "
+    "\"type\": \"VEC2\"}, "
+    "{\"bufferView\": 2, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC2\"}",
+    VIEWS ", {\"buffer\": 1, \"byteLength\": 36}",
+    BUFFER ", {\"byteLength\": 36, \"uri\": \"../data.bin\"}],\n"
+    "\"images\": [{\"uri\": \"../shared/rough.png\"}], \"textures\": [{\"source\": 0}], \"materials\": ["
+    // The extension's own example, the lower left quarter turned clockwise, and an occlusion that is not moved.
+    "{\"pbrMetallicRoughness\": {\"baseColorTexture\": " TEXTURE(LOWER_LEFT) "}, "
+    "\"normalTexture\": " TEXTURE(LOWER_LEFT) ", \"occlusionTexture\": " TEXTURE("") "}, "
+    // The second set, by the extension's word over the slot's.
+    "{\"pbrMetallicRoughness\": {\"baseColorTexture\": " TEXTURE(TRANSFORM("\"texCoord\": 1") ", \"texCoord\": 0")
+    ", \"metallicRoughnessTexture\": " TEXTURE(", \"texCoord\": 1") "}}, "
+    // No base colour, and a set that the mesh lacks.
+    "{\"normalTexture\": " TEXTURE(", \"texCoord\": 1") ", \"emissiveTexture\": " TEXTURE("") "}, "
+    // Moved by nothing.
+    "{\"pbrMetallicRoughness\": {\"baseColorTexture\": " TEXTURE(TRANSFORM("\"texCoord\": 0")) "}}");
+
+static void check_uvs(void) {
+    static const uint8_t formats[4][2] = {{COG_GFX_VERTEX_FLOAT32X2, COG_GFX_VERTEX_FLOAT32X2},
+                                          {COG_GFX_VERTEX_FLOAT32X2, COG_GFX_VERTEX_UNORM16X2},
+                                          {COG_GFX_VERTEX_NONE, COG_GFX_VERTEX_UNORM16X2},
+                                          {COG_GFX_VERTEX_UNORM16X2, COG_GFX_VERTEX_NONE}};
+    static const bool has_texture[4][5] = {{true, false, true}, {true, true}, {false, false, true}, {true}};
+    core_api->on_log(keep_log, nullptr);
+    data_bytes = (cog_bytes){&uvs, sizeof uvs};
+    load("models/moved.gltf", get_text_bytes(uvs_text));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_model("models/moved.gltf"));
+    CHECK_EQ_STR("\"models/moved.gltf\": meshes[0].primitives[2] has no TEXCOORD_1, which its material's textures "
+                 "need, so it is drawn without them\n"
+                 "models/moved.gltf: materials[0]: its occlusion_texture needs other UVs than its base_color_texture, "
+                 "left out\n"
+                 "models/moved.gltf: materials[2]: its emissive_texture needs other UVs than its first texture, left "
+                 "out",
+                 logged);
+    CHECK_EQ_UINT(4, made_mesh_count);
+    CHECK_EQ_UINT(4, made_material_count);
+    const uint64_t texture = core_api->resource_id("shared/rough.png").id;
+    for (uint32_t i = 0; i < 4; i++) {
+        CHECK_EQ_UINT(formats[i][0], made_meshes[i].layout.formats[2]);
+        CHECK_EQ_UINT(formats[i][1], made_meshes[i].layout.formats[7]);
+        for (uint32_t slot = 0; slot < 5; slot++)
+            CHECK_EQ_UINT(has_texture[i][slot] ? texture : 0, made_materials[i].textures[slot]);
+    }
+
+    static const float lower_left[3][2] = {{0, 1}, {0, 0.5f}, {0.5f, 1}};
+    for (uint32_t i = 0; i < 3; i++) {
+        float moved[2];
+        memcpy(moved, made_meshes[0].vertices + i * 28 + 12, sizeof moved);
+        CHECK_EQ_FLOAT(lower_left[i][0], moved[0], 1e-6f);
+        CHECK_EQ_FLOAT(lower_left[i][1], moved[1], 1e-6f);
+        // The others are the file's own bytes.
+        CHECK(memcmp(uvs.uv_1[i], made_meshes[0].vertices + i * 28 + 20, 8) == 0);
+        CHECK(memcmp(uvs.uv_1[i], made_meshes[1].vertices + i * 24 + 12, 8) == 0);
+        CHECK(memcmp(uvs.uv_0[i], made_meshes[1].vertices + i * 24 + 20, 4) == 0);
+        CHECK(memcmp(uvs.uv_0[i], made_meshes[3].vertices + i * 16 + 12, 4) == 0);
+    }
+}
+
+TEST_CHILD(loads_moved_uvs) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    cog_api_register(COG_SCENE_API, wrap_scene, nullptr);
+    run(check_uvs);
+}
+
+TEST(uvs_lie_where_the_base_colour_texture_needs_them_and_a_texture_that_needs_others_is_left_out) {
+    CHECK_CHILD_PASSED(loads_moved_uvs);
+}
+
 // ---- a copy, drawn
 
 // The colour in the middle of the next frame, its bytes in the target's order; 0 where no more frames come.
