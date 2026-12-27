@@ -542,16 +542,18 @@ static inline void cog_record_stamp(const cog_record *record, cog_component comp
 // names to their fields, with its number, "entity", from 1 and unique in the file, by which the others' entity fields
 // name it, and its "name" for prefab_find where it has one. "prefab", an id, makes one a copy of that prefab, which the
 // load waits for, and "part", a name, with "of", a number, names one inside a copy, below the entity of that number;
-// the fields written beside either change what the copy has, and null for a component removes it. A game registers and
-// describes its components before it loads such a file. Requires core, registered before it, fs and ecs. See
-// architecture.md, A prefab's file.
+// the fields written beside either change what the copy has, and null for a component removes it. What a changed game or
+// model no longer fits is warned of, with its line, and skipped: a component or a field not known, a value of the wrong
+// kind, a prefab inside that failed to load, a part it lacks; an entity whose parent is not there is dropped with all
+// below it. A game registers and describes its components before it loads such a file. Requires core, registered before
+// it, fs and ecs. See architecture.md, A prefab's file.
 COG_API void cog_prefab_loader_register(void);
 
 // How a file's components are read: one for all of them, zeroed but for res, payload and both functions.
 typedef struct cog_component_reading {
     cog_resource res;       // the id being loaded, whose loader calls: a resource named becomes its dependency, and one made in place its sub-id
     void        *payload;
-    cog_entity (*read_entity)(void *payload, cog_json *in);              // reads an entity field's value, as its file writes one; never called for a null, which is {0}
+    cog_entity (*read_entity)(void *payload, cog_json *in);              // reads an entity field's value, as its file writes one; never called for a null, which is {0}. A problem it leaves in in is a wrong value's
     void       (*warn)(void *payload, cog_json *in, const char *text);   // of what was skipped: cog_json_get_line(in) is its line, and text names the component
     uint32_t     made;      // how many resources were made in place so far; cog's
 } cog_component_reading;
@@ -560,8 +562,13 @@ typedef struct cog_component_reading {
 // value, whose fields it does not name stay as they are. So value begins as the component's default, which
 // component_get_desc gives, or as a copy's. A field given twice takes the last. False, with the object skipped and no
 // warning, for a component not registered, not described or with inspected fields alone, and, failing the call, for a
-// reading without its functions. A value of the wrong kind is a problem of in, as with cog_json's own reads:
-// true, value then partly read, and cog_json_close tells.
+// reading without its functions.
+//
+// What a field cannot take is passed over whole and warned of, no problem of in, and what is beside it is read: a value
+// of the wrong kind, a number out of its range, a vector of another count or a name an enum lacks leaves what value
+// has, one item of an array that item alone, and one of a list of bits is left out. An object that is none leaves all
+// of value. What is no JSON is a problem of in, as is a resource written in place where the field takes none, with no
+// id being loaded, or that cannot be made: true, value then partly read, and cog_json_close tells.
 //
 // A resource named by its id is loaded, a prefab named is not, and neither needs to be there; one written in place is
 // made under the id being loaded, "<id>#<label>/0" and on. A COG_FIELD_STRING_REF is core_api->string_keep's. A

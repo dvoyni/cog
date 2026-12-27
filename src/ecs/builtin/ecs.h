@@ -32,6 +32,11 @@ static inline uint32_t ecs_field_get_float_count(const cog_field *field) {
     return is_math_type ? field->size / (uint32_t)sizeof(float) : 0;
 }
 
+// cog_component_read_json, telling in *read_field which entity field it asks reading's read_entity for, where read_field
+// is not NULL.
+bool ecs_component_read_json(cog_component component, cog_json *in, void *value, cog_component_reading *reading,
+                             const cog_field **read_field);
+
 // The field described as the parent, and its component; NULL, and 0, while none is.
 const cog_field *ecs_parent_field_get(cog_component *component);
 
@@ -241,6 +246,11 @@ ecs_prefab *ecs_prefab_hold_or_load(cog_prefab prefab, const char *call);
 // command_buffer_instantiate_prefab, giving the prefab copied, which the command holds until it is applied or dropped;
 // NULL where that gives false.
 const ecs_prefab *ecs_command_buffer_copy_prefab(cog_command_buffer buffer, const cog_prefab_copies *copies);
+
+// ecs_prefab_create for a loader that has lost some of the entities its file names. With drops_lost an entity whose
+// parent is not there is dropped with all below it, and another entity field that names one not there is none, where
+// prefab_create fails.
+cog_prefab ecs_prefab_close(cog_resource res, cog_command_buffer buffer, cog_entity root, bool drops_lost);
 
 // Prefabs, each once; zeroed when empty.
 typedef struct ecs_prefab_list {

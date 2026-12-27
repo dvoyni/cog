@@ -101,7 +101,7 @@ static const char *get_text(const char *path) {
     return texts[atoi(path)];
 }
 
-static char logged[1024];
+static char logged[2048];
 
 static void keep_log(void *, cog_log_level level, const char *text) {
     if (level < COG_LOG_WARN) return;
@@ -245,7 +245,59 @@ static const char *const skipped_texts[] = {
     "   4, 5],\n"
     "  \"parts\": [{\"wait\": 1}]},\n"
     " \"game.machine\": {\"speed\": 5, \"speed\": 6}}]",
+    // Values their fields cannot take, each left as it was, and what is beside them read.
+    "[{\"entity\": 1, \"game.machine\": {\n"
+    "  \"speed\": \"fast\",\n"
+    "  \"exact\": 1e999,\n"
+    "  \"small\": 128,\n"
+    "  \"port\": 65536,\n"
+    "  \"at\": [1, 2],\n"
+    "  \"turn\": [1, 2, 3, 4, 5],\n"
+    "  \"area\": [1, {\"x\": [2]}, 3, 4],\n"
+    "  \"solid\": \"#ffcc0\",\n"
+    "  \"mode\": \"sad\",\n"
+    "  \"flags\": [\"hot\", \"cold\", 257, \"fast\"],\n"
+    "  \"counts\": [1, null, 3],\n"
+    "  \"parts\": [{\"corners\": [[1, 2],\n"
+    "    [3]], \"weight\": 5}, 6],\n"
+    "  \"is_on\": true},\n"
+    " \"flag\": 1}]",
+    "[{\"entity\": 1, \"game.machine\": {\"speed\": 5, \"flags\": 1, \"counts\": 2}}]",
 };
+
+static void check_wrong_values(void) {
+    const machine *read = ecs_api->prefab_read(load(1), (cog_entity){}, machine_component);
+#define WRONG(line, text) "1.prefab.json: line " line ": game.machine's " text "\n"
+    CHECK_EQ_STR(WRONG("2", "\"speed\": expected a number")
+                 WRONG("3", "\"exact\": a number is past a double's range")
+                 WRONG("4", "\"small\": expected a whole number from -128 to 127")
+                 WRONG("5", "\"port\": expected a whole number from 0 to 65535")
+                 WRONG("6", "\"at\": expected 3 numbers")
+                 WRONG("7", "\"turn\": expected 4 numbers")
+                 WRONG("8", "\"area\": expected a number")
+                 WRONG("9", "\"solid\": expected a colour, \"#ffcc00\" or \"#ffcc00ff\"")
+                 WRONG("10", "\"mode\": no value of it is named \"sad\"")
+                 WRONG("11", "\"flags\": no value of it is named \"cold\"")
+                 WRONG("11", "\"flags\": expected a whole number from 0 to 255")
+                 WRONG("12", "\"counts\": expected a whole number from 0 to 18446744073709551615")
+                 WRONG("14", "\"corners\": expected 2 numbers")
+                 WRONG("14", "\"parts\": expected an object")
+                 "1.prefab.json: line 16: flag: expected an object",
+                 logged);
+    machine expected = machine_default;
+    expected.flags = 1 | 4;
+    expected.counts[0] = 1, expected.counts[2] = 3;
+    expected.parts[0].corners[0] = (cog_vec2){1, 2};
+    expected.parts[0].weight = 5;
+    expected.is_on = true;
+    CHECK(read && memcmp(read, &expected, sizeof expected) == 0);
+
+    read = ecs_api->prefab_read(load(2), (cog_entity){}, machine_component);
+    CHECK_EQ_STR("2.prefab.json: line 1: game.machine's \"flags\": expected an array\n"
+                 "2.prefab.json: line 1: game.machine's \"counts\": expected an array",
+                 logged);
+    CHECK(read && read->speed == 5 && !read->flags && read->counts[0] == 7);
+}
 
 static void check_skipped(void) {
     cog_prefab prefab = load(0);
@@ -259,6 +311,7 @@ static void check_skipped(void) {
     // What is written twice goes over what was before it.
     const machine *read = ecs_api->prefab_read(prefab, (cog_entity){}, machine_component);
     CHECK(read && read->speed == 6 && read->counts[2] == 3);
+    check_wrong_values();
 }
 
 TEST_CHILD(a_prefabs_file_skips) {
@@ -269,9 +322,61 @@ TEST(what_a_prefabs_file_names_that_is_not_there_is_warned_of_and_skipped) {
     CHECK_CHILD(a_prefabs_file_skips);
 }
 
-// ---- what fails
+// ---- entities that are not there
 
-#define MACHINE(fields) "[{\"entity\": 1,\n\"game.machine\": {" fields "}}]"
+// Two with a parent that is not there, whose children, wherever they stand, go with them; and what names them.
+static const char *const lost_texts[] = {
+    "[{\"entity\": 5, \"name\": \"below\", \"link\": {\"parent\": 4}},\n"
+    " {\"entity\": 1, \"name\": \"root\", \"game.machine\": {\"parts\": [{\"target\": 5, \"weight\": 1},\n"
+    "  {\"target\": 9}]}},\n"
+    " {\"entity\": 4, \"name\": \"lost\", \"link\": {\"parent\": 8}},\n"
+    " {\"entity\": 6, \"name\": \"below\", \"link\": {\"parent\": 5}},\n"
+    " {\"entity\": 2, \"name\": \"kept\", \"link\": {\"parent\": 1}, \"game.machine\": {\"parts\": [{\"target\": 4},"
+    " {\"target\": 1}]}},\n"
+    " {\"entity\": 7, \"name\": \"lost\", \"link\": {\"parent\": 8}}]",
+    "[{\"entity\": 1, \"link\": {\"parent\": 3}},\n {\"entity\": 2, \"link\": {\"parent\": 1}}]",
+    "[{\"entity\": 1},\n {\"entity\": 2, \"link\": {\"parent\": 9}},\n {\"entity\": 3, \"link\": {\"parent\": \"1\"}}]",
+};
+
+static void check_lost(void) {
+    cog_prefab prefab = load(0);
+    CHECK_EQ_STR("0.prefab.json: line 3: game.machine's \"target\": no entity is numbered 9\n"
+                 "0.prefab.json: line 4: link's \"parent\": no entity is numbered 8, so entity 4 is dropped with all "
+                 "below it\n"
+                 "0.prefab.json: line 7: link's \"parent\": no entity is numbered 8, so entity 7 is dropped with all "
+                 "below it",
+                 logged);
+    cog_entity root = ecs_api->prefab_find(prefab, (cog_entity){}, "root");
+    cog_entity kept = ecs_api->prefab_find(prefab, root, "kept");
+    CHECK(root.index && kept.index);
+    CHECK(!ecs_api->prefab_find(prefab, (cog_entity){}, "lost").index);
+    CHECK(!ecs_api->prefab_find(prefab, (cog_entity){}, "below").index);
+    const machine *read = ecs_api->prefab_read(prefab, root, machine_component);
+    CHECK(read && read->parts[0].weight == 1 && read->parts[1].weight == 2);
+    CHECK(!read->parts[0].target.index && !read->parts[0].target.generation && !read->parts[1].target.index);
+    read = ecs_api->prefab_read(prefab, kept, machine_component);
+    CHECK(read && !read->parts[0].target.index && cog_entity_equal(root, read->parts[1].target));
+
+    // With its root dropped none is left, and a parent that is no number is none, so there are two.
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, ecs_api->prefab_get_state(load(1), false));
+    CHECK_EQ_STR("1.prefab.json: line 1: link's \"parent\": no entity is numbered 3, so entity 1 is dropped with all "
+                 "below it\n"
+                 "\"1.prefab.json\": line 1: every entity has a parent: a prefab has one root",
+                 logged);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, ecs_api->prefab_get_state(load(2), false));
+    CHECK(strstr(logged, "line 3: link's \"parent\": expected a whole number from 0 to 18446744073709551615\n"
+                         "\"2.prefab.json\": line 3: entity 3 has no parent"));
+}
+
+TEST_CHILD(a_prefabs_file_drops_entities) {
+    run_with_texts(lost_texts, check_lost);
+}
+
+TEST(an_entity_whose_parent_is_not_there_is_dropped_with_all_below_it) {
+    CHECK_CHILD(a_prefabs_file_drops_entities);
+}
+
+// ---- what fails
 
 static const char *const wrong_files[][2] = {
     {"", "line 1: expected an array"},
@@ -290,15 +395,6 @@ static const char *const wrong_files[][2] = {
      "line 2: entity 2 is below itself: its parents go round"},
     {"[\n{\"entity\": 1, \"link\": {\"parent\": 1}}]", "line 2: entity 1 is below itself: its parents go round"},
     {"[{\"entity\": 1,\n \"wide\": {},\n \"vast\": {}}]", "line 1: entity 1's components are more than a chunk holds"},
-    {MACHINE("\"parts\": [{\"target\": 2}]"), "line 2: no entity is numbered 2"},
-    {MACHINE("\"small\": 128"), "line 2: expected a whole number from -128 to 127"},
-    {MACHINE("\"port\": 65536"), "line 2: expected a whole number from 0 to 65535"},
-    {MACHINE("\"speed\": 1e39"), "line 2: a number is past a float's range"},
-    {MACHINE("\"at\": [1, 2]"), "line 2: expected 3 numbers"},
-    {MACHINE("\"at\": [1, 2, 3, 4]"), "line 2: expected 3 numbers"},
-    {MACHINE("\"solid\": \"#ffcc0\""), "line 2: expected a colour, \"#ffcc00\" or \"#ffcc00ff\""},
-    {MACHINE("\"mode\": \"sad\""), "line 2: game.machine's \"mode\" has no value \"sad\""},
-    {MACHINE("\"flags\": [\"hot\", 256]"), "line 2: expected a whole number from 0 to 255"},
 };
 constexpr uint32_t wrong_file_count = sizeof wrong_files / sizeof *wrong_files;
 
@@ -347,7 +443,7 @@ TEST_CHILD(a_component_is_read) {
     cog_ecs_builtin_register();
     test_get_apis();
     register_components();
-    static const char text[] = "{\"game.machine\": {\"parts\": [{\"target\": \"door\"}],\n\"rnage\": 1, \"port\": 8},"
+    static const char text[] = "{\"game.machine\": {\"parts\": [{\"target\": \"door\"}],\n\"speed\": [2], \"port\": 8},"
                                " \"plain\": {\"a\": [1]}, \"flag\": {}}";
     char warned[256] = "";
     cog_component_reading reading = {.payload = &warned, .read_entity = read_named_entity, .warn = keep_warning};
@@ -356,14 +452,22 @@ TEST_CHILD(a_component_is_read) {
     cog_json_string name;
     cog_json_begin_object(&in);
     CHECK(cog_json_take_field(&in, &name) && cog_component_read_json(machine_component, &in, &value, &reading));
-    CHECK_EQ_STR("2: game.machine has no field \"rnage\"", warned);
-    // Over the value given, only the fields written.
+    CHECK_EQ_STR("2: game.machine's \"speed\": expected a number", warned);
+    // Over the value given, only the fields written, and not one written wrongly.
     CHECK(value.speed == 9 && value.port == 8 && value.parts[1].weight == 3);
     CHECK(cog_entity_equal((cog_entity){5, 6}, value.parts[0].target));
     CHECK(cog_json_take_field(&in, &name) && !cog_component_read_json(plain_component, &in, nullptr, &reading));
     CHECK(cog_json_take_field(&in, &name) && cog_component_read_json(flag_component, &in, nullptr, &reading));
     CHECK(!cog_json_take_field(&in, &name));
     CHECK(cog_json_close(&in));
+
+    // What is no JSON is a problem, and no warning.
+    *warned = '\0';
+    static const char broken[] = "{\"small\": 300,\n\"speed\": fast}";
+    in = cog_json_open((cog_bytes){broken, sizeof broken - 1});
+    CHECK(cog_component_read_json(machine_component, &in, &value, &reading) && !cog_json_close(&in));
+    CHECK_EQ_STR("line 2: expected true or false", in.problem);
+    CHECK_EQ_STR("1: game.machine's \"small\": expected a whole number from -128 to 127", warned);
 }
 
 TEST(a_component_is_read_from_a_loaders_own_json) {

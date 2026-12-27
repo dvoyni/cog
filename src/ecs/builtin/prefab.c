@@ -125,6 +125,7 @@ ecs_prefab *ecs_prefab_hold(cog_prefab handle) {
 typedef struct closing {
     ecs_world *world;
     const char *const *names;
+    bool drops_lost; // as ecs_prefab_close has it
     char why[512];
 } closing;
 
@@ -177,8 +178,8 @@ static uint32_t list_component_entity_fields(cog_component component, entity_fie
     return ecs_component_get_desc(component, &desc) ? list_entity_fields(desc.fields, desc.field_count, 0, list, 0) : 0;
 }
 
-// Whether each entity that table's component holds, in every row, is the prefab's own or none; fails it where one is
-// not.
+// Whether each entity that table's component holds, in every row, is the prefab's own or none; one that is not becomes
+// none where those lost are dropped, and else fails it.
 static bool has_own_entities_in(closing *closed, ecs_table *table, cog_component component) {
     uint32_t count = list_component_entity_fields(component, nullptr);
     if (!count) return true;
@@ -187,12 +188,16 @@ static bool has_own_entities_in(closing *closed, ecs_table *table, cog_component
     uint32_t size = ecs_component_size(component);
     for (uint32_t i = 0; i < table->chunk_count; i++) {
         ecs_chunk *chunk = table->chunks[i];
-        const uint8_t *value = ecs_chunk_column(table, chunk, component);
+        uint8_t *value = ecs_chunk_column(table, chunk, component);
         for (uint32_t row = 0; row < chunk->count; row++, value += size) {
             for (uint32_t at = 0; at < count; at++) {
                 cog_entity named;
                 memcpy(&named, value + held[at].offset, sizeof named);
                 if (cog_entity_equal(named, (cog_entity){}) || has_entity(closed, named)) continue;
+                if (closed->drops_lost) {
+                    memset(value + held[at].offset, 0, sizeof named);
+                    continue;
+                }
                 const char *name = nullptr;
                 ecs_component_info(component, &name, nullptr);
                 return fail_entity(closed, ecs_chunk_ids(chunk)[row].index,
@@ -213,14 +218,50 @@ static bool has_own_entities(closing *closed) {
     return true;
 }
 
-// The index of the entity's parent, one of the prefab's, 0 for none.
-static uint32_t parent_get(const closing *closed, uint32_t index) {
+// The entity's parent, {0} for none, by its component's value.
+static cog_entity parent_get_id(const closing *closed, uint32_t index) {
     cog_component component;
     const cog_field *field = ecs_parent_field_get(&component);
     const uint8_t *value = field ? cog_record_value(record_get(closed, index), component) : nullptr;
     cog_entity parent = {};
     if (value) memcpy(&parent, value + field->offset, sizeof parent);
-    return parent.index;
+    return parent;
+}
+
+// The index of the entity's parent, one of the prefab's, 0 for none.
+static uint32_t parent_get(const closing *closed, uint32_t index) {
+    return parent_get_id(closed, index).index;
+}
+
+// Drops each entity whose parent is not there, with all below it.
+static void drop_lost_entities(closing *closed) {
+    uint32_t id_count = closed->world->head.next_index;
+    cog_arena *arena = core_api->get_thread_arena();
+    uint32_t *first_children = core_api->arena_alloc_zero(arena, id_count * sizeof(uint32_t), alignof(uint32_t));
+    uint32_t *nexts = core_api->arena_alloc_zero(arena, id_count * sizeof(uint32_t), alignof(uint32_t));
+    uint32_t first_lost = 0; // of a list by nexts, as each entity's children are
+    for (uint32_t index = 1; index < id_count; index++) {
+        if (!record_get(closed, index)->table) continue;
+        cog_entity parent = parent_get_id(closed, index);
+        if (!parent.index) continue;
+        uint32_t *first = has_entity(closed, parent) ? &first_children[parent.index] : &first_lost;
+        nexts[index] = *first;
+        *first = index;
+    }
+    while (first_lost) {
+        uint32_t index = first_lost;
+        first_lost = nexts[index];
+        for (uint32_t child = first_children[index], next; child; child = next) {
+            next = nexts[child];
+            nexts[child] = first_lost;
+            first_lost = child;
+        }
+        const ecs_record *record = record_get(closed, index);
+        ecs_table *table = ecs_record_get_table(record);
+        if (table->has_own_strings) ecs_table_free_own_strings(table, record->chunk, record->row, 1, nullptr);
+        ecs_table_remove(closed->world, table, record->chunk, record->row);
+        ecs_entity_free(closed->world, (cog_entity){index, record->generation});
+    }
 }
 
 // Fails it for an entity that is not below the root, or for the root that has a parent: by what is above it, a second
@@ -431,12 +472,17 @@ cog_command_buffer ecs_prefab_get_command_buffer(void) {
 }
 
 cog_prefab ecs_prefab_create(cog_resource res, cog_command_buffer buffer, cog_entity root) {
+    return ecs_prefab_close(res, buffer, root, false);
+}
+
+cog_prefab ecs_prefab_close(cog_resource res, cog_command_buffer buffer, cog_entity root, bool drops_lost) {
     static const char call[] = "ecs_api->prefab_create";
     cog_arena *arena = core_api->get_thread_arena();
     size_t mark = core_api->arena_mark(arena);
-    closing closed = {};
+    closing closed = {.drops_lost = drops_lost};
     closed.world = ecs_command_buffer_close(buffer, call, &closed.names);
     if (!closed.world) return (cog_prefab){};
+    if (drops_lost) drop_lost_entities(&closed);
     ecs_prefab *made = core_api->alloc_zero(sizeof *made);
     made->hold_count = 1;
     uint64_t handle = 0;
