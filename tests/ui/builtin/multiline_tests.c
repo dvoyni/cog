@@ -79,30 +79,36 @@ static cog_ui_element *element_of(cog_entity entity) {
     return ecs_api->entity_write(scene_world, entity, ui_api->element_component());
 }
 
+// The text ui made entity, a field, which it draws: {0} before the first ui_api->update.
 static cog_gfx_text text_in(cog_entity entity) {
-    return element_of(entity)->text;
+    const cog_text *drawn = ecs_api->entity_read(scene_world, entity, scene_api->text_component());
+    return drawn ? drawn->text : (cog_gfx_text){};
 }
 
 static const char *string_in(cog_entity entity) {
-    return gfx_api->text_get_info(text_in(entity)).string;
+    const char *string =
+        ((const cog_ui_field *)ecs_api->entity_read(scene_world, entity, ui_api->field_component()))->string;
+    return string ? string : "";
 }
 
-// A text of string in the default font at 20 units an em, the game's own.
-static cog_gfx_text text_of(const char *string) {
-    return gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), string,
-                                &(cog_gfx_text_style){.size = 20});
+// Sets the string of entity, a field, as the game may at any time.
+static void set_string(cog_entity entity, const char *string) {
+    cog_ui_field *typed = ecs_api->entity_write(scene_world, entity, ui_api->field_component());
+    ecs_api->string_set(&typed->string, string);
 }
 
 // The height of a line of the default font at 20 units an em, which the first text made finds.
 static float line;
 
-// Steps until text is READY with its string laid out, so carets answer on its layout: its last line ends at the
-// string's end.
-static void settle_text(cog_gfx_text text) {
+// Steps until the text of entity, a field, is READY with its string laid out, so carets answer on its layout: its last
+// line ends at the string's end.
+static void settle_text(cog_entity entity) {
     uint32_t length;
+    cog_gfx_text text;
     do {
         CHECK(platform_api->test_step());
-        length = (uint32_t)strlen(gfx_api->text_get_info(text).string);
+        text = text_in(entity);
+        length = (uint32_t)strlen(string_in(entity));
     } while (gfx_api->text_get_state(text) != COG_RESOURCE_READY || gfx_api->text_get_line(text, length).last != length);
     line = gfx_api->text_get_caret(text, 0).h;
 }
@@ -110,15 +116,18 @@ static void settle_text(cog_gfx_text text) {
 // The field under test, and its root.
 static cog_entity field, root;
 
-// A field of limits showing string, under parent, of e's layout but its text: placed by its left and top edges, as
-// high as its content, where e sets no flags, and 200 wide where e sets no width and it is not as wide as its content.
+// A field of limits holding string, in the default font at 20 units an em, under parent, of e's layout
+// but its text: placed by its left and top edges, as high as its content, where e sets no flags, and 200 wide where e
+// sets no width and it is not as wide as its content.
 static cog_entity field_under(cog_entity parent, const char *string, cog_ui_element e, cog_ui_field limits) {
     if (!e.flags) e.flags = COG_UI_LEFT | COG_UI_TOP | COG_UI_AUTO_HEIGHT;
     if (!e.width && !(e.flags & COG_UI_AUTO_WIDTH)) e.width = 200;
-    e.text = text_of(string);
+    e.text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "",
+                                  &(cog_gfx_text_style){.size = 20});
+    limits.string = (char *)string;
     cog_entity made = node_with(parent, (const cog_component[]){ui_api->element_component(), ui_api->field_component()},
                                 (const void *const[]){&e, &limits}, 2);
-    settle_text(e.text);
+    settle_text(made);
     return made;
 }
 
@@ -235,7 +244,7 @@ static bool selected(const char *doing, uint32_t anchor, uint32_t caret, const c
 // Steps through an update that edits field's text, then until gfx has laid the text out anew, and once more: a caret
 // an edit moves is brought into view once its place is known.
 static void step_edit(void) {
-    settle_text(text_in(field));
+    settle_text(field);
     CHECK(platform_api->test_step());
 }
 
@@ -716,8 +725,8 @@ MULTILINE_TEST(ui_brings_a_multiline_fields_caret_into_view_as_the_game_edits_at
 static void masked(void) {
     make_multiline("p\xC3\xA9\nxxxxxxxxxxxx\nab", 10, (cog_ui_field){});
     cog_gfx_text text = text_in(field);
-    gfx_api->text_update(text, nullptr, &(cog_gfx_text_style){.size = 20, .mask = '*'});
-    settle_text(text);
+    gfx_api->text_update(element_of(field)->text, nullptr, &(cog_gfx_text_style){.size = 20, .mask = '*'});
+    settle_text(field);
     CHECK(platform_api->test_step());
     CHECK_EQ_FLOAT(height_of(text), box_of(field).h, 0.01f);
     start_editing();
@@ -797,8 +806,8 @@ static void one_line(void) {
     CHECK_EQ_FLOAT(104, box_of(caret).x, 0.01f);
     // It slides no further than it must from where it was.
     float start = text_start();
-    gfx_api->text_update(text_in(field), "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", nullptr);
-    settle_text(text_in(field));
+    set_string(field, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+    settle_text(field);
     tap(COG_KEY_BACKSPACE);
     CHECK(platform_api->test_step());
     step_edit();
@@ -811,8 +820,8 @@ static void one_line(void) {
     CHECK_EQ_FLOAT(5, text_start(), 0.01f);
 
     // Text that fits is not slid or cut, and its caret shows inside the field.
-    gfx_api->text_update(text_in(field), "xxxx", nullptr);
-    settle_text(text_in(field));
+    set_string(field, "xxxx");
+    settle_text(field);
     start_editing();
     CHECK_EQ_FLOAT(5, text_start(), 0.01f);
     CHECK(!cut(field));

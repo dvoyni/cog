@@ -153,6 +153,7 @@ typedef struct ui_item {
     bool shows, disabled;
     bool field;     // whether it carries cog_ui_field, which gather reads, as layout needs it
     bool multiline; // whether that has COG_UI_FIELD_MULTILINE, which wraps it and scrolls it along Y
+    cog_gfx_text field_text; // a field's, the text ui made it, shown in its element's place: {0} where that gives no font
     int32_t draw_order;
     uint32_t root;
     uint32_t ui_states;
@@ -347,6 +348,11 @@ static inline uint32_t ui_layout_flags(const ui_item *item) {
     return item->element->flags | (item->multiline ? COG_UI_WRAP | COG_UI_SCROLL_Y : 0);
 }
 
+// The text item shows where no sprite does, {0} for none: its element's, or a field's own.
+static inline cog_gfx_text ui_item_get_text(const ui_item *item) {
+    return item->field ? item->field_text : item->element->text;
+}
+
 // Whether item, laid out in this update, is a scrollbar's track: a part of one with a track's flag.
 static inline bool ui_is_track(const ui_item *item) {
     return item->part && (item->element->flags & UI_TRACKS);
@@ -399,6 +405,14 @@ typedef struct ui_field_request {
     cog_entity entity;
     uint32_t text; // an offset into request_text, UINT32_MAX for a deletion
 } ui_field_request;
+
+// The text ui made a field, which draws its string: of font, its element's text's, {0} where that font made none, which
+// it is not asked for again until the font changes.
+typedef struct ui_own_text {
+    cog_entity entity;
+    cog_gfx_font font;
+    cog_gfx_text text;
+} ui_own_text;
 
 typedef struct ui_editing {
     cog_entity entity;
@@ -500,6 +514,9 @@ typedef struct ui_object {
     uint32_t glide_count, glide_capacity;
     cog_entity *into_view; // what ui_api->scroll_into_view asked to show since the last ui_api->update
     uint32_t into_view_count, into_view_capacity;
+    ui_own_text *field_texts; // of the fields laid out so far and still fields, by entity index
+    uint32_t field_text_count, field_text_capacity;
+    cog_query removed_fields; // the entities that lost their cog_ui_field, whose texts go
     ui_editing editing;
     ui_content_drag drag;
 } ui_object;
@@ -608,11 +625,16 @@ bool ui_focus_can_keep(const ui_object *u, uint32_t i);
 
 // ---- text fields (field.c)
 
-// Reads into item, just gathered, whether it is a field, and a multi-line one.
-void ui_field_read(const ui_object *u, ui_item *item);
+// Reads into item, just gathered, whether it is a field, and a multi-line one, and brings its text up to its string and
+// to its element's text's font and style, making it where it has none.
+void ui_field_read(ui_object *u, ui_item *item);
 
-// Lets go of what editing holds as u is destroyed: text input turned off where a field is edited, the scratch
-// strings and what the game asked of fields.
+// Destroys the text of each field gone, or stripped of its cog_ui_field, since the last ui_api->update, recording into
+// u's buffer taking it off an entity that still shows it: whether it recorded any.
+bool ui_field_forget_removed(ui_object *u);
+
+// Lets go of what fields hold as u is destroyed: text input turned off where one is edited, the fields' texts, taken
+// off their entities where the world is still there, the scratch strings and what the game asked of fields.
 void ui_field_destroy(ui_object *u);
 
 // Begins ui_api->input's editing: tells of what the game started and stopped since the last, ends editing where

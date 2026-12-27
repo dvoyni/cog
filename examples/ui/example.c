@@ -259,14 +259,13 @@ static bool allow_name(void *, uint32_t code_point) {
            (code_point >= 'a' && code_point <= 'z') || code_point >= 0xC0;
 }
 
-// A field under parent, in a box of its own, which draws its background, showing an empty text of its own in style,
-// with its parts and a placeholder of the game's: a label inside it, which gives the field its presses. The field's
-// entity, and the placeholder's into *placeholder.
-static cog_entity add_field(screen_builder *builder, cog_entity parent, cog_ui_field field, cog_gfx_text_style style,
+// A field under parent, in a box of its own, which draws its background, in the font and the style of text, which other
+// fields may share, ui making each the text it draws, with its parts and a placeholder of the game's: a label inside
+// it, which gives the field its presses. The field's entity, and the placeholder's into *placeholder.
+static cog_entity add_field(screen_builder *builder, cog_entity parent, cog_ui_field field, cog_gfx_text text,
                             const char *placeholder_string, cog_entity *placeholder, float max_height) {
     cog_entity box = add_element(builder, parent, (cog_ui_element){.color = FIELD, .flags = COG_UI_AUTO_HEIGHT,
                                                              .width_share = 1, .padding = {2, 2, 2, 2}});
-    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), builder->font, "", &style);
     bool multiline = field.flags & COG_UI_FIELD_MULTILINE;
     cog_entity entity = add_element(builder, box, (cog_ui_element){
         .text = text, .color = INK, .flags = COG_UI_AUTO_HEIGHT, .width_share = 1,
@@ -276,7 +275,7 @@ static cog_entity add_field(screen_builder *builder, cog_entity parent, cog_ui_f
     add_looks(builder, entity, (cog_ui_looks){{{COG_UI_FOCUSED, FOCUSED, {}}}});
     *placeholder = add_element(builder, entity, (cog_ui_element){
         .text = gfx_api->text_create(core_api->new_resource_id(), builder->font, placeholder_string,
-                                     &(cog_gfx_text_style){.size = style.size}),
+                                     &(cog_gfx_text_style){.size = LABEL_SIZE}),
         .color = DIM_INK, .flags = COG_UI_FILL | (multiline ? COG_UI_WRAP : 0u),
         .align_y = multiline ? COG_UI_START : COG_UI_CENTER});
     add_field_parts(builder, entity, 2, CARET, SELECTION, COMPOSITION);
@@ -290,7 +289,7 @@ static bool show_placeholder(cog_entity field) {
                                        example.notes_placeholder};
     for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++)
         if (same_entity(field, fields[i])) {
-            show(example.world, placeholders[i], !gfx_api->text_get_info(text_of(example.world, field)).string[0]);
+            show(example.world, placeholders[i], !get_typed_string(example.world, field)[0]);
             return true;
         }
     return false;
@@ -357,13 +356,15 @@ static cog_entity add_checkbox(screen_builder *builder, cog_entity parent, const
 
 static void add_form(screen_builder *builder, cog_entity root) {
     cog_entity panel = add_panel(builder, root, (cog_ui_element){.stretch_x = 1, .height_share = 1}, "Form", nullptr);
-    const cog_gfx_text_style style = {.size = LABEL_SIZE};
-    example.name = add_field(builder, panel, (cog_ui_field){.max_length = 20, .allow = allow_name}, style,
+    cog_gfx_text plain = gfx_api->text_create(core_api->new_resource_id(), builder->font, "",
+                                              &(cog_gfx_text_style){.size = LABEL_SIZE}),
+                 masked = gfx_api->text_create(core_api->new_resource_id(), builder->font, "",
+                                               &(cog_gfx_text_style){.size = LABEL_SIZE, .mask = 0x2022});
+    example.name = add_field(builder, panel, (cog_ui_field){.max_length = 20, .allow = allow_name}, plain,
                                    "Your name, letters alone", &example.name_placeholder, 0);
-    example.password = add_field(builder, panel, (cog_ui_field){.max_length = 32},
-                                       (cog_gfx_text_style){.size = LABEL_SIZE, .mask = 0x2022}, "Password",
+    example.password = add_field(builder, panel, (cog_ui_field){.max_length = 32}, masked, "Password",
                                        &example.password_placeholder, 0);
-    example.notes = add_field(builder, panel, (cog_ui_field){.flags = COG_UI_FIELD_MULTILINE}, style,
+    example.notes = add_field(builder, panel, (cog_ui_field){.flags = COG_UI_FIELD_MULTILINE}, plain,
                                     "Notes, as many lines as you like", &example.notes_placeholder, 120);
     example.volume = add_slider(builder, panel, "Volume", 0.5f);
     example.checkbox = add_checkbox(builder, panel, "Music", true);
@@ -485,8 +486,7 @@ static void react(void) {
         else if (told->kind == COG_UI_DISMISS && same_entity(entity, example.dialog)) close_dialog();
         else if (told->kind == COG_UI_EDIT) show_placeholder(entity);
         else if (told->kind == COG_UI_SUBMIT && same_entity(entity, example.name))
-            set_label(example.world, example.last, "Hello, %s",
-                      gfx_api->text_get_info(text_of(example.world, entity)).string);
+            set_label(example.world, example.last, "Hello, %s", get_typed_string(example.world, entity));
         else if (told->kind != COG_UI_CLICK) continue;
         else if (of) open_dialog(of->item);
         else if (same_entity(entity, example.add)) add_item();

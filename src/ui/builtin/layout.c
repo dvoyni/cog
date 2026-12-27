@@ -1042,7 +1042,7 @@ static void stay_on_screen(ui_item *item, uint32_t axis_index, cog_rect area) {
 
 // The text item shows, {0} for none: a sprite shows in its place.
 static cog_gfx_text text_of(const ui_item *item) {
-    return item->element->sprite.id ? (cog_gfx_text){} : item->element->text;
+    return item->element->sprite.id ? (cog_gfx_text){} : ui_item_get_text(item);
 }
 
 // Whether item wraps its text: with COG_UI_WRAP, or as a multi-line field.

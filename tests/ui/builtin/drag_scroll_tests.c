@@ -499,8 +499,8 @@ static void dragged_from(void) {
             wants[count++] = of_left(held, COG_UI_DOWN), wants[count++] = of_left(held, COG_UI_CANCEL);
             break;
         default: { // a text field, which selects what it is dragged over
-            const cog_ui_element e = {.width = 50, .height = 300, .text = text_of("a field")};
-            const cog_ui_field field = {0};
+            const cog_ui_element e = {.width = 50, .height = 300, .text = text_of("")};
+            const cog_ui_field field = {.string = "a field"};
             held = node_with(area, (const cog_component[]){ui_api->element_component(), ui_api->field_component()},
                              (const void *const[]){&e, &field}, 2);
             wants[count++] = of_left(held, COG_UI_DOWN), wants[count++] = of_left(held, COG_UI_EDIT_START);

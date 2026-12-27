@@ -47,6 +47,14 @@ static cog_ui_element label(const char *string, uint32_t mask) {
     return (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .text = make_text(string, mask)};
 }
 
+// A text field in world under parent, holding string, its text sharing mask.
+static void add_field(cog_world world, cog_entity parent, const char *string, uint32_t mask) {
+    cog_ui_element element = panel(0, 300, 100, 30, 0);
+    element.text = make_text("not shown", mask);
+    put(world, add(world, parent, nullptr, element), ui_api->field_component(),
+        &(cog_ui_field){.string = (char *)string});
+}
+
 // A camera of one unit a pixel, with a root as large as the window, which shows nothing.
 static cog_entity make_screen(int i) {
     worlds[i] = ecs_api->world_create();
@@ -77,6 +85,8 @@ static void make_menu(void) {
     cog_entity hidden = add(worlds[0], root, "hidden", panel(100, 200, 200, 40, COG_UI_TARGET));
     put(worlds[0], hidden, scene_api->visibility_component(), &(cog_visibility){.visible = false, .layers = 1});
     add(worlds[0], root, nullptr, label("secret", '*'));
+    add_field(worlds[0], root, "typed", 0);
+    add_field(worlds[0], root, "secret", '*');
     // Half of it is cut away by the box it is in.
     cog_entity box = add(worlds[0], root, nullptr, panel(400, 50, 100, 100, 0));
     add(worlds[0], box, "cut", panel(50, 0, 100, 20, COG_UI_DRAGGABLE));
@@ -179,19 +189,20 @@ static const struct {
     const char *what, *arguments, *names;
     int count;
 } searches[] = {
-    {"by default", "", "start [Start the \"game\"] options [Options] picture cut timer ", 7},
+    {"by default", "", "start [Start the \"game\"] options [Options] picture [typed] . cut timer ", 9},
     {"all", "\"all\":true",
-     ". start [Start the \"game\"] options [Options] . picture hidden . . cut . timer ", 13},
+     ". start [Start the \"game\"] options [Options] . picture hidden . [typed] . . cut . timer ", 15},
     {"by a name", "\"name\":\"options\"", "options ", 1},
     {"by a part of a name", "\"name\":\"option\"", "", 0},
     {"by a hidden one's name", "\"name\":\"hidden\"", "", 0},
     {"by a hidden one's name, among all", "\"name\":\"hidden\",\"all\":true", "hidden ", 1},
     {"by a part of the text", "\"text\":\"t the \\\"\"", "[Start the \"game\"] ", 1},
+    {"by what is typed in a field", "\"text\":\"type\"", "[typed] ", 1},
     {"by a text in another case", "\"text\":\"options\"", "", 0},
     {"by a masked text", "\"text\":\"secret\",\"all\":true", "", 0},
     {"by a name and a text of two", "\"name\":\"start\",\"text\":\"Start\"", "", 0},
-    {"fewer than there are", "\"max_count\":2", "start [Start the \"game\"] ", 7},
-    {"none, counted", "\"max_count\":0", "", 7},
+    {"fewer than there are", "\"max_count\":2", "start [Start the \"game\"] ", 9},
+    {"none, counted", "\"max_count\":0", "", 9},
 };
 
 TEST_WITH_TOOLS(ui_elements_lists_what_an_agent_could_name_or_click, register_menu) {

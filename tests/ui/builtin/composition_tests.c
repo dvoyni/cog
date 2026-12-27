@@ -95,15 +95,19 @@ static cog_ui_element *element_of(cog_entity entity) {
     return ecs_api->entity_write(scene_world, entity, ui_api->element_component());
 }
 
+// The text ui made entity, a field, which it draws: {0} before the first ui_api->update.
 static cog_gfx_text text_in(cog_entity entity) {
-    return element_of(entity)->text;
+    const cog_text *drawn = ecs_api->entity_read(scene_world, entity, scene_api->text_component());
+    return drawn ? drawn->text : (cog_gfx_text){};
 }
 
 static const char *string_in(cog_entity entity) {
-    return gfx_api->text_get_info(text_in(entity)).string;
+    const char *string =
+        ((const cog_ui_field *)ecs_api->entity_read(scene_world, entity, ui_api->field_component()))->string;
+    return string ? string : "";
 }
 
-// A field of string in the default font at 20 units an em under parent, of flags beside its own, its left and top
+// A field holding string, in the default font at 20 units an em under parent, of flags beside its own, its left and top
 // edges at left and top where flags set them, width wide and 30 high.
 static cog_entity field_in(cog_entity parent, uint32_t flags, float left, float top, float width, const char *string) {
     const cog_ui_element e = {
@@ -111,10 +115,10 @@ static cog_entity field_in(cog_entity parent, uint32_t flags, float left, float 
         .edges = {left, top, 0, 0},
         .width = width,
         .height = 30,
-        .text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), string,
+        .text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "",
                                      &(cog_gfx_text_style){.size = 20}),
     };
-    const cog_ui_field limits = {};
+    const cog_ui_field limits = {.string = (char *)string};
     return node_with(parent, (const cog_component[]){ui_api->element_component(), ui_api->field_component()},
                      (const void *const[]){&e, &limits}, 2);
 }
@@ -123,9 +127,9 @@ static cog_entity field_in(cog_entity parent, uint32_t flags, float left, float 
 // carets answer on what it shows: its last line ends there. gfx lays a text out apart, so it may have become so after
 // that step's update placed the fields: one step more has ui place them by it.
 static void settle_shown(cog_entity entity, uint32_t length) {
-    cog_gfx_text text = text_in(entity);
     do CHECK(platform_api->test_step());
-    while (gfx_api->text_get_state(text) != COG_RESOURCE_READY || gfx_api->text_get_line(text, length).last != length);
+    while (gfx_api->text_get_state(text_in(entity)) != COG_RESOURCE_READY ||
+           gfx_api->text_get_line(text_in(entity), length).last != length);
     CHECK(platform_api->test_step());
 }
 
@@ -300,7 +304,7 @@ COMPOSITION_TEST(ui_deletes_the_selection_as_a_composition_starts_over_it, selec
 static void pressed_mid_composition(void) {
     make_field("ab");
     // Its left edge stays put as the composition widens it.
-    gfx_api->text_update(text_in(field), "ab", &(cog_gfx_text_style){.size = 20, .pivot = {-0.5f, 0}});
+    gfx_api->text_update(element_of(field)->text, nullptr, &(cog_gfx_text_style){.size = 20, .pivot = {-0.5f, 0}});
     settle_shown(field, 2);
     start_editing();
     platform_api->test_composition("xyz", 1, 1);
