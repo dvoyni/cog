@@ -1,7 +1,7 @@
 // Resources: handles reserved by id for life, sub-ids, loaders matched by pattern, requests run as
 // background job items, gets that load on first use, creates into handles, an id's readiness and failure, reference
-// counts, dependencies between ids, the progress event, reloads, and the reads of loaders' files (api.md, Resources and
-// Files; architecture.md, Resources).
+// counts, dependencies between ids, the progress event, reloads, the reads of loaders' files and their waits for other
+// resources (api.md, Resources and Files; architecture.md, Resources).
 //
 // One lock guards the ids, their requests and what every handle holds; the loaders are loader.c's, under its own.
 // Each handle of the table holds a holder: the resource put into it, and the id whose handle it is, or none for an
@@ -21,7 +21,9 @@
 // background job item, which returns false while either is pending, so it blocks no thread. Once they settle it calls
 // the loader, or fails the id, and closes them. A read fs_api->resource_read asked for is such an item too, of one
 // file, which holds one piece of its request's work open and calls the read's callback as the request's work. Once the
-// request is dropped, each closes its files at its next call, pending or not, calling nothing.
+// request is dropped, each closes its files at its next call, pending or not, calling nothing. A wait,
+// core_api->resources_wait's, is an item of the same kind that looks at its ids' handles instead of a file, all under
+// one lock, so nothing need tell it that one of them was made, failed or unloaded.
 
 #include "core/builtin/core.h"
 #include "platform/api.h"
@@ -582,8 +584,8 @@ static bool reaches(entry *from, const entry *to, uint32_t search) {
 }
 
 // Makes root a dependency of the id whose request r is, holding a reference to it for that id, unless it is one
-// already, and gives the request to run if that loads it. When root is r's id, or depends on it, which would close a
-// cycle, it fails r's id instead, naming the cycle. Under the lock.
+// already, and gives the request to run if that loads it; a reload holds nothing. When root is r's id, or depends on
+// it, which would close a cycle, it fails r's id instead, naming the cycle. Under the lock.
 static cog_resource_request *depend(cog_resource_request *r, entry *root, after *a) {
     entry *dependent = r->entry;
     for (uint32_t i = 0; i < dependent->dep_count; i++)
@@ -598,6 +600,7 @@ static cog_resource_request *depend(cog_resource_request *r, entry *root, after 
         fail_root(dependent, a, "\"%s\": depending on \"%s\" would close a cycle: %s", dependent->id, root->id, cycle);
         return nullptr;
     }
+    if (r->reload) return nullptr;
     if (dependent->dep_count == dependent->dep_capacity) {
         dependent->dep_capacity = dependent->dep_capacity ? dependent->dep_capacity * 2 : 4;
         dependent->deps = core_api->realloc(dependent->deps, dependent->dep_capacity * sizeof *dependent->deps);
@@ -796,22 +799,127 @@ void cog_resource_work_done(cog_resource_request *request) {
     if (request) end_work(request);
 }
 
+// Whether this thread runs the work of res's id, as call needs, which fails otherwise, saying that only there it does
+// what. A stale handle fails call too.
+static bool is_inside_work(cog_resource res, const char *call, const char *what) {
+    after a = {};
+    core_mutex_lock(&registry.lock);
+    holder *h = holder_of(res.id, &a, call);
+    bool own = h && current && h->entry && h->entry->root == current->entry;
+    if (h && !own) refuse(&a, call, h, res.id, " %s only from its id's loader or its callbacks", what);
+    core_mutex_unlock(&registry.lock);
+    finish(&a);
+    return own;
+}
+
 void core_resource_read(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload) {
     if (!res.id || !fs_api->check_path("fs_api->resource_read", path)) return;
     if (!fn) {
         core_fail_at_call("fs_api->resource_read", "\"%s\": fn is NULL", path);
         return;
     }
-    after a = {};
+    // The caller's own piece of the work keeps its request until it returns.
+    if (is_inside_work(res, "fs_api->resource_read", "reads files"))
+        start_read(cog_resource_work_hold(), res.id, path, fn, payload);
+}
+
+// ---- waits for other resources
+
+// A wait core_api->resources_wait asked for, holding a piece of its request's work open.
+typedef struct resources_wait {
+    cog_resource_request *request;
+    cog_resource res; // the handle fn is given
+    cog_resources_wait_fn fn;
+    void *payload;
+    bool *failed; // of each entry, as it was last looked at
+    uint32_t count;
+    entry *entries[];
+} resources_wait;
+
+// Whether e's own handle holds a resource, or no work is left that would put one there. Under the lock.
+static bool is_made_or_failed(const entry *e) {
+    return e->holder.type || !e->root->active || e->root->state == COG_RESOURCE_FAILED;
+}
+
+// Whether every resource waited for is made or failed, noting which failed: all at one moment, since one made earlier
+// may have failed since. Under the lock.
+static bool is_wait_over(resources_wait *wait) {
+    for (uint32_t i = 0; i < wait->count; i++) {
+        if (!is_made_or_failed(wait->entries[i])) return false;
+        wait->failed[i] = !wait->entries[i]->holder.type;
+    }
+    return true;
+}
+
+// The job item of a wait: returns false until every resource it waits for is made or failed, unless its request is
+// dropped. Then it calls its callback as the request's work, unless dropped, and ends its piece of the request's work.
+static bool run_wait(void *payload, uint32_t) {
+    resources_wait *wait = payload;
+    cog_resource_request *r = wait->request;
     core_mutex_lock(&registry.lock);
-    holder *h = holder_of(res.id, &a, "fs_api->resource_read");
-    bool own = h && current && h->entry && h->entry->root == current->entry;
-    if (h && !own)
-        refuse(&a, "fs_api->resource_read", h, res.id, " reads files only from its id's loader or read callbacks");
+    bool gone = dropped(r);
+    bool waiting = !gone && !is_wait_over(wait);
+    core_mutex_unlock(&registry.lock);
+    if (waiting) return false;
+    if (!gone) {
+        cog_resource_request *outer = current;
+        current = r;
+        wait->fn(wait->payload, wait->res, wait->failed, wait->count);
+        current = outer;
+    }
+    core_api->free(wait->failed);
+    core_api->free(wait);
+    end_work(r);
+    return true;
+}
+
+// Makes id a dependency of the id whose work this thread runs, loading it if it is not, and gives its entry. One
+// always loaded is none, and nothing is held for a request dropped or whose id failed.
+static entry *hold_waited(const char *id) {
+    after a = {};
+    cog_resource_request *r = nullptr;
+    core_mutex_lock(&registry.lock);
+    entry *e = reserve(id);
+    if (!reserved(id) && !dropped(current) && current->entry->state != COG_RESOURCE_FAILED)
+        r = depend(current, e->root, &a);
     core_mutex_unlock(&registry.lock);
     finish(&a);
-    // The caller's own piece of the work keeps its request until it returns.
-    if (own) start_read(cog_resource_work_hold(), res.id, path, fn, payload);
+    run_request(r);
+    return e;
+}
+
+// Whether a wait can be made with ids and fn, failing the call otherwise.
+static bool check_wait(const char *const *ids, uint32_t count, cog_resources_wait_fn fn) {
+    static const char call[] = "core_api->resources_wait";
+    if (!fn) {
+        core_fail_at_call(call, "fn is NULL");
+        return false;
+    }
+    if (!ids && count) {
+        core_fail_at_call(call, "ids is NULL with a count of %" PRIu32, count);
+        return false;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        if (ids[i]) continue;
+        core_fail_at_call(call, "ids[%" PRIu32 "] is NULL", i);
+        return false;
+    }
+    return true;
+}
+
+void core_resources_wait(cog_resource res, const char *const *ids, uint32_t count, cog_resources_wait_fn fn,
+                         void *payload) {
+    if (!res.id || !check_wait(ids, count, fn)) return;
+    if (!is_inside_work(res, "core_api->resources_wait", "waits for resources")) return;
+    resources_wait *wait = core_api->alloc(sizeof *wait + count * sizeof *wait->entries);
+    *wait = (resources_wait){.request = cog_resource_work_hold(),
+                             .res = res,
+                             .fn = fn,
+                             .payload = payload,
+                             .failed = core_api->alloc_zero(count * sizeof *wait->failed),
+                             .count = count};
+    for (uint32_t i = 0; i < count; i++) wait->entries[i] = hold_waited(ids[i]);
+    core_job_release(core_job_run(run_wait, wait, 1, COG_JOB_BACKGROUND));
 }
 
 // ---- creates

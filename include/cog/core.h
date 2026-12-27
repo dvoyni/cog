@@ -121,7 +121,8 @@ typedef enum cog_resource_state {
 
 // A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
 // core_api->resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
-// loader and every read it started (fs_api->resource_read) have returned, and ready once everything it created is.
+// loader, every read it started (fs_api->resource_read) and every wait (resources_wait) have returned, and ready once
+// everything it created is.
 // file: the bytes of the file at path id, valid during the call, when the loader was registered with
 // COG_LOADER_READ_FILE; otherwise empty.
 // traits: the bytes of the file's traits, "<id>.traits", valid during the call, when the loader was registered with
@@ -129,7 +130,8 @@ typedef enum cog_resource_state {
 // of them, as gfx_api->image_read_traits does, and a game's own are read with cog/json.h.
 // reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,
 // loads and unloads then change no reference counts.
-// Ids it gets or loads are its dependencies, held until it is unloaded or unloads them; it never waits for them.
+// Ids it gets or loads are its dependencies, held until it is unloaded or unloads them; it waits for none, but for
+// those it gives resources_wait.
 // Its own sub-ids are not: they load, unload and fail with its id, so getting one only gives its handle. A dependency
 // that would close a cycle, its own id included, fails its id, and the cycle is logged.
 typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resource res, const char *id, cog_bytes file,
@@ -138,6 +140,10 @@ typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resourc
 // What a loader is given, the files read before it is called.
 #define COG_LOADER_READ_FILE   (1u << 0)   // the file at path id
 #define COG_LOADER_READ_TRAITS (1u << 1)   // its traits, the file at "<id>.traits", which may not be there
+
+// Called once each of the count resources waited for holds something or has failed: failed[i], valid during the call,
+// tells whether the i-th failed. See resources_wait.
+typedef COG_THREADSAFE void (*cog_resources_wait_fn)(void *payload, cog_resource res, const bool *failed, uint32_t count);
 
 // Event: overall progress of everything in flight, dependencies included, 0..1: the ids done loading, ready or failed,
 // over those that started loading since loading began, so it steps back as more start; once more with loading false
@@ -335,10 +341,23 @@ typedef struct cog_core_api {
     // profiling is off. What does not fit in size bytes, the ending zero among them, is left out, a metric at a time. A
     // NULL text or a size of 0 does nothing.
     COG_THREADSAFE void (*metrics_format)(char *text, size_t size);
+
+    // 2.3.0. Inside a loader: waits for what is inside other resources, which a get's handle does not tell. fn runs once,
+    // as a background job item, as the loader does, when each of ids has its own resource made, READY or still PENDING,
+    // or has failed; it creates, reads, waits again or fails res, which stays PENDING until it returns.
+    // The ids become res's dependencies, held as those a loader gets are. One that would close a cycle, res's own id or a
+    // sub-id of it included, fails res, logged, and fn is still called. An id whose work ends with nothing in its own
+    // handle, as a container's may, counts as failed. In a reload no id is loaded or held anew, so one that res's load
+    // did not keep counts as failed.
+    // Unloading res drops the wait: fn is never called, so payload holds nothing that only fn would free.
+    // A resource may be made a moment before its id is READY: fn reads it by its handle, as resource_object does, since
+    // a call that gives contents only once the id is READY, such as data_get, may still give none.
+    // Outside res's id's loader and its callbacks, or with a NULL fn or id, it does nothing and sets the last error.
+    COG_THREADSAFE void (*resources_wait)(cog_resource res, const char *const *ids, uint32_t count, cog_resources_wait_fn fn, void *payload);
 } cog_core_api;
 
 #define COG_CORE_API         "cog.core"
-#define COG_CORE_API_VERSION COG_VERSION_NUM(2, 2, 0)
+#define COG_CORE_API_VERSION COG_VERSION_NUM(2, 3, 0)
 
 static inline const cog_core_api *cog_core_api_get(void);   // the registered core at this header's version, or NULL
 
