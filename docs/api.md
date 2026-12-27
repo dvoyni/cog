@@ -1,6 +1,6 @@
 # Cog API
 
-The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`. `include/cog/` itself holds what every plugin is built on and what is no api: the headers of core, the registry, the decoders, the JSON reader, math and the tests. `include/cog/plugins/` holds the header of every api but core's. Each is transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, decoder, json, ecs, scene, ui, tween, storefront, network, localization, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`. `include/cog/` itself holds what every plugin is built on and what is no api: the headers of core, the registry, the decoders, the JSON reader and writer, math and the tests. `include/cog/plugins/` holds the header of every api but core's. Each is transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, decoder, json, ecs, scene, ui, tween, storefront, network, localization, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
 
@@ -2681,7 +2681,7 @@ A read that may still be working is called again later with the same arguments, 
 
 In `cog/json.h`, which includes `cog/core.h`.
 
-A reader of JSON for a game's own files, its levels, its server's answers, and for cog's modules. It is no api and no plugin: plain exports, as the decoders are, with nothing to register, and a static or web game that calls none of them links none. The caller walks the file once, in its order, and reads or skips each value where it stands. Nothing is kept and nothing allocated: the bytes stay the caller's, and outlive the reading. The first thing wrong stops it, so the caller checks once, at the end. See architecture.md, JSON.
+A reader and a writer of JSON for a game's own files, its levels, its server's answers, and for cog's modules. They are no api and no plugin: plain exports, as the decoders are, with nothing to register, and a static or web game that calls none of them links none. The caller walks the file once, in its order, and reads or skips each value where it stands. Nothing is kept and nothing allocated: the bytes stay the caller's, and outlive the reading. The first thing wrong stops it, so the caller checks once, at the end. The writer adds one value after another to a text of its own, which the caller frees. See architecture.md, JSON.
 
 ```c
 typedef enum cog_json_type {
@@ -2775,9 +2775,46 @@ COG_THREADSAFE void cog_json_fail(cog_json *in, const char *fmt, ...);
 // The line, from 1, of what was reached last: a field's name, an item, a value, an object's or an array's end, or the
 // problem. For a warning, which stops nothing. It counts from the file's start at each call.
 COG_THREADSAFE uint32_t cog_json_get_line(const cog_json *in);
+
+// A text of JSON being written: one value, most often an object or an array, and what is inside it, with no spaces. It
+// begins zeroed, with nothing to open, and a game reads ptr and size once it has ended what it began. ptr is
+// core_api->alloc's, NULL until something is written, and the game's to free with core_api->free. One thread's at a
+// time.
+//
+// Each call below adds one value, after a comma where one is due. name is its field's in an object, and NULL in an
+// array and for the outermost value. Both strings are terminated and in UTF-8. What does not fit where it is written, a
+// name in an array, none in an object, an end of what is not begun, one more than COG_JSON_MAX_DEPTH inside one
+// another, or a second outermost value, is left out and sets the last error.
+typedef struct cog_json_writer {
+    char    *ptr;        // what is written so far, terminated
+    size_t   size;       // but for the terminator
+    size_t   capacity;   // this and the rest are cog's
+    uint64_t objects;    // a bit for each object or array that is open, the innermost lowest: 1 for an object
+    uint32_t depth;      // how many they are
+} cog_json_writer;
+
+// Begins an object or an array, whose fields or items the calls after it add until it is ended.
+COG_THREADSAFE void cog_json_writer_begin_object(cog_json_writer *out, const char *name);
+COG_THREADSAFE void cog_json_writer_end_object(cog_json_writer *out);
+COG_THREADSAFE void cog_json_writer_begin_array(cog_json_writer *out, const char *name);
+COG_THREADSAFE void cog_json_writer_end_array(cog_json_writer *out);
+
+COG_THREADSAFE void cog_json_write_null(cog_json_writer *out, const char *name);
+COG_THREADSAFE void cog_json_write_bool(cog_json_writer *out, const char *name, bool value);
+// In few digits, that read back as the same number: 0.1 is written 0.1. NaN and the infinities, which JSON lacks, are
+// written null.
+COG_THREADSAFE void cog_json_write_float(cog_json_writer *out, const char *name, float value);
+COG_THREADSAFE void cog_json_write_double(cog_json_writer *out, const char *name, double value);
+// Every digit. Another reader than cog's may lose the last ones of a number past 2 to the 53rd.
+COG_THREADSAFE void cog_json_write_int64(cog_json_writer *out, const char *name, int64_t value);
+COG_THREADSAFE void cog_json_write_uint64(cog_json_writer *out, const char *name, uint64_t value);
+// Escaped as JSON asks, and null for NULL. A byte that is not UTF-8 is written as U+FFFD.
+COG_THREADSAFE void cog_json_write_string(cog_json_writer *out, const char *name, const char *value);
+// A value that is JSON already, copied as it is and not checked.
+COG_THREADSAFE void cog_json_write_json(cog_json_writer *out, const char *name, cog_bytes json);
 ```
 
-**Requires:** none. **Uses if present:** none.
+**Requires:** core, for a writer; none to read. **Uses if present:** none.
 
 ## ecs
 
@@ -4526,7 +4563,7 @@ A tool's author must know:
 
 - **All of it is for the main thread,** where a tool runs, between updates, so it may read and change what an update may (see When a tool runs in architecture.md). A string got from a call may be read on another thread until the call ends.
 - **A game gets `mcp_api` after it registers MCP** and under the same flag, since `cog_mcp_api_get` gives NULL where none is registered. cog's own tools, registered then, end the game with a fatal log naming `cog.mcp`. On the web tools are registered as elsewhere and never called.
-- **What a tool reads is there and right:** a required argument that is missing, one of another type, a choice that is none, a number no double holds, a string with a U+0000 in it and an argument the table does not name are refused before the tool runs, in words the agent reads. A `null` counts as not given. What only the tool can know, such as whether a unit has that id, or whether a number is whole or in range, it checks itself and answers with `call_fail`.
+- **What a tool reads is there and right:** a required argument that is missing, one of another type, a choice that is none, a number no double holds, a string with a U+0000 or half a surrogate pair in it and an argument the table does not name are refused before the tool runs, in words the agent reads. A `null` counts as not given. What only the tool can know, such as whether a unit has that id, or whether a number is whole or in range, it checks itself and answers with `call_fail`.
 - **A tool that needs more frames returns false** and is called again the next frame, with the same `state`, which is freed once it has answered. What it wrote stays in the answer, and it may go on writing it. It waits for nothing itself, since it runs on the main thread: whatever takes long is a job it looks at each frame.
 - **A call that has not answered is given up** 30 seconds after it came, by the machine's clock, so while the game is paused too; as the agent hangs up; and as the game quits. `cancel` then runs once, on the main thread with no update running, as `call` does, and frees or takes back what the tool holds: the `state` is freed after it, and what was got from the call stays valid until it returns. Where the game quits before the tool was called at all, the `state` it is given is still zeroed. It never runs once the tool has answered. As the game quits it runs in MCP's `shutdown`, so before that of a plugin registered before MCP and after that of one registered later.
 - **`"update"` is MCP's,** written last in every answer, so a tool writes no field of that name. A list or an object still open as the tool answers is closed.

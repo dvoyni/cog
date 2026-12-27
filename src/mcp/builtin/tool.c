@@ -116,31 +116,31 @@ void cog_mcp_tool_register(const cog_mcp_tool_desc *desc) {
 
 // ---- the list
 
-static void write_parameter(cog_mcp_json_writer *answer, const cog_mcp_parameter *parameter);
+static void write_parameter(cog_json_writer *answer, const cog_mcp_parameter *parameter);
 
 // Writes the JSON Schema of an object with these fields and no other.
-static void write_object_schema(cog_mcp_json_writer *answer, const char *name, const cog_mcp_parameter *parameters,
+static void write_object_schema(cog_json_writer *answer, const char *name, const cog_mcp_parameter *parameters,
                                 uint32_t count) {
-    cog_mcp_json_begin_object(answer, name);
-    cog_mcp_json_write_string(answer, "type", "object");
-    cog_mcp_json_begin_object(answer, "properties");
+    cog_json_writer_begin_object(answer, name);
+    cog_json_write_string(answer, "type", "object");
+    cog_json_writer_begin_object(answer, "properties");
     bool has_required = false;
     for (uint32_t i = 0; i < count; i++) {
         write_parameter(answer, &parameters[i]);
         has_required |= parameters[i].is_required;
     }
-    cog_mcp_json_end_object(answer);
+    cog_json_writer_end_object(answer);
     if (has_required) {
-        cog_mcp_json_begin_list(answer, "required");
+        cog_json_writer_begin_array(answer, "required");
         for (uint32_t i = 0; i < count; i++)
-            if (parameters[i].is_required) cog_mcp_json_write_string(answer, nullptr, parameters[i].name);
-        cog_mcp_json_end_list(answer);
+            if (parameters[i].is_required) cog_json_write_string(answer, nullptr, parameters[i].name);
+        cog_json_writer_end_array(answer);
     }
-    cog_mcp_json_write_bool(answer, "additionalProperties", false);
-    cog_mcp_json_end_object(answer);
+    cog_json_write_bool(answer, "additionalProperties", false);
+    cog_json_writer_end_object(answer);
 }
 
-static void write_parameter(cog_mcp_json_writer *answer, const cog_mcp_parameter *parameter) {
+static void write_parameter(cog_json_writer *answer, const cog_mcp_parameter *parameter) {
     static const char *const types[] = {
         [COG_MCP_NUMBER] = "number",
         [COG_MCP_STRING] = "string",
@@ -148,30 +148,30 @@ static void write_parameter(cog_mcp_json_writer *answer, const cog_mcp_parameter
         [COG_MCP_CHOICE] = "string",
         [COG_MCP_LIST] = "array",
     };
-    cog_mcp_json_begin_object(answer, parameter->name);
-    cog_mcp_json_write_string(answer, "type", types[parameter->type]);
-    if (parameter->description) cog_mcp_json_write_string(answer, "description", parameter->description);
+    cog_json_writer_begin_object(answer, parameter->name);
+    cog_json_write_string(answer, "type", types[parameter->type]);
+    if (parameter->description) cog_json_write_string(answer, "description", parameter->description);
     if (parameter->type == COG_MCP_CHOICE) {
-        cog_mcp_json_begin_list(answer, "enum");
+        cog_json_writer_begin_array(answer, "enum");
         for (uint32_t i = 0; i < parameter->choice_count; i++)
-            cog_mcp_json_write_string(answer, nullptr, parameter->choices[i]);
-        cog_mcp_json_end_list(answer);
+            cog_json_write_string(answer, nullptr, parameter->choices[i]);
+        cog_json_writer_end_array(answer);
     }
     if (parameter->type == COG_MCP_LIST)
         write_object_schema(answer, "items", parameter->parameters, parameter->parameter_count);
-    cog_mcp_json_end_object(answer);
+    cog_json_writer_end_object(answer);
 }
 
-void cog_mcp_write_tools(cog_mcp_json_writer *answer) {
+void cog_mcp_write_tools(cog_json_writer *answer) {
     for (size_t i = 0; i < tool_count; i++) {
         const cog_mcp_tool_desc *tool = &tools[i];
-        cog_mcp_json_begin_object(answer, nullptr);
-        cog_mcp_json_write_string(answer, "name", tool->name);
-        cog_mcp_json_write_string(answer, "description", tool->description);
+        cog_json_writer_begin_object(answer, nullptr);
+        cog_json_write_string(answer, "name", tool->name);
+        cog_json_write_string(answer, "description", tool->description);
         write_object_schema(answer, "inputSchema", tool->parameters, tool->parameter_count);
-        cog_mcp_json_begin_object(answer, "annotations");
-        cog_mcp_json_write_bool(answer, "readOnlyHint", tool->is_read_only);
-        cog_mcp_json_end_object(answer);
-        cog_mcp_json_end_object(answer);
+        cog_json_writer_begin_object(answer, "annotations");
+        cog_json_write_bool(answer, "readOnlyHint", tool->is_read_only);
+        cog_json_writer_end_object(answer);
+        cog_json_writer_end_object(answer);
     }
 }

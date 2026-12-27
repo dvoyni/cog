@@ -1,6 +1,7 @@
 // The calls agents make of the tools, run between updates, and the api a tool reads its arguments and writes its answer
 // through (architecture.md, MCP: Offering a tool, and When a tool runs).
 
+#include "json/json.h"
 #include "mcp/builtin/mcp.h"
 
 #include <stdio.h>
@@ -13,7 +14,7 @@ static uint32_t last_id;
 static uint64_t current_update; // how many updates have run, as between_updates was given it
 
 cog_mcp_open_call *cog_mcp_call_open(const cog_mcp_tool_desc *tool, const cog_mcp_arguments *arguments,
-                                     cog_mcp_text request_id, bool is_newer) {
+                                     cog_bytes request_id, bool is_newer) {
     cog_mcp_open_call *call = core_api->alloc(sizeof *call), **end = &first_call;
     *call = (cog_mcp_open_call){
         .id = ++last_id,
@@ -25,7 +26,7 @@ cog_mcp_open_call *cog_mcp_call_open(const cog_mcp_tool_desc *tool, const cog_mc
         .state = tool->state_size ? memset(core_api->alloc(tool->state_size), 0, tool->state_size) : nullptr,
         .opened_at = core_api->get_time(),
     };
-    cog_mcp_json_begin_object(&call->answer, nullptr);
+    cog_json_writer_begin_object(&call->answer, nullptr);
     while (*end) end = &(*end)->next;
     *end = call;
     return call;
@@ -126,11 +127,16 @@ static cog_mcp_call call_get_item(cog_mcp_call call, const char *name, uint32_t 
     return (cog_mcp_call){};
 }
 
+// Whether the innermost that is open in the answer, which is itself an object, is a list.
+static bool is_in_list(const cog_mcp_open_call *open) {
+    return !(open->answer.objects & 1);
+}
+
 // The call whose answer a value of that name may be written into now: inside a list it has none, and elsewhere it has
 // one; otherwise says why not.
 static cog_mcp_open_call *find_call_to_write(const char *function, cog_mcp_call call, const char *name) {
     cog_mcp_open_call *open = find_call(function, call);
-    if (!open || open->is_list[open->depth] == !name) return open;
+    if (!open || is_in_list(open) == !name) return open;
     if (name) core_api->fail_at_call(function, "\"%s\" is written into a list, whose items have no names", name);
     else core_api->fail_at_call(function, "name is NULL outside a list");
     return nullptr;
@@ -138,45 +144,42 @@ static cog_mcp_open_call *find_call_to_write(const char *function, cog_mcp_call 
 
 static void call_write_number(cog_mcp_call call, const char *name, double value) {
     cog_mcp_open_call *open = find_call_to_write("mcp_api->call_write_number", call, name);
-    if (open) cog_mcp_json_write_number(&open->answer, name, value);
+    if (open) cog_json_write_double(&open->answer, name, value);
 }
 
 static void call_write_string(cog_mcp_call call, const char *name, const char *value) {
     cog_mcp_open_call *open = find_call_to_write("mcp_api->call_write_string", call, name);
-    if (!open) return;
-    if (value) cog_mcp_json_write_string(&open->answer, name, value);
-    else cog_mcp_json_write_value(&open->answer, name, (cog_mcp_text){"null", 4});
+    if (open) cog_json_write_string(&open->answer, name, value);
 }
 
 static void call_write_bool(cog_mcp_call call, const char *name, bool value) {
     cog_mcp_open_call *open = find_call_to_write("mcp_api->call_write_bool", call, name);
-    if (open) cog_mcp_json_write_bool(&open->answer, name, value);
+    if (open) cog_json_write_bool(&open->answer, name, value);
 }
 
 // Begins an object or a list inside the answer.
 static void begin_nested(const char *function, cog_mcp_call call, const char *name, bool is_list) {
     cog_mcp_open_call *open = find_call_to_write(function, call, name);
     if (!open) return;
-    if (open->depth + 1 == sizeof open->is_list / sizeof *open->is_list) {
-        core_api->fail_at_call(function, "%zu objects and lists are open already", open->depth + 1);
+    if (open->answer.depth == COG_JSON_MAX_DEPTH) {
+        core_api->fail_at_call(function, "%d objects and lists are open already", COG_JSON_MAX_DEPTH);
         return;
     }
-    open->is_list[++open->depth] = is_list;
-    if (is_list) cog_mcp_json_begin_list(&open->answer, name);
-    else cog_mcp_json_begin_object(&open->answer, name);
+    if (is_list) cog_json_writer_begin_array(&open->answer, name);
+    else cog_json_writer_begin_object(&open->answer, name);
 }
 
 // Ends the innermost object or list, but the answer itself.
 static void end_innermost(cog_mcp_open_call *open) {
-    if (open->is_list[open->depth--]) cog_mcp_json_end_list(&open->answer);
-    else cog_mcp_json_end_object(&open->answer);
+    if (is_in_list(open)) cog_json_writer_end_array(&open->answer);
+    else cog_json_writer_end_object(&open->answer);
 }
 
 // Ends the innermost, where it is what the tool says it ends.
 static void end_nested(const char *function, cog_mcp_call call, bool is_list) {
     cog_mcp_open_call *open = find_call(function, call);
     if (!open) return;
-    if (open->depth && open->is_list[open->depth] == is_list) end_innermost(open);
+    if (open->answer.depth > 1 && is_in_list(open) == is_list) end_innermost(open);
     else core_api->fail_at_call(function, "the innermost that the tool began is no %s", is_list ? "list" : "object");
 }
 
@@ -198,22 +201,27 @@ static void call_end_list(cog_mcp_call call) {
 
 static void call_write_json(cog_mcp_call call, const char *name, const char *json) {
     const char *function = "mcp_api->call_write_json";
-    cog_mcp_text value = {};
-    const char *why = json ? cog_mcp_json_read((cog_mcp_text){json, strlen(json)}, &value) : "json is NULL";
-    if (why) {
-        core_api->fail_at_call(function, "%s", why);
+    if (!json) {
+        core_api->fail_at_call(function, "json is NULL");
+        return;
+    }
+    cog_json value;
+    if (!cog_mcp_json_open((cog_bytes){json, strlen(json)}, &value)) {
+        core_api->fail_at_call(function, "the text is not JSON: %s", value.problem);
         return;
     }
     cog_mcp_open_call *open = find_call(function, call);
     if (!open) return;
-    if (name || open->is_list[open->depth] || cog_mcp_json_get_type(value) != COG_MCP_JSON_OBJECT) {
-        if (find_call_to_write(function, call, name)) cog_mcp_json_write_value(&open->answer, name, value);
+    cog_bytes bytes = cog_mcp_json_get_bytes(value);
+    if (name || is_in_list(open) || cog_json_get_type(&value) != COG_JSON_OBJECT) {
+        if (find_call_to_write(function, call, name)) cog_json_write_json(&open->answer, name, bytes);
         return;
     }
     // With no name, an object's fields join those of the object being written.
-    cog_mcp_text rest = value, field_name, field;
-    if (cog_mcp_json_take_next(&rest, &field_name, &field))
-        cog_mcp_json_write_value(&open->answer, nullptr, (cog_mcp_text){value.ptr + 1, value.size - 2});
+    cog_json_string field;
+    cog_json_begin_object(&value);
+    if (cog_json_take_field(&value, &field))
+        cog_json_write_fields(&open->answer, (cog_bytes){(const char *)bytes.ptr + 1, bytes.size - 2});
 }
 
 static void call_write_picture(cog_mcp_call call, cog_bytes png) {
@@ -270,11 +278,11 @@ void cog_mcp_calls_run(uint64_t updates) {
             if (core_api->get_time() - open->opened_at >= cog_mcp_call_limit) give_up(open);
             continue;
         }
-        while (open->depth) end_innermost(open);
+        while (open->answer.depth > 1) end_innermost(open);
         // Last, so that it counts should the tool have written one of its own.
         uint64_t update = open->is_update_kept ? open->kept_update : updates;
-        cog_mcp_json_write_integer(&open->answer, "update", (int64_t)update);
-        cog_mcp_json_end_object(&open->answer);
+        cog_json_write_int64(&open->answer, "update", (int64_t)update);
+        cog_json_writer_end_object(&open->answer);
         open->has_ended = true;
     }
 }

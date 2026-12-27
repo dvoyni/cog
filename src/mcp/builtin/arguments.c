@@ -23,12 +23,12 @@ typedef struct argument_reader {
     va_end(values);
 }
 
-static const char *get_type_text(cog_mcp_json_type type) {
+static const char *get_type_text(cog_json_type type) {
     switch (type) {
-    case COG_MCP_JSON_BOOL: return "a boolean";
-    case COG_MCP_JSON_NUMBER: return "a number";
-    case COG_MCP_JSON_STRING: return "a string";
-    case COG_MCP_JSON_LIST: return "a list";
+    case COG_JSON_BOOL: return "a boolean";
+    case COG_JSON_NUMBER: return "a number";
+    case COG_JSON_STRING: return "a string";
+    case COG_JSON_ARRAY: return "a list";
     default: return "an object";
     }
 }
@@ -50,37 +50,39 @@ static void add_object(cog_mcp_arguments *arguments, const cog_mcp_parameter *pa
     for (uint32_t i = 0; i < count; i++) arguments->arguments[arguments->argument_count++] = (cog_mcp_argument){};
 }
 
-static bool read_object(argument_reader *in, uint32_t index, cog_mcp_text object, const char *path);
+static bool read_object(argument_reader *in, uint32_t index, cog_json object, const char *path);
 
 // Reads a list of objects, whose place path gives.
-static bool read_list(argument_reader *in, const cog_mcp_parameter *parameter, cog_mcp_text value, const char *path,
+static bool read_list(argument_reader *in, const cog_mcp_parameter *parameter, cog_json value, const char *path,
                       cog_mcp_argument *argument) {
     uint32_t first = (uint32_t)in->arguments->object_count, count = 0;
-    cog_mcp_text rest = value, name, item;
-    for (; cog_mcp_json_take_next(&rest, &name, &item); count++) {
-        cog_mcp_json_type type = cog_mcp_json_get_type(item);
-        if (type != COG_MCP_JSON_OBJECT) {
+    cog_json items = value;
+    cog_json_begin_array(&items);
+    for (; cog_json_take_item(&items); count++) {
+        cog_json_type type = cog_json_get_type(&items);
+        if (type != COG_JSON_OBJECT) {
             add_problem(in, "%s[%u] must be an object, not %s", path, count,
-                        type == COG_MCP_JSON_NULL ? "null" : get_type_text(type));
+                        type == COG_JSON_NULL ? "null" : get_type_text(type));
             return false;
         }
         add_object(in->arguments, parameter->parameters, parameter->parameter_count);
+        cog_json_skip(&items);
     }
-    rest = value;
-    for (uint32_t i = 0; i < count; i++) {
+    cog_json_begin_array(&value);
+    for (uint32_t i = 0; cog_json_take_item(&value); i++) {
         char item_path[256];
         snprintf(item_path, sizeof item_path, "%s[%u]", path, i);
-        cog_mcp_json_take_next(&rest, &name, &item);
-        if (!read_object(in, first + i, item, item_path)) return false;
+        if (!read_object(in, first + i, value, item_path)) return false;
+        cog_json_skip(&value);
     }
     argument->list.first_object = first;
     argument->list.count = count;
     return true;
 }
 
-static bool read_string(argument_reader *in, cog_mcp_text value, const char *path, const char **text) {
-    if (!cog_mcp_json_copy_string(value, in->next_text, value.size)) {
-        add_problem(in, "%s holds the character U+0000, which no text here may", path);
+static bool read_string(argument_reader *in, cog_json value, const char *path, const char **text) {
+    if (!cog_mcp_json_copy_string(value, in->next_text, cog_mcp_json_get_bytes(value).size)) {
+        add_problem(in, "%s holds the character U+0000 or half a surrogate pair, which no text here may", path);
         return false;
     }
     *text = in->next_text;
@@ -88,7 +90,7 @@ static bool read_string(argument_reader *in, cog_mcp_text value, const char *pat
     return true;
 }
 
-static bool read_choice(argument_reader *in, const cog_mcp_parameter *parameter, cog_mcp_text value, const char *path,
+static bool read_choice(argument_reader *in, const cog_mcp_parameter *parameter, cog_json value, const char *path,
                         uint32_t *choice) {
     const char *text;
     if (!read_string(in, value, path, &text)) return false;
@@ -101,16 +103,16 @@ static bool read_choice(argument_reader *in, const cog_mcp_parameter *parameter,
 }
 
 // Reads one argument, whose place path gives.
-static bool read_argument(argument_reader *in, const cog_mcp_parameter *parameter, cog_mcp_text value, const char *path,
+static bool read_argument(argument_reader *in, const cog_mcp_parameter *parameter, cog_json value, const char *path,
                           cog_mcp_argument *argument) {
-    static const cog_mcp_json_type types[] = {
-        [COG_MCP_NUMBER] = COG_MCP_JSON_NUMBER,
-        [COG_MCP_STRING] = COG_MCP_JSON_STRING,
-        [COG_MCP_BOOL] = COG_MCP_JSON_BOOL,
-        [COG_MCP_CHOICE] = COG_MCP_JSON_STRING,
-        [COG_MCP_LIST] = COG_MCP_JSON_LIST,
+    static const cog_json_type types[] = {
+        [COG_MCP_NUMBER] = COG_JSON_NUMBER,
+        [COG_MCP_STRING] = COG_JSON_STRING,
+        [COG_MCP_BOOL] = COG_JSON_BOOL,
+        [COG_MCP_CHOICE] = COG_JSON_STRING,
+        [COG_MCP_LIST] = COG_JSON_ARRAY,
     };
-    cog_mcp_json_type type = cog_mcp_json_get_type(value);
+    cog_json_type type = cog_json_get_type(&value);
     if (type != types[parameter->type]) {
         add_problem(in, "%s must be %s, not %s", path, get_type_text(types[parameter->type]), get_type_text(type));
         return false;
@@ -118,11 +120,12 @@ static bool read_argument(argument_reader *in, const cog_mcp_parameter *paramete
     argument->is_given = true;
     switch (parameter->type) {
     case COG_MCP_NUMBER:
-        if (cog_mcp_json_read_number(value, in->next_text, &argument->number)) return true;
+        argument->number = cog_json_read_double(&value);
+        if (!value.problem[0]) return true;
         add_problem(in, "%s is too large a number", path);
         return false;
     case COG_MCP_STRING: return read_string(in, value, path, &argument->text);
-    case COG_MCP_BOOL: argument->flag = *value.ptr == 't'; return true;
+    case COG_MCP_BOOL: argument->flag = cog_json_read_bool(&value); return true;
     case COG_MCP_CHOICE: return read_choice(in, parameter, value, path, &argument->choice);
     case COG_MCP_LIST: return read_list(in, parameter, value, path, argument);
     }
@@ -130,25 +133,25 @@ static bool read_argument(argument_reader *in, const cog_mcp_parameter *paramete
 }
 
 // Reads the object at index by its parameters. path is its place: "" for the arguments themselves, or "units[2]".
-static bool read_object(argument_reader *in, uint32_t index, cog_mcp_text object, const char *path) {
+static bool read_object(argument_reader *in, uint32_t index, cog_json object, const char *path) {
     const cog_mcp_argument_object read = in->arguments->objects[index];
-    cog_mcp_text name, value;
-    while (object.ptr && cog_mcp_json_take_next(&object, &name, &value)) {
-        char argument_name[cog_mcp_most_parameter_name + 1], argument_path[320];
-        cog_mcp_json_copy_string(name, argument_name, sizeof argument_name); // "" where longer, which none is named
+    cog_json_string name;
+    cog_json_begin_object(&object); // of none, a problem, which ends the loop
+    for (; cog_json_take_field(&object, &name); cog_json_skip(&object)) {
+        char argument_path[320];
         uint32_t i = 0;
-        while (i < read.parameter_count && strcmp(read.parameters[i].name, argument_name) != 0) i++;
+        while (i < read.parameter_count && !cog_json_is_equal(name, read.parameters[i].name)) i++;
         if (i == read.parameter_count) {
-            add_problem(in, "there is no argument %.*s%s%s; there %s", (int)(name.size < 64 ? name.size : 64), name.ptr,
-                        *path ? " in " : "", path, read.parameter_count ? "are: " : "are none");
+            add_problem(in, "there is no argument \"%.*s\"%s%s; there %s", (int)(name.size < 64 ? name.size : 64),
+                        name.ptr, *path ? " in " : "", path, read.parameter_count ? "are: " : "are none");
             for (i = 0; i < read.parameter_count; i++)
                 add_problem(in, "%s\"%s\"", i ? ", " : "", read.parameters[i].name);
             return false;
         }
-        if (cog_mcp_json_get_type(value) == COG_MCP_JSON_NULL) continue; // as agents leave one out
-        snprintf(argument_path, sizeof argument_path, "%s%s%s", path, *path ? "." : "", argument_name);
+        if (cog_json_get_type(&object) == COG_JSON_NULL) continue; // as agents leave one out
+        snprintf(argument_path, sizeof argument_path, "%s%s%s", path, *path ? "." : "", read.parameters[i].name);
         cog_mcp_argument argument = {}; // the arguments may move as a list's are added
-        if (!read_argument(in, &read.parameters[i], value, argument_path, &argument)) return false;
+        if (!read_argument(in, &read.parameters[i], object, argument_path, &argument)) return false;
         in->arguments->arguments[read.first_argument + i] = argument;
     }
     for (uint32_t i = 0; i < read.parameter_count; i++) {
@@ -159,9 +162,9 @@ static bool read_object(argument_reader *in, uint32_t index, cog_mcp_text object
     return true;
 }
 
-bool cog_mcp_arguments_read(cog_mcp_arguments *arguments, const cog_mcp_tool_desc *tool, cog_mcp_text object,
+bool cog_mcp_arguments_read(cog_mcp_arguments *arguments, const cog_mcp_tool_desc *tool, cog_json object,
                             char *problem, size_t problem_size) {
-    *arguments = (cog_mcp_arguments){.texts = core_api->alloc(object.size + cog_mcp_number_room)};
+    *arguments = (cog_mcp_arguments){.texts = core_api->alloc(cog_mcp_json_get_bytes(object).size)};
     *problem = 0;
     add_object(arguments, tool->parameters, tool->parameter_count);
     argument_reader in = {arguments, arguments->texts, problem, problem_size};

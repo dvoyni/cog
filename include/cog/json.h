@@ -1,5 +1,6 @@
-// cog/json.h: a reader of JSON: walks a file once and reads each value where it stands, keeping and allocating nothing.
-// Plain exports, no api. Transcribed from docs/api.md, json; a change here changes api.md in the same commit.
+// cog/json.h: a reader of JSON: walks a file once and reads each value where it stands, keeping and allocating nothing;
+// and a writer of it. Plain exports, no api. Transcribed from docs/api.md, json; a change here changes api.md in the
+// same commit.
 
 #ifndef COG_PUBLIC_JSON_H
 #define COG_PUBLIC_JSON_H
@@ -101,6 +102,43 @@ COG_API COG_THREADSAFE void cog_json_fail(cog_json *in, const char *fmt, ...);
 // The line, from 1, of what was reached last: a field's name, an item, a value, an object's or an array's end, or the
 // problem. For a warning, which stops nothing. It counts from the file's start at each call.
 COG_API COG_THREADSAFE uint32_t cog_json_get_line(const cog_json *in);
+
+// A text of JSON being written: one value, most often an object or an array, and what is inside it, with no spaces. It
+// begins zeroed, with nothing to open, and a game reads ptr and size once it has ended what it began. ptr is
+// core_api->alloc's, NULL until something is written, and the game's to free with core_api->free. One thread's at a
+// time.
+//
+// Each call below adds one value, after a comma where one is due. name is its field's in an object, and NULL in an
+// array and for the outermost value. Both strings are terminated and in UTF-8. What does not fit where it is written, a
+// name in an array, none in an object, an end of what is not begun, one more than COG_JSON_MAX_DEPTH inside one
+// another, or a second outermost value, is left out and sets the last error.
+typedef struct cog_json_writer {
+    char    *ptr;        // what is written so far, terminated
+    size_t   size;       // but for the terminator
+    size_t   capacity;   // this and the rest are cog's
+    uint64_t objects;    // a bit for each object or array that is open, the innermost lowest: 1 for an object
+    uint32_t depth;      // how many they are
+} cog_json_writer;
+
+// Begins an object or an array, whose fields or items the calls after it add until it is ended.
+COG_API COG_THREADSAFE void cog_json_writer_begin_object(cog_json_writer *out, const char *name);
+COG_API COG_THREADSAFE void cog_json_writer_end_object(cog_json_writer *out);
+COG_API COG_THREADSAFE void cog_json_writer_begin_array(cog_json_writer *out, const char *name);
+COG_API COG_THREADSAFE void cog_json_writer_end_array(cog_json_writer *out);
+
+COG_API COG_THREADSAFE void cog_json_write_null(cog_json_writer *out, const char *name);
+COG_API COG_THREADSAFE void cog_json_write_bool(cog_json_writer *out, const char *name, bool value);
+// In few digits, that read back as the same number: 0.1 is written 0.1. NaN and the infinities, which JSON lacks, are
+// written null.
+COG_API COG_THREADSAFE void cog_json_write_float(cog_json_writer *out, const char *name, float value);
+COG_API COG_THREADSAFE void cog_json_write_double(cog_json_writer *out, const char *name, double value);
+// Every digit. Another reader than cog's may lose the last ones of a number past 2 to the 53rd.
+COG_API COG_THREADSAFE void cog_json_write_int64(cog_json_writer *out, const char *name, int64_t value);
+COG_API COG_THREADSAFE void cog_json_write_uint64(cog_json_writer *out, const char *name, uint64_t value);
+// Escaped as JSON asks, and null for NULL. A byte that is not UTF-8 is written as U+FFFD.
+COG_API COG_THREADSAFE void cog_json_write_string(cog_json_writer *out, const char *name, const char *value);
+// A value that is JSON already, copied as it is and not checked.
+COG_API COG_THREADSAFE void cog_json_write_json(cog_json_writer *out, const char *name, cog_bytes json);
 
 #ifdef __cplusplus
 }

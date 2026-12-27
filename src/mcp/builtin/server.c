@@ -80,7 +80,7 @@ static bool answer_request(agent_connection *connection) {
     }
     if (request.is_whole) {
         connection->is_ending = request.ends_connection;
-        cog_mcp_json_writer answer = {};
+        cog_json_writer answer = {};
         int status = cog_mcp_protocol_answer(&request, &answer, &connection->call);
         if (!connection->call) put_answer(connection, status, (cog_mcp_text){answer.ptr, answer.size});
         core_api->free(answer.ptr);
@@ -217,7 +217,7 @@ static bool has_hung_up(agent_connection *connection) {
 
 // Sends the answer of a connection's call.
 static void send_call_answer(agent_connection *connection) {
-    cog_mcp_json_writer answer = {};
+    cog_json_writer answer = {};
     int status = cog_mcp_protocol_answer_call(connection->call, &answer);
     put_answer(connection, status, (cog_mcp_text){answer.ptr, answer.size});
     core_api->free(answer.ptr);
