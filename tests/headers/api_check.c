@@ -472,8 +472,8 @@ static void parse_functions(const char *path, functions *fs) {
             start = s + 1;
             if (parse_api(path, statement, fs)) continue;
             // An inline function is the header's own, never exported or stubbed, and a layout's static assert declares
-            // nothing.
-            if (!strchr(statement, '(') || starts_with(statement, "typedef") || starts_with(statement, "static inline ") ||
+            // nothing, nor does a template a macro is made of.
+            if (!strchr(statement, '(') || starts_with(statement, "typedef") || starts_with(statement, "template <") || starts_with(statement, "static inline ") ||
                 starts_with(statement, "COG_STATIC_ASSERT("))
                 continue;
             if (!starts_with(statement, "COG_API ")) {

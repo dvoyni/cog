@@ -278,8 +278,153 @@
 +extern "C" {
 +#endif
 @@
+-#define COG_FIELD_FLOAT(type, field) // float
+-#define COG_FIELD_DOUBLE(type, field) // double
+-#define COG_FIELD_BOOL(type, field) // bool
+-#define COG_FIELD_INT8(type, field) // int8_t
+-#define COG_FIELD_INT16(type, field) // int16_t
+-#define COG_FIELD_INT32(type, field) // int32_t
+-#define COG_FIELD_INT64(type, field) // int64_t
+-#define COG_FIELD_UINT8(type, field) // uint8_t
+-#define COG_FIELD_UINT16(type, field) // uint16_t
+-#define COG_FIELD_UINT32(type, field) // uint32_t
+-#define COG_FIELD_UINT64(type, field) // uint64_t
+-#define COG_FIELD_VEC2(type, field) // cog_vec2
+-#define COG_FIELD_VEC3(type, field) // cog_vec3
+-#define COG_FIELD_VEC4(type, field) // cog_vec4
+-#define COG_FIELD_QUAT(type, field) // cog_quat
+-#define COG_FIELD_MAT4(type, field) // cog_mat4
+-#define COG_FIELD_RECT(type, field) // cog_rect
+-#define COG_FIELD_INSETS(type, field) // cog_insets
+-#define COG_FIELD_COLOR(type, field) // cog_color
+-#define COG_FIELD_ENTITY(type, field) // cog_entity
++#define COG_FIELD_FLOAT(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, float, COG_FIELD_KIND_FLOAT, false)
++#define COG_FIELD_DOUBLE(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, double, COG_FIELD_KIND_DOUBLE, false)
++#define COG_FIELD_BOOL(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, bool, COG_FIELD_KIND_BOOL, false)
++#define COG_FIELD_INT8(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, int8_t, COG_FIELD_KIND_INT8, false)
++#define COG_FIELD_INT16(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, int16_t, COG_FIELD_KIND_INT16, false)
++#define COG_FIELD_INT32(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, int32_t, COG_FIELD_KIND_INT32, false)
++#define COG_FIELD_INT64(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, int64_t, COG_FIELD_KIND_INT64, false)
++#define COG_FIELD_UINT8(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, uint8_t, COG_FIELD_KIND_UINT8, false)
++#define COG_FIELD_UINT16(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, uint16_t, COG_FIELD_KIND_UINT16, false)
++#define COG_FIELD_UINT32(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, uint32_t, COG_FIELD_KIND_UINT32, false)
++#define COG_FIELD_UINT64(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, uint64_t, COG_FIELD_KIND_UINT64, false)
++#define COG_FIELD_VEC2(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_vec2, COG_FIELD_KIND_VEC2, false)
++#define COG_FIELD_VEC3(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_vec3, COG_FIELD_KIND_VEC3, false)
++#define COG_FIELD_VEC4(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_vec4, COG_FIELD_KIND_VEC4, false)
++#define COG_FIELD_QUAT(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_quat, COG_FIELD_KIND_QUAT, false)
++#define COG_FIELD_MAT4(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_mat4, COG_FIELD_KIND_MAT4, false)
++#define COG_FIELD_RECT(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_rect, COG_FIELD_KIND_RECT, false)
++#define COG_FIELD_INSETS(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_insets, COG_FIELD_KIND_INSETS, false)
++#define COG_FIELD_COLOR(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_color, COG_FIELD_KIND_COLOR, false)
++#define COG_FIELD_ENTITY(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_entity, COG_FIELD_KIND_ENTITY, false)
+@@
+-#define COG_FIELD_PARENT(type, field)
++#define COG_FIELD_PARENT(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, cog_entity, COG_FIELD_KIND_ENTITY, true)
+@@
+-#define COG_FIELD_RESOURCE(type, field)
++#define COG_FIELD_RESOURCE(type, field) \
++COG_FIELD_MAKE_ROW(type, field, #field, COG_FIELD_CHECK_RESOURCE(type, field), sizeof(uint64_t), \
++COG_FIELD_KIND_RESOURCE, false, NULL, 0, NULL, 0)
+@@
+-#define COG_FIELD_ENUM(type, field, ...)
+-#define COG_FIELD_BITS(type, field, ...)
++#define COG_FIELD_ENUM(type, field, ...) COG_FIELD_MAKE_NAMED_ROW(type, field, #field, COG_FIELD_KIND_ENUM, __VA_ARGS__)
++#define COG_FIELD_BITS(type, field, ...) COG_FIELD_MAKE_NAMED_ROW(type, field, #field, COG_FIELD_KIND_BITS, __VA_ARGS__)
+@@
+-#define COG_FIELD_STRUCT(type, field, item, table)
++#define COG_FIELD_STRUCT(type, field, item, table) \
++COG_FIELD_MAKE_ROW(type, field, #field, COG_FIELD_CHECK_TYPE(type, field, item), sizeof(item), \
++COG_FIELD_KIND_STRUCT, false, NULL, 0, table, COG_FIELD_COUNT_ROWS(table))
++// What those are made of, for them alone. size is the item's, from a check that refuses the field; item_size the same
++// with no check, so that a refusal is told once.
++#define COG_FIELD_MAKE_ROW(type, field, name, size, item_size, kind, is_parent, names, name_count, fields, field_count) \
++{ name, (uint32_t)offsetof(type, field), size, (uint32_t)(sizeof(((type *)0)->field) / (item_size)), kind, \
++is_parent, names, name_count, fields, field_count }
++#define COG_FIELD_MAKE_PLAIN_ROW(type, field, name, item, kind, is_parent) \
++COG_FIELD_MAKE_ROW(type, field, name, COG_FIELD_CHECK_TYPE(type, field, item), sizeof(item), kind, is_parent, \
++NULL, 0, NULL, 0)
++#define COG_FIELD_MAKE_NAMED_ROW(type, field, name, kind, ...) \
++COG_FIELD_MAKE_ROW(type, field, name, COG_FIELD_CHECK_INTEGER(type, field), COG_FIELD_CHECK_INTEGER(type, field), \
++kind, false, COG_FIELD_MAKE_NAMES(__VA_ARGS__), COG_FIELD_COUNT_NAMES(__VA_ARGS__), NULL, 0)
++#ifndef __cplusplus
++// The field's address tells its type: a pointer to the item, or to an array of any length of it.
++#define COG_FIELD_MATCH(item, result) item *: (result), item (*)[]: (result)
++#define COG_FIELD_CHECK_TYPE(type, field, item) \
++_Generic(&((type *)0)->field, COG_FIELD_MATCH(item, (uint32_t)sizeof(item)))
++#if defined(_MSC_VER) && !defined(__clang__)
++#define COG_FIELD_MATCH_ENUM , default: 4u // to MSVC an enum is of no integer's type, but as large as an int
++#else
++#define COG_FIELD_MATCH_ENUM
++#endif
++#define COG_FIELD_CHECK_INTEGER(type, field) \
++_Generic(&((type *)0)->field, \
++COG_FIELD_MATCH(int8_t, 1u), COG_FIELD_MATCH(int16_t, 2u), COG_FIELD_MATCH(int32_t, 4u), \
++COG_FIELD_MATCH(int64_t, 8u), COG_FIELD_MATCH(uint8_t, 1u), COG_FIELD_MATCH(uint16_t, 2u), \
++COG_FIELD_MATCH(uint32_t, 4u), COG_FIELD_MATCH(uint64_t, 8u) COG_FIELD_MATCH_ENUM)
++// C cannot ask a type for its members, so each kind's own type is refused by name, as no number.
++typedef struct cog_field_is_no_resource { char unused; } cog_field_is_no_resource;
++#define COG_FIELD_REFUSE(item) COG_FIELD_MATCH(item, *(cog_field_is_no_resource *)0)
++#define COG_FIELD_CHECK_RESOURCE(type, field) \
++_Generic(&((type *)0)->field, \
++COG_FIELD_REFUSE(cog_entity), COG_FIELD_REFUSE(float), COG_FIELD_REFUSE(double), COG_FIELD_REFUSE(bool), \
++COG_FIELD_REFUSE(int8_t), COG_FIELD_REFUSE(int16_t), COG_FIELD_REFUSE(int32_t), \
++COG_FIELD_REFUSE(int64_t), COG_FIELD_REFUSE(uint8_t), COG_FIELD_REFUSE(uint16_t), \
++COG_FIELD_REFUSE(uint32_t), COG_FIELD_REFUSE(uint64_t), COG_FIELD_REFUSE(cog_vec2), \
++COG_FIELD_REFUSE(cog_vec3), COG_FIELD_REFUSE(cog_vec4), COG_FIELD_REFUSE(cog_quat), \
++COG_FIELD_REFUSE(cog_mat4), COG_FIELD_REFUSE(cog_rect), COG_FIELD_REFUSE(cog_insets), \
++COG_FIELD_REFUSE(cog_color), default: 8u)
++#define COG_FIELD_MAKE_NAMES(...) (const char *const[]){__VA_ARGS__}
++#define COG_FIELD_COUNT_NAMES(...) (uint32_t)(sizeof((const char *const[]){__VA_ARGS__}) / sizeof(const char *))
++#define COG_FIELD_COUNT_ROWS(table) \
++_Generic(&(table), COG_FIELD_MATCH(const cog_field, (uint32_t)(sizeof(table) / sizeof(cog_field))), \
++COG_FIELD_MATCH(cog_field, (uint32_t)(sizeof(table) / sizeof(cog_field))))
++#else // over the templates at this header's end
++#define COG_FIELD_CHECK_TYPE(type, field, item) cog_field_check_type<decltype(((type *)0)->field), item>::size
++#define COG_FIELD_CHECK_INTEGER(type, field) cog_field_check_integer<decltype(((type *)0)->field)>::size
++#define COG_FIELD_CHECK_RESOURCE(type, field) cog_field_check_resource<decltype(((type *)0)->field)>::size
++#define COG_FIELD_MAKE_NAMES(...) \
++[]() -> const char *const * { static const char *const names[] = {__VA_ARGS__}; return names; }()
++#define COG_FIELD_COUNT_NAMES(...) (uint32_t)sizeof(cog_field_count_names(__VA_ARGS__))
++#define COG_FIELD_COUNT_ROWS(table) (uint32_t)sizeof(cog_field_count_rows(table))
++#endif
+@@
 +#ifdef __cplusplus
 +}
++#endif
++#ifdef __cplusplus
++// What the COG_FIELD_* macros check a field with in C++, and count by, needing nothing of C++'s own library.
++template <typename Field> struct cog_field_item { typedef Field type; };
++template <typename Item, size_t Count> struct cog_field_item<Item[Count]> { typedef Item type; };
++template <typename Item, typename Other> struct cog_field_is_same { static constexpr bool value = false; };
++template <typename Item> struct cog_field_is_same<Item, Item> { static constexpr bool value = true; };
++// What converts to an integer, an enum class too, but the numbers that hold none.
++template <typename Item, typename Integer = long long> struct cog_field_is_integer { static constexpr bool value = false; };
++template <typename Item> struct cog_field_is_integer<Item, decltype(static_cast<long long>(Item()))> {
++static constexpr bool value = !cog_field_is_same<Item, bool>::value && !cog_field_is_same<Item, float>::value &&
++!cog_field_is_same<Item, double>::value;
++};
++template <typename Item, typename Id = uint64_t> struct cog_field_is_resource { static constexpr bool value = false; };
++template <typename Item> struct cog_field_is_resource<Item, decltype(Item::id)> {
++static constexpr bool value = sizeof(Item) == sizeof(uint64_t);
++};
++template <typename Field, typename Item> struct cog_field_check_type {
++static_assert(cog_field_is_same<typename cog_field_item<Field>::type, Item>::value,
++"the field is not of the type its COG_FIELD_ macro takes, nor an array of it");
++static constexpr uint32_t size = sizeof(Item);
++};
++template <typename Field> struct cog_field_check_integer {
++static_assert(cog_field_is_integer<typename cog_field_item<Field>::type>::value,
++"the field is no enum or integer, nor an array of them");
++static constexpr uint32_t size = sizeof(typename cog_field_item<Field>::type);
++};
++template <typename Field> struct cog_field_check_resource {
++static_assert(cog_field_is_resource<typename cog_field_item<Field>::type>::value,
++"the field is no resource's handle, nor an array of them");
++static constexpr uint32_t size = sizeof(uint64_t);
++};
++template <typename... Names> char (&cog_field_count_names(Names...))[sizeof...(Names)];
++template <size_t Count> char (&cog_field_count_rows(const cog_field (&table)[Count]))[Count];
 +#endif
 +#endif // COG_PUBLIC_ECS_H
 === cog/plugins/scene.h

@@ -274,5 +274,7 @@ void ecs_command_buffer_set_or_add(cog_command_buffer buffer, const cog_entity *
 void ecs_world_submit(cog_world world, cog_command_buffer buffer);
 uint32_t ecs_world_drain_buffers(cog_world world);
 uint32_t ecs_command_buffer_apply(cog_command_buffer buffer, const char *call);
+bool ecs_component_describe(cog_component component, const cog_component_desc *desc);
+bool ecs_component_get_desc(cog_component component, cog_component_desc *desc);
 
 #endif
