@@ -90,7 +90,7 @@ void cog_plugin_register_builtins(void);
 void cog_plugin_register_builtin_mcp_tools(void);
 ```
 
-`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's. gfx's, audio's and localization's register their loaders with core, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor or lifetime, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, and right after gfx's its default font, by `cog_gfx_default_font_register`. gfx's, audio's and localization's register their loaders with core, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor or lifetime, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
 
 ## core
 
@@ -477,7 +477,7 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:meshes/plane` | mesh | 1×1 in the XZ plane, centered, facing +Y |
 | `cog:meshes/cube` | mesh | 1×1×1, centered |
 | `cog:meshes/sphere` | mesh | diameter 1, centered |
-| `cog:fonts/default` | font | JetBrains Mono, Latin-1, SDF at 32 pixels per em, so text works with nothing loaded; under the OFL, so a shipped game carries its notice |
+| `cog:fonts/default` | font | JetBrains Mono, Latin-1, SDF at 32 pixels per em, so text works with nothing loaded; there once `cog_gfx_default_font_register` has registered it, as `cog_plugin_register_builtins` does, else the id fails; under the OFL, so a shipped game that links it carries its notice |
 
 The built-in scene shaders read group 1 of their materials by these names. A binding left unset takes its default, and values are linear:
 
@@ -1724,6 +1724,13 @@ typedef struct cog_gfx_caret_place {
     float    x;        // its pen, the place's own character's kerning taken, in the block placed, in the text's units
 } cog_gfx_caret_place;
 
+// Where a glyph's sprite lies in its font's atlas, which it keeps for good: all 0 for a glyph that draws nothing, an
+// icon, and one not uploaded yet as it was laid out, whose sprite tells it.
+typedef struct cog_gfx_glyph_place {
+    cog_rect uv;
+    uint32_t layer;
+} cog_gfx_glyph_place;
+
 // A text's whole layout, which never changes once whole: its glyphs, and its caret places, every character's start
 // and the text's end, by offset and so line by line, every line holding one at least. A line broken with no space
 // ends with a place at the offset the next line starts at, which stands for that next line's start.
@@ -1736,6 +1743,7 @@ typedef struct cog_gfx_text_layout {
     const cog_gfx_caret_place  *places;
     uint32_t                    count;
     const cog_gfx_text_glyph   *glyphs;        // as gfx_api->font_layout_text gives them
+    const cog_gfx_glyph_place  *glyph_places;  // one for each glyph
 } cog_gfx_text_layout;
 
 // What the system's window gives gfx to draw into, for gfx_api->open_window: its native surface, and its size now.
@@ -2019,7 +2027,7 @@ A pass draws into up to four colour attachments and a depth attachment, all of o
 
 Valid only inside the render callback. Pipeline, buffers and bindings stay set until replaced or the pass ends. A draw draws only inside a pass, and builds the bind groups its pipeline's shader declares from the bindings set. One whose pipeline, vertex buffers or bindings are not ready yet, such as a texture whose id still loads, draws nothing and logs nothing; one missing a vertex buffer or a binding the shader declares draws nothing and logs which, as does one binding a texture its pass renders into. A draw with a binding WebGPU would refuse draws nothing, sets the last error and logs the binding: one of another kind than declared, a buffer without the `UNIFORM` or `STORAGE` usage its declaration needs, a range whose offset is not a multiple of 256 or that runs past its buffer, a texture of another dimension or sample type than declared, or a storage texture not created with `storage`, of another format or of several mips. A bind setting more than one of buffer, texture, sampler and `data`, or `data` over 64 KiB, does nothing and sets the last error, and so does `gfx_api->set_group` for any of its array; a bind setting nothing is ignored. `data` is copied as it is set, so each draw reads its own bytes. Inside a pass refused at its begin, they all do nothing, silently.
 
-An indexed draw reads the index buffer set, which needs the `INDEX` usage, and a strip drawn indexed takes its index format. Instances step a pipeline's per-instance vertex layouts, and WGSL's `instance_index` numbers them. An indirect draw or dispatch reads its arguments from a buffer with the `INDIRECT` usage, usually written by a dispatch, at an offset that is a multiple of 4, as `uint32_t`s laid out as WebGPU lays them out: a draw's vertex count, instance count, first vertex and first instance, 16 bytes; an indexed draw's index count, instance count, first index, base vertex and first instance, 20 bytes; a dispatch's workgroups along x, y and z, 12 bytes. First instance stays 0. A dispatch runs the compute pipeline set outside passes, with the bindings set there, at most 65535 workgroups along each dimension, in order with the passes around it, which see what it wrote with no barriers. A draw or dispatch WebGPU would refuse does nothing, sets the last error and logs why, and the frame's other draws still show: a draw outside a pass or with a compute pipeline, a dispatch inside a pass or with a render pipeline, an indexed draw with no index buffer set or one without `INDEX`, a draw reading past its index buffer or vertex buffers, a per-instance one's included, an indirect buffer without `INDIRECT`, as one of `ALL` usage on a device without indirect execution, an offset not a multiple of 4 or arguments past the buffer's end, and a dispatch of more workgroups than that.
+An indexed draw reads the index buffer set, which needs the `INDEX` usage, and a strip drawn indexed takes its index format. Instances step a pipeline's per-instance vertex layouts, and WGSL's `instance_index` numbers them, both from the draw's `first_instance`, so draws can share one buffer of per-instance data with nothing bound again between them. An indirect draw or dispatch reads its arguments from a buffer with the `INDIRECT` usage, usually written by a dispatch, at an offset that is a multiple of 4, as `uint32_t`s laid out as WebGPU lays them out: a draw's vertex count, instance count, first vertex and first instance, 16 bytes; an indexed draw's index count, instance count, first index, base vertex and first instance, 20 bytes; a dispatch's workgroups along x, y and z, 12 bytes. An indirect draw's first instance stays 0. A dispatch runs the compute pipeline set outside passes, with the bindings set there, at most 65535 workgroups along each dimension, in order with the passes around it, which see what it wrote with no barriers. A draw or dispatch WebGPU would refuse does nothing, sets the last error and logs why, and the frame's other draws still show: a draw outside a pass or with a compute pipeline, a dispatch inside a pass or with a render pipeline, an indexed draw with no index buffer set or one without `INDEX`, a draw reading past its index buffer or vertex buffers, a per-instance one's included, an indirect buffer without `INDIRECT`, as one of `ALL` usage on a device without indirect execution, an offset not a multiple of 4 or arguments past the buffer's end, and a dispatch of more workgroups than that.
 
 ```c
     // Drawing.
@@ -2031,8 +2039,8 @@ An indexed draw reads the index buffer set, which needs the `INDEX` usage, and a
     void (*set_viewport)(cog_rect rect);   // pixels from the target's top left, +Y down, inside it; each pass starts with the whole target
     void (*set_scissor)(cog_rect rect);   // as the viewport; its edges rounded to whole pixels
 
-    void (*draw)(uint32_t first_vertex, uint32_t vertex_count, uint32_t instance_count);
-    void (*draw_indexed)(uint32_t first_index, uint32_t index_count, uint32_t instance_count);
+    void (*draw)(uint32_t first_vertex, uint32_t vertex_count, uint32_t first_instance, uint32_t instance_count);
+    void (*draw_indexed)(uint32_t first_index, uint32_t index_count, uint32_t first_instance, uint32_t instance_count);
     void (*draw_indirect)(cog_gfx_buffer buffer, uint64_t offset);
     void (*draw_indexed_indirect)(cog_gfx_buffer buffer, uint64_t offset);
 
@@ -2100,9 +2108,9 @@ What cog's scene and ui take of gfx, public so that a renderer in scene's place 
     COG_THREADSAFE const cog_gfx_text_layout *(*text_hold_layout)(cog_gfx_text text, const char *call, bool *settled);
     COG_THREADSAFE void (*text_layout_drop)(const cog_gfx_text_layout *layout);
     COG_THREADSAFE uint64_t (*text_layouts_made)(void);   // the whole layouts texts have taken so far: unmoved, no text has a new one
-    // Whether a glyph of layout from *from on is pending, as until it is uploaded or after a device loss until
-    // rasterized again; *from moves past those before it that are not, a failed one drawn as none.
-    COG_THREADSAFE bool (*text_layout_pending)(const cog_gfx_text_layout *layout, uint32_t *from);
+    // Whether a glyph of layout is pending, as until it is uploaded or after a device loss until rasterized again, a
+    // failed one drawn as none. The main thread's: a layout found whole answers at once until the next loss.
+    bool (*text_layout_pending)(const cog_gfx_text_layout *layout);
 ```
 
 ### What `cog_run` calls
@@ -2158,7 +2166,7 @@ The window's next finished frame, read without a render callback of the game's, 
 
 ### Vsync
 
-Whether the window's frames wait for the display, a game's settings menu's to offer, appended at the struct's end in 4.1.0. See Main loop in architecture.md.
+Whether the window's frames wait for the display, a game's settings menu's to offer. See Main loop in architecture.md.
 
 ```c
     // Vsync, on by default: each frame waits for the display, so none tears and no more are drawn than it shows. Off,
@@ -2185,11 +2193,11 @@ What a frame waits for before it reads its input, appended at the struct's end i
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after platform's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers gfx's loaders, by Resources' rules: `"*.png"`, `"*.jpg"` and `"*.webp"` as images, sRGB textures with their full mip chains, and `"*.ktx2"`, with the file's mips; `"*.wgsl"` as shaders, their relative includes resolved beside the file; `"*.ttf"` and `"*.otf"` as SDF fonts of the defaults; and `"*.bin"` as buffers of every usage. Each loader gets gfx from the registry, so a gfx composed in cog's place is the one whose creates it calls; a composition without gfx registers none of them. `cog_gfx_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so are gfx's readers, which read what gfx publishes with no call of gfx, since they run per entity or glyph, and UTF-8 stepping.
+Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after platform's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers gfx's loaders, by Resources' rules: `"*.png"`, `"*.jpg"` and `"*.webp"` as images, sRGB textures with their full mip chains, and `"*.ktx2"`, with the file's mips; `"*.wgsl"` as shaders, their relative includes resolved beside the file; `"*.ttf"` and `"*.otf"` as SDF fonts of the defaults; and `"*.bin"` as buffers of every usage. Each loader gets gfx from the registry, so a gfx composed in cog's place is the one whose creates it calls; a composition without gfx registers none of them. The default font is registered by a call of its own, `cog_gfx_default_font_register`, builtin's gfx and headless's alike. `cog_gfx_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so are gfx's readers, which read what gfx publishes with no call of gfx, since they run per entity or glyph, and UTF-8 stepping.
 
 ```c
 #define COG_GFX_API         "cog.gfx"
-#define COG_GFX_API_VERSION COG_VERSION_NUM(4, 2, 0)
+#define COG_GFX_API_VERSION COG_VERSION_NUM(5, 0, 0)
 
 const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
 
@@ -2216,6 +2224,14 @@ void cog_gfx_builtin_register(void);
 // and READY at the next frame, with a window or without one, and shaders and pipelines once preprocessed and reflected.
 // In a real window it draws and presents nothing. Requires core and platform.
 void cog_gfx_headless_register(void);
+
+// Registers "cog:fonts/default", JetBrains Mono, which debug text is drawn in: cog_plugin_register_builtins does it
+// after gfx's plugin, and a game that registers its plugins one by one where it wants the font. Without it the id fails
+// as it is first asked for, logged once with this call's name, and what would be drawn in it draws nothing; a static or
+// web game then links none of it. Called only on main()'s thread, before cog_run or cog_test_run, before or after the
+// plugins, and before anything asks for the font: after, it does nothing and sets the last error. Registering it again
+// does nothing.
+void cog_gfx_default_font_register(void);
 
 // Registers gfx's tool for an agent, gfx_capture, which gives it the window's next finished frame as a PNG. A game
 // calls it after it registers MCP and gfx, whichever gfx it is, under the same flag as MCP, or
@@ -2808,7 +2824,8 @@ typedef struct cog_material_desc {
 // Scene shader contract (WGSL):
 //   @group(0) @binding(0) var<uniform> scene: CogScene;           // view, projection, camera position, scene time,
 //                                                                 // ambient light, light count
-//   @group(0) @binding(1) var<storage> indices: array<u32>;       // the draw's: each instance's slot in the mirror
+//   @group(0) @binding(1) var<storage> indices: array<u32>;       // each instance's slot in the mirror, a draw's
+//                                                                 // from its first instance_index, not from 0
 //   @group(0) @binding(2) var<storage> instances: array<T>;       // the mirror, by slot: the material's instance
 //                                                                 // component; declared by the shader, with its
 //                                                                 // own T, of the component's size
@@ -2834,7 +2851,7 @@ typedef struct cog_material_desc {
 //                                                                 // uv, page) gives a letter's or an icon's colour
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
 //   without vs_<name> is skipped in that pass. Index instances with @builtin(instance_index), and find an
-//   instance's data in the mirror through the helpers, which follow the draw's indices.
+//   instance's data in the mirror through the helpers, which follow its indices.
 //   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_slot(instance), the instance's
 //   slot, read as instances[cog_slot(instance)], cog_world(instance), cog_layers(instance) and
 //   cog_animations(instance), and three functions: cog_animation_time(animation), the seconds into an animation
@@ -2949,9 +2966,9 @@ typedef struct cog_sprite {
 // stays, and cog_text_data; on its removal, it takes them away, a material of its own staying. Whatever its material,
 // scene binds the font's atlas in group 3. A text not yet whole, its glyphs rasterizing or its font's id loading,
 // leaves the entity no mesh until the first update after it is, and an update of the text keeps the glyphs drawn before
-// until the new layout is whole. The text's pivot places its block around the entity. A mesh the game sets holds until
-// a change of cog_text changes what it shows. An entity shows a sprite or a text, not both: their data share group 0's
-// binding 7.
+// until the new layout is whole. The mesh is the scene's to lay out: scene_api->mesh_update refuses it. The text's
+// pivot places its block around the entity. A mesh the game sets holds until a change of cog_text changes what it
+// shows. An entity shows a sprite or a text, not both: their data share group 0's binding 7.
 typedef struct cog_text {
     cog_gfx_text text;
     cog_color    color;           // multiplies the text: white shows it as it is
@@ -3257,6 +3274,7 @@ typedef struct cog_scene_api {
     // Thread-safe, so jobs can draw too. Cleared when the next update starts; seconds > 0 keeps a shape that long.
     // Depth-tested, with hidden parts drawn faint. Text uses "cog:fonts/default" at 16 pixels per em times the window's scale,
     // whatever its distance, its top left at its target pixel and its lines broken at '\n'; it is copied at the call.
+    // Without that font, which cog_gfx_default_font_register registers, it draws nothing, logged once.
     // Drawn by cameras whose layers share a bit with the scene's debug layers; default all.
     COG_THREADSAFE void (*debug_line)(cog_scene scene, cog_vec3 from, cog_vec3 to, cog_color color, float seconds);
     COG_THREADSAFE void (*debug_box)(cog_scene scene, cog_box box, cog_mat4 transform, cog_color color, float seconds);   // wireframe

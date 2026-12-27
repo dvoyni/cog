@@ -1,0 +1,28 @@
+name: "main"
+scale_along_z: 0
+instances {
+  id: "quads"
+  prototype: "/main/quads.go"
+  position {
+    x: 960.0
+    y: 540.0
+  }
+  scale3 {
+    x: 7.5
+    y: 4.21875
+    z: 1.0
+  }
+}
+embedded_instances {
+  id: "game"
+  data: "components {\n"
+  "  id: \"main\"\n"
+  "  component: \"/main/main.script\"\n"
+  "}\n"
+  "embedded_components {\n"
+  "  id: \"factory\"\n"
+  "  type: \"factory\"\n"
+  "  data: \"prototype: \\\"/main/sprite.go\\\"\\n"
+  "\"\n"
+  "}\n"
+}

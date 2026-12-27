@@ -222,6 +222,67 @@ SCRATCH_TEST(bundle_refuses_a_version_with_no_original_in_either_folder_and_a_se
     BUNDLE_FAILS(in, TEXTS(version, "no original levle.txt"), in.game);
 }
 
+// ---- wasm-opt
+
+// The stand-in for Binaryen's wasm-opt the build gives, wasm_opt.c.
+static const char *wasm_opt(void) {
+    return test_arg(8);
+}
+
+SCRATCH_TEST(bundle_web_ships_what_wasm_opt_makes_of_the_game_and_leaves_the_rest_as_without_it) {
+    inputs in = make_inputs();
+    // Something there already, replaced.
+    make_folder(in.out);
+    CHECK(write_file(in_bundle(&in, "game.wasm"), "stale", 5));
+    BUNDLE_OK(in, "--wasm-opt", wasm_opt(), in.game);
+    size_t size;
+    uint8_t *game = read_file(in.game, &size);
+    CHECK(game);
+    // The stand-in's custom section, after the module.
+    static const uint8_t mark[] = {0, 10, 9, 'o', 'p', 't', 'i', 'm', 'i', 'z', 'e', 'd'};
+    game = realloc(game, size + sizeof mark);
+    memcpy(game + size, mark, sizeof mark);
+    CHECK(holds(in_bundle(&in, "game.wasm"), game, size + sizeof mark));
+    free(game);
+    CHECK(!exists(in_bundle(&in, "game.wasm.tmp")));
+    static const char *const others[] = {"index.html", "cog.js", "favicon.png", "NOTICES.txt", "sub/data.bin"};
+    for (size_t i = 0; i < sizeof others / sizeof *others; i++) CHECK(exists(in_bundle(&in, others[i])));
+}
+
+SCRATCH_TEST(bundle_web_refuses_a_wasm_opt_that_is_missing_or_cannot_be_run_and_makes_no_folder) {
+    inputs in = make_inputs();
+    BUNDLE_FAILS(in, TEXTS("--wasm-opt", "no such program: cannot find it"), "--wasm-opt",
+                 in_scratch("no such program"), in.game);
+    // Not looked for on PATH.
+    BUNDLE_FAILS(in, TEXTS("--wasm-opt wasm-opt: cannot find it"), "--wasm-opt", "wasm-opt", in.game);
+    BUNDLE_FAILS(in, TEXTS("--wasm-opt", "not a file"), "--wasm-opt", in_scratch("a folder/"), in.game);
+    in.out = in_scratch("above/out");
+    BUNDLE_FAILS(in, TEXTS("no program.txt: cannot run it"), "--wasm-opt", write_scratch("no program.txt", "text"),
+                 in.game);
+    CHECK(!exists(in_scratch("above")));
+}
+
+SCRATCH_TEST(a_wasm_opt_that_fails_is_heard_and_leaves_no_folder_or_the_one_there_as_it_was) {
+    inputs in = make_inputs();
+    in.out = in_scratch("above/out");
+    const char *broken = reactor("broken.wasm");
+    struct test_child child;
+    BUNDLE(&child, in, "--wasm-opt", wasm_opt(), broken);
+    CHECK_EQ_INT(1, child.exit_code);
+    CHECK(strstr(child.output, "[wasm-validator error in function 3]"));
+    CHECK(strstr(child.output, "cogtool: "));
+    CHECK(strstr(child.output, "exited with 1"));
+    CHECK(!exists(in_scratch("above")));
+
+    in.out = in_scratch("out/");
+    CHECK(write_file(in_bundle(&in, "game.wasm"), "the last one", 12));
+    BUNDLE(&child, in, "--wasm-opt", wasm_opt(), broken);
+    CHECK_EQ_INT(1, child.exit_code);
+    CHECK(has_text(in_bundle(&in, "game.wasm"), "the last one"));
+    CHECK(!exists(in_bundle(&in, "game.wasm.tmp")));
+    CHECK(!exists(in_bundle(&in, "index.html")));
+}
+
 // ---- the folder
 
 // Whether the file at path is image, as cogtool encodes it.

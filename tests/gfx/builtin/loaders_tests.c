@@ -89,12 +89,12 @@ static void render(void *, cog_gfx_texture target) {
     if (drawn.mip.id) {
         gfx_api->set_pipeline(drawn.mip);
         gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = drawn.texture});
-        gfx_api->draw(0, 3, 1);
+        gfx_api->draw(0, 3, 0, 1);
     }
     if (drawn.quad.id) {
         gfx_api->set_pipeline(drawn.quad);
         gfx_api->set_vertex_buffers(&drawn.vertices, 1);
-        gfx_api->draw(0, 6, 1);
+        gfx_api->draw(0, 6, 0, 1);
     }
     gfx_api->pass_end();
     probe_read(target);

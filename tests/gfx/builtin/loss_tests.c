@@ -104,7 +104,7 @@ static void render_quad(void *, cog_gfx_texture target) {
         gfx_api->set_vertex_buffers(&quad.vertices, 1);
         gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = quad.texture});
         gfx_api->set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.sampler = quad.sampler});
-        gfx_api->draw(0, 6, 1);
+        gfx_api->draw(0, 6, 0, 1);
     }
     gfx_api->pass_end();
     probe_read(target);
@@ -690,7 +690,7 @@ static void render_tinted(void *, cog_gfx_texture target) {
     gfx_api->set_binding((cog_gfx_slot){1, 0}, (cog_gfx_bind){.data = COG_BYTES(no_red)});
     gfx_api->set_pipeline(quad.pipeline);
     gfx_api->set_vertex_buffers(&quad.vertices, 1);
-    gfx_api->draw(0, 6, 1);
+    gfx_api->draw(0, 6, 0, 1);
     gfx_api->pass_end();
     probe_read(target);
 }
@@ -834,7 +834,7 @@ static void render_strips(void *, cog_gfx_texture target) {
     gfx_api->set_vertex_buffers(&vertices, 1);
     gfx_api->set_index_buffer((cog_gfx_buffer){core_api->resource_id("loss/strip#indices").id}, COG_GFX_INDEX_U16);
     set_color((cog_vec4){1, 0, 0, 1});
-    gfx_api->draw_indexed(0, 4, 1);
+    gfx_api->draw_indexed(0, 4, 0, 1);
     if (strip_draws_indirect) {
         set_color((cog_vec4){0, 1, 0, 1});
         gfx_api->draw_indirect(arguments, 0);

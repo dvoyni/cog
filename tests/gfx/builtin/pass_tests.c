@@ -135,7 +135,7 @@ static void render_four(void *, cog_gfx_texture target) {
         for (int i = 0; i < 4; i++) pass.color[i] = (cog_gfx_attachment){.texture = scene.textures[i]};
         gfx_api->pass_begin(&pass);
         gfx_api->set_pipeline(scene.draw[0]);
-        gfx_api->draw(0, 3, 1);
+        gfx_api->draw(0, 3, 0, 1);
         gfx_api->pass_end();
     }
     gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
@@ -143,7 +143,7 @@ static void render_four(void *, cog_gfx_texture target) {
         gfx_api->set_pipeline(scene.show);
         for (uint32_t i = 0; i < 4; i++)
             gfx_api->set_binding((cog_gfx_slot){0, i}, (cog_gfx_bind){.texture = scene.textures[i]});
-        gfx_api->draw(0, 3, 1);
+        gfx_api->draw(0, 3, 0, 1);
     }
     gfx_api->pass_end();
     probe_read(target);
@@ -208,7 +208,7 @@ static void render_layers(void *, cog_gfx_texture target) {
             gfx_api->pass_begin(
                 &(cog_gfx_pass){.color[0] = {.texture = scene.textures[i], .mip = mips[i], .layer = layers[i]}});
             gfx_api->set_pipeline(scene.draw[0]);
-            gfx_api->draw(0, 3, 1);
+            gfx_api->draw(0, 3, 0, 1);
             gfx_api->pass_end();
         }
     }
@@ -218,7 +218,7 @@ static void render_layers(void *, cog_gfx_texture target) {
         for (uint32_t i = 0; i < 4; i++)
             gfx_api->set_binding((cog_gfx_slot){0, i}, (cog_gfx_bind){.texture = scene.textures[i]});
         gfx_api->set_binding((cog_gfx_slot){0, 4}, (cog_gfx_bind){.sampler = scene.sampler});
-        gfx_api->draw(0, 3, 1);
+        gfx_api->draw(0, 3, 0, 1);
     }
     gfx_api->pass_end();
     probe_read(target);
@@ -302,9 +302,9 @@ static void render_depth(void *, cog_gfx_texture target) {
     if (scene.ready) {
         gfx_api->set_vertex_buffers(&scene.vertices, 1);
         gfx_api->set_pipeline(scene.draw[0]);
-        gfx_api->draw(0, 6, 1);
+        gfx_api->draw(0, 6, 0, 1);
         gfx_api->set_pipeline(scene.draw[1]);
-        gfx_api->draw(6, 6, 1);
+        gfx_api->draw(6, 6, 0, 1);
     }
     gfx_api->pass_end();
     if (scene.ready && scene.second) {
@@ -312,7 +312,7 @@ static void render_depth(void *, cog_gfx_texture target) {
                                             .depth = {.texture = scene.textures[0], .keep = true}});
         gfx_api->set_vertex_buffers(&scene.vertices, 1);
         gfx_api->set_pipeline(scene.draw[2]);
-        gfx_api->draw(12, 6, 1);
+        gfx_api->draw(12, 6, 0, 1);
         gfx_api->pass_end();
     }
     probe_read(target);
@@ -372,14 +372,14 @@ static void render_resolved(void *, cog_gfx_texture target) {
             .color[0] = {.texture = scene.textures[0], .resolve = scene.textures[1], .clear = {0, 0, 0, 1}}});
         gfx_api->set_pipeline(scene.draw[0]);
         gfx_api->set_vertex_buffers(&scene.vertices, 1);
-        gfx_api->draw(0, 3, 1);
+        gfx_api->draw(0, 3, 0, 1);
         gfx_api->pass_end();
     }
     gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
     if (scene.ready) {
         gfx_api->set_pipeline(scene.show);
         gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = scene.textures[1]});
-        gfx_api->draw(0, 3, 1);
+        gfx_api->draw(0, 3, 0, 1);
     }
     gfx_api->pass_end();
     probe_read(target);
@@ -434,7 +434,7 @@ static void render_depth_only(void *, cog_gfx_texture target) {
         gfx_api->pass_begin(&(cog_gfx_pass){.depth = {.texture = scene.textures[0], .clear = {1}}});
         gfx_api->set_pipeline(scene.draw[0]);
         gfx_api->set_vertex_buffers(&scene.vertices, 1);
-        gfx_api->draw(18, 6, 1);
+        gfx_api->draw(18, 6, 0, 1);
         gfx_api->pass_end();
     }
     gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}},
@@ -442,7 +442,7 @@ static void render_depth_only(void *, cog_gfx_texture target) {
     if (scene.ready) {
         gfx_api->set_pipeline(scene.draw[1]);
         gfx_api->set_vertex_buffers(&scene.vertices, 1);
-        gfx_api->draw(24, 6, 1);
+        gfx_api->draw(24, 6, 0, 1);
     }
     gfx_api->pass_end();
     probe_read(target);
@@ -484,9 +484,9 @@ static void render_depth_among_colour(void *, cog_gfx_texture target) {
     if (scene.ready) {
         gfx_api->set_vertex_buffers(&scene.vertices, 1);
         gfx_api->set_pipeline(scene.draw[0]);
-        gfx_api->draw(18, 6, 1);
+        gfx_api->draw(18, 6, 0, 1);
         gfx_api->set_pipeline(scene.draw[1]);
-        gfx_api->draw(24, 6, 1);
+        gfx_api->draw(24, 6, 0, 1);
     }
     gfx_api->pass_end();
     probe_read(target);
@@ -533,17 +533,17 @@ static void render_rectangles(void *, cog_gfx_texture target) {
     if (scene.ready) {
         gfx_api->set_viewport((cog_rect){0, 0, 10, 10});
         gfx_api->set_pipeline(scene.draw[0]);
-        gfx_api->draw(0, 3, 1);
+        gfx_api->draw(0, 3, 0, 1);
         gfx_api->set_viewport((cog_rect){0, 0, 20, 20});
         gfx_api->set_scissor((cog_rect){10, 10, 10, 10});
         gfx_api->set_pipeline(scene.draw[1]);
-        gfx_api->draw(0, 3, 1);
+        gfx_api->draw(0, 3, 0, 1);
     }
     gfx_api->pass_end();
     if (scene.ready) {
         gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .keep = true}});
         gfx_api->set_pipeline(scene.draw[2]);
-        gfx_api->draw(0, 3, 1);
+        gfx_api->draw(0, 3, 0, 1);
         gfx_api->pass_end();
     }
     probe_read(target);
@@ -592,7 +592,7 @@ static void render_sampled(void *, cog_gfx_texture target) {
             sampled.tried = true;
             gfx_api->set_pipeline(scene.draw[0]);
             gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = scene.textures[0]});
-            gfx_api->draw(0, 3, 1);
+            gfx_api->draw(0, 3, 0, 1);
             snprintf(sampled.error, sizeof sampled.error, "%s", core_api->get_last_error());
         }
         gfx_api->pass_end();
@@ -601,7 +601,7 @@ static void render_sampled(void *, cog_gfx_texture target) {
     if (scene.ready) {
         gfx_api->set_pipeline(scene.show);
         gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = scene.textures[0]});
-        gfx_api->draw(0, 3, 1);
+        gfx_api->draw(0, 3, 0, 1);
     }
     gfx_api->pass_end();
     probe_read(target);
@@ -676,7 +676,7 @@ static void refuse(const cog_gfx_pass *pass, int i) {
     gfx_api->pass_begin(pass);
     gfx_api->set_pipeline(scene.draw[0]);
     gfx_api->set_viewport((cog_rect){0, 0, 1, 1});
-    gfx_api->draw(0, 3, 1);
+    gfx_api->draw(0, 3, 0, 1);
     gfx_api->pass_end();
     keep_error(i);
 }
@@ -687,7 +687,7 @@ static void render_refused(void *, cog_gfx_texture target) {
     gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
     if (scene.ready) {
         gfx_api->set_pipeline(scene.draw[0]);
-        gfx_api->draw(0, 3, 1);
+        gfx_api->draw(0, 3, 0, 1);
     }
     gfx_api->pass_end();
     if (!scene.ready || refused.tried || !probe.wanted) {
@@ -716,7 +716,7 @@ static void render_refused(void *, cog_gfx_texture target) {
     gfx_api->set_scissor((cog_rect){-1, 0, 5, 5});
     keep_error(13);
     gfx_api->set_pipeline(scene.draw[1]);
-    gfx_api->draw(0, 3, 1);
+    gfx_api->draw(0, 3, 0, 1);
     gfx_api->pass_end();
     probe_read(target);
 }

@@ -1,0 +1,27 @@
+[project]
+title = shaders
+compress_archive = 1
+
+[bootstrap]
+main_collection = /main/main.collectionc
+
+[display]
+width = 1920
+height = 1080
+swap_interval = 0
+update_frequency = 0
+
+[collection]
+max_instances = 262144
+
+[sprite]
+max_count = 262144
+
+[native_extension]
+app_manifest = /game.appmanifest
+
+[html5]
+scale_mode = no_scale
+show_made_with_defold = 0
+show_fullscreen_button = 0
+heap_size = 1024

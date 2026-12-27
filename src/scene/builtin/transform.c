@@ -11,10 +11,16 @@
 // Entities outside the tree have their local transform. A node without cog_transform moves nothing below it, its
 // visibility still counting; an entity without cog_visibility is visible.
 //
+// A game of many entities moves most of them each frame outside the tree, where each is derived from its own row alone:
+// a chunk of those whose cog_transform was stamped is walked column by column, with no walk of a tree and no record of
+// what was derived, and many such chunks on several threads at once (scene_split_chunks).
+//
 // A mesh's bounds change outside any update, as its versions are drawn or it goes, and so do the frames of a flipbook a
 // sprite plays, which bound it: those count bounds_changes, and an update seeing the count moved derives every
 // entity's bounds again. Otherwise only the bounds of entities whose mesh, animation or sprite data chunk was stamped,
-// and those below a change, are derived again, so an update of a still world derives nothing.
+// and those below a change, are derived again, so an update of a still world derives nothing. They are derived last, by
+// their chunks as those moved are, leaving out what the walks before derived with its world transform, so an entity
+// that moves and changes its sprite in one update has its bounds derived once.
 //
 // The update writes the derived columns through their chunks and stamps them where a value changed, so an entity
 // derived again as it was, such as one sharing a chunk with one that moved, uploads nothing; never cog_transform,
@@ -43,13 +49,31 @@ typedef enum query_kind {
     MOVED,          // cog_transform changed
     LINKED,         // cog_node changed
     HIDDEN,         // cog_visibility changed
-    MESHES_CHANGED, // a mesh, an animation or a sprite's data changed, with cog_transform, cog_bounds optional
+    MESHES_CHANGED, // cog_mesh changed, with cog_transform, cog_bounds optional
     MESHES,         // every mesh with cog_transform, cog_bounds optional
+    FITTED_CHANGED, // cog_bounds whose mesh, animation or sprite's data changed
+    FITTED,         // every cog_bounds
     QUERY_COUNT,
 } query_kind;
 
 // The term of the mesh queries telling whether a row has cog_bounds.
 constexpr uint32_t bounds_term = 2;
+
+// The terms of MOVED, which its chunks give columns in: what an entity outside the tree is derived from and into.
+enum {
+    MOVED_TRANSFORM,
+    MOVED_WORLD,
+    MOVED_BOUNDS,
+    MOVED_NODE,
+    MOVED_VISIBILITY,
+    MOVED_MESH,
+    MOVED_SPRITE,
+    MOVED_ANIMATION,
+    MOVED_TERM_COUNT,
+};
+
+// The terms of FITTED_CHANGED and FITTED: what an entity's bounds are derived from and into.
+enum { FITTED_BOUNDS, FITTED_MESH, FITTED_WORLD, FITTED_NODE, FITTED_SPRITE, FITTED_ANIMATION };
 
 typedef struct entities {
     cog_entity *items;
@@ -67,34 +91,53 @@ struct scene_derived {
     cog_query queries[QUERY_COUNT];
     uint64_t bounds_changes; // the count its last update saw
     uint64_t updates;
+    uint64_t walked; // the world's version at the end of its last update
     // By entity index: twice the update that found it in a changed chunk, plus 1 once a walk derived it.
     uint64_t *found;
     uint32_t found_capacity;
-    entities changed, add_world, drop_world, add_bounds, drop_bounds, bounded;
+    entities changed, add_world, drop_world, add_bounds, drop_bounds;
     placement *stack; // a walk's placements, by depth
     uint32_t stack_capacity;
 };
 
 scene_derived *scene_derived_make(cog_world world) {
-    const cog_term terms[QUERY_COUNT][5] = {
+    const cog_term terms[QUERY_COUNT][MOVED_TERM_COUNT] = {
         [UNDERIVED] = {{scene_components.transform, COG_TERM_READONLY},
                        {scene_components.world_transform, COG_TERM_WITHOUT}},
         [STRAY] = {{scene_components.world_transform, COG_TERM_READONLY},
                    {scene_components.transform, COG_TERM_WITHOUT}},
         [UNMESHED] = {{scene_components.bounds, COG_TERM_READONLY}, {scene_components.mesh, COG_TERM_WITHOUT}},
         [UNPLACED] = {{scene_components.bounds, COG_TERM_READONLY}, {scene_components.transform, COG_TERM_WITHOUT}},
-        [MOVED] = {{scene_components.transform, COG_TERM_READONLY | COG_TERM_CHANGED}},
+        [MOVED] = {[MOVED_TRANSFORM] = {scene_components.transform, COG_TERM_READONLY | COG_TERM_CHANGED},
+                   [MOVED_WORLD] = {scene_components.world_transform, COG_TERM_READONLY},
+                   [MOVED_BOUNDS] = {scene_components.bounds, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+                   [MOVED_NODE] = {scene_components.node, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+                   [MOVED_VISIBILITY] = {scene_components.visibility, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+                   [MOVED_MESH] = {scene_components.mesh, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+                   [MOVED_SPRITE] = {scene_components.sprite_data, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+                   [MOVED_ANIMATION] = {scene_components.animation_state, COG_TERM_READONLY | COG_TERM_OPTIONAL}},
         [LINKED] = {{scene_components.node, COG_TERM_READONLY | COG_TERM_CHANGED}},
         [HIDDEN] = {{scene_components.visibility, COG_TERM_READONLY | COG_TERM_CHANGED}},
         [MESHES_CHANGED] = {{scene_components.mesh, COG_TERM_READONLY | COG_TERM_CHANGED},
                             {scene_components.transform, COG_TERM_READONLY},
-                            {scene_components.bounds, COG_TERM_READONLY | COG_TERM_OPTIONAL},
-                            {scene_components.animation_state,
-                             COG_TERM_READONLY | COG_TERM_OPTIONAL | COG_TERM_CHANGED},
-                            {scene_components.sprite_data, COG_TERM_READONLY | COG_TERM_OPTIONAL | COG_TERM_CHANGED}},
+                            {scene_components.bounds, COG_TERM_READONLY | COG_TERM_OPTIONAL}},
         [MESHES] = {{scene_components.mesh, COG_TERM_READONLY},
                     {scene_components.transform, COG_TERM_READONLY},
                     {scene_components.bounds, COG_TERM_READONLY | COG_TERM_OPTIONAL}},
+        [FITTED_CHANGED] = {[FITTED_BOUNDS] = {scene_components.bounds, COG_TERM_READONLY},
+                            [FITTED_MESH] = {scene_components.mesh, COG_TERM_READONLY | COG_TERM_CHANGED},
+                            [FITTED_WORLD] = {scene_components.world_transform, COG_TERM_READONLY},
+                            [FITTED_NODE] = {scene_components.node, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+                            [FITTED_SPRITE] = {scene_components.sprite_data,
+                                               COG_TERM_READONLY | COG_TERM_OPTIONAL | COG_TERM_CHANGED},
+                            [FITTED_ANIMATION] = {scene_components.animation_state,
+                                                  COG_TERM_READONLY | COG_TERM_OPTIONAL | COG_TERM_CHANGED}},
+        [FITTED] = {[FITTED_BOUNDS] = {scene_components.bounds, COG_TERM_READONLY},
+                    [FITTED_MESH] = {scene_components.mesh, COG_TERM_READONLY},
+                    [FITTED_WORLD] = {scene_components.world_transform, COG_TERM_READONLY},
+                    [FITTED_NODE] = {scene_components.node, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+                    [FITTED_SPRITE] = {scene_components.sprite_data, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+                    [FITTED_ANIMATION] = {scene_components.animation_state, COG_TERM_READONLY | COG_TERM_OPTIONAL}},
     };
 
     scene_derived *d = core_api->alloc_zero(sizeof *d);
@@ -111,7 +154,7 @@ scene_derived *scene_derived_make(cog_world world) {
 
 void scene_derived_free(scene_derived *d) {
     for (query_kind kind = 0; kind < QUERY_COUNT; kind++) scene_query_destroy(d->world, d->queries[kind]);
-    entities *lists[] = {&d->changed, &d->add_world, &d->drop_world, &d->add_bounds, &d->drop_bounds, &d->bounded};
+    entities *lists[] = {&d->changed, &d->add_world, &d->drop_world, &d->add_bounds, &d->drop_bounds};
     for (size_t i = 0; i < sizeof lists / sizeof *lists; i++) core_api->free(lists[i]->items);
     core_api->free(d->found);
     core_api->free(d->stack);
@@ -126,29 +169,47 @@ static void push(entities *list, cog_entity entity) {
     list->items[list->count++] = entity;
 }
 
+// Chunk's entities, into list.
+static void collect_chunk(const cog_chunk *chunk, entities *list) {
+    for (uint32_t row = 0; row < chunk->count; row++) push(list, cog_chunk_ids(chunk)[row]);
+}
+
 // Every entity query hands out, into list.
 static void collect(cog_query query, entities *list) {
     uint32_t count;
     const cog_chunk *chunks = ecs_api->query_chunks(query, &count);
-    for (uint32_t i = 0; i < count; i++)
-        for (uint32_t row = 0; row < chunks[i].count; row++) push(list, cog_chunk_ids(&chunks[i])[row]);
+    for (uint32_t i = 0; i < count; i++) collect_chunk(&chunks[i], list);
 }
 
-// Sorts the rows of one of the mesh queries' chunks: those whose mesh is ready gain cog_bounds where they lack it and
-// have it derived again where they have it, and the others lose it.
+// A mesh's bounds as last looked up, kept for the neighbours sharing it: zeroed, mesh 0's, which has none.
+typedef struct mesh_bounds {
+    cog_mesh mesh;
+    bool ready;
+    cog_box box;
+} mesh_bounds;
+
+// Makes kept mesh's: whether mesh is ready.
+static inline bool look_up(mesh_bounds *kept, cog_mesh mesh) {
+    if (kept->mesh.id != mesh.id) {
+        kept->mesh = mesh;
+        kept->ready = scene_mesh_bounds(mesh, &kept->box);
+    }
+    return kept->ready;
+}
+
+// Sorts the rows of one of the mesh queries' chunks: those whose mesh is ready gain cog_bounds where they lack it, and
+// the others lose it.
 static void sort_meshes(scene_derived *d, cog_query query) {
     uint32_t count;
     const cog_chunk *chunks = ecs_api->query_chunks(query, &count);
+    mesh_bounds kept = {};
     for (uint32_t i = 0; i < count; i++) {
         const cog_chunk *chunk = &chunks[i];
         const cog_mesh *meshes = cog_chunk_column(chunk, 0);
         bool bounded = chunk->offsets[1 + bounds_term] != COG_NO_COLUMN;
-        for (uint32_t row = 0; row < chunk->count; row++) {
-            cog_box box;
-            bool ready = scene_mesh_bounds(meshes[row], &box);
-            if (ready) push(bounded ? &d->bounded : &d->add_bounds, cog_chunk_ids(chunk)[row]);
-            else if (bounded) push(&d->drop_bounds, cog_chunk_ids(chunk)[row]);
-        }
+        for (uint32_t row = 0; row < chunk->count; row++)
+            if (look_up(&kept, meshes[row]) != bounded)
+                push(bounded ? &d->drop_bounds : &d->add_bounds, cog_chunk_ids(chunk)[row]);
     }
 }
 
@@ -172,22 +233,31 @@ static const cog_record *row_of(const cog_world_head *world, cog_entity entity) 
     return row && row->table ? row : nullptr;
 }
 
+// Derives bounds from mesh, looked up through kept, placed for sprite and playing, each NULL for none, under matrix:
+// true where they changed, false too while mesh is not ready.
+static inline bool fit_bounds(cog_bounds *bounds, cog_mesh mesh, const cog_sprite_data *sprite,
+                              const cog_animation_state *playing, cog_mat4 matrix, mesh_bounds *kept) {
+    if (!look_up(kept, mesh)) return false;
+    cog_box box = kept->box;
+    if (sprite) box = scene_sprite_bounds(sprite, playing, box, call);
+    box = scene_box_transform(box, matrix);
+    if (!memcmp(&bounds->box, &box, sizeof box)) return false;
+    bounds->box = box;
+    return true;
+}
+
 // Derives the bounds of row's entity under matrix, where it has cog_bounds and its mesh is ready.
-static void derive_bounds(const cog_record *row, cog_mat4 matrix, uint64_t version) {
+static void derive_bounds(const cog_record *row, cog_mat4 matrix, uint64_t version, mesh_bounds *kept) {
     cog_bounds *bounds = cog_record_value(row, scene_components.bounds);
     const cog_mesh *mesh = cog_record_value(row, scene_components.mesh);
-    cog_box box;
-    if (!bounds || !mesh || !scene_mesh_bounds(*mesh, &box)) return;
-    const cog_sprite_data *sprite = cog_record_value(row, scene_components.sprite_data);
-    if (sprite) box = scene_sprite_bounds(sprite, cog_record_value(row, scene_components.animation_state), box, call);
-    box = scene_box_transform(box, matrix);
-    if (!memcmp(&bounds->box, &box, sizeof box)) return;
-    bounds->box = box;
-    cog_record_stamp(row, scene_components.bounds, version);
+    if (!bounds || !mesh) return;
+    if (fit_bounds(bounds, *mesh, cog_record_value(row, scene_components.sprite_data),
+                   cog_record_value(row, scene_components.animation_state), matrix, kept))
+        cog_record_stamp(row, scene_components.bounds, version);
 }
 
 // Derives row's entity under its parent's placement, giving its own, for its children.
-static placement derive(const cog_record *row, placement parent, uint64_t version) {
+static placement derive(const cog_record *row, placement parent, uint64_t version, mesh_bounds *kept) {
     const cog_transform *t = cog_record_value(row, scene_components.transform);
     const cog_visibility *v = cog_record_value(row, scene_components.visibility);
     placement own = {
@@ -199,8 +269,91 @@ static placement derive(const cog_record *row, placement parent, uint64_t versio
         *world = (cog_world_transform){own.matrix, own.shown};
         cog_record_stamp(row, scene_components.world_transform, version);
     }
-    derive_bounds(row, own.matrix, version);
+    derive_bounds(row, own.matrix, version, kept);
     return own;
+}
+
+// Derives the entities of a chunk of MOVED outside the tree, whose place is their own and which place none, column by
+// column: what derive does for each. Each of world transforms and bounds is stamped where any changed.
+static void derive_outside_tree(const cog_world_head *head, const cog_chunk *chunk, uint64_t version,
+                                mesh_bounds *kept) {
+    const cog_transform *transforms = cog_chunk_column(chunk, MOVED_TRANSFORM);
+    // Read-only to the query, so its own writes stamp nothing but the stamps below.
+    cog_world_transform *worlds = cog_chunk_column(chunk, MOVED_WORLD);
+    cog_bounds *bounds = cog_chunk_column(chunk, MOVED_BOUNDS);
+    const cog_visibility *visibilities = cog_chunk_column(chunk, MOVED_VISIBILITY);
+    const cog_mesh *meshes = cog_chunk_column(chunk, MOVED_MESH);
+    const cog_sprite_data *sprites = cog_chunk_column(chunk, MOVED_SPRITE);
+    const cog_animation_state *playing = cog_chunk_column(chunk, MOVED_ANIMATION);
+    bool moved = false, resized = false;
+    for (uint32_t row = 0; row < chunk->count; row++) {
+        const cog_transform *t = &transforms[row];
+        cog_world_transform own = {.matrix = cog_mat4_trs(t->position, t->rotation, t->scale),
+                                   .shown = !visibilities || visibilities[row].visible};
+        if (memcmp(&worlds[row].matrix, &own.matrix, sizeof own.matrix) || worlds[row].shown != own.shown) {
+            worlds[row] = own;
+            moved = true;
+        }
+        if (bounds && meshes)
+            resized |= fit_bounds(&bounds[row], meshes[row], sprites ? &sprites[row] : nullptr,
+                                  playing ? &playing[row] : nullptr, own.matrix, kept);
+    }
+    const cog_table *table = cog_world_record(head, cog_chunk_ids(chunk)[0])->table;
+    if (moved) cog_chunk_stamp(table, chunk->base, scene_components.world_transform, version);
+    if (resized) cog_chunk_stamp(table, chunk->base, scene_components.bounds, version);
+}
+
+// The chunks of MOVED being derived, and the version they are stamped at.
+typedef struct outside_tree {
+    const cog_world_head *head;
+    const cog_chunk *chunks;
+    uint64_t version;
+} outside_tree;
+
+// Those from first to end, each chunk written and stamped by the one thread that takes it.
+static void derive_chunks_outside_tree(void *payload, uint32_t first, uint32_t end) {
+    const outside_tree *o = payload;
+    mesh_bounds kept = {};
+    for (uint32_t i = first; i < end; i++)
+        if (!cog_chunk_column(&o->chunks[i], MOVED_NODE))
+            derive_outside_tree(o->head, &o->chunks[i], o->version, &kept);
+}
+
+// The chunks of FITTED_CHANGED or FITTED being derived, and the version they are stamped at.
+typedef struct fitted {
+    const scene_derived *d;
+    const cog_world_head *head;
+    const cog_chunk *chunks;
+    uint64_t version;
+} fitted;
+
+// Derives the bounds of chunk's entities, but for those this update derived with their world transforms: a chunk
+// outside the tree whose cog_transform was stamped since the last update, and in one of nodes those a walk reached.
+static void fit_chunk(const fitted *f, const cog_chunk *chunk, mesh_bounds *kept) {
+    const scene_derived *d = f->d;
+    const cog_entity *ids = cog_chunk_ids(chunk);
+    const cog_table *table = cog_world_record(f->head, ids[0])->table;
+    bool in_tree = cog_chunk_column(chunk, FITTED_NODE);
+    if (!in_tree && cog_chunk_version(table, chunk->base, scene_components.transform) > d->walked) return;
+    cog_bounds *bounds = cog_chunk_column(chunk, FITTED_BOUNDS);
+    const cog_mesh *meshes = cog_chunk_column(chunk, FITTED_MESH);
+    const cog_world_transform *worlds = cog_chunk_column(chunk, FITTED_WORLD);
+    const cog_sprite_data *sprites = cog_chunk_column(chunk, FITTED_SPRITE);
+    const cog_animation_state *playing = cog_chunk_column(chunk, FITTED_ANIMATION);
+    bool resized = false;
+    for (uint32_t row = 0; row < chunk->count; row++) {
+        if (in_tree && d->found[ids[row].index] == d->updates * 2 + 1) continue;
+        resized |= fit_bounds(&bounds[row], meshes[row], sprites ? &sprites[row] : nullptr,
+                              playing ? &playing[row] : nullptr, worlds[row].matrix, kept);
+    }
+    if (resized) cog_chunk_stamp(table, chunk->base, scene_components.bounds, f->version);
+}
+
+// Those from first to end, each chunk written and stamped by the one thread that takes it.
+static void fit_chunks(void *payload, uint32_t first, uint32_t end) {
+    const fitted *f = payload;
+    mesh_bounds kept = {};
+    for (uint32_t i = first; i < end; i++) fit_chunk(f, &f->chunks[i], &kept);
 }
 
 // The placement entity's parent hands down: the world transform of the nearest node above it carrying one, the nodes
@@ -235,12 +388,12 @@ static bool found_above(const scene_derived *d, const cog_world_head *world, con
 
 // Derives top's subtree, depth first, from its parent's placement.
 static void derive_below(scene_derived *d, const cog_world_head *world, cog_entity top, placement parent,
-                         uint64_t version) {
+                         uint64_t version, mesh_bounds *kept) {
     uint32_t depth = 0;
     d->stack[0] = parent;
     for (cog_entity at = top;;) {
         const cog_record *row = row_of(world, at);
-        placement own = derive(row, d->stack[depth], version);
+        placement own = derive(row, d->stack[depth], version, kept);
         d->found[at.index] = d->updates * 2 + 1;
         const cog_node *links = links_at(row);
         if (links && links->first_child.index) {
@@ -272,9 +425,9 @@ void scene_derived_update(scene_derived *d, cog_command_buffer buffer) {
     collect(d->queries[UNMESHED], &d->drop_bounds);
     collect(d->queries[UNPLACED], &d->drop_bounds);
     uint64_t changes = __atomic_load_n(&bounds_changes, __ATOMIC_RELAXED);
-    d->bounded.count = 0;
+    bool all = changes != d->bounds_changes;
     sort_meshes(d, d->queries[MESHES_CHANGED]);
-    if (changes != d->bounds_changes) sort_meshes(d, d->queries[MESHES]);
+    if (all) sort_meshes(d, d->queries[MESHES]);
     d->bounds_changes = changes;
     bool moved = record(buffer, &d->drop_world, scene_components.world_transform, false);
     moved |= record(buffer, &d->drop_bounds, scene_components.bounds, false);
@@ -285,7 +438,10 @@ void scene_derived_update(scene_derived *d, cog_command_buffer buffer) {
     // Rows the changes moved are stamped, so these find them.
     d->updates++;
     d->changed.count = 0;
-    collect(d->queries[MOVED], &d->changed);
+    uint32_t moved_count;
+    const cog_chunk *moved_chunks = ecs_api->query_chunks(d->queries[MOVED], &moved_count);
+    for (uint32_t i = 0; i < moved_count; i++)
+        if (cog_chunk_column(&moved_chunks[i], MOVED_NODE)) collect_chunk(&moved_chunks[i], &d->changed);
     collect(d->queries[LINKED], &d->changed);
     collect(d->queries[HIDDEN], &d->changed);
     if (world->next_index > d->found_capacity) {
@@ -297,21 +453,21 @@ void scene_derived_update(scene_derived *d, cog_command_buffer buffer) {
     }
     for (uint32_t i = 0; i < d->changed.count; i++) d->found[d->changed.items[i].index] = d->updates * 2;
     uint64_t version = ecs_api->world_take_version(d->world);
+    scene_split_chunks(moved_count, derive_chunks_outside_tree, &(outside_tree){world, moved_chunks, version});
+    mesh_bounds kept = {};
     for (uint32_t i = 0; i < d->changed.count; i++) {
         cog_entity entity = d->changed.items[i];
         const cog_record *row = row_of(world, entity);
         // Found twice, by two of its components, derived by a walk already, or below a node found, whose walk derives
         // it.
         if (d->found[entity.index] != d->updates * 2 || found_above(d, world, row)) continue;
-        derive_below(d, world, entity, placement_above(world, row), version);
+        derive_below(d, world, entity, placement_above(world, row), version, &kept);
     }
-    for (uint32_t i = 0; i < d->bounded.count; i++) {
-        // A walk derived its bounds already.
-        if (d->found[d->bounded.items[i].index] == d->updates * 2 + 1) continue;
-        const cog_record *row = row_of(world, d->bounded.items[i]);
-        const cog_world_transform *derived = row ? cog_record_value(row, scene_components.world_transform) : nullptr;
-        if (derived) derive_bounds(row, derived->matrix, version);
-    }
+    uint32_t fitted_count;
+    const cog_chunk *fitted_chunks = ecs_api->query_chunks(d->queries[FITTED_CHANGED], &fitted_count);
+    if (all) fitted_chunks = ecs_api->query_chunks(d->queries[FITTED], &fitted_count);
+    scene_split_chunks(fitted_count, fit_chunks, &(fitted){d, world, fitted_chunks, version});
+    d->walked = cog_world_version(world);
 }
 
 cog_mat4 scene_entity_world_transform(cog_world world_handle, cog_entity entity) {

@@ -1,12 +1,12 @@
 // Sprite entities and instance components (api.md, scene; architecture.md, Scene, Sprites and Instancing): what an
 // update derives from cog_sprite, the quad, the one sprite material, cog_sprite_data and the atlas it binds, and takes
-// away with it, a material of the entity's own staying; a sprite still decoding, stale or 0 sprites, and the built-in
-// white sprite, in this process;
-// then, each in a child stepping an offscreen cog_test_run, a sprite of four quadrants drawn through cog:shaders/sprite
-// with nearest filtering at its pixel size, twice it and mirrored, a half-transparent sprite blended in linear space,
-// an entity's instance component of each size reaching a shader, pivots, colours, a custom sprite material, filtering,
-// a thousand sprites given cog_sprite in one buffer drawn in one batch after one update, a sprite still decoding, and
-// the built-in white sprite drawn red at its size, all read back at probe pixels.
+// away with it, a material of the entity's own staying; thousands changed at once; a sprite still decoding, stale or 0
+// sprites, and the built-in white sprite, in this process; then, each in a child stepping an offscreen cog_test_run, a
+// sprite of four quadrants drawn through cog:shaders/sprite with nearest filtering at its pixel size, twice it and
+// mirrored, a half-transparent sprite blended in linear space, an entity's instance component of each size reaching a
+// shader, pivots, colours, a custom sprite material, filtering, a thousand sprites given cog_sprite in one buffer drawn
+// in one batch after one update, a sprite still decoding, and the built-in white sprite drawn red at its size, all read
+// back at probe pixels.
 
 #include "gfx/builtin/gfx.h"
 #include "gfx/images.h"
@@ -291,6 +291,93 @@ TEST(a_sprite_whose_image_is_decoding_leaves_its_entity_no_mesh_and_keeps_its_ma
     scene_api->destroy(scene);
     ecs_api->world_destroy(world);
     gfx_api->atlas_destroy(atlas);
+}
+
+// More than one thread's share of chunks, each holding some tens of these entities.
+constexpr int crowd_size = 5000;
+
+static void check_no_chunk(cog_query changed) {
+    uint32_t count;
+    ecs_api->query_chunks(changed, &count);
+    CHECK_EQ_UINT(0, count);
+}
+
+TEST(thousands_of_sprites_changed_at_once_each_show_their_own_beside_one_waiting_and_stamp_only_what_changed) {
+    __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
+    cog_gfx_atlas atlas = make_atlas(), other = make_atlas();
+    cog_gfx_sprite shown[] = {quadrants(atlas), quadrants_pivoted(other, (cog_vec2){0, -0.5f})};
+    cog_gfx_sprite decoding =
+        gfx_api->atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(quadrants_jpg), nullptr);
+    cog_world world = ecs_api->world_create();
+    cog_scene scene = scene_api->create(world);
+    static cog_transform transforms[crowd_size];
+    static cog_sprite sprites[crowd_size];
+    static cog_entity crowd[crowd_size];
+    for (int i = 0; i < crowd_size; i++) {
+        transforms[i] = (cog_transform){{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
+        sprites[i] = (cog_sprite){shown[0], {0, 0}, {255, 255, 255, 255}};
+    }
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_create_entities(
+        buffer, crowd_size, (cog_component[]){scene_api->transform_component(), scene_api->sprite_component()},
+        (const void *[]){transforms, sprites}, 2, crowd);
+    drain(world, buffer);
+    const cog_term meshes = {scene_api->mesh_component(), COG_TERM_READONLY | COG_TERM_CHANGED},
+                   materials = {scene_api->material_component(), COG_TERM_READONLY | COG_TERM_CHANGED},
+                   data = {scene_api->sprite_data_component(), COG_TERM_READONLY | COG_TERM_CHANGED};
+    cog_query mesh_changed = ecs_api->query_create(world, &meshes, 1),
+              material_changed = ecs_api->query_create(world, &materials, 1),
+              data_changed = ecs_api->query_create(world, &data, 1);
+    scene_api->update(scene);
+    uint32_t count;
+    ecs_api->query_chunks(mesh_changed, &count);
+    CHECK(count > 0);
+    ecs_api->query_chunks(material_changed, &count);
+    ecs_api->query_chunks(data_changed, &count);
+
+    // Each of another colour, and every other one of another sprite, atlas and size.
+    for (int i = 0; i < crowd_size; i++) {
+        cog_sprite *sprite = ecs_api->entity_write(world, crowd[i], scene_api->sprite_component());
+        *sprite = (cog_sprite){shown[i % 2], {i % 2 ? 7.0f : 0.0f, 0}, {(uint8_t)i, (uint8_t)(i >> 8), 0, 255}};
+    }
+    scene_api->update(scene);
+    cog_gfx_texture textures[] = {scene_atlas_of(atlas, "test").texture, scene_atlas_of(other, "test").texture};
+    for (int i = 0; i < crowd_size; i++) {
+        const cog_sprite_data *own = data_of(world, crowd[i]);
+        CHECK_EQ_INT((uint8_t)i, own->color.r);
+        CHECK_EQ_INT((uint8_t)(i >> 8), own->color.g);
+        CHECK_EQ_FLOAT(i % 2 ? 7 : 16, own->size.x, 0);
+        CHECK_EQ_FLOAT(i % 2 ? -0.5f : 0, own->pivot.y, 0);
+        CHECK_EQ_UINT(i % 2 ? 0 : scene_sprite_design_size, own->flags & scene_sprite_design_size);
+        const scene_atlas *bound = ecs_api->entity_read(world, crowd[i], scene_components.atlas);
+        CHECK_EQ_UINT(textures[i % 2].id, bound->texture.id);
+    }
+    check_no_chunk(mesh_changed);
+    check_no_chunk(material_changed);
+    ecs_api->query_chunks(data_changed, &count);
+    CHECK(count > 64);
+    // Still, it stamps nothing.
+    scene_api->update(scene);
+    check_no_chunk(data_changed);
+
+    // Among neighbours that fade, one given a sprite still decoding draws nothing, and one given none loses its data.
+    for (int i = 0; i < crowd_size; i++) {
+        cog_sprite *sprite = ecs_api->entity_write(world, crowd[i], scene_api->sprite_component());
+        sprite->color.a = 128;
+        if (i == 1000) sprite->sprite = decoding;
+        if (i == 2000) sprite->sprite = (cog_gfx_sprite){};
+    }
+    scene_api->update(scene);
+    CHECK_EQ_UINT(0, mesh_of(world, crowd[1000]).id);
+    CHECK(!data_of(world, crowd[2000]));
+    for (int i = 0; i < crowd_size; i++)
+        if (i != 1000 && i != 2000) CHECK_EQ_INT(128, data_of(world, crowd[i])->color.a);
+    gfx_api->sprite_destroy(decoding);
+    __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
+    scene_api->destroy(scene);
+    ecs_api->world_destroy(world);
+    gfx_api->atlas_destroy(atlas);
+    gfx_api->atlas_destroy(other);
 }
 
 TEST(a_sprite_entitys_bounds_are_its_meshs_scaled_to_its_size_around_its_pivot) {

@@ -87,10 +87,15 @@ TEST(av_is_narrower_than_its_two_advances_by_the_fonts_kerning) {
     cog_gfx_text_style style = {.size = 10, .pivot = top_left};
     cog_vec2 size = measure(font, "AV", &style);
     CHECK_EQ_FLOAT((advance_of(font, 'A') + advance_of(font, 'V') + kern) * 10, size.x, 1e-4);
+    // As closely the second time, from what the font keeps.
+    CHECK_EQ_FLOAT(size.x, measure(font, "AV", &style).x, 0);
     // V drawn kern closer to A than its advance alone puts it.
     cog_gfx_text_glyph glyphs[2];
     CHECK_EQ_UINT(2, LAY(font, "AV", &style, glyphs));
-    cog_gfx_font_char alone = cog_gfx_font_place_char(font, (cog_gfx_font){}, 'V', (cog_vec2){advance_of(font, 'A'), 0}, "test");
+    cog_gfx_font_object *held = cog_gfx_font_hold(font, "test");
+    cog_gfx_font_char alone =
+        cog_gfx_font_place_char(held, (cog_gfx_font){}, 'V', (cog_vec2){advance_of(font, 'A'), 0}, "test");
+    cog_gfx_font_drop(held);
     CHECK_EQ_FLOAT((alone.rect.x + kern) * 10, glyphs[1].rect.x, 1e-4);
     // JetBrains Mono, monospaced, kerns nothing.
     cog_gfx_font mono = gfx_api->font_get("cog:fonts/default");
@@ -1054,6 +1059,61 @@ static void settle_layout(cog_gfx_text text) {
         cog_gfx_text_layout_drop(cog_gfx_text_hold_layout(text, "test", &settled));
         if (!settled) CHECK(platform_api->test_step());
     }
+}
+
+// Whether each glyph of layout holds its sprite's place in its atlas, one that draws nothing none.
+static bool holds_places(const cog_gfx_text_layout *layout) {
+    for (uint32_t i = 0; i < layout->count; i++) {
+        cog_gfx_sprite sprite = layout->glyphs[i].sprite;
+        cog_gfx_sprite_info info = {};
+        if (sprite.id) info = gfx_api->sprite_get_info(sprite);
+        cog_gfx_glyph_place place = layout->glyph_places[i];
+        if (memcmp(&place.uv, &info.uv, sizeof place.uv) || place.layer != info.layer) return false;
+        if (sprite.id && !place.uv.w) return false;
+    }
+    return true;
+}
+
+static void check_holding_places(void) {
+    cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF), cjk = FONT(noto_sans_sc_for_texts, COG_GFX_FONT_SDF);
+    gfx_api->font_set_fallback(font, cjk);
+    // The first has its glyphs, a fallback's among them, uploaded, and the second is laid out over them.
+    cog_gfx_text before = gfx_api->text_create(core_api->new_resource_id(), font, second, &second_style);
+    settle_layout(before);
+    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), font, second, &second_style);
+    settle_layout(text);
+    bool settled;
+    const cog_gfx_text_layout *layout = cog_gfx_text_hold_layout(text, "test", &settled);
+    CHECK(layout && layout->count && holds_places(layout));
+    CHECK(!cog_gfx_text_layout_pending(layout));
+    // A loss takes the glyphs, not their places: pending until each is back, which on one thread may be the same step.
+    uint64_t losses = cog_gfx_losses_get();
+    platform_api->test_lose_device();
+    while (cog_gfx_losses_get() == losses) CHECK(platform_api->test_step());
+    while (!glyphs_ready(layout)) {
+        CHECK(cog_gfx_text_layout_pending(layout));
+        CHECK(platform_api->test_step());
+    }
+    CHECK(!cog_gfx_text_layout_pending(layout));
+    CHECK(glyphs_ready(layout) && holds_places(layout));
+    cog_gfx_text_layout_drop(layout);
+}
+
+static int body_holding_places(void *) {
+    check_holding_places();
+    return 0;
+}
+
+TEST_CHILD(texts_hold_places) {
+    test_register_builtins();
+    test_get_apis();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_holding_places, nullptr));
+}
+
+TEST(a_text_over_uploaded_glyphs_holds_their_places_and_is_pending_again_after_a_loss_until_they_are_back) {
+    struct test_child child;
+    SPAWN(texts_hold_places, &child);
+    check_child(&child);
 }
 
 // A text drawn, measured, wrapped anew and made again logs its string's mistake once, and another string its own.

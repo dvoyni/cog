@@ -1,0 +1,42 @@
+{
+ "kind": "desktop-sizes",
+ "scene": "empty",
+ "date": "2026-12-27T08:45:42.348Z",
+ "machine": {
+  "cpu": "AMD Ryzen 9 7950X3D 16-Core Processor",
+  "threads": 32,
+  "os": "Linux 7.0.0-56-generic"
+ },
+ "versions": {
+  "cog": "v0.1.0-688-gfae8b51b",
+  "zig": "0.17.1",
+  "godot": "4.8.stable.official.6b1d9928d",
+  "ebiten": "2.10.7",
+  "go": "go1.27.5",
+  "bevy": "0.20.1",
+  "raylib": "6.2",
+  "emscripten": "7.0.5",
+  "defold": "1.14.2",
+  "pixi": "8.24.0",
+  "phaser": "4.3.0",
+  "chrome": "159.0.8154.112"
+ },
+ "sizes": [
+  {
+   "name": "cog",
+   "raw": 11558289,
+   "gzip": 4259117,
+   "zstd": 3290640,
+   "files": [
+    {
+     "file": "game",
+     "raw": 11557896
+    },
+    {
+     "file": "sprite.png",
+     "raw": 393
+    }
+   ]
+  }
+ ]
+}

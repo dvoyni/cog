@@ -1,0 +1,902 @@
+{
+ "kind": "web-sizes",
+ "scene": "game",
+ "date": "2026-12-27T00:40:03.654Z",
+ "machine": {
+  "cpu": "AMD Ryzen 9 7950X3D 16-Core Processor",
+  "threads": 32,
+  "os": "Linux 7.0.0-56-generic"
+ },
+ "versions": {
+  "cog": "v0.1.0-686-gc60e12eb-dirty",
+  "zig": "0.17.1",
+  "godot": "4.8.stable.official.6b1d9928d",
+  "ebiten": "2.10.7",
+  "go": "go1.27.5",
+  "bevy": "0.20.1",
+  "raylib": "6.2",
+  "emscripten": "7.0.5",
+  "defold": "1.14.2",
+  "pixi": "8.24.0",
+  "phaser": "4.3.0",
+  "chrome": "159.0.8154.112"
+ },
+ "sizes": [
+  {
+   "name": "raylib",
+   "renderer": "WebGL2",
+   "drew": true,
+   "canvas": "1920x1080",
+   "pixels": 1612017,
+   "raw": 185249,
+   "gzip": 102618,
+   "brotli": 94394,
+   "files": [
+    {
+     "file": "/index.html",
+     "raw": 258,
+     "gzip": 202,
+     "brotli": 130
+    },
+    {
+     "file": "/index.js",
+     "raw": 57192,
+     "gzip": 22213,
+     "brotli": 19504
+    },
+    {
+     "file": "/index.data",
+     "raw": 49393,
+     "gzip": 40399,
+     "brotli": 39217
+    },
+    {
+     "file": "/index.wasm",
+     "raw": 78406,
+     "gzip": 39804,
+     "brotli": 35543
+    }
+   ],
+   "missing": [],
+   "errors": []
+  },
+  {
+   "name": "pixi-webgpu",
+   "renderer": "WebGPU",
+   "drew": true,
+   "canvas": "1920x1080",
+   "pixels": 1613617,
+   "raw": 468443,
+   "gzip": 165514,
+   "brotli": 147622,
+   "files": [
+    {
+     "file": "/index.html",
+     "raw": 160,
+     "gzip": 153,
+     "brotli": 96
+    },
+    {
+     "file": "/game.js",
+     "raw": 270826,
+     "gzip": 78772,
+     "brotli": 67494
+    },
+    {
+     "file": "/Filter-Df7WJ3NN.js",
+     "raw": 148064,
+     "gzip": 44667,
+     "brotli": 38862
+    },
+    {
+     "file": "/particles.png",
+     "raw": 262,
+     "gzip": 285,
+     "brotli": 266
+    },
+    {
+     "file": "/font.ttf",
+     "raw": 16044,
+     "gzip": 9611,
+     "brotli": 8988
+    },
+    {
+     "file": "/people0.png",
+     "raw": 4470,
+     "gzip": 4263,
+     "brotli": 4251
+    },
+    {
+     "file": "/people1.png",
+     "raw": 4452,
+     "gzip": 4202,
+     "brotli": 4189
+    },
+    {
+     "file": "/people2.png",
+     "raw": 4435,
+     "gzip": 4229,
+     "brotli": 4218
+    },
+    {
+     "file": "/people3.png",
+     "raw": 4447,
+     "gzip": 4165,
+     "brotli": 4146
+    },
+    {
+     "file": "/tiles.png",
+     "raw": 12421,
+     "gzip": 12444,
+     "brotli": 12418
+    },
+    {
+     "file": "/hud.png",
+     "raw": 2862,
+     "gzip": 2723,
+     "brotli": 2694
+    }
+   ],
+   "missing": [],
+   "errors": []
+  },
+  {
+   "name": "pixi-webgl2",
+   "renderer": "WebGL2",
+   "drew": true,
+   "canvas": "1920x1080",
+   "pixels": 1586401,
+   "raw": 483822,
+   "gzip": 168829,
+   "brotli": 150236,
+   "files": [
+    {
+     "file": "/index.html",
+     "raw": 160,
+     "gzip": 153,
+     "brotli": 96
+    },
+    {
+     "file": "/game.js",
+     "raw": 286205,
+     "gzip": 82094,
+     "brotli": 70091
+    },
+    {
+     "file": "/Filter-DgZtNgYB.js",
+     "raw": 148064,
+     "gzip": 44660,
+     "brotli": 38879
+    },
+    {
+     "file": "/particles.png",
+     "raw": 262,
+     "gzip": 285,
+     "brotli": 266
+    },
+    {
+     "file": "/font.ttf",
+     "raw": 16044,
+     "gzip": 9611,
+     "brotli": 8988
+    },
+    {
+     "file": "/people0.png",
+     "raw": 4470,
+     "gzip": 4263,
+     "brotli": 4251
+    },
+    {
+     "file": "/people1.png",
+     "raw": 4452,
+     "gzip": 4202,
+     "brotli": 4189
+    },
+    {
+     "file": "/people2.png",
+     "raw": 4435,
+     "gzip": 4229,
+     "brotli": 4218
+    },
+    {
+     "file": "/people3.png",
+     "raw": 4447,
+     "gzip": 4165,
+     "brotli": 4146
+    },
+    {
+     "file": "/tiles.png",
+     "raw": 12421,
+     "gzip": 12444,
+     "brotli": 12418
+    },
+    {
+     "file": "/hud.png",
+     "raw": 2862,
+     "gzip": 2723,
+     "brotli": 2694
+    }
+   ],
+   "missing": [],
+   "errors": []
+  },
+  {
+   "name": "pixi-fast-webgpu",
+   "renderer": "WebGPU",
+   "drew": true,
+   "canvas": "1920x1080",
+   "pixels": 1613067,
+   "raw": 485277,
+   "gzip": 170220,
+   "brotli": 151106,
+   "files": [
+    {
+     "file": "/index.html",
+     "raw": 160,
+     "gzip": 153,
+     "brotli": 96
+    },
+    {
+     "file": "/game.js",
+     "raw": 287651,
+     "gzip": 83475,
+     "brotli": 70986
+    },
+    {
+     "file": "/Filter-CC1MV7jH.js",
+     "raw": 148073,
+     "gzip": 44670,
+     "brotli": 38854
+    },
+    {
+     "file": "/particles.png",
+     "raw": 262,
+     "gzip": 285,
+     "brotli": 266
+    },
+    {
+     "file": "/font.ttf",
+     "raw": 16044,
+     "gzip": 9611,
+     "brotli": 8988
+    },
+    {
+     "file": "/people0.png",
+     "raw": 4470,
+     "gzip": 4263,
+     "brotli": 4251
+    },
+    {
+     "file": "/people1.png",
+     "raw": 4452,
+     "gzip": 4202,
+     "brotli": 4189
+    },
+    {
+     "file": "/people2.png",
+     "raw": 4435,
+     "gzip": 4229,
+     "brotli": 4218
+    },
+    {
+     "file": "/people3.png",
+     "raw": 4447,
+     "gzip": 4165,
+     "brotli": 4146
+    },
+    {
+     "file": "/tiles.png",
+     "raw": 12421,
+     "gzip": 12444,
+     "brotli": 12418
+    },
+    {
+     "file": "/hud.png",
+     "raw": 2862,
+     "gzip": 2723,
+     "brotli": 2694
+    }
+   ],
+   "missing": [],
+   "errors": []
+  },
+  {
+   "name": "pixi-fast-webgl2",
+   "renderer": "WebGL2",
+   "drew": true,
+   "canvas": "1920x1080",
+   "pixels": 1602886,
+   "raw": 500649,
+   "gzip": 173503,
+   "brotli": 153564,
+   "files": [
+    {
+     "file": "/index.html",
+     "raw": 160,
+     "gzip": 153,
+     "brotli": 96
+    },
+    {
+     "file": "/game.js",
+     "raw": 303023,
+     "gzip": 86771,
+     "brotli": 73499
+    },
+    {
+     "file": "/Filter-T3BqDqEo.js",
+     "raw": 148073,
+     "gzip": 44657,
+     "brotli": 38799
+    },
+    {
+     "file": "/particles.png",
+     "raw": 262,
+     "gzip": 285,
+     "brotli": 266
+    },
+    {
+     "file": "/font.ttf",
+     "raw": 16044,
+     "gzip": 9611,
+     "brotli": 8988
+    },
+    {
+     "file": "/people0.png",
+     "raw": 4470,
+     "gzip": 4263,
+     "brotli": 4251
+    },
+    {
+     "file": "/people1.png",
+     "raw": 4452,
+     "gzip": 4202,
+     "brotli": 4189
+    },
+    {
+     "file": "/people2.png",
+     "raw": 4435,
+     "gzip": 4229,
+     "brotli": 4218
+    },
+    {
+     "file": "/people3.png",
+     "raw": 4447,
+     "gzip": 4165,
+     "brotli": 4146
+    },
+    {
+     "file": "/tiles.png",
+     "raw": 12421,
+     "gzip": 12444,
+     "brotli": 12418
+    },
+    {
+     "file": "/hud.png",
+     "raw": 2862,
+     "gzip": 2723,
+     "brotli": 2694
+    }
+   ],
+   "missing": [],
+   "errors": []
+  },
+  {
+   "name": "phaser",
+   "renderer": "WebGL",
+   "drew": true,
+   "canvas": "1920x1080",
+   "pixels": 1551047,
+   "raw": 836673,
+   "gzip": 256718,
+   "brotli": 218079,
+   "files": [
+    {
+     "file": "/index.html",
+     "raw": 160,
+     "gzip": 153,
+     "brotli": 96
+    },
+    {
+     "file": "/game.js",
+     "raw": 790715,
+     "gzip": 211782,
+     "brotli": 173348
+    },
+    {
+     "file": "/tiles.png",
+     "raw": 12421,
+     "gzip": 12444,
+     "brotli": 12418
+    },
+    {
+     "file": "/people1.png",
+     "raw": 4452,
+     "gzip": 4202,
+     "brotli": 4189
+    },
+    {
+     "file": "/people0.png",
+     "raw": 4470,
+     "gzip": 4263,
+     "brotli": 4251
+    },
+    {
+     "file": "/people2.png",
+     "raw": 4435,
+     "gzip": 4229,
+     "brotli": 4218
+    },
+    {
+     "file": "/people3.png",
+     "raw": 4447,
+     "gzip": 4165,
+     "brotli": 4146
+    },
+    {
+     "file": "/particles.png",
+     "raw": 262,
+     "gzip": 285,
+     "brotli": 266
+    },
+    {
+     "file": "/hud.png",
+     "raw": 2862,
+     "gzip": 2723,
+     "brotli": 2694
+    },
+    {
+     "file": "/font.png",
+     "raw": 12449,
+     "gzip": 12472,
+     "brotli": 12453
+    }
+   ],
+   "missing": [],
+   "errors": []
+  },
+  {
+   "name": "cog",
+   "renderer": "WebGPU",
+   "drew": true,
+   "canvas": "1920x1080",
+   "pixels": 1588233,
+   "raw": 732354,
+   "gzip": 303106,
+   "brotli": 265013,
+   "files": [
+    {
+     "file": "/index.html",
+     "raw": 402,
+     "gzip": 312,
+     "brotli": 222
+    },
+    {
+     "file": "/cog.js",
+     "raw": 77146,
+     "gzip": 24454,
+     "brotli": 21563
+    },
+    {
+     "file": "/game.wasm",
+     "raw": 605413,
+     "gzip": 236418,
+     "brotli": 202058
+    },
+    {
+     "file": "/font.ttf",
+     "raw": 16044,
+     "gzip": 9611,
+     "brotli": 8988
+    },
+    {
+     "file": "/tiles.png",
+     "raw": 12421,
+     "gzip": 12444,
+     "brotli": 12418
+    },
+    {
+     "file": "/people0.png",
+     "raw": 4470,
+     "gzip": 4263,
+     "brotli": 4251
+    },
+    {
+     "file": "/people1.png",
+     "raw": 4452,
+     "gzip": 4202,
+     "brotli": 4189
+    },
+    {
+     "file": "/particles.png",
+     "raw": 262,
+     "gzip": 285,
+     "brotli": 266
+    },
+    {
+     "file": "/people2.png",
+     "raw": 4435,
+     "gzip": 4229,
+     "brotli": 4218
+    },
+    {
+     "file": "/people3.png",
+     "raw": 4447,
+     "gzip": 4165,
+     "brotli": 4146
+    },
+    {
+     "file": "/hud.png",
+     "raw": 2862,
+     "gzip": 2723,
+     "brotli": 2694
+    }
+   ],
+   "missing": [],
+   "errors": []
+  },
+  {
+   "name": "defold",
+   "renderer": "WebGL2",
+   "drew": true,
+   "canvas": "1920x1080",
+   "pixels": 1664035,
+   "raw": 2342663,
+   "gzip": 913582,
+   "brotli": 725636,
+   "files": [
+    {
+     "file": "/index.html",
+     "raw": 9789,
+     "gzip": 3538,
+     "brotli": 2803
+    },
+    {
+     "file": "/archive/archive_files.json",
+     "raw": 361,
+     "gzip": 154,
+     "brotli": 124
+    },
+    {
+     "file": "/dmloader.js",
+     "raw": 63049,
+     "gzip": 15378,
+     "brotli": 13285
+    },
+    {
+     "file": "/game_wasm.js",
+     "raw": 239626,
+     "gzip": 55977,
+     "brotli": 48377
+    },
+    {
+     "file": "/game.wasm",
+     "raw": 1909184,
+     "gzip": 769664,
+     "brotli": 597155
+    },
+    {
+     "file": "/archive/game0.projectc",
+     "raw": 5071,
+     "gzip": 2036,
+     "brotli": 1695
+    },
+    {
+     "file": "/archive/game0.arci",
+     "raw": 3808,
+     "gzip": 1540,
+     "brotli": 1436
+    },
+    {
+     "file": "/archive/game0.arcd",
+     "raw": 109451,
+     "gzip": 63331,
+     "brotli": 58910
+    },
+    {
+     "file": "/archive/game0.dmanifest",
+     "raw": 2324,
+     "gzip": 1964,
+     "brotli": 1851
+    }
+   ],
+   "missing": [
+    "/favicon.ico"
+   ],
+   "errors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  },
+  {
+   "name": "bevy-webgpu",
+   "renderer": "WebGPU",
+   "drew": true,
+   "canvas": "1920x1080",
+   "pixels": 1534649,
+   "raw": 13075108,
+   "gzip": 3893977,
+   "brotli": 2640578,
+   "files": [
+    {
+     "file": "/index.html",
+     "raw": 205,
+     "gzip": 184,
+     "brotli": 129
+    },
+    {
+     "file": "/game.js",
+     "raw": 106160,
+     "gzip": 17751,
+     "brotli": 14575
+    },
+    {
+     "file": "/game_bg.wasm",
+     "raw": 12919350,
+     "gzip": 3834120,
+     "brotli": 2584704
+    },
+    {
+     "file": "/hud.png",
+     "raw": 2862,
+     "gzip": 2723,
+     "brotli": 2694
+    },
+    {
+     "file": "/font.ttf",
+     "raw": 16044,
+     "gzip": 9611,
+     "brotli": 8988
+    },
+    {
+     "file": "/tiles.png",
+     "raw": 12421,
+     "gzip": 12444,
+     "brotli": 12418
+    },
+    {
+     "file": "/people0.png",
+     "raw": 4470,
+     "gzip": 4263,
+     "brotli": 4251
+    },
+    {
+     "file": "/people1.png",
+     "raw": 4452,
+     "gzip": 4202,
+     "brotli": 4189
+    },
+    {
+     "file": "/people2.png",
+     "raw": 4435,
+     "gzip": 4229,
+     "brotli": 4218
+    },
+    {
+     "file": "/people3.png",
+     "raw": 4447,
+     "gzip": 4165,
+     "brotli": 4146
+    },
+    {
+     "file": "/particles.png",
+     "raw": 262,
+     "gzip": 285,
+     "brotli": 266
+    }
+   ],
+   "missing": [],
+   "errors": []
+  },
+  {
+   "name": "bevy-webgl2",
+   "renderer": "WebGL2",
+   "drew": true,
+   "canvas": "1920x1080",
+   "pixels": 1603134,
+   "raw": 14590665,
+   "gzip": 4517155,
+   "brotli": 3097089,
+   "files": [
+    {
+     "file": "/index.html",
+     "raw": 205,
+     "gzip": 184,
+     "brotli": 129
+    },
+    {
+     "file": "/game.js",
+     "raw": 99842,
+     "gzip": 15051,
+     "brotli": 12241
+    },
+    {
+     "file": "/game_bg.wasm",
+     "raw": 14441225,
+     "gzip": 4459998,
+     "brotli": 3043549
+    },
+    {
+     "file": "/hud.png",
+     "raw": 2862,
+     "gzip": 2723,
+     "brotli": 2694
+    },
+    {
+     "file": "/font.ttf",
+     "raw": 16044,
+     "gzip": 9611,
+     "brotli": 8988
+    },
+    {
+     "file": "/tiles.png",
+     "raw": 12421,
+     "gzip": 12444,
+     "brotli": 12418
+    },
+    {
+     "file": "/people0.png",
+     "raw": 4470,
+     "gzip": 4263,
+     "brotli": 4251
+    },
+    {
+     "file": "/people1.png",
+     "raw": 4452,
+     "gzip": 4202,
+     "brotli": 4189
+    },
+    {
+     "file": "/people2.png",
+     "raw": 4435,
+     "gzip": 4229,
+     "brotli": 4218
+    },
+    {
+     "file": "/people3.png",
+     "raw": 4447,
+     "gzip": 4165,
+     "brotli": 4146
+    },
+    {
+     "file": "/particles.png",
+     "raw": 262,
+     "gzip": 285,
+     "brotli": 266
+    }
+   ],
+   "missing": [],
+   "errors": []
+  },
+  {
+   "name": "godot-fast",
+   "renderer": "WebGL2",
+   "drew": true,
+   "canvas": "1920x1080",
+   "pixels": 1617788,
+   "raw": 13627508,
+   "gzip": 4301791,
+   "brotli": 3104564,
+   "files": [
+    {
+     "file": "/index.html",
+     "raw": 466,
+     "gzip": 337,
+     "brotli": 258
+    },
+    {
+     "file": "/index.js",
+     "raw": 101012,
+     "gzip": 37297,
+     "brotli": 32307
+    },
+    {
+     "file": "/index.pck",
+     "raw": 79952,
+     "gzip": 75154,
+     "brotli": 74568
+    },
+    {
+     "file": "/index.wasm",
+     "raw": 13435812,
+     "gzip": 4185660,
+     "brotli": 2994737
+    },
+    {
+     "file": "/index.audio.position.worklet.js",
+     "raw": 2968,
+     "gzip": 1146,
+     "brotli": 874
+    },
+    {
+     "file": "/index.audio.worklet.js",
+     "raw": 7298,
+     "gzip": 2197,
+     "brotli": 1820
+    }
+   ],
+   "missing": [],
+   "errors": []
+  },
+  {
+   "name": "godot",
+   "renderer": "WebGL2",
+   "drew": true,
+   "canvas": "1920x1080",
+   "pixels": 1615914,
+   "raw": 13627652,
+   "gzip": 4301935,
+   "brotli": 3104744,
+   "files": [
+    {
+     "file": "/index.html",
+     "raw": 466,
+     "gzip": 337,
+     "brotli": 258
+    },
+    {
+     "file": "/index.js",
+     "raw": 101012,
+     "gzip": 37297,
+     "brotli": 32307
+    },
+    {
+     "file": "/index.pck",
+     "raw": 80096,
+     "gzip": 75298,
+     "brotli": 74748
+    },
+    {
+     "file": "/index.wasm",
+     "raw": 13435812,
+     "gzip": 4185660,
+     "brotli": 2994737
+    },
+    {
+     "file": "/index.audio.position.worklet.js",
+     "raw": 2968,
+     "gzip": 1146,
+     "brotli": 874
+    },
+    {
+     "file": "/index.audio.worklet.js",
+     "raw": 7298,
+     "gzip": 2197,
+     "brotli": 1820
+    }
+   ],
+   "missing": [],
+   "errors": []
+  },
+  {
+   "name": "ebiten",
+   "renderer": "WebGL2",
+   "drew": true,
+   "canvas": "1920x1080",
+   "pixels": 1648979,
+   "raw": 19684067,
+   "gzip": 4576890,
+   "brotli": 3275271,
+   "files": [
+    {
+     "file": "/index.html",
+     "raw": 246,
+     "gzip": 208,
+     "brotli": 158
+    },
+    {
+     "file": "/wasm_exec.js",
+     "raw": 16992,
+     "gzip": 4374,
+     "brotli": 3752
+    },
+    {
+     "file": "/game.wasm",
+     "raw": 19666829,
+     "gzip": 4572308,
+     "brotli": 3271361
+    }
+   ],
+   "missing": [],
+   "errors": []
+  }
+ ]
+}

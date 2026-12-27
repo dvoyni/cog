@@ -2,28 +2,46 @@
 // atlas, 9-sliced and wrapped as it says, in its colour, in the color pass (api.md, scene; architecture.md, Scene,
 // Sprites). Scene's sprite material has no bindings nor instance data of its own: scene binds each batch's atlas in
 // group 3.
+// It draws what cog_sprite_sample does, but finds a sprite's place on its page, its clip and whether it is sliced once
+// for each vertex, not for each fragment, of which a large sprite has very many: only a sliced one reads the mirror again.
 
 #include cog:wgsl/scene
 #include cog:wgsl/sprite
 
 struct Fragment {
     @builtin(position) position: vec4f,
-    @location(0) uv: vec2f, // on its quad
-    @location(1) @interpolate(flat) instance: u32,
-    @location(2) @interpolate(flat) color: vec4f,
+    @location(0) at: vec2f,    // on its page, for a sprite not sliced
+    @location(1) local: vec2f, // in its entity, as cog_clip takes it
+    @location(2) uv: vec2f,    // on its quad
+    @location(3) @interpolate(flat) color: vec4f,
+    @location(4) @interpolate(flat) clip: vec4f,
+    @location(5) @interpolate(flat) page: u32,
+    @location(6) @interpolate(flat) is_sliced: u32,
+    @location(7) @interpolate(flat) instance: u32,
 }
 
 @vertex fn vs_color(@builtin(instance_index) instance: u32, @location(0) position: vec3f, @location(2) uv: vec2f)
     -> Fragment {
+    let shown = cog_sprite_frame(instance);
     var out: Fragment;
-    let at = cog_sprite_position(instance, position);
+    let at = vec3f((position.xy - shown.pivot) * shown.size, position.z);
     out.position = scene.projection * scene.view * cog_world(instance) * vec4f(at, 1.0);
+    out.at = shown.uv.xy + uv * shown.uv.zw;
+    // The quad's point at uv, from (0, 0) at its top left: its corners at ±0.5, +Y up.
+    out.local = (vec2f(uv.x - 0.5, 0.5 - uv.y) - shown.pivot) * shown.size;
     out.uv = uv;
+    out.color = cog_sprite_color(shown);
+    out.clip = entities[cog_slot(instance)].clip;
+    out.page = shown.page;
+    out.is_sliced = u32(cog_sprite_is_sliced(shown));
     out.instance = instance;
-    out.color = cog_sprite_color(cog_sprite(instance));
     return out;
 }
 
 @fragment fn fs_color(in: Fragment) -> @location(0) vec4f {
-    return cog_sprite_sample(in.instance, in.uv) * in.color;
+    var at = in.at.xyxy;
+    if in.is_sliced != 0u { at = cog_sprite_uv(cog_sprite_frame(in.instance), in.uv); }
+    let sample = textureSampleGrad(cog_atlas, cog_atlas_sampler, at.xy, in.page, dpdx(at.zw), dpdy(at.zw));
+    if any(in.local < in.clip.xy) || any(in.local > in.clip.zw) { discard; }
+    return sample * in.color;
 }

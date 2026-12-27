@@ -95,6 +95,7 @@ static void update_menu(void *) {
 
 static void register_menu(void) {
     cog_gfx_headless_register();
+    cog_gfx_default_font_register();
     cog_ecs_builtin_register();
     cog_scene_builtin_register();
     cog_ui_builtin_register();

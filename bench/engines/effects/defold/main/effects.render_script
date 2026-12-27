@@ -1,0 +1,55 @@
+-- Draws the glows into a render target, then the bloom's passes: each a quad over the whole of the next one, its material
+-- reading the one before.
+local WIDTH, HEIGHT = 1920, 1080
+
+local function new_target(name, width, height)
+	return render.render_target(name, { [graphics.BUFFER_TYPE_COLOR0_BIT] = {
+		format = graphics.TEXTURE_FORMAT_RGBA, width = width, height = height,
+		min_filter = graphics.TEXTURE_FILTER_LINEAR, mag_filter = graphics.TEXTURE_FILTER_LINEAR,
+		u_wrap = graphics.TEXTURE_WRAP_CLAMP_TO_EDGE, v_wrap = graphics.TEXTURE_WRAP_CLAMP_TO_EDGE,
+	} })
+end
+
+function init(self)
+	self.glows = render.predicate({ "tile" })
+	self.threshold = render.predicate({ "threshold" })
+	self.blur = render.predicate({ "blur" })
+	self.add = render.predicate({ "add" })
+	self.drawn = new_target("drawn", WIDTH, HEIGHT)
+	self.first = new_target("first", WIDTH / 2, HEIGHT / 2)
+	self.second = new_target("second", WIDTH / 2, HEIGHT / 2)
+	self.across = render.constant_buffer()
+	self.across.texel = vmath.vector4(2 / WIDTH, 0, 0, 0)
+	self.down = render.constant_buffer()
+	self.down.texel = vmath.vector4(0, 2 / HEIGHT, 0, 0)
+	self.black = { [graphics.BUFFER_TYPE_COLOR0_BIT] = vmath.vector4(0, 0, 0, 1) }
+	self.view = vmath.matrix4()
+	self.projection = vmath.matrix4_orthographic(0, WIDTH, 0, HEIGHT, -1, 1)
+end
+
+local function draw_pass(target, width, height, predicate, source, constants)
+	render.set_render_target(target)
+	render.set_viewport(0, 0, width, height)
+	render.enable_texture("source", source, graphics.BUFFER_TYPE_COLOR0_BIT)
+	render.draw(predicate, { constants = constants })
+	render.disable_texture("source")
+end
+
+function update(self)
+	render.set_depth_mask(false)
+	render.disable_state(graphics.STATE_DEPTH_TEST)
+	render.set_view(self.view)
+	render.set_projection(self.projection)
+	render.set_render_target(self.drawn)
+	render.set_viewport(0, 0, WIDTH, HEIGHT)
+	render.clear(self.black)
+	render.enable_state(graphics.STATE_BLEND)
+	render.draw(self.glows)
+	render.disable_state(graphics.STATE_BLEND)
+	draw_pass(self.first, WIDTH / 2, HEIGHT / 2, self.threshold, self.drawn)
+	draw_pass(self.second, WIDTH / 2, HEIGHT / 2, self.blur, self.first, self.across)
+	draw_pass(self.first, WIDTH / 2, HEIGHT / 2, self.blur, self.second, self.down)
+	render.enable_texture("blurred", self.first, graphics.BUFFER_TYPE_COLOR0_BIT)
+	draw_pass(render.RENDER_TARGET_DEFAULT, WIDTH, HEIGHT, self.add, self.drawn)
+	render.disable_texture("blurred")
+end

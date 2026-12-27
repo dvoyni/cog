@@ -1,0 +1,23 @@
+name: "blur"
+tags: "blur"
+vertex_program: "/main/quad.vp"
+fragment_program: "/main/blur.fp"
+vertex_space: VERTEX_SPACE_WORLD
+vertex_constants {
+  name: "view_proj"
+  type: CONSTANT_TYPE_VIEWPROJ
+}
+fragment_constants {
+  name: "texel"
+  type: CONSTANT_TYPE_USER
+  value {
+  }
+}
+samplers {
+  name: "source"
+  wrap_u: WRAP_MODE_CLAMP_TO_EDGE
+  wrap_v: WRAP_MODE_CLAMP_TO_EDGE
+  filter_min: FILTER_MODE_MIN_LINEAR
+  filter_mag: FILTER_MODE_MAG_LINEAR
+  max_anisotropy: 1.0
+}

@@ -108,11 +108,11 @@ void cog_gfx_encode_draw(const cog_gfx_draw_plan *plan, const char *call) {
     if (plan->index && plan->arguments)
         wgpuRenderPassEncoderDrawIndexedIndirect(pass, plan->arguments->gpu, plan->arguments_offset);
     else if (plan->index)
-        wgpuRenderPassEncoderDrawIndexed(pass, plan->count, plan->instance_count, plan->first, 0, 0);
+        wgpuRenderPassEncoderDrawIndexed(pass, plan->count, plan->instance_count, plan->first, 0, plan->first_instance);
     else if (plan->arguments)
         wgpuRenderPassEncoderDrawIndirect(pass, plan->arguments->gpu, plan->arguments_offset);
     else
-        wgpuRenderPassEncoderDraw(pass, plan->count, plan->instance_count, plan->first, 0);
+        wgpuRenderPassEncoderDraw(pass, plan->count, plan->instance_count, plan->first, plan->first_instance);
 }
 
 // Its bind groups are made first, so one refused encodes nothing.

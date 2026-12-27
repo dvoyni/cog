@@ -1,0 +1,107 @@
+-- Text in Defold: a game object for each paragraph, made by a factory with a label, under the page's.
+local LENGTH, LOAD_SECONDS = 500, 6
+local WORDS = {}
+for word in ([[
+the engine draws a page of text again in every frame and each line breaks where its words no longer
+fit so that old river stone light under quiet morning garden window travel between mountain summer
+little yellow lantern harbour winter silver branches remember distance machine number measure
+carefully with from over paper letters sentence paragraph because nothing stays same for long enough
+here
+]]):gmatch("%a+") do WORDS[#WORDS + 1] = word end
+
+local state = 1
+local function random()
+	state = state * 16807 % 2147483647
+	return state / 2147483647
+end
+
+-- The paragraphs of ../paragraph.h.
+local function make_paragraph(i)
+	local p = { r = 0.6 + 0.4 * random(), g = 0.6 + 0.4 * random(), b = 0.6 + 0.4 * random() }
+	p.head = ("Paragraph %04d has been drawn "):format(i + 1)
+	local rest, length = { " times." }, #p.head + 13
+	while length < LENGTH - 1 do
+		local word = WORDS[math.floor(random() * 64) + 1]
+		rest[#rest + 1] = word
+		length = length + 1 + #word
+	end
+	p.tail = table.concat(rest, " "):sub(1, LENGTH - 1 - #p.head - 6) .. "."
+	local shift = math.floor(i / 20) % 8 * 2
+	p.x = i % 4 * 480 + 4 + shift
+	p.y = math.floor(i / 4) % 5 * 216 + 4 + shift
+	return p
+end
+
+local function page_offset(shown)
+	local at = shown % 200
+	return at < 100 and at or 200 - at
+end
+
+local paragraphs = {}
+local shown, is_still = 0, false
+
+local function resize(wanted)
+	for i = #paragraphs, wanted + 1, -1 do
+		go.delete(paragraphs[i].id)
+		paragraphs[i] = nil
+	end
+	for i = #paragraphs + 1, wanted do
+		local p = make_paragraph(i - 1)
+		p.id = factory.create("#factory", vmath.vector3(p.x, -p.y, 0))
+		go.set_parent(p.id, "/page")
+		p.label = msg.url(nil, p.id, "label")
+		label.set_text(p.label, p.head .. "000000" .. p.tail)
+		go.set(p.label, "color", vmath.vector4(p.r, p.g, p.b, 1))
+		paragraphs[i] = p
+	end
+end
+
+local function ask_next(times)
+	local line = table.concat(times, ",")
+	if html5 then return tonumber(html5.run("benchNext('" .. line .. "')")) end
+	io.stdout:write("BENCH ", line, "\n")
+	io.stdout:flush()
+	return tonumber(io.read("*l") or 0)
+end
+
+-- The clock of a run (../../clock.h).
+local times, start, last
+local function clock(now)
+	if times and not start then
+		start, last = now, now
+		return
+	end
+	if times then
+		times[#times + 1] = ("%.4f"):format((now - last) * 1000)
+		last = now
+		if now - start < LOAD_SECONDS then return end
+	end
+	local next = ask_next(times or {})
+	times, start = {}, nil
+	return next
+end
+
+function init(self)
+	-- Real pixels, whatever the display's scale, by which Defold multiplies the window's size at its start.
+	if not html5 then window.set_size(1920, 1080) end
+end
+
+function update(self)
+	local wanted = clock(socket.gettime())
+	if wanted == 0 then sys.exit(0) end
+	if wanted then
+		resize(math.floor(wanted / LENGTH))
+		is_still, shown = wanted % LENGTH ~= 0, 0
+		go.set_position(vmath.vector3(0, 1080, 0), "/page")
+	end
+	shown = shown + 1
+	if is_still then
+		go.set_position(vmath.vector3(0, 1080 + page_offset(shown), 0), "/page")
+		return
+	end
+	local number = ("%06d"):format(shown)
+	for i = 1, #paragraphs do
+		local p = paragraphs[i]
+		label.set_text(p.label, p.head .. number .. p.tail)
+	end
+end

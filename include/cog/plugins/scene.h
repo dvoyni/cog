@@ -54,7 +54,8 @@ typedef struct cog_material_desc {
 // Scene shader contract (WGSL):
 //   @group(0) @binding(0) var<uniform> scene: CogScene;           // view, projection, camera position, scene time,
 //                                                                 // ambient light, light count
-//   @group(0) @binding(1) var<storage> indices: array<u32>;       // the draw's: each instance's slot in the mirror
+//   @group(0) @binding(1) var<storage> indices: array<u32>;       // each instance's slot in the mirror, a draw's
+//                                                                 // from its first instance_index, not from 0
 //   @group(0) @binding(2) var<storage> instances: array<T>;       // the mirror, by slot: the material's instance
 //                                                                 // component; declared by the shader, with its
 //                                                                 // own T, of the component's size
@@ -80,7 +81,7 @@ typedef struct cog_material_desc {
 //                                                                 // uv, page) gives a letter's or an icon's colour
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
 //   without vs_<name> is skipped in that pass. Index instances with @builtin(instance_index), and find an
-//   instance's data in the mirror through the helpers, which follow the draw's indices.
+//   instance's data in the mirror through the helpers, which follow its indices.
 //   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_slot(instance), the instance's
 //   slot, read as instances[cog_slot(instance)], cog_world(instance), cog_layers(instance) and
 //   cog_animations(instance), and three functions: cog_animation_time(animation), the seconds into an animation
@@ -195,9 +196,9 @@ typedef struct cog_sprite {
 // stays, and cog_text_data; on its removal, it takes them away, a material of its own staying. Whatever its material,
 // scene binds the font's atlas in group 3. A text not yet whole, its glyphs rasterizing or its font's id loading,
 // leaves the entity no mesh until the first update after it is, and an update of the text keeps the glyphs drawn before
-// until the new layout is whole. The text's pivot places its block around the entity. A mesh the game sets holds until
-// a change of cog_text changes what it shows. An entity shows a sprite or a text, not both: their data share group 0's
-// binding 7.
+// until the new layout is whole. The mesh is the scene's to lay out: scene_api->mesh_update refuses it. The text's
+// pivot places its block around the entity. A mesh the game sets holds until a change of cog_text changes what it
+// shows. An entity shows a sprite or a text, not both: their data share group 0's binding 7.
 typedef struct cog_text {
     cog_gfx_text text;
     cog_color    color;           // multiplies the text: white shows it as it is
@@ -457,6 +458,7 @@ typedef struct cog_scene_api {
     // Thread-safe, so jobs can draw too. Cleared when the next update starts; seconds > 0 keeps a shape that long.
     // Depth-tested, with hidden parts drawn faint. Text uses "cog:fonts/default" at 16 pixels per em times the window's scale,
     // whatever its distance, its top left at its target pixel and its lines broken at '\n'; it is copied at the call.
+    // Without that font, which cog_gfx_default_font_register registers, it draws nothing, logged once.
     // Drawn by cameras whose layers share a bit with the scene's debug layers; default all.
     COG_THREADSAFE void (*debug_line)(cog_scene scene, cog_vec3 from, cog_vec3 to, cog_color color, float seconds);
     COG_THREADSAFE void (*debug_box)(cog_scene scene, cog_box box, cog_mat4 transform, cog_color color, float seconds);   // wireframe

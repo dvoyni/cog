@@ -168,10 +168,10 @@ void test_get_apis(void);
 // registering itself calls cog's own instead (architecture.md, Testing).
 void test_register_builtins(void);
 
-// Registers headless platform, gfx, network and audio and the other modules' builtins, one by one, and cog's decoders:
-// for a child that runs the engine and checks nothing only a device gives, pixels, the mix, a real window or the
-// system's input, an error only the GPU reports, or a server's answer. It calls this where another calls
-// test_register_builtins, so before any fake of its own and test_get_apis (architecture.md, Testing).
+// Registers headless platform, gfx, network and audio and the other modules' builtins, one by one, gfx's default
+// font and cog's decoders: for a child that runs the engine and checks nothing only a device gives, pixels, the mix, a
+// real window or the system's input, an error only the GPU reports, or a server's answer. It calls this where another
+// calls test_register_builtins, so before any fake of its own and test_get_apis (architecture.md, Testing).
 void test_register_headless(void);
 
 #if defined(__wasm__)

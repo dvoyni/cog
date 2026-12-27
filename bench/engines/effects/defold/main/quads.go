@@ -1,0 +1,37 @@
+embedded_components {
+  id: "threshold"
+  type: "sprite"
+  data: "default_animation: \"glow\"\n"
+  "material: \"/main/threshold.material\"\n"
+  "blend_mode: BLEND_MODE_ALPHA\n"
+  "textures {\n"
+  "  sampler: \"source\"\n"
+  "  texture: \"/main/glow.tilesource\"\n"
+  "}\n"
+}
+embedded_components {
+  id: "blur"
+  type: "sprite"
+  data: "default_animation: \"glow\"\n"
+  "material: \"/main/blur.material\"\n"
+  "blend_mode: BLEND_MODE_ALPHA\n"
+  "textures {\n"
+  "  sampler: \"source\"\n"
+  "  texture: \"/main/glow.tilesource\"\n"
+  "}\n"
+}
+embedded_components {
+  id: "add"
+  type: "sprite"
+  data: "default_animation: \"glow\"\n"
+  "material: \"/main/add.material\"\n"
+  "blend_mode: BLEND_MODE_ALPHA\n"
+  "textures {\n"
+  "  sampler: \"source\"\n"
+  "  texture: \"/main/glow.tilesource\"\n"
+  "}\n"
+  "textures {\n"
+  "  sampler: \"blurred\"\n"
+  "  texture: \"/main/glow.tilesource\"\n"
+  "}\n"
+}

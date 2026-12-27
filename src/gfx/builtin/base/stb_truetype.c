@@ -89,6 +89,10 @@ float cog_gfx_face_advance(const cog_gfx_face *face, uint32_t glyph) {
     return (float)advance / face->units_per_em;
 }
 
+bool cog_gfx_face_has_kerning(const cog_gfx_face *face) {
+    return face->info.gpos || face->info.kern;
+}
+
 float cog_gfx_face_kern(const cog_gfx_face *face, uint32_t left, uint32_t right) {
     uint32_t count = cog_gfx_face_glyph_count(face);
     if (left >= count || right >= count) return 0;

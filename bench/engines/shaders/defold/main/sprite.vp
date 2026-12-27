@@ -1,0 +1,29 @@
+#version 140
+
+// Defold's own sprite.vp with a colour and a moment for each sprite, which its docs give as attributes, so as not to
+// break batches, and the fragment's place on the sprite's own image, whose place in the atlas is Defold's to choose.
+in highp vec4 position;
+in mediump vec2 texcoord0;
+in mediump vec4 color;
+in highp float moment;
+in highp mat3 mtx_texture_transform_2d;
+
+out mediump vec2 var_texcoord0;
+out mediump vec4 var_color;
+out highp float var_moment;
+out highp vec2 var_pixel;
+
+uniform vs_uniforms
+{
+    highp mat4 view_proj;
+};
+
+void main()
+{
+    gl_Position = view_proj * vec4(position.xyz, 1.0);
+    var_texcoord0 = texcoord0;
+    vec2 size = vec2(length(mtx_texture_transform_2d[0].xy), length(mtx_texture_transform_2d[1].xy));
+    var_pixel = (texcoord0 - mtx_texture_transform_2d[2].xy) / size * 16.0;
+    var_moment = moment;
+    var_color = vec4(color.rgb * color.a, color.a);
+}

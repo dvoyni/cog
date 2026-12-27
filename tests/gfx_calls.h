@@ -46,14 +46,16 @@ static void test_gfx_calls_pass_begin(const cog_gfx_pass *pass) {
 }
 
 // draws counts both kinds of direct draws.
-static void test_gfx_calls_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t instance_count) {
+static void test_gfx_calls_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t first_instance,
+                                uint32_t instance_count) {
     TEST_GFX_CALLS_COUNT(draws);
-    test_gfx_calls_wrapped->draw(first_vertex, vertex_count, instance_count);
+    test_gfx_calls_wrapped->draw(first_vertex, vertex_count, first_instance, instance_count);
 }
 
-static void test_gfx_calls_draw_indexed(uint32_t first_index, uint32_t index_count, uint32_t instance_count) {
+static void test_gfx_calls_draw_indexed(uint32_t first_index, uint32_t index_count, uint32_t first_instance,
+                                        uint32_t instance_count) {
     TEST_GFX_CALLS_COUNT(draws);
-    test_gfx_calls_wrapped->draw_indexed(first_index, index_count, instance_count);
+    test_gfx_calls_wrapped->draw_indexed(first_index, index_count, first_instance, instance_count);
 }
 
 static uint32_t test_gfx_calls_text_get_offset_at(cog_gfx_text text, cog_vec2 point) {

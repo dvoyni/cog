@@ -450,6 +450,13 @@ typedef struct cog_gfx_caret_place {
     float    x;        // its pen, the place's own character's kerning taken, in the block placed, in the text's units
 } cog_gfx_caret_place;
 
+// Where a glyph's sprite lies in its font's atlas, which it keeps for good: all 0 for a glyph that draws nothing, an
+// icon, and one not uploaded yet as it was laid out, whose sprite tells it.
+typedef struct cog_gfx_glyph_place {
+    cog_rect uv;
+    uint32_t layer;
+} cog_gfx_glyph_place;
+
 // A text's whole layout, which never changes once whole: its glyphs, and its caret places, every character's start
 // and the text's end, by offset and so line by line, every line holding one at least. A line broken with no space
 // ends with a place at the offset the next line starts at, which stands for that next line's start.
@@ -462,6 +469,7 @@ typedef struct cog_gfx_text_layout {
     const cog_gfx_caret_place  *places;
     uint32_t                    count;
     const cog_gfx_text_glyph   *glyphs;        // as gfx_api->font_layout_text gives them
+    const cog_gfx_glyph_place  *glyph_places;  // one for each glyph
 } cog_gfx_text_layout;
 
 // What the system's window gives gfx to draw into, for gfx_api->open_window: its native surface, and its size now.
@@ -688,8 +696,8 @@ typedef struct cog_gfx_api {
     void (*set_viewport)(cog_rect rect);   // pixels from the target's top left, +Y down, inside it; each pass starts with the whole target
     void (*set_scissor)(cog_rect rect);   // as the viewport; its edges rounded to whole pixels
 
-    void (*draw)(uint32_t first_vertex, uint32_t vertex_count, uint32_t instance_count);
-    void (*draw_indexed)(uint32_t first_index, uint32_t index_count, uint32_t instance_count);
+    void (*draw)(uint32_t first_vertex, uint32_t vertex_count, uint32_t first_instance, uint32_t instance_count);
+    void (*draw_indexed)(uint32_t first_index, uint32_t index_count, uint32_t first_instance, uint32_t instance_count);
     void (*draw_indirect)(cog_gfx_buffer buffer, uint64_t offset);
     void (*draw_indexed_indirect)(cog_gfx_buffer buffer, uint64_t offset);
 
@@ -745,9 +753,9 @@ typedef struct cog_gfx_api {
     COG_THREADSAFE const cog_gfx_text_layout *(*text_hold_layout)(cog_gfx_text text, const char *call, bool *settled);
     COG_THREADSAFE void (*text_layout_drop)(const cog_gfx_text_layout *layout);
     COG_THREADSAFE uint64_t (*text_layouts_made)(void);   // the whole layouts texts have taken so far: unmoved, no text has a new one
-    // Whether a glyph of layout from *from on is pending, as until it is uploaded or after a device loss until
-    // rasterized again; *from moves past those before it that are not, a failed one drawn as none.
-    COG_THREADSAFE bool (*text_layout_pending)(const cog_gfx_text_layout *layout, uint32_t *from);
+    // Whether a glyph of layout is pending, as until it is uploaded or after a device loss until rasterized again, a
+    // failed one drawn as none. The main thread's: a layout found whole answers at once until the next loss.
+    bool (*text_layout_pending)(const cog_gfx_text_layout *layout);
 
     // The device and the frames, the main thread's but for the adapter's strings: cog_run and cog_test_run call these;
     // a game does not. open_window makes the device and window's surface once the system's window has opened, or, after
@@ -803,7 +811,7 @@ typedef struct cog_gfx_api {
 } cog_gfx_api;
 
 #define COG_GFX_API         "cog.gfx"
-#define COG_GFX_API_VERSION COG_VERSION_NUM(4, 2, 0)
+#define COG_GFX_API_VERSION COG_VERSION_NUM(5, 0, 0)
 
 static inline const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
 
@@ -830,6 +838,14 @@ COG_API void cog_gfx_builtin_register(void);
 // and READY at the next frame, with a window or without one, and shaders and pipelines once preprocessed and reflected.
 // In a real window it draws and presents nothing. Requires core and platform.
 COG_API void cog_gfx_headless_register(void);
+
+// Registers "cog:fonts/default", JetBrains Mono, which debug text is drawn in: cog_plugin_register_builtins does it
+// after gfx's plugin, and a game that registers its plugins one by one where it wants the font. Without it the id fails
+// as it is first asked for, logged once with this call's name, and what would be drawn in it draws nothing; a static or
+// web game then links none of it. Called only on main()'s thread, before cog_run or cog_test_run, before or after the
+// plugins, and before anything asks for the font: after, it does nothing and sets the last error. Registering it again
+// does nothing.
+COG_API void cog_gfx_default_font_register(void);
 
 // Registers gfx's tool for an agent, gfx_capture, which gives it the window's next finished frame as a PNG. A game
 // calls it after it registers MCP and gfx, whichever gfx it is, under the same flag as MCP, or

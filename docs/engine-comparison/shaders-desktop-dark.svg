@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="414" viewBox="0 0 860 414" role="img" font-family="system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13">
+<title>Shaders: sprites held at 60 frames a second. Linux desktop. cog 270 800; raylib, one batch 227 700; Ebitengine, DrawTrianglesShader32 218 100; Bevy, Material2d and MeshTag 161 000; LÖVE, SpriteBatch 118 900; Godot, RenderingServer 37 000; LÖVE 33 900; Godot 26 100; Ebitengine 18 500; Defold 15 500; raylib 4 900; Bevy 800.</title>
+<rect width="860" height="414" fill="#0d1117"/>
+<text x="12" y="24" font-size="16" font-weight="600" fill="#efefef">Shaders: sprites held at 60 frames a second</text>
+<text x="12" y="45" fill="#9c9c9c">Linux desktop. More is better.</text>
+<rect x="320" y="35" width="11" height="11" rx="2" fill="#338ced"/><text x="337" y="45" fill="#9c9c9c">cog</text>
+<rect x="375" y="35" width="11" height="11" rx="2" fill="#9a9a9a"/><text x="392" y="45" fill="#9c9c9c">another engine</text>
+<rect x="507" y="35" width="11" height="11" rx="2" fill="#555555"/><text x="524" y="45" fill="#9c9c9c">its fast way</text>
+<text x="310" y="91" text-anchor="end" fill="#efefef" font-weight="600">cog<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">Vulkan</tspan></text>
+<path d="M320 78h456.0q4 0 4 4v8q0 4 -4 4h-456.0z" fill="#338ced"/>
+<text x="787.0" y="91" fill="#efefef" font-weight="600">270 800</text>
+<text x="310" y="118" text-anchor="end" fill="#efefef">raylib, one batch<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">OpenGL</tspan></text>
+<path d="M320 105h382.8q4 0 4 4v8q0 4 -4 4h-382.8z" fill="#555555"/>
+<text x="713.8" y="118" fill="#efefef">227 700</text>
+<text x="310" y="145" text-anchor="end" fill="#efefef">Ebitengine, DrawTrianglesShader32<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">OpenGL</tspan></text>
+<path d="M320 132h366.5q4 0 4 4v8q0 4 -4 4h-366.5z" fill="#555555"/>
+<text x="697.5" y="145" fill="#efefef">218 100</text>
+<text x="310" y="172" text-anchor="end" fill="#efefef">Bevy, Material2d and MeshTag<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">Vulkan</tspan></text>
+<path d="M320 159h269.5q4 0 4 4v8q0 4 -4 4h-269.5z" fill="#555555"/>
+<text x="600.5" y="172" fill="#efefef">161 000</text>
+<text x="310" y="199" text-anchor="end" fill="#efefef">LÖVE, SpriteBatch<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">OpenGL</tspan></text>
+<path d="M320 186h198.0q4 0 4 4v8q0 4 -4 4h-198.0z" fill="#555555"/>
+<text x="529.0" y="199" fill="#efefef">118 900</text>
+<text x="310" y="226" text-anchor="end" fill="#efefef">Godot, RenderingServer<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">Vulkan</tspan></text>
+<path d="M320 213h58.9q4 0 4 4v8q0 4 -4 4h-58.9z" fill="#555555"/>
+<text x="389.9" y="226" fill="#efefef">37 000</text>
+<text x="310" y="253" text-anchor="end" fill="#efefef">LÖVE<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">OpenGL</tspan></text>
+<path d="M320 240h53.6q4 0 4 4v8q0 4 -4 4h-53.6z" fill="#9a9a9a"/>
+<text x="384.6" y="253" fill="#efefef">33 900</text>
+<text x="310" y="280" text-anchor="end" fill="#efefef">Godot<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">Vulkan</tspan></text>
+<path d="M320 267h40.3q4 0 4 4v8q0 4 -4 4h-40.3z" fill="#9a9a9a"/>
+<text x="371.3" y="280" fill="#efefef">26 100</text>
+<text x="310" y="307" text-anchor="end" fill="#efefef">Ebitengine<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">OpenGL</tspan></text>
+<path d="M320 294h27.4q4 0 4 4v8q0 4 -4 4h-27.4z" fill="#9a9a9a"/>
+<text x="358.4" y="307" fill="#efefef">18 500</text>
+<text x="310" y="334" text-anchor="end" fill="#efefef">Defold<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">OpenGL</tspan></text>
+<path d="M320 321h22.3q4 0 4 4v8q0 4 -4 4h-22.3z" fill="#9a9a9a"/>
+<text x="353.3" y="334" fill="#efefef">15 500</text>
+<text x="310" y="361" text-anchor="end" fill="#efefef">raylib<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">OpenGL</tspan></text>
+<path d="M320 348h4.3q4 0 4 4v8q0 4 -4 4h-4.3z" fill="#9a9a9a"/>
+<text x="335.3" y="361" fill="#efefef">4 900</text>
+<text x="310" y="388" text-anchor="end" fill="#efefef">Bevy<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">Vulkan</tspan></text>
+<path d="M320 375h0.0q1.3589364844903988 0 1.3589364844903988 1.3589364844903988v13.282127031019202q0 1.3589364844903988 -1.3589364844903988 1.3589364844903988h0.0z" fill="#9a9a9a"/>
+<text x="328.4" y="388" fill="#efefef">800</text>
+<path d="M320 72V406" stroke="#474747"/>
+</svg>

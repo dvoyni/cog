@@ -90,6 +90,7 @@ typedef struct layout {
     reader reader;              // of its string, as far as it is laid out
     cog_gfx_text_glyph *glyphs; // written so far: the lines before at their places in the block, from its left, and
                                 // the line being laid out from its start
+    cog_gfx_glyph_place *glyph_places; // each one's place in its atlas, NULL for none
     uint32_t written;
     cog_gfx_caret_place *places; // written so far as glyphs are, NULL for none: each character's start, at its pen
     uint32_t placed;
@@ -102,8 +103,9 @@ typedef struct layout {
     float width;      // its width so far: where its last character other than a space ends
     bool inked;       // whether it has a character other than a space
     float pen;        // where its next character goes, from its start
-    cog_gfx_font_char before; // its last character, which kerns the next; all 0 at its start
-    uint32_t before_codepoint; // and its first code point, 0 at its start
+    cog_gfx_font before_font; // the font of its last character's glyph, which kerns the next; 0 at its start
+    uint32_t before_glyph;    // that glyph
+    uint32_t before_codepoint; // and the character's first code point, 0 at its start
     const char *word;         // where the word its last character is in started, NULL after a space
     float word_end;           // where that word ends so far, laid out from the start of a line
     float widest_word;        // the widest word so far, laid out so
@@ -462,8 +464,10 @@ static float snap(float v, float pixels) {
 // width setting the rest once every line is laid out; and starts the next.
 static void end_line(layout *l) {
     float shift = -snap(l->align * l->width, l->pixels);
-    for (uint32_t i = l->first; i < l->written; i++) l->glyphs[i].rect.x += shift;
-    for (uint32_t i = l->first_place; i < l->placed; i++) l->places[i].x += shift;
+    if (shift) {
+        for (uint32_t i = l->first; i < l->written; i++) l->glyphs[i].rect.x += shift;
+        for (uint32_t i = l->first_place; i < l->placed; i++) l->places[i].x += shift;
+    }
     l->lines++;
     l->widest = fmaxf(l->widest, l->width);
     l->first = l->written;
@@ -471,7 +475,7 @@ static void end_line(layout *l) {
     l->width = 0;
     l->inked = false;
     l->pen = 0;
-    l->before = (cog_gfx_font_char){};
+    l->before_font = (cog_gfx_font){};
     l->before_codepoint = 0;
     l->word = nullptr;
 }
@@ -479,6 +483,12 @@ static void end_line(layout *l) {
 // A caret place on the line being laid out, at x from its start, if places are written.
 static void place(layout *l, uint32_t offset, float x) {
     if (l->places) l->places[l->placed++] = (cog_gfx_caret_place){offset, l->lines, x};
+}
+
+// A glyph c, drawn for the character at offset, into glyphs, and its place, if places are written.
+static void write_glyph(layout *l, const cog_gfx_font_char *c, uint32_t offset) {
+    if (l->glyph_places) l->glyph_places[l->written] = c->place;
+    l->glyphs[l->written++] = (cog_gfx_text_glyph){c->sprite, c->rect, offset};
 }
 
 // icon placed at pen, on its line's baseline, as cog_gfx_font_place_char places a character: as tall as the line of a
@@ -494,25 +504,26 @@ static cog_gfx_font_char place_icon(const marker_target *icon, cog_gfx_font_metr
 }
 
 // font's text, whose markers name names, laid out for style: at most max of its glyphs written into glyphs, their count
-// returned; its caret places into places, unless NULL, which has room for twice as many as text has bytes and one more,
-// as each character may add a line's end before its own; and what it measures, their count included, in *measured.
+// returned, and each one's place in its atlas into glyph_places, unless NULL; its caret places into places, unless
+// NULL, which has room for twice as many as text has bytes and one more, as each character may add a line's end before
+// its own; and what it measures, their count included, in *measured.
 // Nothing and all 0 for font 0, silently, and for a font not READY; a stale font, a NULL text or style fails call.
 static uint32_t lay_out(cog_gfx_font font, const char *text, const target_list *names, const cog_gfx_text_style *style,
-                        cog_gfx_text_glyph *glyphs, uint32_t max, cog_gfx_caret_place *places, measures *measured,
-                        const char *call) {
+                        cog_gfx_text_glyph *glyphs, cog_gfx_glyph_place *glyph_places, uint32_t max,
+                        cog_gfx_caret_place *places, measures *measured, const char *call) {
     *measured = (measures){};
     if (!font.id) return 0;
     if (!text || !style) {
         core_api->fail_at_call(call, "%s is NULL", !text ? "text" : "style");
         return 0;
     }
-    cog_resource_state state;
-    if (!core_api->resource_object(font.id, &cog_gfx_font_resource, call, &state, nullptr) || state != COG_RESOURCE_READY)
-        return 0;
+    cog_gfx_font_object *held = cog_gfx_font_hold(font, call);
+    if (!held) return 0;
     cog_gfx_font_face how = cog_gfx_font_get_face(font);
     cog_gfx_font_metrics metrics = gfx_font_get_metrics(font);
     layout l = {.reader = make_reader(text, names, style),
                 .glyphs = glyphs,
+                .glyph_places = glyph_places,
                 .places = places,
                 .pixels = how.rendering == COG_GFX_FONT_PIXEL ? how.raster_size : 0,
                 .align = style->align == COG_GFX_TEXT_ALIGN_CENTER  ? 0.5f
@@ -567,23 +578,20 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const target_list *
         cog_vec2 at_pen = {l.pen, y};
         const cog_gfx_font run = l.reader.run;
         cog_gfx_font_char c = read.icon ? place_icon(read.icon, metrics, at_pen, l.pixels)
-                                        : cog_gfx_font_place_char(font, run, codepoint, at_pen, call);
-        if (!read.icon && !c.font.id) break; // the font went while laid out
-        float kern = cog_gfx_font_kern(font, l.before, c, call);
+                                        : cog_gfx_font_place_char(held, run, codepoint, at_pen, call);
+        float kern = l.before_font.id == c.font.id ? cog_gfx_font_kern(held, c.font, l.before_glyph, c.glyph) : 0;
         float pen = c.pen.x + kern;
         uint32_t written = l.written, placed = l.placed; // what the character writes, taken back where it breaks
         place(&l, offset, pen);
         c.rect.x += kern;
-        if (l.written < max) glyphs[l.written++] = (cog_gfx_text_glyph){c.sprite, c.rect, offset};
+        if (l.written < max) write_glyph(&l, &c, offset);
         float advance = c.advance; // the character's, its marks' included
         const char *mark = read.marks;
         while (!style->mask && mark < end) {
             uint32_t mark_offset = (uint32_t)(mark - text);
             cog_gfx_font_char placed_mark =
-                cog_gfx_font_place_char(font, run, cog_gfx_next_codepoint(&mark), (cog_vec2){pen + advance, y}, call);
-            if (!placed_mark.font.id) break;
-            if (l.written < max)
-                glyphs[l.written++] = (cog_gfx_text_glyph){placed_mark.sprite, placed_mark.rect, mark_offset};
+                cog_gfx_font_place_char(held, run, cog_gfx_next_codepoint(&mark), (cog_vec2){pen + advance, y}, call);
+            if (l.written < max) write_glyph(&l, &placed_mark, mark_offset);
             advance += placed_mark.advance;
         }
         float end_x = pen + advance + spacing;
@@ -608,9 +616,11 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const target_list *
             l.widest_word = fmaxf(l.widest_word, l.word_end);
         }
         l.pen = end_x;
-        l.before = c;
+        l.before_font = c.font;
+        l.before_glyph = c.glyph;
         l.before_codepoint = codepoint;
     }
+    cog_gfx_font_drop(held);
     if (places) place(&l, length, l.pen);
     end_line(&l);
     // The block: max_width wide when it wraps, else its widest line, and its lines high; its top left from the origin
@@ -702,8 +712,8 @@ uint32_t gfx_font_layout_text(cog_gfx_font font, const char *text, const cog_gfx
     }
     measures measured;
     target_list names = gather_names(text, style);
-    uint32_t count =
-        lay_out(font, text, &names, style, glyphs, max_glyphs, nullptr, &measured, "gfx_api->font_layout_text");
+    uint32_t count = lay_out(font, text, &names, style, glyphs, nullptr, max_glyphs, nullptr, &measured,
+                             "gfx_api->font_layout_text");
     core_api->free(names.list);
     report_mistake(text, measured.wrong);
     return count;
@@ -737,21 +747,37 @@ typedef struct text {
     cog_gfx_text_style taken_style;
     target_list taken_names;
     cog_gfx_text_layout *waiting; // laid out, waiting for its glyphs; NULL for none
-    uint32_t checked;             // its glyphs no longer pending, from its first
 } text;
 
 static text *followers; // the texts whose markers name anything, under the lock
+
+// A text's whole layout as kept here: with measures' end, and what cog_gfx_text_layout_pending knows of it, the losses
+// cog_gfx_losses_get's counts.
+typedef struct kept_layout {
+    cog_gfx_text_layout layout; // first
+    uint32_t end;
+    uint64_t laid_out_at;       // the losses as it was laid out, for which a glyph with a place is uploaded
+    uint64_t checked_at;        // the losses checked stands for
+    uint32_t checked;           // its glyphs no longer pending, from its first
+} kept_layout;
 
 void cog_gfx_text_layout_drop(const cog_gfx_text_layout *layout) {
     if (layout && !__atomic_sub_fetch(&((cog_gfx_text_layout *)layout)->refs, 1, __ATOMIC_ACQ_REL))
         core_api->free((void *)layout);
 }
 
-bool cog_gfx_text_layout_pending(const cog_gfx_text_layout *layout, uint32_t *from) {
+bool cog_gfx_text_layout_pending(const cog_gfx_text_layout *layout) {
+    kept_layout *kept = (kept_layout *)layout;
+    uint64_t losses = cog_gfx_losses_get();
+    if (kept->checked_at != losses) {
+        kept->checked_at = losses;
+        kept->checked = 0;
+    }
+    bool placed_stand = kept->laid_out_at == losses;
     // A glyph that failed is drawn as none.
-    for (cog_resource_state state; *from < layout->count; ++*from) {
-        cog_gfx_sprite sprite = layout->glyphs[*from].sprite;
-        if (!sprite.id) continue;
+    for (cog_resource_state state; kept->checked < layout->count; kept->checked++) {
+        cog_gfx_sprite sprite = layout->glyphs[kept->checked].sprite;
+        if (!sprite.id || (placed_stand && layout->glyph_places[kept->checked].uv.w)) continue;
         core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, nullptr, &state, nullptr);
         if (state == COG_RESOURCE_PENDING) return true;
     }
@@ -851,29 +877,27 @@ static bool renew_names(text *t) {
     return changed;
 }
 
-// A text's whole layout as kept here: with measures' end.
-typedef struct kept_layout {
-    cog_gfx_text_layout layout; // first
-    uint32_t end;
-} kept_layout;
-
 // t's taken string laid out by its font, ready, as gfx_api->font_layout_text lays it out, with its caret places: every
 // glyph it asks for starts rasterizing.
 static cog_gfx_text_layout *lay_out_taken(const text *t) {
     uint32_t max = (uint32_t)strlen(t->taken);
     kept_layout *kept = core_api->alloc_zero(sizeof *kept + max * sizeof *kept->layout.glyphs +
+                                             max * sizeof *kept->layout.glyph_places +
                                              (2 * max + 1) * sizeof *kept->layout.places);
+    kept->laid_out_at = kept->checked_at = cog_gfx_losses_get();
     cog_gfx_text_layout *layout = &kept->layout;
     layout->refs = 1;
     layout->font = t->font;
-    // Its glyphs, then its places, follow it in the same allocation.
+    // Its glyphs, then their places, then its caret places, follow it in the same allocation.
     cog_gfx_text_glyph *glyphs = (cog_gfx_text_glyph *)(kept + 1);
-    cog_gfx_caret_place *places = (cog_gfx_caret_place *)&glyphs[max];
+    cog_gfx_glyph_place *glyph_places = (cog_gfx_glyph_place *)&glyphs[max];
+    cog_gfx_caret_place *places = (cog_gfx_caret_place *)&glyph_places[max];
     layout->glyphs = glyphs;
+    layout->glyph_places = glyph_places;
     layout->places = places;
     measures measured;
-    layout->count = lay_out(t->font, t->taken, &t->taken_names, &t->taken_style, glyphs, max, places, &measured,
-                            "gfx_api->font_layout_text");
+    layout->count = lay_out(t->font, t->taken, &t->taken_names, &t->taken_style, glyphs, glyph_places, max, places,
+                            &measured, "gfx_api->font_layout_text");
     report_mistake(t->taken, measured.wrong);
     layout->place_count = measured.placed;
     kept->end = measured.end;
@@ -917,11 +941,10 @@ static bool advance(text *t) {
             return true;
         }
         t->waiting = lay_out_taken(t);
-        t->checked = 0;
         drop_taken(t);
     }
     cog_gfx_text_layout *layout = t->waiting;
-    if (cog_gfx_text_layout_pending(layout, &t->checked)) return true;
+    if (cog_gfx_text_layout_pending(layout)) return true;
     core_api->mutex_lock(&lock);
     // An icon's sprite that failed is pending no more, and is laid out again as written, never drawn as none, whether
     // that is found here or t was told of it since it was taken.
@@ -1109,10 +1132,12 @@ cog_gfx_text_info gfx_text_get_info(cog_gfx_text text) {
         cog_gfx_text_style unwrapped = t->style;
         unwrapped.max_width = 0;
         measures whole, wrapped;
-        lay_out(t->font, t->string, &t->names, &unwrapped, nullptr, 0, nullptr, &whole, "gfx_api->text_get_info");
+        lay_out(t->font, t->string, &t->names, &unwrapped, nullptr, nullptr, 0, nullptr, &whole,
+                "gfx_api->text_get_info");
         wrapped = whole;
         if (t->style.max_width > 0)
-            lay_out(t->font, t->string, &t->names, &t->style, nullptr, 0, nullptr, &wrapped, "gfx_api->text_get_info");
+            lay_out(t->font, t->string, &t->names, &t->style, nullptr, nullptr, 0, nullptr, &wrapped,
+                    "gfx_api->text_get_info");
         t->measured = whole.ready && wrapped.ready;
         wrong = whole.wrong;
         if (wrong.why && add_logged(t->string, wrong.why)) wrong_string = copy(t->string);

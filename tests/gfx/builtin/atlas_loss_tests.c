@@ -157,7 +157,7 @@ static void render_drawn(void *, cog_gfx_texture target) {
         gfx_api->set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.sampler = {drawn_part("sampler").id}});
         for (uint32_t i = 0; i < drawn.count; i++) {
             gfx_api->set_vertex_buffers(&(cog_gfx_buffer){quad_part(i).id}, 1);
-            gfx_api->draw(0, 6, 1);
+            gfx_api->draw(0, 6, 0, 1);
         }
     }
     gfx_api->pass_end();

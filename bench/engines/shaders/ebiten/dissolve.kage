@@ -1,0 +1,33 @@
+//kage:unit pixels
+
+package main
+
+var Moment float
+
+func hash(c vec2) float {
+	return fract(52.9829189 * fract(dot(c, vec2(0.06711056, 0.00583715))))
+}
+
+func noise(at vec2) float {
+	p := at * 0.4
+	c := floor(p)
+	f := p - c
+	f = f * f * (3.0 - 2.0*f)
+	return mix(mix(hash(c), hash(c+vec2(1, 0)), f.x), mix(hash(c+vec2(0, 1)), hash(c+vec2(1, 1)), f.x), f.y)
+}
+
+// The linear filter, which a shader does for itself.
+func sample(at vec2) vec4 {
+	low := floor(at-0.5) + 0.5
+	f := at - low
+	return mix(mix(imageSrc0At(low), imageSrc0At(low+vec2(1, 0)), f.x),
+		mix(imageSrc0At(low+vec2(0, 1)), imageSrc0At(low+vec2(1, 1)), f.x), f.y)
+}
+
+func Fragment(dst vec4, src vec2, tint vec4) vec4 {
+	moment := Moment
+	color := sample(src)
+	n := noise(src - imageSrc0Origin())
+	edge := 1.0 - smoothstep(moment, moment+0.15, n)
+	return vec4(mix(color.rgb, vec3(1, 0.6, 0.1)*color.a, edge), color.a) * step(moment, n) * tint
+}

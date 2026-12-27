@@ -1,8 +1,9 @@
 // What scene_api->update derives, built from entities (api.md, scene; architecture.md, Scene, Transforms and
 // visibility): cog_world_transform with shown on each entity carrying cog_transform, derived top down below what
 // changed, a sibling subtree's chunks left unstamped, an entity outside the tree at its local transform, one without
-// cog_visibility visible; scene_api->entity_world_transform composing what the next update derives; and, in a child stepping
-// a headless cog_test_run, cog_bounds on an entity whose mesh is ready, following it as it moves.
+// cog_visibility visible; scene_api->entity_world_transform composing what the next update derives; and, in a child
+// stepping a headless cog_test_run, cog_bounds on an entity whose mesh is ready, following it as it moves, and a
+// sprite's its size too.
 
 #include "scene/builtin/scene.h"
 #include "cog.h"
@@ -320,5 +321,89 @@ TEST_CHILD(bounds_meshes) {
 TEST(an_entity_whose_mesh_is_ready_has_its_bounds_under_its_world_transform_following_it_as_it_moves) {
     struct test_child child;
     SPAWN(bounds_meshes, &child);
+    check_child(&child);
+}
+
+// ---- a sprite's bounds, as it moves and changes
+
+static void check_bounds(cog_entity entity, float x, float y, float w, float h) {
+    const cog_bounds *bounds = ecs_api->entity_read(scene_world, entity, scene_api->bounds_component());
+    CHECK(bounds);
+    CHECK_EQ_FLOAT(x - w / 2, bounds->box.min.x, 1e-4f);
+    CHECK_EQ_FLOAT(x + w / 2, bounds->box.max.x, 1e-4f);
+    CHECK_EQ_FLOAT(y - h / 2, bounds->box.min.y, 1e-4f);
+    CHECK_EQ_FLOAT(y + h / 2, bounds->box.max.y, 1e-4f);
+}
+
+static cog_sprite *sprite_written(cog_entity entity) {
+    return ecs_api->entity_write(scene_world, entity, scene_api->sprite_component());
+}
+
+static void bounding_sprites(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    cog_world world = scene_world;
+    const cog_sprite sprite = {gfx_api->sprite_get("cog:sprites/white"), {10, 10}, {255, 255, 255, 255}};
+    const cog_transform origin = at(0, 0, 0);
+    const cog_node root = {};
+    const cog_component components[] = {scene_api->transform_component(), scene_api->sprite_component(),
+                                        scene_api->node_component()};
+    const void *values[] = {&origin, &sprite, &root};
+    // Two outside the tree, sharing a chunk, and a node with a child, in another.
+    cog_entity outside = make_entity(components, values, 2), neighbour = make_entity(components, values, 2);
+    cog_entity parent = make_entity(components, values, 3);
+    const cog_node below = {.parent = parent};
+    cog_entity child = make_entity(components, (const void *[]){&origin, &sprite, &below}, 3);
+    while (!ecs_api->entity_read(world, child, scene_api->bounds_component())) CHECK(platform_api->test_step());
+    const cog_term term = {scene_api->bounds_component(), COG_TERM_READONLY | COG_TERM_CHANGED};
+    cog_query changed = ecs_api->query_create(world, &term, 1);
+    uint32_t count;
+    ecs_api->query_chunks(changed, &count);
+
+    // A colour alone changes no bounds.
+    sprite_written(outside)->color.a = 100;
+    sprite_written(child)->color.a = 100;
+    CHECK(platform_api->test_step());
+    ecs_api->query_chunks(changed, &count);
+    CHECK_EQ_UINT(0, count);
+
+    // A size alone does, in the tree and outside it.
+    sprite_written(outside)->size = (cog_vec2){20, 30};
+    sprite_written(child)->size = (cog_vec2){40, 50};
+    CHECK(platform_api->test_step());
+    check_bounds(outside, 0, 0, 20, 30);
+    check_bounds(neighbour, 0, 0, 10, 10);
+    check_bounds(parent, 0, 0, 10, 10);
+    check_bounds(child, 0, 0, 40, 50);
+
+    // And a move with a size, a child's following its parent's move.
+    ((cog_transform *)ecs_api->entity_write(world, outside, scene_api->transform_component()))->position.x = 100;
+    sprite_written(outside)->size = (cog_vec2){60, 70};
+    sprite_written(neighbour)->size = (cog_vec2){4, 4};
+    ((cog_transform *)ecs_api->entity_write(world, parent, scene_api->transform_component()))->position.y = 50;
+    sprite_written(child)->size = (cog_vec2){80, 90};
+    CHECK(platform_api->test_step());
+    check_bounds(outside, 100, 0, 60, 70);
+    check_bounds(neighbour, 0, 0, 4, 4);
+    check_bounds(parent, 0, 50, 10, 10);
+    check_bounds(child, 0, 50, 80, 90);
+
+    // Then a size again, once nothing moves.
+    sprite_written(outside)->size = (cog_vec2){6, 8};
+    CHECK(platform_api->test_step());
+    check_bounds(outside, 100, 0, 6, 8);
+}
+
+BODY(bounding_sprites)
+
+TEST_CHILD(bounds_sprites) {
+    test_register_headless();
+    test_get_apis();
+    platform_api->on_render(draw_scene, nullptr);
+    run_offscreen(body_bounding_sprites);
+}
+
+TEST(a_sprites_bounds_follow_its_size_and_its_move_in_one_update_in_the_tree_and_outside_it_and_not_its_colour) {
+    struct test_child child;
+    SPAWN(bounds_sprites, &child);
     check_child(&child);
 }

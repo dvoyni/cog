@@ -3,7 +3,7 @@
 // offscreen cog_test_run, bindings set by name before the shader is ready drawing once it is, a name the shader does
 // not declare logged once then, a material made in a background job item, one whose shader failed, managed materials
 // loaded, unloaded and bound while their id loads, a texture still loading, and the default material, all read back
-// at probe pixels.
+// at probe pixels, and an error in WGSL scene embeds logged at its source's line.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -13,6 +13,7 @@
 #include "run.h"
 #include "test.h"
 
+#include <stdio.h>
 #include <string.h>
 
 // ---- the render state, with no device
@@ -304,6 +305,42 @@ TEST(a_material_made_in_a_background_job_item_draws_once_its_shader_is_ready_and
     SPAWN(makes_in_a_job, &child);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK(strstr(child.output, "its shader failed"));
+}
+
+// ---- an error in WGSL cog embeds, whose comments its build takes out
+
+// cog:wgsl/scene as its file has it.
+static const char scene_source[] = {
+#embed "../../../src/scene/builtin/wgsl/scene.wgsl"
+    , 0};
+
+// Hides WGSL's floor, so that the device refuses cog:wgsl/scene's one call of it.
+static void hiding_what_an_include_calls(void) {
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), "fn floor() {}\n" VERTEX, nullptr, 0);
+    while (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->shader_get_state(shader));
+}
+
+BODY(hiding_what_an_include_calls)
+
+TEST_CHILD(hides_what_an_include_calls) {
+    test_register_builtins();
+    test_get_apis();
+    scene_api->material_get("cog:materials/default"); // which embeds cog:wgsl/scene
+    run_offscreen(body_hiding_what_an_include_calls);
+}
+
+TEST(an_error_in_wgsl_cog_embeds_is_logged_at_the_line_of_its_source_file) {
+    const char *call = strstr(scene_source, "floor(");
+    CHECK(call);
+    int line = 1;
+    for (const char *at = scene_source; at < call; at++) line += *at == '\n';
+    char place[64];
+    snprintf(place, sizeof place, ": cog:wgsl/scene:%d:", line);
+    struct test_child child;
+    SPAWN(hides_what_an_include_calls, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK(strstr(child.output, place));
 }
 
 // ---- a texture whose id still loads draws nothing and logs nothing, then draws once ready

@@ -9,6 +9,7 @@ void cog_plugin_register_builtins(void) {
     cog_core_builtin_register();
     cog_platform_builtin_register();
     cog_gfx_builtin_register();
+    cog_gfx_default_font_register();
     cog_network_builtin_register();
     cog_audio_builtin_register();
     cog_ecs_builtin_register();

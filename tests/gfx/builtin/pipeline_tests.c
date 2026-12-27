@@ -137,7 +137,7 @@ static void render_scene(void *, cog_gfx_texture target) {
     if (scene.pipeline.id) {
         gfx_api->set_pipeline(scene.pipeline);
         gfx_api->set_vertex_buffers(scene.buffers, scene.buffer_count);
-        gfx_api->draw(0, scene.vertex_count, scene.instance_count);
+        gfx_api->draw(0, scene.vertex_count, 0, scene.instance_count);
     }
     gfx_api->pass_end();
     probe_read(target);
@@ -507,7 +507,7 @@ static void render_mismatched(void *, cog_gfx_texture target) {
         gfx_api->set_pipeline(mismatch.colour);
         gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}}});
         gfx_api->set_vertex_buffers(&mismatch.quad, 1);
-        gfx_api->draw(0, 4, 1);
+        gfx_api->draw(0, 4, 0, 1);
         snprintf(mismatch.errors[0], sizeof mismatch.errors[0], "%s", core_api->get_last_error());
         gfx_api->set_pipeline(mismatch.good);
         const cog_gfx_pipeline refused[] = {mismatch.colour, mismatch.samples, mismatch.depth, mismatch.compute};
@@ -515,7 +515,7 @@ static void render_mismatched(void *, cog_gfx_texture target) {
             gfx_api->set_pipeline(refused[i]);
             snprintf(mismatch.errors[i + 1], sizeof mismatch.errors[i + 1], "%s", core_api->get_last_error());
         }
-        gfx_api->draw(0, 4, 1);
+        gfx_api->draw(0, 4, 0, 1);
     } else {
         gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}}});
     }

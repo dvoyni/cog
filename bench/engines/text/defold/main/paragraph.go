@@ -1,0 +1,15 @@
+embedded_components {
+  id: "label"
+  type: "label"
+  data: "size {\n"
+  "  x: 472.0\n"
+  "  y: 209.0\n"
+  "}\n"
+  "leading: 0.96\n"
+  "pivot: PIVOT_NW\n"
+  "line_break: true\n"
+  "text: \"\"\n"
+  "font: \"/main/text.font\"\n"
+  "material: \"/builtins/fonts/label-df.material\"\n"
+  ""
+}

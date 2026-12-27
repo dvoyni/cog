@@ -143,6 +143,12 @@ fn cog_sprite_uv(sprite: CogSprite, uv: vec2f) -> vec4f {
     return sprite.uv.xyxy + cog_sprite_pixel(sprite, uv) * design_pixel.xyxy;
 }
 
+// Whether the sprite is 9-sliced or wraps. The point of any other that uv on its quad shows is uv across its place on its
+// page, which costs a fragment much less than cog_sprite_uv.
+fn cog_sprite_is_sliced(sprite: CogSprite) -> bool {
+    return any(sprite.nine_slice != vec4f()) || (sprite.flags & COG_SPRITE_WRAP) != 0u;
+}
+
 // cog_atlas, the atlas of the draw's instance's sprite, at uv on its quad, sliced and wrapped, choosing its mip from
 // the unbroken point so seams read the level their neighbours do; the atlas's padding, filled from the opposite edges
 // for a sprite that wraps, keeps filtering across them right. Its flipbook's current frame while its entity plays one.
@@ -150,7 +156,8 @@ fn cog_sprite_uv(sprite: CogSprite, uv: vec2f) -> vec4f {
 // cog_clip. It takes derivatives, so a fragment stage calls it in uniform control flow, before any discard.
 fn cog_sprite_sample(instance: u32, uv: vec2f) -> vec4f {
     let shown = cog_sprite_frame(instance);
-    let at = cog_sprite_uv(shown, uv);
+    var at = (shown.uv.xy + uv * shown.uv.zw).xyxy;
+    if cog_sprite_is_sliced(shown) { at = cog_sprite_uv(shown, uv); }
     let sample = textureSampleGrad(cog_atlas, cog_atlas_sampler, at.xy, shown.page, dpdx(at.zw), dpdy(at.zw));
     // The quad's point at uv, from (0, 0) at its top left: its corners at ±0.5, +Y up.
     cog_clip(instance, (vec2f(uv.x - 0.5, 0.5 - uv.y) - shown.pivot) * shown.size);

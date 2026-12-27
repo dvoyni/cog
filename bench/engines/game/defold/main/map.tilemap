@@ -1,0 +1,13 @@
+tile_set: "/main/tiles.tilesource"
+layers {
+  id: "ground"
+  z: 0.0
+  cell { x: 0 y: 0 tile: 0 }
+  cell { x: 63 y: 37 tile: 0 }
+}
+layers {
+  id: "above"
+  z: 0.1
+  cell { x: 0 y: 0 tile: 0 }
+  cell { x: 63 y: 37 tile: 0 }
+}

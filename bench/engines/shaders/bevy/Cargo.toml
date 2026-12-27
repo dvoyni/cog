@@ -1,0 +1,35 @@
+[package]
+name = "game"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Bevy's own parts a sprite needs and no others: its "2d" set takes animation, text, gizmos and post-processing too.
+[dependencies]
+bevy = { version = "=0.20.1", default-features = false, features = [
+    "std", "async_executor", "bevy_asset", "bevy_winit", "bevy_sprite_render", "png",
+] }
+
+# A window on X11, and systems on every core, which a page has none of.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+bevy = { version = "=0.20.1", default-features = false, features = ["x11", "multi_threaded"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.130"
+
+[features]
+webgpu = ["bevy/webgpu"]
+webgl2 = ["bevy/webgl2"]
+
+# The web's, for size.
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"
+
+# The desktop's, for speed.
+[profile.desktop]
+inherits = "release"
+opt-level = 3
+strip = "symbols"

@@ -3,7 +3,7 @@
 //     index.html   the page, from index.html beside this file: a full-window canvas titled --name, whose cog.js
 //                  shows a message in the canvas's place when the browser lacks WebGPU
 //     cog.js       from the web cog zip, given as --cog
-//     game.wasm    the game, a reactor
+//     game.wasm    the game, a reactor, made smaller by Binaryen's wasm-opt where --wasm-opt gives its path
 //     favicon.png  the icon, at favicon_size px
 //     the --files folder's files, the --plugin-files folders' res and NOTICES.txt, where fs_api->create_disk("") reads,
 //                  the page's URL
@@ -91,6 +91,33 @@ void web_check(bundle *b) {
     if (system_kind(cog_js) != entry_file)
         fail("--cog %s: holds no cog.js; give the folder the web cog zip was unpacked into", b->cog);
     free(cog_js);
+    if (!b->wasm_opt) return;
+    entry_kind kind = system_kind(b->wasm_opt);
+    if (kind == entry_missing) fail("--wasm-opt %s: cannot find it: %s", b->wasm_opt, system_error());
+    if (kind != entry_file) fail("--wasm-opt %s: not a file", b->wasm_opt);
+}
+
+// ---- the game
+
+// Writes the game into b->out as game.wasm, made smaller by wasm-opt. A failure removes what this run made, --out and
+// the folders above it included, so it is called before anything else is written.
+static void write_optimized_game(const bundle *b) {
+    char *made_out = find_outermost_missing(b->out);
+    remove_on_failure(made_out);
+    make_folders(b->out);
+    // Written beside its place, then moved there, so a failure leaves a game.wasm there already as it is.
+    char *game = join(b->out, "game.wasm"), *partial = join(b->out, "game.wasm.tmp");
+    if (!made_out) remove_on_failure(partial);
+    // The features Zig's wasm for cog's web build uses, which a stripped module does not name.
+    system_run((const char *const[]){b->wasm_opt, "-O3", "--enable-simd", "--enable-bulk-memory", "--enable-sign-ext",
+                                     "--enable-nontrapping-float-to-int", "--enable-mutable-globals",
+                                     "--enable-multivalue", "--enable-reference-types", b->binaries[0], "-o", partial,
+                                     nullptr});
+    if (!system_replace(partial, game)) fail("%s: cannot write it: %s", game, system_error());
+    remove_on_failure(nullptr);
+    free(partial);
+    free(game);
+    free(made_out);
 }
 
 // ---- the page
@@ -121,9 +148,11 @@ static char *page_titled(const char *name) {
 }
 
 void web_write(bundle *b) {
+    if (b->wasm_opt) write_optimized_game(b);
     char *cog_js = join(b->cog, "cog.js");
-    found_file code[] = {file_at(b->binaries[0], "game.wasm"), file_at(cog_js, "cog.js")};
-    copy_files(code, sizeof code / sizeof *code, b->out);
+    // The game last, which wasm-opt has written where given.
+    found_file code[] = {file_at(cog_js, "cog.js"), file_at(b->binaries[0], "game.wasm")};
+    copy_files(code, b->wasm_opt ? 1 : 2, b->out);
     copy_files(b->shipped, b->shipped_count, b->out);
 
     char *html = page_titled(b->name);

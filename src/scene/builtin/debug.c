@@ -507,10 +507,10 @@ static_assert(sizeof(gpu_debug) == 80);
 static void draw_with(cog_gfx_pipeline hidden, cog_gfx_pipeline shown, uint32_t first, uint32_t count) {
     if (hidden.id) {
         gfx_api->set_pipeline(hidden);
-        gfx_api->draw(first, count, 1);
+        gfx_api->draw(first, count, 0, 1);
     }
     gfx_api->set_pipeline(shown);
-    gfx_api->draw(first, count, 1);
+    gfx_api->draw(first, count, 0, 1);
 }
 
 void scene_debug_draw(const scene_debug *d, cog_mat4 view_projection, cog_rect area) {

@@ -1,0 +1,15 @@
+//kage:unit pixels
+
+package main
+
+var Texel vec2
+
+func Fragment(dst vec4, src vec2, color vec4) vec4 {
+	low, high := imageSrc0Origin()+0.5, imageSrc0Origin()+imageSrc0Size()-0.5
+	sum := vec4(0)
+	for i := -8; i <= 8; i++ {
+		at := clamp(src+float(i)*Texel, low, high)
+		sum += exp(-float(i)*float(i)/32.0) * vec4(imageSrc0UnsafeAt(at).rgb, 1)
+	}
+	return vec4(sum.rgb/sum.a, 1)
+}
