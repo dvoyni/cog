@@ -59,7 +59,7 @@ static void mapped(WGPUMapAsyncStatus status, WGPUStringView message, void *to, 
     } else if (c->device == cog_gfx_device() && !cog_gfx_device_lost()) {
         core_api->fail_later("%s: the copy could not be read: %.*s", c->call, length(message), message.data);
     }
-    wgpuBufferRelease(c->buffer);
+    cog_gfx_release_gpu_buffer(c->buffer, c->bytes);
     staging_buffers--;
     cog_gfx_readback_land(c->readback, data);
     core_api->free(c);
@@ -84,7 +84,7 @@ static copy *start_copy(const copy *planned) {
     *c = *planned;
     c->next = copies;
     c->device = cog_gfx_device();
-    c->buffer = wgpuDeviceCreateBuffer(
+    c->buffer = cog_gfx_make_gpu_buffer(
         c->device, &(WGPUBufferDescriptor){.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst, .size = c->bytes});
     staging_buffers++;
     copies = c;
@@ -191,7 +191,7 @@ void cog_gfx_readbacks_abandon(void) {
     while (asked_frames) cog_gfx_readback_land(take_asked_frame(), (cog_bytes){});
     for (copy *c = copies, *next; c; c = next) {
         next = c->next;
-        wgpuBufferRelease(c->buffer);
+        cog_gfx_release_gpu_buffer(c->buffer, c->bytes);
         staging_buffers--;
         cog_gfx_readback_land(c->readback, (cog_bytes){});
         core_api->free(c);

@@ -1,7 +1,8 @@
 // The GPU objects of buffers, textures and samplers, and writes into textures and buffers, through webgpu.h on every
 // system: wgpu-native's natively, cog.js's on the web, whose device answers its error scopes in a later frame, so an
 // object it refuses fails then, and a write it refuses is logged then (api.md, Buffers, Textures, Samplers;
-// architecture.md, Graphics, Resources and Errors; gpu.h). All of it is the main thread's.
+// architecture.md, Graphics, Resources and Errors; gpu.h); and what profiling counts of them, the uniforms' and the
+// readbacks' buffers too. All of it is the main thread's.
 
 #include "core/api.h"
 #include "gfx/builtin/gfx.h"
@@ -13,6 +14,52 @@
 #include <string.h>
 
 uint32_t cog_gfx_gpu_buffers_made, cog_gfx_gpu_buffers_released;
+
+static cog_kept_metric writes = {"cog.gfx.writes", COG_METRIC_COUNT, false};
+static cog_kept_metric written_bytes = {"cog.gfx.written_bytes", COG_METRIC_BYTES, false};
+static cog_kept_metric texture_bytes = {"cog.gfx.texture_bytes", COG_METRIC_BYTES, true};
+static cog_kept_metric buffer_bytes = {"cog.gfx.buffer_bytes", COG_METRIC_BYTES, true};
+
+// ---- What profiling counts (architecture.md, Profiling)
+
+WGPUBuffer cog_gfx_make_gpu_buffer(WGPUDevice device, const WGPUBufferDescriptor *descriptor) {
+    WGPUBuffer buffer = wgpuDeviceCreateBuffer(device, descriptor);
+    if (buffer) metric_count(&buffer_bytes, (double)descriptor->size);
+    return buffer;
+}
+
+void cog_gfx_release_gpu_buffer(WGPUBuffer buffer, uint64_t size) {
+    wgpuBufferRelease(buffer);
+    metric_count(&buffer_bytes, -(double)size);
+}
+
+void cog_gfx_count_write(uint64_t bytes) {
+    if (!is_metric_on(&writes)) return;
+    metric_count(&writes, 1);
+    metric_count(&written_bytes, (double)bytes);
+}
+
+// The bytes of gpu, made for texture: of the layers gpu has, since an atlas's pages raise its shape's before it grows.
+static double compute_texture_bytes(const cog_gfx_object *texture, WGPUTexture gpu) {
+    const cog_gfx_texture_shape *shape = &texture->texture;
+    cog_gfx_format_layout layout = cog_gfx_format_layout_of(shape->format);
+    // The device's own to lay out, 24 bits of depth and 8 of stencil.
+    if (shape->format == COG_GFX_FORMAT_DEPTH24_STENCIL8) layout.block_bytes = 4;
+    uint32_t layers = wgpuTextureGetDepthOrArrayLayers(gpu);
+    uint64_t bytes = 0;
+    for (uint32_t mip = 0; mip < shape->mips; mip++) {
+        uint32_t slices = shape->type != COG_GFX_TEXTURE_3D ? layers : layers >> mip ? layers >> mip : 1;
+        bytes += cog_gfx_region_bytes(layout, cog_gfx_mip_size(shape, mip)) * slices;
+    }
+    return (double)(bytes * shape->samples);
+}
+
+static void release_gpu_texture(const cog_gfx_object *texture, WGPUTexture gpu) {
+    if (is_metric_on(&texture_bytes)) metric_count(&texture_bytes, -compute_texture_bytes(texture, gpu));
+    wgpuTextureRelease(gpu);
+}
+
+// ---- Formats and descriptors
 
 WGPUFeatureName cog_gfx_format_feature(cog_gfx_format format) {
     switch (format) {
@@ -118,12 +165,12 @@ static void make_buffer(cog_gfx_object *object) {
         .size = cog_gfx_buffer_size_get(object),
         .mappedAtCreation = object->data != nullptr,
     };
-    object->gpu = wgpuDeviceCreateBuffer(cog_gfx_device(), &descriptor);
+    object->gpu = cog_gfx_make_gpu_buffer(cog_gfx_device(), &descriptor);
     if (object->gpu) __atomic_add_fetch(&cog_gfx_gpu_buffers_made, 1, __ATOMIC_RELAXED);
 }
 
-static void unmake_buffer(WGPUBuffer buffer) {
-    wgpuBufferRelease(buffer);
+static void unmake_buffer(const cog_gfx_object *object) {
+    cog_gfx_release_gpu_buffer(object->gpu, cog_gfx_buffer_size_get(object));
     __atomic_add_fetch(&cog_gfx_gpu_buffers_released, 1, __ATOMIC_RELAXED);
 }
 
@@ -132,6 +179,7 @@ static void fill_buffer(cog_gfx_object *object) {
     void *mapped = wgpuBufferGetMappedRange(object->gpu, 0, cog_gfx_buffer_size_get(object));
     if (mapped) memcpy(mapped, object->data, object->size);
     wgpuBufferUnmap(object->gpu);
+    cog_gfx_count_write(object->size);
 }
 
 WGPUTextureDescriptor cog_gfx_texture_descriptor(const cog_gfx_texture_shape *shape) {
@@ -172,6 +220,8 @@ WGPUTextureViewDescriptor cog_gfx_texture_view_descriptor(const cog_gfx_texture_
 void cog_gfx_make_texture(cog_gfx_object *object) {
     WGPUTextureDescriptor desc = cog_gfx_texture_descriptor(&object->texture);
     object->gpu = wgpuDeviceCreateTexture(cog_gfx_device(), &desc);
+    if (object->gpu && is_metric_on(&texture_bytes))
+        metric_count(&texture_bytes, compute_texture_bytes(object, object->gpu));
 }
 
 WGPUTextureView cog_gfx_make_view(const cog_gfx_object *object) {
@@ -194,6 +244,7 @@ static void write_region(const cog_gfx_object *texture, uint32_t mip, WGPUOrigin
                           &(WGPUTexelCopyBufferLayout){.bytesPerRow = (uint32_t)blocks.w * layout.block_bytes,
                                                        .rowsPerImage = (uint32_t)blocks.h},
                           &(WGPUExtent3D){(uint32_t)size.w, (uint32_t)size.h, layers});
+    cog_gfx_count_write(bytes);
 }
 
 // Makes object's view, and writes its data into mip 0 of every layer.
@@ -278,8 +329,8 @@ void cog_gfx_unmake(cog_gfx_object *object) {
     if (object->view) wgpuTextureViewRelease(object->view);
     if (object->gpu) {
         switch (object->kind) {
-        case COG_GFX_KIND_BUFFER: unmake_buffer(object->gpu); break;
-        case COG_GFX_KIND_TEXTURE: wgpuTextureRelease(object->gpu); break;
+        case COG_GFX_KIND_BUFFER: unmake_buffer(object); break;
+        case COG_GFX_KIND_TEXTURE: release_gpu_texture(object, object->gpu); break;
         case COG_GFX_KIND_SAMPLER: wgpuSamplerRelease(object->gpu); break;
         }
     }
@@ -304,9 +355,11 @@ bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size
     cog_gfx_catch_errors();
     bool copied = true;
 #if defined(__wasm__)
-    if (write->bitmap.image)
+    if (write->bitmap.image) {
         copied = cog_gfx_copy_bitmap(write, why);
-    else
+        // One write of its pixels, as natively, however many copies fill the padding around it.
+        cog_gfx_count_write(cog_gfx_region_bytes(cog_gfx_format_layout_of(write->object->texture.format), write->size));
+    } else
 #endif
         write_data(write);
     // The catch ends either way.
@@ -316,6 +369,7 @@ bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size
 bool cog_gfx_write_buffer(const cog_gfx_write *write, char why[cog_gfx_why_size]) {
     cog_gfx_catch_errors();
     wgpuQueueWriteBuffer(cog_gfx_queue(), write->object->gpu, write->offset, write->data, write->bytes);
+    cog_gfx_count_write(write->bytes);
     return cog_gfx_object_caught(write->object, nullptr, refused_write, why);
 }
 
@@ -343,14 +397,14 @@ bool cog_gfx_grow_texture(cog_gfx_object *texture, char why[cog_gfx_why_size]) {
     wgpuCommandBufferRelease(commands);
     wgpuCommandEncoderRelease(encoder);
     if (!cog_gfx_caught(why)) {
-        if (grown) wgpuTextureRelease(grown);
+        if (grown) release_gpu_texture(texture, grown);
         texture->gpu = old;
         return false;
     }
     // Released, the old texture and its view go once the commands using them have finished.
     cog_gfx_bind_groups_forget(texture);
     wgpuTextureViewRelease(texture->view);
-    wgpuTextureRelease(old);
+    release_gpu_texture(texture, old);
     texture->view = cog_gfx_make_view(texture);
     return true;
 }

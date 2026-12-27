@@ -301,6 +301,7 @@ void cog_gfx_end_open_pass(void) {
 }
 
 void gfx_pass_begin(const cog_gfx_pass *pass) {
+    static cog_kept_metric passes = {"cog.gfx.passes", COG_METRIC_COUNT, false};
     static const char call[] = "gfx_api->pass_begin";
     if (!cog_gfx_may_draw(call)) return;
     if (begun_pass.begun) {
@@ -315,6 +316,7 @@ void gfx_pass_begin(const cog_gfx_pass *pass) {
     begun_pass.plan = plan;
     begun_pass.encoded = true;
     cog_gfx_hooks.encode_pass_begin(&plan);
+    metric_count(&passes, 1);
 }
 
 void gfx_pass_end(void) {

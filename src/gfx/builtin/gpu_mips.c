@@ -44,6 +44,7 @@ static void make_layout(WGPUDevice device) {
 static WGPURenderPipeline pipeline_for(WGPUDevice device, cog_gfx_format format) {
     if (made.pipelines[format]) return made.pipelines[format];
     if (!made.module) make_layout(device);
+    cog_gfx_count_pipeline_made();
     made.pipelines[format] = wgpuDeviceCreateRenderPipeline(
         device, &(WGPURenderPipelineDescriptor){
                     .layout = made.layout,
