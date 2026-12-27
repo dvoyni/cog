@@ -1,5 +1,5 @@
-// cog/core.h: core's api: basic types, handles, memory, jobs, sync, time, logging, errors, the version
-// and resources. Transcribed from docs/api.md, core; a change here changes api.md in the same commit.
+// cog/core.h: core's api: basic types, handles, memory, jobs, sync, time, logging, errors, the version,
+// resources and metrics. Transcribed from docs/api.md, core; a change here changes api.md in the same commit.
 
 #ifndef COG_PUBLIC_CORE_H
 #define COG_PUBLIC_CORE_H
@@ -146,6 +146,22 @@ typedef struct cog_resource_type {
 
 #define COG_RESOURCE_WHY_SIZE 256   // resource_object_why's why
 
+// A metric: a named number a running game tells about its own work, one value for each frame. Dense, in the order named; 0 = none.
+typedef uint32_t cog_metric;
+
+typedef enum cog_metric_unit {
+    COG_METRIC_COUNT,     // how many
+    COG_METRIC_BYTES,
+    COG_METRIC_SECONDS,
+} cog_metric_unit;
+
+typedef struct cog_metric_value {   // one metric in the last finished frame
+    const char     *name;    // valid until the process ends
+    cog_metric_unit unit;
+    bool            stands;  // kept from frame to frame, as metric_get was given it
+    double          value;   // in its unit
+} cog_metric_value;
+
 typedef struct cog_core_api {
     // General allocation. Never returns NULL: running out of memory logs at COG_LOG_FATAL, which ends the process.
     // A game replaces allocation by wrapping alloc, realloc and free; cog and the C libraries compiled into it then
@@ -279,10 +295,34 @@ typedef struct cog_core_api {
     // Also: gfx_api->buffer_get, gfx_api->texture_get, gfx_api->sampler_get, gfx_api->shader_get, gfx_api->pipeline_get,
     // gfx_api->atlas_get, gfx_api->sprite_get, gfx_api->font_get (gfx); audio_api->sound_get (audio); scene_api->mesh_get,
     // scene_api->material_get, scene_api->animation_get (scene).
+
+    // Metrics (cog_core_metrics_register). While profiling is off each does nothing, whatever it is given: no error, no
+    // log, no clock read, and 0.
+
+    // The metric of that name, made the first time; asked for once and kept. "cog." is reserved for cog's names; the
+    // part before the last '.' is the group it is shown in. stands: its value is kept as a frame ends, such as units
+    // alive, where another's starts each frame at 0. The name is copied and never removed. The same name with another
+    // unit or stands, a NULL or empty name and a unit that is none give 0 and set the last error.
+    // Ask through the core got after cog_core_metrics_register: one got before gives 0 always.
+    COG_THREADSAFE cog_metric (*metric_get)(const char *name, cog_metric_unit unit, bool stands);
+    // Adds value, which may be negative, to the frame's, or to what stands. Metric 0 does nothing; a value that is not
+    // finite does nothing and sets the last error. An atomic add: a loop over many rows adds its total once, at its end.
+    COG_THREADSAFE void (*metric_add)(cog_metric metric, double value);
+    // In the last finished frame: 0 for metric 0, for one named since, and before the first frame ends.
+    COG_THREADSAFE double (*metric_read)(cog_metric metric);
+    // Every metric in the last finished frame, all of one frame, in the order named: fills up to capacity, and returns
+    // how many there are; 0 before the first frame ends, and while profiling is off. A metric keeps its place, new ones
+    // at the end. out_values may be NULL where capacity is 0, and otherwise gives 0 and sets the last error.
+    // out_frame, when given, gets the frame's number, 1 for the first, 0 for none yet.
+    COG_THREADSAFE uint32_t (*metrics_read)(cog_metric_value *out_values, uint32_t capacity, uint64_t *out_frame);
+    // Ends the frame: what was added is what a read gives from now on. cog_run calls this, and cog_test_run each step, on
+    // the main thread, once the render is over or skipped and before the plugins' between_updates; a game does not.
+    // A platform of a game's own calls it, having added the frame's time to "cog.frame", in seconds, not standing.
+    void (*metrics_end_frame)(void);
 } cog_core_api;
 
 #define COG_CORE_API         "cog.core"
-#define COG_CORE_API_VERSION COG_VERSION_NUM(1, 1, 0)
+#define COG_CORE_API_VERSION COG_VERSION_NUM(1, 2, 0)
 
 static inline const cog_core_api *cog_core_api_get(void);   // the registered core at this header's version, or NULL
 
@@ -294,6 +334,12 @@ static inline void *cog_handle_get(cog_handles *handles, uint64_t id, const char
 // Registers core's plugin, which cog_plugin_register_builtins does first: cog's core, under COG_CORE_API, in the place
 // of whatever is there, and core's loader for "*". Requires fs, platform's, for its file reads.
 COG_API void cog_core_builtin_register(void);
+
+// Turns profiling on, for good: from here on cog counts its metrics, and core_api's metric calls work. Off until called,
+// when nothing is counted. Called in main() right after the composition, before MCP's registering and before the game
+// gets core_api, since it registers a core over the one there is. Once the loop has started, or with no core at this
+// header's version registered, it does nothing and sets the last error; a second call does nothing.
+COG_API void cog_core_metrics_register(void);
 
 static inline const cog_core_api *cog_core_api_get(void) {
     return (const cog_core_api *)cog_api_get(COG_CORE_API, COG_CORE_API_VERSION);

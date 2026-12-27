@@ -96,7 +96,7 @@ void cog_plugin_register_builtin_mcp_tools(void);
 
 The api's header, in `cog/core.h`, which includes only `cog/plugin.h`.
 
-Basic types, handles, memory, jobs, sync primitives, time, random numbers, logging, errors, the version and resources. Time and log output have one backend per platform. core is an api, `cog_core_api`, got as `core_api` from the registry by `cog_core_api_get()`, its fields named in this section by that pointer, `core_api->alloc`. A call's log lines name it by its field, as `core_api->job_wait: ...`. Every module reaches core through the registry, so a wrapper of core sees every module's allocations, logs and jobs. See architecture.md, Plugins.
+Basic types, handles, memory, jobs, sync primitives, time, random numbers, logging, errors, the version, resources and metrics. Time and log output have one backend per platform. core is an api, `cog_core_api`, got as `core_api` from the registry by `cog_core_api_get()`, its fields named in this section by that pointer, `core_api->alloc`. A call's log lines name it by its field, as `core_api->job_wait: ...`. Every module reaches core through the registry, so a wrapper of core sees every module's allocations, logs and jobs. See architecture.md, Plugins.
 
 ### Thread safety
 
@@ -249,6 +249,26 @@ typedef struct cog_resource_type {
 } cog_resource_type;
 
 #define COG_RESOURCE_WHY_SIZE 256   // resource_object_why's why
+```
+
+Metrics:
+
+```c
+// A metric: a named number a running game tells about its own work, one value for each frame. Dense, in the order named; 0 = none.
+typedef uint32_t cog_metric;
+
+typedef enum cog_metric_unit {
+    COG_METRIC_COUNT,     // how many
+    COG_METRIC_BYTES,
+    COG_METRIC_SECONDS,
+} cog_metric_unit;
+
+typedef struct cog_metric_value {   // one metric in the last finished frame
+    const char     *name;    // valid until the process ends
+    cog_metric_unit unit;
+    bool            stands;  // kept from frame to frame, as metric_get was given it
+    double          value;   // in its unit
+} cog_metric_value;
 ```
 
 ### Memory
@@ -453,7 +473,6 @@ Resource types: a plugin makes its own resources as cog's modules make theirs, w
     // Also: gfx_api->buffer_get, gfx_api->texture_get, gfx_api->sampler_get, gfx_api->shader_get, gfx_api->pipeline_get,
     // gfx_api->atlas_get, gfx_api->sprite_get, gfx_api->font_get (gfx); audio_api->sound_get (audio); scene_api->mesh_get,
     // scene_api->material_get, scene_api->animation_get (scene).
-} cog_core_api;
 ```
 
 Embedded resources: ids starting with `cog:` are reserved, built into the engine and always loaded. Get them as usual, such as `scene_api->mesh_get("cog:meshes/quad")`.
@@ -492,14 +511,44 @@ The built-in scene shaders read group 1 of their materials by these names. A bin
 
 Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own. Scene embeds its own, `cog:wgsl/scene`, `cog:wgsl/lighting`, `cog:wgsl/sprite` and `cog:wgsl/text`, through `gfx_api->embed_wgsl` at its first call that may need them, `scene_api->create`, `scene_api->mesh_get`, `scene_api->material_create` or `scene_api->material_get`: a game's shader including them is created after one of those.
 
+### Metrics
+
+What a frame cost, as named numbers, cog's, a plugin's and the game's own in one list, off until the game calls `cog_core_metrics_register`, and the game's code the same either way. What cog's own are, and what each means, is in architecture.md, Profiling.
+
+```c
+    // Metrics (cog_core_metrics_register). While profiling is off each does nothing, whatever it is given: no error, no
+    // log, no clock read, and 0.
+
+    // The metric of that name, made the first time; asked for once and kept. "cog." is reserved for cog's names; the
+    // part before the last '.' is the group it is shown in. stands: its value is kept as a frame ends, such as units
+    // alive, where another's starts each frame at 0. The name is copied and never removed. The same name with another
+    // unit or stands, a NULL or empty name and a unit that is none give 0 and set the last error.
+    // Ask through the core got after cog_core_metrics_register: one got before gives 0 always.
+    COG_THREADSAFE cog_metric (*metric_get)(const char *name, cog_metric_unit unit, bool stands);
+    // Adds value, which may be negative, to the frame's, or to what stands. Metric 0 does nothing; a value that is not
+    // finite does nothing and sets the last error. An atomic add: a loop over many rows adds its total once, at its end.
+    COG_THREADSAFE void (*metric_add)(cog_metric metric, double value);
+    // In the last finished frame: 0 for metric 0, for one named since, and before the first frame ends.
+    COG_THREADSAFE double (*metric_read)(cog_metric metric);
+    // Every metric in the last finished frame, all of one frame, in the order named: fills up to capacity, and returns
+    // how many there are; 0 before the first frame ends, and while profiling is off. A metric keeps its place, new ones
+    // at the end. out_values may be NULL where capacity is 0, and otherwise gives 0 and sets the last error.
+    // out_frame, when given, gets the frame's number, 1 for the first, 0 for none yet.
+    COG_THREADSAFE uint32_t (*metrics_read)(cog_metric_value *out_values, uint32_t capacity, uint64_t *out_frame);
+    // Ends the frame: what was added is what a read gives from now on. cog_run calls this, and cog_test_run each step, on
+    // the main thread, once the render is over or skipped and before the plugins' between_updates; a game does not.
+    // A platform of a game's own calls it, having added the frame's time to "cog.frame", in seconds, not standing.
+    void (*metrics_end_frame)(void);
+} cog_core_api;
+```
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin's register function, which `cog_plugin_register_builtins` calls first. `cog_core_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so is `cog_handle_get`, a handle table's reader (see Handle tables).
+Its name, version and getter, and its plugin's register function, which `cog_plugin_register_builtins` calls first, with the call that turns profiling on, which nothing of cog's makes. `cog_core_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so is `cog_handle_get`, a handle table's reader (see Handle tables).
 
 ```c
 #define COG_CORE_API         "cog.core"
-#define COG_CORE_API_VERSION COG_VERSION_NUM(1, 1, 0)
+#define COG_CORE_API_VERSION COG_VERSION_NUM(1, 2, 0)
 
 const cog_core_api *cog_core_api_get(void);   // the registered core at this header's version, or NULL
 
@@ -511,6 +560,12 @@ void *cog_handle_get(cog_handles *handles, uint64_t id, const char *call, bool *
 // Registers core's plugin, which cog_plugin_register_builtins does first: cog's core, under COG_CORE_API, in the place
 // of whatever is there, and core's loader for "*". Requires fs, platform's, for its file reads.
 void cog_core_builtin_register(void);
+
+// Turns profiling on, for good: from here on cog counts its metrics, and core_api's metric calls work. Off until called,
+// when nothing is counted. Called in main() right after the composition, before MCP's registering and before the game
+// gets core_api, since it registers a core over the one there is. Once the loop has started, or with no core at this
+// header's version registered, it does nothing and sets the last error; a second call does nothing.
+void cog_core_metrics_register(void);
 ```
 
 **Requires:** fs, which platform's plugins implement, whose file space a loader's file and `fs_api->resource_read` are read through and whose path validation checks an id. **Uses if present:** platform's system log output, which the default log output writes through where the system keeps a log of its own; before platform is registered, it writes to the console alone. Every other module requires core.

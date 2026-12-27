@@ -60,6 +60,11 @@ void cog_wake_all(volatile uint32_t *address);
 char *cog_copy_system_text(const char *call, const char *text);
 void *cog_grow_system_items(const char *call, void *items, size_t *capacity, size_t item_size);
 
+// Whether the loop has started, as the registry knows by the plugins' init having run: what only main() may do before
+// cog_run is refused after.
+
+bool cog_plugin_has_loop_started(void);
+
 // For the registry's folders of carried files, each system's own: folder, a relative path, joined with the current
 // folder, in UTF-8 with "/" between names, from the system's malloc; NULL where the system cannot tell, failing call
 // with why. The web has no current folder, so there it is folder alone.

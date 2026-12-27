@@ -82,6 +82,12 @@ void cog_plugin_register_lifetime(const cog_plugin_lifetime *lifetime, void *pay
     lifetimes[lifetime_count++] = (registered_lifetime){*lifetime, payload};
 }
 
+static bool loop_started;
+
+bool cog_plugin_has_loop_started(void) {
+    return loop_started;
+}
+
 // Runs phase of one lifetime, unless its field is NULL.
 static void run_phase(const registered_lifetime *registered, cog_plugin_phase phase, uint64_t updates) {
     const cog_plugin_lifetime *lifetime = &registered->lifetime;
@@ -104,6 +110,7 @@ void cog_plugin_run_phase(cog_plugin_phase phase, uint64_t updates) {
         core_fail_at_call(__func__, "phase is %d, none of cog_plugin_phase's", (int)phase);
         return;
     }
+    if (phase == COG_PLUGIN_INIT) loop_started = true;
     bool reversed = phase == COG_PLUGIN_SUSPEND || phase == COG_PLUGIN_SHUTDOWN;
     for (size_t i = 0; i < lifetime_count; i++)
         run_phase(&lifetimes[reversed ? lifetime_count - 1 - i : i], phase, updates);

@@ -145,7 +145,19 @@ static struct {
     bool undrawn;     // an update outlasted the frame that started it: the frame after its end draws it, starting none
     double suspended_at; // by cog_hooks.clock, while suspended
     uint64_t frames;     // frames and steps begun
+    double metrics_began; // by core_api->get_time, when the frame metrics are counted for began: 0 while they are off
 } loop;
+
+static cog_kept_metric frame_metric = {"cog.frame", COG_METRIC_SECONDS, false};
+
+// Ends the frame its metrics are counted for, its render over or skipped, and begins the next. The rounds that draw
+// nothing while an update runs do not end one, so they belong to the frame that draws it.
+static void end_metrics_frame(void) {
+    double now = metric_begin_timing(&frame_metric);
+    metric_count(&frame_metric, now - loop.metrics_began);
+    loop.metrics_began = now;
+    core_api->metrics_end_frame();
+}
 
 // Whether this thread runs the updates due: a worker, or the main thread, as where there are no workers.
 static thread_local bool is_in_update;
@@ -404,6 +416,7 @@ void cog_loop_start(void) {
     core_api->log(COG_LOG_INFO, "cog %d.%d.%d", version / 1000000, version / 1000 % 1000, version % 1000);
     double rate, max_lag;
     get_rate(&rate, &max_lag);
+    loop.metrics_began = metric_begin_timing(&frame_metric);
     loop.origin = cog_hooks.clock();
     loop.rate_used = rate;
     loop.running = true;
@@ -505,6 +518,7 @@ static void suspend(bool before) {
     start_job();
     cog_loop_wait_for_update();
     cog_file_wait_for_writes();
+    end_metrics_frame();
     change_lifecycle(suspended);
     loop.suspended_at = cog_hooks.clock();
     cog_plugin_run_phase(COG_PLUGIN_SUSPEND, 0);
@@ -514,6 +528,7 @@ void cog_loop_resume(void) {
     if (loop.lifecycle != suspended) return;
     loop.origin += cog_hooks.clock() - loop.suspended_at;
     change_lifecycle(awake);
+    loop.metrics_began = metric_begin_timing(&frame_metric);
     cog_plugin_run_phase(COG_PLUGIN_RESUME, 0);
     cog_event_record_first((cog_event){COG_EVENT_RESUME});
 }
@@ -583,6 +598,7 @@ bool cog_loop_frame(void) {
     if (loop.undrawn) return true;
     apply_queue();
     render();
+    end_metrics_frame();
     cog_plugin_run_phase(COG_PLUGIN_BETWEEN_UPDATES, loop.updates_run);
     return !quitting();
 }
@@ -611,6 +627,7 @@ bool cog_loop_step(void) {
     cog_job_run_background(cog_hooks.clock);
     if (loop.lifecycle == awake && !quitting()) {
         render();
+        end_metrics_frame();
         cog_plugin_run_phase(COG_PLUGIN_BETWEEN_UPDATES, loop.updates_run);
     }
     return step_ends();

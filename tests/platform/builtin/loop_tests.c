@@ -457,6 +457,7 @@ static void release_update_on_the_third_frame(void *) {
 
 TEST_CHILD(skips_render_while_an_update_runs) {
     cog_plugin_register_builtins();
+    cog_core_metrics_register();
     test_get_apis();
     register_between_updates();
     cog_plugin_register_lifetime(&(cog_plugin_lifetime){.frame = release_update_on_the_third_frame}, nullptr);
@@ -469,9 +470,14 @@ TEST_CHILD(skips_render_while_an_update_runs) {
     CHECK_EQ_UINT(0, acquires);
     CHECK_EQ_UINT(0, presents);
     CHECK_EQ_UINT(0, renders);
-    // It is drawn, with what it queued, before the next starts, whatever is due by now.
+    CHECK_EQ_UINT(0, core_api->metrics_read(nullptr, 0, nullptr));
+    // It is drawn, with what it queued, before the next starts, whatever is due by now, and ends the one frame of
+    // metrics that all three were.
     cog_loop_frame();
     CHECK_EQ_STR("UQRB", seen);
+    uint64_t metrics_frame;
+    core_api->metrics_read(nullptr, 0, &metrics_frame);
+    CHECK_EQ_UINT(1, metrics_frame);
 }
 
 TEST(an_update_longer_than_its_frame_holds_up_no_frame_and_is_drawn_before_the_next_starts) {

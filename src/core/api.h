@@ -40,4 +40,43 @@ static const cog_core_api *core_api_kept;
 
 #define core_api (core_api_get())
 
+// How each module counts its metrics (architecture.md, How cog's modules count): while profiling is off, a test of one
+// kept word, with no clock read. Nothing is counted in a plugin's register function, which gets core before the game
+// turns profiling on.
+
+// A metric one file adds to, a static of that file: {"cog.gfx.draws", COG_METRIC_COUNT, false}.
+typedef struct cog_kept_metric {
+    const char *name;
+    cog_metric_unit unit;
+    bool stands;
+    uint32_t kept; // an atomic: 0 until asked for, UINT32_MAX where metric_get gave 0, else the metric
+} cog_kept_metric;
+
+// Whether metric is counted, so whether profiling is on: asks core the first time, from any thread, which puts it in
+// the list, then tests what was kept.
+static inline bool is_metric_on(cog_kept_metric *metric) {
+    uint32_t kept = __atomic_load_n(&metric->kept, __ATOMIC_ACQUIRE);
+    if (!kept) {
+        kept = core_api->metric_get(metric->name, metric->unit, metric->stands);
+        if (!kept) kept = UINT32_MAX;
+        __atomic_store_n(&metric->kept, kept, __ATOMIC_RELEASE);
+    }
+    return kept != UINT32_MAX;
+}
+
+// Adds value to metric where it is on.
+static inline void metric_count(cog_kept_metric *metric, double value) {
+    if (is_metric_on(metric)) core_api->metric_add(__atomic_load_n(&metric->kept, __ATOMIC_RELAXED), value);
+}
+
+// The time now, for metric_end_timing, or 0 with no clock read while metric is off.
+static inline double metric_begin_timing(cog_kept_metric *metric) {
+    return is_metric_on(metric) ? core_api->get_time() : 0;
+}
+
+// Adds the time since began, which metric_begin_timing gave, where metric is on.
+static inline void metric_end_timing(cog_kept_metric *metric, double began) {
+    if (is_metric_on(metric)) metric_count(metric, core_api->get_time() - began);
+}
+
 #endif
