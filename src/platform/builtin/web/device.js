@@ -1,10 +1,10 @@
-// platform's device part of cog.js: a URL opened at the next input, the screen wake lock, and vibrate (architecture.md,
+// platform's device part of cog.js: a URL opened by an input, the screen wake lock, and vibrate (architecture.md,
 // Platform info and device).
 
-// Opens the URL, length bytes at pointer, in a new page at the next input giving user activation, which opening one
-// uses up; asked again before it, the last URL asked is opened. The page opened is given no opener, so it cannot
-// reach the game's.
-cogImports.open_url_at_next_input = (pointer, length) => {
+// Opens the URL, length bytes at pointer, in a new page, at once where an input giving user activation came just
+// before, else at the next, which opening one uses up; asked again before it, the last URL asked is opened. The page
+// opened is given no opener, so it cannot reach the game's.
+cogImports.open_url_by_input = (pointer, length) => {
   const url = readText(pointer, length);
   atNextInput("open url", () => {
     let opened;
@@ -16,7 +16,7 @@ cogImports.open_url_at_next_input = (pointer, length) => {
     }
     if (opened) opened.opener = null;
     else tellRefusal("cog_web_url_refused", "it opened none, as a popup blocker does");
-  }, true);
+  }, { consumesActivation: true, justAfterInput: true });
 };
 
 // The screen wake lock, held while keep-awake is wanted and the page is visible: the browser releases it as the page

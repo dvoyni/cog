@@ -116,5 +116,5 @@ cogImports.ask_fullscreen = (fullscreen) => {
       return;
     }
     page.canvas.requestFullscreen().catch((error) => tellRefusal("cog_web_fullscreen_refused", error.message));
-  }, true);
+  }, { consumesActivation: true });
 };

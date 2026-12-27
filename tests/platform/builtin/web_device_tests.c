@@ -1,13 +1,13 @@
 // Platform info and the device calls on the web: the platform the web's, the locale the browser's language, the cores
 // its hardware concurrency, the RAM its device memory where it offers one, and every string it does not tell ""; the
-// GPU fields "" until the canvas's device exists and the adapter's after; a URL opened in a new page at the next
-// trusted click or key press, not at a dispatched click or an Escape, the last one asked, and logged as the browser
-// refuses it; a screen wake lock held while the page is visible, taken again as it shows, and released after
-// platform_api->set_keep_awake(false) and as the engine stops; and the browser's vibrate given the duration, where it
-// has one (api.md, Platform info, Device, locale and browser; architecture.md, Platform info and device). cog_test_run
-// runs once per page, so each test runs its body in a child. The browser's window.open, wake lock and vibrate are stood
-// in for, recording their calls, since a test's page cannot see Chromium's own: the stand-ins are put in place before
-// the child's engine starts, which takes keep-awake at once.
+// GPU fields "" until the canvas's device exists and the adapter's after; a URL opened in a new page after the
+// trusted click or key press before it, or at the next, not at a dispatched click or an Escape, the last one asked, and
+// logged as the browser refuses it; a screen wake lock held while the page is visible, taken again as it shows, and
+// released after platform_api->set_keep_awake(false) and as the engine stops; and the browser's vibrate given the
+// duration, where it has one (api.md, Platform info, Device, locale and browser; architecture.md, Platform info and
+// device). cog_test_run runs once per page, so each test runs its body in a child. The browser's window.open, wake lock
+// and vibrate are stood in for, recording their calls, since a test's page cannot see Chromium's own: the stand-ins are
+// put in place before the child's engine starts, which takes keep-awake at once.
 
 #include "gfx/builtin/gfx.h"
 #include "platform/builtin/platform.h"
@@ -112,8 +112,8 @@ TEST(on_the_web_the_gpu_vendor_is_empty_before_the_canvas_and_the_adapters_once_
     check_child(&child);
 }
 
-// URLs: asked, no page opens through a dispatched click or a trusted Escape, which give no user activation; the next
-// trusted click opens the last URL asked, once, in a new page with no opener, and a trusted key press the next.
+// URLs: asked with no input before, no page opens through a dispatched click or a trusted Escape, which give no user
+// activation; the next trusted click opens the last URL asked, once, in a new page with no opener.
 
 // window.open stood in for: each call recorded, with whether the page had user activation then, and a stand-in for
 // the page it opens given back, or none where cogOpensNothing is set, as a popup blocker gives none.
@@ -138,10 +138,9 @@ static void click_the_page(void) {
     test_web_trusted_click(160, 120);
 }
 
-static void check_opening_urls(void) {
-    // A click with nothing asked opens nothing, and focuses the child's page, so its keys reach it.
-    click_the_page();
-    platform_api->test_step();
+static void check_opening_urls_at_the_next_input(void) {
+    // The child's page takes the focus with no input, so its keys reach it.
+    test_web_run_script("window.focus();");
     browser_api->open_url("https://example.com/first", 0);
     browser_api->open_url("https://example.com/a?b=c#d", 0);
     platform_api->test_step();
@@ -158,23 +157,81 @@ static void check_opening_urls(void) {
     platform_api->test_step();
     platform_api->test_step();
     CHECK_EQ_INT(1, test_web_run_script("return cogOpened.length;"));
-    browser_api->open_url("https://example.com/key", 0);
-    platform_api->test_step();
-    test_web_trusted_key_press("KeyA");
-    step_while("return cogOpened.length === 1;");
-    CHECK(test_web_run_script("return cogOpened.length === 2 && cogOpened[1].url === 'https://example.com/key';"));
 }
 
 TEST_CHILD(web_device_opens_urls_at_the_next_input) {
     cog_plugin_register_builtins();
     test_get_apis();
     test_web_run_script(stand_in_for_window_open);
-    CHECK_EQ_INT(0, run_offscreen(check_opening_urls));
+    CHECK_EQ_INT(0, run_offscreen(check_opening_urls_at_the_next_input));
 }
 
-TEST(on_the_web_cog_open_url_opens_one_new_page_at_the_next_trusted_click_or_key_press_and_none_before) {
+TEST(on_the_web_a_url_asked_with_no_input_before_it_opens_one_new_page_at_the_next_trusted_one) {
     struct test_child child;
     SPAWN(web_device_opens_urls_at_the_next_input, &child);
+    check_child(&child);
+}
+
+// Asked in an update after a click, a mouse button's release or a key press, a URL opens with no other input, once.
+
+// The left button pressed or released where the clicks land, as a user's.
+static void send_mouse_button(const char *type) {
+    char params[128];
+    snprintf(params, sizeof params,
+             "{\"type\": \"%s\", \"x\": 160, \"y\": 120, \"button\": \"left\", \"clickCount\": 1}", type);
+    test_web_devtools("Input.dispatchMouseEvent", params);
+}
+
+static void check_opening_urls_after_an_input(void) {
+    click_the_page();
+    platform_api->test_step();
+    browser_api->open_url("https://example.com/click", 0);
+    step_while("return cogOpened.length === 0;");
+    CHECK(test_web_run_script("return cogOpened[0].url === 'https://example.com/click' && cogOpened[0].active;"));
+    test_web_trusted_key_press("KeyA");
+    platform_api->test_step();
+    CHECK_EQ_INT(1, test_web_run_script("return cogOpened.length;"));
+    browser_api->open_url("https://example.com/key", 0);
+    step_while("return cogOpened.length === 1;");
+    CHECK(test_web_run_script("return cogOpened.length === 2 && cogOpened[1].url === 'https://example.com/key';"));
+}
+
+TEST_CHILD(web_device_opens_urls_after_an_input) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    test_web_run_script(stand_in_for_window_open);
+    CHECK_EQ_INT(0, run_offscreen(check_opening_urls_after_an_input));
+}
+
+TEST(on_the_web_a_url_asked_in_the_update_after_a_click_or_a_key_press_opens_without_another) {
+    struct test_child child;
+    SPAWN(web_device_opens_urls_after_an_input, &child);
+    check_child(&child);
+}
+
+// The button held for longer than a URL is waited for after its press, whose timers are dropped in place of the wait:
+// its release has one asked then open.
+static void check_opening_a_url_after_a_long_press(void) {
+    test_web_run_script("window.cogSetTimeout = window.setTimeout; window.setTimeout = () => 0;");
+    send_mouse_button("mousePressed");
+    test_web_run_script("window.setTimeout = window.cogSetTimeout;");
+    send_mouse_button("mouseReleased");
+    platform_api->test_step();
+    browser_api->open_url("https://example.com/release", 0);
+    step_while("return cogOpened.length === 0;");
+    CHECK(test_web_run_script("return cogOpened[0].url === 'https://example.com/release' && cogOpened[0].active;"));
+}
+
+TEST_CHILD(web_device_opens_a_url_after_a_long_press) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    test_web_run_script(stand_in_for_window_open);
+    CHECK_EQ_INT(0, run_offscreen(check_opening_a_url_after_a_long_press));
+}
+
+TEST(on_the_web_a_url_asked_as_a_mouse_button_held_long_is_released_opens_without_another_input) {
+    struct test_child child;
+    SPAWN(web_device_opens_a_url_after_a_long_press, &child);
     check_child(&child);
 }
 
