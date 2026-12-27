@@ -1,6 +1,7 @@
 // Models loaded as prefabs (architecture.md, Models), each file a text here, or bytes made of one: as a .gltf and as a
-// .glb, what the prefab, its meshes and its materials are made of, its images, a copy drawn, its nodes' tree, names and
-// transforms, what an artist wrote on them, its lights and cameras, and what fails a file, by its message.
+// .glb, what the prefab, its meshes and its materials are made of, on lit and on a shader its traits name, its images,
+// a copy drawn, its nodes' tree, names and transforms, what an artist wrote on them, its lights and cameras, and what
+// fails a file, by its message.
 // cog_test_run runs once per process, so each body is a child's, on headless but where only pixels tell.
 
 #include "gfx/images.h"
@@ -87,9 +88,39 @@ static cog_bytes make_packed_file(uint32_t version, bool has_data) {
     return (cog_bytes){file.bytes, file.size};
 }
 
+static cog_bytes get_text_bytes(const char *text) {
+    return (cog_bytes){text, strlen(text)};
+}
+
 static cog_bytes file_bytes; // the file loaded, whatever its id
 
 static cog_bytes data_bytes; // of the file "data.bin" beside it
+
+static cog_bytes traits_bytes; // of the file loaded, but for those of model_traits
+
+// Of the game's own: one that declares some of lit's names and a texture and a uniform of its own, and one that
+// declares a texture alone.
+static const char water_wgsl[] =
+    "#include cog:wgsl/scene\n#include cog:wgsl/material\n"
+    "@group(1) @binding(0) var<uniform> material: CogLitMaterial;\n"
+    "@group(1) @binding(1) var base_color_texture: texture_2d<f32>;\n"
+    "@group(1) @binding(2) var normal_texture: texture_2d<f32>;\n"
+    "@group(1) @binding(3) var occlusion_texture: texture_2d<f32>;\n"
+    "@group(1) @binding(4) var material_sampler: sampler;\n"
+    "@group(1) @binding(5) var noise_texture: texture_2d<f32>;\n"
+    "@group(1) @binding(6) var<uniform> depth: vec4f;\n"
+    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> @builtin(position) vec4f {\n"
+    "    return scene.projection * scene.view * cog_world(i) * vec4f(p, 1);\n}\n"
+    "@fragment fn fs_color() -> @location(0) vec4f {\n"
+    "    let uv = vec2f(0.5);\n"
+    "    let texel = textureSample(base_color_texture, material_sampler, uv)\n"
+    "        * textureSample(occlusion_texture, material_sampler, uv).r\n"
+    "        * textureSample(noise_texture, material_sampler, uv);\n"
+    "    let up = textureSample(normal_texture, material_sampler, uv).b;\n"
+    "    return vec4f((material.base_color * texel * depth).rgb * up, 1);\n}\n";
+static const char plain_wgsl[] =
+    "@group(1) @binding(0) var emissive_texture: texture_2d<f32>;\n"
+    "@vertex fn vs_color(@location(0) p: vec3f) -> @builtin(position) vec4f { return vec4f(p, 1); }\n";
 
 static const char rough_traits[] = "{\"linear\": true}";
 
@@ -106,12 +137,17 @@ static cog_bytes get_file(const char *path) {
     if (strcmp(path, "data.bin") == 0) return data_bytes;
     if (strcmp(path, "models/hero 1.bin") == 0) return (cog_bytes){triangle_positions, sizeof triangle_positions};
     if (strcmp(path, "shared/indices.bin") == 0) return (cog_bytes){triangle_indices, sizeof triangle_indices};
+    if (strcmp(path, "shaders/water.wgsl") == 0) return get_text_bytes(water_wgsl);
+    if (strcmp(path, "shaders/plain.wgsl") == 0) return get_text_bytes(plain_wgsl);
+    if (strcmp(path, "shaders/broken.wgsl") == 0) return get_text_bytes("#include gone.wgsl");
+    for (size_t i = 0; i < sizeof model_traits / sizeof *model_traits; i++)
+        if (strcmp(path, model_traits[i].path) == 0) return get_text_bytes(model_traits[i].text);
+    if (strstr(path, ".gltf.traits")) return traits_bytes;
+    if (strcmp(path, "shared/broken.png") == 0) return get_text_bytes("no image");
     if (strcmp(path, "shared/rough.png.traits") == 0) return (cog_bytes){rough_traits, sizeof rough_traits - 1};
     if (strstr(path, "shared/") && strstr(path, ".png") && !strstr(path, ".traits")) return COG_BYTES(grey_128_png);
-    for (size_t i = 0; i < sizeof model_traits / sizeof *model_traits; i++)
-        if (strcmp(path, model_traits[i].path) == 0)
-            return (cog_bytes){model_traits[i].text, strlen(model_traits[i].text)};
-    return strstr(path, ".traits") || strstr(path, ".png") || strstr(path, ".bin") ? (cog_bytes){} : file_bytes;
+    const char *const other = strrchr(path, '.');
+    return strstr(".traits.png.bin.wgsl", other ? other : path) ? (cog_bytes){} : file_bytes;
 }
 
 // ---- running
@@ -133,10 +169,6 @@ static cog_prefab load(const char *id, cog_bytes bytes) {
     cog_prefab prefab = ecs_api->prefab_get(id);
     while (ecs_api->prefab_get_state(prefab, false) == COG_RESOURCE_PENDING && platform_api->test_step()) {}
     return prefab;
-}
-
-static cog_bytes get_text_bytes(const char *text) {
-    return (cog_bytes){text, strlen(text)};
 }
 
 static int run_body(void *checks) {
@@ -194,12 +226,12 @@ typedef struct made_material {
     cog_material_desc desc;
     float values[12];
     size_t values_size;
-    uint64_t textures[5]; // in the order of texture_names
+    uint64_t textures[6]; // in the order of texture_names
     uint64_t sampler;
 } made_material;
 
 static const char *const texture_names[] = {"base_color_texture", "metallic_roughness_texture", "normal_texture",
-                                            "emissive_texture", "occlusion_texture"};
+                                            "emissive_texture", "occlusion_texture", "noise_texture"};
 
 static made_material made_materials[8]; // the last ones, where more are made
 static uint32_t made_material_count;
@@ -224,8 +256,8 @@ static void note_binding(cog_material material, const char *name, cog_gfx_bind b
         made->sampler = bind.sampler.id;
     } else {
         uint32_t slot = 0;
-        while (slot < 5 && strcmp(name, texture_names[slot]) != 0) slot++;
-        CHECK(slot < 5);
+        while (slot < 6 && strcmp(name, texture_names[slot]) != 0) slot++;
+        CHECK(slot < 6);
         made->textures[slot] = bind.texture.id;
     }
     wrapped_scene->material_set_binding(material, name, bind);
@@ -968,18 +1000,154 @@ TEST(uvs_lie_where_the_base_colour_texture_needs_them_and_a_texture_that_needs_o
     CHECK_CHILD_PASSED(loads_moved_uvs);
 }
 
+// ---- on shaders of the game's own
+
+static const char own_text[] = MODEL(ASSET, NODES, PRIMITIVE, POSITIONS ", " INDICES, VIEWS,
+    BUFFER "],\n\"images\": [{\"uri\": \"shared/rough.png\"}, {\"uri\": \"shared/broken.png\"}, "
+    "{\"uri\": \"data:image/png;base64," PNG_BASE64 "\"}, {\"uri\": \"data:image/png;base64," PNG_BASE64 "\"}], "
+    "\"samplers\": [{\"magFilter\": 9728}], \"textures\": [{\"source\": 0, \"sampler\": 0}, "
+    "{\"source\": 1, \"sampler\": 0}, {\"source\": 2, \"sampler\": 0}, {\"source\": 3}],\n\"materials\": ["
+    // On water, unlit and cut out: its normal map inside the file, a base colour that does not decode, and an emissive
+    // that the shader does not declare, by a sampler and coordinates of its own.
+    "{\"name\": \"Water\", \"alphaMode\": \"MASK\", \"doubleSided\": true, \"pbrMetallicRoughness\": "
+    "{\"baseColorFactor\": [0.5, 1, 1, 1], \"baseColorTexture\": {\"index\": 1}}, "
+    "\"normalTexture\": {\"index\": 2}, \"emissiveTexture\": {\"index\": 3, \"texCoord\": 1}, "
+    "\"extensions\": {\"KHR_materials_unlit\": {}}}, "
+    "{\"name\": \"Water\", \"alphaMode\": \"BLEND\"}, "
+    // On the shader of all the others.
+    "{\"name\": \"Glow\", \"emissiveTexture\": {\"index\": 0}, \"normalTexture\": {\"index\": 3}}");
+
+static const char own_traits[] =
+    "{\"materials\": {\"Water\": {\"shader\": \"shaders/water.wgsl\", \"instance_component\": \"game.wave\",\n"
+    "\"textures\": {\"noise_texture\": \"shared/noise.png\", \"foam_texture\": \"shared/foam.png\"}},\n"
+    "\"Gone\": {\"shader\": \"shaders/gone.wgsl\"},\n"
+    "\"*\": {\"shader\": \"shaders/plain.wgsl\"}}}";
+
+#define WHITE "cog:textures/white"
+
+static const struct {
+    const char *label, *shader, *textures[6], *sampler;
+    cog_gfx_blend blend;
+    cog_gfx_cull cull;
+    size_t values_size;
+    bool has_wave;
+} expected_own[] = {
+    {"0", "shaders/water.wgsl", {WHITE, nullptr, "own.gltf#image/2", nullptr, WHITE, "shared/noise.png"},
+     "cog:samplers/nearest_repeat", COG_GFX_BLEND_NONE, COG_GFX_CULL_NONE, 48, true},
+    {"1", "shaders/water.wgsl", {WHITE, nullptr, "cog:textures/normal", nullptr, WHITE, "shared/noise.png"},
+     "cog:samplers/linear_repeat", COG_GFX_BLEND_ALPHA, COG_GFX_CULL_BACK, 48, true},
+    {"2", "shaders/plain.wgsl", {nullptr, nullptr, nullptr, "shared/rough.png"}, nullptr, COG_GFX_BLEND_NONE,
+     COG_GFX_CULL_BACK, 0, false},
+    {"default", "shaders/plain.wgsl", {nullptr, nullptr, nullptr, WHITE}, nullptr, COG_GFX_BLEND_NONE,
+     COG_GFX_CULL_BACK, 0, false},
+};
+
+static uint64_t get_id(const char *id) {
+    return id ? core_api->resource_id(id).id : 0;
+}
+
+static void check_own_shaders(void) {
+    const cog_component wave = ecs_api->component_register("game.wave", 16);
+    core_api->on_log(keep_log, nullptr);
+    traits_bytes = get_text_bytes(own_traits);
+    load("own.gltf", get_text_bytes(own_text));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_model("own.gltf"));
+    static const char *const warnings[] = {
+        "own.gltf: its traits name a material \"Gone\", which it does not have\n",
+        "own.gltf: its traits give its material \"Water\" a texture \"foam_texture\", which shaders/water.wgsl does "
+        "not declare, left out",
+        "\"shared/broken.png\""};
+    uint32_t line_count = 1;
+    for (const char *at = logged; (at = strchr(at, '\n')); at++) line_count++;
+    for (uint32_t i = 0; i < 3; i++)
+        if (!strstr(logged, warnings[i])) CHECK_EQ_STR(warnings[i], logged);
+    if (line_count != 3) CHECK_EQ_STR("one line each", logged);
+
+    CHECK_EQ_UINT(4, made_material_count);
+    for (uint32_t i = 0; i < 4; i++) {
+        const typeof(*expected_own) *expected = &expected_own[i];
+        const made_material *made = &made_materials[i];
+        char id[64];
+        snprintf(id, sizeof id, "own.gltf#material/%s", expected->label);
+        CHECK_EQ_UINT(get_id(id), made->id);
+        CHECK_EQ_UINT(get_id(expected->shader), made->desc.shader.id);
+        for (uint32_t slot = 0; slot < 6; slot++)
+            CHECK_EQ_UINT(get_id(expected->textures[slot]), made->textures[slot]);
+        CHECK_EQ_UINT(get_id(expected->sampler), made->sampler);
+        CHECK_EQ_INT(expected->blend, made->desc.blend);
+        CHECK(made->desc.no_depth_write == (expected->blend == COG_GFX_BLEND_ALPHA));
+        CHECK(made->desc.alpha_cutoff == 0);
+        CHECK_EQ_INT(expected->cull, made->desc.cull);
+        CHECK_EQ_UINT(expected->values_size, made->values_size);
+        CHECK_EQ_UINT(expected->has_wave ? wave : 0, made->desc.instance_component);
+    }
+    CHECK_EQ_FLOAT(0.5f, made_materials[0].values[0], 0);
+    // Nothing draws this one, so it is not made.
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->texture_get_state(gfx_api->texture_get("own.gltf#image/3")));
+
+    gfx_api->lose_device();
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_model("own.gltf"));
+}
+
+TEST_CHILD(loads_own_shaders) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    cog_api_register(COG_SCENE_API, wrap_scene, nullptr);
+    run(check_own_shaders);
+}
+
+TEST(a_material_named_in_the_traits_is_made_on_their_shader_with_the_names_it_declares_alone) {
+    CHECK_CHILD_PASSED(loads_own_shaders);
+}
+
+static void check_wrong_traits(void) {
+    static const struct {
+        const char *traits, *problem;
+    } wrong[] = {
+        {"{\"materials\": {\"*\": {\"shader\": \"shaders/plain.wgsl\",\n\"instance_component\": \"game.none\"}}}",
+         "line 2: the instance_component \"game.none\" is no registered component of some size"},
+        {"{\"materials\": {\"*\": {}}}", "line 1: the material \"*\" names no shader"},
+        {"{\"materials\": {\"*\": {\"shader\": \"shaders/broken.wgsl\"}}}",
+         "the shader \"shaders/broken.wgsl\" of its material \"*\" failed"},
+        {"{\"materials\": {\"*\": {\"shader\": \"data.bin\"}}}",
+         "the shader \"data.bin\" of its material \"*\" is not loaded as a shader"},
+    };
+    core_api->on_log(keep_log, nullptr);
+    data_bytes = get_text_bytes("data");
+    for (uint32_t i = 0; i < sizeof wrong / sizeof *wrong; i++) {
+        traits_bytes = get_text_bytes(wrong[i].traits);
+        char id[32];
+        snprintf(id, sizeof id, "wrong%u.gltf", i);
+        load(id, get_text_bytes(own_text));
+        settle_model(id);
+        if (!strstr(logged, wrong[i].problem)) CHECK_EQ_STR(wrong[i].problem, logged);
+        CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state(id));
+    }
+}
+
+TEST_CHILD(loads_wrong_traits) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    run(check_wrong_traits);
+}
+
+TEST(a_component_or_a_shader_in_the_traits_that_is_not_there_fails_the_model_naming_it) {
+    CHECK_CHILD_PASSED(loads_wrong_traits);
+}
+
 // ---- a copy, drawn
 
-// The colour in the middle of the next frame, its bytes in the target's order; 0 where no more frames come.
-static uint32_t read_middle_pixel(void) {
+// The colour of a pixel of the next frame, its bytes in the target's order; 0 where no more frames come.
+static uint32_t read_pixel(int32_t x, int32_t y) {
     const cog_gfx_readback readback = gfx_api->read_frame();
     while (gfx_api->readback_poll(readback) == COG_GFX_READBACK_PENDING)
         if (!platform_api->test_step()) return 0;
     const cog_size size = gfx_api->readback_get_size(readback);
     const cog_bytes pixels = gfx_api->readback_get_data(readback);
     uint32_t pixel = 0;
-    const size_t middle = ((size_t)(size.h / 2) * (size_t)size.w + (size_t)(size.w / 2)) * 4;
-    if (middle + 4 <= pixels.size) memcpy(&pixel, (const uint8_t *)pixels.ptr + middle, 4);
+    const size_t at = ((size_t)y * (size_t)size.w + (size_t)x) * 4;
+    if (at + 4 <= pixels.size) memcpy(&pixel, (const uint8_t *)pixels.ptr + at, 4);
     gfx_api->readback_close(readback);
     return pixel;
 }
@@ -990,11 +1158,40 @@ static void update_scene(void *) {
     scene_api->update(drawn_scene);
 }
 
-static void check_drawn_copy(void) {
+static cog_world create_drawn_world(void) {
     const cog_world world = ecs_api->world_create();
     drawn_scene = scene_api->create(world);
-    scene_api->set_ambient_light(drawn_scene, (cog_vec3){1, 1, 1});
     platform_api->on_update(update_scene, nullptr);
+    return world;
+}
+
+// Puts copies into the world, seen by a camera to which a unit is a pixel and 0 the middle.
+static void draw_copies(cog_world world, cog_prefab prefab, const cog_transform *places, uint32_t count) {
+    const cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
+    const cog_transform eye = {{0, 0, 10}, cog_quat_identity(), {1, 1, 1}};
+    ecs_api->command_buffer_create_entities(
+        buffer, 1, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
+        (const void *const[]){&eye, &camera}, 2, nullptr);
+    CHECK(ecs_api->command_buffer_instantiate_prefab(
+        buffer, &(cog_prefab_copies){.prefab = prefab, .count = count,
+                                     .components = (const cog_component[]){scene_api->transform_component()},
+                                     .values = (const void *const[]){places}, .component_count = 1}));
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
+}
+
+// The colour of a pixel once something is drawn there: black until the shader is ready, however long that takes.
+static uint32_t wait_for_pixel(int32_t x, int32_t y) {
+    uint32_t pixel;
+    do pixel = read_pixel(x, y);
+    while (pixel == 0xff000000);
+    return pixel;
+}
+
+static void check_drawn_copy(void) {
+    const cog_world world = create_drawn_world();
+    scene_api->set_ambient_light(drawn_scene, (cog_vec3){1, 1, 1});
     // Yellow, every vertex cyan, and a grey image: a green as dark as the grey.
     const cog_prefab prefab = load(
         "hero.gltf",
@@ -1015,27 +1212,9 @@ static void check_drawn_copy(void) {
 
     CHECK_EQ_INT(COG_RESOURCE_READY, settle_model("hero.gltf"));
 
-    const cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
-    const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
-    // The triangle's middle in the target's, in front of the camera.
-    const cog_transform eye = {{0, 0, 10}, cog_quat_identity(), {1, 1, 1}};
-    const cog_transform place = {{-20, -20, 0}, cog_quat_identity(), {100, 100, 100}};
-    ecs_api->command_buffer_create_entities(
-        buffer, 1, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
-        (const void *const[]){&eye, &camera}, 2, nullptr);
-    CHECK(ecs_api->command_buffer_instantiate_prefab(
-        buffer, &(cog_prefab_copies){.prefab = prefab, .count = 1,
-                                     .components = (const cog_component[]){scene_api->transform_component()},
-                                     .values = (const void *const[]){&place}, .component_count = 1}));
-    ecs_api->world_submit(world, buffer);
-    ecs_api->world_drain_buffers(world);
-    // Black until the shader's variant for the mesh is ready, however long that takes.
-    uint32_t pixel;
-    do {
-        pixel = read_middle_pixel();
-        CHECK(pixel);
-    } while (pixel == 0xff000000);
-    CHECK_EQ_UINT(0xff008000, pixel);
+    // The triangle's middle in the target's.
+    draw_copies(world, prefab, &(cog_transform){{-20, -20, 0}, cog_quat_identity(), {100, 100, 100}}, 1);
+    CHECK_EQ_UINT(0xff008000, wait_for_pixel(32, 32));
 }
 
 TEST_CHILD(draws_a_copy) {
@@ -1046,6 +1225,36 @@ TEST_CHILD(draws_a_copy) {
 
 TEST(a_copy_of_a_model_shows_its_mesh_in_its_materials_colour_times_its_vertices_and_image) {
     CHECK_CHILD_PASSED(draws_a_copy);
+}
+
+// Two copies on a shader of the game's own, whose uniform the game sets on the material of the prefab.
+static void check_drawn_own_shader(void) {
+    const cog_world world = create_drawn_world();
+    traits_bytes = get_text_bytes("{\"materials\": {\"Water\": {\"shader\": \"shaders/water.wgsl\", "
+                                  "\"textures\": {\"noise_texture\": \"cog:textures/white\"}}}}");
+    const cog_prefab prefab = load("own.gltf", get_text_bytes(WITH_MATERIALS(
+        PRIMITIVE_OF("0"),
+        "{\"name\": \"Water\", \"pbrMetallicRoughness\": {\"baseColorFactor\": [1, 1, 0, 1]}}", "")));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_model("own.gltf"));
+    const cog_material *part = ecs_api->prefab_read(prefab, (cog_entity){}, scene_api->material_component());
+    static const float depth[4] = {0, 1, 1, 1};
+    scene_api->material_set_binding(*part, "depth", (cog_gfx_bind){.data = COG_BYTES(depth)});
+
+    static const cog_transform places[2] = {{{-30, -30, 0}, {0, 0, 0, 1}, {25, 25, 25}},
+                                            {{2, -30, 0}, {0, 0, 0, 1}, {25, 25, 25}}};
+    draw_copies(world, prefab, places, 2);
+    CHECK_EQ_UINT(0xff00ff00, wait_for_pixel(7, 56));
+    CHECK_EQ_UINT(0xff00ff00, read_pixel(39, 56));
+}
+
+TEST_CHILD(draws_an_own_shader) {
+    test_register_builtins();
+    cog_plugin_register_builtins_3d();
+    run(check_drawn_own_shader);
+}
+
+TEST(a_uniform_set_on_a_parts_material_reaches_every_copy_on_a_shader_of_the_games_own) {
+    CHECK_CHILD_PASSED(draws_an_own_shader);
 }
 
 // ---- the tree

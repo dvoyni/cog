@@ -161,6 +161,9 @@ typedef struct gltf_material {
     uint32_t textures[GLTF_SLOT_COUNT];
     gltf_coordinates coordinates; // of them all: the base colour's, else its first texture's
     uint32_t misplaced_slots;     // a bit, 1 << gltf_slot, for each whose texture needs others, and is left out
+    // What the three above are chosen from: an unlit material's other textures too, and those of misplaced_slots.
+    uint32_t all_textures[GLTF_SLOT_COUNT];
+    gltf_coordinates all_coordinates[GLTF_SLOT_COUNT];
 } gltf_material;
 
 // A light's kind. One that the extension does not have is no light.
@@ -243,6 +246,17 @@ bool gltf_open(gltf_file *file, cog_bytes bytes, gltf_memory memory);
 
 // The specification's default material, that of a primitive which names none: white, fully metallic and rough.
 gltf_material gltf_make_default_material(void);
+
+// Chooses which of all its textures a material is drawn with, those of slots, a bit each, and their coordinates, and
+// leaves out those that need others. gltf_open does so for lit and unlit: this is for another shader.
+void gltf_choose_textures(gltf_material *material, uint32_t slots);
+
+// The image that a material is drawn with in a slot; GLTF_NONE for none.
+uint32_t gltf_get_slot_image(const gltf_file *file, const gltf_material *material, gltf_slot slot);
+
+// Notes on each image the slots that the file's materials now use it in, as gltf_open does: for whoever has chosen
+// their textures anew.
+void gltf_note_slots(gltf_file *file);
 
 // Gives the buffer at index its bytes, which stay valid for as long as file is used. False with file->problem where
 // they are fewer than the file says.

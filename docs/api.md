@@ -586,7 +586,9 @@ A loader called again once the resources it needs the inside of are there, as `f
     // did not keep counts as failed.
     // Unloading res drops the wait: fn is never called, so payload holds nothing that only fn would free.
     // A resource may be made a moment before its id is READY: fn reads it by its handle, as resource_object does, since
-    // a call that gives contents only once the id is READY, such as data_get, may still give none.
+    // a call that gives contents only once the id is READY, such as data_get, may still give none. fn may then wait
+    // again: a wait begun in fn first looks in the next round of background items, so one repeated until then, as for a
+    // shader's reflection, blocks nothing.
     // Outside res's id's loader, its callbacks and its pieces, or with a NULL fn or id, it does nothing and sets the last
     // error.
     COG_THREADSAFE void (*resources_wait)(cog_resource res, const char *const *ids, uint32_t count, cog_resources_wait_fn fn, void *payload);

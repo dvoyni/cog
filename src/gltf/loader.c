@@ -4,8 +4,9 @@
 //
 // A file's structure is read and checked first (gltf.h), then its buffers are found, and then each thing in it is made
 // into its sub-id's handle: its meshes, its materials and the images inside it, and into the file's own the prefab that
-// names them, with its lights and what the artist wrote on its nodes. The images beside it are waited for, before the
-// materials, to be made and not decoded.
+// names them, with its lights and what the artist wrote on its nodes. The shaders of the game's own that its traits name
+// are waited for first, since what they declare says which textures are drawn, and so where a mesh's UVs lie, and the
+// images beside it before the materials, to be made and not decoded, but where such a shader draws them.
 
 #include "core/api.h"
 #include "core/traits.h"
@@ -27,24 +28,41 @@
 typedef struct model_image {
     cog_gfx_texture texture; // 0 for a missing one, and one that no material uses
     const char *path;        // its id, for one beside the model; NULL for one inside it
+    bool is_own;             // a shader of the game's own draws it
 } model_image;
 
-// What the traits beside the model say of it.
-typedef struct model_traits {
-    float light_scale; // what the intensities of the file's lights are multiplied by
-} model_traits;
+// A texture that the traits give a shader of the game's own.
+typedef struct own_texture {
+    struct own_texture *next;
+    const char *name, *id;
+} own_texture;
+
+// What the traits say of the materials of one name: a shader of the game's own.
+typedef struct material_trait {
+    struct material_trait *next;
+    const char *name; // "*" for all that no other names
+    const char *shader;
+    own_texture *textures; // those that the shader declares, once it is ready
+    cog_component instance_component; // 0 for none
+    // What the shader declares of lit's names, once it is ready.
+    uint32_t slots; // a bit, 1 << gltf_slot, for each texture
+    bool has_values, has_sampler;
+} material_trait;
 
 // A model being loaded. It and all of its file's structure are core_api->resource_alloc's, so they last as long as its
 // loading does.
 typedef struct model {
     cog_resource res;
     const char *id;
-    model_traits traits;
+    float light_scale; // what the intensities of the file's lights are multiplied by, by its traits
     gltf_file file;
     uint32_t found_buffer_count; // the first of the file's buffers, whose bytes are found
     const char *path;            // of the one after them, while it is read from a file beside the model
     cog_entity *entities;        // each node's, by its index in the file; {0} for one the model is not made of
     model_image *images;         // the file's, in its order
+    material_trait *traits;      // the one written last first; once the shaders are chosen, those a material has
+    material_trait **own;        // each material's of them, then the default material's; NULL for lit or unlit
+    uint32_t settled_image_count; // the first of the images, which no shader of the game's own waits for
 } model;
 
 static void *allocate(void *payload, size_t size) {
@@ -56,18 +74,80 @@ static void *allocate(void *payload, size_t size) {
 // The lumens of a watt, by which glTF's lux and candela are Blender's watts again: its exporter's own number.
 constexpr float lumens_per_watt = 683;
 
-static void read_light_scale(cog_json *in, void *traits) {
+static void read_light_scale(cog_json *in, void *payload) {
     const float scale = cog_json_read_float(in);
     if (scale < 0) cog_json_fail(in, "light_scale is below 0");
-    ((model_traits *)traits)->light_scale = scale;
+    ((model *)payload)->light_scale = scale;
 }
 
-// Reads the traits beside the model, the defaults where there are none. False where they are wrong, which fails it.
+// A copy of a string of the traits' in the model's memory, its escapes read.
+static const char *copy_text(cog_json *in, model *model, cog_json_string string) {
+    char *text = allocate(model, string.size + 1);
+    cog_json_copy_string(in, string, text, string.size + 1);
+    return text;
+}
+
+static const char *read_text(cog_json *in, model *model) {
+    return copy_text(in, model, cog_json_read_string(in));
+}
+
+static void read_own_textures(cog_json *in, model *model, material_trait *trait) {
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        own_texture *texture = allocate(model, sizeof *texture);
+        const char *text = copy_text(in, model, name);
+        *texture = (own_texture){trait->textures, text, read_text(in, model)};
+        trait->textures = texture;
+    }
+}
+
+// Reads the name of a registered component that holds something, and finds it.
+static cog_component read_instance_component(cog_json *in, model *model) {
+    const char *name = read_text(in, model);
+    const cog_component component = ecs_api->component_find(name);
+    uint32_t size = 0;
+    ecs_api->component_info(component, nullptr, &size);
+    if (!size) cog_json_fail(in, "the instance_component \"%s\" is no registered component of some size", name);
+    return component;
+}
+
+static void read_material_trait(cog_json *in, model *model, material_trait *trait) {
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "shader")) trait->shader = read_text(in, model);
+        else if (cog_json_is_equal(name, "textures")) read_own_textures(in, model, trait);
+        else if (cog_json_is_equal(name, "instance_component"))
+            trait->instance_component = read_instance_component(in, model);
+        else {
+            core_api->log(COG_LOG_WARN, "\"%s.traits\": line %" PRIu32 ": cog knows no \"%.*s\" of a material",
+                          model->id, cog_json_get_line(in), name.size < 64 ? (int)name.size : 64, name.ptr);
+            cog_json_skip(in);
+        }
+    }
+    if (!trait->shader) cog_json_fail(in, "the material \"%s\" names no shader", trait->name);
+}
+
+static void read_material_traits(cog_json *in, void *payload) {
+    model *model = payload;
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        material_trait *trait = allocate(model, sizeof *trait);
+        *trait = (material_trait){.next = model->traits, .name = copy_text(in, model, name)};
+        model->traits = trait;
+        read_material_trait(in, model, trait);
+    }
+}
+
+// Reads the traits beside the model, the defaults where there are none. False where they are wrong, which fails the
+// model.
 static bool read_traits(model *model, cog_bytes traits) {
-    static const cog_trait known[] = {{"light_scale", read_light_scale}};
-    model->traits = (model_traits){.light_scale = 1 / lumens_per_watt};
+    static const cog_trait known[] = {{"light_scale", read_light_scale}, {"materials", read_material_traits}};
+    model->light_scale = 1 / lumens_per_watt;
     return cog_traits_read("cog_gltf_loader_register", model->res, model->id, traits, known,
-                           sizeof known / sizeof *known, &model->traits);
+                           sizeof known / sizeof *known, model);
 }
 
 // ---- meshes
@@ -562,8 +642,9 @@ static void find_image_file(model *model, uint32_t index) {
     const gltf_image *image = &model->file.images[index];
     const char *problem = "is left out";
     const char *path = image->uri.ptr ? gltf_make_path(&model->file, model->id, image->uri, &problem) : nullptr;
+    model->images[index].path = path;
     if (path)
-        model->images[index] = (model_image){.texture = {core_api->resource_id(path).id}, .path = path};
+        model->images[index].texture = (cog_gfx_texture){core_api->resource_id(path).id};
     else
         core_api->log(COG_LOG_WARN, "%s: images[%" PRIu32 "]: its uri %s, so it counts as missing", model->id, index,
                       problem);
@@ -582,19 +663,22 @@ static bool is_srgb(cog_gfx_format format) {
     }
 }
 
-// Whether the id of handle holds a resource that is no texture, as an image of a format that no loader is registered
-// for is, loaded as plain data. The one state that has no reason to tell.
-static bool has_another_type(cog_gfx_texture handle) {
+// The state of the resource in handle as one of gfx's of that type, FAILED for another, as an image of a format that no
+// loader is registered for is, loaded as plain data, which has_another_type tells: the one state that has no reason.
+static cog_resource_state get_state(uint64_t handle, cog_gfx_resource type, bool *has_another_type) {
     cog_resource_state state;
     char why[COG_RESOURCE_WHY_SIZE];
-    core_api->resource_object_why(handle.id, gfx_resource_type_get(COG_GFX_RESOURCE_TEXTURE), nullptr, &state, why);
-    return state == COG_RESOURCE_FAILED && !why[0];
+    core_api->resource_object_why(handle, gfx_resource_type_get(type), nullptr, &state, why);
+    *has_another_type = state == COG_RESOURCE_FAILED && !why[0];
+    return state;
 }
 
 // Looks at an image beside the model, made or failed. One that failed keeps its handle, drawn as its slot's default.
 static void check_image_file(model *model, uint32_t index) {
     model_image *image = &model->images[index];
-    if (has_another_type(image->texture)) {
+    bool has_another_type;
+    get_state(image->texture.id, COG_GFX_RESOURCE_TEXTURE, &has_another_type);
+    if (has_another_type) {
         core_api->log(COG_LOG_WARN, "%s: images[%" PRIu32 "]: its file \"%s\" is not loaded as a texture, so it "
                                     "counts as missing", model->id, index, image->path);
         image->texture = (cog_gfx_texture){};
@@ -609,7 +693,24 @@ static void check_image_file(model *model, uint32_t index) {
                   model->id, image->path);
 }
 
+// The path of the first image beside the model that a shader of the game's own draws and that still decodes; NULL for
+// none. scene draws lit's failed images as their slots' defaults, but not such a shader's, so the loader has to see how
+// they end.
+static const char *find_decoding_image(model *model) {
+    for (; model->settled_image_count < model->file.image_count; model->settled_image_count++) {
+        const model_image *image = &model->images[model->settled_image_count];
+        bool has_another_type;
+        if (image->is_own && image->path &&
+            get_state(image->texture.id, COG_GFX_RESOURCE_TEXTURE, &has_another_type) == COG_RESOURCE_PENDING)
+            return image->path;
+    }
+    return nullptr;
+}
+
 // ---- materials
+
+static const char *const texture_names[GLTF_SLOT_COUNT] = {
+    "base_color_texture", "metallic_roughness_texture", "normal_texture", "emissive_texture", "occlusion_texture"};
 
 // The uniform data of cog:shaders/lit's "material" binding, as WGSL lays out its CogLitMaterial.
 typedef struct lit_values {
@@ -643,47 +744,63 @@ static const char *get_sampler_id(const gltf_file *file, uint32_t index) {
     }
 }
 
-// Binds the textures of the material at index, and the one sampler of them all: the base colour's, else its first's.
-static void bind_textures(const model *model, cog_material handle, uint32_t index) {
-    static const char *const names[GLTF_SLOT_COUNT] = {"base_color_texture", "metallic_roughness_texture",
-                                                       "normal_texture", "emissive_texture", "occlusion_texture"};
-    const gltf_material *material = &model->file.materials[index];
+// Binds the textures of the material at index, and the one sampler of them all: the base colour's, else its first's. A
+// shader of the game's own gets lit's defaults for what it declares and the file has not, or whose image failed.
+static void bind_textures(const model *model, cog_material handle, uint32_t index, const gltf_material *material,
+                          const material_trait *own) {
+    const bool has_sampler = !own || own->has_sampler;
     const char *sampler = nullptr;
     for (uint32_t slot = 0; slot < GLTF_SLOT_COUNT; slot++) {
         if (material->misplaced_slots & 1u << slot)
             core_api->log(COG_LOG_WARN, "%s: materials[%" PRIu32 "]: its %s needs other UVs than its %s, left out",
-                          model->id, index, names[slot],
-                          material->textures[GLTF_BASE_COLOR] == GLTF_NONE ? "first texture" : names[GLTF_BASE_COLOR]);
-        const uint32_t used = material->textures[slot];
-        if (used == GLTF_NONE) continue;
-        const gltf_texture *texture = &model->file.textures[used];
-        const char *asked = get_sampler_id(&model->file, texture->sampler);
-        if (!sampler) sampler = asked;
-        else if (strcmp(sampler, asked) != 0)
-            core_api->log(COG_LOG_WARN, "%s: materials[%" PRIu32 "]: its %s asks for %s, and is drawn with %s, as the "
-                                        "material's first", model->id, index, names[slot], asked, sampler);
-        const cog_gfx_texture image =
-            texture->image == GLTF_NONE ? (cog_gfx_texture){} : model->images[texture->image].texture;
-        if (image.id) scene_api->material_set_binding(handle, names[slot], (cog_gfx_bind){.texture = image});
+                          model->id, index, texture_names[slot],
+                          material->textures[GLTF_BASE_COLOR] == GLTF_NONE ? "first texture"
+                                                                           : texture_names[GLTF_BASE_COLOR]);
+        if (material->textures[slot] != GLTF_NONE) {
+            const char *asked = get_sampler_id(&model->file, model->file.textures[material->textures[slot]].sampler);
+            if (!sampler) sampler = asked;
+            else if (has_sampler && strcmp(sampler, asked) != 0)
+                core_api->log(COG_LOG_WARN, "%s: materials[%" PRIu32 "]: its %s asks for %s, and is drawn with %s, as "
+                                            "the material's first", model->id, index, texture_names[slot], asked,
+                              sampler);
+        }
+        const uint32_t used = gltf_get_slot_image(&model->file, material, slot);
+        cog_gfx_texture image = used == GLTF_NONE ? (cog_gfx_texture){} : model->images[used].texture;
+        if (own && own->slots & 1u << slot && (!image.id || gfx_api->texture_get_state(image) == COG_RESOURCE_FAILED))
+            image = gfx_api->texture_get(slot == GLTF_NORMAL ? "cog:textures/normal" : "cog:textures/white");
+        if (image.id) scene_api->material_set_binding(handle, texture_names[slot], (cog_gfx_bind){.texture = image});
     }
-    if (sampler)
+    if (own && !sampler) sampler = "cog:samplers/linear_repeat";
+    if (sampler && has_sampler)
         scene_api->material_set_binding(handle, "material_sampler",
                                         (cog_gfx_bind){.sampler = gfx_api->sampler_get(sampler)});
 }
 
-// Makes the material of handle: its state, then its numbers.
-static void create_material(cog_material handle, const gltf_material *material) {
-    // A cutoff of 0, as one below it, hides nothing, and is none to scene.
-    const bool has_cutoff = material->alpha_mode == GLTF_MASK && material->alpha_cutoff > 0;
+// Binds the textures that the traits give a shader of the game's own, one of lit's names among them over the file's.
+static void bind_own_textures(cog_material handle, const material_trait *own) {
+    for (const own_texture *texture = own->textures; texture; texture = texture->next) {
+        const cog_gfx_texture image = gfx_api->texture_get(texture->id);
+        if (image.id) scene_api->material_set_binding(handle, texture->name, (cog_gfx_bind){.texture = image});
+    }
+}
+
+// Makes a material's resource: its state, then its numbers. own is NULL for one on lit or unlit.
+static void create_material(cog_material handle, const gltf_material *material, const material_trait *own) {
+    // A cutoff of 0, as one below it, hides nothing, and is none to scene, which refuses one with the game's shader.
+    const bool has_cutoff = !own && material->alpha_mode == GLTF_MASK && material->alpha_cutoff > 0;
     scene_api->material_create(
         (cog_resource){handle.id},
         &(cog_material_desc){
-            .shader = gfx_api->shader_get(material->is_unlit ? "cog:shaders/unlit" : "cog:shaders/lit"),
+            .shader = gfx_api->shader_get(own                  ? own->shader
+                                          : material->is_unlit ? "cog:shaders/unlit"
+                                                               : "cog:shaders/lit"),
             .blend = material->alpha_mode == GLTF_BLEND ? COG_GFX_BLEND_ALPHA : COG_GFX_BLEND_NONE,
             .alpha_cutoff = has_cutoff ? material->alpha_cutoff : 0,
             .cull = material->is_double_sided ? COG_GFX_CULL_NONE : COG_GFX_CULL_BACK,
             .no_depth_write = material->alpha_mode == GLTF_BLEND,
+            .instance_component = own ? own->instance_component : 0,
         });
+    if (own && !own->has_values) return;
     lit_values values = {
         .metallic = material->metallic,
         .roughness = material->roughness,
@@ -693,7 +810,7 @@ static void create_material(cog_material handle, const gltf_material *material) 
     memcpy(values.base_color, material->base_color, sizeof values.base_color);
     memcpy(values.emissive, material->emissive, sizeof values.emissive);
     // unlit's struct is the colour that lit's begins with.
-    const size_t size = material->is_unlit ? sizeof values.base_color : sizeof values;
+    const size_t size = material->is_unlit && !own ? sizeof values.base_color : sizeof values;
     scene_api->material_set_binding(handle, "material", (cog_gfx_bind){.data = {&values, size}});
 }
 
@@ -703,15 +820,90 @@ static bool has_primitive_without_material(const gltf_file *file) {
     return false;
 }
 
+// Makes the file's material at index, or for GLTF_NONE the default one, with all it is bound.
+static void make_material(const model *model, uint32_t index, const gltf_material *material,
+                          const material_trait *own) {
+    const cog_material handle = get_material(model, index);
+    create_material(handle, material, own);
+    bind_textures(model, handle, index, material, own);
+    if (own) bind_own_textures(handle, own);
+}
+
 static void create_materials(const model *model) {
-    for (uint32_t i = 0; i < model->file.material_count; i++) {
-        const cog_material handle = get_material(model, i);
-        create_material(handle, &model->file.materials[i]);
-        bind_textures(model, handle, i);
-    }
+    const uint32_t count = model->file.material_count;
+    for (uint32_t i = 0; i < count; i++) make_material(model, i, &model->file.materials[i], model->own[i]);
     if (!has_primitive_without_material(&model->file)) return;
     const gltf_material material = gltf_make_default_material();
-    create_material(get_material(model, GLTF_NONE), &material);
+    make_material(model, GLTF_NONE, &material, model->own[count]);
+}
+
+// ---- shaders of the game's own
+
+// What the traits say of the material at index, or for GLTF_NONE of the default one; NULL for nothing.
+static material_trait *find_trait(const model *model, uint32_t index) {
+    material_trait *of_others = nullptr;
+    for (material_trait *trait = model->traits; trait; trait = trait->next) {
+        const cog_json_string name = index == GLTF_NONE ? (cog_json_string){} : model->file.materials[index].name;
+        if (name.ptr && cog_json_is_equal(name, trait->name)) return trait;
+        if (!of_others && strcmp(trait->name, "*") == 0) of_others = trait;
+    }
+    return of_others;
+}
+
+// Whether a material of the model has the trait.
+static bool is_used(const model *model, const material_trait *trait) {
+    for (uint32_t i = 0; i <= model->file.material_count; i++)
+        if (model->own[i] == trait) return true;
+    return false;
+}
+
+// Finds each material's shader in the traits, and drops the traits that no material has.
+static void choose_shaders(model *model) {
+    const uint32_t count = model->file.material_count;
+    model->own = allocate(model, (count + (size_t)1) * sizeof *model->own);
+    for (uint32_t i = 0; i < count; i++) model->own[i] = find_trait(model, i);
+    if (has_primitive_without_material(&model->file)) model->own[count] = find_trait(model, GLTF_NONE);
+    for (material_trait **at = &model->traits; *at;) {
+        if (is_used(model, *at)) {
+            at = &(*at)->next;
+            continue;
+        }
+        if (strcmp((*at)->name, "*") != 0)
+            core_api->log(COG_LOG_WARN, "%s: its traits name a material \"%s\", which it does not have", model->id,
+                          (*at)->name);
+        *at = (*at)->next;
+    }
+}
+
+// Whether a shader declares a name among its material's bindings.
+static bool is_declared(const cog_wgsl_reflection *reflection, const char *name) {
+    const cog_wgsl_binding *binding = gfx_api->wgsl_find_binding(reflection, name);
+    return binding && binding->group == 1;
+}
+
+// Notes what a trait's shader declares, and leaves out the textures of its own that it does not.
+static void note_declared(const model *model, material_trait *trait, const cog_wgsl_reflection *reflection) {
+    trait->has_values = is_declared(reflection, "material");
+    trait->has_sampler = is_declared(reflection, "material_sampler");
+    for (uint32_t slot = 0; slot < GLTF_SLOT_COUNT; slot++)
+        if (is_declared(reflection, texture_names[slot])) trait->slots |= 1u << slot;
+    for (own_texture **at = &trait->textures; *at;) {
+        if (is_declared(reflection, (*at)->name)) {
+            at = &(*at)->next;
+            continue;
+        }
+        core_api->log(COG_LOG_WARN, "%s: its traits give its material \"%s\" a texture \"%s\", which %s does not "
+                                    "declare, left out", model->id, trait->name, (*at)->name, trait->shader);
+        *at = (*at)->next;
+    }
+}
+
+// Chooses the textures of the materials on shaders of the game's own, whose names those declare. An image that no
+// material then draws is not made.
+static void choose_declared_textures(model *model) {
+    for (uint32_t i = 0; i < model->file.material_count; i++)
+        if (model->own[i]) gltf_choose_textures(&model->file.materials[i], model->own[i]->slots);
+    gltf_note_slots(&model->file);
 }
 
 // Warns of each material extension that the file requires and cog does not read: the model loads without its effect.
@@ -798,7 +990,7 @@ static bool make_light(const model *model, const gltf_light *from, cog_light *li
         [GLTF_DIRECTIONAL] = COG_LIGHT_DIRECTIONAL, [GLTF_POINT] = COG_LIGHT_POINT, [GLTF_SPOT] = COG_LIGHT_SPOT};
     // A white surface that faces the light has this much of full white at the end of its range.
     constexpr float range_end_brightness = 0.01f, pi = 3.14159265358979323846f;
-    const float intensity = from->intensity * model->traits.light_scale;
+    const float intensity = from->intensity * model->light_scale;
     const float brightest = fmaxf(from->color[0], fmaxf(from->color[1], from->color[2]));
     if (from->type == GLTF_NO_LIGHT || !(intensity > 0) || !(brightest > 0)) return false;
     *light = (cog_light){
@@ -1139,9 +1331,15 @@ static const char *find_missing_api(void) {
                                                                                                       : nullptr;
 }
 
-// Makes the rest of the model, once each image beside it is made or has failed.
-static void take_image_files(void *payload, cog_resource, const bool *, uint32_t) {
+// Makes the rest of the model, once each image beside it is made or has failed, and those that a shader of the game's
+// own draws have decoded.
+static void take_image_files(void *payload, cog_resource res, const bool *, uint32_t) {
     model *model = payload;
+    const char *decoding = find_decoding_image(model);
+    if (decoding) {
+        core_api->resources_wait(res, &decoding, 1, take_image_files, model);
+        return;
+    }
     for (uint32_t i = 0; i < model->file.image_count; i++)
         if (model->images[i].path) check_image_file(model, i);
     create_materials(model);
@@ -1155,6 +1353,12 @@ static void find_images(model *model) {
     model->images = allocate(model, count * sizeof *model->images);
     const char **paths = allocate(model, count * sizeof *paths);
     uint32_t path_count = 0;
+    for (uint32_t i = 0; i < model->file.material_count; i++) {
+        for (uint32_t slot = 0; model->own[i] && slot < GLTF_SLOT_COUNT; slot++) {
+            const uint32_t image = gltf_get_slot_image(&model->file, &model->file.materials[i], slot);
+            if (image != GLTF_NONE) model->images[image].is_own = true;
+        }
+    }
     for (uint32_t i = 0; i < count; i++) {
         if (!model->file.images[i].slots) continue;
         if (!gltf_is_image_inside(&model->file.images[i])) find_image_file(model, i);
@@ -1165,11 +1369,52 @@ static void find_images(model *model) {
     else take_image_files(model, model->res, nullptr, 0);
 }
 
-static void create_model(model *model) {
+// Makes the meshes, then the rest, once the textures that the materials draw are known.
+static void create_parts(model *model) {
     if (!create_meshes(model)) return;
     warn_of_missing_effects(model);
     warn_of_textures(model);
     find_images(model);
+}
+
+// Makes the model once the shaders of the game's own have compiled: a shader is made before that, so the one that has
+// not is waited for again until then. One that failed fails the model.
+static void take_shaders(void *payload, cog_resource res, const bool *, uint32_t) {
+    model *model = payload;
+    for (const material_trait *trait = model->traits; trait; trait = trait->next) {
+        bool has_another_type;
+        switch (get_state(core_api->resource_id(trait->shader).id, COG_GFX_RESOURCE_SHADER, &has_another_type)) {
+        case COG_RESOURCE_PENDING: core_api->resources_wait(res, &trait->shader, 1, take_shaders, model); return;
+        case COG_RESOURCE_READY: break;
+        case COG_RESOURCE_FAILED:
+            core_api->resource_fail(res, "the shader \"%s\" of its material \"%s\" %s", trait->shader, trait->name,
+                                    has_another_type ? "is not loaded as a shader" : "failed");
+            return;
+        }
+    }
+    for (material_trait *trait = model->traits; trait; trait = trait->next)
+        note_declared(model, trait, gfx_api->shader_reflection(gfx_api->shader_get(trait->shader)));
+    choose_declared_textures(model);
+    create_parts(model);
+}
+
+// Waits for the shaders of the game's own that the materials have, where there are any, then makes the model.
+static void create_model(model *model) {
+    choose_shaders(model);
+    if (!model->traits) {
+        create_parts(model);
+        return;
+    }
+    // scene embeds the sources that such a shader includes at its first call for a material.
+    uint32_t first = 0;
+    while (!model->own[first]) first++;
+    get_material(model, first < model->file.material_count ? first : GLTF_NONE);
+    uint32_t count = 0;
+    for (const material_trait *trait = model->traits; trait; trait = trait->next) count++;
+    const char **shaders = allocate(model, count * sizeof *shaders);
+    uint32_t i = 0;
+    for (const material_trait *trait = model->traits; trait; trait = trait->next) shaders[i++] = trait->shader;
+    core_api->resources_wait(model->res, shaders, count, take_shaders, model);
 }
 
 // Gives the next buffer its bytes. False where they are too few, which fails the model.
@@ -1237,9 +1482,9 @@ static void load_model(void *, cog_resource res, const char *, cog_bytes bytes, 
     model *model = core_api->resource_alloc(res, sizeof *model);
     model->res = res;
     model->id = core_api->resource_id_of(res.id); // the one given may not outlast this call
-    if (!read_traits(model, traits)) return;
-    if (gltf_open(&model->file, bytes, (gltf_memory){.alloc = allocate, .payload = model})) find_buffers(model);
-    else core_api->resource_fail(res, "%s", model->file.problem);
+    if (!gltf_open(&model->file, bytes, (gltf_memory){.alloc = allocate, .payload = model}))
+        core_api->resource_fail(res, "%s", model->file.problem);
+    else if (read_traits(model, traits)) find_buffers(model);
 }
 
 void cog_gltf_loader_register(void) {
