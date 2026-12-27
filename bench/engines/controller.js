@@ -9,8 +9,10 @@
 // A page may hand its frames over faster than the GPU draws them, and the queue between them grow for seconds. What the
 // GPU fell behind by while a load was measured, which run.js finds, is part of what its frames took.
 //
+// A load at which an engine stopped with an error, breaks, is not held, nor is any above it: neither is given again.
+//
 // With still the shared load is taken once more at the end, as one more than itself: Text's page where nothing changes.
-function startController({ shared, only, by = "median", step = 100, still = false }) {
+function startController({ shared, only, by = "median", step = 100, still = false, breaks = Infinity }) {
   const WARM_UP = 2000, LIMIT = 1000 / 60, CLOSE = 1.05, LEAST = step, MOST = 3200000;
   const loads = [];
   const stillCount = (only || shared) + 1;
@@ -20,6 +22,16 @@ function startController({ shared, only, by = "median", step = 100, still = fals
   let count = 0, held = 0, missed = 0, again = 0;
   const middleOf = (times) => times.toSorted((a, b) => a - b)[times.length >> 1];
   const typical = (times) => (by === "mean" ? times.reduce((sum, time) => sum + time, 0) / times.length : middleOf(times));
+  // The next load after one held or not.
+  function choose() {
+    if (held && missed && missed / held <= CLOSE) return end();
+    const middle = Math.round(Math.sqrt(held * missed) / step) * step;
+    count = !missed ? held * 2 : !held ? Math.round(missed / 2 / step) * step : middle;
+    if (count < LEAST || count > MOST || count === held || count === missed) return end();
+    if (count < breaks) return count;
+    missed = count;
+    return choose();
+  }
   // Given the last load's frame times, in milliseconds, or none at the start, and how much further the GPU was behind at
   // the end of what is measured of them than at its start: the next load, or 0 for the end.
   function next(times, behind = 0) {
@@ -45,13 +57,10 @@ function startController({ shared, only, by = "median", step = 100, still = fals
       if (only) return end();
       if (measured.length && typical(measured) + behind / measured.length <= LIMIT) held = count;
       else missed = count;
-      if (held && missed && missed / held <= CLOSE) return end();
-      const middle = Math.round(Math.sqrt(held * missed) / step) * step;
-      count = !missed ? held * 2 : !held ? Math.round(missed / 2 / step) * step : middle;
-      return count < LEAST || count > MOST || count === held || count === missed ? end() : count;
+      return choose();
     }
     return (count = only || shared);
   }
-  return { loads, next, WARM_UP, result: () => ({ held, loads, ...(stillLoad && { still: stillLoad }) }) };
+  return { loads, next, WARM_UP, current: () => count, result: () => ({ held, loads, ...(stillLoad && { still: stillLoad }) }) };
 }
 if (typeof module !== "undefined") module.exports = { startController };

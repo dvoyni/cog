@@ -206,12 +206,13 @@ function watchQueue(controller) {
   return { next };
 }
 
-async function runWeb(build) {
+// breaks is the load at which the engine stopped with an error in a run before this one.
+async function runWeb(build, breaks) {
   const { chromium } = require("playwright");
   const server = await serve(path.join(builds, build));
   const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome", headless: false, args: chromeFlags(build) });
   const said = [];
-  let memory = 0;
+  let memory = 0, stoppedAt;
   try {
     const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
     page.on("pageerror", (error) => said.push(error.message));
@@ -223,9 +224,14 @@ async function runWeb(build) {
     });
     await page.addInitScript(`${startController}
       ${watchQueue}
-      const controller = (window.benchController = startController(${JSON.stringify({ ...RULES, only: smoke ? SMOKE : 0 })}));
+      const controller = (window.benchController = startController(${JSON.stringify({ ...RULES, only: smoke ? SMOKE : 0, breaks })}));
+      let asked = 0, threw = false;
+      window.addEventListener("error", () => (threw = true));
+      // An engine that threw and has asked for no load for longer than any takes draws no more.
+      window.hasStopped = () => threw && performance.now() - asked > 30000 && controller.current();
       const queue = watchQueue(controller);
       window.benchNext = (times) => {
+        asked = performance.now();
         const next = queue.next(typeof times === "string" ? times.split(",").filter(Boolean).map(Number) : [...times]);
         if (controller.loads.length === 1) console.log("BENCH first load done");
         if (next === 0) window.benchResult = controller.result();
@@ -254,17 +260,20 @@ async function runWeb(build) {
       await page.screenshot({ path: path.join(pictures, `${build}.png`) });
     }
     let failure = "";
-    await page.waitForFunction(() => window.benchResult, null, { timeout: smoke ? 90000 : LONGEST_RUN, polling: 1000 }).catch((error) => (failure = error.message.split("\n")[0]));
+    await page.waitForFunction(() => window.benchResult || window.hasStopped(), null, { timeout: smoke ? 90000 : LONGEST_RUN, polling: 1000 }).catch((error) => (failure = error.message.split("\n")[0]));
+    if (!smoke) stoppedAt = await page.evaluate(() => !window.benchResult && window.hasStopped());
     // The page's own canvas: an engine may try a renderer on another first.
     const drawn = await page.evaluate(() => {
       const canvas = document.querySelector("canvas");
       return { renderer: canvas?.renderer, adapter: canvas?.adapter || window.webgpuAdapter, size: `${canvas?.width}x${canvas?.height}`, result: benchController.result() };
     });
-    return { renderer: drawn.renderer, adapter: drawn.adapter, onNvidia: /nvidia/i.test(drawn.adapter), size: drawn.size, memory, code: failure || 0, said: said.join("\n").slice(-600), ...drawn.result };
+    if (!stoppedAt) return { ...(breaks && { breaks }), renderer: drawn.renderer, adapter: drawn.adapter, onNvidia: /nvidia/i.test(drawn.adapter), size: drawn.size, memory, code: failure || 0, said: said.join("\n").slice(-600), ...drawn.result };
   } finally {
     await browser.close();
     server.close();
   }
+  console.log(`     ${build} stopped at ${stoppedAt}: ${said.at(-1)}`);
+  return runWeb(build, stoppedAt);
 }
 
 const sorted = (list) => list.toSorted((a, b) => a - b);

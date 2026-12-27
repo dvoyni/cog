@@ -569,3 +569,94 @@ They draw no text and were not measured again. Their builds, made anew from this
 | Shaders | 183 KB | 183 KB | 11.6 MB |
 | Effects | 197 KB | 197 KB | 11.6 MB |
 | Effects, sRGB numbers blended | 197 KB | 197 KB | 11.6 MB |
+
+## The small game: the first tables, 2026-12-26
+
+[benchmark: the small game in every engine, and its table](https://github.com/dvoyni/cog/issues/2111). cog at `c60e12eb`, whose library is `1b35e1ea`'s, three runs of each build, all good. The load is people walking a tile map of 4 864 tiles in two layers, each with 20 puffs of smoke and 20 sparks that add, all drawn by how low they stand, under a HUD of 3 bars, 40 slots and 20 labels; 910 people are 36 400 particles.
+
+### Desktop
+
+| Engine | Renderer | Blending | People held at 60 fps | Median at 200, ms | p99, ms | Memory, MB | Build |
+|---|---|---|---|---|---|---|---|
+| Defold | OpenGL | sRGB | 3 980 | 1.5 | 2.0 | 193 | 6.4 MB |
+| LÖVE | OpenGL | sRGB | 3 200 | 0.7 | 1.0 | 92 | 10.3 MB |
+| raylib | OpenGL | sRGB | 1 980 | 1.7 | 2.6 | 67 | 1.0 MB |
+| Godot | Vulkan | sRGB | 1 400 | 1.0 | 1.9 | 633 | 75.9 MB |
+| Ebitengine | OpenGL | sRGB | 1 130 | 4.2 | 6.7 | 142 | 12.1 MB |
+| **cog** | **Vulkan** | **linear** | **910** | **4.3** | **5.0** | **191** | **11.8 MB** |
+| Bevy | Vulkan | linear | 460 | 5.4 | 7.0 | 384 | 44.3 MB |
+
+The median of the others holds 1 690; cog holds 0.54 times that, and is 6 of 7.
+
+Other renderers, and the fast ways:
+
+| Engine | Renderer | Blending | People held at 60 fps | Median at 200, ms | p99, ms | Memory, MB | Build |
+|---|---|---|---|---|---|---|---|
+| Godot, CPUParticles2D | Vulkan | sRGB | 1 530 | 1.5 | 1.7 | 521 | 75.9 MB |
+| Godot, CPUParticles2D | OpenGL | sRGB | 1 180 | 2.3 | 2.5 | 192 | 75.9 MB |
+| Godot | OpenGL | sRGB | 250 | 11.4 | 17.7 | 194 | 75.9 MB |
+
+From 2026-12-26T223718-desktop-speed-game.json and 2026-12-27T004054-desktop-sizes-game.json.
+
+### Web
+
+| Engine | Web renderer | Blending | People held at 60 fps | Median at 200, ms | p99, ms | Memory, MB | Build, brotli |
+|---|---|---|---|---|---|---|---|
+| raylib | WebGL2 | sRGB | 1 740 | 2.5 | 5.6 | 272 | 94.4 KB |
+| Defold | WebGL2 | sRGB | 1 460 | 3.0 | 5.0 | 312 | 726 KB |
+| PixiJS | WebGL2 | sRGB | 910 | 1.6 | 1.9 | 417 | 150 KB |
+| Phaser | WebGL | sRGB | 800 | 2.5 | 4.1 | 434 | 218 KB |
+| **cog** | **WebGPU** | **linear** | **620** | **5.0** | **6.8** | **473** | **265 KB** |
+| Godot | WebGL2 | sRGB | 220 | 14.6 | 21.8 | 474 | 3105 KB |
+| Ebitengine | WebGL2 | sRGB | 160 | 18.8 | 19.6 | 364 | 3275 KB |
+| Bevy | WebGL2 | linear | 120 | 26.0 | 28.6 | 420 | 3097 KB |
+
+The median of the others holds 800; cog holds 0.78 times that, and is 5 of 8.
+
+Other renderers, and the fast ways:
+
+| Engine | Web renderer | Blending | People held at 60 fps | Median at 200, ms | p99, ms | Memory, MB | Build, brotli |
+|---|---|---|---|---|---|---|---|
+| PixiJS, ParticleContainer | WebGL2 | sRGB | 1 600 | 1.4 | 3.1 | 410 | 154 KB |
+| PixiJS, ParticleContainer | WebGPU | sRGB | 1 010 | 1.9 | 4.5 | 514 | 151 KB |
+| PixiJS | WebGPU | sRGB | 830 | 2.0 | 2.3 | 534 | 148 KB |
+| Godot, CPUParticles2D | WebGL2 | sRGB | 770 | 4.0 | 5.3 | 452 | 3105 KB |
+| Bevy | WebGPU | linear | 0 | 24.6 | 25.8 | 571 | 2641 KB |
+
+From 2026-12-26T233601-web-speed-game.json, 2026-12-26T231835-web-speed-game.json and 2026-12-27T004003-web-sizes-game.json.
+
+Bevy through WebGPU held no load, not even 10 people, the fewest tried. PixiJS's `ParticleContainer`s through WebGPU stop with an error, "ubo batch got too big", at 1 040 people, 2 080 containers in a frame, so 1 010 is where they end, not where they fall under 60.
+
+**cog is under the median on both,** 0.54 times it on desktop, sixth of seven, and 0.78 on the web, fifth of eight. Against the first tier: on desktop it holds 0.23 of Defold's people and 0.65 of Godot's, on the web 0.42 of Defold's and 2.8 times Godot's, whose CPU particles hold 1.24 times cog's there. raylib moves its particles by the game's loop, as cog does, and holds 2.2 times as many on desktop and 2.8 on the web.
+
+**Where cog's time goes** on desktop, by clocks set around its parts, at 900 people, 16 ms a frame, the GPU about a third busy:
+
+| Part of the frame | ms |
+|---|---|
+| `scene_sprites_derive`, each changed sprite's data | 4.6 |
+| `scene_derive`, world transforms and bounds | 5.0 |
+| sorting the view's draws | 2.0 |
+| the rest of rendering | 3.4 |
+| the game's own code, which moves everything | 0.7 |
+
+A particle that fades changes its colour every frame. Each changed sprite is then written alone, on one thread, its world looked up under a lock, and its bounds are derived once by its chunk and once more alone, under two locks more. Sprites that only move, as in Sprites, pay neither. It is [scene: sprites that change every frame derived by their chunks, their bounds once](https://github.com/dvoyni/cog/issues/2181). The map's tiles stand still, and take part only in the sort and the drawing, 4 864 beside 36 000 particles, so a tilemap has no ticket.
+
+**Linear light is not the cause.** The same game with the sRGB numbers blended, a trial build of its own kept nowhere, took turns with cog as it is: 870, 870 and 870 people against 830, 870 and 870, and 4.4 ms at 200 against 4.3 (`2026-12-26T232401-desktop-trial-game.json`, there named `cog-fast`). cog's own runs differ by as much between the two rounds: 910 to 950 people in the table's.
+
+### Bevy's web builds, measured again
+
+Every web build of Bevy's before this one ran all its constructors again at each call from the page. Bevy's own feature set calls them once, at the start; the benchmark's smaller set left that call out and kept the constructors. It was the benchmark's mistake, and Bevy's rows on the web in the tables above were too low. Each game now makes that call. Rebuilt and measured again, three runs each:
+
+| Scene | Bevy's build | Held before | Held now |
+|---|---|---|---|
+| Sprites | WebGL2 | 3 100 | 5 600 |
+| Sprites | WebGPU | no good run | 8 900, one good run of three |
+| Shaders | WebGL2 | 400 | 700 |
+| Shaders, Material2d and MeshTag | WebGPU | 38 600 | 38 600 |
+| Effects | WebGPU | 10 000 | 10 400 |
+| Effects | WebGL2 | 3 200 | 6 800 |
+| Effects, Material2d and MeshTag | WebGPU | 29 500 | 30 800 |
+| Text | WebGPU | 38 500 | 41 500 |
+| Text | WebGL2 | 38 500 | 40 000 |
+
+In Sprites, two of its runs through WebGPU lost the graphics device at 50 000 sprites, as its own way in Shaders does at each run. cog's place and the median of the others stay as they were in every scene; the tables above are not rewritten, and `tables.js` prints the new rows. The builds' sizes are the same to two kilobytes. Bevy on desktop runs its constructors once and was right.
