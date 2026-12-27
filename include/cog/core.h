@@ -359,6 +359,17 @@ typedef struct cog_core_api {
     // Never written nor freed. NULL gives NULL. Each distinct string stays, so it is for names, not for text that keeps
     // changing.
     COG_THREADSAFE const char *(*string_keep)(const char *text);
+
+    // 2.3.0. Whether the calling thread runs an item of a background job, a loader's work among it, or of a job started
+    // inside such an item, whatever its priority. An item of a job started elsewhere, as by the update, run by a thread
+    // that waits inside a background item, is not.
+    COG_THREADSAFE bool (*job_is_in_background)(void);
+
+    // 2.3.0. For a plugin that does on the main thread what background work left it, as gfx does its uploads: takes
+    // seconds, 0 or more, that it spent there from this frame's background budget, which the background items on the
+    // main thread take theirs from too, and tells whether any is left. 0 only asks; with a budget of 0 none ever is.
+    // The main thread's alone.
+    bool (*spend_background_time)(double seconds);
 } cog_core_api;
 
 #define COG_CORE_API         "cog.core"

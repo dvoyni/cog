@@ -26,8 +26,9 @@
 //
 // 1. Unless an update is running or the window is minimised: cog_hooks.wait_for_surface, the wait for the display. Then
 //    cog_hooks.begin_frame: pending window changes, the window made if needed, events processed and input recorded.
-// 2. The work queued with platform_loop_queue, in order; the plugins' frame; then, where the main thread runs
-//    background work (cog_job_is_background_on_main), its items within the budget, by cog_hooks.clock.
+// 2. The background budget's renewal; the work queued with platform_loop_queue, in order; the plugins' frame; then,
+//    where the main thread runs background work (cog_job_is_background_on_main), its items within what the queued work
+//    left of the budget, by cog_hooks.clock.
 // 3. Unless an update is running: the updates due by cog_hooks.clock, in one job on a worker, or inline where there
 //    are no workers, the events recorded before it delivered at its start, each update given the input snapshot, the
 //    debug shapes' clear and the resource progress event first and followed by the high-priority items it left. With

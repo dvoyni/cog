@@ -8,7 +8,6 @@
 // Scene calls are not thread-safe: the game calls them from its update, or from main() before cog_run, and render
 // reads the world, never at once. So nothing here locks, and a call from a background job's item does nothing.
 
-#include "core/builtin/core.h"
 #include "scene/builtin/scene.h"
 #include "cog.h"
 #include "core/api.h"
@@ -42,7 +41,7 @@ static struct {
 
 // False, failing call, on a background job's item.
 static bool usable(const char *call) {
-    if (!cog_job_in_background_item()) return true;
+    if (!core_api->job_is_in_background()) return true;
     core_api->fail_at_call(call, "scene calls do nothing in a background job");
     return false;
 }
