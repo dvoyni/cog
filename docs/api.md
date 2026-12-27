@@ -3300,7 +3300,8 @@ typedef struct cog_clip {
 
 // Each update moves its voice to its entity's world position, visible or not, playing or not; on an entity without
 // cog_transform the voice stays where it is. Nothing removes it, and removing it or destroying its entity leaves its
-// voice playing, for the game to stop or destroy.
+// voice playing, for the game to stop or destroy. It is not described (see cog_component_desc): no file or tool knows
+// its voice, which is no resource.
 typedef struct cog_sound_emitter {
     cog_voice voice;   // follows the entity
 } cog_sound_emitter;
@@ -3552,8 +3553,8 @@ typedef struct cog_scene_api {
 ### Components
 
 ```c
-    // Scene's components' ids, which scene registers at the first scene_api->create in the process, after any the game
-    // registered before it, then its own private ones; 0 before it:
+    // Scene's components' ids, there from cog_scene_builtin_register on, before any world, which registers and describes
+    // them, then registers its own private ones. A game registers its own after:
     cog_component (*transform_component)(void);   // holds a cog_transform
     cog_component (*node_component)(void);   // holds a cog_node
     cog_component (*visibility_component)(void);   // holds a cog_visibility
@@ -3704,7 +3705,9 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 const cog_scene_api *cog_scene_api_get(void);   // the registered scene at this header's version, or NULL
 
 // Registers scene's plugin, which cog_plugin_register_builtins does after ecs's: cog's scene, under COG_SCENE_API, in
-// the place of whatever is there. Requires core, ecs, gfx, platform and audio.
+// the place of whatever is there. Requires core, ecs, gfx, platform and audio. It registers scene's components with
+// ecs, so ecs's plugin comes before it, and a game's own components after: without ecs, or with a component of one of
+// their names, it ends the process with a fatal log.
 void cog_scene_builtin_register(void);
 ```
 
@@ -3975,7 +3978,7 @@ typedef struct cog_ui_field {
     uint32_t flags;        // its COG_UI_FIELD_* flags; 0 for one line
     uint32_t max_length;   // in characters; 0 = none. An insert takes the whole characters that fit once the selection is gone; where none fit nothing changes
     uint8_t  kind;         // the cog_text_input turned on while it is edited; COG_TEXT_INPUT_OFF = text, or password where its text's style has a mask
-    bool   (*allow)(void *payload, uint32_t code_point);   // asked of each code point typed, before ui writes; NULL allows everything
+    bool   (*allow)(void *payload, uint32_t code_point);   // asked of each code point typed, before ui writes; NULL allows everything. No file or tool knows of it or its payload, so the game gives them again to a field it loads
     void    *allow_payload;
 } cog_ui_field;
 
@@ -4052,7 +4055,8 @@ typedef struct cog_ui_api {
     void (*input)(cog_ui ui);
     void (*update)(cog_ui ui);
 
-    // ui's components' ids, which ui registers at the first ui_api->create in the process; 0 before it:
+    // ui's components' ids, there from cog_ui_builtin_register on, before any world, which registers and describes them.
+    // A game registers its own after:
     cog_component (*element_component)(void);   // holds a cog_ui_element
     cog_component (*box_component)(void);       // holds a cog_ui_box
     cog_component (*state_component)(void);     // holds a cog_ui_state
@@ -4168,7 +4172,9 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 const cog_ui_api *cog_ui_api_get(void);   // the registered ui at this header's version, or NULL
 
 // Registers ui's plugin, which cog_plugin_register_builtins does after scene's: cog's ui, under COG_UI_API, in the
-// place of whatever is there. Requires core, ecs, scene, gfx, platform and text_input.
+// place of whatever is there. Requires core, ecs, scene, gfx, platform and text_input. It registers ui's components with
+// ecs, so ecs's and scene's plugins come before it, and a game's own components after: without either, or with a
+// component of one of their names, it ends the process with a fatal log.
 void cog_ui_builtin_register(void);
 
 // Registers ui's tool for agents, ui_elements, with MCP: called after MCP's plugin is registered and before cog_run;

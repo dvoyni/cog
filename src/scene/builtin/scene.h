@@ -85,8 +85,13 @@ COG_THREADSAFE void scene_debug_text_2d(cog_scene scene, cog_vec2 target_pixel, 
                                        float seconds);
 void scene_set_debug_layers(cog_scene scene, uint32_t layers);
 
-// Scene's components' ids (architecture.md, ECS, Components), registered at the first scene_create in the process,
-// in this order, its public ones, which cog.h's id functions give, then entity and atlas, its own: 0 before.
+// Registers scene's components with ecs, once, and describes them (architecture.md, ECS, Described components), as scene
+// is registered, so after ecs is: the process ends with a fatal log without it, or where a component has a name of
+// theirs already.
+void scene_register_components(void);
+
+// Scene's components' ids (architecture.md, ECS, Components), in the order they are registered in, its public ones,
+// which cog.h's id functions give, then entity and atlas, its own.
 typedef struct scene_component_ids {
     cog_component transform, node, visibility, draw_order, mesh, material, camera, light, sprite, text, sound_emitter,
         animation_state, world_transform, bounds, sprite_data, text_data, clip;

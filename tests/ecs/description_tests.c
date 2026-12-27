@@ -106,7 +106,9 @@ TEST(a_table_with_a_wrong_row_is_refused) {
 }
 
 TEST_CHILD(describes_parents) {
-    test_register_builtins();
+    // Without scene, whose cog_node has the parent.
+    cog_core_builtin_register();
+    cog_ecs_builtin_register();
     test_get_apis();
     cog_component component = ecs_api->component_register("parent_turret", sizeof(turret));
     static const char misplaced[] = "cannot be the parent, which is one entity in the main table, by itself";

@@ -334,7 +334,7 @@ fn start() void {
     fs.mount_read_write(fs.rw_create_disk(app_name, ""), "saves/", 0);
 
     const world = ecs.world_create();
-    const game_scene = scene.create(world); // registers scene's components
+    const game_scene = scene.create(world);
     const disc_component = ecs.component_register("pop.disc", @sizeOf(Disc));
     const terms = [_]c.cog_term{ .{ .component = scene.transform_component() }, .{ .component = disc_component } };
     _ = core.data_get(hint_path); // starts loading it

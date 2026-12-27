@@ -29,25 +29,8 @@
 // far as the pointer is past it in this many.
 static const float default_caret_blink_time = 0.53f, default_text_drag_scroll_time = 0.2f;
 
-static cog_component field_component, selection_component;
-
-cog_component ui_field_component(void) {
-    return field_component;
-}
-
-cog_component ui_selection_component(void) {
-    return selection_component;
-}
-
-bool ui_field_register(void) {
-    if (!field_component) field_component = ecs_api->component_register("cog_ui_field", sizeof(cog_ui_field));
-    if (!selection_component)
-        selection_component = ecs_api->component_register("cog_ui_selection", sizeof(cog_ui_selection));
-    return field_component && selection_component;
-}
-
 void ui_field_read(const ui_object *u, ui_item *item) {
-    const cog_ui_field *field = ui_read(u, item->entity, field_component);
+    const cog_ui_field *field = ui_read(u, item->entity, ui_components.field);
     item->field = field;
     item->multiline = field && field->flags & COG_UI_FIELD_MULTILINE;
 }
@@ -298,9 +281,9 @@ static void write_selection(ui_object *u) {
     if (!e->dirty) return;
     e->dirty = false;
     if (!ecs_api->entity_read(u->world, e->written, ui_element_component())) return;
-    const cog_ui_selection *now = ecs_api->entity_read(u->world, e->written, selection_component);
+    const cog_ui_selection *now = ecs_api->entity_read(u->world, e->written, ui_components.selection);
     if (now && !memcmp(now, &e->selection, sizeof *now)) return;
-    ecs_api->command_buffer_set_or_add(u->buffer, &e->written, 1, selection_component, &e->selection);
+    ecs_api->command_buffer_set_or_add(u->buffer, &e->written, 1, ui_components.selection, &e->selection);
     e->recorded = true;
 }
 
@@ -322,7 +305,7 @@ static void set_selection(ui_editing *e, cog_ui_selection selection) {
 // Turns text input on, of field's kind: again where it is on already, which brings back an on-screen keyboard the player
 // closed.
 static void turn_text_input_on(ui_object *u, cog_entity field) {
-    const cog_ui_field *declared = ecs_api->entity_read(u->world, field, field_component);
+    const cog_ui_field *declared = ecs_api->entity_read(u->world, field, ui_components.field);
     cog_text_input kind = declared ? declared->kind : COG_TEXT_INPUT_OFF;
     if (kind == COG_TEXT_INPUT_OFF)
         kind = gfx_api->text_get_info(text_of(u, field)).style.mask ? COG_TEXT_INPUT_PASSWORD : COG_TEXT_INPUT_TEXT;
@@ -399,7 +382,7 @@ static void selected(cog_ui_selection selection, const char *string, uint32_t *f
 static bool insert_into(ui_object *u, cog_entity entity, cog_ui_selection *selection, const char *utf8) {
     ui_editing *e = &u->editing;
     cog_gfx_text text = text_of(u, entity);
-    const cog_ui_field *field = ecs_api->entity_read(u->world, entity, field_component);
+    const cog_ui_field *field = ecs_api->entity_read(u->world, entity, ui_components.field);
     if (!text.id || !field) return false;
     bool multiline = field->flags & COG_UI_FIELD_MULTILINE;
     // What is typed, re-encoded, so a byte that starts no code point is U+FFFD.
@@ -607,7 +590,7 @@ static uint32_t move_by_line(ui_object *u, edit_action action, cog_gfx_text text
 
 // Whether the field edited is a multi-line one.
 static bool edits_multiline(const ui_object *u) {
-    const cog_ui_field *field = ecs_api->entity_read(u->world, u->editing.entity, field_component);
+    const cog_ui_field *field = ecs_api->entity_read(u->world, u->editing.entity, ui_components.field);
     return field && field->flags & COG_UI_FIELD_MULTILINE;
 }
 
@@ -675,7 +658,7 @@ static void delete(ui_object *u, edit_action action, double now) {
 // Whether Enter, with modifiers held, submits the field edited: on one line, and in a multi-line one with
 // COG_UI_FIELD_SUBMIT_ON_ENTER but with Shift, where it breaks the line otherwise.
 static bool enter_submits(const ui_object *u, uint8_t modifiers) {
-    const cog_ui_field *field = ecs_api->entity_read(u->world, u->editing.entity, field_component);
+    const cog_ui_field *field = ecs_api->entity_read(u->world, u->editing.entity, ui_components.field);
     uint32_t flags = field ? field->flags : 0;
     if (!(flags & COG_UI_FIELD_MULTILINE)) return true;
     return flags & COG_UI_FIELD_SUBMIT_ON_ENTER && !(modifiers & COG_MODIFIER_SHIFT);
@@ -705,9 +688,9 @@ static bool disabled_field(const ui_object *u, cog_entity entity, const cog_ui_e
 static void edit_field(ui_object *u, cog_entity entity, const char *utf8, double now) {
     ui_editing *e = &u->editing;
     const cog_ui_element *element = ecs_api->entity_read(u->world, entity, ui_element_component());
-    if (!element || !ecs_api->entity_read(u->world, entity, field_component) || disabled_field(u, entity, element)) return;
+    if (!element || !ecs_api->entity_read(u->world, entity, ui_components.field) || disabled_field(u, entity, element)) return;
     bool edits = ui_field_edits(u, entity);
-    const cog_ui_selection *kept = edits ? &e->selection : ecs_api->entity_read(u->world, entity, selection_component);
+    const cog_ui_selection *kept = edits ? &e->selection : ecs_api->entity_read(u->world, entity, ui_components.selection);
     cog_ui_selection selection = kept ? *kept : caret_at(UINT32_MAX);
     bool changed = utf8 ? insert_into(u, entity, &selection, utf8)
                         : delete_in(u, entity, &selection, EDIT_DELETE_BACKWARD);
@@ -717,7 +700,7 @@ static void edit_field(ui_object *u, cog_entity entity, const char *utf8, double
         if (changed) edited(u, selection, now);
     } else if (changed && kept) {
         // Written at once, so the next edit reads it.
-        ecs_api->command_buffer_set(u->buffer, &entity, 1, selection_component, &selection);
+        ecs_api->command_buffer_set(u->buffer, &entity, 1, ui_components.selection, &selection);
         ecs_api->command_buffer_apply(u->buffer, "ui_api->input");
     }
 }
@@ -748,7 +731,7 @@ void ui_field_begin(ui_object *u) {
         stop(u, false);
     double now = platform_api->loop_time();
     const cog_ui_selection *selection =
-        e->entity.index && !e->dirty ? ecs_api->entity_read(u->world, e->entity, selection_component) : nullptr;
+        e->entity.index && !e->dirty ? ecs_api->entity_read(u->world, e->entity, ui_components.selection) : nullptr;
     if (selection && memcmp(selection, &e->selection, sizeof *selection)) {
         // A selection the game set ends a drag that selects, and the column moves up and down keep, and brings the
         // caret into view, showing it solid.
@@ -1266,7 +1249,7 @@ bool ui_field_place(ui_object *u, double now) {
 // Whether entity is an element with cog_ui_field, failing the call named function where it is not.
 static bool is_field(const ui_object *u, cog_entity entity, const char *function) {
     if (ecs_api->entity_read(u->world, entity, ui_element_component()) &&
-        ecs_api->entity_read(u->world, entity, field_component))
+        ecs_api->entity_read(u->world, entity, ui_components.field))
         return true;
     core_api->fail_at_call(function, "entity %u is no element with cog_ui_field", entity.index);
     return false;
@@ -1278,7 +1261,7 @@ void ui_start_editing(cog_ui id, cog_entity entity) {
     if (!is_field(u, entity, "ui_api->start_editing")) return;
     uint32_t item = ui_find_item(u, entity, UINT32_MAX);
     if (item == UINT32_MAX || !editable(u, item) || ui_field_edits(u, entity)) return;
-    const cog_ui_selection *selection = ecs_api->entity_read(u->world, entity, selection_component);
+    const cog_ui_selection *selection = ecs_api->entity_read(u->world, entity, ui_components.selection);
     cog_ui_selection kept =
         selection ? *selection : caret_at((uint32_t)strlen(string_of(text_of(u, u->items[item].entity))));
     start(u, item, kept, platform_api->loop_time());

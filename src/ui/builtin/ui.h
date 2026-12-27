@@ -507,8 +507,30 @@ typedef struct ui_object {
 // The object id names, with its scene usable: NULL otherwise, silently for 0, and failing call for a stale one.
 ui_object *ui_usable(cog_ui id, const char *call);
 
-// The ids of scene's components ui reads and writes, kept at ui's first create, which follows its scene's, so reading
-// an entity's crosses no registry (architecture.md, Plugins: No privileged reaches).
+// Registers ui's components with ecs, once, and describes them (architecture.md, ECS, Described components), as ui is
+// registered, so after ecs and scene are: the process ends with a fatal log without either, or where a component has a
+// name of theirs already.
+void ui_register_components(void);
+
+// ui's mark on an entity it derived a cog_sprite or a cog_text on, which it takes away with them once the element
+// shows nothing or loses cog_ui_element, so an entity without it keeps the game's own. A component of ui's own, which
+// cog.h leaves out.
+typedef struct ui_shown {
+    bool clipped;  // whether ui derived its cog_clip too
+    bool material; // whether ui derived its cog_material, from a material set at or above it
+    cog_component copied; // the instance component ui copied onto it from the element that set it, 0 for none
+} ui_shown;
+
+// ui's components' ids, in the order they are registered in: its public ones, which cog.h's id functions give, and
+// shown, of its ui_shown.
+typedef struct ui_component_ids {
+    cog_component element, box, state, looks, neighbours, name, shown, scroll, field, selection;
+} ui_component_ids;
+
+extern ui_component_ids ui_components;
+
+// The ids of scene's components ui reads and writes, kept as ui's are registered, so reading an entity's crosses no
+// registry (architecture.md, Plugins: No privileged reaches).
 typedef struct ui_scene_components {
     cog_component transform, node, visibility, draw_order, material, camera, sprite, text, clip;
 } ui_scene_components;
@@ -585,9 +607,6 @@ void ui_focus_place(ui_object *u, uint32_t i);
 bool ui_focus_can_keep(const ui_object *u, uint32_t i);
 
 // ---- text fields (field.c)
-
-// Registers cog_ui_field and cog_ui_selection, once: false where a name is taken.
-bool ui_field_register(void);
 
 // Reads into item, just gathered, whether it is a field, and a multi-line one.
 void ui_field_read(const ui_object *u, ui_item *item);

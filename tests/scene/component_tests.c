@@ -1,6 +1,5 @@
-// Scene's components: registered at the first scene_api->create in the process, after any the game registered before it,
-// then scene's two private ones, their ids 0 before it; a second create registers nothing again. The tests of what
-// first run in a child process, where nothing else has registered or created a scene.
+// Scene's components: each registered with its name and size, and described, as scene is, before any world, and a
+// game's own after them. What first registers them runs in a child process, where nothing has yet.
 
 #include "test.h"
 
@@ -41,71 +40,53 @@ static cog_component id_of(uint32_t i) {
     return (*(cog_component (*const *)(void))((const char *)scene_api + expected[i].field))();
 }
 
-TEST_CHILD(registers_before_the_first_scene) {
+TEST_CHILD(registers_after_the_plugins) {
     test_register_builtins();
     test_get_apis();
-    for (uint32_t i = 0; i < count; i++) CHECK_EQ_UINT(0, id_of(i));
-    CHECK_EQ_UINT(1, ecs_api->component_register("first", 12));
-    CHECK_EQ_UINT(2, ecs_api->component_register("second", 0));
-    cog_world world = ecs_api->world_create();
-    CHECK_EQ_UINT(0, ecs_api->query_create(world, &(cog_term){scene_api->node_component(), 0}, 1).id);
-    cog_scene scene = scene_api->create(world);
-    CHECK(scene.id);
-    // Scene's after the game's two, then its two private ones.
     for (uint32_t i = 0; i < count; i++) {
         const char *name = nullptr;
         uint32_t size = UINT32_MAX;
-        CHECK_EQ_UINT(i + 3, id_of(i));
+        CHECK_EQ_UINT(i + 1, id_of(i));
         CHECK(ecs_api->component_info(id_of(i), &name, &size));
         CHECK_EQ_STR(expected[i].name, name);
         CHECK_EQ_UINT(expected[i].size, size);
     }
-    CHECK_EQ_UINT(count + 5, ecs_api->component_register("third", 4));
+    // ui's follow scene's, and the game's all of them; a scene and a ui register none.
+    cog_component first = ecs_api->component_register("first", 12);
+    CHECK(id_of(count - 1) < ui_api->element_component() && ui_api->selection_component() < first);
+    cog_world world = ecs_api->world_create();
+    cog_scene scene = scene_api->create(world);
+    ui_api->destroy(ui_api->create(scene));
     scene_api->destroy(scene);
     ecs_api->world_destroy(world);
+    CHECK_EQ_UINT(first + 1, ecs_api->component_register("second", 0));
 }
 
-TEST(the_game_s_components_registered_before_the_first_scene_come_before_scene_s) {
+TEST(scene_s_components_have_their_ids_once_it_is_registered_and_a_game_s_come_after) {
     struct test_child child;
-    SPAWN(registers_before_the_first_scene, &child);
-    // The query made before it, refused.
-    CHECK_EQ_STR("ERROR: ecs_api->query_create: component 0 is not registered\n", child.output);
+    SPAWN(registers_after_the_plugins, &child);
     CHECK_EQ_INT(0, child.exit_code);
 }
 
-TEST(a_second_scene_registers_nothing_again) {
-    cog_world first_world = ecs_api->world_create(), second_world = ecs_api->world_create();
-    cog_scene first = scene_api->create(first_world);
-    cog_component ids[count];
-    for (uint32_t i = 0; i < count; i++) ids[i] = id_of(i);
-    cog_component next = ecs_api->component_register("after_the_first_scene", 4);
-    scene_api->destroy(first);
-    // In the same world again, and in another.
-    cog_scene again = scene_api->create(first_world);
-    cog_scene second = scene_api->create(second_world);
-    CHECK(again.id && second.id);
-    for (uint32_t i = 0; i < count; i++) CHECK_EQ_UINT(ids[i], id_of(i));
-    CHECK_EQ_UINT(next + 1, ecs_api->component_register("after_the_second_scene", 4));
-    scene_api->destroy(again);
-    scene_api->destroy(second);
-    ecs_api->world_destroy(first_world);
-    ecs_api->world_destroy(second_world);
+TEST_CHILD(registers_scene_before_ecs) {
+    cog_core_builtin_register();
+    cog_scene_builtin_register();
 }
 
-TEST_CHILD(scene_s_name_taken) {
-    test_register_builtins();
-    test_get_apis();
-    CHECK_EQ_UINT(1, ecs_api->component_register("cog_transform", 40));
-    cog_world world = ecs_api->world_create();
-    CHECK_EQ_UINT(0, scene_api->create(world).id);
-    CHECK_EQ_UINT(0, scene_api->transform_component());
-    ecs_api->world_destroy(world);
+TEST_CHILD(takes_a_name_of_scene_s) {
+    cog_core_builtin_register();
+    cog_ecs_builtin_register();
+    CHECK_EQ_UINT(1, cog_ecs_api_get()->component_register("cog_transform", 40));
+    cog_scene_builtin_register();
 }
 
-TEST(a_scene_whose_component_s_name_is_taken_is_not_created) {
+TEST(scene_registered_before_ecs_or_after_a_component_of_one_of_its_names_ends_the_process) {
     struct test_child child;
-    SPAWN(scene_s_name_taken, &child);
-    CHECK(strstr(child.output, "ecs_api->component_register: \"cog_transform\" is registered already, as component 1"));
-    CHECK(strstr(child.output, "scene_api->create: a name of scene's components is a component's name already"));
-    CHECK_EQ_INT(0, child.exit_code);
+    SPAWN(registers_scene_before_ecs, &child);
+    CHECK(child.aborted);
+    CHECK(strstr(child.output, "FATAL: cog requires " COG_ECS_API ", which is not registered"));
+    SPAWN(takes_a_name_of_scene_s, &child);
+    CHECK(child.aborted);
+    CHECK(strstr(child.output, "\"cog_transform\" is registered already, as component 1"));
+    CHECK(strstr(child.output, "FATAL: cog_scene_builtin_register: cog_transform is not registered"));
 }
