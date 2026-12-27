@@ -8,8 +8,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
-// Prints "cogtool: " and the message as one line on stderr, removes the pack or the folder being written, if any, and
-// exits with 1.
+// Prints "cogtool: " and the message as one line on stderr, removes the pack, the new file or the folder being written,
+// if any, and exits with 1.
 [[noreturn, gnu::format(printf, 1, 2)]] void fail(const char *format, ...);
 
 // Makes fail remove the folder at path, with everything in it, until called again; NULL for none.
@@ -25,13 +25,17 @@ void *grow(void *items, size_t *capacity, size_t count, size_t item_size);
 // base, then "/" unless it is empty or ends in a separator, then name, from allocate.
 char *join(const char *base, const char *name);
 
-// ---- the commands, in cogtool.c and bundle.c
+// ---- the commands, in cogtool.c, bundle.c and traits.c
 
 // cogtool pack <folder> <out.pack>, with --resource-set's set or NULL, cogtool list <pack>, and cogtool bundle with the
 // arguments after "bundle".
 int pack_command(const char *folder, const char *out_path, const char *set);
 int list_command(const char *path);
 int bundle_command(int argc, char **args);
+
+// cogtool write-traits <folder>, with --dry-run where is_dry_run: 1 where a model under the folder is damaged, once the
+// others are done, else 0.
+int write_traits_command(const char *folder, bool is_dry_run);
 
 // ---- files, in cogtool.c
 
@@ -82,6 +86,10 @@ void make_folders(const char *path);
 
 // Writes the size bytes at path, replacing what is there; fails naming it.
 void write_whole(const char *path, const void *bytes, size_t size);
+
+// Writes the size bytes to a new file at path, whole or not at all; fails naming it, also where one is there, which
+// stays as it is.
+void write_new(const char *path, const void *bytes, size_t size);
 
 // The whole file at path, from allocate, its size in *size; fails naming it where it cannot be read.
 uint8_t *read_whole(const char *path, size_t *size);
