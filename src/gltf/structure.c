@@ -868,12 +868,14 @@ static uint32_t get_element_size(const gltf_accessor *accessor) {
 }
 
 // Checks that count elements of element_size bytes, stride apart, lie in a view from offset, those of the accessor at
-// index, or of its part, ".sparse". The last needs its own bytes alone, and not the stride's.
+// index, or of its part, ".sparse". The last needs its own bytes alone, and not the stride's. The offset is checked of
+// none too, since an address is made of it.
 static bool check_elements(gltf_file *file, uint32_t index, const char *part, uint32_t view, uint64_t offset,
                            uint32_t count, uint64_t element_size, uint64_t stride) {
     if (view >= file->view_count) return fail(file, "accessors[%" PRIu32 "]%s names no bufferView", index, part);
-    const uint64_t size = file->views[view].size, room = offset > size ? 0 : size - offset;
-    if (count && (room < element_size || count - 1 > (room - element_size) / stride))
+    const uint64_t size = file->views[view].size;
+    if (offset > size ||
+        (count && (size - offset < element_size || count - 1 > (size - offset - element_size) / stride)))
         return fail(file, "accessors[%" PRIu32 "]%s goes past the end of bufferViews[%" PRIu32 "]", index, part, view);
     return true;
 }

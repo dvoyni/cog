@@ -1994,6 +1994,9 @@ static const struct {
     {WITH_POSITIONS("{\"bufferView\": 0, \"byteOffset\": " LARGEST
                     ", \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\"}"),
      "accessors[0] goes past the end of bufferViews[0]"},
+    {WITH_POSITIONS("{\"bufferView\": 0, \"byteOffset\": " LARGEST
+                    ", \"componentType\": 5126, \"count\": 0, \"type\": \"VEC3\"}"),
+     "accessors[0] goes past the end of bufferViews[0]"},
     {WITH_POSITIONS("{\"bufferView\": 0, \"componentType\": 5126, \"count\": 1431655766, \"type\": \"VEC3\"}"),
      "accessors[0] goes past the end of bufferViews[0]"},
     {WITH_VIEWS("{\"buffer\": 0, \"byteLength\": 36, \"byteStride\": 4}"),
