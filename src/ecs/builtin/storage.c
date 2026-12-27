@@ -70,7 +70,10 @@ static ecs_table *table_make(ecs_world *world, const cog_component *components, 
     memcpy(layout->components, components, count * sizeof *components);
     layout->offsets = core_api->alloc(count * sizeof *layout->offsets);
     layout->sizes = core_api->alloc(count * sizeof *layout->sizes);
-    for (uint32_t i = 0; i < count; i++) layout->sizes[i] = ecs_component_size(components[i]);
+    for (uint32_t i = 0; i < count; i++) {
+        layout->sizes[i] = ecs_component_size(components[i]);
+        table->has_own_strings |= ecs_component_has_own_strings(components[i]);
+    }
     layout->component_count = count;
     layout->columns = core_api->alloc_zero(((count ? components[count - 1] : 0) + 1) * sizeof *layout->columns);
     for (uint32_t i = 0; i < count; i++) layout->columns[components[i]] = (uint16_t)(i + 1);
@@ -326,6 +329,7 @@ void ecs_entity_move(ecs_world *world, cog_entity entity, ecs_table *target, con
     ecs_chunk *from = record->chunk;
     uint32_t from_row = record->row;
     ecs_removals_buffer(source, from, from_row, target);
+    if (source->has_own_strings) ecs_table_free_own_strings(source, from, from_row, 1, target);
     ecs_chunk *to = ecs_chunk_with_room(world, target);
     uint32_t to_row = to->count++;
     rows_copy(source, from, from_row, target, to, to_row, 1, addition);
@@ -421,7 +425,12 @@ void ecs_world_shrink(cog_world handle) {
 }
 
 void ecs_tables_destroy(ecs_world *world) {
-    for (uint32_t i = 0; i < world->table_count; i++) table_free(world->tables[i]);
+    for (uint32_t i = 0; i < world->table_count; i++) {
+        ecs_table *table = world->tables[i];
+        for (uint32_t at = 0; table->has_own_strings && at < table->chunk_count; at++)
+            ecs_table_free_own_strings(table, table->chunks[at], 0, table->chunks[at]->count, nullptr);
+        table_free(table);
+    }
     core_api->free(world->tables);
     core_api->free(world->buckets);
     pool_free(world);

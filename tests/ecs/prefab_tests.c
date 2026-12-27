@@ -517,11 +517,6 @@ TEST(a_loader_makes_a_prefab_whose_unload_takes_it) {
 
 // ---- memory
 
-static double count_bytes(void) {
-    core_api->metrics_end_frame();
-    return find_metric("cog.core.allocated_bytes").value;
-}
-
 // Ten entities of three sets of components, or, where they stray, none closed.
 static cog_prefab create_ten(bool strays) {
     cog_command_buffer buffer = ecs_api->prefab_get_command_buffer();

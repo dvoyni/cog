@@ -65,9 +65,19 @@ struct ecs_prefab {
     uint8_t *values;
     prefab_name *names;          // of the entities that have one, in tree order
     char *texts;
+    bool has_own_strings;        // a value has strings of its own, which are the prefab's
 };
 
+static void free_own_strings(const ecs_prefab *destroyed) {
+    for (uint32_t i = 0; i < destroyed->set_count; i++) {
+        const prefab_set *set = &destroyed->sets[i];
+        for (uint32_t at = 0; at < set->column_count; at++)
+            ecs_own_strings_free(set->components[at], destroyed->values + set->columns[at].offset, set->count);
+    }
+}
+
 static void free_prefab(ecs_prefab *destroyed) {
+    if (destroyed->has_own_strings) free_own_strings(destroyed);
     core_api->free(destroyed->entities);
     core_api->free(destroyed->positions);
     core_api->free(destroyed->sets);
@@ -279,13 +289,14 @@ static uint32_t count_rows(const ecs_table *table) {
     return (table->chunk_count - 1) * table->layout.capacity + table->chunks[table->chunk_count - 1]->count;
 }
 
-// Copies every value out of the world, the entities in order already.
+// Takes every value out of the world, the entities in order already, and with them their own strings.
 static void keep_values(const closing *closed, ecs_prefab *made) {
     uint32_t column_count = 0, entity_field_count = 0;
     for (uint32_t i = 0; i < closed->world->table_count; i++) {
         const ecs_table *table = closed->world->tables[i];
         if (!table->chunk_count) continue;
         made->set_count++;
+        made->has_own_strings |= table->has_own_strings;
         column_count += table->layout.component_count;
         for (uint32_t at = 0; at < table->layout.component_count; at++)
             entity_field_count += list_component_entity_fields(table->layout.components[at], nullptr);
@@ -343,6 +354,7 @@ static void keep_values(const closing *closed, ecs_prefab *made) {
                    kept->size);
         }
     }
+    for (uint32_t i = 0; i < closed->world->table_count; i++) closed->world->tables[i]->has_own_strings = false;
 }
 
 static void keep_names(const closing *closed, ecs_prefab *made) {
@@ -506,6 +518,21 @@ static void fill_rows(uint8_t *to, const uint8_t *from, size_t size, uint32_t pe
     }
 }
 
+// Gives count rows of chunk, a chunk of table, from its row first on, just filled from set, strings of their own in place
+// of the prefab's; but in the given components, whose values are not the prefab's.
+static void copy_own_strings(ecs_table *table, ecs_chunk *chunk, uint32_t first, uint32_t count, const prefab_set *set,
+                             const cog_component *given, uint32_t given_count) {
+    for (uint32_t i = 0; i < set->column_count; i++) {
+        cog_component component = set->components[i];
+        if (!ecs_component_has_own_strings(component)) continue;
+        uint32_t at = 0;
+        while (at < given_count && given[at] != component) at++;
+        if (at < given_count) continue;
+        uint8_t *values = ecs_chunk_column(table, chunk, component);
+        ecs_own_strings_copy(component, values + (size_t)first * set->columns[i].size, count);
+    }
+}
+
 // Puts period rows of set, from its row first on, into table, once for each copy, one copy after another. With
 // is_root they are each copy's root alone, over which goes what the copies are given.
 static void put_rows(ecs_world *world, ecs_table *table, const ecs_copies *copies, const prefab_set *set,
@@ -553,6 +580,8 @@ static void put_rows(ecs_world *world, ecs_table *table, const ecs_copies *copie
             memcpy(values, given + done * size, count * size);
             given += copies->count * size;
         }
+        if (copied->has_own_strings)
+            copy_own_strings(table, chunk, at, count, set, copies->components, is_root ? copies->component_count : 0);
         chunk->count += count;
         done += count;
     }

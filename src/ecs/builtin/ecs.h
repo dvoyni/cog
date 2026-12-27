@@ -22,6 +22,33 @@ uint32_t ecs_component_size(cog_component component);
 // The field described as the parent, and its component; NULL, and 0, while none is.
 const cog_field *ecs_parent_field_get(cog_component *component);
 
+// What every command and row asks of its components, by id, kept apart to be read inline: ECS_COMPONENT_* bits.
+extern uint8_t *ecs_component_marks;
+constexpr uint8_t ECS_COMPONENT_HAS_OWN_STRINGS = 1, ECS_COMPONENT_USED = 2;
+
+static inline bool ecs_component_has_own_strings(cog_component component) {
+    return __atomic_load_n(&ecs_component_marks[component], __ATOMIC_RELAXED) & ECS_COMPONENT_HAS_OWN_STRINGS;
+}
+
+// Notes that a command names component, registered, so its strings can no longer come to be the entity's own; whether
+// they are. From any thread that records.
+static inline bool ecs_component_use(cog_component component) {
+    uint8_t marks = __atomic_load_n(&ecs_component_marks[component], __ATOMIC_RELAXED);
+    if (!(marks & ECS_COMPONENT_USED))
+        __atomic_store_n(&ecs_component_marks[component], marks | ECS_COMPONENT_USED, __ATOMIC_RELAXED);
+    return marks & ECS_COMPONENT_HAS_OWN_STRINGS;
+}
+
+// Strings of the entity's own, which string.c copies and frees: where in a component each is, in whatever array or
+// nested struct, from its start; none for a component without, which none of these then touches.
+const uint32_t *ecs_component_get_own_strings(cog_component component, uint32_t *count);
+
+// Gives each of count values of component characters of its own in place of those it shares with what it was copied
+// from; frees those of count values, leaving NULL; and makes those of one value NULL.
+void ecs_own_strings_copy(cog_component component, uint8_t *values, uint32_t count);
+void ecs_own_strings_free(cog_component component, uint8_t *values, uint32_t count);
+void ecs_own_strings_clear(cog_component component, uint8_t *value);
+
 // Tables and chunks (architecture.md, ECS, Storage). A table holds every entity of exactly one set of components, its
 // rows split into chunks. A chunk is a block of ECS_CHUNK_SIZE bytes, ECS_COLUMN_ALIGN bytes aligned: this header, then
 // the entity ids' column at ECS_CHUNK_HEADER_SIZE, then each component's column at its table's offset. A table's
@@ -61,6 +88,7 @@ struct ecs_table {
     uint32_t edge_count, edge_capacity;
     ecs_watcher *watchers;     // the removal queries matching it, in no order
     uint32_t watcher_count, watcher_capacity;
+    bool has_own_strings;      // one of its components has strings of the entity's own
 };
 
 static inline cog_entity *ecs_chunk_ids(ecs_chunk *chunk) {
@@ -147,7 +175,12 @@ void ecs_chunk_stamp_component(ecs_world *world, ecs_table *table, ecs_chunk *ch
 // The column of table's component in chunk, NULL where table lacks it or it is a tag.
 void *ecs_chunk_column(ecs_table *table, ecs_chunk *chunk, cog_component component);
 
-// Frees every table of world and its chunks, the pooled ones too.
+// Frees the own strings of count rows of chunk, a chunk of table, from its row first on, in the components target lacks,
+// or in all of them where it is NULL. For a table with has_own_strings alone.
+void ecs_table_free_own_strings(const ecs_table *table, ecs_chunk *chunk, uint32_t first, uint32_t count,
+                                const ecs_table *target);
+
+// Frees every table of world, its rows' own strings and its chunks, the pooled ones too.
 void ecs_tables_destroy(ecs_world *world);
 
 // Command buffers, which command.c defines; ecs_command_buffers_destroy frees world's and retires the handles taken.
@@ -200,11 +233,11 @@ void ecs_queries_destroy(ecs_world *world);
 
 // Removal buffers (architecture.md, ECS, Changes). A query of a COG_TERM_REMOVED term watches every table it matches; a
 // row leaving one and losing any of its REMOVED terms' components, by a destruction or a move, is copied first into the
-// query's buffer, its id and its terms' values. The buffer's chunks are laid out as the query's terms are: the ids'
-// column at ECS_CHUNK_HEADER_SIZE, then each term's but excluded ones', its capacity fitting them all. Its rows are
-// grouped by the optional terms they had, a group's offset of one they lacked being COG_NO_COLUMN, so each group's
-// chunks are ordinary cog_chunks of its offsets. ecs_api->query_chunks hands out every group's rows, and its next call,
-// or the first row buffered after, empties the groups, keeping their blocks.
+// query's buffer, its id and its terms' values, an own string among them NULL. The buffer's chunks are laid out as the
+// query's terms are: the ids' column at ECS_CHUNK_HEADER_SIZE, then each term's but excluded ones', its capacity
+// fitting them all. Its rows are grouped by the optional terms they had, a group's offset of one they lacked being
+// COG_NO_COLUMN, so each group's chunks are ordinary cog_chunks of its offsets. ecs_api->query_chunks hands out every
+// group's rows, and its next call, or the first row buffered after, empties the groups, keeping their blocks.
 typedef struct ecs_removal_group {
     uint32_t *offsets;  // as cog_chunk gives them: the ids' column's, then each term's
     ecs_chunk **chunks; // the first used hold rows, every one but the last used full; the rest are blocks kept
@@ -361,5 +394,6 @@ cog_resource_state ecs_prefab_get_state(cog_prefab prefab, bool recursive);
 cog_entity ecs_prefab_find(cog_prefab prefab, cog_entity below, const char *name);
 const void *ecs_prefab_read(cog_prefab prefab, cog_entity entity, cog_component component);
 bool ecs_command_buffer_instantiate_prefab(cog_command_buffer buffer, const cog_prefab_copies *copies);
+void ecs_string_set(char **string, const char *text);
 
 #endif

@@ -580,6 +580,17 @@ A loader called again once the resources it needs the inside of are there, as `f
     // a call that gives contents only once the id is READY, such as data_get, may still give none.
     // Outside res's id's loader and its callbacks, or with a NULL fn or id, it does nothing and sets the last error.
     COG_THREADSAFE void (*resources_wait)(cog_resource res, const char *const *ids, uint32_t count, cog_resources_wait_fn fn, void *payload);
+```
+
+### Strings kept
+
+One copy of each distinct string for the whole process, for a component's `const char *` (see ecs, A component's fields). Appended at the struct's end in 2.4.0. See architecture.md, Described components.
+
+```c
+    // 2.4.0. The one copy core keeps of text until the game exits: the same pointer for equal strings, from any thread.
+    // Never written nor freed. NULL gives NULL. Each distinct string stays, so it is for names, not for text that keeps
+    // changing.
+    COG_THREADSAFE const char *(*string_keep)(const char *text);
 } cog_core_api;
 ```
 
@@ -589,7 +600,7 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 
 ```c
 #define COG_CORE_API         "cog.core"
-#define COG_CORE_API_VERSION COG_VERSION_NUM(2, 3, 0)
+#define COG_CORE_API_VERSION COG_VERSION_NUM(2, 4, 0)
 
 const cog_core_api *cog_core_api_get(void);   // the registered core at this header's version, or NULL
 
@@ -2954,7 +2965,8 @@ typedef enum cog_field_kind {
     COG_FIELD_KIND_VEC2, COG_FIELD_KIND_VEC3, COG_FIELD_KIND_VEC4, COG_FIELD_KIND_QUAT, COG_FIELD_KIND_MAT4,
     COG_FIELD_KIND_RECT, COG_FIELD_KIND_INSETS, COG_FIELD_KIND_COLOR,
     COG_FIELD_KIND_ENUM, COG_FIELD_KIND_BITS,
-    COG_FIELD_KIND_ENTITY, COG_FIELD_KIND_RESOURCE, COG_FIELD_KIND_STRUCT
+    COG_FIELD_KIND_ENTITY, COG_FIELD_KIND_RESOURCE, COG_FIELD_KIND_STRUCT,
+    COG_FIELD_KIND_STRING_REF, COG_FIELD_KIND_STRING_COPY
 } cog_field_kind;
 
 // One field of a component, or of a struct inside one: a row of its table. The COG_FIELD_* macros below fill it.
@@ -3014,6 +3026,15 @@ typedef struct cog_component_desc {
 // names stands at file scope, since they last as long as what is around them.
 #define COG_FIELD_ENUM(type, field, ...)
 #define COG_FIELD_BITS(type, field, ...)
+// A const char *, shared by all that hold it: a literal, or what core_api->string_keep gives. ecs copies the pointer
+// and frees nothing.
+#define COG_FIELD_STRING_REF(type, field)
+// A char *, the entity's own: every command given a value copies its characters, NULL staying NULL, so a literal may be
+// given and the caller keeps what it gave; each copy of a prefab has its own; and ecs frees them as the entity, the
+// component or the world goes, or a command sets the component. In either table of the desc. In a living entity only
+// ecs_api->string_set changes one: what its pointer points at is freed, so a literal, or another entity's, is never
+// written there, alone or with the whole value.
+#define COG_FIELD_STRING_COPY(type, field)
 // A nested struct: its type, and its own table, an array defined before, whose offsets are in that struct.
 #define COG_FIELD_STRUCT(type, field, item, table)
 ```
@@ -3063,6 +3084,8 @@ typedef struct cog_ecs_api {
     // previous call, or any of its components with several, from a buffer of its own, stamping nothing; one never
     // called grows without bound. The array and what it points to stay valid until the world's next drain or scene
     // update, this query's next call, or the query's or world's destruction.
+    // A COG_FIELD_STRING_COPY in a removed row is NULL, whatever it was: its characters went with the component, or are
+    // still the living entity's.
     cog_chunk *(*query_chunks)(cog_query query, uint32_t *count);
 ```
 
@@ -3115,8 +3138,9 @@ typedef struct cog_ecs_api {
 ```c
     // Components described, once per process each, on the thread that registers: the tables and the default value are
     // kept, not copied. False, the last error saying why and nothing described, for a component not registered or
-    // described already, a row outside the component, two rows of one name in one table or across both, and a parent
-    // where another component has one or a row that cannot be it.
+    // described already, a row outside the component, two rows of one name in one table or across both, a parent where
+    // another component has one or a row that cannot be it, and a COG_FIELD_STRING_COPY in one a command has named, whose
+    // strings ecs did not copy.
     bool (*component_describe)(cog_component component, const cog_component_desc *desc);
     // A component's description as given, but for default_value, which is the whole component's always, zeros where none
     // was given and NULL for a tag; false for one not described, desc left as it is.
@@ -3165,6 +3189,12 @@ A prefab is recorded by the commands that put entities into a world, so a functi
     // for a stale prefab or buffer, a prefab's buffer, a component not registered or given twice, or a root's row more
     // than a chunk holds.
     bool (*command_buffer_instantiate_prefab)(cog_command_buffer buffer, const cog_prefab_copies *copies);
+
+    // Sets a component's COG_FIELD_STRING_COPY field, ecs_api->string_set(&player->name, "Bob"), through a pointer
+    // entity_write or a query gave, or an element of an array of them: copies text, which may be part of what is there,
+    // and frees what was there. NULL for none. For a living entity's alone: one set in a value of the caller's own is
+    // the caller's to set to NULL again, since a command given that value copies it.
+    void (*string_set)(char **string, const char *text);
 } cog_ecs_api;
 ```
 
@@ -3174,7 +3204,7 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 
 ```c
 #define COG_ECS_API         "cog.ecs"
-#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 4, 0)
+#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 5, 0)
 
 const cog_ecs_api *cog_ecs_api_get(void);   // the registered ecs at this header's version, or NULL
 
@@ -3921,7 +3951,7 @@ typedef struct cog_ui_neighbours {
 // Written by the game beside an element, for an agent to find it by, whatever the language (see MCP): no player sees it,
 // ui does nothing with it, and several elements may share one.
 typedef struct cog_ui_name {
-    const char *name;   // the game's own text, not copied, which outlives the component
+    const char *name;   // shared, not copied: a literal, or what core_api->string_keep gives
 } cog_ui_name;
 
 // On a scroll area, an element with COG_UI_SCROLL_X or _SCROLL_Y, added by ui_api->update as cog_ui_box is: how far its
