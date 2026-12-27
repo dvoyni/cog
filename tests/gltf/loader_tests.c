@@ -37,6 +37,12 @@ static const uint16_t triangle_indices[3] = {0, 1, 2};
     "\"bufferViews\": [" views "],\n"                                                                                  \
     "\"buffers\": [" buffers "]}\n"
 
+// The triangle once for each primitive, with the file's materials and the extensions that it requires.
+#define WITH_MATERIALS(primitives, materials, required)                                                                \
+    MODEL(ASSET, NODES, primitives, POSITIONS ", " INDICES, VIEWS,                                                     \
+          BUFFER "],\n\"extensionsRequired\": [" required "],\n\"materials\": [" materials)
+#define PRIMITIVE_OF(material) "{\"attributes\": {\"POSITION\": 0}, \"indices\": 1, \"material\": " material "}"
+
 #define TRIANGLE(buffer) MODEL(ASSET, NODES, PRIMITIVE, POSITIONS ", " INDICES, VIEWS, buffer)
 
 // A .glb being made: its header, then each chunk.
@@ -153,11 +159,41 @@ static cog_mesh note_mesh(cog_resource res, cog_mesh_layout layout, cog_bytes ve
     return wrapped_scene->mesh_create(res, layout, vertices, indices);
 }
 
+// The materials that scene was given to make, in their order, each with its numbers.
+typedef struct made_material {
+    uint64_t id;
+    cog_material_desc desc;
+    float values[12];
+    size_t values_size;
+} made_material;
+
+static made_material made_materials[8]; // the last ones, where more are made
+static uint32_t made_material_count;
+static made_material *last_made_material = made_materials;
+
+static cog_material note_material(cog_resource res, const cog_material_desc *desc) {
+    last_made_material = &made_materials[made_material_count++ % (sizeof made_materials / sizeof *made_materials)];
+    *last_made_material = (made_material){.id = res.id, .desc = *desc};
+    return wrapped_scene->material_create(res, desc);
+}
+
+static void note_binding(cog_material material, const char *name, cog_gfx_bind bind) {
+    made_material *made = last_made_material;
+    CHECK_EQ_UINT(made->id, material.id);
+    CHECK_EQ_STR("material", name);
+    CHECK(bind.data.size <= sizeof made->values);
+    memcpy(made->values, bind.data.ptr, bind.data.size);
+    made->values_size = bind.data.size;
+    wrapped_scene->material_set_binding(material, name, bind);
+}
+
 static void *wrap_scene(void *, const void *current, uint32_t *) {
     static cog_scene_api api;
     wrapped_scene = current;
     api = *wrapped_scene;
     api.mesh_create = note_mesh;
+    api.material_create = note_material;
+    api.material_set_binding = note_binding;
     return &api;
 }
 
@@ -174,7 +210,11 @@ static void check_triangle(const char *id, cog_bytes bytes) {
     CHECK_EQ_UINT(mesh.id, shown->id);
     CHECK(ecs_api->prefab_read(prefab, (cog_entity){}, scene_api->node_component()));
     CHECK(ecs_api->prefab_read(prefab, (cog_entity){}, scene_api->transform_component()));
-    CHECK(!ecs_api->prefab_read(prefab, (cog_entity){}, scene_api->material_component()));
+    char material_id[64];
+    snprintf(material_id, sizeof material_id, "%s#material/default", id);
+    const cog_material *material = ecs_api->prefab_read(prefab, (cog_entity){}, scene_api->material_component());
+    CHECK(material);
+    CHECK_EQ_UINT(scene_api->material_get(material_id).id, material->id);
 
     CHECK_EQ_UINT(mesh.id, made_mesh.res.id);
     CHECK_EQ_UINT(COG_GFX_VERTEX_FLOAT32X3, made_mesh.layout.formats[0]);
@@ -244,6 +284,83 @@ TEST(a_mesh_had_by_its_sub_id_alone_reads_its_elements_by_their_stride_and_whole
     CHECK_CHILD_PASSED(loads_a_strided_mesh);
 }
 
+// ---- its materials
+
+static const char materials_text[] = WITH_MATERIALS(
+    PRIMITIVE_OF("1") ", " PRIMITIVE_OF("1") ", " PRIMITIVE,
+    "{},"
+    "{\"pbrMetallicRoughness\": {\"baseColorFactor\": [0.5, 0.25, 0.125, 0.75], \"metallicFactor\": 0,"
+    " \"roughnessFactor\": 0.25}, \"normalTexture\": {\"index\": 0, \"scale\": 0.5},"
+    " \"occlusionTexture\": {\"index\": 0, \"strength\": 0.75}, \"doubleSided\": true, \"alphaMode\": \"BLEND\","
+    " \"alphaCutoff\": 0.25, \"extensions\": {\"KHR_materials_emissive_strength\": {\"emissiveStrength\": 4}},"
+    " \"emissiveFactor\": [0.5, 1, 0]},"
+    "{\"alphaMode\": \"MASK\", \"extensions\": {\"KHR_materials_unlit\": {}}},"
+    "{\"alphaCutoff\": 1.5, \"alphaMode\": \"MASK\"},"
+    "{\"alphaCutoff\": 0, \"alphaMode\": \"MASK\"},"
+    // One that breaks the specification, and wants more than cog has.
+    "{\"pbrMetallicRoughness\": {\"baseColorFactor\": [0.5, 0.5, 0.5]}, \"emissiveFactor\": [1, 1, 1, 1],"
+    " \"alphaMode\": \"SHINY\", \"extensions\": {\"KHR_materials_clearcoat\": {\"clearcoatFactor\": 1}}}",
+    "\"KHR_materials_unlit\", \"KHR_materials_clearcoat\", \"KHR_materials_emissive_strength\"");
+
+static const struct {
+    const char *label, *shader;
+    cog_gfx_blend blend;
+    float alpha_cutoff;
+    cog_gfx_cull cull;
+    bool no_depth_write;
+    size_t values_size;
+    float values[12]; // the base colour, the emissive, metallic, roughness, the normal scale, the occlusion strength
+} expected_materials[] = {
+    {"0", "cog:shaders/lit", COG_GFX_BLEND_NONE, 0, COG_GFX_CULL_BACK, false, 48, {1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1}},
+    {"1", "cog:shaders/lit", COG_GFX_BLEND_ALPHA, 0, COG_GFX_CULL_NONE, true, 48,
+     {0.5f, 0.25f, 0.125f, 0.75f, 2, 4, 0, 0, 0.25f, 0.5f, 0.75f}},
+    {"2", "cog:shaders/unlit", COG_GFX_BLEND_NONE, 0.5f, COG_GFX_CULL_BACK, false, 16, {1, 1, 1, 1}},
+    {"3", "cog:shaders/lit", COG_GFX_BLEND_NONE, 1.5f, COG_GFX_CULL_BACK, false, 48, {1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1}},
+    {"4", "cog:shaders/lit", COG_GFX_BLEND_NONE, 0, COG_GFX_CULL_BACK, false, 48, {1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1}},
+    {"5", "cog:shaders/lit", COG_GFX_BLEND_NONE, 0, COG_GFX_CULL_BACK, false, 48,
+     {0.5f, 0.5f, 0.5f, 1, 1, 1, 1, 1, 1, 1, 1}},
+    {"default", "cog:shaders/lit", COG_GFX_BLEND_NONE, 0, COG_GFX_CULL_BACK, false, 48,
+     {1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1}},
+};
+
+static void check_materials(void) {
+    constexpr uint32_t count = sizeof expected_materials / sizeof *expected_materials;
+    core_api->on_log(keep_log, nullptr);
+    const cog_prefab prefab = load("hero.gltf", get_text_bytes(materials_text));
+    CHECK_EQ_STR("hero.gltf: it requires KHR_materials_clearcoat, which cog does not read, so it is loaded without its "
+                 "effect", logged);
+    CHECK_EQ_INT(COG_RESOURCE_READY, ecs_api->prefab_get_state(prefab, false));
+    CHECK_EQ_UINT(count, made_material_count);
+    for (uint32_t i = 0; i < count; i++) {
+        const typeof(*expected_materials) *expected = &expected_materials[i];
+        const made_material *made = &made_materials[i];
+        char id[64];
+        snprintf(id, sizeof id, "hero.gltf#material/%s", expected->label);
+        CHECK_EQ_UINT(scene_api->material_get(id).id, made->id);
+        CHECK_EQ_UINT(gfx_api->shader_get(expected->shader).id, made->desc.shader.id);
+        CHECK_EQ_INT(expected->blend, made->desc.blend);
+        CHECK(expected->alpha_cutoff == made->desc.alpha_cutoff);
+        CHECK_EQ_INT(expected->cull, made->desc.cull);
+        CHECK(expected->no_depth_write == made->desc.no_depth_write);
+        CHECK_EQ_UINT(expected->values_size, made->values_size);
+        CHECK(memcmp(expected->values, made->values, sizeof made->values) == 0);
+    }
+    const cog_material *shown = ecs_api->prefab_read(prefab, (cog_entity){}, scene_api->material_component());
+    CHECK(shown);
+    CHECK_EQ_UINT(made_materials[1].id, shown->id);
+}
+
+TEST_CHILD(loads_materials) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    cog_api_register(COG_SCENE_API, wrap_scene, nullptr);
+    run(check_materials);
+}
+
+TEST(each_material_of_a_file_is_made_once_as_the_specification_has_it) {
+    CHECK_CHILD_PASSED(loads_materials);
+}
+
 // ---- a copy, drawn
 
 // The colour in the middle of the next frame, its bytes in the target's order; 0 where no more frames come.
@@ -271,7 +388,10 @@ static void check_drawn_copy(void) {
     drawn_scene = scene_api->create(world);
     scene_api->set_ambient_light(drawn_scene, (cog_vec3){1, 1, 1});
     platform_api->on_update(update_scene, nullptr);
-    const cog_prefab prefab = load("hero.gltf", get_text_bytes(TRIANGLE(BUFFER)));
+    const cog_prefab prefab = load(
+        "hero.gltf", get_text_bytes(WITH_MATERIALS(
+                         PRIMITIVE_OF("0"), "{\"pbrMetallicRoughness\": {\"baseColorFactor\": [0, 1, 0, 1]}, "
+                                            "\"extensions\": {\"KHR_materials_unlit\": {}}}", "")));
 
     const cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
@@ -293,7 +413,7 @@ static void check_drawn_copy(void) {
         pixel = read_middle_pixel();
         CHECK(pixel);
     } while (pixel == 0xff000000);
-    CHECK_EQ_UINT(0xffffffff, pixel);
+    CHECK_EQ_UINT(0xff00ff00, pixel);
 }
 
 TEST_CHILD(draws_a_copy) {
@@ -302,7 +422,7 @@ TEST_CHILD(draws_a_copy) {
     run(check_drawn_copy);
 }
 
-TEST(a_copy_of_a_model_shows_its_mesh) {
+TEST(a_copy_of_a_model_shows_its_mesh_in_its_materials_colour) {
     CHECK_CHILD_PASSED(draws_a_copy);
 }
 
@@ -353,6 +473,7 @@ static const struct {
      "meshes[0].primitives[0]: its POSITION is not of 3 floats"},
     {WITH_PRIMITIVE("{\"attributes\": {\"POSITION\": 0}, \"indices\": 2}"),
      "meshes[0].primitives[0]: its indices name no accessor"},
+    {WITH_PRIMITIVE(PRIMITIVE_OF("0")), "meshes[0].primitives[0] names no material"},
     {WITH_PRIMITIVE("{\"attributes\": {\"POSITION\": 0}, \"indices\": 0}"),
      "meshes[0].primitives[0]: its indices are not whole numbers from 0"},
     {WITH_POSITIONS("{\"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\"}"),

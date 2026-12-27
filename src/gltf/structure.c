@@ -186,12 +186,13 @@ static void read_attributes(cog_json *in, gltf_primitive *primitive) {
 }
 
 static void read_primitive(gltf_file *file, cog_json *in) {
-    gltf_primitive primitive = {.positions = GLTF_NONE, .indices = GLTF_NONE};
+    gltf_primitive primitive = {.positions = GLTF_NONE, .indices = GLTF_NONE, .material = GLTF_NONE};
     cog_json_string name;
     cog_json_begin_object(in);
     while (cog_json_take_field(in, &name)) {
         if (cog_json_is_equal(name, "attributes")) read_attributes(in, &primitive);
         else if (cog_json_is_equal(name, "indices")) primitive.indices = read_index(in);
+        else if (cog_json_is_equal(name, "material")) primitive.material = read_index(in);
         else cog_json_skip(in);
     }
     file->primitives = make_room(file, file->primitives, file->primitive_count, sizeof *file->primitives);
@@ -215,6 +216,95 @@ static void read_mesh(gltf_file *file, cog_json *in) {
     file->meshes[file->mesh_count++] = mesh;
 }
 
+gltf_material gltf_make_default_material(void) {
+    return (gltf_material){
+        .base_color = {1, 1, 1, 1},
+        .metallic = 1,
+        .roughness = 1,
+        .normal_scale = 1,
+        .occlusion_strength = 1,
+        .alpha_cutoff = 0.5f,
+    };
+}
+
+// Reads the array of numbers due over the first of values, count long: one it lacks stays, and one more is passed over.
+static void read_floats(cog_json *in, float *values, uint32_t count) {
+    uint32_t i = 0;
+    cog_json_begin_array(in);
+    while (cog_json_take_item(in)) {
+        if (i < count) values[i++] = cog_json_read_float(in);
+        else cog_json_skip(in);
+    }
+}
+
+// Reads the one number of that name in the object due, which stays where the object lacks it.
+static void read_float_field(cog_json *in, const char *field, float *value) {
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, field)) *value = cog_json_read_float(in);
+        else cog_json_skip(in);
+    }
+}
+
+static void read_metallic_roughness(cog_json *in, gltf_material *material) {
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "baseColorFactor")) read_floats(in, material->base_color, 4);
+        else if (cog_json_is_equal(name, "metallicFactor")) material->metallic = cog_json_read_float(in);
+        else if (cog_json_is_equal(name, "roughnessFactor")) material->roughness = cog_json_read_float(in);
+        else cog_json_skip(in);
+    }
+}
+
+static void read_material_extensions(cog_json *in, gltf_material *material, float *emissive_strength) {
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "KHR_materials_emissive_strength")) {
+            read_float_field(in, "emissiveStrength", emissive_strength);
+            continue;
+        }
+        if (cog_json_is_equal(name, "KHR_materials_unlit")) material->is_unlit = true;
+        cog_json_skip(in);
+    }
+}
+
+static gltf_alpha_mode read_alpha_mode(cog_json *in) {
+    const cog_json_string mode = cog_json_read_string(in);
+    return cog_json_is_equal(mode, "MASK") ? GLTF_MASK : cog_json_is_equal(mode, "BLEND") ? GLTF_BLEND : GLTF_OPAQUE;
+}
+
+static void read_material(gltf_file *file, cog_json *in) {
+    gltf_material material = gltf_make_default_material();
+    float emissive_strength = 1;
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "pbrMetallicRoughness")) read_metallic_roughness(in, &material);
+        else if (cog_json_is_equal(name, "emissiveFactor")) read_floats(in, material.emissive, 3);
+        else if (cog_json_is_equal(name, "normalTexture")) read_float_field(in, "scale", &material.normal_scale);
+        else if (cog_json_is_equal(name, "occlusionTexture"))
+            read_float_field(in, "strength", &material.occlusion_strength);
+        else if (cog_json_is_equal(name, "alphaMode")) material.alpha_mode = read_alpha_mode(in);
+        else if (cog_json_is_equal(name, "alphaCutoff")) material.alpha_cutoff = cog_json_read_float(in);
+        else if (cog_json_is_equal(name, "doubleSided")) material.is_double_sided = cog_json_read_bool(in);
+        else if (cog_json_is_equal(name, "extensions")) read_material_extensions(in, &material, &emissive_strength);
+        else cog_json_skip(in);
+    }
+    for (uint32_t i = 0; i < 3; i++) material.emissive[i] *= emissive_strength;
+    file->materials = make_room(file, file->materials, file->material_count, sizeof *file->materials);
+    file->materials[file->material_count++] = material;
+}
+
+static void read_required_extension(gltf_file *file, cog_json *in) {
+    const cog_json_string name = cog_json_read_string(in);
+    file->required_extensions = make_room(file, file->required_extensions, file->required_extension_count,
+                                          sizeof *file->required_extensions);
+    file->required_extensions[file->required_extension_count++] = name;
+}
+
 static void read_node(gltf_file *file, cog_json *in) {
     gltf_node node = {.mesh = GLTF_NONE};
     cog_json_string name;
@@ -236,7 +326,9 @@ static const struct {
     {"bufferViews", read_view},
     {"accessors", read_accessor},
     {"meshes", read_mesh},
+    {"materials", read_material},
     {"nodes", read_node},
+    {"extensionsRequired", read_required_extension},
 };
 
 static bool read_json(gltf_file *file) {
@@ -304,6 +396,8 @@ static bool check_primitive(gltf_file *file, uint32_t mesh, uint32_t index, cons
     if (positions->component != GLTF_FLOAT || positions->component_count != 3)
         return fail(file, "%s: its POSITION is not of 3 floats", place);
     if (positions->view == GLTF_NONE || !positions->count) return fail(file, "%s: its POSITION has no data", place);
+    if (primitive->material != GLTF_NONE && primitive->material >= file->material_count)
+        return fail(file, "%s names no material", place);
     if (primitive->indices == GLTF_NONE) return true;
     if (primitive->indices >= file->accessor_count) return fail(file, "%s: its indices name no accessor", place);
     const gltf_accessor *indices = &file->accessors[primitive->indices];

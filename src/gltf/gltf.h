@@ -52,11 +52,26 @@ typedef struct gltf_accessor {
 
 typedef struct gltf_primitive {
     uint32_t positions, indices; // accessors; indices GLTF_NONE for none
+    uint32_t material;           // GLTF_NONE for none
 } gltf_primitive;
 
 typedef struct gltf_mesh {
     uint32_t first_primitive, primitive_count; // among the file's primitives
 } gltf_mesh;
+
+typedef enum gltf_alpha_mode { GLTF_OPAQUE, GLTF_MASK, GLTF_BLEND } gltf_alpha_mode;
+
+// A material's numbers, the specification's default where the file leaves one out. Colours are linear.
+typedef struct gltf_material {
+    float base_color[4];
+    float emissive[3]; // times KHR_materials_emissive_strength's
+    float metallic, roughness;
+    float normal_scale, occlusion_strength;
+    float alpha_cutoff; // for GLTF_MASK alone
+    gltf_alpha_mode alpha_mode;
+    bool is_double_sided;
+    bool is_unlit; // KHR_materials_unlit
+} gltf_material;
 
 typedef struct gltf_node {
     uint32_t mesh; // GLTF_NONE for none
@@ -71,8 +86,11 @@ typedef struct gltf_file {
     gltf_accessor *accessors;
     gltf_primitive *primitives; // every mesh's, one mesh's after another's
     gltf_mesh *meshes;
+    gltf_material *materials;
     gltf_node *nodes;
-    uint32_t buffer_count, view_count, accessor_count, primitive_count, mesh_count, node_count;
+    cog_json_string *required_extensions; // those the file says it cannot be read without
+    uint32_t buffer_count, view_count, accessor_count, primitive_count, mesh_count, material_count, node_count,
+        required_extension_count;
     char problem[GLTF_PROBLEM_SIZE]; // the first thing wrong, naming its place; "" while nothing is
 } gltf_file;
 
@@ -86,6 +104,9 @@ typedef struct gltf_element_array {
 // Reads a .glb's or a .gltf's structure, told apart by the first bytes, into file, and checks it. bytes stay valid for
 // as long as file is used. False with file->problem where it cannot be used.
 bool gltf_open(gltf_file *file, cog_bytes bytes, gltf_memory memory);
+
+// The specification's default material, that of a primitive which names none: white, fully metallic and rough.
+gltf_material gltf_make_default_material(void);
 
 // Gives the buffer at index its bytes, which stay valid for as long as file is used. False with file->problem where
 // they are fewer than the file says.

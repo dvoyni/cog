@@ -3,10 +3,11 @@
 // and gfx once a model loads.
 //
 // A file's structure is read and checked first (gltf.h), then its buffers are found, and then each thing in it is made
-// into its sub-id's handle: its meshes, and into the file's own the prefab that names them.
+// into its sub-id's handle: its meshes and its materials, and into the file's own the prefab that names them.
 
 #include "core/api.h"
 #include "ecs/api.h"
+#include "gfx/api.h"
 #include "gltf/gltf.h"
 #include "platform/api.h"
 #include "scene/api.h"
@@ -107,20 +108,101 @@ static bool create_meshes(const model *model) {
     return true;
 }
 
+// ---- materials
+
+// The uniform data of cog:shaders/lit's "material" binding, as WGSL lays out its CogLitMaterial.
+typedef struct lit_values {
+    float base_color[4];
+    float emissive[3], metallic;
+    float roughness, normal_scale, occlusion_strength, padding;
+} lit_values;
+
+static_assert(sizeof(lit_values) == 48);
+
+// The handle of the file's material at index, "hero.glb#material/2", or for GLTF_NONE that of the primitives which name
+// none, "hero.glb#material/default". scene gives it, and not core, so that scene has its shaders under their ids by
+// the time one is asked for.
+static cog_material get_material(const model *model, uint32_t index) {
+    const size_t size = strlen(model->id) + sizeof "#material/4294967295";
+    char *id = core_api->arena_alloc(core_api->get_thread_arena(), size, 1);
+    if (index == GLTF_NONE) snprintf(id, size, "%s#material/default", model->id);
+    else snprintf(id, size, "%s#material/%" PRIu32, model->id, index);
+    return scene_api->material_get(id);
+}
+
+// Makes the material of handle, whole: its state, then its bindings.
+static void create_material(cog_material handle, const gltf_material *material) {
+    // A cutoff of 0, as one below it, hides nothing, and is none to scene.
+    const bool has_cutoff = material->alpha_mode == GLTF_MASK && material->alpha_cutoff > 0;
+    scene_api->material_create(
+        (cog_resource){handle.id},
+        &(cog_material_desc){
+            .shader = gfx_api->shader_get(material->is_unlit ? "cog:shaders/unlit" : "cog:shaders/lit"),
+            .blend = material->alpha_mode == GLTF_BLEND ? COG_GFX_BLEND_ALPHA : COG_GFX_BLEND_NONE,
+            .alpha_cutoff = has_cutoff ? material->alpha_cutoff : 0,
+            .cull = material->is_double_sided ? COG_GFX_CULL_NONE : COG_GFX_CULL_BACK,
+            .no_depth_write = material->alpha_mode == GLTF_BLEND,
+        });
+    lit_values values = {
+        .metallic = material->metallic,
+        .roughness = material->roughness,
+        .normal_scale = material->normal_scale,
+        .occlusion_strength = material->occlusion_strength,
+    };
+    memcpy(values.base_color, material->base_color, sizeof values.base_color);
+    memcpy(values.emissive, material->emissive, sizeof values.emissive);
+    // unlit's struct is the colour that lit's begins with.
+    const size_t size = material->is_unlit ? sizeof values.base_color : sizeof values;
+    scene_api->material_set_binding(handle, "material", (cog_gfx_bind){.data = {&values, size}});
+}
+
+static bool has_primitive_without_material(const gltf_file *file) {
+    for (uint32_t i = 0; i < file->primitive_count; i++)
+        if (file->primitives[i].material == GLTF_NONE) return true;
+    return false;
+}
+
+static void create_materials(const model *model) {
+    for (uint32_t i = 0; i < model->file.material_count; i++)
+        create_material(get_material(model, i), &model->file.materials[i]);
+    if (!has_primitive_without_material(&model->file)) return;
+    const gltf_material material = gltf_make_default_material();
+    create_material(get_material(model, GLTF_NONE), &material);
+}
+
+// Warns of each material extension that the file requires and cog does not read: the model loads without its effect.
+static void warn_of_missing_effects(const model *model) {
+    static const char prefix[] = "KHR_materials_";
+    constexpr size_t prefix_size = sizeof prefix - 1;
+    for (uint32_t i = 0; i < model->file.required_extension_count; i++) {
+        const cog_json_string name = model->file.required_extensions[i];
+        if (name.size < prefix_size || memcmp(name.ptr, prefix, prefix_size) != 0) continue;
+        if (cog_json_is_equal(name, "KHR_materials_unlit") ||
+            cog_json_is_equal(name, "KHR_materials_emissive_strength"))
+            continue;
+        core_api->log(COG_LOG_WARN, "%s: it requires %.*s, which cog does not read, so it is loaded without its effect",
+                      model->id, name.size < 64 ? (int)name.size : 64, name.ptr);
+    }
+}
+
 // ---- the tree
 
-// Records the entity of the node at index, with its mesh.
+// Records the entity of the node at index, with its mesh and that one's material.
 static cog_entity record_node(const model *model, cog_command_buffer buffer, uint32_t index) {
     const uint32_t mesh = index < model->file.node_count ? model->file.nodes[index].mesh : GLTF_NONE;
     const cog_node node = {};
     const cog_transform transform = {.rotation = cog_quat_identity(), .scale = {1, 1, 1}};
     cog_mesh shown = {};
-    if (mesh != GLTF_NONE && model->file.meshes[mesh].primitive_count) shown = get_primitive_mesh(model, mesh, 0);
+    cog_material material = {};
+    if (mesh != GLTF_NONE && model->file.meshes[mesh].primitive_count) {
+        shown = get_primitive_mesh(model, mesh, 0);
+        material = get_material(model, model->file.primitives[model->file.meshes[mesh].first_primitive].material);
+    }
     const cog_component components[] = {scene_api->node_component(), scene_api->transform_component(),
-                                        scene_api->mesh_component()};
-    const void *const values[] = {&node, &transform, &shown};
+                                        scene_api->mesh_component(), scene_api->material_component()};
+    const void *const values[] = {&node, &transform, &shown, &material};
     cog_entity entity;
-    ecs_api->command_buffer_create_entities(buffer, 1, components, values, shown.id ? 3 : 2, &entity);
+    ecs_api->command_buffer_create_entities(buffer, 1, components, values, shown.id ? 4 : 2, &entity);
     return entity;
 }
 
@@ -139,7 +221,10 @@ static const char *find_missing_api(void) {
 }
 
 static void create_model(const model *model) {
-    if (create_meshes(model)) create_prefab(model);
+    if (!create_meshes(model)) return;
+    warn_of_missing_effects(model);
+    create_materials(model);
+    create_prefab(model);
 }
 
 // Gives the next buffer its bytes. False where they are too few, which fails the model.
