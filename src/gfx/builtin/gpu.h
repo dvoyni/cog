@@ -167,7 +167,7 @@ WGPUTextureDescriptor cog_gfx_texture_descriptor(const cog_gfx_texture_shape *sh
 WGPUTextureViewDescriptor cog_gfx_texture_view_descriptor(const cog_gfx_texture_shape *shape);
 
 // Makes a GPU buffer of descriptor on device, NULL where the device made none, and releases it, given the size it was
-// made with: every one of gfx's own, its bytes counted where profiling is on.
+// made with: every one of gfx's own but those that measure the GPU's time, its bytes counted where profiling is on.
 WGPUBuffer cog_gfx_make_gpu_buffer(WGPUDevice device, const WGPUBufferDescriptor *descriptor);
 void cog_gfx_release_gpu_buffer(WGPUBuffer buffer, uint64_t size);
 
@@ -198,6 +198,29 @@ WGPURenderPassEncoder cog_gfx_pass_begun(void);
 // The frame's command encoder, which passes and compute dispatches are encoded into in turn: NULL outside the render
 // callback.
 WGPUCommandEncoder cog_gfx_frame_encoder(void);
+
+// ---- The GPU's time (native/gpu_time.c)
+
+// Starts measuring a frame, unless the earlier ones' answers are still on their way; gives what its next pass is begun
+// with, NULL where it is not measured, as without profiling; encodes, after its last pass, the copy of its timestamps;
+// and, once it is submitted, asks for them, for cog.gpu to be told as they come. On the web none of it is there.
+#if defined(__wasm__)
+static inline void cog_gfx_begin_gpu_measure(void) {}
+static inline const WGPUPassTimestampWrites *cog_gfx_measure_pass(void) {
+    return nullptr;
+}
+static inline void cog_gfx_encode_gpu_measure(WGPUCommandEncoder) {}
+static inline void cog_gfx_read_gpu_measure(void) {}
+#else
+void cog_gfx_begin_gpu_measure(void);
+const WGPUPassTimestampWrites *cog_gfx_measure_pass(void);
+void cog_gfx_encode_gpu_measure(WGPUCommandEncoder encoder);
+void cog_gfx_read_gpu_measure(void);
+
+// Makes, on the device just made, what frames are measured with, in place of what the one before had: nothing where the
+// device has no timestamps, which it is asked for only with profiling on.
+void cog_gfx_make_gpu_measures(void);
+#endif
 
 // ---- The frame's uniform memory (gpu_uniforms.c)
 

@@ -23,6 +23,7 @@ cog_gfx_texture cog_gfx_frame_begin(const cog_gfx_object *screen, cog_gfx_textur
     cog_gfx_follow_screen(cog_gfx_mip_size(&screen->texture, 0));
     frame.screen = screen;
     frame.encoder = wgpuDeviceCreateCommandEncoder(cog_gfx_device(), nullptr);
+    cog_gfx_begin_gpu_measure();
     cog_gfx_set_rendering(true);
     return target;
 }
@@ -33,11 +34,13 @@ bool cog_gfx_frame_end(bool submit) {
     if (submit) {
         // All of the frame is drawn.
         cog_gfx_encode_frame_reads(frame.screen);
+        cog_gfx_encode_gpu_measure(frame.encoder);
         WGPUCommandBuffer commands = wgpuCommandEncoderFinish(frame.encoder, nullptr);
         // Submitted at once, the mips of the layers written so far go before the frame's draws.
         cog_gfx_generate_written_mips();
         cog_gfx_uniforms_submit(cog_gfx_queue(), commands);
         wgpuCommandBufferRelease(commands);
+        cog_gfx_read_gpu_measure();
     }
     wgpuCommandEncoderRelease(frame.encoder);
     frame.encoder = nullptr;
@@ -115,7 +118,8 @@ void cog_gfx_encode_pass_begin(const cog_gfx_pass_plan *plan) {
     frame.pass = wgpuCommandEncoderBeginRenderPass(
         frame.encoder, &(WGPURenderPassDescriptor){.colorAttachmentCount = count,
                                              .colorAttachments = colors,
-                                             .depthStencilAttachment = depth->texture ? &depth_stencil : nullptr});
+                                             .depthStencilAttachment = depth->texture ? &depth_stencil : nullptr,
+                                             .timestampWrites = cog_gfx_measure_pass()});
     // The pass holds its views from here.
     for (uint32_t i = 0; i < viewed.count; i++) wgpuTextureViewRelease(viewed.views[i]);
     viewed.count = 0;
