@@ -18,9 +18,9 @@ comptime {
 /// it, builtin's first (architecture.md, Repository). A directory named after
 /// an `OsDir` compiles only for that OS or group; any other, for every target.
 const sources = [_]Sources{
-    // The registry, outside every implementation.
-    .{ .dir = "core", .files = &.{ "builtin_mcp_tools.c", "builtins.c", "plugin.c" } },
-    .{ .dir = "core/builtin", .files = &.{ "api.c", "arena.c", "data.c", "error.c", "handle.c", "job.c", "loader.c", "log.c", "memory.c", "metrics.c", "random.c", "resource.c", "sync.c" } },
+    // The registry, and a stretch of frames' metrics, outside every implementation.
+    .{ .dir = "core", .files = &.{ "builtin_mcp_tools.c", "builtins.c", "metrics_stretch.c", "plugin.c" } },
+    .{ .dir = "core/builtin", .files = &.{ "api.c", "arena.c", "data.c", "error.c", "handle.c", "job.c", "loader.c", "log.c", "memory.c", "metrics.c", "metrics_text.c", "random.c", "resource.c", "sync.c" } },
     .{ .dir = "core/builtin/posix", .files = &.{ "folder.c", "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/builtin/apple", .files = &.{"wait.c"} },
     .{ .dir = "core/builtin/windows", .files = &.{ "folder.c", "thread.c", "time.c", "wait.c" } },
@@ -2008,7 +2008,7 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// display. Neither holds a module's tools for an agent, its `mcp.c`, nor the
 /// PNG encoder gfx's brings. Nor does the release game, built as `examples`
 /// builds it without `-Dmcp`. None of the three turns profiling on, so none
-/// holds what counts, core's `metrics.c`. The first two, which register no decoder, hold
+/// holds what counts, core's `metrics.c`, or what makes its text. The first two, which register no decoder, hold
 /// none, and a program for each, `tests/build/decoder.c`, which registers it
 /// alone, holds none of the others'. Nor do the first two hold gfx's default
 /// font, which they do not register. The web's libcog.a holds no libwebp,
@@ -2045,6 +2045,8 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
         if (!OsDir.web.builds(o.target.result)) program.checkPart(.{ .file = "stb_image_write.c" }, "the PNG encoder's", "cog_gfx_encode_png");
         // None of them turns profiling on.
         program.checkPart(.{ .file = "metrics.c" }, "the metrics'", "cog_core_metrics_register");
+        program.checkPart(.{ .file = "metrics_text.c" }, "the metrics' text's", "core_metrics_format");
+        program.checkPart(.{ .file = "metrics_stretch.c" }, "the metrics' stretch's", "core_metrics_stretch_add_frame");
     }
     // The first two register no decoder, and one more for each registers it alone.
     var decoder_programs: [decoder_names.len]PluginsProgram = undefined;
