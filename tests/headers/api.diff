@@ -25,8 +25,8 @@
 +#endif // COG_PUBLIC_PLUGIN_H
 === cog/core.h
 @@
-+// cog/core.h: core's api: basic types, handles, memory, jobs, sync, time, logging, errors, the version
-+// and resources. Transcribed from docs/api.md, core; a change here changes api.md in the same commit.
++// cog/core.h: core's api: basic types, handles, memory, jobs, sync, time, logging, errors, the version,
++// resources and metrics. Transcribed from docs/api.md, core; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_CORE_H
 +#define COG_PUBLIC_CORE_H
 +#include <stdarg.h>

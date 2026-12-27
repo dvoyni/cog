@@ -243,9 +243,10 @@ static WGPULimits default_limits(WGPUAdapter adapter) {
 
 // The device, with WebGPU's default limits as the adapter has them, and each of these features the adapter has:
 // float32-filterable, so 32-bit float textures can be bound to the filterable bindings reflection gives every f32
-// texture; bgra8unorm-storage, for BGRA8 storage textures; and the texture compressions, unless a test asks for none.
-// Given, or refused with why.
+// texture; bgra8unorm-storage, for BGRA8 storage textures; the texture compressions, unless a test asks for none; and
+// with profiling on, which a metric gfx always names tells, timestamps, for cog.gpu. Given, or refused with why.
 static answer request_device(WGPUAdapter adapter) {
+    static cog_kept_metric draws = {"cog.gfx.draws", COG_METRIC_COUNT, false};
     answer device = unanswered;
     if (cog_gfx_device_failure) {
         snprintf(device.why, sizeof device.why, "%s", cog_gfx_device_failure);
@@ -254,12 +255,14 @@ static answer request_device(WGPUAdapter adapter) {
     static const WGPUFeatureName wanted[] = {WGPUFeatureName_Float32Filterable, WGPUFeatureName_BGRA8UnormStorage};
     static const WGPUFeatureName compressions[] = {WGPUFeatureName_TextureCompressionBC,
                                                    WGPUFeatureName_TextureCompressionASTC};
-    WGPUFeatureName features[2 + 2];
+    WGPUFeatureName features[2 + 2 + 1];
     size_t count = 0;
     for (size_t i = 0; i < 2; i++)
         if (wgpuAdapterHasFeature(adapter, wanted[i])) features[count++] = wanted[i];
     for (size_t i = 0; i < 2 && !cog_gfx_without_compression; i++)
         if (wgpuAdapterHasFeature(adapter, compressions[i])) features[count++] = compressions[i];
+    if (is_metric_on(&draws) && wgpuAdapterHasFeature(adapter, WGPUFeatureName_TimestampQuery))
+        features[count++] = WGPUFeatureName_TimestampQuery;
     WGPULimits limits = default_limits(adapter);
     WGPUDeviceDescriptor desc = {
         .requiredFeatureCount = count,
@@ -368,6 +371,7 @@ static void make_device(WGPUSurface compatible) {
     keep_indirect_buffers();
     keep_adapter_info(gpu.adapter);
     gpu.queue = wgpuDeviceGetQueue(gpu.device);
+    cog_gfx_make_gpu_measures();
     cog_gfx_upload_waiting();
 }
 
@@ -660,6 +664,7 @@ static void replace_device(void) {
     if (!(gpu.device = device.given)) cannot_go_on("the lost GPU device cannot be made again", device.why);
     keep_indirect_buffers();
     gpu.queue = wgpuDeviceGetQueue(gpu.device);
+    cog_gfx_make_gpu_measures();
     gpu.config.device = gpu.device;
     gpu.reconfigure = true;
     if (!gpu.surface) make_offscreen_target(gpu.pixels());

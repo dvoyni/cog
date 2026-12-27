@@ -145,7 +145,51 @@ static struct {
     bool undrawn;     // an update outlasted the frame that started it: the frame after its end draws it, starting none
     double suspended_at; // by cog_hooks.clock, while suspended
     uint64_t frames;     // frames and steps begun
+    // By core_api->get_time, 0 while metrics are off.
+    double metrics_began; // when the frame they are counted for began
+    double round_ended;   // when the last frame or step, whether it drew or not, returned to its driver
+    double update_ended;  // when the last update did: the update job's while it runs
+    double process_bytes_due; // when the process's bytes are read next
+    double process_bytes;     // as last read
 } loop;
+
+// The frame's metrics, listed in this order.
+enum { frame_time, wait_time, upload_time, background_time, update_time, update_count, render_time, present_time };
+
+static cog_kept_metric frame_metrics[] = {
+    [frame_time] = {"cog.frame", COG_METRIC_SECONDS, false},
+    [wait_time] = {"cog.wait", COG_METRIC_SECONDS, false},
+    [upload_time] = {"cog.uploads", COG_METRIC_SECONDS, false},
+    [background_time] = {"cog.background", COG_METRIC_SECONDS, false},
+    [update_time] = {"cog.update", COG_METRIC_SECONDS, false},
+    [update_count] = {"cog.updates", COG_METRIC_COUNT, false},
+    [render_time] = {"cog.render", COG_METRIC_SECONDS, false},
+    [present_time] = {"cog.present", COG_METRIC_SECONDS, false},
+};
+
+// Apart from the frame's own, since it is in the list only where the system tells it.
+static cog_kept_metric process_bytes_metric = {"cog.platform.process_bytes", COG_METRIC_BYTES, true};
+
+// Has the process's bytes stand as they are now, at the first frame's end and then once a second, since a read costs
+// more than a frame's other counting together.
+static void count_process_bytes(double now) {
+    if (!is_metric_on(&frame_metrics[frame_time]) || now < loop.process_bytes_due) return;
+    loop.process_bytes_due = now + 1;
+    double bytes = (double)cog_system_read_process_bytes();
+    if (!bytes) return;
+    metric_count(&process_bytes_metric, bytes - loop.process_bytes);
+    loop.process_bytes = bytes;
+}
+
+// Ends the frame its metrics are counted for, its render over or skipped, and begins the next. The rounds that draw
+// nothing while an update runs do not end one, so they belong to the frame that draws it.
+static void end_metrics_frame(void) {
+    double now = metric_begin_timing(&frame_metrics[frame_time]);
+    count_process_bytes(now);
+    metric_count(&frame_metrics[frame_time], now - loop.metrics_began);
+    loop.metrics_began = now;
+    core_api->metrics_end_frame();
+}
 
 // Whether this thread runs the updates due: a worker, or the main thread, as where there are no workers.
 static thread_local bool is_in_update;
@@ -193,6 +237,16 @@ static bool quitting(void) {
 
 static bool updating(void) {
     return __atomic_load_n(&loop.updating, __ATOMIC_ACQUIRE);
+}
+
+// Adds the main thread's time since began to metric, but for what of it an update ran beside, which is the update's
+// alone, and none while suspended.
+static void count_main_thread_time(cog_kept_metric *metric, double began) {
+    if (!is_metric_on(metric)) return;
+    double now = core_api->get_time();
+    if (updating() || loop.lifecycle == suspended) return;
+    // An update that ended since the clock was read ended after now.
+    metric_count(metric, fmax(0, now - fmax(began, loop.update_ended)));
 }
 
 void platform_on_update(cog_update_fn fn, void *payload) {
@@ -249,6 +303,7 @@ void platform_loop_queue(void (*fn)(void *data), const void *data, size_t size) 
 // The work queued before it, in order: step 2's first half, and what the updates queued, once they have ended. What it
 // queues in turn waits for the next time.
 static void apply_queue(void) {
+    double began = metric_begin_timing(&frame_metrics[upload_time]);
     core_api->mutex_lock(&queue.lock);
     unsigned char *bytes = queue.bytes;
     size_t length = queue.length, capacity = queue.capacity;
@@ -260,6 +315,13 @@ static void apply_queue(void) {
         ((queued *)(bytes + at))->fn(bytes + at + aligned(sizeof(queued)));
     queue.spare = bytes;
     queue.spare_capacity = capacity;
+    count_main_thread_time(&frame_metrics[upload_time], began);
+}
+
+static void run_background_items(void) {
+    double began = metric_begin_timing(&frame_metrics[background_time]);
+    cog_job_run_background(cog_hooks.clock);
+    count_main_thread_time(&frame_metrics[background_time], began);
 }
 
 // Takes the job's update number index, from 0, if it still runs, with the callback set now: with none set, none does,
@@ -288,10 +350,13 @@ static bool run_updates(void *, uint32_t) {
     size_t mark = core_api->arena_mark(arena);
     cog_events_deliver();
     core_api->arena_reset_to(arena, mark);
-    for (uint32_t i = 0; i < loop.due && !quitting(); i++) {
+    uint32_t updates = 0;
+    double began = 0;
+    for (; updates < loop.due && !quitting(); updates++) {
         cog_update_fn fn;
         void *payload;
-        if (!take_update(i, &fn, &payload)) break;
+        if (!take_update(updates, &fn, &payload)) break;
+        if (updates == 0) began = metric_begin_timing(&frame_metrics[update_time]);
         mark = core_api->arena_mark(arena);
         cog_input_snapshot();
         const cog_scene_api *scene = loop_scene_get();
@@ -303,6 +368,12 @@ static bool run_updates(void *, uint32_t) {
         core_api->arena_reset_to(arena, mark);
     }
     is_in_update = false;
+    // Added before the flag is cleared, so to the frame that draws the updates, which waits for it.
+    if (updates && is_metric_on(&frame_metrics[update_time])) {
+        loop.update_ended = core_api->get_time();
+        metric_count(&frame_metrics[update_time], loop.update_ended - began);
+        metric_count(&frame_metrics[update_count], updates);
+    }
     __atomic_store_n(&loop.updating, false, __ATOMIC_RELEASE);
     bump_signal();
     return true;
@@ -404,6 +475,9 @@ void cog_loop_start(void) {
     core_api->log(COG_LOG_INFO, "cog %d.%d.%d", version / 1000000, version / 1000 % 1000, version % 1000);
     double rate, max_lag;
     get_rate(&rate, &max_lag);
+    // Named at once, so that the first frame has them all.
+    for (size_t i = 0; i < sizeof frame_metrics / sizeof *frame_metrics; i++) is_metric_on(&frame_metrics[i]);
+    loop.metrics_began = metric_begin_timing(&frame_metrics[frame_time]);
     loop.origin = cog_hooks.clock();
     loop.rate_used = rate;
     loop.running = true;
@@ -412,6 +486,7 @@ void cog_loop_start(void) {
     loop.resumed_at = loop.origin;
     core_api->mutex_unlock(&loop.lock);
     cog_plugin_run_phase(COG_PLUGIN_INIT, 0);
+    loop.round_ended = metric_begin_timing(&frame_metrics[wait_time]);
 }
 
 void cog_loop_stop(void) {
@@ -505,6 +580,7 @@ static void suspend(bool before) {
     start_job();
     cog_loop_wait_for_update();
     cog_file_wait_for_writes();
+    end_metrics_frame();
     change_lifecycle(suspended);
     loop.suspended_at = cog_hooks.clock();
     cog_plugin_run_phase(COG_PLUGIN_SUSPEND, 0);
@@ -514,7 +590,9 @@ void cog_loop_resume(void) {
     if (loop.lifecycle != suspended) return;
     loop.origin += cog_hooks.clock() - loop.suspended_at;
     change_lifecycle(awake);
+    loop.metrics_began = metric_begin_timing(&frame_metrics[frame_time]);
     cog_plugin_run_phase(COG_PLUGIN_RESUME, 0);
+    loop.round_ended = metric_begin_timing(&frame_metrics[wait_time]);
     cog_event_record_first((cog_event){COG_EVENT_RESUME});
 }
 
@@ -541,17 +619,23 @@ static void render_default(void *, cog_gfx_texture target) {
 // minimised there is one only for a frame gfx_api->read_frame asked for.
 static void render(void) {
     cog_gfx_texture target = {};
+    double began = metric_begin_timing(&frame_metrics[wait_time]);
     if (cog_window_reported()->minimized)
         target = acquire_unseen();
     else if (cog_hooks.acquire)
         target = cog_hooks.acquire();
+    metric_end_timing(&frame_metrics[wait_time], began);
     if (!target.id) return;
     core_api->mutex_lock(&loop.lock);
     cog_render_fn fn = loop.render ? loop.render : render_default;
     void *payload = loop.render_payload;
     core_api->mutex_unlock(&loop.lock);
+    began = metric_begin_timing(&frame_metrics[render_time]);
     fn(payload, target);
+    metric_end_timing(&frame_metrics[render_time], began);
+    began = metric_begin_timing(&frame_metrics[present_time]);
     if (cog_hooks.present) cog_hooks.present();
+    metric_end_timing(&frame_metrics[present_time], began);
 }
 
 bool cog_loop_is_ready_for_input(void) {
@@ -562,16 +646,17 @@ uint64_t platform_loop_frames(void) {
     return loop.frames;
 }
 
-bool cog_loop_frame(void) {
+static bool run_frame(void) {
     if (quitting()) return false;
     loop.frames++;
     presented = false;
     bool draws = !updating() && loop.lifecycle == awake && !cog_window_reported()->minimized;
     if (draws && cog_hooks.wait_for_surface) cog_hooks.wait_for_surface();
+    count_main_thread_time(&frame_metrics[wait_time], loop.round_ended);
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     apply_queue();
     if (loop.lifecycle != suspended) cog_plugin_run_phase(COG_PLUGIN_FRAME, 0);
-    cog_job_run_background(cog_hooks.clock);
+    run_background_items();
     if (loop.lifecycle == suspend_asked) suspend(false);
     if (quitting()) return false;
     if (updating() || loop.lifecycle == suspended) return true;
@@ -583,8 +668,15 @@ bool cog_loop_frame(void) {
     if (loop.undrawn) return true;
     apply_queue();
     render();
+    end_metrics_frame();
     cog_plugin_run_phase(COG_PLUGIN_BETWEEN_UPDATES, loop.updates_run);
     return !quitting();
+}
+
+bool cog_loop_frame(void) {
+    bool runs_on = run_frame();
+    loop.round_ended = metric_begin_timing(&frame_metrics[wait_time]);
+    return runs_on;
 }
 
 // False once the engine has quit, the writes in flight waited for.
@@ -594,10 +686,11 @@ static bool step_ends(void) {
     return false;
 }
 
-bool cog_loop_step(void) {
+static bool run_step(void) {
     if (quitting()) return step_ends();
     loop.frames++;
     presented = false;
+    count_main_thread_time(&frame_metrics[wait_time], loop.round_ended);
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     apply_queue();
     if (loop.lifecycle != suspended) cog_plugin_run_phase(COG_PLUGIN_FRAME, 0);
@@ -608,12 +701,19 @@ bool cog_loop_step(void) {
         cog_loop_wait_for_update();
     }
     apply_queue();
-    cog_job_run_background(cog_hooks.clock);
+    run_background_items();
     if (loop.lifecycle == awake && !quitting()) {
         render();
+        end_metrics_frame();
         cog_plugin_run_phase(COG_PLUGIN_BETWEEN_UPDATES, loop.updates_run);
     }
     return step_ends();
+}
+
+bool cog_loop_step(void) {
+    bool runs_on = run_step();
+    loop.round_ended = metric_begin_timing(&frame_metrics[wait_time]);
+    return runs_on;
 }
 
 double cog_loop_next_frame_time(void) {

@@ -272,7 +272,7 @@ static void run_client(void *) {
 static bool start_client(void) {
     client.wake_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
     if (client.wake_fd < 0) return false;
-    if (!cog_thread_start(run_client, nullptr)) {
+    if (!cog_thread_start("cog requests", run_client, nullptr)) {
         close(client.wake_fd);
         return false;
     }

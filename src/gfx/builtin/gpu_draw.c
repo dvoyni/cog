@@ -82,7 +82,7 @@ static WGPURenderPipeline indexed_pipeline(const cog_gfx_pipeline_object *p, cog
 }
 
 // The pipeline and the bind groups are made first, so one refused encodes nothing.
-void cog_gfx_encode_draw(const cog_gfx_draw_plan *plan, const char *call) {
+bool cog_gfx_encode_draw(const cog_gfx_draw_plan *plan, const char *call) {
     const cog_gfx_pipeline_object *p = plan->bound_pipeline.pipeline;
     WGPURenderPipeline render = p->gpu->pipeline;
     if (plan->index) {
@@ -90,11 +90,11 @@ void cog_gfx_encode_draw(const cog_gfx_draw_plan *plan, const char *call) {
         render = indexed_pipeline(p, plan->index_format, why);
         if (!render) {
             core_api->fail_at_call(call, "the strip's pipeline for its index format was refused: %s", why);
-            return;
+            return false;
         }
     }
     bind_groups b;
-    if (!make_bind_groups(&plan->bound_pipeline, &b, call)) return;
+    if (!make_bind_groups(&plan->bound_pipeline, &b, call)) return false;
     WGPURenderPassEncoder pass = cog_gfx_pass_begun();
     for (uint32_t g = 0, *offsets = b.offsets; g < b.count; offsets += b.dynamic[g++])
         wgpuRenderPassEncoderSetBindGroup(pass, g, b.groups[g], b.dynamic[g], offsets);
@@ -113,13 +113,15 @@ void cog_gfx_encode_draw(const cog_gfx_draw_plan *plan, const char *call) {
         wgpuRenderPassEncoderDrawIndirect(pass, plan->arguments->gpu, plan->arguments_offset);
     else
         wgpuRenderPassEncoderDraw(pass, plan->count, plan->instance_count, plan->first, plan->first_instance);
+    return true;
 }
 
 // Its bind groups are made first, so one refused encodes nothing.
-void cog_gfx_encode_dispatch(const cog_gfx_dispatch_plan *plan, const char *call) {
+bool cog_gfx_encode_dispatch(const cog_gfx_dispatch_plan *plan, const char *call) {
     bind_groups b;
-    if (!make_bind_groups(&plan->bound_pipeline, &b, call)) return;
-    WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(cog_gfx_frame_encoder(), nullptr);
+    if (!make_bind_groups(&plan->bound_pipeline, &b, call)) return false;
+    WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(
+        cog_gfx_frame_encoder(), &(WGPUComputePassDescriptor){.timestampWrites = cog_gfx_measure_pass()});
     for (uint32_t g = 0, *offsets = b.offsets; g < b.count; offsets += b.dynamic[g++])
         wgpuComputePassEncoderSetBindGroup(pass, g, b.groups[g], b.dynamic[g], offsets);
     wgpuComputePassEncoderSetPipeline(pass, plan->bound_pipeline.pipeline->gpu->compute);
@@ -129,6 +131,7 @@ void cog_gfx_encode_dispatch(const cog_gfx_dispatch_plan *plan, const char *call
         wgpuComputePassEncoderDispatchWorkgroups(pass, plan->x, plan->y, plan->z);
     wgpuComputePassEncoderEnd(pass);
     wgpuComputePassEncoderRelease(pass);
+    return true;
 }
 
 void cog_gfx_encode_viewport(cog_rect rect) {

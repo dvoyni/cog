@@ -91,9 +91,16 @@ void scene_camera_set_rendered(scene_cameras *cameras, cog_entity camera, cog_si
             cameras->rendered_capacity = cameras->rendered_capacity ? cameras->rendered_capacity * 2 : 4;
             cameras->rendered = core_api->realloc(cameras->rendered, cameras->rendered_capacity * sizeof *cameras->rendered);
         }
-        cameras->rendered_count++;
+        cameras->rendered[cameras->rendered_count++] = (struct scene_rendered){.camera = camera};
     }
-    cameras->rendered[i] = (struct scene_rendered){camera, size};
+    cameras->rendered[i].size = size;
+}
+
+bool scene_camera_begin_count(scene_cameras *cameras, cog_entity camera, uint64_t frame) {
+    uint32_t i = rendered_index(cameras, camera);
+    if (i == cameras->rendered_count || cameras->rendered[i].counted_frame == frame) return false;
+    cameras->rendered[i].counted_frame = frame;
+    return true;
 }
 
 const cog_entity *scene_get_cameras(cog_scene scene, uint32_t *count) {

@@ -89,8 +89,14 @@ static const WGPUBlendState blends[] = {
                                 .alpha = {WGPUBlendOperation_Add, WGPUBlendFactor_Zero, WGPUBlendFactor_One}},
 };
 
+void cog_gfx_count_pipeline_made(void) {
+    static cog_kept_metric pipelines_made = {"cog.gfx.pipelines_made", COG_METRIC_COUNT, false};
+    metric_count(&pipelines_made, 1);
+}
+
 static WGPUComputePipeline make_compute(WGPUDevice device, const cog_gfx_pipeline_desc *desc,
                                         const cog_gfx_shader_gpu *shader) {
+    cog_gfx_count_pipeline_made();
     return wgpuDeviceCreateComputePipeline(
         device, &(WGPUComputePipelineDescriptor){
                     .layout = shader->layout,
@@ -161,6 +167,7 @@ WGPURenderPipeline cog_gfx_make_render_pipeline(WGPUDevice device, const cog_gfx
     depth.depthCompare = compares[desc->depth_compare];
     depth.depthBias = (int32_t)desc->depth_bias;
     depth.depthBiasSlopeScale = desc->depth_bias_slope;
+    cog_gfx_count_pipeline_made();
     return wgpuDeviceCreateRenderPipeline(
         device, &(WGPURenderPipelineDescriptor){
                     .layout = layout,

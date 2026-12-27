@@ -60,18 +60,29 @@ void cog_wake_all(volatile uint32_t *address);
 char *cog_copy_system_text(const char *call, const char *text);
 void *cog_grow_system_items(const char *call, void *items, size_t *capacity, size_t item_size);
 
+// Has counting, the core cog_core_metrics_register makes, count what is allocated through it, where its allocation is
+// still core's own (architecture.md, Profiling: Memory). For metrics.c alone: whatever names it links what counts.
+
+void core_metrics_count_memory(cog_core_api *counting);
+
+// Whether the loop has started, as the registry knows by the plugins' init having run: what only main() may do before
+// cog_run is refused after.
+
+bool cog_plugin_has_loop_started(void);
+
 // For the registry's folders of carried files, each system's own: folder, a relative path, joined with the current
 // folder, in UTF-8 with "/" between names, from the system's malloc; NULL where the system cannot tell, failing call
 // with why. The web has no current folder, so there it is folder alone.
 
 char *cog_join_current_folder(const char *call, const char *folder);
 
-// Threads, for the job system's workers (architecture.md, Threading), native only. cog_cpu_count gives the CPU cores
-// the system has online, at least 1. cog_thread_start starts a thread running fn(arg) that is never joined, false if
-// it could not start.
+// Threads, for the job system's workers (architecture.md, Threading) and network's own, native only. cog_cpu_count
+// gives the CPU cores the system has online, at least 1. cog_thread_start starts a thread running fn(arg) that is never
+// joined, false if it could not start. name, ASCII and copied, is what a profiler shows it by, cut to 15 characters,
+// Linux's most.
 
 uint32_t cog_cpu_count(void);
-bool cog_thread_start(void (*fn)(void *arg), void *arg);
+bool cog_thread_start(const char *name, void (*fn)(void *arg), void *arg);
 
 #if defined(__ANDROID__)
 #include <jni.h>
@@ -342,5 +353,12 @@ cog_resource_state core_get_resource_state(const char *id);
 void core_data_create(cog_resource res, cog_bytes data);
 cog_bytes core_data_get(const char *id);
 void core_loader_register(const char *pattern, uint32_t flags, cog_resource_loader_fn fn, void *payload);
+
+// The metrics' functions that metrics.c, which cog_core_metrics_register alone links, shares with their text's,
+// metrics_text.c, and that takes of it. core_metrics_gather_frame, on the main thread as each frame ends, adds the
+// finished one to the second that core_metrics_format gives once it is whole.
+uint32_t core_metrics_read(cog_metric_value *out_values, uint32_t capacity, uint64_t *out_frame);
+void core_metrics_gather_frame(void);
+void core_metrics_format(char *text, size_t size);
 
 #endif // COG_CORE_H

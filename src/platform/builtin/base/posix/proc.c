@@ -1,10 +1,13 @@
-// The fields of /proc's "name : value" files, which Linux and Android read for platform info (proc.h).
+// What Linux and Android both read from /proc: the fields of its "name : value" files, for platform info (proc.h), and
+// the process's resident memory (base.h).
 
 #include "platform/builtin/base/posix/proc.h"
+#include "platform/builtin/base/base.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 bool cog_proc_read_field(const char *path, const char *name, char *to, size_t size) {
     FILE *file = fopen(path, "r");
@@ -28,4 +31,14 @@ bool cog_proc_read_field(const char *path, const char *name, char *to, size_t si
 uint64_t cog_proc_read_memory_field(const char *name) {
     char value[64];
     return cog_proc_read_field("/proc/meminfo", name, value, sizeof value) ? strtoull(value, nullptr, 10) * 1024 : 0;
+}
+
+// The second of statm's numbers, all in pages: those resident.
+uint64_t cog_system_read_process_bytes(void) {
+    FILE *file = fopen("/proc/self/statm", "r");
+    if (!file) return 0;
+    unsigned long long pages = 0;
+    if (fscanf(file, "%*u %llu", &pages) != 1) pages = 0;
+    fclose(file);
+    return pages * (uint64_t)sysconf(_SC_PAGESIZE);
 }

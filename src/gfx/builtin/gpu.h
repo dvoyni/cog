@@ -135,6 +135,9 @@ struct cog_gfx_pipeline_gpu {
     WGPUBindGroupLayout groups[];
 };
 
+// Counts, where profiling is on, a pipeline as the device is asked to make it.
+void cog_gfx_count_pipeline_made(void);
+
 // The index format of indices in format.
 static inline WGPUIndexFormat cog_gfx_index_format_of(cog_gfx_index_format format) {
     return format == COG_GFX_INDEX_U16 ? WGPUIndexFormat_Uint16 : WGPUIndexFormat_Uint32;
@@ -163,11 +166,19 @@ WGPUTextureFormat cog_gfx_texture_format(cog_gfx_format format);
 WGPUTextureDescriptor cog_gfx_texture_descriptor(const cog_gfx_texture_shape *shape);
 WGPUTextureViewDescriptor cog_gfx_texture_view_descriptor(const cog_gfx_texture_shape *shape);
 
+// Makes a GPU buffer of descriptor on device, NULL where the device made none, and releases it, given the size it was
+// made with: every one of gfx's own but those that measure the GPU's time, its bytes counted where profiling is on.
+WGPUBuffer cog_gfx_make_gpu_buffer(WGPUDevice device, const WGPUBufferDescriptor *descriptor);
+void cog_gfx_release_gpu_buffer(WGPUBuffer buffer, uint64_t size);
+
+// Counts, where profiling is on, a write of bytes into a buffer or a texture.
+void cog_gfx_count_write(uint64_t bytes);
+
 // Makes texture's GPU texture as its shape gives it, into texture->gpu, and its view, given.
 void cog_gfx_make_texture(cog_gfx_object *texture);
 WGPUTextureView cog_gfx_make_view(const cog_gfx_object *texture);
 
-// For tests: how many GPU buffers the device has made, and how many of them it has released, atomically.
+// For tests: how many of buffers' GPU buffers the device has made, and how many of them it has released, atomically.
 extern uint32_t cog_gfx_gpu_buffers_made, cog_gfx_gpu_buffers_released;
 
 // ---- Frames and passes (gpu_frame.c)
@@ -187,6 +198,30 @@ WGPURenderPassEncoder cog_gfx_pass_begun(void);
 // The frame's command encoder, which passes and compute dispatches are encoded into in turn: NULL outside the render
 // callback.
 WGPUCommandEncoder cog_gfx_frame_encoder(void);
+
+// ---- The GPU's time (native/gpu_time.c)
+
+// Starts measuring a frame, unless the earlier ones' answers are still on their way; gives what its next pass is begun
+// with, NULL where it is not measured, as without profiling; encodes, after its last pass, the copy of its timestamps,
+// or on Metal of those of the earlier frames the GPU has finished; and, once it is submitted, asks for those copied,
+// for cog.gpu to be told as they come. On the web none of it is there.
+#if defined(__wasm__)
+static inline void cog_gfx_begin_gpu_measure(void) {}
+static inline const WGPUPassTimestampWrites *cog_gfx_measure_pass(void) {
+    return nullptr;
+}
+static inline void cog_gfx_encode_gpu_measure(WGPUCommandEncoder) {}
+static inline void cog_gfx_read_gpu_measure(void) {}
+#else
+void cog_gfx_begin_gpu_measure(void);
+const WGPUPassTimestampWrites *cog_gfx_measure_pass(void);
+void cog_gfx_encode_gpu_measure(WGPUCommandEncoder encoder);
+void cog_gfx_read_gpu_measure(void);
+
+// Makes, on the device just made, what frames are measured with, in place of what the one before had: nothing where the
+// device has no timestamps, which it is asked for only with profiling on.
+void cog_gfx_make_gpu_measures(void);
+#endif
 
 // ---- The frame's uniform memory (gpu_uniforms.c)
 

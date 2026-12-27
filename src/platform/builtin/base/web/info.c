@@ -1,6 +1,7 @@
 // Platform info on the web, where the browser tells little (architecture.md, Platform info and device): the user's OS
 // and its version as the user agent gives them, the cores its hardware concurrency, the total RAM its device memory
 // where it offers one, and the locale its preferred language; the device, the CPU and the RAM available stay unknown.
+// And the process's memory, which is the game's wasm memory.
 
 #include "platform/builtin/base/base.h"
 
@@ -21,4 +22,9 @@ void cog_system_read_info(cog_system_info *info) {
 
 uint64_t cog_system_ram_available(void) {
     return 0;
+}
+
+// The wasm memory's size, in its pages of 64 KiB.
+uint64_t cog_system_read_process_bytes(void) {
+    return (uint64_t)__builtin_wasm_memory_size(0) * 65536;
 }

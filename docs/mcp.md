@@ -54,7 +54,20 @@ ecs_api->command_buffer_add(buffer, &entity, 1, ui_api->name_component(), &(cog_
 
 `name` is your own text, such as `"play"`. It is not copied, so it must outlive the component.
 
-## 4. Add a tool of your own
+## 4. Ask what a frame costs
+
+With profiling on, `core_metrics` tells an agent where the time of the next frames goes, their draws and the memory held, your own metrics among them. Turn it on under a flag of its own, right after the builtins and before MCP's lines:
+
+```c
+cog_plugin_register_builtins();
+#ifdef GAME_PROFILING
+cog_core_metrics_register();
+#endif
+```
+
+It is off otherwise, and the tool then fails, naming that call. To try it: `zig build run-wickwalk -Dmcp -Dprofiling`, then ask: "What makes this game's longest frames long?" To judge a change, have the agent call it before and after. What each metric means, and what to do about it, is in [What your game's frame costs](profiling.md).
+
+## 5. Add a tool of your own
 
 An agent may misread a picture. A tool that says how the game stands, in the game's words, is what helps it most. This one is wickwalk's, shortened:
 
@@ -89,7 +102,7 @@ yard_tool_register();
 - Its description is what the agent chooses it by. Say what it tells and when to ask it.
 - A tool may take arguments: see [Offering a tool](architecture.md#offering-a-tool).
 
-## 5. On a phone
+## 6. On a phone
 
 - **Android:** give the game the right to open a socket, `cogtool bundle android --permission android.permission.INTERNET` beside your other flags. With the game running, `adb forward tcp:7654 tcp:7654` on the computer, then connect as in step 2. This was tried on the emulator, not on a phone.
 - **The iOS Simulator** shares the Mac's network: connect as in step 2. MCP's own tests pass there, and no agent was tried.

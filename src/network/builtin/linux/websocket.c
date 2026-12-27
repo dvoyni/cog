@@ -229,7 +229,7 @@ static bool start_connection(connection *opening) {
     opening->next = client.connections;
     client.connections = opening;
     __atomic_add_fetch(&client.running_count, 1, __ATOMIC_RELAXED);
-    bool is_started = cog_thread_start(run_connection, opening);
+    bool is_started = cog_thread_start("cog websocket", run_connection, opening);
     if (!is_started) {
         client.connections = opening->next;
         __atomic_sub_fetch(&client.running_count, 1, __ATOMIC_RELAXED);
