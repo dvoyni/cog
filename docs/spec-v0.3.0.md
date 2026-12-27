@@ -287,7 +287,7 @@ The macros each take the struct's type and its field, and give a row:
 - `COG_FIELD_STRUCT(type, field, item, table)`, the nested struct's type and its table;
 - `COG_FIELD_RESOURCE_FORM(type, field, form)`, a pointer to its form.
 
-A prototype of them compiled as C11 and as C++11, with clang and GCC, gave the same rows in both and refused a field of the wrong type in both. In C the count and the check are `_Generic` over the field, and the names a compound literal, so such a table stands at file scope. In C++ they are a template over `decltype` of the field, outside the header's `extern "C"`, and the names a `static` in a lambda that captures nothing.
+Compiled as C11 and as C++11, with clang and GCC, they give the same rows in both and refuse a field of the wrong type in both. In C the check is `_Generic` over the field's address, which tells an array from a pointer, and the names a compound literal, so such a table stands at file scope. C cannot ask whether a struct has an `id`, so `COG_FIELD_RESOURCE` refuses there only the types the other macros take. In C++ the check is a template over `decltype` of the field, outside the header's `extern "C"` and with nothing of C++'s own library, and the names a `static` in a lambda that captures nothing.
 
 **ecs, several components at once,** with [ecs: several components added to entities at once, moved in memory once](https://github.com/dvoyni/cog/issues/2162):
 

@@ -2931,6 +2931,82 @@ typedef struct cog_world_head {
 } cog_world_head;
 ```
 
+### A component's fields
+
+Outside the struct: what a component's fields are, told once to ecs, so that files, saves, an agent's tools and a prefab's copies can hold its values. A table is plain data, which the macros fill in C and C++, and which another language's binding, or a game by hand, may fill as well. See architecture.md, Described components, which has an example.
+
+```c
+typedef enum cog_field_kind {
+    COG_FIELD_KIND_FLOAT, COG_FIELD_KIND_DOUBLE, COG_FIELD_KIND_BOOL,
+    COG_FIELD_KIND_INT8, COG_FIELD_KIND_INT16, COG_FIELD_KIND_INT32, COG_FIELD_KIND_INT64,
+    COG_FIELD_KIND_UINT8, COG_FIELD_KIND_UINT16, COG_FIELD_KIND_UINT32, COG_FIELD_KIND_UINT64,
+    COG_FIELD_KIND_VEC2, COG_FIELD_KIND_VEC3, COG_FIELD_KIND_VEC4, COG_FIELD_KIND_QUAT, COG_FIELD_KIND_MAT4,
+    COG_FIELD_KIND_RECT, COG_FIELD_KIND_INSETS, COG_FIELD_KIND_COLOR,
+    COG_FIELD_KIND_ENUM, COG_FIELD_KIND_BITS,
+    COG_FIELD_KIND_ENTITY, COG_FIELD_KIND_RESOURCE, COG_FIELD_KIND_STRUCT
+} cog_field_kind;
+
+// One field of a component, or of a struct inside one: a row of its table. The COG_FIELD_* macros below fill it.
+typedef struct cog_field {
+    const char             *name;
+    uint32_t                offset;        // in the component, or in the struct whose table this is
+    uint32_t                size;          // of one item
+    uint32_t                count;         // 1, or how many items its array has
+    uint8_t                 kind;          // a cog_field_kind
+    bool                    is_parent;     // this entity is the parent of the one that has the component
+    const char *const      *names;         // an enum's, of 0, 1 and on; bits', of the lowest and on. NULL where one has none
+    uint32_t                name_count;
+    const struct cog_field *fields;        // a nested struct's own table
+    uint32_t                field_count;
+} cog_field;
+
+// What a component's bytes hold. ecs keeps the pointers and copies nothing they point at, so it all lasts until the
+// process ends. {0} describes a tag, so that files hold it.
+typedef struct cog_component_desc {
+    const cog_field *fields;            // what files, saves and copies know of: every entity field the game fills among them
+    uint32_t         field_count;
+    const cog_field *inspected;         // what tools may read besides, and no file, save or copy knows of
+    uint32_t         inspected_count;
+    const void      *default_value;     // the whole component's, which a field no file gives takes; NULL = zeros
+} cog_component_desc;
+
+// A row of a component's table, from its struct's type and the field, its name the field's: the field is of the C type
+// the macro takes, or an array of it, whose items it counts, and another does not compile, where the compiler can tell.
+#define COG_FIELD_FLOAT(type, field)        // float
+#define COG_FIELD_DOUBLE(type, field)       // double
+#define COG_FIELD_BOOL(type, field)         // bool
+#define COG_FIELD_INT8(type, field)         // int8_t
+#define COG_FIELD_INT16(type, field)        // int16_t
+#define COG_FIELD_INT32(type, field)        // int32_t
+#define COG_FIELD_INT64(type, field)        // int64_t
+#define COG_FIELD_UINT8(type, field)        // uint8_t
+#define COG_FIELD_UINT16(type, field)       // uint16_t
+#define COG_FIELD_UINT32(type, field)       // uint32_t
+#define COG_FIELD_UINT64(type, field)       // uint64_t
+#define COG_FIELD_VEC2(type, field)         // cog_vec2
+#define COG_FIELD_VEC3(type, field)         // cog_vec3
+#define COG_FIELD_VEC4(type, field)         // cog_vec4
+#define COG_FIELD_QUAT(type, field)         // cog_quat
+#define COG_FIELD_MAT4(type, field)         // cog_mat4
+#define COG_FIELD_RECT(type, field)         // cog_rect
+#define COG_FIELD_INSETS(type, field)       // cog_insets
+#define COG_FIELD_COLOR(type, field)        // cog_color
+#define COG_FIELD_ENTITY(type, field)       // cog_entity
+// A cog_entity that is the parent of the one that has the component: one field of the whole process, in the main table
+// by itself, in no array and no nested struct.
+#define COG_FIELD_PARENT(type, field)
+// The handle of any resource, whatever its type. C's compiler refuses the types of the other macros alone, not
+// another struct; C++'s refuses all but a struct of one uint64_t, its id.
+#define COG_FIELD_RESOURCE(type, field)
+// An enum, or an integer of any width that holds one, the names of its values 0, 1 and on after the field, NULL where a
+// value has none; and an integer of bits, or an enum of them, the names of its bits from the lowest. In C a table with
+// names stands at file scope, since they last as long as what is around them.
+#define COG_FIELD_ENUM(type, field, ...)
+#define COG_FIELD_BITS(type, field, ...)
+// A nested struct: its type, and its own table, an array defined before, whose offsets are in that struct.
+#define COG_FIELD_STRUCT(type, field, item, table)
+```
+
 ### Worlds and entities
 
 Its struct, by area, starting here.
@@ -2959,8 +3035,8 @@ typedef struct cog_ecs_api {
 ```c
     // Components, registered once per process, so any world may hold any of them; registering is not thread-safe.
     // name: unique, copied, for logs, tools and saves; size: bytes, 0 for a tag, at most what a chunk holds beside its
-    // ids. Columns start 64 bytes aligned, so no alignment is given. 0 if the name is NULL, empty or taken, or the size
-    // does not fit.
+    // ids. Columns start 64 bytes aligned, so no alignment is given. 0 if the name is NULL, empty or taken, or one a
+    // prefab's file uses, "entity", "name", "prefab", "part" and "of", or the size does not fit.
     cog_component (*component_register)(const char *name, uint32_t size);
     bool (*component_info)(cog_component component, const char **name, uint32_t *size);   // false for 0 or an id not registered; either pointer may be NULL
 ```
@@ -3021,6 +3097,19 @@ typedef struct cog_ecs_api {
     // drain. Refused for a component not registered or given twice, or a row of them more than a chunk holds.
     void (*command_buffer_add_components)(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
                                           const cog_component *components, const void *const *values, uint32_t component_count);
+```
+
+### Components described
+
+```c
+    // Components described, once per process each, on the thread that registers: the tables and the default value are
+    // kept, not copied. False, the last error saying why and nothing described, for a component not registered or
+    // described already, a row outside the component, two rows of one name in one table or across both, and a parent
+    // where another component has one or a row that cannot be it.
+    bool (*component_describe)(cog_component component, const cog_component_desc *desc);
+    // A component's description as given, but for default_value, which is the whole component's always, zeros where none
+    // was given and NULL for a tag; false for one not described, desc left as it is.
+    bool (*component_get_desc)(cog_component component, cog_component_desc *desc);
 } cog_ecs_api;
 ```
 
@@ -3030,7 +3119,7 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 
 ```c
 #define COG_ECS_API         "cog.ecs"
-#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 1, 0)
+#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 2, 0)
 
 const cog_ecs_api *cog_ecs_api_get(void);   // the registered ecs at this header's version, or NULL
 

@@ -18,6 +18,12 @@ const skipped_names = [_][]const u8{
     "COG_ASSERT",               "COG_STATIC_ASSERT", "COG_GFX_SET_GROUP",
 };
 
+/// The macros that fill a row of a component's table, and those they are made of, are skipped by how their names begin,
+/// since none translates: a table in Zig is made from the struct.
+fn isFieldMacro(name: []const u8) bool {
+    return std.mem.startsWith(u8, name, "COG_FIELD_") and !std.mem.startsWith(u8, name, "COG_FIELD_KIND_");
+}
+
 /// The program's start. Zig compiles a type's fields only once its size is asked for; a type whose struct the headers
 /// never define has none.
 const program_start =
@@ -49,7 +55,7 @@ pub fn main(init: std.process.Init) !u8 {
         const last = tree.lastToken(node);
         previous_end = tree.tokenStart(last) + tree.tokenSlice(last).len;
         const name = getName(tree, node) orelse continue;
-        if (!isCogName(name)) continue;
+        if (!isCogName(name) or isFieldMacro(name)) continue;
         if (getSkippedIndex(name)) |index| {
             found[index] = true;
             continue;

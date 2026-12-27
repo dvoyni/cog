@@ -298,5 +298,7 @@ uint32_t ecs_command_buffer_apply(cog_command_buffer buffer, const char *call);
 void ecs_command_buffer_add_components(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
                                        const cog_component *components, const void *const *values,
                                        uint32_t component_count);
+bool ecs_component_describe(cog_component component, const cog_component_desc *desc);
+bool ecs_component_get_desc(cog_component component, cog_component_desc *desc);
 
 #endif

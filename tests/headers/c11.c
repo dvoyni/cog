@@ -6,6 +6,7 @@
 #include COG_ALONE
 #endif
 #include "cog.h"
+#include "fields.h"
 
 #if COG_VERSION != COG_VERSION_NUM(0, 1, 0)
 #error "COG_VERSION is not 0.1.0"
@@ -28,6 +29,7 @@ static void render(void *payload, cog_gfx_texture target) {
 }
 
 int main(void) {
+    if (!has_right_rows()) return 1;
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
