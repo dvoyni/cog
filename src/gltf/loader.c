@@ -40,67 +40,274 @@ static cog_mesh get_primitive_mesh(const model *model, uint32_t mesh, uint32_t p
     return (cog_mesh){core_api->resource_id(id).id};
 }
 
-// The vertices of a primitive, each its position alone, for the caller to free.
-static cog_bytes make_vertices(const model *model, const gltf_primitive *primitive) {
-    constexpr size_t vertex_size = sizeof(cog_vec3);
-    const gltf_element_array positions = gltf_get_elements(&model->file, primitive->positions);
-    const size_t size = positions.count * vertex_size;
-    uint8_t *vertices = core_api->alloc(size);
-    for (uint32_t i = 0; i < positions.count; i++)
-        memcpy(vertices + i * vertex_size, positions.at + i * positions.stride, vertex_size);
-    return (cog_bytes){vertices, size};
+// Reads an accessor's elements. False where its data is wrong, which fails the model.
+static bool read_elements(model *model, uint32_t accessor, gltf_element_array *elements) {
+    if (gltf_read_elements(&model->file, accessor, elements)) return true;
+    core_api->resource_fail(model->res, "%s", model->file.problem);
+    return false;
 }
 
-static uint32_t read_file_index(const uint8_t *at, gltf_component component) {
-    switch (component) {
-    case GLTF_UINT8: return at[0];
-    case GLTF_UINT16: return at[0] | (uint32_t)at[1] << 8;
-    default: return at[0] | (uint32_t)at[1] << 8 | (uint32_t)at[2] << 16 | (uint32_t)at[3] << 24;
+constexpr uint32_t location_count = sizeof((cog_mesh_layout){}.formats);
+constexpr uint32_t first_own_location = 13; // of the artist's own, to the last
+
+// What a primitive's vertices have at one location: the file's elements, and what they are stored as. its format
+// NONE for nothing.
+typedef struct vertex_attribute {
+    gltf_element_array elements;
+    gltf_component component;
+    uint32_t component_count;
+    bool is_normalized;
+    bool is_made_float;     // plain whole numbers stored as floats of the same value
+    uint8_t format;         // a cog_gfx_vertex_format
+    uint32_t format_count;  // its components: more than the element's where WebGPU has no format of as few
+} vertex_attribute;
+
+typedef struct vertex_attributes {
+    vertex_attribute at[location_count];
+    uint32_t vertex_count;
+} vertex_attributes;
+
+// Sets what an attribute of the accessor's is stored as: the file's own format, or the nearest that WebGPU has.
+static void set_format(vertex_attribute *attribute, const gltf_accessor *accessor, bool is_float_needed) {
+    static const uint8_t float_formats[] = {COG_GFX_VERTEX_FLOAT32, COG_GFX_VERTEX_FLOAT32X2, COG_GFX_VERTEX_FLOAT32X3,
+                                            COG_GFX_VERTEX_FLOAT32X4};
+    static const uint8_t integer_formats[] = {COG_GFX_VERTEX_UINT32, COG_GFX_VERTEX_UINT32X2, COG_GFX_VERTEX_UINT32X3,
+                                              COG_GFX_VERTEX_UINT32X4};
+    // Of 2 and of 4 components, plain and then normalized.
+    static const uint8_t narrow_formats[][2][2] = {
+        [GLTF_INT8 - GLTF_INT8] = {{COG_GFX_VERTEX_SINT8X2, COG_GFX_VERTEX_SINT8X4},
+                                   {COG_GFX_VERTEX_SNORM8X2, COG_GFX_VERTEX_SNORM8X4}},
+        [GLTF_UINT8 - GLTF_INT8] = {{COG_GFX_VERTEX_UINT8X2, COG_GFX_VERTEX_UINT8X4},
+                                    {COG_GFX_VERTEX_UNORM8X2, COG_GFX_VERTEX_UNORM8X4}},
+        [GLTF_INT16 - GLTF_INT8] = {{COG_GFX_VERTEX_SINT16X2, COG_GFX_VERTEX_SINT16X4},
+                                    {COG_GFX_VERTEX_SNORM16X2, COG_GFX_VERTEX_SNORM16X4}},
+        [GLTF_UINT16 - GLTF_INT8] = {{COG_GFX_VERTEX_UINT16X2, COG_GFX_VERTEX_UINT16X4},
+                                     {COG_GFX_VERTEX_UNORM16X2, COG_GFX_VERTEX_UNORM16X4}},
+    };
+    const uint32_t count = accessor->component_count;
+    const bool is_wide = accessor->component == GLTF_UINT32;
+    *attribute = (vertex_attribute){.component = accessor->component, .component_count = count, .format_count = count};
+    attribute->is_normalized = accessor->is_normalized && accessor->component != GLTF_FLOAT && !is_wide;
+    attribute->is_made_float = is_float_needed && accessor->component != GLTF_FLOAT && !attribute->is_normalized;
+    if (attribute->is_made_float || accessor->component == GLTF_FLOAT) {
+        attribute->format = float_formats[count - 1];
+    } else if (is_wide) {
+        attribute->format = integer_formats[count - 1];
+    } else {
+        attribute->format_count = count > 2 ? 4 : 2;
+        attribute->format = narrow_formats[accessor->component - GLTF_INT8][attribute->is_normalized][count > 2];
     }
 }
 
-// The indices of a primitive's whole triangles into indices, for the caller to free, ptr NULL for none. False where one
-// is past the vertices, or no triangle is whole, which fails the model.
-static bool make_indices(const model *model, const gltf_primitive *primitive, const char *place, cog_bytes *indices) {
-    if (primitive->indices == GLTF_NONE) return true;
-    const uint32_t vertex_count = model->file.accessors[primitive->positions].count;
-    const gltf_component component = model->file.accessors[primitive->indices].component;
-    const gltf_element_array elements = gltf_get_elements(&model->file, primitive->indices);
-    const uint32_t count = elements.count - elements.count % 3;
-    if (!count) {
-        core_api->resource_fail(model->res, "%s: its indices make no triangle", place);
+// The attributes of a primitive by their locations, NULL for none.
+typedef struct attribute_locations {
+    const gltf_attribute *at[location_count];
+    char left_out[192]; // the names of those with no location, as many as fit
+} attribute_locations;
+
+static void leave_out(attribute_locations *locations, const gltf_attribute *attribute) {
+    const size_t used = strlen(locations->left_out);
+    snprintf(locations->left_out + used, sizeof locations->left_out - used, "%s%s", used ? ", " : "", attribute->name);
+}
+
+// Puts one of the artist's own among those there, in the order of their names, the last left out where it was full.
+static void insert_own_attribute(attribute_locations *locations, const gltf_attribute *attribute) {
+    for (uint32_t i = first_own_location; i < location_count && attribute; i++) {
+        const gltf_attribute *there = locations->at[i];
+        if (there && strcmp(there->name, attribute->name) <= 0) continue;
+        locations->at[i] = attribute;
+        attribute = there;
+    }
+    if (attribute) leave_out(locations, attribute);
+}
+
+// The location of an attribute of glTF's own, or location_count.
+static uint32_t get_named_location(const char *name) {
+    static const char *const names[first_own_location] = {
+        "POSITION",   "NORMAL",     "TEXCOORD_0", "TANGENT", "COLOR_0",  "JOINTS_0", "WEIGHTS_0",
+        "TEXCOORD_1", "TEXCOORD_2", "TEXCOORD_3", "COLOR_1", "JOINTS_1", "WEIGHTS_1"};
+    for (uint32_t i = 0; i < first_own_location; i++)
+        if (strcmp(name, names[i]) == 0) return i;
+    return location_count;
+}
+
+static void find_locations(const model *model, const gltf_primitive *primitive, attribute_locations *locations) {
+    *locations = (attribute_locations){};
+    for (uint32_t i = 0; i < primitive->attribute_count; i++) {
+        const gltf_attribute *attribute = &model->file.attributes[primitive->first_attribute + i];
+        const uint32_t location = get_named_location(attribute->name);
+        if (model->file.accessors[attribute->accessor].is_matrix) leave_out(locations, attribute); // of several
+        else if (location < location_count) locations->at[location] = attribute;
+        else if (attribute->name[0] == '_') insert_own_attribute(locations, attribute);
+        else leave_out(locations, attribute);
+    }
+}
+
+// lit reads floats at these, whole numbers never.
+static bool is_position_or_uv(uint32_t location) {
+    return location == 0 || location == 2 || (location >= 7 && location <= 9);
+}
+
+// Gathers what a primitive's vertices have at each location, before they are interleaved: the one place that says what
+// a mesh is made of. False where its data is wrong, which fails the model.
+static bool gather_attributes(model *model, const gltf_primitive *primitive, const char *place,
+                              vertex_attributes *vertices) {
+    attribute_locations locations;
+    find_locations(model, primitive, &locations);
+    if (locations.left_out[0])
+        core_api->log(COG_LOG_WARN, "\"%s\": %s: a mesh has no location for its %s, left out", model->id, place,
+                      locations.left_out);
+    *vertices = (vertex_attributes){.vertex_count = model->file.accessors[primitive->positions].count};
+    for (uint32_t i = 0; i < location_count; i++) {
+        if (!locations.at[i]) continue;
+        const uint32_t accessor = locations.at[i]->accessor;
+        set_format(&vertices->at[i], &model->file.accessors[accessor], is_position_or_uv(i));
+        if (!read_elements(model, accessor, &vertices->at[i].elements)) return false;
+    }
+    return true;
+}
+
+static float read_integer_as_float(const uint8_t *at, gltf_component component) {
+    switch (component) {
+    case GLTF_INT8: return (int8_t)at[0];
+    case GLTF_INT16: return (int16_t)gltf_read_index(at, GLTF_UINT16);
+    default: return (float)gltf_read_index(at, component);
+    }
+}
+
+static inline void copy_elements(uint8_t *to, size_t stride, gltf_element_array from, size_t size) {
+    for (size_t i = 0; i < from.count; i++) memcpy(to + i * stride, from.at + i * from.stride, size);
+}
+
+// Writes an attribute of each vertex, the first's at to and the others' stride apart.
+static void write_attribute(uint8_t *to, size_t stride, const vertex_attribute *attribute) {
+    const gltf_element_array from = attribute->elements;
+    const size_t component_size = gltf_get_component_size(attribute->component);
+    if (attribute->is_made_float) {
+        for (size_t i = 0; i < from.count; i++)
+            for (uint32_t c = 0; c < attribute->component_count; c++) {
+                const float value =
+                    read_integer_as_float(from.at + i * from.stride + c * component_size, attribute->component);
+                memcpy(to + i * stride + c * sizeof value, &value, sizeof value);
+            }
+        return;
+    }
+    // By sizes the compiler knows, those most files have, each copied in a few instructions.
+    const size_t size = attribute->component_count * component_size;
+    switch (size) {
+    case 4: copy_elements(to, stride, from, 4); break;
+    case 8: copy_elements(to, stride, from, 8); break;
+    case 12: copy_elements(to, stride, from, 12); break;
+    case 16: copy_elements(to, stride, from, 16); break;
+    default: copy_elements(to, stride, from, size);
+    }
+    if (attribute->component_count != 3 || attribute->format_count != 4) return;
+    // The fourth, which the file has not: 1, as a shader reads what a format lacks.
+    const bool is_signed = attribute->component == GLTF_INT8 || attribute->component == GLTF_INT16;
+    const uint32_t one = attribute->is_normalized ? (1u << (8 * component_size - is_signed)) - 1 : 1;
+    const uint8_t bytes[] = {(uint8_t)one, (uint8_t)(one >> 8)};
+    for (size_t i = 0; i < from.count; i++) memcpy(to + i * stride + size, bytes, component_size);
+}
+
+// Interleaves vertices as scene lays a mesh of layout out, for the caller to free. False where they are too many, which
+// fails the model.
+static bool interleave_vertices(const model *model, const char *place, const vertex_attributes *vertices,
+                                cog_mesh_layout *layout, cog_bytes *made) {
+    size_t offsets[location_count] = {}, end = 0;
+    for (uint32_t i = 0; i < location_count; i++) {
+        const vertex_attribute *attribute = &vertices->at[i];
+        layout->formats[i] = attribute->format;
+        if (!attribute->format) continue;
+        const size_t component_size =
+            attribute->is_made_float ? sizeof(float) : gltf_get_component_size(attribute->component);
+        const size_t size = attribute->format_count * component_size, alignment = size < 4 ? size : 4;
+        offsets[i] = (end + alignment - 1) / alignment * alignment;
+        end = offsets[i] + size;
+    }
+    const size_t stride = (end + 3) / 4 * 4;
+    if (vertices->vertex_count > GLTF_LARGEST_BUFFER / stride) {
+        core_api->resource_fail(model->res, "%s: its vertices are more than a buffer holds", place);
         return false;
     }
+    uint8_t *bytes = core_api->alloc_zero(vertices->vertex_count * stride);
+    for (uint32_t i = 0; i < location_count; i++)
+        if (vertices->at[i].format) write_attribute(bytes + offsets[i], stride, &vertices->at[i]);
+    *made = (cog_bytes){bytes, vertices->vertex_count * stride};
+    return true;
+}
+
+// The place among a primitive's indices of the corner-th of its triangles' corners, by glTF's own order.
+static uint32_t get_corner_place(gltf_mode mode, uint32_t corner) {
+    const uint32_t triangle = corner / 3, of_triangle = corner % 3;
+    switch (mode) {
+    case GLTF_TRIANGLE_STRIP: // every other one turned, so that all face the same way
+        return of_triangle == 0   ? triangle
+               : of_triangle == 1 ? triangle + 1 + triangle % 2
+                                  : triangle + 2 - triangle % 2;
+    case GLTF_TRIANGLE_FAN: return of_triangle == 2 ? 0 : triangle + 1 + of_triangle;
+    default: return corner;
+    }
+}
+
+// The indices of a primitive's whole triangles, as a list, into indices, for the caller to free, ptr NULL for none.
+// False where one is past the vertices, no triangle is whole, or they are too many, which fails the model.
+static bool make_indices(model *model, const gltf_primitive *primitive, const char *place, cog_bytes *indices) {
+    const bool is_indexed = primitive->indices != GLTF_NONE, is_list = primitive->mode == GLTF_TRIANGLES;
+    if (!is_indexed && is_list) return true;
+    const uint32_t vertex_count = model->file.accessors[primitive->positions].count;
+    gltf_component component = GLTF_UINT32;
+    gltf_element_array elements = {.count = vertex_count};
+    if (is_indexed) {
+        component = model->file.accessors[primitive->indices].component;
+        if (!read_elements(model, primitive->indices, &elements)) return false;
+    }
+    const uint32_t triangle_count = is_list ? elements.count / 3 : elements.count < 3 ? 0 : elements.count - 2;
+    if (!triangle_count || triangle_count > GLTF_LARGEST_BUFFER / (3 * sizeof(uint32_t))) {
+        core_api->resource_fail(model->res, "%s: its %s", place,
+                                triangle_count ? "triangles are more than a buffer holds"
+                                : is_indexed   ? "indices make no triangle"
+                                               : "vertices make no triangle");
+        return false;
+    }
+    const uint32_t count = triangle_count * 3;
     uint32_t *made = core_api->alloc(count * sizeof *made);
     *indices = (cog_bytes){made, count * sizeof *made};
     for (uint32_t i = 0; i < count; i++) {
-        made[i] = read_file_index(elements.at + i * elements.stride, component);
+        const uint32_t at = get_corner_place(primitive->mode, i);
+        made[i] = is_indexed ? gltf_read_index(elements.at + at * elements.stride, component) : at;
         if (made[i] < vertex_count) continue;
         core_api->resource_fail(model->res, "%s: index %" PRIu32 " is %" PRIu32 ", past its %" PRIu32 " vertices",
-                                place, i, made[i], vertex_count);
+                                place, at, made[i], vertex_count);
         return false;
     }
     return true;
 }
 
-// Makes the mesh of one primitive. False where its data is wrong, which fails the model.
-static bool create_mesh(const model *model, uint32_t mesh, uint32_t index) {
+// Makes the mesh of one primitive, or leaves out one of points or lines. False where its data is wrong, which fails the
+// model.
+static bool create_mesh(model *model, uint32_t mesh, uint32_t index) {
     const gltf_primitive *primitive = &model->file.primitives[model->file.meshes[mesh].first_primitive + index];
     char place[64];
     snprintf(place, sizeof place, "meshes[%" PRIu32 "].primitives[%" PRIu32 "]", mesh, index);
-    cog_bytes indices = {};
-    const bool is_right = make_indices(model, primitive, place, &indices);
-    if (is_right) {
-        const cog_bytes vertices = make_vertices(model, primitive);
-        scene_api->mesh_create((cog_resource){get_primitive_mesh(model, mesh, index).id},
-                               (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}, vertices, indices);
-        core_api->free((void *)vertices.ptr);
+    if (!gltf_has_triangles(primitive)) {
+        core_api->log(COG_LOG_WARN, "\"%s\": %s is of points or lines, which a mesh does not draw, left out", model->id,
+                      place);
+        return true;
     }
+    vertex_attributes attributes;
+    cog_mesh_layout layout;
+    cog_bytes vertices = {}, indices = {};
+    const bool is_right = make_indices(model, primitive, place, &indices) &&
+                          gather_attributes(model, primitive, place, &attributes) &&
+                          interleave_vertices(model, place, &attributes, &layout, &vertices);
+    if (is_right)
+        scene_api->mesh_create((cog_resource){get_primitive_mesh(model, mesh, index).id}, layout, vertices, indices);
+    core_api->free((void *)vertices.ptr);
     core_api->free((void *)indices.ptr);
     return is_right;
 }
 
-static bool create_meshes(const model *model) {
+static bool create_meshes(model *model) {
     for (uint32_t mesh = 0; mesh < model->file.mesh_count; mesh++)
         for (uint32_t i = 0; i < model->file.meshes[mesh].primitive_count; i++)
             if (!create_mesh(model, mesh, i)) return false;
@@ -115,7 +322,9 @@ static cog_entity record_node(const model *model, cog_command_buffer buffer, uin
     const cog_node node = {};
     const cog_transform transform = {.rotation = cog_quat_identity(), .scale = {1, 1, 1}};
     cog_mesh shown = {};
-    if (mesh != GLTF_NONE && model->file.meshes[mesh].primitive_count) shown = get_primitive_mesh(model, mesh, 0);
+    if (mesh != GLTF_NONE && model->file.meshes[mesh].primitive_count &&
+        gltf_has_triangles(&model->file.primitives[model->file.meshes[mesh].first_primitive]))
+        shown = get_primitive_mesh(model, mesh, 0);
     const cog_component components[] = {scene_api->node_component(), scene_api->transform_component(),
                                         scene_api->mesh_component()};
     const void *const values[] = {&node, &transform, &shown};
@@ -138,7 +347,7 @@ static const char *find_missing_api(void) {
                                                                                                       : nullptr;
 }
 
-static void create_model(const model *model) {
+static void create_model(model *model) {
     if (create_meshes(model)) create_prefab(model);
 }
 

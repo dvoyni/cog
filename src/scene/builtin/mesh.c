@@ -351,16 +351,42 @@ static float component(const format_info *f, const unsigned char *p, uint32_t c)
     return 0;
 }
 
+// Grows box around count positions of component_count floats, up to 3, the first at p and the others stride apart, a NaN
+// left out.
+static inline cog_box grow_around_floats(cog_box box, const unsigned char *p, uint32_t count, size_t stride,
+                                         uint32_t component_count) {
+    for (uint32_t i = 0; i < count; i++) {
+        cog_vec3 v = {};
+        memcpy(&v, p + i * stride, component_count * sizeof(float));
+        box.min.x = v.x < box.min.x ? v.x : box.min.x;
+        box.min.y = v.y < box.min.y ? v.y : box.min.y;
+        box.min.z = v.z < box.min.z ? v.z : box.min.z;
+        box.max.x = v.x > box.max.x ? v.x : box.max.x;
+        box.max.y = v.y > box.max.y ? v.y : box.max.y;
+        box.max.z = v.z > box.max.z ? v.z : box.max.z;
+    }
+    return box;
+}
+
 // The box around the positions of vertices, laid out as drawn's, its components past the format's 0; empty for none
 // but NaNs.
 static cog_box bounds_of(const scene_mesh *drawn, cog_bytes vertices) {
     const format_info *f = &formats[drawn->layout.formats[0]];
     cog_box box = {{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
-    for (uint32_t i = 0; i < drawn->vertex_count; i++) {
-        const unsigned char *p = (const unsigned char *)vertices.ptr + (size_t)i * drawn->stride + drawn->offsets[0];
-        cog_vec3 v = {component(f, p, 0), component(f, p, 1), component(f, p, 2)};
-        box.min = (cog_vec3){fminf(box.min.x, v.x), fminf(box.min.y, v.y), fminf(box.min.z, v.z)};
-        box.max = (cog_vec3){fmaxf(box.max.x, v.x), fmaxf(box.max.y, v.y), fmaxf(box.max.z, v.z)};
+    const unsigned char *first = (const unsigned char *)vertices.ptr + drawn->offsets[0];
+    const uint32_t count = drawn->vertex_count, stride = drawn->stride;
+    // Floats, which most meshes have, by a loop of their own, many times faster than each component by its kind, and 3
+    // of them by one made for 3.
+    if (f->kind == FLOAT) {
+        box = f->count < 3 ? grow_around_floats(box, first, count, stride, f->count)
+                           : grow_around_floats(box, first, count, stride, 3);
+    } else {
+        for (uint32_t i = 0; i < count; i++) {
+            const unsigned char *p = first + (size_t)i * stride;
+            cog_vec3 v = {component(f, p, 0), component(f, p, 1), component(f, p, 2)};
+            box.min = (cog_vec3){fminf(box.min.x, v.x), fminf(box.min.y, v.y), fminf(box.min.z, v.z)};
+            box.max = (cog_vec3){fmaxf(box.max.x, v.x), fmaxf(box.max.y, v.y), fmaxf(box.max.z, v.z)};
+        }
     }
     if (!(box.min.x <= box.max.x && box.min.y <= box.max.y && box.min.z <= box.max.z)) return (cog_box){};
     return box;
