@@ -3,6 +3,26 @@
 #include "core/builtin/core.h"
 #include "cog.h"
 
+// The metrics' functions while profiling is off: none does anything, whatever it is given. cog_core_metrics_register,
+// in metrics.c, puts those that count in their place.
+
+static cog_metric metric_get_while_off(const char *, cog_metric_unit, bool) {
+    return 0;
+}
+
+static void metric_add_while_off(cog_metric, double) {}
+
+static double metric_read_while_off(cog_metric) {
+    return 0;
+}
+
+static uint32_t metrics_read_while_off(cog_metric_value *, uint32_t, uint64_t *out_frame) {
+    if (out_frame) *out_frame = 0;
+    return 0;
+}
+
+static void metrics_end_frame_while_off(void) {}
+
 static const cog_core_api api = {
     .alloc = core_alloc,
     .alloc_zero = core_alloc_zero,
@@ -77,6 +97,11 @@ static const cog_core_api api = {
     .resource_reload = core_resource_reload,
     .resource_reload_lost = core_resource_reload_lost,
     .loader_register = core_loader_register,
+    .metric_get = metric_get_while_off,
+    .metric_add = metric_add_while_off,
+    .metric_read = metric_read_while_off,
+    .metrics_read = metrics_read_while_off,
+    .metrics_end_frame = metrics_end_frame_while_off,
 };
 
 // cog's core, in the place of whatever is there.
