@@ -1,16 +1,16 @@
 // The entity rows of the mirror (api.md, scene; architecture.md, Scene, Clips and Instancing): an entity's layers,
-// what it plays and its clip, merged into one row, cog_scene_entity, which each scene update derives and the mirror
-// copies straight, as it copies every column.
+// what it plays, its clip and its tint, merged into one row, cog_scene_entity, which each scene update derives
+// and the mirror copies straight, as it copies every column.
 //
 // Each entity carrying cog_transform and cog_mesh, so cog_world_transform once the update derives it, has
 // cog_scene_entity. An update first takes it from those that no longer qualify, through scene's buffer, applied at
 // once, and gives it to those that lack it with all else scene adds to them (scene_derived_give), before the tree is
 // settled and world transforms are derived, so the rows those move are stamped before their queries look and no later
 // update sees them as changed. After the animations are packed it walks every chunk carrying it, and derives the rows
-// of those whose cog_scene_entity, cog_visibility or cog_clip were stamped since its last walk, and of those playing
-// animations, whose offsets in the update's animation data move as what plays changes. It writes a chunk's rows and
-// stamps them only where they differ from what the chunk holds, so a still entity's row is stamped once and uploaded
-// once.
+// of those whose cog_scene_entity, cog_visibility, cog_clip or cog_tint were stamped since its last walk, and of
+// those playing animations, whose offsets in the update's animation data move as what plays changes. It writes a
+// chunk's rows and stamps them only where they differ from what the chunk holds, so a still entity's row is stamped
+// once and uploaded once.
 
 #include "scene/builtin/scene.h"
 #include "cog.h"
@@ -24,12 +24,12 @@ static const char call[] = "scene_api->update";
 typedef enum query_kind {
     UNMESHED, // cog_scene_entity without cog_mesh
     UNPLACED, // cog_scene_entity without cog_transform
-    ROWS,     // cog_scene_entity, with cog_visibility, cog_clip and cog_animation_state where there are
+    ROWS,     // cog_scene_entity, with cog_visibility, cog_clip, cog_animation_state and cog_tint where there are
     QUERY_COUNT,
 } query_kind;
 
 // The terms of ROWS, which its chunks give columns in.
-enum { ROW, VISIBILITY, CLIP, ANIMATION };
+enum { ROW, VISIBILITY, CLIP, ANIMATION, TINT, ROWS_TERM_COUNT };
 
 typedef struct entities {
     cog_entity *items;
@@ -44,13 +44,14 @@ struct scene_entities {
 };
 
 scene_entities *scene_entities_make(cog_world world) {
-    const cog_term terms[QUERY_COUNT][4] = {
+    const cog_term terms[QUERY_COUNT][ROWS_TERM_COUNT] = {
         [UNMESHED] = {{scene_components.entity, COG_TERM_READONLY}, {scene_components.mesh, COG_TERM_WITHOUT}},
         [UNPLACED] = {{scene_components.entity, COG_TERM_READONLY}, {scene_components.transform, COG_TERM_WITHOUT}},
         [ROWS] = {[ROW] = {scene_components.entity, COG_TERM_READONLY},
                   [VISIBILITY] = {scene_components.visibility, COG_TERM_READONLY | COG_TERM_OPTIONAL},
                   [CLIP] = {scene_components.clip, COG_TERM_READONLY | COG_TERM_OPTIONAL},
-                  [ANIMATION] = {scene_components.animation_state, COG_TERM_READONLY | COG_TERM_OPTIONAL}},
+                  [ANIMATION] = {scene_components.animation_state, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+                  [TINT] = {scene_components.tint, COG_TERM_READONLY | COG_TERM_OPTIONAL}},
     };
 
     scene_entities *e = core_api->alloc_zero(sizeof *e);
@@ -84,15 +85,31 @@ static void collect(cog_query query, entities *list) {
     }
 }
 
-// The row of an entity of visibility, clip and playing, each NULL for none.
+// The half float nearest value, from 0 to 1: value moved to a half's exponents, then its bits rounded to a half's.
+static uint16_t make_half(float value) {
+    float moved = value * 0x1p-112f;
+    uint32_t bits;
+    memcpy(&bits, &moved, sizeof bits);
+    return (uint16_t)((bits + 0x1000) >> 13);
+}
+
+// The row of an entity of visibility, clip, playing and tint, each NULL for none.
 static scene_gpu_entity row_of(const cog_visibility *visibility, const cog_clip *clip,
-                               const cog_animation_state *playing, const scene_animation_data *data) {
-    scene_gpu_entity row = {.clip = scene_unclipped, .layers = visibility ? visibility->layers : 1};
+                               const cog_animation_state *playing, const cog_tint *tint,
+                               const scene_animation_data *data) {
+    constexpr uint16_t one = 0x3c00; // 1, as a half float
+    scene_gpu_entity row = {.clip = scene_unclipped, .layers = visibility ? visibility->layers : 1,
+                            .tint = {one, one, one, one}};
     if (clip) {
         cog_rect r = clip->rect;
         memcpy(row.clip, (float[]){r.x, r.y, r.x + r.w, r.y + r.h}, sizeof row.clip);
     }
     if (playing) row.animations = scene_animations_of(playing, data, call);
+    if (tint) {
+        cog_color c = tint->color;
+        memcpy(row.tint, (uint16_t[]){make_half(scene_linear(c.r)), make_half(scene_linear(c.g)),
+                                      make_half(scene_linear(c.b)), make_half(c.a / 255.0f)}, sizeof row.tint);
+    }
     return row;
 }
 
@@ -105,14 +122,16 @@ static void derive_chunk(scene_entities *e, const cog_world_head *world, const c
     const cog_visibility *visibilities = cog_chunk_column(chunk, VISIBILITY);
     const cog_clip *clips = cog_chunk_column(chunk, CLIP);
     const cog_animation_state *playing = cog_chunk_column(chunk, ANIMATION);
+    const cog_tint *tints = cog_chunk_column(chunk, TINT);
     if (!playing && cog_chunk_version(table, block, scene_components.entity) <= e->walked &&
         cog_chunk_version(table, block, scene_components.visibility) <= e->walked &&
-        cog_chunk_version(table, block, scene_components.clip) <= e->walked)
+        cog_chunk_version(table, block, scene_components.clip) <= e->walked &&
+        cog_chunk_version(table, block, scene_components.tint) <= e->walked)
         return;
     scene_gpu_entity *rows = COG_ARENA_ALLOC_ARRAY(arena, scene_gpu_entity, chunk->count);
     for (uint32_t i = 0; i < chunk->count; i++)
         rows[i] = row_of(visibilities ? &visibilities[i] : nullptr, clips ? &clips[i] : nullptr,
-                         playing ? &playing[i] : nullptr, data);
+                         playing ? &playing[i] : nullptr, tints ? &tints[i] : nullptr, data);
     // Read-only to the query, so its own write stamps nothing but the stamp below.
     scene_gpu_entity *held = (scene_gpu_entity *)cog_chunk_column(chunk, ROW);
     if (!memcmp(held, rows, chunk->count * sizeof *rows)) return;

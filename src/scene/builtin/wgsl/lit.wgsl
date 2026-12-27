@@ -2,12 +2,12 @@
 // Resources; architecture.md, Scene, Materials and Lights), through cog:wgsl/lighting. It reads the position at
 // location 0, and, as scene makes a variant for the attributes a mesh has, the normal at 1 under HAS_NORMAL, the UV at
 // 2 under HAS_UV, the tangent at 3 under HAS_TANGENT and the colour at 4 under HAS_COLOR. Without normals it shades
-// each triangle flat, as glTF has it; without colour the mesh draws as if white. It samples a texture only in the
-// variants for the materials that set it, on a mesh with what sampling it takes: HAS_BASE_COLOR_TEXTURE,
-// HAS_METALLIC_ROUGHNESS_TEXTURE, HAS_EMISSIVE_TEXTURE and HAS_OCCLUSION_TEXTURE come with HAS_UV alone, and
-// HAS_NORMAL_TEXTURE with HAS_NORMAL, HAS_UV and HAS_TANGENT. A back face, drawn where the material culls none, is
-// shaded by its own side. Group 1 is declared the same in every variant, so they share its layout and a material's
-// bindings.
+// each triangle flat, as glTF has it; without colour the mesh draws as if white. The entity's cog_tint multiplies
+// the base colour. It samples a texture only in the variants for the materials that set it, on a mesh with what
+// sampling it takes: HAS_BASE_COLOR_TEXTURE, HAS_METALLIC_ROUGHNESS_TEXTURE, HAS_EMISSIVE_TEXTURE and
+// HAS_OCCLUSION_TEXTURE come with HAS_UV alone, and HAS_NORMAL_TEXTURE with HAS_NORMAL, HAS_UV and HAS_TANGENT.
+// A back face, drawn where the material culls none, is shaded by its own side. Group 1 is declared the same in every
+// variant, so they share its layout and a material's bindings.
 
 #include cog:wgsl/lighting
 #include cog:wgsl/material
@@ -74,6 +74,7 @@ struct Fragment {
 //#if HAS_COLOR
     out.color = in.color;
 //#endif
+    out.color *= cog_tint_get(in.instance);
     return out;
 }
 

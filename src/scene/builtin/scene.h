@@ -55,6 +55,7 @@ cog_component scene_bounds_component(void);
 cog_component scene_sprite_data_component(void);
 cog_component scene_text_data_component(void);
 cog_component scene_clip_component(void);
+cog_component scene_tint_component(void);
 void scene_node_set_parent(cog_world world, cog_entity node, cog_entity parent);
 void scene_node_set_parent_after(cog_world world, cog_entity node, cog_entity parent, cog_entity after);
 void scene_node_destroy_subtree(cog_world world, cog_command_buffer buffer, cog_entity node);
@@ -94,7 +95,7 @@ void scene_register_components(void);
 // which cog.h's id functions give, then entity and atlas, its own.
 typedef struct scene_component_ids {
     cog_component transform, node, visibility, draw_order, mesh, material, camera, light, sprite, text, sound_emitter,
-        animation_state, world_transform, bounds, sprite_data, text_data, clip;
+        animation_state, world_transform, bounds, sprite_data, text_data, clip, tint;
     // Scene's own, which cog.h leaves out: on each entity carrying cog_transform and cog_mesh, so cog_world_transform
     // once derived, its scene_gpu_entity, which scene_update derives after packing its animations; and on each
     // entity drawing a sprite or a text, its scene_atlas, which scene_update derives with its cog_sprite_data or
@@ -633,13 +634,14 @@ scene_gpu_animations scene_animations_of(const cog_animation_state *record,
                                          const scene_animation_data *data, const char *call);
 
 // An entity's row of the mirror's entities, cog:wgsl/scene's CogEntity, as WGSL lays it out: the corners of its
-// cog_clip's rectangle in its local space, lowest first, scene_unclipped's for none, what it plays, and its layers,
-// those of its cog_visibility, 1 without one.
+// cog_clip's rectangle in its local space, lowest first, scene_unclipped's for none, what it plays, its layers,
+// those of its cog_visibility, 1 without one, and its cog_tint, linear, in half floats, white without one.
 typedef struct scene_gpu_entity {
     float clip[4];
     scene_gpu_animations animations;
     uint32_t layers;
-    uint32_t padding[3];
+    uint32_t padding;
+    uint16_t tint[4];
 } scene_gpu_entity;
 
 // The clip of an entity without cog_clip, which no position lies outside.
@@ -657,8 +659,9 @@ void scene_entities_free(scene_entities *entities);
 void scene_entities_strip(scene_entities *entities, cog_command_buffer buffer);
 
 // The update's step after its animations are packed into data: derives the rows of the chunks whose cog_scene_entity,
-// cog_visibility or cog_clip were stamped since its last call, and of those playing animations, whose offsets in data
-// a pack moves, writing and stamping a chunk's only where they differ, so a still entity's row is stamped once.
+// cog_visibility, cog_clip or cog_tint were stamped since its last call, and of those playing animations,
+// whose offsets in data a pack moves, writing and stamping a chunk's only where they differ, so a still entity's row
+// is stamped once.
 void scene_entities_update(scene_entities *entities, const scene_animation_data *data);
 
 // scene_entities_update for scene's rows.

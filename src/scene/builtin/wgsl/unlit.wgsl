@@ -1,9 +1,9 @@
-// cog:shaders/unlit: a mesh in its material's colour times its texture and its vertex colour, in the color pass
-// (api.md, scene and Resources; architecture.md, Scene, Materials). It reads the position at location 0, and, as scene
-// makes a variant for the attributes a mesh has, the UV at 2 under HAS_UV and the colour at 4 under HAS_COLOR. Without
-// colour the mesh draws as if white. It samples the texture only under HAS_BASE_COLOR_TEXTURE, the variants for the
-// materials that set it, on a mesh with UV. Group 1 is declared the same in every variant, so they share its layout and
-// a material's bindings.
+// cog:shaders/unlit: a mesh in its material's colour times its texture, its vertex colour and its entity's cog_tint, in
+// the color pass (api.md, scene and Resources; architecture.md, Scene, Materials). It reads the position at location
+// 0, and, as scene makes a variant for the attributes a mesh has, the UV at 2 under HAS_UV and the colour at 4 under
+// HAS_COLOR. Without colour the mesh draws as if white. It samples the texture only under HAS_BASE_COLOR_TEXTURE, the
+// variants for the materials that set it, on a mesh with UV. Group 1 is declared the same in every variant, so they
+// share its layout and a material's bindings.
 
 #include cog:wgsl/scene
 
@@ -47,6 +47,7 @@ struct Fragment {
 //#if HAS_COLOR
     out.color = in.color;
 //#endif
+    out.color *= cog_tint_get(in.instance);
     return out;
 }
 

@@ -551,8 +551,8 @@ float           alpha_cutoff;    // 0 = none; below it a fragment is not drawn. 
 The tint, with [scene: `cog_tint`, a colour of an entity's own on `lit` and `unlit`](https://github.com/dvoyni/cog/issues/2218). The component is described, its default white, and its id's function is appended to `cog_scene_api`:
 
 ```c
-// A colour of the entity's own, which lit and unlit multiply into the base colour, over 1 too. Not of those below it.
-// An entity without one is white.
+// A colour of the entity's own, which lit and unlit multiply into the base colour. Not of those below it. It darkens or
+// colours, and cannot brighten. An entity without one is white.
 typedef struct cog_tint { cog_color color; } cog_tint;
 
 cog_component (*tint_component)(void);   // holds a cog_tint
