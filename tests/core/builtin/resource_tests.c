@@ -1395,6 +1395,39 @@ TEST(a_longer_cycle_fails_the_id_closing_it_naming_every_id_in_it) {
     forget_loader("long/c");
 }
 
+static _Atomic int waits_ended;
+
+static void create_after_wait(void *, cog_resource res, const bool *failed, uint32_t) {
+    if (!failed[0]) test_create(res);
+    waits_ended++;
+}
+
+static void wait_for_gated(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
+    static const char *const ids[] = {"waitpend/b"};
+    core_api->resources_wait(res, ids, 1, create_after_wait, nullptr);
+}
+
+static bool has_waited_twice(const void *) {
+    return waits_ended >= 2;
+}
+
+TEST(a_wait_is_not_held_up_by_a_resource_still_pending_and_a_reload_waits_again_holding_nothing_more) {
+    memset(gated, 0, sizeof gated);
+    waits_ended = 0;
+    core_api->loader_register("waitpend/a", 0, wait_for_gated, nullptr);
+    core_api->loader_register("waitpend/b", 0, create_gated, (void *)0);
+    load("waitpend/a");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("waitpend/a"));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("waitpend/b"));
+    core_api->resource_reload("waitpend/a");
+    run_until(has_waited_twice, nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("waitpend/a"));
+    unload("waitpend/a");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("waitpend/b"));
+    forget_loader("waitpend/a");
+    forget_loader("waitpend/b");
+}
+
 // ---- progress
 
 // The events delivered, in order.

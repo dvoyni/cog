@@ -200,14 +200,21 @@ COG_API COG_THREADSAFE void cog_json_write_json(cog_json_writer *out, const char
 **core,** appended to `cog_core_api`. `resources_wait` comes with [core: a loader called again once the resources it waits for are made or have failed](https://github.com/dvoyni/cog/issues/2161), and `string_keep` with [ecs: a component's strings, one kept until the game exits or one the entity's own](https://github.com/dvoyni/cog/issues/2169):
 
 ```c
-// Called once, as a background job item, when each of the count resources waited for holds something or has failed:
-// failed[i] tells which failed. Runs as the loader does: it creates, reads, waits again or fails the id.
+// Called once each of the count resources waited for holds something or has failed: failed[i], valid during the call,
+// tells whether the i-th failed. See resources_wait.
 typedef COG_THREADSAFE void (*cog_resources_wait_fn)(void *payload, cog_resource res, const bool *failed, uint32_t count);
 
-// Calls fn once each of ids has made its own resource, pending or ready, or has failed; res stays pending meanwhile.
-// From res's loader or its callbacks alone, in a reload too: from anywhere else it does nothing and sets the last
-// error. The ids become res's dependencies, as those a loader gets do, so one that would close a cycle, res itself
-// included, fails res, logged. Unloading res drops the wait, and fn is never called.
+// Inside a loader: waits for what is inside other resources, which a get's handle does not tell. fn runs once,
+// as a background job item, as the loader does, when each of ids has its own resource made, READY or still PENDING,
+// or has failed; it creates, reads, waits again or fails res, which stays PENDING until it returns.
+// The ids become res's dependencies, held as those a loader gets are. One that would close a cycle, res's own id or a
+// sub-id of it included, fails res, logged, and fn is still called. An id whose work ends with nothing in its own
+// handle, as a container's may, counts as failed. In a reload no id is loaded or held anew, so one that res's load
+// did not keep counts as failed.
+// Unloading res drops the wait: fn is never called, so payload holds nothing that only fn would free.
+// A resource may be made a moment before its id is READY: fn reads it by its handle, as resource_object does, since
+// a call that gives contents only once the id is READY, such as data_get, may still give none.
+// Outside res's id's loader and its callbacks, or with a NULL fn or id, it does nothing and sets the last error.
 COG_THREADSAFE void (*resources_wait)(cog_resource res, const char *const *ids, uint32_t count, cog_resources_wait_fn fn, void *payload);
 
 // The one copy cog keeps of text until the game exits: the same pointer for equal strings. NULL gives NULL.
