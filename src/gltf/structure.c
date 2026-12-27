@@ -540,6 +540,13 @@ static void read_node_extensions(cog_json *in, gltf_node *node) {
     }
 }
 
+// Passes over the value due, and gives its bytes.
+static cog_bytes take_value(cog_json *in) {
+    const char *first = in->at;
+    cog_json_skip(in);
+    return (cog_bytes){first, (size_t)(in->at - first)};
+}
+
 static void read_node(gltf_file *file, cog_json *in) {
     gltf_node node = {.mesh = GLTF_NONE, .parent = GLTF_NONE};
     float position[3] = {}, rotation[4] = {0, 0, 0, 1}, scale[3] = {1, 1, 1}, matrix[16];
@@ -554,6 +561,7 @@ static void read_node(gltf_file *file, cog_json *in) {
         else if (cog_json_is_equal(name, "rotation")) read_all_floats(in, rotation, 4);
         else if (cog_json_is_equal(name, "scale")) read_all_floats(in, scale, 3);
         else if (cog_json_is_equal(name, "extensions")) read_node_extensions(in, &node);
+        else if (cog_json_is_equal(name, "extras")) node.extras = take_value(in);
         else if (cog_json_is_equal(name, "matrix")) {
             read_all_floats(in, matrix, 16);
             has_matrix = !in->problem[0];
@@ -925,7 +933,8 @@ bool gltf_read_elements(gltf_file *file, uint32_t index, gltf_element_array *ele
 
 char *gltf_copy_text(const gltf_file *file, cog_json_string string) {
     if (!string.ptr) return nullptr;
-    cog_json in = cog_json_open(file->json); // where the string lies, since a bad escape counts the lines up to it
+    // Of the string alone, since a bad escape counts the lines up to it, and a file may hold many.
+    cog_json in = cog_json_open((cog_bytes){string.ptr, string.size});
     char *text = allocate(file, (uint64_t)string.size + 1);
     cog_json_copy_string(&in, string, text, string.size + 1);
     return in.problem[0] ? nullptr : text;

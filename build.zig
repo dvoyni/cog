@@ -2097,7 +2097,9 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// call and nothing in it does, ecs among it. Nor does any of those hold the
 /// loader of prefabs' files, its reading of a component or what writes such a
 /// file, nor the loader of models and the 3D call that registers it, nor the
-/// first two gfx's default font, which they do not register. The
+/// first two gfx's default font, which they do not register. One more,
+/// `tests/build/models.c`, registers the loader of models and holds neither the
+/// loader of prefabs' files nor what writes one. The
 /// web's libcog.a holds no libwebp, libopus, stb_vorbis or
 /// miniaudio, so none of them may. On Windows neither imports winhttp.dll,
 /// network's client; ws2_32.dll, MCP's sockets, they may, since Rust's runtime
@@ -2149,6 +2151,10 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
         program.checkModels();
         step.dependOn(&program.check.step);
     }
+    // The loader of models reads a component as a prefab's file writes it, and brings no more of that file's code.
+    const models = PluginsProgram.add(b, o, static, checker, "models", "tests/build", &.{"models.c"});
+    models.checkPrefabFileLoader();
+    step.dependOn(&models.check.step);
     for (decoder_names, 0..) |name, i| {
         const part: SourcesPart = .{ .file = b.fmt("{s}.c", .{name}) };
         const owner = b.fmt("the {s} decoder's", .{name});
@@ -2243,8 +2249,13 @@ const PluginsProgram = struct {
 
     /// Checks the program against ecs's code of prefabs' files, which none of cog's register functions brings but its own.
     fn checkPrefabFiles(p: PluginsProgram) void {
-        p.checkPart(.{ .file = "prefab_file.c" }, "the loader of prefabs' files'", "cog_prefab_loader_register");
+        p.checkPrefabFileLoader();
         p.checkPart(.{ .file = "component_json.c" }, "the reading of one component's", "cog_component_read_json");
+    }
+
+    /// The same, but for the reading of one component, which a loader of another format calls.
+    fn checkPrefabFileLoader(p: PluginsProgram) void {
+        p.checkPart(.{ .file = "prefab_file.c" }, "the loader of prefabs' files'", "cog_prefab_loader_register");
         p.checkPart(.{ .file = "prefab_serialize.c" }, "the writing of a prefab's file's", "cog_prefab_serialize");
     }
 

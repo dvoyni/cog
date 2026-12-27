@@ -160,6 +160,7 @@ typedef struct gltf_node {
     cog_vec3 position;
     cog_quat rotation;
     cog_vec3 scale;
+    cog_bytes extras; // its custom properties' JSON, any value, checked; ptr NULL for none
     bool is_skewed; // its matrix is no position, rotation and scale, and these are the nearest
     bool is_hidden;
 } gltf_node;

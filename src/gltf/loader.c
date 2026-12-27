@@ -4,7 +4,8 @@
 //
 // A file's structure is read and checked first (gltf.h), then its buffers are found, and then each thing in it is made
 // into its sub-id's handle: its meshes, its materials and the images inside it, and into the file's own the prefab that
-// names them. The images beside it are waited for, before the materials, to be made and not decoded.
+// names them, with what the artist wrote on its nodes. The images beside it are waited for, before the materials, to be
+// made and not decoded.
 
 #include "core/api.h"
 #include "ecs/api.h"
@@ -15,6 +16,7 @@
 #include "cog/gltf.h"
 
 #include <inttypes.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -551,36 +553,62 @@ static shown_primitive get_shown(const model *model, uint32_t mesh, uint32_t ind
     return (shown_primitive){get_primitive_mesh(model, mesh, index), get_material(model, primitive->material)};
 }
 
-// Records an entity below parent, {0} for the root, with the mesh and material of shown where it has them.
-static cog_entity record_entity(cog_command_buffer buffer, cog_entity parent, const cog_transform *transform,
-                                shown_primitive shown, const char *name) {
-    const cog_node node = {.parent = parent};
-    const cog_component components[] = {scene_api->node_component(), scene_api->transform_component(),
-                                        scene_api->mesh_component(), scene_api->material_component()};
-    const void *const values[] = {&node, transform, &shown.mesh, &shown.material};
+// What the loader gives one entity: its components and, by the same index, where their values are, among those below.
+typedef struct loaded_components {
+    cog_component components[5];
+    const void *values[5];
+    uint32_t count;
+    cog_node node;
+    cog_transform transform;
+    shown_primitive shown;
+    cog_visibility visibility;
+} loaded_components;
+
+static void add_loaded(loaded_components *loaded, cog_component component, const void *value) {
+    loaded->components[loaded->count] = component;
+    loaded->values[loaded->count++] = value;
+}
+
+// Fills loaded for an entity below parent, {0} for the root, with the mesh and material of shown where it has them.
+static void begin_loaded(loaded_components *loaded, cog_entity parent, cog_transform transform, shown_primitive shown) {
+    *loaded = (loaded_components){.node = {.parent = parent}, .transform = transform, .shown = shown};
+    add_loaded(loaded, scene_api->node_component(), &loaded->node);
+    add_loaded(loaded, scene_api->transform_component(), &loaded->transform);
+    if (!shown.mesh.id) return;
+    add_loaded(loaded, scene_api->mesh_component(), &loaded->shown.mesh);
+    add_loaded(loaded, scene_api->material_component(), &loaded->shown.material);
+}
+
+// Fills loaded for the entity of the node at index: the one place that says what of it the loader sets.
+static void gather_node_components(const model *model, cog_entity parent, uint32_t index, loaded_components *loaded) {
+    const gltf_node *node = &model->file.nodes[index];
+    shown_primitive shown = {};
+    if (node->mesh != GLTF_NONE && model->file.meshes[node->mesh].primitive_count == 1)
+        shown = get_shown(model, node->mesh, 0);
+    begin_loaded(loaded, parent, (cog_transform){node->position, node->rotation, node->scale}, shown);
+    if (!node->is_hidden) return;
+    loaded->visibility = (cog_visibility){.visible = false, .layers = 1};
+    add_loaded(loaded, scene_api->visibility_component(), &loaded->visibility);
+}
+
+static cog_entity record_entity(cog_command_buffer buffer, const loaded_components *loaded, const char *name) {
     cog_entity entity;
-    ecs_api->command_buffer_create_entities(buffer, 1, components, values, shown.mesh.id ? 4 : 2, &entity);
+    ecs_api->command_buffer_create_entities(buffer, 1, loaded->components, loaded->values, loaded->count, &entity);
     if (name) ecs_api->command_buffer_set_entity_name(buffer, entity, name);
     return entity;
 }
 
-// Records the entity of the node at index, with all it has but the children made for its mesh's primitives.
+// Records the entity of the node at index, with all it has but the children made for its mesh's primitives and what
+// the artist wrote on it.
 static cog_entity record_node(const model *model, cog_command_buffer buffer, cog_entity parent, uint32_t index) {
     const gltf_node *node = &model->file.nodes[index];
-    const cog_transform transform = {node->position, node->rotation, node->scale};
     const char *name = gltf_copy_text(&model->file, node->name);
-    shown_primitive shown = {};
-    if (node->mesh != GLTF_NONE && model->file.meshes[node->mesh].primitive_count == 1)
-        shown = get_shown(model, node->mesh, 0);
-    const cog_entity entity = record_entity(buffer, parent, &transform, shown, name);
-    if (node->is_hidden) {
-        const cog_visibility hidden = {.visible = false, .layers = 1};
-        ecs_api->command_buffer_add(buffer, &entity, 1, scene_api->visibility_component(), &hidden);
-    }
+    loaded_components loaded;
+    gather_node_components(model, parent, index, &loaded);
     if (node->is_skewed)
         core_api->log(COG_LOG_WARN, "\"%s\": nodes[%" PRIu32 "] \"%s\": its matrix is skewed, so it gets the nearest "
                                     "position, rotation and scale", model->id, index, name ? name : "");
-    return entity;
+    return record_entity(buffer, &loaded, name);
 }
 
 // Records a child of the node at index, named after its material, for each primitive shown of a mesh of several.
@@ -593,9 +621,211 @@ static void record_primitives(const model *model, cog_command_buffer buffer, uin
         if (!shown.mesh.id) continue;
         const uint32_t material = file->primitives[file->meshes[mesh].first_primitive + i].material;
         const char *name = material == GLTF_NONE ? nullptr : gltf_copy_text(file, file->materials[material].name);
-        record_entity(buffer, model->entities[index], &unmoved, shown, name);
+        loaded_components loaded;
+        begin_loaded(&loaded, model->entities[index], unmoved, shown);
+        record_entity(buffer, &loaded, name);
     }
 }
+
+// ---- custom properties
+
+// A node that an entity field may name.
+typedef struct named_node {
+    const char *name;
+    cog_entity entity;
+} named_node;
+
+constexpr uint32_t most_ignored_names = 24; // that a line of the log holds
+constexpr int most_name_bytes = 64;         // of one there
+
+// The custom properties of a model's nodes being read, each node's once every node has its entity.
+typedef struct property_reading {
+    const model *model;
+    cog_component_reading reading;
+    uint32_t node;         // whose are being read
+    const char *node_name; // "" for none
+    named_node *named;     // by their names, once a field names one; NULL until then
+    uint32_t named_count;
+    cog_json_string ignored[most_ignored_names]; // each name once
+    uint32_t ignored_count;
+    bool has_more_ignored;
+} property_reading;
+
+// A component written on the node being read, in the thread's arena.
+typedef struct written_component {
+    struct written_component *next;
+    cog_component component;
+    void *value;
+} written_component;
+
+// Sorts nodes by name, those of one name staying in their order, by merging, which no file's names make slow. Gives
+// where they are then, nodes or spare.
+static named_node *sort_named_nodes(named_node *nodes, named_node *spare, uint32_t count) {
+    for (uint32_t run = 1; run < count; run *= 2) {
+        for (uint32_t first = 0; first < count; first += 2 * run) {
+            const uint32_t middle = first + run < count ? first + run : count;
+            const uint32_t end = first + 2 * run < count ? first + 2 * run : count;
+            for (uint32_t i = first, left = first, right = middle; i < end; i++) {
+                const bool is_left_next =
+                    left < middle && (right == end || strcmp(nodes[left].name, nodes[right].name) <= 0);
+                spare[i] = nodes[is_left_next ? left++ : right++];
+            }
+        }
+        named_node *sorted = spare;
+        spare = nodes;
+        nodes = sorted;
+    }
+    return nodes;
+}
+
+static void list_named_nodes(property_reading *with) {
+    const model *model = with->model;
+    const gltf_file *file = &model->file;
+    named_node *nodes = core_api->resource_alloc(model->res, file->tree_count * sizeof *nodes);
+    for (uint32_t i = 0; i < file->tree_count; i++) {
+        const char *name = gltf_copy_text(file, file->nodes[file->tree[i]].name);
+        if (name && *name) nodes[with->named_count++] = (named_node){name, model->entities[file->tree[i]]};
+    }
+    named_node *spare = core_api->resource_alloc(model->res, with->named_count * sizeof *spare);
+    with->named = sort_named_nodes(nodes, spare, with->named_count);
+}
+
+// The entity of the first node of that name in tree order; {0} for none.
+static cog_entity find_named_node(property_reading *with, const char *name) {
+    if (!with->named) list_named_nodes(with);
+    uint32_t first = 0, end = with->named_count;
+    while (first < end) {
+        const uint32_t middle = first + (end - first) / 2;
+        if (strcmp(with->named[middle].name, name) < 0) first = middle + 1;
+        else end = middle;
+    }
+    const bool is_found = first < with->named_count && strcmp(with->named[first].name, name) == 0;
+    return is_found ? with->named[first].entity : (cog_entity){};
+}
+
+// How many of a name's bytes a message shows.
+static int get_shown_size(cog_json_string name) {
+    return name.size < (size_t)most_name_bytes ? (int)name.size : most_name_bytes;
+}
+
+static cog_entity read_named_entity(void *payload, cog_json *in) {
+    property_reading *with = payload;
+    in->file = in->at; // a problem's line, which nobody reads, is counted from here
+    const cog_json_string string = cog_json_read_string(in);
+    if (in->problem[0]) return (cog_entity){};
+    const char *name = gltf_copy_text(&with->model->file, string);
+    const cog_entity entity = name ? find_named_node(with, name) : (cog_entity){};
+    if (!entity.index)
+        cog_json_fail(in, "no node is named \"%.*s\"", get_shown_size(string), string.ptr);
+    return entity;
+}
+
+static void warn_of_property(void *payload, cog_json *, const char *text) {
+    const property_reading *with = payload;
+    core_api->log(COG_LOG_WARN, "\"%s\": nodes[%" PRIu32 "] \"%.*s\": %s", with->model->id, with->node, most_name_bytes,
+                  with->node_name, text);
+}
+
+// Keeps the name of a property that is no component, for the log.
+static void note_ignored(property_reading *with, cog_json_string name) {
+    for (uint32_t i = 0; i < with->ignored_count; i++)
+        if (with->ignored[i].size == name.size && memcmp(with->ignored[i].ptr, name.ptr, name.size) == 0) return;
+    if (with->ignored_count < most_ignored_names) with->ignored[with->ignored_count++] = name;
+    else with->has_more_ignored = true;
+}
+
+static void log_ignored(const property_reading *with) {
+    if (!with->ignored_count) return;
+    char names[most_ignored_names * (most_name_bytes + 2) + 1];
+    for (uint32_t i = 0, used = 0; i < with->ignored_count; i++) {
+        const cog_json_string name = with->ignored[i];
+        used += (uint32_t)snprintf(names + used, sizeof names - used, "%s%.*s", i ? ", " : "",
+                                   get_shown_size(name), name.ptr);
+    }
+    core_api->log(COG_LOG_DEBUG, "\"%s\": custom properties that name no described component, ignored: %s%s",
+                  with->model->id, names, with->has_more_ignored ? " and others" : "");
+}
+
+// The component that a property names, with its description; 0 for none, for one that no file holds, and for cog_node,
+// since the tree is the file's.
+static cog_component find_written_component(const property_reading *with, cog_json_string name,
+                                            cog_component_desc *desc) {
+    const char *text = gltf_copy_text(&with->model->file, name);
+    const cog_component component = text ? ecs_api->component_find(text) : 0;
+    if (!component || component == scene_api->node_component()) return 0;
+    if (!ecs_api->component_get_desc(component, desc)) return 0;
+    return desc->field_count || !desc->inspected_count ? component : 0;
+}
+
+// What a component is written over: a copy of what the loader set of it on the node, or of its default.
+static void *copy_initial_value(const property_reading *with, cog_component component, const cog_component_desc *desc) {
+    uint32_t size = 0;
+    ecs_api->component_info(component, nullptr, &size);
+    void *value = core_api->arena_alloc(core_api->get_thread_arena(), size ? size : 1, alignof(max_align_t));
+    if (!size) return value;
+    loaded_components loaded;
+    gather_node_components(with->model, (cog_entity){}, with->node, &loaded);
+    const void *initial = desc->default_value;
+    for (uint32_t i = 0; i < loaded.count; i++)
+        if (loaded.components[i] == component) initial = loaded.values[i];
+    return memcpy(value, initial, size);
+}
+
+// Reads the value due of a property, over what it was given before where the node has it twice.
+static void read_property(property_reading *with, cog_json *in, cog_json_string name, written_component **written) {
+    cog_component_desc desc;
+    const cog_component component = find_written_component(with, name, &desc);
+    if (!component) {
+        note_ignored(with, name);
+        cog_json_skip(in);
+        return;
+    }
+    written_component *found = *written;
+    while (found && found->component != component) found = found->next;
+    if (!found) {
+        found = COG_ARENA_ALLOC_ARRAY(core_api->get_thread_arena(), written_component, 1);
+        *found = (written_component){*written, component, copy_initial_value(with, component, &desc)};
+        *written = found;
+    }
+    cog_json value = *in;
+    value.file = value.at; // as read_named_entity has it
+    cog_component_read_json(component, &value, found->value, &with->reading);
+    // JSON it is, so this is a resource written in place that cannot be made.
+    if (value.problem[0]) warn_of_property(with, &value, strstr(value.problem, ": ") + 2); // past "line 1: "
+    cog_json_skip(in);
+}
+
+static void read_node_properties(property_reading *with, cog_command_buffer buffer, uint32_t index) {
+    const gltf_node *node = &with->model->file.nodes[index];
+    cog_json in = cog_json_open(node->extras);
+    if (cog_json_get_type(&in) != COG_JSON_OBJECT) return;
+    cog_arena *arena = core_api->get_thread_arena();
+    const size_t mark = core_api->arena_mark(arena);
+    const char *node_name = gltf_copy_text(&with->model->file, node->name);
+    with->node = index;
+    with->node_name = node_name ? node_name : "";
+    written_component *written = nullptr;
+    cog_json_string name;
+    cog_json_begin_object(&in);
+    while (cog_json_take_field(&in, &name)) read_property(with, &in, name, &written);
+    for (; written; written = written->next)
+        ecs_api->command_buffer_set_or_add(buffer, &with->model->entities[index], 1, written->component,
+                                           written->value);
+    core_api->arena_reset_to(arena, mark);
+}
+
+// Records what the artist wrote on the nodes, over all that the loader set: last, when every node has its entity, so
+// that a field may name any.
+static void record_properties(const model *model, cog_command_buffer buffer) {
+    property_reading with = {.model = model};
+    with.reading = (cog_component_reading){
+        .res = model->res, .payload = &with, .read_entity = read_named_entity, .warn = warn_of_property};
+    for (uint32_t i = 0; i < model->file.tree_count; i++)
+        if (model->file.nodes[model->file.tree[i]].extras.ptr) read_node_properties(&with, buffer, model->file.tree[i]);
+    log_ignored(&with);
+}
+
+// ---- the prefab
 
 // Names in the log the scenes that the model leaves out, as many as fit a line.
 static void log_scenes_left_out(const model *model) {
@@ -617,7 +847,11 @@ static void create_prefab(model *model) {
     model->entities = core_api->resource_alloc(model->res, file->node_count * sizeof *model->entities);
     const cog_command_buffer buffer = ecs_api->prefab_get_command_buffer();
     cog_entity root = {};
-    if (file->top_count != 1) root = record_entity(buffer, (cog_entity){}, &unmoved, (shown_primitive){}, nullptr);
+    if (file->top_count != 1) {
+        loaded_components loaded;
+        begin_loaded(&loaded, (cog_entity){}, unmoved, (shown_primitive){});
+        root = record_entity(buffer, &loaded, nullptr);
+    }
     for (uint32_t i = 0; i < file->tree_count; i++) {
         const uint32_t index = file->tree[i], parent = file->nodes[index].parent;
         model->entities[index] =
@@ -625,6 +859,7 @@ static void create_prefab(model *model) {
     }
     // Siblings stand as they are recorded, so these come after the nodes' own children.
     for (uint32_t i = 0; i < file->tree_count; i++) record_primitives(model, buffer, file->tree[i]);
+    record_properties(model, buffer);
     ecs_api->prefab_create(model->res, buffer, file->top_count == 1 ? model->entities[file->tree[0]] : root);
 }
 

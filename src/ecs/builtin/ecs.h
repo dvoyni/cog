@@ -459,6 +459,7 @@ uint64_t ecs_world_take_version(cog_world world);
 bool ecs_entity_is_alive(cog_world world, cog_entity entity);
 cog_component ecs_component_register(const char *name, uint32_t size);
 bool ecs_component_info(cog_component component, const char **name, uint32_t *size);
+cog_component ecs_component_find(const char *name);
 cog_query ecs_query_create(cog_world world, const cog_term *terms, uint32_t count);
 void ecs_query_destroy(cog_query query);
 cog_chunk *ecs_query_chunks(cog_query query, uint32_t *count);
