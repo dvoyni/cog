@@ -1,7 +1,8 @@
 // Windows' answers to platform info (api.md, Platform info and locale; architecture.md, Platform info and device;
 // base.h): the version from RtlGetVersion, which tells the truth to a program without a manifest where GetVersionExW
 // does not, the device and the CPU from the registry, the cores across processor groups, the RAM from
-// GlobalMemoryStatusEx and the language from the user's preferred UI languages.
+// GlobalMemoryStatusEx and the language from the user's preferred UI languages. And the process's memory, from
+// GetProcessMemoryInfo.
 
 #include "platform/builtin/base/base.h"
 #include "cog.h"
@@ -10,6 +11,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
+
+#include <psapi.h> // after windows.h, whose types it needs
 
 // UTF-16 text as UTF-8 into to, or "" where it does not fit.
 static void copy_as_utf8(const wchar_t *text, char *to, size_t size) {
@@ -72,4 +75,10 @@ void cog_system_read_info(cog_system_info *info) {
 uint64_t cog_system_ram_available(void) {
     MEMORYSTATUSEX memory = {.dwLength = sizeof memory};
     return GlobalMemoryStatusEx(&memory) ? memory.ullAvailPhys : 0;
+}
+
+uint64_t cog_system_read_process_bytes(void) {
+    PROCESS_MEMORY_COUNTERS_EX memory;
+    bool read = GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&memory, sizeof memory);
+    return read ? memory.PrivateUsage : 0;
 }

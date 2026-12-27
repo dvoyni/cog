@@ -2108,14 +2108,14 @@ The modules':
 - **What was allocated before the call,** or through a core got before it, was never added, so freeing it takes off what was not there: the number may be a little low by as much for good, but it does not grow by it. No file of cog's that keeps an earlier core, with the call where it belongs (see Turning it on), frees what another allocated, which would make it grow, or allocates what another frees, which would make it fall.
 - **A game's own allocator is not counted,** since only it knows its sizes. Where the core that `cog_core_metrics_register` finds already has allocation replaced, it leaves `alloc`, `alloc_zero`, `realloc` and `free` as they are and names neither metric. A wrapper composed after it counts by what it passes on, each block once, and nothing where it passes none. Such a game may add to the two metrics itself.
 - **The GPU's bytes are cog's own reckoning,** the same on every platform: each texture by its format, size, layers, mips and samples, compressed ones and grown atlases among them, and each buffer by its size, gfx's own for uniforms and readback among them. The window's own images, a test's offscreen target in their place, and the driver's padding are not in it, so it is a little under the truth. A device loss takes off what was lost, and its reload adds it again.
-- **The process's bytes** hold everything, the driver's, wgpu-native's and a game's own allocations among it. They are read as the first frame ends and then once a second, since a read costs more than a frame's other counting together. What it is on each platform:
+- **The process's bytes** hold everything, the driver's, wgpu-native's and a game's own allocations among it. They are read as the first frame ends, then as a frame ends a second or more after the last read, since a read costs more than a frame's other counting together. What it is on each platform:
 
 | Platform | `cog.platform.process_bytes` |
 |---|---|
-| Windows | The process's private memory, `PrivateUsage`, committed whether or not it is in RAM |
+| Windows | The process's private memory, `PrivateUsage` from `GetProcessMemoryInfo`, committed whether or not it is in RAM |
 | Linux, Android | Its resident memory, from `/proc/self/statm`, the libraries it shares with others among it |
-| macOS, iOS | Its physical footprint, `phys_footprint`, by which iOS judges an app |
-| Web | The game's wasm memory, which never shrinks; the browser's own is hidden |
+| macOS, iOS | Its physical footprint, `phys_footprint` from `task_info`, by which iOS judges an app and which macOS's Activity Monitor shows |
+| Web | The game's wasm memory, the size it has grown to, which never shrinks; the browser's own is hidden |
 
 So it is compared with itself, over time, and not between platforms. Where the system does not tell, it is not in the list.
 

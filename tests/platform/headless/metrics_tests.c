@@ -2,12 +2,14 @@
 // frame a read is of): once each step of cog_test_run and each frame of cog_run, before the plugins' between_updates,
 // minimised too; the time the real clock's; no frame while suspended, whose time is in none; and with profiling off no
 // clock read. The rounds that draw nothing while an update runs are loop_tests.c's. The parts are read by a clock the
-// test moves alone, each part spending a time of its own.
+// test moves alone, each part spending a time of its own. And the process's memory, read once a second by that clock.
 
 #include "cog.h"
 #include "metrics.h"
 #include "run.h"
 #include "test.h"
+
+#include <string.h>
 
 static void compose_profiling(void) {
     test_register_headless();
@@ -182,6 +184,42 @@ TEST(a_frame_s_parts_add_up_to_its_time_with_no_update_s_while_paused_and_none_o
     struct test_child child;
     SPAWN(times_a_frame_s_parts, &child);
     CHECK_EQ_INT(0, child.exit_code); // its output tells of the pause and the resume
+}
+
+// ---- the process's memory
+
+static int body_holding_a_block(void *) {
+    platform_api->test_step();
+    cog_metric_value first_reading = find_metric("cog.platform.process_bytes");
+    if (!first_reading.name || first_reading.unit != COG_METRIC_BYTES) return 1;
+    if (!first_reading.stands || first_reading.value <= 0) return 1;
+
+    constexpr size_t size = (32 << 20) - 4096; // with its header under the power of two the web's allocator rounds to
+    void *block = core_api->alloc(size);
+    memset(block, 1, size); // resident only once written
+    spend_time(0.5);
+    platform_api->test_step();
+    if (find_metric("cog.platform.process_bytes").value != first_reading.value) return 2;
+    spend_time(0.5);
+    platform_api->test_step();
+    double grown_bytes = find_metric("cog.platform.process_bytes").value - first_reading.value;
+    core_api->free(block);
+    // About the block: the system may take back or give a little else meanwhile.
+    return grown_bytes > size / 2.0 && grown_bytes < size * 2.0 ? 0 : 3;
+}
+
+TEST_CHILD(holds_a_block) {
+    test_register_headless();
+    cog_core_metrics_register();
+    register_spent_clock();
+    test_get_apis();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_holding_a_block, nullptr));
+}
+
+TEST(the_process_s_bytes_stand_from_the_first_frame_and_are_read_again_a_second_later) {
+    struct test_child child;
+    SPAWN(holds_a_block, &child);
+    check_child(&child);
 }
 
 // ---- before between_updates

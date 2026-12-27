@@ -149,6 +149,8 @@ static struct {
     double metrics_began; // when the frame they are counted for began
     double round_ended;   // when the last frame or step, whether it drew or not, returned to its driver
     double update_ended;  // when the last update did: the update job's while it runs
+    double process_bytes_due; // when the process's bytes are read next
+    double process_bytes;     // as last read
 } loop;
 
 // The frame's metrics, listed in this order.
@@ -165,10 +167,25 @@ static cog_kept_metric frame_metrics[] = {
     [present_time] = {"cog.present", COG_METRIC_SECONDS, false},
 };
 
+// Apart from the frame's own, since it is in the list only where the system tells it.
+static cog_kept_metric process_bytes_metric = {"cog.platform.process_bytes", COG_METRIC_BYTES, true};
+
+// Has the process's bytes stand as they are now, at the first frame's end and then once a second, since a read costs
+// more than a frame's other counting together.
+static void count_process_bytes(double now) {
+    if (!is_metric_on(&frame_metrics[frame_time]) || now < loop.process_bytes_due) return;
+    loop.process_bytes_due = now + 1;
+    double bytes = (double)cog_system_read_process_bytes();
+    if (!bytes) return;
+    metric_count(&process_bytes_metric, bytes - loop.process_bytes);
+    loop.process_bytes = bytes;
+}
+
 // Ends the frame its metrics are counted for, its render over or skipped, and begins the next. The rounds that draw
 // nothing while an update runs do not end one, so they belong to the frame that draws it.
 static void end_metrics_frame(void) {
     double now = metric_begin_timing(&frame_metrics[frame_time]);
+    count_process_bytes(now);
     metric_count(&frame_metrics[frame_time], now - loop.metrics_began);
     loop.metrics_began = now;
     core_api->metrics_end_frame();
