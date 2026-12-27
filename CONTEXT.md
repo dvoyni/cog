@@ -248,6 +248,10 @@ _Avoid_: pause, background, sleep
 Some updates run while the loop is paused, after which it is paused still. The loop's time moves by exactly those updates.
 _Avoid_: tick, advance
 
+**Metric**:
+A named number a running game tells about its own work, such as its draws or the time of its update: cog's, a plugin's or the game's own. It has one value for each frame.
+_Avoid_: stat, counter, measure
+
 ## MCP
 
 **MCP**:
