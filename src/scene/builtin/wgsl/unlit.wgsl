@@ -2,8 +2,9 @@
 // the color pass (api.md, scene and Resources; architecture.md, Scene, Materials). It reads the position at location
 // 0, and, as scene makes a variant for the attributes a mesh has, the UV at 2 under HAS_UV and the colour at 4 under
 // HAS_COLOR. Without colour the mesh draws as if white. It samples the texture only under HAS_BASE_COLOR_TEXTURE, the
-// variants for the materials that set it, on a mesh with UV. Group 1 is declared the same in every variant, so they
-// share its layout and a material's bindings.
+// variants for the materials that set it, on a mesh with UV. Under HAS_ALPHA_CUTOFF, the variants for the materials
+// that have one, it discards what is below the alpha whose bits ALPHA_CUTOFF_BITS holds. Group 1 is declared the same
+// in every variant, so they share its layout and a material's bindings.
 
 #include cog:wgsl/scene
 
@@ -18,6 +19,8 @@ struct CogUnlitMaterial {
 @group(1) @binding(0) var<uniform> material: CogUnlitMaterial;
 @group(1) @binding(1) var base_color_texture: texture_2d<f32>;
 @group(1) @binding(2) var material_sampler: sampler;
+
+//#const ALPHA_CUTOFF_BITS=0u
 
 struct Vertex {
     @builtin(instance_index) instance: u32,
@@ -55,6 +58,9 @@ struct Fragment {
     var color = material.base_color * in.color;
 //#if HAS_BASE_COLOR_TEXTURE
     color *= textureSample(base_color_texture, material_sampler, in.uv);
+//#endif
+//#if HAS_ALPHA_CUTOFF
+    if color.a < bitcast<f32>(ALPHA_CUTOFF_BITS) { discard; }
 //#endif
     return color;
 }
