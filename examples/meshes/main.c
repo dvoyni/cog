@@ -81,7 +81,8 @@ static const char surface_wgsl[] =
     "}\n"
     "@fragment fn fs_color(in: Fragment) -> @location(0) vec4f {\n"
     "    let own = instances[cog_slot(in.instance)];\n"
-    "    let lit = CogSurface(in.world_position, normalize(in.normal), own.base_color.rgb, own.metallic, own.roughness);\n"
+    "    let lit = CogSurface(in.world_position, normalize(in.normal), own.base_color.rgb, own.metallic,\n"
+    "                         own.roughness, 1.0);\n"
     "    return vec4f(cog_lighting(lit, cog_layers(in.instance)), own.base_color.a);\n"
     "}\n";
 

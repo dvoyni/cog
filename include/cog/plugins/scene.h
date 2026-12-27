@@ -38,8 +38,10 @@ typedef struct cog_mesh_layout {
 // "cog:shaders/text".
 // They read vertex attributes at these locations, any float, unorm or snorm format, and adapt to the ones a mesh has:
 //   0 position, 1 normal, 2 UV, 3 tangent, 4 color, 5 joints, 6 weights.
-// Each set of them is a variant compiled in the background the first time a mesh with that set is drawn with the shader,
-// so such a mesh draws a few frames after its material reads READY, once its variant is ready.
+// Each set of them, and of the textures a material on unlit or lit sets, is a variant compiled in the background the
+// first time something with that set is drawn with the shader, so such a mesh draws a few frames after its material
+// reads READY, once its variant is ready, and is missing for a few after its material is first given a texture. A
+// texture not set costs nothing; one set from the start, "cog:textures/white" say, may be replaced with no such gap.
 typedef struct cog_material_desc {
     cog_gfx_shader  shader;
     cog_gfx_blend   blend;           // NONE = opaque; opaque draws front to back, the rest back to front

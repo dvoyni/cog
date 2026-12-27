@@ -1,9 +1,10 @@
 // Materials (api.md, scene; architecture.md, Scene, Materials and Resources): a resource whose desc is checked and
 // copied at its create, from any thread, which turns READY with its shader, at step 2 of a frame or at once inside
-// the render callback, and FAILED with it. Drawing makes a pipeline for each pass, mesh layout, mirrored or not, and
-// set of target formats it draws, from the variant of its shader for the layout, with the material's render state, in
-// the render callback, and keeps it with the material until the material goes, or the device does: the first draw after
-// a loss makes them again, on the new device, as at start, while the material keeps its bindings.
+// the render callback, and FAILED with it. Drawing makes a pipeline for each pass, mesh layout, mirrored or not, set
+// of target formats and set of the textures it sets, from the variant of its shader for the layout and those textures,
+// with the material's render state, in the render callback, and keeps it with the material until the material goes, or
+// the device does: the first draw after a loss makes them again, on the new device, as at start, while the material
+// keeps its bindings.
 //
 // A material has two holds, each let go on the main thread, as a gfx pipeline's: its settling's, and its resource's,
 // which its type's destroy lets go by queueing the release. So the settling never runs on a freed material, a
@@ -27,12 +28,14 @@
 #include <stdio.h>
 #include <string.h>
 
-// A pipeline made for a pass, a mesh layout, mirrored or not, and the formats of a pass's targets.
+// A pipeline made for a pass, a mesh layout, mirrored or not, the formats of a pass's targets and the features its
+// material had.
 typedef struct variant {
     char *pass;
     cog_mesh_layout layout;
     bool mirrored;
     cog_gfx_targets targets;
+    uint32_t features;
     cog_gfx_pipeline pipeline; // 0 where the material is skipped
 } variant;
 
@@ -62,6 +65,7 @@ typedef struct material {
     uint64_t losses; // the device losses taken when variants was last emptied
     named *bindings;
     uint32_t binding_count, binding_capacity;
+    uint32_t features; // what its shader's variant is chosen by beside a mesh's layout (scene.h): the textures it set
 } material;
 
 // A binding of name to bind, unresolved, its name and bind's data copied.
@@ -228,6 +232,7 @@ static void set_binding(void *data) {
     if (__atomic_load_n(&m->destroyed, __ATOMIC_ACQUIRE)) {
         free_named(&b->set);
     } else {
+        m->features |= scene_shader_feature_get(m->desc.shader, b->set.name);
         uint32_t i = binding_named(m, b->set.name);
         if (i < m->binding_count) {
             // Replaced: its name and resolved slot stay.
@@ -481,12 +486,13 @@ cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass
     }
     for (uint32_t i = 0; i < m->count; i++) {
         const variant *v = &m->variants[i];
-        if (v->mirrored == mirrored && !memcmp(&v->targets, targets, sizeof v->targets) && strcmp(v->pass, pass) == 0 &&
+        if (v->mirrored == mirrored && v->features == m->features &&
+            !memcmp(&v->targets, targets, sizeof v->targets) && strcmp(v->pass, pass) == 0 &&
             !memcmp(&v->layout, &mesh->layout, sizeof v->layout))
             return v->pipeline;
     }
     // Asked for again at the next frame while the variant is pending.
-    cog_gfx_shader shader = scene_shader_variant(m->desc.shader, &mesh->layout);
+    cog_gfx_shader shader = scene_shader_variant(m->desc.shader, &mesh->layout, m->features);
     if (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) return (cog_gfx_pipeline){};
     if (m->count == m->capacity) {
         m->capacity = m->capacity ? m->capacity * 2 : 4;
@@ -499,6 +505,7 @@ cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass
         .layout = mesh->layout,
         .mirrored = mirrored,
         .targets = *targets,
+        .features = m->features,
         .pipeline = make_pipeline(m, shader, pass, mesh, mirrored, targets),
     };
     return v->pipeline;
