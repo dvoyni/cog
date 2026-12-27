@@ -2160,8 +2160,8 @@ So it is compared with itself, over time, and not between platforms. Where the s
 
 ### Desktop profilers
 
-- **cog's worker threads are named,** `cog worker 1` and on, by `core_api->job_get_thread_index`, on Windows, Linux and macOS, with profiling or without, so `perf`, Instruments and Windows' analyzer show them so.
-- **`-Dkeep-function-names`** builds cog's release libraries with their function names kept, the same code otherwise, for a profiler to name what it samples. It is off by default, and the published zips are built without it.
+- **cog's worker threads are named,** `cog worker 1` and on, by `core_api->job_get_thread_index`, on Windows, Linux and macOS, with profiling or without, so `perf`, Instruments and Windows' analyzer show them so. network's own threads, on Linux and Android, are `cog requests` and `cog websocket`: on Linux a new thread keeps the name of the one that starts it, so without a name of its own one started in an update would be shown as that worker.
+- **`-Dkeep-function-names`** builds cog's release libraries with their function names kept, the same code otherwise, for a profiler to name what it samples. Their debug info stays with them, since on Windows the names are in it. It is off by default, and the published zips are built without it.
 - **Android's `profileable` line is not added,** nor Tracy or Perfetto's SDK, each of which brings a C++ runtime.
 
 ### How cog's modules count

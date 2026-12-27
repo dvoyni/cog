@@ -197,7 +197,7 @@ static void run_writer(void *payload) {
 // or the system gives no thread.
 static bool start_writer(connection *starting) {
     cog_network_lock(&lock);
-    starting->is_connected = !starting->is_ending && cog_thread_start(run_writer, starting);
+    starting->is_connected = !starting->is_ending && cog_thread_start("cog websocket", run_writer, starting);
     if (starting->is_connected) starting->thread_count++;
     cog_network_unlock(&lock);
     return starting->is_connected;
@@ -266,7 +266,7 @@ static void end_connection(JNIEnv *env, connection *ending) {
 
 static bool start_reader(connection *starting) {
     starting->thread_count++; // before it runs, since it may leave at once
-    if (cog_thread_start(run_reader, starting)) return true;
+    if (cog_thread_start("cog websocket", run_reader, starting)) return true;
     starting->thread_count--;
     return false;
 }
@@ -310,7 +310,7 @@ static connection *make_connection(cog_network_websocket *websocket) {
 void cog_network_builtin_open_websocket(cog_network_websocket *websocket) {
     connection *opening = make_connection(websocket);
     websocket->client = opening;
-    if (cog_thread_start(run_holder, opening)) return;
+    if (cog_thread_start("cog websocket", run_holder, opening)) return;
     websocket->client = nullptr;
     cog_network_framing_end(opening->framing, "the system gives no thread to hold it on");
     core_api->free(opening);

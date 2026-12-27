@@ -433,6 +433,7 @@ pub fn build(b: *std.Build) !void {
     const target = b.resolveTargetQuery(withOldestOs(b.standardTargetOptionsQueryOnly(.{})));
     const optimize = b.standardOptimizeOption(.{});
     const single_thread = b.option(bool, "single-thread", "Build cog in single-thread mode, as the web always is") orelse false;
+    const keep_function_names = b.option(bool, "keep-function-names", "Keep the function names in cog's release libraries, for perf and the other desktop profilers") orelse false;
     const update_api_diff = b.option(bool, "update-api-diff", "check-headers: write tests/headers/api.diff instead of checking it") orelse false;
     const ndk_path = b.option([]const u8, "ndk", "Android's NDK, whose sysroot the Android targets build against");
     const sdk_path = b.option([]const u8, "sdk", "Apple's SDK to build macOS or iOS against, instead of the one xcrun finds");
@@ -448,6 +449,7 @@ pub fn build(b: *std.Build) !void {
         .target = target,
         .optimize = optimize,
         .single_thread = single_thread or OsDir.web.builds(t),
+        .keep_function_names = keep_function_names,
         .ndk = androidNdk(b, t, ndk_path),
         .wgpu = wgpuNative(b, t),
         .apple_sdk = appleSdk(b, t, sdk_path),
@@ -498,6 +500,8 @@ const Options = struct {
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.Optimize,
     single_thread: bool,
+    /// Whether the release libraries keep their function names, and with them their debug info.
+    keep_function_names: bool = false,
     /// Android's NDK; null on every other target.
     ndk: ?Ndk,
     /// wgpu-native's release build for the target; null on the web.
@@ -1116,7 +1120,7 @@ fn cogPartLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, part
         .target = o.target,
         .optimize = o.optimize,
         .link_libc = true,
-        .strip = !debug,
+        .strip = !debug and !o.keep_function_names,
         // Trapping checks need no runtime in a library another toolchain links.
         .sanitize_c = if (debug) .trap else null,
         // The web's stack protector would import WASI for its guard's random value.

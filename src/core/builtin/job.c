@@ -37,6 +37,7 @@
 #include "core/api.h"
 
 #include <inttypes.h>
+#include <stdio.h>
 
 // How long a thread left with only items that returned false waits before calling them again.
 constexpr uint32_t again_delay_ms = 1;
@@ -297,7 +298,13 @@ static uint32_t start_workers(void) {
     uint32_t wanted = 0;
     if (!jobs.started) {
         wanted = cog_cpu_count() - 1;
-        while (jobs.workers < wanted && cog_thread_start(work, (void *)(uintptr_t)(jobs.workers + 1))) jobs.workers++;
+        while (jobs.workers < wanted) {
+            uint32_t index = jobs.workers + 1;
+            char name[32];
+            snprintf(name, sizeof name, "cog worker %u", index);
+            if (!cog_thread_start(name, work, (void *)(uintptr_t)index)) break;
+            jobs.workers++;
+        }
         __atomic_store_n(&jobs.started, true, __ATOMIC_RELEASE);
     }
     core_mutex_unlock(&jobs.lock);
