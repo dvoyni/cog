@@ -177,7 +177,7 @@ WGPURenderPipeline cog_gfx_make_render_pipeline(WGPUDevice device, const cog_gfx
                                .buffers = buffers},
                     .primitive = {.topology = topologies[desc->primitive],
                                   .stripIndexFormat = strip_format,
-                                  .frontFace = WGPUFrontFace_CCW,
+                                  .frontFace = desc->front_clockwise ? WGPUFrontFace_CW : WGPUFrontFace_CCW,
                                   .cullMode = cull_modes[desc->cull]},
                     .depthStencil = desc->depth ? &depth : nullptr,
                     .multisample = {.count = desc->samples, .mask = ~0u},

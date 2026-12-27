@@ -2,9 +2,9 @@
 // refused outside the render callback, in this process; then, each in a child stepping an offscreen cog_test_run, its
 // arguments refused inside it, a pass's entry points by name, depth only in a pass drawing colour too, a depth-only
 // pass with its own view writing a depth target a later pass keeps, one pipeline per material, pass, mesh layout and
-// targets made once, the render state at probe pixels, each camera's depth buffer in the forward pipeline, also after
-// a resize, and group 2's data, also beside the atlas scene binds in group 3, read through scene's inspection hook and
-// at probe pixels.
+// targets made once, the render state at probe pixels, mirrored meshes' faces and what they add, each camera's depth
+// buffer in the forward pipeline, also after a resize, and group 2's data, also beside the atlas scene binds in group
+// 3, read through scene's inspection hook and at probe pixels.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -253,12 +253,12 @@ static void render_asking(void *, cog_gfx_texture target) {
     cog_gfx_format screen = gfx_api->get_screen_format();
     const cog_gfx_targets forward = {{screen}, COG_GFX_FORMAT_DEPTH32F, 1}, no_depth = {{screen}, 0, 1},
                           half = {{COG_GFX_FORMAT_RGBA16F}, COG_GFX_FORMAT_DEPTH32F, 1};
-    asked.got[0] = scene_material_pipeline(asked.first, "color", quad, &forward, "test");
-    asked.got[1] = scene_material_pipeline(asked.first, "color", quad, &no_depth, "test");
-    asked.got[2] = scene_material_pipeline(asked.first, "color", quad, &half, "test");
-    asked.got[3] = scene_material_pipeline(asked.first, "other", quad, &forward, "test");
-    asked.got[4] = scene_material_pipeline(asked.first, "color", mesh, &forward, "test");
-    asked.got[5] = scene_material_pipeline(asked.second, "color", quad, &forward, "test");
+    asked.got[0] = scene_material_pipeline(asked.first, "color", quad, false, &forward, "test");
+    asked.got[1] = scene_material_pipeline(asked.first, "color", quad, false, &no_depth, "test");
+    asked.got[2] = scene_material_pipeline(asked.first, "color", quad, false, &half, "test");
+    asked.got[3] = scene_material_pipeline(asked.first, "other", quad, false, &forward, "test");
+    asked.got[4] = scene_material_pipeline(asked.first, "color", mesh, false, &forward, "test");
+    asked.got[5] = scene_material_pipeline(asked.second, "color", quad, false, &forward, "test");
 }
 
 // A shader's source, given by "late/*.shader" once a held read lands.
@@ -437,6 +437,76 @@ TEST_CHILD(draws_with_state) {
 TEST(cull_back_drops_a_back_face_compare_always_draws_through_a_nearer_entity_and_no_depth_write_shows_a_farther_one) {
     struct test_child child;
     SPAWN(draws_with_state, &child);
+    check_child(&child);
+}
+
+// ---- a mirrored mesh's faces, its own mirroring and a parent's, and the pipeline and draw it alone adds
+
+// Draws a front face green and a back one red.
+static const char faces_wgsl[] =
+    GROUP_0 VERTEX("color")
+    "@fragment fn fs_color(@builtin(front_facing) front: bool) -> @location(0) vec4f {\n"
+    "    return select(vec4f(1, 0, 0, 1), vec4f(0, 1, 0, 1), front);\n"
+    "}\n";
+
+static void drawing_mirrored(void) {
+    make_scene_clearing_to((cog_color){0, 0, 255, 255});
+    cog_gfx_shader shader = shader_of(faces_wgsl);
+    cog_material blended = material_from(&(cog_material_desc){.shader = shader, .blend = COG_GFX_BLEND_ALPHA,
+                                                              .cull = COG_GFX_CULL_BACK});
+    const cog_entity row[] = {square((cog_entity){}, -250, 60, blended), square((cog_entity){}, -100, 60, blended),
+                              square((cog_entity){}, 50, 60, blended)};
+    scene_inspect(true);
+    CHECK(settle_shader(shader));
+    PROBE({AT(-250, 60), GREEN}, {AT(-100, 60), GREEN}, {AT(50, 60), GREEN});
+    uint64_t made = scene_pipelines_made();
+    const scene_inspected_pass *pass = passes_drawn(1);
+    CHECK(pass && pass->draw_count == 1);
+    // The middle one mirrored adds a pipeline, and draws in its place between the others, as blended ones do.
+    transform_of(scene_world, row[1])->scale.x = -100;
+    CHECK(platform_api->test_step() && settle_answers());
+    PROBE({AT(-250, 60), GREEN}, {AT(-100, 60), GREEN}, {AT(50, 60), GREEN});
+    CHECK_EQ_UINT(made + 1, scene_pipelines_made());
+    pass = passes_drawn(1);
+    CHECK(pass && pass->draw_count == 3);
+    for (int i = 0; i < 3; i++) CHECK(same_entity(row[i], pass->draws[i].entities[0]));
+    // Mirrored no longer, it shares the others' draw again.
+    transform_of(scene_world, row[1])->scale.x = 100;
+    PROBE({AT(-250, 60), GREEN}, {AT(-100, 60), GREEN}, {AT(50, 60), GREEN});
+    CHECK_EQ_UINT(made + 1, scene_pipelines_made());
+    pass = passes_drawn(1);
+    CHECK(pass && pass->draw_count == 1);
+
+    // Under a parent that mirrors, a child is mirrored, and one that mirrors again is not. A mirrored one culling front
+    // faces shows nothing from its outside and its back faces from its inside.
+    cog_material back = material_from(&(cog_material_desc){.shader = shader, .cull = COG_GFX_CULL_BACK});
+    cog_material front = material_from(&(cog_material_desc){.shader = shader, .cull = COG_GFX_CULL_FRONT});
+    const cog_vec3 mirroring = {-50, 50, 50};
+    cog_entity parent = square((cog_entity){}, 0, -50, back);
+    *transform_of(scene_world, parent) = (cog_transform){{0, -50, 0}, cog_quat_identity(), mirroring};
+    transform_of(scene_world, square(parent, 4, 0, back))->scale = (cog_vec3){1, 1, 1};
+    transform_of(scene_world, square(parent, 2, 0, back))->scale = (cog_vec3){-1, 1, 1};
+    transform_of(scene_world, square((cog_entity){}, 100, -50, front))->scale = mirroring;
+    cog_transform *inside = transform_of(scene_world, square((cog_entity){}, 200, -50, front));
+    inside->scale = mirroring;
+    inside->rotation = cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, 3.14159265f);
+    CHECK(platform_api->test_step() && platform_api->test_step() && settle_answers());
+    PROBE({AT(0, -50), GREEN}, {AT(-200, -50), GREEN}, {AT(-100, -50), GREEN}, {AT(100, -50), BLUE},
+          {AT(200, -50), RED});
+}
+
+BODY(drawing_mirrored)
+
+TEST_CHILD(draws_mirrored) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_mirrored);
+}
+
+TEST(a_mirrored_mesh_shows_the_faces_an_unmirrored_one_does_and_alone_adds_a_pipeline_and_a_draw) {
+    struct test_child child;
+    SPAWN(draws_mirrored, &child);
     check_child(&child);
 }
 
