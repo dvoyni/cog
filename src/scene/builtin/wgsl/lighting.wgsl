@@ -2,7 +2,8 @@
 // Materials and Lights), so a custom shader including it lights the same way. The BRDF is the glTF 2.0
 // specification's (Appendix B), the range falloff and spot cone KHR_lights_punctual's, each light scaled by its colour
 // times its intensity, and the scene's ambient light a flat term, its colour times the base colour, darkened by
-// occlusion. It includes cog:wgsl/scene, whose scene and lights it reads.
+// occlusion, in whose place a metal reflects a sky, a horizon and a ground, until a scene has an environment. It
+// includes cog:wgsl/scene, whose scene and lights it reads.
 
 #include cog:wgsl/scene
 
@@ -121,10 +122,17 @@ fn cog_brdf(surface: CogSurface, view: vec3f, to_light: vec3f) -> vec3f {
 }
 
 // The light surface sends toward the pass's viewer, emission aside: the scene's ambient light times its base colour and
-// its occlusion, and every light in lights whose layers share a bit with layers, a node's own.
+// its occlusion, and every light in lights whose layers share a bit with layers, a node's own. In proportion to
+// metallic, the ambient light is what the surface reflects of three fixed colours, chosen by eye: a horizon of 1, which
+// the reflected direction leaves for a sky as it rises and for a ground as it sinks, the more slowly the rougher the
+// surface.
 fn cog_lighting(surface: CogSurface, layers: u32) -> vec3f {
     let view = cog_view_direction(surface.position);
-    var color = scene.ambient_light * surface.base_color * surface.occlusion;
+    let up = reflect(-view, surface.normal).y;
+    let sky_or_ground = select(vec3f(0.20, 0.17, 0.14), vec3f(1.5, 1.6, 1.75), up > 0.0);
+    let from_horizon = smoothstep(0.0, mix(0.3, 1.4, saturate(surface.roughness)), abs(up));
+    var color = scene.ambient_light * surface.base_color * surface.occlusion *
+                mix(vec3f(1.0), sky_or_ground, from_horizon * saturate(surface.metallic));
     for (var i = 0u; i < scene.light_count; i++) {
         if (lights[i].layers & layers) == 0u { continue; }
         let arriving = cog_light_sample(lights[i], surface.position);

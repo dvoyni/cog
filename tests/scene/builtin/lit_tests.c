@@ -3,10 +3,11 @@
 // cog_test_run, the pixels of lit squares against a CPU evaluation of the same model, glTF's metallic-roughness BRDF
 // and KHR_lights_punctual's falloff and cone: under a directional light for metallic 0 and 1 and roughness 0.2 and 1,
 // mirrored, a point light inside and beyond its range, a spot light inside, between and outside its cones, the ambient
-// light and emission, every type of light adding up and a light's layers leaving entities outside them unlit by it, the
-// textures, meshes without UV, tangents or normals, emission, occlusion and a normal's tilt by their textures and
-// strengths, a texture not set left unsampled and one set on a material already drawn, textures whose image is missing,
-// the default material, and a custom shader including cog:wgsl/lighting and cog:wgsl/material.
+// light and emission, what metals reflect of it, every type of light adding up and a light's layers leaving entities
+// outside them unlit by it, the textures, meshes without UV, tangents or normals, emission, occlusion and a normal's
+// tilt by their textures and strengths, a texture not set left unsampled and one set on a material already drawn,
+// textures whose image is missing, the default material, and a custom shader including cog:wgsl/lighting and
+// cog:wgsl/material.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -134,11 +135,20 @@ static d3 radiance(const light *l, d3 position, d3 *to_light) {
     return scaled(color, falloff);
 }
 
-// What the orthographic camera looking down -Z sees of s, an entity of layers: ambient times its base colour, and the
-// count lights sharing a layer with it.
+// What s reflects toward view for an ambient light of 1: 1 all round where it is not metal; where it is, a horizon of
+// 1, a sky above it and a ground below, the change from it slower the rougher s is.
+static d3 reflect_surroundings(surface s, d3 view) {
+    const d3 horizon = {1, 1, 1}, sky = {1.5, 1.6, 1.75}, ground = {0.2, 0.17, 0.14};
+    double up = 2 * dot(s.normal, view) * s.normal.y - view.y;
+    double t = clamp01(fabs(up) / (0.3 + 1.1 * s.roughness)), from_horizon = t * t * (3 - 2 * t);
+    return add(horizon, scaled(sub(up > 0 ? sky : ground, horizon), from_horizon * s.metallic));
+}
+
+// What the orthographic camera looking down -Z sees of s, an entity of layers: ambient as s reflects it times its base
+// colour, and the count lights sharing a layer with it.
 static d3 shade(surface s, uint32_t layers, d3 ambient, const light *lights, int count) {
     const d3 view = {0, 0, 1};
-    d3 color = mul(ambient, s.base_color);
+    d3 color = mul(mul(ambient, reflect_surroundings(s, view)), s.base_color);
     for (int i = 0; i < count; i++) {
         if (!(lights[i].layers & layers)) continue;
         d3 to_light;
@@ -608,6 +618,45 @@ TEST_CHILD(scales) {
 TEST(emission_ambient_light_and_a_normals_tilt_take_their_textures_by_their_strengths_a_strength_of_0_being_1) {
     struct test_child child;
     SPAWN(scales, &child);
+    check_child(&child);
+}
+
+// ---- what metals reflect of the ambient light
+
+static void reflecting(void) {
+    const cog_vec3 light_color = {0.3f, 0.4f, 0.5f}, base = {0.8f, 0.6f, 0.4f};
+    make_scene(1, light_color);
+    // A column each: a smooth metal, a rough one a fifth of the ambient light reaches, a half metal and none, turned up
+    // on top, facing the camera in the middle and turned down below.
+    const float metallic[4] = {1, 1, 0.5f, 0}, roughness[4] = {0, 1, 0.5f, 0.5f};
+    probe_point points[12];
+    for (int i = 0; i < 12; i++) {
+        const int column = i / 3, row = i % 3;
+        const int32_t x = -240 + 160 * column, y = 60 - 60 * row;
+        cog_material material = lit(base, (cog_vec3){}, metallic[column], roughness[column]);
+        if (column == 1) set_texel(material, "occlusion_texture", 51, 255, 255);
+        const cog_quat tilt =
+            cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, cog_deg_to_rad(-20 + 20 * (float)row));
+        transform_of(scene_world, square_of((float)x, (float)y, 40, 1, material))->rotation = tilt;
+        const surface s = {{}, turned(tilt, facing), of(base), metallic[column], roughness[column]};
+        points[i] = expect(x, y, shade(s, 1, scaled(of(light_color), column == 1 ? 0.2 : 1), nullptr, 0));
+    }
+    CHECK(settle_lit());
+    CHECK(probe_check(points, 12, __FILE__, __LINE__));
+}
+
+BODY(reflecting)
+
+TEST_CHILD(reflects) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_reflecting);
+}
+
+TEST(a_metal_reflects_a_sky_above_a_horizon_of_1_and_a_ground_below_in_the_ambient_lights_place_and_what_is_none_does_not) {
+    struct test_child child;
+    SPAWN(reflects, &child);
     check_child(&child);
 }
 
