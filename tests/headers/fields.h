@@ -30,6 +30,7 @@ typedef struct fields_turret {
     cog_rect      rect;
     cog_insets    insets;
     float         a_float;
+    float         spawned[2];
     int32_t       an_int32;
     uint32_t      a_uint32;
     fields_aim    aims[2];
@@ -65,6 +66,7 @@ static const cog_field fields_turret_rows[] = {
     COG_FIELD_RECT(fields_turret, rect),
     COG_FIELD_INSETS(fields_turret, insets),
     COG_FIELD_FLOAT(fields_turret, a_float),
+    COG_FIELD_SPAWN_TIME(fields_turret, spawned),
     COG_FIELD_INT32(fields_turret, an_int32),
     COG_FIELD_UINT32(fields_turret, a_uint32),
     COG_FIELD_ENUM(fields_turret, aims, "nearest", "weakest"),

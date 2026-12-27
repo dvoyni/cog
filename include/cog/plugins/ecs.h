@@ -111,7 +111,8 @@ typedef enum cog_field_kind {
     COG_FIELD_KIND_VEC2, COG_FIELD_KIND_VEC3, COG_FIELD_KIND_VEC4, COG_FIELD_KIND_QUAT, COG_FIELD_KIND_MAT4,
     COG_FIELD_KIND_RECT, COG_FIELD_KIND_INSETS, COG_FIELD_KIND_COLOR,
     COG_FIELD_KIND_ENUM, COG_FIELD_KIND_BITS,
-    COG_FIELD_KIND_ENTITY, COG_FIELD_KIND_RESOURCE, COG_FIELD_KIND_STRUCT
+    COG_FIELD_KIND_ENTITY, COG_FIELD_KIND_RESOURCE, COG_FIELD_KIND_STRUCT,
+    COG_FIELD_KIND_SPAWN_TIME
 } cog_field_kind;
 
 // One field of a component, or of a struct inside one: a row of its table. The COG_FIELD_* macros below fill it.
@@ -177,6 +178,11 @@ typedef struct cog_component_desc {
 #define COG_FIELD_STRUCT(type, field, item, table) \
     COG_FIELD_MAKE_ROW(type, field, #field, COG_FIELD_CHECK_TYPE(type, field, item), sizeof(item), \
                        COG_FIELD_KIND_STRUCT, false, NULL, 0, table, COG_FIELD_COUNT_ROWS(table))
+// A float ecs fills with the world's time, ecs_api->world_get_time's, as its component comes onto an entity, by a
+// creation, an addition or a copy, whatever value was given, as the drain applies it; a set by command, or a write,
+// keeps what it is given. No file or save holds it. It stands in the main table, in an array or a nested struct too,
+// and its component is described before a world's first entity with it.
+#define COG_FIELD_SPAWN_TIME(type, field) COG_FIELD_MAKE_PLAIN_ROW(type, field, #field, float, COG_FIELD_KIND_SPAWN_TIME, false)
 
 // What those are made of, for them alone. size is the item's, from a check that refuses the field; item_size the same
 // with no check, so that a refusal is told once.
@@ -352,10 +358,16 @@ typedef struct cog_ecs_api {
     // failing the call for a stale prefab or buffer, a from that is not the prefab's, parts NULL for a part_count, a
     // component not registered or given twice, or a root's row more than a chunk holds.
     bool (*command_buffer_instantiate_prefab)(cog_command_buffer buffer, const cog_prefab_copies *copies);
+
+    // A world's time, in seconds, which a COG_FIELD_SPAWN_TIME field takes: 0 until set, and nothing in ecs moves it.
+    // scene sets it to its clock as it is made and at each scene_api->update, over what a game gave it; a game without
+    // scene sets it before its drain.
+    void (*world_set_time)(cog_world world, double seconds);
+    double (*world_get_time)(cog_world world);   // 0 for {0} silently, and for a stale world
 } cog_ecs_api;
 
 #define COG_ECS_API         "cog.ecs"
-#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 5, 0)
+#define COG_ECS_API_VERSION COG_VERSION_NUM(1, 6, 0)
 
 static inline const cog_ecs_api *cog_ecs_api_get(void);   // the registered ecs at this header's version, or NULL
 

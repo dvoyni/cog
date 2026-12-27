@@ -12,6 +12,8 @@ typedef struct component {
     uint32_t size;
     bool is_described;
     cog_component_desc desc; // as component_get_desc gives it
+    uint32_t *spawn_times;   // their offsets
+    uint32_t spawn_time_count;
 } component;
 
 // By id less 1, their names copied; kept for the life of the process.
@@ -40,6 +42,12 @@ const cog_field *ecs_parent_field_get(cog_component *id) {
     const cog_field *field = component_of(parent_component)->desc.fields;
     while (!field->is_parent) field++;
     return field;
+}
+
+const uint32_t *ecs_component_get_spawn_times(cog_component id, uint32_t *count) {
+    const component *found = component_of(id);
+    *count = found ? found->spawn_time_count : 0;
+    return found ? found->spawn_times : nullptr;
 }
 
 // The names a prefab's file uses beside components' names.
@@ -135,6 +143,26 @@ static bool has_valid_rows(const component *owner, uint32_t size, const cog_fiel
     return true;
 }
 
+// Lists the offsets of a table's spawn times, the table's struct base bytes into its component, after the first count
+// of list, or only counts them where list is NULL. Gives count with them.
+static uint32_t list_spawn_times(const cog_field *fields, uint32_t field_count, uint32_t base, uint32_t *list,
+                                 uint32_t count) {
+    for (uint32_t i = 0; i < field_count; i++) {
+        const cog_field *field = &fields[i];
+        if (field->kind != COG_FIELD_KIND_SPAWN_TIME && field->kind != COG_FIELD_KIND_STRUCT) continue;
+        for (uint32_t item = 0; item < field->count; item++) {
+            uint32_t offset = base + field->offset + item * field->size;
+            if (field->kind == COG_FIELD_KIND_STRUCT) {
+                count = list_spawn_times(field->fields, field->field_count, offset, list, count);
+                continue;
+            }
+            if (list) list[count] = offset;
+            count++;
+        }
+    }
+    return count;
+}
+
 bool ecs_component_describe(cog_component id, const cog_component_desc *desc) {
     component *found = component_of(id);
     if (!found) {
@@ -158,6 +186,11 @@ bool ecs_component_describe(cog_component id, const cog_component_desc *desc) {
         if (desc->fields[i].is_parent) parent_component = id;
     found->is_described = true;
     found->desc = *desc;
+    found->spawn_time_count = list_spawn_times(desc->fields, desc->field_count, 0, nullptr, 0);
+    if (found->spawn_time_count) {
+        found->spawn_times = core_api->alloc(found->spawn_time_count * sizeof *found->spawn_times);
+        list_spawn_times(desc->fields, desc->field_count, 0, found->spawn_times, 0);
+    }
     if (!found->size) found->desc.default_value = nullptr;
     else if (!desc->default_value)
         // Not alloc_zero, through which core's own file would keep the core there is before a game wraps it, as scene

@@ -2,9 +2,9 @@
 // rate, refused creates, the frame of 0, a stale animation or one of another format, a flipbook of frames still
 // decoding returned at once, and an entity's bounds covering every frame, in this process; then, each in a child
 // stepping an offscreen cog_test_run a quarter of a second at a time, frames shown for exactly their durations,
-// looping, held and at a new speed, as scene_api->animation_get_flipbook_frame names them, frames at their own sizes and
-// pivots, an entity drawn while its largest frame reaches into the view, a flipbook batched with still sprites and
-// tinted, cuts and stops, and frames that decode later, read back at probe pixels.
+// looping, held, at a new speed and in copies made at different times, as scene_api->animation_get_flipbook_frame names
+// them, frames at their own sizes and pivots, an entity drawn while its largest frame reaches into the view, a flipbook
+// batched with still sprites and tinted, cuts and stops, and frames that decode later, read back at probe pixels.
 
 #include "gfx/builtin/gfx.h"
 #include "gfx/images.h"
@@ -282,6 +282,65 @@ TEST_CHILD(flipbook_times) {
 TEST(a_flipbook_shows_each_frame_for_exactly_its_duration_wraps_when_looping_holds_the_last_frame_and_follows_its_speed) {
     struct test_child child;
     SPAWN(flipbook_times, &child);
+    check_child(&child);
+}
+
+// ---- a prefab's copies, each playing the flipbook from when it appears
+
+static cog_entity copy_at(cog_prefab prefab, float x) {
+    const cog_transform transform = {{x, 0, 0}, cog_quat_identity(), {1, 1, 1}};
+    cog_entity root;
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){
+        .prefab = prefab, .count = 1, .components = (const cog_component[]){scene_api->transform_component()},
+        .values = (const void *const[]){&transform}, .component_count = 1, .roots = &root});
+    drain(scene_world, buffer);
+    return root;
+}
+
+// A prefab of one entity showing sprite and playing flipbook once, from start.
+static cog_prefab create_playing_prefab(cog_gfx_sprite sprite, cog_animation flipbook, float start) {
+    const cog_sprite shown = {.sprite = sprite, .color = {255, 255, 255, 255}};
+    const cog_animation_state state = {.current = {flipbook, start, 1, false}};
+    cog_command_buffer buffer = ecs_api->prefab_get_command_buffer();
+    cog_entity root;
+    ecs_api->command_buffer_create_entities(
+        buffer, 1, (const cog_component[]){scene_api->sprite_component(), scene_api->animation_state_component()},
+        (const void *const[]){&shown, &state}, 2, &root);
+    return ecs_api->prefab_create(core_api->new_resource_id(), buffer, root);
+}
+
+static void copying(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    cog_gfx_atlas atlas = make_atlas();
+    cog_gfx_sprite frames[] = {square_of(atlas, red_rgba), square_of(atlas, green_rgba), square_of(atlas, blue_rgba)};
+    cog_animation run = scene_api->animation_create_flipbook(core_api->new_resource_id(), frames, 3, uneven, 0);
+    cog_prefab prefab = create_playing_prefab(frames[0], run, 0), delayed = create_playing_prefab(frames[0], run, 0.5f);
+    sprite_entity(scene_world, frames[0], (cog_vec2){0, 0}, 0, 0);
+    CHECK(settle_sprite(frames[2]));
+    copy_at(prefab, -200);
+    PROBE({AT(-200, 0), RED});
+    PROBE({AT(-200, 0), GREEN});
+    copy_at(prefab, -100);
+    cog_entity last = copy_at(delayed, 100);
+    PROBE({AT(-200, 0), BLUE}, {AT(-100, 0), RED}, {AT(100, 0), RED});
+    PROBE({AT(-200, 0), BLUE}, {AT(-100, 0), GREEN}, {AT(100, 0), RED});
+    PROBE({AT(-200, 0), BLUE}, {AT(-100, 0), BLUE}, {AT(100, 0), RED});
+    SHOWS(last, run, 1, {AT(-200, 0), BLUE}, {AT(-100, 0), BLUE}, {AT(100, 0), GREEN});
+}
+
+BODY(copying)
+
+TEST_CHILD(flipbook_copies) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_in_quarters(body_copying);
+}
+
+TEST(copies_of_a_prefab_made_at_different_times_each_show_a_flipbook_from_its_first_frame_and_a_start_delays_it) {
+    struct test_child child;
+    SPAWN(flipbook_copies, &child);
     check_child(&child);
 }
 
