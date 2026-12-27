@@ -1,9 +1,9 @@
 // Materials (api.md, scene; architecture.md, Scene, Materials and Resources): a resource whose desc is checked and
 // copied at its create, from any thread, which turns READY with its shader, at step 2 of a frame or at once inside
-// the render callback, and FAILED with it. Drawing makes a pipeline for each pass, mesh layout and set of target
-// formats it draws, from the variant of its shader for the layout, with the material's render state, in the render
-// callback, and keeps it with the material until the material goes, or the device does: the first draw after a loss
-// makes them again, on the new device, as at start, while the material keeps its bindings.
+// the render callback, and FAILED with it. Drawing makes a pipeline for each pass, mesh layout, mirrored or not, and
+// set of target formats it draws, from the variant of its shader for the layout, with the material's render state, in
+// the render callback, and keeps it with the material until the material goes, or the device does: the first draw after
+// a loss makes them again, on the new device, as at start, while the material keeps its bindings.
 //
 // A material has two holds, each let go on the main thread, as a gfx pipeline's: its settling's, and its resource's,
 // which its type's destroy lets go by queueing the release. So the settling never runs on a freed material, a
@@ -27,10 +27,11 @@
 #include <stdio.h>
 #include <string.h>
 
-// A pipeline made for a pass, a mesh layout and the formats of a pass's targets.
+// A pipeline made for a pass, a mesh layout, mirrored or not, and the formats of a pass's targets.
 typedef struct variant {
     char *pass;
     cog_mesh_layout layout;
+    bool mirrored;
     cog_gfx_targets targets;
     cog_gfx_pipeline pipeline; // 0 where the material is skipped
 } variant;
@@ -417,10 +418,10 @@ static const cog_wgsl_entry *entry_named(const cog_wgsl_reflection *reflection, 
     return nullptr;
 }
 
-// The pipeline drawing mesh with m in pass into targets, from shader, the variant of m's for mesh, with m's render
-// state, or 0 where m is skipped in the pass.
+// The pipeline drawing mesh, mirrored or not, with m in pass into targets, from shader, the variant of m's for mesh,
+// with m's render state, or 0 where m is skipped in the pass.
 static cog_gfx_pipeline make_pipeline(const material *m, cog_gfx_shader shader, const char *pass,
-                                      const scene_mesh *mesh, const cog_gfx_targets *targets) {
+                                      const scene_mesh *mesh, bool mirrored, const cog_gfx_targets *targets) {
     const cog_wgsl_reflection *reflection = gfx_api->shader_reflection(shader);
     char vertex[128], fragment[128];
     snprintf(vertex, sizeof vertex, "vs_%s", pass);
@@ -437,6 +438,7 @@ static cog_gfx_pipeline make_pipeline(const material *m, cog_gfx_shader shader, 
         .fragment = depth_only ? nullptr : fragment,
         .buffers[0].stride = mesh->stride,
         .cull = m->desc.cull,
+        .front_clockwise = mirrored,
         .depth = targets->depth,
         .depth_compare = depth ? m->desc.depth_compare : COG_GFX_COMPARE_DEFAULT,
         .depth_write = depth && !m->desc.no_depth_write,
@@ -465,7 +467,7 @@ static cog_gfx_pipeline make_pipeline(const material *m, cog_gfx_shader shader, 
 }
 
 cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
-                                         const cog_gfx_targets *targets, const char *call) {
+                                         bool mirrored, const cog_gfx_targets *targets, const char *call) {
     cog_resource_state state;
     struct material *m = core_api->resource_object(material.id, &material_type, call, &state, nullptr);
     if (!m || state != COG_RESOURCE_READY) return (cog_gfx_pipeline){};
@@ -479,7 +481,7 @@ cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass
     }
     for (uint32_t i = 0; i < m->count; i++) {
         const variant *v = &m->variants[i];
-        if (!memcmp(&v->targets, targets, sizeof v->targets) && strcmp(v->pass, pass) == 0 &&
+        if (v->mirrored == mirrored && !memcmp(&v->targets, targets, sizeof v->targets) && strcmp(v->pass, pass) == 0 &&
             !memcmp(&v->layout, &mesh->layout, sizeof v->layout))
             return v->pipeline;
     }
@@ -495,8 +497,9 @@ cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass
     *v = (variant){
         .pass = memcpy(core_api->alloc(length), pass, length),
         .layout = mesh->layout,
+        .mirrored = mirrored,
         .targets = *targets,
-        .pipeline = make_pipeline(m, shader, pass, mesh, targets),
+        .pipeline = make_pipeline(m, shader, pass, mesh, mirrored, targets),
     };
     return v->pipeline;
 }

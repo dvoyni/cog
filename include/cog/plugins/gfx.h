@@ -275,6 +275,7 @@ typedef struct cog_gfx_pipeline_desc {
     cog_gfx_vertex_layout buffers[4];      // per vertex buffer slot
     cog_gfx_primitive     primitive;
     cog_gfx_cull          cull;
+    bool                  front_clockwise; // true = faces wound clockwise are in front, as a mirrored mesh's are; false = counter-clockwise
     cog_gfx_format        color[4];        // target formats; NONE = unused; at least one, or a depth
     cog_gfx_blend         blend[4];        // an R32U target takes only NONE
     cog_gfx_format        depth;           // NONE = no depth
@@ -830,7 +831,7 @@ typedef struct cog_gfx_api {
 } cog_gfx_api;
 
 #define COG_GFX_API         "cog.gfx"
-#define COG_GFX_API_VERSION COG_VERSION_NUM(6, 0, 0)
+#define COG_GFX_API_VERSION COG_VERSION_NUM(7, 0, 0)
 
 static inline const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
 

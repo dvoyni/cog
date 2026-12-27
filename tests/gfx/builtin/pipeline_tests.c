@@ -314,6 +314,13 @@ static void culling(void) {
     PROBE({5, 11, WHITE}, {14, 11, BLACK});
     draw_floats(pipelines[COG_GFX_CULL_FRONT], triangles, 6);
     PROBE({5, 11, BLACK}, {14, 11, WHITE});
+    // Clockwise faces in front, culling the back ones drops the counter-clockwise triangle.
+    desc.cull = COG_GFX_CULL_BACK;
+    desc.front_clockwise = true;
+    cog_gfx_pipeline clockwise;
+    CREATE_READY(clockwise, &desc);
+    draw_floats(clockwise, triangles, 6);
+    PROBE({5, 11, BLACK}, {14, 11, WHITE});
 }
 
 BODY(culling)
@@ -325,7 +332,7 @@ TEST_CHILD(culls) {
     run_offscreen(body_culling);
 }
 
-TEST(no_culling_draws_both_windings_back_drops_the_clockwise_triangle_and_front_the_counter_clockwise_one) {
+TEST(no_culling_draws_both_windings_back_drops_the_clockwise_triangle_front_the_other_and_front_clockwise_swaps_them) {
     struct test_child child;
     SPAWN(culls, &child);
     check_child(&child);

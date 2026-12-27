@@ -1,10 +1,10 @@
 // cog:shaders/lit (api.md, scene and Resources; architecture.md, Scene, Materials and Lights): its variants for the
 // attributes it reads, in this process; then, each in a child stepping an offscreen cog_test_run, the pixels of lit
 // squares against a CPU evaluation of the same model, glTF's metallic-roughness BRDF and KHR_lights_punctual's falloff
-// and cone: under a directional light for metallic 0 and 1 and roughness 0.2 and 1, a point light inside and beyond its
-// range, a spot light inside, between and outside its cones, the ambient light and emission, every type of light
-// adding up and a light's layers leaving entities outside them unlit by it, the textures, meshes without UV, tangents
-// or normals, the default material, and a custom shader including cog:wgsl/lighting.
+// and cone: under a directional light for metallic 0 and 1 and roughness 0.2 and 1, mirrored, a point light inside and
+// beyond its range, a spot light inside, between and outside its cones, the ambient light and emission, every type of
+// light adding up and a light's layers leaving entities outside them unlit by it, the textures, meshes without UV,
+// tangents or normals, the default material, and a custom shader including cog:wgsl/lighting.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -270,6 +270,40 @@ TEST_CHILD(lights_directionally) {
 TEST(a_lit_plane_under_a_directional_light_matches_the_cpu_model_for_metallic_0_and_1_and_roughness_0_2_and_1) {
     struct test_child child;
     SPAWN(lights_directionally, &child);
+    check_child(&child);
+}
+
+// ---- mirrored, from its front and its back, with no culling
+
+static void lighting_mirrored(void) {
+    make_scene(1, (cog_vec3){});
+    const light sun = directional((cog_vec3){1, 0, 0}, -10, 1, 1);
+    const cog_vec3 base = {0.6f, 0.4f, 0.2f};
+    cog_material material = lit(base, (cog_vec3){}, 0, 1);
+    const cog_quat away = cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, cog_deg_to_rad(180));
+    transform_of(scene_world, square_of(-150, 0, 80, 1, material))->scale.x = -80;
+    cog_transform *turned_away = transform_of(scene_world, square_of(150, 0, 80, 1, material));
+    turned_away->scale.x = -80;
+    turned_away->rotation = away;
+    // Its front, and its back, turned to the light, are lit as an unmirrored one's.
+    const d3 seen = sunlit(&sun, mapped_normal(flat_texel), of(base), 0, 1);
+    CHECK(settle_lit());
+    const probe_point points[] = {expect(-150, 0, seen), expect(150, 0, seen)};
+    CHECK(probe_check(points, 2, __FILE__, __LINE__));
+}
+
+BODY(lighting_mirrored)
+
+TEST_CHILD(lights_mirrored) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_lighting_mirrored);
+}
+
+TEST(a_mirrored_mesh_culling_none_is_lit_on_its_front_and_on_its_back_where_they_face_the_light) {
+    struct test_child child;
+    SPAWN(lights_mirrored, &child);
     check_child(&child);
 }
 

@@ -459,6 +459,14 @@ static void drawing_quadrants(void) {
           {AT(-15, -15), BLUE}, {AT(20, 0), MAGENTA}, {AT(0, -20), MAGENTA});
     write_transform(scene_world, entity, 0, 0, (cog_vec3){-1, 1, 1});
     PROBE({AT(-8, 8), GREEN}, {AT(8, 8), RED}, {AT(-8, -8), YELLOW}, {AT(8, -8), BLUE}, {AT(20, 0), MAGENTA});
+    // Mirrored, it shares a draw with one that is not.
+    sprite_entity(scene_world, sprite, (cog_vec2){32, 32}, 100, 0);
+    scene_inspect(true);
+    uint64_t made = scene_pipelines_made();
+    PROBE({AT(-8, 8), GREEN}, {AT(92, 8), RED});
+    CHECK_EQ_UINT(made, scene_pipelines_made());
+    const scene_inspected_pass *pass = passes_drawn(1);
+    CHECK(pass && pass->draw_count == 1);
 }
 
 BODY(drawing_quadrants)

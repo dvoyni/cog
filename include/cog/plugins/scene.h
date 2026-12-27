@@ -43,7 +43,7 @@ typedef struct cog_mesh_layout {
 typedef struct cog_material_desc {
     cog_gfx_shader  shader;
     cog_gfx_blend   blend;           // NONE = opaque; opaque draws front to back, the rest back to front
-    cog_gfx_cull    cull;
+    cog_gfx_cull    cull;            // a mesh its world transform mirrors shows and hides the faces it would unmirrored
     cog_gfx_compare depth_compare;   // DEFAULT = LESS; ALWAYS = no depth test
     bool            no_depth_write;  // writing depth, a blended entity hides those drawn after it at its depth; sprites and text write none
     cog_component   instance_component;   // its bytes on each entity drawn are its instance data, zeros for one lacking
@@ -81,7 +81,8 @@ typedef struct cog_material_desc {
 //                                                                 // uv, page) gives a letter's or an icon's colour
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
 //   without vs_<name> is skipped in that pass. Index instances with @builtin(instance_index), and find an
-//   instance's data in the mirror through the helpers, which follow its indices.
+//   instance's data in the mirror through the helpers, which follow its indices. @builtin(front_facing) is true on a
+//   mesh's front faces, mirrored by its world transform or not; a sprite's or a text's read false where it is flipped.
 //   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_slot(instance), the instance's
 //   slot, read as instances[cog_slot(instance)], cog_world(instance), cog_layers(instance) and
 //   cog_animations(instance), and three functions: cog_animation_time(animation), the seconds into an animation
