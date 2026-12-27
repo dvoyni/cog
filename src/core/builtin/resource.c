@@ -942,8 +942,13 @@ typedef struct resources_wait {
     void *payload;
     bool *failed; // of each entry, as it was last looked at
     uint32_t count;
+    bool is_put_off; // to the next round, before it first looks
     entry *entries[];
 } resources_wait;
+
+// Whether this thread runs a wait's callback. A wait begun there is put off, so that waiting again and again for what
+// a made resource has only later ends the round each time, and other work goes on.
+static thread_local bool in_wait_callback;
 
 // Whether e's own handle holds a resource, or no work is left that would put one there. Under the lock.
 static bool is_made_or_failed(const entry *e) {
@@ -964,6 +969,10 @@ static bool is_wait_over(resources_wait *wait) {
 // dropped. Then it calls its callback as the request's work, unless dropped, and ends its piece of the request's work.
 static bool run_wait(void *payload, uint32_t) {
     resources_wait *wait = payload;
+    if (wait->is_put_off) {
+        wait->is_put_off = false;
+        return false;
+    }
     cog_resource_request *r = wait->work.request;
     core_mutex_lock(&registry.lock);
     bool gone = dropped(r);
@@ -972,7 +981,10 @@ static bool run_wait(void *payload, uint32_t) {
     if (waiting) return false;
     if (!gone) {
         work outer = swap_work(wait->work);
+        const bool was_in_callback = in_wait_callback;
+        in_wait_callback = true;
         wait->fn(wait->payload, wait->res, wait->failed, wait->count);
+        in_wait_callback = was_in_callback;
         swap_work(outer);
     }
     work ended = wait->work;
@@ -1026,7 +1038,8 @@ void core_resources_wait(cog_resource res, const char *const *ids, uint32_t coun
                              .fn = fn,
                              .payload = payload,
                              .failed = core_api->alloc_zero(count * sizeof *wait->failed),
-                             .count = count};
+                             .count = count,
+                             .is_put_off = in_wait_callback};
     for (uint32_t i = 0; i < count; i++) wait->entries[i] = hold_waited(ids[i]);
     core_job_release(core_job_run(run_wait, wait, 1, COG_JOB_BACKGROUND));
 }

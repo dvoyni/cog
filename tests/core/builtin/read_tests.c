@@ -475,6 +475,42 @@ TEST(a_wait_is_called_once_every_id_is_made_or_failed_told_which_and_its_ids_are
     forget_loader("wait/a");
 }
 
+static bool may_end_wait;
+
+static void wait_until_told(void *, cog_resource res, const bool *failed, uint32_t count) {
+    note_wait(failed, count);
+    if (may_end_wait) core_api->data_create(res, (cog_bytes){"waited", 6});
+    else core_api->resources_wait(res, waited, 1, wait_until_told, nullptr);
+}
+
+static void begin_wait_until_told(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
+    core_api->resources_wait(res, waited, 1, wait_until_told, nullptr);
+}
+
+TEST(a_wait_begun_again_for_what_is_made_already_looks_once_a_round) {
+    static const game_file files[] = {{"wait/made", "made"}};
+    BEGIN(files);
+    waits_ended = 0;
+    may_end_wait = false;
+    core_api->loader_register("wait/a", 0, begin_wait_until_told, nullptr);
+    load("wait/made");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("wait/made"));
+    cog_job_keep_background_on_main(true);
+    load("wait/a");
+    cog_job_run_background(nullptr);
+    CHECK_EQ_INT(1, waits_ended);
+    cog_job_run_background(nullptr);
+    CHECK_EQ_INT(2, waits_ended);
+    may_end_wait = true;
+    cog_job_run_background(nullptr);
+    CHECK_EQ_INT(3, waits_ended);
+    cog_job_keep_background_on_main(false);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("wait/a"));
+    unload("wait/a");
+    unload("wait/made");
+    forget_loader("wait/a");
+}
+
 static void wait_for_one(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     core_api->resources_wait(res, waited, 1, create_after_wait, nullptr);
 }
