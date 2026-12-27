@@ -1,4 +1,4 @@
-// The reading of a file's traits that gfx's and audio's readers share (traits.h; architecture.md, Resources).
+// The reading of a file's traits that gfx's and audio's readers and the loader of models share (traits.h; architecture.md, Resources).
 
 #include "core/traits.h"
 #include "core/api.h"

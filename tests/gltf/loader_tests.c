@@ -1,6 +1,6 @@
 // Models loaded as prefabs (architecture.md, Models), each file a text here, or bytes made of one: as a .gltf and as a
 // .glb, what the prefab, its meshes and its materials are made of, its images, a copy drawn, its nodes' tree, names and
-// transforms, what an artist wrote on them, and what fails a file, by its message.
+// transforms, what an artist wrote on them, its lights and cameras, and what fails a file, by its message.
 // cog_test_run runs once per process, so each body is a child's, on headless but where only pixels tell.
 
 #include "gfx/images.h"
@@ -92,6 +92,14 @@ static cog_bytes data_bytes; // of the file "data.bin" beside it
 
 static const char rough_traits[] = "{\"linear\": true}";
 
+static const struct {
+    const char *path, *text;
+} model_traits[] = {
+    {"unitless.gltf.traits", "{\"game\": {\"light_scale\": 5}, \"light_scale\": 1}"},
+    {"dark.gltf.traits", "{\"light_scale\": 0}"},
+    {"negative.gltf.traits", "{\n\"light_scale\": -1}"},
+};
+
 // The files beside it: the triangle's data in two among them, and images.
 static cog_bytes get_file(const char *path) {
     if (strcmp(path, "data.bin") == 0) return data_bytes;
@@ -99,6 +107,9 @@ static cog_bytes get_file(const char *path) {
     if (strcmp(path, "shared/indices.bin") == 0) return (cog_bytes){triangle_indices, sizeof triangle_indices};
     if (strcmp(path, "shared/rough.png.traits") == 0) return (cog_bytes){rough_traits, sizeof rough_traits - 1};
     if (strstr(path, "shared/") && strstr(path, ".png") && !strstr(path, ".traits")) return COG_BYTES(grey_128_png);
+    for (size_t i = 0; i < sizeof model_traits / sizeof *model_traits; i++)
+        if (strcmp(path, model_traits[i].path) == 0)
+            return (cog_bytes){model_traits[i].text, strlen(model_traits[i].text)};
     return strstr(path, ".traits") || strstr(path, ".png") || strstr(path, ".bin") ? (cog_bytes){} : file_bytes;
 }
 
@@ -1240,6 +1251,137 @@ TEST(a_file_of_many_nodes_that_name_others_loads) {
     CHECK_CHILD_PASSED(loads_many_properties);
 }
 
+// ---- its lights and cameras
+
+#define NAMED(name, fields) "{\"name\": \"" name "\"" fields "}"
+#define LIT(name, light, fields)                                                                                       \
+    NAMED(name, ", \"extensions\": {\"KHR_lights_punctual\": {\"light\": " #light "}}" fields)
+
+// What Blender writes of a sun of 1 and of lamps of 1000 W, and what else a file may have.
+static const char lights_text[] = TREE(
+    "\"extensions\": {\"KHR_lights_punctual\": {\"lights\": ["
+    "{\"type\": \"directional\", \"intensity\": 683, \"range\": 3}, "
+    "{\"type\": \"point\", \"intensity\": 54351.41306588226, \"color\": [0.25, 1, 0.5]}, "
+    "{\"type\": \"point\", \"intensity\": 54351.41306588226, \"color\": [0.25, 0.125, 0]}, "
+    "{\"type\": \"spot\", \"intensity\": 1366, \"range\": 7, \"spot\": {\"outerConeAngle\": 0.5}}, "
+    "{\"type\": \"spot\", \"spot\": {\"innerConeAngle\": 0.25}}, "
+    "{\"type\": \"point\", \"intensity\": 0}, "
+    "{\"type\": \"point\", \"color\": [0, 0, 0]}, "
+    "{\"type\": \"area\"}]}}, "
+    "\"nodes\": [" LIT("sun", 0, EXTRAS("\"cog_light\": {\"cast_shadows\": true}")) ", " LIT("lamp", 1, "") ", "
+    LIT("dim lamp", 2, "") ", " LIT("spot", 3, "") ", " LIT("other spot", 4, "") ", "
+    LIT("off", 5, EXTRAS("\"cog_light\": {\"cast_shadows\": true}")) ", " LIT("black", 6, "") ", "
+    LIT("area", 7, "") ", "
+    NAMED("own", EXTRAS("\"cog_light\": {\"type\": \"point\", \"intensity\": 2}")) "]");
+
+// The component of the node of that name; NULL where it has none.
+static const void *read_named(cog_prefab prefab, const char *name, cog_component component) {
+    const cog_entity entity = ecs_api->prefab_find(prefab, (cog_entity){}, name);
+    if (!test_check(entity.index, __FILE__, __LINE__, name)) return nullptr;
+    return ecs_api->prefab_read(prefab, entity, component);
+}
+
+static const cog_light *read_light(cog_prefab prefab, const char *name) {
+    return read_named(prefab, name, scene_api->light_component());
+}
+
+static void check_lights(void) {
+    core_api->on_log(keep_log, nullptr);
+    cog_prefab prefab = load("lit.gltf", get_text_bytes(lights_text));
+    CHECK_EQ_STR("", logged);
+    const cog_light *sun = read_light(prefab, "sun");
+    CHECK(sun);
+    CHECK_EQ_INT(COG_LIGHT_DIRECTIONAL, sun->type);
+    CHECK_EQ_FLOAT(1, sun->intensity, 1e-6);
+    CHECK_EQ_FLOAT(1, sun->color.x, 0);
+    CHECK_EQ_FLOAT(0, sun->range, 0);
+    CHECK(sun->cast_shadows);
+
+    // Watts over 4 pi, seen as far as a white surface has a hundredth of white by the brightest channel.
+    const cog_light *lamp = read_light(prefab, "lamp");
+    CHECK(lamp);
+    CHECK_EQ_INT(COG_LIGHT_POINT, lamp->type);
+    CHECK_EQ_FLOAT(79.57747, lamp->intensity, 1e-4);
+    CHECK_EQ_FLOAT(0.25, lamp->color.x, 0);
+    CHECK_EQ_FLOAT(0.5, lamp->color.z, 0);
+    CHECK_EQ_FLOAT(50.3292, lamp->range, 1e-3);
+    CHECK(!lamp->cast_shadows);
+    CHECK_EQ_FLOAT(25.1646, read_light(prefab, "dim lamp")->range, 1e-3);
+
+    const cog_light *spot = read_light(prefab, "spot");
+    CHECK(spot);
+    CHECK_EQ_INT(COG_LIGHT_SPOT, spot->type);
+    CHECK_EQ_FLOAT(2, spot->intensity, 1e-6);
+    CHECK_EQ_FLOAT(7, spot->range, 0);
+    CHECK(spot->inner_angle > 0 && spot->inner_angle < 1e-6f);
+    CHECK_EQ_FLOAT(0.5, spot->outer_angle, 0);
+    spot = read_light(prefab, "other spot");
+    CHECK_EQ_FLOAT(0.25, spot->inner_angle, 0);
+    CHECK_EQ_FLOAT(0.7853982, spot->outer_angle, 1e-6);
+
+    CHECK(!read_light(prefab, "off"));
+    CHECK(!read_light(prefab, "black"));
+    CHECK(!read_light(prefab, "area"));
+    CHECK_EQ_FLOAT(2, read_light(prefab, "own")->intensity, 0); // cog's own number, on a node with no light
+
+    prefab = load("unitless.gltf", get_text_bytes(lights_text));
+    CHECK_EQ_STR("", logged);
+    CHECK_EQ_FLOAT(683, read_light(prefab, "sun")->intensity, 0);
+    prefab = load("dark.gltf", get_text_bytes(lights_text));
+    CHECK_EQ_STR("", logged);
+    CHECK(!read_light(prefab, "sun"));
+    CHECK(!read_light(prefab, "lamp"));
+    prefab = load("negative.gltf", get_text_bytes(lights_text));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, ecs_api->prefab_get_state(prefab, false));
+    CHECK_EQ_STR("\"negative.gltf\": \"negative.gltf.traits\": line 2: light_scale is below 0", logged);
+}
+
+TEST_CHILD(loads_lights) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    run(check_lights);
+}
+
+TEST(a_files_lights_are_as_bright_as_in_blender_or_as_its_traits_say) {
+    CHECK_CHILD_PASSED(loads_lights);
+}
+
+static void check_cameras(void) {
+    core_api->on_log(keep_log, nullptr);
+    const cog_prefab prefab = load("filmed.gltf", get_text_bytes(TREE(
+        "\"cameras\": [{\"type\": \"perspective\", \"perspective\": {\"aspectRatio\": 2, \"yfov\": 0.5, "
+        "\"znear\": 0.25, \"zfar\": 100}}, "
+        "{\"type\": \"orthographic\", \"orthographic\": {\"xmag\": 7, \"ymag\": 3, \"znear\": 0, \"zfar\": 20}}], "
+        "\"nodes\": [" NAMED("unmarked", ", \"camera\": 0") ", "
+        NAMED("marked", ", \"camera\": 0" EXTRAS("\"cog_camera\": {}")) ", "
+        NAMED("flat", ", \"camera\": 1" EXTRAS("\"cog_camera\": {\"far_plane\": 50, \"order\": 2}")) "]")));
+    CHECK_EQ_STR("", logged);
+    CHECK(!read_named(prefab, "unmarked", scene_api->camera_component()));
+    const cog_camera *marked = read_named(prefab, "marked", scene_api->camera_component());
+    CHECK(marked);
+    CHECK_EQ_INT(COG_CAMERA_PERSPECTIVE, marked->projection);
+    CHECK_EQ_FLOAT(0.5, marked->fov_y, 0);
+    CHECK_EQ_FLOAT(0.25, marked->near_plane, 0);
+    CHECK_EQ_FLOAT(100, marked->far_plane, 0);
+    const cog_camera *flat = read_named(prefab, "flat", scene_api->camera_component());
+    CHECK(flat);
+    CHECK_EQ_INT(COG_CAMERA_ORTHOGRAPHIC, flat->projection);
+    CHECK_EQ_FLOAT(6, flat->height, 0);
+    CHECK(flat->near_plane > 0 && flat->near_plane < 1e-6f); // cog's 0 would be 1000 behind it
+    CHECK_EQ_FLOAT(50, flat->far_plane, 0);
+    CHECK_EQ_INT(2, flat->order);
+}
+
+TEST_CHILD(loads_cameras) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    run(check_cameras);
+}
+
+TEST(a_files_camera_is_taken_only_where_the_artist_marks_its_node) {
+    CHECK_CHILD_PASSED(loads_cameras);
+}
+
 // ---- what fails
 
 // The triangle's file but for one part of it.
@@ -1295,6 +1437,8 @@ static const struct {
      "meshes[0].primitives[0]: its indices make no triangle"},
     // What is not there, or of another kind.
     {WITH_NODES("{\"mesh\": 1}"), "nodes[0] names no mesh"},
+    {WITH_NODES("{\"camera\": 0}"), "nodes[0] names no camera"},
+    {WITH_NODES("{\"extensions\": {\"KHR_lights_punctual\": {\"light\": 0}}}"), "nodes[0] names no light"},
     {WITH_NODES("{\"children\": [1]}"), "nodes[0] has a child that is no node"},
     {WITH_NODES("{\"children\": [2]}, {\"children\": [2]}, {}"),
      "nodes[2] is a child twice, of nodes[0] and of nodes[1]"},

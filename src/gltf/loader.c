@@ -4,10 +4,11 @@
 //
 // A file's structure is read and checked first (gltf.h), then its buffers are found, and then each thing in it is made
 // into its sub-id's handle: its meshes, its materials and the images inside it, and into the file's own the prefab that
-// names them, with what the artist wrote on its nodes. The images beside it are waited for, before the materials, to be
-// made and not decoded.
+// names them, with its lights and what the artist wrote on its nodes. The images beside it are waited for, before the
+// materials, to be made and not decoded.
 
 #include "core/api.h"
+#include "core/traits.h"
 #include "ecs/api.h"
 #include "gfx/api.h"
 #include "gltf/gltf.h"
@@ -15,7 +16,9 @@
 #include "scene/api.h"
 #include "cog/gltf.h"
 
+#include <float.h>
 #include <inttypes.h>
+#include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -26,11 +29,17 @@ typedef struct model_image {
     const char *path;        // its id, for one beside the model; NULL for one inside it
 } model_image;
 
+// What the traits beside the model say of it.
+typedef struct model_traits {
+    float light_scale; // what the intensities of the file's lights are multiplied by
+} model_traits;
+
 // A model being loaded. It and all of its file's structure are core_api->resource_alloc's, so they last as long as its
 // loading does.
 typedef struct model {
     cog_resource res;
     const char *id;
+    model_traits traits;
     gltf_file file;
     uint32_t found_buffer_count; // the first of the file's buffers, whose bytes are found
     const char *path;            // of the one after them, while it is read from a file beside the model
@@ -40,6 +49,25 @@ typedef struct model {
 
 static void *allocate(void *payload, size_t size) {
     return core_api->resource_alloc(((const model *)payload)->res, size);
+}
+
+// ---- traits
+
+// The lumens of a watt, by which glTF's lux and candela are Blender's watts again: its exporter's own number.
+constexpr float lumens_per_watt = 683;
+
+static void read_light_scale(cog_json *in, void *traits) {
+    const float scale = cog_json_read_float(in);
+    if (scale < 0) cog_json_fail(in, "light_scale is below 0");
+    ((model_traits *)traits)->light_scale = scale;
+}
+
+// Reads the traits beside the model, the defaults where there are none. False where they are wrong, which fails it.
+static bool read_traits(model *model, cog_bytes traits) {
+    static const cog_trait known[] = {{"light_scale", read_light_scale}};
+    model->traits = (model_traits){.light_scale = 1 / lumens_per_watt};
+    return cog_traits_read("cog_gltf_loader_register", model->res, model->id, traits, known,
+                           sizeof known / sizeof *known, &model->traits);
 }
 
 // ---- meshes
@@ -555,13 +583,15 @@ static shown_primitive get_shown(const model *model, uint32_t mesh, uint32_t ind
 
 // What the loader gives one entity: its components and, by the same index, where their values are, among those below.
 typedef struct loaded_components {
-    cog_component components[5];
-    const void *values[5];
+    cog_component components[7];
+    const void *values[7];
     uint32_t count;
     cog_node node;
     cog_transform transform;
     shown_primitive shown;
     cog_visibility visibility;
+    cog_light light;
+    cog_camera camera;
 } loaded_components;
 
 static void add_loaded(loaded_components *loaded, cog_component component, const void *value) {
@@ -579,16 +609,64 @@ static void begin_loaded(loaded_components *loaded, cog_entity parent, cog_trans
     add_loaded(loaded, scene_api->material_component(), &loaded->shown.material);
 }
 
-// Fills loaded for the entity of the node at index: the one place that says what of it the loader sets.
-static void gather_node_components(const model *model, cog_entity parent, uint32_t index, loaded_components *loaded) {
+// value, or for 0, which cog reads as a default of its own, the smallest above it.
+static float avoid_zero(float value) {
+    return value ? value : FLT_MIN;
+}
+
+// Makes a node's light into light, as bright as in Blender. False for one left out: of no brightness, or of a kind that
+// is none of the extension's.
+static bool make_light(const model *model, const gltf_light *from, cog_light *light) {
+    static const cog_light_type types[] = {
+        [GLTF_DIRECTIONAL] = COG_LIGHT_DIRECTIONAL, [GLTF_POINT] = COG_LIGHT_POINT, [GLTF_SPOT] = COG_LIGHT_SPOT};
+    // A white surface that faces the light has this much of full white at the end of its range.
+    constexpr float range_end_brightness = 0.01f, pi = 3.14159265358979323846f;
+    const float intensity = from->intensity * model->traits.light_scale;
+    const float brightest = fmaxf(from->color[0], fmaxf(from->color[1], from->color[2]));
+    if (from->type == GLTF_NO_LIGHT || !(intensity > 0) || !(brightest > 0)) return false;
+    *light = (cog_light){
+        .type = types[from->type],
+        .color = {from->color[0], from->color[1], from->color[2]},
+        .intensity = intensity,
+    };
+    if (from->type == GLTF_DIRECTIONAL) return true;
+    light->range = from->range > 0 ? from->range : sqrtf(intensity * brightest / (pi * range_end_brightness));
+    if (from->type == GLTF_POINT) return true;
+    light->inner_angle = avoid_zero(from->inner_angle);
+    light->outer_angle = avoid_zero(from->outer_angle);
+    return true;
+}
+
+static cog_camera make_camera(const gltf_camera *from) {
+    if (!from->is_orthographic)
+        return (cog_camera){.fov_y = from->fov_y, .near_plane = from->near_plane, .far_plane = from->far_plane};
+    return (cog_camera){
+        .projection = COG_CAMERA_ORTHOGRAPHIC,
+        .height = 2 * from->half_height,
+        .near_plane = avoid_zero(from->near_plane),
+        .far_plane = from->far_plane,
+    };
+}
+
+// Fills loaded for the entity of the node at index: the one place that says what of it the loader sets, the file's
+// camera only where the artist's property marks it.
+static void gather_node_components(const model *model, cog_entity parent, uint32_t index, bool is_camera_marked,
+                                   loaded_components *loaded) {
     const gltf_node *node = &model->file.nodes[index];
     shown_primitive shown = {};
     if (node->mesh != GLTF_NONE && model->file.meshes[node->mesh].primitive_count == 1)
         shown = get_shown(model, node->mesh, 0);
     begin_loaded(loaded, parent, (cog_transform){node->position, node->rotation, node->scale}, shown);
-    if (!node->is_hidden) return;
-    loaded->visibility = (cog_visibility){.visible = false, .layers = 1};
-    add_loaded(loaded, scene_api->visibility_component(), &loaded->visibility);
+    if (node->is_hidden) {
+        loaded->visibility = (cog_visibility){.visible = false, .layers = 1};
+        add_loaded(loaded, scene_api->visibility_component(), &loaded->visibility);
+    }
+    if (node->light != GLTF_NONE && make_light(model, &model->file.lights[node->light], &loaded->light))
+        add_loaded(loaded, scene_api->light_component(), &loaded->light);
+    if (node->camera != GLTF_NONE && is_camera_marked) {
+        loaded->camera = make_camera(&model->file.cameras[node->camera]);
+        add_loaded(loaded, scene_api->camera_component(), &loaded->camera);
+    }
 }
 
 static cog_entity record_entity(cog_command_buffer buffer, const loaded_components *loaded, const char *name) {
@@ -604,7 +682,7 @@ static cog_entity record_node(const model *model, cog_command_buffer buffer, cog
     const gltf_node *node = &model->file.nodes[index];
     const char *name = gltf_copy_text(&model->file, node->name);
     loaded_components loaded;
-    gather_node_components(model, parent, index, &loaded);
+    gather_node_components(model, parent, index, false, &loaded);
     if (node->is_skewed)
         core_api->log(COG_LOG_WARN, "\"%s\": nodes[%" PRIu32 "] \"%s\": its matrix is skewed, so it gets the nearest "
                                     "position, rotation and scale", model->id, index, name ? name : "");
@@ -764,11 +842,20 @@ static void *copy_initial_value(const property_reading *with, cog_component comp
     void *value = core_api->arena_alloc(core_api->get_thread_arena(), size ? size : 1, alignof(max_align_t));
     if (!size) return value;
     loaded_components loaded;
-    gather_node_components(with->model, (cog_entity){}, with->node, &loaded);
+    gather_node_components(with->model, (cog_entity){}, with->node, true, &loaded);
     const void *initial = desc->default_value;
     for (uint32_t i = 0; i < loaded.count; i++)
         if (loaded.components[i] == component) initial = loaded.values[i];
     return memcpy(value, initial, size);
+}
+
+// Whether the node being read has a light in the file that the loader left out. What the artist wrote changes that
+// light, so it is left out too, and does not become a light of cog's defaults.
+static bool is_light_left_out(const property_reading *with) {
+    const gltf_file *file = &with->model->file;
+    const uint32_t index = file->nodes[with->node].light;
+    cog_light light;
+    return index != GLTF_NONE && !make_light(with->model, &file->lights[index], &light);
 }
 
 // Reads the value due of a property, over what it was given before where the node has it twice.
@@ -777,6 +864,10 @@ static void read_property(property_reading *with, cog_json *in, cog_json_string 
     const cog_component component = find_written_component(with, name, &desc);
     if (!component) {
         note_ignored(with, name);
+        cog_json_skip(in);
+        return;
+    }
+    if (component == scene_api->light_component() && is_light_left_out(with)) {
         cog_json_skip(in);
         return;
     }
@@ -960,7 +1051,7 @@ static void take_buffer_file(void *payload, cog_resource res, cog_file_state sta
     if (set_next_buffer(model, bytes)) find_buffers(model);
 }
 
-static void load_model(void *, cog_resource res, const char *, cog_bytes bytes, cog_bytes, bool) {
+static void load_model(void *, cog_resource res, const char *, cog_bytes bytes, cog_bytes traits, bool) {
     const char *missing = find_missing_api();
     if (missing) {
         core_api->resource_fail(res, "a model needs %s, which is not registered", missing);
@@ -969,6 +1060,7 @@ static void load_model(void *, cog_resource res, const char *, cog_bytes bytes, 
     model *model = core_api->resource_alloc(res, sizeof *model);
     model->res = res;
     model->id = core_api->resource_id_of(res.id); // the one given may not outlast this call
+    if (!read_traits(model, traits)) return;
     if (gltf_open(&model->file, bytes, (gltf_memory){.alloc = allocate, .payload = model})) find_buffers(model);
     else core_api->resource_fail(res, "%s", model->file.problem);
 }
