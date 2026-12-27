@@ -145,7 +145,7 @@ static void core_metrics_end_frame(void) {
     core_mutex_unlock(&list.lock);
 }
 
-// The core there is, with the metrics' functions in the place of those that do nothing.
+// The core there is, with the metrics' functions in the place of those that do nothing, and its allocation counted.
 static void *construct_counting_core(void *, const void *current, uint32_t *out_version) {
     static cog_core_api counting;
     counting = *(const cog_core_api *)current;
@@ -154,6 +154,7 @@ static void *construct_counting_core(void *, const void *current, uint32_t *out_
     counting.metric_read = core_metric_read;
     counting.metrics_read = core_metrics_read;
     counting.metrics_end_frame = core_metrics_end_frame;
+    core_metrics_count_memory(&counting);
     *out_version = COG_CORE_API_VERSION;
     return &counting;
 }

@@ -1512,10 +1512,11 @@ And its two plain exports, at the header's end, after `cog_core_builtin_register
 
 ```c
 // Turns profiling on, for good: from here on cog counts its metrics, and core_api's metric calls work. Off until called,
-// when nothing is counted. Called in main() right after the composition, before MCP's registering and before the game
-// gets core_api, since it registers a core over the one there is. Once the loop has started, or with no core at this
-// header's version registered, it does nothing and sets the last error; a second call does nothing. Where the game has
-// already replaced core's allocation, cog.core.allocated_bytes and cog.core.allocations are not counted.
+// when nothing is counted. Called in main() right after the builtins, before MCP's registering and Steam's and before
+// the game gets core_api, since it registers a core over the one there is, and whoever got core before it keeps one that
+// counts nothing. Once the loop has started, or with no core at this header's version registered, it does nothing and
+// sets the last error; a second call does nothing. Where the game has already replaced core's allocation,
+// cog.core.allocated_bytes and cog.core.allocations are not counted.
 COG_API void cog_core_metrics_register(void);
 
 // Registers core's tool for an agent, core_metrics: what the next frames cost. It does not turn profiling on. Called

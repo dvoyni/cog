@@ -60,6 +60,11 @@ void cog_wake_all(volatile uint32_t *address);
 char *cog_copy_system_text(const char *call, const char *text);
 void *cog_grow_system_items(const char *call, void *items, size_t *capacity, size_t item_size);
 
+// Has counting, the core cog_core_metrics_register makes, count what is allocated through it, where its allocation is
+// still core's own (architecture.md, Profiling: Memory). For metrics.c alone: whatever names it links what counts.
+
+void core_metrics_count_memory(cog_core_api *counting);
+
 // Whether the loop has started, as the registry knows by the plugins' init having run: what only main() may do before
 // cog_run is refused after.
 
