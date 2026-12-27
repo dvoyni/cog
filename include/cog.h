@@ -15,6 +15,7 @@
 #include "cog/plugins/gfx.h"
 #include "cog/plugins/audio.h"
 #include "cog/decoder.h"
+#include "cog/json.h"
 #include "cog/plugins/ecs.h"
 #include "cog/plugins/scene.h"
 #include "cog/plugins/ui.h"
