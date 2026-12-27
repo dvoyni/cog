@@ -133,6 +133,14 @@ typedef enum gltf_slot {
 // The slots whose images hold data, and are linear; the others' are colour.
 #define GLTF_DATA_SLOTS (1u << GLTF_METALLIC_ROUGHNESS | 1u << GLTF_NORMAL | 1u << GLTF_OCCLUSION)
 
+// Where on a mesh a texture lies: one of its sets of UVs, and KHR_texture_transform's move of them.
+typedef struct gltf_coordinates {
+    uint32_t uv_set; // 1 for TEXCOORD_1
+    float offset[2];
+    float rotation; // in radians, counter-clockwise on the image
+    float scale[2];
+} gltf_coordinates;
+
 typedef enum gltf_alpha_mode { GLTF_OPAQUE, GLTF_MASK, GLTF_BLEND } gltf_alpha_mode;
 
 // A material's numbers, the specification's default where the file leaves one out, and its textures. Colours are
@@ -148,8 +156,10 @@ typedef struct gltf_material {
     bool is_double_sided;
     bool is_unlit; // KHR_materials_unlit
     // Each slot's texture. GLTF_NONE for none, and for one that is not drawn with: a normal scale's or an occlusion
-    // strength's of 0, and an unlit material's but for its base colour.
+    // strength's of 0, an unlit material's but for its base colour, and one of misplaced_slots.
     uint32_t textures[GLTF_SLOT_COUNT];
+    gltf_coordinates coordinates; // of them all: the base colour's, else its first texture's
+    uint32_t misplaced_slots;     // a bit, 1 << gltf_slot, for each whose texture needs others, and is left out
 } gltf_material;
 
 typedef struct gltf_node {

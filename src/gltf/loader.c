@@ -15,6 +15,7 @@
 #include "cog/gltf.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -141,11 +142,19 @@ static uint32_t get_named_location(const char *name) {
     return location_count;
 }
 
-static void find_locations(const model *model, const gltf_primitive *primitive, attribute_locations *locations) {
+constexpr uint32_t uv_location = 2; // the only UVs that lit reads
+
+// Finds the location of each attribute, the UVs of uv_set at uv_location, and TEXCOORD_0 at theirs.
+static void find_locations(const model *model, const gltf_primitive *primitive, uint32_t uv_set,
+                           attribute_locations *locations) {
+    char uv_name[sizeof "TEXCOORD_4294967295"];
+    snprintf(uv_name, sizeof uv_name, "TEXCOORD_%" PRIu32, uv_set);
     *locations = (attribute_locations){};
     for (uint32_t i = 0; i < primitive->attribute_count; i++) {
         const gltf_attribute *attribute = &model->file.attributes[primitive->first_attribute + i];
-        const uint32_t location = get_named_location(attribute->name);
+        uint32_t location = get_named_location(attribute->name);
+        if (strcmp(attribute->name, uv_name) == 0) location = uv_location;
+        else if (location == uv_location) location = get_named_location(uv_name);
         if (model->file.accessors[attribute->accessor].is_matrix) leave_out(locations, attribute); // of several
         else if (location < location_count) locations->at[location] = attribute;
         else if (attribute->name[0] == '_') insert_own_attribute(locations, attribute);
@@ -155,26 +164,7 @@ static void find_locations(const model *model, const gltf_primitive *primitive, 
 
 // lit reads floats at these, whole numbers never.
 static bool is_position_or_uv(uint32_t location) {
-    return location == 0 || location == 2 || (location >= 7 && location <= 9);
-}
-
-// Gathers what a primitive's vertices have at each location, before they are interleaved: the one place that says what
-// a mesh is made of. False where its data is wrong, which fails the model.
-static bool gather_attributes(model *model, const gltf_primitive *primitive, const char *place,
-                              vertex_attributes *vertices) {
-    attribute_locations locations;
-    find_locations(model, primitive, &locations);
-    if (locations.left_out[0])
-        core_api->log(COG_LOG_WARN, "\"%s\": %s: a mesh has no location for its %s, left out", model->id, place,
-                      locations.left_out);
-    *vertices = (vertex_attributes){.vertex_count = model->file.accessors[primitive->positions].count};
-    for (uint32_t i = 0; i < location_count; i++) {
-        if (!locations.at[i]) continue;
-        const uint32_t accessor = locations.at[i]->accessor;
-        set_format(&vertices->at[i], &model->file.accessors[accessor], is_position_or_uv(i));
-        if (!read_elements(model, accessor, &vertices->at[i].elements)) return false;
-    }
-    return true;
+    return location == 0 || location == uv_location || (location >= 7 && location <= 9);
 }
 
 static float read_integer_as_float(const uint8_t *at, gltf_component component) {
@@ -183,6 +173,80 @@ static float read_integer_as_float(const uint8_t *at, gltf_component component) 
     case GLTF_INT16: return (int16_t)gltf_read_index(at, GLTF_UINT16);
     default: return (float)gltf_read_index(at, component);
     }
+}
+
+// The number that a shader reads of a component.
+static float read_component(const uint8_t *at, gltf_component component, bool is_normalized) {
+    float value;
+    if (component == GLTF_FLOAT) {
+        memcpy(&value, at, sizeof value);
+        return value;
+    }
+    value = read_integer_as_float(at, component);
+    if (!is_normalized) return value;
+    const bool is_signed = component == GLTF_INT8 || component == GLTF_INT16;
+    value /= (float)((1u << (8 * gltf_get_component_size(component) - is_signed)) - 1);
+    return value < -1 ? -1 : value;
+}
+
+static bool is_moved(const gltf_coordinates *coordinates) {
+    return coordinates->offset[0] != 0 || coordinates->offset[1] != 0 || coordinates->rotation != 0 ||
+           coordinates->scale[0] != 1 || coordinates->scale[1] != 1;
+}
+
+// Moves UVs as KHR_texture_transform says, into floats of their own, since those of whole numbers may not hold what
+// comes out. False where they are too many, which fails the model.
+static bool move_uvs(model *model, const char *place, const gltf_coordinates *coordinates, vertex_attribute *uvs) {
+    const gltf_element_array from = uvs->elements;
+    if (from.count > GLTF_LARGEST_BUFFER / sizeof(float[2])) {
+        core_api->resource_fail(model->res, "%s: its vertices are more than a buffer holds", place);
+        return false;
+    }
+    // Scaled, then turned counter-clockwise on the image, whose v points down, then offset. The extension's GLSL turns
+    // the other way, against its own words and example, and against Blender and Khronos' renderer.
+    const float cosine = cosf(coordinates->rotation), sine = sinf(coordinates->rotation);
+    const size_t component_size = gltf_get_component_size(uvs->component);
+    float (*moved)[2] = allocate(model, from.count * sizeof *moved);
+    for (size_t i = 0; i < from.count; i++) {
+        float scaled[2] = {};
+        for (uint32_t c = 0; c < 2 && c < uvs->component_count; c++)
+            scaled[c] = coordinates->scale[c] * read_component(from.at + i * from.stride + c * component_size,
+                                                               uvs->component, uvs->is_normalized);
+        moved[i][0] = cosine * scaled[0] + sine * scaled[1] + coordinates->offset[0];
+        moved[i][1] = cosine * scaled[1] - sine * scaled[0] + coordinates->offset[1];
+    }
+    *uvs = (vertex_attribute){.elements = {(const uint8_t *)moved, sizeof *moved, from.count},
+                              .component = GLTF_FLOAT,
+                              .component_count = 2,
+                              .format = COG_GFX_VERTEX_FLOAT32X2,
+                              .format_count = 2};
+    return true;
+}
+
+// Gathers what a primitive's vertices have at each location, before they are interleaved: the one place that says what
+// a mesh is made of. False where its data is wrong, which fails the model.
+static bool gather_attributes(model *model, const gltf_primitive *primitive, const char *place,
+                              vertex_attributes *vertices) {
+    const gltf_coordinates coordinates = primitive->material == GLTF_NONE
+                                             ? gltf_make_default_material().coordinates
+                                             : model->file.materials[primitive->material].coordinates;
+    attribute_locations locations;
+    find_locations(model, primitive, coordinates.uv_set, &locations);
+    if (locations.left_out[0])
+        core_api->log(COG_LOG_WARN, "\"%s\": %s: a mesh has no location for its %s, left out", model->id, place,
+                      locations.left_out);
+    if (coordinates.uv_set && !locations.at[uv_location])
+        core_api->log(COG_LOG_WARN, "\"%s\": %s has no TEXCOORD_%" PRIu32 ", which its material's textures need, so it "
+                                    "is drawn without them", model->id, place, coordinates.uv_set);
+    *vertices = (vertex_attributes){.vertex_count = model->file.accessors[primitive->positions].count};
+    for (uint32_t i = 0; i < location_count; i++) {
+        if (!locations.at[i]) continue;
+        const uint32_t accessor = locations.at[i]->accessor;
+        set_format(&vertices->at[i], &model->file.accessors[accessor], is_position_or_uv(i));
+        if (!read_elements(model, accessor, &vertices->at[i].elements)) return false;
+    }
+    vertex_attribute *uvs = &vertices->at[uv_location];
+    return !uvs->format || !is_moved(&coordinates) || move_uvs(model, place, &coordinates, uvs);
 }
 
 static inline void copy_elements(uint8_t *to, size_t stride, gltf_element_array from, size_t size) {
@@ -445,9 +509,14 @@ static const char *get_sampler_id(const gltf_file *file, uint32_t index) {
 static void bind_textures(const model *model, cog_material handle, uint32_t index) {
     static const char *const names[GLTF_SLOT_COUNT] = {"base_color_texture", "metallic_roughness_texture",
                                                        "normal_texture", "emissive_texture", "occlusion_texture"};
+    const gltf_material *material = &model->file.materials[index];
     const char *sampler = nullptr;
     for (uint32_t slot = 0; slot < GLTF_SLOT_COUNT; slot++) {
-        const uint32_t used = model->file.materials[index].textures[slot];
+        if (material->misplaced_slots & 1u << slot)
+            core_api->log(COG_LOG_WARN, "%s: materials[%" PRIu32 "]: its %s needs other UVs than its %s, left out",
+                          model->id, index, names[slot],
+                          material->textures[GLTF_BASE_COLOR] == GLTF_NONE ? "first texture" : names[GLTF_BASE_COLOR]);
+        const uint32_t used = material->textures[slot];
         if (used == GLTF_NONE) continue;
         const gltf_texture *texture = &model->file.textures[used];
         const char *asked = get_sampler_id(&model->file, texture->sampler);

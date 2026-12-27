@@ -1577,7 +1577,7 @@ Decided in [gltf: a file's meshes in cog's one interleaved layout, and what a fi
   | a colour of three parts in 8 or 16 bits | an alpha of 1 beside them | WebGPU has no such format |
   | any other attribute of three parts in 8 or 16 bits, or of one | a part of 1 after the three, or of 0 after the one, as a shader reads what a format lacks | the same |
   | a normal map and no tangents | tangents added | the map cannot be shown without them |
-  | a base colour texture that is moved, or on another UV set | the UVs at location 2 moved, or that set and `TEXCOORD_0` swapped | else every shader would do it |
+  | a base colour texture that is moved, or on another UV set | the UVs at location 2 moved, as floats, or that set and `TEXCOORD_0` swapped | else every shader would do it |
   | strips and fans | the same vertices, their indices as a list of triangles | a mesh draws only that |
   | points and lines | left out, with a warning | the same |
 
@@ -1597,11 +1597,11 @@ Decided in [scene: what lit gains for glTF's materials, and what a mesh without 
 | `alphaMode` `BLEND` | alpha blending, with no depth written |
 | `alphaMode` `MASK` | opaque, with the file's cutoff as `alpha_cutoff` |
 | a normal scale or an occlusion strength of 0 | that texture left out, since 0 means 1 to `lit` |
-| `KHR_texture_transform` and `texCoord` | the base colour texture's, applied to the mesh's UVs as it loads |
+| `KHR_texture_transform` and `texCoord` | the base colour texture's, applied to the mesh's UVs as it loads; where there is none, its first texture's |
 | a primitive with no material | glTF's default: white, fully metallic and rough |
 
 - **Each material is made once** and shared. The loader writes every number of `material`, glTF's default where the file leaves one out, 1 for `metallicFactor` among them, since Blender leaves it out exactly where it is 1.
-- **A texture that needs other coordinates than the base colour's is left out,** with a warning naming it. What is lost is mostly occlusion baked on a UV set of its own.
+- **A texture that needs other coordinates than the base colour's is left out,** with a warning naming it. What is lost is mostly occlusion baked on a UV set of its own. A mesh that lacks the UV set its material names has no UVs at location 2, so `lit` draws it with no texture, and a warning says so.
 - **The specification is followed where packs look wrong by it:** a file whose materials are fully metallic with nothing to reflect stays so, and masks an author kept in vertex colours are multiplied in.
 - **Glass, clearcoat, sheen and the like** are not read: a game writes a shader for them (see A shader of the game's own, below).
 
