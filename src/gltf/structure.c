@@ -522,11 +522,21 @@ static void read_material(gltf_file *file, cog_json *in) {
     file->materials[file->material_count++] = material;
 }
 
-static void read_required_extension(gltf_file *file, cog_json *in) {
+// Adds the extension's name due to names. Each is named once, so many are no real file's, and would be looked up long.
+static void read_extension(gltf_file *file, cog_json *in, cog_json_string **names, uint32_t *count) {
+    constexpr uint32_t most_extensions = 256;
+    if (*count == most_extensions) cog_json_fail(in, "more than %" PRIu32 " extensions", most_extensions);
     const cog_json_string name = cog_json_read_string(in);
-    file->required_extensions = make_room(file, file->required_extensions, file->required_extension_count,
-                                          sizeof *file->required_extensions);
-    file->required_extensions[file->required_extension_count++] = name;
+    *names = make_room(file, *names, *count, sizeof **names);
+    (*names)[(*count)++] = name;
+}
+
+static void read_used_extension(gltf_file *file, cog_json *in) {
+    read_extension(file, in, &file->used_extensions, &file->used_extension_count);
+}
+
+static void read_required_extension(gltf_file *file, cog_json *in) {
+    read_extension(file, in, &file->required_extensions, &file->required_extension_count);
 }
 
 static gltf_node_list read_node_list(gltf_file *file, cog_json *in) {
@@ -779,6 +789,7 @@ static const struct {
     {"materials", read_material},
     {"cameras", read_camera},
     {"nodes", read_node},
+    {"extensionsUsed", read_used_extension},
     {"extensionsRequired", read_required_extension},
     {"scenes", read_scene},
 };
@@ -828,6 +839,7 @@ static bool is_packing_right(const gltf_view *view) {
 }
 
 static bool check_views(gltf_file *file) {
+    uint64_t unpacked_size = 0;
     for (uint32_t i = 0; i < file->view_count; i++) {
         const gltf_view *view = &file->views[i];
         if (view->buffer >= file->buffer_count) return fail(file, "bufferViews[%" PRIu32 "] names no buffer", i);
@@ -843,6 +855,10 @@ static bool check_views(gltf_file *file) {
                               "cannot have", i);
         if (view->size > GLTF_LARGEST_BUFFER)
             return fail(file, "bufferViews[%" PRIu32 "] has more data than a buffer holds", i);
+        unpacked_size += view->size;
+        if (unpacked_size > GLTF_MOST_DATA)
+            return fail(file, "bufferViews[%" PRIu32 "]: the views packed by meshopt up to it hold more than %u MB", i,
+                        GLTF_MOST_DATA >> 20);
     }
     return true;
 }
@@ -949,6 +965,8 @@ static bool check_meshes(gltf_file *file) {
         for (uint32_t at = 0; at < file->meshes[i].primitive_count; at++) {
             const gltf_primitive *primitive = &file->primitives[file->meshes[i].first_primitive + at];
             if (!check_primitive(file, i, at, primitive)) return false;
+            if (primitive->material != GLTF_NONE)
+                file->meshes[i].name_size += file->materials[primitive->material].name.size;
             if (!gltf_has_triangles(primitive)) continue;
             for (uint32_t j = 0; j < primitive->attribute_count; j++)
                 use_accessor_views(file, file->attributes[primitive->first_attribute + j].accessor);
@@ -1003,17 +1021,34 @@ static bool check_materials(gltf_file *file) {
     return true;
 }
 
+gltf_extension_support gltf_get_extension_support(cog_json_string name) {
+    static const char *const read[] = {
+        "KHR_texture_transform", "KHR_materials_unlit",    "KHR_materials_emissive_strength", "KHR_mesh_quantization",
+        "KHR_lights_punctual",   "KHR_node_visibility",    "EXT_texture_webp",                "EXT_meshopt_compression",
+        "KHR_meshopt_compression"};
+    static const char effect_prefix[] = "KHR_materials_";
+    constexpr size_t prefix_size = sizeof effect_prefix - 1;
+    for (size_t i = 0; i < sizeof read / sizeof *read; i++)
+        if (cog_json_is_equal(name, read[i])) return GLTF_READ;
+    return name.size >= prefix_size && memcmp(name.ptr, effect_prefix, prefix_size) == 0 ? GLTF_EFFECT : GLTF_UNREAD;
+}
+
 static bool check_required_extensions(gltf_file *file) {
     static const struct {
         const char *name, *advice;
-    } unread[] = {
-        {"KHR_draco_mesh_compression", "export it with meshopt's compression, or with none"},
-        {"KHR_texture_basisu", "export its images as PNG, JPEG or WebP"},
+    } advices[] = {
+        {"KHR_draco_mesh_compression", ": export it with meshopt's compression, or with none"},
+        {"KHR_texture_basisu", ": export its images as PNG, JPEG or WebP"},
     };
-    for (uint32_t i = 0; i < file->required_extension_count; i++)
-        for (size_t j = 0; j < sizeof unread / sizeof *unread; j++)
-            if (cog_json_is_equal(file->required_extensions[i], unread[j].name))
-                return fail(file, "it requires %s, which cog does not read: %s", unread[j].name, unread[j].advice);
+    for (uint32_t i = 0; i < file->required_extension_count; i++) {
+        const cog_json_string name = file->required_extensions[i];
+        if (gltf_get_extension_support(name) != GLTF_UNREAD) continue;
+        const char *advice = "";
+        for (size_t j = 0; j < sizeof advices / sizeof *advices; j++)
+            if (cog_json_is_equal(name, advices[j].name)) advice = advices[j].advice;
+        return fail(file, "it requires %.*s, which cog does not read%s", name.size < 64 ? (int)name.size : 64,
+                    name.ptr, advice);
+    }
     return true;
 }
 
@@ -1116,13 +1151,32 @@ static bool make_tree(gltf_file *file) {
     return true;
 }
 
+// Checks how many entities the model becomes, a node's own and one for each primitive of its mesh of several, and how
+// long the names that these get of their materials are: a few nodes that name one mesh of many make any number.
+static bool check_entities(gltf_file *file) {
+    constexpr uint32_t most_entities = 1u << 20;
+    uint64_t count = file->tree_count, name_size = 0;
+    for (uint32_t i = 0; i < file->tree_count; i++) {
+        const uint32_t mesh = file->nodes[file->tree[i]].mesh;
+        if (mesh == GLTF_NONE || file->meshes[mesh].primitive_count < 2) continue;
+        count += file->meshes[mesh].primitive_count;
+        name_size += file->meshes[mesh].name_size;
+        if (name_size > GLTF_MOST_DATA)
+            return fail(file, "nodes[%" PRIu32 "]: the names of the materials up to it are more than %u MB",
+                        file->tree[i], GLTF_MOST_DATA >> 20);
+        if (count > most_entities) break;
+    }
+    return count <= most_entities || fail(file, "its nodes and their primitives make more than %" PRIu32 " entities",
+                                          most_entities);
+}
+
 bool gltf_open(gltf_file *file, cog_bytes bytes, gltf_memory memory) {
     *file = (gltf_file){.memory = memory, .scene = GLTF_NONE};
     if (bytes.size < 4 || memcmp(bytes.ptr, "glTF", 4) != 0) file->json = bytes;
     else if (!open_packed(file, bytes)) return false;
     return check_version(file) && read_json(file) && check_required_extensions(file) && check_views(file) &&
            check_accessors(file) && check_meshes(file) && check_textures(file) && check_materials(file) &&
-           check_nodes(file) && check_scenes(file) && make_tree(file);
+           check_nodes(file) && check_scenes(file) && make_tree(file) && check_entities(file);
 }
 
 // ---- the data

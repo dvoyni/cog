@@ -329,7 +329,7 @@ const test_programs = [_]Sources{
     .{ .dir = "gfx", .windowed = true, .files = &.{ "design_size_tests.c", "implementation_tests.c", "builtin/atlas_loss_tests.c", "builtin/atlas_tests.c", "builtin/bindings_tests.c", "builtin/buffer_tests.c", "builtin/caret_tests.c", "builtin/compressed_tests.c", "builtin/compute_tests.c", "builtin/decoder_tests.c", "builtin/device_tests.c", "builtin/draw_tests.c", "builtin/font_run_tests.c", "builtin/font_tests.c", "builtin/frame_metrics_tests.c", "builtin/glyph_tests.c", "builtin/gpu_time_tests.c", "builtin/icon_tests.c", "builtin/image_memory_tests.c", "builtin/image_sdf_tests.c", "builtin/image_tests.c", "builtin/includes_tests.c", "builtin/indexed_tests.c", "builtin/ktx2_tests.c", "builtin/loaders_tests.c", "builtin/loss_tests.c", "builtin/metrics_tests.c", "builtin/pass_tests.c", "builtin/pipeline_tests.c", "builtin/prebaked_tests.c", "builtin/preprocessor_tests.c", "builtin/quit_tests.c", "builtin/readback_tests.c", "builtin/reflect_tests.c", "builtin/resources_tests.c", "builtin/sampler_tests.c", "builtin/screen_tests.c", "builtin/shader_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/texture_tests.c", "builtin/upload_budget_tests.c", "builtin/web_device_tests.c", "builtin/web_loss_tests.c", "headless/frames_tests.c", "headless/resources_tests.c" } },
     .{ .dir = "decoder", .files = &.{ "header_tests.c", "image_tests.c", "ktx2_tests.c", "register_tests.c", "sound_register_tests.c", "sound_tests.c" } },
     .{ .dir = "json", .files = &.{ "json_tests.c", "writer_tests.c" } },
-    .{ .dir = "gltf", .files = &.{"loader_tests.c"} },
+    .{ .dir = "gltf", .files = &.{ "fuzz_tests.c", "loader_tests.c" } },
     .{ .dir = "ecs", .files = &.{ "description_tests.c", "layout_tests.c", "metrics_tests.c", "prefab_file_copy_tests.c", "prefab_file_tests.c", "prefab_load_tests.c", "prefab_part_tests.c", "prefab_resource_tests.c", "prefab_tests.c", "spawn_time_tests.c", "string_tests.c", "builtin/addition_tests.c", "builtin/change_tests.c", "builtin/command_tests.c", "builtin/command_thread_tests.c", "builtin/component_tests.c", "builtin/destroy_tests.c", "builtin/query_tests.c", "builtin/removal_tests.c", "builtin/stamp_tests.c", "builtin/storage_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "prefab_file_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/design_size_tests.c", "builtin/draw_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/icon_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/loss_tests.c", "builtin/material_tests.c", "builtin/mesh_tests.c", "builtin/metrics_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/prebaked_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/tint_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "ui", .shards = 3, .files = &.{ "component_tests.c", "example_tests.c", "metrics_tests.c", "prefab_file_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
@@ -463,6 +463,7 @@ pub fn build(b: *std.Build) !void {
     const tests: TestOptions = .{
         .filter = b.option([]const u8, "test-filter", "Run only the tests whose names contain this text"),
         .kcov = b.option(bool, "kcov", "test: run each program under kcov, merging their coverage into zig-out/kcov/") orelse false,
+        .fuzz_seconds = b.option(u32, "fuzz-seconds", "fuzz-gltf: for how many seconds it loads damaged models, 60 when left out") orelse 60,
         .android_folder = b.option([]const u8, "android-test-folder", "test on Android: the device's folder the test programs are pushed into, /data/local/tmp/cog when left out") orelse "/data/local/tmp/cog",
     };
     const t = target.result;
@@ -662,6 +663,8 @@ const TestOptions = struct {
     filter: ?[]const u8,
     /// `-Dkcov`.
     kcov: bool,
+    /// `-Dfuzz-seconds`.
+    fuzz_seconds: u32,
     /// `-Dandroid-test-folder`.
     android_folder: []const u8,
 };
@@ -752,6 +755,7 @@ fn addTests(b: *std.Build, o: Options, tests: TestOptions, cog: *std.Build.Step.
             program_step.dependOn(&run.step);
         }
         if (p.zig != null) addZigMainTest(b, o, libcog, &.{ step, program_step });
+        if (std.mem.eql(u8, p.dir, "gltf")) addGltfFuzz(b, o, tests, libraries, p);
     }
     if (cogtool) |exe| {
         const program_step = testProgramStep(b, cogtool_tests);
@@ -775,6 +779,25 @@ fn addTests(b: *std.Build, o: Options, tests: TestOptions, cog: *std.Build.Step.
             program_step.dependOn(&run.step);
         }
     }
+}
+
+/// `zig build fuzz-gltf`: `p`, the loader of models' test program, running on
+/// the host its child that loads damaged models, for `-Dfuzz-seconds`, which
+/// keeps the files that broke it in `zig-out/fuzz-gltf/` (architecture.md,
+/// Testing).
+fn addGltfFuzz(b: *std.Build, o: Options, tests: TestOptions, libraries: TestLibraries, p: Sources) void {
+    const step = b.step("fuzz-gltf", "Load damaged models on the host for -Dfuzz-seconds, keeping the file that breaks it in zig-out/fuzz-gltf");
+    if (!runsNatively(b, o.target.result)) {
+        step.dependOn(&b.addFail("fuzz-gltf runs on the host: leave out -Dtarget").step);
+        return;
+    }
+    const run = b.addRunArtifact(testExe(b, o, libraries, "fuzz-gltf", p, false));
+    run.addArgs(&.{ "--child", "loads_damaged_files" });
+    run.setEnvironmentVariable("COG_FUZZ_SECONDS", b.fmt("{d}", .{tests.fuzz_seconds}));
+    run.setEnvironmentVariable("COG_FUZZ_FOLDER", "zig-out/fuzz-gltf");
+    run.setCwd(b.path("."));
+    run.stdio = .inherit;
+    step.dependOn(&run.step);
 }
 
 /// `zig build test-<dir>`: `p`'s test program alone, as `test` runs it.

@@ -16,6 +16,7 @@
 #define GLTF_NONE UINT32_MAX   // the index of nothing: what the file leaves out
 #define GLTF_PROBLEM_SIZE 256
 #define GLTF_LARGEST_BUFFER (256u << 20) // bytes of WebGPU's largest buffer, so a mesh's data is never more
+#define GLTF_MOST_DATA (1u << 30) // bytes of all a model's meshes, or of its unpacked views, which few bytes ask for
 
 // Where a structure's memory comes from. alloc never gives NULL, and what it gave stays for as long as the structure is
 // used, whose owner frees it all at once.
@@ -117,6 +118,7 @@ static inline bool gltf_has_triangles(const gltf_primitive *primitive) {
 
 typedef struct gltf_mesh {
     uint32_t first_primitive, primitive_count; // among the file's primitives
+    uint64_t name_size; // bytes of the names of its primitives' materials, one after another
 } gltf_mesh;
 
 // Some of the file's nodes, one after another among its node_indices.
@@ -226,6 +228,13 @@ typedef struct gltf_scene {
     gltf_node_list nodes;
 } gltf_scene;
 
+// What cog does with an extension.
+typedef enum gltf_extension_support {
+    GLTF_UNREAD, // nothing, so a file that requires it fails
+    GLTF_EFFECT, // nothing, but it is a material's, without which a file that requires it is loaded
+    GLTF_READ
+} gltf_extension_support;
+
 typedef struct gltf_file {
     gltf_memory memory;
     cog_bytes json;
@@ -243,12 +252,12 @@ typedef struct gltf_file {
     gltf_light *lights;
     gltf_camera *cameras;
     gltf_node *nodes;
-    cog_json_string *required_extensions; // those the file says it cannot be read without
+    cog_json_string *used_extensions, *required_extensions; // the latter those it cannot be read without
     gltf_scene *scenes;
     uint32_t *node_indices; // what every node's list and every scene's point into
     uint32_t buffer_count, view_count, accessor_count, attribute_count, primitive_count, mesh_count, image_count,
-        sampler_count, texture_count, material_count, light_count, camera_count, node_count, required_extension_count,
-        scene_count, node_index_count;
+        sampler_count, texture_count, material_count, light_count, camera_count, node_count, used_extension_count,
+        required_extension_count, scene_count, node_index_count;
     uint32_t scene;      // the one the model is made of; GLTF_NONE where the file has none
     uint32_t *tree;      // the nodes the model is made of, in tree order: each before those below it
     uint32_t tree_count;
@@ -266,6 +275,8 @@ typedef struct gltf_element_array {
 // Reads a .glb's or a .gltf's structure, told apart by the first bytes, into file, and checks it. bytes stay valid for
 // as long as file is used. False with file->problem where it cannot be used.
 bool gltf_open(gltf_file *file, cog_bytes bytes, gltf_memory memory);
+
+gltf_extension_support gltf_get_extension_support(cog_json_string name);
 
 // The specification's default material, that of a primitive which names none: white, fully metallic and rough.
 gltf_material gltf_make_default_material(void);
@@ -332,6 +343,11 @@ bool gltf_unpack_view(const gltf_file *file, uint32_t index, uint8_t *unpacked);
 typedef struct gltf_surface_point {
     float position[3], normal[3], uv[2];
 } gltf_surface_point;
+
+// How long making tangents of these takes, about, as pairs of triangles that meet at one vertex compared, and pairs of
+// points looked up in one place: the sum of the squares of how many there are. The rest of it is as long as they are.
+uint64_t gltf_count_tangent_pairs(const uint32_t *indices, size_t corner_count, const gltf_surface_point *points,
+                                  size_t point_count);
 
 // Makes the tangents of a list of triangles, whose bitangents' signs are w, as MikkTSpace does: one for each corner,
 // since corners at one vertex may need different ones. corner_count is a multiple of 3 above 0. indices NULL for a
