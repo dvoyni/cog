@@ -1,9 +1,9 @@
 # cog v0.2.0 spec
 
 What v0.2.0 builds, framed for implementation.
-- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene), [UI](architecture.md#ui), [Tween](architecture.md#tween), [Storefront](architecture.md#storefront), [Network](architecture.md#network), [Localization](architecture.md#localization), [MCP](architecture.md#mcp), [A game in Zig](architecture.md#a-game-in-zig), [Decoders](architecture.md#decoders), [Headless](architecture.md#headless) and [Plugins](architecture.md#plugins) sections above all.
+- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene), [UI](architecture.md#ui), [Tween](architecture.md#tween), [Storefront](architecture.md#storefront), [Network](architecture.md#network), [Localization](architecture.md#localization), [MCP](architecture.md#mcp), [Profiling](architecture.md#profiling), [A game in Zig](architecture.md#a-game-in-zig), [Decoders](architecture.md#decoders), [Headless](architecture.md#headless) and [Plugins](architecture.md#plugins) sections above all.
 - The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. Until a ticket lands, the [API surface](#the-api-surface) below says what api.md will hold.
-- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween, and so is every decision of the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806), which makes each module a plugin, and so is every decision of the map [cog: implementations, each api's plugins side by side in src/<module>/<impl>/, builtin the first, and plugin headers under include/cog/plugins/](https://github.com/dvoyni/cog/issues/1845), which lays each api's implementations side by side, the builtin the first, and so is every decision of the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), which adds the second, and so is every decision of the map [cog: storefront, what a game tells the store it is sold on and asks of it, Steam's plugin the first](https://github.com/dvoyni/cog/issues/1895), which gives a plugin several apis and a lifetime, moves files, the language, links and text input out of platform's api, and adds storefront, and so is every decision of the map [cog: rich text, pictures and other fonts inside a text, wrapped and measured with it](https://github.com/dvoyni/cog/issues/1897), which adds icons and font runs to a text, and so is every decision of the map [cog: network, HTTPS requests and a WebSocket from a game, native and on the web](https://github.com/dvoyni/cog/issues/1902), which adds network, and so is every decision of the map [cog: MCP in C, an agent looking at a running game and driving it](https://github.com/dvoyni/cog/issues/1904), which adds MCP, and so is every decision of the map [cog: a game in Zig, its headers translated and checked, and cog a package its build asks for](https://github.com/dvoyni/cog/issues/1906), which lets a game be written in Zig, and so is every decision of the map [cog: smaller image and sound formats, on the web above all](https://github.com/dvoyni/cog/issues/1901), which adds formats, and so is every decision of the map [cog: localization, a game's strings in the player's language, and the scripts they are written in](https://github.com/dvoyni/cog/issues/2054), which adds localization. The first is built and merged; this spec now frames the others, and keeps the first's parts as the record of what was built.
+- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween, and so is every decision of the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806), which makes each module a plugin, and so is every decision of the map [cog: implementations, each api's plugins side by side in src/<module>/<impl>/, builtin the first, and plugin headers under include/cog/plugins/](https://github.com/dvoyni/cog/issues/1845), which lays each api's implementations side by side, the builtin the first, and so is every decision of the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), which adds the second, and so is every decision of the map [cog: storefront, what a game tells the store it is sold on and asks of it, Steam's plugin the first](https://github.com/dvoyni/cog/issues/1895), which gives a plugin several apis and a lifetime, moves files, the language, links and text input out of platform's api, and adds storefront, and so is every decision of the map [cog: rich text, pictures and other fonts inside a text, wrapped and measured with it](https://github.com/dvoyni/cog/issues/1897), which adds icons and font runs to a text, and so is every decision of the map [cog: network, HTTPS requests and a WebSocket from a game, native and on the web](https://github.com/dvoyni/cog/issues/1902), which adds network, and so is every decision of the map [cog: MCP in C, an agent looking at a running game and driving it](https://github.com/dvoyni/cog/issues/1904), which adds MCP, and so is every decision of the map [cog: a game in Zig, its headers translated and checked, and cog a package its build asks for](https://github.com/dvoyni/cog/issues/1906), which lets a game be written in Zig, and so is every decision of the map [cog: smaller image and sound formats, on the web above all](https://github.com/dvoyni/cog/issues/1901), which adds formats, and so is every decision of the map [cog: localization, a game's strings in the player's language, and the scripts they are written in](https://github.com/dvoyni/cog/issues/2054), which adds localization, and so is every decision of the map [cog: profiling, where a game's frame goes, in time, draws and memory](https://github.com/dvoyni/cog/issues/2062), which adds profiling. The first is built and merged; this spec now frames the others, and keeps the first's parts as the record of what was built.
 - This spec restates none of it. It adds:
   - the user stories;
   - the API surface api.md is built to;
@@ -77,6 +77,12 @@ A game shown in more than one language brings everything for it but the language
 - A sentence put together in code keeps English's order of words, and a count of coins needs a rule for each language: Russian has three wordings for whole numbers where English has two.
 - A number is written `1,234.5` in one language and `1.234,5` in another, and the space some use is missing from a font cut down for a game, which shows a box in its place.
 
+A game that runs slowly does not say why.
+- No api tells what a frame cost. `core_api->get_time` is a clock, and a game that wants more wraps `core_api`'s allocation, gfx's draws and its own callbacks by itself, each game anew.
+- What it cannot reach so is what it most needs: whether the frame waited for the display or worked, what scene and ui took of the update and the render, how long the GPU worked, and how much of its memory is the GPU's.
+- An agent that makes a game faster has nothing to compare before and after, and on a phone or in a browser, where the slow machines are, there is nothing to look at at all.
+- A desktop profiler shows a cog game's threads without names and its release libraries as addresses.
+
 ## Solution
 
 cog v0.2.0: scene as a simple ECS.
@@ -107,6 +113,7 @@ cog v0.2.0: scene as a simple ECS.
 - **A game in Zig.** A Zig game names cog in its `build.zig.zon`, calls `cog.addGame` in its `build.zig`, and gets a program that runs on each of cog's targets, with cog built from source beside it. It imports one module, `cog`: `cog.h` translated whole, under its C names, and a small file over it for what the translation cannot say. `cog.addBundle` makes what it ships. cog itself stays C.
 - **Smaller images and sounds.** WebP and Opus beside the formats there were, each read by a decoder the game registers, one by one or all, so a build links only what it uses, and the web's none, since there each is the browser's. BC and ASTC go to the GPU as they are, from KTX2 files. A game may add a decoder of its own, and read files through them itself.
 - **Localization.** A game loads its strings, chooses a language and gets each by a key through `cog.localization`, and `format` puts names, numbers and counts in as that language wants them, by CLDR's rules for every language it has. The closest of the game's languages to the player's comes from one call. scene and ui take the finished strings, in the scripts cog lays out today, and a game that leaves localization out carries none of it.
+- **Profiling.** One call in `main()` turns it on, and from then on every frame has its metrics, named numbers in one list in core: its time by its parts, scene's and ui's share, draws, passes, writes, entities, allocations and memory, the GPU's time where the system tells it, and whatever the game adds of its own. A game reads them, draws them as a few lines of text or logs them, the same on all six platforms, and an agent gets them by one tool. Without the call nothing is counted, and a static game carries none of what counts.
 
 ## User Stories
 
@@ -555,6 +562,27 @@ Localization:
 357. As a game developer in one language, I want a build with no localization in it, so that I pay for none of it.
 358. As cog's owner, I want the plural rules and number styles generated from CLDR and checked against its own samples, so that a new release of it is a script run again.
 
+Profiling:
+
+359. As a game developer, I want to see how long my frames are and how long the worst was, so that I know whether my game is slow.
+360. As a game developer, I want a frame's time told by its parts, the wait, the uploads, the update, the render and the present, so that I know what to make faster.
+361. As a game developer, I want the wait for the display to mean the same on every platform, so that a frame that waits is not taken for one that works.
+362. As a game developer, I want scene's and ui's time apart from my own, so that I know whether my code is the slow one.
+363. As a game developer, I want to time a system of my own and see it beside cog's, so that I need no second list.
+364. As a game developer, I want how many draws, passes, writes, entities and allocations a frame has, so that I see what there is too much of.
+365. As a game developer, I want what my game holds in cog's memory, on the GPU and as a whole process, so that I see a leak as it grows and whose it is.
+366. As a game developer, I want the GPU's time of a frame where the system tells it, and nothing where it does not, so that I never read an idle GPU where none was measured.
+367. As a game developer, I want profiling turned on by one call under a flag of my own, so that players' builds are the same library with nothing counted.
+368. As a game developer, I want my own metrics' code to run unchanged while profiling is off, so that I need no flag around it.
+369. As a game developer, I want the numbers as text I draw where I like, so that I see them on a phone and in a browser.
+370. As a game developer, I want to read every metric of each frame, so that my benchmark or my CI writes the file it needs.
+371. As an agent, I want one tool that watches the next frames and gives each metric's mean, highest value and value in the longest frame, so that I compare a change with what was before it.
+372. As a plugin's author, I want to name metrics of my own, and to add to a builtin's in its place, so that whoever shows the list shows mine.
+373. As a game developer on a desktop, I want cog's threads and functions named in `perf`, Instruments and Windows' analyzer, so that I find the slow function.
+374. As a game developer, I want a guide that says what each metric means and what to do about it, so that a number leads to a change.
+375. As a player, I want a game without profiling to be no larger and no slower for it, so that I pay for no tool of its developer's.
+376. As cog's owner, I want each module to count its own by one shared way, so that no module knows another's metrics.
+
 ## Implementation Decisions
 
 architecture.md holds every decision. The list below frames the build and says where to read.
@@ -715,6 +743,19 @@ architecture.md holds every decision. The list below frames the build and says w
 - **Loaders leave the registry for core's api,** since what they make is core's resources, which takes back the plugins map's "loaders through the registry" and the export `cog_plugin_register_loader`, no old name kept. So gfx, audio and localization, which register loaders as they are composed, come after core. One ticket moves it whole, through the sources, the tests, the examples and api.md, with no other change of behaviour.
 - **CLDR's tables** are generated by a script kept in the repository and run by hand, its output committed with the release it came from, so that cog's build needs nothing new. Unicode's notice joins `NOTICES.txt`.
 - **What only a build can find out** is left to its ticket, and the docs say it once it is known: what numbers, plural forms and the whole module add to `game.wasm`, beside the estimate of 4.7 KB in gzip.
+
+- **Profiling** is [Profiling](architecture.md#profiling), with [Main loop](architecture.md#main-loop), [Plugins](architecture.md#plugins) and [MCP](architecture.md#mcp), from the map [cog: profiling, where a game's frame goes, in time, draws and memory](https://github.com/dvoyni/cog/issues/2062), whose word, metric, is [CONTEXT.md](../CONTEXT.md)'s:
+  - [how much of it comes now](https://github.com/dvoyni/cog/issues/2065): plain numbers for each frame, times as totals, the update's and the render's apart, the GPU's for the whole frame, natively; help for desktop profilers; no trace;
+  - [who gathers them](https://github.com/dvoyni/cog/issues/2066): one list of metrics in core, each with a unit and standing or not, read for the last finished frame, whole, from any thread;
+  - [which there are](https://github.com/dvoyni/cog/issues/2067): the frame's parts, scene's and ui's times, nine counts, and no chunk counts;
+  - [memory, and off by default](https://github.com/dvoyni/cog/issues/2068): all of it off until one call in `main()`, in place of the first's numbers always counted; bytes by asking the allocator, the GPU's by cog's own reckoning, the process's once a second;
+  - [the GPU's time](https://github.com/dvoyni/cog/issues/2196): `cog.gpu`, with the rest of profiling, a frame or more late, and not in the list where there is none;
+  - [how they are seen](https://github.com/dvoyni/cog/issues/2069): one tool and one call that gives a second's text, for which core gathers a second's means, where the third had it gather none.
+
+  The research behind it is [what cog's frame can tell and what counting costs](https://github.com/dvoyni/cog/issues/2064), in `docs/research/profiling-in-cog.md` on `research/profiling-in-cog`, and [the profilers there are, and GPU timestamps](https://github.com/dvoyni/cog/issues/2063), in `docs/research/profiling-tools.md` on `research/profiling-tools`.
+- **It is core's,** no module and no api of its own: its functions are at the end of core's struct, so nobody has to ask whether they are there. `cog_core_metrics_register` registers a core with them filled over the one that has them do nothing, so what counts is linked only by the call.
+- **What several tickets share is settled there:** how a module names, keeps and tests its metrics, in `src/core/api.h`; that the loop, and nothing else, ends a frame; and what gathers a stretch of frames for the text and the tool, in `src/core/metrics_stretch.c`, under [How cog's modules count](architecture.md#how-cogs-modules-count).
+- **What only a build can find out** is left to its ticket, and the docs say it once it is known: what profiling costs a frame and adds to a build, off and on, natively and on the web; whether the GPU's wait for the window's image falls into `cog.gpu` with vsync on; what measuring the GPU costs on a phone; and what each system calls the process's memory, as built.
 
 ### The API surface
 
@@ -1413,6 +1454,75 @@ typedef struct cog_localization_api {
 
 **`cog.gfx`** gains no call: U+00A0 from a font that lacks it is drawn as that font's own space.
 
+Profiling is these, in `core.h`; every other header stays as it is. First its types, before the struct:
+
+```c
+// A metric: a named number a running game tells about its own work, one value for each frame. Dense, in the order named; 0 = none.
+typedef uint32_t cog_metric;
+
+typedef enum cog_metric_unit {
+    COG_METRIC_COUNT,     // how many
+    COG_METRIC_BYTES,
+    COG_METRIC_SECONDS,
+} cog_metric_unit;
+
+typedef struct cog_metric_value {   // one metric in the last finished frame
+    const char     *name;    // valid until the process ends
+    cog_metric_unit unit;
+    bool            stands;  // kept from frame to frame, as metric_get was given it
+    double          value;   // in its unit
+} cog_metric_value;
+```
+
+**`cog.core` 1.2.0** gains five functions at its end, after `loader_register`, and **1.3.0** the sixth, with the text:
+
+```c
+    // Metrics (cog_core_metrics_register). While profiling is off each does nothing, whatever it is given: no error, no
+    // log, no clock read, and 0, or "" for the text.
+
+    // The metric of that name, made the first time; asked for once and kept. "cog." is reserved for cog's names; the
+    // part before the last '.' is the group it is shown in. stands: its value is kept as a frame ends, such as units
+    // alive, where another's starts each frame at 0. The name is copied and never removed. The same name with another
+    // unit or stands, a NULL or empty name and a unit that is none give 0 and set the last error.
+    // Ask through the core got after cog_core_metrics_register: one got before gives 0 always.
+    COG_THREADSAFE cog_metric (*metric_get)(const char *name, cog_metric_unit unit, bool stands);
+    // Adds value, which may be negative, to the frame's, or to what stands. Metric 0 does nothing; a value that is not
+    // finite does nothing and sets the last error. An atomic add: a loop over many rows adds its total once, at its end.
+    COG_THREADSAFE void (*metric_add)(cog_metric metric, double value);
+    // In the last finished frame: 0 for metric 0, for one named since, and before the first frame ends.
+    COG_THREADSAFE double (*metric_read)(cog_metric metric);
+    // Every metric in the last finished frame, all of one frame, in the order named: fills up to capacity, and returns
+    // how many there are; 0 before the first frame ends, and while profiling is off. A metric keeps its place, new ones
+    // at the end. out_values may be NULL where capacity is 0, and otherwise gives 0 and sets the last error.
+    // out_frame, when given, gets the frame's number, 1 for the first, 0 for none yet.
+    COG_THREADSAFE uint32_t (*metrics_read)(cog_metric_value *out_values, uint32_t capacity, uint64_t *out_frame);
+    // Ends the frame: what was added is what a read gives from now on. cog_run calls this, and cog_test_run each step, on
+    // the main thread, once the render is over or skipped and before the plugins' between_updates; a game does not.
+    // A platform of a game's own calls it, having added the frame's time to "cog.frame", in seconds, not standing.
+    void (*metrics_end_frame)(void);
+
+    // 1.3.0. The mean and the highest value of each metric over the last whole second of frames, as a few short lines,
+    // times in milliseconds, bytes in KB or MB; changes once a second. "" until the first second is over, and while
+    // profiling is off. What does not fit in size bytes, the ending zero among them, is left out, a metric at a time. A
+    // NULL text or a size of 0 does nothing.
+    COG_THREADSAFE void (*metrics_format)(char *text, size_t size);
+```
+
+And its two plain exports, at the header's end, after `cog_core_builtin_register`:
+
+```c
+// Turns profiling on, for good: from here on cog counts its metrics, and core_api's metric calls work. Off until called,
+// when nothing is counted. Called in main() right after the composition, before MCP's registering and before the game
+// gets core_api, since it registers a core over the one there is. Once the loop has started, or with no core at this
+// header's version registered, it does nothing and sets the last error; a second call does nothing. Where the game has
+// already replaced core's allocation, cog.core.allocated_bytes and cog.core.allocations are not counted.
+COG_API void cog_core_metrics_register(void);
+
+// Registers core's tool for an agent, core_metrics: what the next frames cost. It does not turn profiling on. Called
+// before cog_run, after cog_mcp_builtin_register. cog_plugin_register_builtin_mcp_tools calls it too.
+COG_API void cog_core_mcp_register(void);
+```
+
 ### Build order
 
 The order is [Testing and migration](https://github.com/dvoyni/cog/issues/1691)'s three stages. The tickets' blocking edges follow it.
@@ -1542,6 +1652,13 @@ Localization's order, on `main`, after formats'. The docs come first; then, each
 4. **`find_closest`,** once the module is there, beside those.
 5. **Shown,** last of all: the `localization` example, the checklist's items, and what the whole module adds to `game.wasm` measured.
 
+Profiling's order, on `main`, after localization's. The docs come first; then, each step once those it names are there:
+
+1. **With the docs alone,** side by side: **metrics in core,** the one call, `core_api` 1.2.0 with its five functions, the shared way to count in `src/core/api.h`, `cog.frame` with the loop ending each frame, `tests/metrics.h`, and `check-plugins`' part; and **named threads with `-Dkeep-function-names`.**
+2. **Once metrics are there,** in any order: the frame's parts, in the loop; gfx's counts and the GPU's bytes; ecs's, scene's and ui's; bytes held and allocations; the process's bytes; `cog.gpu`; and `metrics_format`, `core_api` 1.3.0, with `src/core/metrics_stretch.c` and the `debug` example. The frame's parts and the process's bytes both add to the loop's end of a frame, each its own lines.
+3. **`core_metrics`,** with `wickwalk`'s `-Dprofiling`, once the text is there, whose stretch it shares.
+4. **Shown,** last of all: the cost measured by `bench/sprites` as it is, before, off and on, and what profiling adds to a build's size; the guide, `docs/profiling.md`; and the checklist's item on the Android phone.
+
 ### The proof
 
 The proof is a benchmark in `bench/` ([Repository](architecture.md#repository)), run by `zig build bench-<name>`, outside the suite.
@@ -1662,6 +1779,13 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   3. **The suite as it is,** for the loaders' move, with a wrapped core seeing registrations arrive; and gfx's text tests for U+00A0.
   4. **`check-plugins`,** whose program that leaves localization out holds none of it.
   5. **The `localization` example's smoke runs,** with no error logged but the missing key's, and its items in the checklist, by hand.
+- **Profiling's seams,** highest first, none of them new:
+  1. **`core_api`'s list,** read as a game reads it, for every metric of every module, each in its module's own program, in a child that turns profiling on, under `cog_test_run` on headless where no device is needed, and on the builtin for what only a GPU has.
+  2. **`tests/core/`,** for the list itself, by frames the test ends: names, units, what stands, adds from jobs at once, a whole frame, each call while profiling is off, and the text's mean and highest over seconds the test adds, none waited for.
+  3. **`tests/mcp/`,** for `core_metrics`, by its client: a stretch, a paused game, a call given up, a metric that joins midway, and its refusal while profiling is off.
+  4. **`check-plugins`,** whose programs that do not make the call hold none of what counts.
+  5. **The `debug` example's smoke runs,** with profiling on, and `wickwalk`'s with `-Dprofiling`.
+  - No test checks a time against a limit; that a frame's parts add up to it is the one check of times. The cost is measured by hand with `bench/sprites`, and the profilers and the phone are looked at by hand.
 - **Before the release:** the full suite runs natively on the owner's machines, and `docs/checklist.md` runs per platform, as on v0.1.0.
 - **Prior art:**
   - the Go engine's ecs tests at `6986f91c`;
@@ -1671,13 +1795,12 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
 ## Out of Scope
 
 - **Systems and a scheduler:** the game walks its queries from its update.
-- **Saves, prefabs, replication and tools on the world:** prefabs are v0.4.0's, and the rest later.
+- **Saves, prefabs, replication and tools on the world:** prefabs are v0.3.0's, and the rest later.
 - **A compatibility layer for the node API:** the shim of stage 2 is removed before the release.
 - **Sparse-set storage and per-row change ticks**, decided against in [Storage](https://github.com/dvoyni/cog/issues/1682) and [Observing changes](https://github.com/dvoyni/cog/issues/1684).
 - **Thread safety for world calls** beyond submitting buffers and draining, and any guard against misuse.
 - **Changing v0.1.0,** which shipped the node API as it is.
 - Everything the [Roadmap](architecture.md#roadmap) places in v0.3.0 or later:
-  - profiling;
   - the model helper, glTF, skeletal animation, the deferred pipeline and particles;
   - shadows and the rest.
 
@@ -1743,7 +1866,6 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - an agent editing a game's files or assets;
   - a game in a browser, where a page cannot listen;
   - tools that read and write a world, which need components serialized, [a ticket of its own](https://github.com/dvoyni/cog/issues/1995);
-  - profiling's numbers as tools, which come with v0.3.0's profiling;
   - sprites and texts drawn in the world, which a game's own tools tell of in its words;
   - stdio, a bridge, sessions, streams, a token, and a search for a free port;
   - a JPEG or a scaled picture, and a list of ended voices kept by audio;
@@ -1770,6 +1892,16 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - a `cogtool` command that checks the strings' files or lists their characters;
   - translating the strings, and a service or an editor for translators;
   - recorded speech for each language, and images for each beyond the resource sets a build has.
+- **For profiling,** as the map [cog: profiling, where a game's frame goes, in time, draws and memory](https://github.com/dvoyni/cog/issues/2062) rules out:
+  - making anything faster: what the metrics show gets tickets of its own;
+  - a trace, begin and end marks on every thread, with its file and the systems' own hooks, and the GPU's time for each pass, which the [Roadmap](architecture.md#roadmap) keeps for later;
+  - the GPU's time on the web, whose code every web game would carry;
+  - turning profiling on or off while the game runs, and a build option for it;
+  - an overlay, a window or a file of cog's own, and a history of frames;
+  - chunks walked and stamped, the time of job items, and a time for ecs, tween, audio and network;
+  - memory split by module or by resource, the size of a game's own allocator's blocks, and a report at the quit;
+  - Tracy and Perfetto's SDK, for their C++ runtime, and Android's `profileable` line;
+  - sending numbers from players' machines, which is a game's own work over `cog.network`.
 
 ## Further Notes
 
@@ -1782,4 +1914,4 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - the Go engine's kernel at `6986f91c`, `kernel/plugin.go` and its ADRs 0006–0008, whose composition and chained bindings plugins take, without sockets;
   - the Go engine's storefront at `6986f91c`, `plugins/storefront/` and `plugins/steamworkshop/`, whose rules and Steam's quirks storefront takes, and its `libs/plugin/`, whose folders' layout carried files take;
   - the Go engine's MCP at `6986f91c`, `plugins/mcp/`, whose tools and hard-won rules MCP takes, without its reflection.
-- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way, and so do **the plugins map**, **the implementations map**, **the headless map**, **the storefront map**, **the rich text map**, **the network map**, **the MCP map**, **the map of a game in Zig**, **the formats map** and **the localization map**.
+- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way, and so do **the plugins map**, **the implementations map**, **the headless map**, **the storefront map**, **the rich text map**, **the network map**, **the MCP map**, **the map of a game in Zig**, **the formats map**, **the localization map** and **the profiling map**.
