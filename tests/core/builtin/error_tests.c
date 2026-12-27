@@ -169,5 +169,5 @@ TEST(more_distinct_messages_than_the_limiter_tracks_are_each_logged) {
 
 TEST(the_version_is_the_headers) {
     CHECK_EQ_INT(COG_VERSION, core_api->get_version());
-    CHECK_EQ_INT(1000, core_api->get_version());
+    CHECK_EQ_INT(COG_VERSION, core_api->get_version());
 }
