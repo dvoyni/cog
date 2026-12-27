@@ -493,23 +493,33 @@ static uint32_t position_get(const ecs_prefab *asked, cog_entity entity) {
     return position != NO_POSITION && cog_entity_equal(asked->entities[position].id, entity) ? position : NO_POSITION;
 }
 
+// The position of the first entity of that name from first to before end; NO_POSITION for none.
+static uint32_t find_named(const ecs_prefab *asked, uint32_t first, uint32_t end, const char *name) {
+    for (uint32_t i = 0; i < asked->name_count; i++) {
+        const prefab_name *named = &asked->names[i];
+        if (named->entity >= first && named->entity < end && strcmp(asked->texts + named->text, name) == 0)
+            return named->entity;
+    }
+    return NO_POSITION;
+}
+
+uint32_t ecs_prefab_find_below(const ecs_prefab *asked, uint32_t position, const char *name) {
+    return find_named(asked, position + 1, asked->entities[position].end, name);
+}
+
 cog_entity ecs_prefab_find(cog_prefab handle, cog_entity below, const char *name) {
     const ecs_prefab *asked =
         core_api->resource_object(handle.id, &prefab_type, "ecs_api->prefab_find", nullptr, nullptr);
     if (!asked || !name) return (cog_entity){};
-    uint32_t first = 0, end = asked->count;
-    if (!cog_entity_equal(below, (cog_entity){})) {
+    uint32_t found;
+    if (cog_entity_equal(below, (cog_entity){})) {
+        found = find_named(asked, 0, asked->count, name);
+    } else {
         uint32_t position = position_get(asked, below);
         if (position == NO_POSITION) return (cog_entity){};
-        first = position + 1;
-        end = asked->entities[position].end;
+        found = ecs_prefab_find_below(asked, position, name);
     }
-    for (uint32_t i = 0; i < asked->name_count; i++) {
-        const prefab_name *named = &asked->names[i];
-        if (named->entity >= first && named->entity < end && strcmp(asked->texts + named->text, name) == 0)
-            return asked->entities[named->entity].id;
-    }
-    return (cog_entity){};
+    return found == NO_POSITION ? (cog_entity){} : asked->entities[found].id;
 }
 
 // The first of the set's rows whose entity is at position or past it; the set's count where none is.
@@ -527,17 +537,26 @@ static uint32_t find_row(const prefab_set *set, uint32_t position) {
     return row;
 }
 
-const void *ecs_prefab_read(cog_prefab handle, cog_entity entity, cog_component component) {
-    const ecs_prefab *asked =
-        core_api->resource_object(handle.id, &prefab_type, "ecs_api->prefab_read", nullptr, nullptr);
-    if (!asked) return nullptr;
-    uint32_t position = cog_entity_equal(entity, (cog_entity){}) ? 0 : position_get(asked, entity);
-    if (position == NO_POSITION) return nullptr;
+const cog_component *ecs_prefab_get_components(const ecs_prefab *asked, uint32_t position, uint32_t *count) {
+    const prefab_set *set = &asked->sets[asked->entities[position].set];
+    *count = set->column_count;
+    return set->components;
+}
+
+const void *ecs_prefab_get_value(const ecs_prefab *asked, uint32_t position, cog_component component) {
     const prefab_set *set = &asked->sets[asked->entities[position].set];
     uint32_t at = 0;
     while (at < set->column_count && set->components[at] != component) at++;
     if (at == set->column_count) return nullptr;
     return asked->values + set->columns[at].offset + (size_t)find_row(set, position) * set->columns[at].size;
+}
+
+const void *ecs_prefab_read(cog_prefab handle, cog_entity entity, cog_component component) {
+    const ecs_prefab *asked =
+        core_api->resource_object(handle.id, &prefab_type, "ecs_api->prefab_read", nullptr, nullptr);
+    if (!asked) return nullptr;
+    uint32_t position = cog_entity_equal(entity, (cog_entity){}) ? 0 : position_get(asked, entity);
+    return position == NO_POSITION ? nullptr : ecs_prefab_get_value(asked, position, component);
 }
 
 // ---- copies
@@ -555,6 +574,25 @@ const char *ecs_prefab_get_name(const ecs_prefab *copied, uint32_t index, uint32
     if (index >= copied->name_count) return nullptr;
     *position = copied->names[index].entity;
     return copied->texts + copied->names[index].text;
+}
+
+void ecs_prefab_lead_entities(const ecs_prefab *copied, cog_component component, void *value,
+                              const cog_entity *entities) {
+    uint32_t count = list_component_entity_fields(component, nullptr);
+    if (!count) return;
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t mark = core_api->arena_mark(arena);
+    entity_field *held = COG_ARENA_ALLOC_ARRAY(arena, entity_field, count);
+    list_component_entity_fields(component, held);
+    for (uint32_t i = 0; i < count; i++) {
+        uint8_t *field = (uint8_t *)value + held[i].offset;
+        cog_entity named; // the prefab's own, or none, at index 0, which has NO_POSITION
+        memcpy(&named, field, sizeof named);
+        uint32_t position = copied->positions[named.index];
+        named = position == NO_POSITION ? (cog_entity){} : entities[position];
+        memcpy(field, &named, sizeof named);
+    }
+    core_api->arena_reset_to(arena, mark);
 }
 
 void ecs_prefab_fill_part_ids(const ecs_prefab *copied, uint32_t root_position, const cog_entity *entities,

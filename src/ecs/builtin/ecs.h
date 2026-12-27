@@ -219,6 +219,10 @@ cog_command_buffer ecs_command_buffer_take(ecs_world *world);
 // taken, failing call.
 ecs_world *ecs_command_buffer_close(cog_command_buffer buffer, const char *call, const char *const **names);
 
+// The id of every entity recorded into a prefab's buffer, by its index, {0} at 0, in the thread's arena; their number
+// with that one. Those of one creation, and those of one copy, in the prefab's tree order, follow one another.
+const cog_entity *ecs_command_buffer_list_entities(cog_command_buffer buffer, uint32_t *count);
+
 // Prefabs, which prefab.c defines. ecs_prefab_hold gives what a handle holds, there until its ecs_prefab_release
 // whatever becomes of the handle: NULL, silently, where there is none.
 typedef struct ecs_prefab ecs_prefab;
@@ -233,6 +237,10 @@ bool ecs_prefab_find_copied_root(const ecs_prefab *prefab, cog_entity from, uint
 // ecs_prefab_hold for a command that copies it: one not loaded starts loading, as prefab_get does, and a stale handle
 // fails call.
 ecs_prefab *ecs_prefab_hold_or_load(cog_prefab prefab, const char *call);
+
+// command_buffer_instantiate_prefab, giving the prefab copied, which the command holds until it is applied or dropped;
+// NULL where that gives false.
+const ecs_prefab *ecs_command_buffer_copy_prefab(cog_command_buffer buffer, const cog_prefab_copies *copies);
 
 // Prefabs, each once; zeroed when empty.
 typedef struct ecs_prefab_list {
@@ -254,6 +262,20 @@ uint32_t ecs_prefab_get_entity_count(const ecs_prefab *prefab, uint32_t root_pos
 
 // The name at index among those the prefab's entities have, and its entity's position; NULL past the last.
 const char *ecs_prefab_get_name(const ecs_prefab *prefab, uint32_t index, uint32_t *position);
+
+// The position of the first entity of that name below the one at position, itself left out; UINT32_MAX for none.
+uint32_t ecs_prefab_find_below(const ecs_prefab *prefab, uint32_t position, const char *name);
+
+// The components of the entity at position, ascending.
+const cog_component *ecs_prefab_get_components(const ecs_prefab *prefab, uint32_t position, uint32_t *count);
+
+// The value the entity at position has of component; NULL where it lacks it.
+const void *ecs_prefab_get_value(const ecs_prefab *prefab, uint32_t position, cog_component component);
+
+// Leads the entity fields of value, one of component's taken from the prefab, to a copy of the whole prefab, whose ids
+// in tree order entities is.
+void ecs_prefab_lead_entities(const ecs_prefab *prefab, cog_component component, void *value,
+                              const cog_entity *entities);
 
 // Whether a row of the components of the entity at root_position and these, ascending, fits a chunk.
 bool ecs_prefab_root_fits(const ecs_prefab *prefab, uint32_t root_position, const cog_component *components,
