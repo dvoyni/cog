@@ -17,17 +17,24 @@ static inline void send_call(client *agent, const char *tool, const char *argume
     send_post(agent, HOST, body, (size_t)size);
 }
 
+// The value a text of JSON is, or none where it is no JSON.
+static inline cog_json open_json(const char *text) {
+    cog_json value;
+    cog_mcp_json_open((cog_bytes){text, strlen(text)}, &value);
+    return value;
+}
+
 // What an answer says of the call: the tool's object or its error's text, which *has_failed tells, or the body itself
 // where the protocol refused it.
 static inline const char *read_result(const client *agent, bool *has_failed) {
     static char text[sizeof agent->body];
-    cog_mcp_text body, content, name, block;
-    const char *why = cog_mcp_json_read((cog_mcp_text){agent->body, strlen(agent->body)}, &body);
-    cog_mcp_text result = cog_mcp_json_get_field(body, "result");
-    content = cog_mcp_json_get_field(result, "content");
-    *has_failed = cog_mcp_json_get_field(result, "isError").ptr;
-    if (why || !content.ptr) return agent->body;
-    cog_mcp_json_take_next(&content, &name, &block);
-    cog_mcp_json_copy_string(cog_mcp_json_get_field(block, "text"), text, sizeof text);
+    cog_json result = cog_mcp_json_find_field(open_json(agent->body), "result");
+    cog_json content = cog_mcp_json_find_field(result, "content");
+    cog_json has_error = cog_mcp_json_find_field(result, "isError");
+    *has_failed = cog_json_get_type(&has_error) != COG_JSON_NONE;
+    if (cog_json_get_type(&content) == COG_JSON_NONE) return agent->body;
+    cog_json_begin_array(&content);
+    cog_json_take_item(&content);
+    cog_mcp_json_copy_string(cog_mcp_json_find_field(content, "text"), text, sizeof text);
     return text;
 }

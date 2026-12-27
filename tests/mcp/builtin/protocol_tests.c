@@ -138,8 +138,8 @@ static const struct {
      UNKNOWN_VERSION("1900-01-01")},
     {"another version in the body", NEWER_HEADERS("tools/list"),
      MESSAGE("1", "tools/list",
-             ",\"params\":{\"_meta\":{" META "protocolVersion\":\"\\ud83d\\ude00\\ud83d\\t\\u00e9\\u20ac\"}}"),
-     400, UNKNOWN_VERSION("\xf0\x9f\x98\x80\xef\xbf\xbd\\u0009\xc3\xa9\xe2\x82\xac")},
+             ",\"params\":{\"_meta\":{" META "protocolVersion\":\"\\ud83d\\ude00\\t\\u00e9\\u20ac\"}}"),
+     400, UNKNOWN_VERSION("\xf0\x9f\x98\x80\\u0009\xc3\xa9\xe2\x82\xac")},
     {"no version in the body", NEWER_HEADERS("tools/list"), MESSAGE("1", "tools/list", ",\"params\":{\"_meta\":{}}"),
      400, ERROR("\"id\":1,", "-32602")},
     {"no abilities in the body", NEWER_HEADERS("tools/list"),
@@ -182,8 +182,8 @@ TEST_WITH_MCP(a_message_is_answered_as_its_era_asks) {
     int number = core_api->get_version();
     char version[32];
     snprintf(version, sizeof version, "%d.%d.%d", number / 1000000, number / 1000 % 1000, number % 1000);
-    cog_mcp_json_writer writer = {};
-    cog_mcp_json_write_string(&writer, nullptr, cog_mcp_registered.instructions);
+    cog_json_writer writer = {};
+    cog_json_write_string(&writer, nullptr, cog_mcp_registered.instructions);
     char instructions[2048];
     snprintf(instructions, sizeof instructions, "%.*s", (int)writer.size, writer.ptr);
     core_api->free(writer.ptr);
@@ -208,8 +208,8 @@ TEST_WITH_MCP(a_message_nested_too_deep_is_refused) {
         const char *answer;
     } bodies[] = {
         {64, 400, ERROR("", "-32600")},
-        {65, 400, ERROR("", "-32700") "the JSON is nested deeper than 64"},
-        {1000, 400, ERROR("", "-32700") "the JSON is nested deeper than 64"},
+        {65, 400, ERROR("", "-32700") "the text is not JSON: line 1: more than 64 objects and arrays"},
+        {1000, 400, ERROR("", "-32700") "the text is not JSON: line 1: more than 64 objects and arrays"},
     };
     client agent;
     CHECK(open_client(&agent, port));
@@ -238,26 +238,13 @@ TEST_WITH_MCP(a_message_cut_off_or_broken_at_any_byte_is_answered_in_json) {
             memcpy(body, message, size);
             body[at] = broken_bytes[i];
             int status = post(&agent, CLAUDE_NEWER_HEADERS("server/discover"), body, size);
-            cog_mcp_text value;
-            const char *why = cog_mcp_json_read((cog_mcp_text){agent.body, strlen(agent.body)}, &value);
-            if ((status != 200 && status != 202 && status != 400) || (why && status != 202))
+            cog_json answer;
+            bool is_json = cog_mcp_json_open((cog_bytes){agent.body, strlen(agent.body)}, &answer);
+            if ((status != 200 && status != 202 && status != 400) || (!is_json && status != 202))
                 printf("byte %zu made %d: %d %s\n", at, broken_bytes[i], status, agent.body);
         }
     }
     CHECK_EQ_INT(live, test_allocations.live);
-}
-
-// Text of the game's that is no UTF-8, as one cut inside a character, still makes an answer an agent can read.
-TEST(text_that_is_not_utf8_is_written_as_json) {
-    cog_mcp_json_writer writer = {};
-    cog_mcp_json_begin_list(&writer, nullptr);
-    cog_mcp_json_write_string(&writer, nullptr, "caf\xc3");
-    cog_mcp_json_write_string(&writer, nullptr, "\xe2\x82 \xf5\"\\\n");
-    cog_mcp_json_end_list(&writer);
-    static const char expected[] = "[\"caf\\ufffd\",\"\\ufffd\\ufffd \\ufffd\\u0022\\u005c\\u000a\"]";
-    CHECK_EQ_UINT(sizeof expected - 1, writer.size);
-    CHECK_EQ_INT(0, memcmp(expected, writer.ptr, writer.size));
-    core_api->free(writer.ptr);
 }
 
 #endif

@@ -43,7 +43,7 @@ static void update_nothing(void *) {}
 
 static client agent;
 static char answer[sizeof agent.body];
-static cog_mcp_text playing, ended; // the lists of the last answer
+static cog_json playing, ended; // the lists of the last answer
 
 static void ask_for_voices(void) {
     static const char body[] = CALL("\"name\":\"audio_voices\"");
@@ -51,10 +51,9 @@ static void ask_for_voices(void) {
     CHECK_EQ_INT(200, post(&agent, HOST, body, sizeof body - 1));
     snprintf(answer, sizeof answer, "%s", read_result(&agent, &has_failed));
     CHECK(!has_failed);
-    cog_mcp_text object = {};
-    CHECK(!cog_mcp_json_read((cog_mcp_text){answer, strlen(answer)}, &object));
-    playing = cog_mcp_json_get_field(object, "playing");
-    ended = cog_mcp_json_get_field(object, "ended");
+    cog_json object = open_json(answer);
+    playing = cog_mcp_json_find_field(object, "playing");
+    ended = cog_mcp_json_find_field(object, "ended");
 }
 
 static double read_number(const char *text, const char *name) {
@@ -66,18 +65,19 @@ static double read_number(const char *text, const char *name) {
     return number;
 }
 
-static uint32_t count_items(cog_mcp_text list) {
-    cog_mcp_text name, item;
+static uint32_t count_items(cog_json list) {
     uint32_t count = 0;
-    while (cog_mcp_json_take_next(&list, &name, &item)) count++;
+    cog_json_begin_array(&list);
+    for (; cog_json_take_item(&list); count++) cog_json_skip(&list);
     return count;
 }
 
 // Fails unless list begins with voice's object, what follows its id beginning as rest says.
-static void check_first(cog_mcp_text list, cog_voice voice, const char *rest) {
+static void check_first(cog_json list, cog_voice voice, const char *rest) {
     char expected[256];
     snprintf(expected, sizeof expected, "[{\"voice\":\"0x%016" PRIx64 "\",%s", voice.id, rest);
-    CHECK(list.ptr && strncmp(list.ptr, expected, strlen(expected)) == 0);
+    cog_bytes text = cog_mcp_json_get_bytes(list);
+    CHECK(text.ptr && strncmp(text.ptr, expected, strlen(expected)) == 0);
 }
 
 static void step(uint32_t times) {
@@ -108,7 +108,7 @@ TEST_WITH_TOOLS(audio_voices_tells_what_plays_where_a_step_left_it_and_what_ende
     step(5);
     for (int i = 0; i < 2; i++) {
         ask_for_voices();
-        CHECK(strstr(playing.ptr, "\"position\":0.05,"));
+        CHECK(strstr(playing.at, "\"position\":0.05,"));
     }
     platform_api->loop_resume();
 
@@ -120,9 +120,9 @@ TEST_WITH_TOOLS(audio_voices_tells_what_plays_where_a_step_left_it_and_what_ende
     CHECK_EQ_UINT(1, count_items(playing));
     check_first(ended, opened, "\"file\":\"door.wav\",\"length\":0.1,\"volume\":1,\"bus\":\"master\","
                                "\"is_looping\":false,\"began_update\":");
-    double began = read_number(ended.ptr, "began_update");
+    double began = read_number(ended.at, "began_update");
     CHECK(began >= before && began <= before + 1);
-    CHECK_EQ_FLOAT(began + 6, read_number(ended.ptr, "ended_update"), 1);
+    CHECK_EQ_FLOAT(began + 6, read_number(ended.at, "ended_update"), 1);
 
     // A voice of the game's own played again while it plays ends once for each play, and a voice whose sound is
     // destroyed ends with what was known of it.

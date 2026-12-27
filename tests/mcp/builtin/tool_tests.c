@@ -212,9 +212,9 @@ TEST_WITH_TOOLS(a_call_cut_off_or_broken_at_any_byte_or_left_harms_nothing, regi
             memcpy(body, message, size);
             body[at] = broken_bytes[i];
             int status = post(&agent, HOST, body, size);
-            cog_mcp_text value;
-            const char *why = cog_mcp_json_read((cog_mcp_text){agent.body, strlen(agent.body)}, &value);
-            if ((status != 200 && status != 202 && status != 400) || (why && status != 202))
+            cog_json value = open_json(agent.body);
+            bool is_json = cog_json_get_type(&value) != COG_JSON_NONE;
+            if ((status != 200 && status != 202 && status != 400) || (!is_json && status != 202))
                 printf("byte %zu made %d: %d %s\n", at, broken_bytes[i], status, agent.body);
         }
     }
@@ -529,7 +529,7 @@ static void misuse_call(cog_mcp_call call) {
     mcp_api->call_write_json(call, nullptr, "{ \"b\" : 1, \"c\" : \"}\" }");
     CHECK_REFUSED("mcp_api->call_write_json: name is NULL outside a list",
                   mcp_api->call_write_json(call, nullptr, "[1]"));
-    CHECK_REFUSED("mcp_api->call_write_json: the text is not JSON",
+    CHECK_REFUSED("mcp_api->call_write_json: the text is not JSON: line 1: expected , or }",
                   mcp_api->call_write_json(call, "broken", "{\"a\":1"));
     static const uint8_t png[] = "\x89PNG\r\n\x1a\n"; // as much of one as is checked
     CHECK_REFUSED("mcp_api->call_write_picture: the bytes are no PNG",
@@ -607,9 +607,8 @@ TEST_WITH_TOOLS(a_tool_that_is_wrong_is_refused_and_one_that_writes_wrongly_stil
         "{\"list\":[null,null,{\"a\":[1, 2]}],\"piece\":[true], \"b\" : 1, \"c\" : \"}\" ,\"o\":{";
     const char *result = read_result(&agent, &has_failed);
     CHECK_EQ_INT(0, strncmp(expected, result, sizeof expected - 1));
-    cog_mcp_text value;
-    CHECK(!cog_mcp_json_read((cog_mcp_text){result, strlen(result)}, &value));
-    CHECK(cog_mcp_json_get_field(value, "update").ptr && !has_failed);
+    cog_json update = cog_mcp_json_find_field(open_json(result), "update");
+    CHECK(cog_json_get_type(&update) == COG_JSON_NUMBER && !has_failed);
     CHECK_REFUSED("mcp_api->call_write_bool: the call has ended, or is none",
                   mcp_api->call_write_bool(kept_call, "a", true));
 }
