@@ -349,6 +349,10 @@ COG_API void cog_core_builtin_register(void);
 // cog.core.allocated_bytes and cog.core.allocations are not counted.
 COG_API void cog_core_metrics_register(void);
 
+// Registers core's tool for an agent, core_metrics: what the next frames cost. It does not turn profiling on. Called
+// before cog_run, after cog_mcp_builtin_register. cog_plugin_register_builtin_mcp_tools calls it too.
+COG_API void cog_core_mcp_register(void);
+
 static inline const cog_core_api *cog_core_api_get(void) {
     return (const cog_core_api *)cog_api_get(COG_CORE_API, COG_CORE_API_VERSION);
 }

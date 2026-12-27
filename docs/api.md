@@ -574,9 +574,15 @@ void cog_core_builtin_register(void);
 // sets the last error; a second call does nothing. Where the game has already replaced core's allocation,
 // cog.core.allocated_bytes and cog.core.allocations are not counted.
 void cog_core_metrics_register(void);
+
+// Registers core's tool for an agent, core_metrics: what the next frames cost. It does not turn profiling on. Called
+// before cog_run, after cog_mcp_builtin_register. cog_plugin_register_builtin_mcp_tools calls it too.
+void cog_core_mcp_register(void);
 ```
 
-**Requires:** fs, which platform's plugins implement, whose file space a loader's file and `fs_api->resource_read` are read through and whose path validation checks an id. **Uses if present:** platform's system log output, which the default log output writes through where the system keeps a log of its own; before platform is registered, it writes to the console alone. Every other module requires core.
+`core_metrics`, the tool, watches the next frames, 120 or as many as the agent asks for, and tells each metric's mean, highest value and value in the longest frame. It fails while profiling is off. See An agent's tool, in Profiling, in architecture.md.
+
+**Requires:** fs, which platform's plugins implement, whose file space a loader's file and `fs_api->resource_read` are read through and whose path validation checks an id. **Uses if present:** platform's system log output, which the default log output writes through where the system keeps a log of its own; before platform is registered, it writes to the console alone. `cog_core_mcp_register`, and nothing else of core's, requires MCP. Every other module requires core.
 
 ## math
 

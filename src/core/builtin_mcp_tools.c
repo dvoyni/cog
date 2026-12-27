@@ -5,6 +5,7 @@
 #include "cog.h"
 
 void cog_plugin_register_builtin_mcp_tools(void) {
+    cog_core_mcp_register();
     if (cog_platform_api_get()) cog_platform_mcp_register();
     if (cog_gfx_api_get()) cog_gfx_mcp_register();
     if (cog_audio_api_get()) cog_audio_mcp_register();

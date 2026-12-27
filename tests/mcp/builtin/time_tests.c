@@ -259,7 +259,7 @@ static void list_tools(void) {
     client agent;
     CHECK(platform_api->test_step() && open_client(&agent, port));
     CHECK_EQ_INT(200, post(&agent, HOST, list, sizeof list - 1));
-    CHECK(strstr(agent.body, "\"tools\":[]"));
+    CHECK(strstr(agent.body, "\"tools\":[{\"name\":\"core_metrics\"") && !strstr(agent.body, "\"name\":\"platform_"));
 }
 
 static int run_list_tools(void *) {
