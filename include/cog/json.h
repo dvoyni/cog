@@ -72,6 +72,10 @@ COG_API COG_THREADSAFE bool cog_json_read_bool(cog_json *in);
 // The nearest float or, rarely, the one beside it; one written with 9 digits, as "%.9g" does, reads back the same. One
 // past a float's range is a problem, and one too small for it is 0.
 COG_API COG_THREADSAFE float cog_json_read_float(cog_json *in);
+// The nearest double, as strtod gives; one written with 17 digits, as "%.17g" does, reads back the same. One past a
+// double's range is a problem, and one too small for it is 0. Slower than a float's, and a static or web game that does
+// not call it links none of it.
+COG_API COG_THREADSAFE double cog_json_read_double(cog_json *in);
 // Exact. One the type does not hold is a problem, and so is one written with a fraction or an exponent, such as 1.0.
 COG_API COG_THREADSAFE int64_t cog_json_read_int64(cog_json *in);
 COG_API COG_THREADSAFE uint64_t cog_json_read_uint64(cog_json *in);
