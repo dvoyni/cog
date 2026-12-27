@@ -988,6 +988,22 @@ TEST(time_a_plugin_spends_comes_off_the_frames_budget_before_its_items_and_the_n
     CHECK(!core_api->spend_background_time(0));
 }
 
+// Takes a second, and spends another that the clock does not see.
+static bool spend_unseen_second(void *, uint32_t) {
+    fake_now += 1;
+    core_api->spend_background_time(1);
+    return true;
+}
+
+TEST(without_workers_time_an_item_spends_comes_off_the_budget_beside_what_it_took) {
+    NEED_NO_WORKERS();
+    time_items(4, 1);
+    cog_job job = core_api->job_run(spend_unseen_second, nullptr, 10, COG_JOB_BACKGROUND);
+    run_background_step();
+    CHECK_EQ_UINT(2, core_api->job_get_progress(job));
+    frames_until_done(job);
+}
+
 TEST_CHILD(runs_a_background_step_on_the_default_budget) {
     cog_plugin_register_builtins();
     test_get_apis();

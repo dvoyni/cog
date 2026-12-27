@@ -533,16 +533,17 @@ COG_THREADSAFE void *(*resource_alloc)(cog_resource res, size_t size);
 // inside such an item, whatever its priority.
 COG_THREADSAFE bool (*job_is_in_background)(void);
 
-// Takes seconds, spent on the main thread on what background work left there, from this frame's background budget,
-// and tells whether any is left. 0 only asks. The main thread's alone.
+// Takes seconds, spent on the main thread, or by a browser, on what background work left there, from this
+// frame's background budget, and tells whether any is left. 0 only asks. The main thread's alone.
 bool (*spend_background_time)(double seconds);
 ```
 
 **gfx,** appended to `cog_gfx_api`, the first with [gfx: images decoded within a limit of memory, the game's to set](https://github.com/dvoyni/cog/issues/2221) and the second with [gltf: a model's images, beside the file or inside it, colour or data](https://github.com/dvoyni/cog/issues/2227):
 
 ```c
-// How much memory the pixels of images being decoded may take, for textures and sprites alike, from the decode's start
-// to the upload; 128 MB until set. At least one always decodes, so 0 is one at a time. From the next decode on.
+// How many bytes the pixels of images being decoded may take, for textures and sprites alike, from the decode's
+// start to the upload: 128 MB until set. The rest wait their turn, in order. At least one always decodes, however
+// large, so 0 is one at a time. At any time: what is decoding goes on, and the next follow it.
 COG_THREADSAFE void (*set_image_decode_memory)(size_t bytes);
 
 // COG_GFX_FORMAT_NONE for a texture not made yet, failed, or not there. An image's is known before it is decoded,

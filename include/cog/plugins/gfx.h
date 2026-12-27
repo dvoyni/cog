@@ -828,6 +828,12 @@ typedef struct cog_gfx_api {
     // waits for nothing, but where the window or vsync has changed since. Called again before it, it does nothing, as
     // on the web and on headless gfx. An acquire_window with no wait before it waits itself.
     void (*wait_for_surface)(void);
+
+    // Images.
+    // How many bytes the pixels of images being decoded may take, for textures and sprites alike, from the decode's
+    // start to the upload: 128 MB until set. The rest wait their turn, in order. At least one always decodes, however
+    // large, so 0 is one at a time. At any time: what is decoding goes on, and the next follow it.
+    COG_THREADSAFE void (*set_image_decode_memory)(size_t bytes);
 } cog_gfx_api;
 
 #define COG_GFX_API         "cog.gfx"

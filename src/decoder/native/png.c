@@ -1,6 +1,7 @@
 // PNGs, read by stb_image with every other format of its switched off (stb.h; architecture.md, Decoders).
 
 #define STBI_ONLY_PNG
+#include "decoder/image_headers.h"
 #include "decoder/native/stb.h"
 
 static cog_decoder_answer read_png(void *, cog_bytes file, cog_decoded_image *image) {
@@ -8,7 +9,8 @@ static cog_decoder_answer read_png(void *, cog_bytes file, cog_decoded_image *im
     return read_by_stb(file, "PNG", image);
 }
 
-static cog_registered_image_decoder png_decoder = {.decoder = {.name = "PNG", .read = read_png}};
+static cog_registered_image_decoder png_decoder = {.decoder = {.name = "PNG", .read = read_png},
+                                                   .count_bytes = cog_decoder_count_png_bytes};
 
 void cog_decoder_register_png(void) {
     cog_decoder_register_builtin_image(&png_decoder);

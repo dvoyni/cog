@@ -193,6 +193,9 @@ void cog_gfx_generate_written_mips(void) {
     written_mips.count = 0;
 }
 
+// The bytes of browsers' images copied in since run_deferred last took them: the main thread's.
+static uint64_t browser_bytes_copied;
+
 // Writes into write's object, if made, a texture grown first to the layers it now has, tells done how it went, and
 // frees the write. One of a part gone since writes nothing. The main thread's.
 static void run_write(cog_gfx_write *write) {
@@ -208,11 +211,13 @@ static void run_write(cog_gfx_write *write) {
              (write->mips ? cog_gfx_hooks.generate_mips(object, 0, cog_gfx_mip_layers(&object->texture, 0), why)
                           : !(write->data || write->bitmap.image) || cog_gfx_hooks.write_texture(write, why));
     }
+    if (ok && write->bitmap.image) browser_bytes_copied += write->bitmap.image->data_size;
     if (ok && write->layer_mips) note_written(object, write->layer);
     write->done(write->payload, ok, why);
     cog_gfx_object_drop(object);
     core_api->free((void *)write->data);
     cog_gfx_image_free(write->bitmap.image);
+    cog_gfx_image_return_memory(write->claimed);
     core_api->free(write);
 }
 
@@ -283,18 +288,31 @@ static void add_deferred(queued q) {
 
 static void run_next_deferred(void *);
 
+// What a browser's GPU process takes to copy an image in, its texture and mips included, in seconds a byte: about 0.65 ms
+// a megabyte in Chromium, some three times what the call that asks for it takes here. The page's next frame waits for it.
+constexpr double browser_copy_seconds = 0.65e-9;
+
+// What the budget pays for work that took seconds here: those, or the GPU process's beside them where it takes longer. A
+// clock that stands still, as under cog_test_run, pays nothing.
+static double count_spent(double seconds) {
+    const double copying = (double)browser_bytes_copied * browser_copy_seconds;
+    browser_bytes_copied = 0;
+    return seconds > 0 && copying > seconds ? copying : seconds;
+}
+
 // Runs the deferred work in order while the frame's background budget lasts, and queues the rest's next try, which the
 // main thread makes before what is queued after it: at the end of this frame's updates, or as the next begins. None
 // runs before there is a device.
 static void run_deferred(void) {
     if (cog_gfx_hooks.has_device() && core_api->spend_background_time(0)) {
         double began = platform_api->clock();
+        browser_bytes_copied = 0;
         for (bool left = true; left && deferred_work.first < deferred_work.count;) {
             queued q = deferred_work.items[deferred_work.first++];
             __atomic_sub_fetch(q.deferred_count, 1, __ATOMIC_ACQ_REL);
             q.fn(q.taken);
             double now = platform_api->clock();
-            left = core_api->spend_background_time(now - began);
+            left = core_api->spend_background_time(count_spent(now - began));
             began = now;
         }
     }
@@ -604,6 +622,7 @@ typedef struct landed {
     cog_gfx_object *texture;
     bool again; // it is written over, uploaded before
     cog_decoded_image *image;
+    uint64_t claimed; // of the memory images decode within
     cog_gfx_image_owner owner;
     works held; // the writes of its updates held while it decoded
 } landed;
@@ -644,6 +663,7 @@ static void image_queued(void *queued) {
                                               .bytes = data ? bytes : 0,
                                               .data_mips = generated ? 1 : texture->texture.mips,
                                               .bitmap = {.image = l->image},
+                                              .claimed = l->claimed,
                                               .done = image_written,
                                               .payload = texture});
     if (texture->texture.mips > 1 && generated)
@@ -654,10 +674,10 @@ static void image_queued(void *queued) {
     core_api->free(l);
 }
 
-void cog_gfx_image_decoded(cog_gfx_object *texture, cog_decoded_image *image, cog_gfx_format format, uint32_t mips,
-                           cog_gfx_image_owner owner) {
+void cog_gfx_image_decoded(cog_gfx_object *texture, cog_decoded_image *image, uint64_t claimed, cog_gfx_format format,
+                           uint32_t mips, cog_gfx_image_owner owner) {
     landed *l = core_api->alloc(sizeof *l);
-    *l = (landed){.texture = texture, .image = image, .owner = owner};
+    *l = (landed){.texture = texture, .image = image, .claimed = claimed, .owner = owner};
     core_api->mutex_lock(&holding.lock);
     texture->texture.size = image->size;
     texture->texture.format = format;
@@ -669,9 +689,10 @@ void cog_gfx_image_decoded(cog_gfx_object *texture, cog_decoded_image *image, co
     core_api->mutex_unlock(&holding.lock);
 }
 
-void cog_gfx_image_decoded_again(cog_gfx_object *texture, cog_decoded_image *image, cog_gfx_image_owner owner) {
+void cog_gfx_image_decoded_again(cog_gfx_object *texture, cog_decoded_image *image, uint64_t claimed,
+                                 cog_gfx_image_owner owner) {
     landed *l = core_api->alloc(sizeof *l);
-    *l = (landed){.texture = texture, .again = true, .image = image, .owner = owner};
+    *l = (landed){.texture = texture, .again = true, .image = image, .claimed = claimed, .owner = owner};
     on_main(image_queued, l, texture, nullptr);
 }
 

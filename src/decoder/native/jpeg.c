@@ -1,6 +1,7 @@
 // JPEGs, read by stb_image with every other format of its switched off (stb.h; architecture.md, Decoders).
 
 #define STBI_ONLY_JPEG
+#include "decoder/image_headers.h"
 #include "decoder/native/stb.h"
 
 static cog_decoder_answer read_jpeg(void *, cog_bytes file, cog_decoded_image *image) {
@@ -8,7 +9,8 @@ static cog_decoder_answer read_jpeg(void *, cog_bytes file, cog_decoded_image *i
     return read_by_stb(file, "JPEG", image);
 }
 
-static cog_registered_image_decoder jpeg_decoder = {.decoder = {.name = "JPEG", .read = read_jpeg}};
+static cog_registered_image_decoder jpeg_decoder = {.decoder = {.name = "JPEG", .read = read_jpeg},
+                                                   .count_bytes = cog_decoder_count_jpeg_bytes};
 
 void cog_decoder_register_jpeg(void) {
     cog_decoder_register_builtin_image(&jpeg_decoder);
