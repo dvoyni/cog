@@ -105,4 +105,5 @@ for (const [name, part] of Object.entries(parts)) {
   const end = text.indexOf("<!-- end -->", at);
   text = `${text.slice(0, at)}${begin}\n${part}\n\n${text.slice(end)}`;
 }
-fs.writeFileSync(page, text);
+// A number is never broken over two lines, nor parted from its unit.
+fs.writeFileSync(page, text.replace(/(\d) (?=\d{3}(?!\d)|KB|MB|times)/g, "$1\u00a0"));
