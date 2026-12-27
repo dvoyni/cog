@@ -1,6 +1,7 @@
 // What a prefab's file names: resources and prefabs by their ids, strings, and a resource written in place by a form of
-// the test's own, made, read back, unloaded and loaded again, and changed on a part of a copy, each file a text here. A
-// component is registered once per process and cog_test_run runs once, so each body is a child's.
+// the test's own, made, read back, unloaded and loaded again, changed on a part of a copy, and written as such a file,
+// each file a text here. A component is registered once per process and cog_test_run runs once, so each body is a
+// child's.
 
 #include "run.h"
 #include "test.h"
@@ -365,6 +366,54 @@ TEST_CHILD(a_file_changes_a_part) {
 
 TEST(a_prefabs_file_changes_a_parts_string_and_resource_in_place_and_not_the_prefab_inside) {
     CHECK_CHILD(a_file_changes_a_part);
+}
+
+// ---- written
+
+// A sound and a poster made in code have no id: the one is lost, and the other written in place, as is one of a file's.
+static void check_written(void) {
+    static char object;
+    cog_prefab file = load("shop.prefab.json", posters_text);
+    cog_resource loose = core_api->new_resource_id(), poster_res = core_api->new_resource_id();
+    CHECK(core_api->resource_put(loose, &sound_type, &object, COG_RESOURCE_READY, "test"));
+    CHECK(make_poster("make_poster", poster_res, &(poster_source){.title = "Say \"hi\"", .size = 0.5f}));
+    cog_command_buffer buffer = ecs_api->prefab_get_command_buffer();
+    cog_entity root;
+    ecs_api->command_buffer_create_entities(buffer, 1, &shop_component, (const void *const[]){&(shop){
+        .sounds = {{core_api->resource_id("bell.sound").id}, {loose.id}},
+        .goods = {core_api->resource_id("goods.prefab.json").id},
+        .name = "Ann's", .posters = {{poster_res.id}, shop_get(file)->posters[0]}}}, 1, &root);
+    cog_prefab made = ecs_api->prefab_create(core_api->new_resource_id(), buffer, root);
+
+    char *text = cog_prefab_serialize(made);
+    CHECK_EQ_STR("cog_prefab_serialize: entity 1: shop's \"sounds\" is a resource with no id, written as null", logged);
+    CHECK_EQ_STR("[\n"
+                 "  {\"entity\": 1,\n"
+                 "   \"shop\": {\"sounds\": [\"bell.sound\", null], \"goods\": \"goods.prefab.json\", \"kind\": null, \"name\": \"Ann's\",\n"
+                 "    \"posters\": [{\"paint\": null, \"title\": \"Say \\\"hi\\\"\", \"size\": 0.5},"
+                 " {\"paint\": \"red.sound\", \"title\": \"Sale\", \"size\": 2}]}}\n"
+                 "]\n", text);
+    cog_prefab again = load("again.prefab.json", text);
+    CHECK_EQ_STR("", logged);
+    CHECK_EQ_STR("again.prefab.json#poster/1", core_api->resource_id_of(shop_get(again)->posters[1].id));
+    char *same = cog_prefab_serialize(again);
+    CHECK_EQ_STR(text, same);
+    core_api->free(same);
+    core_api->free(text);
+
+    CHECK_EQ_STR("", logged);
+    CHECK(!cog_prefab_serialize((cog_prefab){core_api->resource_id("goods.prefab.json").id}));
+    CHECK_EQ_STR("cog_prefab_serialize: \"goods.prefab.json\" is not loaded, or failed", logged);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("goods.prefab.json")); // and starts no load
+    CHECK(!cog_prefab_serialize((cog_prefab){}));
+}
+
+TEST_CHILD(a_prefab_of_resources_is_written) {
+    run(check_written);
+}
+
+TEST(a_prefab_is_written_with_its_resources_by_their_ids_or_in_place) {
+    CHECK_CHILD(a_prefab_of_resources_is_written);
 }
 
 // ---- what fails

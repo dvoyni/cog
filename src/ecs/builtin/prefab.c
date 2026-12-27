@@ -487,8 +487,7 @@ const ecs_prefab_list *ecs_prefab_get_named(const ecs_prefab *asked) {
     return &asked->named;
 }
 
-// The entity's position in asked, NO_POSITION where it is not one of its entities.
-static uint32_t position_get(const ecs_prefab *asked, cog_entity entity) {
+uint32_t ecs_prefab_get_position(const ecs_prefab *asked, cog_entity entity) {
     uint32_t position = entity.index < asked->id_count ? asked->positions[entity.index] : NO_POSITION;
     return position != NO_POSITION && cog_entity_equal(asked->entities[position].id, entity) ? position : NO_POSITION;
 }
@@ -515,7 +514,7 @@ cog_entity ecs_prefab_find(cog_prefab handle, cog_entity below, const char *name
     if (cog_entity_equal(below, (cog_entity){})) {
         found = find_named(asked, 0, asked->count, name);
     } else {
-        uint32_t position = position_get(asked, below);
+        uint32_t position = ecs_prefab_get_position(asked, below);
         if (position == NO_POSITION) return (cog_entity){};
         found = ecs_prefab_find_below(asked, position, name);
     }
@@ -555,14 +554,14 @@ const void *ecs_prefab_read(cog_prefab handle, cog_entity entity, cog_component 
     const ecs_prefab *asked =
         core_api->resource_object(handle.id, &prefab_type, "ecs_api->prefab_read", nullptr, nullptr);
     if (!asked) return nullptr;
-    uint32_t position = cog_entity_equal(entity, (cog_entity){}) ? 0 : position_get(asked, entity);
+    uint32_t position = cog_entity_equal(entity, (cog_entity){}) ? 0 : ecs_prefab_get_position(asked, entity);
     return position == NO_POSITION ? nullptr : ecs_prefab_get_value(asked, position, component);
 }
 
 // ---- copies
 
 bool ecs_prefab_find_copied_root(const ecs_prefab *copied, cog_entity from, uint32_t *root_position) {
-    *root_position = cog_entity_equal(from, (cog_entity){}) ? 0 : position_get(copied, from);
+    *root_position = cog_entity_equal(from, (cog_entity){}) ? 0 : ecs_prefab_get_position(copied, from);
     return *root_position != NO_POSITION;
 }
 
@@ -600,7 +599,7 @@ void ecs_prefab_fill_part_ids(const ecs_prefab *copied, uint32_t root_position, 
     uint32_t entity_count = ecs_prefab_get_entity_count(copied, root_position);
     for (uint32_t part = 0; part < copies->part_count; part++) {
         // Past the copy's entities for one before the part copied too, and for NO_POSITION.
-        uint32_t at = position_get(copied, copies->parts[part]) - root_position;
+        uint32_t at = ecs_prefab_get_position(copied, copies->parts[part]) - root_position;
         if (at >= entity_count) continue;
         for (uint32_t i = 0; i < copies->count; i++)
             copies->part_ids[(size_t)i * copies->part_count + part] = entities[(size_t)i * entity_count + at];

@@ -1,6 +1,7 @@
 // A prefab read from its file whose components are scene's: their values and defaults, by names ecs has none of, and a
 // copy of it in a scene, its nodes linked and placed; another file that moves it, keeping its scale; and a label whose
-// words the file has, shown in each copy, read back and kept through a device loss.
+// words the file has, shown in each copy, read back and kept through a device loss; and each written as a file and
+// loaded again.
 
 #include "test.h"
 #include "text_files.h"
@@ -28,7 +29,10 @@ static const char label_text[] =
     "  \"style\": {\"size\": 0.5, \"max_width\": 9, \"align\": \"right\", \"line_height\": 2, \"letter_spacing\": 0.1,\n"
     "            \"pivot\": [0.5, -0.5], \"mask\": 42, \"markup\": true}}}}]";
 
+static const char *written_text;
+
 static const char *get_text(const char *path) {
+    if (strncmp(path, "again_", strlen("again_")) == 0) return written_text;
     if (strcmp(path, "turret.prefab.json") == 0) return turret_text;
     if (strcmp(path, "moved.prefab.json") == 0) return moved_text;
     if (strcmp(path, "label.prefab.json") == 0) return label_text;
@@ -164,6 +168,44 @@ static void check_lost_font(void) {
     ecs_api->world_destroy(world);
 }
 
+// Checks that both have the same value of component, or neither one, on an entity of each.
+static void check_same_value(cog_prefab prefab, cog_entity entity, cog_prefab again, cog_entity other,
+                             cog_component component) {
+    uint32_t size;
+    CHECK(ecs_api->component_info(component, nullptr, &size));
+    const void *value = ecs_api->prefab_read(prefab, entity, component);
+    const void *read = ecs_api->prefab_read(again, other, component);
+    CHECK(!value == !read && (!value || memcmp(value, read, size) == 0));
+}
+
+// Each prefab written as a file, "moved" with what it copied in, and loaded again.
+static void check_written(void) {
+    static const char *const ids[][2] = {{"turret.prefab.json", "again_turret.prefab.json"},
+                                         {"moved.prefab.json", "again_moved.prefab.json"},
+                                         {"label.prefab.json", "again_label.prefab.json"}};
+    const cog_component components[] = {scene_api->transform_component(), scene_api->sprite_component(),
+                                        scene_api->visibility_component(), scene_api->light_component()};
+    for (int i = 0; i < 3; i++) {
+        cog_prefab prefab = load(ids[i][0]);
+        char *text = cog_prefab_serialize(prefab);
+        CHECK(text && !strstr(text, "\"prefab\""));
+        written_text = text;
+        cog_prefab again = load(ids[i][1]);
+        for (int j = 0; j < 4; j++) {
+            check_same_value(prefab, (cog_entity){}, again, (cog_entity){}, components[j]);
+            if (i < 2)
+                check_same_value(prefab, ecs_api->prefab_find(prefab, (cog_entity){}, "barrel"), again,
+                                 ecs_api->prefab_find(again, (cog_entity){}, "barrel"), components[j]);
+        }
+        const cog_text *label = ecs_api->prefab_read(again, (cog_entity){}, scene_api->text_component());
+        CHECK(!label == (i < 2) && (!label || has_label_words(label->text)));
+        char *same = cog_prefab_serialize(again);
+        CHECK_EQ_STR(text, same);
+        core_api->free(same);
+        core_api->free(text);
+    }
+}
+
 static int run_body(void *checks) {
     mount_text_files(get_text);
     ((void (*)(void))checks)();
@@ -201,6 +243,17 @@ TEST_CHILD(copies_a_label_of_a_file) {
 TEST(a_label_of_a_prefabs_file_shows_its_words_in_every_copy) {
     struct test_child child;
     SPAWN(copies_a_label_of_a_file, &child);
+    CHECK_EQ_STR("", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
+TEST_CHILD(writes_prefabs_of_files) {
+    run(check_written);
+}
+
+TEST(a_prefab_of_scenes_components_written_as_a_file_loads_the_same) {
+    struct test_child child;
+    SPAWN(writes_prefabs_of_files, &child);
     CHECK_EQ_STR("", child.output);
     CHECK_EQ_INT(0, child.exit_code);
 }

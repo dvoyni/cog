@@ -29,7 +29,7 @@ TEST(json_writes_each_kind_of_value_with_its_commas) {
     cog_json_writer_end_array(&out);
     cog_json_write_float(&out, "last", 0.1f);
     cog_json_writer_end_object(&out);
-    static const char expected[] = "{\"na\\u0022me\":\"turret\",\"least\":-9223372036854775808,"
+    static const char expected[] = "{\"na\\\"me\":\"turret\",\"least\":-9223372036854775808,"
                                    "\"most\":18446744073709551615,"
                                    "\"values\":[true,false,null,null,\"\",[1, 2],{},[]],\"last\":0.1}";
     CHECK_EQ_STR(expected, out.ptr);
@@ -43,7 +43,7 @@ TEST(json_writes_a_string_whatever_its_bytes) {
         const char *text, *written;
     } strings[] = {
         {"caf\xc3\xa9 \xf0\x9f\x98\x80 \x7f/", "\"caf\xc3\xa9 \xf0\x9f\x98\x80 \x7f/\""},
-        {"\"\\\n\x1f", "\"\\u0022\\u005c\\u000a\\u001f\""},
+        {"\"\\\n\t\x1f", "\"\\\"\\\\\\n\\t\\u001f\""},
         {"caf\xc3", "\"caf\\ufffd\""},
         {"\xe2\x82 \xf5", "\"\\ufffd\\ufffd \\ufffd\""},
     };

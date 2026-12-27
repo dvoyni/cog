@@ -139,7 +139,7 @@ static const struct {
     {"another version in the body", NEWER_HEADERS("tools/list"),
      MESSAGE("1", "tools/list",
              ",\"params\":{\"_meta\":{" META "protocolVersion\":\"\\ud83d\\ude00\\t\\u00e9\\u20ac\"}}"),
-     400, UNKNOWN_VERSION("\xf0\x9f\x98\x80\\u0009\xc3\xa9\xe2\x82\xac")},
+     400, UNKNOWN_VERSION("\xf0\x9f\x98\x80\\t\xc3\xa9\xe2\x82\xac")},
     {"no version in the body", NEWER_HEADERS("tools/list"), MESSAGE("1", "tools/list", ",\"params\":{\"_meta\":{}}"),
      400, ERROR("\"id\":1,", "-32602")},
     {"no abilities in the body", NEWER_HEADERS("tools/list"),
