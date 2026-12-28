@@ -394,6 +394,11 @@ static void show_nothing(void) {
 static void showing_nothing(void) {
     make_shown();
     CHECK(ecs_api->entity_read(scene_world, cleared, scene_api->clip_component()));
+    // ui tells what it gave from the game's own.
+    CHECK(ecs_api->component_is_derived(scene_world, cleared, scene_api->sprite_component()));
+    CHECK(ecs_api->component_is_derived(scene_world, cleared, scene_api->clip_component()));
+    CHECK(!ecs_api->component_is_derived(scene_world, cleared, ui_api->element_component()));
+    CHECK(!ecs_api->component_is_derived(scene_world, game, scene_api->sprite_component()));
     show_nothing();
     CHECK(!ecs_api->entity_read(scene_world, cleared, scene_api->sprite_component()));
     CHECK(!ecs_api->entity_read(scene_world, cleared, scene_api->clip_component()));

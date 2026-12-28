@@ -86,10 +86,15 @@ COG_THREADSAFE void scene_debug_text_2d(cog_scene scene, cog_vec2 target_pixel, 
                                        float seconds);
 void scene_set_debug_layers(cog_scene scene, uint32_t layers);
 
-// Registers scene's components with ecs, once, and describes them (architecture.md, ECS, Described components), as scene
-// is registered, so after ecs is: the process ends with a fatal log without it, or where a component has a name of
-// theirs already.
+// Registers scene's components with ecs, once, describes them and gives ecs scene_is_component_derived (architecture.md,
+// ECS, Described components), as scene is registered, so after ecs is: the process ends with a fatal log without it, or
+// where a component has a name of theirs already.
 void scene_register_components(void);
+
+// Whether scene gave entity of world its component, a mesh or a material, for the sprite or the text it shows, by the
+// last update, rather than the game (scene.c): what ecs_api->component_is_derived asks. A text's mesh is told only
+// while world has its scene, which the glyph meshes go with.
+bool scene_is_component_derived(void *payload, cog_world world, cog_entity entity, cog_component component);
 
 // Scene's components' ids (architecture.md, ECS, Components), in the order they are registered in, its public ones,
 // which cog.h's id functions give, then entity and atlas, its own.
@@ -817,6 +822,9 @@ void scene_sprites_free(scene_sprites *sprites);
 // until then; and each entity that lost its cog_sprite stripped of what scene derived, a material of its own staying.
 void scene_sprites_update(scene_sprites *sprites, cog_command_buffer buffer);
 
+// Whether mesh is the quad scene gives every entity showing a sprite.
+bool scene_sprite_is_quad(cog_mesh mesh);
+
 // The sprites step of scene's update (scene.c), with scene's own buffer.
 void scene_sprites_derive(cog_scene scene, const char *call);
 
@@ -925,6 +933,9 @@ void scene_texts_update(scene_texts *texts, cog_command_buffer buffer);
 // The frame's first draw's: the glyphs the updates since the last wrote taken to the GPU, and the glyph meshes placed
 // again where its buffers were made anew, or drawing nothing where a device loss took them.
 void scene_texts_upload(scene_texts *texts);
+
+// Whether mesh is the glyph mesh the last update gave entity for its text.
+bool scene_texts_is_mesh_given(const scene_texts *texts, cog_entity entity, cog_mesh mesh);
 
 // The texts step of scene's update (scene.c), with scene's own buffer, and scene_texts_upload for the frame's draws.
 void scene_texts_derive(cog_scene scene, const char *call);

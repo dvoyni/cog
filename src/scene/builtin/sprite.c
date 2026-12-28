@@ -108,11 +108,15 @@ static cog_gfx_shader sprite_shader(void) {
     return shader;
 }
 
+bool scene_sprite_is_quad(cog_mesh mesh) {
+    return mesh.id == quad().id;
+}
+
 // Records into buffer the removal of what scene derived for entity's sprite, of what it has: true where it has any.
 static bool strip(cog_command_buffer buffer, cog_entity entity, derived has) {
     bool any = false;
     if (has.data) ecs_api->command_buffer_remove(buffer, &entity, 1, scene_components.sprite_data), any = true;
-    if (has.mesh && has.mesh->id == quad().id)
+    if (has.mesh && scene_sprite_is_quad(*has.mesh))
         ecs_api->command_buffer_remove(buffer, &entity, 1, scene_components.mesh), any = true;
     if (has.material && scene_material_kept(*has.material))
         ecs_api->command_buffer_remove(buffer, &entity, 1, scene_components.material), any = true;

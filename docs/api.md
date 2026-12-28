@@ -3161,6 +3161,10 @@ typedef struct cog_component_desc {
 Its struct, by area, starting here.
 
 ```c
+// Whether its giver put component on entity itself, as ui a cog_sprite on an element, and not the game. Never called for
+// an entity that lacks it. It reads the world and changes nothing.
+typedef bool (*cog_component_is_derived_fn)(void *payload, cog_world world, cog_entity entity, cog_component component);
+
 typedef struct cog_ecs_api {
     // Worlds
     cog_world (*world_create)(void);
@@ -3340,6 +3344,13 @@ A prefab is recorded by the commands that put entities into a world, so a functi
     // failed, or the one given, made in code, was destroyed since; what anything else holds stays. recursive for one not
     // so loaded fails the call.
     void (*prefabs_unload)(const cog_prefab *prefabs, uint32_t count, bool recursive);
+
+    // Adds a function that component_is_derived asks, for a plugin that puts components a game sets too on entities:
+    // once, as the plugin is registered, and for good. A NULL one fails the call.
+    void (*derived_check_register)(cog_component_is_derived_fn fn, void *payload);
+    // Whether a module, and not the game, put the component on the entity: true where any function registered says so, by
+    // its module's last update. False where the entity is stale or lacks it.
+    bool (*component_is_derived)(cog_world world, cog_entity entity, cog_component component);
 } cog_ecs_api;
 ```
 

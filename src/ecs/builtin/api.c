@@ -46,6 +46,8 @@ static const cog_ecs_api api = {
     .string_set = ecs_string_set,
     .prefabs_load = ecs_prefabs_load,
     .prefabs_unload = ecs_prefabs_unload,
+    .derived_check_register = ecs_derived_check_register,
+    .component_is_derived = ecs_component_is_derived,
 };
 
 // cog's ecs, in the place of whatever is there.
