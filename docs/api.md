@@ -4265,6 +4265,14 @@ typedef enum cog_joint_space {
     COG_JOINT_SPACE_CHARACTER,   // the character's entity's own
     COG_JOINT_SPACE_WORLD
 } cog_joint_space;
+
+// Has its entity follow a joint: skeletal_anim writes the entity's cog_transform, which it needs, in each
+// scene_api->update, so the game does not. The entity is a child of the character, or stands below the entity of a
+// joint above its own, by a cog_joint_bind too. What it holds is its child, with a transform of its own. One that names
+// no joint of the character's stands at the character's place, with one warning.
+typedef struct cog_joint_bind {
+    const char *joint;   // its name, as a COG_FIELD_STRING_REF: a literal, or core_api->string_keep's
+} cog_joint_bind;
 ```
 
 ### Its struct
@@ -4273,7 +4281,8 @@ typedef enum cog_joint_space {
 typedef struct cog_skeletal_anim_api {
     // skeletal_anim's components' ids, there from cog_skeletal_anim_builtin_register on, which registers and describes
     // them:
-    cog_component (*skeleton_component)(void);   // holds a bare cog_skeleton
+    cog_component (*skeleton_component)(void);     // holds a bare cog_skeleton
+    cog_component (*joint_bind_component)(void);   // holds a cog_joint_bind
 
     // Skeletons. A desc with no joint, a joint with no name, two of one name, a parent that is no joint of it or a ring
     // of parents gives 0 and sets the last error, which names them. READY at once.
@@ -4296,6 +4305,8 @@ typedef struct cog_skeletal_anim_api {
 A joint's name, given in a call, is any string equal to it. `skeletal_anim_api->skeleton_create` copies all of its desc and takes the joints in any order; its error names the first joint found wrong, and for a ring of parents the joints in it. A rest pose's rotation need not be unit, and one of all zeros turns nothing.
 
 `skeletal_anim_api->joint_get_transform` may be called for two characters on two threads at once, and in a scene that no update has reached yet. A NULL joint or transform, or a space that is none of the enum's, gives false and sets the last error too.
+
+An entity with a `cog_joint_bind` needs a `cog_node` and a `cog_transform`. Its character is the nearest entity with a skeleton above it, never itself, so a rider with a skeleton of its own may hang on its horse's joint. Entities between them that hang on no joint keep the places the game gave them, and the bound one is at its joint all the same. With no character above it, and while the character's skeleton still loads, its `cog_transform` is left as it is. Its `cog_transform` is stamped only where the place changed. A joint that is not there is warned of once for each skeleton and name, however many entities hang on it.
 
 ### Its name, version and getter
 

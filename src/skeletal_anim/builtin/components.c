@@ -18,6 +18,8 @@ typedef struct skeleton_handle {
 
 static const cog_field skeleton_fields[] = {COG_FIELD_RESOURCE(skeleton_handle, id)};
 
+static const cog_field joint_bind_fields[] = {COG_FIELD_STRING_REF(cog_joint_bind, joint)};
+
 #define ROWS(table) table, sizeof table / sizeof *table
 
 static const struct {
@@ -27,6 +29,7 @@ static const struct {
     cog_component_desc desc;
 } components[] = {
     {&skeletal_anim_components.skeleton, "cog_skeleton", sizeof(cog_skeleton), {ROWS(skeleton_fields)}},
+    {&skeletal_anim_components.joint_bind, "cog_joint_bind", sizeof(cog_joint_bind), {ROWS(joint_bind_fields)}},
 };
 
 void skeletal_anim_register_components(void) {
@@ -41,4 +44,8 @@ void skeletal_anim_register_components(void) {
 
 cog_component skeletal_anim_skeleton_component(void) {
     return skeletal_anim_components.skeleton;
+}
+
+cog_component skeletal_anim_joint_bind_component(void) {
+    return skeletal_anim_components.joint_bind;
 }
