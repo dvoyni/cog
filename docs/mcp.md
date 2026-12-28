@@ -100,7 +100,8 @@ yard_tool_register();
 - It returns true once it has answered. If it returns false it is called again the next frame, for up to 30 seconds.
 - Give places in window pixels, so that the agent can click there.
 - Its description is what the agent chooses it by. Say what it tells and when to ask it.
-- A tool may take arguments: see [Offering a tool](architecture.md#offering-a-tool).
+- A tool may take arguments: numbers, strings, a choice of names, lists and more. See [Offering a tool](architecture.md#offering-a-tool).
+- For names you cannot list ahead, take a JSON object of any keys, `COG_MCP_OBJECT`. `call_get_object` gives its text, which you read with `cog_json_open`. For a list of strings, take `COG_MCP_STRINGS`: `call_get_count` counts them and `call_get_item_string` gives each.
 
 ## 6. On a phone
 

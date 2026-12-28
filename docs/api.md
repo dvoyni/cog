@@ -5008,7 +5008,12 @@ Through MCP an agent, a person's AI assistant or a script, attaches to the runni
 // in each frame the tool is called, and good until it has answered or the call was given up.
 typedef struct cog_mcp_call { uint32_t id, arguments; } cog_mcp_call;
 
-typedef enum cog_mcp_type { COG_MCP_NUMBER, COG_MCP_STRING, COG_MCP_BOOL, COG_MCP_CHOICE, COG_MCP_LIST } cog_mcp_type;
+typedef enum cog_mcp_type {
+    COG_MCP_NUMBER, COG_MCP_STRING, COG_MCP_BOOL, COG_MCP_CHOICE,
+    COG_MCP_LIST,      // a list of objects, with a table of parameters of their own
+    COG_MCP_OBJECT,    // a JSON object of any keys, what is in it the tool's to check
+    COG_MCP_STRINGS    // a list of strings
+} cog_mcp_type;
 
 typedef struct cog_mcp_parameter {   // a table of them, and what it points at, outlives the tool
     const char                     *name;              // 1 to 63 bytes, each parameter's of a table its own
@@ -5045,7 +5050,7 @@ typedef struct cog_mcp_api {
     const char *(*call_get_string)(cog_mcp_call call, const char *name, const char *default_value);   // valid until the call ends
     bool (*call_get_bool)(cog_mcp_call call, const char *name, bool default_value);
     uint32_t (*call_get_choice)(cog_mcp_call call, const char *name, uint32_t default_index);   // its place in choices
-    uint32_t (*call_get_count)(cog_mcp_call call, const char *name);                            // a list's items
+    uint32_t (*call_get_count)(cog_mcp_call call, const char *name);                            // a list's items, or its strings
     cog_mcp_call (*call_get_item)(cog_mcp_call call, const char *name, uint32_t index);
 
     // The answer, an object already open. name is NULL inside a list, and nowhere else; what does not fit where it is
@@ -5063,10 +5068,17 @@ typedef struct cog_mcp_api {
 
     uint64_t (*call_get_update)(cog_mcp_call call);   // how many updates have run
     void (*call_keep_update)(cog_mcp_call call);      // the answer's "update" is the number now, not at its end; the last call counts
+
+    // Arguments again. An object's JSON as the agent wrote it, for cog_json_open; {0} where the agent gave none. Valid
+    // until the call ends.
+    cog_bytes (*call_get_object)(cog_mcp_call call, const char *name);
+    // One string of a COG_MCP_STRINGS, of the call_get_count there are; NULL past the last, setting the last error.
+    // Valid until the call ends.
+    const char *(*call_get_item_string)(cog_mcp_call call, const char *name, uint32_t index);
 } cog_mcp_api;
 
 #define COG_MCP_API         "cog.mcp"
-#define COG_MCP_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_MCP_API_VERSION COG_VERSION_NUM(1, 1, 0)
 
 const cog_mcp_api *cog_mcp_api_get(void);   // the registered MCP at this header's version, or NULL
 
@@ -5088,9 +5100,9 @@ What a game's author must know:
 
 A tool's author must know:
 
-- **All of it is for the main thread,** where a tool runs, between updates, so it may read and change what an update may (see When a tool runs in architecture.md). A string got from a call may be read on another thread until the call ends.
+- **All of it is for the main thread,** where a tool runs, between updates, so it may read and change what an update may (see When a tool runs in architecture.md). A string or an object got from a call may be read on another thread until the call ends.
 - **A game gets `mcp_api` after it registers MCP** and under the same flag, since `cog_mcp_api_get` gives NULL where none is registered. cog's own tools, registered then, end the game with a fatal log naming `cog.mcp`. On the web tools are registered as elsewhere and never called.
-- **What a tool reads is there and right:** a required argument that is missing, one of another type, a choice that is none, a number no double holds, a string with a U+0000 or half a surrogate pair in it and an argument the table does not name are refused before the tool runs, in words the agent reads. A `null` counts as not given. What only the tool can know, such as whether a unit has that id, or whether a number is whole or in range, it checks itself and answers with `call_fail`.
+- **What a tool reads is there and right:** a required argument that is missing, one of another type, a choice that is none, a number no double holds, a string with a U+0000 or half a surrogate pair in it and an argument the table does not name are refused before the tool runs, in words the agent reads. A `null` counts as not given, but in a list, where it is refused. Of a `COG_MCP_OBJECT` only that it is an object of JSON is checked: what is in it the tool reads with `cog_json_open` and checks itself. What only the tool can know, such as whether a unit has that id, or whether a number is whole or in range, it checks itself and answers with `call_fail`.
 - **A tool that needs more frames returns false** and is called again the next frame, with the same `state`, which is freed once it has answered. What it wrote stays in the answer, and it may go on writing it. It waits for nothing itself, since it runs on the main thread: whatever takes long is a job it looks at each frame.
 - **A call that has not answered is given up** 30 seconds after it came, by the machine's clock, so while the game is paused too; as the agent hangs up; and as the game quits. `cancel` then runs once, on the main thread with no update running, as `call` does, and frees or takes back what the tool holds: the `state` is freed after it, and what was got from the call stays valid until it returns. Where the game quits before the tool was called at all, the `state` it is given is still zeroed. It never runs once the tool has answered. As the game quits it runs in MCP's `shutdown`, so before that of a plugin registered before MCP and after that of one registered later.
 - **`"update"` is MCP's,** written last in every answer, so a tool writes no field of that name. A list or an object still open as the tool answers is closed.

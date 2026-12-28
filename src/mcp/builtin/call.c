@@ -61,7 +61,13 @@ static cog_mcp_open_call *find_call(const char *function, cog_mcp_call call) {
     return nullptr;
 }
 
-constexpr cog_mcp_type any_type = COG_MCP_LIST + 1;
+constexpr cog_mcp_type any_type = COG_MCP_STRINGS + 1, any_list = any_type + 1;
+
+// Whether a parameter of that type is one a call for wanted reads.
+static bool is_type_wanted(cog_mcp_type type, cog_mcp_type wanted) {
+    if (wanted == any_list) return type == COG_MCP_LIST || type == COG_MCP_STRINGS;
+    return wanted == any_type || type == wanted;
+}
 
 // The argument of that name and type, or NULL where the agent gave none, or, saying so, where the tool has no such
 // parameter.
@@ -72,15 +78,18 @@ static const cog_mcp_argument *find_argument(const char *function, cog_mcp_call 
         [COG_MCP_STRING] = "string",
         [COG_MCP_BOOL] = "bool",
         [COG_MCP_CHOICE] = "choice",
-        [COG_MCP_LIST] = "list",
+        [COG_MCP_LIST] = "list of objects",
+        [COG_MCP_OBJECT] = "object",
+        [COG_MCP_STRINGS] = "list of strings",
         [any_type] = "parameter",
+        [any_list] = "list",
     };
     const cog_mcp_open_call *open = find_call(function, call);
     if (!open) return nullptr;
     const cog_mcp_argument_object *object = &open->arguments.objects[call.arguments];
     for (uint32_t i = 0; name && i < object->parameter_count; i++) {
         if (strcmp(object->parameters[i].name, name) != 0) continue;
-        if (type != any_type && object->parameters[i].type != type) break;
+        if (!is_type_wanted(object->parameters[i].type, type)) break;
         const cog_mcp_argument *argument = &open->arguments.arguments[object->first_argument + i];
         return argument->is_given ? argument : nullptr;
     }
@@ -113,7 +122,7 @@ static uint32_t call_get_choice(cog_mcp_call call, const char *name, uint32_t de
 }
 
 static uint32_t call_get_count(cog_mcp_call call, const char *name) {
-    const cog_mcp_argument *argument = find_argument("mcp_api->call_get_count", call, name, COG_MCP_LIST);
+    const cog_mcp_argument *argument = find_argument("mcp_api->call_get_count", call, name, any_list);
     return argument ? argument->list.count : 0;
 }
 
@@ -121,10 +130,25 @@ static cog_mcp_call call_get_item(cog_mcp_call call, const char *name, uint32_t 
     const char *function = "mcp_api->call_get_item";
     const cog_mcp_argument *argument = find_argument(function, call, name, COG_MCP_LIST);
     if (argument && index < argument->list.count)
-        return (cog_mcp_call){call.id, argument->list.first_object + index};
+        return (cog_mcp_call){call.id, argument->list.first + index};
     if (argument)
         core_api->fail_at_call(function, "%s has %u items, and none at %u", name, argument->list.count, index);
     return (cog_mcp_call){};
+}
+
+static cog_bytes call_get_object(cog_mcp_call call, const char *name) {
+    const cog_mcp_argument *argument = find_argument("mcp_api->call_get_object", call, name, COG_MCP_OBJECT);
+    return argument ? argument->object : (cog_bytes){};
+}
+
+static const char *call_get_item_string(cog_mcp_call call, const char *name, uint32_t index) {
+    const char *function = "mcp_api->call_get_item_string";
+    const cog_mcp_argument *argument = find_argument(function, call, name, COG_MCP_STRINGS);
+    if (argument && index < argument->list.count)
+        return find_call(function, call)->arguments.arguments[argument->list.first + index].text;
+    if (argument)
+        core_api->fail_at_call(function, "%s has %u strings, and none at %u", name, argument->list.count, index);
+    return nullptr;
 }
 
 // Whether the innermost that is open in the answer, which is itself an object, is a list.
@@ -310,6 +334,8 @@ static const cog_mcp_api api = {
     .call_fail = call_fail,
     .call_get_update = call_get_update,
     .call_keep_update = call_keep_update,
+    .call_get_object = call_get_object,
+    .call_get_item_string = call_get_item_string,
 };
 
 // cog's MCP, in the place of whatever is there.

@@ -14,7 +14,12 @@ extern "C" {
 // in each frame the tool is called, and good until it has answered or the call was given up.
 typedef struct cog_mcp_call { uint32_t id, arguments; } cog_mcp_call;
 
-typedef enum cog_mcp_type { COG_MCP_NUMBER, COG_MCP_STRING, COG_MCP_BOOL, COG_MCP_CHOICE, COG_MCP_LIST } cog_mcp_type;
+typedef enum cog_mcp_type {
+    COG_MCP_NUMBER, COG_MCP_STRING, COG_MCP_BOOL, COG_MCP_CHOICE,
+    COG_MCP_LIST,      // a list of objects, with a table of parameters of their own
+    COG_MCP_OBJECT,    // a JSON object of any keys, what is in it the tool's to check
+    COG_MCP_STRINGS    // a list of strings
+} cog_mcp_type;
 
 typedef struct cog_mcp_parameter {   // a table of them, and what it points at, outlives the tool
     const char                     *name;              // 1 to 63 bytes, each parameter's of a table its own
@@ -51,7 +56,7 @@ typedef struct cog_mcp_api {
     const char *(*call_get_string)(cog_mcp_call call, const char *name, const char *default_value);   // valid until the call ends
     bool (*call_get_bool)(cog_mcp_call call, const char *name, bool default_value);
     uint32_t (*call_get_choice)(cog_mcp_call call, const char *name, uint32_t default_index);   // its place in choices
-    uint32_t (*call_get_count)(cog_mcp_call call, const char *name);                            // a list's items
+    uint32_t (*call_get_count)(cog_mcp_call call, const char *name);                            // a list's items, or its strings
     cog_mcp_call (*call_get_item)(cog_mcp_call call, const char *name, uint32_t index);
 
     // The answer, an object already open. name is NULL inside a list, and nowhere else; what does not fit where it is
@@ -69,10 +74,17 @@ typedef struct cog_mcp_api {
 
     uint64_t (*call_get_update)(cog_mcp_call call);   // how many updates have run
     void (*call_keep_update)(cog_mcp_call call);      // the answer's "update" is the number now, not at its end; the last call counts
+
+    // Arguments again. An object's JSON as the agent wrote it, for cog_json_open; {0} where the agent gave none. Valid
+    // until the call ends.
+    cog_bytes (*call_get_object)(cog_mcp_call call, const char *name);
+    // One string of a COG_MCP_STRINGS, of the call_get_count there are; NULL past the last, setting the last error.
+    // Valid until the call ends.
+    const char *(*call_get_item_string)(cog_mcp_call call, const char *name, uint32_t index);
 } cog_mcp_api;
 
 #define COG_MCP_API         "cog.mcp"
-#define COG_MCP_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_MCP_API_VERSION COG_VERSION_NUM(1, 1, 0)
 
 static inline const cog_mcp_api *cog_mcp_api_get(void);   // the registered MCP at this header's version, or NULL
 

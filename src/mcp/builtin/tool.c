@@ -54,7 +54,7 @@ static bool check_parameters(const char *tool, const cog_mcp_parameter *paramete
             core_api->fail_at_call(register_call, "%s: two parameters are named %s", tool, name);
             return false;
         }
-        if ((uint32_t)parameter->type > COG_MCP_LIST) {
+        if ((uint32_t)parameter->type > COG_MCP_STRINGS) {
             core_api->fail_at_call(register_call, "%s: %s's type is %d, none of cog_mcp_type's", tool, name,
                                    (int)parameter->type);
             return false;
@@ -147,6 +147,8 @@ static void write_parameter(cog_json_writer *answer, const cog_mcp_parameter *pa
         [COG_MCP_BOOL] = "boolean",
         [COG_MCP_CHOICE] = "string",
         [COG_MCP_LIST] = "array",
+        [COG_MCP_OBJECT] = "object",
+        [COG_MCP_STRINGS] = "array",
     };
     cog_json_writer_begin_object(answer, parameter->name);
     cog_json_write_string(answer, "type", types[parameter->type]);
@@ -159,6 +161,12 @@ static void write_parameter(cog_json_writer *answer, const cog_mcp_parameter *pa
     }
     if (parameter->type == COG_MCP_LIST)
         write_object_schema(answer, "items", parameter->parameters, parameter->parameter_count);
+    if (parameter->type == COG_MCP_OBJECT) cog_json_write_bool(answer, "additionalProperties", true);
+    if (parameter->type == COG_MCP_STRINGS) {
+        cog_json_writer_begin_object(answer, "items");
+        cog_json_write_string(answer, "type", "string");
+        cog_json_writer_end_object(answer);
+    }
     cog_json_writer_end_object(answer);
 }
 
