@@ -227,13 +227,20 @@ static cog_entity read_entity(void *payload, cog_json *in) {
     return LOST_ENTITY;
 }
 
-// The component a file names, and its description; 0, warned of, for one that no file holds.
+static bool is_named(cog_component component, cog_json_string name, const char **registered) {
+    return ecs_component_info(component, registered, nullptr) && cog_json_is_equal(name, *registered);
+}
+
+// The component a file names, and its description; 0, warned of, for one that no file holds. likely, or 0, is looked at
+// before the rest.
 static cog_component find_component(ecs_entities_reading *file, cog_json *in, cog_json_string name,
-                                    cog_component_desc *desc) {
-    cog_component component = ecs_component_count();
+                                    cog_component likely, cog_component_desc *desc) {
     const char *registered = nullptr;
-    for (; component; component--)
-        if (ecs_component_info(component, &registered, nullptr) && cog_json_is_equal(name, registered)) break;
+    cog_component component = likely;
+    if (!is_named(likely, name, &registered)) {
+        component = ecs_component_count();
+        while (component && !is_named(component, name, &registered)) component--;
+    }
     if (component && ecs_component_get_file_desc(component, desc)) {
         file->component = registered;
         return component;
@@ -248,6 +255,7 @@ typedef struct entity_components {
     cog_component *components;
     void **values; // NULL for one to be removed
     uint32_t count;
+    cog_component *likely; // by place, what an entity before had there, most often as this one has; one place more
 } entity_components;
 
 // Makes a value's spawn times the drain's own, no time ago.
@@ -272,7 +280,7 @@ static void begin_value(const ecs_entities_reading *file, const ecs_file_entity 
 static void read_component(ecs_entities_reading *file, cog_json *in, cog_json_string name,
                            const ecs_file_entity *entity, entity_components *read) {
     cog_component_desc desc;
-    cog_component component = find_component(file, in, name, &desc);
+    cog_component component = find_component(file, in, name, read->likely[read->count], &desc);
     if (!component) {
         cog_json_skip(in);
         return;
@@ -281,6 +289,7 @@ static void read_component(ecs_entities_reading *file, cog_json *in, cog_json_st
     while (at < read->count && read->components[at] != component) at++;
     bool is_first = at == read->count;
     if (is_first) {
+        read->likely[at] = component;
         read->components[read->count++] = component;
         read->values[at] = nullptr;
     }
@@ -406,7 +415,9 @@ static void read_entities(ecs_entities_reading *file, cog_json *in) {
     cog_arena *arena = core_api->get_thread_arena();
     uint32_t component_count = ecs_component_count();
     entity_components read = {.components = COG_ARENA_ALLOC_ARRAY(arena, cog_component, component_count),
-                              .values = COG_ARENA_ALLOC_ARRAY(arena, void *, component_count)};
+                              .values = COG_ARENA_ALLOC_ARRAY(arena, void *, component_count),
+                              .likely = core_api->arena_alloc_zero(
+                                  arena, (component_count + 1) * sizeof(cog_component), alignof(cog_component))};
     *in = file->start;
     cog_json_begin_array(in);
     for (uint32_t i = 0; cog_json_take_item(in); i++) {

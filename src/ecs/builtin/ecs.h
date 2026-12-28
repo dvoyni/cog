@@ -19,6 +19,10 @@ constexpr uint32_t ECS_COMPONENT_MAX_SIZE = ECS_CHUNK_SIZE - ECS_CHUNK_HEADER_SI
 uint32_t ecs_component_count(void);
 uint32_t ecs_component_size(cog_component component);
 
+// Whether a module derived a component that an alive entity has, as ecs_component_is_derived tells it with those not
+// checked again: what a world's save asks for each it writes.
+bool ecs_component_is_derived_unchecked(cog_world world, cog_entity entity, cog_component component);
+
 bool ecs_component_get_desc(cog_component component, cog_component_desc *desc);
 
 // A component's description where files hold it: false, silently, for one not described or with inspected fields alone.
