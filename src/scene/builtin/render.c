@@ -568,9 +568,11 @@ static void rank_looks(scene_render *r) {
 }
 
 // Keeps the entities of the chunks r's mirror holds in r, in tree order, then those outside the tree by entity index.
-static void gather(scene_render *r, const scene_tree *tree, const char *call) {
+// What was drained since scene's last update, as by a tool on a paused game, is linked first.
+static void gather(scene_render *r, scene_tree *tree, const char *call) {
     const cog_world_head *world = ecs_api->world_head(r->world, call);
     if (!world) return;
+    scene_tree_settle(tree, world);
     uint32_t tree_count = number_tree(r, world, tree);
     gathering g = {.render = r, .unnamed = default_material(), .call = call};
     uint32_t count, slots = 0;

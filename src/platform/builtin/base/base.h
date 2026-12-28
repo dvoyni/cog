@@ -33,8 +33,8 @@
 //    are no workers, the events recorded before it delivered at its start, each update given the input snapshot, the
 //    debug shapes' clear and the resource progress event first and followed by the high-priority items it left. With
 //    no update callback, a job runs only to deliver events. While paused, one update of a step's, if any is left, and
-//    else, at the updates' rate, a job only to deliver events. The frame waits for the job, 0.1 s at most, then applies
-//    the work it queued.
+//    else, at the updates' rate, a job only to deliver events. The frame waits for the job, 0.1 s at most, applying the
+//    work queued meanwhile, then applies what is left of it.
 // 4. Once no update is running: the target from cog_hooks.acquire, or, while the window is minimised, from gfx's
 //    acquire_unseen, which gives one only for a frame gfx_api->read_frame asked for; the render callback given it, then
 //    cog_hooks.present. With no target, as when windowless, nothing renders. Then the plugins' between_updates, given
@@ -128,10 +128,11 @@ double cog_loop_max_lag_get(void);
 void cog_loop_sleep(void);
 
 // Queues fn to run on the main thread, after the work queued before it, at step 2 of the next frame, or at this frame's
-// step 3 once its updates have ended, so what an update queues is applied before the render that draws it. fn is given
-// a copy of size bytes from data, aligned for any C type, which lives until fn returns. From any thread: resource
-// uploads and their updates, and whatever else belongs on the main thread. Work queued before cog_run is applied in
-// its first frame, before the first update and render.
+// step 3, while its updates run or once they have ended, so what an update queues is applied before the render that
+// draws it, and may be beside the rest of that update. Once fn queues itself again, what is queued waits for the
+// updates' end. fn is given a copy of size bytes from data, aligned for any C type, which lives until fn returns. From
+// any thread: resource uploads and their updates, and whatever else belongs on the main thread. Work queued before
+// cog_run is applied in its first frame, before the first update and render.
 void platform_loop_queue(void (*fn)(void *data), const void *data, size_t size);
 
 // Ends the loop as cog_run and cog_test_run end, on the main thread: waits for the running update, hides the window

@@ -19,6 +19,10 @@ constexpr uint32_t ECS_COMPONENT_MAX_SIZE = ECS_CHUNK_SIZE - ECS_CHUNK_HEADER_SI
 uint32_t ecs_component_count(void);
 uint32_t ecs_component_size(cog_component component);
 
+// Whether a module derived a component that an alive entity has, as ecs_component_is_derived tells it with those not
+// checked again: what a world's save asks for each it writes.
+bool ecs_component_is_derived_unchecked(cog_world world, cog_entity entity, cog_component component);
+
 bool ecs_component_get_desc(cog_component component, cog_component_desc *desc);
 
 // A component's description where files hold it: false, silently, for one not described or with inspected fields alone.
@@ -32,13 +36,13 @@ static inline uint32_t ecs_field_get_float_count(const cog_field *field) {
     return is_math_type ? field->size / (uint32_t)sizeof(float) : 0;
 }
 
-// A resource a save writes in place, made as it is read, for the entity it is read for.
+// A resource written in place, made as it is read in no loader, for the entity it is read for.
 typedef struct ecs_made_resource {
     uint64_t resource;
     cog_entity entity;
 } ecs_made_resource;
 
-// A world's save being read. Zeroed when begun; made is its reader's to free.
+// A world's save being read, or one component in no loader. Zeroed when begun; made is its reader's to free.
 typedef struct ecs_save_reading {
     ecs_made_resource *made; // one inside another before it
     uint32_t made_count, made_capacity;
@@ -49,20 +53,22 @@ typedef struct ecs_save_reading {
 void ecs_save_drop_made(ecs_save_reading *save, uint32_t kept_count);
 
 // cog_component_read_json, telling in *read_field which entity field it asks reading's read_entity for, where read_field
-// is not NULL. With save not NULL it reads a world's save: a spawn time, an age, comes out below 0, told from the drain
-// that will bring it, and a resource in place under a handle of its own.
+// is not NULL. With save not NULL it reads in no loader: a resource in place is made under a handle of its own, and in a
+// world's save a spawn time, an age, comes out below 0, told from the drain that will bring it.
 bool ecs_component_read_json(cog_component component, cog_json *in, void *value, cog_component_reading *reading,
                              const cog_field **read_field, ecs_save_reading *save);
 
-// What the entities of one text are written with, by entity_write_json.c: a prefab's file, or a world's save, which has
-// spawn times as ages, a resource by its id where it has one, and one in place whole or not at all.
+// What the entities of one text, or one component, are written with, by entity_write_json.c: a prefab's file; a world's
+// save, which has spawn times as ages, a resource by its id where it has one, and one in place whole or not at all; or
+// what is shown to one who looks, which has what JSON lacks as text and warns of nothing.
 typedef struct ecs_entity_writing {
     const char *call; // whom a warning names
     cog_json_writer *out;
     uint64_t (*get_number)(const void *payload, const cog_field *field, cog_entity entity); // in the text, of what field names; 0 for one not there
     const void *payload;
     bool is_save;
-    float time; // the world's, in a save
+    float time; // the world's, in a save and in what is shown
+    const cog_component_writing *shown; // cog_component_write_json's, which has none of the rest; NULL otherwise
 
     // The rest is of the entity being written, and entity_write_json.c's.
     uint64_t number;
@@ -70,6 +76,11 @@ typedef struct ecs_entity_writing {
     const char *component;        // the name of the one being written
     const cog_field **lost;       // inside a resource written in place in a save: where to tell a field that cannot be
 } ecs_entity_writing;
+
+// Writes a component's value as the object name, with each field of a table of its description. False, failing the
+// call, where no object fits.
+bool ecs_component_write_fields(const ecs_entity_writing *with, const char *name, const cog_field *fields,
+                                uint32_t field_count, const void *value);
 
 // Writes an entity of that number and name, NULL for none, and of its count components those that a file holds. values
 // has each one's, any for a tag.
@@ -509,6 +520,7 @@ ecs_record *ecs_entity_record(ecs_world *world, cog_entity entity);
 
 cog_world ecs_world_create(void);
 void ecs_world_destroy(cog_world world);
+const cog_world *ecs_get_worlds(uint32_t *count);
 void ecs_world_shrink(cog_world world);
 const cog_world_head *ecs_world_head(cog_world world, const char *call);
 uint64_t ecs_world_take_version(cog_world world);

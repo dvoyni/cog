@@ -168,8 +168,8 @@ void scene_tree_free(scene_tree *tree, cog_world world);
 // destroyed or stripped of cog_node, is spliced out of its siblings, its children becoming roots in order; then each
 // node not yet linked, in the chunks stamped since, where a drain's arrivals are, is linked last under the parent its
 // value names, in the order of the generations of their ids. It stamps cog_node where links change, and links nothing
-// where no node arrived or left. The node functions settle first; so does the scene update, once it has
-// given entities what it adds to them.
+// where no node arrived or left. The node functions settle first; so do the scene update, once it has
+// given entities what it adds to them, and a render, which reads the links.
 void scene_tree_settle(scene_tree *tree, const cog_world_head *world);
 
 // The tree of the scene over world, NULL where world has none, failing call.
@@ -218,8 +218,9 @@ void scene_derived_give(scene_derived *derived, cog_command_buffer buffer);
 // The update's derivation, after scene_derived_give and its tree's settle: gives cog_bounds to each entity whose mesh
 // got ready since it was given the rest, takes cog_world_transform and cog_bounds from those that no longer qualify,
 // through buffer, applied at once, then computes them top down for the entities in the chunks whose cog_transform,
-// cog_node or cog_visibility were stamped since its last call, and their subtrees, and the bounds of those whose mesh
-// changed, or of every one where a mesh's bounds or a flipbook's frames changed since.
+// cog_node or cog_visibility were stamped since its last call, and for all below each whose world transform or shown
+// changed, and the bounds of those whose mesh changed, or of every one where a mesh's bounds or a flipbook's
+// frames changed since.
 void scene_derived_update(scene_derived *derived, cog_command_buffer buffer);
 
 // Tells every scene's next derivation that a mesh's bounds or a flipbook's frames changed outside it, so each entity's
@@ -591,6 +592,12 @@ cog_material scene_kept_material(cog_gfx_shader shader);
 // Whether material is one of those scene_kept_material made, which a node's own material is not.
 bool scene_material_kept(cog_material material);
 
+// Whether an entity whose material is has, NULL for none, has it replaced by material, scene's: a material of its
+// own stays.
+static inline bool scene_material_is_replaced(const cog_material *has, cog_material material) {
+    return !has || (has->id != material.id && (!has->id || scene_material_kept(*has)));
+}
+
 // Sets material's group 1 bindings into the pass begun, each at the @binding its shader declares its name at in group
 // 1; one its shader does not declare there is left out, and a built-in shader's texture that failed is its default.
 // Nothing until the material is ready, for 0 silently, and for a stale handle, failing call. The render callback's.
@@ -808,6 +815,61 @@ void scene_waiting_add(scene_waiting *waiting, uint32_t index_count, cog_entity 
 uint32_t scene_waiting_take(scene_waiting *waiting);
 
 void scene_waiting_free(scene_waiting *waiting);
+
+// What an update adds to an entity carrying cog_transform (transform.c), in this order: with a mesh, the second too,
+// and with a mesh that is ready, the third.
+constexpr uint32_t SCENE_GAIN_COUNT = 3;
+static inline void scene_list_gained_components(cog_component gained[SCENE_GAIN_COUNT]) {
+    gained[0] = scene_components.world_transform;
+    gained[1] = scene_components.entity;
+    gained[2] = scene_components.bounds;
+}
+
+// What scene gives an entity to draw its sprite or its text (given.c), in the order of the values given.
+typedef enum scene_given_part {
+    SCENE_GIVEN_DATA, // its cog_sprite_data or cog_text_data
+    SCENE_GIVEN_MESH,
+    SCENE_GIVEN_MATERIAL,
+    SCENE_GIVEN_ATLAS, // its scene_atlas
+    SCENE_GIVEN_COUNT,
+} scene_given_part;
+
+// Which of them differ from what an entity has.
+enum {
+    SCENE_DATA_CHANGES = 1 << SCENE_GIVEN_DATA,
+    SCENE_MESH_CHANGES = 1 << SCENE_GIVEN_MESH,
+    SCENE_MATERIAL_CHANGES = 1 << SCENE_GIVEN_MATERIAL,
+    SCENE_ATLAS_CHANGES = 1 << SCENE_GIVEN_ATLAS,
+};
+
+// Those, then what an entity with a mesh gains.
+constexpr uint32_t SCENE_GIVING_COUNT = SCENE_GIVEN_COUNT + SCENE_GAIN_COUNT;
+
+// The giving of them, the sprites' and the texts' each its own: the entities gathered for the next command, those that
+// lack the same components.
+typedef struct scene_giving {
+    cog_world world;
+    cog_component components[SCENE_GIVING_COUNT];
+    const cog_table *table; // the last entity's, NULL for none since the last finish
+    uint32_t lacked;        // what the entities of table lack, and so those gathered, a bit for each of components
+    cog_entity *entities;
+    void *values[SCENE_GIVEN_COUNT]; // of the entities gathered, of what they lack
+    uint32_t count, capacity;
+    bool recorded; // since the last finish
+} scene_giving;
+
+// The giving of data_component, cog_sprite_data or cog_text_data, and the rest, to world's entities.
+scene_giving scene_giving_make(cog_world world, cog_component data_component);
+void scene_giving_free(scene_giving *giving);
+
+// Gives entity, alive in world, those of values that changes names, every one it lacks among them:
+// what it has written in place, stamping that column of its chunk alone, and what it lacks added by a command, with all
+// the update adds to an entity with a mesh, so its row moves once. The command is in buffer by the next finish.
+void scene_give(scene_giving *giving, cog_command_buffer buffer, const cog_world_head *world, cog_entity entity,
+                const void *const values[SCENE_GIVEN_COUNT], uint32_t changes);
+
+// Records what is gathered into buffer, for the caller to apply: whether any was recorded since the last finish.
+bool scene_giving_finish(scene_giving *giving, cog_command_buffer buffer);
 
 // Sprites (sprite.c; api.md, scene; architecture.md, Scene, Sprites): the queries and the waiting entities a scene
 // keeps to derive what its world's cog_sprite components need, made with the scene and freed with it.

@@ -1097,10 +1097,11 @@ What cog's gfx, audio, scene, ui and core take of platform, public so that a gam
 
 ```c
     // What other plugins reach of platform, as cog's gfx, audio, scene and ui do, so a plugin in their place does the
-    // same. The main thread's queue: fn runs on the main thread as the next frame starts, or once this frame's updates
-    // have ended, before the render, whichever comes first, after the work queued before it, with a copy of size bytes
-    // from data, aligned for any C type, which lives until fn returns. Work queued before cog_run runs in its first
-    // frame, before the first update and render.
+    // same. The main thread's queue: fn runs on the main thread, before the next render, after the work queued before
+    // it, with a copy of size bytes from data, aligned for any C type, which lives until fn returns. It runs as the
+    // next frame starts, or while this frame's updates run or once they have ended, whichever comes first: so what an
+    // update queues may run beside the rest of that update, and touches nothing the update does without a lock. Work
+    // queued before cog_run runs in its first frame, before the first update and render.
     COG_THREADSAFE void (*loop_queue)(void (*fn)(void *data), const void *data, size_t size);
     // The loop's clock less the time spent suspended or paused, each update of a step moving it by its length.
     COG_THREADSAFE double (*loop_time)(void);
@@ -3358,6 +3359,9 @@ A prefab is recorded by the commands that put entities into a world, so a functi
     // Whether a module, and not the game, put the component on the entity: true where any function registered says so, by
     // its module's last update. False where the entity is stale or lacks it.
     bool (*component_is_derived)(cog_world world, cog_entity entity, cog_component component);
+
+    // Every world there is, in the order made; valid until the next ecs_api->world_create or ecs_api->world_destroy.
+    const cog_world *(*get_worlds)(uint32_t *count);
 } cog_ecs_api;
 ```
 
@@ -3394,7 +3398,7 @@ void cog_record_stamp(const cog_record *record, cog_component component, uint64_
 
 ### A prefab's file
 
-Plain exports, no part of `cog_ecs_api`. A game that lists its plugins and leaves `cog_prefab_loader_register` out carries neither the loader nor, by it, the JSON reader, and may still call `cog_component_read_json` in a loader of its own. `cog_prefab_serialize`, and by it the JSON writer, is carried by its callers alone. See architecture.md, A prefab's file.
+Plain exports, no part of `cog_ecs_api`. A game that lists its plugins and leaves `cog_prefab_loader_register` out carries neither the loader nor, by it, the JSON reader, and may still call `cog_component_read_json` in a loader of its own. `cog_prefab_serialize` and `cog_component_write_json`, and by them the JSON writer, are carried by their callers alone. See architecture.md, A prefab's file.
 
 ```c
 // A prefab's file, "*.prefab.json": plain exports, which a static or web game carries only where it calls them.
@@ -3422,13 +3426,18 @@ void cog_prefab_loader_register(void);
 // number of its type. Each of these last three logs a warning naming the entity and the field.
 COG_THREADSAFE char *cog_prefab_serialize(cog_prefab prefab);
 
-// How a file's components are read: one for all of them, zeroed but for res, payload and both functions.
+// How a file's components are read: one for all of them, zeroed but for payload, read_entity, warn and either res, in a
+// loader, or keep_made, in none.
 typedef struct cog_component_reading {
     cog_resource res;       // the id being loaded, whose loader calls: a resource named becomes its dependency, and one made in place its sub-id
     void        *payload;
     cog_entity (*read_entity)(void *payload, cog_json *in);              // reads an entity field's value, as its file writes one; never called for a null, which is {0}. A problem it leaves in in is a wrong value's
     void       (*warn)(void *payload, cog_json *in, const char *text);   // of what was skipped: cog_json_get_line(in) is its line, and text names the component
     uint32_t     made;      // how many resources were made in place so far; cog's
+    // Given where no id is being loaded, res then unused, and NULL in a loader: a resource written in place is made under
+    // a handle of its own, core_api->new_resource_id's, told here before the reading returns and the caller's to destroy,
+    // one that cannot be made is warned of and none, and one named by its id is held as by its get.
+    void       (*keep_made)(void *payload, cog_resource made);
 } cog_component_reading;
 
 // Reads one component from a loader's own JSON, by its description, as a prefab's file writes it: the object due, over
@@ -3448,7 +3457,30 @@ typedef struct cog_component_reading {
 // made under the id being loaded, "<id>#<label>/0" and on. A COG_FIELD_STRING_REF is core_api->string_keep's. A
 // COG_FIELD_STRING_COPY read is the calling thread's arena's, so nobody frees it: record value with a command, which
 // copies it, before the arena is reset or the job item returns. The pointer it replaces is not freed.
+//
+// With keep_made given no resource is a problem of in: one in place that the field takes none of, or that cannot be
+// made, is warned of, as is the number that cog_component_write_json writes for one with no id, a value of the wrong
+// kind.
 COG_THREADSAFE bool cog_component_read_json(cog_component component, cog_json *in, void *value, cog_component_reading *reading);
+
+// How a component is written: one for all of them, zeroed but for what is used.
+typedef struct cog_component_writing {
+    void  *payload;
+    void (*write_entity)(void *payload, cog_json_writer *out, const char *name, cog_entity entity);   // writes one value, an entity field's, name as the cog_json_write_ functions take it; never called for {0}, which is null
+    double time;           // the world's, ecs_api->world_get_time's, which a spawn time is written as seconds before
+    bool   is_inspected;   // the inspected fields, in the place of the main table's
+} cog_component_writing;
+
+// Writes a component's value as one object, by its description, into JSON being written: name as the cog_json_write_
+// functions take it, value as entity_read or prefab_read gives it, any for a tag, which is {}. For one who looks, as an
+// agent's tool: a resource whose field has a form is written in place even where it has an id, one with no id as its
+// number, "0x0000000100000005", NaN and the infinities as "NaN", "Infinity" and "-Infinity", and nothing is warned of.
+// Read over the component's default by cog_component_read_json it gives the same value, but for those numbers and spawn
+// times, which that does not take. False, with nothing written, for a component not registered, not described or with
+// no field in the table asked for, and, failing the call, for a writing without write_entity, for a value of NULL but a
+// tag's, and where no object fits in out.
+COG_THREADSAFE bool cog_component_write_json(cog_component component, cog_json_writer *out, const char *name,
+                                             const void *value, const cog_component_writing *writing);
 ```
 
 ### A world's save
@@ -3512,7 +3544,21 @@ typedef struct cog_world_recording {
 COG_THREADSAFE cog_world_recording cog_world_read_json(cog_world world, cog_json *in);
 ```
 
-**Requires:** core, and for the loader of prefabs' files fs. **Uses if present:** none.
+### Its tools for an agent
+
+A plain export too, carried by its callers alone.
+
+```c
+// Registers ecs's tools for an agent, which look into the game's worlds and change them: ecs_worlds, ecs_entities,
+// ecs_entity, ecs_change, ecs_create and ecs_destroy (see MCP in architecture.md). Called before cog_run, after
+// cog_mcp_builtin_register, without which it ends the process with a fatal log. cog_plugin_register_builtin_mcp_tools
+// calls it where ecs is registered. A game that calls neither links none of it. Requires ecs and mcp.
+void cog_ecs_mcp_register(void);
+```
+
+The tools show and change what a game's components are described with, `ecs_api->component_describe`; of one that is not described they tell the name alone, and may only take it off an entity.
+
+**Requires:** core, for the loader of prefabs' files fs, and for its tools mcp. **Uses if present:** none.
 
 ## scene
 
@@ -5008,7 +5054,12 @@ Through MCP an agent, a person's AI assistant or a script, attaches to the runni
 // in each frame the tool is called, and good until it has answered or the call was given up.
 typedef struct cog_mcp_call { uint32_t id, arguments; } cog_mcp_call;
 
-typedef enum cog_mcp_type { COG_MCP_NUMBER, COG_MCP_STRING, COG_MCP_BOOL, COG_MCP_CHOICE, COG_MCP_LIST } cog_mcp_type;
+typedef enum cog_mcp_type {
+    COG_MCP_NUMBER, COG_MCP_STRING, COG_MCP_BOOL, COG_MCP_CHOICE,
+    COG_MCP_LIST,      // a list of objects, with a table of parameters of their own
+    COG_MCP_OBJECT,    // a JSON object of any keys, what is in it the tool's to check
+    COG_MCP_STRINGS    // a list of strings
+} cog_mcp_type;
 
 typedef struct cog_mcp_parameter {   // a table of them, and what it points at, outlives the tool
     const char                     *name;              // 1 to 63 bytes, each parameter's of a table its own
@@ -5045,7 +5096,7 @@ typedef struct cog_mcp_api {
     const char *(*call_get_string)(cog_mcp_call call, const char *name, const char *default_value);   // valid until the call ends
     bool (*call_get_bool)(cog_mcp_call call, const char *name, bool default_value);
     uint32_t (*call_get_choice)(cog_mcp_call call, const char *name, uint32_t default_index);   // its place in choices
-    uint32_t (*call_get_count)(cog_mcp_call call, const char *name);                            // a list's items
+    uint32_t (*call_get_count)(cog_mcp_call call, const char *name);                            // a list's items, or its strings
     cog_mcp_call (*call_get_item)(cog_mcp_call call, const char *name, uint32_t index);
 
     // The answer, an object already open. name is NULL inside a list, and nowhere else; what does not fit where it is
@@ -5063,10 +5114,17 @@ typedef struct cog_mcp_api {
 
     uint64_t (*call_get_update)(cog_mcp_call call);   // how many updates have run
     void (*call_keep_update)(cog_mcp_call call);      // the answer's "update" is the number now, not at its end; the last call counts
+
+    // Arguments again. An object's JSON as the agent wrote it, for cog_json_open; {0} where the agent gave none. Valid
+    // until the call ends.
+    cog_bytes (*call_get_object)(cog_mcp_call call, const char *name);
+    // One string of a COG_MCP_STRINGS, of the call_get_count there are; NULL past the last, setting the last error.
+    // Valid until the call ends.
+    const char *(*call_get_item_string)(cog_mcp_call call, const char *name, uint32_t index);
 } cog_mcp_api;
 
 #define COG_MCP_API         "cog.mcp"
-#define COG_MCP_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_MCP_API_VERSION COG_VERSION_NUM(1, 1, 0)
 
 const cog_mcp_api *cog_mcp_api_get(void);   // the registered MCP at this header's version, or NULL
 
@@ -5088,9 +5146,9 @@ What a game's author must know:
 
 A tool's author must know:
 
-- **All of it is for the main thread,** where a tool runs, between updates, so it may read and change what an update may (see When a tool runs in architecture.md). A string got from a call may be read on another thread until the call ends.
+- **All of it is for the main thread,** where a tool runs, between updates, so it may read and change what an update may (see When a tool runs in architecture.md). A string or an object got from a call may be read on another thread until the call ends.
 - **A game gets `mcp_api` after it registers MCP** and under the same flag, since `cog_mcp_api_get` gives NULL where none is registered. cog's own tools, registered then, end the game with a fatal log naming `cog.mcp`. On the web tools are registered as elsewhere and never called.
-- **What a tool reads is there and right:** a required argument that is missing, one of another type, a choice that is none, a number no double holds, a string with a U+0000 or half a surrogate pair in it and an argument the table does not name are refused before the tool runs, in words the agent reads. A `null` counts as not given. What only the tool can know, such as whether a unit has that id, or whether a number is whole or in range, it checks itself and answers with `call_fail`.
+- **What a tool reads is there and right:** a required argument that is missing, one of another type, a choice that is none, a number no double holds, a string with a U+0000 or half a surrogate pair in it and an argument the table does not name are refused before the tool runs, in words the agent reads. A `null` counts as not given, but in a list, where it is refused. Of a `COG_MCP_OBJECT` only that it is an object of JSON is checked: what is in it the tool reads with `cog_json_open` and checks itself. What only the tool can know, such as whether a unit has that id, or whether a number is whole or in range, it checks itself and answers with `call_fail`.
 - **A tool that needs more frames returns false** and is called again the next frame, with the same `state`, which is freed once it has answered. What it wrote stays in the answer, and it may go on writing it. It waits for nothing itself, since it runs on the main thread: whatever takes long is a job it looks at each frame.
 - **A call that has not answered is given up** 30 seconds after it came, by the machine's clock, so while the game is paused too; as the agent hangs up; and as the game quits. `cancel` then runs once, on the main thread with no update running, as `call` does, and frees or takes back what the tool holds: the `state` is freed after it, and what was got from the call stays valid until it returns. Where the game quits before the tool was called at all, the `state` it is given is still zeroed. It never runs once the tool has answered. As the game quits it runs in MCP's `shutdown`, so before that of a plugin registered before MCP and after that of one registered later.
 - **`"update"` is MCP's,** written last in every answer, so a tool writes no field of that name. A list or an object still open as the tool answers is closed.

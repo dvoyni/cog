@@ -100,9 +100,34 @@ yard_tool_register();
 - It returns true once it has answered. If it returns false it is called again the next frame, for up to 30 seconds.
 - Give places in window pixels, so that the agent can click there.
 - Its description is what the agent chooses it by. Say what it tells and when to ask it.
-- A tool may take arguments: see [Offering a tool](architecture.md#offering-a-tool).
+- A tool may take arguments: numbers, strings, a choice of names, lists and more. See [Offering a tool](architecture.md#offering-a-tool).
+- For names you cannot list ahead, take a JSON object of any keys, `COG_MCP_OBJECT`. `call_get_object` gives its text, which you read with `cog_json_open`. For a list of strings, take `COG_MCP_STRINGS`: `call_get_count` counts them and `call_get_item_string` gives each.
 
-## 6. On a phone
+## 6. Describe your components
+
+cog's tools show an agent your game's worlds, `ecs_worlds`, `ecs_entities` and `ecs_entity`, and change them, `ecs_change`, `ecs_create` and `ecs_destroy`. They know cog's own components. Of yours they know the name alone, until you describe the fields, as you do for prefabs' files and saves. This is wickwalk's lantern:
+
+```c
+typedef struct lantern {
+    bool lit;
+} lantern;
+
+static const cog_field lantern_fields[] = {COG_FIELD_BOOL(lantern, lit)};
+
+lantern_component = ecs_api->component_register("wickwalk.lantern", sizeof(lantern));
+ecs_api->component_describe(lantern_component, &(cog_component_desc){.fields = lantern_fields, .field_count = 1});
+```
+
+An agent then finds the lanterns by `"with": ["wickwalk.lantern"]`, reads `{"lit": false}`, and sets it to true. Try it in wickwalk: "Find the wisps in the ECS's world, and stop them all."
+
+- **There is a macro for each kind of field:** numbers, vectors, colours, enums with their names, other entities, resources by their ids. They are all in [Described components](architecture.md#described-components).
+- **A tag,** a component with no data, is described by `&(cog_component_desc){0}`.
+- **What an agent should see but not set,** such as a value you work out each update, goes in `.inspected`, a second table.
+- **A field you leave out** is not shown. Leave out what means nothing outside the game, such as a pointer.
+- **The game's code hears of no change.** It sees the new value the next time it reads it, so a count you keep beside a component stays as it was.
+- **While the game is paused** the picture stays as it is after a change, until the agent steps the game.
+
+## 7. On a phone
 
 - **Android:** give the game the right to open a socket, `cogtool bundle android --permission android.permission.INTERNET` beside your other flags. With the game running, `adb forward tcp:7654 tcp:7654` on the computer, then connect as in step 2. This was tried on the emulator, not on a phone.
 - **The iOS Simulator** shares the Mac's network: connect as in step 2. MCP's own tests pass there, and no agent was tried.
@@ -112,5 +137,5 @@ yard_tool_register();
 
 - VS Code and Cursor were not tried, nor was any agent on Windows, where only the tests run.
 - A game in a browser has no MCP, since a page cannot listen. Registering it there logs one line and does nothing more.
-- No tool saves or loads the game, and none reads or writes the ECS's world: a tool of your own can.
+- No tool saves or loads the game: a tool of your own can.
 - A pause stops the updates. What your game moves by the machine's clock goes on.

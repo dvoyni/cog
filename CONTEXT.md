@@ -150,6 +150,10 @@ _Avoid_: child, which is directly below, node, bone
 A component whose fields cog has been told of, so that files, saves and an agent's tools can hold it and a copy's references can be pointed at its own entities. Only the fields declared are kept; the rest take the component's default value.
 _Avoid_: reflected, serializable, registered, which every component is
 
+**Derived component**:
+A component that one of cog's modules, or another plugin, put on an entity, and not the game, such as the sprite ui gives an element. No save holds it, and an agent's tools show it and leave it alone.
+_Avoid_: computed, generated, automatic, inspected, which is said of a field
+
 **Inspected field**:
 A field an agent's tools may read and no file or save holds, such as one worked out again each update.
 _Avoid_: hidden, transient, debug field

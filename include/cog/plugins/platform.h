@@ -299,10 +299,11 @@ typedef struct cog_platform_api {
     void (*test_app_low_memory)(void);
 
     // What other plugins reach of platform, as cog's gfx, audio, scene and ui do, so a plugin in their place does the
-    // same. The main thread's queue: fn runs on the main thread as the next frame starts, or once this frame's updates
-    // have ended, before the render, whichever comes first, after the work queued before it, with a copy of size bytes
-    // from data, aligned for any C type, which lives until fn returns. Work queued before cog_run runs in its first
-    // frame, before the first update and render.
+    // same. The main thread's queue: fn runs on the main thread, before the next render, after the work queued before
+    // it, with a copy of size bytes from data, aligned for any C type, which lives until fn returns. It runs as the
+    // next frame starts, or while this frame's updates run or once they have ended, whichever comes first: so what an
+    // update queues may run beside the rest of that update, and touches nothing the update does without a lock. Work
+    // queued before cog_run runs in its first frame, before the first update and render.
     COG_THREADSAFE void (*loop_queue)(void (*fn)(void *data), const void *data, size_t size);
     // The loop's clock less the time spent suspended or paused, each update of a step moving it by its length.
     COG_THREADSAFE double (*loop_time)(void);

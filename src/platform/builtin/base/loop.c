@@ -211,9 +211,17 @@ static struct {
     cog_mutex lock;
     unsigned char *bytes;
     size_t length, capacity;
+    bool wakes_main; // the main thread sleeps until an update ends, and applies what is queued meanwhile
+    // The main thread's.
     unsigned char *spare;
     size_t spare_capacity;
+    // Some of the work last applied queued itself again, as a text's does while its font loads. Beside an update the
+    // rest then waits for its end, or the main thread would be kept at it until then.
+    bool requeued;
 } queue;
+
+// The queued work this thread, the main one, runs now, else NULL.
+static thread_local void (*applying)(void *data);
 
 static void bump_signal(void) {
     __atomic_fetch_add(&cog_loop_signal, 1, __ATOMIC_SEQ_CST);
@@ -297,12 +305,17 @@ void platform_loop_queue(void (*fn)(void *data), const void *data, size_t size) 
     *(queued *)at = (queued){fn, entry};
     if (size) memcpy(at + aligned(sizeof(queued)), data, size);
     queue.length += entry;
+    bool wakes_main = queue.wakes_main;
+    queue.wakes_main = false;
     core_api->mutex_unlock(&queue.lock);
+    if (fn == applying) queue.requeued = true;
+    if (wakes_main) bump_signal();
 }
 
-// The work queued before it, in order: step 2's first half, and what the updates queued, once they have ended. What it
-// queues in turn waits for the next time.
-static void apply_queue(void) {
+// The work queued before it, in order: step 2's first half, and what the updates queued, as they run and once they have
+// ended. What it queues in turn waits for the next time. Whether there was any: where there was none and sleeps is set,
+// the main thread sleeps next, and the next work queued moves cog_loop_signal.
+static bool apply_queue(bool sleeps) {
     double began = metric_begin_timing(&frame_metrics[upload_time]);
     core_api->mutex_lock(&queue.lock);
     unsigned char *bytes = queue.bytes;
@@ -310,12 +323,18 @@ static void apply_queue(void) {
     queue.bytes = queue.spare;
     queue.capacity = queue.spare_capacity;
     queue.length = 0;
+    queue.wakes_main = sleeps && !length;
     core_api->mutex_unlock(&queue.lock);
-    for (size_t at = 0; at < length; at += ((queued *)(bytes + at))->size)
-        ((queued *)(bytes + at))->fn(bytes + at + aligned(sizeof(queued)));
+    queue.requeued = false;
+    for (size_t at = 0; at < length; at += ((queued *)(bytes + at))->size) {
+        applying = ((queued *)(bytes + at))->fn;
+        applying(bytes + at + aligned(sizeof(queued)));
+    }
+    applying = nullptr;
     queue.spare = bytes;
     queue.spare_capacity = capacity;
     count_main_thread_time(&frame_metrics[upload_time], began);
+    return length;
 }
 
 static void run_background_items(void) {
@@ -451,15 +470,17 @@ static void start_updates(bool before) {
     if ((loop.due && has_update) || (slots && cog_events_recorded())) start_job();
 }
 
-// Waits for the running update job, if any, until cog_hooks.clock reads until at most: whether none runs any more. Not
-// by core_api->job_wait, which would run the update on this thread if no worker had taken it yet.
-static bool wait_for_update_until(double until) {
+// Waits for the running update job, if any, until cog_hooks.clock reads until at most, and where applies is set applies
+// the work queued meanwhile: whether no update runs any more. Not by core_api->job_wait, which would run the update on
+// this thread if no worker had taken it yet.
+static bool wait_for_update_until(double until, bool applies) {
 #ifndef COG_SINGLE_THREAD
     for (;;) {
         uint32_t signal = __atomic_load_n(&cog_loop_signal, __ATOMIC_SEQ_CST);
         if (!updating()) break;
         double left = until - cog_hooks.clock();
         if (left <= 0) return false;
+        if (applies && !queue.requeued && apply_queue(true)) continue;
         cog_wait_for(&cog_loop_signal, signal, (uint32_t)ceil(left * 1000));
     }
 #endif
@@ -467,7 +488,7 @@ static bool wait_for_update_until(double until) {
 }
 
 void cog_loop_wait_for_update(void) {
-    while (!wait_for_update_until(cog_hooks.clock() + longest_update_wait)) {}
+    while (!wait_for_update_until(cog_hooks.clock() + longest_update_wait, false)) {}
 }
 
 void cog_loop_start(void) {
@@ -655,7 +676,7 @@ static bool run_frame(void) {
     count_main_thread_time(&frame_metrics[wait_time], loop.round_ended);
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     cog_job_renew_background_budget();
-    apply_queue();
+    apply_queue(false);
     if (loop.lifecycle != suspended) cog_plugin_run_phase(COG_PLUGIN_FRAME, 0);
     run_background_items();
     if (loop.lifecycle == suspend_asked) suspend(false);
@@ -664,10 +685,10 @@ static bool run_frame(void) {
     // Read before the update starts, so that all of its time counts.
     double until = cog_hooks.clock() + longest_update_wait;
     if (!loop.undrawn) start_updates(false);
-    loop.undrawn = !wait_for_update_until(until);
+    loop.undrawn = !wait_for_update_until(until, true);
     if (quitting()) return false;
     if (loop.undrawn) return true;
-    apply_queue();
+    apply_queue(false);
     render();
     end_metrics_frame();
     cog_plugin_run_phase(COG_PLUGIN_BETWEEN_UPDATES, loop.updates_run);
@@ -694,7 +715,7 @@ static bool run_step(void) {
     count_main_thread_time(&frame_metrics[wait_time], loop.round_ended);
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     cog_job_renew_background_budget();
-    apply_queue();
+    apply_queue(false);
     if (loop.lifecycle != suspended) cog_plugin_run_phase(COG_PLUGIN_FRAME, 0);
     if (loop.lifecycle == suspend_asked) {
         suspend(true);
@@ -702,7 +723,7 @@ static bool run_step(void) {
         start_updates(true);
         cog_loop_wait_for_update();
     }
-    apply_queue();
+    apply_queue(false);
     run_background_items();
     if (loop.lifecycle == awake && !quitting()) {
         render();
