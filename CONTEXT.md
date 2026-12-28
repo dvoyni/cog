@@ -202,7 +202,7 @@ _Avoid_: actor, avatar, model, which is a file
 
 **Joint bind**:
 What makes an entity follow a joint of the character it stands below, so that a sword stays in a hand and a lid opens.
-_Avoid_: socket, attachment, follower, bind pose, which is how a skeleton stands at rest
+_Avoid_: socket, attachment, follower, bind pose, which is a skin's
 
 **Turn**:
 A rotation the game itself gives a joint, in place of what plays or over it, as a head that looks at someone.
@@ -211,6 +211,14 @@ _Avoid_: override, look-at, aim
 **Pose**:
 How a character's body stands at one moment, worked out from what it plays and what the game has moved itself.
 _Avoid_: frame, which is the loop's, state, stance
+
+**Rest pose**:
+How a skeleton stands while nothing plays on it.
+_Avoid_: bind pose, which may be another, T-pose, default pose
+
+**Bind pose**:
+How a skeleton stood when a mesh was tied to it by its skin, and so how the mesh's own vertices stand.
+_Avoid_: rest pose, which may be another, joint bind, which makes an entity follow a joint
 
 ## Decoders
 
