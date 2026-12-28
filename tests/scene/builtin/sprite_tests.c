@@ -1,12 +1,12 @@
 // Sprite entities and instance components (api.md, scene; architecture.md, Scene, Sprites and Instancing): what an
 // update derives from cog_sprite, the quad, the one sprite material, cog_sprite_data and the atlas it binds, and takes
 // away with it, a material of the entity's own staying; thousands changed at once; a sprite still decoding, stale or 0
-// sprites, and the built-in white sprite, in this process; then, each in a child stepping an offscreen cog_test_run, a
-// sprite of four quadrants drawn through cog:shaders/sprite with nearest filtering at its pixel size, twice it and
-// mirrored, a half-transparent sprite blended in linear space, an entity's instance component of each size reaching a
-// shader, pivots, colours, a custom sprite material, filtering, a thousand sprites given cog_sprite in one buffer drawn
-// in one batch after one update, a sprite still decoding, and the built-in white sprite drawn red at its size, all read
-// back at probe pixels.
+// sprites, the built-in white sprite, and what scene gave told from the game's own, in this process; then, each in a
+// child stepping an offscreen cog_test_run, a sprite of four quadrants drawn through cog:shaders/sprite with nearest
+// filtering at its pixel size, twice it and mirrored, a half-transparent sprite blended in linear space, an entity's
+// instance component of each size reaching a shader, pivots, colours, a custom sprite material, filtering, a thousand
+// sprites given cog_sprite in one buffer drawn in one batch after one update, a sprite still decoding, and the built-in
+// white sprite drawn red at its size, all read back at probe pixels.
 
 #include "gfx/builtin/gfx.h"
 #include "gfx/images.h"
@@ -206,6 +206,36 @@ TEST(removing_cog_sprite_removes_the_quad_the_sprite_material_and_cog_sprite_dat
     scene_api->update(scene);
     CHECK_EQ_UINT(sprite_material.id, material_of(world, plain).id);
     CHECK(data_of(world, plain));
+    scene_api->destroy(scene);
+    ecs_api->world_destroy(world);
+    scene_api->material_destroy(own);
+    gfx_api->atlas_destroy(atlas);
+}
+
+TEST(scene_tells_the_mesh_and_the_material_it_gave_a_sprite_entity_from_the_games_own) {
+    cog_gfx_atlas atlas = make_atlas();
+    cog_world world = ecs_api->world_create();
+    cog_scene scene = scene_api->create(world);
+    cog_mesh quad = scene_api->mesh_get("cog:meshes/quad"), cube = scene_api->mesh_get("cog:meshes/cube");
+    cog_material own = scene_api->material_create(core_api->new_resource_id(),
+                                           &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/sprite")});
+    cog_entity plain = sprite_entity(world, quadrants(atlas), (cog_vec2){0, 0}, 0, 0),
+               custom = sprite_entity(world, quadrants(atlas), (cog_vec2){0, 0}, 0, 0),
+               game = sprite_entity(world, quadrants(atlas), (cog_vec2){0, 0}, 0, 0);
+    change_component(world, custom, scene_api->material_component(), &own, true);
+    // The quad, by the game, on an entity showing no sprite.
+    change_component(world, game, scene_api->sprite_component(), nullptr, false);
+    change_component(world, game, scene_api->mesh_component(), &quad, true);
+    change_component(world, game, scene_api->material_component(), &own, true);
+    scene_api->update(scene);
+    CHECK(is_mesh_derived(world, plain) && is_material_derived(world, plain));
+    CHECK(!ecs_api->component_is_derived(world, plain, scene_api->sprite_component()));
+    CHECK(is_mesh_derived(world, custom) && !is_material_derived(world, custom));
+    CHECK(!is_mesh_derived(world, game) && !is_material_derived(world, game));
+    // A mesh the game sets on a sprite entity.
+    put(world, custom, scene_api->mesh_component(), &cube);
+    scene_api->update(scene);
+    CHECK(!is_mesh_derived(world, custom));
     scene_api->destroy(scene);
     ecs_api->world_destroy(world);
     scene_api->material_destroy(own);

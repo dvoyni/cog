@@ -1,11 +1,12 @@
 # cog v0.3.0 spec
 
 What v0.3.0 builds, framed for implementation: 3D, so that a small 3D game can ship on cog, and what it stands on.
-- Behaviour is in [architecture.md](architecture.md). For prefabs and JSON that is [Described components](architecture.md#described-components), [Prefabs](architecture.md#prefabs) and [A prefab's file](architecture.md#a-prefabs-file) in its ECS, [JSON](architecture.md#json), and what [Resources](architecture.md#resources), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [The binding](architecture.md#the-binding) say of them. For glTF it is [Models](architecture.md#models), and what [Composition](architecture.md#composition), [Jobs](architecture.md#jobs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene) and [Resources](architecture.md#resources) say of it.
-- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. The [API surface](#the-api-surface) below is what each map adds to it, and until a map's tickets land, what api.md will hold. That of prefabs and JSON and that of glTF are built, and api.md has them.
+- Behaviour is in [architecture.md](architecture.md). For prefabs and JSON that is [Described components](architecture.md#described-components), [Prefabs](architecture.md#prefabs) and [A prefab's file](architecture.md#a-prefabs-file) in its ECS, [JSON](architecture.md#json), and what [Resources](architecture.md#resources), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [The binding](architecture.md#the-binding) say of them. For glTF it is [Models](architecture.md#models), and what [Composition](architecture.md#composition), [Jobs](architecture.md#jobs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene) and [Resources](architecture.md#resources) say of it. For a world's save it is [A world's save](architecture.md#a-worlds-save) and, for what a module derived, the next sibling and the spawn time, [Described components](architecture.md#described-components).
+- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. The [API surface](#the-api-surface) below is what each map adds to it, and until a map's tickets land, what api.md will hold. That of prefabs and JSON, that of glTF and that of saves are built, and api.md has them.
 - v0.3.0 is made of maps, one a feature, as the [Roadmap](architecture.md#roadmap) lists them. Each map's docs ticket adds its part under every heading below, beside those there, and its stories go on from the last number. Here so far:
   - **prefabs and JSON,** every decision of the map [cog: prefabs, a set of entities kept as a value and put into a world as often as a game asks](https://github.com/dvoyni/cog/issues/2116) and of [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131).
   - **glTF models,** every decision of the map [cog: glTF models, a file's meshes, materials and nodes loaded and put into a world](https://github.com/dvoyni/cog/issues/2115).
+  - **a world's save,** every decision of [ecs: a world saved and loaded](https://github.com/dvoyni/cog/issues/2150), which stands alone, under no map.
 - This spec restates none of the behaviour. It adds:
   - the user stories;
   - the API surface api.md is built to;
@@ -28,6 +29,11 @@ What v0.3.0 builds, framed for implementation: 3D, so that a small 3D game can s
 
 cog cannot see inside a component: it is bytes. So nothing of cog's can write a game's entities to a file, read them back, or show them to an agent.
 
+**A world's save.** A player quits in the middle of a level and wants it back as it was.
+- A game walks its own components, writes each out by code of its own and puts it together again, with every reference between entities led to the new ones by hand.
+- Some of what is on an entity scene and ui put there. Written out with the rest it comes back as the game's own, and ui never takes it away again.
+- An update of the game adds a component and drops another, and the save of last week must still load.
+
 **JSON.** A game's levels, its settings and its server's answers are JSON, and so are glTF, prefabs' files, localization's strings and MCP's messages.
 - cog has two parsers of its own, in localization and in MCP, neither for a game to call, and a game brings a third.
 - A third-party reader is 32 KB on the web and holds a level's file several times over in memory.
@@ -45,7 +51,13 @@ cog cannot see inside a component: it is bytes. So nothing of cog's can write a 
 - One prefab goes inside another, and a file changes parts of a model by their names, so a model exported again keeps the game's own components.
 - Copies share every resource. An entity's own string and the moment it appeared are the two things cog gives each for itself, and an input's text and an animation's start come from them.
 - Every new entity is cheaper to scene, a prefab's or not.
-- The same descriptions serve a world's save, [ecs: a world saved and loaded](https://github.com/dvoyni/cog/issues/2150), and an agent's tools, [mcp: an agent's tools over a world, its entities and components read and changed](https://github.com/dvoyni/cog/issues/2151), each with a design of its own.
+- The same descriptions serve a world's save, below, and an agent's tools, [mcp: an agent's tools over a world, its entities and components read and changed](https://github.com/dvoyni/cog/issues/2151), with a design of its own.
+
+**A world's save.** One call writes a world, or the entities a game lists with all below them, as one JSON value among data of the game's own, and another reads it from the middle of the game's file into a command buffer.
+- It is the form of a prefab's file, written and read by the same code, so the descriptions a game has serve it, and an older save loads as an older prefab's file does.
+- What the game marks with a tag is left out, and so is what scene and ui derived, which they tell ecs themselves.
+- A damaged save changes nothing, and a running animation goes on from where it was.
+- cog touches no file: where the text goes is the game's.
 
 **JSON.** One reader and one writer, plain functions in `cog/json.h`, small, strict, with no memory of their own to free but the text written. cog's own files go through them, and a game may use them for its own.
 
@@ -171,6 +183,25 @@ Large files:
 78. As a player, I want a progress bar that moves within one large file.
 79. As a loader author, I want to split my loader's work over workers and frames by one call, so that a format of mine loads as smoothly as cog's.
 
+Worlds saved:
+
+80. As a player, I want to save in the middle of a level and find it as I left it, every enemy, its aim and its half-played animation.
+81. As a player, I want my save to load after the game was updated.
+82. As a player, I want a save that is damaged to be refused and my running game left as it was.
+83. As a game developer, I want my components saved with cog's by the descriptions they have, with no code of mine for each.
+84. As a game developer, I want the world to be one value in a file of my own, so that the score, the settings and a version number stand beside it.
+85. As a game developer, I want to put the text where I like, a file, a server or a store's cloud.
+86. As a game developer, I want to save a room, or the player alone, with all below it, so that a level is kept as the player leaves it.
+87. As a game developer, I want one tag to leave out the HUD and all inside it.
+88. As a game developer, I want what scene and ui worked out left out, so that a loaded interface is ui's to change, as before.
+89. As a game developer, I want a label's words, the order of siblings and every reference between entities to come back.
+90. As a game developer, I want what no longer fits told with its line and skipped, and to turn an old component into a new one by a query of mine.
+91. As a game developer, I want a load to add to the world I give it and to give me its roots, so that I decide what is emptied, and when.
+92. As a game developer, I want to read a level's file straight into a world, with no prefab kept in memory.
+93. As a game developer, I want a save read on a job's thread, so that a large one drops no frame.
+94. As a plugin author, I want to say which components my plugin put on an entity, so that saves and tools take none of them for the game's.
+95. As a web developer, I want to pay for the writing and the reading only where I call each.
+
 ## Implementation Decisions
 
 architecture.md holds every decision. The list below frames the build and says where to read.
@@ -178,7 +209,7 @@ architecture.md holds every decision. The list below frames the build and says w
 - **The contract:**
   - [api.md](api.md) is the headers under `include/cog/`, a section each. Each ticket changes api.md, the headers and the stubs together, for the functions it adds, as AGENTS.md requires and `zig build check-headers` checks.
   - [architecture.md](architecture.md) is the behaviour each function's tests check.
-- **Modules:** none is added. Descriptions and prefabs are ecs's, and part of every game with ecs. The code of prefabs' files is ecs's too, each of its three functions in an object file of its own. JSON stays plain functions, `src/json/`.
+- **Modules:** none is added. Descriptions and prefabs are ecs's, and part of every game with ecs. The code of prefabs' files is ecs's too, each of its three functions in an object file of its own, and so is that of a world's save, with its two. JSON stays plain functions, `src/json/`.
 - **ecs stays generic.** It names no scene, no tree, no component of another module's and no type of gfx's. The parent is a field a description marks, a resource any handle of core's, and a text in a file a form its field's row points at.
 - **Described components** are [Described components](architecture.md#described-components), from [ecs: a component's fields described, so an agent's tools can read and write a world and a game can save one](https://github.com/dvoyni/cog/issues/1995), on the research [ecs: how a component's fields can be described, from C, Zig and Go, and what each way costs](https://github.com/dvoyni/cog/issues/2143).
 - **Prefabs** are [Prefabs](architecture.md#prefabs), from:
@@ -188,6 +219,7 @@ architecture.md holds every decision. The list below frames the build and says w
 - **A prefab's file** is [A prefab's file](architecture.md#a-prefabs-file), and a loader's wait is in [Resources](architecture.md#resources), from [prefab: a file of its own, in JSON, what it holds and how it is read](https://github.com/dvoyni/cog/issues/2149).
 - **scene's first update** is in [Scene](architecture.md#scene), under Transforms and visibility, from [scene: a new entity's first update made cheaper, moved once and sorted faster](https://github.com/dvoyni/cog/issues/2152), whose research branch has the three changes working.
 - **What proves it, a changed file and Zig** are from [prefab: what proves it and its web weight, its file changed while the game runs, and what Zig adds](https://github.com/dvoyni/cog/issues/2155).
+- **A world's save** is [A world's save](architecture.md#a-worlds-save), from [ecs: a world saved and loaded](https://github.com/dvoyni/cog/issues/2150). It shares the code that writes a prefab's entity and the reader of a prefab's file, and adds to ecs what it lacks: which components a module derived, and which field is the next sibling.
 - **JSON** is [JSON](architecture.md#json), from [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131). It is built, reader and writer.
 
 - **glTF adds no module,** no api and no plugin: a loader, `src/gltf/`, laid out as the decoders are, with one header of one function, and one call that registers what 3D games need. What it needs of the others is added to them: `lit`'s textures and cutoff, the tint, mirrored samplers and failed images to scene; a loader's pieces to core; the budget of uploads and the limit of images to gfx.
@@ -236,6 +268,20 @@ For glTF, each with the ticket that builds it, the second, the fifth, the sevent
 | `cogtool`'s command is `write-traits <folder>`, and `--dry-run` writes nothing | [cogtool: the traits a folder of models lacks, written beside their images](https://github.com/dvoyni/cog/issues/2237) |
 | `zig build fuzz-gltf` takes `-Dfuzz-seconds=<seconds>` | [gltf: what a broken file or one asking for more gets, and `fuzz-gltf`](https://github.com/dvoyni/cog/issues/2231) |
 | The 3D call is in `src/core/builtins_3d.c`, declared in `cog/plugin.h` beside the builtins' | [gltf: a `.glb` or a `.gltf` of one mesh loaded as a prefab, by a call of its own](https://github.com/dvoyni/cog/issues/2222) |
+
+For a world's save, each with the ticket that builds it, the last settled with the owner on 2026-12-28:
+
+| What | Ticket |
+|---|---|
+| The names: `cog_world_write_json` with `cog_world_writing`, `cog_world_read_json` with `cog_world_recording`, `derived_check_register`, `component_is_derived` and `COG_FIELD_NEXT_SIBLING` | [ecs, scene, ui: a module tells which components it put on an entity itself](https://github.com/dvoyni/cog/issues/2270), [save: a world, or some of its entities with all below them, written as JSON](https://github.com/dvoyni/cog/issues/2271), [save: a world's JSON read straight into a command buffer](https://github.com/dvoyni/cog/issues/2272) |
+| `entities` left `NULL` is the whole world, and an empty list writes `[]`, so that a list that came out empty does not save everything | [save: a world, or some of its entities with all below them, written as JSON](https://github.com/dvoyni/cog/issues/2271) |
+| With no list, roots come in the tree's order too, then what stands in no tree, in the order it was made; a node that scene has not linked yet comes after its siblings that are | [save: a world, or some of its entities with all below them, written as JSON](https://github.com/dvoyni/cog/issues/2271) |
+| An entity listed below one that is not saved is left out as well | [save: a world, or some of its entities with all below them, written as JSON](https://github.com/dvoyni/cog/issues/2271) |
+| Not loaded yet and refused are told apart by a `cog_resource_state`, `PENDING` and `FAILED` | [save: a world's JSON read straight into a command buffer](https://github.com/dvoyni/cog/issues/2272) |
+| A refused save is a problem of the caller's `cog_json` too, so that a game that checks `cog_json_close` alone sees it; one that waits for a prefab is not | [save: a world's JSON read straight into a command buffer](https://github.com/dvoyni/cog/issues/2272) |
+| `[]` loads, as a save of nothing, where a prefab's file with no entity fails | [save: a world's JSON read straight into a command buffer](https://github.com/dvoyni/cog/issues/2272) |
+| A resource that many entities name is held once, as by a get, so that one unload lets go of it | [save: a world's JSON read straight into a command buffer](https://github.com/dvoyni/cog/issues/2272) |
+| A text whose font has no id, or any resource in place that cannot be read back whole, is written whole as `null`, with a warning that names the entity and the field and says to give the font an id by a loader. A resource in place that cannot be made is warned of as it is read, its field none and the rest loaded, where a prefab's file fails | [save: a world, or some of its entities with all below them, written as JSON](https://github.com/dvoyni/cog/issues/2271), [save: a world's JSON read straight into a command buffer](https://github.com/dvoyni/cog/issues/2272) |
 
 ### The API surface
 
@@ -607,6 +653,74 @@ What metals reflect changes `cog:wgsl/lighting`'s functions and no name, with [s
 
 **The Zig binding** needs nothing new: the calls come through the translated headers, and its guide says which to add, with [gltf: a `.glb` or a `.gltf` of one mesh loaded as a prefab, by a call of its own](https://github.com/dvoyni/cog/issues/2222).
 
+**ecs, what a module derived,** appended to `cog_ecs_api`, with [ecs, scene, ui: a module tells which components it put on an entity itself](https://github.com/dvoyni/cog/issues/2270). ecs's version stays 1.1.0, to which it has moved since v0.2.0 already:
+
+```c
+// Whether its giver put component on entity itself, as ui a cog_sprite on an element, and not the game. Never called for
+// an entity that lacks it. It reads the world and changes nothing.
+typedef bool (*cog_component_is_derived_fn)(void *payload, cog_world world, cog_entity entity, cog_component component);
+
+// Adds a function that component_is_derived asks, for a plugin that puts components a game sets too on entities: once,
+// as the plugin is registered, and for good.
+void (*derived_check_register)(cog_component_is_derived_fn fn, void *payload);
+// Whether a module, and not the game, put the component on the entity: true where any function registered says so, by
+// its module's last update. False where the entity is stale or lacks it.
+bool (*component_is_derived)(cog_world world, cog_entity entity, cog_component component);
+```
+
+**ecs, the next sibling's mark,** with [save: a world, or some of its entities with all below them, written as JSON](https://github.com/dvoyni/cog/issues/2271). `cog_field` gains `bool is_next_sibling` right after `is_parent`, in bytes that were padding, and the macro fills it:
+
+```c
+// A cog_entity that is the next one below the same parent, by which a world's save keeps the order: one field of the
+// whole process, in the inspected table of the component that has the parent, by itself, in no array and no nested struct.
+#define COG_FIELD_NEXT_SIBLING(type, field)
+```
+
+**A world's save,** plain exports at the end of `cog/plugins/ecs.h`, after a prefab's file. The first with [save: a world, or some of its entities with all below them, written as JSON](https://github.com/dvoyni/cog/issues/2271):
+
+```c
+// What cog_world_write_json writes. Zeroed it is the whole world.
+typedef struct cog_world_writing {
+    const cog_entity *entities;       // each with all below it; NULL = the whole world
+    uint32_t          entity_count;   // 0 with entities given = none, written as []
+    cog_component     unsaved;        // an entity with it, and all below it, is left out, one listed too; 0 = none
+} cog_world_writing;
+
+// Writes a world's entities as one value, an array in the form of a prefab's file with any number of roots, into JSON
+// being written: name as the cog_json_write_ functions take it. writing NULL = the whole world. Every described
+// component with every field of its main table, but for those component_is_derived tells; a spawn time as how many
+// seconds ago it was; an entity not written as null; a resource by its id, one without in place where its field has a
+// form, and as null with a warning where neither can be, such as a text whose font has no id. Commands not drained are
+// not in it, and what scene and ui give and link is as their last updates left it. A stale world writes nothing,
+// failing the call. As any call on a world, beside no other on the same one.
+COG_API void cog_world_write_json(cog_json_writer *out, const char *name, cog_world world, const cog_world_writing *writing);
+```
+
+The second with [save: a world's JSON read straight into a command buffer](https://github.com/dvoyni/cog/issues/2272):
+
+```c
+// What cog_world_read_json recorded.
+typedef struct cog_world_recording {
+    cog_command_buffer buffer;       // the caller's to submit or discard; {0} but where state is READY
+    cog_resource_state state;        // READY: recorded. PENDING: it copies in a prefab not loaded yet, which now loads, so
+                                     // the same call works later. FAILED: refused, the last error saying why and its line
+    const cog_entity  *roots;        // the ids of those with no parent, in the file's order, in the thread's arena
+    uint32_t           root_count;
+} cog_world_recording;
+
+// Reads the value due, what cog_world_write_json wrote or the array of a prefab's file, into a buffer taken from world,
+// for the caller to submit: new entities, beside what the world holds. Refused whole, in then having the problem too,
+// where it is no such array; what a changed game no longer fits is warned of with its line and skipped, as in a prefab's
+// file. A resource named is loaded as by its get and stays until the game unloads it; a text written in place is made
+// under a handle of its own, the game's to destroy. A spawn time is the world's time as the buffer is drained, less the
+// age written. Not in a loader, which makes a prefab.
+COG_API COG_THREADSAFE cog_world_recording cog_world_read_json(cog_world world, cog_json *in);
+```
+
+`cog_component_read_json` and the loader of prefabs' files pass over a spawn time with no warning, with [save: a world, or some of its entities with all below them, written as JSON](https://github.com/dvoyni/cog/issues/2271).
+
+**For Zig** the two calls come through the translated headers with no helper, since the test finds the plain calls no more awkward than in C, and `describeComponent` takes a `next_sibling` beside its `parent`, with [save: a quick save and load in the `prefabs` example, from Zig too, and what they weigh](https://github.com/dvoyni/cog/issues/2273).
+
 ### Build order
 
 The tickets' blocking edges, each step once those it names are there. For prefabs and JSON, on the map's branch:
@@ -643,6 +757,14 @@ For glTF, after prefabs, since its loader makes them, on the map's branch:
    - [gltf: an export from Blender checked, and its light beside Blender's own](https://github.com/dvoyni/cog/issues/2241), once lights and mirrored meshes are;
    - [gltf: what a large level takes to load, and what models weigh on the web](https://github.com/dvoyni/cog/issues/2242), once the example, the images' limit and broken files are.
 
+For a world's save, after prefabs, whose code it shares, on a branch of its own, each step once the one before is there:
+
+1. **The docs,** [save: the decisions in architecture.md, spec-v0.3.0.md and the Roadmap, done first](https://github.com/dvoyni/cog/issues/2269).
+2. **What a module derived,** [ecs, scene, ui: a module tells which components it put on an entity itself](https://github.com/dvoyni/cog/issues/2270), without which a save of an interface loads wrongly.
+3. **Writing,** [save: a world, or some of its entities with all below them, written as JSON](https://github.com/dvoyni/cog/issues/2271).
+4. **Reading,** [save: a world's JSON read straight into a command buffer](https://github.com/dvoyni/cog/issues/2272).
+5. **Shown and measured,** [save: a quick save and load in the `prefabs` example, from Zig too, and what they weigh](https://github.com/dvoyni/cog/issues/2273).
+
 ### The proof
 
 What proves each part, beside its tests. For prefabs:
@@ -672,6 +794,11 @@ For glTF:
 - **Speed on the web,** once, with the research's level of 54 MB: ready no later than 0.9 to 1.1 s, and no frame held longer than 20 ms. As built it is short of both, 1.7 s and 30 to 38 ms, as [Models](architecture.md#models) has it, and the owner took it so: a game may raise the background budget behind its loading screen. No benchmark is kept: a 3D one comes with [cog: v0.3.0 proved, a small 3D game and a 3D benchmark](https://github.com/dvoyni/cog/issues/2126).
 - **The weight on the web,** measured as built, part by part, in [Models](architecture.md#models): 28.4 KB in gzip for a game that registers the loader, and nothing for one that does not, but the 1.4 `lit` grew by. It has no limit.
 
+For a world's save:
+
+- **The example,** `examples/prefabs`: a key writes its world into a file in its save folder, with a count of its own beside it, and another empties the world and loads it. Something is left out by a tag, and a save cut off is refused with the world as it was. The checklist has the item, and a game in Zig does the same.
+- **The cost,** measured once as built and written into [A world's save](architecture.md#a-worlds-save): the time to write and to read 1000 and 10 000 entities, natively and on the web, and what each call adds to a web game, in gzip too. As built 10 000 are 2.45 MB, written in 19 ms and read in 13 natively, and in 40 and 23 on the web, and the two calls add 5.3 KB in gzip to a game with every builtin. They are no test and no limit.
+
 ## Testing Decisions
 
 As [Testing](architecture.md#testing), and AGENTS.md for which tests a change runs.
@@ -696,16 +823,31 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
   6. **The `models` example's smoke runs.**
 - **What is not tested** of glTF by the suite: Khronos' models, Blender's export, and any time.
 
+- **The seams** for a world's save, highest first:
+  1. **The api, driven by `cog/test.h`:** `tests/ecs/` with components and claims of the test's own; `tests/scene/` and `tests/ui/` for what each claims, and for a world of theirs written, read into another and drawn the same. All natively and on the web.
+  2. **`zig build check-plugins`:** a program that calls neither function holds neither.
+  3. **`zig build check-headers`:** the next sibling's macro, as the others.
+  4. **`zig build test-zig`,** a world written and read through the binding, and **the `prefabs` example's smoke runs.**
+- **What is not tested** of a save: any time.
+
 ## Out of Scope
 
 - **For prefabs,** as the map [cog: prefabs, a set of entities kept as a value and put into a world as often as a game asks](https://github.com/dvoyni/cog/issues/2116) rules out:
-  - a world saved and loaded, [ecs: a world saved and loaded](https://github.com/dvoyni/cog/issues/2150), and an agent's tools over one, [mcp: an agent's tools over a world, its entities and components read and changed](https://github.com/dvoyni/cog/issues/2151): both in v0.3.0, each with a design of its own;
+  - an agent's tools over a world, [mcp: an agent's tools over a world, its entities and components read and changed](https://github.com/dvoyni/cog/issues/2151): in v0.3.0, with a design of its own;
   - a copy that follows its prefab's later changes: a prefab is a mould;
   - a prefab made from entities of a living world;
   - an editor;
   - files reloaded as they change, which the [Roadmap](architecture.md#roadmap) keeps for later, for every resource at once;
   - scene's links and derived components kept in a prefab: scene is made faster for every entity instead;
   - a kind of field for a `char` array, a count of who uses a kept string, and a call from cog as a copy is made.
+- **For a world's save,** as [ecs: a world saved and loaded](https://github.com/dvoyni/cog/issues/2150) settled:
+  - a file, a list of saves, a store's cloud and a player's preferences: the game's, or the [Roadmap](architecture.md#roadmap)'s v0.4.0;
+  - a form in bytes, until a real game's save proves too slow or too big;
+  - a copy kept as its prefab and what changed in it;
+  - entities picked by a query, which would miss the children a prefab made;
+  - a field renamed or converted, and a version number of cog's;
+  - the old world emptied by a load, and voices;
+  - a hook called as a load goes on, since a loader makes what a game makes in code and a query converts the rest.
 - **For JSON,** as [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131) settled: comments, trailing commas and any other form than RFC 8259's; a tree of a file kept in memory; and a third-party reader.
 - Everything the [Roadmap](architecture.md#roadmap) places in v0.4.0 or later: physics, the deferred pipeline and the rest.
 
@@ -720,6 +862,6 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
 ## Further Notes
 
 - **Prior art,** in the research: [how other engines make, copy, change and file theirs](https://github.com/dvoyni/cog/blob/research/prefabs-elsewhere/docs/research/prefabs-elsewhere.md), Unity's Entities, flecs, Godot, Defold and O3DE among them; [how a component's fields can be described](https://github.com/dvoyni/cog/blob/research/component-fields/docs/research/component-fields.md); [what copies cost](https://github.com/dvoyni/cog/blob/research/prefab-copies-cost/docs/research/prefab-copies-cost.md), whose sketch keeps a prefab's values packed; and [what scene's first update can cost](https://github.com/dvoyni/cog/blob/research/scene-first-update/docs/research/scene-first-update.md).
-- **The words** are in [CONTEXT.md](../CONTEXT.md): prefab, copy, part, described component, inspected field, kept string, spawn time.
+- **The words** are in [CONTEXT.md](../CONTEXT.md): prefab, copy, part, described component, inspected field, kept string, spawn time, save.
 - **For glTF:** [what Blender's exporter and the free packs write](https://github.com/dvoyni/cog/blob/research/gltf-files/docs/research/gltf-files.md) and [what loading a large file costs](https://github.com/dvoyni/cog/blob/research/gltf-loading-cost/docs/research/gltf-loading-cost.md).
 - **The prefabs map stays open** as the umbrella its tickets hang from, and its Decisions-so-far is the design.

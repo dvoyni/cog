@@ -97,7 +97,7 @@ const sources = [_]Sources{
     .{ .dir = "audio/builtin/web", .files = &.{ "mix.c", "sound.c" } },
     .{ .dir = "audio/headless", .files = &.{ "api.c", "mix.c" } },
     .{ .dir = "audio", .files = &.{"mcp.c"} },
-    .{ .dir = "ecs/builtin", .files = &.{ "api.c", "command.c", "component.c", "component_json.c", "prefab.c", "prefab_file.c", "prefab_load.c", "prefab_serialize.c", "query.c", "storage.c", "string.c", "world.c" } },
+    .{ .dir = "ecs/builtin", .files = &.{ "api.c", "command.c", "component.c", "component_json.c", "entity_read_json.c", "entity_write_json.c", "prefab.c", "prefab_file.c", "prefab_load.c", "prefab_serialize.c", "query.c", "storage.c", "string.c", "world.c", "world_read_json.c", "world_write_json.c" } },
     .{ .dir = "scene", .files = &.{"text_form.c"} },
     .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "components.c", "debug.c", "embedded.c", "entity.c", "glyphs.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "runs.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
     .{ .dir = "ui/builtin", .files = &.{ "api.c", "clip.c", "components.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
@@ -330,7 +330,7 @@ const test_programs = [_]Sources{
     .{ .dir = "decoder", .files = &.{ "header_tests.c", "image_tests.c", "ktx2_tests.c", "register_tests.c", "sound_register_tests.c", "sound_tests.c" } },
     .{ .dir = "json", .files = &.{ "json_tests.c", "writer_tests.c" } },
     .{ .dir = "gltf", .files = &.{ "fuzz_tests.c", "loader_tests.c" } },
-    .{ .dir = "ecs", .files = &.{ "description_tests.c", "layout_tests.c", "metrics_tests.c", "prefab_file_copy_tests.c", "prefab_file_tests.c", "prefab_load_tests.c", "prefab_part_tests.c", "prefab_resource_tests.c", "prefab_tests.c", "spawn_time_tests.c", "string_tests.c", "builtin/addition_tests.c", "builtin/change_tests.c", "builtin/command_tests.c", "builtin/command_thread_tests.c", "builtin/component_tests.c", "builtin/destroy_tests.c", "builtin/query_tests.c", "builtin/removal_tests.c", "builtin/stamp_tests.c", "builtin/storage_tests.c", "builtin/world_tests.c" } },
+    .{ .dir = "ecs", .files = &.{ "description_tests.c", "layout_tests.c", "metrics_tests.c", "prefab_file_copy_tests.c", "prefab_file_tests.c", "prefab_load_tests.c", "prefab_part_tests.c", "prefab_resource_tests.c", "prefab_tests.c", "spawn_time_tests.c", "string_tests.c", "world_load_tests.c", "world_save_tests.c", "builtin/addition_tests.c", "builtin/change_tests.c", "builtin/command_tests.c", "builtin/command_thread_tests.c", "builtin/component_tests.c", "builtin/destroy_tests.c", "builtin/query_tests.c", "builtin/removal_tests.c", "builtin/stamp_tests.c", "builtin/storage_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "prefab_file_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/design_size_tests.c", "builtin/draw_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/icon_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/loss_tests.c", "builtin/material_tests.c", "builtin/mesh_tests.c", "builtin/metrics_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/prebaked_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/tint_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "ui", .shards = 3, .files = &.{ "component_tests.c", "example_tests.c", "metrics_tests.c", "prefab_file_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
@@ -1522,6 +1522,7 @@ const refused_components = [_]struct { name: []const u8, zig_error: []const u8 }
     .{ .name = "voice", .zig_error = ".voice is a handle, but of no resource of cog's: name it in the options' resources or skipped" },
     .{ .name = "unknown_field", .zig_error = " has no field inner.nubmer" },
     .{ .name = "parent", .zig_error = ".above is not one entity, as the parent is" },
+    .{ .name = "next_sibling", .zig_error = ".beside is not one entity, as the next sibling is" },
     .{ .name = "spawn_time", .zig_error = ".spawned is not an f32, as a spawn time is" },
     .{ .name = "resource", .zig_error = ".bullet is no resource's handle, a struct of one u64, id" },
     .{ .name = "enum_default", .zig_error = ".aim needs a default, since none of its enum's values is 0" },
@@ -2148,6 +2149,8 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// the release game, built as `examples` builds it without `-Dmcp` and
 /// `-Dprofiling`. None of the three turns profiling on, so none holds what
 /// counts, core's `metrics.c` and `metrics_memory.c`, or what makes its text.
+/// The game registers the loader of prefabs' files, and holds neither the
+/// writing nor the reading of a world's save.
 /// The first two, which register no decoder, hold none, and a program for each,
 /// `tests/build/decoder.c`, which registers it alone, holds none of the
 /// others', nor the JSON reader, which gfx's and audio's readers of traits
@@ -2183,6 +2186,8 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     }
     // A real game that has MCP and profiling each under a flag, built without them.
     const game = PluginsProgram.add(b, o, static, checker, "wickwalk", "examples/wickwalk", &(wickwalk_files ++ .{"main.c"}));
+    // It registers the loader of prefabs' files, whose reader a save's shares.
+    game.checkWorldSave();
     step.dependOn(&game.check.step);
     for ([_]PluginsProgram{ no_audio, headless, game }) |program| {
         program.checkModels();
@@ -2304,7 +2309,8 @@ const PluginsProgram = struct {
         p.checkLibrary(cogPartLibrary(p.b, p.o, .static, part).getEmittedBin(), owner, marker, "");
     }
 
-    /// Checks the program against ecs's code of prefabs' files, which none of cog's register functions brings but its own.
+    /// Checks the program against ecs's code of prefabs' files, which none of cog's register functions brings but its
+    /// own, and of a world's save, which none brings.
     fn checkPrefabFiles(p: PluginsProgram) void {
         p.checkPrefabFileLoader();
         p.checkPart(.{ .file = "component_json.c" }, "the reading of one component's", "cog_component_read_json");
@@ -2314,6 +2320,15 @@ const PluginsProgram = struct {
     fn checkPrefabFileLoader(p: PluginsProgram) void {
         p.checkPart(.{ .file = "prefab_file.c" }, "the loader of prefabs' files'", "cog_prefab_loader_register");
         p.checkPart(.{ .file = "prefab_serialize.c" }, "the writing of a prefab's file's", "cog_prefab_serialize");
+        p.checkPart(.{ .file = "entity_read_json.c" }, "the reading of a file's entities'", "ecs_entities_begin");
+        p.checkWorldSave();
+    }
+
+    /// Checks the program against the writing and the reading of a world's save.
+    fn checkWorldSave(p: PluginsProgram) void {
+        p.checkPart(.{ .file = "world_write_json.c" }, "the writing of a world's save's", "cog_world_write_json");
+        p.checkPart(.{ .file = "entity_write_json.c" }, "the writing of an entity's", "ecs_entity_write_json");
+        p.checkPart(.{ .file = "world_read_json.c" }, "the reading of a world's save's", "cog_world_read_json");
     }
 
     /// Checks the program against the loader of models, which cog_plugin_register_builtins does not register, and the
@@ -3708,14 +3723,15 @@ fn addBench(b: *std.Build, o: Options) void {
     addPrefabsBench(b, fast, prefabs, libcog);
 }
 
-/// `zig build bench-prefabs`: prefabs' proof, `bench/prefabs/`, on headless
-/// platform and gfx. On the web it runs as a test program does, in
-/// `tests/web/runner.js`, its page isolated for the finer clock.
+/// `zig build bench-prefabs`: prefabs' proof, `bench/prefabs/`, and a
+/// world's save, on headless platform and gfx. On the web it runs as a test
+/// program does, in `tests/web/runner.js`, its page isolated for the finer
+/// clock.
 fn addPrefabsBench(b: *std.Build, o: Options, step: *std.Build.Step, libcog: std.Build.LazyPath) void {
     const web = OsDir.web.builds(o.target.result);
     const mod = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true, .stack_protector = if (web) false else null });
     mod.addIncludePath(b.path("include"));
-    mod.addCSourceFile(.{ .file = b.path("bench/prefabs/bench.c"), .flags = &example_flags });
+    mod.addCSourceFiles(.{ .root = b.path("bench/prefabs"), .files = &.{ "bench.c", "saves.c" }, .flags = &example_flags });
     mod.addObjectFile(libcog);
     linkWgpuNeeds(mod, o.target.result);
     const exe = b.addExecutable(.{ .name = "prefabs", .root_module = mod });

@@ -524,9 +524,9 @@ typedef struct ui_object {
 // The object id names, with its scene usable: NULL otherwise, silently for 0, and failing call for a stale one.
 ui_object *ui_usable(cog_ui id, const char *call);
 
-// Registers ui's components with ecs, once, and describes them (architecture.md, ECS, Described components), as ui is
-// registered, so after ecs and scene are: the process ends with a fatal log without either, or where a component has a
-// name of theirs already.
+// Registers ui's components with ecs, once, describes them and tells ecs which components ui derives (architecture.md,
+// ECS, Described components), as ui is registered, so after ecs and scene are: the process ends with a fatal log without
+// either, or where a component has a name of theirs already.
 void ui_register_components(void);
 
 // ui's mark on an entity it derived a cog_sprite or a cog_text on, which it takes away with them once the element

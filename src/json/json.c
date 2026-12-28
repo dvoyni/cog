@@ -410,6 +410,10 @@ bool cog_json_is_equal(cog_json_string string, const char *text) {
     const char *at = string.ptr, *end = at + string.size;
     char bytes[4];
     while (at < end) {
+        if (*at != '\\') { // as most are, and a name is compared with many
+            if (*at++ != *text++) return false;
+            continue;
+        }
         size_t size = take_character(&at, end, bytes);
         if (!size || strncmp(text, bytes, size) != 0) return false;
         text += size;

@@ -143,7 +143,7 @@ ecs_chunk *ecs_chunk_with_room(ecs_world *world, ecs_table *table) {
 }
 
 void ecs_rows_fill_spawn_times(const ecs_world *world, const ecs_table *table, ecs_chunk *chunk, uint32_t row,
-                               uint32_t count, const ecs_table *source) {
+                               uint32_t count, const ecs_table *source, bool has_ages) {
     float time = (float)world->time;
     for (uint32_t i = 0; i < table->layout.component_count; i++) {
         cog_component component = table->layout.components[i];
@@ -153,13 +153,15 @@ void ecs_rows_fill_spawn_times(const ecs_world *world, const ecs_table *table, e
         if (!spawn_time_count || (source && ecs_column_of(source, component) != UINT32_MAX)) continue;
         char *value = (char *)chunk + table->layout.offsets[i] + row * size;
         for (uint32_t filled = 0; filled < count; filled++, value += size)
-            for (uint32_t at = 0; at < spawn_time_count; at++)
-                memcpy(value + spawn_times[at].offset, &time, sizeof time);
+            for (uint32_t at = 0; at < spawn_time_count; at++) {
+                float *spawn_time = (float *)(value + spawn_times[at].offset);
+                *spawn_time = has_ages ? (float)(world->time + *spawn_time) : time;
+            }
     }
 }
 
 void ecs_table_append(ecs_world *world, ecs_table *table, uint32_t count, const cog_entity *entities,
-                      const uint8_t *values) {
+                      const uint8_t *values, bool has_ages) {
     for (uint32_t done = 0; done < count;) {
         ecs_chunk *chunk = ecs_chunk_with_room(world, table);
         uint32_t rows = table->layout.capacity - chunk->count;
@@ -173,7 +175,8 @@ void ecs_table_append(ecs_world *world, ecs_table *table, uint32_t count, const 
                    rows * size);
             column_values += count * size;
         }
-        if (table->has_spawn_times) ecs_rows_fill_spawn_times(world, table, chunk, chunk->count, rows, nullptr);
+        if (table->has_spawn_times)
+            ecs_rows_fill_spawn_times(world, table, chunk, chunk->count, rows, nullptr, has_ages);
         for (uint32_t row = 0; row < rows; row++) {
             ecs_entity_place(world, entities[done + row], table, chunk, chunk->count + row);
         }
@@ -355,7 +358,8 @@ void ecs_entity_move(ecs_world *world, cog_entity entity, ecs_table *target, con
     ecs_chunk *to = ecs_chunk_with_room(world, target);
     uint32_t to_row = to->count++;
     rows_copy(source, from, from_row, target, to, to_row, 1, addition);
-    if (addition && target->has_spawn_times) ecs_rows_fill_spawn_times(world, target, to, to_row, 1, source);
+    if (addition && target->has_spawn_times)
+        ecs_rows_fill_spawn_times(world, target, to, to_row, 1, source, addition->has_ages);
     ecs_entity_place(world, entity, target, to, to_row);
     ecs_table_remove(world, source, from, from_row);
 }
@@ -382,7 +386,8 @@ void ecs_table_move_rows(ecs_world *world, ecs_table *source, ecs_table *target,
             uint32_t rows = target->layout.capacity - to->count;
             if (rows > from->count - done) rows = from->count - done;
             rows_copy(source, from, done, target, to, to->count, rows, &addition);
-            if (target->has_spawn_times) ecs_rows_fill_spawn_times(world, target, to, to->count, rows, source);
+            if (target->has_spawn_times)
+                ecs_rows_fill_spawn_times(world, target, to, to->count, rows, source, addition.has_ages);
             for (uint32_t row = to->count; row < to->count + rows; row++) {
                 ecs_entity_place(world, ecs_chunk_ids(to)[row], target, to, row);
             }

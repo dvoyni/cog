@@ -1,5 +1,5 @@
 // Scene's components (architecture.md, ECS, Components and Described components): registered with ecs and described in
-// scene's register function, in this order, its own two last.
+// scene's register function, in this order, its own two last, with the function that tells ecs which scene derived.
 //
 // They have a file of their own since it keeps the ecs there is as scene is registered: the rest of scene gets its own
 // at its first call, so an ecs a game composes after the builtins is the one that goes through.
@@ -27,7 +27,7 @@ static const cog_field node_inspected[] = {
     COG_FIELD_ENTITY(cog_node, first_child),
     COG_FIELD_ENTITY(cog_node, last_child),
     COG_FIELD_ENTITY(cog_node, prev_sibling),
-    COG_FIELD_ENTITY(cog_node, next_sibling),
+    COG_FIELD_NEXT_SIBLING(cog_node, next_sibling),
 };
 
 static const cog_field visibility_fields[] = {
@@ -188,6 +188,7 @@ void scene_register_components(void) {
             core_api->log(COG_LOG_FATAL, "cog_scene_builtin_register: %s is not registered: a game registers its own "
                                          "components after its plugins", components[i].name);
     }
+    ecs_api->derived_check_register(scene_is_component_derived, nullptr);
 }
 
 cog_component scene_transform_component(void) {

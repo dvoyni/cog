@@ -205,6 +205,54 @@ const turret = cog.instantiatePrefab(ecs, buffer, turret_prefab, .{
 
 For many copies at once call `ecs.command_buffer_instantiate_prefab`. Pop's discs are copies of [`disc.prefab.json`](example/data/disc.prefab.json). What a file holds is in [A prefab's file](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#a-prefabs-file).
 
+## Saving
+
+A world is saved by two of cog's own calls, which need no helper in Zig. `cog_world_write_json` writes its entities, with every component described, into JSON beside data of your own, and you write the file:
+
+```zig
+fn save(game: *Game) void {
+    var out: c.cog_json_writer = .{};
+    c.cog_json_writer_begin_object(&out, null);
+    c.cog_json_write_uint64(&out, "score", game.score);
+    c.cog_world_write_json(&out, "world", game.world, &.{ .unsaved = unsaved_tag });
+    c.cog_json_writer_end_object(&out);
+    fs.close(fs.write("saves/quick.json", cog.makeBytes(out.ptr[0..out.size]))); // the bytes are copied
+    core.free(out.ptr);
+}
+```
+
+An entity with `unsaved_tag`, a component of your own of size 0, is left out with all below it: the camera, the score on the screen. `saves/` is a folder you mount, as [Pop](example/src/main.zig) does.
+
+`cog_world_read_json` reads it into a command buffer, and the world is untouched until you submit that. So load into a new world, and keep the old one until the save is known to be whole:
+
+```zig
+/// Whether `text` was loaded into `new_world`, which is empty. One damaged or cut off is refused, logged.
+fn load(game: *Game, new_world: c.cog_world, text: c.cog_bytes) bool {
+    var score: u64 = 0;
+    var loaded: c.cog_world_recording = .{};
+    var name: c.cog_json_string = undefined;
+    var in = c.cog_json_open(text);
+    c.cog_json_begin_object(&in);
+    while (c.cog_json_take_field(&in, &name)) {
+        if (c.cog_json_is_equal(name, "score")) {
+            score = c.cog_json_read_uint64(&in);
+        } else if (c.cog_json_is_equal(name, "world")) {
+            loaded = c.cog_world_read_json(new_world, &in);
+        } else c.cog_json_skip(&in);
+    }
+    if (!c.cog_json_close(&in) or loaded.state != c.COG_RESOURCE_READY) {
+        ecs.command_buffer_discard(loaded.buffer);
+        return false;
+    }
+    ecs.world_submit(new_world, loaded.buffer);
+    _ = ecs.world_drain_buffers(new_world);
+    game.score = score;
+    return true;
+}
+```
+
+What a save holds, and what is yours to do after a load, is in [A world's save](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#a-worlds-save). The [`prefabs` example](../../examples/prefabs/main.c), in C, saves and loads by a key.
+
 ## Files
 
 `addGame` takes two folders, either of which may be left out:

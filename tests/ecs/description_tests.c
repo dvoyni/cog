@@ -1,4 +1,5 @@
-// Components described: what component_get_desc gives back, and what component_describe refuses. A component is
+// Components described: what component_get_desc gives back, and what component_describe refuses; and which of them a
+// module derived, as component_is_derived tells. A component is
 // registered and described once per process, so each test has names of its own, and the parent, one for the process, is
 // tested in a child.
 
@@ -65,6 +66,58 @@ TEST(a_component_is_found_by_its_name) {
     CHECK_EQ_UINT(component, ecs_api->component_find("found_turret"));
     CHECK_EQ_UINT(0, ecs_api->component_find("found_turre"));
     CHECK_EQ_UINT(0, ecs_api->component_find(nullptr));
+}
+
+// A module that puts a component on entities whose value is even, counting the times it is asked.
+typedef struct evens_module {
+    cog_component component;
+    uint32_t asked;
+} evens_module;
+
+static bool is_even(void *payload, cog_world world, cog_entity entity, cog_component component) {
+    evens_module *module = payload;
+    if (component != module->component) return false;
+    module->asked++;
+    return *(const uint32_t *)ecs_api->entity_read(world, entity, component) % 2 == 0;
+}
+
+// Another, which gives the component to those of 7.
+static bool is_seven(void *payload, cog_world world, cog_entity entity, cog_component component) {
+    return component == *(const cog_component *)payload &&
+           *(const uint32_t *)ecs_api->entity_read(world, entity, component) == 7;
+}
+
+TEST(a_component_is_derived_where_any_module_says_it_put_it_there) {
+    // Kept for the process, as what is registered is.
+    static evens_module evens;
+    static cog_component component;
+    evens.component = component = ecs_api->component_register("derived_number", sizeof(uint32_t));
+    ecs_api->derived_check_register(is_even, &evens);
+    ecs_api->derived_check_register(is_seven, &component);
+
+    cog_world world = ecs_api->world_create();
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    cog_entity entities[3], bare;
+    const uint32_t numbers[] = {4, 7, 9};
+    ecs_api->command_buffer_create_entities(buffer, 3, &component, (const void *const[]){numbers}, 1, entities);
+    ecs_api->command_buffer_create_entities(buffer, 1, nullptr, nullptr, 0, &bare);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
+    CHECK(ecs_api->component_is_derived(world, entities[0], component));
+    CHECK(ecs_api->component_is_derived(world, entities[1], component));
+    CHECK(!ecs_api->component_is_derived(world, entities[2], component));
+
+    // None is asked of an entity that lacks it, or of none.
+    evens.asked = 0;
+    CHECK(!ecs_api->component_is_derived(world, bare, component));
+    CHECK(!ecs_api->component_is_derived(world, (cog_entity){0}, component));
+    CHECK_EQ_UINT(0, evens.asked);
+    ecs_api->world_destroy(world);
+}
+
+TEST(a_derived_check_of_no_function_is_refused) {
+    EXPECT_ERROR("ecs_api->derived_check_register: fn is NULL");
+    ecs_api->derived_check_register(nullptr, nullptr);
 }
 
 TEST(only_a_registered_component_is_described_and_once) {
@@ -150,6 +203,33 @@ TEST_CHILD(describes_parents) {
     cog_component second = ecs_api->component_register("second_turret", sizeof(turret));
     CHECK(is_refused(second, parent, 1, nullptr, 0,
                      "\"second_turret\"'s \"base\" is a second parent, after \"parent_turret\"'s"));
+}
+
+TEST_CHILD(describes_next_siblings) {
+    cog_core_builtin_register();
+    cog_ecs_builtin_register();
+    test_get_apis();
+    cog_component component = ecs_api->component_register("next_turret", sizeof(turret));
+    static const char misplaced[] = "cannot be the next sibling, which is one entity in the inspected table of the "
+                                    "parent's component, by itself";
+    static const cog_field parent[] = {COG_FIELD_PARENT(turret, base)};
+    cog_field next = COG_FIELD_NEXT_SIBLING(turret, targets), other = next;
+    CHECK(is_refused(component, parent, 1, &next, 1, misplaced)); // an array
+    next.count = other.count = 1;
+    other.name = "other";
+    CHECK(is_refused(component, nullptr, 0, &next, 1, misplaced)); // no parent beside it
+    CHECK(is_refused(component, ROWS(parent[0], next), nullptr, 0, misplaced));
+    static const cog_field nested[] = {{.name = "next", .size = 8, .count = 1, .kind = COG_FIELD_KIND_ENTITY,
+                                        .is_next_sibling = true}};
+    CHECK(is_refused(component, parent, 1, ROWS(COG_FIELD_STRUCT(turret, barrels, barrel, nested)), misplaced));
+    CHECK(is_refused(component, parent, 1, ROWS(next, other),
+                     "\"next_turret\"'s \"other\" is a second next sibling, after \"targets\""));
+}
+
+TEST(the_next_sibling_is_one_inspected_entity_beside_the_parent) {
+    struct test_child child;
+    SPAWN(describes_next_siblings, &child);
+    CHECK_EQ_INT(0, child.exit_code);
 }
 
 TEST(one_entity_field_of_the_process_is_the_parent) {

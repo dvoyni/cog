@@ -242,7 +242,7 @@ static const char *const skipped_texts[] = {
     " \"turet\": {\"range\": [1, {}]},\n"
     " \"plain\": {},\n"
     " \"game.machine\": {\"sped\": 3,\n"
-    "  \"spawned\": 3,\n"
+    "  \"spawned\": 3, \"spawned\": [{}],\n"
     "  \"counts\": [1, 2, 3,\n"
     "   4, 5],\n"
     "  \"parts\": [{\"wait\": 1}]},\n"
@@ -307,13 +307,13 @@ static void check_skipped(void) {
     CHECK_EQ_STR("0.prefab.json: line 2: no component is named \"turet\"\n"
                  "0.prefab.json: line 3: component \"plain\" is not described\n"
                  "0.prefab.json: line 4: game.machine has no field \"sped\"\n"
-                 "0.prefab.json: line 5: game.machine has no field \"spawned\"\n"
                  "0.prefab.json: line 7: game.machine's \"counts\" holds no more than 3 items\n"
                  "0.prefab.json: line 8: game.machine has no field \"wait\"",
                  logged);
     // What is written twice goes over what was before it.
     const machine *read = ecs_api->prefab_read(prefab, (cog_entity){}, machine_component);
-    CHECK(read && read->speed == 6 && read->counts[2] == 3);
+    // A spawn time, which a save has, is passed over silently.
+    CHECK(read && read->speed == 6 && read->counts[2] == 3 && read->spawned == 0);
     check_wrong_values();
 }
 

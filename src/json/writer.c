@@ -147,7 +147,10 @@ void cog_json_write_bool(cog_json_writer *out, const char *name, bool value) {
 
 void cog_json_write_float(cog_json_writer *out, const char *name, float value) {
     char digits[number_size] = "null";
-    for (int precision = 6; isfinite(value) && precision <= 9; precision++) {
+    // Very many are whole and of at most 6 digits, which need no search for their precision; -0 is not an integer's.
+    bool is_whole = fabsf(value) < 1e6f && value == (float)(int32_t)value && (value != 0 || !signbit(value));
+    if (is_whole) snprintf(digits, sizeof digits, "%" PRId32, (int32_t)value);
+    for (int precision = 6; !is_whole && isfinite(value) && precision <= 9; precision++) {
         format_number(digits, (double)value, precision);
         cog_json in = cog_json_open((cog_bytes){digits, strlen(digits)});
         if (cog_json_read_float(&in) == value) break;

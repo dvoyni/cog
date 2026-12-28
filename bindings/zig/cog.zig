@@ -159,6 +159,9 @@ const DescribeOptions = struct {
     /// The entity that is the parent of the one that has the component. scene's `cog_node` has the process's one, so
     /// only a game without scene names its own.
     parent: ?[]const u8 = null,
+    /// The entity that is the next one below the same parent, by which a world's save keeps the order. It stands in the
+    /// component that has the parent, and is inspected without being named there.
+    next_sibling: ?[]const u8 = null,
     /// For an agent's tools alone, in no file or save.
     inspected: []const []const u8 = &.{},
     /// Left out: cog knows nothing of them.
@@ -177,8 +180,9 @@ fn makeDesc(comptime T: type, comptime options: DescribeOptions) c.cog_component
     if (@typeInfo(T) != .@"struct" or @typeInfo(T).@"struct".layout != .@"extern")
         @compileError(@typeName(T) ++ " is not laid out as C's structs are: declare it an extern struct");
     if (isHandle(T)) @compileError(@typeName(T) ++ " is a handle by itself: make the component a struct that has it");
-    for (options.inspected ++ if (options.parent) |parent| .{parent} else .{}) |name|
-        if (!@hasField(T, name)) @compileError(@typeName(T) ++ " has no field " ++ name);
+    for (options.inspected) |name| checkField(T, name);
+    if (options.parent) |name| checkField(T, name);
+    if (options.next_sibling) |name| checkField(T, name);
     for (options.skipped ++ options.spawn_times) |path| checkPath(T, path);
     for (options.resources) |resource| checkPath(T, resource.field);
 
@@ -192,6 +196,11 @@ fn makeDesc(comptime T: type, comptime options: DescribeOptions) c.cog_component
         .inspected_count = inspected.len,
         .default_value = &default_value,
     };
+}
+
+/// Fails the compile unless `name` names a field of `T` itself.
+fn checkField(comptime T: type, comptime name: []const u8) void {
+    if (!@hasField(T, name)) @compileError(@typeName(T) ++ " has no field " ++ name);
 }
 
 /// Fails the compile unless `path` names a field of `T`, or of a struct inside it.
@@ -213,12 +222,15 @@ fn makeFields(comptime T: type, comptime parent_path: []const u8, comptime optio
         const path = parent_path ++ name;
         if (hasName(options.skipped, path)) continue;
         // A nested struct's fields are all in the table their struct is.
-        if (parent_path.len == 0 and hasName(options.inspected, path) != is_inspected) continue;
+        const is_next_sibling = if (options.next_sibling) |next| std.mem.eql(u8, next, path) else false;
+        if (parent_path.len == 0 and (is_next_sibling or hasName(options.inspected, path)) != is_inspected) continue;
         var field = makeField(Field, path, @typeName(T) ++ "." ++ name, options);
         field.name = name;
         field.offset = @offsetOf(T, name);
         if (options.parent) |parent| field.is_parent = std.mem.eql(u8, parent, path);
+        field.is_next_sibling = is_next_sibling;
         if (field.is_parent and Field != c.cog_entity) @compileError(@typeName(T) ++ "." ++ name ++ " is not one entity, as the parent is");
+        if (is_next_sibling and Field != c.cog_entity) @compileError(@typeName(T) ++ "." ++ name ++ " is not one entity, as the next sibling is");
         fields = fields ++ .{field};
     }
     return fields;
@@ -242,8 +254,8 @@ const plain_kinds = .{
     .{ [*c]u8, c.COG_FIELD_KIND_STRING_COPY },
 };
 
-/// A field's row but for what its place gives: its name, its offset and whether it is the parent. `title` names it in a
-/// compile error.
+/// A field's row but for what its place gives: its name, its offset and whether it is the parent or the next sibling.
+/// `title` names it in a compile error.
 fn makeField(comptime Field: type, comptime path: []const u8, comptime title: []const u8, comptime options: DescribeOptions) c.cog_field {
     const Item, const count = switch (@typeInfo(Field)) {
         .array => |array| .{ array.child, array.len },

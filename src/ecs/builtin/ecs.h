@@ -32,10 +32,49 @@ static inline uint32_t ecs_field_get_float_count(const cog_field *field) {
     return is_math_type ? field->size / (uint32_t)sizeof(float) : 0;
 }
 
+// A resource a save writes in place, made as it is read, for the entity it is read for.
+typedef struct ecs_made_resource {
+    uint64_t resource;
+    cog_entity entity;
+} ecs_made_resource;
+
+// A world's save being read. Zeroed when begun; made is its reader's to free.
+typedef struct ecs_save_reading {
+    ecs_made_resource *made; // one inside another before it
+    uint32_t made_count, made_capacity;
+    cog_entity entity;       // the one being read
+} ecs_save_reading;
+
+// Destroys the resources made in place but for the first kept_count.
+void ecs_save_drop_made(ecs_save_reading *save, uint32_t kept_count);
+
 // cog_component_read_json, telling in *read_field which entity field it asks reading's read_entity for, where read_field
-// is not NULL.
+// is not NULL. With save not NULL it reads a world's save: a spawn time, an age, comes out below 0, told from the drain
+// that will bring it, and a resource in place under a handle of its own.
 bool ecs_component_read_json(cog_component component, cog_json *in, void *value, cog_component_reading *reading,
-                             const cog_field **read_field);
+                             const cog_field **read_field, ecs_save_reading *save);
+
+// What the entities of one text are written with, by entity_write_json.c: a prefab's file, or a world's save, which has
+// spawn times as ages, a resource by its id where it has one, and one in place whole or not at all.
+typedef struct ecs_entity_writing {
+    const char *call; // whom a warning names
+    cog_json_writer *out;
+    uint64_t (*get_number)(const void *payload, const cog_field *field, cog_entity entity); // in the text, of what field names; 0 for one not there
+    const void *payload;
+    bool is_save;
+    float time; // the world's, in a save
+
+    // The rest is of the entity being written, and entity_write_json.c's.
+    uint64_t number;
+    const char *name;             // NULL for none
+    const char *component;        // the name of the one being written
+    const cog_field **lost;       // inside a resource written in place in a save: where to tell a field that cannot be
+} ecs_entity_writing;
+
+// Writes an entity of that number and name, NULL for none, and of its count components those that a file holds. values
+// has each one's, any for a tag.
+void ecs_entity_write_json(ecs_entity_writing *with, uint64_t number, const char *name,
+                           const cog_component *components, const void *const *values, uint32_t count);
 
 // The field described as the parent, and its component; NULL, and 0, while none is.
 const cog_field *ecs_parent_field_get(cog_component *component);
@@ -149,17 +188,18 @@ typedef struct ecs_world ecs_world;
 ecs_table *ecs_table_get(ecs_world *world, const cog_component *components, uint32_t count);
 
 // Places count reserved entities in rows appended to table, filling its last chunk and then new ones. values: each of
-// the table's components' count values, in the table's order, back to back at the component's size.
+// the table's components' count values, in the table's order, back to back at the component's size. has_ages: their
+// spawn times are told from world's time, below it by an age.
 void ecs_table_append(ecs_world *world, ecs_table *table, uint32_t count, const cog_entity *entities,
-                      const uint8_t *values);
+                      const uint8_t *values, bool has_ages);
 
 // The table's last chunk, or a new one where it is full or there is none, stamped for the rows about to arrive.
 ecs_chunk *ecs_chunk_with_room(ecs_world *world, ecs_table *table);
 
 // Gives world's time to the spawn times of count rows of chunk, a chunk of table, from row on, but for those of the
-// components source has, the table the rows came from, NULL for none.
+// components source has, the table the rows came from, NULL for none. With has_ages it is added to what is there.
 void ecs_rows_fill_spawn_times(const ecs_world *world, const ecs_table *table, ecs_chunk *chunk, uint32_t row,
-                               uint32_t count, const ecs_table *source);
+                               uint32_t count, const ecs_table *source, bool has_ages);
 
 // Removes a row of table, filling it with the table's last row, whose entity's record follows it, so rows
 // 0..count-1 of each chunk stay live. A last chunk emptied goes to world's pool. The removed entity's record is left
@@ -187,6 +227,7 @@ typedef struct ecs_addition {
     uint32_t component_count, value_count;
     const uint8_t *values;
     uint32_t row;
+    bool has_ages; // as ecs_table_append has it
 } ecs_addition;
 
 // Moves an alive entity's row to target, a memcpy per component both tables have, and fills the place it leaves with
@@ -237,6 +278,13 @@ ecs_world *ecs_command_buffer_close(cog_command_buffer buffer, const char *call,
 // with that one. Those of one creation, and those of one copy, in the prefab's tree order, follow one another.
 const cog_entity *ecs_command_buffer_list_entities(cog_command_buffer buffer, uint32_t *count);
 
+// Records into a world's buffer a creation of count entities of table's components, table one of any world, for the
+// caller to fill: gives the place of their values, laid out as ecs_table_append takes them, own strings among them now
+// the command's, and in *entities that of their ids, reserved by ecs_entities_reserve, each to be given once. Both are
+// there until the buffer's next command. Their spawn times are told from the time of the drain.
+uint8_t *ecs_command_buffer_add_rows(cog_command_buffer buffer, const ecs_table *table, uint32_t count,
+                                     cog_entity **entities);
+
 // Prefabs, which prefab.c defines. ecs_prefab_hold gives what a handle holds, there until its ecs_prefab_release
 // whatever becomes of the handle: NULL, silently, where there is none.
 typedef struct ecs_prefab ecs_prefab;
@@ -260,6 +308,10 @@ const ecs_prefab *ecs_command_buffer_copy_prefab(cog_command_buffer buffer, cons
 // parent is not there is dropped with all below it, and another entity field that names one not there is none, where
 // prefab_create fails.
 cog_prefab ecs_prefab_close(cog_resource res, cog_command_buffer buffer, cog_entity root, bool drops_lost);
+
+// Drops from a prefab's own world each entity whose parent is not there, with all below it, and makes none every other
+// entity field that names one not there.
+void ecs_world_drop_lost(ecs_world *world);
 
 // Prefabs, each once; zeroed when empty.
 typedef struct ecs_prefab_list {
@@ -420,6 +472,7 @@ struct ecs_world {
 
     bool records_prefab;     // a prefab's own, of no handle, which goes with its one buffer, closed or discarded
 
+    bool has_ages;           // a save's, put together: an addition's spawn times are kept, told from the drain to come
     bool stamps_pending;     // a query's handed-out chunks or a write wait to be stamped
     ecs_stamp *writes;       // ecs_api->entity_write's pending stamps
     uint32_t write_count, write_capacity;
@@ -438,6 +491,9 @@ ecs_world *ecs_world_use(cog_world world, const char *call);
 // A new entity, reserved: a free index or a new one, under a generation no entity has had since the process started,
 // so an id of another world, or a stale one, never matches a record.
 cog_entity ecs_entity_reserve(ecs_world *world);
+
+// Reserves count of them into entities, each made later than the one before, from any thread.
+void ecs_entities_reserve(ecs_world *world, cog_entity *entities, uint32_t count);
 
 // Places a reserved or alive entity at its row, which makes it alive.
 void ecs_entity_place(ecs_world *world, cog_entity entity, ecs_table *table, ecs_chunk *chunk, uint32_t row);
@@ -486,6 +542,8 @@ void ecs_command_buffer_add_components(cog_command_buffer buffer, const cog_enti
                                        uint32_t component_count);
 bool ecs_component_describe(cog_component component, const cog_component_desc *desc);
 bool ecs_component_get_desc(cog_component component, cog_component_desc *desc);
+void ecs_derived_check_register(cog_component_is_derived_fn fn, void *payload);
+bool ecs_component_is_derived(cog_world world, cog_entity entity, cog_component component);
 cog_command_buffer ecs_prefab_get_command_buffer(void);
 void ecs_command_buffer_set_entity_name(cog_command_buffer buffer, cog_entity entity, const char *name);
 cog_prefab ecs_prefab_create(cog_resource res, cog_command_buffer buffer, cog_entity root);

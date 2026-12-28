@@ -40,6 +40,7 @@ typedef struct command {
     uint32_t own_string_rows; // the values of each component, where one of them has strings of its own, else 0
     uint8_t kind;
     bool valueless; // an addition of several components, all zeroed: no values follow
+    bool has_ages;  // a creation of a save's: its spawn times are told from the drain's
     ecs_prefab *prefab; // of copies, held until they are applied or dropped
 } command;
 
@@ -248,8 +249,7 @@ static command *record_components(ecs_command_buffer *buffer, uint32_t kind, uin
     return recorded;
 }
 
-// Reserves count ids of world into entities, each made later than the one before.
-static void reserve_entities(ecs_world *world, cog_entity *entities, uint32_t count) {
+void ecs_entities_reserve(ecs_world *world, cog_entity *entities, uint32_t count) {
     core_api->mutex_lock(&world->mutex);
     for (uint32_t i = 0; i < count; i++) entities[i] = ecs_entity_reserve(world);
     core_api->mutex_unlock(&world->mutex);
@@ -264,8 +264,22 @@ void ecs_command_buffer_create_entities(cog_command_buffer handle, uint32_t coun
     command *recorded = record_components(buffer, COMMAND_CREATE, count, count, components, values, component_count, call);
     if (!recorded) return;
     cog_entity *reserved = command_entities(recorded);
-    reserve_entities(buffer->world, reserved, count);
+    ecs_entities_reserve(buffer->world, reserved, count);
     if (entities) memcpy(entities, reserved, count * sizeof *entities);
+}
+
+uint8_t *ecs_command_buffer_add_rows(cog_command_buffer handle, const ecs_table *table, uint32_t count,
+                                     cog_entity **entities) {
+    const cog_table *layout = &table->layout;
+    size_t row_size = 0;
+    for (uint32_t i = 0; i < layout->component_count; i++) row_size += layout->sizes[i];
+    command *recorded = command_append(cog_handle_get(&buffers, handle.id, nullptr, nullptr), COMMAND_CREATE, count,
+                                       layout->component_count, count * row_size);
+    recorded->own_string_rows = table->has_own_strings ? count : 0;
+    recorded->has_ages = true;
+    memcpy(command_components(recorded), layout->components, layout->component_count * sizeof(cog_component));
+    *entities = command_entities(recorded);
+    return command_values(recorded);
 }
 
 void ecs_command_buffer_destroy_entities(cog_command_buffer handle, const cog_entity *entities, uint32_t count) {
@@ -396,7 +410,7 @@ const ecs_prefab *ecs_command_buffer_copy_prefab(cog_command_buffer handle, cons
     recorded->prefab = prefab;
     recorded->root_position = root_position;
     cog_entity *reserved = command_entities(recorded);
-    reserve_entities(buffer->world, reserved, recorded->count);
+    ecs_entities_reserve(buffer->world, reserved, recorded->count);
     for (uint32_t i = 0; copies->roots && i < copies->count; i++) copies->roots[i] = reserved[(size_t)i * entity_count];
     if (copies->part_ids) ecs_prefab_fill_part_ids(prefab, root_position, reserved, copies);
     if (buffer->world->records_prefab) append_copies_names(buffer, recorded);
@@ -474,7 +488,7 @@ static uint32_t apply_to_entities(ecs_world *world, command *recorded, const cha
                 core_api->fail_at_call(call, "adding component %u to entity %u makes a row more than a chunk holds "
                                  "beside its id", component, entity.index);
             } else if (target != ecs_record_get_table(record)) {
-                ecs_entity_move(world, entity, target, &(ecs_addition){&component, 1, 1, value, 0});
+                ecs_entity_move(world, entity, target, &(ecs_addition){&component, 1, 1, value, 0, world->has_ages});
                 is_taken = true;
             } else if (recorded->kind == COMMAND_SET_OR_ADD) {
                 is_taken = value_set(world, record, component, value, size);
@@ -504,6 +518,7 @@ static uint32_t apply_components(ecs_world *world, command *recorded, const char
         .component_count = recorded->component_count,
         .value_count = recorded->count,
         .values = recorded->valueless ? nullptr : command_values(recorded),
+        .has_ages = world->has_ages,
     };
     uint32_t dropped = 0;
     ecs_table *source = nullptr, *target = nullptr; // the last entity's table, and where the addition leads from it
@@ -566,7 +581,8 @@ static uint32_t apply(ecs_world *world, ecs_command_buffer *buffer, const char *
         uint32_t missing_count = 0; // its entities not alive
         if (recorded->kind == COMMAND_CREATE) {
             ecs_table *table = ecs_table_get(world, command_components(recorded), recorded->component_count);
-            ecs_table_append(world, table, recorded->count, command_entities(recorded), command_values(recorded));
+            ecs_table_append(world, table, recorded->count, command_entities(recorded), command_values(recorded),
+                             recorded->has_ages);
         } else if (recorded->kind == COMMAND_COPY_PREFAB) {
             apply_copies(world, recorded);
         } else {

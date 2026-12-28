@@ -158,6 +158,10 @@ _Avoid_: interned, static string, atom
 The world's time when a component came onto its entity, from which what plays on the entity counts.
 _Avoid_: birth, creation time, start, which is where in that time an animation begins
 
+**Save**:
+A world's entities, or some of them with all below them, written as JSON with their described components. Loading one adds them to a world as new entities. The game keeps the text where it likes, most often among data of its own.
+_Avoid_: snapshot, dump, saved game, which is the game's whole file
+
 ## Decoders
 
 **Decoder**:

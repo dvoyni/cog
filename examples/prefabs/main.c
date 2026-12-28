@@ -8,13 +8,20 @@
 // - A click, or a tap, puts a turret there, labelled "Turret".
 // - M puts in 1000 small turrets at once, over the whole window, which aim and fire as the others do.
 // - W writes the target's prefab as a file, saves/target.prefab.json in the game's own save folder, and logs it.
-// - No error in the log.
+// - S saves the game: the shots fired, counted at the top, and the world beside them, in saves/quick.json. L loads it
+//   into a new world, which takes the old one's place: every turret, barrel and bullet is where it was, the bullets as
+//   old as they were, and the count is what it was. It is there after a restart too. The words at the top and the
+//   camera are in no save, by a tag.
+// - C saves the same with the file cut off half way, as a full disk may leave one. L then logs that it is refused, and
+//   why, and the game goes on as it was. S makes it whole again.
+// - No error in the log but that one.
 //
 // Closing the window, or Cmd-Q, ends it.
 
 #include <cog.h>
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 static const cog_core_api *core_api;           // got right after the composition
@@ -32,9 +39,16 @@ enum { VIEW_HEIGHT = 600 };
 
 static constexpr cog_color WHITE = {255, 255, 255, 255}, RED = {224, 72, 72, 255}, BACKGROUND = {24, 26, 40, 255};
 
-static cog_world world;
-static cog_scene scene;
-static cog_entity camera;
+// The world being played, with what is made anew for each. A load puts another in its place.
+typedef struct level {
+    cog_world world;
+    cog_scene scene;
+    cog_entity camera;
+    cog_query turrets, bullets;
+} level;
+
+static level current;
+static uint32_t shot_count;   // the game's own, saved beside the world
 
 // ---- the game's components, described so that the prefabs' files can hold them
 
@@ -43,7 +57,7 @@ typedef struct turret {
     cog_prefab bullet;   // copied as it fires
     float reach;         // from its middle to the barrel's end
     float period;        // seconds from one bullet to the next
-    float wait;          // seconds until the next: not described, so no file has it and it starts at 0
+    float wait;          // seconds until the next: a prefab's file gives none, so it starts at 0, and a save keeps it
 } turret;
 
 typedef struct bullet {
@@ -57,6 +71,7 @@ static const cog_field turret_fields[] = {
     COG_FIELD_PREFAB(turret, bullet),
     COG_FIELD_FLOAT(turret, reach),
     COG_FIELD_FLOAT(turret, period),
+    COG_FIELD_FLOAT(turret, wait),
 };
 static const cog_field bullet_fields[] = {
     COG_FIELD_FLOAT(bullet, speed),
@@ -65,6 +80,7 @@ static const cog_field bullet_fields[] = {
 };
 
 static cog_component turret_component, bullet_component;
+static cog_component unsaved_tag;   // on what no save has, with all below it
 
 // Before any prefab's file is loaded: a component it does not know, a file's reader skips.
 static void register_components(void) {
@@ -74,6 +90,7 @@ static void register_components(void) {
     bullet_component = ecs_api->component_register("game.bullet", sizeof(bullet));
     ecs_api->component_describe(bullet_component, &(cog_component_desc){
         .fields = bullet_fields, .field_count = sizeof bullet_fields / sizeof *bullet_fields});
+    unsaved_tag = ecs_api->component_register("game.unsaved", 0);
 }
 
 // ---- the prefabs
@@ -152,12 +169,10 @@ static void place_crowd(cog_command_buffer buffer) {
 
 // ---- the turrets and their bullets
 
-static cog_query turret_query, bullet_query;
-
 // Turns every barrel to the pointer, and fires where the wait is over.
 static void aim_turrets(cog_command_buffer buffer, cog_vec2 pointer) {
     uint32_t count;
-    cog_chunk *chunks = ecs_api->query_chunks(turret_query, &count);
+    cog_chunk *chunks = ecs_api->query_chunks(current.turrets, &count);
     for (uint32_t i = 0; i < count; i++) {
         turret *rows = cog_chunk_column(&chunks[i], 0);
         const cog_world_transform *places = cog_chunk_column(&chunks[i], 1);
@@ -168,7 +183,7 @@ static void aim_turrets(cog_command_buffer buffer, cog_vec2 pointer) {
             float angle = atan2f(pointer.y - middle.y, pointer.x - middle.x);
             cog_quat aim = cog_quat_from_axis_angle((cog_vec3){0, 0, 1}, angle);
             cog_vec3 end = cog_quat_rotate(aim, (cog_vec3){each->reach, 0, 0});
-            cog_transform *barrel = ecs_api->entity_write(world, each->barrel, scene_api->transform_component());
+            cog_transform *barrel = ecs_api->entity_write(current.world, each->barrel, scene_api->transform_component());
             if (barrel) {
                 barrel->position = (cog_vec3){end.x / 2, end.y / 2, 0};
                 barrel->rotation = aim;
@@ -179,14 +194,15 @@ static void aim_turrets(cog_command_buffer buffer, cog_vec2 pointer) {
             float scale = matrix.m[0];   // a turret itself never turns
             place(buffer, each->bullet,
                   &(cog_transform){cog_mat4_transform_point(matrix, end), aim, {scale, scale, 1}}, 1);
+            shot_count++;
         }
     }
 }
 
 static void fly_bullets(cog_command_buffer buffer) {
-    double time = ecs_api->world_get_time(world);
+    double time = ecs_api->world_get_time(current.world);
     uint32_t count;
-    cog_chunk *chunks = ecs_api->query_chunks(bullet_query, &count);
+    cog_chunk *chunks = ecs_api->query_chunks(current.bullets, &count);
     for (uint32_t i = 0; i < count; i++) {
         const cog_entity *entities = cog_chunk_ids(&chunks[i]);
         const bullet *rows = cog_chunk_column(&chunks[i], 0);
@@ -201,39 +217,144 @@ static void fly_bullets(cog_command_buffer buffer) {
     }
 }
 
+// ---- a world to play in
+
+static cog_gfx_text help_text, count_text;   // shown in every level, one after another
+
+static void make_texts(void) {
+    cog_gfx_font font = gfx_api->font_get("cog:fonts/default");
+    const cog_gfx_text_style style = {.size = 16, .align = COG_GFX_TEXT_ALIGN_CENTER};
+    help_text = gfx_api->text_create(core_api->new_resource_id(), font,
+                                     "Click: a turret    M: 1000 more    W: write the target's file\n"
+                                     "S: save    L: load    C: save, cut off half way", &style);
+    count_text = gfx_api->text_create(core_api->new_resource_id(), font, "", &style);
+}
+
+static void show_shot_count(void) {
+    static uint32_t shown = UINT32_MAX;
+    if (shown == shot_count) return;
+    shown = shot_count;
+    char text[32];
+    snprintf(text, sizeof text, "Shots: %u", shot_count);
+    gfx_api->text_update(count_text, text, nullptr);
+}
+
+// Records what every level has and no save: the camera, the help, and the count below it, which needs no tag of its own.
+static cog_entity record_camera_and_texts(cog_command_buffer buffer) {
+    cog_entity camera, help;
+    ecs_api->command_buffer_create_entities(
+        buffer, 1,
+        (const cog_component[]){scene_api->transform_component(), scene_api->camera_component(), unsaved_tag},
+        (const void *const[]){&(cog_transform){{0, 0, 0}, cog_quat_identity(), {1, 1, 1}},
+                              &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .height = VIEW_HEIGHT,
+                                            .clear_color = BACKGROUND},
+                              nullptr},
+        3, &camera);
+    const cog_component components[] = {scene_api->node_component(), scene_api->transform_component(),
+                                        scene_api->text_component(), scene_api->draw_order_component(), unsaved_tag};
+    ecs_api->command_buffer_create_entities(
+        buffer, 1, components,
+        (const void *const[]){&(cog_node){}, &(cog_transform){{0, 262, 0}, cog_quat_identity(), {1, 1, 1}},
+                              &(cog_text){.text = help_text, .color = WHITE}, &(cog_draw_order){1}, nullptr},
+        5, &help);
+    ecs_api->command_buffer_create_entities(
+        buffer, 1, components,
+        (const void *const[]){&(cog_node){.parent = help}, &(cog_transform){{0, -34, 0}, cog_quat_identity(), {1, 1, 1}},
+                              &(cog_text){.text = count_text, .color = WHITE}, &(cog_draw_order){1}},
+        4, nullptr);
+    return camera;
+}
+
+static level make_level(void) {
+    level made = {.world = ecs_api->world_create()};
+    made.scene = scene_api->create(made.world);
+    made.turrets = ecs_api->query_create(
+        made.world,
+        (const cog_term[]){{turret_component, 0}, {scene_api->world_transform_component(), COG_TERM_READONLY}}, 2);
+    made.bullets = ecs_api->query_create(
+        made.world, (const cog_term[]){{bullet_component, COG_TERM_READONLY}, {scene_api->transform_component(), 0}}, 2);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(made.world);
+    made.camera = record_camera_and_texts(buffer);
+    ecs_api->world_submit(made.world, buffer);
+    ecs_api->world_drain_buffers(made.world);   // so that the first update has a camera
+    return made;
+}
+
+static void destroy_level(level *old) {
+    scene_api->destroy(old->scene);
+    ecs_api->world_destroy(old->world);
+}
+
+// ---- the save
+
+static const char save_path[] = "saves/quick.json";
+static cog_file save_file;   // being read, 0 while none is
+
+// Writes {"shots": 120, "world": [...]}, or its first half alone.
+static void write_save(bool is_cut_off) {
+    cog_json_writer out = {};
+    cog_json_writer_begin_object(&out, nullptr);
+    cog_json_write_uint64(&out, "shots", shot_count);
+    cog_world_write_json(&out, "world", current.world, &(cog_world_writing){.unsaved = unsaved_tag});
+    cog_json_writer_end_object(&out);
+    size_t size = is_cut_off ? out.size / 2 : out.size;
+    fs_api->close(fs_api->write(save_path, (cog_bytes){out.ptr, size}));   // the data is copied
+    core_api->free(out.ptr);
+    core_api->log(COG_LOG_INFO, "saved %s, %u shots, %zu bytes%s", save_path, shot_count, size,
+                  is_cut_off ? ", cut off half way" : "");
+}
+
+// Reads a save into a new level, which takes the current one's place. One that is refused leaves that as it is.
+static void load_save(cog_bytes text) {
+    level loading = make_level();
+    cog_world_recording recording = {};
+    uint64_t saved_shot_count = 0;
+    cog_json_string name;
+    cog_json in = cog_json_open(text);
+    cog_json_begin_object(&in);
+    while (cog_json_take_field(&in, &name)) {
+        if (cog_json_is_equal(name, "shots")) saved_shot_count = cog_json_read_uint64(&in);
+        else if (cog_json_is_equal(name, "world")) recording = cog_world_read_json(loading.world, &in);
+        else cog_json_skip(&in);
+    }
+    if (!cog_json_close(&in) || recording.state != COG_RESOURCE_READY) {
+        core_api->log(COG_LOG_INFO, "%s is refused, and the game goes on as it was", save_path);
+        ecs_api->command_buffer_discard(recording.buffer);   // nothing where the world itself was refused
+        destroy_level(&loading);
+        return;
+    }
+    ecs_api->world_submit(loading.world, recording.buffer);
+    ecs_api->world_drain_buffers(loading.world);
+    scene_api->update(loading.scene);   // so that this frame shows it
+    destroy_level(&current);
+    current = loading;
+    shot_count = (uint32_t)saved_shot_count;
+    core_api->log(COG_LOG_INFO, "loaded %s, %u shots", save_path, shot_count);
+}
+
+// Goes on with the save's reading, begun some updates ago.
+static void finish_reading_save(void) {
+    cog_file_state state = fs_api->poll(save_file);
+    if (state == COG_FILE_PENDING) return;
+    if (state == COG_FILE_READY) load_save(fs_api->get_data(save_file));
+    else core_api->log(COG_LOG_INFO, "there is no save yet: S makes one");
+    fs_api->close(save_file);
+    save_file = (cog_file){};
+}
+
 // ---- the game
 
 // The mouse, or the last finger, in the world's units.
 static cog_vec2 find_pointer(void) {
     cog_ray ray;
-    scene_api->camera_get_ray(scene, camera, platform_api->get_mouse_position(), &ray);
+    scene_api->camera_get_ray(current.scene, current.camera, platform_api->get_mouse_position(), &ray);
     return (cog_vec2){ray.origin.x, ray.origin.y};
-}
-
-static void add_camera_and_help(cog_command_buffer buffer) {
-    ecs_api->command_buffer_create_entities(
-        buffer, 1, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
-        (const void *const[]){&(cog_transform){{0, 0, 0}, cog_quat_identity(), {1, 1, 1}},
-                              &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .height = VIEW_HEIGHT,
-                                            .clear_color = BACKGROUND}},
-        2, &camera);
-    cog_gfx_text help = gfx_api->text_create(
-        core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"),
-        "Click: a turret\nM: 1000 more\nW: write the target's file",
-        &(cog_gfx_text_style){.size = 16, .align = COG_GFX_TEXT_ALIGN_CENTER});
-    ecs_api->command_buffer_create_entities(
-        buffer, 1,
-        (const cog_component[]){scene_api->transform_component(), scene_api->text_component(),
-                                scene_api->draw_order_component()},
-        (const void *const[]){&(cog_transform){{0, 250, 0}, cog_quat_identity(), {1, 1, 1}},
-                              &(cog_text){.text = help, .color = WHITE}, &(cog_draw_order){1}},
-        3, nullptr);
 }
 
 static bool has_started;
 
 static void update(void *) {
-    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(current.world);
     cog_vec2 pointer = find_pointer();
     if (!has_started && has_loaded()) {
         place_one(buffer, tower_prefab, (cog_vec2){-180, 0});
@@ -248,9 +369,16 @@ static void update(void *) {
     if (platform_api->is_key_pressed(COG_KEY_W)) write_target();
     aim_turrets(buffer, pointer);
     fly_bullets(buffer);
-    ecs_api->world_submit(world, buffer);
-    ecs_api->world_drain_buffers(world);
-    scene_api->update(scene);
+    ecs_api->world_submit(current.world, buffer);
+    ecs_api->world_drain_buffers(current.world);
+    scene_api->update(current.scene);
+
+    // The world is saved, and left, only once all it had to do in this update is done.
+    if (platform_api->is_key_pressed(COG_KEY_S)) write_save(false);
+    if (platform_api->is_key_pressed(COG_KEY_C)) write_save(true);
+    if (platform_api->is_key_pressed(COG_KEY_L) && !save_file.id) save_file = fs_api->read(save_path);
+    if (save_file.id) finish_reading_save();
+    show_shot_count();
 }
 
 int main(void) {
@@ -272,19 +400,8 @@ int main(void) {
     register_components();
     load_prefabs();
     make_target();
-
-    world = ecs_api->world_create();
-    scene = scene_api->create(world);
-    turret_query = ecs_api->query_create(
-        world, (const cog_term[]){{turret_component, 0}, {scene_api->world_transform_component(), COG_TERM_READONLY}},
-        2);
-    bullet_query = ecs_api->query_create(
-        world, (const cog_term[]){{bullet_component, COG_TERM_READONLY}, {scene_api->transform_component(), 0}}, 2);
-
-    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
-    add_camera_and_help(buffer);
-    ecs_api->world_submit(world, buffer);
-    ecs_api->world_drain_buffers(world);   // so that the first update has a camera
+    make_texts();
+    current = make_level();
 
     platform_api->on_update(update, nullptr);
     cog_run();

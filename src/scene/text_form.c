@@ -29,7 +29,9 @@ static const cog_field text_fields[] = {
 static bool make_text(void *, cog_resource res, const void *value) {
     const text_source *source = value;
     if (!source->font.id) {
-        core_api->fail_at_call("a text written in place", "\"%s\" has no font", core_api->resource_id_of(res.id));
+        const char *id = core_api->resource_id_of(res.id); // none in a world's save
+        if (id) core_api->fail_at_call("a text written in place", "\"%s\" has no font", id);
+        else core_api->fail_at_call("a text written in place", "it has no font");
         return false;
     }
     // The font's own get, which the default font waits for to be embedded.

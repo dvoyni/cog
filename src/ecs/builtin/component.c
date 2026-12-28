@@ -1,6 +1,6 @@
-// The component registry (architecture.md, ECS, Components), and the components' descriptions (Described components):
-// once per process, ids dense from 1 in registration order. Neither registering nor describing is thread-safe, so
-// nothing here locks.
+// The component registry (architecture.md, ECS, Components), and the components' descriptions and the functions that
+// tell which a module derived (Described components): once per process, ids dense from 1 in registration order. Neither
+// registering nor describing is thread-safe, so nothing here locks.
 
 #include "ecs/builtin/ecs.h"
 #include "core/api.h"
@@ -25,6 +25,13 @@ uint8_t *ecs_component_marks;
 
 // The component one of whose fields is the parent, 0 until one is described.
 static cog_component parent_component;
+
+// What derived_check_register was given, in order; kept for the life of the process.
+static struct derived_check {
+    cog_component_is_derived_fn fn;
+    void *payload;
+} *derived_checks;
+static uint32_t derived_check_count;
 
 static component *component_of(cog_component id) {
     return id && id <= registered_count ? &registered[id - 1] : nullptr;
@@ -116,10 +123,17 @@ static bool fail_same_name(const component *owner, const char *name) {
 }
 
 // Whose rows a table's are.
-typedef enum table_place { TABLE_MAIN, TABLE_NESTED, TABLE_FORM } table_place;
+typedef enum table_place { TABLE_MAIN, TABLE_INSPECTED, TABLE_NESTED, TABLE_FORM } table_place;
 
 static bool has_valid_rows(const component *owner, uint32_t size, const cog_field *fields, uint32_t count,
                            table_place place);
+
+static bool fail_next_sibling(const component *owner, const cog_field *field) {
+    core_api->fail_at_call(describe_call, "\"%s\"'s \"%s\" cannot be the next sibling, which is one entity in the "
+                                          "inspected table of the parent's component, by itself",
+                           owner->name, field->name);
+    return false;
+}
 
 // Whether the form of a field of owner's has what a file needs, its table's rows valid too, but not the forms of those,
 // which may be this one again.
@@ -135,7 +149,8 @@ static bool has_valid_form(const component *owner, const cog_field *field, table
 }
 
 // Whether each row of a table of owner's, of a struct inside it or of a form, lies within size bytes, has a name of its
-// own and is the parent only where that may be, one entity in the main table; fails where one does not.
+// own and is the parent, or the next sibling, only where that may be, one entity in the main table, or in the inspected
+// one; fails where one does not.
 static bool has_valid_rows(const component *owner, uint32_t size, const cog_field *fields, uint32_t count,
                            table_place place) {
     for (uint32_t i = 0; i < count; i++) {
@@ -155,10 +170,18 @@ static bool has_valid_rows(const component *owner, uint32_t size, const cog_fiel
                                                   "main table, by itself", owner->name, field->name);
             return false;
         }
+        if (field->is_next_sibling &&
+            (place != TABLE_INSPECTED || field->kind != COG_FIELD_KIND_ENTITY || field->count != 1))
+            return fail_next_sibling(owner, field);
         const component *parent = field->is_parent ? component_of(parent_component) : nullptr;
         for (uint32_t j = 0; j < i; j++) {
             if (strcmp(fields[j].name, field->name) == 0) return fail_same_name(owner, field->name);
             if (field->is_parent && fields[j].is_parent) parent = owner;
+            if (field->is_next_sibling && fields[j].is_next_sibling) {
+                core_api->fail_at_call(describe_call, "\"%s\"'s \"%s\" is a second next sibling, after \"%s\"",
+                                       owner->name, field->name, fields[j].name);
+                return false;
+            }
         }
         if (parent) {
             core_api->fail_at_call(describe_call, "\"%s\"'s \"%s\" is a second parent, after \"%s\"'s", owner->name,
@@ -217,8 +240,12 @@ bool ecs_component_describe(cog_component id, const cog_component_desc *desc) {
         return false;
     }
     if (!has_valid_rows(found, found->size, desc->fields, desc->field_count, TABLE_MAIN) ||
-        !has_valid_rows(found, found->size, desc->inspected, desc->inspected_count, TABLE_NESTED))
+        !has_valid_rows(found, found->size, desc->inspected, desc->inspected_count, TABLE_INSPECTED))
         return false;
+    bool has_parent = false;
+    for (uint32_t i = 0; i < desc->field_count; i++) has_parent |= desc->fields[i].is_parent;
+    for (uint32_t i = 0; i < desc->inspected_count; i++)
+        if (desc->inspected[i].is_next_sibling && !has_parent) return fail_next_sibling(found, &desc->inspected[i]);
     for (uint32_t i = 0; i < desc->field_count; i++)
         for (uint32_t j = 0; j < desc->inspected_count; j++)
             if (strcmp(desc->fields[i].name, desc->inspected[j].name) == 0)
@@ -238,8 +265,7 @@ bool ecs_component_describe(cog_component id, const cog_component_desc *desc) {
         found->listed[kind].count = list_kind(desc, kind, found->listed[kind].items);
     }
 
-    for (uint32_t i = 0; i < desc->field_count; i++)
-        if (desc->fields[i].is_parent) parent_component = id;
+    if (has_parent) parent_component = id;
     found->is_described = true;
     found->desc = *desc;
     if (!found->size) found->desc.default_value = nullptr;
@@ -256,4 +282,22 @@ bool ecs_component_get_desc(cog_component id, cog_component_desc *desc) {
     if (!found || !found->is_described) return false;
     *desc = found->desc;
     return true;
+}
+
+void ecs_derived_check_register(cog_component_is_derived_fn fn, void *payload) {
+    if (!fn) {
+        core_api->fail_at_call("ecs_api->derived_check_register", "fn is NULL");
+        return;
+    }
+    // One more each time: a plugin or so registers one.
+    derived_checks = core_api->realloc(derived_checks, (derived_check_count + 1) * sizeof *derived_checks);
+    derived_checks[derived_check_count++] = (struct derived_check){fn, payload};
+}
+
+bool ecs_component_is_derived(cog_world handle, cog_entity entity, cog_component component) {
+    ecs_world *world = ecs_world_use(handle, "ecs_api->component_is_derived");
+    if (!world || !cog_record_value(ecs_entity_record(world, entity), component)) return false;
+    for (uint32_t i = 0; i < derived_check_count; i++)
+        if (derived_checks[i].fn(derived_checks[i].payload, handle, entity, component)) return true;
+    return false;
 }

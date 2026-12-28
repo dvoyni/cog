@@ -2,8 +2,11 @@
 // components and A prefab's file), in an object file of its own: the loader of prefabs' files calls it, and so may a
 // loader of another format, in a game that leaves that one out.
 //
-// A value that is wrong for its field is warned of and passed over, and the reading goes on; what is no JSON, and a
-// resource in place that cannot be made, fail it.
+// A world's save, which cog_world_read_json reads by it, differs in three things: a spawn time is read, a resource
+// named is held as by a get, and one in place is made under a handle of its own, or warned of and none.
+//
+// A value that is wrong for its field is warned of and passed over, and the reading goes on; what is no JSON, and,
+// but in a save, a resource in place that cannot be made, fail it.
 
 #include "ecs/builtin/ecs.h"
 #include "core/api.h"
@@ -20,6 +23,7 @@ typedef struct value_reading {
     cog_component_reading *reading;
     const char *component; // its name
     const cog_field **read_field; // where the entity field being read is told; NULL for nowhere
+    ecs_save_reading *save; // NULL for anything but a world's save
     bool is_in_form;       // it is what a resource is made from, whose strings last until it is made
 } value_reading;
 
@@ -161,11 +165,15 @@ static char *read_string(cog_json *in) {
     return in->problem[0] ? nullptr : text;
 }
 
-// Reads the handle of the resource of the id due: loaded for the id being loaded, or, a prefab, only named.
-static uint64_t read_resource_id(cog_json *in, const cog_field *field) {
-    const char *id = read_string(in);
+// Reads the handle of the resource of the id due: loaded for the id being loaded, in a save as by a get, or, a prefab,
+// only named.
+static uint64_t read_resource_id(const value_reading *with, const cog_field *field) {
+    const char *id = read_string(with->in);
     if (!id) return 0;
-    if (field->kind == COG_FIELD_KIND_RESOURCE) core_api->resources_load(&id, 1);
+    if (field->kind == COG_FIELD_KIND_RESOURCE) {
+        if (with->save) return core_api->resource_get(id, nullptr, nullptr, nullptr).id;
+        core_api->resources_load(&id, 1);
+    }
     return core_api->resource_id(id).id;
 }
 
@@ -200,14 +208,15 @@ static void read_plain_value(const value_reading *with, const cog_field *field, 
     case COG_FIELD_KIND_UINT64: whole = read_whole_number(in, field->size, false); break;
     case COG_FIELD_KIND_ENUM: whole = read_enum(with, field); break;
     case COG_FIELD_KIND_RESOURCE:
-    case COG_FIELD_KIND_PREFAB: whole = read_resource_id(in, field); break;
+    case COG_FIELD_KIND_PREFAB: whole = read_resource_id(with, field); break;
     case COG_FIELD_KIND_STRING_REF: {
         const char *text = read_string(in);
         *(const char **)to = with->is_in_form ? text : core_api->string_keep(text);
         return;
     }
     case COG_FIELD_KIND_STRING_COPY: *(char **)to = read_string(in); return;
-    default: return; // a math type, read above; a struct and bits, read by read_item; a spawn time, which no file names
+    case COG_FIELD_KIND_SPAWN_TIME: *(float *)to = -cog_json_read_float(in); return; // an age, told from the drain
+    default: return; // a math type, read above; a struct and bits, read by read_item
     }
     memcpy(to, &whole, sizeof whole);
 }
@@ -216,12 +225,40 @@ static void read_plain_value(const value_reading *with, const cog_field *field, 
 
 static void read_fields(const value_reading *with, const cog_field *fields, uint32_t field_count, uint8_t *value);
 
+// Notes a resource made for save's entity, or the handle one is about to be made under.
+static void keep_made(ecs_save_reading *save, uint64_t resource) {
+    if (save->made_count == save->made_capacity) {
+        save->made_capacity = save->made_capacity ? save->made_capacity * 2 : 16;
+        save->made = core_api->realloc(save->made, save->made_capacity * sizeof *save->made);
+    }
+    save->made[save->made_count++] = (ecs_made_resource){resource, save->entity};
+}
+
+void ecs_save_drop_made(ecs_save_reading *save, uint32_t kept_count) {
+    while (save->made_count > kept_count)
+        core_api->resource_destroy(save->made[--save->made_count].resource, nullptr, nullptr);
+}
+
+// The sub-id of the id being loaded that the next resource of form is made under, in the thread's arena.
+static cog_resource number_resource(const value_reading *with, const cog_resource_form *form, const char *loading) {
+    size_t size = strlen(loading) + strlen(form->label) + sizeof "#/4294967295";
+    char *id = core_api->arena_alloc(core_api->get_thread_arena(), size, 1);
+    snprintf(id, size, "%s#%s/%" PRIu32, loading, form->label, with->reading->made++);
+    return core_api->resource_id(id);
+}
+
 // Makes a resource of the form due, under the id being loaded, and gives its handle; fails the reading where it cannot.
+// In a save it is made under a handle of its own, and is none, warned of, where it cannot be.
 static uint64_t read_form(const value_reading *with, const cog_field *field) {
     const cog_resource_form *form = field->form;
     cog_json *in = with->in;
+    ecs_save_reading *save = with->save;
+    if (save && !form) {
+        skip_wrong_value(with, field, "written in place, but it takes an id alone");
+        return 0;
+    }
     const char *loading = core_api->resource_id_of(with->reading->res.id);
-    if (!form || !loading) {
+    if (!save && (!form || !loading)) {
         cog_json_fail(in, "%s's \"%s\" is written in place, but %s", with->component, field->name,
                       form ? "no id is being loaded" : "it takes an id alone");
         return 0;
@@ -231,15 +268,21 @@ static uint64_t read_form(const value_reading *with, const cog_field *field) {
     void *value = core_api->arena_alloc_zero(arena, form->size, alignof(max_align_t));
     value_reading in_form = *with;
     in_form.is_in_form = true;
+    uint32_t made_before = save ? save->made_count : 0;
     read_fields(&in_form, form->fields, form->field_count, value);
     cog_resource res = {};
     if (!in->problem[0]) {
-        size_t size = strlen(loading) + strlen(form->label) + sizeof "#/4294967295";
-        char *id = core_api->arena_alloc(arena, size, 1);
-        snprintf(id, size, "%s#%s/%" PRIu32, loading, form->label, with->reading->made++);
-        res = core_api->resource_id(id);
-        if (!form->make(form->payload, res, value))
-            cog_json_fail(in, "%s's \"%s\" makes no %s", with->component, field->name, form->label);
+        res = save ? core_api->new_resource_id() : number_resource(with, form, loading);
+        if (save) keep_made(save, res.id);
+        if (!form->make(form->payload, res, value)) {
+            if (save) {
+                warn(with, in, "%s's \"%s\" makes no %s, so it is none", with->component, field->name, form->label);
+                ecs_save_drop_made(save, made_before);
+                res = (cog_resource){};
+            } else {
+                cog_json_fail(in, "%s's \"%s\" makes no %s", with->component, field->name, form->label);
+            }
+        }
     }
     core_api->arena_reset_to(arena, mark);
     return res.id;
@@ -287,10 +330,10 @@ static void read_items(const value_reading *with, const cog_field *field, uint8_
     }
 }
 
-// The field of a table that a file names; NULL for none, and for a spawn time, which no file holds.
+// The field of a table that a file names; NULL for none.
 static const cog_field *find_field(const cog_field *fields, uint32_t field_count, cog_json_string name) {
     for (uint32_t i = 0; i < field_count; i++)
-        if (fields[i].kind != COG_FIELD_KIND_SPAWN_TIME && cog_json_is_equal(name, fields[i].name)) return &fields[i];
+        if (cog_json_is_equal(name, fields[i].name)) return &fields[i];
     return nullptr;
 }
 
@@ -303,6 +346,8 @@ static void read_fields(const value_reading *with, const cog_field *fields, uint
         if (!field) {
             warn(with, with->in, "%s has no field " NAME_FORMAT, with->component, NAME_ARGS(name));
             cog_json_skip(with->in);
+        } else if (field->kind == COG_FIELD_KIND_SPAWN_TIME && !with->save) {
+            cog_json_skip(with->in); // a save's, of which a file makes nothing: ecs fills it
         } else if (field->count > 1) {
             read_items(with, field, value + field->offset);
         } else {
@@ -312,7 +357,7 @@ static void read_fields(const value_reading *with, const cog_field *fields, uint
 }
 
 bool ecs_component_read_json(cog_component component, cog_json *in, void *value, cog_component_reading *reading,
-                             const cog_field **read_field) {
+                             const cog_field **read_field, ecs_save_reading *save) {
     if (!reading || !reading->read_entity || !reading->warn) {
         core_api->fail_at_call("cog_component_read_json",
                                reading ? "reading lacks read_entity or warn" : "reading is NULL");
@@ -320,7 +365,7 @@ bool ecs_component_read_json(cog_component component, cog_json *in, void *value,
         return false;
     }
     cog_component_desc desc;
-    value_reading with = {.in = in, .reading = reading, .read_field = read_field};
+    value_reading with = {.in = in, .reading = reading, .read_field = read_field, .save = save};
     if (!ecs_component_info(component, &with.component, nullptr) || !ecs_component_get_file_desc(component, &desc)) {
         cog_json_skip(in);
         return false;
@@ -336,5 +381,5 @@ bool ecs_component_read_json(cog_component component, cog_json *in, void *value,
 }
 
 bool cog_component_read_json(cog_component component, cog_json *in, void *value, cog_component_reading *reading) {
-    return ecs_component_read_json(component, in, value, reading, nullptr);
+    return ecs_component_read_json(component, in, value, reading, nullptr, nullptr);
 }
