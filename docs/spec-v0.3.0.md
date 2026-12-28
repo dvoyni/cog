@@ -1,12 +1,13 @@
 # cog v0.3.0 spec
 
 What v0.3.0 builds, framed for implementation: 3D, so that a small 3D game can ship on cog, and what it stands on.
-- Behaviour is in [architecture.md](architecture.md). For prefabs and JSON that is [Described components](architecture.md#described-components), [Prefabs](architecture.md#prefabs) and [A prefab's file](architecture.md#a-prefabs-file) in its ECS, [JSON](architecture.md#json), and what [Resources](architecture.md#resources), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [The binding](architecture.md#the-binding) say of them. For glTF it is [Models](architecture.md#models), and what [Composition](architecture.md#composition), [Jobs](architecture.md#jobs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene) and [Resources](architecture.md#resources) say of it. For a world's save it is [A world's save](architecture.md#a-worlds-save) and, for what a module derived, the next sibling and the spawn time, [Described components](architecture.md#described-components).
-- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. The [API surface](#the-api-surface) below is what each map adds to it, and until a map's tickets land, what api.md will hold. That of prefabs and JSON, that of glTF and that of saves are built, and api.md has them.
+- Behaviour is in [architecture.md](architecture.md). For prefabs and JSON that is [Described components](architecture.md#described-components), [Prefabs](architecture.md#prefabs) and [A prefab's file](architecture.md#a-prefabs-file) in its ECS, [JSON](architecture.md#json), and what [Resources](architecture.md#resources), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [The binding](architecture.md#the-binding) say of them. For glTF it is [Models](architecture.md#models), and what [Composition](architecture.md#composition), [Jobs](architecture.md#jobs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene) and [Resources](architecture.md#resources) say of it. For a world's save it is [A world's save](architecture.md#a-worlds-save) and, for what a module derived, the next sibling and the spawn time, [Described components](architecture.md#described-components). For an agent's tools over a world it is [cog's tools](architecture.md#cogs-tools), under A world, [Offering a tool](architecture.md#offering-a-tool) and, for one component read or written by itself, [A prefab's file](architecture.md#a-prefabs-file).
+- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. The [API surface](#the-api-surface) below is what each map adds to it, and until a map's tickets land, what api.md will hold. That of prefabs and JSON, that of glTF and that of saves are built, and api.md has them; that of an agent's tools over a world is not yet.
 - v0.3.0 is made of maps, one a feature, as the [Roadmap](architecture.md#roadmap) lists them. Each map's docs ticket adds its part under every heading below, beside those there, and its stories go on from the last number. Here so far:
   - **prefabs and JSON,** every decision of the map [cog: prefabs, a set of entities kept as a value and put into a world as often as a game asks](https://github.com/dvoyni/cog/issues/2116) and of [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131).
   - **glTF models,** every decision of the map [cog: glTF models, a file's meshes, materials and nodes loaded and put into a world](https://github.com/dvoyni/cog/issues/2115).
   - **a world's save,** every decision of [ecs: a world saved and loaded](https://github.com/dvoyni/cog/issues/2150), which stands alone, under no map.
+  - **an agent's tools over a world,** every decision of [mcp: an agent's tools over a world, its entities and components read and changed](https://github.com/dvoyni/cog/issues/2151), which stands alone too.
 - This spec restates none of the behaviour. It adds:
   - the user stories;
   - the API surface api.md is built to;
@@ -34,6 +35,10 @@ cog cannot see inside a component: it is bytes. So nothing of cog's can write a 
 - Some of what is on an entity scene and ui put there. Written out with the rest it comes back as the game's own, and ui never takes it away again.
 - An update of the game adds a component and drops another, and the save of last week must still load.
 
+**An agent's tools over a world.** An agent attached to a running game sees its picture, its ui and its voices, and nothing of the state behind them.
+- Why a turret does not fire is in its components, which no tool shows. Each game would write a tool of its own for each thing it has.
+- To try another range, or to set up the moment a bug needs, the agent changes the code, builds the game and plays it there again.
+
 **JSON.** A game's levels, its settings and its server's answers are JSON, and so are glTF, prefabs' files, localization's strings and MCP's messages.
 - cog has two parsers of its own, in localization and in MCP, neither for a game to call, and a game brings a third.
 - A third-party reader is 32 KB on the web and holds a level's file several times over in memory.
@@ -51,13 +56,18 @@ cog cannot see inside a component: it is bytes. So nothing of cog's can write a 
 - One prefab goes inside another, and a file changes parts of a model by their names, so a model exported again keeps the game's own components.
 - Copies share every resource. An entity's own string and the moment it appeared are the two things cog gives each for itself, and an input's text and an animation's start come from them.
 - Every new entity is cheaper to scene, a prefab's or not.
-- The same descriptions serve a world's save, below, and an agent's tools, [mcp: an agent's tools over a world, its entities and components read and changed](https://github.com/dvoyni/cog/issues/2151), with a design of its own.
+- The same descriptions serve a world's save and an agent's tools, both below.
 
 **A world's save.** One call writes a world, or the entities a game lists with all below them, as one JSON value among data of the game's own, and another reads it from the middle of the game's file into a command buffer.
 - It is the form of a prefab's file, written and read by the same code, so the descriptions a game has serve it, and an older save loads as an older prefab's file does.
 - What the game marks with a tag is left out, and so is what scene and ui derived, which they tell ecs themselves.
 - A damaged save changes nothing, and a running animation goes on from where it was.
 - cog touches no file: where the text goes is the game's.
+
+**An agent's tools over a world.** Six tools of ecs's own, three that look and three that change, over the components a game has described already. A game with MCP and its tools registered gets them with no new line, and one without carries none of them.
+- An agent lists the worlds, walks the tree a level at a time or searches it by components, and reads an entity's values, with what a module derived and what is not described told apart.
+- It changes the fields it names and no other, adds and removes components, puts in entities from components or from a prefab, and destroys them. What is wrong changes nothing and is told whole.
+- A game's own tool takes an object of any keys and a list of strings too, and writes a component as JSON by one call.
 
 **JSON.** One reader and one writer, plain functions in `cog/json.h`, small, strict, with no memory of their own to free but the text written. cog's own files go through them, and a game may use them for its own.
 
@@ -202,6 +212,23 @@ Worlds saved:
 94. As a plugin author, I want to say which components my plugin put on an entity, so that saves and tools take none of them for the game's.
 95. As a web developer, I want to pay for the writing and the reading only where I call each.
 
+An agent in a world:
+
+96. As an agent, I want to list a game's worlds and what each is full of, so that I know which is the game's and which the ui's.
+97. As an agent, I want to walk a world's tree a level at a time, so that thousands of entities do not flood my answer.
+98. As an agent, I want to find entities by the components they have and lack, with the values I name beside them, so that I compare every turret in one call.
+99. As an agent, I want to see all of one entity, what a module derived and what cog knows only by name among it, so that I know what I may change.
+100. As an agent, I want to look into the element I found by its text, by the id I have of it.
+101. As an agent, I want a number that is none, or a resource with no id, shown as it is, since it is often the bug.
+102. As an agent, I want to change one field and leave the rest, so that I try a value with no build.
+103. As an agent, I want a change that is wrong refused whole, with every problem named, so that I mend it in one go.
+104. As an agent, I want to put in an entity from components, from a prefab or from both, under a parent I name, so that I set up the moment a bug needs.
+105. As an agent, I want to destroy an entity with all below it, and to hear how many went.
+106. As a game developer, I want an agent to see my components by the descriptions they have for prefabs and saves, with no code of mine for each.
+107. As a game developer, I want what an agent changes seen by my queries as my own changes are, so that my game goes on as if it had made them.
+108. As a game developer, I want a tool of my own to take an object of any keys or a list of strings, and to write a component as JSON.
+109. As a game developer, I want what players get to carry none of it.
+
 ## Implementation Decisions
 
 architecture.md holds every decision. The list below frames the build and says where to read.
@@ -209,7 +236,7 @@ architecture.md holds every decision. The list below frames the build and says w
 - **The contract:**
   - [api.md](api.md) is the headers under `include/cog/`, a section each. Each ticket changes api.md, the headers and the stubs together, for the functions it adds, as AGENTS.md requires and `zig build check-headers` checks.
   - [architecture.md](architecture.md) is the behaviour each function's tests check.
-- **Modules:** none is added. Descriptions and prefabs are ecs's, and part of every game with ecs. The code of prefabs' files is ecs's too, each of its three functions in an object file of its own, and so is that of a world's save, with its two. JSON stays plain functions, `src/json/`.
+- **Modules:** none is added. Descriptions and prefabs are ecs's, and part of every game with ecs. The code of prefabs' files is ecs's too, each of its three functions in an object file of its own, and so is that of a world's save, with its two, and `cog_component_write_json`. An agent's tools over a world are in `src/ecs/mcp.c`, as each module's are in its own. JSON stays plain functions, `src/json/`.
 - **ecs stays generic.** It names no scene, no tree, no component of another module's and no type of gfx's. The parent is a field a description marks, a resource any handle of core's, and a text in a file a form its field's row points at.
 - **Described components** are [Described components](architecture.md#described-components), from [ecs: a component's fields described, so an agent's tools can read and write a world and a game can save one](https://github.com/dvoyni/cog/issues/1995), on the research [ecs: how a component's fields can be described, from C, Zig and Go, and what each way costs](https://github.com/dvoyni/cog/issues/2143).
 - **Prefabs** are [Prefabs](architecture.md#prefabs), from:
@@ -220,6 +247,7 @@ architecture.md holds every decision. The list below frames the build and says w
 - **scene's first update** is in [Scene](architecture.md#scene), under Transforms and visibility, from [scene: a new entity's first update made cheaper, moved once and sorted faster](https://github.com/dvoyni/cog/issues/2152), whose research branch has the three changes working.
 - **What proves it, a changed file and Zig** are from [prefab: what proves it and its web weight, its file changed while the game runs, and what Zig adds](https://github.com/dvoyni/cog/issues/2155).
 - **A world's save** is [A world's save](architecture.md#a-worlds-save), from [ecs: a world saved and loaded](https://github.com/dvoyni/cog/issues/2150). It shares the code that writes a prefab's entity and the reader of a prefab's file, and adds to ecs what it lacks: which components a module derived, and which field is the next sibling.
+- **An agent's tools over a world** are in [cog's tools](architecture.md#cogs-tools), from [mcp: an agent's tools over a world, its entities and components read and changed](https://github.com/dvoyni/cog/issues/2151). They stand on ecs's api and its plain exports alone, share the code that writes a prefab's entity and reads its file, and add to MCP two kinds of parameter, which a game's own tools take too.
 - **JSON** is [JSON](architecture.md#json), from [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131). It is built, reader and writer.
 
 - **glTF adds no module,** no api and no plugin: a loader, `src/gltf/`, laid out as the decoders are, with one header of one function, and one call that registers what 3D games need. What it needs of the others is added to them: `lit`'s textures and cutoff, the tint, mirrored samplers and failed images to scene; a loader's pieces to core; the budget of uploads and the limit of images to gfx.
@@ -283,11 +311,27 @@ For a world's save, each with the ticket that builds it, the last settled with t
 | A resource that many entities name is held once, as by a get, so that one unload lets go of it | [save: a world's JSON read straight into a command buffer](https://github.com/dvoyni/cog/issues/2272) |
 | A text whose font has no id, or any resource in place that cannot be read back whole, is written whole as `null`, with a warning that names the entity and the field and says to give the font an id by a loader. A resource in place that cannot be made is warned of as it is read, its field none and the rest loaded, where a prefab's file fails | [save: a world, or some of its entities with all below them, written as JSON](https://github.com/dvoyni/cog/issues/2271), [save: a world's JSON read straight into a command buffer](https://github.com/dvoyni/cog/issues/2272) |
 
+For an agent's tools over a world, each with the ticket that builds it:
+
+| What | Ticket |
+|---|---|
+| The names: `COG_MCP_OBJECT` read by `call_get_object`, `COG_MCP_STRINGS` read by `call_get_count` and `call_get_item_string`; `get_worlds`; `cog_component_write_json` with `cog_component_writing`; `keep_made`; `cog_ecs_mcp_register` | [mcp: a tool that takes a JSON object of any keys, and a list of strings](https://github.com/dvoyni/cog/issues/2278), [ecs: the worlds listed, and one component written as JSON](https://github.com/dvoyni/cog/issues/2279), [mcp: an agent looks at a game's worlds, entities and values](https://github.com/dvoyni/cog/issues/2280) |
+| An object's text is a `cog_bytes`, which `cog_json_open` takes as it is; an item of a list of strings that is `null` or no string is refused | [mcp: a tool that takes a JSON object of any keys, and a list of strings](https://github.com/dvoyni/cog/issues/2278) |
+| The reader's option is a function, `keep_made`, told of each resource made in place, so that a caller that drops the value can destroy it. In no loader a resource that cannot be made, or one named by its id, goes as in a world's save | [ecs: the worlds listed, and one component written as JSON](https://github.com/dvoyni/cog/issues/2279) |
+| The writer is told a table, the main or the inspected one, and logs no warning; a tag is `{}`, and a component with nothing in that table gives false | [ecs: the worlds listed, and one component written as JSON](https://github.com/dvoyni/cog/issues/2279) |
+| A resource with no id is `"0x"` and 16 digits, as cog's log writes it, and the reader refuses one in no loader; a negative infinity is `"-Infinity"` | [ecs: the worlds listed, and one component written as JSON](https://github.com/dvoyni/cog/issues/2279) |
+| `ecs_entities` lists in the order of a world's save, what is in no tree and what has a dead parent among the roots; its `values` come split as `ecs_entity`'s, with an `inspected` beside them, and name described components alone | [mcp: an agent looks at a game's worlds, entities and values](https://github.com/dvoyni/cog/issues/2280) |
+| `ecs_entity` leaves out what is empty; a derived component's fields are all in `inspected` | [mcp: an agent looks at a game's worlds, entities and values](https://github.com/dvoyni/cog/issues/2280) |
+| An entity field sent names an entity alive in that world, or is `null`; one that holds a dead id shows it | [mcp: an agent looks at a game's worlds, entities and values](https://github.com/dvoyni/cog/issues/2280), [mcp: an agent changes, creates and destroys entities, and does so in `wickwalk`](https://github.com/dvoyni/cog/issues/2281) |
+| `null` removes the component that has the parent, as any command may, and a derived one is refused even so; `null` for a component the entity lacks does nothing | [mcp: an agent changes, creates and destroys entities, and does so in `wickwalk`](https://github.com/dvoyni/cog/issues/2281) |
+| A refused change destroys the texts it made; what it named by its id stays loaded | [mcp: an agent changes, creates and destroys entities, and does so in `wickwalk`](https://github.com/dvoyni/cog/issues/2281) |
+| `ecs_create` needs `components` or `prefab`, and `ecs_destroy` answers `count` | [mcp: an agent changes, creates and destroys entities, and does so in `wickwalk`](https://github.com/dvoyni/cog/issues/2281) |
+
 ### The API surface
 
 Each ticket changed api.md and its header for its part, and together they reached this. Where a comment below is short, api.md has the whole of it: a rule its caller could trip over is on the call it governs.
 
-Versions, each moved once since v0.2.0 (see [Versions](architecture.md#versions)): core's from 2.2.0 to 2.3.0 and ecs's from 1.0.0 to 1.1.0, for what was appended, and scene's from 1.0.0 and ui's from 1.1.0 to 2.0.0, for a public struct's layout changed, `cog_animation_state`'s and `cog_ui_field`'s. glTF takes gfx's from 6.0.0 to 7.0.0, for `front_clockwise` in `cog_gfx_pipeline_desc`; what it appends to gfx's stays within it, and what it adds to core's and scene's within the versions they have moved to already.
+Versions, each moved once since v0.2.0 (see [Versions](architecture.md#versions)): core's from 2.2.0 to 2.3.0 and ecs's from 1.0.0 to 1.1.0, for what was appended, and scene's from 1.0.0 and ui's from 1.1.0 to 2.0.0, for a public struct's layout changed, `cog_animation_state`'s and `cog_ui_field`'s. glTF takes gfx's from 6.0.0 to 7.0.0, for `front_clockwise` in `cog_gfx_pipeline_desc`; what it appends to gfx's stays within it, and what it adds to core's and scene's within the versions they have moved to already. An agent's tools over a world take mcp's from 1.0.0 to 1.1.0, for what is appended; ecs's stays 1.1.0.
 
 **`cog/json.h`:** the reader was there, `cog_json_read_double` included. The writer came after it, with [json: the writer public beside the reader, and localization and MCP reading and writing by them](https://github.com/dvoyni/cog/issues/2159):
 
@@ -721,6 +765,85 @@ COG_API COG_THREADSAFE cog_world_recording cog_world_read_json(cog_world world, 
 
 **For Zig** the two calls come through the translated headers with no helper, since the test finds the plain calls no more awkward than in C, and `describeComponent` takes a `next_sibling` beside its `parent`, with [save: a quick save and load in the `prefabs` example, from Zig too, and what they weigh](https://github.com/dvoyni/cog/issues/2273).
 
+**mcp, two kinds of parameter,** with [mcp: a tool that takes a JSON object of any keys, and a list of strings](https://github.com/dvoyni/cog/issues/2278). `cog_mcp_type` gains two values at its end:
+
+```c
+typedef enum cog_mcp_type {
+    COG_MCP_NUMBER, COG_MCP_STRING, COG_MCP_BOOL, COG_MCP_CHOICE, COG_MCP_LIST,
+    COG_MCP_OBJECT,    // a JSON object of any keys, what is in it the tool's to check
+    COG_MCP_STRINGS,   // a list of strings
+} cog_mcp_type;
+```
+
+Appended to `cog_mcp_api`, whose version moves to 1.1.0. `call_get_count` counts a list of strings too:
+
+```c
+// A COG_MCP_OBJECT's JSON as the agent wrote it, for cog_json_open: {0} where the agent gave none. Valid until the call
+// ends, as are the strings below.
+cog_bytes (*call_get_object)(cog_mcp_call call, const char *name);
+// A COG_MCP_STRINGS' string, of the call_get_count there are; NULL past the last, setting the last error.
+const char *(*call_get_item_string)(cog_mcp_call call, const char *name, uint32_t index);
+```
+
+**ecs, the worlds there are,** appended to `cog_ecs_api`, whose version stays 1.1.0, with [ecs: the worlds listed, and one component written as JSON](https://github.com/dvoyni/cog/issues/2279):
+
+```c
+// Every world there is, in the order made; valid until the next ecs_api->world_create or ecs_api->world_destroy.
+const cog_world *(*get_worlds)(uint32_t *count);
+```
+
+**One component written, and read in no loader,** in `cog/plugins/ecs.h` beside `cog_component_read_json`, with [ecs: the worlds listed, and one component written as JSON](https://github.com/dvoyni/cog/issues/2279). `cog_component_reading` gains a field at its end:
+
+```c
+    // Given where no id is being loaded, res then unused, and NULL in a loader: a resource written in place is made under
+    // a handle of its own, core_api->new_resource_id's, told here once made and the caller's to destroy, one that cannot
+    // be made is warned of and none, and one named by its id is held as by its get.
+    void (*keep_made)(void *payload, cog_resource made);
+```
+
+```c
+// How a component is written: one for all of them, zeroed but for what is used.
+typedef struct cog_component_writing {
+    void  *payload;
+    void (*write_entity)(void *payload, cog_json_writer *out, const char *name, cog_entity entity);   // writes one value, an entity field's, name as the cog_json_write_ functions take it; never called for {0}, which is null
+    double time;           // the world's, ecs_api->world_get_time's, which a spawn time is written as seconds before
+    bool   is_inspected;   // the inspected fields, in the place of the main table's
+} cog_component_writing;
+
+// Writes a component's value as one object, by its description, into JSON being written: name as the cog_json_write_
+// functions take it, value as entity_read or prefab_read gives it, any for a tag, which is {}. For one who looks, as an
+// agent's tool: a resource whose field has a form is written in place even where it has an id, one with no id as its
+// number, "0x0000000100000005", NaN and the infinities as "NaN", "Infinity" and "-Infinity", and nothing is warned of.
+// Read over the component's default by cog_component_read_json it gives the same value, but for those numbers and spawn
+// times, which that does not take. False, with nothing written, for a component not registered, not described or with
+// no field in the table asked for, and, failing the call, for a writing without write_entity.
+COG_API COG_THREADSAFE bool cog_component_write_json(cog_component component, cog_json_writer *out, const char *name,
+                                                     const void *value, const cog_component_writing *writing);
+```
+
+**ecs's tools,** a plain export of `cog/plugins/ecs.h`, with [mcp: an agent looks at a game's worlds, entities and values](https://github.com/dvoyni/cog/issues/2280):
+
+```c
+// Registers ecs's tools for an agent, which look into the game's worlds and change them: ecs_worlds, ecs_entities,
+// ecs_entity, ecs_change, ecs_create and ecs_destroy (see MCP in architecture.md). Called before cog_run, after
+// cog_mcp_builtin_register, without which it ends the process with a fatal log. cog_plugin_register_builtin_mcp_tools
+// calls it where ecs is registered. A game that calls neither links none of it. Requires ecs and mcp.
+COG_API void cog_ecs_mcp_register(void);
+```
+
+The first three tools come with that ticket and the last three with [mcp: an agent changes, creates and destroys entities, and does so in `wickwalk`](https://github.com/dvoyni/cog/issues/2281). An argument in brackets may be left out:
+
+| Tool | Takes | Answers |
+|---|---|---|
+| `ecs_worlds` | nothing | `worlds`, each `id`, `entity_count` and `components`, an object from names to counts |
+| `ecs_entities` | [`world`], [`below`], [`with`], [`without`], [`values`], [`max_count`]: two strings, three lists of strings and a number | `entities`, each `id`, `parent`, `child_count`, `components`, a list of names, and where asked `values` and `inspected`; and `count` |
+| `ecs_entity` | `entity`, a string | `id`, `world`, `parent`, `child_count`, `components`, `inspected`, `derived` and `undescribed` |
+| `ecs_change` | `entity`, a string, and `components`, an object | as `ecs_entity` |
+| `ecs_create` | [`world`], [`components`], an object, and [`prefab`], a string | as `ecs_entity`, of the new root |
+| `ecs_destroy` | `entity`, a string | `count` |
+
+**For Zig** nothing is new: a tool's object and strings, and the writer, come through the translated headers.
+
 ### Build order
 
 The tickets' blocking edges, each step once those it names are there. For prefabs and JSON, on the map's branch:
@@ -765,6 +888,13 @@ For a world's save, after prefabs, whose code it shares, on a branch of its own,
 4. **Reading,** [save: a world's JSON read straight into a command buffer](https://github.com/dvoyni/cog/issues/2272).
 5. **Shown and measured,** [save: a quick save and load in the `prefabs` example, from Zig too, and what they weigh](https://github.com/dvoyni/cog/issues/2273).
 
+For an agent's tools over a world, after a world's save, whose code they share, on a branch of its own:
+
+1. **The docs,** [mcp: the world tools' decisions in architecture.md, spec-v0.3.0.md and the Roadmap, done first](https://github.com/dvoyni/cog/issues/2277).
+2. **With the docs alone,** side by side: what a tool takes, [mcp: a tool that takes a JSON object of any keys, and a list of strings](https://github.com/dvoyni/cog/issues/2278), and what ecs gives, [ecs: the worlds listed, and one component written as JSON](https://github.com/dvoyni/cog/issues/2279).
+3. **Looking,** once both are there, [mcp: an agent looks at a game's worlds, entities and values](https://github.com/dvoyni/cog/issues/2280).
+4. **Changing,** and what is shown by hand, [mcp: an agent changes, creates and destroys entities, and does so in `wickwalk`](https://github.com/dvoyni/cog/issues/2281).
+
 ### The proof
 
 What proves each part, beside its tests. For prefabs:
@@ -799,6 +929,12 @@ For a world's save:
 - **The example,** `examples/prefabs`: a key writes its world into a file in its save folder, with a count of its own beside it, and another empties the world and loads it. Something is left out by a tag, and a save cut off is refused with the world as it was. The checklist has the item, and a game in Zig does the same.
 - **The cost,** measured once as built and written into [A world's save](architecture.md#a-worlds-save): the time to write and to read 1000 and 10 000 entities, natively and on the web, and what each call adds to a web game, in gzip too. As built 10 000 are 2.45 MB, written in 19 ms and read in 13 natively, and in 40 and 23 on the web, and the two calls add 5.3 KB in gzip to a game with every builtin. They are no test and no limit.
 
+For an agent's tools over a world:
+
+- **`wickwalk`** describes its five components, and by hand a real agent, in the game built with `-Dmcp`, finds its lanterns, changes a value, puts in a prefab, of a file written for the check, and destroys a thing.
+- **The guide,** `docs/mcp.md`, shows how to describe a component so that an agent sees it.
+- **The weight** of MCP in a game, measured again as built, in [What a game without it carries](architecture.md#what-a-game-without-it-carries). It has no limit.
+
 ## Testing Decisions
 
 As [Testing](architecture.md#testing), and AGENTS.md for which tests a change runs.
@@ -830,10 +966,16 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
   4. **`zig build test-zig`,** a world written and read through the binding, and **the `prefabs` example's smoke runs.**
 - **What is not tested** of a save: any time.
 
+- **The seams** for an agent's tools over a world, highest first:
+  1. **MCP's own client,** in `tests/mcp/`: the six tools over components of the test's own, short tests along a few worlds, each refusal among them, and what the game's queries see; and the two kinds of parameter in a tool of the test's own. On headless.
+  2. **The api, driven by `cog/test.h`,** in `tests/ecs/`: the worlds listed, and a component written and read back over its default, every kind of field among them.
+  3. **`tests/wickwalk/`:** its first level played through MCP alone, as before.
+  4. **`zig build check-plugins`:** a program that registers no MCP and does not call `cog_component_write_json` holds neither the tools nor it.
+- **What is not tested** of the tools: any time, and an agent.
+
 ## Out of Scope
 
 - **For prefabs,** as the map [cog: prefabs, a set of entities kept as a value and put into a world as often as a game asks](https://github.com/dvoyni/cog/issues/2116) rules out:
-  - an agent's tools over a world, [mcp: an agent's tools over a world, its entities and components read and changed](https://github.com/dvoyni/cog/issues/2151): in v0.3.0, with a design of its own;
   - a copy that follows its prefab's later changes: a prefab is a mould;
   - a prefab made from entities of a living world;
   - an editor;
@@ -848,6 +990,13 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
   - a field renamed or converted, and a version number of cog's;
   - the old world emptied by a load, and voices;
   - a hook called as a load goes on, since a loader makes what a game makes in code and a query converts the rest.
+- **For an agent's tools over a world,** as [mcp: an agent's tools over a world, its entities and components read and changed](https://github.com/dvoyni/cog/issues/2151) settled:
+  - a part of a world saved to a file and loaded back: a save is the game's, and an agent writes a prefab's file by itself;
+  - entities found by a field's value, and a name for a world;
+  - a component's fields known without a description;
+  - an entity destroyed with its children left;
+  - a text made by a change taken back once nothing shows it;
+  - JSON packed in a string as an argument.
 - **For JSON,** as [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131) settled: comments, trailing commas and any other form than RFC 8259's; a tree of a file kept in memory; and a third-party reader.
 - Everything the [Roadmap](architecture.md#roadmap) places in v0.4.0 or later: physics, the deferred pipeline and the rest.
 
@@ -862,6 +1011,6 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
 ## Further Notes
 
 - **Prior art,** in the research: [how other engines make, copy, change and file theirs](https://github.com/dvoyni/cog/blob/research/prefabs-elsewhere/docs/research/prefabs-elsewhere.md), Unity's Entities, flecs, Godot, Defold and O3DE among them; [how a component's fields can be described](https://github.com/dvoyni/cog/blob/research/component-fields/docs/research/component-fields.md); [what copies cost](https://github.com/dvoyni/cog/blob/research/prefab-copies-cost/docs/research/prefab-copies-cost.md), whose sketch keeps a prefab's values packed; and [what scene's first update can cost](https://github.com/dvoyni/cog/blob/research/scene-first-update/docs/research/scene-first-update.md).
-- **The words** are in [CONTEXT.md](../CONTEXT.md): prefab, copy, part, described component, inspected field, kept string, spawn time, save.
+- **The words** are in [CONTEXT.md](../CONTEXT.md): prefab, copy, part, described component, inspected field, kept string, spawn time, save, derived component.
 - **For glTF:** [what Blender's exporter and the free packs write](https://github.com/dvoyni/cog/blob/research/gltf-files/docs/research/gltf-files.md) and [what loading a large file costs](https://github.com/dvoyni/cog/blob/research/gltf-loading-cost/docs/research/gltf-loading-cost.md).
 - **The prefabs map stays open** as the umbrella its tickets hang from, and its Decisions-so-far is the design.
