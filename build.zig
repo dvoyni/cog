@@ -462,7 +462,7 @@ pub fn build(b: *std.Build) !void {
     const ndk_path = b.option([]const u8, "ndk", "Android's NDK, whose sysroot the Android targets build against");
     const sdk_path = b.option([]const u8, "sdk", "Apple's SDK to build macOS or iOS against, instead of the one xcrun finds");
     const mcp = b.option(bool, "mcp", "examples: build the release game, wickwalk, with MCP and its tools, for an agent to play it") orelse false;
-    const profiling = b.option(bool, "profiling", "examples: build the release game, wickwalk, with profiling on") orelse false;
+    const profiling = b.option(bool, "profiling", "examples: build the release game, wickwalk, and the characters example with profiling on") orelse false;
     const tests: TestOptions = .{
         .filter = b.option([]const u8, "test-filter", "Run only the tests whose names contain this text"),
         .kcov = b.option(bool, "kcov", "test: run each program under kcov, merging their coverage into zig-out/kcov/") orelse false,
@@ -3528,7 +3528,7 @@ const example_flags = [_][]const u8{ "-std=c23", "-Wall", "-Wextra", "-Werror" }
 /// Folders are read while configuring, which Zig repeats when one is added or
 /// its files change, so a new example needs no change here. `mcp`, `-Dmcp`,
 /// sets `game_mcp`, and `profiling`, `-Dprofiling`, `game_profiling`: wickwalk's
-/// own flags, which no other example reads.
+/// own flags, the second the characters example's too, which no other reads.
 fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?*std.Build.Step.Compile, mcp: bool, profiling: bool, package_copy: std.Build.LazyPath) void {
     const t = o.target.result;
     const web = OsDir.web.builds(t);

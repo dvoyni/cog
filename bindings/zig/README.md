@@ -205,6 +205,32 @@ const turret = cog.instantiatePrefab(ecs, buffer, turret_prefab, .{
 
 For many copies at once call `ecs.command_buffer_instantiate_prefab`. Pop's discs are copies of [`disc.prefab.json`](example/data/disc.prefab.json). What a file holds is in [A prefab's file](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#a-prefabs-file).
 
+## Playing a motion
+
+The clips of a glTF model are motions, had by the names an artist gave them. A game asks for `skeletal_anim` once the 3D plugins are registered, in `start`:
+
+```zig
+c.cog_plugin_register_builtins_3d(); // after c.cog_plugin_register_builtins()
+...
+skeletal_anim = cog.getApi("skeletal_anim"); // *const cog.Api(c.cog_skeletal_anim_api)
+hero_prefab = ecs.prefab_get("hero.glb"); // starts loading it, its motions too
+walk = skeletal_anim.motion_get("hero.glb#motion/Walk");
+```
+
+The root of a copy is the character as a rule, and plays once the copy is in the world:
+
+```zig
+const buffer = ecs.world_get_command_buffer(game.world);
+const hero = cog.instantiatePrefab(ecs, buffer, hero_prefab, .{
+    .{ scene.transform_component(), transform },
+}) orelse return ecs.command_buffer_discard(buffer); // not loaded yet
+ecs.world_submit(game.world, buffer);
+_ = ecs.world_drain_buffers(game.world);
+_ = skeletal_anim.motion_play(game.scene, hero, null, walk, c.COG_MOTION_LOOP, 0.2); // faded in over 0.2 s
+```
+
+`null` is the whole body, and a joint's name, such as `"spine"`, that joint with all below it. Mixes, turned heads and things held in a hand are in [Skeletal animation](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#skeletal-animation), and the [`characters` example](../../examples/characters/main.c), in C, shows each once.
+
 ## Saving
 
 A world is saved by two of cog's own calls, which need no helper in Zig. `cog_world_write_json` writes its entities, with every component described, into JSON beside data of your own, and you write the file:
