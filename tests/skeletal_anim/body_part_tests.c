@@ -152,10 +152,11 @@ static void check_parts(void) {
     CHECK(skeletal_anim_api->motion_stop(scene, hero, "head", 0));
     step();
     CHECK_BODY(1, 2.5f, 9.25f, 2.5f, hero);
-    // A motion that shows nothing has the others of its own part alone fill in for it.
+    // A motion that shows nothing, of a skeleton with no joint of the hero's, has the others of its own part alone fill
+    // in for it.
     const cog_motion foreign = skeletal_anim_api->motion_create(
         core_api->new_resource_id(),
-        &(cog_motion_desc){.skeleton = create_skeleton(&(cog_joint){"hips", nullptr, {{}, unturned, unscaled}}, 1)});
+        &(cog_motion_desc){.skeleton = create_skeleton(&(cog_joint){"lid", nullptr, {{}, unturned, unscaled}}, 1)});
     CHECK(play(hero, "leg.l", foreign, COG_MOTION_LOOP, 0));
     step();
     CHECK_BODY(1, 1, 1, 1, hero);

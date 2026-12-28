@@ -58,10 +58,15 @@ uint32_t skeletal_anim_list_showing(const skeletal_anim_character *character,
             body_part = skeletal_anim_find_joint(character->skeleton, playing->body_part);
             if (body_part == skeletal_anim_no_joint) continue;
         }
-        if (motion && !skeletal_anim_is_motion_for(motion, character->skeleton_id)) motion = nullptr;
+        const skeletal_anim_match *match = nullptr;
+        if (motion && skeletal_anim_get_motion_skeleton(motion).id != character->skeleton_id.id) {
+            match = skeletal_anim_match_motion(character->skeleton, character->skeleton_id,
+                                               skeletal_anim_get_motion_skeleton(motion));
+            if (!match) motion = nullptr;
+        }
         const double into = motion ? get_time_into_motion(state, playing, &mix, motion, character->time) : 0;
         showing[count++] =
-            (skeletal_anim_showing){playing->motion.id, motion, (float)into, weight, body_part};
+            (skeletal_anim_showing){playing->motion.id, motion, match, (float)into, weight, body_part};
     }
     return skeletal_anim_share_weights(showing, count);
 }
