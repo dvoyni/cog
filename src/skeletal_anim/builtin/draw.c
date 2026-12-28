@@ -2,10 +2,10 @@
 // COG_SCENE_DRAW_HOOK, so for each view once it has chosen what it shows, every mesh with a cog_skin among those is
 // given its joints' matrices, by the pose of the character it stands below.
 //
-// The characters are gathered first, each with the skins that its meshes have, and then each is worked out by itself,
-// touching nothing of another's: its pose once, and from it the matrices of each skin once, which the meshes with that
-// skin share. A mesh given its matrices for a view has them for the frame's later ones, so those only add what no view
-// before them showed.
+// The characters are gathered first, by one thread, each with its pose prepared and the skins that its meshes have, and
+// then each is worked out by itself, touching nothing of another's, a crowd on several threads: its pose once, and from
+// it the matrices of each skin once, which the meshes with that skin share. A mesh given its matrices for a view has
+// them for the frame's later ones, so those only add what no view before them showed.
 
 #include "ecs/api.h"
 #include "scene/api.h"
@@ -68,7 +68,8 @@ typedef struct shown_skin {
 } shown_skin;
 
 typedef struct shown_character {
-    skeletal_anim_character character;
+    skeletal_anim_kept_pose *kept;      // its pose, to be worked out, or NULL in its rest pose
+    const skeletal_anim_matrix *joints; // the matrices of either
     uint32_t first_skin;
 } shown_character;
 
@@ -77,6 +78,7 @@ typedef struct shown_view {
     shown_character *characters;
     shown_skin *skins;
     uint32_t mesh_count, character_count, skin_count, matrix_count;
+    cog_joint_matrix *matrices; // of all the skins
 } shown_view;
 
 // The nearest entity with a skeleton at entity or above it, and its skeleton, {0} for none.
@@ -123,22 +125,40 @@ static void gather_characters(cog_scene scene, const cog_world_head *world, show
         uint32_t *number = &numbers[mesh->character.index];
         if (!*number) {
             shown_character *added = &view->characters[view->character_count];
-            added->first_skin = none;
-            if (!skeletal_anim_find_character(scene, mesh->character, call, &added->character)) continue;
+            skeletal_anim_character character;
+            if (!skeletal_anim_find_character(scene, mesh->character, call, &character)) continue;
+            skeletal_anim_kept_pose *kept = skeletal_anim_prepare_pose(&character);
+            *added = (shown_character){kept, kept ? kept->matrices : character.skeleton->rest.matrices, none};
             *number = ++view->character_count;
         }
         mesh->shown_skin = find_shown_skin(view, &view->characters[*number - 1], mesh->skin);
     }
 }
 
-// Works out the matrices of one character's skins, each into its place in matrices, the view's.
-static void work_out_character(const shown_view *view, uint32_t index, cog_joint_matrix *matrices) {
-    const shown_character *character = &view->characters[index];
-    const skeletal_anim_pose pose = skeletal_anim_get_pose(&character->character);
+// Works out the matrices of one character's skins, each into its place among the view's.
+static void work_out_character(const shown_view *view, const shown_character *character) {
+    if (character->kept) skeletal_anim_work_out_pose(character->kept);
     for (uint32_t i = character->first_skin; i != none; i = view->skins[i].next) {
         const skeletal_anim_skin *skin = view->skins[i].skin;
-        skeletal_anim_work_out_skin(pose.matrices, skin->joints, skin->inverse_binds, skin->joint_count,
-                                    &matrices[view->skins[i].first_matrix]);
+        skeletal_anim_work_out_skin(character->joints, skin->joints, skin->inverse_binds, skin->joint_count,
+                                    &view->matrices[view->skins[i].first_matrix]);
+    }
+}
+
+static void work_out_characters(void *payload, uint32_t first, uint32_t end) {
+    const shown_view *view = payload;
+    for (uint32_t i = first; i < end; i++) work_out_character(view, &view->characters[i]);
+}
+
+// Works out what was gathered, and tells each mesh where its matrices begin.
+static void give_matrices(const cog_scene_draw_data *draw, shown_view *view) {
+    uint32_t first;
+    view->matrices = scene_api->joint_matrices_add(draw->scene, view->matrix_count, &first);
+    skeletal_anim_split_characters(view->character_count, work_out_characters, view);
+    for (uint32_t i = 0; i < view->mesh_count; i++) {
+        const shown_mesh *mesh = &view->meshes[i];
+        if (mesh->shown_skin != none)
+            draw->first_joints[mesh->index] = first + view->skins[mesh->shown_skin].first_matrix;
     }
 }
 
@@ -151,19 +171,12 @@ void skeletal_anim_give_joints(void *, void *data) {
     shown_view view = {.meshes = COG_ARENA_ALLOC_ARRAY(arena, shown_mesh, draw->entity_count)};
     list_meshes(draw, world, &view);
     if (view.mesh_count) {
+        const double began = skeletal_anim_begin_posing();
         view.characters = COG_ARENA_ALLOC_ARRAY(arena, shown_character, view.mesh_count);
         view.skins = COG_ARENA_ALLOC_ARRAY(arena, shown_skin, view.mesh_count);
         gather_characters(draw->scene, world, &view, arena);
-    }
-    if (view.matrix_count) {
-        uint32_t first;
-        cog_joint_matrix *matrices = scene_api->joint_matrices_add(draw->scene, view.matrix_count, &first);
-        for (uint32_t i = 0; i < view.character_count; i++) work_out_character(&view, i, matrices);
-        for (uint32_t i = 0; i < view.mesh_count; i++) {
-            const shown_mesh *mesh = &view.meshes[i];
-            if (mesh->shown_skin != none)
-                draw->first_joints[mesh->index] = first + view.skins[mesh->shown_skin].first_matrix;
-        }
+        if (view.matrix_count) give_matrices(draw, &view);
+        skeletal_anim_end_posing(began);
     }
     core_api->arena_reset_to(arena, mark);
 }

@@ -226,6 +226,14 @@ void skeletal_anim_write_component(cog_world world, cog_entity entity, cog_compo
 // gone. Threads may ask of different characters at once.
 skeletal_anim_pose skeletal_anim_get_pose(const skeletal_anim_character *character);
 
+// skeletal_anim_get_pose in two parts, for many characters at once. The first reads the world and the resources, so one
+// thread prepares a whole crowd: it gives the character's kept pose, to be worked out before anything else asks of it,
+// or NULL for one in its skeleton's rest pose. The second then works it out where it is not yet, from what it holds
+// alone, and takes no lock, so threads work out different ones side by side.
+typedef struct skeletal_anim_kept_pose skeletal_anim_kept_pose;
+skeletal_anim_kept_pose *skeletal_anim_prepare_pose(const skeletal_anim_character *character);
+void skeletal_anim_work_out_pose(skeletal_anim_kept_pose *kept);
+
 // ---- what plays (playing.c)
 
 extern const cog_motion_state skeletal_anim_default_motion_state;
@@ -313,22 +321,37 @@ void skeletal_anim_turn_joints(const skeletal_anim_turn_list *list, const uint32
 
 // ---- poses kept (kept_pose.c)
 
-// A character's pose, and what it was worked out of.
-typedef struct skeletal_anim_kept_pose {
-    const skeletal_anim_skeleton *skeleton; // NULL until it is worked out
+// A character's pose, and what it is worked out of.
+struct skeletal_anim_kept_pose {
+    const skeletal_anim_skeleton *skeleton; // NULL until it is prepared
     cog_skeleton skeleton_id;
     uint32_t showing_count;
     skeletal_anim_showing showing[COG_MOTION_MAX_PLAYING];
     skeletal_anim_turn_list turns;
+    bool is_worked_out;   // whether places and matrices are what the above comes to
     uint32_t joint_count; // it has room for
     skeletal_anim_places *places;
     skeletal_anim_matrix *matrices;
-} skeletal_anim_kept_pose;
+};
 
 // The pose kept for the living entity of world, with room for joint_count joints: as it was left, or one with no
 // skeleton where there is none for it. It stays there until the entity is gone or asked for with another joint_count.
 COG_THREADSAFE skeletal_anim_kept_pose *skeletal_anim_get_kept_pose(cog_world world, cog_entity entity,
                                                                     uint32_t joint_count);
+
+// ---- a crowd, and what the profiler is told of it (crowd.c)
+
+// Calls work_out over ranges of count characters, first to end, that cover them all, on several threads where they are
+// many, and waits for it: work_out writes only what is its range's own.
+void skeletal_anim_split_characters(uint32_t count, void (*work_out)(void *payload, uint32_t first, uint32_t end),
+                                    void *payload);
+
+// Counts a character of joint_count joints as posed in this frame.
+COG_THREADSAFE void skeletal_anim_count_posed(uint32_t joint_count);
+
+// The time that posing takes, from the first call, whose answer the second is given, to the second.
+COG_THREADSAFE double skeletal_anim_begin_posing(void);
+COG_THREADSAFE void skeletal_anim_end_posing(double began);
 
 // ---- joints (joint.c)
 

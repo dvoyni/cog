@@ -4,7 +4,7 @@
 // a few times the characters there are.
 //
 // A pose stays where it is while its character lives. Only the table is locked: what a pose holds is for the one thread
-// that asks of its character.
+// that prepares its character's, and then for the one that works it out.
 
 #include "ecs/api.h"
 #include "skeletal_anim/builtin/skeletal_anim.h"
