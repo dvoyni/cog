@@ -1446,7 +1446,7 @@ The tree:
 
 - A node is an entity carrying `cog_node`: its parent, its first and last child and its siblings. They are plain links, which the game writes only through the `scene_api->node_*` calls; these run on the game thread, are not thread-safe, as no world call is, and act at once on the entities as they stand. A node with no parent is a root; the scene over the world keeps its roots in order, with no root entity, and the links' state, made with the scene: nodes made before it are linked at its first settle. A node call on a world with no scene over it does nothing and logs. An entity without `cog_node` is outside the tree, and its world transform is its local transform.
 - Command buffers know nothing of the tree, nor of any component: a buffer copies, moves and frees `cog_node`'s rows as any other's. A node joins the tree when a buffer creates an entity with `cog_node`, or adds it, its value's `parent` alone filled; and leaves it when a buffer destroys it or removes its `cog_node`. Overwriting an existing node's `cog_node`, by a buffer's set or set_or_add or through a pointer, is writing the links by hand: the game's error, not supported.
-- The tree catches up at its **settle**, which runs before every node call, `scene_api->world_first_root` and `scene_api->world_last_root`, and in the scene update, once it has given entities what it adds to them, and does nothing where no node arrived or left. It first reads its own query of a `COG_TERM_REMOVED` term on `cog_node`, made with the scene: each node that left is spliced out of its siblings, and its children become roots, in order, keeping their local transforms. It then walks its own `COG_TERM_CHANGED` query on `cog_node`: a drain stamps every chunk rows arrive in, so the chunks it hands out are the only ones that can hold new nodes. A row there whose node is not linked, which one load tells (its previous sibling's next, or with none its parent's first child, or with no parent the tree's first root, is it), is new; the rest are skipped. The new nodes are linked last under the parent their values name, in the order of their ids' generations, which one counter for the process gives out as ids are reserved: recording order, a parent before its children, so A, B, C come out A, B, C whatever their component sets. An entity that existed before and is given `cog_node` by an addition keeps its old generation, so it goes ahead of the nodes created in the same drain; `scene_api->node_set_parent_after` reorders it.
+- The tree catches up at its **settle**, which runs before every node call, `scene_api->world_first_root` and `scene_api->world_last_root`, in the scene update, once it has given entities what it adds to them, and as a render pipeline gathers what it draws, since a paused game is drawn with no update after an agent's change, and does nothing where no node arrived or left. It first reads its own query of a `COG_TERM_REMOVED` term on `cog_node`, made with the scene: each node that left is spliced out of its siblings, and its children become roots, in order, keeping their local transforms. It then walks its own `COG_TERM_CHANGED` query on `cog_node`: a drain stamps every chunk rows arrive in, so the chunks it hands out are the only ones that can hold new nodes. A row there whose node is not linked, which one load tells (its previous sibling's next, or with none its parent's first child, or with no parent the tree's first root, is it), is new; the rest are skipped. The new nodes are linked last under the parent their values name, in the order of their ids' generations, which one counter for the process gives out as ids are reserved: recording order, a parent before its children, so A, B, C come out A, B, C whatever their component sets. An entity that existed before and is given `cog_node` by an addition keeps its old generation, so it goes ahead of the nodes created in the same drain; `scene_api->node_set_parent_after` reorders it.
 - `scene_api->node_set_parent` moves a node under another, last, and `scene_api->node_set_parent_after` places it first, or after a given child; both keep its local transform, so it moves with its new parent. They rewrite links, not rows, so they need no command buffer. The forest is walked from `scene_api->world_first_root` or `scene_api->world_last_root` through children and siblings, both ways.
 - A parent that is the node itself or below it, a parent or entity that is no node, or a sibling that is not the parent's child, makes a node call do nothing and log. At a settle, such a parent leaves the node a buffer gave a root, and logs.
 - Destroying an entity destroys its row alone, and the settle makes its children roots. `scene_api->node_destroy_subtree` records into a buffer the destruction of a node's whole subtree, children first, as the tree stands at the call; the buffer still sees only ids. Removal queries see every entity destroyed either way.
@@ -2831,18 +2831,18 @@ Changing:
 
 - **`ecs_change`** takes `entity` and `components`, an object read as a prefab's file reads a copy's: of a component the entity has, the fields given change and the rest stay; one it lacks is added, what is left out taking its default; and `null` removes one, and does nothing where the entity lacks it. It answers with the entity as it is after, as `ecs_entity` does.
 - **All or nothing, unlike a file:** anything wrong changes nothing and stamps nothing, and the call fails with every problem named, each with its component and its field. Refused are:
-  - a component or a field not known;
+  - a component or a field not known, and a component given twice;
   - a value of the wrong kind, and an entity field naming nothing alive in that world;
   - an inspected field, and a spawn time, which ecs fills;
   - a component not described, though `null` removes it;
   - a component a module derived, `null` for it among them, since the module's next update would undo it;
   - a value for the component that has the parent, on an entity that has it already, since writing over a living `cog_node` is the game's error. `null` removes it, and the children become roots, as by any command;
-  - a resource in place that cannot be made, and components that together do not fit a chunk's row.
+  - a resource in place that cannot be made, as a text with no font, and components that together do not fit a chunk's row.
 - **`ecs_create`** takes `world`, `components` and `prefab`, an id, and needs one of the last two. It answers with the new entity, a prefab's copy's root, as `ecs_entity` does.
   - **Components given go over the prefab root's own,** field by field, as in a prefab's file: what is left out keeps the root's value, an entity field among them naming the copy's own entity, and `null` leaves a component of the root's out.
   - **The parent** is given in the component that has it, `{"cog_node": {"parent": "3:1"}}`, as any value is; the new entity has none yet, so it is not refused.
-  - **A prefab not loaded yet** is loaded, as by `ecs_api->prefab_get`, and the call waits for it, as any call for at most 30 seconds. One that failed to load fails the call, which says why. It stays loaded, and its meshes may come later.
-  - It refuses what `ecs_change` refuses, and then makes nothing.
+  - **A prefab not loaded yet** is loaded, as by `ecs_api->prefab_get`, and the call waits for it, as any call for at most 30 seconds. One that failed to load, or is no prefab, fails the call, which names it and says that the game's log has the reason, since core keeps none. One that loaded stays loaded, and its meshes may come later.
+  - It refuses what `ecs_change` refuses, and then makes nothing. What a prefab's root has counts in the row that must fit, though `null` leaves it out, since the copy has it first.
 - **`ecs_destroy`** takes `entity` and destroys it with all below it, by the field that marks the parent, and answers `count`, how many went. A command to destroy leaves the children as roots, which was turned down here.
 
 When a change lands:
@@ -2889,15 +2889,15 @@ What MCP and its tools add, stripped: to a static game's program, by building th
 
 | System | Program, ReleaseFast | Compressed, by gzip | Program, ReleaseSmall | Dynamic library, ReleaseFast |
 |---|---|---|---|---|
-| Windows, x86_64 | 114 KB | 53 KB | 96 KB | 111 KB |
-| Windows, arm64 | 108 KB | 46 KB | 94 KB | 106 KB |
+| Windows, x86_64 | 152 KB | 70 KB | 132 KB | 139 KB |
+| Windows, arm64 | 146 KB | 62 KB | 130 KB | 134 KB |
 | macOS, arm64 | 100 KB | not measured | not measured | 100 KB |
-| Linux, x86_64 | 114 KB | 54 KB | 94 KB | 118 KB |
-| Linux, arm64 | 110 KB | 46 KB | 94 KB | 114 KB |
-| Android, x86_64 | 129 KB | 57 KB | 107 KB | 127 KB |
-| Android, arm64 | 125 KB | 51 KB | 106 KB | 124 KB |
+| Linux, x86_64 | 152 KB | 71 KB | 131 KB | 145 KB |
+| Linux, arm64 | 149 KB | 63 KB | 130 KB | 142 KB |
+| Android, x86_64 | 171 KB | 75 KB | 146 KB | 157 KB |
+| Android, arm64 | 168 KB | 64 KB | 146 KB | 154 KB |
 
-Those are kilobytes of 1000 bytes. iOS is not measured, and macOS was measured before `core_metrics` was among the tools, since when the others have grown by 3 to 6 KB. With profiling on as well, MCP adds up to 1 KB less, since `core_metrics` and the text share what gathers a stretch of frames.
+Those are kilobytes of 1000 bytes. iOS is not measured, and macOS was measured before `core_metrics` and ecs's tools were among them. `core_metrics` added 3 to 6 KB to the others; ecs's six, with the reading and writing of a component's JSON, 38 to 43 KB to a program, and 27 to 30 KB to the dynamic library, which has that JSON without them. With profiling on as well, MCP adds up to 1 KB less, since `core_metrics` and the text share what gathers a stretch of frames.
 
 ## Profiling
 

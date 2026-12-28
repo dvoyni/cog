@@ -168,8 +168,8 @@ void scene_tree_free(scene_tree *tree, cog_world world);
 // destroyed or stripped of cog_node, is spliced out of its siblings, its children becoming roots in order; then each
 // node not yet linked, in the chunks stamped since, where a drain's arrivals are, is linked last under the parent its
 // value names, in the order of the generations of their ids. It stamps cog_node where links change, and links nothing
-// where no node arrived or left. The node functions settle first; so does the scene update, once it has
-// given entities what it adds to them.
+// where no node arrived or left. The node functions settle first; so do the scene update, once it has
+// given entities what it adds to them, and a render, which reads the links.
 void scene_tree_settle(scene_tree *tree, const cog_world_head *world);
 
 // The tree of the scene over world, NULL where world has none, failing call.

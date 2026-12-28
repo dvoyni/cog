@@ -818,6 +818,21 @@ static void update(void *) {
     scene_api->update(game.scene);
 }
 
+// What the game's components hold, by which cog's tools show them to an agent and change them, and a prefab's file could
+// give them.
+static const cog_field thing_fields[] = {COG_FIELD_VEC2(thing, at), COG_FIELD_VEC2(thing, velocity)};
+static const cog_field hitbox_fields[] = {COG_FIELD_VEC2(hitbox, half), COG_FIELD_COLOR(hitbox, color)};
+static const cog_field lantern_fields[] = {COG_FIELD_BOOL(lantern, lit)};
+static const cog_field stone_fields[] = {COG_FIELD_ENUM(stone, shape, "cube", "sphere"), COG_FIELD_VEC2(stone, at)};
+#define ROWS(fields) fields, sizeof fields / sizeof *fields
+
+static cog_component register_component(const char *name, uint32_t size, const cog_field *fields,
+                                        uint32_t field_count) {
+    cog_component component = ecs_api->component_register(name, size);
+    ecs_api->component_describe(component, &(cog_component_desc){.fields = fields, .field_count = field_count});
+    return component;
+}
+
 void game_start(cog_fs data) {
     platform_api->set_window_title("Wickwalk");
     platform_api->set_window_size((cog_size){1280, 720});
@@ -854,11 +869,11 @@ void game_start(cog_fs data) {
     game.music = audio_api->sound_get(MUSIC);   // over 10 seconds long, so cog streams it
 
     // The game's components and the queries it walks them by.
-    game.components.thing = ecs_api->component_register("wickwalk.thing", sizeof(thing));
-    game.components.hitbox = ecs_api->component_register("wickwalk.hitbox", sizeof(hitbox));
-    game.components.lantern = ecs_api->component_register("wickwalk.lantern", sizeof(lantern));
-    game.components.wisp = ecs_api->component_register("wickwalk.wisp", 0);
-    game.components.stone = ecs_api->component_register("wickwalk.stone", sizeof(stone));
+    game.components.thing = register_component("wickwalk.thing", sizeof(thing), ROWS(thing_fields));
+    game.components.hitbox = register_component("wickwalk.hitbox", sizeof(hitbox), ROWS(hitbox_fields));
+    game.components.lantern = register_component("wickwalk.lantern", sizeof(lantern), ROWS(lantern_fields));
+    game.components.wisp = register_component("wickwalk.wisp", 0, nullptr, 0);
+    game.components.stone = register_component("wickwalk.stone", sizeof(stone), ROWS(stone_fields));
     game.world = ecs_api->world_create();
     game.scene = scene_api->create(game.world);
     game.ui = ui_api->create(game.scene);
