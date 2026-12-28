@@ -20,6 +20,15 @@ static void see(char what) {
     if (seen_length < sizeof seen - 1) seen[seen_length++] = what;
 }
 
+// Work queued to see what it is.
+typedef struct note {
+    char what;
+} note;
+
+static void apply_note(void *data) {
+    see(((note *)data)->what);
+}
+
 static uint64_t updates, renders, acquires, presents;
 static uint64_t rendered_state; // the updates run when the last render ran
 static uint32_t update_thread, render_thread;
@@ -492,6 +501,93 @@ TEST(an_update_longer_than_its_frame_holds_up_no_frame_and_is_drawn_before_the_n
 #endif
 }
 
+// Work applied beside the update that queued it.
+
+static uint32_t applied;
+
+static void apply_beside(void *) {
+    see('Q');
+    __atomic_fetch_add(&applied, 1, __ATOMIC_SEQ_CST);
+    cog_wake_all(&applied);
+}
+
+// Waits, half a second at most, until count pieces of work have been applied.
+static void wait_for_applied(uint32_t count) {
+    for (int i = 0; i < 50; i++) {
+        uint32_t so_far = __atomic_load_n(&applied, __ATOMIC_SEQ_CST);
+        if (so_far >= count) return;
+        cog_wait_for(&applied, so_far, 10);
+    }
+}
+
+static void queue_a_follow_up(void *) {
+    platform_loop_queue(apply_beside, nullptr, 0);
+}
+
+static void queue_and_wait_twice(void *) {
+    platform_loop_queue(queue_a_follow_up, nullptr, 0);
+    wait_for_applied(1);
+    platform_loop_queue(apply_beside, nullptr, 0);
+    wait_for_applied(2);
+    see('U');
+}
+
+TEST_CHILD(applies_work_beside_its_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    use_fakes();
+    platform_api->on_update(queue_and_wait_twice, nullptr);
+    cog_loop_start();
+    cog_loop_frame();
+    CHECK_EQ_STR("QQUR", seen);
+}
+
+TEST(work_an_update_queues_is_applied_while_it_runs_with_what_that_queues) {
+#ifdef COG_SINGLE_THREAD
+    SKIP("in single-thread mode the update runs inline, and what it queues after it");
+#else
+    if (core_api->job_get_worker_count() == 0) SKIP("one core: the update runs inline, and what it queues after it");
+    struct test_child child;
+    SPAWN(applies_work_beside_its_update, &child);
+    check_child(&child);
+#endif
+}
+
+static void apply_and_queue_again(void *) {
+    apply_beside(nullptr);
+    platform_loop_queue(apply_and_queue_again, nullptr, 0);
+}
+
+static void queue_work_that_queues_itself(void *) {
+    platform_loop_queue(apply_and_queue_again, nullptr, 0);
+    wait_for_applied(1);
+    platform_loop_queue(apply_note, &(note){'q'}, sizeof(note));
+    uint32_t never = 0;
+    cog_wait_for(&never, 0, 20); // long enough for the main thread to go round it many times
+    see('U');
+}
+
+TEST_CHILD(leaves_work_queued_again_for_the_update_s_end) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    use_fakes();
+    platform_api->on_update(queue_work_that_queues_itself, nullptr);
+    cog_loop_start();
+    cog_loop_frame();
+    CHECK_EQ_STR("QUQqR", seen);
+}
+
+TEST(work_that_queues_itself_again_waits_for_the_update_s_end_and_what_is_queued_after_it_keeps_its_place) {
+#ifdef COG_SINGLE_THREAD
+    SKIP("in single-thread mode the update runs inline, and what it queues after it");
+#else
+    if (core_api->job_get_worker_count() == 0) SKIP("one core: the update runs inline, and what it queues after it");
+    struct test_child child;
+    SPAWN(leaves_work_queued_again_for_the_update_s_end, &child);
+    check_child(&child);
+#endif
+}
+
 static void spend_queued_time(void *) {
     spend_time(4);
 }
@@ -664,14 +760,6 @@ TEST(each_update_starts_at_the_same_thread_arena_mark_the_caught_up_and_one_afte
 }
 
 // Work queued in main() before the loop.
-
-typedef struct note {
-    char what;
-} note;
-
-static void apply_note(void *data) {
-    see(((note *)data)->what);
-}
 
 static uint32_t background_items;
 
