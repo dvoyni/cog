@@ -9,6 +9,12 @@
 
 static cog_handles worlds = {.name = "world"};
 
+// Every world there is, in the order made.
+static struct {
+    cog_world *worlds;
+    uint32_t count, capacity;
+} created;
+
 static cog_kept_metric entities_alive = {"cog.ecs.entities", COG_METRIC_COUNT, true}; // command.c's too
 
 // The last generation given, in any world: each reserve takes the next, skipping 0.
@@ -21,7 +27,13 @@ ecs_world *ecs_world_make(void) {
 }
 
 cog_world ecs_world_create(void) {
-    return (cog_world){core_api->handle_make(&worlds, ecs_world_make())};
+    if (created.count == created.capacity) {
+        created.capacity = created.capacity ? created.capacity * 2 : 4;
+        created.worlds = core_api->realloc(created.worlds, created.capacity * sizeof *created.worlds);
+    }
+    cog_world world = {core_api->handle_make(&worlds, ecs_world_make())};
+    created.worlds[created.count++] = world;
+    return world;
 }
 
 // Takes world's entities, about to go with it, off those alive.
@@ -50,8 +62,16 @@ void ecs_world_free(ecs_world *world) {
 void ecs_world_destroy(cog_world handle) {
     ecs_world *world = core_api->handle_retire(&worlds, handle.id, "ecs_api->world_destroy");
     if (!world) return;
+    uint32_t i = 0;
+    while (created.worlds[i].id != handle.id) i++;
+    memmove(&created.worlds[i], &created.worlds[i + 1], (--created.count - i) * sizeof *created.worlds);
     count_destroyed_entities(world);
     ecs_world_free(world);
+}
+
+const cog_world *ecs_get_worlds(uint32_t *count) {
+    if (count) *count = created.count;
+    return created.worlds;
 }
 
 ecs_world *ecs_world_get(cog_world world, const char *call) {
