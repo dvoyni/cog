@@ -173,7 +173,7 @@ The joints a character moves by, their names, how they hang from one another, an
 _Avoid_: rig, armature, which is Blender's object
 
 **Joint**:
-One of the places in a skeleton at which a body bends or something is held, found by its name. It is no entity.
+One of the places in a skeleton at which a body bends or something is held, found by its name. A bone is no entity; a part that moves whole, such as a chest's lid, is one too.
 _Avoid_: bone, which is the artist's word, socket, node
 
 **Skin**:
@@ -193,11 +193,11 @@ Motions played together by weights that keep step with one another, as a walk an
 _Avoid_: blend, which is how colours are drawn over one another, blend tree
 
 **Character**:
-An entity with a skeleton, and what stands below it: its body, its hair, what it wears and holds. A chest or a machine that moves by joints is one too.
+An entity with a skeleton, and what stands below it: its body, its hair, what it wears and holds. A chest or a machine that moves by joints is one too. Its own place is the game's, and no motion changes it.
 _Avoid_: actor, avatar, model, which is a file
 
 **Joint bind**:
-What makes an entity follow a joint of the character it stands below, so that a sword stays in a hand.
+What makes an entity follow a joint of the character it stands below, so that a sword stays in a hand and a lid opens.
 _Avoid_: socket, attachment, follower, bind pose, which is how a skeleton stands at rest
 
 **Turn**:
