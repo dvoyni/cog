@@ -98,6 +98,7 @@ typedef enum gain {
     GAIN_BOUNDS, // cog_bounds too
     GAIN_COUNT,
 } gain;
+static_assert(GAIN_COUNT == SCENE_GAIN_COUNT);
 
 // What a subtree's walk hands down from a node to its children.
 typedef struct placement {
@@ -252,8 +253,8 @@ void scene_derived_give(scene_derived *d, cog_command_buffer buffer) {
     if (!ecs_api->world_head(d->world, call)) return;
     sort_gaining(d, d->queries[UNDERIVED]);
     sort_gaining(d, d->queries[NEWLY_MESHED]);
-    const cog_component added[GAIN_COUNT] = {scene_components.world_transform, scene_components.entity,
-                                             scene_components.bounds};
+    cog_component added[GAIN_COUNT];
+    scene_list_gained_components(added);
     bool any = false;
     for (gain last = 0; last < GAIN_COUNT; last++) {
         entities *list = &d->gaining[last];
