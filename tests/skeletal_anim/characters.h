@@ -1,5 +1,5 @@
-// What the tests of skeletal animation share: the child's engine they compose, skeletons and characters made in code,
-// and transforms compared.
+// What the tests of skeletal animation share: the child's engine they compose, skeletons and characters made in code
+// and copied by a save, and transforms compared.
 
 #pragma once
 
@@ -11,6 +11,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 static char logged[512];
 
@@ -60,6 +61,29 @@ static inline cog_entity create_character(cog_world world, cog_entity parent, co
     const cog_component components[] = {scene_api->transform_component(), scene_api->node_component(),
                                         skeletal_anim_api->skeleton_component()};
     return entity_in(world, components, (const void *const[]){&place, &(cog_node){.parent = parent}, &skeleton}, 3);
+}
+
+// The one entity of in with a skeleton.
+static inline cog_entity find_only_hero(cog_world in) {
+    const cog_component skeleton = skeletal_anim_api->skeleton_component();
+    const cog_query query = ecs_api->query_create(in, &(cog_term){skeleton, COG_TERM_READONLY}, 1);
+    uint32_t count;
+    const cog_chunk *chunks = ecs_api->query_chunks(query, &count);
+    const cog_entity hero = count == 1 && chunks->count == 1 ? *cog_chunk_ids(chunks) : (cog_entity){};
+    ecs_api->query_destroy(query);
+    return hero;
+}
+
+// Reads what a save of from holds, with one character, into world, which has its scene, and gives that character,
+// or {0} where it cannot be read.
+static inline cog_entity copy_by_save(cog_world world, cog_world from) {
+    cog_json_writer out = {};
+    cog_world_write_json(&out, nullptr, from, nullptr);
+    cog_json in = cog_json_open((cog_bytes){out.ptr, strlen(out.ptr)});
+    const cog_world_recording read = cog_world_read_json(world, &in);
+    if (read.state == COG_RESOURCE_READY) drain(world, read.buffer);
+    core_api->free(out.ptr);
+    return find_only_hero(world);
 }
 
 static inline bool is_near(float expected, float actual) {

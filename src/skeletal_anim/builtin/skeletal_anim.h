@@ -97,6 +97,14 @@ static inline cog_quat skeletal_anim_make_unit(cog_quat rotation) {
     return (cog_quat){rotation.x / length, rotation.y / length, rotation.z / length, rotation.w / length};
 }
 
+// ---- poses joined (join.c)
+
+// Fills joined with count poses of joint_count joints, each joint of given[i] by weights[i], in its parent's space. The
+// weights are 0 or more and come to 1. A part of the body that others show through is one more pose. It keeps nothing,
+// as skeletal_anim_work_out_matrices.
+void skeletal_anim_join_places(const skeletal_anim_places *const *given, const float *weights, uint32_t count,
+                               uint32_t joint_count, skeletal_anim_places *joined);
+
 // ---- skeletons (skeleton.c)
 
 typedef struct skeletal_anim_named_joint {
@@ -181,12 +189,47 @@ typedef struct skeletal_anim_showing {
     uint64_t id; // the motion's, since another may come to stand at its address
     const skeletal_anim_motion *motion;
     float time;
+    float weight; // its share of the pose, above 0
 } skeletal_anim_showing;
 
-// Fills showing with what the character's cog_motion_state comes to at its time, in the order it is put on the body,
-// and gives how many: a motion that is not READY is left out, and so is one made for another skeleton.
+// Fills showing with what the character's cog_motion_state comes to at its time, and gives how many: a motion of no
+// weight is left out, and so is one that is not READY or was made for another skeleton, whose weight the others take.
+// Their weights come to 1 or less, the rest pose showing by what is left.
 uint32_t skeletal_anim_list_showing(const skeletal_anim_character *character,
                                     skeletal_anim_showing showing[COG_MOTION_MAX_PLAYING]);
+
+// The seconds into playing, one of state's, at time on the scene's clock: looped or held at its ends, or, while its
+// motion is not there and motion is NULL, as it would be with no end.
+double skeletal_anim_get_time_into(const cog_motion_state *state, const cog_motion_playing *playing,
+                                   const skeletal_anim_motion *motion, double time);
+
+// ---- fades (fade.c)
+//
+// Of one of state's motions, playing, at time on the scene's clock. motion is its object, NULL while it is not there.
+
+// What it weighs, 0 to 1, as its fade and its end have it.
+float skeletal_anim_get_weight(const cog_motion_state *state, const cog_motion_playing *playing,
+                               const skeletal_anim_motion *motion, double time);
+
+// Whether it will not show again: it has left, or given the body back.
+bool skeletal_anim_is_over(const cog_motion_state *state, const cog_motion_playing *playing,
+                           const skeletal_anim_motion *motion, double time);
+
+// The fade_start of a fade of which seconds are over, at the least.
+float skeletal_anim_get_fade_start(const cog_motion_state *state, double time, double seconds);
+
+// Sends all that plays on its way out, each from what it weighs to 0 over fade_seconds, and frees the place of what
+// weighs nothing. What was on its way out already does so too where another motion takes its place, is_replaced, so
+// that what they all weigh falls as that one rises; else only where it would take longer. False where nothing is left.
+bool skeletal_anim_leave_motions(cog_motion_state *state, double time, float fade_seconds, bool is_replaced);
+
+// Finds count places for new motions, 1 or more, and clears them: free ones and those of what is over, then those of
+// the oldest on their way out, the first to leave first. False where what is to stay leaves too few: state may be
+// changed by then, and is not to be kept.
+bool skeletal_anim_find_places(cog_motion_state *state, double time, uint32_t count, cog_motion_playing *places[]);
+
+// Has it go on at speed from where it stands, with the weight it has.
+void skeletal_anim_change_speed(const cog_motion_state *state, cog_motion_playing *playing, double time, float speed);
 
 // ---- poses kept (kept_pose.c)
 

@@ -1138,7 +1138,8 @@ typedef struct cog_motion_playing {
     float          fade_start;    // since when its fade runs, in, or out once it leaves
     float          fade_length;   // 0 = a cut
     float          leaving;       // 0 while it is to stay; else what it weighed as it was told to leave, from which it
-                                  // falls to 0
+                                  // falls to 0, or more where a later fade took it over, so that it goes on from
+                                  // what it weighed then
 } cog_motion_playing;
 
 // What a character plays, on the entity with its cog_skeleton: written by the calls below, or given in a creation, an

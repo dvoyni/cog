@@ -2118,7 +2118,7 @@ Decided in [skeletal: what a character plays, a fade, clips mixed by weight and 
 
 - **What a character plays is its `cog_motion_state`,** up to 8 motions at once, those on their way out among them, written through the calls that play, at once, as scene's animation calls write theirs. Everything follows from it and from the scene's clock, with nothing added up from frame to frame: a paused scene's characters stand, and one nobody has seen for a minute is where it should be.
 - **A fade:** `skeletal_anim_api->motion_play` and `skeletal_anim_api->motion_stop` take its length, over which what comes in rises and what was there falls. The whole body played from nothing is a cut, or it would rise out of its rest pose, and stopped it fades to its rest pose.
-- **A fade cut short does not jump:** every motion on its way out goes on falling from the weight it had. The same motion played again while it fades out starts anew beside its old self.
+- **A fade cut short does not jump:** every motion on its way out goes on falling from the weight it had, over the new fade, so that together they fall as what comes in rises, and nothing below shows between them. The same motion played again while it fades out starts anew beside its old self.
 - **One motion more than 8** takes the place of the oldest on its way out, the one that began to leave first, which can show as a small jump. One that is to stay is never dropped: with none on its way out, as with 8 doors held open, the call changes nothing, gives false, sets the last error and logs a warning that names the character and says that all 8 are playing to stay. A mix makes room for all its motions or for none. The way out for a level's doors is an empty above each (see Plain nodes that move, below).
 - **At its end** a motion does as the game said when it played it:
 
@@ -2128,7 +2128,7 @@ Decided in [skeletal: what a character plays, a fade, clips mixed by weight and 
   | `COG_MOTION_LOOP` | starts over |
   | `COG_MOTION_GIVE_BACK` | fades out so that it ends with the motion, over the time it faded in, and what plays below shows again: a shot, a hit |
 
-  So a shot needs nothing watched or stopped. An attack of the whole body over a run is played on its top joint, such as `"hips"`, and the run is there again after it.
+  So a shot needs nothing watched or stopped. Below the whole body is its rest pose alone. An attack of the whole body over a run is played on its top joint, such as `"hips"`, and the run is there again after it.
 - **A mix,** `skeletal_anim_api->motion_play_mix`, is up to 4 motions that keep step: they go through their cycles together, looping, in a length between theirs by their weights, one of no length counting for nothing in it. `skeletal_anim_api->motion_set_weights` moves none of them back to the start and holds where they are in the cycle, so a game may call it at each update as a character's speed changes.
 - **The speed** is of what plays on a body part, 1 as it is played, and `skeletal_anim_api->motion_set_speed` changes it from where the motion stands: 0 holds it, and below 0 it goes back, so a lid held open closes at -1. Unlike `scene_api->animation_set_speed`'s, it is not kept for the next motion.
 - **`skeletal_anim_api->motion_get_time`** gives the seconds into what plays there, for footsteps and blows, and a mix's first motion's.

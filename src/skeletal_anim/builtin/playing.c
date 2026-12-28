@@ -1,5 +1,6 @@
 // What a character plays (architecture.md, Skeletal animation, What plays): its cog_motion_state, written by the calls
-// here, and what it comes to at a moment of the scene's clock. Nothing is added up from frame to frame.
+// here, and what it comes to at a moment of the scene's clock. Nothing is added up from frame to frame. What each
+// motion weighs, and how it leaves, is fade.c's.
 
 #include "ecs/api.h"
 #include "scene/api.h"
@@ -16,10 +17,8 @@ const cog_motion_state skeletal_anim_default_motion_state = {
 };
 static_assert(COG_MOTION_MAX_PLAYING == 8); // a speed for each, above
 
-// The seconds into playing, one of state's, at time on the scene's clock: looped or held at its ends, or, while its
-// motion is not there and motion is NULL, as it would be with no end.
-static double get_time_into(const cog_motion_state *state, const cog_motion_playing *playing,
-                            const skeletal_anim_motion *motion, double time) {
+double skeletal_anim_get_time_into(const cog_motion_state *state, const cog_motion_playing *playing,
+                                   const skeletal_anim_motion *motion, double time) {
     const double into = (time - state->spawned) * playing->speed - playing->start;
     if (!motion) return into;
     // What spawned and start lost as floats may put a loop that just began before its start, which is no end of it.
@@ -35,13 +34,21 @@ uint32_t skeletal_anim_list_showing(const skeletal_anim_character *character,
     const cog_motion_state *state =
         ecs_api->entity_read(character->world, character->entity, skeletal_anim_components.motion_state);
     uint32_t count = 0;
+    float total_weight = 0, shown_weight = 0;
     for (uint32_t i = 0; state && i < COG_MOTION_MAX_PLAYING; i++) {
         const cog_motion_playing *playing = &state->motions[i];
-        const skeletal_anim_motion *motion = playing->motion.id ? skeletal_anim_read_motion(playing->motion) : nullptr;
+        if (!playing->motion.id) continue;
+        const skeletal_anim_motion *motion = skeletal_anim_read_motion(playing->motion);
+        const float weight = skeletal_anim_get_weight(state, playing, motion, character->time);
+        if (!(weight > 0)) continue;
+        total_weight += weight;
         if (!motion || !skeletal_anim_is_motion_for(motion, character->skeleton_id)) continue;
-        showing[count++] = (skeletal_anim_showing){
-            playing->motion.id, motion, (float)get_time_into(state, playing, motion, character->time)};
+        shown_weight += weight;
+        const double into = skeletal_anim_get_time_into(state, playing, motion, character->time);
+        showing[count++] = (skeletal_anim_showing){playing->motion.id, motion, (float)into, weight};
     }
+    // Those that show share what all of them weigh, so they fill in for one that is not there.
+    for (uint32_t i = 0; i < count; i++) showing[i].weight *= fminf(total_weight, 1) / shown_weight;
     return count;
 }
 
@@ -84,23 +91,28 @@ static void write_state(const player *found, const char *call) {
     ecs_api->command_buffer_discard(buffer);
 }
 
-// Leaves nothing playing.
-static void clear_motions(player *found) {
-    const float spawned = found->state.spawned;
-    found->state = skeletal_anim_default_motion_state;
-    found->state.spawned = spawned;
-}
-
-// What shows of all that plays: the last there is, as each is put over those before it. NULL for none.
+// What plays now, neither on its way out nor over. NULL for none.
 static cog_motion_playing *find_playing(player *found) {
-    for (uint32_t i = COG_MOTION_MAX_PLAYING; i-- > 0;)
-        if (found->state.motions[i].motion.id) return &found->state.motions[i];
+    for (uint32_t i = 0; i < COG_MOTION_MAX_PLAYING; i++) {
+        cog_motion_playing *playing = &found->state.motions[i];
+        if (playing->motion.id && playing->leaving == 0 &&
+            !skeletal_anim_is_over(&found->state, playing, skeletal_anim_read_motion(playing->motion), found->time))
+            return playing;
+    }
     return nullptr;
 }
 
+// Places for count motions more among found's, as skeletal_anim_find_places, failing call where there is no room.
+static bool make_places(player *found, uint32_t count, const char *call, cog_motion_playing *places[]) {
+    if (skeletal_anim_find_places(&found->state, found->time, count, places)) return true;
+    core_api->fail_at_call(call, "all %d motions of entity %u are playing to stay", COG_MOTION_MAX_PLAYING,
+                           found->entity.index);
+    return false;
+}
+
 static bool check_fade(float fade_seconds, const char *call) {
-    if (fade_seconds == 0) return true;
-    core_api->fail_at_call(call, "fade_seconds is %g, and only 0, a cut, is there", (double)fade_seconds);
+    if (fade_seconds >= 0 && isfinite(fade_seconds)) return true;
+    core_api->fail_at_call(call, "fade_seconds is %g, not a finite number of 0 or more", (double)fade_seconds);
     return false;
 }
 
@@ -111,13 +123,23 @@ bool skeletal_anim_motion_play(cog_scene scene, cog_entity character, const char
     if (!motion.id || !find_player(scene, character, body_part, call, &found) || !check_fade(fade_seconds, call) ||
         !skeletal_anim_check_motion(motion, call))
         return false;
-    if (end > COG_MOTION_LOOP) {
+    if (end > COG_MOTION_GIVE_BACK) {
         core_api->fail_at_call(call, "end is %u, no cog_motion_end", (unsigned)end);
         return false;
     }
-    clear_motions(&found);
-    found.state.motions[0] = (cog_motion_playing){
-        .motion = motion, .end = end, .speed = 1, .start = (float)(found.time - found.state.spawned)};
+    const bool is_from_nothing = !skeletal_anim_leave_motions(&found.state, found.time, fade_seconds, true);
+    cog_motion_playing *place;
+    if (!make_places(&found, 1, call, &place)) return false;
+    const float now = (float)(found.time - found.state.spawned);
+    *place = (cog_motion_playing){
+        .motion = motion,
+        .end = end,
+        .speed = 1,
+        .start = now,
+        // From nothing it is a cut: its fade is behind it, and its length is there for its end.
+        .fade_start = is_from_nothing ? skeletal_anim_get_fade_start(&found.state, found.time, fade_seconds) : now,
+        .fade_length = fade_seconds,
+    };
     write_state(&found, call);
     return true;
 }
@@ -135,10 +157,7 @@ bool skeletal_anim_motion_set_speed(cog_scene scene, cog_entity character, const
         core_api->fail_at_call(call, "nothing plays on entity %u", character.index);
         return false;
     }
-    // The start moves so that the time into the motion is the same at the new speed.
-    const double into = get_time_into(&found.state, playing, skeletal_anim_read_motion(playing->motion), found.time);
-    playing->speed = speed;
-    playing->start = (float)((found.time - found.state.spawned) * speed - into);
+    skeletal_anim_change_speed(&found.state, playing, found.time, speed);
     write_state(&found, call);
     return true;
 }
@@ -147,8 +166,8 @@ bool skeletal_anim_motion_stop(cog_scene scene, cog_entity character, const char
     static const char call[] = "skeletal_anim_api->motion_stop";
     player found;
     if (!find_player(scene, character, body_part, call, &found) || !check_fade(fade_seconds, call)) return false;
-    if (!find_playing(&found)) return true;
-    clear_motions(&found);
+    if (!found.has_state) return true;
+    skeletal_anim_leave_motions(&found.state, found.time, fade_seconds, false);
     write_state(&found, call);
     return true;
 }
@@ -158,5 +177,5 @@ float skeletal_anim_motion_get_time(cog_scene scene, cog_entity character, const
     if (!find_player(scene, character, body_part, "skeletal_anim_api->motion_get_time", &found)) return 0;
     const cog_motion_playing *playing = find_playing(&found);
     const skeletal_anim_motion *motion = playing ? skeletal_anim_read_motion(playing->motion) : nullptr;
-    return motion ? (float)get_time_into(&found.state, playing, motion, found.time) : 0;
+    return motion ? (float)skeletal_anim_get_time_into(&found.state, playing, motion, found.time) : 0;
 }
