@@ -83,7 +83,7 @@ static void write_current(const world_saving *with, cog_world world, ecs_entity_
     const void **values = COG_ARENA_ALLOC_ARRAY(arena, const void *, table->component_count);
     uint32_t count = 0;
     for (uint32_t i = 0; i < table->component_count; i++) {
-        if (ecs_component_is_derived(world, entity, table->components[i])) continue;
+        if (ecs_component_is_derived_unchecked(world, entity, table->components[i])) continue;
         components[count] = table->components[i];
         values[count++] = cog_record_value(record, table->components[i]);
     }

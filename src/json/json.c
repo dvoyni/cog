@@ -142,10 +142,17 @@ static bool take_string(cog_json *in, const char *expected, cog_json_string *str
     return true;
 }
 
-// Takes a number, as a double a few of its last bits off at worst; false where there is none.
-static bool take_number(cog_json *in, double *number) {
+double cog_json_scale(double digits, int64_t exponent) {
     static const double powers[] = {1e0,  1e1,  1e2,  1e3,  1e4,  1e5,  1e6,  1e7,  1e8,  1e9,  1e10, 1e11,
                                     1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22}; // each exact
+    for (; exponent > 22 && digits > 0 && digits < INFINITY; exponent -= 22) digits *= 1e22;
+    for (; exponent < -22 && digits > 0; exponent += 22) digits /= 1e22;
+    if (!(digits > 0 && digits < INFINITY)) return digits;
+    return exponent < 0 ? digits / powers[-exponent] : digits * powers[exponent];
+}
+
+// Takes a number, as a double a few of its last bits off at worst; false where there is none.
+static bool take_number(cog_json *in, double *number) {
     constexpr int most_digits = 19; // that 64 bits always hold
     const char *end = in->file_end;
     bool is_negative = take(in, '-');
@@ -185,10 +192,7 @@ static bool take_number(cog_json *in, double *number) {
             if (written < INT32_MAX) written = written * 10 + (*at - '0');
         exponent += is_below ? -written : written;
     }
-    double value = (double)digits;
-    for (; exponent > 22 && value > 0 && value < INFINITY; exponent -= 22) value *= 1e22;
-    for (; exponent < -22 && value > 0; exponent += 22) value /= 1e22;
-    if (value > 0 && value < INFINITY) value = exponent < 0 ? value / powers[-exponent] : value * powers[exponent];
+    double value = cog_json_scale((double)digits, exponent);
     *number = is_negative ? -value : value;
     in->at = at;
     return true;
