@@ -12,11 +12,15 @@
 // skeletal_anim's api's functions, which api.c puts in its struct (api.md, skeletal_anim), named skeletal_anim_<field>.
 // Its own files call them directly; every other module reaches them through the registry.
 cog_component skeletal_anim_skeleton_component(void);
+cog_component skeletal_anim_skin_component(void);
 cog_component skeletal_anim_motion_state_component(void);
 cog_component skeletal_anim_joint_bind_component(void);
 COG_THREADSAFE cog_skeleton skeletal_anim_skeleton_create(cog_resource res, const cog_skeleton_desc *desc);
 COG_THREADSAFE cog_skeleton skeletal_anim_skeleton_get(const char *id);
 COG_THREADSAFE void skeletal_anim_skeleton_destroy(cog_skeleton skeleton);
+COG_THREADSAFE cog_skin skeletal_anim_skin_create(cog_resource res, const cog_skin_desc *desc);
+COG_THREADSAFE cog_skin skeletal_anim_skin_get(const char *id);
+COG_THREADSAFE void skeletal_anim_skin_destroy(cog_skin skin);
 COG_THREADSAFE cog_motion skeletal_anim_motion_create(cog_resource res, const cog_motion_desc *desc);
 COG_THREADSAFE cog_motion skeletal_anim_motion_get(const char *id);
 COG_THREADSAFE void skeletal_anim_motion_destroy(cog_motion motion);
@@ -33,6 +37,7 @@ bool skeletal_anim_joint_get_transform(cog_scene scene, cog_entity character, co
 // The components' ids, in the order they are registered in.
 typedef struct skeletal_anim_component_ids {
     cog_component skeleton;
+    cog_component skin;
     cog_component motion_state;
     cog_component joint_bind;
 } skeletal_anim_component_ids;
@@ -76,6 +81,12 @@ constexpr uint32_t skeletal_anim_no_joint = UINT32_MAX;
 // call it, each with matrices of its own.
 void skeletal_anim_work_out_matrices(const uint32_t *parents, uint32_t joint_count, const skeletal_anim_places *places,
                                      skeletal_anim_matrix *matrices);
+
+// Works out what each of a mesh's count joints does to the vertices that follow it, by the matrix of the joint of the
+// character that joints gives it and by its own inverse bind matrix. It keeps nothing, as the one above.
+void skeletal_anim_work_out_skin(const skeletal_anim_matrix *matrices, const uint32_t *joints,
+                                 const skeletal_anim_matrix *inverse_binds, uint32_t count,
+                                 cog_joint_matrix *joint_matrices);
 
 // Where joint stands in its parent's space.
 static inline cog_transform skeletal_anim_get_place(const skeletal_anim_places *places, uint32_t joint) {
@@ -125,6 +136,21 @@ COG_THREADSAFE const skeletal_anim_skeleton *skeletal_anim_read_skeleton_state(c
                                                                                cog_resource_state *state,
                                                                                char why[COG_RESOURCE_WHY_SIZE]);
 
+// ---- skins (skin.c)
+
+// What a mesh's joints are, in the order its vertices count them. It never changes.
+typedef struct skeletal_anim_skin {
+    cog_skeleton skeleton; // the one it was made for
+    uint32_t joint_count;
+    const uint32_t *joints;                    // that skeleton's
+    const skeletal_anim_matrix *inverse_binds; // from the mesh's space to the joint's
+    const cog_box *reaches;                    // of the vertices that follow the joint, in its space
+} skeletal_anim_skin;
+
+// skin's object while it is READY, valid until the frame ends though it is destroyed meanwhile. NULL otherwise:
+// silently while it loads or has failed, failing call for one that is gone or is another type's resource.
+COG_THREADSAFE const skeletal_anim_skin *skeletal_anim_read_skin(cog_skin skin, const char *call);
+
 // ---- motions (motion.c)
 
 // A motion's keys, which never change.
@@ -148,6 +174,12 @@ bool skeletal_anim_is_motion_for(const skeletal_anim_motion *motion, cog_skeleto
 void skeletal_anim_read_places(const skeletal_anim_motion *motion, float time, skeletal_anim_places *places);
 
 // ---- characters (character.c)
+
+// The skeleton of the entity that row is, {0} for none.
+cog_skeleton skeletal_anim_get_skeleton(const cog_record *row);
+
+// The parent in the tree of the entity that row is, {0} for none.
+cog_entity skeletal_anim_get_parent(const cog_record *row);
 
 // What a call on a character works with.
 typedef struct skeletal_anim_character {
@@ -216,5 +248,11 @@ cog_mat4 skeletal_anim_get_joint_matrix(const skeletal_anim_pose *pose, uint32_t
 // COG_SCENE_UPDATE_HOOK's subscriber: writes the cog_transform of each entity of the scene with a cog_joint_bind whose
 // joint's place is not what it holds.
 void skeletal_anim_place_bound(void *payload, void *data);
+
+// ---- skinned meshes drawn (draw.c)
+
+// COG_SCENE_DRAW_HOOK's subscriber: gives each entity the view shows with a cog_skin that has none yet its joints'
+// matrices, by the pose of the character it stands below.
+void skeletal_anim_give_joints(void *payload, void *data);
 
 #endif // COG_SKELETAL_ANIM_H

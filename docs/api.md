@@ -4248,13 +4248,15 @@ void cog_scene_builtin_register(void);
 
 The api's header, in `cog/plugins/skeletal_anim.h`, which includes `cog/core.h`, `cog/math.h`, `cog/plugins/ecs.h` and `cog/plugins/scene.h`.
 
-Characters that move by their joints. A skeleton is a resource, joints with their names, parents and rest poses, and an entity with a `cog_skeleton` is a character: nothing else makes it one, and its joints are no entities. A motion is a resource too, keys for the joints of a skeleton, and what a character plays is its `cog_motion_state`. A joint is named by its name in every call. skeletal_anim is an api, `cog_skeletal_anim_api`, got as `skeletal_anim_api` from the registry by `cog_skeletal_anim_api_get()`, its fields named in this section by that pointer, `skeletal_anim_api->joint_get_transform`. A call's log lines name it by its field, as `skeletal_anim_api->joint_get_transform: ...`. The calls on a character are the update's, as scene's are. `cog_plugin_register_builtins` leaves it out, and `cog_plugin_register_builtins_3d` registers it, so a static or web game that makes neither that call nor its own links none of it. See architecture.md, Skeletal animation.
+Characters that move by their joints. A skeleton is a resource, joints with their names, parents and rest poses, and an entity with a `cog_skeleton` is a character: nothing else makes it one, and its joints are no entities. A skin is a resource too, which ties a mesh's vertices to those joints, and an entity with a `cog_skin` beside its `cog_mesh` is drawn as the character it stands below stands. A motion is a resource too, keys for the joints of a skeleton, and what a character plays is its `cog_motion_state`. A joint is named by its name in every call. skeletal_anim is an api, `cog_skeletal_anim_api`, got as `skeletal_anim_api` from the registry by `cog_skeletal_anim_api_get()`, its fields named in this section by that pointer, `skeletal_anim_api->joint_get_transform`. A call's log lines name it by its field, as `skeletal_anim_api->joint_get_transform: ...`. The calls on a character are the update's, as scene's are. `cog_plugin_register_builtins` leaves it out, and `cog_plugin_register_builtins_3d` registers it, so a static or web game that makes neither that call nor its own links none of it. See architecture.md, Skeletal animation.
 
 ### Its types and constants
 
 ```c
-// A resource each. On an entity cog_skeleton is a component too, a bare handle, and makes the entity a character.
+// A resource each. On an entity each is a component too, a bare handle: cog_skeleton makes the entity a character, and
+// cog_skin, on a skinned mesh's entity, ties the mesh to the nearest skeleton at or above it in the tree.
 typedef struct cog_skeleton { uint64_t id; } cog_skeleton;
+typedef struct cog_skin     { uint64_t id; } cog_skin;
 typedef struct cog_motion   { uint64_t id; } cog_motion;   // a resource alone, in the CPU's memory
 
 // A skeleton: joints, in any order, each hanging from its parent.
@@ -4268,6 +4270,20 @@ typedef struct cog_skeleton_desc {
     const cog_joint *joints;        // copied, their names too
     uint32_t         joint_count;   // at least 1
 } cog_skeleton_desc;
+
+// A skin: what a mesh's joints, its shader location 5, count into.
+typedef struct cog_skin_joint {
+    const char *name;           // a joint of the skeleton's
+    cog_mat4    inverse_bind;   // from the mesh's space, as its vertices are, to the joint's, as the two were bound
+    cog_box     reach;          // the box, in the joint's space, of every vertex that gives it a weight above 0, so
+                                // of each vertex under inverse_bind; all zeros = no vertex follows it
+} cog_skin_joint;
+
+typedef struct cog_skin_desc {
+    cog_skeleton          skeleton;      // the one it was made for
+    const cog_skin_joint *joints;        // in the order the mesh's joints count them; copied
+    uint32_t              joint_count;   // at least 1
+} cog_skin_desc;
 
 // A motion: keys for some joints of a skeleton. It runs from the first key of all its tracks to the last, and one whose
 // keys are all at one time is a pose, 0 seconds long.
@@ -4338,6 +4354,7 @@ typedef struct cog_skeletal_anim_api {
     // skeletal_anim's components' ids, there from cog_skeletal_anim_builtin_register on, which registers and describes
     // them:
     cog_component (*skeleton_component)(void);       // holds a bare cog_skeleton
+    cog_component (*skin_component)(void);           // holds a bare cog_skin
     cog_component (*motion_state_component)(void);   // holds a cog_motion_state
     cog_component (*joint_bind_component)(void);     // holds a cog_joint_bind
 
@@ -4346,6 +4363,11 @@ typedef struct cog_skeletal_anim_api {
     COG_THREADSAFE cog_skeleton (*skeleton_create)(cog_resource res, const cog_skeleton_desc *desc);
     COG_THREADSAFE cog_skeleton (*skeleton_get)(const char *id);   // loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*skeleton_destroy)(cog_skeleton skeleton);
+
+    // Skins, each PENDING until its skeleton is READY. A joint the skeleton has not fails it, naming the joint.
+    COG_THREADSAFE cog_skin (*skin_create)(cog_resource res, const cog_skin_desc *desc);
+    COG_THREADSAFE cog_skin (*skin_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE void (*skin_destroy)(cog_skin skin);
 
     // Motions, each PENDING until its skeleton is READY. A joint the skeleton has not fails it, naming the joint; two
     // tracks of one kind for one joint, no key, times that do not rise or a number that is not finite give 0 and set
@@ -4390,6 +4412,10 @@ A joint's name, given in a call, is any string equal to it. `skeletal_anim_api->
 
 `skeletal_anim_api->joint_get_transform` may be called for two characters on two threads at once, and in a scene that no update has reached yet. A NULL joint or transform, or a space that is none of the enum's, gives false and sets the last error too.
 
+`skeletal_anim_api->skin_create` copies all of its desc. With its skeleton READY the skin is READY, or FAILED, as the call returns; a skeleton that is 0, stale or another type's resource, no joint and a joint with no name give 0 and set the last error, and a skeleton that fails later fails the skin. A `reach` changes nothing of how the mesh is drawn.
+
+A mesh with a `cog_skin` is placed by its own entity's transform, as any, and bent in the character's space, so its entity stands where the character does: directly below it with a transform that moves nothing, or on the character's own entity. Meshes of one skin below one character share its joints' matrices. One is drawn in its bind pose, with a warning once for each skin and skeleton, where no skeleton is at or above it and where the skin was made for another than the nearest one; and silently while its skin still loads.
+
 `skeletal_anim_api->motion_create` copies all of its desc and takes the tracks in any order. A turn's rotations need not be unit, and one of all zeros turns nothing. With its skeleton READY the motion is READY, or FAILED, as the call returns; a skeleton that is 0, stale or another type's resource gives 0 and sets the last error, and one that fails later fails the motion. A motion made for another skeleton than the character's shows nothing.
 
 `skeletal_anim_api->motion_play` with motion 0 does nothing and gives false, silently. A motion that is stale or has failed, an `end` that is none of the enum's and a speed that is not finite give false, set the last error and change nothing. A motion destroyed, or whose load fails, while it plays shows nothing, and the character stands at rest.
@@ -4408,8 +4434,8 @@ const cog_skeletal_anim_api *cog_skeletal_anim_api_get(void);   // the registere
 
 // Registers skeletal animation's plugin, which cog_plugin_register_builtins_3d does before the loader of models: cog's,
 // under COG_SKELETAL_ANIM_API, in the place of whatever is there. Requires core, platform, ecs and scene. It registers
-// its components with ecs, so ecs's plugin comes before it, and a game's own components after: without ecs, or with a
-// component of one of their names, it ends the process with a fatal log.
+// its components with ecs and subscribes to scene's two hooks, so ecs's plugin comes before it, and a game's own
+// components after: without ecs, or with a component of one of their names, it ends the process with a fatal log.
 void cog_skeletal_anim_builtin_register(void);
 ```
 

@@ -8,6 +8,16 @@
 
 #include <string.h>
 
+cog_skeleton skeletal_anim_get_skeleton(const cog_record *row) {
+    const cog_skeleton *held = cog_record_value(row, skeletal_anim_components.skeleton);
+    return held ? *held : (cog_skeleton){};
+}
+
+cog_entity skeletal_anim_get_parent(const cog_record *row) {
+    const cog_node *links = cog_record_value(row, scene_api->node_component());
+    return links ? links->parent : (cog_entity){};
+}
+
 cog_skeleton skeletal_anim_find_skeleton(cog_scene scene, cog_entity entity, const char *call, cog_world *world) {
     *world = scene_api->get_world(scene, call);
     if (!world->id || !ecs_api->entity_is_alive(*world, entity)) return (cog_skeleton){};
