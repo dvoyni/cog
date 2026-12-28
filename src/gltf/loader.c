@@ -1,26 +1,28 @@
 // The loader of glTF models, "*.gltf" and "*.glb" (architecture.md, Models), in an object file of its own, which
 // cog_gltf_loader_register alone brings in. It keeps the core registered as it registers itself, and gets ecs, scene
-// and gfx once a model loads.
+// and gfx once a model loads, and skeletal_anim, without which it leaves out a file's skeletons and skins.
 //
 // A file's structure is read and checked first (gltf.h), then its buffers are found and what meshopt packed in them is
 // unpacked, and then each thing in it is made into its sub-id's handle: its meshes, its materials and the images inside
-// it, and into the file's own the prefab that names them, with its lights and what the artist wrote on its nodes. The
-// shaders of the game's own that its traits name are waited for before the unpacking, since what they declare says
-// which textures are drawn, and so where a mesh's UVs lie, and the images beside it before the materials, to be made
-// and not decoded, but where such a shader draws them.
+// it, its skeletons and its skins, and into the file's own the prefab that names them, with its lights and what the
+// artist wrote on its nodes. The shaders of the game's own that its traits name are waited for before the unpacking,
+// since what they declare says which textures are drawn, and so where a mesh's UVs lie, and the images beside it before
+// the materials, to be made and not decoded, but where such a shader draws them.
 //
-// Each packed view, each mesh and each image inside the file is a piece of the work by itself, run in any order and at
-// once. The last view unpacked begins the meshes and the images, and the last of those, or of the images beside the
-// model, makes the rest. What the file's structure alone tells is warned of before the pieces, so that the log keeps
-// the file's order.
+// Each packed view, each mesh, each image inside the file and the reading of each skin is a piece of the work by
+// itself, run in any order and at once. The last view unpacked begins the others, and the last of those, or of the
+// images beside the model, makes the rest. What the file's structure alone tells is warned of before the pieces, so
+// that the log keeps the file's order.
 
 #include "core/api.h"
+#include "core/matrix_split.h"
 #include "core/traits.h"
 #include "ecs/api.h"
 #include "gfx/api.h"
 #include "gltf/gltf.h"
 #include "platform/api.h"
 #include "scene/api.h"
+#include "skeletal_anim/api.h"
 #include "cog/gltf.h"
 
 #include <float.h>
@@ -55,11 +57,23 @@ typedef struct material_trait {
     bool has_values, has_sampler;
 } material_trait;
 
-// A primitive or an image inside the file, which a piece of the work makes.
+typedef enum model_part_kind { PRIMITIVE_PART, IMAGE_PART, SKIN_PART } model_part_kind;
+
+// A primitive, an image inside the file or a skin, which a piece of the work makes or reads.
 typedef struct model_part {
-    uint32_t mesh;  // the primitive's; GLTF_NONE for an image
-    uint32_t index; // among the mesh's primitives, or the file's images
+    model_part_kind kind;
+    uint32_t index; // among the file's images or skins, or the mesh's primitives
+    uint32_t mesh;  // the primitive's
 } model_part;
+
+// What is read of a skin of the file's, by a piece of the work, but for the two first and the last.
+typedef struct model_skin {
+    uint32_t first_mesh, mesh_count; // among the model's skinned_meshes, those that it bends
+    cog_mat4 *inverse_binds;         // of each of its joints
+    cog_box *reaches;                // how far the vertices that follow each joint are from it, in its space
+    uint64_t hash;                   // of its joints and those matrices
+    cog_skin handle;                 // of the first that is alike
+} model_skin;
 
 // Memory that a thread interleaves vertices in, one primitive's after another's.
 typedef struct vertex_memory {
@@ -76,7 +90,15 @@ typedef struct model {
     gltf_file file;
     uint32_t found_buffer_count; // the first of the file's buffers, whose bytes are found
     const char *path;            // of the one after them, while it is read from a file beside the model
-    cog_entity *entities;        // each node's, by its index in the file; {0} for one the model is not made of
+    cog_entity *entities;        // each node's, by its index in the file; {0} for one that has none
+    gltf_skeletons skeletons;    // none without skeletal_anim
+    const char **joint_names;    // by a node, for one that is a joint
+    cog_mat4 *joint_matrices;    // by a node, for one that is a joint: from it to its character, at rest
+    uint32_t *hidden_counts;     // by a node: how many are hidden of it and those above it
+    bool *has_place;             // by a node: whether an entity stands where the file has it
+    cog_entity *places;          // that entity, below which are those of the node's children
+    model_skin *skins;           // the file's, in its order
+    uint32_t *skinned_meshes;
     model_image *images;         // the file's, in its order
     material_trait *traits;      // the one written last first; once the shaders are chosen, those a material has
     material_trait **own;        // each material's of them, then the default material's; NULL for lit or unlit
@@ -95,6 +117,8 @@ typedef struct model {
 static void *allocate(void *payload, size_t size) {
     return core_api->resource_alloc(((const model *)payload)->res, size);
 }
+
+static const cog_transform unmoved = {.rotation = {0, 0, 0, 1}, .scale = {1, 1, 1}};
 
 constexpr int most_name_bytes = 64; // of a name that a message shows
 
@@ -191,6 +215,14 @@ static bool read_traits(model *model, cog_bytes traits) {
     model->light_scale = 1 / lumens_per_watt;
     return cog_traits_read("cog_gltf_loader_register", model->res, model->id, traits, known,
                            sizeof known / sizeof *known, model);
+}
+
+// The handle of the numbered part of the model of that kind, "hero.glb#image/3".
+static cog_resource get_part_id(const model *model, const char *kind, uint32_t index) {
+    const size_t size = strlen(model->id) + strlen(kind) + sizeof "#/4294967295";
+    char *id = core_api->arena_alloc(core_api->get_thread_arena(), size, 1);
+    snprintf(id, size, "%s#%s/%" PRIu32, model->id, kind, index);
+    return core_api->resource_id(id);
 }
 
 // ---- meshes
@@ -708,6 +740,360 @@ static void warn_of_primitives(const model *model) {
     }
 }
 
+// ---- skeletons and skins
+
+// The skeleton that the node at index is a joint of; GLTF_NONE for none.
+static uint32_t get_joint_skeleton(const model *model, uint32_t index) {
+    return model->skeletons.count ? model->skeletons.joint_skeletons[index] : GLTF_NONE;
+}
+
+// The skeleton that bends the mesh of the node at index; GLTF_NONE for none.
+static uint32_t get_mesh_skeleton(const model *model, uint32_t index) {
+    return model->skeletons.count ? model->skeletons.mesh_skeletons[index] : GLTF_NONE;
+}
+
+// A node that a name, a node's or a joint's, is looked for by.
+typedef struct named_node {
+    const char *name;
+    uint32_t node;
+} named_node;
+
+// Sorts nodes by name, those of one name staying in their order, by merging, which no file's names make slow. Gives
+// where they are then, nodes or spare.
+static named_node *sort_named_nodes(named_node *nodes, named_node *spare, uint32_t count) {
+    for (uint32_t run = 1; run < count; run *= 2) {
+        for (uint32_t first = 0; first < count; first += 2 * run) {
+            const uint32_t middle = first + run < count ? first + run : count;
+            const uint32_t end = first + 2 * run < count ? first + 2 * run : count;
+            for (uint32_t i = first, left = first, right = middle; i < end; i++) {
+                const bool is_left_next =
+                    left < middle && (right == end || strcmp(nodes[left].name, nodes[right].name) <= 0);
+                spare[i] = nodes[is_left_next ? left++ : right++];
+            }
+        }
+        named_node *sorted = spare;
+        spare = nodes;
+        nodes = sorted;
+    }
+    return nodes;
+}
+
+// The name of a joint that the file gives none, or one that a joint before it has: "node/12", by its node.
+static const char *make_joint_name(model *model, uint32_t node) {
+    char *name = allocate(model, sizeof "node/4294967295");
+    snprintf(name, sizeof "node/4294967295", "node/%" PRIu32, node);
+    return name;
+}
+
+// Names a skeleton's joints, each differently, as the file does wherever it can.
+static void name_joints(model *model, const gltf_skeleton *skeleton) {
+    const uint32_t count = skeleton->joint_count;
+    named_node *named = allocate(model, count * sizeof *named), *spare = allocate(model, count * sizeof *spare);
+    uint32_t named_count = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t node = model->skeletons.joints[skeleton->first_joint + i];
+        const char *name = gltf_copy_text(&model->file, model->file.nodes[node].name);
+        if (name && *name) named[named_count++] = (named_node){name, node};
+        else model->joint_names[node] = make_joint_name(model, node);
+    }
+    named = sort_named_nodes(named, spare, named_count);
+    for (uint32_t i = 0; i < named_count; i++) {
+        const uint32_t node = named[i].node;
+        model->joint_names[node] = named[i].name;
+        if (!i || strcmp(named[i - 1].name, named[i].name) != 0) continue;
+        model->joint_names[node] = make_joint_name(model, node);
+        core_api->log(COG_LOG_WARN, "\"%s\": nodes[%" PRIu32 "]: a joint before it is named \"%.*s\" too, so this one "
+                                    "is \"%s\"", model->id, node, most_name_bytes, named[i].name,
+                      model->joint_names[node]);
+    }
+}
+
+// Where a joint stands at rest, in the space of the one it hangs from. One that is the character itself is where that
+// is: the entity has the node's transform.
+static cog_transform get_joint_rest(const model *model, const gltf_skeleton *skeleton, uint32_t index) {
+    const gltf_node *node = &model->file.nodes[index];
+    return index == skeleton->character ? unmoved : (cog_transform){node->position, node->rotation, node->scale};
+}
+
+// The joint that one hangs from; GLTF_NONE for the character.
+static uint32_t get_parent_joint(const model *model, uint32_t index) {
+    const uint32_t parent = model->file.nodes[index].parent;
+    const bool is_joint = parent != GLTF_NONE && get_joint_skeleton(model, parent) == get_joint_skeleton(model, index);
+    return is_joint ? parent : GLTF_NONE;
+}
+
+static void place_joints(model *model, const gltf_skeleton *skeleton) {
+    for (uint32_t i = 0; i < skeleton->joint_count; i++) {
+        const uint32_t joint = model->skeletons.joints[skeleton->first_joint + i];
+        const uint32_t parent = get_parent_joint(model, joint);
+        const cog_transform rest = get_joint_rest(model, skeleton, joint);
+        const cog_mat4 matrix = cog_mat4_trs(rest.position, rest.rotation, rest.scale);
+        model->joint_matrices[joint] =
+            parent == GLTF_NONE ? matrix : cog_mat4_mul(model->joint_matrices[parent], matrix);
+    }
+}
+
+// Warns of the skins that no skeleton is made of, and of the meshes that theirs do not bend.
+static void warn_of_skins(const model *model) {
+    const gltf_file *file = &model->file;
+    for (uint32_t i = 0; i < file->skin_count; i++)
+        if (model->skeletons.skin_skeletons[i] == GLTF_NONE)
+            core_api->log(COG_LOG_WARN, "\"%s\": skins[%" PRIu32 "] %s, so it is left out", model->id, i,
+                          file->skins[i].joints.count ? "has a joint that the model's scene has not" : "has no joint");
+    for (uint32_t i = 0; i < file->tree_count; i++) {
+        const gltf_node *node = &file->nodes[file->tree[i]];
+        if (node->skin != GLTF_NONE && node->mesh != GLTF_NONE && !file->meshes[node->mesh].has_joints)
+            core_api->log(COG_LOG_WARN, "\"%s\": nodes[%" PRIu32 "] has a skin, and meshes[%" PRIu32 "] no JOINTS_0 "
+                                        "and WEIGHTS_0 that cog reads, so it is drawn with none", model->id,
+                          file->tree[i], node->mesh);
+    }
+}
+
+// Lists the meshes that each skin bends, each once, however many nodes have both. False where the skins are to read
+// more vertices than any real file's, which fails the model.
+static bool list_skinned_meshes(model *model) {
+    constexpr uint64_t most_vertices = 1u << 27; // about a second's
+    const gltf_file *file = &model->file;
+    model->skins = allocate(model, file->skin_count * sizeof *model->skins);
+    model->skinned_meshes = allocate(model, file->tree_count * sizeof *model->skinned_meshes);
+    uint32_t *last_skins = allocate(model, file->mesh_count * sizeof *last_skins); // by a mesh, a skin with it, from 1
+    for (uint32_t i = 0; i < file->tree_count; i++)
+        if (get_mesh_skeleton(model, file->tree[i]) != GLTF_NONE)
+            model->skins[file->nodes[file->tree[i]].skin].mesh_count++;
+    for (uint32_t i = 0, first = 0; i < file->skin_count; i++) {
+        model->skins[i].first_mesh = first;
+        first += model->skins[i].mesh_count;
+        model->skins[i].mesh_count = 0;
+    }
+    for (uint32_t i = 0; i < file->tree_count; i++) {
+        if (get_mesh_skeleton(model, file->tree[i]) == GLTF_NONE) continue;
+        const gltf_node *node = &file->nodes[file->tree[i]];
+        model_skin *skin = &model->skins[node->skin];
+        model->skinned_meshes[skin->first_mesh + skin->mesh_count++] = node->mesh;
+    }
+    uint64_t vertex_count = 0;
+    for (uint32_t i = 0; i < file->skin_count; i++) {
+        model_skin *skin = &model->skins[i];
+        uint32_t *meshes = &model->skinned_meshes[skin->first_mesh];
+        uint32_t count = 0;
+        for (uint32_t at = 0; at < skin->mesh_count; at++) {
+            const uint32_t mesh = meshes[at];
+            if (last_skins[mesh] == i + 1) continue;
+            last_skins[mesh] = i + 1;
+            meshes[count++] = mesh;
+            for (uint32_t j = 0; j < file->meshes[mesh].primitive_count; j++)
+                vertex_count += file->accessors[get_primitive(file, mesh, j)->positions].count;
+        }
+        skin->mesh_count = count;
+        if (vertex_count <= most_vertices) continue;
+        core_api->resource_fail(model->res, "skins[%" PRIu32 "]: the meshes of the skins up to it have more than %"
+                                            PRIu64 " vertices", i, most_vertices);
+        return false;
+    }
+    return true;
+}
+
+// Finds the file's skeletons, and how their joints are named and stand. False where its skins ask for too much, which
+// fails the model.
+static bool find_skeletons(model *model) {
+    const gltf_file *file = &model->file;
+    if (!file->skin_count) return true;
+    if (!cog_skeletal_anim_api_get()) {
+        core_api->log(COG_LOG_INFO, "\"%s\": " COG_SKELETAL_ANIM_API " is not registered, so its bones are plain nodes "
+                                    "and its skinned meshes stand as they were bound", model->id);
+        return true;
+    }
+    model->skeletons = gltf_find_skeletons(file);
+    warn_of_skins(model);
+    model->joint_names = allocate(model, file->node_count * sizeof *model->joint_names);
+    model->joint_matrices = allocate(model, file->node_count * sizeof *model->joint_matrices);
+    for (uint32_t i = 0; i < model->skeletons.count; i++) {
+        name_joints(model, &model->skeletons.items[i]);
+        place_joints(model, &model->skeletons.items[i]);
+    }
+    return list_skinned_meshes(model);
+}
+
+// Reads the skin's inverse bind matrices, those that move nothing where the file has none. False where their data is
+// wrong, which fails the model.
+static bool read_inverse_binds(model *model, const gltf_skin *skin, cog_mat4 *matrices) {
+    gltf_element_array elements = {};
+    if (skin->inverse_binds != GLTF_NONE && !read_elements(model, skin->inverse_binds, &elements)) return false;
+    for (uint32_t i = 0; i < skin->joints.count; i++) {
+        if (elements.at) memcpy(matrices[i].m, elements.at + i * elements.stride, sizeof matrices[i].m);
+        else matrices[i] = cog_mat4_identity();
+    }
+    return true;
+}
+
+static void add_to_box(cog_box *box, cog_vec3 point) {
+    if (point.x < box->min.x) box->min.x = point.x;
+    if (point.y < box->min.y) box->min.y = point.y;
+    if (point.z < box->min.z) box->min.z = point.z;
+    if (point.x > box->max.x) box->max.x = point.x;
+    if (point.y > box->max.y) box->max.y = point.y;
+    if (point.z > box->max.z) box->max.z = point.z;
+}
+
+// What no point is added to: the box of the points added to it is theirs alone.
+static const cog_box empty_box = {{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
+
+static bool has_points(const cog_box *box) {
+    return box->min.x <= box->max.x && box->min.y <= box->max.y && box->min.z <= box->max.z;
+}
+
+// Adds a primitive's vertices to the boxes of the joints that they follow. False where its data is wrong, or one
+// follows a joint past the skin's last, which fails the model.
+static bool measure_primitive(model *model, uint32_t skin_index, uint32_t mesh, uint32_t index) {
+    const gltf_file *file = &model->file;
+    const gltf_primitive *primitive = get_primitive(file, mesh, index);
+    const model_skin *skin = &model->skins[skin_index];
+    const uint32_t joint_count = file->skins[skin_index].joints.count;
+    if (primitive->joints == GLTF_NONE) return true;
+    gltf_element_array positions, joints, weights;
+    if (!read_elements(model, primitive->positions, &positions) || !read_elements(model, primitive->joints, &joints) ||
+        !read_elements(model, primitive->weights, &weights))
+        return false;
+    const gltf_accessor *position_kind = &file->accessors[primitive->positions];
+    const gltf_accessor *weight_kind = &file->accessors[primitive->weights];
+    const gltf_component joint_component = file->accessors[primitive->joints].component;
+    const size_t position_size = gltf_get_component_size(position_kind->component);
+    const size_t joint_size = gltf_get_component_size(joint_component);
+    const size_t weight_size = gltf_get_component_size(weight_kind->component);
+    for (size_t i = 0; i < positions.count; i++) {
+        float position[3];
+        for (uint32_t c = 0; c < 3; c++)
+            position[c] = read_component(positions.at + i * positions.stride + c * position_size,
+                                         position_kind->component, position_kind->is_normalized);
+        for (uint32_t c = 0; c < 4; c++) {
+            const float weight = read_component(weights.at + i * weights.stride + c * weight_size,
+                                                weight_kind->component, weight_kind->is_normalized);
+            if (!(weight > 0)) continue;
+            const uint32_t joint = gltf_read_index(joints.at + i * joints.stride + c * joint_size, joint_component);
+            if (joint < joint_count) {
+                add_to_box(&skin->reaches[joint],
+                           cog_mat4_transform_point(skin->inverse_binds[joint],
+                                                    (cog_vec3){position[0], position[1], position[2]}));
+                continue;
+            }
+            core_api->resource_fail(model->res, "meshes[%" PRIu32 "].primitives[%" PRIu32 "]: vertex %zu follows joint "
+                                                "%" PRIu32 ", past the %" PRIu32 " of skins[%" PRIu32 "]", mesh, index,
+                                    i, joint, joint_count, skin_index);
+            return false;
+        }
+    }
+    return true;
+}
+
+// Whether two skins have the same joints and the same matrices.
+static bool is_same_skin(const model *model, uint32_t a, uint32_t b) {
+    const gltf_node_list joints = model->file.skins[a].joints, others = model->file.skins[b].joints;
+    const uint32_t *nodes = model->file.node_indices;
+    return model->skins[a].hash == model->skins[b].hash && joints.count == others.count &&
+           memcmp(&nodes[joints.first], &nodes[others.first], joints.count * sizeof *nodes) == 0 &&
+           memcmp(model->skins[a].inverse_binds, model->skins[b].inverse_binds, joints.count * sizeof(cog_mat4)) == 0;
+}
+
+// Goes on with a hash over size bytes, a multiple of 4: FNV-1a's, by words.
+static uint64_t hash_words(uint64_t hash, const void *bytes, size_t size) {
+    for (size_t at = 0; at < size; at += sizeof(uint32_t)) {
+        uint32_t word;
+        memcpy(&word, (const uint8_t *)bytes + at, sizeof word);
+        hash = (hash ^ word) * 0x100000001b3;
+    }
+    return hash;
+}
+
+// The piece of the work of a skin: its matrices, and how far its meshes' vertices are from each joint. False where its
+// data is wrong, which fails the model.
+static bool read_skin(model *model, uint32_t index) {
+    const gltf_node_list joints = model->file.skins[index].joints;
+    model_skin *skin = &model->skins[index];
+    skin->inverse_binds = allocate(model, joints.count * sizeof *skin->inverse_binds);
+    skin->reaches = allocate(model, joints.count * sizeof *skin->reaches);
+    if (!read_inverse_binds(model, &model->file.skins[index], skin->inverse_binds)) return false;
+    const uint32_t *nodes = &model->file.node_indices[joints.first];
+    skin->hash = hash_words(0xcbf29ce484222325, nodes, joints.count * sizeof *nodes);
+    skin->hash = hash_words(skin->hash, skin->inverse_binds, joints.count * sizeof *skin->inverse_binds);
+    for (uint32_t i = 0; i < joints.count; i++) skin->reaches[i] = empty_box;
+    for (uint32_t i = 0; i < skin->mesh_count; i++) {
+        const uint32_t mesh = model->skinned_meshes[skin->first_mesh + i];
+        for (uint32_t j = 0; j < model->file.meshes[mesh].primitive_count; j++)
+            if (!measure_primitive(model, index, mesh, j)) return false;
+    }
+    return true;
+}
+
+// Makes the skeleton at index, "hero.glb#skeleton/0", and gives it. 0 where it is refused, which fails the model.
+static cog_skeleton create_skeleton(model *model, uint32_t index) {
+    const gltf_skeleton *skeleton = &model->skeletons.items[index];
+    cog_joint *joints = allocate(model, skeleton->joint_count * sizeof *joints);
+    for (uint32_t i = 0; i < skeleton->joint_count; i++) {
+        const uint32_t node = model->skeletons.joints[skeleton->first_joint + i];
+        const uint32_t parent = get_parent_joint(model, node);
+        joints[i] = (cog_joint){model->joint_names[node], parent == GLTF_NONE ? nullptr : model->joint_names[parent],
+                                get_joint_rest(model, skeleton, node)};
+    }
+    const cog_skeleton made = skeletal_anim_api->skeleton_create(get_part_id(model, "skeleton", index),
+                                                                 &(cog_skeleton_desc){joints, skeleton->joint_count});
+    if (!made.id)
+        core_api->resource_fail(model->res, "its skeleton %" PRIu32 ": %s", index, core_api->get_last_error());
+    return made;
+}
+
+// Makes the skin at index, "hero.glb#skin/0", of what was read of it.
+static cog_skin create_skin(model *model, uint32_t index, cog_skeleton skeleton) {
+    const gltf_node_list nodes = model->file.skins[index].joints;
+    const model_skin *skin = &model->skins[index];
+    cog_skin_joint *joints = allocate(model, nodes.count * sizeof *joints);
+    for (uint32_t i = 0; i < nodes.count; i++) {
+        joints[i] = (cog_skin_joint){model->joint_names[model->file.node_indices[nodes.first + i]],
+                                     skin->inverse_binds[i],
+                                     has_points(&skin->reaches[i]) ? skin->reaches[i] : (cog_box){}};
+    }
+    return skeletal_anim_api->skin_create(get_part_id(model, "skin", index),
+                                          &(cog_skin_desc){skeleton, joints, nodes.count});
+}
+
+// Finds, for each skin, the first that is the same, into firsts, and adds how far its vertices are to that one's.
+static void find_same_skins(model *model, uint32_t *firsts) {
+    const uint32_t count = model->file.skin_count;
+    uint32_t slot_count = 1;
+    while (slot_count < 2 * (uint64_t)count) slot_count *= 2;
+    uint32_t *slots = allocate(model, slot_count * sizeof *slots); // the firsts, from 1, by their hashes
+    for (uint32_t i = 0; i < count; i++) {
+        if (model->skeletons.skin_skeletons[i] == GLTF_NONE) continue;
+        uint32_t slot = (uint32_t)(model->skins[i].hash >> 32) & (slot_count - 1);
+        while (slots[slot] && !is_same_skin(model, slots[slot] - 1, i)) slot = (slot + 1) & (slot_count - 1);
+        if (!slots[slot]) slots[slot] = i + 1;
+        const uint32_t first = firsts[i] = slots[slot] - 1;
+        for (uint32_t j = 0; first != i && j < model->file.skins[i].joints.count; j++) {
+            const cog_box *reach = &model->skins[i].reaches[j];
+            if (!has_points(reach)) continue;
+            add_to_box(&model->skins[first].reaches[j], reach->min);
+            add_to_box(&model->skins[first].reaches[j], reach->max);
+        }
+    }
+}
+
+// Makes the skeletons, then the skins, two that are the same being one. False where a skeleton is refused, which fails
+// the model.
+static bool create_skeletons(model *model) {
+    if (!model->skeletons.count) return true;
+    cog_skeleton *skeletons = allocate(model, model->skeletons.count * sizeof *skeletons);
+    for (uint32_t i = 0; i < model->skeletons.count; i++)
+        if (!(skeletons[i] = create_skeleton(model, i)).id) return false;
+    uint32_t *firsts = allocate(model, model->file.skin_count * sizeof *firsts);
+    find_same_skins(model, firsts);
+    for (uint32_t i = 0; i < model->file.skin_count; i++) {
+        const uint32_t skeleton = model->skeletons.skin_skeletons[i];
+        if (skeleton == GLTF_NONE) continue;
+        model->skins[i].handle =
+            firsts[i] == i ? create_skin(model, i, skeletons[skeleton]) : model->skins[firsts[i]].handle;
+    }
+    return true;
+}
+
 // ---- images
 
 // The bytes of an image inside the file: ptr NULL for data not in base64.
@@ -726,11 +1112,8 @@ static bool create_image(model *model, uint32_t index) {
         return false;
     }
     const bool is_data = !(image->slots & ~GLTF_DATA_SLOTS); // one used both ways is colour, where a fault shows most
-    const size_t size = strlen(model->id) + sizeof "#image/4294967295";
-    char *id = core_api->arena_alloc(core_api->get_thread_arena(), size, 1);
-    snprintf(id, size, "%s#image/%" PRIu32, model->id, index);
-    model->images[index].texture =
-        gfx_api->texture_create_image(core_api->resource_id(id), bytes, &(cog_gfx_image_desc){.linear = is_data});
+    model->images[index].texture = gfx_api->texture_create_image(get_part_id(model, "image", index), bytes,
+                                                                 &(cog_gfx_image_desc){.linear = is_data});
     return true;
 }
 
@@ -1082,24 +1465,27 @@ static void warn_of_textures(const model *model) {
 
 // ---- the tree
 
-static const cog_transform unmoved = {.rotation = {0, 0, 0, 1}, .scale = {1, 1, 1}};
-
-// What an entity shows of a mesh: one primitive. No mesh for one of points or lines.
+// What an entity shows of a mesh: one primitive. No mesh for one of points or lines, and no skin for one not bent.
 typedef struct shown_primitive {
     cog_mesh mesh;
     cog_material material;
+    cog_skin skin;
 } shown_primitive;
 
-static shown_primitive get_shown(const model *model, uint32_t mesh, uint32_t index) {
-    const gltf_primitive *primitive = get_primitive(&model->file, mesh, index);
+// What is shown of the mesh of the node at node_index by its primitive at index.
+static shown_primitive get_shown(const model *model, uint32_t node_index, uint32_t index) {
+    const gltf_node *node = &model->file.nodes[node_index];
+    const gltf_primitive *primitive = get_primitive(&model->file, node->mesh, index);
     if (!gltf_has_triangles(primitive)) return (shown_primitive){};
-    return (shown_primitive){get_primitive_mesh(model, mesh, index), get_material(model, primitive->material)};
+    const bool is_bent = get_mesh_skeleton(model, node_index) != GLTF_NONE && primitive->joints != GLTF_NONE;
+    return (shown_primitive){get_primitive_mesh(model, node->mesh, index), get_material(model, primitive->material),
+                             is_bent ? model->skins[node->skin].handle : (cog_skin){}};
 }
 
 // What the loader gives one entity: its components and, by the same index, where their values are, among those below.
 typedef struct loaded_components {
-    cog_component components[7];
-    const void *values[7];
+    cog_component components[8];
+    const void *values[8];
     uint32_t count;
     cog_node node;
     cog_transform transform;
@@ -1122,6 +1508,78 @@ static void begin_loaded(loaded_components *loaded, cog_entity parent, cog_trans
     if (!shown.mesh.id) return;
     add_loaded(loaded, scene_api->mesh_component(), &loaded->shown.mesh);
     add_loaded(loaded, scene_api->material_component(), &loaded->shown.material);
+    if (shown.skin.id) add_loaded(loaded, skeletal_anim_api->skin_component(), &loaded->shown.skin);
+}
+
+static void hide_loaded(loaded_components *loaded) {
+    loaded->visibility = (cog_visibility){.visible = false, .layers = 1};
+    add_loaded(loaded, scene_api->visibility_component(), &loaded->visibility);
+}
+
+// ---- where a node's entities stand
+//
+// As the file has them, but for two kinds. A bone, a joint that is not its character itself, has an entity only where
+// it holds something that is no bone: at its place at rest, right below the character. A skinned mesh stands right
+// below its character too, and moves nothing; where its node holds others, or is a character, another entity, with no
+// name, has the node's place.
+
+static bool is_bone(const model *model, uint32_t index) {
+    const uint32_t skeleton = get_joint_skeleton(model, index);
+    return skeleton != GLTF_NONE && model->skeletons.items[skeleton].character != index;
+}
+
+// Whether the node's mesh stands apart from its place, below a character that it is not itself.
+static bool is_mesh_apart(const model *model, uint32_t index) {
+    const uint32_t skeleton = get_mesh_skeleton(model, index);
+    return skeleton != GLTF_NONE && model->skeletons.items[skeleton].character != index;
+}
+
+// Whether something of a node's own is where it is, whatever it holds.
+static bool has_own_content(const model *model, uint32_t index) {
+    const gltf_node *node = &model->file.nodes[index];
+    if (is_mesh_apart(model, index)) return false;
+    return !is_bone(model, index) || node->mesh != GLTF_NONE || node->light != GLTF_NONE || node->camera != GLTF_NONE;
+}
+
+// Finds which nodes have an entity at their place, and how many are hidden above each.
+static void find_places(model *model) {
+    const gltf_file *file = &model->file;
+    model->has_place = allocate(model, file->node_count * sizeof *model->has_place);
+    model->hidden_counts = allocate(model, file->node_count * sizeof *model->hidden_counts);
+    for (uint32_t i = 0; i < model->skeletons.count; i++) {
+        const uint32_t character = model->skeletons.items[i].character;
+        if (character != GLTF_NONE) model->has_place[character] = true;
+    }
+    for (uint32_t i = file->tree_count; i > 0; i--) {
+        const uint32_t index = file->tree[i - 1], parent = file->nodes[index].parent;
+        if (has_own_content(model, index)) model->has_place[index] = true;
+        if (model->has_place[index] && !is_bone(model, index) && parent != GLTF_NONE) model->has_place[parent] = true;
+    }
+    for (uint32_t i = 0; i < file->tree_count; i++) {
+        const uint32_t index = file->tree[i], parent = file->nodes[index].parent;
+        model->hidden_counts[index] =
+            file->nodes[index].is_hidden + (parent == GLTF_NONE ? 0 : model->hidden_counts[parent]);
+    }
+}
+
+// Whether a node is hidden, or one between it and the character, where its entity is right below that.
+static bool is_hidden_below(const model *model, uint32_t skeleton, uint32_t index) {
+    const uint32_t character = model->skeletons.items[skeleton].character;
+    return model->hidden_counts[index] > (character == GLTF_NONE ? 0 : model->hidden_counts[character]);
+}
+
+// Fills loaded for the entity at the node's place, showing shown there.
+static void begin_place(const model *model, cog_entity parent, uint32_t index, shown_primitive shown,
+                        loaded_components *loaded) {
+    const gltf_node *node = &model->file.nodes[index];
+    if (is_bone(model, index)) {
+        const cog_matrix_parts rest = cog_matrix_split(model->joint_matrices[index].m);
+        begin_loaded(loaded, parent, (cog_transform){rest.position, rest.rotation, rest.scale}, shown);
+        if (is_hidden_below(model, get_joint_skeleton(model, index), index)) hide_loaded(loaded);
+        return;
+    }
+    begin_loaded(loaded, parent, (cog_transform){node->position, node->rotation, node->scale}, shown);
+    if (node->is_hidden) hide_loaded(loaded);
 }
 
 // value, or for 0, which cog reads as a default of its own, the smallest above it.
@@ -1163,19 +1621,18 @@ static cog_camera make_camera(const gltf_camera *from) {
     };
 }
 
-// Fills loaded for the entity of the node at index: the one place that says what of it the loader sets, the file's
+// Fills loaded for the entity that is the node at index: the one place that says what of it the loader sets, the file's
 // camera only where the artist's property marks it.
 static void gather_node_components(const model *model, cog_entity parent, uint32_t index, bool is_camera_marked,
                                    loaded_components *loaded) {
     const gltf_node *node = &model->file.nodes[index];
     shown_primitive shown = {};
     if (node->mesh != GLTF_NONE && model->file.meshes[node->mesh].primitive_count == 1)
-        shown = get_shown(model, node->mesh, 0);
-    begin_loaded(loaded, parent, (cog_transform){node->position, node->rotation, node->scale}, shown);
-    if (node->is_hidden) {
-        loaded->visibility = (cog_visibility){.visible = false, .layers = 1};
-        add_loaded(loaded, scene_api->visibility_component(), &loaded->visibility);
-    }
+        shown = get_shown(model, index, 0);
+    if (is_mesh_apart(model, index)) {
+        begin_loaded(loaded, parent, unmoved, shown);
+        if (is_hidden_below(model, get_mesh_skeleton(model, index), index)) hide_loaded(loaded);
+    } else begin_place(model, parent, index, shown, loaded);
     if (node->light != GLTF_NONE && make_light(model, &model->file.lights[node->light], &loaded->light))
         add_loaded(loaded, scene_api->light_component(), &loaded->light);
     if (node->camera != GLTF_NONE && is_camera_marked) {
@@ -1195,13 +1652,19 @@ static cog_entity record_entity(cog_command_buffer buffer, const loaded_componen
 // the artist wrote on it.
 static cog_entity record_node(const model *model, cog_command_buffer buffer, cog_entity parent, uint32_t index) {
     const gltf_node *node = &model->file.nodes[index];
-    const char *name = gltf_copy_text(&model->file, node->name);
     loaded_components loaded;
     gather_node_components(model, parent, index, false, &loaded);
-    if (node->is_skewed)
+    return record_entity(buffer, &loaded, gltf_copy_text(&model->file, node->name));
+}
+
+static void warn_of_skewed_nodes(const model *model) {
+    for (uint32_t i = 0; i < model->file.tree_count; i++) {
+        const gltf_node *node = &model->file.nodes[model->file.tree[i]];
+        if (!node->is_skewed) continue;
+        const char *name = gltf_copy_text(&model->file, node->name);
         core_api->log(COG_LOG_WARN, "\"%s\": nodes[%" PRIu32 "] \"%s\": its matrix is skewed, so it gets the nearest "
-                                    "position, rotation and scale", model->id, index, name ? name : "");
-    return record_entity(buffer, &loaded, name);
+                                    "position, rotation and scale", model->id, model->file.tree[i], name ? name : "");
+    }
 }
 
 // Records a child of the node at index, named after its material, for each primitive shown of a mesh of several.
@@ -1210,7 +1673,7 @@ static void record_primitives(const model *model, cog_command_buffer buffer, uin
     const uint32_t mesh = file->nodes[index].mesh;
     if (mesh == GLTF_NONE || file->meshes[mesh].primitive_count < 2) return;
     for (uint32_t i = 0; i < file->meshes[mesh].primitive_count; i++) {
-        const shown_primitive shown = get_shown(model, mesh, i);
+        const shown_primitive shown = get_shown(model, index, i);
         if (!shown.mesh.id) continue;
         const uint32_t material = get_primitive(file, mesh, i)->material;
         const char *name = material == GLTF_NONE ? nullptr : gltf_copy_text(file, file->materials[material].name);
@@ -1222,12 +1685,6 @@ static void record_primitives(const model *model, cog_command_buffer buffer, uin
 
 // ---- custom properties
 
-// A node that an entity field may name.
-typedef struct named_node {
-    const char *name;
-    cog_entity entity;
-} named_node;
-
 constexpr uint32_t most_ignored_names = 24; // that a line of the log holds
 
 // The custom properties of a model's nodes being read, each node's once every node has its entity.
@@ -1236,7 +1693,7 @@ typedef struct property_reading {
     cog_component_reading reading;
     uint32_t node;         // whose are being read
     const char *node_name; // "" for none
-    named_node *named;     // by their names, once a field names one; NULL until then
+    named_node *named;     // those with an entity, by their names, once a field names one; NULL until then
     uint32_t named_count;
     cog_json_string ignored[most_ignored_names]; // each name once
     uint32_t ignored_count;
@@ -1250,33 +1707,14 @@ typedef struct written_component {
     void *value;
 } written_component;
 
-// Sorts nodes by name, those of one name staying in their order, by merging, which no file's names make slow. Gives
-// where they are then, nodes or spare.
-static named_node *sort_named_nodes(named_node *nodes, named_node *spare, uint32_t count) {
-    for (uint32_t run = 1; run < count; run *= 2) {
-        for (uint32_t first = 0; first < count; first += 2 * run) {
-            const uint32_t middle = first + run < count ? first + run : count;
-            const uint32_t end = first + 2 * run < count ? first + 2 * run : count;
-            for (uint32_t i = first, left = first, right = middle; i < end; i++) {
-                const bool is_left_next =
-                    left < middle && (right == end || strcmp(nodes[left].name, nodes[right].name) <= 0);
-                spare[i] = nodes[is_left_next ? left++ : right++];
-            }
-        }
-        named_node *sorted = spare;
-        spare = nodes;
-        nodes = sorted;
-    }
-    return nodes;
-}
-
 static void list_named_nodes(property_reading *with) {
     const model *model = with->model;
     const gltf_file *file = &model->file;
     named_node *nodes = core_api->resource_alloc(model->res, file->tree_count * sizeof *nodes);
     for (uint32_t i = 0; i < file->tree_count; i++) {
-        const char *name = gltf_copy_text(file, file->nodes[file->tree[i]].name);
-        if (name && *name) nodes[with->named_count++] = (named_node){name, model->entities[file->tree[i]]};
+        const uint32_t node = file->tree[i];
+        const char *name = model->entities[node].index ? gltf_copy_text(file, file->nodes[node].name) : nullptr;
+        if (name && *name) nodes[with->named_count++] = (named_node){name, node};
     }
     named_node *spare = core_api->resource_alloc(model->res, with->named_count * sizeof *spare);
     with->named = sort_named_nodes(nodes, spare, with->named_count);
@@ -1292,7 +1730,7 @@ static cog_entity find_named_node(property_reading *with, const char *name) {
         else end = middle;
     }
     const bool is_found = first < with->named_count && strcmp(with->named[first].name, name) == 0;
-    return is_found ? with->named[first].entity : (cog_entity){};
+    return is_found ? with->model->entities[with->named[first].node] : (cog_entity){};
 }
 
 static cog_entity read_named_entity(void *payload, cog_json *in) {
@@ -1420,8 +1858,11 @@ static void record_properties(const model *model, cog_command_buffer buffer) {
     property_reading with = {.model = model};
     with.reading = (cog_component_reading){
         .res = model->res, .payload = &with, .read_entity = read_named_entity, .warn = warn_of_property};
-    for (uint32_t i = 0; i < model->file.tree_count; i++)
-        if (model->file.nodes[model->file.tree[i]].extras.ptr) read_node_properties(&with, buffer, model->file.tree[i]);
+    for (uint32_t i = 0; i < model->file.tree_count; i++) {
+        const uint32_t node = model->file.tree[i];
+        if (model->file.nodes[node].extras.ptr && model->entities[node].index)
+            read_node_properties(&with, buffer, node);
+    }
     log_ignored(&with);
 }
 
@@ -1441,10 +1882,45 @@ static void log_scenes_left_out(const model *model) {
                   model->file.scene, names);
 }
 
+// The entity of the character of a skeleton, root for that of the root that the loader adds.
+static cog_entity get_character(const model *model, uint32_t skeleton, cog_entity root) {
+    const uint32_t character = model->skeletons.items[skeleton].character;
+    return character == GLTF_NONE ? root : model->places[character];
+}
+
+// Gives each character its skeleton.
+static void record_skeletons(const model *model, cog_command_buffer buffer, cog_entity root) {
+    for (uint32_t i = 0; i < model->skeletons.count; i++) {
+        const cog_entity character = get_character(model, i, root);
+        const cog_skeleton skeleton = {get_part_id(model, "skeleton", i).id};
+        ecs_api->command_buffer_set_or_add(buffer, &character, 1, skeletal_anim_api->skeleton_component(), &skeleton);
+    }
+}
+
+// Records the entities at the places of the nodes that have one, below root where they are at the top.
+static void record_places(model *model, cog_command_buffer buffer, cog_entity root) {
+    const gltf_file *file = &model->file;
+    for (uint32_t i = 0; i < file->tree_count; i++) {
+        const uint32_t index = file->tree[i], above = file->nodes[index].parent;
+        if (!model->has_place[index]) continue;
+        const cog_entity parent = is_bone(model, index) ? get_character(model, get_joint_skeleton(model, index), root)
+                                  : above == GLTF_NONE  ? root
+                                                        : model->places[above];
+        if (is_mesh_apart(model, index)) {
+            loaded_components loaded;
+            begin_place(model, parent, index, (shown_primitive){}, &loaded);
+            model->places[index] = record_entity(buffer, &loaded, nullptr);
+        } else model->places[index] = model->entities[index] = record_node(model, buffer, parent, index);
+    }
+}
+
 static void create_prefab(model *model) {
     const gltf_file *file = &model->file;
     log_scenes_left_out(model);
-    model->entities = core_api->resource_alloc(model->res, file->node_count * sizeof *model->entities);
+    warn_of_skewed_nodes(model);
+    find_places(model);
+    model->entities = allocate(model, file->node_count * sizeof *model->entities);
+    model->places = allocate(model, file->node_count * sizeof *model->places);
     const cog_command_buffer buffer = ecs_api->prefab_get_command_buffer();
     cog_entity root = {};
     if (file->top_count != 1) {
@@ -1452,15 +1928,19 @@ static void create_prefab(model *model) {
         begin_loaded(&loaded, (cog_entity){}, unmoved, (shown_primitive){});
         root = record_entity(buffer, &loaded, nullptr);
     }
+    record_places(model, buffer, root);
+    // Siblings stand as they are recorded: the skinned meshes after what else is below their character, and the
+    // primitives after the nodes' own children.
     for (uint32_t i = 0; i < file->tree_count; i++) {
-        const uint32_t index = file->tree[i], parent = file->nodes[index].parent;
-        model->entities[index] =
-            record_node(model, buffer, parent == GLTF_NONE ? root : model->entities[parent], index);
+        const uint32_t index = file->tree[i];
+        if (is_mesh_apart(model, index))
+            model->entities[index] =
+                record_node(model, buffer, get_character(model, get_mesh_skeleton(model, index), root), index);
     }
-    // Siblings stand as they are recorded, so these come after the nodes' own children.
     for (uint32_t i = 0; i < file->tree_count; i++) record_primitives(model, buffer, file->tree[i]);
+    record_skeletons(model, buffer, root);
     record_properties(model, buffer);
-    ecs_api->prefab_create(model->res, buffer, file->top_count == 1 ? model->entities[file->tree[0]] : root);
+    ecs_api->prefab_create(model->res, buffer, file->top_count == 1 ? model->places[file->tree[0]] : root);
 }
 
 // ---- loading
@@ -1476,6 +1956,7 @@ static void end_part(model *model) {
     if (__atomic_sub_fetch(&model->open_part_count, 1, __ATOMIC_ACQ_REL)) return;
     for (uint32_t i = 0; i < model->file.image_count; i++)
         if (model->images[i].path) check_image_file(model, i);
+    if (!create_skeletons(model)) return;
     create_materials(model);
     create_prefab(model);
 }
@@ -1484,8 +1965,13 @@ static void end_part(model *model) {
 static void create_part(void *payload, cog_resource, uint32_t index) {
     model *model = payload;
     const model_part part = model->parts[index];
-    if (part.mesh == GLTF_NONE ? create_image(model, part.index) : create_mesh(model, part.mesh, part.index))
-        end_part(model);
+    bool is_right = false;
+    switch (part.kind) {
+    case PRIMITIVE_PART: is_right = create_mesh(model, part.mesh, part.index); break;
+    case IMAGE_PART: is_right = create_image(model, part.index); break;
+    case SKIN_PART: is_right = read_skin(model, part.index); break;
+    }
+    if (is_right) end_part(model);
 }
 
 // The piece of the work of the packed view at index in the model's list. The last begins the parts, which lie in them.
@@ -1502,7 +1988,7 @@ static void unpack_view(void *payload, cog_resource res, uint32_t index) {
     core_api->resource_run(res, create_part, model, model->part_count);
 }
 
-// Lists the views packed by meshopt that the model's meshes and images lie in, and not a clip's, say.
+// Lists the views packed by meshopt that the model's meshes, skins and images lie in, and not a clip's, say.
 static void list_packed_views(model *model) {
     model->packed_views = allocate(model, model->file.view_count * sizeof *model->packed_views);
     for (uint32_t i = 0; i < model->file.view_count; i++) {
@@ -1511,19 +1997,25 @@ static void list_packed_views(model *model) {
     }
 }
 
-static void add_part(model *model, uint32_t mesh, uint32_t index) {
-    model->parts[model->part_count++] = (model_part){mesh, index};
+static void add_part(model *model, model_part part) {
+    model->parts[model->part_count++] = part;
 }
 
-// Lists the images inside the file, which the system decodes while the meshes are made, then the primitives.
+// Lists the images inside the file, which the system decodes while the meshes are made, then the primitives and the
+// skins.
 static void list_parts(model *model) {
     const gltf_file *file = &model->file;
-    model->parts = allocate(model, ((size_t)file->image_count + file->primitive_count) * sizeof *model->parts);
+    const size_t most_parts = (size_t)file->image_count + file->primitive_count + file->skin_count;
+    model->parts = allocate(model, most_parts * sizeof *model->parts);
     for (uint32_t i = 0; i < file->image_count; i++)
-        if (file->images[i].slots && gltf_is_image_inside(&file->images[i])) add_part(model, GLTF_NONE, i);
+        if (file->images[i].slots && gltf_is_image_inside(&file->images[i]))
+            add_part(model, (model_part){IMAGE_PART, i});
     for (uint32_t mesh = 0; mesh < file->mesh_count; mesh++)
         for (uint32_t i = 0; i < file->meshes[mesh].primitive_count; i++)
-            if (gltf_has_triangles(get_primitive(file, mesh, i))) add_part(model, mesh, i);
+            if (gltf_has_triangles(get_primitive(file, mesh, i)))
+                add_part(model, (model_part){PRIMITIVE_PART, i, mesh});
+    for (uint32_t i = 0; model->skeletons.count && i < file->skin_count; i++)
+        if (model->skeletons.skin_skeletons[i] != GLTF_NONE) add_part(model, (model_part){SKIN_PART, i});
 }
 
 // Ends the wait once each image beside the model is made or has failed, and those that a shader of the game's own draws
@@ -1560,6 +2052,7 @@ static void create_parts(model *model) {
     warn_of_primitives(model);
     log_unread_extensions(model);
     warn_of_textures(model);
+    if (!find_skeletons(model)) return;
     const uint32_t image_count = model->file.image_count;
     model->images = allocate(model, image_count * sizeof *model->images);
     const char **paths = allocate(model, image_count * sizeof *paths);

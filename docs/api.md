@@ -2954,10 +2954,11 @@ The loader of glTF models, `.glb` and `.gltf`. It is no api and no plugin: one p
 ```c
 // Registers the loader of glTF 2.0 models with core, for "*.gltf" and "*.glb": each a prefab, had by
 // ecs_api->prefab_get, with its meshes, materials and the images inside it under sub-ids, "hero.glb#mesh/3/0",
-// "hero.glb#material/2" and "hero.glb#image/3", and with its lights, a cog_light each, their intensities times the
-// "light_scale" of its traits, 1/683 where they have none. cog_plugin_register_builtins_3d calls it.
-// It needs core registered before it, and ecs, scene and gfx by the time a model loads. Images are read by the
-// decoders the game registers. See architecture.md, Models.
+// "hero.glb#material/2" and "hero.glb#image/3", with its skeletons and skins, "hero.glb#skeleton/0" and
+// "hero.glb#skin/0", and with its lights, a cog_light each, their intensities times the "light_scale" of its traits,
+// 1/683 where they have none. cog_plugin_register_builtins_3d calls it.
+// It needs core registered before it, and ecs, scene and gfx by the time a model loads. Without skeletal_anim a model's
+// bones are plain nodes. Images are read by the decoders the game registers. See architecture.md, Models.
 void cog_gltf_loader_register(void);
 ```
 
@@ -4364,12 +4365,12 @@ typedef struct cog_skeletal_anim_api {
     // Skeletons. A desc with no joint, a joint with no name, two of one name, a parent that is no joint of it or a ring
     // of parents gives 0 and sets the last error, which names them. READY at once.
     COG_THREADSAFE cog_skeleton (*skeleton_create)(cog_resource res, const cog_skeleton_desc *desc);
-    COG_THREADSAFE cog_skeleton (*skeleton_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE cog_skeleton (*skeleton_get)(const char *id);   // "hero.glb#skeleton/0"; loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*skeleton_destroy)(cog_skeleton skeleton);
 
     // Skins, each PENDING until its skeleton is READY. A joint the skeleton has not fails it, naming the joint.
     COG_THREADSAFE cog_skin (*skin_create)(cog_resource res, const cog_skin_desc *desc);
-    COG_THREADSAFE cog_skin (*skin_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE cog_skin (*skin_get)(const char *id);   // "hero.glb#skin/0"; loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*skin_destroy)(cog_skin skin);
 
     // Motions, each PENDING until its skeleton is READY. A joint the skeleton has not fails it, naming the joint; two
