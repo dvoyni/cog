@@ -97,6 +97,12 @@ void skeletal_anim_work_out_skin(const skeletal_anim_matrix *matrices, const uin
                                  const skeletal_anim_matrix *inverse_binds, uint32_t count,
                                  cog_joint_matrix *joint_matrices);
 
+// Fills fitted with the matrices of count joints of a skeleton, each hanging from the one before it that parents gives
+// it, as another skeleton's stand: joints gives each its joint there, whose matrix it takes, and one that has none,
+// skeletal_anim_no_joint, stands below its parent as rest has it. It keeps nothing, as skeletal_anim_work_out_matrices.
+void skeletal_anim_fit_matrices(const skeletal_anim_matrix *matrices, const uint32_t *joints, const uint32_t *parents,
+                                const skeletal_anim_places *rest, uint32_t count, skeletal_anim_matrix *fitted);
+
 // Where joint stands in its parent's space.
 static inline cog_transform skeletal_anim_get_place(const skeletal_anim_places *places, uint32_t joint) {
     const skeletal_anim_places *group = &places[joint / 4];
@@ -132,12 +138,13 @@ typedef struct skeletal_anim_named_joint {
     uint32_t joint;
 } skeletal_anim_named_joint;
 
-// A skeleton's joints, each after its parent, which its desc need not have. It never changes.
+// A skeleton's joints, each after its parent, which its desc need not have. It never changes, but for its matches.
 typedef struct skeletal_anim_skeleton {
     uint32_t joint_count;
     const uint32_t *parents;                // skeletal_anim_no_joint for none
     const skeletal_anim_named_joint *names; // by their names
     skeletal_anim_pose rest;                // while nothing plays
+    struct skeletal_anim_match *matches;    // match.c's: those of other skeletons with this one
 } skeletal_anim_skeleton;
 
 // The joint of that name, or skeletal_anim_no_joint.
@@ -152,6 +159,43 @@ COG_THREADSAFE const skeletal_anim_skeleton *skeletal_anim_read_skeleton(cog_ske
 COG_THREADSAFE const skeletal_anim_skeleton *skeletal_anim_read_skeleton_state(cog_skeleton skeleton, const char *call,
                                                                                cog_resource_state *state,
                                                                                char why[COG_RESOURCE_WHY_SIZE]);
+
+// ---- skeletons matched (match.c)
+
+// How a place or a scale that a motion gives a joint becomes one of the same joint in another skeleton: on two that
+// stand alike at rest, it stays the same to the last bit.
+typedef struct skeletal_anim_proportion {
+    float move;      // a place is multiplied by it, and offset added
+    cog_vec3 offset; // the joint's own rest place without what move makes of the other's
+    cog_vec3 scale;  // a scale is multiplied by it, axis by axis
+} skeletal_anim_proportion;
+
+// How the joints of a skeleton that motions and skins were made for, source, are those of another.
+typedef struct skeletal_anim_match {
+    cog_skeleton made_for;
+    const skeletal_anim_skeleton *source;        // made_for's object
+    const uint32_t *joints;                      // for each of source's the other's, or skeletal_anim_no_joint
+    const skeletal_anim_proportion *proportions; // for each of source's that the other has
+    uint32_t shared_count;                       // how many it has
+    // match.c's own:
+    const skeletal_anim_skeleton *skeleton;      // the other
+    struct skeletal_anim_match *next, *next_kept; // of skeleton's, and of all there are
+    bool is_told_of_motions, is_told_of_skins;   // atomically: whether the log has its line
+} skeletal_anim_match;
+
+// How a motion made for the skeleton made_for plays on another, skeleton, skeleton_id's object. It is made at the first
+// ask and kept while both skeletons are there, valid until the frame ends though one is destroyed meanwhile. NULL where
+// made_for is not there, and where no joint of the two has one name, which is an error, logged once for the pair, as is
+// how many of skeleton's joints made_for has not.
+COG_THREADSAFE const skeletal_anim_match *skeletal_anim_match_motion(const skeletal_anim_skeleton *skeleton,
+                                                                     cog_skeleton skeleton_id, cog_skeleton made_for);
+
+// The same for a skin, for which the log says how many of made_for's joints skeleton has not.
+COG_THREADSAFE const skeletal_anim_match *skeletal_anim_match_skin(const skeletal_anim_skeleton *skeleton,
+                                                                   cog_skeleton skeleton_id, cog_skeleton made_for);
+
+// Frees the matches of skeleton with any other, before it is freed itself, on the main thread at step 2 of a frame.
+void skeletal_anim_drop_matches(const skeletal_anim_skeleton *skeleton);
 
 // ---- skins (skin.c)
 
@@ -183,12 +227,14 @@ COG_THREADSAFE bool skeletal_anim_check_motion(cog_motion motion, const char *ca
 // Seconds from its first key to its last.
 float skeletal_anim_get_motion_length(const skeletal_anim_motion *motion);
 
-// Whether motion was made for skeleton.
-bool skeletal_anim_is_motion_for(const skeletal_anim_motion *motion, cog_skeleton skeleton);
+// The skeleton motion was made for.
+cog_skeleton skeletal_anim_get_motion_skeleton(const skeletal_anim_motion *motion);
 
 // Puts the joints that motion moves where they stand time seconds after its first key, and leaves the others where they
-// are in places, those of the skeleton it was made for. It keeps nothing, as skeletal_anim_work_out_matrices.
-void skeletal_anim_read_places(const skeletal_anim_motion *motion, float time, skeletal_anim_places *places);
+// are in places: those of the skeleton it was made for, match being NULL, or of the one that match is with. It keeps
+// nothing, as skeletal_anim_work_out_matrices.
+void skeletal_anim_read_places(const skeletal_anim_motion *motion, float time, const skeletal_anim_match *match,
+                               skeletal_anim_places *places);
 
 // ---- characters (character.c)
 
@@ -247,14 +293,15 @@ extern const cog_motion_state skeletal_anim_default_motion_state;
 typedef struct skeletal_anim_showing {
     uint64_t id; // the motion's, since another may come to stand at its address
     const skeletal_anim_motion *motion;
+    const skeletal_anim_match *match; // NULL where it was made for the character's own skeleton
     float time;
     float weight; // its share of its body part, above 0
     uint32_t body_part; // the joint it plays on with all below, or skeletal_anim_no_joint for the whole body
 } skeletal_anim_showing;
 
 // Fills showing with what the character's cog_motion_state comes to at its time, and gives how many: a motion of no
-// weight and one on a joint the skeleton has not are left out, and so is one that is not READY or was made for another
-// skeleton, whose weight the others of its body part take. They come by their body parts, the whole body first and each
+// weight and one on a joint the skeleton has not are left out, and so is one that is not READY or fits the skeleton in
+// no joint, whose weight the others of its body part take. They come by their body parts, the whole body first and each
 // other after those it lies in. The weights of each part come to 1 or less, what plays below it, the rest pose at last,
 // showing by what is left.
 uint32_t skeletal_anim_list_showing(const skeletal_anim_character *character,

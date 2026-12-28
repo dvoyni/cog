@@ -1,6 +1,6 @@
 // What skeletal animation keeps in memory (architecture.md, Skeletal animation, Motions and When a pose is made), read
-// through its private header: a pose worked out once for a moment and let go of once its character is gone, and no key
-// of a motion's that tells nothing.
+// through its private header: a pose worked out once for a moment and let go of once its character is gone, no key of a
+// motion's that tells nothing, and skeletons matched only while both are there.
 
 #include "allocations.h"
 #include "skeletal_anim/builtin/skeletal_anim.h"
@@ -64,10 +64,10 @@ static void check_kept(void) {
     spoil_pose(world, hero, 2);
     step(scene);
     CHECK_EQ_FLOAT(-7, get_height(scene, hero, "hips"), 0);
-    // Another body, of more joints.
+    // Another body, of more joints, on which the same motion plays.
     const cog_skeleton tall = create_skeleton(tall_joints, 5);
     put(world, hero, skeletal_anim_api->skeleton_component(), &tall);
-    CHECK_EQ_FLOAT(5, get_height(scene, hero, "hat"), 1e-6f);
+    CHECK_EQ_FLOAT(6, get_height(scene, hero, "hat"), 1e-6f);
     CHECK(skeletal_anim_api->motion_play(scene, hero, nullptr, create_rise(tall), COG_MOTION_HOLD, 0));
     step(scene);
     CHECK_EQ_FLOAT(5.25f, get_height(scene, hero, "hat"), 1e-6f);
@@ -151,4 +151,45 @@ TEST_CHILD(leaves_out_what_does_not_change) {
 
 TEST(a_track_that_never_changes_takes_one_key_at_most_and_counts_in_the_motions_length) {
     CHECK_CHILD_PASSED(leaves_out_what_does_not_change);
+}
+
+// ---- skeletons matched
+
+static void check_matches_go(void) {
+    const cog_skeleton library = create_skeleton(tall_joints, 5);
+    const cog_motion rise = create_rise(library);
+    const cog_world world = ecs_api->world_create();
+    const cog_scene scene = scene_api->create(world);
+    int64_t most = 0;
+    for (int i = 0; i < 20; i++) {
+        // A body for the library's motion, then a library for the body's: each match goes with the one of the two made
+        // here.
+        const cog_skeleton body = create_skeleton(tall_joints, 5);
+        const cog_entity hero = create_character(world, (cog_entity){}, still, body);
+        const cog_entity guest = create_character(world, (cog_entity){}, still, library);
+        const cog_motion own = create_rise(body);
+        CHECK(skeletal_anim_api->motion_play(scene, hero, nullptr, rise, COG_MOTION_HOLD, 0));
+        CHECK(skeletal_anim_api->motion_play(scene, guest, nullptr, own, COG_MOTION_HOLD, 0));
+        CHECK_EQ_FLOAT(5, get_height(scene, hero, "hat"), 0);
+        CHECK_EQ_FLOAT(5, get_height(scene, guest, "hat"), 0);
+        skeletal_anim_api->motion_destroy(own);
+        skeletal_anim_api->skeleton_destroy(body);
+        destroy_entity(world, hero);
+        destroy_entity(world, guest);
+        CHECK(platform_api->test_step());
+        CHECK(platform_api->test_step());
+        const int64_t live = test_allocations_count_live();
+        if (i == 4) most = live;
+        CHECK(i < 4 || live <= most);
+    }
+}
+
+TEST_CHILD(lets_matches_go) {
+    compose_counting();
+    core_api->on_log(keep_log, nullptr);
+    run_stepping(0.25f, check_matches_go);
+}
+
+TEST(what_two_skeletons_matched_took_goes_with_either_of_them) {
+    CHECK_CHILD_PASSED(lets_matches_go);
 }

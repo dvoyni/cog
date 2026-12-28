@@ -22,7 +22,9 @@ typedef skeletal_anim_named_joint named_joint;
 // ---- the resource
 
 static void free_queued(void *data) {
-    core_api->free(*(skeletal_anim_skeleton **)data);
+    skeletal_anim_skeleton *skeleton = *(skeletal_anim_skeleton **)data;
+    skeletal_anim_drop_matches(skeleton);
+    core_api->free(skeleton);
 }
 
 static void destroy(void *object) {
@@ -203,7 +205,7 @@ static skeletal_anim_skeleton *build_skeleton(const making *made) {
         text += size;
     }
     skeletal_anim_work_out_matrices(parents, count, places, matrices);
-    whole->skeleton = (skeletal_anim_skeleton){count, parents, names, {places, matrices}};
+    whole->skeleton = (skeletal_anim_skeleton){count, parents, names, {places, matrices}, nullptr};
     return &whole->skeleton;
 }
 

@@ -3,7 +3,8 @@
 //
 // A motion keeps its keys as they were given, but for turns, which take 8 bytes each. A track that never changes is
 // left out where it is the rest pose, and kept as one key where it is not, and tracks whose keys stand at the same
-// times, as an exporter's do, share those times.
+// times, as an exporter's do, share those times. The joints of the turns left out are kept, since on another skeleton,
+// whose rest pose may be another, they turn as here.
 //
 // While its skeleton loads, a motion keeps a copy of its desc and asks again at each frame. It is freed on the main
 // thread, at step 2 of a frame after its destroy, so whoever reads it keeps it until the frame ends.
@@ -42,10 +43,11 @@ typedef struct track {
 } track;
 
 struct skeletal_anim_motion {
-    uint64_t skeleton;
+    cog_skeleton skeleton;
     float length;
-    uint32_t track_count, times_count;
+    uint32_t track_count, times_count, resting_count;
     const track *tracks;
+    const uint32_t *resting; // the joints of the turns left out
     const key_times *times; // the first is one key's, for the tracks that never change
     const packed_turn *turns;
     const cog_vec3 *vectors;
@@ -80,36 +82,75 @@ float skeletal_anim_get_motion_length(const skeletal_anim_motion *motion) {
     return motion->length;
 }
 
-bool skeletal_anim_is_motion_for(const skeletal_anim_motion *motion, cog_skeleton skeleton) {
-    return motion->skeleton == skeleton.id;
+cog_skeleton skeletal_anim_get_motion_skeleton(const skeletal_anim_motion *motion) {
+    return motion->skeleton;
 }
 
-void skeletal_anim_read_places(const skeletal_anim_motion *motion, float time, skeletal_anim_places *places) {
-    cog_arena *arena = core_api->get_thread_arena();
-    const size_t mark = core_api->arena_mark(arena);
-    key_place *found = COG_ARENA_ALLOC_ARRAY(arena, key_place, motion->times_count);
-    for (uint32_t i = 0; i < motion->times_count; i++) found[i] = find_key(&motion->times[i], time);
+static void put_turn(skeletal_anim_places *places, uint32_t joint, cog_quat turn) {
+    skeletal_anim_vector *rotation = places[joint / 4].rotation;
+    const uint32_t lane = joint % 4;
+    rotation[0][lane] = turn.x;
+    rotation[1][lane] = turn.y;
+    rotation[2][lane] = turn.z;
+    rotation[3][lane] = turn.w;
+}
+
+// Turns the joints that motion leaves at rest as they stand in the skeleton it was made for.
+static void put_resting_turns(const skeletal_anim_motion *motion, const skeletal_anim_match *match,
+                              skeletal_anim_places *places) {
+    for (uint32_t i = 0; i < motion->resting_count; i++) {
+        const uint32_t source = motion->resting[i], joint = match->joints[source];
+        if (joint == skeletal_anim_no_joint) continue;
+        put_turn(places, joint, skeletal_anim_get_place(match->source->rest.places, source).rotation);
+    }
+}
+
+// A place or a scale that a motion gives a joint, as the one of a joint of those proportions.
+static cog_vec3 fit_vector(const skeletal_anim_proportion *proportion, cog_motion_track_kind kind, cog_vec3 given) {
+    if (kind == COG_MOTION_TRACK_SCALE)
+        return (cog_vec3){given.x * proportion->scale.x, given.y * proportion->scale.y, given.z * proportion->scale.z};
+    return cog_vec3_add(cog_vec3_scale(given, proportion->move), proportion->offset);
+}
+
+// Puts motion's tracks on places, each at its key among found, by its key times. It is compiled once for a motion on
+// its own skeleton, where match is NULL, and once for one on another, so that the first pays nothing for the second.
+[[gnu::always_inline]] static inline void put_tracks(const skeletal_anim_motion *motion, const key_place *found,
+                                                     const skeletal_anim_match *match, skeletal_anim_places *places) {
     for (uint32_t i = 0; i < motion->track_count; i++) {
         const track *moved = &motion->tracks[i];
-        const uint32_t key = moved->first_key + found[moved->times].key, lane = moved->joint % 4;
+        const uint32_t joint = match ? match->joints[moved->joint] : moved->joint;
+        if (match && joint == skeletal_anim_no_joint) continue;
+        const uint32_t key = moved->first_key + found[moved->times].key;
         const float way = moved->is_stepped ? 0 : found[moved->times].way;
-        skeletal_anim_places *group = &places[moved->joint / 4];
         if (moved->kind == COG_MOTION_TRACK_TURN) {
             const cog_quat from = unpack_turn(&motion->turns[key]);
-            const cog_quat turn = way > 0 ? cog_quat_slerp(from, unpack_turn(&motion->turns[key + 1]), way)
-                                          : skeletal_anim_make_unit(from);
-            group->rotation[0][lane] = turn.x;
-            group->rotation[1][lane] = turn.y;
-            group->rotation[2][lane] = turn.z;
-            group->rotation[3][lane] = turn.w;
+            put_turn(places, joint, way > 0 ? cog_quat_slerp(from, unpack_turn(&motion->turns[key + 1]), way)
+                                            : skeletal_anim_make_unit(from));
             continue;
         }
         cog_vec3 vector = motion->vectors[key];
         if (way > 0) vector = cog_vec3_lerp(vector, motion->vectors[key + 1], way);
+        if (match) vector = fit_vector(&match->proportions[moved->joint], moved->kind, vector);
+        skeletal_anim_places *group = &places[joint / 4];
+        const uint32_t lane = joint % 4;
         skeletal_anim_vector *to = moved->kind == COG_MOTION_TRACK_MOVE ? group->position : group->scale;
         to[0][lane] = vector.x;
         to[1][lane] = vector.y;
         to[2][lane] = vector.z;
+    }
+}
+
+void skeletal_anim_read_places(const skeletal_anim_motion *motion, float time, const skeletal_anim_match *match,
+                               skeletal_anim_places *places) {
+    cog_arena *arena = core_api->get_thread_arena();
+    const size_t mark = core_api->arena_mark(arena);
+    key_place *found = COG_ARENA_ALLOC_ARRAY(arena, key_place, motion->times_count);
+    for (uint32_t i = 0; i < motion->times_count; i++) found[i] = find_key(&motion->times[i], time);
+    if (match) {
+        put_resting_turns(motion, match, places);
+        put_tracks(motion, found, match, places);
+    } else {
+        put_tracks(motion, found, nullptr, places);
     }
     core_api->arena_reset_to(arena, mark);
 }
@@ -195,9 +236,10 @@ static skeletal_anim_motion *build_motion(const skeletal_anim_skeleton *skeleton
     cog_arena *arena = core_api->get_thread_arena();
     track *tracks = COG_ARENA_ALLOC_ARRAY(arena, track, desc->track_count);
     const cog_motion_track **sources = COG_ARENA_ALLOC_ARRAY(arena, const cog_motion_track *, desc->track_count);
+    uint32_t *resting = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, desc->track_count);
     key_times *times = COG_ARENA_ALLOC_ARRAY(arena, key_times, (size_t)desc->track_count + 1);
     times[0] = (key_times){1, &at_start};
-    uint32_t track_count = 0, times_count = 1, turn_count = 0, vector_count = 0;
+    uint32_t track_count = 0, times_count = 1, turn_count = 0, vector_count = 0, resting_count = 0;
     float first = INFINITY, last = -INFINITY;
     for (uint32_t i = 0; i < desc->track_count; i++) {
         const cog_motion_track *given = &desc->tracks[i];
@@ -210,7 +252,10 @@ static skeletal_anim_motion *build_motion(const skeletal_anim_skeleton *skeleton
         last = fmaxf(last, given->times[given->key_count - 1]);
         const bool is_still = is_unchanging(given);
         const cog_transform rest = skeletal_anim_get_place(skeleton->rest.places, joint);
-        if (is_still && is_at_rest(given, &rest)) continue;
+        if (is_still && is_at_rest(given, &rest)) {
+            if (given->kind == COG_MOTION_TRACK_TURN) resting[resting_count++] = joint;
+            continue;
+        }
         uint32_t *key_count = given->kind == COG_MOTION_TRACK_TURN ? &turn_count : &vector_count;
         sources[track_count] = given;
         tracks[track_count++] = (track){.joint = joint,
@@ -226,12 +271,14 @@ static skeletal_anim_motion *build_motion(const skeletal_anim_skeleton *skeleton
     skeletal_anim_motion *motion =
         core_api->alloc(sizeof *motion + times_count * sizeof *times + track_count * sizeof *tracks +
                         vector_count * sizeof(cog_vec3) + second_count * sizeof(float) +
-                        turn_count * sizeof(packed_turn));
+                        resting_count * sizeof *resting + turn_count * sizeof(packed_turn));
     key_times *kept_times = (key_times *)(motion + 1);
     track *kept_tracks = (track *)(kept_times + times_count);
     cog_vec3 *vectors = (cog_vec3 *)(kept_tracks + track_count);
     float *seconds = (float *)(vectors + vector_count);
-    packed_turn *turns = (packed_turn *)(seconds + second_count);
+    uint32_t *kept_resting = (uint32_t *)(seconds + second_count);
+    packed_turn *turns = (packed_turn *)(kept_resting + resting_count);
+    if (resting_count) memcpy(kept_resting, resting, resting_count * sizeof *resting);
     for (uint32_t i = 0; i < track_count; i++) {
         const uint32_t key_count = times[tracks[i].times].count, first_key = tracks[i].first_key;
         const float *values = sources[i]->values;
@@ -244,11 +291,13 @@ static skeletal_anim_motion *build_motion(const skeletal_anim_skeleton *skeleton
         for (uint32_t key = 0; key < times[i].count; key++) *seconds++ = i ? times[i].seconds[key] - first : 0;
     }
     *motion = (skeletal_anim_motion){
-        .skeleton = desc->skeleton.id,
+        .skeleton = desc->skeleton,
         .length = desc->track_count ? last - first : 0,
         .track_count = track_count,
         .times_count = times_count,
+        .resting_count = resting_count,
         .tracks = kept_tracks,
+        .resting = kept_resting,
         .times = kept_times,
         .turns = turns,
         .vectors = vectors,

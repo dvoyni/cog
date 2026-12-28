@@ -61,6 +61,20 @@ void skeletal_anim_work_out_matrices(const uint32_t *parents, uint32_t joint_cou
     }
 }
 
+void skeletal_anim_fit_matrices(const skeletal_anim_matrix *matrices, const uint32_t *joints, const uint32_t *parents,
+                                const skeletal_anim_places *rest, uint32_t count, skeletal_anim_matrix *fitted) {
+    for (uint32_t i = 0; i < count; i++) {
+        if (joints[i] != skeletal_anim_no_joint) {
+            fitted[i] = matrices[joints[i]];
+            continue;
+        }
+        skeletal_anim_matrix in_parents[4];
+        make_matrices(&rest[i / 4], in_parents);
+        const skeletal_anim_matrix *in_parent = &in_parents[i % 4];
+        fitted[i] = parents[i] == skeletal_anim_no_joint ? *in_parent : multiply(&fitted[parents[i]], in_parent);
+    }
+}
+
 void skeletal_anim_work_out_skin(const skeletal_anim_matrix *matrices, const uint32_t *joints,
                                  const skeletal_anim_matrix *inverse_binds, uint32_t count,
                                  cog_joint_matrix *joint_matrices) {

@@ -118,8 +118,8 @@ static void check_fades(void) {
     // Once nothing is left it is from nothing again.
     CHECK(play(hero, pushes[1], COG_MOTION_HOLD, 1));
     CHECK_WEIGHTS(0, 1, 0, hero);
-    // A motion that shows nothing, another skeleton's here, has the others fill in for it.
-    const cog_joint other = {"0", nullptr, {{}, unturned, unscaled}};
+    // A motion that shows nothing, one of a skeleton with no joint of the hero's here, has the others fill in for it.
+    const cog_joint other = {"lid", nullptr, {{}, unturned, unscaled}};
     const cog_motion foreign = skeletal_anim_api->motion_create(
         core_api->new_resource_id(), &(cog_motion_desc){.skeleton = create_skeleton(&other, 1)});
     CHECK(play(hero, foreign, COG_MOTION_HOLD, 1));

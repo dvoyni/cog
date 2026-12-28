@@ -71,8 +71,8 @@ static bool is_pose_of(const skeletal_anim_kept_pose *kept, const skeletal_anim_
         return false;
     for (uint32_t i = 0; i < count; i++)
         if (kept->showing[i].id != showing[i].id || kept->showing[i].motion != showing[i].motion ||
-            kept->showing[i].time != showing[i].time || kept->showing[i].weight != showing[i].weight ||
-            kept->showing[i].body_part != showing[i].body_part)
+            kept->showing[i].match != showing[i].match || kept->showing[i].time != showing[i].time ||
+            kept->showing[i].weight != showing[i].weight || kept->showing[i].body_part != showing[i].body_part)
             return false;
     return true;
 }
@@ -86,7 +86,7 @@ static void work_out_layer(const skeletal_anim_skeleton *skeleton, const skeleta
     const uint32_t group_count = (skeleton->joint_count + 3) / 4;
     if (!count || (count == 1 && showing->weight == 1)) {
         memcpy(places, rest, group_count * sizeof *places);
-        if (count) skeletal_anim_read_places(showing->motion, showing->time, places);
+        if (count) skeletal_anim_read_places(showing->motion, showing->time, showing->match, places);
         return;
     }
     cog_arena *arena = core_api->get_thread_arena();
@@ -96,7 +96,7 @@ static void work_out_layer(const skeletal_anim_skeleton *skeleton, const skeleta
     for (uint32_t i = 0; i < count; i++) {
         skeletal_anim_places *moved = COG_ARENA_ALLOC_ARRAY(arena, skeletal_anim_places, group_count);
         memcpy(moved, rest, group_count * sizeof *moved);
-        skeletal_anim_read_places(showing[i].motion, showing[i].time, moved);
+        skeletal_anim_read_places(showing[i].motion, showing[i].time, showing[i].match, moved);
         given[i] = moved;
         weights[i] = showing[i].weight;
         left -= weights[i];

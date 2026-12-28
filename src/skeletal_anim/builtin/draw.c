@@ -42,8 +42,8 @@ static void warn_of_unfit_skin(cog_skin skin, cog_entity entity, cog_skeleton sk
     }
     warned_skins.items[warned_skins.count++] = (unfit_skin){skin, skeleton};
     if (skeleton.id)
-        core_api->log(COG_LOG_WARN, "skeletal_anim: the skin of entity %u was made for another skeleton than that of "
-                                    "entity %u, which it is below, so its mesh is drawn in its bind pose",
+        core_api->log(COG_LOG_WARN, "skeletal_anim: the skin of entity %u does not fit the skeleton of entity %u, "
+                                    "which it is below, so its mesh is drawn in its bind pose",
                       entity.index, character.index);
     else
         core_api->log(COG_LOG_WARN, "skeletal_anim: entity %u has a skin and no skeleton at or above it, so its mesh "
@@ -56,6 +56,7 @@ static void warn_of_unfit_skin(cog_skin skin, cog_entity entity, cog_skeleton sk
 typedef struct shown_mesh {
     uint32_t index; // among the view's entities
     const skeletal_anim_skin *skin;
+    const skeletal_anim_match *match; // NULL for a skin of the character's own skeleton
     cog_entity character;
     uint32_t shown_skin; // which of the shown skins is its character's of its skin
 } shown_mesh;
@@ -63,8 +64,9 @@ typedef struct shown_mesh {
 // A skin that meshes of one character have.
 typedef struct shown_skin {
     const skeletal_anim_skin *skin;
-    uint32_t first_matrix; // among the view's
-    uint32_t next;         // the next of the character's, or none
+    const skeletal_anim_match *match; // as its meshes'
+    uint32_t first_matrix;            // among the view's
+    uint32_t next;                    // the next of the character's, or none
 } shown_skin;
 
 typedef struct shown_character {
@@ -101,17 +103,24 @@ static void list_meshes(const cog_scene_draw_data *draw, const cog_world_head *w
         if (!skin) continue;
         cog_skeleton skeleton;
         const cog_entity character = find_character_above(world, entity, &skeleton);
-        if (skeleton.id == skin->skeleton.id) view->meshes[view->mesh_count++] = (shown_mesh){i, skin, character, none};
+        const bool is_own = skeleton.id == skin->skeleton.id;
+        const skeletal_anim_match *match = nullptr;
+        if (skeleton.id && !is_own) {
+            const skeletal_anim_skeleton *object = skeletal_anim_read_skeleton(skeleton, call);
+            if (!object) continue;
+            match = skeletal_anim_match_skin(object, skeleton, skin->skeleton);
+        }
+        if (is_own || match) view->meshes[view->mesh_count++] = (shown_mesh){i, skin, match, character, none};
         else warn_of_unfit_skin(*held, entity, skeleton, character);
     }
 }
 
-// The shown skin of character that is skin, added where it is not there yet.
-static uint32_t find_shown_skin(shown_view *view, shown_character *character, const skeletal_anim_skin *skin) {
+// The shown skin of character that is mesh's, added where it is not there yet.
+static uint32_t find_shown_skin(shown_view *view, shown_character *character, const shown_mesh *mesh) {
     for (uint32_t i = character->first_skin; i != none; i = view->skins[i].next)
-        if (view->skins[i].skin == skin) return i;
-    view->skins[view->skin_count] = (shown_skin){skin, view->matrix_count, character->first_skin};
-    view->matrix_count += skin->joint_count;
+        if (view->skins[i].skin == mesh->skin) return i;
+    view->skins[view->skin_count] = (shown_skin){mesh->skin, mesh->match, view->matrix_count, character->first_skin};
+    view->matrix_count += mesh->skin->joint_count;
     return character->first_skin = view->skin_count++;
 }
 
@@ -131,18 +140,33 @@ static void gather_characters(cog_scene scene, const cog_world_head *world, show
             *added = (shown_character){kept, kept ? kept->matrices : character.skeleton->rest.matrices, none};
             *number = ++view->character_count;
         }
-        mesh->shown_skin = find_shown_skin(view, &view->characters[*number - 1], mesh->skin);
+        mesh->shown_skin = find_shown_skin(view, &view->characters[*number - 1], mesh);
     }
+}
+
+// Works out the matrices of one of character's skins, one of another skeleton by its joints matched, at matrices.
+static void work_out_shown_skin(const shown_character *character, const shown_skin *shown,
+                                cog_joint_matrix *matrices) {
+    const skeletal_anim_skin *skin = shown->skin;
+    if (!shown->match) {
+        skeletal_anim_work_out_skin(character->joints, skin->joints, skin->inverse_binds, skin->joint_count, matrices);
+        return;
+    }
+    const skeletal_anim_skeleton *source = shown->match->source;
+    cog_arena *arena = core_api->get_thread_arena();
+    const size_t mark = core_api->arena_mark(arena);
+    skeletal_anim_matrix *fitted = COG_ARENA_ALLOC_ARRAY(arena, skeletal_anim_matrix, source->joint_count);
+    skeletal_anim_fit_matrices(character->joints, shown->match->joints, source->parents, source->rest.places,
+                               source->joint_count, fitted);
+    skeletal_anim_work_out_skin(fitted, skin->joints, skin->inverse_binds, skin->joint_count, matrices);
+    core_api->arena_reset_to(arena, mark);
 }
 
 // Works out the matrices of one character's skins, each into its place among the view's.
 static void work_out_character(const shown_view *view, const shown_character *character) {
     if (character->kept) skeletal_anim_work_out_pose(character->kept);
-    for (uint32_t i = character->first_skin; i != none; i = view->skins[i].next) {
-        const skeletal_anim_skin *skin = view->skins[i].skin;
-        skeletal_anim_work_out_skin(character->joints, skin->joints, skin->inverse_binds, skin->joint_count,
-                                    &view->matrices[view->skins[i].first_matrix]);
-    }
+    for (uint32_t i = character->first_skin; i != none; i = view->skins[i].next)
+        work_out_shown_skin(character, &view->skins[i], &view->matrices[view->skins[i].first_matrix]);
 }
 
 static void work_out_characters(void *payload, uint32_t first, uint32_t end) {
