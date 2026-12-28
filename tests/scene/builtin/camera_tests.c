@@ -41,13 +41,6 @@ static cog_entity camera_of(cog_world world, cog_camera camera) {
     return make(world, false, (cog_entity){}, &camera);
 }
 
-// Destroys entity, drained at once.
-static void destroy(cog_world world, cog_entity entity) {
-    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
-    ecs_api->command_buffer_destroy_entities(buffer, &entity, 1);
-    drain(world, buffer);
-}
-
 TEST(get_cameras_lists_the_entities_given_a_camera) {
     cog_world world = ecs_api->world_create(), other_world = ecs_api->world_create();
     cog_scene scene = scene_api->create(world), other_scene = scene_api->create(other_world);
@@ -100,7 +93,7 @@ TEST(get_cameras_sorts_them_by_order_then_index_and_drops_one_whose_camera_is_re
     ((cog_camera *)ecs_api->entity_write(world, entities[3], scene_api->camera_component()))->order = -1;
     after = scene_api->get_cameras(scene, &count);
     check_cameras(after, count, (cog_entity[]){entities[0], entities[1], entities[3]}, 3);
-    destroy(world, entities[1]);
+    destroy_entity(world, entities[1]);
     after = scene_api->get_cameras(scene, &count);
     check_cameras(after, count, (cog_entity[]){entities[0], entities[3]}, 2);
     scene_api->destroy(scene);
@@ -221,7 +214,7 @@ TEST(camera_0_gives_false_silently_and_an_entity_without_a_camera_stale_or_not_s
     cog_scene scene = scene_api->create(world);
     cog_entity plain = make(world, false, (cog_entity){}, nullptr);
     cog_entity stale = camera_of(world, (cog_camera){});
-    destroy(world, stale);
+    destroy_entity(world, stale);
     check_false_and_zeros(scene, (cog_entity){});
     check_false_and_zeros((cog_scene){}, plain);
     EXPECT_ERROR("camera has no camera");

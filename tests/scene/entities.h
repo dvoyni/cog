@@ -1,6 +1,6 @@
-// What the scene tests built from entities share: buffers applied at once, an entity made, a component set or removed,
-// a local transform written in place, an entity's mesh and material, and components of a size for material instance
-// data.
+// What the scene tests built from entities share: buffers applied at once, an entity made or destroyed, a component
+// set or removed, a local transform written in place, an entity's mesh and material, and components of a size for
+// material instance data.
 
 #pragma once
 
@@ -31,6 +31,13 @@ static inline void put(cog_world world, cog_entity entity, cog_component compone
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     if (value) ecs_api->command_buffer_set_or_add(buffer, &entity, 1, component, value);
     else ecs_api->command_buffer_remove(buffer, &entity, 1, component);
+    drain(world, buffer);
+}
+
+// Destroys entity, drained at once.
+static inline void destroy_entity(cog_world world, cog_entity entity) {
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_destroy_entities(buffer, &entity, 1);
     drain(world, buffer);
 }
 
