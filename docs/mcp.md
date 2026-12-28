@@ -113,5 +113,5 @@ yard_tool_register();
 
 - VS Code and Cursor were not tried, nor was any agent on Windows, where only the tests run.
 - A game in a browser has no MCP, since a page cannot listen. Registering it there logs one line and does nothing more.
-- No tool saves or loads the game, and none reads or writes the ECS's world: a tool of your own can.
+- No tool saves or loads the game, and none changes the ECS's world, which `ecs_worlds`, `ecs_entities` and `ecs_entity` show: a tool of your own can.
 - A pause stops the updates. What your game moves by the machine's clock goes on.

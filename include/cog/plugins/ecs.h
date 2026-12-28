@@ -697,6 +697,12 @@ typedef struct cog_world_recording {
 // Not in a loader, which makes a prefab. A buffer discarded leaves what was loaded and made in place as it is.
 COG_API COG_THREADSAFE cog_world_recording cog_world_read_json(cog_world world, cog_json *in);
 
+// Registers ecs's tools for an agent, which look into the game's worlds: ecs_worlds, ecs_entities and ecs_entity (see
+// MCP in architecture.md). Called before cog_run, after cog_mcp_builtin_register, without which it ends the process with
+// a fatal log. cog_plugin_register_builtin_mcp_tools calls it where ecs is registered. A game that calls neither links
+// none of it. Requires ecs and mcp.
+COG_API void cog_ecs_mcp_register(void);
+
 #ifdef __cplusplus
 }
 #endif

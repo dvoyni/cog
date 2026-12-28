@@ -3543,7 +3543,21 @@ typedef struct cog_world_recording {
 COG_THREADSAFE cog_world_recording cog_world_read_json(cog_world world, cog_json *in);
 ```
 
-**Requires:** core, and for the loader of prefabs' files fs. **Uses if present:** none.
+### Its tools for an agent
+
+A plain export too, carried by its callers alone.
+
+```c
+// Registers ecs's tools for an agent, which look into the game's worlds: ecs_worlds, ecs_entities and ecs_entity (see
+// MCP in architecture.md). Called before cog_run, after cog_mcp_builtin_register, without which it ends the process with
+// a fatal log. cog_plugin_register_builtin_mcp_tools calls it where ecs is registered. A game that calls neither links
+// none of it. Requires ecs and mcp.
+void cog_ecs_mcp_register(void);
+```
+
+The tools show what a game's components are described with, `ecs_api->component_describe`; of one that is not described they tell the name alone.
+
+**Requires:** core, for the loader of prefabs' files fs, and for its tools mcp. **Uses if present:** none.
 
 ## scene
 
