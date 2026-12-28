@@ -531,8 +531,9 @@ jobs:
               Write-Host "hosted-compute-agent.exe's console, process $($agent.Id), shown by $shownBy.exe: $state"
             }
           }
+      # The first to build, so it takes the runner's whole compile, up to 7 minutes on a slow one, before its tests.
       - name: ReleaseFast
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: zig build install test check-headers check-wgpu examples run-minimal -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
       - name: Debug
         timeout-minutes: 12
@@ -653,8 +654,9 @@ jobs:
             Start-Sleep -Seconds 2
           }
       - *minimise-agent-console
+      # The first to build, so it takes the runner's whole compile, up to 7 minutes on a slow one, before its tests.
       - name: ReleaseFast
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: zig build install test check-headers check-wgpu examples run-minimal -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
       - name: Debug
         timeout-minutes: 12
