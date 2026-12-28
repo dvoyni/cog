@@ -14,9 +14,9 @@
 // A CHANGED query hands out the chunks whose cog_text was stamped since the last update. Each of their entities whose
 // text has a glyph mesh gets it, scene's text material unless its material is its own, one that is none of the
 // materials scene keeps, its cog_text_data and the scene_atlas of its glyph mesh's font's atlas and its icons', which
-// render binds in group 3 for its batch, each only where it differs from what it has: its data written in place where
-// it has some, stamping that column alone, else added through the buffer. A mesh the game set holds while the entity
-// shows the same text and data. An entity whose text has no glyph mesh yet loses its mesh and waits: each update
+// render binds in group 3 for its batch, each only where it differs from what it has: what it has written in place, and
+// all it lacks added by one command, so its row moves once (given.c). A mesh the game set holds while the entity shows
+// the same text and data. An entity whose text has no glyph mesh yet loses its mesh and waits: each update
 // derives the entities waiting again once the glyph meshes are brought up to date, and with them those showing a text
 // whose new layout takes its icons from another atlas. One whose text is 0, or failed or stale before it was ever
 // whole, the stale one logged, loses what scene derived, as on the removal of its cog_text, which a REMOVED query
@@ -75,6 +75,7 @@ struct scene_texts {
     held *held; // by entity index
     uint32_t held_capacity;
     scene_glyphs *glyphs;
+    scene_giving giving;
     scene_waiting waiting;     // entities whose text has no glyph mesh yet, or whose icons moved to another atlas
     uint64_t losses;           // the device losses seen
     uint64_t layouts;          // the texts' whole layouts seen, cog_gfx_text_layouts_made's count
@@ -100,6 +101,7 @@ scene_texts *scene_texts_make(cog_world world) {
 
     scene_texts *system = core_api->alloc_zero(sizeof *system);
     system->world = world;
+    system->giving = scene_giving_make(world, scene_components.text_data);
     system->changed = ecs_api->query_create(world, changed_terms, sizeof changed_terms / sizeof *changed_terms);
     system->removed = ecs_api->query_create(world, removed_terms, 1);
     system->glyphs = scene_glyphs_make();
@@ -115,6 +117,7 @@ void scene_texts_free(scene_texts *system) {
     core_api->free(system->meshes);
     core_api->free(system->held);
     scene_waiting_free(&system->waiting);
+    scene_giving_free(&system->giving);
     core_api->free(system);
 }
 
@@ -363,11 +366,10 @@ static cog_text_data data_of(const cog_text *text, cog_gfx_font font) {
     };
 }
 
-// Records into buffer what entity of world, carrying text and has, needs to draw it, but for its cog_text_data's new
-// value where it has one, written in place with ecs_api->entity_write, which stamps that column of its chunk alone:
-// true where it recorded any. *waits says whether its text has no glyph mesh yet.
-static bool derive(scene_texts *system, cog_command_buffer buffer, cog_entity entity, const cog_text *text,
-                   derived has, bool *waits) {
+// Gives entity, carrying text and has, what it needs to draw it, or takes away what it no longer does through buffer:
+// true where it recorded a removal. *waits says whether its text has no glyph mesh yet.
+static bool derive(scene_texts *system, const cog_world_head *world, cog_command_buffer buffer, cog_entity entity,
+                   const cog_text *text, derived has, bool *waits) {
     *waits = false;
     glyph_mesh *glyphs = text->text.id ? mesh_for(system, text->text) : nullptr;
     if (!glyphs || (glyphs->ended && !glyphs->mesh.id)) return strip(system, buffer, entity, has);
@@ -378,34 +380,20 @@ static bool derive(scene_texts *system, cog_command_buffer buffer, cog_entity en
         ecs_api->command_buffer_remove(buffer, &entity, 1, scene_components.mesh);
         return true;
     }
-    bool any = false;
+    uint32_t changes = 0;
     cog_text_data data = data_of(text, glyphs->font);
-    bool same = has.data && !memcmp(has.data, &data, sizeof data);
-    if (!same && has.data) {
-        *(cog_text_data *)ecs_api->entity_write(system->world, entity, scene_components.text_data) = data;
-    } else if (!same) {
-        ecs_api->command_buffer_add(buffer, &entity, 1, scene_components.text_data, &data);
-        any = true;
-    }
-    if (!has.mesh || ((moved || !same) && has.mesh->id != glyphs->mesh.id)) {
-        ecs_api->command_buffer_set_or_add(buffer, &entity, 1, scene_components.mesh, &glyphs->mesh);
-        any = true;
-    }
-    if (!has.material || !has.material->id || scene_material_kept(*has.material)) {
-        cog_material material = scene_kept_material(text_shader());
-        if (!has.material || has.material->id != material.id) {
-            ecs_api->command_buffer_set_or_add(buffer, &entity, 1, scene_components.material, &material);
-            any = true;
-        }
-    }
+    if (!has.data || memcmp(has.data, &data, sizeof data)) changes |= SCENE_DATA_CHANGES;
+    if (!has.mesh || ((moved || changes) && has.mesh->id != glyphs->mesh.id)) changes |= SCENE_MESH_CHANGES;
+    cog_material material = scene_kept_material(text_shader());
+    if (scene_material_is_replaced(has.material, material)) changes |= SCENE_MATERIAL_CHANGES;
     scene_atlas atlas = scene_atlas_of(gfx_api->font_get_atlas(glyphs->font), call);
     atlas.icon_texture = glyphs->icons.texture;
     atlas.icon_sampler = glyphs->icons.sampler;
-    if (!has.atlas || memcmp(has.atlas, &atlas, sizeof atlas)) {
-        ecs_api->command_buffer_set_or_add(buffer, &entity, 1, scene_components.atlas, &atlas);
-        any = true;
-    }
-    return any;
+    if (!has.atlas || memcmp(has.atlas, &atlas, sizeof atlas)) changes |= SCENE_ATLAS_CHANGES;
+    if (changes)
+        scene_give(&system->giving, buffer, world, entity,
+                   (const void *const[]){&data, &glyphs->mesh, &material, &atlas}, changes);
+    return false;
 }
 
 void scene_texts_update(scene_texts *system, cog_command_buffer buffer) {
@@ -436,7 +424,7 @@ void scene_texts_update(scene_texts *system, cog_command_buffer buffer) {
             derived has = {meshes ? &meshes[row] : nullptr, materials ? &materials[row] : nullptr,
                            data ? &data[row] : nullptr, atlases ? &atlases[row] : nullptr};
             bool waits;
-            recorded |= derive(system, buffer, entity, &texts[row], has, &waits);
+            recorded |= derive(system, world, buffer, entity, &texts[row], has, &waits);
             if (waits) scene_waiting_add(&system->waiting, world->next_index, entity);
         }
     }
@@ -457,15 +445,22 @@ void scene_texts_update(scene_texts *system, cog_command_buffer buffer) {
         }
         if (moved) await_holders(system, world->next_index);
     }
-    // The entities waiting, those of changed chunks among them, derived again, and listed again where they still wait.
+    recorded |= scene_giving_finish(&system->giving, buffer);
+    // The entities waiting, those of changed chunks among them, derived again, and listed again where they still wait:
+    // from what the changed chunks' were given, which is applied first.
     uint32_t waiting = scene_waiting_take(&system->waiting);
+    if (waiting && recorded) {
+        ecs_api->command_buffer_apply(buffer, call);
+        recorded = false;
+    }
     for (uint32_t i = 0; i < waiting; i++) {
         cog_entity entity = system->waiting.entities[i];
         const cog_text *text = ecs_api->entity_read(system->world, entity, scene_components.text);
         bool waits;
         if (!text) continue;
-        recorded |= derive(system, buffer, entity, text, derived_of(system->world, entity), &waits);
+        recorded |= derive(system, world, buffer, entity, text, derived_of(system->world, entity), &waits);
         if (waits) scene_waiting_add(&system->waiting, world->next_index, entity);
     }
+    recorded |= scene_giving_finish(&system->giving, buffer);
     if (recorded) ecs_api->command_buffer_apply(buffer, call);
 }

@@ -3,8 +3,9 @@
 // changed, a sibling subtree's chunks left unstamped, an entity outside the tree at its local transform, one without
 // cog_visibility visible; scene_api->entity_world_transform composing what the next update derives; and, in a child
 // stepping a headless cog_test_run, cog_bounds on an entity whose mesh is ready, following it as it moves, and a
-// sprite's its size too.
+// sprite's its size too, and a new sprite's or text's row moved once for all an update adds to it.
 
+#include "ecs/builtin/ecs.h"
 #include "scene/builtin/scene.h"
 #include "cog.h"
 #include "run.h"
@@ -405,5 +406,76 @@ TEST_CHILD(bounds_sprites) {
 TEST(a_sprites_bounds_follow_its_size_and_its_move_in_one_update_in_the_tree_and_outside_it_and_not_its_colour) {
     struct test_child child;
     SPAWN(bounds_sprites, &child);
+    check_child(&child);
+}
+
+// ---- a new sprite's or text's row, moved once
+
+static uint32_t count_tables(void) {
+    return ecs_world_get(scene_world, "test")->table_count;
+}
+
+// Makes *entity showing value, which is ready, as its component, with own as its material but for {0}, and updates the
+// scene once: the tables that made, those its row passed through but for any there before.
+static void check_shown(cog_component component, const void *value, cog_material own, uint32_t tables_made,
+                        cog_entity *entity) {
+    const cog_transform origin = at(0, 0, 0);
+    *entity = make_entity(
+        (const cog_component[]){scene_api->transform_component(), component, scene_api->material_component()},
+        (const void *const[]){&origin, value, &own}, own.id ? 3 : 2);
+    uint32_t before = count_tables();
+    scene_api->update(scene);
+    CHECK(ecs_api->entity_read(scene_world, *entity, scene_api->bounds_component()));
+    CHECK_EQ_UINT(tables_made, count_tables() - before);
+}
+
+// Shows value twice, the second time with a material of the entity's own, which leads to the same table.
+static void check_moved_once(cog_component component, const void *value, cog_component data) {
+    cog_entity entity, owner;
+    check_shown(component, value, (cog_material){}, 1, &entity);
+    CHECK(mesh_of(scene_world, entity).id && material_of(scene_world, entity).id);
+    CHECK(ecs_api->entity_read(scene_world, entity, data));
+    cog_material own = scene_api->material_get("cog:materials/default");
+    CHECK(own.id && own.id != material_of(scene_world, entity).id);
+    check_shown(component, value, own, 0, &owner);
+    CHECK_EQ_UINT(own.id, material_of(scene_world, owner).id);
+    CHECK_EQ_UINT(mesh_of(scene_world, entity).id, mesh_of(scene_world, owner).id);
+}
+
+// Whether text is laid out with all its glyphs there, so an update gives an entity showing it its mesh at once.
+static bool is_whole(cog_gfx_text text) {
+    bool settled;
+    const cog_gfx_text_layout *layout = gfx_api->text_hold_layout(text, "test", &settled);
+    bool whole = layout && !gfx_api->text_layout_pending(layout);
+    gfx_api->text_layout_drop(layout);
+    return whole;
+}
+
+static void moving_once(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    CHECK(platform_api->test_step());
+    const cog_color white = {255, 255, 255, 255};
+    const cog_sprite sprite = {gfx_api->sprite_get("cog:sprites/white"), {10, 10}, white};
+    check_moved_once(scene_api->sprite_component(), &sprite, scene_api->sprite_data_component());
+    cog_gfx_font font = gfx_api->font_get("cog:fonts/default");
+    const cog_text text = {.text = gfx_api->text_create(core_api->new_resource_id(), font, "Hello",
+                                                        &(cog_gfx_text_style){.size = 32}),
+                           .color = white};
+    while (!is_whole(text.text)) CHECK(platform_api->test_step());
+    check_moved_once(scene_api->text_component(), &text, scene_api->text_data_component());
+}
+
+BODY(moving_once)
+
+TEST_CHILD(moves_once) {
+    test_register_headless();
+    test_get_apis();
+    platform_api->on_render(draw_scene, nullptr);
+    run_offscreen(body_moving_once);
+}
+
+TEST(a_new_sprites_or_texts_row_moves_once_for_all_an_update_adds_and_a_material_of_its_own_stays) {
+    struct test_child child;
+    SPAWN(moves_once, &child);
     check_child(&child);
 }
