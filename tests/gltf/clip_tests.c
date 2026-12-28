@@ -56,16 +56,20 @@ static_assert(sizeof keys == 172);
     "{\"sampler\": 0, \"target\": {\"path\": \"pointer\", \"extensions\": {\"KHR_animation_pointer\": "                \
     "{\"pointer\": \"/nodes/3/scale\"}}}}"
 
-// A character of two joints, with a lamp beside them.
-#define MODEL(clips)                                                                                                   \
-    "{\"asset\": {\"version\": \"2.0\"}, \"extensionsUsed\": [\"KHR_animation_pointer\"], \"nodes\": ["                \
-    "{\"name\": \"Hero\", \"children\": [1, 3]}, {\"name\": \"hips\", \"children\": [2]}, {\"name\": \"hand\"}, "      \
-    "{\"name\": \"Lamp\"}], \"skins\": [{\"joints\": [1, 2]}], \"animations\": [" clips "], \"accessors\": ["          \
+// A file of those nodes, and skins where nodes_and_skins has them.
+#define MODEL_OF(nodes_and_skins, clips)                                                                               \
+    "{\"asset\": {\"version\": \"2.0\"}, \"extensionsUsed\": [\"KHR_animation_pointer\"], " nodes_and_skins          \
+    ", \"animations\": [" clips "], \"accessors\": ["                                                                  \
     FLOATS("0", "3", "SCALAR") ", " FLOATS("12", "3", "VEC3") ", " FLOATS("0", "2", "SCALAR") ", "                     \
     FLOATS("48", "6", "VEC3") ", {\"bufferView\": 0, \"byteOffset\": 120, \"componentType\": 5122, \"count\": 2, "     \
     "\"type\": \"VEC4\", \"normalized\": true}, " FLOATS("136", "3", "SCALAR") ", " FLOATS("148", "2", "VEC3")         \
     "], \"bufferViews\": [{\"buffer\": 0, \"byteLength\": 172}], "                                                     \
     "\"buffers\": [{\"byteLength\": 172, \"uri\": \"data.bin\"}]}"
+
+// A character of two joints, with a lamp beside them.
+#define MODEL(clips)                                                                                                   \
+    MODEL_OF("\"nodes\": [{\"name\": \"Hero\", \"children\": [1, 3]}, {\"name\": \"hips\", \"children\": [2]}, "       \
+             "{\"name\": \"hand\"}, {\"name\": \"Lamp\"}], \"skins\": [{\"joints\": [1, 2]}]", clips)
 
 #define LINE SAMPLER(TIMES, MOVES, "LINEAR")
 
@@ -223,12 +227,10 @@ static void check_motions(void) {
     CHECK_EQ_STR(
         "\"hero.gltf\": its clips move morph targets and what KHR_animation_pointer names, which cog does not read, "
         "left out\n"
-        "\"hero.gltf\": its clips move nodes that are no joints, nodes[3] \"Lamp\" the first of 1, which cog "
-        "leaves at rest\n"
+        "\"hero.gltf\": animations[0] \"Walk\" moves nodes[0] \"Hero\", the root, whose place is the game's, so that "
+        "is left out: what is to move goes below an empty\n"
         "\"hero.gltf\": animations[2] \"Walk\": a clip before it has that name too, so this one is "
         "\"hero.gltf#motion/2\"\n"
-        "\"hero.gltf\": animations[0] \"Walk\" moves nodes[0] \"Hero\", the character itself, whose place is the "
-        "game's, so that is left out: what is to move goes below an empty\n"
         "\"hero.gltf\": animations[5] \"Bent\": channels[0] has times that do not rise, the first of 3 left out",
         logged);
     create_hero();
@@ -240,6 +242,8 @@ static void check_motions(void) {
     CHECK_EQ_FLOAT(0.75, get_place("hand").position.x, 1e-6);
     play("Turn"); // half of half a turn
     CHECK_EQ_FLOAT(0.70710678, get_place("hand").rotation.z, 1e-4);
+    play("Glow"); // a lamp beside the bones, which no other clip moves
+    CHECK_EQ_FLOAT(1.5, get_place("Lamp").position.x, 1e-6);
     play("Bent"); // what is right of it
     CHECK_EQ_FLOAT(1.5, get_place("hand").position.x, 1e-6);
     CHECK_EQ_FLOAT(0, get_place("hips").position.x, 0);
@@ -251,6 +255,58 @@ TEST_CHILD(plays_a_files_clips) {
 
 TEST(a_files_clips_are_motions_by_their_names_without_what_cog_cannot_play) {
     CHECK_CHILD_PASSED(plays_a_files_clips);
+}
+
+// ---- a file whose clips move plain nodes
+
+// A chest with no skin, whose lid stands 3 above it, with a ring on the lid that moves with it.
+static const char chest_text[] = MODEL_OF(
+    "\"nodes\": [{\"name\": \"Chest\", \"children\": [1]}, {\"name\": \"Lid\", \"translation\": [0, 3, 0], "
+    "\"children\": [2]}, {\"name\": \"Ring\"}]",
+    CLIP(NAME("Open"), CHANNEL("0", "1", "translation") ", " CHANNEL("0", "2", "translation"), LINE));
+
+static cog_transform read_transform(cog_entity entity) {
+    const cog_transform *held = ecs_api->entity_read(world, entity, scene_api->transform_component());
+    return held ? *held : (cog_transform){{NAN, NAN, NAN}};
+}
+
+// The version of the column that entity's transform is in, which a write raises.
+static uint64_t get_transform_version(cog_entity entity) {
+    const cog_record *record = cog_world_record(ecs_api->world_head(world, nullptr), entity);
+    return cog_record_version(record, scene_api->transform_component());
+}
+
+static void check_chest(void) {
+    file_text = chest_text;
+    settle("hero.gltf");
+    create_hero();
+    const cog_entity lid = scene_api->node_get_first_child(world, hero);
+    const cog_entity ring = scene_api->node_get_first_child(world, lid);
+    scene_api->update(scene);
+    CHECK_EQ_FLOAT(3, read_transform(lid).position.y, 0);
+    play("Open");
+    CHECK_EQ_FLOAT(1.5, read_transform(lid).position.x, 1e-6);
+    CHECK_EQ_FLOAT(0, read_transform(lid).position.y, 1e-6);
+    CHECK_EQ_FLOAT(1.5, read_transform(ring).position.x, 1e-6);
+    CHECK_EQ_FLOAT(3, scene_api->entity_world_transform(world, ring).m[12], 1e-6);
+    // Open, it holds, and is written no more.
+    for (int i = 0; i < 5; i++) {
+        platform_api->test_step();
+        scene_api->update(scene);
+    }
+    CHECK_EQ_FLOAT(4, read_transform(lid).position.x, 1e-6);
+    const uint64_t version = get_transform_version(lid);
+    platform_api->test_step();
+    scene_api->update(scene);
+    CHECK_EQ_UINT(version, get_transform_version(lid));
+}
+
+TEST_CHILD(opens_a_chest) {
+    run(check_chest);
+}
+
+TEST(a_chests_lid_opens_and_holds_with_what_moves_on_it_and_is_written_no_more) {
+    CHECK_CHILD_PASSED(opens_a_chest);
 }
 
 // ---- a file loaded for its motions alone
@@ -293,7 +349,7 @@ TEST(a_file_loaded_for_its_motions_alone_reads_nothing_of_its_body_and_plays_on_
 // ---- a name the file has not
 
 #define LACKED "\"hero.gltf#motion/Wlak\" holds no motion: \"hero.gltf\" has #motion/1, #motion/2, #motion/Bent, "     \
-               "#motion/Turn, #motion/Walk"
+               "#motion/Glow, #motion/Turn, #motion/Walk"
 
 static void check_lacked(void) {
     file_text = clips_text;

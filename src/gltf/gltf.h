@@ -421,13 +421,15 @@ static inline float gltf_read_component(const uint8_t *at, gltf_component compon
 // ---- skeletons.c, for the loader alone
 
 // Joints that move together, and the node whose entity is their character: the lowest above all of them and all the
-// meshes skinned to them, but where that would be another skeleton's too, or stand above it.
+// meshes skinned to them, but where that would be another skin's skeleton's too, or stand above it.
 typedef struct gltf_skeleton {
     uint32_t character; // GLTF_NONE for the root that the loader adds above several top nodes
     uint32_t first_joint, joint_count; // among gltf_skeletons' joints
+    uint32_t apart_count; // how many groups of joints that clips move it has with no clip that moves two of them
 } gltf_skeleton;
 
-// The skeletons of the nodes the model is made of, in the order of the first skin of each. Each node is one's joint at
+// The skeletons of the nodes the model is made of, in the order of the first skin of each, then those of nodes that
+// clips move alone. Each node is one's joint at
 // most, those between a joint and the character joints too, and so a character is no other's joint. It is its own
 // skeleton's alone where it is the file's one top node and a skin names it.
 typedef struct gltf_skeletons {
@@ -437,10 +439,12 @@ typedef struct gltf_skeletons {
     uint32_t *joint_skeletons; // by a node, the skeleton it is a joint of; GLTF_NONE for none
     uint32_t *mesh_skeletons;  // by a node, the skeleton that bends its mesh; GLTF_NONE for none
     uint32_t *skin_skeletons;  // by a skin; GLTF_NONE for one left out: with no joint, or one outside the model
+    bool *has_entity; // by a node, whether it is a joint that keeps its entity: one of no skin's skeleton
 } gltf_skeletons;
 
-// Finds the skeletons of the skins of a file that gltf_open has read, in the file's memory.
-gltf_skeletons gltf_find_skeletons(const gltf_file *file);
+// Finds the skeletons of a file that gltf_open has read, in the file's memory: those of its skins, and of the nodes
+// that its clips move, by whether each of its channels has its node anywhere but at rest.
+gltf_skeletons gltf_find_skeletons(const gltf_file *file, const bool *channel_moves);
 
 // ---- meshopt.c, for the loader alone
 

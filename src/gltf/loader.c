@@ -10,9 +10,10 @@
 // images beside it before the materials, to be made and not decoded, but where such a shader draws them.
 //
 // Each packed view, each mesh, each image inside the file, the reading of each skin and each motion is a piece of the
-// work by itself, run in any order and at once. The skeletons are made before them, since the motions are on them. The
-// last view unpacked begins the others, and the last of those, or of the images beside the model, makes the rest. What
-// the file's structure alone tells is warned of before the pieces, so that the log keeps the file's order.
+// work by itself, run in any order and at once. The skeletons are made before them, since the motions are on them, and
+// before those, the keys of clips that may move plain nodes are read, unpacked at once where they are packed. The last
+// view unpacked begins the others, and the last of those, or of the images beside the model, makes the rest. What the
+// file's structure alone tells is warned of before the pieces, so that the log keeps the file's order.
 //
 // A file loaded for its motions alone goes the same way, with the rest of it left out of the structure once its
 // skeletons are found (leave_out_body).
@@ -880,18 +881,35 @@ static bool list_skinned_meshes(model *model) {
     return true;
 }
 
-// Finds the file's skeletons, and how their joints are named and stand. False where its skins ask for too much, which
-// fails the model.
+// Warns of the characters with more parts that move apart than play at once.
+static void warn_of_apart_groups(const model *model) {
+    for (uint32_t i = 0; i < model->skeletons.count; i++) {
+        const gltf_skeleton *skeleton = &model->skeletons.items[i];
+        if (skeleton->apart_count <= COG_MOTION_MAX_PLAYING) continue;
+        char place[sizeof "nodes[4294967295]"] = "its root";
+        if (skeleton->character != GLTF_NONE) snprintf(place, sizeof place, "nodes[%" PRIu32 "]", skeleton->character);
+        core_api->log(COG_LOG_WARN, "\"%s\": %" PRIu32 " groups of nodes that no clip ties together move below %s, "
+                                    "which plays %d motions at once: one below an empty of its own is played by itself",
+                      model->id, skeleton->apart_count, place, COG_MOTION_MAX_PLAYING);
+    }
+}
+
+// Finds the file's skeletons, and how their joints are named and stand. False where its skins ask for too much, or what
+// its clips are read for is wrong, which fails the model.
 static bool find_skeletons(model *model) {
-    const gltf_file *file = &model->file;
-    if (!file->skin_count) return true;
+    gltf_file *file = &model->file;
+    if (!file->skin_count && !file->clip_count) return true;
     if (!cog_skeletal_anim_api_get()) {
-        core_api->log(COG_LOG_INFO, "\"%s\": " COG_SKELETAL_ANIM_API " is not registered, so its bones are plain nodes "
-                                    "and its skinned meshes stand as they were bound", model->id);
+        if (file->skin_count)
+            core_api->log(COG_LOG_INFO, "\"%s\": " COG_SKELETAL_ANIM_API " is not registered, so its bones are plain "
+                                        "nodes and its skinned meshes stand as they were bound", model->id);
         return true;
     }
-    model->skeletons = gltf_find_skeletons(file);
+    model->clips = (gltf_clips){.res = model->res, .id = model->id, .file = file};
+    if (!gltf_find_moves(&model->clips)) return false;
+    model->skeletons = gltf_find_skeletons(file, model->clips.channel_moves);
     warn_of_skins(model);
+    warn_of_apart_groups(model);
     model->joint_names = allocate(model, file->node_count * sizeof *model->joint_names);
     model->joint_matrices = allocate(model, file->node_count * sizeof *model->joint_matrices);
     for (uint32_t i = 0; i < model->skeletons.count; i++) {
@@ -1086,15 +1104,10 @@ static void create_skins(model *model) {
 
 // Finds which of the file's clips become motions, on skeletons that are made.
 static void find_motions(model *model) {
-    if (!cog_skeletal_anim_api_get()) return;
-    model->clips = (gltf_clips){
-        .res = model->res,
-        .id = model->id,
-        .file = &model->file,
-        .skeletons = &model->skeletons,
-        .joint_names = model->joint_names,
-        .handles = model->skeleton_handles,
-    };
+    if (!model->clips.file) return;
+    model->clips.skeletons = &model->skeletons;
+    model->clips.joint_names = model->joint_names;
+    model->clips.handles = model->skeleton_handles;
     gltf_find_motions(&model->clips);
 }
 
@@ -1524,14 +1537,21 @@ static void hide_loaded(loaded_components *loaded) {
 
 // ---- where a node's entities stand
 //
-// As the file has them, but for two kinds. A bone, a joint that is not its character itself, has an entity only where
-// something hangs on it (What hangs on joints, below), right below the character. A skinned mesh stands right below its
-// character too, and moves nothing; where its node holds others, or is a character, another entity, with no name, has
-// the node's place.
+// As the file has them, but for two kinds. A bone, a joint of a skin's skeleton that is not its character itself, has
+// an entity only where something hangs on it (What hangs on joints, below), right below the character. A skinned mesh
+// stands right below its character too, and moves nothing; where its node holds others, or is a character, another
+// entity, with no name, has the node's place. Any other joint, a node that a clip moves or one on the way to it, is
+// where the file has it, and follows its joint there.
+
+// Whether the node is a joint and keeps its entity.
+static bool is_joint_with_entity(const model *model, uint32_t index) {
+    return model->skeletons.count && model->skeletons.has_entity[index];
+}
 
 static bool is_bone(const model *model, uint32_t index) {
     const uint32_t skeleton = get_joint_skeleton(model, index);
-    return skeleton != GLTF_NONE && model->skeletons.items[skeleton].character != index;
+    return skeleton != GLTF_NONE && model->skeletons.items[skeleton].character != index &&
+           !is_joint_with_entity(model, index);
 }
 
 // Whether the node's mesh stands apart from its place, below a character that it is not itself.
@@ -1614,6 +1634,7 @@ static void begin_place(const model *model, cog_entity parent, uint32_t index, s
         return;
     }
     begin_loaded(loaded, parent, (cog_transform){node->position, node->rotation, node->scale}, shown);
+    if (is_joint_with_entity(model, index)) hang_on_joint(model, index, loaded);
     if (node->is_hidden) hide_loaded(loaded);
 }
 
@@ -2025,23 +2046,19 @@ static void create_part(void *payload, cog_resource, uint32_t index) {
 static void unpack_view(void *payload, cog_resource res, uint32_t index) {
     model *model = payload;
     const uint32_t view = model->packed_views[index];
-    uint8_t *unpacked = allocate(model, (size_t)model->file.views[view].size);
-    if (!gltf_unpack_view(&model->file, view, unpacked)) {
-        core_api->resource_fail(res, "bufferViews[%" PRIu32 "]: its data packed by meshopt is damaged", view);
-        return;
-    }
-    model->file.views[view].unpacked = unpacked;
+    if (!gltf_unpack_model_view(res, &model->file, view)) return;
     if (__atomic_sub_fetch(&model->open_view_count, 1, __ATOMIC_ACQ_REL)) return;
     core_api->resource_run(res, create_part, model, model->part_count);
 }
 
-// Lists the views packed by meshopt that the model's meshes, skins, images and motions lie in, and none that only
-// what is not read does.
+// Lists the views packed by meshopt, and not unpacked yet, that the model's meshes, skins, images and motions lie in,
+// and none that only what is not read does.
 static void list_packed_views(model *model) {
     model->packed_views = allocate(model, model->file.view_count * sizeof *model->packed_views);
     for (uint32_t i = 0; i < model->file.view_count; i++) {
         const gltf_view *view = &model->file.views[i];
-        if (view->packing != GLTF_NOT_PACKED && view->is_used) model->packed_views[model->open_view_count++] = i;
+        if (view->packing != GLTF_NOT_PACKED && view->is_used && !view->unpacked)
+            model->packed_views[model->open_view_count++] = i;
     }
 }
 
