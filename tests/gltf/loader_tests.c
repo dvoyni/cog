@@ -243,7 +243,7 @@ typedef struct made_material {
 static const char *const texture_names[] = {"base_color_texture", "metallic_roughness_texture", "normal_texture",
                                             "emissive_texture", "occlusion_texture", "noise_texture"};
 
-static made_material made_materials[8]; // the last ones, where more are made
+static made_material made_materials[12]; // the last ones, where more are made
 static uint32_t made_material_count;
 static made_material *last_made_material = made_materials;
 
@@ -375,6 +375,11 @@ TEST(a_mesh_had_by_its_sub_id_alone_reads_its_elements_by_their_stride_and_whole
 
 // ---- its materials
 
+// A material's metal, colour and transmission, its extensions left open.
+#define GLASS(metallic, color, transmission)                                                                           \
+    "\"pbrMetallicRoughness\": {\"metallicFactor\": " metallic ", \"baseColorFactor\": [" color ", 1]},"               \
+    " \"extensions\": {\"KHR_materials_transmission\": {" transmission "}"
+
 static const char materials_text[] = WITH_MATERIALS(
     PRIMITIVE_OF("1") ", " PRIMITIVE_OF("1") ", " PRIMITIVE,
     "{},"
@@ -388,8 +393,15 @@ static const char materials_text[] = WITH_MATERIALS(
     "{\"alphaCutoff\": 0, \"alphaMode\": \"MASK\"},"
     // One that breaks the specification, and wants more than cog has.
     "{\"pbrMetallicRoughness\": {\"baseColorFactor\": [0.5, 0.5, 0.5]}, \"emissiveFactor\": [1, 1, 1, 1],"
-    " \"alphaMode\": \"SHINY\", \"extensions\": {\"KHR_materials_clearcoat\": {\"clearcoatFactor\": 1}}}",
-    "\"KHR_materials_unlit\", \"KHR_materials_clearcoat\", \"KHR_materials_emissive_strength\"");
+    " \"alphaMode\": \"SHINY\", \"extensions\": {\"KHR_materials_clearcoat\": {\"clearcoatFactor\": 1}}},"
+    // Glass: cut out, of a colour, of a metal, on a part that a texture says, and of wax.
+    "{\"alphaMode\": \"MASK\", " GLASS("0", "1, 1, 1", "\"transmissionFactor\": 1") "}},"
+    "{" GLASS("0", "0.25, 0.5, 0", "\"transmissionFactor\": 0.5") "}},"
+    "{" GLASS("1", "1, 1, 1", "\"transmissionFactor\": 1") "}},"
+    "{" GLASS("0", "1, 1, 1", "\"transmissionFactor\": 1, \"transmissionTexture\": {\"index\": 0}") "}},"
+    "{" GLASS("0", "1, 1, 1", "\"transmissionFactor\": 1") ", \"KHR_materials_scatter\": {}}}",
+    "\"KHR_materials_unlit\", \"KHR_materials_clearcoat\", \"KHR_materials_emissive_strength\", "
+    "\"KHR_materials_transmission\"");
 
 static const struct {
     const char *label, *shader;
@@ -408,6 +420,13 @@ static const struct {
     {"4", "cog:shaders/lit", COG_GFX_BLEND_NONE, 0, COG_GFX_CULL_BACK, false, 48, {1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1}},
     {"5", "cog:shaders/lit", COG_GFX_BLEND_NONE, 0, COG_GFX_CULL_BACK, false, 48,
      {0.5f, 0.5f, 0.5f, 1, 1, 1, 1, 1, 1, 1, 1}},
+    {"6", "cog:shaders/lit", COG_GFX_BLEND_ALPHA, 0.125f, COG_GFX_CULL_BACK, true, 48,
+     {1, 1, 1, 0.25f, 0, 0, 0, 0, 1, 1, 1}},
+    {"7", "cog:shaders/lit", COG_GFX_BLEND_ALPHA, 0, COG_GFX_CULL_BACK, true, 48,
+     {0.25f, 0.5f, 0, 0.8125f, 0, 0, 0, 0, 1, 1, 1}},
+    {"8", "cog:shaders/lit", COG_GFX_BLEND_NONE, 0, COG_GFX_CULL_BACK, false, 48, {1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1}},
+    {"9", "cog:shaders/lit", COG_GFX_BLEND_NONE, 0, COG_GFX_CULL_BACK, false, 48, {1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1}},
+    {"10", "cog:shaders/lit", COG_GFX_BLEND_NONE, 0, COG_GFX_CULL_BACK, false, 48, {1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1}},
     {"default", "cog:shaders/lit", COG_GFX_BLEND_NONE, 0, COG_GFX_CULL_BACK, false, 48,
      {1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1}},
 };

@@ -178,6 +178,9 @@ typedef struct gltf_material {
     float metallic, roughness;
     float normal_scale, occlusion_strength;
     float alpha_cutoff; // for GLTF_MASK alone
+    float transmission; // KHR_materials_transmission's factor, 0 to 1, whatever texture and metal keep it to a part
+    bool has_transmission_texture;
+    bool is_scattering; // KHR_materials_scatter: what gets into it is spread there, as in wax
     gltf_alpha_mode alpha_mode;
     bool is_double_sided;
     bool is_unlit; // KHR_materials_unlit

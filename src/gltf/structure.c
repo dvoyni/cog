@@ -454,6 +454,18 @@ static void read_metallic_roughness(cog_json *in, gltf_material *material) {
     }
 }
 
+static void read_transmission(cog_json *in, gltf_material *material) {
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "transmissionFactor")) material->transmission = cog_json_read_float(in);
+        else {
+            if (cog_json_is_equal(name, "transmissionTexture")) material->has_transmission_texture = true;
+            cog_json_skip(in);
+        }
+    }
+}
+
 static void read_material_extensions(cog_json *in, gltf_material *material, float *emissive_strength) {
     cog_json_string name;
     cog_json_begin_object(in);
@@ -462,7 +474,12 @@ static void read_material_extensions(cog_json *in, gltf_material *material, floa
             read_float_field(in, "emissiveStrength", emissive_strength);
             continue;
         }
+        if (cog_json_is_equal(name, "KHR_materials_transmission")) {
+            read_transmission(in, material);
+            continue;
+        }
         if (cog_json_is_equal(name, "KHR_materials_unlit")) material->is_unlit = true;
+        if (cog_json_is_equal(name, "KHR_materials_scatter")) material->is_scattering = true;
         cog_json_skip(in);
     }
 }
@@ -1027,7 +1044,7 @@ gltf_extension_support gltf_get_extension_support(cog_json_string name) {
     static const char *const read[] = {
         "KHR_texture_transform", "KHR_materials_unlit",    "KHR_materials_emissive_strength", "KHR_mesh_quantization",
         "KHR_lights_punctual",   "KHR_node_visibility",    "EXT_texture_webp",                "EXT_meshopt_compression",
-        "KHR_meshopt_compression"};
+        "KHR_meshopt_compression", "KHR_materials_transmission"};
     static const char effect_prefix[] = "KHR_materials_";
     constexpr size_t prefix_size = sizeof effect_prefix - 1;
     for (size_t i = 0; i < sizeof read / sizeof *read; i++)

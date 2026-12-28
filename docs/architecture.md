@@ -1525,6 +1525,7 @@ The reader is cog's own, over the JSON reader. Decided in [gltf: how much of glT
   | `KHR_draco_mesh_compression` | not read; the error of a file that requires it suggests exporting with meshopt |
   | `KHR_texture_basisu` | not read, since cog's KTX2 takes no Basis Universal; the texture's PNG or JPEG is used where there is one |
   | `EXT_mesh_gpu_instancing` | not read, with a warning where a file only uses it, since Blender does not mark it as required, and copies would be missing in silence |
+  | `KHR_materials_transmission` | read as alpha blending (see Materials, below) |
   | any other `KHR_materials_*` | not read; a file that requires one loads without the effect, with a warning naming it |
   | any other | not read |
 
@@ -1610,6 +1611,7 @@ Decided in [scene: what lit gains for glTF's materials, and what a mesh without 
 | `doubleSided` | no culling, else back faces are culled |
 | `alphaMode` `BLEND` | alpha blending, with no depth written |
 | `alphaMode` `MASK` | opaque, with the file's cutoff as `alpha_cutoff` |
+| `KHR_materials_transmission` | alpha blending in any `alphaMode`, with no depth written, the clearest glass at an alpha of 0.25 |
 | a normal scale or an occlusion strength of 0 | that texture left out, since 0 means 1 to `lit` |
 | `KHR_texture_transform` and `texCoord` | the base colour texture's, applied to the mesh's UVs as it loads; where there is none, its first texture's |
 | a primitive with no material | glTF's default: white, fully metallic and rough |
@@ -1617,7 +1619,11 @@ Decided in [scene: what lit gains for glTF's materials, and what a mesh without 
 - **Each material is made once** and shared. The loader writes every number of `material`, glTF's default where the file leaves one out, 1 for `metallicFactor` among them, since Blender leaves it out exactly where it is 1.
 - **A texture that needs other coordinates than the base colour's is left out,** with a warning naming it. What is lost is mostly occlusion baked on a UV set of its own. Where it is the emissive or the metallic and roughness texture, that material is made with no emissive or no metal: the texture kept either to a part of the surface, and the number alone would have the whole of it glow, or be metal. A mesh that lacks the UV set its material names has no UVs at location 2, so `lit` draws it with no texture, and a warning says so.
 - **The specification is followed where packs look wrong by it:** a file whose materials are fully metallic with nothing to reflect stays so, and masks an author kept in vertex colours are multiplied in.
-- **Glass, clearcoat, sheen and the like** are not read: a game writes a shader for them (see A shader of the game's own, below).
+- **Glass is alpha blending,** though glTF asks for more: what is behind it bent, blurred by its roughness and coloured by its volume, which needs a copy of the picture behind it, until [its own ticket](https://github.com/dvoyni/cog/issues/2258). Blender writes this extension for a material's Transmission, the usual way to make glass there. The alpha is 1 - 0.75 × the transmission × the greatest channel of the base colour, its texture left aside, since light takes the glass's colour on its way, so that dark glass hides what is behind it and clear glass still shows itself. A cutoff is multiplied by it too. Highlights fade with the glass, and its far side shows through its near one in no order. These stay opaque:
+  - one whose transmission has a texture, which keeps it to a part of the surface: the number alone would make glass of a lamp's stand too;
+  - a metal, by its number, where no texture says what is metal;
+  - one with `KHR_materials_scatter`, as wax, which spreads the light that gets into it.
+- **[Clearcoat](https://github.com/dvoyni/cog/issues/2259), [iridescence](https://github.com/dvoyni/cog/issues/2260), sheen and the like** are not read: a game writes a shader for them (see A shader of the game's own, below).
 
 ### Images
 
@@ -1760,11 +1766,12 @@ Decided in [gltf: Khronos' models compared by eye with their screenshots](https:
 | no morph targets, until [their map](https://github.com/dvoyni/cog/issues/2118) | AnimatedMorphCube, MorphPrimitivesTest, MorphStressTest, SimpleMorph |
 | no environment to reflect, until [its map](https://github.com/dvoyni/cog/issues/2121), so metals and glossy things are plain | every model with them, most of all BoomBox, BoomBoxWithAxes, CompareMetallic, CompareRoughness, DamagedHelmet, EnvironmentTest, MetalRoughSpheres, MetalRoughSpheresNoTextures, NegativeScaleTest, NormalTangentTest, NormalTangentMirrorTest, SciFiHelmet, WaterBottle |
 | no glow around what is brighter than white, until [the HDR map](https://github.com/dvoyni/cog/issues/2120) | CompareEmissiveStrength, EmissiveStrengthTest |
-| glass is opaque, mostly white, and hides what is behind it: transmission, volume, refraction and dispersion are not read | ABeautifulGame, AnisotropyBarnLamp, AttenuationTest, CarConcept, ChronographWatch, CommercialRefrigerator, CompareDispersion, CompareIor, CompareTransmission, CompareVolume, DispersionTest, DragonAttenuation, DragonDispersion, FlightHelmet, GlassBrokenWindow, GlassHurricaneCandleHolder, GlassVaseFlowers, IORTestGrid, IridescenceLamp, IridescentDishWithOlives, LightsPunctualLamp, MosquitoInAmber, PotOfCoalsAnimationPointer, SunglassesKhronos, ToyCar, TransmissionOrderTest, TransmissionRoughnessTest, TransmissionTest, TransmissionThinwallTestGrid, USDShaderBallForGltf |
-| no light through a thing: scattering and diffuse transmission are not read | DiffuseTransmissionPlant, DiffuseTransmissionTeacup, DiffuseTransmissionTest, MandarinOrange, ScatterAnemone, ScatterAnisotropy, ScatterColorAndDensity, ScatteringSkull, ScatterPlant, ScatterStrength, ScatterStrengthThin-Walled, ScatterTest |
+| glass is plain alpha blending, not bent, blurred by roughness or coloured by its volume, until [its ticket](https://github.com/dvoyni/cog/issues/2258), and its colour is paler | ABeautifulGame, AnisotropyBarnLamp, AttenuationTest, CarConcept, ChronographWatch, CommercialRefrigerator, CompareTransmission, CompareVolume, DispersionTest, DragonAttenuation, DragonDispersion, FlightHelmet, GlassBrokenWindow, GlassHurricaneCandleHolder, GlassVaseFlowers, IORTestGrid, IridescenceLamp, IridescentDishWithOlives, MosquitoInAmber, PotOfCoalsAnimationPointer, SunglassesKhronos, ToyCar, TransmissionOrderTest, TransmissionRoughnessTest, TransmissionTest, TransmissionThinwallTestGrid, USDShaderBallForGltf |
+| glass that a texture keeps to a part of the surface is opaque | AnimationPointerUVs, CompareDispersion, CompareIor, LightsPunctualLamp, TransmissionTest's last two columns |
+| no light through a thing, which is opaque: scattering and diffuse transmission are not read | DiffuseTransmissionPlant, DiffuseTransmissionTeacup, DiffuseTransmissionTest, MandarinOrange, ScatterAnemone, ScatterAnisotropy, ScatterColorAndDensity, ScatteringSkull, ScatterPlant, ScatterStrength, ScatterStrengthThin-Walled, ScatterTest |
 | no sheen, so a cloth whose colour is its sheen is dark | ChairDamaskPurplegold, CompareSheen, GlamVelvetSofa, SheenChair, SheenCloth, SheenTestGrid, SpecularSilkPouf, ToyCar |
-| no clearcoat | ClearCoatCarPaint, ClearCoatTest, ClearcoatWicker, CompareClearcoat, TextureTransformMultiTest's last three rows |
-| no iridescence | CompareIridescence, IridescenceAbalone, IridescenceDielectricSpheres, IridescenceLamp, IridescenceMetallicSpheres, IridescenceSuzanne, SunglassesKhronos |
+| no clearcoat, until [its ticket](https://github.com/dvoyni/cog/issues/2259) | ClearCoatCarPaint, ClearCoatTest, ClearcoatWicker, CompareClearcoat, TextureTransformMultiTest's last three rows |
+| no iridescence, until [its ticket](https://github.com/dvoyni/cog/issues/2260) | CompareIridescence, IridescenceAbalone, IridescenceDielectricSpheres, IridescenceLamp, IridescenceMetallicSpheres, IridescenceSuzanne, SunglassesKhronos |
 | no anisotropy | AnisotropyBarnLamp, AnisotropyDiscTest, AnisotropyRotationTest, AnisotropyStrengthTest, CarbonFibre, CompareAnisotropy |
 | no specular factor or colour | CompareSpecular, IORTestGrid, SpecularSilkPouf, SpecularTest |
 | specular-glossiness, an old extension, is not read | SpecGlossVsMetalRough, whose right bottle is white |
@@ -3665,6 +3672,7 @@ Where the design is headed, by release. Everything above is the current release 
   - Shipping: Android App Bundles and store uploads, notarizing from Linux or Windows, Authenticode signing, AppImage and Flatpak, and adaptive Android icons.
   - Robustness: decoders hardened against malformed and crafted files, for mods and downloaded content.
 - **Later**, when a game asks:
+  - Materials: [glass that shows what is behind it blurred and coloured](https://github.com/dvoyni/cog/issues/2258), its cost measured first, [a clear coat](https://github.com/dvoyni/cog/issues/2259), and [iridescence](https://github.com/dvoyni/cog/issues/2260).
   - Rendering: the deferred pipeline, or clustered lights in the forward one, point-light and soft shadows, post-processing, occlusion queries.
   - 2D and text: inline colors, sizes and styles in a text's markup, MSDF, color emoji, BMFont and image fonts, an Aseprite loader, ping-pong flipbooks, billboarding, more debug shapes.
   - Platform: window icon and position, custom image cursors, choosing a display.

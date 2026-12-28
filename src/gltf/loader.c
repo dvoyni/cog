@@ -894,20 +894,36 @@ static float get_masked_value(const gltf_material *material, gltf_slot slot, flo
     return material->misplaced_slots & 1u << slot ? 0 : value;
 }
 
+// How much of a material covers what is behind it, 1 for all. Glass, which lets light through by its transmission, is
+// drawn by plain blending, and the clearest covers this little, so that its colour and its highlights still show.
+static float get_cover(const gltf_material *material) {
+    constexpr float least = 0.25f;
+    // A texture keeps the glass to a part of the surface, and the number alone would make glass of a lamp's stand too.
+    if (material->is_unlit || material->is_scattering || material->has_transmission_texture) return 1;
+    // A metal lets nothing through. Where a texture says what is metal, the glass is what is not.
+    const float metallic = material->all_textures[GLTF_METALLIC_ROUGHNESS] == GLTF_NONE ? material->metallic : 0;
+    // Light takes the glass's colour on its way, so dark glass lets little through.
+    const float *color = material->base_color;
+    const float passed = material->transmission * (1 - metallic) * fmaxf(color[0], fmaxf(color[1], color[2]));
+    return 1 - fminf(fmaxf(passed, 0), 1) * (1 - least);
+}
+
 // Makes a material's resource: its state, then its numbers. own is NULL for one on lit or unlit.
 static void create_material(cog_material handle, const gltf_material *material, const material_trait *own) {
     // A cutoff of 0, as one below it, hides nothing, and is none to scene, which refuses one with the game's shader.
     const bool has_cutoff = !own && material->alpha_mode == GLTF_MASK && material->alpha_cutoff > 0;
+    const float cover = get_cover(material);
+    const bool is_blended = material->alpha_mode == GLTF_BLEND || cover < 1;
     scene_api->material_create(
         (cog_resource){handle.id},
         &(cog_material_desc){
             .shader = gfx_api->shader_get(own                  ? own->shader
                                           : material->is_unlit ? "cog:shaders/unlit"
                                                                : "cog:shaders/lit"),
-            .blend = material->alpha_mode == GLTF_BLEND ? COG_GFX_BLEND_ALPHA : COG_GFX_BLEND_NONE,
-            .alpha_cutoff = has_cutoff ? material->alpha_cutoff : 0,
+            .blend = is_blended ? COG_GFX_BLEND_ALPHA : COG_GFX_BLEND_NONE,
+            .alpha_cutoff = has_cutoff ? material->alpha_cutoff * cover : 0,
             .cull = material->is_double_sided ? COG_GFX_CULL_NONE : COG_GFX_CULL_BACK,
-            .no_depth_write = material->alpha_mode == GLTF_BLEND,
+            .no_depth_write = is_blended,
             .instance_component = own ? own->instance_component : 0,
         });
     if (own && !own->has_values) return;
@@ -918,6 +934,7 @@ static void create_material(cog_material handle, const gltf_material *material, 
         .occlusion_strength = material->occlusion_strength,
     };
     memcpy(values.base_color, material->base_color, sizeof values.base_color);
+    values.base_color[3] *= cover;
     for (uint32_t i = 0; i < 3; i++)
         values.emissive[i] = get_masked_value(material, GLTF_EMISSIVE, material->emissive[i]);
     // unlit's struct is the colour that lit's begins with.
