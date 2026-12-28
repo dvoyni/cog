@@ -2183,7 +2183,8 @@ Decided in [skeletal: poses worked out on the GPU or on the CPU](https://github.
 - **Or in the update,** for a character asked for a joint, or that holds something: for that one alone, seen or not, and the draw then uses that pose.
 - **It is kept** until the clock moves, or what the character plays or turns changes, or, where a joint is turned in the world's space, its own place does. So one that is hidden, plays nothing or stands still at a motion's end costs nothing.
 - **The poses kept** are in one table of the module's, by world and entity, each made at its character's first ask while it plays or is turned: one that does neither has its skeleton's own rest pose. An entity's goes with it, but not at once: another entity of its index takes it over, and those of the dead are freed as the table fills, before it grows.
-- **A crowd is split across the workers,** and a small one is not, as scene's transforms are, with the same result to the last bit.
+- **A crowd is split across the workers,** and a small one is not, as scene's transforms are, with the same result to the last bit: more than 64 characters in a view, 16 to a job's item. By measure on a 16-core desktop a split pays from about 40 that play with 50 joints, and 130 with 15.
+- **One thread prepares, and the workers only calculate.** What a character plays and turns, its place in the world and its kept pose are found as the view's characters are gathered, since that reads the world and takes the locks of the resources and of the table. A worker then takes no lock. With those locks taken by the workers, 1000 characters took 1.4 times as long.
 - **Only the joints' matrices go to the GPU,** 48 bytes a joint, once a frame.
 
 ### Boxes
@@ -3258,9 +3259,9 @@ The modules':
 | `cog.scene.update` | seconds | no | `scene_api->update`, inside the update |
 | `cog.scene.draw` | seconds | no | Scene drawing its scenes, `scene_api->render_forward`, inside the render |
 | `cog.scene.drawn` | count | no | Entities drawn after culling, once for each camera, whatever passes it draws, and once for each pass with a view of its own |
-| `cog.skeletal_anim.characters` | count | no | Characters posed, each once however many views show it |
+| `cog.skeletal_anim.characters` | count | no | Characters posed, at the draw or for an ask in the update, each once for a moment of its clock however many views show it; one whose pose is kept, or that plays nothing, none |
 | `cog.skeletal_anim.joints` | count | no | Their joints |
-| `cog.skeletal_anim.pose` | seconds | no | The time posing them took, inside the update or the render |
+| `cog.skeletal_anim.pose` | seconds | no | The time posing them took, inside the update or the render, with the matrices of the skins drawn; on the thread that asks or draws, not the workers' times added up |
 | `cog.ui.update` | seconds | no | `ui_api->input` and `ui_api->update`, inside the update |
 | `cog.ui.elements` | count | no | Elements laid out, summed over the frame's updates |
 | `cog.core.allocated_bytes` | bytes | yes | Held now through `core_api->alloc` and `realloc`: cog's own, and what a game takes through them |

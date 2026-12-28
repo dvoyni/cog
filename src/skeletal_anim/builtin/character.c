@@ -105,24 +105,42 @@ static void work_out_places(const skeletal_anim_skeleton *skeleton, const skelet
     core_api->arena_reset_to(arena, mark);
 }
 
-skeletal_anim_pose skeletal_anim_get_pose(const skeletal_anim_character *character) {
+skeletal_anim_kept_pose *skeletal_anim_prepare_pose(const skeletal_anim_character *character) {
     const skeletal_anim_skeleton *skeleton = character->skeleton;
     skeletal_anim_showing showing[COG_MOTION_MAX_PLAYING];
     const uint32_t count = skeletal_anim_list_showing(character, showing);
     skeletal_anim_turn_list turns;
     skeletal_anim_list_turns(character, &turns);
-    if (!count && !turns.count) return skeleton->rest;
+    if (!count && !turns.count) return nullptr;
     skeletal_anim_kept_pose *kept =
         skeletal_anim_get_kept_pose(character->world, character->entity, skeleton->joint_count);
-    if (!is_pose_of(kept, character, showing, count, &turns)) {
-        work_out_places(skeleton, showing, count, kept->places);
-        skeletal_anim_turn_joints(&turns, skeleton->parents, kept->places);
-        skeletal_anim_work_out_matrices(skeleton->parents, skeleton->joint_count, kept->places, kept->matrices);
-        kept->skeleton = skeleton;
-        kept->skeleton_id = character->skeleton_id;
-        kept->showing_count = count;
-        memcpy(kept->showing, showing, count * sizeof *showing);
-        kept->turns = turns;
+    if (is_pose_of(kept, character, showing, count, &turns)) return kept;
+    kept->is_worked_out = false;
+    kept->skeleton = skeleton;
+    kept->skeleton_id = character->skeleton_id;
+    kept->showing_count = count;
+    memcpy(kept->showing, showing, count * sizeof *showing);
+    kept->turns = turns;
+    skeletal_anim_count_posed(skeleton->joint_count);
+    return kept;
+}
+
+void skeletal_anim_work_out_pose(skeletal_anim_kept_pose *kept) {
+    if (kept->is_worked_out) return;
+    const skeletal_anim_skeleton *skeleton = kept->skeleton;
+    work_out_places(skeleton, kept->showing, kept->showing_count, kept->places);
+    skeletal_anim_turn_joints(&kept->turns, skeleton->parents, kept->places);
+    skeletal_anim_work_out_matrices(skeleton->parents, skeleton->joint_count, kept->places, kept->matrices);
+    kept->is_worked_out = true;
+}
+
+skeletal_anim_pose skeletal_anim_get_pose(const skeletal_anim_character *character) {
+    skeletal_anim_kept_pose *kept = skeletal_anim_prepare_pose(character);
+    if (!kept) return character->skeleton->rest;
+    if (!kept->is_worked_out) {
+        const double began = skeletal_anim_begin_posing();
+        skeletal_anim_work_out_pose(kept);
+        skeletal_anim_end_posing(began);
     }
     return (skeletal_anim_pose){kept->places, kept->matrices};
 }
