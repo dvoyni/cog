@@ -502,6 +502,7 @@ pub fn build(b: *std.Build) !void {
     // file tells, since a package Zig fetched may keep a left out folder, empty.
     if (b.root.access(b.graph.io, "tests/test.c", .{})) {
         addTests(b, options, tests, cog, static, dynamic, cogtool);
+        addCheckModels(b, options, static);
         wgpuCheck(b, options, static, dynamic);
         addHeaderChecks(b, options, static, dynamic, update_api_diff);
         addVendorChecks(b, options, static, dynamic);
@@ -795,6 +796,22 @@ fn addGltfFuzz(b: *std.Build, o: Options, tests: TestOptions, libraries: TestLib
     run.addArgs(&.{ "--child", "loads_damaged_files" });
     run.setEnvironmentVariable("COG_FUZZ_SECONDS", b.fmt("{d}", .{tests.fuzz_seconds}));
     run.setEnvironmentVariable("COG_FUZZ_FOLDER", "zig-out/fuzz-gltf");
+    run.setCwd(b.path("."));
+    run.stdio = .inherit;
+    step.dependOn(&run.step);
+}
+
+/// `zig build check-models`: `tests/gltf/check_models.c`, linked as a game
+/// links against `libcog`, loading on the host every model that
+/// `tests/gltf/fetch_models.sh` has fetched (architecture.md, Testing).
+fn addCheckModels(b: *std.Build, o: Options, libcog: std.Build.LazyPath) void {
+    const step = b.step("check-models", "Load on the host every sample model tests/gltf/fetch_models.sh fetched");
+    if (!runsNatively(b, o.target.result)) {
+        step.dependOn(&b.addFail("check-models runs on the host: leave out -Dtarget").step);
+        return;
+    }
+    const run = b.addRunArtifact(targetExe(b, o, "check-models", gameModule(b, o, b.path("tests/gltf/check_models.c"), &c_flags, .{ .static = libcog })));
+    run.addArg("tests/gltf/models");
     run.setCwd(b.path("."));
     run.stdio = .inherit;
     step.dependOn(&run.step);
