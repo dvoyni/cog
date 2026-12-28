@@ -27,7 +27,7 @@ static const cog_field node_inspected[] = {
     COG_FIELD_ENTITY(cog_node, first_child),
     COG_FIELD_ENTITY(cog_node, last_child),
     COG_FIELD_ENTITY(cog_node, prev_sibling),
-    COG_FIELD_ENTITY(cog_node, next_sibling),
+    COG_FIELD_NEXT_SIBLING(cog_node, next_sibling),
 };
 
 static const cog_field visibility_fields[] = {

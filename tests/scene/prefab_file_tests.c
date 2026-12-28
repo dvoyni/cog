@@ -1,7 +1,7 @@
 // A prefab read from its file whose components are scene's: their values and defaults, by names ecs has none of, and a
 // copy of it in a scene, its nodes linked and placed; another file that moves it, keeping its scale; and a label whose
-// words the file has, shown in each copy, read back and kept through a device loss; and each written as a file and
-// loaded again.
+// words the file has, shown in each copy, read back and kept through a device loss; each written as a file and loaded
+// again; and a world of scene's components written as a save.
 
 #include "test.h"
 #include "text_files.h"
@@ -208,6 +208,55 @@ static void check_written(void) {
     }
 }
 
+static const unsigned char jetbrains_mono[] = {
+#embed "../../vendor/jetbrains_mono/JetBrainsMono-Latin1.ttf"
+};
+
+// Writes entity with all below it as a save, which the caller frees.
+static char *write_save(cog_world world, cog_entity entity) {
+    cog_json_writer out = {};
+    cog_world_write_json(&out, nullptr, world, &(cog_world_writing){.entities = &entity, .entity_count = 1});
+    return out.ptr;
+}
+
+// Sprites and labels whose meshes and materials scene gave them, their order changed after they were made.
+static void check_world(void) {
+    cog_world world = ecs_api->world_create();
+    cog_scene scene = scene_api->create(world);
+    const cog_component node_component = scene_api->node_component();
+    cog_entity root, children[3];
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_create_entities(buffer, 1, &node_component, nullptr, 1, &root);
+    const cog_node nodes[3] = {{.parent = root}, {.parent = root}, {.parent = root}};
+    ecs_api->command_buffer_create_entities(buffer, 3, &node_component, (const void *const[]){nodes}, 1, children);
+
+    const cog_gfx_text_style style = {.size = 2};
+    cog_gfx_text label = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"),
+                                              "Hello", &style);
+    cog_gfx_font loose_font =
+        gfx_api->font_create(core_api->new_resource_id(), COG_BYTES(jetbrains_mono), &(cog_gfx_font_desc){});
+    cog_gfx_text loose = gfx_api->text_create(core_api->new_resource_id(), loose_font, "Bye", &style);
+    const cog_color red = {255, 0, 0, 255};
+    ecs_api->command_buffer_add(buffer, &children[0], 1, scene_api->sprite_component(),
+                                &(cog_sprite){.sprite = gfx_api->sprite_get("cog:sprites/white"), .color = red});
+    ecs_api->command_buffer_add(buffer, &children[1], 1, scene_api->text_component(), &(cog_text){label, red});
+    ecs_api->command_buffer_add(buffer, &children[2], 1, scene_api->text_component(), &(cog_text){loose, red});
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
+    scene_api->update(scene);
+    CHECK(ecs_api->entity_read(world, children[0], scene_api->material_component())); // which scene gave it
+    scene_api->node_set_parent_after(world, children[1], root, (cog_entity){});       // the first of the three
+
+    char *text = write_save(world, root);
+    CHECK(text && !strstr(text, "cog_mesh") && !strstr(text, "cog_material"));
+    const char *first = strstr(text, "\"string\":\"Hello\""), *second = strstr(text, "cog:sprites/white"),
+               *third = strstr(text, "\"text\":null"); // its font has no id, and its colour is kept
+    CHECK(first && second && third && first < second && second < third && strstr(third, "\"color\":\"#ff0000\""));
+    core_api->free(text);
+    scene_api->destroy(scene);
+    ecs_api->world_destroy(world);
+}
+
 static int run_body(void *checks) {
     mount_text_files(get_text);
     ((void (*)(void))checks)();
@@ -269,5 +318,17 @@ TEST(a_label_whose_font_is_missing_shows_nothing_and_its_prefab_loads) {
     SPAWN(loads_a_label_without_its_font, &child);
     CHECK_EQ_STR("ERROR: \"lost.ttf\": file not found\nERROR: \"unlabelled.prefab.json#text/0\": text: it draws nothing: "
                  "its font lost.ttf failed or is gone\n", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
+TEST_CHILD(writes_a_world) {
+    run(check_world);
+}
+
+TEST(a_world_is_saved_in_its_trees_order_without_what_scene_gave_and_a_label_of_a_font_with_no_id_as_null) {
+    struct test_child child;
+    SPAWN(writes_a_world, &child);
+    CHECK_EQ_STR("WARN: cog_world_write_json: entity 4: cog_text's \"text\" is made with a resource that has no id, its "
+                 "\"font\", so all of it is written as null: give that one an id by a loader\n", child.output);
     CHECK_EQ_INT(0, child.exit_code);
 }
