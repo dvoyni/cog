@@ -1330,8 +1330,7 @@ static void hold(sprite *s, cog_bytes pixels) {
         s->update_capacity = s->update_capacity ? s->update_capacity * 2 : 4;
         s->updates = core_api->realloc(s->updates, s->update_capacity * sizeof *s->updates);
     }
-    void *copy = memcpy(core_api->alloc(pixels.size ? pixels.size : 1), pixels.ptr, pixels.size);
-    s->updates[s->update_count++] = (held){copy, pixels.size};
+    s->updates[s->update_count++] = (held){cog_gfx_copy_bytes(pixels), pixels.size};
 }
 
 void gfx_sprite_update(cog_gfx_sprite sprite, cog_bytes pixels) {

@@ -120,6 +120,7 @@ void cog_gfx_encode_pass_begin(const cog_gfx_pass_plan *plan) {
                                              .colorAttachments = colors,
                                              .depthStencilAttachment = depth->texture ? &depth_stencil : nullptr,
                                              .timestampWrites = cog_gfx_measure_pass()});
+    cog_gfx_forget_pass_state();
     // The pass holds its views from here.
     for (uint32_t i = 0; i < viewed.count; i++) wgpuTextureViewRelease(viewed.views[i]);
     viewed.count = 0;

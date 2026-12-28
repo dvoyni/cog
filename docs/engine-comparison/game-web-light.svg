@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="860" height="360" viewBox="0 0 860 360" role="img" font-family="system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13">
-<title>The small game: people held at 60 frames a second. Web, in Chrome. raylib 1 740; PixiJS, ParticleContainer 1 600; Defold 1 460; cog 1 130; PixiJS 910; Phaser 800; Godot, CPUParticles2D 770; Godot 220; Ebitengine 160; Bevy 120.</title>
+<title>The small game: people held at 60 frames a second. Web, in Chrome. raylib 1 740; cog 1 600; PixiJS, ParticleContainer 1 600; Defold 1 460; PixiJS 910; Phaser 800; Godot, CPUParticles2D 770; Godot 220; Ebitengine 160; Bevy 120.</title>
 <rect width="860" height="360" fill="#ffffff"/>
 <text x="12" y="24" font-size="16" font-weight="600" fill="#191919">The small game: people held at 60 frames a second</text>
 <text x="12" y="45" fill="#666666">Web, in Chrome. More is better.</text>
@@ -9,15 +9,15 @@
 <text x="310" y="91" text-anchor="end" fill="#191919">raylib<tspan fill="#666666" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
 <path d="M320 78h456.0q4 0 4 4v8q0 4 -4 4h-456.0z" fill="#8f8f8f"/>
 <text x="787.0" y="91" fill="#191919">1 740</text>
-<text x="310" y="118" text-anchor="end" fill="#191919">PixiJS, ParticleContainer<tspan fill="#666666" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
-<path d="M320 105h419.0q4 0 4 4v8q0 4 -4 4h-419.0z" fill="#cfcfcf"/>
-<text x="750.0" y="118" fill="#191919">1 600</text>
-<text x="310" y="145" text-anchor="end" fill="#191919">Defold<tspan fill="#666666" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
-<path d="M320 132h382.0q4 0 4 4v8q0 4 -4 4h-382.0z" fill="#8f8f8f"/>
-<text x="713.0" y="145" fill="#191919">1 460</text>
-<text x="310" y="172" text-anchor="end" fill="#191919" font-weight="600">cog<tspan fill="#666666" font-weight="400" font-size="11" dx="6">WebGPU, linear light</tspan></text>
-<path d="M320 159h294.7q4 0 4 4v8q0 4 -4 4h-294.7z" fill="#257de0"/>
-<text x="625.7" y="172" fill="#191919" font-weight="600">1 130</text>
+<text x="310" y="118" text-anchor="end" fill="#191919" font-weight="600">cog<tspan fill="#666666" font-weight="400" font-size="11" dx="6">WebGPU, linear light</tspan></text>
+<path d="M320 105h419.0q4 0 4 4v8q0 4 -4 4h-419.0z" fill="#257de0"/>
+<text x="750.0" y="118" fill="#191919" font-weight="600">1 600</text>
+<text x="310" y="145" text-anchor="end" fill="#191919">PixiJS, ParticleContainer<tspan fill="#666666" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
+<path d="M320 132h419.0q4 0 4 4v8q0 4 -4 4h-419.0z" fill="#cfcfcf"/>
+<text x="750.0" y="145" fill="#191919">1 600</text>
+<text x="310" y="172" text-anchor="end" fill="#191919">Defold<tspan fill="#666666" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
+<path d="M320 159h382.0q4 0 4 4v8q0 4 -4 4h-382.0z" fill="#8f8f8f"/>
+<text x="713.0" y="172" fill="#191919">1 460</text>
 <text x="310" y="199" text-anchor="end" fill="#191919">PixiJS<tspan fill="#666666" font-weight="400" font-size="11" dx="6">WebGL2</tspan></text>
 <path d="M320 186h236.6q4 0 4 4v8q0 4 -4 4h-236.6z" fill="#8f8f8f"/>
 <text x="567.6" y="199" fill="#191919">910</text>

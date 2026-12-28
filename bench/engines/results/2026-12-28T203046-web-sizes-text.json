@@ -1,0 +1,68 @@
+{
+ "kind": "web-sizes",
+ "scene": "text",
+ "date": "2026-12-28T20:30:46.032Z",
+ "machine": {
+  "cpu": "AMD Ryzen 9 7950X3D 16-Core Processor",
+  "threads": 32,
+  "os": "Linux 7.0.0-56-generic"
+ },
+ "versions": {
+  "cog": "v0.2.0-159-g49381c05-dirty",
+  "zig": "0.17.1",
+  "godot": "4.8.stable.official.6b1d9928d",
+  "ebiten": "2.10.7",
+  "go": "go1.27.5",
+  "bevy": "0.20.1",
+  "raylib": "6.2",
+  "emscripten": "7.0.5",
+  "defold": "1.14.2",
+  "pixi": "8.24.0",
+  "phaser": "4.3.0",
+  "chrome": "159.0.8154.112"
+ },
+ "sizes": [
+  {
+   "name": "cog",
+   "renderer": "WebGPU",
+   "drew": true,
+   "canvas": "1920x1080",
+   "pixels": 65376,
+   "raw": 645765,
+   "gzip": 243672,
+   "brotli": 209371,
+   "files": [
+    {
+     "file": "/index.html",
+     "raw": 402,
+     "gzip": 310,
+     "brotli": 223
+    },
+    {
+     "file": "/cog.js",
+     "raw": 77665,
+     "gzip": 24609,
+     "brotli": 21698
+    },
+    {
+     "file": "/game.wasm",
+     "raw": 551654,
+     "gzip": 209142,
+     "brotli": 178462
+    },
+    {
+     "file": "/font.ttf",
+     "raw": 16044,
+     "gzip": 9611,
+     "brotli": 8988
+    }
+   ],
+   "missing": [
+    "/font.ttf.traits"
+   ],
+   "errors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ]
+  }
+ ]
+}

@@ -18,6 +18,7 @@
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 
 static struct {
     bool pipeline_set;                       // whether a pipeline other than 0 was set, ready or not
@@ -27,12 +28,14 @@ static struct {
     cog_gfx_index_format index_format;
     cog_gfx_slot_binding *bindings;
     uint32_t count, capacity;
-    // The bindings the pipeline ordered_for declares, ordered as it was set, and each draw's finds.
-    const cog_gfx_pipeline_object *ordered_for;
-    cog_gfx_ordered *order;
-    cog_gfx_found_binding *found;
-    uint32_t order_capacity;
+    // Each group's, another whenever what is set in it is, never one it had.
+    uint64_t group_stamps[cog_gfx_max_bind_groups];
 } draw;
+
+// Has no pipeline's bindings found count any more.
+static void forget_found_bindings(void) {
+    for (uint32_t g = 0; g < cog_gfx_max_bind_groups; g++) draw.group_stamps[g]++;
+}
 
 // Before binding in group, binding order.
 static bool before(const cog_wgsl_binding *a, const cog_wgsl_binding *b) {
@@ -62,7 +65,8 @@ void cog_gfx_draw_reset(void) {
     for (uint32_t i = 0; i < draw.count; i++) let_go(&draw.bindings[i].resource);
     draw.count = 0;
     draw.pipeline_set = false;
-    draw.pipeline = draw.ordered_for = nullptr;
+    draw.pipeline = nullptr;
+    forget_found_bindings();
 }
 
 static const cog_resource_type *const types[] = {
@@ -114,15 +118,7 @@ void gfx_set_pipeline(cog_gfx_pipeline pipeline) {
     const cog_gfx_pipeline_object *ready = cog_gfx_pipeline_ready(pipeline, call);
     if (ready && cog_gfx_is_pass_encoded() && !matches_pass(ready, call)) return;
     draw.pipeline_set = true;
-    const cog_gfx_pipeline_object *p = draw.pipeline = ready;
-    if (!p || p == draw.ordered_for) return;
-    if (p->binding_count > draw.order_capacity) {
-        draw.order_capacity = p->binding_count;
-        draw.order = core_api->realloc(draw.order, draw.order_capacity * sizeof *draw.order);
-        draw.found = core_api->realloc(draw.found, draw.order_capacity * sizeof *draw.found);
-    }
-    cog_gfx_order_bindings(p->bindings, p->binding_count, draw.order);
-    draw.ordered_for = p;
+    draw.pipeline = ready;
 }
 
 void gfx_set_vertex_buffers(const cog_gfx_buffer *buffers, uint32_t count) {
@@ -188,6 +184,12 @@ static bool bind_ok(const cog_gfx_bind *bind, int64_t index, const char *call) {
     return false;
 }
 
+// Whether a and b, of one slot, bind the same. Data never does, its bytes having a place of their own each time.
+static bool is_same_binding(const cog_gfx_slot_binding *a, const cog_gfx_slot_binding *b) {
+    return a->kind == b->kind && a->kind != COG_GFX_BOUND_DATA && a->resource.handle == b->resource.handle &&
+           a->resource.object == b->resource.object && a->offset == b->offset && a->size == b->size;
+}
+
 // Sets bind, which bind_ok found right, into slot; one setting nothing is ignored.
 static void set(cog_gfx_slot slot, const cog_gfx_bind *bind, const char *call) {
     uint64_t handle = bind->buffer.id | bind->texture.id | bind->sampler.id;
@@ -204,17 +206,22 @@ static void set(cog_gfx_slot slot, const cog_gfx_bind *bind, const char *call) {
                             : bind->texture.id ? COG_GFX_KIND_TEXTURE
                                                : COG_GFX_KIND_SAMPLER;
         b.kind = (cog_gfx_bound_kind)kind;
-        b.resource = hold(handle, kind, call);
+        b.resource = (cog_gfx_held_object){handle, ready_object(handle, kind, call)};
         b.offset = bind->offset;
         b.size = bind->size;
     }
     cog_gfx_slot_binding *into = bound_at(slot);
+    if (into && is_same_binding(into, &b)) return;
+    if (b.resource.object) cog_gfx_object_hold(b.resource.object);
+    if (slot.group < cog_gfx_max_bind_groups) draw.group_stamps[slot.group]++;
     if (into) {
         let_go(&into->resource);
     } else {
         if (draw.count == draw.capacity) {
             draw.capacity = draw.capacity ? draw.capacity * 2 : 16;
             draw.bindings = core_api->realloc(draw.bindings, draw.capacity * sizeof *draw.bindings);
+            // What was found set has moved.
+            forget_found_bindings();
         }
         into = &draw.bindings[draw.count++];
     }
@@ -376,14 +383,17 @@ static bool suits(const cog_wgsl_binding *declared, cog_gfx_found_binding *f, co
     return true;
 }
 
-// Whether every binding the pipeline set declares is set, of the kind it takes, made and suiting it, finding each into
-// draw.found: false, failing call naming one not set, of another kind or not suiting it, and silently while one is not
-// ready.
+// Whether every binding p declares is set, of the kind it takes, made and suiting it, finding each into p's
+// found_bindings: false, failing call naming one not set, of another kind or not suiting it, and silently while one is
+// not ready. A group found right already and not changed since is passed over.
 static bool bindings_ready(const cog_gfx_pipeline_object *p, const char *call) {
     bool ready = true;
     for (uint32_t i = 0; i < p->binding_count; i++) {
-        const cog_wgsl_binding *declared = draw.order[i].binding;
-        cog_gfx_found_binding *f = &draw.found[i];
+        const cog_wgsl_binding *declared = p->ordered_bindings[i].binding;
+        // A group past the last is no device's, but headless gfx draws with it.
+        const uint64_t stamp = declared->group < cog_gfx_max_bind_groups ? p->group_stamps[declared->group] : 0;
+        if (stamp && stamp == draw.group_stamps[declared->group]) continue;
+        cog_gfx_found_binding *f = &p->found_bindings[i];
         f->bound = bound_at((cog_gfx_slot){declared->group, declared->binding});
         if (!f->bound) {
             fail_binding(call, declared, "is not set");
@@ -403,6 +413,7 @@ static bool bindings_ready(const cog_gfx_pipeline_object *p, const char *call) {
         else if (!suits(declared, f, call))
             return false;
     }
+    if (ready) memcpy(p->group_stamps, draw.group_stamps, sizeof draw.group_stamps);
     return ready;
 }
 
@@ -494,15 +505,10 @@ static const cog_gfx_object *arguments(cog_gfx_buffer handle, uint64_t offset, u
     return nullptr;
 }
 
-// p with the bindings found for it.
-static cog_gfx_bound_pipeline make_bound_pipeline(const cog_gfx_pipeline_object *p) {
-    return (cog_gfx_bound_pipeline){.pipeline = p, .order = draw.order, .found = draw.found};
-}
-
 // A draw of p with the vertex buffers set, and the index buffer set if indexed: what it reads of them is the caller's.
 static cog_gfx_draw_plan plan_draw(const cog_gfx_pipeline_object *p, bool indexed) {
     return (cog_gfx_draw_plan){
-        .bound_pipeline = make_bound_pipeline(p),
+        .pipeline = p,
         .vertex = draw.vertex,
         .index = indexed ? draw.index.object : nullptr,
         .index_format = draw.index_format,
@@ -608,7 +614,7 @@ void gfx_dispatch(uint32_t x, uint32_t y, uint32_t z) {
                      y, z, cog_gfx_max_workgroups);
         return;
     }
-    cog_gfx_dispatch_plan plan = {.bound_pipeline = make_bound_pipeline(p), .x = x, .y = y, .z = z};
+    cog_gfx_dispatch_plan plan = {.pipeline = p, .x = x, .y = y, .z = z};
     encode_dispatch(&plan, call);
 }
 
@@ -621,8 +627,7 @@ void gfx_dispatch_indirect(cog_gfx_buffer buffer, uint64_t offset) {
     const cog_gfx_pipeline_object *p = dispatch_ready(call);
     const cog_gfx_object *args = p ? arguments(buffer, offset, dispatch_arguments, call) : nullptr;
     if (!args) return;
-    cog_gfx_dispatch_plan plan = {
-        .bound_pipeline = make_bound_pipeline(p), .arguments = args, .arguments_offset = offset};
+    cog_gfx_dispatch_plan plan = {.pipeline = p, .arguments = args, .arguments_offset = offset};
     encode_dispatch(&plan, call);
 }
 

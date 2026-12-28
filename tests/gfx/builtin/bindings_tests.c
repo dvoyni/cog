@@ -1,8 +1,9 @@
 // Bindings (api.md, Drawing; architecture.md, Graphics, Bindings): binding calls refused outside the render callback,
 // in this process; then, each in a child stepping an offscreen cog_test_run, a group set once serving draws with two
-// pipelines and gone in the next pass, a thousand draws each with its own data, bind groups cached by layout and
-// objects and dropped with them, draws and binds refused for what WebGPU would refuse, and textures of every type,
-// multisampled, depth and storage drawing where their declarations match them and refused where they don't.
+// pipelines and gone in the next pass, draws that each change one thing and back, a thousand draws each with its own
+// data, bind groups cached by layout and objects and dropped with them, draws and binds refused for what WebGPU would
+// refuse, and textures of every type, multisampled, depth and storage drawing where their declarations match them and
+// refused where they don't.
 
 #include "gfx/builtin/gfx.h"
 #include "gfx/builtin/gpu.h"
@@ -180,6 +181,140 @@ TEST(a_group_set_once_serves_draws_with_two_pipelines_and_a_draw_in_the_next_pas
                  after_version(&child));
 }
 
+// ---- draws that each change one thing, and back, so none is given what the one before had
+
+// A texture tinted over the column of the target its instance names, or its inverse; its corners are of a vertex
+// buffer.
+static const char column_wgsl[] = "@group(0) @binding(0) var picture: texture_2d<f32>;\n"
+                                  "@group(0) @binding(1) var nearest: sampler;\n"
+                                  "@group(1) @binding(0) var<uniform> tint: vec4f;\n"
+                                  "@vertex fn vs(@location(0) corner: vec2f, @builtin(instance_index) column: u32)\n"
+                                  "    -> @builtin(position) vec4f {\n"
+                                  "    return vec4f((f32(column) + corner.x) / 6 - 1, 1 - 2 * corner.y, 0, 1);\n"
+                                  "}\n"
+                                  "@fragment fn fs() -> @location(0) vec4f {\n"
+                                  "    return textureSample(picture, nearest, vec2f(0.5)) * tint;\n"
+                                  "}\n"
+                                  "@fragment fn fs_inverted() -> @location(0) vec4f {\n"
+                                  "    return vec4f(1 - (textureSample(picture, nearest, vec2f(0.5)) * tint).rgb, 1);\n"
+                                  "}\n";
+
+static struct {
+    cog_gfx_pipeline plain, inverted;
+    cog_gfx_texture white, blue;
+    cog_gfx_sampler nearest;
+    cog_gfx_buffer tints, whole, top, first, second;
+} columns;
+
+// Tints at a bindable offset each in columns.tints.
+typedef enum column_tint { TINT_RED, TINT_GREEN, TINT_WHITE } column_tint;
+
+static void set_tint(column_tint tint) {
+    gfx_api->set_binding((cog_gfx_slot){1, 0}, (cog_gfx_bind){.buffer = columns.tints,
+                                                              .offset = (uint64_t)tint * cog_gfx_uniform_alignment,
+                                                              .size = 16});
+}
+
+static void render_columns(void *, cog_gfx_texture target) {
+    pass_begin(target, false);
+    uint32_t column = 0;
+    COG_GFX_SET_GROUP(0, {.texture = columns.white}, {.sampler = columns.nearest});
+    gfx_api->set_pipeline(columns.plain);
+    gfx_api->set_vertex_buffers(&columns.whole, 1);
+    gfx_api->set_index_buffer(columns.first, COG_GFX_INDEX_U16);
+    set_tint(TINT_RED);
+    gfx_api->draw_indexed(0, 6, column++, 1);
+    set_tint(TINT_GREEN);
+    gfx_api->draw_indexed(0, 6, column++, 1);
+    gfx_api->set_pipeline(columns.inverted);
+    gfx_api->draw_indexed(0, 6, column++, 1);
+    gfx_api->set_pipeline(columns.plain);
+    gfx_api->draw_indexed(0, 6, column++, 1);
+    set_tint(TINT_WHITE);
+    gfx_api->draw_indexed(0, 6, column++, 1);
+    gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = columns.blue});
+    gfx_api->draw_indexed(0, 6, column++, 1);
+    gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = columns.white});
+    gfx_api->draw_indexed(0, 6, column++, 1);
+    gfx_api->set_vertex_buffers(&columns.top, 1);
+    gfx_api->draw_indexed(0, 6, column++, 1);
+    gfx_api->set_vertex_buffers(&columns.whole, 1);
+    gfx_api->draw_indexed(0, 6, column++, 1);
+    gfx_api->set_index_buffer(columns.second, COG_GFX_INDEX_U32);
+    gfx_api->draw_indexed(0, 6, column++, 1);
+    gfx_api->set_index_buffer(columns.first, COG_GFX_INDEX_U16);
+    gfx_api->draw_indexed(0, 6, column++, 1);
+    // Nothing changed.
+    gfx_api->draw_indexed(0, 6, column++, 1);
+    gfx_api->pass_end();
+    probe_read(target);
+}
+
+static cog_gfx_pipeline make_column_pipeline(const char *fragment) {
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), column_wgsl, nullptr, 0);
+    return gfx_api->pipeline_create(core_api->new_resource_id(),
+                                    &(cog_gfx_pipeline_desc){
+                                        .shader = shader,
+                                        .vertex = "vs",
+                                        .fragment = fragment,
+                                        .buffers[0] = {.stride = 8, .attributes = {{0, COG_GFX_VERTEX_FLOAT32X2, 0}}},
+                                        .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
+                                    });
+}
+
+static cog_gfx_texture one_texel(const uint8_t rgba[4]) {
+    return gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
+                                                              .format = COG_GFX_FORMAT_RGBA8,
+                                                              .size = {1, 1},
+                                                              .data = {rgba, 4},
+                                                          });
+}
+
+static cog_gfx_buffer make_buffer(uint32_t usage, cog_bytes data) {
+    return gfx_api->buffer_create(core_api->new_resource_id(), usage, data);
+}
+
+static void drawing_columns(void) {
+    static const float tints[3][cog_gfx_uniform_alignment / sizeof(float)] = {
+        [TINT_RED] = {1, 0, 0, 1}, [TINT_GREEN] = {0, 1, 0, 1}, [TINT_WHITE] = {1, 1, 1, 1}};
+    // Four corners of a whole column and four of its bottom half; or, in the other buffer, of its top half alone.
+    static const float whole[] = {0, 0, 1, 0, 0, 1, 1, 1, 0, 0.5f, 1, 0.5f, 0, 1, 1, 1};
+    static const float top[] = {0, 0, 1, 0, 0, 0.5f, 1, 0.5f, 0, 0, 1, 0, 0, 0.5f, 1, 0.5f};
+    static const uint16_t first[] = {0, 1, 2, 1, 3, 2};
+    static const uint32_t second[] = {4, 5, 6, 5, 7, 6};
+    columns.plain = make_column_pipeline("fs");
+    columns.inverted = make_column_pipeline("fs_inverted");
+    columns.white = one_texel((uint8_t[]){255, 255, 255, 255});
+    columns.blue = one_texel((uint8_t[]){0, 0, 255, 255});
+    columns.nearest = gfx_api->sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){});
+    columns.tints = make_buffer(COG_GFX_BUFFER_UNIFORM, COG_BYTES(tints));
+    columns.whole = make_buffer(COG_GFX_BUFFER_VERTEX, COG_BYTES(whole));
+    columns.top = make_buffer(COG_GFX_BUFFER_VERTEX, COG_BYTES(top));
+    columns.first = make_buffer(COG_GFX_BUFFER_INDEX, COG_BYTES(first));
+    columns.second = make_buffer(COG_GFX_BUFFER_INDEX, COG_BYTES(second));
+    CHECK(settle(columns.plain) && settle(columns.inverted));
+    // Each column's top half, then the bottom halves.
+    PROBE({5, 2, RED}, {15, 2, GREEN}, {25, 2, MAGENTA}, {35, 2, GREEN}, {45, 2, WHITE}, {55, 2, BLUE}, {65, 2, WHITE},
+          {75, 2, WHITE}, {85, 2, WHITE}, {95, 2, BLACK}, {105, 2, WHITE}, {115, 2, WHITE}, {5, 7, RED}, {15, 7, GREEN},
+          {25, 7, MAGENTA}, {35, 7, GREEN}, {45, 7, WHITE}, {55, 7, BLUE}, {65, 7, WHITE}, {75, 7, BLACK},
+          {85, 7, WHITE}, {95, 7, WHITE}, {105, 7, WHITE}, {115, 7, WHITE});
+}
+
+BODY(drawing_columns)
+
+TEST_CHILD(draws_columns) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_columns, nullptr);
+    run_offscreen((cog_size){120, 10}, body_drawing_columns);
+}
+
+TEST(draws_that_each_change_one_thing_and_then_back_all_show_what_they_were_given) {
+    struct test_child child;
+    SPAWN(draws_columns, &child);
+    check_child(&child);
+}
+
 // ---- a thousand draws, each with its own data
 
 constexpr int32_t many_width = 40, many_height = 25, many = many_width * many_height;
@@ -267,14 +402,6 @@ static struct {
     uint32_t dropped, after_one, after_two, after_green, after_destroy, after_replace, after_redraw, after_release;
 } cached;
 
-static cog_gfx_texture one_texel(const uint8_t rgba[4]) {
-    return gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
-                                                              .format = COG_GFX_FORMAT_RGBA8,
-                                                              .size = {1, 1},
-                                                              .data = {rgba, 4},
-                                                          });
-}
-
 // Replaces texture's GPU object with one of rgba.
 static void replace(cog_gfx_texture texture, const uint8_t rgba[4]) {
     cog_resource_state state;
@@ -289,7 +416,8 @@ static void replace(cog_gfx_texture texture, const uint8_t rgba[4]) {
 
 // The top left quadrant tinted white and the top right magenta, from the white texture. Once, in the frame PROBE
 // reads, with the pipeline's bind groups dropped first and counted after each step: the bottom left from the green
-// texture, white; the green texture destroyed; the white one's GPU object replaced, red, and the top left drawn again.
+// texture, white; the green texture destroyed; the white one's GPU object replaced, red, and the top left drawn again;
+// and replaced once more, blue, and drawn again with nothing set.
 // They are counted once more in the next frame, before it draws, once the green texture's release has run.
 static void render_cached(void *, cog_gfx_texture target) {
     pass_begin(target, false);
@@ -327,6 +455,9 @@ static void render_cached(void *, cog_gfx_texture target) {
         COG_GFX_SET_GROUP(0, {.texture = cached.white}, {}, {.data = quad_bytes(&top_left)});
         gfx_api->draw(0, 6, 0, 1);
         cached.after_redraw = cog_gfx_bind_group_count();
+        // Replaced again, as an atlas that grows is, with nothing set after it.
+        replace(cached.white, (uint8_t[]){0, 0, 255, 255});
+        gfx_api->draw(0, 6, 0, 1);
         }
     }
     gfx_api->pass_end();
@@ -340,8 +471,8 @@ static void caching_groups(void) {
     cached.nearest = gfx_api->sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){});
     CHECK(settle(cached.pipeline));
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(cached.pipeline));
-    // The top left drawn white, then red over it once replaced; the top right before the replacing, magenta.
-    PROBE({5, 5, RED}, {15, 5, MAGENTA}, {5, 15, GREEN}, {15, 15, BLACK});
+    // The top left drawn white, then red over it once replaced, then blue; the top right before the replacing, magenta.
+    PROBE({5, 5, BLUE}, {15, 5, MAGENTA}, {5, 15, GREEN}, {15, 15, BLACK});
     CHECK(cached.measured);
     CHECK_EQ_UINT(0, cached.dropped);
     // Two draws differing only in data share one bind group; the other texture makes a second.
@@ -355,7 +486,7 @@ static void caching_groups(void) {
     CHECK_EQ_UINT(1, cached.after_replace);
     CHECK_EQ_UINT(2, cached.after_redraw);
     // The next frames draw from the new one, and the green texture's bind group went with its release.
-    PROBE({5, 5, RED}, {15, 5, RED}, {5, 15, BLACK});
+    PROBE({5, 5, BLUE}, {15, 5, BLUE}, {5, 15, BLACK});
     CHECK(cached.released);
     CHECK_EQ_UINT(1, cached.after_release);
 }
