@@ -207,6 +207,20 @@ void scene_sounds_follow(cog_scene id, const char *call) {
     if (s) scene_sounds_update(s->sounds, id);
 }
 
+bool scene_is_component_derived(void *, cog_world world, cog_entity entity, cog_component component) {
+    if (component != scene_components.mesh && component != scene_components.material) return false;
+    // What scene gives with them marks an entity it gave them to.
+    bool has_sprite = ecs_api->entity_read(world, entity, scene_components.sprite_data),
+         has_text = ecs_api->entity_read(world, entity, scene_components.text_data);
+    if (!has_sprite && !has_text) return false;
+    if (component == scene_components.material)
+        return scene_material_kept(*(const cog_material *)ecs_api->entity_read(world, entity, component));
+    cog_mesh mesh = *(const cog_mesh *)ecs_api->entity_read(world, entity, component);
+    const scene *s = scene_over(world);
+    return (has_sprite && scene_sprite_is_quad(mesh)) ||
+           (has_text && s && scene_texts_is_mesh_given(s->texts, entity, mesh));
+}
+
 bool scene_entity_get(cog_scene id, cog_entity entity, cog_component component, const void **value,
                       const char *call) {
     scene *s = find_scene(id, call);

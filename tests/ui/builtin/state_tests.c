@@ -492,6 +492,13 @@ static void fading_a_window(void) {
     CHECK(!label_material || label_material->id != fade.id);
     CHECK(!ecs_api->entity_read(scene_world, label, fade_component));
 
+    // ui tells what it gave: the materials and the copies of the window's value, and not that value, the game's.
+    for (int i = 0; i < 3; i++) {
+        CHECK(ecs_api->component_is_derived(scene_world, sprites[i], scene_api->material_component()));
+        CHECK_EQ_INT(i > 0, ecs_api->component_is_derived(scene_world, sprites[i], fade_component));
+    }
+    CHECK(ecs_api->component_is_derived(scene_world, label, scene_api->text_component()));
+
     // The value set on the window reaches them all.
     put(scene_world, window, fade_component, &(fade_fields){1});
     CHECK(platform_api->test_step());

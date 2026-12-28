@@ -131,7 +131,7 @@ static uint32_t place_of(const scene_texts *system, cog_gfx_text text) {
     return low;
 }
 
-static glyph_mesh *find(scene_texts *system, cog_gfx_text text) {
+static glyph_mesh *find(const scene_texts *system, cog_gfx_text text) {
     uint32_t at = place_of(system, text);
     return at < system->mesh_count && system->meshes[at].text.id == text.id ? &system->meshes[at] : nullptr;
 }
@@ -273,6 +273,11 @@ static cog_gfx_text held_by(const scene_texts *system, cog_entity entity) {
     return holding && holding->generation == entity.generation ? holding->text : (cog_gfx_text){};
 }
 
+bool scene_texts_is_mesh_given(const scene_texts *system, cog_entity entity, cog_mesh mesh) {
+    const glyph_mesh *glyphs = find(system, held_by(system, entity));
+    return glyphs && glyphs->mesh.id == mesh.id;
+}
+
 // Makes entity hold text's glyph mesh, 0 for none, letting go of the one it held: whether it held another.
 static bool hold(scene_texts *system, cog_entity entity, cog_gfx_text text) {
     cog_gfx_text was = held_by(system, entity);
@@ -329,11 +334,11 @@ static cog_gfx_shader text_shader(void) {
 // Records into buffer the removal of what scene derived for entity's text, of what it has, letting go of the glyph mesh
 // it held: true where it recorded any.
 static bool strip(scene_texts *system, cog_command_buffer buffer, cog_entity entity, derived has) {
-    glyph_mesh *glyphs = find(system, held_by(system, entity));
+    bool has_given_mesh = has.mesh && scene_texts_is_mesh_given(system, entity, *has.mesh);
     hold(system, entity, (cog_gfx_text){});
     bool any = false;
     if (has.data) ecs_api->command_buffer_remove(buffer, &entity, 1, scene_components.text_data), any = true;
-    if (has.mesh && glyphs && has.mesh->id == glyphs->mesh.id)
+    if (has_given_mesh)
         ecs_api->command_buffer_remove(buffer, &entity, 1, scene_components.mesh), any = true;
     if (has.material && scene_material_kept(*has.material))
         ecs_api->command_buffer_remove(buffer, &entity, 1, scene_components.material), any = true;

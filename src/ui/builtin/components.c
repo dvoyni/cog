@@ -1,5 +1,5 @@
 // ui's components (api.md, ui; architecture.md, UI, and ECS, Described components): registered with ecs and described
-// in ui's register function, in this order.
+// in ui's register function, in this order, and what tells ecs which components of scene's and the game's ui derived.
 //
 // They have a file of their own since it keeps the ecs and the scene there are as ui is registered: the rest of ui gets
 // its own at its first call, so one a game composes after the builtins is the one that goes through.
@@ -127,6 +127,16 @@ static const struct {
     {&ui_components.selection, "cog_ui_selection", sizeof(cog_ui_selection), {nullptr, 0, ROWS(selection_inspected)}},
 };
 
+// Tells ecs what ui put on an entity itself, as ui's mark on it says.
+static bool is_derived(void *, cog_world world, cog_entity entity, cog_component component) {
+    const ui_shown *shown = ecs_api->entity_read(world, entity, ui_components.shown);
+    if (!shown) return false;
+    if (component == ui_scene.sprite || component == ui_scene.text) return true;
+    if (component == ui_scene.clip) return shown->clipped;
+    if (component == ui_scene.material) return shown->material;
+    return component == shown->copied;
+}
+
 void ui_register_components(void) {
     if (ui_components.element) return;
     ui_scene = (ui_scene_components){.transform = scene_api->transform_component(),
@@ -145,6 +155,7 @@ void ui_register_components(void) {
             core_api->log(COG_LOG_FATAL, "cog_ui_builtin_register: %s is not registered: a game registers its own "
                                          "components after its plugins", components[i].name);
     }
+    ecs_api->derived_check_register(is_derived, nullptr);
 }
 
 cog_component ui_element_component(void) {

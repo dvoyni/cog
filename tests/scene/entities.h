@@ -54,6 +54,15 @@ static inline cog_material material_of(cog_world world, cog_entity entity) {
     return material ? *material : (cog_material){};
 }
 
+// Whether a module, and not the game, gave entity its mesh, and its material.
+static inline bool is_mesh_derived(cog_world world, cog_entity entity) {
+    return ecs_api->component_is_derived(world, entity, scene_api->mesh_component());
+}
+
+static inline bool is_material_derived(cog_world world, cog_entity entity) {
+    return ecs_api->component_is_derived(world, entity, scene_api->material_component());
+}
+
 // entity's local position in world, written in place.
 static inline void move_to(cog_world world, cog_entity entity, cog_vec3 position) {
     transform_of(world, entity)->position = position;

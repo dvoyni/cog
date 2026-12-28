@@ -1,6 +1,6 @@
-// The component registry (architecture.md, ECS, Components), and the components' descriptions (Described components):
-// once per process, ids dense from 1 in registration order. Neither registering nor describing is thread-safe, so
-// nothing here locks.
+// The component registry (architecture.md, ECS, Components), and the components' descriptions and the functions that
+// tell which a module derived (Described components): once per process, ids dense from 1 in registration order. Neither
+// registering nor describing is thread-safe, so nothing here locks.
 
 #include "ecs/builtin/ecs.h"
 #include "core/api.h"
@@ -25,6 +25,13 @@ uint8_t *ecs_component_marks;
 
 // The component one of whose fields is the parent, 0 until one is described.
 static cog_component parent_component;
+
+// What derived_check_register was given, in order; kept for the life of the process.
+static struct derived_check {
+    cog_component_is_derived_fn fn;
+    void *payload;
+} *derived_checks;
+static uint32_t derived_check_count;
 
 static component *component_of(cog_component id) {
     return id && id <= registered_count ? &registered[id - 1] : nullptr;
@@ -256,4 +263,22 @@ bool ecs_component_get_desc(cog_component id, cog_component_desc *desc) {
     if (!found || !found->is_described) return false;
     *desc = found->desc;
     return true;
+}
+
+void ecs_derived_check_register(cog_component_is_derived_fn fn, void *payload) {
+    if (!fn) {
+        core_api->fail_at_call("ecs_api->derived_check_register", "fn is NULL");
+        return;
+    }
+    // One more each time: a plugin or so registers one.
+    derived_checks = core_api->realloc(derived_checks, (derived_check_count + 1) * sizeof *derived_checks);
+    derived_checks[derived_check_count++] = (struct derived_check){fn, payload};
+}
+
+bool ecs_component_is_derived(cog_world handle, cog_entity entity, cog_component component) {
+    ecs_world *world = ecs_world_use(handle, "ecs_api->component_is_derived");
+    if (!world || !cog_record_value(ecs_entity_record(world, entity), component)) return false;
+    for (uint32_t i = 0; i < derived_check_count; i++)
+        if (derived_checks[i].fn(derived_checks[i].payload, handle, entity, component)) return true;
+    return false;
 }

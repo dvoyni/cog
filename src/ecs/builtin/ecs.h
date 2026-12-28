@@ -486,6 +486,8 @@ void ecs_command_buffer_add_components(cog_command_buffer buffer, const cog_enti
                                        uint32_t component_count);
 bool ecs_component_describe(cog_component component, const cog_component_desc *desc);
 bool ecs_component_get_desc(cog_component component, cog_component_desc *desc);
+void ecs_derived_check_register(cog_component_is_derived_fn fn, void *payload);
+bool ecs_component_is_derived(cog_world world, cog_entity entity, cog_component component);
 cog_command_buffer ecs_prefab_get_command_buffer(void);
 void ecs_command_buffer_set_entity_name(cog_command_buffer buffer, cog_entity entity, const char *name);
 cog_prefab ecs_prefab_create(cog_resource res, cog_command_buffer buffer, cog_entity root);

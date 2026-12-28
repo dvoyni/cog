@@ -359,6 +359,13 @@ static void rebuilding(void) {
     CHECK(platform_api->test_step());
     CHECK_EQ_UINT(custom.id, material_of(scene_world, second).id);
     cog_mesh of_second = mesh_of(scene_world, second);
+    // Told as scene's, but for that material and, on an entity showing a text, a mesh of the game's.
+    CHECK(is_mesh_derived(scene_world, first) && is_material_derived(scene_world, first));
+    CHECK(is_mesh_derived(scene_world, second) && !is_material_derived(scene_world, second));
+    cog_mesh cube = scene_api->mesh_get("cog:meshes/cube"), of_first = mesh_of(scene_world, first);
+    put(scene_world, first, scene_api->mesh_component(), &cube); // not drawn: it has no pages for the text material
+    CHECK(!is_mesh_derived(scene_world, first));
+    put(scene_world, first, scene_api->mesh_component(), &of_first);
     put(scene_world, second, scene_api->text_component(), nullptr);
     put(scene_world, first, scene_api->text_component(), nullptr);
     CHECK(platform_api->test_step());
