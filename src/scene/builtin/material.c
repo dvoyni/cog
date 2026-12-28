@@ -38,7 +38,7 @@ typedef struct variant {
     bool mirrored;
     cog_gfx_targets targets;
     uint32_t features;
-    cog_gfx_pipeline pipeline; // 0 where the material is skipped
+    scene_mesh_pipeline drawn_with; // its pipeline 0 where the material is skipped
 } variant;
 
 static uint64_t pipelines_made;
@@ -87,7 +87,7 @@ static void free_named(const named *n) {
 static void let_go(material *m) {
     if (__atomic_sub_fetch(&m->holds, 1, __ATOMIC_ACQ_REL)) return;
     for (uint32_t i = 0; i < m->count; i++) {
-        gfx_api->pipeline_destroy(m->variants[i].pipeline);
+        gfx_api->pipeline_destroy(m->variants[i].drawn_with.pipeline);
         core_api->free(m->variants[i].pass);
     }
     core_api->free(m->variants);
@@ -446,8 +446,8 @@ static const cog_wgsl_entry *entry_named(const cog_wgsl_reflection *reflection, 
 
 // The pipeline drawing mesh, mirrored or not, with m in pass into targets, from shader, the variant of m's for mesh,
 // with m's render state, or 0 where m is skipped in the pass.
-static cog_gfx_pipeline make_pipeline(const material *m, cog_gfx_shader shader, const char *pass,
-                                      const scene_mesh *mesh, bool mirrored, const cog_gfx_targets *targets) {
+static scene_mesh_pipeline make_pipeline(const material *m, cog_gfx_shader shader, const char *pass,
+                                         const scene_mesh *mesh, bool mirrored, const cog_gfx_targets *targets) {
     const cog_wgsl_reflection *reflection = gfx_api->shader_reflection(shader);
     char vertex[128], fragment[128];
     snprintf(vertex, sizeof vertex, "vs_%s", pass);
@@ -455,7 +455,7 @@ static cog_gfx_pipeline make_pipeline(const material *m, cog_gfx_shader shader, 
     // Without the pass's vertex entry point, the material is skipped in it. Without its fragment one, it draws depth
     // only, its colour targets kept but left as they are.
     const cog_wgsl_entry *entry = reflection ? entry_named(reflection, COG_WGSL_VERTEX, vertex) : nullptr;
-    if (!entry) return (cog_gfx_pipeline){};
+    if (!entry) return (scene_mesh_pipeline){};
     bool depth_only = !entry_named(reflection, COG_WGSL_FRAGMENT, fragment);
     bool depth = targets->depth != COG_GFX_FORMAT_NONE;
     cog_gfx_pipeline_desc desc = {
@@ -476,31 +476,42 @@ static cog_gfx_pipeline make_pipeline(const material *m, cog_gfx_shader shader, 
         desc.blend[i] = targets->color[i] == COG_GFX_FORMAT_R32U ? COG_GFX_BLEND_NONE : m->desc.blend;
     }
     // The mesh's attributes at the locations the entry point reads: the first 8 in slot 0, the rest in slot 1, over the
-    // same buffer, as a vertex layout holds 8.
+    // same buffer, as a vertex layout holds 8. The joints and the weights it lacks are zeros.
+    cog_gfx_vertex_layout zeros = {.stride = scene_zeros_size, .per_draw = true};
+    uint32_t attribute_count = 0, zero_count = 0;
     for (uint32_t i = 0; i < entry->input_count; i++) {
         uint32_t location = entry->inputs[i].location;
-        if (location >= 16 || mesh->layout.formats[location] == COG_GFX_VERTEX_NONE) {
-            fail(m, "%s reads location %u, which the mesh's layout does not have", vertex, location);
-            return (cog_gfx_pipeline){};
+        bool has_location = location < 16 && mesh->layout.formats[location] != COG_GFX_VERTEX_NONE;
+        if (!has_location && (location == 5 || location == 6)) {
+            zeros.attributes[zero_count++] = (cog_gfx_vertex_attribute){
+                location, location == 5 ? COG_GFX_VERTEX_UINT32X4 : COG_GFX_VERTEX_FLOAT32X4};
+            continue;
         }
-        cog_gfx_vertex_layout *layout = &desc.buffers[i / 8];
+        if (!has_location) {
+            fail(m, "%s reads location %u, which the mesh's layout does not have", vertex, location);
+            return (scene_mesh_pipeline){};
+        }
+        cog_gfx_vertex_layout *layout = &desc.buffers[attribute_count / 8];
         layout->stride = mesh->stride;
-        layout->attributes[i % 8] = (cog_gfx_vertex_attribute){
+        layout->attributes[attribute_count++ % 8] = (cog_gfx_vertex_attribute){
             location, (cog_gfx_vertex_format)mesh->layout.formats[location], mesh->offsets[location]};
     }
+    // Right after the slots with attributes of the mesh's, as wgpu-native takes no unused slot before a used one.
+    uint32_t zeros_slot = zero_count ? (attribute_count + 7) / 8 : scene_no_zeros;
+    if (zero_count) desc.buffers[zeros_slot] = zeros;
     pipelines_made++;
-    return gfx_api->pipeline_create(core_api->new_resource_id(), &desc);
+    return (scene_mesh_pipeline){gfx_api->pipeline_create(core_api->new_resource_id(), &desc), zeros_slot};
 }
 
-cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
-                                         bool mirrored, const cog_gfx_targets *targets, const char *call) {
+scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
+                                            bool mirrored, const cog_gfx_targets *targets, const char *call) {
     cog_resource_state state;
     struct material *m = core_api->resource_object(material.id, &material_type, call, &state, nullptr);
-    if (!m || state != COG_RESOURCE_READY) return (cog_gfx_pipeline){};
+    if (!m || state != COG_RESOURCE_READY) return (scene_mesh_pipeline){};
     // Those made before a device loss went with it.
     if (gfx_api->lost_since(&m->losses)) {
         for (uint32_t i = 0; i < m->count; i++) {
-            gfx_api->pipeline_destroy(m->variants[i].pipeline);
+            gfx_api->pipeline_destroy(m->variants[i].drawn_with.pipeline);
             core_api->free(m->variants[i].pass);
         }
         m->count = 0;
@@ -510,11 +521,11 @@ cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass
         if (v->mirrored == mirrored && v->features == m->features &&
             !memcmp(&v->targets, targets, sizeof v->targets) && strcmp(v->pass, pass) == 0 &&
             !memcmp(&v->layout, &mesh->layout, sizeof v->layout))
-            return v->pipeline;
+            return v->drawn_with;
     }
     // Asked for again at the next frame while the variant is pending.
     cog_gfx_shader shader = scene_shader_variant(m->desc.shader, &mesh->layout, m->features, m->desc.alpha_cutoff);
-    if (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) return (cog_gfx_pipeline){};
+    if (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) return (scene_mesh_pipeline){};
     if (m->count == m->capacity) {
         m->capacity = m->capacity ? m->capacity * 2 : 4;
         m->variants = core_api->realloc(m->variants, m->capacity * sizeof *m->variants);
@@ -527,9 +538,9 @@ cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass
         .mirrored = mirrored,
         .targets = *targets,
         .features = m->features,
-        .pipeline = make_pipeline(m, shader, pass, mesh, mirrored, targets),
+        .drawn_with = make_pipeline(m, shader, pass, mesh, mirrored, targets),
     };
-    return v->pipeline;
+    return v->drawn_with;
 }
 
 // The materials scene keeps, one per shader. The update asks for them, sprites' and text's, and render's prepare runs

@@ -91,7 +91,9 @@ typedef struct cog_material_desc {
 //                                                                 // cog:wgsl/text alone, whose cog_text_sample(text,
 //                                                                 // uv, page) gives a letter's or an icon's colour
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
-//   without vs_<name> is skipped in that pass. Index instances with @builtin(instance_index), and find an
+//   without vs_<name> is skipped in that pass. A mesh without locations 5 and 6, the joints and the weights, gives a
+//   shader that reads them, as a vec4u and a vec4f, zeros, so cog_skin leaves it as it is; one lacking any other
+//   location vs_<name> reads is not drawn, which is logged. Index instances with @builtin(instance_index), and find an
 //   instance's data in the mirror through the helpers, which follow its indices. @builtin(front_facing) is true on a
 //   mesh's front faces, mirrored by its world transform or not; a sprite's or a text's read false where it is flipped.
 //   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_slot(instance), the instance's

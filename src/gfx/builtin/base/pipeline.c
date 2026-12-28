@@ -172,6 +172,8 @@ static bool wrong_buffers(const cog_gfx_pipeline_desc *desc, char *why, size_t s
         if (!layout->stride) continue;
         if (layout->stride % 4)
             return refuse(why, size, "desc->buffers[%u].stride is %u, not a multiple of 4", slot, layout->stride);
+        if (layout->per_instance && layout->per_draw)
+            return refuse(why, size, "desc->buffers[%u] is both per_instance and per_draw", slot);
         for (uint32_t i = 0; i < 8 && layout->attributes[i].format != COG_GFX_VERTEX_NONE; i++) {
             const cog_gfx_vertex_attribute *a = &layout->attributes[i];
             if (a->format > COG_GFX_VERTEX_UNORM10_10_10_2)

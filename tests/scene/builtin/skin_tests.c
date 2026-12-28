@@ -1,9 +1,11 @@
 // A mesh bent by joints' matrices (api.md, scene; architecture.md, Scene, Skinning), given by a subscriber of
 // COG_SCENE_DRAW_HOOK of the test's own, each in a child stepping an offscreen cog_test_run and read back at pixels:
 // through lit, unlit and a game's own shader, by joints and weights of each format, weights adding up to more than 1,
-// instances of one draw each by its own matrices and one given none in its bind pose; lit's normals under uneven scale
-// and with corners scaled to nothing; bent meshes, a sprite and a text in one view; and matrices uploaded once for two
-// views, the second's outgrowing the buffer the first drew with, and drawn as before after a device loss.
+// instances of one draw each by its own matrices and one given none in its bind pose; a mesh with no joints left as it
+// is by a game's own shader and material that bend another, and one lacking another location not drawn; lit's
+// normals under uneven scale and with corners scaled to nothing; bent meshes, a sprite and a text in one view; and
+// matrices uploaded once for two views, the second's outgrowing the buffer the first drew with, and drawn as before
+// after a device loss.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -174,6 +176,73 @@ TEST(joints_bend_a_mesh_through_lit_unlit_and_a_games_own_shader_each_instance_o
     struct test_child child;
     SPAWN(bends, &child);
     check_child(&child);
+}
+
+// ---- a game's own shader on a mesh with no joints
+
+// bending_wgsl reading a UV too.
+static const char bending_with_uv_wgsl[] =
+    "#include cog:wgsl/scene\n"
+    "#include cog:wgsl/skin\n"
+    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) position: vec3f, @location(2) uv: vec2f,\n"
+    "                    @location(5) joints: vec4u, @location(6) weights: vec4f) -> @builtin(position) vec4f {\n"
+    "    let world = cog_world(i) * cog_skin(i, joints, weights);\n"
+    "    return scene.projection * scene.view * world * vec4f(position + vec3f(uv, 0.0), 1.0);\n"
+    "}\n"
+    "@fragment fn fs_color() -> @location(0) vec4f { return vec4f(1.0); }\n";
+
+static cog_mesh make_mesh_without_joints(void) {
+    corner vertices[4];
+    for (int i = 0; i < 4; i++) vertices[i] = make_corner(i, (cog_vec3){0, 0, 1});
+    return scene_api->mesh_create(core_api->new_resource_id(),
+                                  (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3}},
+                                  COG_BYTES(vertices), COG_BYTES(square_indices));
+}
+
+static void sharing_a_material(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    cog_gfx_shader own = gfx_api->shader_create(core_api->new_resource_id(), bending_wgsl, nullptr, 0),
+                   with_uv = gfx_api->shader_create(core_api->new_resource_id(), bending_with_uv_wgsl, nullptr, 0);
+    // The mesh with no joints is given matrices too, which its weights of 0 leave out.
+    cog_mesh with_joints = make_mesh((cog_vec3){0, 0, 1}, 0.5f, 0.5f), without = make_mesh_without_joints();
+    cog_material material = make_material(own, COG_GFX_BLEND_NONE);
+    cog_entity body = draw_at(with_joints, -200, 0, material), sword = draw_at(without, 0, 0, material);
+    bend(body, make_move(1), make_move(3));
+    bend(sword, make_move(1), make_move(3));
+    draw_at(without, 200, 0, make_material(with_uv, COG_GFX_BLEND_NONE));
+    CHECK(settle_shader(own) && settle_shader(with_uv));
+#define BODY_BENT_AND_SWORD_NOT {AT(-200, 0), BLACK}, {AT(-160, 0), GREEN}, {AT(0, 0), GREEN}, {AT(40, 0), BLACK}
+    PROBE(BODY_BENT_AND_SWORD_NOT, {AT(200, 0), BLACK});
+
+    // What is the test's goes with a lost device, and is made again; the zeros are scene's.
+    platform_api->test_lose_device();
+    while (gfx_api->shader_get_state(own) == COG_RESOURCE_READY) CHECK(platform_api->test_step());
+    own = gfx_api->shader_create(core_api->new_resource_id(), bending_wgsl, nullptr, 0);
+    material = make_material(own, COG_GFX_BLEND_NONE);
+    with_joints = make_mesh((cog_vec3){0, 0, 1}, 0.5f, 0.5f), without = make_mesh_without_joints();
+    put(scene_world, body, scene_api->mesh_component(), &with_joints);
+    put(scene_world, sword, scene_api->mesh_component(), &without);
+    put(scene_world, body, scene_api->material_component(), &material);
+    put(scene_world, sword, scene_api->material_component(), &material);
+    CHECK(settle_shader(own));
+    PROBE(BODY_BENT_AND_SWORD_NOT);
+}
+
+BODY(sharing_a_material)
+
+TEST_CHILD(bends_a_body_and_not_its_sword) {
+    run_bending(render_scene, body_sharing_a_material);
+}
+
+TEST(one_shader_and_material_draw_a_bent_mesh_and_one_with_no_joints_and_one_lacking_a_uv_it_reads_is_logged) {
+    struct test_child child;
+    SPAWN(bends_a_body_and_not_its_sword, &child);
+    const char *logged = after_version(&child);
+    const char *why = "vs_color reads location 2, which the mesh's layout does not have";
+    const char *first = strstr(logged, why);
+    CHECK(first);
+    CHECK(!strstr(first + 1, why));
+    CHECK_EQ_INT(0, child.exit_code);
 }
 
 // ---- lit's normals

@@ -1,9 +1,9 @@
 // Pipelines' fixed state (api.md, Pipelines and Drawing; architecture.md, Graphics, Shaders and pipelines, and Passes
 // and drawing): creates refused for their desc, and shader 0 ignored, in this process; then, each in a child stepping
-// an offscreen cog_test_run, attributes of several formats across two slots, one stepped per instance, each primitive,
-// culling, each blend preset, depth, depth-only, four-target, four-sample and compute pipelines turning READY, a vertex
-// layout the device refuses failing its pipeline, pipelines not matching the pass's targets refused while the frame's
-// other draws show, and the gets.
+// an offscreen cog_test_run, attributes of several formats across three slots, one stepped per instance and one the
+// same for every vertex, each primitive, culling, each blend preset, depth, depth-only, four-target, four-sample and
+// compute pipelines turning READY, a vertex layout the device refuses failing its pipeline, pipelines not matching
+// the pass's targets refused while the frame's other draws show, and the gets.
 
 #include "gfx/builtin/gfx.h"
 #include "cog.h"
@@ -47,18 +47,20 @@ TEST(a_pipeline_with_no_entry_point_or_vertex_buffers_webgpu_would_refuse_is_0_a
         "gfx_api->pipeline_create: desc->buffers[0].attributes[0] ends at byte 12, past the stride of 8",
         "gfx_api->pipeline_create: desc->buffers[1].stride is 6, not a multiple of 4",
         "gfx_api->pipeline_create: desc->buffers[1].attributes[0].location 0 is used twice",
+        "gfx_api->pipeline_create: desc->buffers[0] is both per_instance and per_draw",
     };
     EXPECT_ERROR("gfx_api->pipeline_create: desc is NULL");
-    for (size_t i = 0; i < 4; i++) EXPECT_ERROR(refusals[i]);
-    cog_gfx_pipeline_desc descs[4];
-    for (size_t i = 0; i < 4; i++) descs[i] = white_desc((cog_gfx_shader){1});
+    for (size_t i = 0; i < 5; i++) EXPECT_ERROR(refusals[i]);
+    cog_gfx_pipeline_desc descs[5];
+    for (size_t i = 0; i < 5; i++) descs[i] = white_desc((cog_gfx_shader){1});
     descs[0].vertex = nullptr;
     descs[1].buffers[0].attributes[0].format = COG_GFX_VERTEX_FLOAT32X3;
     descs[2].buffers[1] = (cog_gfx_vertex_layout){.stride = 6, .attributes = {{1, COG_GFX_VERTEX_UNORM8X2, 0}}};
     descs[3].buffers[1] = (cog_gfx_vertex_layout){.stride = 4, .attributes = {{0, COG_GFX_VERTEX_UNORM8X4, 0}}};
+    descs[4].buffers[0].per_instance = descs[4].buffers[0].per_draw = true;
     CHECK_EQ_UINT(0, gfx_api->pipeline_create(core_api->new_resource_id(), nullptr).id);
     CHECK_EQ_STR("gfx_api->pipeline_create: desc is NULL", core_api->get_last_error());
-    check_refused(descs, refusals, 4);
+    check_refused(descs, refusals, 5);
 }
 
 TEST(a_pipeline_with_targets_or_fixed_state_webgpu_would_refuse_is_0_and_sets_the_last_error_naming_why) {
@@ -127,7 +129,7 @@ static bool settle(cog_gfx_pipeline pipeline) {
 // buffers given, if any, over clear.
 static struct {
     cog_gfx_pipeline pipeline;
-    cog_gfx_buffer buffers[2];
+    cog_gfx_buffer buffers[3];
     uint32_t buffer_count, vertex_count, instance_count;
     cog_vec4 clear;
 } scene = {.clear = {0, 0, 0, 1}};
@@ -156,16 +158,16 @@ static void draw_floats(cog_gfx_pipeline pipeline, const float *vertices, uint32
 #define WHITE {255, 255, 255, 255}
 #define BLACK {0, 0, 0, 255}
 
-// ---- attributes of several formats across two slots, the second stepped per instance
+// ---- attributes of several formats across three slots, the second stepped per instance, the third the same for all
 
 static const char attributes_wgsl[] =
     "struct Out { @builtin(position) position: vec4f, @location(0) @interpolate(flat) colour: vec4f }\n"
     "@vertex fn vs(@builtin(instance_index) instance: u32, @location(0) position: vec2f, @location(1) tint: vec4f,\n"
     "              @location(2) signs: vec2i, @location(3) halves: vec2f, @location(4) shift: f32,\n"
-    "              @location(5) tag: u32) -> Out {\n"
+    "              @location(5) tag: u32, @location(6) marks: vec2u, @location(7) half: f32) -> Out {\n"
     "    let r = f32(all(tint == vec4f(1, 0, 0, 1)));\n"
     "    let g = f32(all(signs == vec2i(-3, 7)) && all(halves == vec2f(0.5, -2)));\n"
-    "    let b = f32(tag == 7u + 2u * instance);\n"
+    "    let b = f32(tag == 7u + 2u * instance && all(marks == vec2u(11, 13)) && half == 0.5);\n"
     "    return Out(vec4f(position.x + shift, position.y, 0, 1), vec4f(r, g, b, 1));\n"
     "}\n"
     "@fragment fn fs(in: Out) -> @location(0) vec4f { return in.colour; }\n";
@@ -184,6 +186,12 @@ typedef struct instance {
     uint32_t tag;
 } instance;
 
+// The one element of slot 2: UINT8X2, 2 bytes of nothing, and FLOAT32.
+typedef struct shared {
+    uint8_t marks[4];
+    float half;
+} shared;
+
 static void drawing_attributes(void) {
     // A quad of x from -0.25 to 0.25 and y from -0.5 to 0.5, red, (-3, 7), and (0.5, -2) as half floats.
     static const float corners[6][2] = {{-0.25f, 0.5f}, {0.25f, 0.5f}, {-0.25f, -0.5f},
@@ -193,7 +201,8 @@ static void drawing_attributes(void) {
         vertices[i] = (vertex){{corners[i][0], corners[i][1]}, {255, 0, 0, 255}, {-3, 7}, {0x3800, 0xC000}};
     // Shifted left and right, tagged 7 and 9: what each instance's index makes of 7 + 2 * index.
     static const instance instances[] = {{-0.5f, 7}, {0.5f, 9}};
-    static_assert(sizeof(vertex) == 20 && sizeof(instance) == 8);
+    static const shared element = {{11, 13}, 0.5f};
+    static_assert(sizeof(vertex) == 20 && sizeof(instance) == 8 && sizeof(shared) == 8);
     cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), attributes_wgsl, nullptr, 0);
     cog_gfx_pipeline_desc desc = {
         .shader = shader,
@@ -206,7 +215,10 @@ static void drawing_attributes(void) {
                                     {3, COG_GFX_VERTEX_FLOAT16X2, 16}}},
                     {.stride = 8,
                      .per_instance = true,
-                     .attributes = {{4, COG_GFX_VERTEX_FLOAT32, 0}, {5, COG_GFX_VERTEX_UINT32, 4}}}},
+                     .attributes = {{4, COG_GFX_VERTEX_FLOAT32, 0}, {5, COG_GFX_VERTEX_UINT32, 4}}},
+                    {.stride = 8,
+                     .per_draw = true,
+                     .attributes = {{6, COG_GFX_VERTEX_UINT8X2, 0}, {7, COG_GFX_VERTEX_FLOAT32, 4}}}},
         .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
     };
     cog_gfx_pipeline pipeline;
@@ -214,7 +226,8 @@ static void drawing_attributes(void) {
     scene.pipeline = pipeline;
     scene.buffers[0] = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
     scene.buffers[1] = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(instances));
-    scene.buffer_count = 2;
+    scene.buffers[2] = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(element));
+    scene.buffer_count = 3;
     scene.vertex_count = 6;
     scene.instance_count = 2;
     // White where every attribute read as written: the instances' quads, with clear between and around them.
@@ -231,7 +244,7 @@ TEST_CHILD(draws_attributes) {
     run_offscreen(body_drawing_attributes);
 }
 
-TEST(attributes_of_several_formats_across_two_slots_one_per_instance_reach_the_shader_as_their_wgsl_types) {
+TEST(attributes_of_several_formats_across_three_slots_one_per_instance_one_per_draw_reach_the_shader_as_their_wgsl_types) {
     struct test_child child;
     SPAWN(draws_attributes, &child);
     check_child(&child);
