@@ -1098,14 +1098,16 @@ static const char uvs_text[] = MODEL(ASSET, NODES,
     VIEWS ", {\"buffer\": 1, \"byteLength\": 36}",
     BUFFER ", {\"byteLength\": 36, \"uri\": \"../data.bin\"}],\n"
     "\"images\": [{\"uri\": \"../shared/rough.png\"}], \"textures\": [{\"source\": 0}], \"materials\": ["
-    // The extension's own example, the lower left quarter turned clockwise, and an occlusion that is not moved.
-    "{\"pbrMetallicRoughness\": {\"baseColorTexture\": " TEXTURE(LOWER_LEFT) "}, "
+    // The extension's own example, the lower left quarter turned clockwise, and two that are not moved.
+    "{\"pbrMetallicRoughness\": {\"baseColorTexture\": " TEXTURE(LOWER_LEFT)
+    ", \"metallicRoughnessTexture\": " TEXTURE("") "}, "
     "\"normalTexture\": " TEXTURE(LOWER_LEFT) ", \"occlusionTexture\": " TEXTURE("") "}, "
     // The second set, by the extension's word over the slot's.
     "{\"pbrMetallicRoughness\": {\"baseColorTexture\": " TEXTURE(TRANSFORM("\"texCoord\": 1") ", \"texCoord\": 0")
     ", \"metallicRoughnessTexture\": " TEXTURE(", \"texCoord\": 1") "}}, "
     // No base colour, and a set that the mesh lacks.
-    "{\"normalTexture\": " TEXTURE(", \"texCoord\": 1") ", \"emissiveTexture\": " TEXTURE("") "}, "
+    "{\"normalTexture\": " TEXTURE(", \"texCoord\": 1") ", \"emissiveTexture\": " TEXTURE("")
+    ", \"emissiveFactor\": [1, 1, 1]}, "
     // Moved by nothing.
     "{\"pbrMetallicRoughness\": {\"baseColorTexture\": " TEXTURE(TRANSFORM("\"texCoord\": 0")) "}}");
 
@@ -1121,6 +1123,8 @@ static void check_uvs(void) {
     CHECK_EQ_INT(COG_RESOURCE_READY, settle_model("models/moved.gltf"));
     CHECK_EQ_STR("\"models/moved.gltf\": meshes[0].primitives[2] has no TEXCOORD_1, which its material's textures "
                  "need, so it is drawn without them\n"
+                 "\"models/moved.gltf\": materials[0]: its metallic_roughness_texture needs other UVs than its "
+                 "base_color_texture, left out\n"
                  "\"models/moved.gltf\": materials[0]: its occlusion_texture needs other UVs than its "
                  "base_color_texture, left out\n"
                  "\"models/moved.gltf\": materials[2]: its emissive_texture needs other UVs than its first texture, "
@@ -1134,6 +1138,9 @@ static void check_uvs(void) {
         CHECK_EQ_UINT(formats[i][1], made_meshes[i].layout.formats[7]);
         for (uint32_t slot = 0; slot < 5; slot++)
             CHECK_EQ_UINT(has_texture[i][slot] ? texture : 0, made_materials[i].textures[slot]);
+        // With no texture to say where it glows or is metal, a material does neither.
+        CHECK_EQ_FLOAT(0, made_materials[i].values[4], 0);
+        CHECK_EQ_FLOAT(i == 0 ? 0 : 1, made_materials[i].values[7], 0);
     }
 
     static const float lower_left[3][2] = {{0, 1}, {0, 0.5f}, {0.5f, 1}};

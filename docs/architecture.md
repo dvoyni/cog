@@ -1615,7 +1615,7 @@ Decided in [scene: what lit gains for glTF's materials, and what a mesh without 
 | a primitive with no material | glTF's default: white, fully metallic and rough |
 
 - **Each material is made once** and shared. The loader writes every number of `material`, glTF's default where the file leaves one out, 1 for `metallicFactor` among them, since Blender leaves it out exactly where it is 1.
-- **A texture that needs other coordinates than the base colour's is left out,** with a warning naming it. What is lost is mostly occlusion baked on a UV set of its own. A mesh that lacks the UV set its material names has no UVs at location 2, so `lit` draws it with no texture, and a warning says so.
+- **A texture that needs other coordinates than the base colour's is left out,** with a warning naming it. What is lost is mostly occlusion baked on a UV set of its own. Where it is the emissive or the metallic and roughness texture, that material is made with no emissive or no metal: the texture kept either to a part of the surface, and the number alone would have the whole of it glow, or be metal. A mesh that lacks the UV set its material names has no UVs at location 2, so `lit` draws it with no texture, and a warning says so.
 - **The specification is followed where packs look wrong by it:** a file whose materials are fully metallic with nothing to reflect stays so, and masks an author kept in vertex colours are multiplied in.
 - **Glass, clearcoat, sheen and the like** are not read: a game writes a shader for them (see A shader of the game's own, below).
 
@@ -1748,6 +1748,36 @@ By Blender 5.3.1's exporter, File > Export > glTF 2.0, whose window these steps 
 - **A copy's place, and the scale or the rotation** of a single root that a given transform replaces (see above).
 - **When it loads and unloads,** and the budget and the limit of images meanwhile.
 - **The game's components on a model it did not make,** in a prefab's file that copies the model in and changes its parts by name (see A prefab's file, in ECS).
+
+### How Khronos' models look
+
+Decided in [gltf: Khronos' models compared by eye with their screenshots](https://github.com/dvoyni/cog/issues/2240). All 157 were drawn with a sun and ambient light alike and compared by eye with Khronos' own pictures, in December 2026, and each other variant with its model's first. The tests of alpha, normal maps, tangents, mirrored nodes, UVs, texture transforms, vertex colours, encodings and orientation pass as their READMEs ask. These look different, each for a reason known:
+
+| Why | Which |
+|---|---|
+| clips are not played, until [the animation map](https://github.com/dvoyni/cog/issues/2117) | AnimatedColorsCube, AnimatedCube, AnimatedTriangle, AnimationPointerUVs, BoxAnimated, CesiumMilkTruck, ChronographWatch, CommercialRefrigerator, CubeVisibility, DiffuseTransmissionPlant, InterpolationTest, IridescentDishWithOlives, LightVisibility, MeshoptCubeTest, PotOfCoalsAnimationPointer, ScatterPlant, VirtualCity |
+| a skin stands as it was bound, until the same map | BrainStem, CesiumMan, Fox, RiggedFigure, RiggedSimple, SimpleSkin; RecursiveSkeletons, whose 84 skins all stand in one place; ScatterAnemone, which lies on its side |
+| no morph targets, until [their map](https://github.com/dvoyni/cog/issues/2118) | AnimatedMorphCube, MorphPrimitivesTest, MorphStressTest, SimpleMorph |
+| no environment to reflect, until [its map](https://github.com/dvoyni/cog/issues/2121), so metals and glossy things are plain | every model with them, most of all BoomBox, BoomBoxWithAxes, CompareMetallic, CompareRoughness, DamagedHelmet, EnvironmentTest, MetalRoughSpheres, MetalRoughSpheresNoTextures, NegativeScaleTest, NormalTangentTest, NormalTangentMirrorTest, SciFiHelmet, WaterBottle |
+| no glow around what is brighter than white, until [the HDR map](https://github.com/dvoyni/cog/issues/2120) | CompareEmissiveStrength, EmissiveStrengthTest |
+| glass is opaque, mostly white, and hides what is behind it: transmission, volume, refraction and dispersion are not read | ABeautifulGame, AnisotropyBarnLamp, AttenuationTest, CarConcept, ChronographWatch, CommercialRefrigerator, CompareDispersion, CompareIor, CompareTransmission, CompareVolume, DispersionTest, DragonAttenuation, DragonDispersion, FlightHelmet, GlassBrokenWindow, GlassHurricaneCandleHolder, GlassVaseFlowers, IORTestGrid, IridescenceLamp, IridescentDishWithOlives, LightsPunctualLamp, MosquitoInAmber, PotOfCoalsAnimationPointer, SunglassesKhronos, ToyCar, TransmissionOrderTest, TransmissionRoughnessTest, TransmissionTest, TransmissionThinwallTestGrid, USDShaderBallForGltf |
+| no light through a thing: scattering and diffuse transmission are not read | DiffuseTransmissionPlant, DiffuseTransmissionTeacup, DiffuseTransmissionTest, MandarinOrange, ScatterAnemone, ScatterAnisotropy, ScatterColorAndDensity, ScatteringSkull, ScatterPlant, ScatterStrength, ScatterStrengthThin-Walled, ScatterTest |
+| no sheen, so a cloth whose colour is its sheen is dark | ChairDamaskPurplegold, CompareSheen, GlamVelvetSofa, SheenChair, SheenCloth, SheenTestGrid, SpecularSilkPouf, ToyCar |
+| no clearcoat | ClearCoatCarPaint, ClearCoatTest, ClearcoatWicker, CompareClearcoat, TextureTransformMultiTest's last three rows |
+| no iridescence | CompareIridescence, IridescenceAbalone, IridescenceDielectricSpheres, IridescenceLamp, IridescenceMetallicSpheres, IridescenceSuzanne, SunglassesKhronos |
+| no anisotropy | AnisotropyBarnLamp, AnisotropyDiscTest, AnisotropyRotationTest, AnisotropyStrengthTest, CarbonFibre, CompareAnisotropy |
+| no specular factor or colour | CompareSpecular, IORTestGrid, SpecularSilkPouf, SpecularTest |
+| specular-glossiness, an old extension, is not read | SpecGlossVsMetalRough, whose right bottle is white |
+| no retroreflection | TrafficCone |
+| a texture that needs other UVs than the base colour's is left out | MultiUVTest, which lacks its logos; CompareBaseColor, two of three; AnimationPointerUVs; CompareAnisotropy's grooves; SheenChair's weave |
+| a sampler wraps both directions alike | TextureSettingsTest, three of eight, which wrap one direction and clamp or mirror the other |
+| points and lines are left out | MeshPrimitiveModes, PrimitiveModeNormalsTest |
+| `EXT_mesh_gpu_instancing` is not read | SimpleInstancing, one cube of 125 |
+| the file's lights are weak beside a sun of 2, and right with none and a `light_scale` of 1 | DirectionalLight, LightVisibility, PointLightIntensityTest |
+
+- **An occlusion left out for its UVs hardly shows:** CarConcept, ChairDamaskPurplegold, ChronographWatch, GlamVelvetSofa, MorphStressTest, SheenCloth, SheenWoodLeatherSofa and ToyCar lack one, and only their folds are a little lighter.
+- **VirtualCity's images,** each used as colour and as data, are made as colour, and look right.
+- **To look again,** `zig build run-models` pages through them with the arrow keys, each beside its picture, once `tests/gltf/fetch_models.sh` has fetched them.
 
 ### What it costs
 
@@ -3504,7 +3534,7 @@ cog's own tests:
 - **Models** have a test program of their own, `tests/gltf/`, `zig build test-gltf`, natively and in Chromium, on headless but where only pixels tell. Its models are small texts in the source, since a `.gltf` may hold its buffers in base64, so a test shows what it reads. Decided in [gltf: what proves it, an example and its models, the tests' files, and what it weighs and takes to load](https://github.com/dvoyni/cog/issues/2198).
   - **What is read** is checked through the public calls: the tree and its names, a mesh's vertices and layout, materials and samplers, custom properties, lights and cameras; each thing warned of, by its message; and each that fails the file, naming the place.
   - **Damaged files:** half a second of a fuzz program, from a fixed seed, on the host: models of the tests' with bytes changed, cut and joined, each laid against a page of memory that may not be read, so that one byte too far ends the program, and each loading or failing. `zig build fuzz-gltf` runs it for as long as `-Dfuzz-seconds=<seconds>` says, by hand; it prints its seed, names the one of the file that broke it, from which `COG_FUZZ_SEED=<seed>` begins another run, and keeps that file in `zig-out/fuzz-gltf/`. A change to what reads a file runs it.
-  - **Khronos' sample models,** 157 of them, 656 MB: `tests/gltf/fetch_models.sh` fetches one commit of them, `6927e3f7`, into `tests/gltf/models/`: of each the smallest variant cog reads, its screenshot, and the variants that try a form, embedded, quantized, meshopt and WebP, 190 files to load in all. Each file is checked by the hash that commit has of it, and run again the script fetches only what is missing or damaged. `zig build check-models` loads every one on headless, eight at once, images decoded, and prints for each whether it loaded, its time and its warnings, and last those that failed: that did not load, or logged an error, as one does whose image is missing. It is run by hand when what reads a file changes, and by neither the suite nor CI; with nothing fetched it passes and says how to fetch. No model, image or export that was downloaded is ever committed. What each looks like is compared with Khronos' own pictures once, by eye, and those that differ are listed in the docs with why.
+  - **Khronos' sample models,** 157 of them, 656 MB: `tests/gltf/fetch_models.sh` fetches one commit of them, `6927e3f7`, into `tests/gltf/models/`: of each the smallest variant cog reads, its screenshot, and the variants that try a form, embedded, quantized, meshopt and WebP, 190 files to load in all. Each file is checked by the hash that commit has of it, and run again the script fetches only what is missing or damaged. `zig build check-models` loads every one on headless, eight at once, images decoded, and prints for each whether it loaded, its time and its warnings, and last those that failed: that did not load, or logged an error, as one does whose image is missing. It is run by hand when what reads a file changes, and by neither the suite nor CI; with nothing fetched it passes and says how to fetch. No model, image or export that was downloaded is ever committed. What each looks like was compared with Khronos' own pictures once, by eye, and those that differ are listed in How Khronos' models look, in Models, with why.
   - **Blender's own export:** a scene made by a script in Blender with no window, exported and loaded, by hand, and its light compared with Blender's render. What the exporter wrote is in the tests' texts.
   - **Its pieces** are run last first, with all that comes out checked again, stopped at each in turn by an unload and by a failure, counting what is allocated, and run on the workers at once under `cog_run`.
   - **Speed** is measured once as it is built, on the research's level, into Models, and no test asks how long anything took.

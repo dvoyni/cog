@@ -888,6 +888,12 @@ static void bind_own_textures(cog_material handle, const material_trait *own) {
     }
 }
 
+// The material's value of what the texture in slot keeps to a part of the surface: none where that texture is left out
+// for its UVs, since the whole surface would have it.
+static float get_masked_value(const gltf_material *material, gltf_slot slot, float value) {
+    return material->misplaced_slots & 1u << slot ? 0 : value;
+}
+
 // Makes a material's resource: its state, then its numbers. own is NULL for one on lit or unlit.
 static void create_material(cog_material handle, const gltf_material *material, const material_trait *own) {
     // A cutoff of 0, as one below it, hides nothing, and is none to scene, which refuses one with the game's shader.
@@ -906,13 +912,14 @@ static void create_material(cog_material handle, const gltf_material *material, 
         });
     if (own && !own->has_values) return;
     lit_values values = {
-        .metallic = material->metallic,
+        .metallic = get_masked_value(material, GLTF_METALLIC_ROUGHNESS, material->metallic),
         .roughness = material->roughness,
         .normal_scale = material->normal_scale,
         .occlusion_strength = material->occlusion_strength,
     };
     memcpy(values.base_color, material->base_color, sizeof values.base_color);
-    memcpy(values.emissive, material->emissive, sizeof values.emissive);
+    for (uint32_t i = 0; i < 3; i++)
+        values.emissive[i] = get_masked_value(material, GLTF_EMISSIVE, material->emissive[i]);
     // unlit's struct is the colour that lit's begins with.
     const size_t size = material->is_unlit && !own ? sizeof values.base_color : sizeof values;
     scene_api->material_set_binding(handle, "material", (cog_gfx_bind){.data = {&values, size}});
