@@ -1,6 +1,6 @@
 // What a character plays (architecture.md, Skeletal animation, What plays): its cog_motion_state, written by the calls
 // here, and what it comes to at a moment of the scene's clock. Nothing is added up from frame to frame. What each
-// motion weighs, and how it leaves, is fade.c's.
+// motion weighs, and how it leaves, is fade.c's, and how those of a mix keep step mix.c's.
 
 #include "ecs/api.h"
 #include "scene/api.h"
@@ -12,21 +12,28 @@
 #include <math.h>
 
 const cog_motion_state skeletal_anim_default_motion_state = {
-    .motions = {{.speed = 1}, {.speed = 1}, {.speed = 1}, {.speed = 1},
-                {.speed = 1}, {.speed = 1}, {.speed = 1}, {.speed = 1}},
+    .motions = {{.weight = 1, .speed = 1}, {.weight = 1, .speed = 1}, {.weight = 1, .speed = 1},
+                {.weight = 1, .speed = 1}, {.weight = 1, .speed = 1}, {.weight = 1, .speed = 1},
+                {.weight = 1, .speed = 1}, {.weight = 1, .speed = 1}},
 };
-static_assert(COG_MOTION_MAX_PLAYING == 8); // a speed for each, above
+static_assert(COG_MOTION_MAX_PLAYING == 8); // a weight and a speed for each, above
 
-double skeletal_anim_get_time_into(const cog_motion_state *state, const cog_motion_playing *playing,
-                                   const skeletal_anim_motion *motion, double time) {
+double skeletal_anim_get_time_into(const cog_motion_state *state, const cog_motion_playing *playing, double length,
+                                   double time) {
     const double into = (time - state->spawned) * playing->speed - playing->start;
-    if (!motion) return into;
+    if (length < 0) return into;
     // What spawned and start lost as floats may put a loop that just began before its start, which is no end of it.
     const double lost = (fabs((double)state->spawned * playing->speed) + fabs((double)playing->start)) * FLT_EPSILON;
-    const double length = skeletal_anim_get_motion_length(motion);
     if (!(into > 0) && into >= -lost) return 0;
-    if (playing->end == COG_MOTION_LOOP) return length > 0 ? into - length * floor(into / length) : 0;
+    if (skeletal_anim_get_end(playing) == COG_MOTION_LOOP) return length > 0 ? into - length * floor(into / length) : 0;
     return into > length ? length : into > 0 ? into : 0;
+}
+
+// The seconds into the motion of playing, one of state's and of mix where that is one, looped or held at its ends.
+static double get_time_into_motion(const cog_motion_state *state, const cog_motion_playing *playing,
+                                   const skeletal_anim_mix *mix, const skeletal_anim_motion *motion, double time) {
+    if (playing->mix) return skeletal_anim_get_time_in_step(state, playing, mix, motion, time);
+    return skeletal_anim_get_time_into(state, playing, skeletal_anim_get_motion_length(motion), time);
 }
 
 uint32_t skeletal_anim_list_showing(const skeletal_anim_character *character,
@@ -35,16 +42,21 @@ uint32_t skeletal_anim_list_showing(const skeletal_anim_character *character,
         ecs_api->entity_read(character->world, character->entity, skeletal_anim_components.motion_state);
     uint32_t count = 0;
     float total_weight = 0, shown_weight = 0;
+    skeletal_anim_mix mix = {}; // of the motion before, a mix's being beside one another as a rule
     for (uint32_t i = 0; state && i < COG_MOTION_MAX_PLAYING; i++) {
         const cog_motion_playing *playing = &state->motions[i];
         if (!playing->motion.id) continue;
         const skeletal_anim_motion *motion = skeletal_anim_read_motion(playing->motion);
-        const float weight = skeletal_anim_get_weight(state, playing, motion, character->time);
+        float weight = skeletal_anim_get_weight(state, playing, motion, character->time);
+        if (playing->mix) {
+            if (mix.number != playing->mix) mix = skeletal_anim_get_mix(state, playing->mix);
+            weight *= (float)(playing->weight / mix.weight);
+        }
         if (!(weight > 0)) continue;
         total_weight += weight;
         if (!motion || !skeletal_anim_is_motion_for(motion, character->skeleton_id)) continue;
         shown_weight += weight;
-        const double into = skeletal_anim_get_time_into(state, playing, motion, character->time);
+        const double into = get_time_into_motion(state, playing, &mix, motion, character->time);
         showing[count++] = (skeletal_anim_showing){playing->motion.id, motion, (float)into, weight};
     }
     // Those that show share what all of them weigh, so they fill in for one that is not there.
@@ -108,6 +120,29 @@ static bool check_fade(float fade_seconds, const char *call) {
     return false;
 }
 
+// Has count motions play on found, what played leaving meanwhile, and gives their places in their order. False, warning
+// in call's name, where there is no room.
+static bool start_motions(player *found, const cog_motion *motions, uint32_t count, cog_motion_end end,
+                          float fade_seconds, const char *call, cog_motion_playing *places[]) {
+    const bool is_from_nothing = !skeletal_anim_leave_motions(&found->state, found->time, fade_seconds, true);
+    if (!make_places(found, count, call, places)) return false;
+    const float now = (float)(found->time - found->state.spawned);
+    // From nothing it is a cut: its fade is behind it, and its length is there for its end.
+    const float fade_start =
+        is_from_nothing ? skeletal_anim_get_fade_start(&found->state, found->time, fade_seconds) : now;
+    for (uint32_t i = 0; i < count; i++)
+        *places[i] = (cog_motion_playing){
+            .motion = motions[i],
+            .end = end,
+            .weight = 1,
+            .speed = 1,
+            .start = now,
+            .fade_start = fade_start,
+            .fade_length = fade_seconds,
+        };
+    return true;
+}
+
 bool skeletal_anim_motion_play(cog_scene scene, cog_entity character, const char *body_part, cog_motion motion,
                                cog_motion_end end, float fade_seconds) {
     static const char call[] = "skeletal_anim_api->motion_play";
@@ -119,19 +154,86 @@ bool skeletal_anim_motion_play(cog_scene scene, cog_entity character, const char
         core_api->fail_at_call(call, "end is %u, no cog_motion_end", (unsigned)end);
         return false;
     }
-    const bool is_from_nothing = !skeletal_anim_leave_motions(&found.state, found.time, fade_seconds, true);
     cog_motion_playing *place;
-    if (!make_places(&found, 1, call, &place)) return false;
-    const float now = (float)(found.time - found.state.spawned);
-    *place = (cog_motion_playing){
-        .motion = motion,
-        .end = end,
-        .speed = 1,
-        .start = now,
-        // From nothing it is a cut: its fade is behind it, and its length is there for its end.
-        .fade_start = is_from_nothing ? skeletal_anim_get_fade_start(&found.state, found.time, fade_seconds) : now,
-        .fade_length = fade_seconds,
-    };
+    if (!start_motions(&found, &motion, 1, end, fade_seconds, call, &place)) return false;
+    write_state(&found, call);
+    return true;
+}
+
+// Whether a mix of that number plays, on its way out or not.
+static bool has_mix(const cog_motion_state *state, uint32_t number) {
+    for (uint32_t i = 0; i < COG_MOTION_MAX_PLAYING; i++)
+        if (state->motions[i].mix == number) return true;
+    return false;
+}
+
+// Whether weights has one for each of a mix's count motions, that make shares.
+static bool check_weights(const float *weights, uint32_t count, const char *call) {
+    if (!count || count > COG_MOTION_MAX_MIXED) {
+        core_api->fail_at_call(call, "count is %u, and a mix has 1 to %d motions", count, COG_MOTION_MAX_MIXED);
+        return false;
+    }
+    if (!weights) {
+        core_api->fail_at_call(call, "weights is NULL");
+        return false;
+    }
+    bool is_any_above = false;
+    for (uint32_t i = 0; i < count; i++) {
+        if (!(weights[i] >= 0) || !isfinite(weights[i])) {
+            core_api->fail_at_call(call, "weights[%u] is %g, not a finite number of 0 or more", i, (double)weights[i]);
+            return false;
+        }
+        is_any_above |= weights[i] > 0;
+    }
+    if (!is_any_above) core_api->fail_at_call(call, "every weight is 0");
+    return is_any_above;
+}
+
+bool skeletal_anim_motion_play_mix(cog_scene scene, cog_entity character, const char *body_part,
+                                   const cog_motion *motions, const float *weights, uint32_t count,
+                                   float fade_seconds) {
+    static const char call[] = "skeletal_anim_api->motion_play_mix";
+    player found;
+    if (!find_player(scene, character, body_part, call, &found) || !check_fade(fade_seconds, call) ||
+        !check_weights(weights, count, call))
+        return false;
+    if (!motions) {
+        core_api->fail_at_call(call, "motions is NULL");
+        return false;
+    }
+    for (uint32_t i = 0; i < count; i++)
+        if (!motions[i].id || !skeletal_anim_check_motion(motions[i], call)) return false;
+    cog_motion_playing *places[COG_MOTION_MAX_MIXED];
+    if (!start_motions(&found, motions, count, COG_MOTION_LOOP, fade_seconds, call, places)) return false;
+    uint32_t number = 1;
+    while (has_mix(&found.state, number)) number++;
+    for (uint32_t i = 0; i < count; i++) {
+        places[i]->mix = number;
+        places[i]->weight = weights[i];
+    }
+    write_state(&found, call);
+    return true;
+}
+
+bool skeletal_anim_motion_set_weights(cog_scene scene, cog_entity character, const char *body_part,
+                                      const float *weights, uint32_t count) {
+    static const char call[] = "skeletal_anim_api->motion_set_weights";
+    player found;
+    if (!find_player(scene, character, body_part, call, &found) || !check_weights(weights, count, call)) return false;
+    const cog_motion_playing *playing = find_playing(&found);
+    const skeletal_anim_mix before = skeletal_anim_get_mix(&found.state, playing ? playing->mix : 0);
+    uint32_t mixed_count = 0;
+    for (uint32_t i = 0; before.number && i < COG_MOTION_MAX_PLAYING; i++) {
+        cog_motion_playing *mixed = &found.state.motions[i];
+        if (!mixed->motion.id || mixed->mix != before.number) continue;
+        if (mixed_count < count) mixed->weight = weights[mixed_count];
+        mixed_count++;
+    }
+    if (mixed_count != count) {
+        core_api->fail_at_call(call, "no mix of %u motions plays on entity %u", count, character.index);
+        return false;
+    }
+    skeletal_anim_keep_step(&found.state, &before, found.time);
     write_state(&found, call);
     return true;
 }
@@ -149,7 +251,12 @@ bool skeletal_anim_motion_set_speed(cog_scene scene, cog_entity character, const
         core_api->fail_at_call(call, "nothing plays on entity %u", character.index);
         return false;
     }
-    skeletal_anim_change_speed(&found.state, playing, found.time, speed);
+    const uint32_t mix = playing->mix;
+    for (uint32_t i = 0; i < COG_MOTION_MAX_PLAYING; i++) {
+        cog_motion_playing *changed = &found.state.motions[i];
+        if (changed == playing || (mix && changed->mix == mix))
+            skeletal_anim_change_speed(&found.state, changed, found.time, speed);
+    }
     write_state(&found, call);
     return true;
 }
@@ -169,5 +276,7 @@ float skeletal_anim_motion_get_time(cog_scene scene, cog_entity character, const
     if (!find_player(scene, character, body_part, "skeletal_anim_api->motion_get_time", &found)) return 0;
     const cog_motion_playing *playing = find_playing(&found);
     const skeletal_anim_motion *motion = playing ? skeletal_anim_read_motion(playing->motion) : nullptr;
-    return motion ? (float)skeletal_anim_get_time_into(&found.state, playing, motion, found.time) : 0;
+    if (!motion) return 0;
+    const skeletal_anim_mix mix = skeletal_anim_get_mix(&found.state, playing->mix);
+    return (float)get_time_into_motion(&found.state, playing, &mix, motion, found.time);
 }

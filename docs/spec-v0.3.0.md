@@ -1146,7 +1146,7 @@ typedef struct cog_motion_playing {
 // addition or a prefab, which then plays from when the entity appears. By default each motion has a weight and a speed
 // of 1 and zeros elsewhere, so a file names a motion, and an end.
 typedef struct cog_motion_state {
-    cog_motion_playing motions[COG_MOTION_MAX_PLAYING];   // in no particular order
+    cog_motion_playing motions[COG_MOTION_MAX_PLAYING];   // in no particular order, but a mix's in its own
     float              spawned;   // as cog_animation_state's: COG_FIELD_SPAWN_TIME
 } cog_motion_state;
 

@@ -27,6 +27,11 @@ COG_THREADSAFE cog_motion skeletal_anim_motion_get(const char *id);
 COG_THREADSAFE void skeletal_anim_motion_destroy(cog_motion motion);
 bool skeletal_anim_motion_play(cog_scene scene, cog_entity character, const char *body_part, cog_motion motion,
                                cog_motion_end end, float fade_seconds);
+bool skeletal_anim_motion_play_mix(cog_scene scene, cog_entity character, const char *body_part,
+                                   const cog_motion *motions, const float *weights, uint32_t count,
+                                   float fade_seconds);
+bool skeletal_anim_motion_set_weights(cog_scene scene, cog_entity character, const char *body_part,
+                                      const float *weights, uint32_t count);
 bool skeletal_anim_motion_set_speed(cog_scene scene, cog_entity character, const char *body_part, float speed);
 bool skeletal_anim_motion_stop(cog_scene scene, cog_entity character, const char *body_part, float fade_seconds);
 float skeletal_anim_motion_get_time(cog_scene scene, cog_entity character, const char *body_part);
@@ -252,16 +257,40 @@ typedef struct skeletal_anim_showing {
 uint32_t skeletal_anim_list_showing(const skeletal_anim_character *character,
                                     skeletal_anim_showing showing[COG_MOTION_MAX_PLAYING]);
 
-// The seconds into playing, one of state's, at time on the scene's clock: looped or held at its ends, or, while its
-// motion is not there and motion is NULL, as it would be with no end.
-double skeletal_anim_get_time_into(const cog_motion_state *state, const cog_motion_playing *playing,
-                                   const skeletal_anim_motion *motion, double time);
+// The seconds into what playing, one of state's, goes through, its motion or its mix's cycle, at time on the scene's
+// clock: looped or held at its ends, or, where its length is below 0, not known, as it would be with no end.
+double skeletal_anim_get_time_into(const cog_motion_state *state, const cog_motion_playing *playing, double length,
+                                   double time);
+
+// ---- mixes (mix.c)
+
+// What the motions of a mix share.
+typedef struct skeletal_anim_mix {
+    uint32_t number; // cog_motion_playing's mix; 0 for one that plays alone
+    double weight;   // the sum of theirs
+    double length;   // of their common cycle, below 0 while none of them is there with a length
+} skeletal_anim_mix;
+
+// The mix of that number among state's motions, whether they are to stay or on their way out.
+skeletal_anim_mix skeletal_anim_get_mix(const cog_motion_state *state, uint32_t number);
+
+// The seconds into the motion of playing, one of mix's, which is that far through its own cycle as the mix is.
+double skeletal_anim_get_time_in_step(const cog_motion_state *state, const cog_motion_playing *playing,
+                                      const skeletal_anim_mix *mix, const skeletal_anim_motion *motion, double time);
+
+// Puts the mix that before was, whose weights or motions have changed since, where it was in its cycle at time.
+void skeletal_anim_keep_step(cog_motion_state *state, const skeletal_anim_mix *before, double time);
+
+// What playing does at its end: a mix always loops.
+static inline cog_motion_end skeletal_anim_get_end(const cog_motion_playing *playing) {
+    return playing->mix ? COG_MOTION_LOOP : playing->end;
+}
 
 // ---- fades (fade.c)
 //
 // Of one of state's motions, playing, at time on the scene's clock. motion is its object, NULL while it is not there.
 
-// What it weighs, 0 to 1, as its fade and its end have it.
+// What it weighs, 0 to 1, as its fade and its end have it, or what its whole mix does.
 float skeletal_anim_get_weight(const cog_motion_state *state, const cog_motion_playing *playing,
                                const skeletal_anim_motion *motion, double time);
 
@@ -277,9 +306,9 @@ float skeletal_anim_get_fade_start(const cog_motion_state *state, double time, d
 // that what they all weigh falls as that one rises; else only where it would take longer. False where nothing is left.
 bool skeletal_anim_leave_motions(cog_motion_state *state, double time, float fade_seconds, bool is_replaced);
 
-// Finds count places for new motions, 1 or more, and clears them: free ones and those of what is over, then those of
-// the oldest on their way out, the first to leave first. False where what is to stay leaves too few: state may be
-// changed by then, and is not to be kept.
+// Finds count places for new motions, 1 or more, in the order of state's, and clears them: free ones and those of what
+// is over, and where they are too few those of the oldest on their way out, the first to leave first. False where what
+// is to stay leaves too few: state may be changed by then, and is not to be kept.
 bool skeletal_anim_find_places(cog_motion_state *state, double time, uint32_t count, cog_motion_playing *places[]);
 
 // Has it go on at speed from where it stands, with the weight it has.

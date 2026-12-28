@@ -4319,13 +4319,16 @@ typedef enum cog_motion_end {
 } cog_motion_end;
 
 #define COG_MOTION_MAX_PLAYING 8   // on one character, those on their way out among them
+#define COG_MOTION_MAX_MIXED   4   // in one mix
 
 // One motion a character plays. Its times are seconds since cog_motion_state's spawned.
 typedef struct cog_motion_playing {
     cog_motion     motion;        // {0} = a free place
     cog_motion_end end;
-    float          speed;
-    float          start;         // the time since spawned, times speed, at which its own time was 0
+    uint32_t       mix;           // those of one mix have one number, from 1; 0 = it plays alone
+    float          weight;        // its share in its mix, beside the others' of that number
+    float          speed;         // the same for all of a mix
+    float          start;         // the time since spawned, times speed, at which its own time, or its mix's, was 0
     float          fade_start;    // since when its fade runs, in, or out once it leaves
     float          fade_length;   // 0 = a cut
     float          leaving;       // 0 while it is to stay; else what it weighed as it was told to leave, from which it
@@ -4334,10 +4337,10 @@ typedef struct cog_motion_playing {
 } cog_motion_playing;
 
 // What a character plays, on the entity with its cog_skeleton: written by the calls below, or given in a creation, an
-// addition or a prefab, which then plays from when the entity appears. By default each motion has a speed of 1 and zeros
-// elsewhere, so a file names a motion, and an end.
+// addition or a prefab, which then plays from when the entity appears. By default each motion has a weight and a speed
+// of 1 and zeros elsewhere, so a file names a motion, and an end.
 typedef struct cog_motion_state {
-    cog_motion_playing motions[COG_MOTION_MAX_PLAYING];   // in no particular order
+    cog_motion_playing motions[COG_MOTION_MAX_PLAYING];   // in no particular order, but a mix's in its own
     float              spawned;   // as cog_animation_state's: COG_FIELD_SPAWN_TIME
 } cog_motion_state;
 
@@ -4409,10 +4412,10 @@ typedef struct cog_skeletal_anim_api {
     COG_THREADSAFE void (*motion_destroy)(cog_motion motion);
 
     // What a character plays. Each call takes the character's scene, whose clock it plays by, and writes its
-    // cog_motion_state at once, motion_play adding it where the entity has none, which moves the entity's row as a drain
-    // does, so a walk's pointers into its chunks are not valid after. body_part is NULL, the whole body: any other gives
-    // false and sets the last error. Each gives false, and sets the last error, for an entity with no skeleton, and
-    // false alone for scene 0 or an entity not alive in its world. The skeleton may still be loading.
+    // cog_motion_state at once, the two that play adding it where the entity has none, which moves the entity's row as a
+    // drain does, so a walk's pointers into its chunks are not valid after. body_part is NULL, the whole body: any other
+    // gives false and sets the last error. Each gives false, and sets the last error, for an entity with no skeleton,
+    // and false alone for scene 0 or an entity not alive in its world. The skeleton may still be loading.
 
     // Plays motion from its first key, what played leaving meanwhile, both over fade_seconds of the scene's clock: 0 is
     // a cut, and so is the whole body's from nothing. A motion still loading is left out until it is READY, then joins
@@ -4420,13 +4423,21 @@ typedef struct cog_skeletal_anim_api {
     // the one that began to leave first, and never of one that is to stay: with none on its way out it logs a warning
     // that names the character and gives false, nothing changed.
     bool (*motion_play)(cog_scene scene, cog_entity character, const char *body_part, cog_motion motion, cog_motion_end end, float fade_seconds);
+    // Plays count motions as one, 1 to COG_MOTION_MAX_MIXED, looping and in step: they go through their cycles
+    // together, in a length between theirs by their weights, one of no length counting for nothing in it. weights are
+    // shares of their sum, one for each: none below 0, and not all 0. More motions, or such weights, give false and set
+    // the last error. Past COG_MOTION_MAX_PLAYING it makes room as motion_play does, for all its motions or for none.
+    bool (*motion_play_mix)(cog_scene scene, cog_entity character, const char *body_part, const cog_motion *motions, const float *weights, uint32_t count, float fade_seconds);
+    // Gives the mix that plays other weights, one for each of its count motions, where it is in its cycle, so it may be
+    // called at each update. False, with the last error, where no mix of count plays.
+    bool (*motion_set_weights)(cog_scene scene, cog_entity character, const char *body_part, const float *weights, uint32_t count);
     // The speed of what plays now, 1 as it is played, from where it stands: 0 holds it, and below 0 it goes back, one
     // held at its end from there. False, with the last error, where nothing plays.
     bool (*motion_set_speed)(cog_scene scene, cog_entity character, const char *body_part, float speed);
     // What plays leaves over fade_seconds, for the rest pose. True where nothing played.
     bool (*motion_stop)(cog_scene scene, cog_entity character, const char *body_part, float fade_seconds);
-    // Seconds into the motion that plays, looped, or held at its ends. 0 where nothing plays, and until the motion is
-    // READY.
+    // Seconds into the motion that plays, looped, or held at its ends, and a mix's first motion's. 0 where nothing
+    // plays, and until the motion is READY.
     float (*motion_get_time)(cog_scene scene, cog_entity character, const char *body_part);
 
     // The character's joints, by their names. Both give false and set the last error for an entity with no skeleton and
@@ -4461,7 +4472,9 @@ A mesh with a `cog_skin` is placed by its own entity's transform, as any, and be
 
 `skeletal_anim_api->motion_play` with motion 0 does nothing and gives false, silently. A motion that is stale or has failed, an `end` that is none of the enum's, a speed that is not finite and a `fade_seconds` that is not a finite number of 0 or more give false, set the last error and change nothing. A motion destroyed, or whose load fails, while it plays shows nothing: others that play fill in for it, and with none the character stands at rest.
 
-A fade cut short by `skeletal_anim_api->motion_play` has all that is on its way out fall from what it weighs at that moment to 0 over the new `fade_seconds`. `skeletal_anim_api->motion_stop` hurries what is on its way out already and never slows it, so a game may call it at each update. What is on its way out no longer counts as playing, nor does a `COG_MOTION_GIVE_BACK` past its end: `skeletal_anim_api->motion_get_time` gives 0 for them. `COG_MOTION_GIVE_BACK` fades out over `fade_seconds` though it was played from nothing, and one whose speed changes on its way out goes on from what it weighs, and ends with the motion still. The motions of a `cog_motion_state` that a game or a file gives, of the same body part and none on its way out, are mixed in equal shares.
+A fade cut short by `skeletal_anim_api->motion_play` has all that is on its way out fall from what it weighs at that moment to 0 over the new `fade_seconds`. `skeletal_anim_api->motion_stop` hurries what is on its way out already and never slows it, so a game may call it at each update. What is on its way out no longer counts as playing, nor does a `COG_MOTION_GIVE_BACK` past its end: `skeletal_anim_api->motion_get_time` gives 0 for them. `COG_MOTION_GIVE_BACK` fades out over `fade_seconds` though it was played from nothing, and one whose speed changes on its way out goes on from what it weighs, and ends with the motion still. The motions of a `cog_motion_state` that a game or a file gives, of the same body part and none on its way out, are mixed in equal shares, a mix among them as one.
+
+`skeletal_anim_api->motion_play_mix` with a motion 0 among its own does nothing and gives false, silently. A mix is refused for the rest as one motion is, and for no motions or no weights. Its length is that of its motions by their weights, those of no length left out: a walk of 1 second and a run of 0.6 at equal weights go through their cycles in 0.8. While all the weight is on motions of no length it is the plain mean of the others, so a mix that stands still keeps going, and moves from there once it is given other weights. A motion still loading has no length yet, so as it joins the mix may jump to where it would have been. Every motion of a mix loops, whatever `end` a `cog_motion_state` given by a game or a file has for it. `skeletal_anim_api->motion_set_weights` is of the mix that plays, never of one on its way out, which keeps its weights and its step as it fades.
 
 An entity with a `cog_joint_bind` needs a `cog_node` and a `cog_transform`. Its character is the nearest entity with a skeleton above it, never itself, so a rider with a skeleton of its own may hang on its horse's joint. Entities between them that hang on no joint keep the places the game gave them, and the bound one is at its joint all the same. With no character above it, and while the character's skeleton still loads, its `cog_transform` is left as it is. Its `cog_transform` is stamped only where the place changed. A joint that is not there is warned of once for each skeleton and name, however many entities hang on it.
 

@@ -47,7 +47,8 @@ static void create_resources(void) {
 // space.
 static dressed create_dressed(float x, float start) {
     const cog_transform place = {{x, 0, 0}, QUARTER_TURN, unscaled}, still = {{}, unturned, unscaled};
-    const cog_motion_state state = {.motions = {{sway, COG_MOTION_LOOP, 1, -start, -500, 1000}}};
+    const cog_motion_state state = {.motions = {{.motion = sway, .end = COG_MOTION_LOOP, .speed = 1, .start = -start,
+                                                  .fade_start = -500, .fade_length = 1000}}};
     const cog_joint_turns turns = {
         .turns = {{"head", {0.6f, 0, 0, 0.8f}, COG_JOINT_SPACE_WORLD, COG_JOINT_TURN_ADD, 0.7f}}};
     dressed made;

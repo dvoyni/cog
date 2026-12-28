@@ -102,7 +102,7 @@ TEST_CHILD(lets_poses_go) {
         cog_entity heroes[HERO_COUNT];
         for (int hero = 0; hero < HERO_COUNT; hero++) {
             // Each with a start of its own, and so a pose.
-            cog_motion_state state = {.motions = {{rise, COG_MOTION_HOLD, 1, -(float)hero / HERO_COUNT}}};
+            cog_motion_state state = {.motions = {{.motion = rise, .speed = 1, .start = -(float)hero / HERO_COUNT}}};
             const cog_component components[] = {skeletal_anim_api->skeleton_component(),
                                                 skeletal_anim_api->motion_state_component()};
             heroes[hero] = entity_in(world, components, (const void *const[]){&skeleton, &state}, 2);
