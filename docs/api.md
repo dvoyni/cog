@@ -14,6 +14,8 @@ The registry is where the apis live: an API constructor is given to it under an 
 
 The game composes first, at the top of `main()`, before any other call of cog's: `cog_plugin_register_builtins()`, or the builtins it wants one by one, each by its register function, then its own plugins, in the order they wrap each other in, and beside them the decoders of its images and sounds, `cog_decoder_register_builtins()` for all of cog's (see decoder). `cog_api_register` and `cog_plugin_register_lifetime` are called only on the thread running `main()`, before `cog_run` or `cog_test_run`; the apis then never change, so `cog_api_get` works from any thread at any time, and what it returns stays valid until the process ends, through later overrides too. An api has no start, no stop and no frame: what a plugin does as the loop starts, at each frame, between updates, as the app suspends and resumes and as the loop ends is its lifetime, which the main loop runs through `cog_plugin_run_phase`, under `cog_run` and `cog_test_run` alike. A game's own platform calls it the same way.
 
+A plugin calls others at a moment of its own work through a hook: it gets the hook by name, `cog_hook_get`, and triggers it, `cog_hook_trigger`, and each plugin that subscribed to that name while the game composed, `cog_hook_subscribe`, is called. See architecture.md, Hooks.
+
 The folders of the files the game and its plugins carry are registered through it as well, `cog_plugin_register_files("files")`, from which the game reads its `res` files while it is developed, with nothing copied. See architecture.md, Files a plugin carries.
 
 An api's version is packed by `COG_VERSION_NUM`. Appending a function at the struct's end bumps the minor; removing, reordering or changing one bumps the major; a fix bumps the patch or nothing. Each is counted from the version in cog's last release, so an api's version moves at most once per release. A wrapper reports no higher than its own header's version, and no higher than `current`'s unless it fills the newer functions itself; given a `current` of another major, it keeps it with `*out_version` as given, or replaces it whole.
@@ -65,6 +67,30 @@ typedef enum cog_plugin_phase {
 // updates: how many the game has run, which COG_PLUGIN_BETWEEN_UPDATES alone reads.
 void cog_plugin_run_phase(cog_plugin_phase phase, uint64_t updates);
 
+// A moment in a plugin's work at which it calls whoever subscribed to it by its name (see Hooks in architecture.md).
+// {0} is none, whose trigger does nothing.
+typedef struct cog_hook { uint64_t id; } cog_hook;
+
+// payload is the subscriber's own, as it gave it. data is the triggering plugin's, a struct its header describes beside
+// the hook's name, valid during the call; a subscriber may write an answer into it where that header says so.
+typedef void (*cog_hook_fn)(void *payload, void *data);
+
+// Has fn called each time the hook named name is triggered, on the thread that triggers it, after those that subscribed
+// before. The plugin that triggers it may be registered later, or never, which nothing tells. Names are as apis' are,
+// "cog." being cog's. Nothing unsubscribes. Called only on main()'s thread, before cog_run or cog_test_run: later it
+// does nothing and sets the last error, as with a NULL name or fn. The name is copied.
+void cog_hook_subscribe(const char *name, cog_hook_fn fn, void *payload);
+
+// The hook named name, which the plugin that triggers it gets once and keeps. {0} once the loop has started where
+// nobody subscribed, since nobody can any more: its owner may then leave out making what it would have given. Before
+// that, called only on main()'s thread, it is never {0}; from then on any thread may call it. A NULL name gives {0} and
+// sets the last error.
+cog_hook cog_hook_get(const char *name);
+
+// Calls every subscriber of hook in the order they subscribed, on this thread, and returns once all have. It takes no
+// lock, and costs next to nothing where there are none.
+void cog_hook_trigger(cog_hook hook, void *data);
+
 // Registers a folder of the files a plugin or the game carries, by a plain path relative to the current folder at the
 // call, "files", the same in every language. It holds all/, <os>/ and <os>-<cpu>/, named as cog's zips are, such as
 // linux-x86_64/, each with lib/ for libraries and res/ for other files. A target takes the three that match it as one.
@@ -94,7 +120,7 @@ void cog_plugin_register_builtins_3d(void);
 void cog_plugin_register_builtin_mcp_tools(void);
 ```
 
-`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, right after gfx's its default font, by `cog_gfx_default_font_register`, and right after ecs's the loader of prefabs' files, by `cog_prefab_loader_register`. `cog_plugin_register_builtins_3d`, which that one leaves out, registers what a 3D game alone needs, by `cog_gltf_loader_register` (see gltf). gfx's, audio's and localization's register their loaders with core, as that one does, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor or lifetime, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, right after gfx's its default font, by `cog_gfx_default_font_register`, and right after ecs's the loader of prefabs' files, by `cog_prefab_loader_register`. `cog_plugin_register_builtins_3d`, which that one leaves out, registers what a 3D game alone needs, by `cog_gltf_loader_register` (see gltf). gfx's, audio's and localization's register their loaders with core, as that one does, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor, lifetime or subscriber's function, a subscription once the loop has started, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
 
 ## core
 

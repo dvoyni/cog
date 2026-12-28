@@ -1,9 +1,10 @@
 // The registry: the apis by name, each the latest an API constructor returned for it, with its version, the plugins'
-// lifetimes, and the folders of carried files (api.md, registry; architecture.md, Plugins).
+// lifetimes, the hooks with their subscribers, and the folders of carried files (api.md, registry; architecture.md,
+// Plugins).
 //
-// Its entries, the apis' and the lifetimes', are the system's malloc and realloc, never cog's allocator, which is
-// itself an api the registry will hold. They are made by the first register and last the process. Registering happens
-// on main()'s thread alone, before cog_run starts any other, so a get reads them with no lock.
+// Its entries, the apis', the lifetimes' and the hooks', are the system's malloc and realloc, never cog's allocator,
+// which is itself an api the registry will hold. They are made by the first register and last the process. Registering
+// happens on main()'s thread alone, before cog_run starts any other, so a get reads them with no lock.
 
 #include "core/builtin/core.h"
 #include "cog.h"
@@ -114,6 +115,81 @@ void cog_plugin_run_phase(cog_plugin_phase phase, uint64_t updates) {
     bool reversed = phase == COG_PLUGIN_SUSPEND || phase == COG_PLUGIN_SHUTDOWN;
     for (size_t i = 0; i < lifetime_count; i++)
         run_phase(&lifetimes[reversed ? lifetime_count - 1 - i : i], phase, updates);
+}
+
+// ---- hooks
+//
+// Made by the first subscription to a name or the first get of it, while main() composes the game, and never once the
+// loop has started, so from then on they are read with no lock. A cog_hook's id is its hook's index plus 1.
+
+typedef struct subscriber {
+    cog_hook_fn fn;
+    void *payload;
+} subscriber;
+
+typedef struct named_hook {
+    char *name;               // copied
+    subscriber *subscribers;  // in the order they subscribed
+    size_t subscriber_count, subscriber_capacity;
+} named_hook;
+
+static named_hook *hooks;
+static size_t hook_count, hook_capacity;
+
+// The index of the hook named name, or hook_count if there is none.
+static size_t find_hook(const char *name) {
+    size_t i = 0;
+    while (i < hook_count && strcmp(hooks[i].name, name) != 0) i++;
+    return i;
+}
+
+// The index of the hook named name, made for call with no subscribers if there was none.
+static size_t find_or_add_hook(const char *call, const char *name) {
+    size_t i = find_hook(name);
+    if (i < hook_count) return i;
+    if (hook_count == hook_capacity) hooks = cog_grow_system_items(call, hooks, &hook_capacity, sizeof *hooks);
+    hooks[i] = (named_hook){.name = cog_copy_system_text(call, name)};
+    hook_count++;
+    return i;
+}
+
+void cog_hook_subscribe(const char *name, cog_hook_fn fn, void *payload) {
+    if (!name || !fn) {
+        core_fail_at_call(__func__, "%s is NULL", !name ? "name" : "fn");
+        return;
+    }
+    if (loop_started) {
+        core_fail_at_call(__func__, "\"%s\": called once the loop has started: call it in main(), before cog_run",
+                          name);
+        return;
+    }
+    size_t i = find_or_add_hook(__func__, name);  // which may move the hooks
+    named_hook *hook = &hooks[i];
+    if (hook->subscriber_count == hook->subscriber_capacity)
+        hook->subscribers = cog_grow_system_items(__func__, hook->subscribers, &hook->subscriber_capacity,
+                                                  sizeof *hook->subscribers);
+    hook->subscribers[hook->subscriber_count++] = (subscriber){fn, payload};
+}
+
+cog_hook cog_hook_get(const char *name) {
+    if (!name) {
+        core_fail_at_call(__func__, "name is NULL");
+        return (cog_hook){};
+    }
+    if (!loop_started) return (cog_hook){find_or_add_hook(__func__, name) + 1};
+    size_t i = find_hook(name);
+    return i < hook_count && hooks[i].subscriber_count ? (cog_hook){i + 1} : (cog_hook){};
+}
+
+void cog_hook_trigger(cog_hook hook, void *data) {
+    if (!hook.id) return;
+    // A subscriber called before the loop starts may subscribe or get a hook, which may move both lists: each is found
+    // again by its index.
+    size_t i = hook.id - 1;
+    for (size_t j = 0; j < hooks[i].subscriber_count; j++) {
+        const subscriber *called = &hooks[i].subscribers[j];
+        called->fn(called->payload, data);
+    }
 }
 
 // ---- folders of carried files
