@@ -673,7 +673,7 @@ Resources:
 - Every create function takes the handle it creates into first: an id's, or one from `core_api->new_resource_id` for an unmanaged resource (see Resources).
 - Creating, updating and destroying resources is thread-safe and queued: the handle is usable at once, and the work is applied on the main thread before the next render. Inside the render callback, it applies at once.
 - The GPU device is made with the window, or with a test's offscreen target, so GPU resources created before the window opens wait for it: they read PENDING until the window, and with it the device, exists, and are uploaded then, in the order they were created. An id holding one stays PENDING until then, so a game that waits for its ids to be ready before opening its window waits forever. In a windowless run they never become ready. On web the device arrives some frames after the window opens, or a test's offscreen run starts, since `cog.js` asks the browser for it and delivers its answers from `wgpuInstanceProcessEvents`, which gfx calls once per frame before rendering: until then frames render nothing, as when the window's texture cannot be acquired, while updates run and GPU resources wait as they wait for the window. An offscreen test's `cog_test_run` waits for it, frame by frame, before the body, so a body starts with the device made, as natively.
-- On web the browser answers the error scopes that buffers, textures and samplers are made and written in some frames later, from `wgpuInstanceProcessEvents`, where wgpu-native answers at once: an object the device refuses reads READY until then and FAILED once it has answered, its reason logged with its handle as natively, and a write it refuses is logged then. What the formats, descs and updates are checked for at the call or the upload, a compression the device lacks among them, fails at once as natively. Writes hand the browser a view of wasm memory, which it copies once; a buffer's mapped range lives outside wasm memory, so `cog.js` copies it into memory cog allocates, written back as it is unmapped where it was writable, and the copy is freed then.
+- On web the browser answers the error scopes that buffers, textures and samplers are made and written in some frames later, from `wgpuInstanceProcessEvents`, where wgpu-native answers at once: an object the device refuses reads READY until then and FAILED once it has answered, its reason logged with its handle as natively, and a write it refuses is logged then. What the formats, descs and updates are checked for at the call or the upload, a compression the device lacks among them, fails at once as natively. Writes hand the browser a view of wasm memory, which it copies once, and what a buffer is made with is written so too, where natively it goes through the buffer's mapping: many made mapped had Chromium hold a frame for 80 to 100 ms once a level was up. A buffer's mapped range lives outside wasm memory, so `cog.js` copies it into memory cog allocates, written back as it is unmapped where it was writable, and the copy is freed then.
 - WebGPU applies all buffer and texture updates of a frame before that frame's draws. Updating one buffer several times during a render therefore leaves only the last contents for every draw. Per-draw data belongs in `data` bindings.
 - Destroying a resource still used by the GPU is safe: it is freed once the GPU is done with it.
 - A buffer takes any mix of usages, or all of them, and is always a copy source and destination too, for its updates and readback. A device without indirect execution, a downlevel flag of wgpu's that the iOS Simulator's Metal lacks, fails a buffer of INDIRECT usage, its reason logged with its handle; one of every usage, as a `*.bin` file's, it makes with every other usage, logging nothing, and indirect draws and dispatches refuse it as one without INDIRECT. wgpu-native's headers give no downlevel flags, so each device, the one made after a loss included, is asked as it is made, by making an INDIRECT buffer inside an error scope; a buffer of every usage is made with INDIRECT, or without it, as its device answered. The web's device has indirect execution, as every browser's WebGPU does. A buffer created without data is zero-filled by WebGPU, with no upload. WebGPU writes buffers 4 bytes at a time: the initial data is padded, and an update whose offset or size is no multiple of 4, or that ends past the buffer, is refused at the call. Updates are queued like creates, after them; one to a buffer whose id still loads, or reloads after a device loss, is held until its loader's create and applied after its data, in order, in the step that makes it READY, so no frame finds it ready without them. A buffer destroyed before its upload never reaches the GPU, and one destroyed in the render callback, after draws that used it, is released once that frame's commands are submitted.
@@ -1502,7 +1502,7 @@ ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){.prefab 
   at.position = (cog_vec3){4, 0, 2};
   ```
 
-- **A `.glb` for props, and for levels a `.gltf` with its images beside it.** Files are read whole, so a level's images packed inside it stand in memory beside what is made of them: a level of 54 MB took 171 MB of the game's memory on the web as a `.glb`, and 117 to 124 with its images beside, and was ready sooner ([the research](https://github.com/dvoyni/cog/issues/2130)). Models that name one image by its path share its texture.
+- **A `.glb` for props, and for levels a `.gltf` with its images beside it.** Files are read whole, so a level's images packed inside it stand in memory beside what is made of them: a level of 54 MB takes 145 to 147 MB of the game's memory on the web as a `.glb`, and 133 to 136 with its images beside, and is ready a little sooner. In a pack both take 145 to 147. Models that name one image by its path share its texture.
 - **A model loaded stays as it is** until its id is unloaded, its prefab among it; unloading it takes its meshes, its materials and the images inside it, and lets go of the images beside it.
 
 ### What of a file is read
@@ -1695,17 +1695,28 @@ Decided in [gltf: a large file loaded without a hitch, on the web above all](htt
 - **It loads in pieces while the game runs:** the JSON first, then each primitive, each image inside the file and each view packed by meshopt by itself, natively on the workers at once, on the web within the background budget of a frame. What comes out is the same whatever order they end in. The memory vertices are interleaved in is used again from piece to piece, each worker its own, and freed once the model is loaded.
 - **The packed views come first,** since the meshes and the images lie in them, and the materials and the tree last, once all the rest is made. What the file's structure alone tells is warned of before the pieces, in the file's order. Where two things in a file are broken, the error names the one found first.
 - **What it makes is uploaded over frames,** within the same budget, and its images decode within a limit of memory. Both are the game's to set: high behind a loading screen, low while playing.
-- **Single steps that stay longer than the budget,** on the web, by the research but where one says as built:
+- **Single steps that stay longer than the budget,** on the web, the packed view's, the image's and the copy's by the research, the others as built:
 
   | Step | Time | How a game has none |
   |---|---|---|
-  | tangents added to one very large primitive | 13 ms with the rest of its mesh for 115 200 vertices, as built, and 28 for the first model loaded | the artist exports them |
-  | the JSON of a very large file | about 4 ms for 330 KB, 1000 nodes and 400 meshes, as built | the level is several files |
+  | tangents added to one very large primitive | 13 ms with the rest of its mesh for 115 200 vertices, 22 to 25 for the research's level's largest, and 28 for the first model loaded | the artist exports them |
+  | the JSON of a very large file | about 4 ms for 330 KB, 1000 nodes and 400 meshes, and 5 for 463 KB | the level is several files |
+  | the asking for many images beside a file, in no pack | 9 ms for 48 | they ship in a pack |
   | one view that gltfpack packed | up to 6 ms | |
   | the upload of one image of 2048² | about 3 ms | |
   | a large file in no pack, copied into the game's memory | 20 ms for 54 MB | it ships in a pack |
 
-- **The aim,** for the research's level of 54 MB on the web: ready no later than the 0.9 to 1.1 s it took before, with no frame held longer than 20 ms, where 82 to 98 were.
+- **What a large level takes,** measured once as built, on a desktop with an RTX 4070: the research's level of 54 MB, 30 of them geometry and 24 its 48 images, from the ask until all of it is uploaded, with the background budget as it is, 4 ms a frame. The web's is Chromium's, at 60 frames a second.
+
+  | | Ready | Longest frames |
+  |---|---|---|
+  | Web, a `.gltf` with its images beside | 1.68 to 1.70 s | 30 to 38 ms |
+  | Web, a `.glb` | 1.72 to 1.78 s | 33 to 38 ms |
+  | Web, with a budget of 16 ms | 0.97 to 0.98 s | 44 to 58 ms |
+  | Native, a `.gltf` with its images beside | 0.32 to 0.35 s | 20 to 27 ms |
+  | Native, a `.glb` | 0.41 to 0.45 s | 20 to 27 ms |
+
+  On the web the images take most of it: the budget pays for each twice, as its decode starts and as it is copied (see Jobs), and with no images the level is ready in 0.25 to 0.27 s. The longest frames are the tangents above, and two or three decoded images that Chromium hands over between the same two frames, 7 to 12 ms each.
 
 ### What an artist ticks in Blender
 
@@ -1742,7 +1753,18 @@ By Blender 5.3.1's exporter, File > Export > glTF 2.0, whose window these steps 
 
 - **A static or web game that makes neither call links none of it,** nor of meshoptimizer, which `zig build check-plugins` checks; the dynamic library carries it always.
 - **It brings the JSON reader,** and ecs's code that reads a component's value from JSON where the loader of prefabs' files is left out, and not that loader, which `zig build check-plugins` checks too.
-- **On the web,** in gzip, by the research's prototypes: the reader about 10.5 KB and meshoptimizer 4.4, its unpacking and its tangents. As built, the tangents are 2.7, with what puts them in the mesh, and the unpacking 4.0, with 0.7 more for the reading and checking of packed views. 0.8 of the 4.0 is its SIMD, which every browser cog runs in has: vertices unpack about 3 times as fast with it, 129 600 of 12 bytes in 0.5 ms and not 1.9 in Node on a desktop, and indices the same. What makes the prefab is not measured yet. There is no limit; each part is measured as built and written here.
+- **On the web it weighs 28.4 KB in gzip,** 79 KB unpacked, in a game that registers every builtin and decoder, 337.6 KB without it. There is no limit. Each part was measured by leaving it out:
+
+  | Part | KB in gzip |
+  |---|---|
+  | the reading and checking of a file's structure, with the packed views' | 9.7 |
+  | meshoptimizer's unpacking | 3.2 |
+  | meshoptimizer's tangents, with what puts them in the mesh | 2.8 |
+  | custom properties, with ecs's reading of a component from JSON | 1.1 |
+  | what makes the prefab: its meshes, materials, images, tree and lights | 11.6 |
+
+  0.8 of the unpacking is its SIMD, which every browser cog runs in has: vertices unpack about 3 times as fast with it, 129 600 of 12 bytes in 0.5 ms and not 1.9 in Node on a desktop, and indices the same.
+- **A game without the loader** pays for what `lit` learned with it, 1.4 KB in gzip: its emissive and occlusion textures 0.6, a material's alpha cutoff 0.4, `cog_tint` 0.3 and the sky and the ground that metals reflect 0.2.
 - **A frame pays nothing for it:** what a model made is drawn as what a game made is.
 
 ## UI
@@ -3485,7 +3507,7 @@ cog's own tests:
   - **Khronos' sample models,** 157 of them, 577 MB: `tests/gltf/fetch_models.sh` fetches one commit of them, `6927e3f7`, into `tests/gltf/models/`, and `zig build check-models` loads every one with no window and says which failed. It is run by hand when what reads a file changes, and by neither the suite nor CI; with nothing fetched it passes and says how to fetch. No model, image or export that was downloaded is ever committed. What each looks like is compared with Khronos' own pictures once, by eye, and those that differ are listed in the docs with why.
   - **Blender's own export:** a scene made by a script in Blender with no window, exported and loaded, by hand, and its light compared with Blender's render. What the exporter wrote is in the tests' texts.
   - **Its pieces** are run last first, with all that comes out checked again, stopped at each in turn by an unload and by a failure, counting what is allocated, and run on the workers at once under `cog_run`.
-  - **Speed** is measured once as it is built, on the research's level, against the aim in Models, and no test asks how long anything took.
+  - **Speed** is measured once as it is built, on the research's level, into Models, and no test asks how long anything took.
   - The `models` example's smoke runs show one on screen, and the checklist has its items.
 - **ui**, through its private header, `src/ui/builtin/ui.h`, runs Go's layout tests on the layout function over its flat array, measuring text with Go's stand-in, each character 10 wide and 20 high, so their numbers stay round, its text infos and writes reaching the stand-in through a gfx wrapper each test's child composes after the builtins, and reads its allocation counter, so a still screen is shown to allocate nothing after its first frame, stamp nothing by ecs's versions and upload nothing by the mirror's per-column counts. Through `cog.h`, offscreen with a real font, its tests check boxes, wrapping and what is drawn through scene's inspection hook, and Go's interaction, focus, scrolling and text field tests run on entities, driven by injected events and `ui_api->test_click`, which clicks an element's centre and fails, injecting nothing, where another target covers it; a text field's tests see the text input ui turns on and the candidates' place it gives, through a text input wrapper, and pick the system whose habits it follows, through a platform wrapper, both of which their child composes the same way. On headless the platform wrapper says Linux unless a test names another system, so the shortcuts tested never follow the machine's, and macOS's are tested everywhere. ui keeps no pointers for tests to swap: it reaches gfx, platform and text input through the registry alone.
 - **tween** needs no window, no device and no engine: a test creates a timeline, schedules, steps it by its own seconds and reads values back, so its tests run deterministically on every runner, the web and the phones included. Blending, easings, sequences, markers, skips, pauses and every logged refusal are checked through `cog.h`, by `tween_api`; through its private header, `src/tween/builtin/tween.h`, its tests read its allocation counter, so a step, its reads and its drain are shown to allocate nothing once the stores have grown. The `tween` example's smoke runs show it on screen.
