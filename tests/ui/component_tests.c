@@ -163,6 +163,7 @@ TEST(every_described_component_of_cogs_is_written_and_read_back_through_its_tabl
         VALUE(scene_api, animation_state, cog_animation_state, {{1}, 2, 3, 4}, {{5}, 6, 7, 8}, 9, 10, 11),
         VALUE(scene_api, clip, cog_clip, {1, 2, 3, 4}),
         VALUE(scene_api, tint, cog_tint, {5, 6, 7, 8}),
+        VALUE(scene_api, local_bounds, cog_local_bounds, {{1, 2, 3}, {4, 5, 6}}),
         VALUE(scene_api, world_transform, cog_world_transform,
               {{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}}, true),
         VALUE(scene_api, bounds, cog_bounds, {{1, 2, 3}, {4, 5, 6}}),
