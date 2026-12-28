@@ -46,18 +46,19 @@ struct Fragment {
 }
 
 // The matrix that places in in the world: its entity's world transform, after what its joints do. Each pass's vertex
-// entry point places its vertices by it.
-fn make_vertex_world(in: Vertex) -> mat4x4f {
+// entry point places its vertices by it. instance is in.instance, which on D3D12 counts from the draw's first instance
+// only where an entry point itself reads it (architecture.md, gfx).
+fn make_vertex_world(in: Vertex, instance: u32) -> mat4x4f {
 //#if HAS_JOINTS & HAS_WEIGHTS
-    return cog_world(in.instance) * cog_skin(in.instance, in.joints, in.weights);
+    return cog_world(instance) * cog_skin(instance, in.joints, in.weights);
 //#else
-    return cog_world(in.instance);
+    return cog_world(instance);
 //#endif
 }
 
 @vertex fn vs_color(in: Vertex) -> Fragment {
     var out: Fragment;
-    out.position = scene.projection * scene.view * make_vertex_world(in) * vec4f(in.position, 1.0);
+    out.position = scene.projection * scene.view * make_vertex_world(in, in.instance) * vec4f(in.position, 1.0);
     out.uv = vec2f(0.0);
     out.color = vec4f(1.0);
 //#if HAS_UV
