@@ -2500,19 +2500,8 @@ static void load_stopped(uint32_t stop_at, bool is_failed) {
     for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
 }
 
-static uint32_t begun_count; // atomically
-
-// Begins an item and keeps its thread until every one has begun, so each is on a thread of its own.
-static bool wait_for_all(void *, uint32_t) {
-    __atomic_add_fetch(&begun_count, 1, __ATOMIC_ACQ_REL);
-    while (__atomic_load_n(&begun_count, __ATOMIC_ACQUIRE) <= core_api->job_get_worker_count()) {}
-    return true;
-}
-
 static void check_stopped(void) {
-    // What starts a worker's thread is freed by the thread as it begins, which under load may be long after.
-    const uint32_t thread_count = core_api->job_get_worker_count() + 1;
-    core_api->job_wait(core_api->job_run(wait_for_all, nullptr, thread_count, COG_JOB_HIGH));
+    test_allocations_wait_for_workers();
     core_api->on_log(keep_log, nullptr);
     data_bytes = COG_BYTES(packed_data);
     load_stopped(0, false);

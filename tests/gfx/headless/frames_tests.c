@@ -175,6 +175,7 @@ static void render_repeating(void *, cog_gfx_texture target) {
 }
 
 static void repeating(void) {
+    test_allocations_wait_for_workers();
     atlas = gfx_api->atlas_create(core_api->new_resource_id(),
                                   &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64, .mips = 3});
     sprite = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(sprite_pixels), (cog_size){8, 8},
