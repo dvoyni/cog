@@ -177,6 +177,11 @@ typedef struct cog_gfx_pipeline_object {
     // Once made, the main thread's.
     const cog_wgsl_binding *bindings; // its shader's, copied, in the order it declares them
     uint32_t binding_count;
+    const struct cog_gfx_ordered *ordered_bindings; // those, ordered by group, then binding
+    // Beside each of those, what draws last found it set to, and each group's stamp as all of it was last found made
+    // and suiting it, 0 for never: until that changes, no draw of the pipeline checks the group again (draw.c).
+    struct cog_gfx_found_binding *found_bindings;
+    uint64_t *group_stamps;
     cog_gfx_pipeline_gpu *gpu;
 } cog_gfx_pipeline_object;
 
@@ -437,6 +442,9 @@ typedef struct cog_gfx_read_plan {
 bool cog_gfx_read_resolve(const cog_gfx_texture_shape *shape, const cog_gfx_texture_region *region,
                           cog_gfx_read_plan *plan, char *why, size_t why_size);
 
+// A copy of data, from core_api->alloc: never NULL, even of none.
+void *cog_gfx_copy_bytes(cog_bytes data);
+
 // The update of texture handle, data copied: queued as cog_gfx_queue_write queues a write, after the uploads before
 // it, its texture's included; or, while handle holds no texture yet and its id loads, or its id reloads and has not
 // created into it yet, held until that create lands and queued after its upload, in order. A write cog_gfx_write_resolve
@@ -548,6 +556,9 @@ constexpr uint32_t cog_gfx_uniform_alignment = 256;
 constexpr uint32_t cog_gfx_max_uniform_size = 65536;
 constexpr uint32_t cog_gfx_max_dynamic_uniforms = 8;
 
+// The most bind groups WebGPU guarantees a pipeline layout, which draws and dispatches keep to.
+constexpr uint32_t cog_gfx_max_bind_groups = 4;
+
 // The most workgroups WebGPU guarantees along each dimension of a dispatch.
 constexpr uint32_t cog_gfx_max_workgroups = 65535;
 
@@ -598,18 +609,10 @@ typedef struct cog_gfx_found_binding {
     uint64_t size;
 } cog_gfx_found_binding;
 
-// The pipeline a draw or dispatch runs, and its bindings: the binding_count its shader declares, ordered, and beside
-// each what it was found set to, made and suiting it.
-typedef struct cog_gfx_bound_pipeline {
-    const cog_gfx_pipeline_object *pipeline;
-    const cog_gfx_ordered *order;
-    const cog_gfx_found_binding *found;
-} cog_gfx_bound_pipeline;
-
 // A draw as it was checked: nothing in it is refused by WebGPU but what only the device can tell. Indirect, its counts
 // are 0.
 typedef struct cog_gfx_draw_plan {
-    cog_gfx_bound_pipeline bound_pipeline;
+    const cog_gfx_pipeline_object *pipeline; // its bindings found
     const cog_gfx_held_object *vertex; // the 4 slots', made where the pipeline has a stride
     const cog_gfx_object *index;       // NULL for a draw not indexed
     cog_gfx_index_format index_format;
@@ -621,7 +624,7 @@ typedef struct cog_gfx_draw_plan {
 
 // A dispatch as it was checked: of x by y by z workgroups, or of those arguments holds.
 typedef struct cog_gfx_dispatch_plan {
-    cog_gfx_bound_pipeline bound_pipeline;
+    const cog_gfx_pipeline_object *pipeline; // its bindings found
     uint32_t x, y, z;
     const cog_gfx_object *arguments; // an indirect dispatch's buffer, NULL for any other
     uint64_t arguments_offset;       // where in arguments its own are

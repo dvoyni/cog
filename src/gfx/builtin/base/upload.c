@@ -196,9 +196,9 @@ void cog_gfx_generate_written_mips(void) {
 // The bytes of browsers' images copied in since run_deferred last took them: the main thread's.
 static uint64_t browser_bytes_copied;
 
-// Writes into write's object, if made, a texture grown first to the layers it now has, tells done how it went, and
-// frees the write. One of a part gone since writes nothing. The main thread's.
-static void run_write(cog_gfx_write *write) {
+// Writes into write's object, if made, a texture grown first to the layers it now has, and tells done how it went. One
+// of a part gone since writes nothing. The main thread's.
+static void write_into(const cog_gfx_write *write) {
     cog_gfx_object *object = write->object;
     char why[cog_gfx_why_size] = "it was not made";
     bool ok = false;
@@ -214,7 +214,12 @@ static void run_write(cog_gfx_write *write) {
     if (ok && write->bitmap.image) browser_bytes_copied += write->bitmap.image->data_size;
     if (ok && write->layer_mips) note_written(object, write->layer);
     write->done(write->payload, ok, why);
-    cog_gfx_object_drop(object);
+}
+
+// Runs a queued write and frees it. The main thread's.
+static void run_write(cog_gfx_write *write) {
+    write_into(write);
+    cog_gfx_object_drop(write->object);
     core_api->free((void *)write->data);
     cog_gfx_image_free(write->bitmap.image);
     cog_gfx_image_return_memory(write->claimed);
@@ -343,14 +348,19 @@ static bool is_any_deferred(const uint32_t *count) {
     return __atomic_load_n(count, __ATOMIC_ACQUIRE);
 }
 
+// Whether work of object's, or of part's where given, asked for here is deferred.
+static bool is_deferred(const cog_gfx_object *object, const cog_gfx_part *part) {
+    return core_api->job_is_in_background() || is_any_deferred(&object->deferred_count) ||
+           (part && is_any_deferred(&part->deferred_count));
+}
+
 // Runs fn with taken, work of object's, or of part's where given, on the main thread: at once inside the render
 // callback, else at step 2 of the next frame, after the work queued before it. Deferred, from a background job's item
 // or behind what is deferred into the same object or part, it is queued even inside the render callback, where what
 // it follows may still be on its way.
 static void on_main(void (*fn)(void *taken), void *taken, cog_gfx_object *object, cog_gfx_part *part) {
     queued q = {.fn = fn, .taken = taken};
-    if (core_api->job_is_in_background() || is_any_deferred(&object->deferred_count) ||
-        (part && is_any_deferred(&part->deferred_count))) {
+    if (is_deferred(object, part)) {
         q.deferred_count = part ? &part->deferred_count : &object->deferred_count;
         __atomic_add_fetch(q.deferred_count, 1, __ATOMIC_ACQ_REL);
     } else if (cog_gfx_rendering()) {
@@ -413,16 +423,29 @@ static void mips_made(void *payload, bool ok, const char *why) {
     updated(payload, true, ok, why);
 }
 
+void *cog_gfx_copy_bytes(cog_bytes data) {
+    return memcpy(core_api->alloc(data.size ? data.size : 1), data.ptr, data.size);
+}
+
 // write, holding its object, with a copy of its data, or its data itself when not copy, to be queued.
 static cog_gfx_write *queued_write(const cog_gfx_write *write, bool copy) {
     cog_gfx_write *queued = core_api->alloc(sizeof *queued);
     *queued = *write;
-    if (write->data && copy) queued->data = memcpy(core_api->alloc(write->bytes), write->data, write->bytes);
+    if (write->data && copy) queued->data = cog_gfx_copy_bytes((cog_bytes){write->data, write->bytes});
     cog_gfx_object_hold(write->object);
     return queued;
 }
 
+// Has write run on the main thread, as on_main tells, with a copy of its data, or its data itself when not copy. One to
+// copy that runs at once is written from where its data is, which the device alone then copies: a scene's, of all that
+// moved.
 static void queue(const cog_gfx_write *write, bool copy) {
+    if (copy && cog_gfx_rendering() && !is_deferred(write->object, write->part) && cog_gfx_hooks.has_device()) {
+        cog_gfx_object_hold(write->object);
+        write_into(write);
+        cog_gfx_object_drop(write->object);
+        return;
+    }
     on_main(write_queued, queued_write(write, copy), write->object, write->part);
 }
 
@@ -444,13 +467,18 @@ static bool resolve(const cog_gfx_object *object, const update *to, size_t bytes
     return true;
 }
 
-// write, resolved, of data, which it takes, or of mips, into object, to be queued.
-static cog_gfx_write *update_write(cog_gfx_object *object, cog_gfx_write *write, void *data, size_t bytes) {
+// Makes write, resolved, an update's: into object, of data, or of mips.
+static void fill_write(cog_gfx_object *object, cog_gfx_write *write, const void *data, size_t bytes) {
     write->object = object;
     write->data = data;
     write->bytes = bytes;
     write->done = write->mips ? mips_made : data_written;
     write->payload = object;
+}
+
+// write, resolved, of data, which it takes, or of mips, into object, to be queued.
+static cog_gfx_write *update_write(cog_gfx_object *object, cog_gfx_write *write, void *data, size_t bytes) {
+    fill_write(object, write, data, bytes);
     return queued_write(write, false);
 }
 
@@ -525,13 +553,14 @@ static void hold(uint64_t handle, const update *to, void *data, size_t bytes) {
     };
 }
 
-// Queues or holds the update to of handle, data copied, as cog_gfx_queue_update does, or the generation of mips.
+// Queues or holds the update to of handle, as cog_gfx_queue_update does, or the generation of mips. Its data is copied,
+// but by the device alone where the write runs at once.
 static void queue_or_hold(uint64_t handle, const update *to, cog_bytes data, const char *call) {
     cog_resource_state state;
     bool reloading;
     char why[cog_gfx_why_size] = "";
-    // Copied before the lock, so no update waits on another's copy.
-    void *copy = to->mips ? nullptr : memcpy(core_api->alloc(data.size ? data.size : 1), data.ptr, data.size);
+    // Copied before the lock, so no update waits on another's copy, but in the render callback, where few are held.
+    void *copy = to->mips || cog_gfx_rendering() ? nullptr : cog_gfx_copy_bytes(data);
     core_api->mutex_lock(&holding.lock);
     cog_gfx_object *object = core_api->resource_object(handle, type_of(to->kind), call, &state, &reloading);
     bool waits = object ? reloading || object->decoding : state == COG_RESOURCE_PENDING;
@@ -546,11 +575,12 @@ static void queue_or_hold(uint64_t handle, const update *to, cog_bytes data, con
     if (now)
         cog_gfx_object_hold(object);
     else if (taken)
-        hold(handle, to, copy, data.size);
+        hold(handle, to, copy || to->mips ? copy : cog_gfx_copy_bytes(data), data.size);
     core_api->mutex_unlock(&holding.lock);
     if (now) {
         // Its upload was queued under the lock before the object could be found, so the write follows it.
-        on_main(write_queued, update_write(object, &write, copy, data.size), object, nullptr);
+        fill_write(object, &write, copy ? copy : data.ptr, data.size);
+        queue(&write, !copy);
         cog_gfx_object_drop(object);
     }
     if (!taken) core_api->free(copy);

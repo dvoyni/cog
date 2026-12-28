@@ -6,7 +6,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const { readScene, thousands } = require("./rows.js");
+const { readScene, readSizes, thousands } = require("./rows.js");
 
 const docs = path.join(__dirname, "../../docs");
 const page = path.join(docs, "engine-comparison.md");
@@ -87,7 +87,7 @@ for (const [scene, title] of Object.entries(SCENES)) {
 parts.summary = summary.join("\n");
 
 // The empty game has no speed: its sizes are read by themselves, the smaller of an engine's two.
-const empty = JSON.parse(fs.readFileSync(path.join(__dirname, "results", fs.readdirSync(path.join(__dirname, "results")).filter((name) => name.endsWith("-web-sizes-empty.json")).sort().pop()), "utf8")).sizes;
+const empty = readSizes("web", "empty").sizes;
 const kilobytes = (bytes) => `${bytes < 1e5 ? (bytes / 1000).toFixed(1) : thousands(Math.round(bytes / 1000))} KB`;
 const spaced = (size) => size.replace(/^\d+(?= )/, thousands);
 const ids = { raylib: "raylib", PixiJS: "pixi", Phaser: "phaser", cog: "cog", Defold: "defold", Bevy: "bevy", Ebitengine: "ebiten", Godot: "godot" };
