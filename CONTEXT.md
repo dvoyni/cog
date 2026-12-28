@@ -180,6 +180,10 @@ _Avoid_: bone, which is the artist's word, socket, node
 What ties a mesh's vertices to the joints of a skeleton, so that the mesh follows its pose.
 _Avoid_: rigging, weights, texture
 
+**Motion**:
+How joints move over a length of time: a walk, a nod, a chest's lid opening. It is made for one skeleton and plays on any whose joints have the same names.
+_Avoid_: clip, which cuts drawing, animation, which is data a shader reads, action, which is Blender's
+
 **Character**:
 An entity with a skeleton, and what stands below it: its body, its hair, what it wears and holds. A chest or a machine that moves by joints is one too.
 _Avoid_: actor, avatar, model, which is a file
