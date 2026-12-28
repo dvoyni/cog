@@ -928,7 +928,7 @@ For glTF:
 For a world's save:
 
 - **The example,** `examples/prefabs`: a key writes its world into a file in its save folder, with a count of its own beside it, and another empties the world and loads it. Something is left out by a tag, and a save cut off is refused with the world as it was. The checklist has the item, and a game in Zig does the same.
-- **The cost,** measured once as built and written into [A world's save](architecture.md#a-worlds-save): the time to write and to read 1000 and 10 000 entities, natively and on the web, and what each call adds to a web game, in gzip too. As built 10 000 are 2.45 MB, written in 19 ms and read in 13 natively, and in 40 and 23 on the web, and the two calls add 5.3 KB in gzip to a game with every builtin. They are no test and no limit.
+- **The cost,** measured once as built and written into [A world's save](architecture.md#a-worlds-save): the time to write and to read 1000 and 10 000 entities, natively and on the web, and what each call adds to a web game, in gzip too. As built 10 000 are 2.45 MB, written in 9.7 ms and read in 12 natively, and in 17 and 21 on the web, and the two calls add 6.4 KB in gzip to a game with every builtin. They are no test and no limit.
 
 For an agent's tools over a world:
 

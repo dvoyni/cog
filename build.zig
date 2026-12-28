@@ -100,7 +100,7 @@ const sources = [_]Sources{
     .{ .dir = "ecs/builtin", .files = &.{ "api.c", "command.c", "component.c", "component_json.c", "component_write_json.c", "entity_read_json.c", "entity_write_json.c", "prefab.c", "prefab_file.c", "prefab_load.c", "prefab_serialize.c", "query.c", "storage.c", "string.c", "world.c", "world_read_json.c", "world_write_json.c" } },
     .{ .dir = "ecs", .files = &.{ "mcp.c", "world_tree.c" } },
     .{ .dir = "scene", .files = &.{"text_form.c"} },
-    .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "components.c", "debug.c", "embedded.c", "entity.c", "glyphs.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "runs.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
+    .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "components.c", "debug.c", "embedded.c", "entity.c", "given.c", "glyphs.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "runs.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
     .{ .dir = "ui/builtin", .files = &.{ "api.c", "clip.c", "components.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
     .{ .dir = "ui", .files = &.{"mcp.c"} },
     .{ .dir = "tween/builtin", .files = &.{ "api.c", "easing.c", "marker.c", "override.c", "path.c", "sequence.c", "timeline.c" } },

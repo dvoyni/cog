@@ -7,6 +7,7 @@
 #include <float.h>
 #include <locale.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 TEST(json_writes_each_kind_of_value_with_its_commas) {
@@ -77,6 +78,35 @@ static void check_double(double value, const char *written) {
     core_api->free(out.ptr);
 }
 
+// Checks that value is written as printf writes it with the least precision, from 6 to 9, that reads back the same.
+static void check_float_as_printed(float value) {
+    char written[32];
+    for (int precision = 6; precision <= 9; precision++) {
+        snprintf(written, sizeof written, "%.*g", precision, (double)value);
+        cog_json in = cog_json_open((cog_bytes){written, strlen(written)});
+        if (cog_json_read_float(&in) == value) break;
+    }
+    check_float(value, written);
+}
+
+TEST(json_writes_a_float_in_as_few_digits_as_printf_needs) {
+    static const float values[] = {
+        0, 1, 100, 999999, 1000000, 1200000, 16777216, 123456792, 3e9f, 1e10f, 1e22f, 1e23f, FLT_MAX,
+        0.5f, 0.0001f, 0.00012345678f, 0.00001f, 1.5e-7f, FLT_MIN, FLT_TRUE_MIN,
+        999999.94f, 9.9999998e9f, 0.99999994f,   // rounded up to a power of ten with fewer digits
+        1000000.5f, 262144.125f, 262144.375f,    // the middle of two with 7 and with 8 digits
+    };
+    for (size_t i = 0; i < sizeof values / sizeof *values; i++) {
+        check_float_as_printed(values[i]);
+        check_float_as_printed(-values[i]);
+    }
+    for (uint32_t bits = 0; bits < 0x7f800000; bits += 104729) { // a prime, so that every magnitude has several
+        float value;
+        memcpy(&value, &bits, sizeof value);
+        check_float_as_printed(value);
+    }
+}
+
 TEST(json_writes_numbers_that_read_back_the_same) {
     // A game may have made the fraction's point a comma, where the system has such a locale.
     static const char *const locales[] = {"de_DE.UTF-8", "de-DE", "en_DK.UTF-8"};
@@ -86,8 +116,8 @@ TEST(json_writes_numbers_that_read_back_the_same) {
     check_float(-999999, "-999999");
     check_float(1000000, "1e+06");
     check_float(16777216, "16777216");
-    check_float(FLT_MAX, nullptr);
-    check_float(FLT_TRUE_MIN, nullptr);
+    check_float(FLT_MAX, "3.4028235e+38");
+    check_float(FLT_TRUE_MIN, "1.4013e-45");
     check_double(0.1, "0.1");
     check_double(0.30000000000000004, "0.30000000000000004");
     check_double(-0.0, "-0");

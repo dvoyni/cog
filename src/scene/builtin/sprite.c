@@ -6,8 +6,8 @@
 // one that is none of the materials scene keeps, its cog_sprite_data and the scene_atlas of its sprite's atlas, which
 // render binds in group 3 for its batch, each only where it differs from what the entity has (find_changes), so
 // deriving again changes nothing: rows arriving in a chunk stamp it, as scene's own buffer moves them. What an entity
-// has is written in place, stamping that column alone, where a buffer's set would stamp every column of its chunk; what
-// it lacks is added through the buffer. A mesh the game set holds while the cog_sprite_data derived stays as it was.
+// has is written in place, and all it lacks is added by one command, so its row moves once (given.c). A mesh the game
+// set holds while the cog_sprite_data derived stays as it was.
 // Scene keeps one sprite material, scene_kept_material's for cog:shaders/sprite, serving every atlas.
 //
 // Sprites that change every frame, fading, animated by the game or resized, have all of it since their first update, so
@@ -52,6 +52,7 @@ struct scene_sprites {
     cog_world world;
     cog_query changed, removed;
     scene_waiting waiting; // entities whose sprite is not placed yet
+    scene_giving giving;
     // The sprites this update's changed chunks show, each once; and by a sprite's handle's index, its place among them
     // where it is one, left from an earlier update where not.
     shown_sprite *shown;
@@ -73,6 +74,7 @@ scene_sprites *scene_sprites_make(cog_world world) {
 
     scene_sprites *system = core_api->alloc_zero(sizeof *system);
     system->world = world;
+    system->giving = scene_giving_make(world, scene_components.sprite_data);
     system->changed = ecs_api->query_create(world, changed_terms, sizeof changed_terms / sizeof *changed_terms);
     system->removed = ecs_api->query_create(world, removed_terms, 1);
     return system;
@@ -82,6 +84,7 @@ void scene_sprites_free(scene_sprites *system) {
     scene_query_destroy(system->world, system->changed);
     scene_query_destroy(system->world, system->removed);
     scene_waiting_free(&system->waiting);
+    scene_giving_free(&system->giving);
     core_api->free(system->shown);
     core_api->free(system->places);
     core_api->free(system);
@@ -194,9 +197,6 @@ static common common_get(void) {
     return (common){quad(), scene_kept_material(sprite_shader())};
 }
 
-// What an entity's derived components differ in from what its sprite asks for.
-enum { DATA_CHANGES = 1, MESH_CHANGES = 2, MATERIAL_CHANGES = 4, ATLAS_CHANGES = 8 };
-
 // Which of what an entity has, showing sprite, looked up as shown, is to be written: *data, all's mesh and material and
 // shown's atlas.
 static inline uint32_t find_changes(const cog_sprite *sprite, const shown_sprite *shown, const common *all, derived has,
@@ -208,12 +208,10 @@ static inline uint32_t find_changes(const cog_sprite *sprite, const shown_sprite
         data->flags &= ~scene_sprite_design_size;
     }
     uint32_t changes = 0;
-    if (!has.data || memcmp(has.data, data, sizeof *data)) changes |= DATA_CHANGES;
-    if (!has.mesh || (changes && has.mesh->id != all->mesh.id)) changes |= MESH_CHANGES;
-    if (!has.material ||
-        (has.material->id != all->material.id && (!has.material->id || scene_material_kept(*has.material))))
-        changes |= MATERIAL_CHANGES;
-    if (!has.atlas || memcmp(has.atlas, &shown->atlas, sizeof shown->atlas)) changes |= ATLAS_CHANGES;
+    if (!has.data || memcmp(has.data, data, sizeof *data)) changes |= SCENE_DATA_CHANGES;
+    if (!has.mesh || (changes && has.mesh->id != all->mesh.id)) changes |= SCENE_MESH_CHANGES;
+    if (scene_material_is_replaced(has.material, all->material)) changes |= SCENE_MATERIAL_CHANGES;
+    if (!has.atlas || memcmp(has.atlas, &shown->atlas, sizeof shown->atlas)) changes |= SCENE_ATLAS_CHANGES;
     return changes;
 }
 
@@ -249,17 +247,17 @@ static bool derive_in_place(const in_place *d, const cog_chunk *chunk) {
         cog_sprite_data own;
         derived has = {&meshes[row], &materials[row], &data[row], &atlases[row]};
         uint32_t changes = find_changes(sprite, shown, &d->all, has, &own);
-        if (changes & DATA_CHANGES) data[row] = own;
-        if (changes & MESH_CHANGES) meshes[row] = d->all.mesh;
-        if (changes & MATERIAL_CHANGES) materials[row] = d->all.material;
-        if (changes & ATLAS_CHANGES) atlases[row] = shown->atlas;
+        if (changes & SCENE_DATA_CHANGES) data[row] = own;
+        if (changes & SCENE_MESH_CHANGES) meshes[row] = d->all.mesh;
+        if (changes & SCENE_MATERIAL_CHANGES) materials[row] = d->all.material;
+        if (changes & SCENE_ATLAS_CHANGES) atlases[row] = shown->atlas;
         changed |= changes;
     }
     const cog_table *table = cog_world_record(d->world, cog_chunk_ids(chunk)[0])->table;
-    if (changed & DATA_CHANGES) cog_chunk_stamp(table, chunk->base, scene_components.sprite_data, d->version);
-    if (changed & MESH_CHANGES) cog_chunk_stamp(table, chunk->base, scene_components.mesh, d->version);
-    if (changed & MATERIAL_CHANGES) cog_chunk_stamp(table, chunk->base, scene_components.material, d->version);
-    if (changed & ATLAS_CHANGES) cog_chunk_stamp(table, chunk->base, scene_components.atlas, d->version);
+    if (changed & SCENE_DATA_CHANGES) cog_chunk_stamp(table, chunk->base, scene_components.sprite_data, d->version);
+    if (changed & SCENE_MESH_CHANGES) cog_chunk_stamp(table, chunk->base, scene_components.mesh, d->version);
+    if (changed & SCENE_MATERIAL_CHANGES) cog_chunk_stamp(table, chunk->base, scene_components.material, d->version);
+    if (changed & SCENE_ATLAS_CHANGES) cog_chunk_stamp(table, chunk->base, scene_components.atlas, d->version);
     return whole;
 }
 
@@ -275,19 +273,10 @@ typedef enum outcome {
     WAITS,   // its sprite is not placed yet
 } outcome;
 
-// Gives entity of world the size bytes of value as its component: in place where it has it, stamping that column of its
-// chunk alone, else through buffer: true where it recorded it.
-static bool give(cog_world world, cog_command_buffer buffer, cog_entity entity, cog_component component, bool has,
-                 const void *value, size_t size) {
-    if (has) memcpy(ecs_api->entity_write(world, entity, component), value, size);
-    else ecs_api->command_buffer_add(buffer, &entity, 1, component, value);
-    return !has;
-}
-
-// Gives entity of world, carrying sprite and has, what it needs to draw it, what it lacks through buffer: true where it
-// recorded any.
-static bool derive(cog_world world, cog_command_buffer buffer, cog_entity entity, const cog_sprite *sprite, derived has,
-                   outcome *result) {
+// Gives entity, carrying sprite and has, what it needs to draw it, or takes away what it no longer does through buffer:
+// true where it recorded a removal.
+static bool derive(scene_sprites *system, const cog_world_head *world, cog_command_buffer buffer, cog_entity entity,
+                   const cog_sprite *sprite, derived has, outcome *result) {
     *result = DERIVED;
     cog_resource_state state;
     // A stale sprite fails the update; one that failed was logged where it failed.
@@ -302,16 +291,10 @@ static bool derive(cog_world world, cog_command_buffer buffer, cog_entity entity
     common all = common_get();
     cog_sprite_data data;
     uint32_t changes = find_changes(sprite, &shown, &all, has, &data);
-    bool any = false;
-    if (changes & DATA_CHANGES)
-        any |= give(world, buffer, entity, scene_components.sprite_data, has.data, &data, sizeof data);
-    if (changes & MESH_CHANGES)
-        any |= give(world, buffer, entity, scene_components.mesh, has.mesh, &all.mesh, sizeof all.mesh);
-    if (changes & MATERIAL_CHANGES)
-        any |= give(world, buffer, entity, scene_components.material, has.material, &all.material, sizeof all.material);
-    if (changes & ATLAS_CHANGES)
-        any |= give(world, buffer, entity, scene_components.atlas, has.atlas, &shown.atlas, sizeof shown.atlas);
-    return any;
+    if (changes)
+        scene_give(&system->giving, buffer, world, entity,
+                   (const void *const[]){&data, &all.mesh, &all.material, &shown.atlas}, changes);
+    return false;
 }
 
 static derived derived_of(cog_world world, cog_entity entity) {
@@ -321,7 +304,7 @@ static derived derived_of(cog_world world, cog_entity entity) {
                      ecs_api->entity_read(world, entity, scene_components.atlas)};
 }
 
-// Derives chunk's entities one by one, listing those that wait: true where it recorded any into buffer.
+// Derives chunk's entities one by one, listing those that wait: true where it recorded a removal into buffer.
 static bool derive_rows(scene_sprites *system, const cog_world_head *world, cog_command_buffer buffer,
                         const cog_chunk *chunk) {
     const cog_sprite *sprites = cog_chunk_column(chunk, SPRITE_TERM);
@@ -335,7 +318,7 @@ static bool derive_rows(scene_sprites *system, const cog_world_head *world, cog_
         derived has = {meshes ? &meshes[row] : nullptr, materials ? &materials[row] : nullptr,
                        data ? &data[row] : nullptr, atlases ? &atlases[row] : nullptr};
         outcome result;
-        recorded |= derive(system->world, buffer, entity, &sprites[row], has, &result);
+        recorded |= derive(system, world, buffer, entity, &sprites[row], has, &result);
         if (result == WAITS) scene_waiting_add(&system->waiting, world->next_index, entity);
     }
     return recorded;
@@ -363,7 +346,7 @@ void scene_sprites_update(scene_sprites *system, cog_command_buffer buffer) {
         const cog_sprite *sprite = ecs_api->entity_read(system->world, entity, scene_components.sprite);
         outcome result;
         if (!sprite) continue;
-        recorded |= derive(system->world, buffer, entity, sprite, derived_of(system->world, entity), &result);
+        recorded |= derive(system, world, buffer, entity, sprite, derived_of(system->world, entity), &result);
         if (result == WAITS) scene_waiting_add(&system->waiting, world->next_index, entity);
     }
     chunks = ecs_api->query_chunks(system->changed, &count);
@@ -378,6 +361,7 @@ void scene_sprites_update(scene_sprites *system, cog_command_buffer buffer) {
             if (left[i]) recorded |= derive_rows(system, world, buffer, &chunks[i]);
         core_api->arena_reset_to(arena, mark);
     }
+    recorded |= scene_giving_finish(&system->giving, buffer);
     if (recorded) ecs_api->command_buffer_apply(buffer, call);
 }
 

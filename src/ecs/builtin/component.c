@@ -294,10 +294,14 @@ void ecs_derived_check_register(cog_component_is_derived_fn fn, void *payload) {
     derived_checks[derived_check_count++] = (struct derived_check){fn, payload};
 }
 
-bool ecs_component_is_derived(cog_world handle, cog_entity entity, cog_component component) {
-    ecs_world *world = ecs_world_use(handle, "ecs_api->component_is_derived");
-    if (!world || !cog_record_value(ecs_entity_record(world, entity), component)) return false;
+bool ecs_component_is_derived_unchecked(cog_world handle, cog_entity entity, cog_component component) {
     for (uint32_t i = 0; i < derived_check_count; i++)
         if (derived_checks[i].fn(derived_checks[i].payload, handle, entity, component)) return true;
     return false;
+}
+
+bool ecs_component_is_derived(cog_world handle, cog_entity entity, cog_component component) {
+    ecs_world *world = ecs_world_use(handle, "ecs_api->component_is_derived");
+    return world && cog_record_value(ecs_entity_record(world, entity), component) &&
+           ecs_component_is_derived_unchecked(handle, entity, component);
 }

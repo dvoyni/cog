@@ -554,8 +554,8 @@ TEST(work_an_update_queues_is_applied_while_it_runs_with_what_that_queues) {
 }
 
 static void apply_and_queue_again(void *) {
+    platform_loop_queue(apply_and_queue_again, nullptr, 0); // before the update, told next, queues more
     apply_beside(nullptr);
-    platform_loop_queue(apply_and_queue_again, nullptr, 0);
 }
 
 static void queue_work_that_queues_itself(void *) {
