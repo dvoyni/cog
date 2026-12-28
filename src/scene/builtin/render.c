@@ -406,6 +406,7 @@ typedef struct kept_from {
     const cog_sprite_data *sprites;
     const cog_animation_state *playing;
     const cog_bounds *bounds;
+    const cog_local_bounds *local_bounds;
     const cog_draw_order *draw_orders;
     const scene_atlas *atlases;
     const cog_entity *ids;
@@ -435,22 +436,21 @@ static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared
     const scene_atlas *atlas = c->atlases ? &c->atlases[row] : nullptr;
     uint32_t look = find_look(g, found, mesh, material, atlas, !atlas && is_mirroring(&world->matrix));
     if (look == no_look) return false;
-    // Its mesh's bounds, placed as its sprite places them, in its own space.
-    cog_box placed = {};
+    cog_box own_box = {}; // in its own space
     bool clipped = memcmp(own->clip, (float[])scene_unclipped, sizeof own->clip);
     if (!c->bounds || clipped) {
-        placed = scene_mesh_get_bounds(mesh);
-        const cog_animation_state *playing = c->playing ? &c->playing[row] : nullptr;
-        if (c->sprites) placed = scene_sprite_bounds(&c->sprites[row], playing, placed, call);
+        own_box = scene_get_own_box(c->local_bounds ? &c->local_bounds[row] : nullptr,
+                                    c->sprites ? &c->sprites[row] : nullptr, c->playing ? &c->playing[row] : nullptr,
+                                    scene_mesh_get_bounds(mesh), call);
     }
-    if (clipped && scene_clipped_away(own, placed)) return false;
+    if (clipped && scene_clipped_away(own, own_box)) return false;
     *node = (prepared){
         .entity = c->ids[row],
         .layers = own->layers,
         .look = look,
         .draw_order = c->draw_orders ? c->draw_orders[row].order : 0,
         // Bounds its update derived, or those under its world transform.
-        .bounds = c->bounds ? c->bounds[row].box : scene_box_transform(placed, world->matrix),
+        .bounds = c->bounds ? c->bounds[row].box : scene_box_transform(own_box, world->matrix),
     };
     return true;
 }
@@ -469,6 +469,7 @@ static void keep_chunks(void *payload, uint32_t first, uint32_t end) {
             .sprites = cog_chunk_column(chunk, SCENE_MIRROR_SPRITE),
             .playing = cog_chunk_column(chunk, SCENE_MIRROR_ANIMATION),
             .bounds = cog_chunk_column(chunk, SCENE_MIRROR_BOUNDS),
+            .local_bounds = cog_chunk_column(chunk, SCENE_MIRROR_LOCAL_BOUNDS),
             .draw_orders = cog_chunk_column(chunk, SCENE_MIRROR_DRAW_ORDER),
             .atlases = cog_chunk_column(chunk, SCENE_MIRROR_ATLAS),
             .ids = cog_chunk_ids(chunk),

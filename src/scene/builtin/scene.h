@@ -56,6 +56,7 @@ cog_component scene_sprite_data_component(void);
 cog_component scene_text_data_component(void);
 cog_component scene_clip_component(void);
 cog_component scene_tint_component(void);
+cog_component scene_local_bounds_component(void);
 void scene_node_set_parent(cog_world world, cog_entity node, cog_entity parent);
 void scene_node_set_parent_after(cog_world world, cog_entity node, cog_entity parent, cog_entity after);
 void scene_node_destroy_subtree(cog_world world, cog_command_buffer buffer, cog_entity node);
@@ -100,7 +101,7 @@ bool scene_is_component_derived(void *payload, cog_world world, cog_entity entit
 // which cog.h's id functions give, then entity and atlas, its own.
 typedef struct scene_component_ids {
     cog_component transform, node, visibility, draw_order, mesh, material, camera, light, sprite, text, sound_emitter,
-        animation_state, world_transform, bounds, sprite_data, text_data, clip, tint;
+        animation_state, world_transform, bounds, sprite_data, text_data, clip, tint, local_bounds;
     // Scene's own, which cog.h leaves out: on each entity carrying cog_transform and cog_mesh, so cog_world_transform
     // once derived, its scene_gpu_entity, which scene_update derives after packing its animations; and on each
     // entity drawing a sprite or a text, its scene_atlas, which scene_update derives with its cog_sprite_data or
@@ -219,8 +220,8 @@ void scene_derived_give(scene_derived *derived, cog_command_buffer buffer);
 // got ready since it was given the rest, takes cog_world_transform and cog_bounds from those that no longer qualify,
 // through buffer, applied at once, then computes them top down for the entities in the chunks whose cog_transform,
 // cog_node or cog_visibility were stamped since its last call, and for all below each whose world transform or shown
-// changed, and the bounds of those whose mesh changed, or of every one where a mesh's bounds or a flipbook's
-// frames changed since.
+// changed, and the bounds of those whose mesh or cog_local_bounds changed, or of every one where a mesh's
+// bounds or a flipbook's frames changed since.
 void scene_derived_update(scene_derived *derived, cog_command_buffer buffer);
 
 // Tells every scene's next derivation that a mesh's bounds or a flipbook's frames changed outside it, so each entity's
@@ -685,8 +686,8 @@ void scene_entities_update(scene_entities *entities, const scene_animation_data 
 // scene_entities_update for scene's rows.
 void scene_entities_derive(cog_scene scene, const scene_animation_data *data, const char *call);
 
-// Whether an entity of row, its mesh's bounds box placed as its sprite places them, lies wholly outside its clip, or
-// its clip is empty: not drawn.
+// Whether an entity of row, its box in its own space box, as scene_get_own_box gives it, lies wholly outside its clip,
+// or its clip is empty: not drawn.
 bool scene_clipped_away(const scene_gpu_entity *row, cog_box box);
 
 // The GPU mirror (mirror.c; architecture.md, Scene, Instancing): the per-entity data render reads, a storage buffer per
@@ -706,16 +707,17 @@ typedef enum scene_column {
 
 // The terms of the mirror's query, which its chunks give columns in.
 typedef enum scene_mirror_term {
-    SCENE_MIRROR_WORLD,      // cog_world_transform
-    SCENE_MIRROR_MESH,       // cog_mesh
-    SCENE_MIRROR_ENTITY,     // cog_scene_entity
-    SCENE_MIRROR_MATERIAL,   // cog_material, optional
-    SCENE_MIRROR_BOUNDS,     // cog_bounds, optional
-    SCENE_MIRROR_ANIMATION,  // cog_animation_state, optional
-    SCENE_MIRROR_SPRITE,     // cog_sprite_data, optional
-    SCENE_MIRROR_TEXT,       // cog_text_data, optional
-    SCENE_MIRROR_DRAW_ORDER, // cog_draw_order, optional
-    SCENE_MIRROR_ATLAS,      // scene_atlas, optional
+    SCENE_MIRROR_WORLD,        // cog_world_transform
+    SCENE_MIRROR_MESH,         // cog_mesh
+    SCENE_MIRROR_ENTITY,       // cog_scene_entity
+    SCENE_MIRROR_MATERIAL,     // cog_material, optional
+    SCENE_MIRROR_BOUNDS,       // cog_bounds, optional
+    SCENE_MIRROR_ANIMATION,    // cog_animation_state, optional
+    SCENE_MIRROR_SPRITE,       // cog_sprite_data, optional
+    SCENE_MIRROR_TEXT,         // cog_text_data, optional
+    SCENE_MIRROR_DRAW_ORDER,   // cog_draw_order, optional
+    SCENE_MIRROR_ATLAS,        // scene_atlas, optional
+    SCENE_MIRROR_LOCAL_BOUNDS, // cog_local_bounds, optional
 } scene_mirror_term;
 
 // What a sync uploaded to one column: the chunks copied, their entities and bytes, and the buffer updates that took.
@@ -910,6 +912,14 @@ static inline cog_box scene_sprite_bounds(const cog_sprite_data *sprite, const c
                                           cog_box bounds, const char *call) {
     return playing ? scene_flipbook_bounds(sprite, playing, bounds, call)
                    : scene_sprite_place(bounds, sprite->size, sprite->pivot);
+}
+
+// An entity's box in its own space, which its bounds are under its world transform: local's, or else mesh_box, its
+// mesh's bounds, placed for sprite and playing as scene_sprite_bounds places them; each but mesh_box NULL for none.
+static inline cog_box scene_get_own_box(const cog_local_bounds *local, const cog_sprite_data *sprite,
+                                        const cog_animation_state *playing, cog_box mesh_box, const char *call) {
+    if (local) return local->box;
+    return sprite ? scene_sprite_bounds(sprite, playing, mesh_box, call) : mesh_box;
 }
 
 // A flag of CogSprite, cog_sprite_data's bit 31: its size is its sprite's design size, given as {0, 0}, so each frame

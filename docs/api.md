@@ -3729,6 +3729,14 @@ typedef struct cog_tint {
     cog_color color;
 } cog_tint;
 
+// A box in the entity's own space that takes the place of its mesh's bounds in working out cog_bounds, and so in
+// culling, in the order of drawing and in picking: for an entity whose vertices its shader moves, as a flag's. An
+// entity without it has its mesh's, and one with no mesh, or a mesh not ready, has no bounds either way. A change
+// counts at the next scene_api->update. On an entity with a cog_skin below a skeleton, skeletal_anim writes it.
+typedef struct cog_local_bounds {
+    cog_box box;
+} cog_local_bounds;
+
 // Each update moves its voice to its entity's world position, visible or not, playing or not; on an entity without
 // cog_transform the voice stays where it is. Nothing removes it, and removing it or destroying its entity leaves its
 // voice playing, for the game to stop or destroy. It is not described (see cog_component_desc): no file or tool knows
@@ -3809,7 +3817,7 @@ typedef struct cog_world_transform {
 } cog_world_transform;
 
 typedef struct cog_bounds {
-    cog_box box;   // its mesh's bounds under its world transform
+    cog_box box;   // its mesh's bounds, or its cog_local_bounds, under its world transform
 } cog_bounds;
 
 // A sprite's CogSprite in "cog:wgsl/sprite", which the sprite shader reads, on each entity carrying cog_sprite whose
@@ -3847,6 +3855,7 @@ COG_STATIC_ASSERT(sizeof(cog_visibility) == 8 && offsetof(cog_visibility, layers
 COG_STATIC_ASSERT(sizeof(cog_draw_order) == 4, "cog_draw_order's layout");
 COG_STATIC_ASSERT(sizeof(cog_clip) == 16, "cog_clip's layout");
 COG_STATIC_ASSERT(sizeof(cog_tint) == 4, "cog_tint's layout");
+COG_STATIC_ASSERT(sizeof(cog_local_bounds) == 24, "cog_local_bounds' layout");
 COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "cog_mesh's and cog_material's handles");
 COG_STATIC_ASSERT(sizeof(cog_sound_emitter) == 8, "cog_sound_emitter's layout");
 COG_STATIC_ASSERT(sizeof(cog_animation_track) == 24 && offsetof(cog_animation_track, start) == 8 &&
@@ -4131,6 +4140,7 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
 
     // The id of one more of scene's components, as the others' above:
     cog_component (*tint_component)(void);   // holds a cog_tint
+    cog_component (*local_bounds_component)(void);   // holds a cog_local_bounds
 } cog_scene_api;
 ```
 
