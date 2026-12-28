@@ -285,7 +285,7 @@ typedef struct cog_core_api {
     COG_THREADSAFE void *(*resource_object)(uint64_t handle, const cog_resource_type *type, const char *call, cog_resource_state *state, bool *reloading);
     // resource_object for a call refusing a FAILED handle: why gets the reason to fail the call with, "" when none.
     COG_THREADSAFE void *(*resource_object_why)(uint64_t handle, const cog_resource_type *type, const char *call, cog_resource_state *state, char why[COG_RESOURCE_WHY_SIZE]);
-    COG_THREADSAFE void (*resource_destroy)(uint64_t handle, const cog_resource_type *type, const char *call);   // an unmanaged resource's; an id's is refused
+    COG_THREADSAFE void (*resource_destroy)(uint64_t handle, const cog_resource_type *type, const char *call);   // an unmanaged resource's, or its handle's where nothing was made into it; type NULL = of any type; an id's is refused
     // Embeds id, a "cog:" one, for good, fn its loader, which no pattern replaces: what fn creates is in place on return.
     COG_THREADSAFE void (*resource_embed)(const char *id, cog_resource_loader_fn fn, void *payload);
     // Device loss: a resource whose contents are gone reads PENDING, and the next create into its handle replaces it.

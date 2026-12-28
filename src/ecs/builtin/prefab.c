@@ -229,6 +229,12 @@ static void drop_lost_entities(closing *closed) {
     }
 }
 
+void ecs_world_drop_lost(ecs_world *world) {
+    closing closed = {.world = world, .drops_lost = true};
+    drop_lost_entities(&closed);
+    has_own_entities(&closed);
+}
+
 // Fails it for an entity that is not below the root, or for the root that has a parent: by what is above it, a second
 // top or a round of parents.
 static bool fail_strays(closing *closed, uint32_t index) {
@@ -713,7 +719,8 @@ static void put_spawned_rows(ecs_world *world, ecs_table *table, const ecs_copie
     uint32_t row = table->chunk_count ? table->chunks[at]->count : 0;
     put_rows(world, table, copies, set, first, period, is_root);
     for (; table->has_spawn_times && at < table->chunk_count; at++, row = 0)
-        ecs_rows_fill_spawn_times(world, table, table->chunks[at], row, table->chunks[at]->count - row, nullptr);
+        ecs_rows_fill_spawn_times(world, table, table->chunks[at], row, table->chunks[at]->count - row, nullptr,
+                                  false);
 }
 
 void ecs_prefab_put_copies(ecs_world *world, const ecs_copies *copies) {

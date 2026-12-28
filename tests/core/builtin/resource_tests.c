@@ -958,6 +958,15 @@ TEST(a_use_of_a_handle_holding_another_type_gives_null_and_sets_the_last_error) 
     core_api->resource_destroy(res.id, &widget_type, "widget_destroy");
 }
 
+TEST(a_destroy_of_no_type_takes_whatever_the_handle_holds_and_one_that_holds_nothing) {
+    cog_resource held = core_api->new_resource_id(), empty = core_api->new_resource_id();
+    create_as(held, &widget_type, COG_RESOURCE_READY);
+    core_api->resource_destroy(held.id, nullptr, "destroy");
+    core_api->resource_destroy(empty.id, nullptr, "destroy");
+    CHECK(!core_api->resource_object(held.id, &widget_type, nullptr, nullptr, nullptr));
+    CHECK(!core_api->resource_put(empty, &widget_type, nullptr, COG_RESOURCE_READY, nullptr));
+}
+
 // A read with a NULL call, as a background item makes, reads a stale handle and one holding another type as FAILED and
 // fails nothing; with a call, the same reads fail it.
 TEST(a_read_with_a_null_call_of_a_stale_handle_or_one_holding_another_type_reads_failed_and_logs_nothing) {

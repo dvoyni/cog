@@ -1,6 +1,7 @@
 // A prefab read from its file whose components are ui's: a label whose words, font and style the file has, laid out by
 // them in each copy, and an input that shows its string, as they are and as another file, which copies the prefab in,
-// changes them; prefabs of ui's components written as files and loaded again; and a world of them written as a save.
+// changes them; prefabs of ui's components written as files and loaded again; and a world of them written as a save, which
+// another world lays out the same.
 
 #include "run.h"
 #include "test.h"
@@ -158,6 +159,23 @@ static void check_written_defaults(void) {
     }
 }
 
+// Checks that every entity below a, and it, is laid out in its world as the one in its place below b is in the other.
+static void check_laid_out_alike(cog_world world, cog_entity a, cog_world other, cog_entity b, uint32_t *box_count) {
+    const cog_ui_box *box = ecs_api->entity_read(world, a, ui_api->box_component());
+    const cog_ui_box *read = ecs_api->entity_read(other, b, ui_api->box_component());
+    CHECK(!box == !read && (!box || memcmp(&box->rect, &read->rect, sizeof box->rect) == 0));
+    *box_count += box != nullptr;
+    const cog_text *text = ecs_api->entity_read(world, a, scene_api->text_component());
+    const cog_text *read_text = ecs_api->entity_read(other, b, scene_api->text_component());
+    CHECK(!text == !read_text);
+    if (text) CHECK_EQ_STR(gfx_api->text_get_info(text->text).string, gfx_api->text_get_info(read_text->text).string);
+    cog_entity child = scene_api->node_get_first_child(world, a), again = scene_api->node_get_first_child(other, b);
+    for (; child.index && again.index; child = scene_api->node_get_next_sibling(world, child),
+                                       again = scene_api->node_get_next_sibling(other, again))
+        check_laid_out_alike(world, child, other, again, box_count);
+    CHECK(!child.index && !again.index);
+}
+
 // The save of a world that shows a dialog has none of the sprites, texts and clips ui gave its elements.
 static void check_saved_dialog(void) {
     mount_text_files(get_text);
@@ -188,7 +206,22 @@ static void check_saved_dialog(void) {
     CHECK(out.ptr && strstr(out.ptr, "\"cog_ui_field\":{\"string\":\"Ann\""));
     CHECK(strstr(out.ptr, "\"text\":\"dialog.prefab.json#text/0\"") && strstr(out.ptr, "cog:sprites/white"));
     CHECK(!strstr(out.ptr, "\"cog_sprite\"") && !strstr(out.ptr, "\"cog_text\"") && !strstr(out.ptr, "\"cog_clip\""));
+
+    // ui gives the elements read their own again.
+    cog_world other = ecs_api->world_create();
+    cog_ui other_ui = ui_api->create(scene_api->create(other));
+    cog_json in = cog_json_open((cog_bytes){out.ptr, out.size});
+    cog_world_recording recording = cog_world_read_json(other, &in);
+    CHECK(cog_json_close(&in) && recording.root_count == 1);
+    const cog_entity again = recording.roots[0];
+    ecs_api->world_submit(other, recording.buffer);
+    ecs_api->world_drain_buffers(other);
     core_api->free(out.ptr);
+    ui_api->update(ui);
+    ui_api->update(other_ui);
+    uint32_t box_count = 0;
+    check_laid_out_alike(world, screen, other, again, &box_count);
+    CHECK_EQ_UINT(4, box_count);
 }
 
 static int run_body(void *checks) {

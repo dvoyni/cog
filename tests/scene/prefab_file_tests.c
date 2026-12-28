@@ -1,7 +1,7 @@
 // A prefab read from its file whose components are scene's: their values and defaults, by names ecs has none of, and a
 // copy of it in a scene, its nodes linked and placed; another file that moves it, keeping its scale; and a label whose
 // words the file has, shown in each copy, read back and kept through a device loss; each written as a file and loaded
-// again; and a world of scene's components written as a save.
+// again; and a world of scene's components written as a save, which another world shows the same.
 
 #include "test.h"
 #include "text_files.h"
@@ -219,6 +219,32 @@ static char *write_save(cog_world world, cog_entity entity) {
     return out.ptr;
 }
 
+// Reads text into a world of its own, whose scene's first root it gives.
+static cog_scene load_save(const char *text, cog_world *world, cog_entity *root) {
+    cog_json in = cog_json_open((cog_bytes){text, strlen(text)});
+    *world = ecs_api->world_create();
+    cog_scene scene = scene_api->create(*world);
+    cog_world_recording recording = cog_world_read_json(*world, &in);
+    if (cog_json_close(&in) && recording.root_count) {
+        *root = recording.roots[0];
+        ecs_api->world_submit(*world, recording.buffer);
+        ecs_api->world_drain_buffers(*world);
+    }
+    return scene;
+}
+
+// Checks that both entities are drawn alike, or neither: where, how wide, and of which material.
+static void check_drawn_alike(cog_world world, cog_entity entity, cog_world other, cog_entity again) {
+    const cog_component transform = scene_api->world_transform_component(), material = scene_api->material_component();
+    const cog_world_transform *placed = ecs_api->entity_read(world, entity, transform);
+    const cog_world_transform *read = ecs_api->entity_read(other, again, transform);
+    CHECK(placed && read && memcmp(&placed->matrix, &read->matrix, sizeof read->matrix) == 0);
+    CHECK_EQ_FLOAT(get_drawn_width(world, entity), get_drawn_width(other, again), 0);
+    const cog_material *drawn = ecs_api->entity_read(world, entity, material);
+    const cog_material *redrawn = ecs_api->entity_read(other, again, material);
+    CHECK(!drawn == !redrawn && (!drawn || drawn->id == redrawn->id));
+}
+
 // Sprites and labels whose meshes and materials scene gave them, their order changed after they were made.
 static void check_world(void) {
     cog_world world = ecs_api->world_create();
@@ -241,6 +267,9 @@ static void check_world(void) {
                                 &(cog_sprite){.sprite = gfx_api->sprite_get("cog:sprites/white"), .color = red});
     ecs_api->command_buffer_add(buffer, &children[1], 1, scene_api->text_component(), &(cog_text){label, red});
     ecs_api->command_buffer_add(buffer, &children[2], 1, scene_api->text_component(), &(cog_text){loose, red});
+    for (int i = 0; i < 3; i++)
+        ecs_api->command_buffer_add(buffer, &children[i], 1, scene_api->transform_component(),
+                                    &(cog_transform){{(float)i, 2, 0}, {0, 0, 0, 1}, {2, 2, 2}});
     ecs_api->world_submit(world, buffer);
     ecs_api->world_drain_buffers(world);
     scene_api->update(scene);
@@ -252,7 +281,27 @@ static void check_world(void) {
     const char *first = strstr(text, "\"string\":\"Hello\""), *second = strstr(text, "cog:sprites/white"),
                *third = strstr(text, "\"text\":null"); // its font has no id, and its colour is kept
     CHECK(first && second && third && first < second && second < third && strstr(third, "\"color\":\"#ff0000\""));
+
+    cog_world other;
+    cog_entity again = {};
+    cog_scene other_scene = load_save(text, &other, &again);
     core_api->free(text);
+    CHECK(again.index);
+    const cog_entity ordered[3] = {children[1], children[0], children[2]};
+    do { // until both have the first label laid out
+        CHECK(platform_api->test_step());
+        scene_api->update(scene);
+        scene_api->update(other_scene);
+    } while (get_drawn_width(world, ordered[0]) < 0 ||
+             get_drawn_width(other, scene_api->node_get_first_child(other, again)) < 0);
+    CHECK(get_drawn_width(world, ordered[1]) > 0);
+    cog_entity child = scene_api->node_get_first_child(other, again);
+    for (int i = 0; i < 2; i++, child = scene_api->node_get_next_sibling(other, child))
+        check_drawn_alike(world, ordered[i], other, child);
+    CHECK(child.index && get_drawn_width(other, child) < 0); // the label whose font has no id
+    CHECK(!scene_api->node_get_next_sibling(other, child).index);
+    scene_api->destroy(other_scene);
+    ecs_api->world_destroy(other);
     scene_api->destroy(scene);
     ecs_api->world_destroy(world);
 }
