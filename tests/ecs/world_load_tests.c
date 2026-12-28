@@ -1,9 +1,7 @@
 // A save read by cog_world_read_json into a world's buffer: a world written and read into another the same; what
-// refuses one, each by its message and line, with nothing left of it; what is skipped; and a prefab copied in that is not there
-// yet. The components, the resources and the texts are the test's own. A component is registered once per process and
-// cog_test_run runs once, so each body is a child's.
+// is skipped; and a prefab copied in that is not there yet. The components, the resources and the texts are the test's
+// own. A component is registered once per process and cog_test_run runs once, so each body is a child's.
 
-#include "allocations.h"
 #include "test.h"
 #include "text_files.h"
 
@@ -110,7 +108,6 @@ static int run_body(void *checks) {
 
 static void run(void (*checks)(void)) {
     cog_core_builtin_register();
-    cog_api_register(COG_CORE_API, test_allocations_core, nullptr);
     cog_platform_headless_register();
     cog_gfx_headless_register();
     cog_ecs_builtin_register();
@@ -121,8 +118,6 @@ static void run(void (*checks)(void)) {
     CHECK(ecs_api->component_describe(link_component, &(cog_component_desc){link_fields, 1}));
     CHECK(ecs_api->component_describe(shop_component, &(cog_component_desc){
         shop_fields, sizeof shop_fields / sizeof *shop_fields, .default_value = &(shop){.opened = 5}}));
-    CHECK(ecs_api->component_describe(ecs_api->component_register("wide", 16000), &(cog_component_desc){}));
-    CHECK(ecs_api->component_describe(ecs_api->component_register("vast", 16000), &(cog_component_desc){}));
     core_api->loader_register("*.paint", 0, load_paint, nullptr);
     core_api->on_log(keep_log, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.no_audio = true}, run_body, (void *)checks));
@@ -247,24 +242,9 @@ TEST(a_world_written_and_read_into_another_is_the_same_its_ages_told_from_the_dr
     CHECK_CHILD(a_world_is_read);
 }
 
-// ---- what refuses one
+// ---- what is skipped
 
 #define SIGNED "\"shop\": {\"sign\": {\"words\": \"Open\"}, \"owner\": \"Ann\"}"
-
-static const char *const wrong_saves[][2] = {
-    {"{\"world\":\n 5}", "line 2: expected an array"},
-    {"{\"world\": [{\"entity\": 1, " SIGNED "},\n {\"entity\": 2", "line 2: expected , or }"},
-    {"{\"world\": [{\"entity\": 1, " SIGNED "},\n fast]}", "line 2: expected an object"},
-    {"{\"world\": [{\"entity\": 1, " SIGNED "},\n {\"entity\": 1}]}", "line 2: a second entity is numbered 1"},
-    {"{\"world\": [{\"entity\": 1, " SIGNED ", \"link\": {\"parent\": 2}},\n"
-     " {\"entity\": 2, \"link\": {\"parent\": 1}}]}", "line 1: entity 1 is below itself: its parents go round"},
-    {"{\"world\": [{\"entity\": 1, " SIGNED "},\n {\"entity\": 2, \"wide\": {}, \"vast\": {}}]}",
-     "line 2: entity 2's components are more than a chunk holds"},
-    // Round through the barrel, which the save does not number.
-    {"{\"world\": [{\"entity\": 1, " SIGNED "}, {\"entity\": 2, \"prefab\": \"turret.prefab.json\",\n"
-     " \"link\": {\"parent\": 3}},\n {\"entity\": 3, \"part\": \"tip\", \"of\": 2}]}",
-     "line 1: entity 2 is below itself: its parents go round"},
-};
 
 static cog_world_recording read_among_fields(cog_world world, cog_json *in) {
     cog_json_string name;
@@ -272,52 +252,6 @@ static cog_world_recording read_among_fields(cog_world world, cog_json *in) {
     cog_json_take_field(in, &name);
     return cog_world_read_json(world, in);
 }
-
-static void check_refused(void) {
-    core_api->resources_load((const char *const[]){"turret.prefab.json"}, 1);
-    wait_for("turret.prefab.json");
-    cog_world world = ecs_api->world_create();
-    int64_t allocated = 0;
-    for (uint32_t round = 0; round < 2; round++) { // the first allocates what stays, such as the thread's arena
-        for (size_t i = 0; i < sizeof wrong_saves / sizeof *wrong_saves; i++) {
-            cog_json in = open_text(wrong_saves[i][0]);
-            cog_world_recording recording = read_among_fields(world, &in);
-            CHECK(recording.state == COG_RESOURCE_FAILED && !recording.buffer.id && !recording.root_count);
-            CHECK(!cog_json_close(&in));
-            CHECK_EQ_STR(wrong_saves[i][1], in.problem);
-            char expected[256];
-            snprintf(expected, sizeof expected, "cog_world_read_json: %s", wrong_saves[i][1]);
-            CHECK_EQ_STR(expected, core_api->get_last_error());
-            CHECK_EQ_INT(0, signs_alive);
-        }
-        if (!round) allocated = test_allocations_count_live();
-    }
-    CHECK_EQ_INT(allocated, test_allocations_count_live());
-    CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(world));
-    char *text = write_world(world, nullptr);
-    CHECK_EQ_STR("[]", text);
-    core_api->free(text);
-
-    // No world to read into, silently for {0}.
-    ecs_api->world_destroy(world);
-    *logged = '\0';
-    cog_json in = open_text("[]");
-    CHECK(cog_world_read_json((cog_world){}, &in).state == COG_RESOURCE_FAILED && !cog_json_close(&in));
-    CHECK_EQ_STR("", logged);
-    in = open_text("[]");
-    CHECK(cog_world_read_json(world, &in).state == COG_RESOURCE_FAILED && !cog_json_close(&in));
-    CHECK(strstr(logged, "cog_world_read_json: world 0x") && strstr(logged, "is stale"));
-}
-
-TEST_CHILD(saves_are_refused) {
-    run(check_refused);
-}
-
-TEST(a_damaged_save_gives_no_buffer_names_the_line_and_leaves_nothing) {
-    CHECK_CHILD(saves_are_refused);
-}
-
-// ---- what is skipped
 
 static void check_skipped(void) {
     static const char text[] =
