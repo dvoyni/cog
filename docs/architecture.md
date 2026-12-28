@@ -2182,6 +2182,7 @@ Decided in [skeletal: poses worked out on the GPU or on the CPU](https://github.
 - **Only of characters a view shows,** at the hook `cog.scene.draw`, once the view has chosen its entities, so exactly for each camera, a split screen and a light's view, and once a frame however many views show them and however many updates ran. A character's meshes and skins share it.
 - **Or in the update,** for a character asked for a joint, or that holds something: for that one alone, seen or not, and the draw then uses that pose.
 - **It is kept** until the clock moves, or what the character plays or turns changes, or, where a joint is turned in the world's space, its own place does. So one that is hidden, plays nothing or stands still at a motion's end costs nothing.
+- **The poses kept** are in one table of the module's, by world and entity, each made at its character's first ask while it plays: one that plays nothing has its skeleton's own rest pose. An entity's goes with it, but not at once: another entity of its index takes it over, and those of the dead are freed as the table fills, before it grows.
 - **A crowd is split across the workers,** and a small one is not, as scene's transforms are, with the same result to the last bit.
 - **Only the joints' matrices go to the GPU,** 48 bytes a joint, once a frame.
 

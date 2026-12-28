@@ -4239,13 +4239,14 @@ void cog_scene_builtin_register(void);
 
 The api's header, in `cog/plugins/skeletal_anim.h`, which includes `cog/core.h`, `cog/math.h`, `cog/plugins/ecs.h` and `cog/plugins/scene.h`.
 
-Characters that move by their joints. A skeleton is a resource, joints with their names, parents and rest poses, and an entity with a `cog_skeleton` is a character: nothing else makes it one, and its joints are no entities. A joint is named by its name in every call. skeletal_anim is an api, `cog_skeletal_anim_api`, got as `skeletal_anim_api` from the registry by `cog_skeletal_anim_api_get()`, its fields named in this section by that pointer, `skeletal_anim_api->joint_get_transform`. A call's log lines name it by its field, as `skeletal_anim_api->joint_get_transform: ...`. The calls on a character are the update's, as scene's are. `cog_plugin_register_builtins` leaves it out, and `cog_plugin_register_builtins_3d` registers it, so a static or web game that makes neither that call nor its own links none of it. See architecture.md, Skeletal animation.
+Characters that move by their joints. A skeleton is a resource, joints with their names, parents and rest poses, and an entity with a `cog_skeleton` is a character: nothing else makes it one, and its joints are no entities. A motion is a resource too, keys for the joints of a skeleton, and what a character plays is its `cog_motion_state`. A joint is named by its name in every call. skeletal_anim is an api, `cog_skeletal_anim_api`, got as `skeletal_anim_api` from the registry by `cog_skeletal_anim_api_get()`, its fields named in this section by that pointer, `skeletal_anim_api->joint_get_transform`. A call's log lines name it by its field, as `skeletal_anim_api->joint_get_transform: ...`. The calls on a character are the update's, as scene's are. `cog_plugin_register_builtins` leaves it out, and `cog_plugin_register_builtins_3d` registers it, so a static or web game that makes neither that call nor its own links none of it. See architecture.md, Skeletal animation.
 
 ### Its types and constants
 
 ```c
-// A resource. On an entity it is a component too, a bare handle: cog_skeleton makes the entity a character.
+// A resource each. On an entity cog_skeleton is a component too, a bare handle, and makes the entity a character.
 typedef struct cog_skeleton { uint64_t id; } cog_skeleton;
+typedef struct cog_motion   { uint64_t id; } cog_motion;   // a resource alone, in the CPU's memory
 
 // A skeleton: joints, in any order, each hanging from its parent.
 typedef struct cog_joint {
@@ -4258,6 +4259,52 @@ typedef struct cog_skeleton_desc {
     const cog_joint *joints;        // copied, their names too
     uint32_t         joint_count;   // at least 1
 } cog_skeleton_desc;
+
+// A motion: keys for some joints of a skeleton. It runs from the first key of all its tracks to the last, and one whose
+// keys are all at one time is a pose, 0 seconds long.
+typedef enum cog_motion_track_kind {
+    COG_MOTION_TRACK_TURN, COG_MOTION_TRACK_MOVE, COG_MOTION_TRACK_SCALE
+} cog_motion_track_kind;
+
+typedef struct cog_motion_track {
+    const char           *joint;        // of the skeleton's; one track of each kind for a joint
+    cog_motion_track_kind kind;
+    bool                  is_stepped;   // each key holds until the next, in place of going over to it
+    uint32_t              key_count;    // at least 1
+    const float          *times;        // seconds, each later than the one before
+    const float          *values;       // for each key x, y, z, w of a rotation for a turn, x, y, z for the others, in the
+                                        // place of the joint's own rest values, in its parent's space
+} cog_motion_track;
+
+typedef struct cog_motion_desc {
+    cog_skeleton            skeleton;      // the one it was made for
+    const cog_motion_track *tracks;        // copied, their keys too
+    uint32_t                track_count;   // 0 = the rest pose, 0 seconds long
+} cog_motion_desc;
+
+// What a motion does once it has played to its end.
+typedef enum cog_motion_end {
+    COG_MOTION_HOLD,   // keeps the last pose: a death, a lid held open
+    COG_MOTION_LOOP    // starts over
+} cog_motion_end;
+
+#define COG_MOTION_MAX_PLAYING 8   // on one character
+
+// One motion a character plays. Its times are seconds since cog_motion_state's spawned.
+typedef struct cog_motion_playing {
+    cog_motion     motion;   // {0} = a free place
+    cog_motion_end end;
+    float          speed;
+    float          start;    // the time since spawned, times speed, at which its own time was 0
+} cog_motion_playing;
+
+// What a character plays, on the entity with its cog_skeleton: written by the calls below, or given in a creation, an
+// addition or a prefab, which then plays from when the entity appears. By default each motion has a speed of 1 and zeros
+// elsewhere, so a file names a motion, and an end.
+typedef struct cog_motion_state {
+    cog_motion_playing motions[COG_MOTION_MAX_PLAYING];   // a later one over those before it
+    float              spawned;   // as cog_animation_state's: COG_FIELD_SPAWN_TIME
+} cog_motion_state;
 
 // The space a joint's place is given in.
 typedef enum cog_joint_space {
@@ -4273,7 +4320,8 @@ typedef enum cog_joint_space {
 typedef struct cog_skeletal_anim_api {
     // skeletal_anim's components' ids, there from cog_skeletal_anim_builtin_register on, which registers and describes
     // them:
-    cog_component (*skeleton_component)(void);   // holds a bare cog_skeleton
+    cog_component (*skeleton_component)(void);       // holds a bare cog_skeleton
+    cog_component (*motion_state_component)(void);   // holds a cog_motion_state
 
     // Skeletons. A desc with no joint, a joint with no name, two of one name, a parent that is no joint of it or a ring
     // of parents gives 0 and sets the last error, which names them. READY at once.
@@ -4281,11 +4329,38 @@ typedef struct cog_skeletal_anim_api {
     COG_THREADSAFE cog_skeleton (*skeleton_get)(const char *id);   // loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*skeleton_destroy)(cog_skeleton skeleton);
 
+    // Motions, each PENDING until its skeleton is READY. A joint the skeleton has not fails it, naming the joint; two
+    // tracks of one kind for one joint, no key, times that do not rise or a number that is not finite give 0 and set
+    // the last error.
+    COG_THREADSAFE cog_motion (*motion_create)(cog_resource res, const cog_motion_desc *desc);
+    COG_THREADSAFE cog_motion (*motion_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE void (*motion_destroy)(cog_motion motion);
+
+    // What a character plays. Each call takes the character's scene, whose clock it plays by, and writes its
+    // cog_motion_state at once, motion_play adding it where the entity has none, which moves the entity's row as a drain
+    // does, so a walk's pointers into its chunks are not valid after. body_part is NULL, the whole body: any other gives
+    // false and sets the last error, and so does a fade_seconds that is not 0. Each gives false, and sets the last
+    // error, for an entity with no skeleton, and false alone for scene 0 or an entity not alive in its world. The
+    // skeleton may still be loading.
+
+    // Plays motion from its first key, in place of what played. A motion still loading is left out until it is READY,
+    // then joins at the time it would have reached.
+    bool (*motion_play)(cog_scene scene, cog_entity character, const char *body_part, cog_motion motion, cog_motion_end end, float fade_seconds);
+    // The speed of what plays now, 1 as it is played, from where it stands: 0 holds it, and below 0 it goes back, one
+    // held at its end from there. False, with the last error, where nothing plays.
+    bool (*motion_set_speed)(cog_scene scene, cog_entity character, const char *body_part, float speed);
+    // What plays leaves, for the rest pose. True where nothing played.
+    bool (*motion_stop)(cog_scene scene, cog_entity character, const char *body_part, float fade_seconds);
+    // Seconds into the motion that plays, looped, or held at its ends. 0 where nothing plays, and until the motion is
+    // READY.
+    float (*motion_get_time)(cog_scene scene, cog_entity character, const char *body_part);
+
     // The character's joints, by their names.
 
-    // Where a joint is as the scene's clock stands, in view or not, on headless too: in the world by the character's
-    // place now, as scene_api->entity_world_transform gives it. As a transform, as an entity there would have; a skewed
-    // place, by uneven scales above it, gives the nearest. No two threads ask of one character at once.
+    // Where a joint is as the scene's clock stands, what plays in it, in view or not, on headless too: in the world by
+    // the character's place now, as scene_api->entity_world_transform gives it. As a transform, as an entity there would
+    // have; a skewed place, by uneven scales above it, gives the nearest. The first ask works out the character's whole
+    // pose, which is kept, and may write it, so no two threads ask of one character at once.
     // False, setting the last error, for an entity with no skeleton and for a joint the skeleton has not, and false
     // alone for scene 0, for an entity not alive in its world and while the skeleton still loads: *transform is then
     // the one that moves nothing.
@@ -4296,6 +4371,10 @@ typedef struct cog_skeletal_anim_api {
 A joint's name, given in a call, is any string equal to it. `skeletal_anim_api->skeleton_create` copies all of its desc and takes the joints in any order; its error names the first joint found wrong, and for a ring of parents the joints in it. A rest pose's rotation need not be unit, and one of all zeros turns nothing.
 
 `skeletal_anim_api->joint_get_transform` may be called for two characters on two threads at once, and in a scene that no update has reached yet. A NULL joint or transform, or a space that is none of the enum's, gives false and sets the last error too.
+
+`skeletal_anim_api->motion_create` copies all of its desc and takes the tracks in any order. A turn's rotations need not be unit, and one of all zeros turns nothing. With its skeleton READY the motion is READY, or FAILED, as the call returns; a skeleton that is 0, stale or another type's resource gives 0 and sets the last error, and one that fails later fails the motion. A motion made for another skeleton than the character's shows nothing.
+
+`skeletal_anim_api->motion_play` with motion 0 does nothing and gives false, silently. A motion that is stale or has failed, an `end` that is none of the enum's and a speed that is not finite give false, set the last error and change nothing. A motion destroyed, or whose load fails, while it plays shows nothing, and the character stands at rest.
 
 ### Its name, version and getter
 

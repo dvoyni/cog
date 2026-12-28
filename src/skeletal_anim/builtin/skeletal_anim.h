@@ -5,15 +5,25 @@
 
 #include "cog.h"
 
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 
 // skeletal_anim's api's functions, which api.c puts in its struct (api.md, skeletal_anim), named skeletal_anim_<field>.
 // Its own files call them directly; every other module reaches them through the registry.
 cog_component skeletal_anim_skeleton_component(void);
+cog_component skeletal_anim_motion_state_component(void);
 COG_THREADSAFE cog_skeleton skeletal_anim_skeleton_create(cog_resource res, const cog_skeleton_desc *desc);
 COG_THREADSAFE cog_skeleton skeletal_anim_skeleton_get(const char *id);
 COG_THREADSAFE void skeletal_anim_skeleton_destroy(cog_skeleton skeleton);
+COG_THREADSAFE cog_motion skeletal_anim_motion_create(cog_resource res, const cog_motion_desc *desc);
+COG_THREADSAFE cog_motion skeletal_anim_motion_get(const char *id);
+COG_THREADSAFE void skeletal_anim_motion_destroy(cog_motion motion);
+bool skeletal_anim_motion_play(cog_scene scene, cog_entity character, const char *body_part, cog_motion motion,
+                               cog_motion_end end, float fade_seconds);
+bool skeletal_anim_motion_set_speed(cog_scene scene, cog_entity character, const char *body_part, float speed);
+bool skeletal_anim_motion_stop(cog_scene scene, cog_entity character, const char *body_part, float fade_seconds);
+float skeletal_anim_motion_get_time(cog_scene scene, cog_entity character, const char *body_part);
 bool skeletal_anim_joint_get_transform(cog_scene scene, cog_entity character, const char *joint, cog_joint_space space,
                                        cog_transform *transform);
 
@@ -22,6 +32,7 @@ bool skeletal_anim_joint_get_transform(cog_scene scene, cog_entity character, co
 // The components' ids, in the order they are registered in.
 typedef struct skeletal_anim_component_ids {
     cog_component skeleton;
+    cog_component motion_state;
 } skeletal_anim_component_ids;
 
 extern skeletal_anim_component_ids skeletal_anim_components;
@@ -64,6 +75,26 @@ constexpr uint32_t skeletal_anim_no_joint = UINT32_MAX;
 void skeletal_anim_work_out_matrices(const uint32_t *parents, uint32_t joint_count, const skeletal_anim_places *places,
                                      skeletal_anim_matrix *matrices);
 
+// Where joint stands in its parent's space.
+static inline cog_transform skeletal_anim_get_place(const skeletal_anim_places *places, uint32_t joint) {
+    const skeletal_anim_places *group = &places[joint / 4];
+    const uint32_t lane = joint % 4;
+    return (cog_transform){
+        .position = {group->position[0][lane], group->position[1][lane], group->position[2][lane]},
+        .rotation = {group->rotation[0][lane], group->rotation[1][lane], group->rotation[2][lane],
+                     group->rotation[3][lane]},
+        .scale = {group->scale[0][lane], group->scale[1][lane], group->scale[2][lane]},
+    };
+}
+
+// rotation made 1 long, one of zeros turning nothing.
+static inline cog_quat skeletal_anim_make_unit(cog_quat rotation) {
+    const float length = sqrtf(rotation.x * rotation.x + rotation.y * rotation.y + rotation.z * rotation.z +
+                               rotation.w * rotation.w);
+    if (length == 0) return cog_quat_identity();
+    return (cog_quat){rotation.x / length, rotation.y / length, rotation.z / length, rotation.w / length};
+}
+
 // ---- skeletons (skeleton.c)
 
 typedef struct skeletal_anim_named_joint {
@@ -86,20 +117,91 @@ uint32_t skeletal_anim_find_joint(const skeletal_anim_skeleton *skeleton, const 
 // silently while it loads, failing call for one that is gone, has failed or is another type's resource.
 COG_THREADSAFE const skeletal_anim_skeleton *skeletal_anim_read_skeleton(cog_skeleton skeleton, const char *call);
 
+// skeleton's object while it is READY, NULL otherwise, with its state and why it is FAILED, as
+// core_api->resource_object_why gives them.
+COG_THREADSAFE const skeletal_anim_skeleton *skeletal_anim_read_skeleton_state(cog_skeleton skeleton, const char *call,
+                                                                               cog_resource_state *state,
+                                                                               char why[COG_RESOURCE_WHY_SIZE]);
+
+// ---- motions (motion.c)
+
+// A motion's keys, which never change.
+typedef struct skeletal_anim_motion skeletal_anim_motion;
+
+// motion's object, valid until the frame ends though it is destroyed meanwhile. NULL, silently, while it is not READY.
+COG_THREADSAFE const skeletal_anim_motion *skeletal_anim_read_motion(cog_motion motion);
+
+// Whether motion is there or still loads; false, failing call, for one that is gone, has failed or is another type's
+// resource.
+COG_THREADSAFE bool skeletal_anim_check_motion(cog_motion motion, const char *call);
+
+// Seconds from its first key to its last.
+float skeletal_anim_get_motion_length(const skeletal_anim_motion *motion);
+
+// Whether motion was made for skeleton.
+bool skeletal_anim_is_motion_for(const skeletal_anim_motion *motion, cog_skeleton skeleton);
+
+// Puts the joints that motion moves where they stand time seconds after its first key, and leaves the others where they
+// are in places, those of the skeleton it was made for. It keeps nothing, as skeletal_anim_work_out_matrices.
+void skeletal_anim_read_places(const skeletal_anim_motion *motion, float time, skeletal_anim_places *places);
+
 // ---- characters (character.c)
 
 // What a call on a character works with.
 typedef struct skeletal_anim_character {
     cog_world world;
+    cog_entity entity;
+    cog_skeleton skeleton_id;
     const skeletal_anim_skeleton *skeleton;
+    double time; // its scene's clock
 } skeletal_anim_character;
+
+// The skeleton that entity holds, there or still loading, and scene's world. {0}, failing call, for one with none, and
+// silently for scene 0 and an entity not alive in that world.
+cog_skeleton skeletal_anim_find_skeleton(cog_scene scene, cog_entity entity, const char *call, cog_world *world);
 
 // Finds the character that entity is in scene's world. False, failing call, for one with no skeleton, and as
 // skeletal_anim_read_skeleton gives NULL; silently for scene 0 and an entity not alive in that world.
 bool skeletal_anim_find_character(cog_scene scene, cog_entity entity, const char *call,
                                   skeletal_anim_character *character);
 
-// How the character stands as its scene's clock does.
+// How the character stands as its scene's clock does: its skeleton's rest pose while nothing plays, else a pose worked
+// out at the first ask and kept until the clock moves or what plays changes, so valid until the next ask or until the
+// character is gone. Threads may ask of different characters at once.
 skeletal_anim_pose skeletal_anim_get_pose(const skeletal_anim_character *character);
+
+// ---- what plays (playing.c)
+
+extern const cog_motion_state skeletal_anim_default_motion_state;
+
+// A motion a character shows, and how far into it: what its pose follows from, with its skeleton.
+typedef struct skeletal_anim_showing {
+    uint64_t id; // the motion's, since another may come to stand at its address
+    const skeletal_anim_motion *motion;
+    float time;
+} skeletal_anim_showing;
+
+// Fills showing with what the character's cog_motion_state comes to at its time, in the order it is put on the body,
+// and gives how many: a motion that is not READY is left out, and so is one made for another skeleton.
+uint32_t skeletal_anim_list_showing(const skeletal_anim_character *character,
+                                    skeletal_anim_showing showing[COG_MOTION_MAX_PLAYING]);
+
+// ---- poses kept (kept_pose.c)
+
+// A character's pose, and what it was worked out of.
+typedef struct skeletal_anim_kept_pose {
+    const skeletal_anim_skeleton *skeleton; // NULL until it is worked out
+    cog_skeleton skeleton_id;
+    uint32_t showing_count;
+    skeletal_anim_showing showing[COG_MOTION_MAX_PLAYING];
+    uint32_t joint_count; // it has room for
+    skeletal_anim_places *places;
+    skeletal_anim_matrix *matrices;
+} skeletal_anim_kept_pose;
+
+// The pose kept for the living entity of world, with room for joint_count joints: as it was left, or one with no
+// skeleton where there is none for it. It stays there until the entity is gone or asked for with another joint_count.
+COG_THREADSAFE skeletal_anim_kept_pose *skeletal_anim_get_kept_pose(cog_world world, cog_entity entity,
+                                                                    uint32_t joint_count);
 
 #endif // COG_SKELETAL_ANIM_H

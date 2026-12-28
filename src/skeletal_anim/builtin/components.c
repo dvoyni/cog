@@ -18,6 +18,17 @@ typedef struct skeleton_handle {
 
 static const cog_field skeleton_fields[] = {COG_FIELD_RESOURCE(skeleton_handle, id)};
 
+static const cog_field playing_fields[] = {
+    COG_FIELD_RESOURCE(cog_motion_playing, motion),
+    COG_FIELD_ENUM(cog_motion_playing, end, "hold", "loop"),
+    COG_FIELD_FLOAT(cog_motion_playing, speed),
+    COG_FIELD_FLOAT(cog_motion_playing, start),
+};
+static const cog_field motion_state_fields[] = {
+    COG_FIELD_STRUCT(cog_motion_state, motions, cog_motion_playing, playing_fields),
+    COG_FIELD_SPAWN_TIME(cog_motion_state, spawned),
+};
+
 #define ROWS(table) table, sizeof table / sizeof *table
 
 static const struct {
@@ -27,6 +38,8 @@ static const struct {
     cog_component_desc desc;
 } components[] = {
     {&skeletal_anim_components.skeleton, "cog_skeleton", sizeof(cog_skeleton), {ROWS(skeleton_fields)}},
+    {&skeletal_anim_components.motion_state, "cog_motion_state", sizeof(cog_motion_state),
+     {ROWS(motion_state_fields), .default_value = &skeletal_anim_default_motion_state}},
 };
 
 void skeletal_anim_register_components(void) {
@@ -41,4 +54,8 @@ void skeletal_anim_register_components(void) {
 
 cog_component skeletal_anim_skeleton_component(void) {
     return skeletal_anim_components.skeleton;
+}
+
+cog_component skeletal_anim_motion_state_component(void) {
+    return skeletal_anim_components.motion_state;
 }
