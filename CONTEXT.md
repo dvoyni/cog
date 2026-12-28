@@ -168,6 +168,22 @@ _Avoid_: snapshot, dump, saved game, which is the game's whole file
 
 ## Skeletons
 
+**Skeleton**:
+The joints a character moves by, their names, how they hang from one another, and how they stand at rest.
+_Avoid_: rig, armature, which is Blender's object
+
+**Joint**:
+One of the places in a skeleton at which a body bends or something is held, found by its name. It is no entity.
+_Avoid_: bone, which is the artist's word, socket, node
+
+**Skin**:
+What ties a mesh's vertices to the joints of a skeleton, so that the mesh follows its pose.
+_Avoid_: rigging, weights, texture
+
+**Character**:
+An entity with a skeleton, and what stands below it: its body, its hair, what it wears and holds. A chest or a machine that moves by joints is one too.
+_Avoid_: actor, avatar, model, which is a file
+
 **Pose**:
 How a character's body stands at one moment, worked out from what it plays and what the game has moved itself.
 _Avoid_: frame, which is the loop's, state, stance
