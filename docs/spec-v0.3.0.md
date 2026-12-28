@@ -796,8 +796,8 @@ const cog_world *(*get_worlds)(uint32_t *count);
 
 ```c
     // Given where no id is being loaded, res then unused, and NULL in a loader: a resource written in place is made under
-    // a handle of its own, core_api->new_resource_id's, told here once made and the caller's to destroy, one that cannot
-    // be made is warned of and none, and one named by its id is held as by its get.
+    // a handle of its own, core_api->new_resource_id's, told here before the reading returns and the caller's to destroy,
+    // one that cannot be made is warned of and none, and one named by its id is held as by its get.
     void (*keep_made)(void *payload, cog_resource made);
 ```
 
@@ -816,7 +816,8 @@ typedef struct cog_component_writing {
 // number, "0x0000000100000005", NaN and the infinities as "NaN", "Infinity" and "-Infinity", and nothing is warned of.
 // Read over the component's default by cog_component_read_json it gives the same value, but for those numbers and spawn
 // times, which that does not take. False, with nothing written, for a component not registered, not described or with
-// no field in the table asked for, and, failing the call, for a writing without write_entity.
+// no field in the table asked for, and, failing the call, for a writing without write_entity, for a value of NULL but a
+// tag's, and where no object fits in out.
 COG_API COG_THREADSAFE bool cog_component_write_json(cog_component component, cog_json_writer *out, const char *name,
                                                      const void *value, const cog_component_writing *writing);
 ```

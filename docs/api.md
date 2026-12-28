@@ -3358,6 +3358,9 @@ A prefab is recorded by the commands that put entities into a world, so a functi
     // Whether a module, and not the game, put the component on the entity: true where any function registered says so, by
     // its module's last update. False where the entity is stale or lacks it.
     bool (*component_is_derived)(cog_world world, cog_entity entity, cog_component component);
+
+    // Every world there is, in the order made; valid until the next ecs_api->world_create or ecs_api->world_destroy.
+    const cog_world *(*get_worlds)(uint32_t *count);
 } cog_ecs_api;
 ```
 
@@ -3394,7 +3397,7 @@ void cog_record_stamp(const cog_record *record, cog_component component, uint64_
 
 ### A prefab's file
 
-Plain exports, no part of `cog_ecs_api`. A game that lists its plugins and leaves `cog_prefab_loader_register` out carries neither the loader nor, by it, the JSON reader, and may still call `cog_component_read_json` in a loader of its own. `cog_prefab_serialize`, and by it the JSON writer, is carried by its callers alone. See architecture.md, A prefab's file.
+Plain exports, no part of `cog_ecs_api`. A game that lists its plugins and leaves `cog_prefab_loader_register` out carries neither the loader nor, by it, the JSON reader, and may still call `cog_component_read_json` in a loader of its own. `cog_prefab_serialize` and `cog_component_write_json`, and by them the JSON writer, are carried by their callers alone. See architecture.md, A prefab's file.
 
 ```c
 // A prefab's file, "*.prefab.json": plain exports, which a static or web game carries only where it calls them.
@@ -3422,13 +3425,18 @@ void cog_prefab_loader_register(void);
 // number of its type. Each of these last three logs a warning naming the entity and the field.
 COG_THREADSAFE char *cog_prefab_serialize(cog_prefab prefab);
 
-// How a file's components are read: one for all of them, zeroed but for res, payload and both functions.
+// How a file's components are read: one for all of them, zeroed but for payload, read_entity, warn and either res, in a
+// loader, or keep_made, in none.
 typedef struct cog_component_reading {
     cog_resource res;       // the id being loaded, whose loader calls: a resource named becomes its dependency, and one made in place its sub-id
     void        *payload;
     cog_entity (*read_entity)(void *payload, cog_json *in);              // reads an entity field's value, as its file writes one; never called for a null, which is {0}. A problem it leaves in in is a wrong value's
     void       (*warn)(void *payload, cog_json *in, const char *text);   // of what was skipped: cog_json_get_line(in) is its line, and text names the component
     uint32_t     made;      // how many resources were made in place so far; cog's
+    // Given where no id is being loaded, res then unused, and NULL in a loader: a resource written in place is made under
+    // a handle of its own, core_api->new_resource_id's, told here before the reading returns and the caller's to destroy,
+    // one that cannot be made is warned of and none, and one named by its id is held as by its get.
+    void       (*keep_made)(void *payload, cog_resource made);
 } cog_component_reading;
 
 // Reads one component from a loader's own JSON, by its description, as a prefab's file writes it: the object due, over
@@ -3448,7 +3456,30 @@ typedef struct cog_component_reading {
 // made under the id being loaded, "<id>#<label>/0" and on. A COG_FIELD_STRING_REF is core_api->string_keep's. A
 // COG_FIELD_STRING_COPY read is the calling thread's arena's, so nobody frees it: record value with a command, which
 // copies it, before the arena is reset or the job item returns. The pointer it replaces is not freed.
+//
+// With keep_made given no resource is a problem of in: one in place that the field takes none of, or that cannot be
+// made, is warned of, as is the number that cog_component_write_json writes for one with no id, a value of the wrong
+// kind.
 COG_THREADSAFE bool cog_component_read_json(cog_component component, cog_json *in, void *value, cog_component_reading *reading);
+
+// How a component is written: one for all of them, zeroed but for what is used.
+typedef struct cog_component_writing {
+    void  *payload;
+    void (*write_entity)(void *payload, cog_json_writer *out, const char *name, cog_entity entity);   // writes one value, an entity field's, name as the cog_json_write_ functions take it; never called for {0}, which is null
+    double time;           // the world's, ecs_api->world_get_time's, which a spawn time is written as seconds before
+    bool   is_inspected;   // the inspected fields, in the place of the main table's
+} cog_component_writing;
+
+// Writes a component's value as one object, by its description, into JSON being written: name as the cog_json_write_
+// functions take it, value as entity_read or prefab_read gives it, any for a tag, which is {}. For one who looks, as an
+// agent's tool: a resource whose field has a form is written in place even where it has an id, one with no id as its
+// number, "0x0000000100000005", NaN and the infinities as "NaN", "Infinity" and "-Infinity", and nothing is warned of.
+// Read over the component's default by cog_component_read_json it gives the same value, but for those numbers and spawn
+// times, which that does not take. False, with nothing written, for a component not registered, not described or with
+// no field in the table asked for, and, failing the call, for a writing without write_entity, for a value of NULL but a
+// tag's, and where no object fits in out.
+COG_THREADSAFE bool cog_component_write_json(cog_component component, cog_json_writer *out, const char *name,
+                                             const void *value, const cog_component_writing *writing);
 ```
 
 ### A world's save

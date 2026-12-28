@@ -30,6 +30,22 @@ TEST(a_world_is_made_and_destroyed) {
     ecs_api->world_destroy((cog_world){}); // ignored
 }
 
+TEST(the_worlds_there_are_are_listed_in_the_order_made) {
+    uint32_t others, count;
+    ecs_api->get_worlds(&others); // another test's, where one was left
+    cog_world worlds[6];
+    for (int i = 0; i < 6; i++) worlds[i] = ecs_api->world_create();
+    ecs_api->world_destroy(worlds[1]);
+    worlds[1] = ecs_api->world_create(); // in the place of the one destroyed, but made last
+    const cog_world *listed = ecs_api->get_worlds(&count);
+    CHECK_EQ_UINT(others + 6, count);
+    static const int order[] = {0, 2, 3, 4, 5, 1};
+    for (int i = 0; i < 6; i++) CHECK_EQ_UINT(worlds[order[i]].id, listed[others + i].id);
+    for (int i = 0; i < 6; i++) ecs_api->world_destroy(worlds[i]);
+    ecs_api->get_worlds(&count);
+    CHECK_EQ_UINT(others, count);
+}
+
 TEST(no_entity_is_never_alive) {
     cog_world world = ecs_api->world_create();
     make_alive(ecs_world_get(world, "test"));
