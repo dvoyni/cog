@@ -317,6 +317,7 @@ typedef struct motion_resource {
 
 static void free_queued(void *data) {
     motion_resource *resource = *(motion_resource **)data;
+    skeletal_anim_drop_boxes(resource->made);
     core_api->free(resource->waiting);
     core_api->free(resource->made);
     core_api->free(resource);
@@ -330,6 +331,7 @@ static void let_go(motion_resource *resource) {
 static void destroy(void *object) {
     motion_resource *resource = object;
     __atomic_store_n(&resource->destroyed, true, __ATOMIC_RELEASE);
+    skeletal_anim_tell_resource_changed();
     let_go(resource);
 }
 
@@ -371,8 +373,12 @@ static void finish(motion_resource *resource, const skeletal_anim_skeleton *skel
     const char *missing;
     resource->made = build_motion(skeleton, desc, &missing);
     core_api->arena_reset_to(arena, mark);
-    if (resource->made) core_api->resource_ready(resource->handle, resource);
-    else core_api->resource_failed(resource->handle, resource, "its skeleton has no joint \"%s\"", missing);
+    if (!resource->made) {
+        core_api->resource_failed(resource->handle, resource, "its skeleton has no joint \"%s\"", missing);
+        return;
+    }
+    core_api->resource_ready(resource->handle, resource);
+    skeletal_anim_tell_resource_changed();
 }
 
 // The queued making: tries again at the next frame while the skeleton loads, then lets go of its hold.

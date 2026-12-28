@@ -1,6 +1,6 @@
 // What skeletal animation keeps in memory (architecture.md, Skeletal animation, Motions and When a pose is made), read
 // through its private header: a pose worked out once for a moment and let go of once its character is gone, no key of a
-// motion's that tells nothing, and skeletons matched only while both are there.
+// motion's that tells nothing, and skeletons matched, and motions' boxes, only while what they are of is there.
 
 #include "allocations.h"
 #include "skeletal_anim/builtin/skeletal_anim.h"
@@ -18,11 +18,16 @@ static const cog_joint tall_joints[] = {{"hips", nullptr, {{0, 1, 0}, {0, 0, 0, 
 
 static const cog_transform still = {{}, {0, 0, 0, 1}, {1, 1, 1}};
 
+// The hips rise to height in a second.
+static cog_motion create_rise_to(cog_skeleton skeleton, float height) {
+    const cog_motion_track track = {"hips", COG_MOTION_TRACK_MOVE, false, 2, (const float[]){0, 1},
+                                    (const float[]){0, 1, 0, 0, height, 0}};
+    return skeletal_anim_api->motion_create(core_api->new_resource_id(), &(cog_motion_desc){skeleton, &track, 1});
+}
+
 // The hips rise by 1 a second for a second.
 static cog_motion create_rise(cog_skeleton skeleton) {
-    const cog_motion_track track = {"hips", COG_MOTION_TRACK_MOVE, false, 2, (const float[]){0, 1},
-                                    (const float[]){0, 1, 0, 0, 2, 0}};
-    return skeletal_anim_api->motion_create(core_api->new_resource_id(), &(cog_motion_desc){skeleton, &track, 1});
+    return create_rise_to(skeleton, 2);
 }
 
 static float get_height(cog_scene scene, cog_entity hero, const char *joint) {
@@ -155,6 +160,27 @@ TEST(a_track_that_never_changes_takes_one_key_at_most_and_counts_in_the_motions_
 
 // ---- skeletons matched
 
+typedef struct worn_mesh {
+    cog_entity entity;
+    cog_skin skin;
+} worn_mesh;
+
+// Gives character a mesh with a skin made for skeleton, for which a box is made of each motion it plays.
+static worn_mesh put_on_skin(cog_world world, cog_entity character, cog_skeleton skeleton) {
+    const cog_skin_joint joint = {"hat", cog_mat4_identity(), {{-1, -1, -1}, {1, 1, 1}}};
+    const cog_skin skin =
+        skeletal_anim_api->skin_create(core_api->new_resource_id(), &(cog_skin_desc){skeleton, &joint, 1});
+    const cog_component components[] = {scene_api->transform_component(), scene_api->node_component(),
+                                        skeletal_anim_api->skin_component()};
+    const void *const values[] = {&still, &(cog_node){.parent = character}, &skin};
+    return (worn_mesh){entity_in(world, components, values, 3), skin};
+}
+
+static float get_box_top(cog_world world, cog_entity mesh) {
+    const cog_local_bounds *held = ecs_api->entity_read(world, mesh, scene_api->local_bounds_component());
+    return held ? held->box.max.y : NAN;
+}
+
 static void check_matches_go(void) {
     const cog_skeleton library = create_skeleton(tall_joints, 5);
     const cog_motion rise = create_rise(library);
@@ -167,11 +193,18 @@ static void check_matches_go(void) {
         const cog_skeleton body = create_skeleton(tall_joints, 5);
         const cog_entity hero = create_character(world, (cog_entity){}, still, body);
         const cog_entity guest = create_character(world, (cog_entity){}, still, library);
-        const cog_motion own = create_rise(body);
+        const cog_motion own = create_rise_to(body, (float)(2 + i));
         CHECK(skeletal_anim_api->motion_play(scene, hero, nullptr, rise, COG_MOTION_HOLD, 0));
         CHECK(skeletal_anim_api->motion_play(scene, guest, nullptr, own, COG_MOTION_HOLD, 0));
         CHECK_EQ_FLOAT(5, get_height(scene, hero, "hat"), 0);
         CHECK_EQ_FLOAT(5, get_height(scene, guest, "hat"), 0);
+        const worn_mesh of_hero = put_on_skin(world, hero, library), of_guest = put_on_skin(world, guest, body);
+        scene_api->update(scene);
+        // Not the box of a motion that is gone, in whose memory this one may be.
+        CHECK_EQ_FLOAT(7, get_box_top(world, of_hero.entity), 1e-5f);
+        CHECK_EQ_FLOAT((float)(7 + i), get_box_top(world, of_guest.entity), 1e-5f);
+        skeletal_anim_api->skin_destroy(of_hero.skin);
+        skeletal_anim_api->skin_destroy(of_guest.skin);
         skeletal_anim_api->motion_destroy(own);
         skeletal_anim_api->skeleton_destroy(body);
         destroy_entity(world, hero);
@@ -190,6 +223,6 @@ TEST_CHILD(lets_matches_go) {
     run_stepping(0.25f, check_matches_go);
 }
 
-TEST(what_two_skeletons_matched_took_goes_with_either_of_them) {
+TEST(what_two_skeletons_matched_and_the_boxes_of_motions_took_goes_with_what_they_were_made_of) {
     CHECK_CHILD_PASSED(lets_matches_go);
 }

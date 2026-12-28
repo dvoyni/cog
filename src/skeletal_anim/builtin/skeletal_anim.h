@@ -49,6 +49,7 @@ typedef struct skeletal_anim_component_ids {
     cog_component motion_state;
     cog_component joint_turns;
     cog_component joint_bind;
+    cog_component box_state; // box.c's own, a skeletal_anim_box_state on each skinned mesh
 } skeletal_anim_component_ids;
 
 extern skeletal_anim_component_ids skeletal_anim_components;
@@ -307,6 +308,10 @@ typedef struct skeletal_anim_showing {
 uint32_t skeletal_anim_list_showing(const skeletal_anim_character *character,
                                     skeletal_anim_showing showing[COG_MOTION_MAX_PLAYING]);
 
+// The scene's time from which other motions may show than now, or the rest pose show or no longer, with nothing
+// written: the character's time itself while one fades, and INFINITY for never.
+double skeletal_anim_get_steady_until(const skeletal_anim_character *character);
+
 // The seconds into what playing, one of state's, goes through, its motion or its mix's cycle, at time on the scene's
 // clock: looped or held at its ends, or, where its length is below 0, not known, as it would be with no end.
 double skeletal_anim_get_time_into(const cog_motion_state *state, const cog_motion_playing *playing, double length,
@@ -360,6 +365,10 @@ void skeletal_anim_put_body_part(const uint32_t *parents, uint32_t joint_count, 
 // What it weighs, 0 to 1, as its fade and its end have it, or what its whole mix does.
 float skeletal_anim_get_weight(const cog_motion_state *state, const cog_motion_playing *playing,
                                const skeletal_anim_motion *motion, double time);
+
+// The time on the scene's clock from which its weight may change next: time itself while it does, INFINITY for never.
+double skeletal_anim_get_next_fade(const cog_motion_state *state, const cog_motion_playing *playing,
+                                   const skeletal_anim_motion *motion, double time);
 
 // Whether it will not show again: it has left, or given the body back.
 bool skeletal_anim_is_over(const cog_motion_state *state, const cog_motion_playing *playing,
@@ -456,11 +465,70 @@ COG_THREADSAFE void skeletal_anim_end_posing(double began);
 // Joint's matrix to the character's space, in cog's form, by columns.
 cog_mat4 skeletal_anim_get_joint_matrix(const skeletal_anim_pose *pose, uint32_t joint);
 
+// ---- queries of worlds (world_query.c)
+
+// One query of each world it was asked for: zeroed, none yet.
+typedef struct skeletal_anim_world_query skeletal_anim_world_query;
+typedef struct skeletal_anim_world_queries {
+    skeletal_anim_world_query *items;
+    uint32_t count, capacity;
+} skeletal_anim_world_queries;
+
+// world's query among made, of term_count terms, the same at every call: made at the first ask, in the place of a
+// world's that is gone where there is one.
+cog_query skeletal_anim_get_world_query(skeletal_anim_world_queries *made, cog_world world, const cog_term *terms,
+                                        uint32_t term_count);
+
 // ---- things hung on joints (bind.c)
 
 // COG_SCENE_UPDATE_HOOK's subscriber: writes the cog_transform of each entity of the scene with a cog_joint_bind whose
 // joint's place is not what it holds.
 void skeletal_anim_place_bound(void *payload, void *data);
+
+// ---- boxes of a skin (skin_box.c)
+
+// A skin as a character of a skeleton wears it.
+typedef struct skeletal_anim_worn_skin {
+    const skeletal_anim_skeleton *skeleton; // the character's
+    const skeletal_anim_skin *skin;
+    const skeletal_anim_match *match; // NULL where the skin was made for that skeleton
+} skeletal_anim_worn_skin;
+
+// The box, in the character's space, of the vertices of worn's skin all through motion, as match has it play there, or
+// in the skeleton's rest pose for NULL: made at the first ask and kept. Empty for a skin that no vertex follows.
+cog_box skeletal_anim_get_motion_box(const skeletal_anim_worn_skin *worn, const skeletal_anim_motion *motion,
+                                     const skeletal_anim_match *match);
+
+// Lets go of the boxes made of object, a skeleton, a skin or a motion, before it is freed. Nothing for NULL.
+void skeletal_anim_drop_boxes(const void *object);
+
+bool skeletal_anim_is_empty_box(const cog_box *box);
+cog_box skeletal_anim_join_boxes(const cog_box *a, const cog_box *b);
+
+// The character's height: the longest side of the box of its joints and worn's vertices at rest, so that a hat's is not
+// the hat's own.
+float skeletal_anim_get_height(const skeletal_anim_worn_skin *worn);
+
+// How far turn moves the vertices of worn's skin at the most from where what plays has them, by how far at rest they
+// reach from the joint.
+float skeletal_anim_get_swing(const skeletal_anim_worn_skin *worn, const skeletal_anim_shown_turn *turn);
+
+// ---- characters' boxes (box.c)
+
+// What a skinned mesh's box was worked out at, and until when it stands.
+typedef struct skeletal_anim_box_state {
+    uint64_t version; // the world's
+    double time, until; // on the scene's clock
+    uint32_t resource_changes;
+} skeletal_anim_box_state;
+
+// Tells that a skeleton, a skin or a motion was made ready or destroyed, so that what it takes part in is worked out
+// again. After the change.
+COG_THREADSAFE void skeletal_anim_tell_resource_changed(void);
+
+// COG_SCENE_UPDATE_HOOK's subscriber: writes the cog_local_bounds of each entity of the scene with a cog_skin whose box
+// is not what it holds.
+void skeletal_anim_update_boxes(void *payload, void *data);
 
 // ---- skinned meshes drawn (draw.c)
 

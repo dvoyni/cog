@@ -71,6 +71,19 @@ uint32_t skeletal_anim_list_showing(const skeletal_anim_character *character,
     return skeletal_anim_share_weights(showing, count);
 }
 
+double skeletal_anim_get_steady_until(const skeletal_anim_character *character) {
+    const cog_motion_state *state =
+        ecs_api->entity_read(character->world, character->entity, skeletal_anim_components.motion_state);
+    double until = INFINITY;
+    for (uint32_t i = 0; state && i < COG_MOTION_MAX_PLAYING; i++) {
+        const cog_motion_playing *playing = &state->motions[i];
+        if (!playing->motion.id) continue;
+        until = fmin(until, skeletal_anim_get_next_fade(state, playing, skeletal_anim_read_motion(playing->motion),
+                                                        character->time));
+    }
+    return until;
+}
+
 // ---- the calls
 
 // What a call that plays works with: a copy of what the entity's cog_motion_state holds, for the call to change.

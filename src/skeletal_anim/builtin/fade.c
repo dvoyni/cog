@@ -34,6 +34,17 @@ float skeletal_anim_get_weight(const cog_motion_state *state, const cog_motion_p
     return fminf(faded, (float)(remaining / playing->fade_length));
 }
 
+double skeletal_anim_get_next_fade(const cog_motion_state *state, const cog_motion_playing *playing,
+                                   const skeletal_anim_motion *motion, double time) {
+    if (get_faded(state, playing, time) < 1) return time;
+    if (playing->leaving != 0 || skeletal_anim_get_end(playing) != COG_MOTION_GIVE_BACK || !motion ||
+        playing->speed == 0)
+        return INFINITY;
+    const double remaining = get_remaining(state, playing, motion, time);
+    if (!(remaining > 0)) return INFINITY;
+    return time + fmax(remaining - fmax(playing->fade_length, 0), 0);
+}
+
 bool skeletal_anim_is_over(const cog_motion_state *state, const cog_motion_playing *playing,
                            const skeletal_anim_motion *motion, double time) {
     if (playing->leaving != 0) return !(skeletal_anim_get_weight(state, playing, motion, time) > 0);

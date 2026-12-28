@@ -39,6 +39,7 @@ void cog_skeletal_anim_builtin_register(void) {
     // Nothing unsubscribes, so a second call subscribes no second time.
     if (!skeletal_anim_components.skeleton) {
         cog_hook_subscribe(COG_SCENE_UPDATE_HOOK, skeletal_anim_place_bound, nullptr);
+        cog_hook_subscribe(COG_SCENE_UPDATE_HOOK, skeletal_anim_update_boxes, nullptr);
         cog_hook_subscribe(COG_SCENE_DRAW_HOOK, skeletal_anim_give_joints, nullptr);
     }
     skeletal_anim_register_components();
