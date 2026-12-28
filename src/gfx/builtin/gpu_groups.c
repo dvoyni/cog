@@ -122,6 +122,7 @@ static void drop_where(bool (*drop)(const cached *c, const void *what), const vo
             wgpuBindGroupLayoutRelease(c->layout);
             core_api->free(c);
             cache.count--;
+            cog_gfx_forget_pass_state();
         }
 }
 

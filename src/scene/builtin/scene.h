@@ -251,6 +251,10 @@ static inline cog_box scene_box_transform(cog_box box, cog_mat4 m) {
 // waits for it: fn writes only what is its range's own.
 void scene_split_chunks(uint32_t count, void (*fn)(void *payload, uint32_t first, uint32_t end), void *payload);
 
+// The same over count of anything else, an_item of them a thread's at a time, work enough to be worth another thread.
+void scene_split(uint32_t count, uint32_t an_item, void (*fn)(void *payload, uint32_t first, uint32_t end),
+                 void *payload);
+
 // A view's frustum: its six planes, each a normal pointing inwards, of unit length, and its offset, held by component,
 // so that a test takes several planes at once; the two past the six are zero, which nothing lies outside.
 typedef struct scene_frustum {

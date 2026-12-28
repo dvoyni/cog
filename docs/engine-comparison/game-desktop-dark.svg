@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="860" height="306" viewBox="0 0 860 306" role="img" font-family="system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13">
-<title>The small game: people held at 60 frames a second. Linux desktop. Defold 3 980; LÖVE 3 200; cog 2 470; raylib 1 980; Godot, CPUParticles2D 1 530; Godot 1 400; Ebitengine 1 130; Bevy 460.</title>
+<title>The small game: people held at 60 frames a second. Linux desktop. Defold 3 980; cog 3 340; LÖVE 3 200; raylib 1 980; Godot, CPUParticles2D 1 530; Godot 1 400; Ebitengine 1 130; Bevy 460.</title>
 <rect width="860" height="306" fill="#0d1117"/>
 <text x="12" y="24" font-size="16" font-weight="600" fill="#efefef">The small game: people held at 60 frames a second</text>
 <text x="12" y="45" fill="#9c9c9c">Linux desktop. More is better.</text>
@@ -9,12 +9,12 @@
 <text x="310" y="91" text-anchor="end" fill="#efefef">Defold<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">OpenGL</tspan></text>
 <path d="M320 78h456.0q4 0 4 4v8q0 4 -4 4h-456.0z" fill="#9a9a9a"/>
 <text x="787.0" y="91" fill="#efefef">3 980</text>
-<text x="310" y="118" text-anchor="end" fill="#efefef">LÖVE<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">OpenGL</tspan></text>
-<path d="M320 105h365.8q4 0 4 4v8q0 4 -4 4h-365.8z" fill="#9a9a9a"/>
-<text x="696.8" y="118" fill="#efefef">3 200</text>
-<text x="310" y="145" text-anchor="end" fill="#efefef" font-weight="600">cog<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">Vulkan, linear light</tspan></text>
-<path d="M320 132h281.5q4 0 4 4v8q0 4 -4 4h-281.5z" fill="#338ced"/>
-<text x="612.5" y="145" fill="#efefef" font-weight="600">2 470</text>
+<text x="310" y="118" text-anchor="end" fill="#efefef" font-weight="600">cog<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">Vulkan, linear light</tspan></text>
+<path d="M320 105h382.0q4 0 4 4v8q0 4 -4 4h-382.0z" fill="#338ced"/>
+<text x="713.0" y="118" fill="#efefef" font-weight="600">3 340</text>
+<text x="310" y="145" text-anchor="end" fill="#efefef">LÖVE<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">OpenGL</tspan></text>
+<path d="M320 132h365.8q4 0 4 4v8q0 4 -4 4h-365.8z" fill="#9a9a9a"/>
+<text x="696.8" y="145" fill="#efefef">3 200</text>
 <text x="310" y="172" text-anchor="end" fill="#efefef">raylib<tspan fill="#9c9c9c" font-weight="400" font-size="11" dx="6">OpenGL</tspan></text>
 <path d="M320 159h224.8q4 0 4 4v8q0 4 -4 4h-224.8z" fill="#9a9a9a"/>
 <text x="555.8" y="172" fill="#efefef">1 980</text>

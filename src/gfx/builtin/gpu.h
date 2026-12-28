@@ -46,12 +46,6 @@ bool cog_gfx_copy_bitmap(const cog_gfx_write *write, char why[cog_gfx_why_size])
 // that fails is not logged. On the web, never yet.
 bool cog_gfx_device_lost(void);
 
-// ---- Limits
-
-// The most bind groups WebGPU guarantees a pipeline layout, which draws and dispatches keep to; base.h has the other
-// limits they keep to.
-constexpr uint32_t cog_gfx_max_bind_groups = 4;
-
 // ---- The device's answers (error_scopes.c)
 
 // What the device answered about objects made inside error scopes: natively it answers as each scope is popped, and
@@ -198,6 +192,10 @@ WGPURenderPassEncoder cog_gfx_pass_begun(void);
 // The frame's command encoder, which passes and compute dispatches are encoded into in turn: NULL outside the render
 // callback.
 WGPUCommandEncoder cog_gfx_frame_encoder(void);
+
+// Forgets what the pass begun was given, so that its next draw gives it everything: as a pass begins, which starts with
+// nothing set, and once a bind group is dropped, whose address another may take (gpu_draw.c).
+void cog_gfx_forget_pass_state(void);
 
 // ---- The GPU's time (native/gpu_time.c)
 

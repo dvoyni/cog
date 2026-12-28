@@ -86,7 +86,8 @@ static bool missing_entry(const cog_wgsl_reflection *reflection, const cog_gfx_p
     return false;
 }
 
-// Keeps a copy of the bindings reflection declares, which drawing checks the bindings set against.
+// Keeps a copy of the bindings reflection declares, which drawing checks the bindings set against, and their order,
+// with room for what it finds.
 static void keep_bindings(pipeline *p, const cog_wgsl_reflection *reflection) {
     cog_wgsl_binding *bindings = COG_ARENA_ALLOC_ARRAY(p->arena, cog_wgsl_binding, reflection->binding_count);
     for (uint32_t i = 0; i < reflection->binding_count; i++) {
@@ -96,6 +97,12 @@ static void keep_bindings(pipeline *p, const cog_wgsl_reflection *reflection) {
     }
     p->object.bindings = bindings;
     p->object.binding_count = reflection->binding_count;
+    cog_gfx_ordered *ordered = COG_ARENA_ALLOC_ARRAY(p->arena, cog_gfx_ordered, reflection->binding_count);
+    cog_gfx_order_bindings(bindings, reflection->binding_count, ordered);
+    p->object.ordered_bindings = ordered;
+    p->object.found_bindings = COG_ARENA_ALLOC_ARRAY(p->arena, cog_gfx_found_binding, reflection->binding_count);
+    p->object.group_stamps =
+        core_api->arena_alloc_zero(p->arena, cog_gfx_max_bind_groups * sizeof(uint64_t), alignof(uint64_t));
 }
 
 // Makes p's GPU pipeline once its shader is ready: true once it is READY or FAILED, false while it waits, for its

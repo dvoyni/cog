@@ -1,0 +1,70 @@
+{
+ "kind": "desktop-sizes",
+ "scene": "game",
+ "date": "2026-12-28T20:31:08.875Z",
+ "machine": {
+  "cpu": "AMD Ryzen 9 7950X3D 16-Core Processor",
+  "threads": 32,
+  "os": "Linux 7.0.0-56-generic"
+ },
+ "versions": {
+  "cog": "v0.2.0-159-g49381c05-dirty",
+  "zig": "0.17.1",
+  "godot": "4.8.stable.official.6b1d9928d",
+  "ebiten": "2.10.7",
+  "go": "go1.27.5",
+  "bevy": "0.20.1",
+  "raylib": "6.2",
+  "emscripten": "7.0.5",
+  "defold": "1.14.2",
+  "pixi": "8.24.0",
+  "phaser": "4.3.0",
+  "chrome": "159.0.8154.112"
+ },
+ "sizes": [
+  {
+   "name": "cog",
+   "raw": 11898833,
+   "gzip": 4440217,
+   "zstd": 3448392,
+   "files": [
+    {
+     "file": "font.ttf",
+     "raw": 16044
+    },
+    {
+     "file": "game",
+     "raw": 11849440
+    },
+    {
+     "file": "hud.png",
+     "raw": 2862
+    },
+    {
+     "file": "particles.png",
+     "raw": 262
+    },
+    {
+     "file": "people0.png",
+     "raw": 4470
+    },
+    {
+     "file": "people1.png",
+     "raw": 4452
+    },
+    {
+     "file": "people2.png",
+     "raw": 4435
+    },
+    {
+     "file": "people3.png",
+     "raw": 4447
+    },
+    {
+     "file": "tiles.png",
+     "raw": 12421
+    }
+   ]
+  }
+ ]
+}

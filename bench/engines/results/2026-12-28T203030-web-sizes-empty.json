@@ -1,0 +1,64 @@
+{
+ "kind": "web-sizes",
+ "scene": "empty",
+ "date": "2026-12-28T20:30:30.671Z",
+ "machine": {
+  "cpu": "AMD Ryzen 9 7950X3D 16-Core Processor",
+  "threads": 32,
+  "os": "Linux 7.0.0-56-generic"
+ },
+ "versions": {
+  "cog": "v0.2.0-159-g49381c05-dirty",
+  "zig": "0.17.1",
+  "godot": "4.8.stable.official.6b1d9928d",
+  "ebiten": "2.10.7",
+  "go": "go1.27.5",
+  "bevy": "0.20.1",
+  "raylib": "6.2",
+  "emscripten": "7.0.5",
+  "defold": "1.14.2",
+  "pixi": "8.24.0",
+  "phaser": "4.3.0",
+  "chrome": "159.0.8154.112"
+ },
+ "sizes": [
+  {
+   "name": "cog",
+   "renderer": "WebGPU",
+   "drew": true,
+   "canvas": "1920x1080",
+   "pixels": 2436,
+   "raw": 627863,
+   "gzip": 233382,
+   "brotli": 199740,
+   "files": [
+    {
+     "file": "/index.html",
+     "raw": 313,
+     "gzip": 250,
+     "brotli": 160
+    },
+    {
+     "file": "/cog.js",
+     "raw": 77665,
+     "gzip": 24609,
+     "brotli": 21698
+    },
+    {
+     "file": "/game.wasm",
+     "raw": 549492,
+     "gzip": 208107,
+     "brotli": 177485
+    },
+    {
+     "file": "/sprite.png",
+     "raw": 393,
+     "gzip": 416,
+     "brotli": 397
+    }
+   ],
+   "missing": [],
+   "errors": []
+  }
+ ]
+}

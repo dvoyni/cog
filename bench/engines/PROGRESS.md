@@ -777,3 +777,56 @@ Sprites, Text and the small game held less on desktop than the same morning, so 
 - **Text is slower by the new loop:** the main thread now sleeps while the update runs, where it applied the GPU work the update queued beside it. It is a ticket of its own, [platform: the main thread applies the GPU work an update queues while it waits for it](https://github.com/dvoyni/cog/issues/2194).
 
 **The builds,** counted again for every engine, all but cog's as they were, or within 1 KB in two of Bevy's: cog's web build in brotli is 181 KB empty, 184 in Sprites and Shaders, 199 in Effects, 190 in Text and 267 in the small game; its Linux build 11.5 to 11.8 MB.
+
+## The small game: less work for the same draws, 2026-12-28
+
+[scene, gfx: what keeps the small game behind Defold's, and what brings it nearer](https://github.com/dvoyni/cog/issues/2191). cog at `49381c05` with this change; the other engines' speed and sizes are as they were.
+
+| Step | Date | cog's commit | Desktop (Vulkan): people held at 60 | median at 200, ms | p99, ms | Web (WebGPU): people held at 60 | median at 200, ms | p99, ms | Desktop build | Web build, brotli |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Measured again with main merged in, above | 2026-12-27 | `2724cdc5` | 2 470 | 1.8 | 2.0 | 1 130 | 2.5 | 3.1 | 11.8 MB | 267 KB |
+| State given once, runs of neighbours ordered as one, culling on several threads | 2026-12-28 | `49381c05` and this | 3 340 | 1.4 | 1.7 | 1 600 | 2.5 | 3.8 | 11.9 MB | 287 KB |
+
+**cog is second on both:** of seven on desktop, behind Defold, 3 980, and level with LÖVE, 3 200 (both OpenGL); of eight on the web, behind raylib, 1 740, and now ahead of Defold, 1 460 (both WebGL2). It holds 1.98 and 2.00 times the others' median. Its three runs held 3 340, 3 490 and 3 340 on desktop, 1 340, 1 600 and 1 600 on the web.
+
+**The cause was no single part.** Profiled before anything changed, at 2 600 people, about 111 000 sprites in 8 000 draws, the main thread copied memory 15 % of its time, the driver took 12 %, putting the draws in order 6 %, and the rest was spread over what is done for each draw. So each step does less of something, and the public api, the shaders' side and the order of the draws are as they were.
+
+Each step beside the one before, their builds in turns, the median frame in ms, desktop at 2 600 people on the processor's half with the larger cache, the web at 1 100, where one build moved by a tenth between the three sittings these are from:
+
+| Step | Desktop | Web |
+|---|---|---|
+| Before | 11.5 | 12.1 to 13.2 |
+| An update made in the render callback written from where its data is, which the device alone copies | 11.3 | not run |
+| A pass given only the pipeline, bind groups and buffers it does not have, and a group of bindings not looked up again while nothing in it changed | 8.9 | not run |
+| A binding set again to what it is passed over, by gfx and by scene | 8.4 | 10.9 |
+| Neighbours of one depth, order and look put in order as one: a layer of tiles, an emitter's particles | 7.6 | 10.3 |
+| What a view culls looked at on several threads | 7.3 | the same, 10.9 beside 10.9 |
+
+- **The first step** gave under 3 % alone, and 3.2 % on desktop and 2.8 % on the web once the rest was in, so it stays. The last gives 4 % in the small game on desktop, 4 % in Sprites and 7 % in Shaders, and nothing on the web, which has one thread, and no slower there.
+- **Tried and not taken,** each under 3 %: gathering what moved on several threads, 2.3 %; each look's pipeline found once a pass, 0.7 %; uploads gathered to 1 MB, 0.9 % on desktop and nothing on the web. Wider digits for the sort gave about 0.1 ms, timed alone.
+- **What runs of neighbours cost** where there are none, each sprite at a depth of its own: about 0.1 to 0.25 ms for 100 000 sprites, timed alone; for the small game's the sort alone went from 0.80 ms to 0.18.
+- **What is left on desktop,** of the main thread's time at 2 600 people: draws recorded 16 % and encoded 10 %, and the driver 16 %, most of it for them; what moved gathered and copied to the device 18 %; gathering what draws 11 % and laying it out 8 %. The number of draws is the largest, and is a ticket of its own: [scene: fewer draws where neighbours differ only in atlas or blending](https://github.com/dvoyni/cog/issues/2327).
+
+### Every scene, measured again
+
+| Scene | Desktop (Vulkan): held at 60 | at the shared load, ms | place | times the others' median | Web (WebGPU): held at 60 | at the shared load, ms | place | times the others' median |
+|---|---|---|---|---|---|---|---|---|
+| Sprites | 336 300 | 2.4 | 1 of 7 | 5.71 | 118 900 | 6.2 | 2 of 8 | 8.37 |
+| Shaders | 308 400 | 2.5 | 1 of 7 | 18.14 | 104 400 | 7.2 | 1 of 8 | 12.73 |
+| Effects | 27 100 | 3.3 | 5 of 7 | 0.79 | 28 300 | 3.1 | 4 of 8 | 2.10 |
+| Effects, the sRGB numbers blended | 54 200 | 1.8 | | | 54 200 | 1.7 | | |
+| Text | 493 500 | 0.4 | 1 of 7 | 4.86 | 293 500 | 1.0 | 1 of 8 | 8.63 |
+| The small game | 3 340 | 1.4 | 2 of 7 | 1.98 | 1 600 | 2.5 | 2 of 8 | 2.00 |
+
+These hold what `main` gained since `2724cdc5` too, Text above all. This change alone, both libraries in turns at one high load, the median frame in ms, desktop's threads on the half with the larger cache:
+
+| Scene | Desktop: load | before | now | Web: load | before | now |
+|---|---|---|---|---|---|---|
+| Sprites | 200 000 | 7.9 | 6.9 | 100 000 | 13.6 or 14.9 | 13.6 or 14.9 |
+| Shaders | 200 000 | 8.3 | 7.1 | 100 000 | 14.2 or 15.6 | 14.2 or 15.4 |
+| Effects (mean) | 20 000 | 12.3 | 12.3 | 20 000 | 12.4 | 12.2 |
+| Text | 300 000 | 10.6 | 9.7 | 250 000 | 16.4 | 14.5 |
+
+None is slower. On the web a launch of Sprites or Shaders takes one of two speeds, whichever library it has. Text on desktop held 349 000, 493 500 and 515 500 characters in its three runs, though at 300 000 seven runs in turns gave 9.6 to 9.7 ms each with its threads kept on one half of the processor. The runs that count leave them where the system puts them.
+
+**The builds:** the web's are 18 to 20 KB larger in brotli than on 2026-12-27, 200 KB empty, 203 in Sprites, 204 in Shaders, 218 in Effects, 209 in Text and 287 in the small game. This change is 0.5 to 0.7 KB of it; the rest came to `main` in between. The Linux builds are 11.7 to 11.9 MB. Only cog's were counted: `rows.js` now takes the newest size of each build, as it did the newest runs.
