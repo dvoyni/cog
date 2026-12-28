@@ -19,17 +19,18 @@ static void check_places(void) {
     cog_motion_playing *places[COG_MOTION_MAX_PLAYING];
     cog_motion_state state = all;
     CHECK(!skeletal_anim_find_places(&state, 5, 1, places));
-    // One over, one free and two on their way out, the later the lighter.
+    // One over, one free and two on their way out, the later the lighter. They come in their own order, as a mix's
+    // motions stand.
     all.motions[1].motion.id = 0;
     all.motions[2].leaving = 1, all.motions[2].fade_start = 4, all.motions[2].fade_length = 1.25f;
     all.motions[4].leaving = 1, all.motions[4].fade_start = 3, all.motions[4].fade_length = 8;
     all.motions[7].leaving = 1, all.motions[7].fade_start = 1, all.motions[7].fade_length = 2;
     state = all;
     CHECK(skeletal_anim_find_places(&state, 5, 3, places));
-    CHECK(places[0] == &state.motions[1] && places[1] == &state.motions[7] && places[2] == &state.motions[4]);
+    CHECK(places[0] == &state.motions[1] && places[1] == &state.motions[4] && places[2] == &state.motions[7]);
     state = all;
     CHECK(skeletal_anim_find_places(&state, 5, 4, places));
-    CHECK(places[3] == &state.motions[2]);
+    CHECK(places[1] == &state.motions[2]);
     state = all;
     CHECK(!skeletal_anim_find_places(&state, 5, 5, places));
 }

@@ -12,8 +12,9 @@
 // it goes back. One that is held has as many as it would at a speed of 1.
 static double get_remaining(const cog_motion_state *state, const cog_motion_playing *playing,
                             const skeletal_anim_motion *motion, double time) {
-    const double into = skeletal_anim_get_time_into(state, playing, motion, time);
-    const double left = playing->speed < 0 ? into : skeletal_anim_get_motion_length(motion) - into;
+    const double length = skeletal_anim_get_motion_length(motion);
+    const double into = skeletal_anim_get_time_into(state, playing, length, time);
+    const double left = playing->speed < 0 ? into : length - into;
     return playing->speed == 0 ? left : left / fabs(playing->speed);
 }
 
@@ -27,7 +28,7 @@ float skeletal_anim_get_weight(const cog_motion_state *state, const cog_motion_p
                                const skeletal_anim_motion *motion, double time) {
     const float faded = get_faded(state, playing, time);
     if (playing->leaving != 0) return fmaxf(playing->leaving * (1 - faded), 0);
-    if (playing->end != COG_MOTION_GIVE_BACK || !motion) return faded;
+    if (skeletal_anim_get_end(playing) != COG_MOTION_GIVE_BACK || !motion) return faded;
     const double remaining = get_remaining(state, playing, motion, time);
     if (!(playing->fade_length > 0)) return remaining > 0 ? 1 : 0;
     return fminf(faded, (float)(remaining / playing->fade_length));
@@ -36,7 +37,8 @@ float skeletal_anim_get_weight(const cog_motion_state *state, const cog_motion_p
 bool skeletal_anim_is_over(const cog_motion_state *state, const cog_motion_playing *playing,
                            const skeletal_anim_motion *motion, double time) {
     if (playing->leaving != 0) return !(skeletal_anim_get_weight(state, playing, motion, time) > 0);
-    return playing->end == COG_MOTION_GIVE_BACK && motion && !(get_remaining(state, playing, motion, time) > 0);
+    return skeletal_anim_get_end(playing) == COG_MOTION_GIVE_BACK && motion &&
+           !(get_remaining(state, playing, motion, time) > 0);
 }
 
 float skeletal_anim_get_fade_start(const cog_motion_state *state, double time, double seconds) {
@@ -73,34 +75,41 @@ bool skeletal_anim_leave_motions(cog_motion_state *state, double time, float fad
 }
 
 bool skeletal_anim_find_places(cog_motion_state *state, double time, uint32_t count, cog_motion_playing *places[]) {
-    uint32_t found = 0;
-    for (uint32_t i = 0; i < COG_MOTION_MAX_PLAYING && found < count; i++) {
+    uint32_t free_count = 0;
+    for (uint32_t i = 0; i < COG_MOTION_MAX_PLAYING; i++) {
         cog_motion_playing *playing = &state->motions[i];
         if (playing->motion.id &&
             !skeletal_anim_is_over(state, playing, skeletal_anim_read_motion(playing->motion), time))
             continue;
         clear_place(playing);
-        places[found++] = playing;
+        free_count++;
     }
-    for (; found < count; found++) {
+    for (; free_count < count; free_count++) {
         cog_motion_playing *oldest = nullptr;
         for (uint32_t i = 0; i < COG_MOTION_MAX_PLAYING; i++) {
             cog_motion_playing *playing = &state->motions[i];
             if (playing->leaving != 0 && (!oldest || playing->fade_start < oldest->fade_start)) oldest = playing;
         }
         if (!oldest) return false;
+        const skeletal_anim_mix mix = skeletal_anim_get_mix(state, oldest->mix);
         clear_place(oldest);
-        places[found] = oldest;
+        skeletal_anim_keep_step(state, &mix, time);
     }
+    for (uint32_t i = 0, found = 0; found < count; i++)
+        if (!state->motions[i].motion.id) places[found++] = &state->motions[i];
     return true;
 }
 
 void skeletal_anim_change_speed(const cog_motion_state *state, cog_motion_playing *playing, double time, float speed) {
     const skeletal_anim_motion *motion = skeletal_anim_read_motion(playing->motion);
-    const bool has_fade_out = playing->end == COG_MOTION_GIVE_BACK && motion && playing->fade_length > 0;
+    const bool has_fade_out =
+        skeletal_anim_get_end(playing) == COG_MOTION_GIVE_BACK && motion && playing->fade_length > 0;
     const double remaining_before = has_fade_out ? get_remaining(state, playing, motion, time) : 0;
-    // The start moves so that the time into the motion is the same at the new speed.
-    const double into = skeletal_anim_get_time_into(state, playing, motion, time);
+    // The start moves so that the time into the motion, or the mix's cycle, is the same at the new speed.
+    const double played_length = playing->mix ? skeletal_anim_get_mix(state, playing->mix).length
+                                 : motion     ? skeletal_anim_get_motion_length(motion)
+                                              : -1;
+    const double into = skeletal_anim_get_time_into(state, playing, played_length, time);
     playing->speed = speed;
     playing->start = (float)((time - state->spawned) * speed - into);
     if (!has_fade_out) return;
