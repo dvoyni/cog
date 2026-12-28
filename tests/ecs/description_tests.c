@@ -205,6 +205,33 @@ TEST_CHILD(describes_parents) {
                      "\"second_turret\"'s \"base\" is a second parent, after \"parent_turret\"'s"));
 }
 
+TEST_CHILD(describes_next_siblings) {
+    cog_core_builtin_register();
+    cog_ecs_builtin_register();
+    test_get_apis();
+    cog_component component = ecs_api->component_register("next_turret", sizeof(turret));
+    static const char misplaced[] = "cannot be the next sibling, which is one entity in the inspected table of the "
+                                    "parent's component, by itself";
+    static const cog_field parent[] = {COG_FIELD_PARENT(turret, base)};
+    cog_field next = COG_FIELD_NEXT_SIBLING(turret, targets), other = next;
+    CHECK(is_refused(component, parent, 1, &next, 1, misplaced)); // an array
+    next.count = other.count = 1;
+    other.name = "other";
+    CHECK(is_refused(component, nullptr, 0, &next, 1, misplaced)); // no parent beside it
+    CHECK(is_refused(component, ROWS(parent[0], next), nullptr, 0, misplaced));
+    static const cog_field nested[] = {{.name = "next", .size = 8, .count = 1, .kind = COG_FIELD_KIND_ENTITY,
+                                        .is_next_sibling = true}};
+    CHECK(is_refused(component, parent, 1, ROWS(COG_FIELD_STRUCT(turret, barrels, barrel, nested)), misplaced));
+    CHECK(is_refused(component, parent, 1, ROWS(next, other),
+                     "\"next_turret\"'s \"other\" is a second next sibling, after \"targets\""));
+}
+
+TEST(the_next_sibling_is_one_inspected_entity_beside_the_parent) {
+    struct test_child child;
+    SPAWN(describes_next_siblings, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
 TEST(one_entity_field_of_the_process_is_the_parent) {
     struct test_child child;
     SPAWN(describes_parents, &child);

@@ -37,6 +37,28 @@ static inline uint32_t ecs_field_get_float_count(const cog_field *field) {
 bool ecs_component_read_json(cog_component component, cog_json *in, void *value, cog_component_reading *reading,
                              const cog_field **read_field);
 
+// What the entities of one text are written with, by entity_write_json.c: a prefab's file, or a world's save, which has
+// spawn times as ages, a resource by its id where it has one, and one in place whole or not at all.
+typedef struct ecs_entity_writing {
+    const char *call; // whom a warning names
+    cog_json_writer *out;
+    uint64_t (*get_number)(const void *payload, const cog_field *field, cog_entity entity); // in the text, of what field names; 0 for one not there
+    const void *payload;
+    bool is_save;
+    float time; // the world's, in a save
+
+    // The rest is of the entity being written, and entity_write_json.c's.
+    uint64_t number;
+    const char *name;             // NULL for none
+    const char *component;        // the name of the one being written
+    const cog_field **lost;       // inside a resource written in place in a save: where to tell a field that cannot be
+} ecs_entity_writing;
+
+// Writes an entity of that number and name, NULL for none, and of its count components those that a file holds. values
+// has each one's, any for a tag.
+void ecs_entity_write_json(ecs_entity_writing *with, uint64_t number, const char *name,
+                           const cog_component *components, const void *const *values, uint32_t count);
+
 // The field described as the parent, and its component; NULL, and 0, while none is.
 const cog_field *ecs_parent_field_get(cog_component *component);
 

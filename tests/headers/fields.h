@@ -36,7 +36,8 @@ typedef struct fields_turret {
     uint32_t      a_uint32;
     fields_aim    aims[2];
     cog_entity    parent;
-    cog_entity    targets[3];
+    cog_entity    next;
+    cog_entity    targets[2];
     uint32_t      bits;
     fields_barrel barrels[2];
     cog_color     color;
@@ -75,6 +76,7 @@ static const cog_field fields_turret_rows[] = {
     COG_FIELD_UINT32(fields_turret, a_uint32),
     COG_FIELD_ENUM(fields_turret, aims, "nearest", "weakest"),
     COG_FIELD_PARENT(fields_turret, parent),
+    COG_FIELD_NEXT_SIBLING(fields_turret, next),
     COG_FIELD_ENTITY(fields_turret, targets),
     COG_FIELD_BITS(fields_turret, bits, "left", NULL, "top"),
     COG_FIELD_STRUCT(fields_turret, barrels, fields_barrel, fields_barrel_rows),
@@ -93,6 +95,7 @@ static inline bool has_right_rows(void) {
     for (uint32_t i = 0; i < count; i++) {
         const cog_field *row = &fields_turret_rows[i];
         bool right = row->offset == end && row->is_parent == (strcmp(row->name, "parent") == 0);
+        right &= row->is_next_sibling == (strcmp(row->name, "next") == 0);
         end += row->size * row->count;
         if (row->kind == COG_FIELD_KIND_ENUM) right &= row->name_count == 2 && strcmp(row->names[1], "weakest") == 0;
         if (row->kind == COG_FIELD_KIND_BITS) right &= row->name_count == 3 && !row->names[1];

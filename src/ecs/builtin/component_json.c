@@ -207,7 +207,7 @@ static void read_plain_value(const value_reading *with, const cog_field *field, 
         return;
     }
     case COG_FIELD_KIND_STRING_COPY: *(char **)to = read_string(in); return;
-    default: return; // a math type, read above; a struct and bits, read by read_item; a spawn time, which no file names
+    default: return; // a math type, read above; a struct and bits, read by read_item; a spawn time, passed over by read_fields
     }
     memcpy(to, &whole, sizeof whole);
 }
@@ -287,10 +287,10 @@ static void read_items(const value_reading *with, const cog_field *field, uint8_
     }
 }
 
-// The field of a table that a file names; NULL for none, and for a spawn time, which no file holds.
+// The field of a table that a file names; NULL for none.
 static const cog_field *find_field(const cog_field *fields, uint32_t field_count, cog_json_string name) {
     for (uint32_t i = 0; i < field_count; i++)
-        if (fields[i].kind != COG_FIELD_KIND_SPAWN_TIME && cog_json_is_equal(name, fields[i].name)) return &fields[i];
+        if (cog_json_is_equal(name, fields[i].name)) return &fields[i];
     return nullptr;
 }
 
@@ -303,6 +303,8 @@ static void read_fields(const value_reading *with, const cog_field *fields, uint
         if (!field) {
             warn(with, with->in, "%s has no field " NAME_FORMAT, with->component, NAME_ARGS(name));
             cog_json_skip(with->in);
+        } else if (field->kind == COG_FIELD_KIND_SPAWN_TIME) {
+            cog_json_skip(with->in); // a save's, of which a file makes nothing: ecs fills it
         } else if (field->count > 1) {
             read_items(with, field, value + field->offset);
         } else {

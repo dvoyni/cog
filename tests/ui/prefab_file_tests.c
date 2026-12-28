@@ -1,6 +1,6 @@
 // A prefab read from its file whose components are ui's: a label whose words, font and style the file has, laid out by
 // them in each copy, and an input that shows its string, as they are and as another file, which copies the prefab in,
-// changes them; and prefabs of ui's components written as files and loaded again.
+// changes them; prefabs of ui's components written as files and loaded again; and a world of them written as a save.
 
 #include "run.h"
 #include "test.h"
@@ -68,17 +68,22 @@ static void check_copies(cog_ui ui, cog_world world, cog_entity screen, const ch
     }
 }
 
+// Records a root for elements, with a camera.
+static void record_screen(cog_command_buffer buffer, cog_entity *screen) {
+    const cog_node node = {};
+    const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC};
+    ecs_api->command_buffer_create_entities(
+        buffer, 1, (const cog_component[]){scene_api->node_component(), scene_api->camera_component()},
+        (const void *const[]){&node, &camera}, 2, screen);
+}
+
 static void check_dialogs(void) {
     mount_text_files(get_text);
     cog_world world = ecs_api->world_create();
     cog_ui ui = ui_api->create(scene_api->create(world));
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
-    const cog_node node = {};
-    const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC};
     cog_entity screen;
-    ecs_api->command_buffer_create_entities(
-        buffer, 1, (const cog_component[]){scene_api->node_component(), scene_api->camera_component()},
-        (const void *const[]){&node, &camera}, 2, &screen);
+    record_screen(buffer, &screen);
     ecs_api->world_submit(world, buffer);
     check_copies(ui, world, screen, "changed.prefab.json", "Load a game", 30, "Bob");
     // The one it copied in keeps its own.
@@ -153,6 +158,39 @@ static void check_written_defaults(void) {
     }
 }
 
+// The save of a world that shows a dialog has none of the sprites, texts and clips ui gave its elements.
+static void check_saved_dialog(void) {
+    mount_text_files(get_text);
+    cog_prefab prefab = ecs_api->prefab_get("dialog.prefab.json");
+    while (core_api->get_resource_state("dialog.prefab.json") == COG_RESOURCE_PENDING && platform_api->test_step()) {}
+    cog_world world = ecs_api->world_create();
+    cog_ui ui = ui_api->create(scene_api->create(world));
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    cog_entity screen, input, part = ecs_api->prefab_find(prefab, (cog_entity){}, "input");
+    record_screen(buffer, &screen);
+    const cog_node below = {.parent = screen};
+    CHECK(ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){
+        .prefab = prefab, .count = 1, .components = (const cog_component[]){scene_api->node_component()},
+        .values = (const void *const[]){&below}, .component_count = 1, .parts = &part, .part_count = 1,
+        .part_ids = &input}));
+    const cog_ui_element pictured = {.sprite = gfx_api->sprite_get("cog:sprites/white"), .width = 10, .height = 10};
+    ecs_api->command_buffer_create_entities(
+        buffer, 1, (const cog_component[]){scene_api->node_component(), ui_api->element_component()},
+        (const void *const[]){&below, &pictured}, 2, nullptr);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
+    ui_api->update(ui);
+    CHECK(ecs_api->entity_read(world, input, scene_api->text_component()) && // which ui gave it
+          ecs_api->entity_read(world, input, scene_api->clip_component()));
+
+    cog_json_writer out = {};
+    cog_world_write_json(&out, nullptr, world, nullptr);
+    CHECK(out.ptr && strstr(out.ptr, "\"cog_ui_field\":{\"string\":\"Ann\""));
+    CHECK(strstr(out.ptr, "\"text\":\"dialog.prefab.json#text/0\"") && strstr(out.ptr, "cog:sprites/white"));
+    CHECK(!strstr(out.ptr, "\"cog_sprite\"") && !strstr(out.ptr, "\"cog_text\"") && !strstr(out.ptr, "\"cog_clip\""));
+    core_api->free(out.ptr);
+}
+
 static int run_body(void *checks) {
     ((void (*)(void))checks)();
     return 0;
@@ -195,6 +233,17 @@ TEST_CHILD(writes_every_component) {
 TEST(every_component_of_scenes_and_uis_is_written_and_read_back) {
     struct test_child child;
     SPAWN(writes_every_component, &child);
+    CHECK_EQ_STR("", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
+TEST_CHILD(saves_a_dialog) {
+    run(check_saved_dialog);
+}
+
+TEST(a_world_of_elements_is_saved_without_what_ui_gave_them) {
+    struct test_child child;
+    SPAWN(saves_a_dialog, &child);
     CHECK_EQ_STR("", child.output);
     CHECK_EQ_INT(0, child.exit_code);
 }
