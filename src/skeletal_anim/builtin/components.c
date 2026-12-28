@@ -18,6 +18,13 @@ typedef struct skeleton_handle {
 
 static const cog_field skeleton_fields[] = {COG_FIELD_RESOURCE(skeleton_handle, id)};
 
+// cog_skin too.
+typedef struct skin_handle {
+    cog_skin id;
+} skin_handle;
+
+static const cog_field skin_fields[] = {COG_FIELD_RESOURCE(skin_handle, id)};
+
 static const cog_field playing_fields[] = {
     COG_FIELD_RESOURCE(cog_motion_playing, motion),
     COG_FIELD_ENUM(cog_motion_playing, end, "hold", "loop"),
@@ -40,6 +47,7 @@ static const struct {
     cog_component_desc desc;
 } components[] = {
     {&skeletal_anim_components.skeleton, "cog_skeleton", sizeof(cog_skeleton), {ROWS(skeleton_fields)}},
+    {&skeletal_anim_components.skin, "cog_skin", sizeof(cog_skin), {ROWS(skin_fields)}},
     {&skeletal_anim_components.motion_state, "cog_motion_state", sizeof(cog_motion_state),
      {ROWS(motion_state_fields), .default_value = &skeletal_anim_default_motion_state}},
     {&skeletal_anim_components.joint_bind, "cog_joint_bind", sizeof(cog_joint_bind), {ROWS(joint_bind_fields)}},
@@ -57,6 +65,10 @@ void skeletal_anim_register_components(void) {
 
 cog_component skeletal_anim_skeleton_component(void) {
     return skeletal_anim_components.skeleton;
+}
+
+cog_component skeletal_anim_skin_component(void) {
+    return skeletal_anim_components.skin;
 }
 
 cog_component skeletal_anim_motion_state_component(void) {

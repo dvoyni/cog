@@ -1,0 +1,169 @@
+// Skinned meshes drawn (architecture.md, Skeletal animation, Skins and When a pose is made): at each
+// COG_SCENE_DRAW_HOOK, so for each view once it has chosen what it shows, every mesh with a cog_skin among those is
+// given its joints' matrices, by the pose of the character it stands below.
+//
+// The characters are gathered first, each with the skins that its meshes have, and then each is worked out by itself,
+// touching nothing of another's: its pose once, and from it the matrices of each skin once, which the meshes with that
+// skin share. A mesh given its matrices for a view has them for the frame's later ones, so those only add what no view
+// before them showed.
+
+#include "ecs/api.h"
+#include "scene/api.h"
+#include "skeletal_anim/builtin/skeletal_anim.h"
+#include "cog.h"
+#include "core/api.h"
+
+#include <string.h>
+
+static const char call[] = "scene_api->draw";
+
+constexpr uint32_t none = UINT32_MAX;
+
+// ---- skins that do not fit
+
+typedef struct unfit_skin {
+    cog_skin skin;
+    cog_skeleton skeleton; // {0} for none
+} unfit_skin;
+
+static struct {
+    unfit_skin *items;
+    uint32_t count, capacity;
+} warned_skins;
+
+// Warns that skin, entity's, does not fit skeleton, character's, or has none above it where that is {0}, once for each
+// skin and skeleton.
+static void warn_of_unfit_skin(cog_skin skin, cog_entity entity, cog_skeleton skeleton, cog_entity character) {
+    for (uint32_t i = 0; i < warned_skins.count; i++)
+        if (warned_skins.items[i].skin.id == skin.id && warned_skins.items[i].skeleton.id == skeleton.id) return;
+    if (warned_skins.count == warned_skins.capacity) {
+        warned_skins.capacity = warned_skins.capacity ? warned_skins.capacity * 2 : 4;
+        warned_skins.items = core_api->realloc(warned_skins.items, warned_skins.capacity * sizeof *warned_skins.items);
+    }
+    warned_skins.items[warned_skins.count++] = (unfit_skin){skin, skeleton};
+    if (skeleton.id)
+        core_api->log(COG_LOG_WARN, "skeletal_anim: the skin of entity %u was made for another skeleton than that of "
+                                    "entity %u, which it is below, so its mesh is drawn in its bind pose",
+                      entity.index, character.index);
+    else
+        core_api->log(COG_LOG_WARN, "skeletal_anim: entity %u has a skin and no skeleton at or above it, so its mesh "
+                                    "is drawn in its bind pose", entity.index);
+}
+
+// ---- what a view shows
+
+// A mesh to be given matrices.
+typedef struct shown_mesh {
+    uint32_t index; // among the view's entities
+    const skeletal_anim_skin *skin;
+    cog_entity character;
+    uint32_t shown_skin; // which of the shown skins is its character's of its skin
+} shown_mesh;
+
+// A skin that meshes of one character have.
+typedef struct shown_skin {
+    const skeletal_anim_skin *skin;
+    uint32_t first_matrix; // among the view's
+    uint32_t next;         // the next of the character's, or none
+} shown_skin;
+
+typedef struct shown_character {
+    skeletal_anim_character character;
+    uint32_t first_skin;
+} shown_character;
+
+typedef struct shown_view {
+    shown_mesh *meshes;
+    shown_character *characters;
+    shown_skin *skins;
+    uint32_t mesh_count, character_count, skin_count, matrix_count;
+} shown_view;
+
+// The nearest entity with a skeleton at entity or above it, and its skeleton, {0} for none.
+static cog_entity find_character_above(const cog_world_head *world, cog_entity entity, cog_skeleton *skeleton) {
+    for (const cog_record *row; (row = cog_world_record(world, entity)); entity = skeletal_anim_get_parent(row)) {
+        *skeleton = skeletal_anim_get_skeleton(row);
+        if (skeleton->id) return entity;
+    }
+    *skeleton = (cog_skeleton){};
+    return (cog_entity){};
+}
+
+// Lists the meshes of draw that have a skin, no matrices yet and a character that the skin fits.
+static void list_meshes(const cog_scene_draw_data *draw, const cog_world_head *world, shown_view *view) {
+    for (uint32_t i = 0; i < draw->entity_count; i++) {
+        if (draw->first_joints[i]) continue;
+        const cog_entity entity = draw->entities[i];
+        const cog_skin *held = cog_record_value(cog_world_record(world, entity), skeletal_anim_components.skin);
+        const skeletal_anim_skin *skin = held && held->id ? skeletal_anim_read_skin(*held, call) : nullptr;
+        if (!skin) continue;
+        cog_skeleton skeleton;
+        const cog_entity character = find_character_above(world, entity, &skeleton);
+        if (skeleton.id == skin->skeleton.id) view->meshes[view->mesh_count++] = (shown_mesh){i, skin, character, none};
+        else warn_of_unfit_skin(*held, entity, skeleton, character);
+    }
+}
+
+// The shown skin of character that is skin, added where it is not there yet.
+static uint32_t find_shown_skin(shown_view *view, shown_character *character, const skeletal_anim_skin *skin) {
+    for (uint32_t i = character->first_skin; i != none; i = view->skins[i].next)
+        if (view->skins[i].skin == skin) return i;
+    view->skins[view->skin_count] = (shown_skin){skin, view->matrix_count, character->first_skin};
+    view->matrix_count += skin->joint_count;
+    return character->first_skin = view->skin_count++;
+}
+
+// Fills the characters of the meshes listed and their skins. What it works with is arena's.
+static void gather_characters(cog_scene scene, const cog_world_head *world, shown_view *view, cog_arena *arena) {
+    // By an entity's index, which of the characters it is, counted from 1, or 0.
+    uint32_t *numbers = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, world->next_index);
+    memset(numbers, 0, world->next_index * sizeof *numbers);
+    for (uint32_t i = 0; i < view->mesh_count; i++) {
+        shown_mesh *mesh = &view->meshes[i];
+        uint32_t *number = &numbers[mesh->character.index];
+        if (!*number) {
+            shown_character *added = &view->characters[view->character_count];
+            added->first_skin = none;
+            if (!skeletal_anim_find_character(scene, mesh->character, call, &added->character)) continue;
+            *number = ++view->character_count;
+        }
+        mesh->shown_skin = find_shown_skin(view, &view->characters[*number - 1], mesh->skin);
+    }
+}
+
+// Works out the matrices of one character's skins, each into its place in matrices, the view's.
+static void work_out_character(const shown_view *view, uint32_t index, cog_joint_matrix *matrices) {
+    const shown_character *character = &view->characters[index];
+    const skeletal_anim_pose pose = skeletal_anim_get_pose(&character->character);
+    for (uint32_t i = character->first_skin; i != none; i = view->skins[i].next) {
+        const skeletal_anim_skin *skin = view->skins[i].skin;
+        skeletal_anim_work_out_skin(pose.matrices, skin->joints, skin->inverse_binds, skin->joint_count,
+                                    &matrices[view->skins[i].first_matrix]);
+    }
+}
+
+void skeletal_anim_give_joints(void *, void *data) {
+    const cog_scene_draw_data *draw = data;
+    const cog_world_head *world = ecs_api->world_head(scene_api->get_world(draw->scene, call), call);
+    if (!world) return;
+    cog_arena *arena = core_api->get_thread_arena();
+    const size_t mark = core_api->arena_mark(arena);
+    shown_view view = {.meshes = COG_ARENA_ALLOC_ARRAY(arena, shown_mesh, draw->entity_count)};
+    list_meshes(draw, world, &view);
+    if (view.mesh_count) {
+        view.characters = COG_ARENA_ALLOC_ARRAY(arena, shown_character, view.mesh_count);
+        view.skins = COG_ARENA_ALLOC_ARRAY(arena, shown_skin, view.mesh_count);
+        gather_characters(draw->scene, world, &view, arena);
+    }
+    if (view.matrix_count) {
+        uint32_t first;
+        cog_joint_matrix *matrices = scene_api->joint_matrices_add(draw->scene, view.matrix_count, &first);
+        for (uint32_t i = 0; i < view.character_count; i++) work_out_character(&view, i, matrices);
+        for (uint32_t i = 0; i < view.mesh_count; i++) {
+            const shown_mesh *mesh = &view.meshes[i];
+            if (mesh->shown_skin != none)
+                draw->first_joints[mesh->index] = first + view.skins[mesh->shown_skin].first_matrix;
+        }
+    }
+    core_api->arena_reset_to(arena, mark);
+}

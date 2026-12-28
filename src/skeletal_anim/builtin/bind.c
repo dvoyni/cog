@@ -102,13 +102,12 @@ typedef struct ancestry {
 
 // Finds what stands above an entity whose parent is parent. False where no character is above it.
 static bool find_ancestry(const cog_world_head *world, cog_entity parent, ancestry *found) {
-    const cog_component transform = scene_api->transform_component(), node = scene_api->node_component();
+    const cog_component transform = scene_api->transform_component();
     *found = (ancestry){.between = cog_mat4_identity()};
     for (const cog_record *row = cog_world_record(world, parent); row;) {
-        const cog_skeleton *skeleton = cog_record_value(row, skeletal_anim_components.skeleton);
-        if (skeleton && skeleton->id) {
+        found->skeleton = skeletal_anim_get_skeleton(row);
+        if (found->skeleton.id) {
             found->character = parent;
-            found->skeleton = *skeleton;
             return true;
         }
         const cog_transform *place = cog_record_value(row, transform);
@@ -120,8 +119,7 @@ static bool find_ancestry(const cog_world_head *world, cog_entity parent, ancest
                     cog_mat4_mul(cog_mat4_trs(place->position, place->rotation, place->scale), found->between);
             }
         }
-        const cog_node *links = cog_record_value(row, node);
-        parent = links ? links->parent : (cog_entity){};
+        parent = skeletal_anim_get_parent(row);
         row = cog_world_record(world, parent);
     }
     return false;

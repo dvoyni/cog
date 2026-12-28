@@ -1,8 +1,11 @@
 // A pose worked out (architecture.md, Skeletal animation, When a pose is made): from each joint's place in its parent's
-// space to its matrix in the character's, 4 joints at a time, by the compiler's vectors of 4 floats, so one source
-// serves every processor. It knows no skeleton, scene or character, and keeps nothing.
+// space to its matrix in the character's, 4 joints at a time, and from there to what bends a mesh, by the compiler's
+// vectors of 4 floats, so one source serves every processor. It knows no skeleton, scene or character, and keeps
+// nothing.
 
 #include "skeletal_anim/builtin/skeletal_anim.h"
+
+#include <string.h>
 
 typedef skeletal_anim_vector vector;
 
@@ -55,5 +58,15 @@ void skeletal_anim_work_out_matrices(const uint32_t *parents, uint32_t joint_cou
             matrices[joint] = parent == skeletal_anim_no_joint ? in_parents[lane]
                                                                : multiply(&matrices[parent], &in_parents[lane]);
         }
+    }
+}
+
+void skeletal_anim_work_out_skin(const skeletal_anim_matrix *matrices, const uint32_t *joints,
+                                 const skeletal_anim_matrix *inverse_binds, uint32_t count,
+                                 cog_joint_matrix *joint_matrices) {
+    static_assert(sizeof(skeletal_anim_matrix) == sizeof *joint_matrices, "both are the 3 rows of a matrix");
+    for (uint32_t i = 0; i < count; i++) {
+        const skeletal_anim_matrix product = multiply(&matrices[joints[i]], &inverse_binds[i]);
+        memcpy(&joint_matrices[i], &product, sizeof product);
     }
 }
