@@ -1,6 +1,7 @@
-// An entity written as JSON from its number, its name and its components' values (architecture.md, ECS, A prefab's file
-// and A world's save), in an object file of its own, which cog_prefab_serialize and cog_world_write_json bring. What it
-// writes is what component_json.c and prefab_file.c read.
+// An entity written as JSON from its number, its name and its components' values, or one component's alone
+// (architecture.md, ECS, A prefab's file and A world's save), in an object file of its own, which cog_prefab_serialize,
+// cog_component_write_json and cog_world_write_json bring. What it writes is what component_json.c and prefab_file.c
+// read.
 //
 // What an entity names is written by a function that numbers entities, so nothing here needs a prefab or a world.
 
@@ -38,7 +39,15 @@ static double make_finite(const ecs_entity_writing *with, const cog_field *field
     return isnan(value) ? 0 : copysign(most, value);
 }
 
+// Shows a number that JSON lacks to one who looks, by its name; false, with nothing written, for any other.
+static bool show_non_finite(const ecs_entity_writing *with, const char *name, double value) {
+    if (!with->shown || isfinite(value)) return false;
+    cog_json_write_string(with->out, name, isnan(value) ? "NaN" : value > 0 ? "Infinity" : "-Infinity");
+    return true;
+}
+
 static void write_float(const ecs_entity_writing *with, const cog_field *field, const char *name, float value) {
+    if (show_non_finite(with, name, value)) return;
     cog_json_write_float(with->out, name, (float)make_finite(with, field, value, FLT_MAX));
 }
 
@@ -119,8 +128,25 @@ static void write_resource(const ecs_entity_writing *with, const cog_field *fiel
         write_unnamed_resource(with, field, name, resource);
         return;
     }
+    if (resource && !id && with->shown) {
+        char number[sizeof "0x0000000100000005"]; // as cog's log writes it
+        snprintf(number, sizeof number, "0x%016" PRIx64, resource);
+        cog_json_write_string(with->out, name, number);
+        return;
+    }
     if (resource && !id) warn(with, field, "is a resource with no id, written as null");
     cog_json_write_string(with->out, name, id);
+}
+
+static void write_entity(const ecs_entity_writing *with, const cog_field *field, const char *name, cog_entity entity) {
+    if (with->shown) {
+        if (entity.index || entity.generation) with->shown->write_entity(with->shown->payload, with->out, name, entity);
+        else cog_json_write_null(with->out, name);
+        return;
+    }
+    uint64_t number = with->get_number(with->payload, field, entity);
+    if (number) cog_json_write_uint64(with->out, name, number);
+    else cog_json_write_null(with->out, name);
 }
 
 static void write_item(const ecs_entity_writing *with, const cog_field *field, const char *name, const uint8_t *at) {
@@ -142,16 +168,12 @@ static void write_item(const ecs_entity_writing *with, const cog_field *field, c
         return;
     case COG_FIELD_KIND_FLOAT: write_float(with, field, name, *(const float *)at); return;
     case COG_FIELD_KIND_DOUBLE:
+        if (show_non_finite(with, name, *(const double *)at)) return;
         cog_json_write_double(out, name, make_finite(with, field, *(const double *)at, DBL_MAX));
         return;
     case COG_FIELD_KIND_COLOR: write_color(with, name, *(const cog_color *)at); return;
     case COG_FIELD_KIND_BOOL: cog_json_write_bool(out, name, *(const bool *)at); return;
-    case COG_FIELD_KIND_ENTITY: {
-        uint64_t number = with->get_number(with->payload, field, *(const cog_entity *)at);
-        if (number) cog_json_write_uint64(out, name, number);
-        else cog_json_write_null(out, name);
-        return;
-    }
+    case COG_FIELD_KIND_ENTITY: write_entity(with, field, name, *(const cog_entity *)at); return;
     case COG_FIELD_KIND_INT8:
     case COG_FIELD_KIND_INT16:
     case COG_FIELD_KIND_INT32:
@@ -178,13 +200,13 @@ static void write_item(const ecs_entity_writing *with, const cog_field *field, c
 // ---- fields, components and entities
 
 // Writes every field of a component, of a struct inside one or of a form, into the object that is open: a spawn
-// time in a save alone.
+// time but in a prefab's file.
 static void write_fields(const ecs_entity_writing *with, const cog_field *fields, uint32_t field_count,
                          const uint8_t *value) {
     for (uint32_t i = 0; i < field_count; i++) {
         const cog_field *field = &fields[i];
         const uint8_t *at = value + field->offset;
-        if (field->kind == COG_FIELD_KIND_SPAWN_TIME && !with->is_save) continue;
+        if (field->kind == COG_FIELD_KIND_SPAWN_TIME && !with->is_save && !with->shown) continue;
         if (field->count == 1) {
             write_item(with, field, field->name, at);
             continue;
@@ -193,6 +215,16 @@ static void write_fields(const ecs_entity_writing *with, const cog_field *fields
         for (uint32_t item = 0; item < field->count; item++, at += field->size) write_item(with, field, nullptr, at);
         cog_json_writer_end_array(with->out);
     }
+}
+
+bool ecs_component_write_fields(const ecs_entity_writing *with, const char *name, const cog_field *fields,
+                                uint32_t field_count, const void *value) {
+    uint32_t depth = with->out->depth;
+    cog_json_writer_begin_object(with->out, name);
+    if (with->out->depth == depth) return false; // refused, saying why
+    write_fields(with, fields, field_count, value);
+    cog_json_writer_end_object(with->out);
+    return true;
 }
 
 void ecs_entity_write_json(ecs_entity_writing *with, uint64_t number, const char *name,
@@ -206,9 +238,7 @@ void ecs_entity_write_json(ecs_entity_writing *with, uint64_t number, const char
         cog_component_desc desc;
         if (!ecs_component_get_file_desc(components[i], &desc)) continue;
         ecs_component_info(components[i], &with->component, nullptr);
-        cog_json_writer_begin_object(with->out, with->component);
-        write_fields(with, desc.fields, desc.field_count, values[i]);
-        cog_json_writer_end_object(with->out);
+        ecs_component_write_fields(with, with->component, desc.fields, desc.field_count, values[i]);
     }
     cog_json_writer_end_object(with->out);
 }

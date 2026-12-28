@@ -230,6 +230,106 @@ TEST_WITH_TOOLS(a_call_cut_off_or_broken_at_any_byte_or_left_harms_nothing, regi
     CHECK_EQ_INT(live, test_allocations.live);
 }
 
+// ---- an object of any keys, and a list of strings
+
+static const cog_mcp_parameter value_part_parameters[] = {
+    {.name = "values", .type = COG_MCP_OBJECT, .is_required = true},
+    {.name = "names", .type = COG_MCP_STRINGS},
+};
+static const cog_mcp_parameter value_parameters[] = {
+    {.name = "values", .type = COG_MCP_OBJECT, .description = "By name."},
+    {.name = "names", .type = COG_MCP_STRINGS, .description = "Some names."},
+    {.name = "parts", .type = COG_MCP_LIST, .parameters = value_part_parameters, .parameter_count = 2},
+};
+
+// Writes what arguments has, read by cog's reader, whose text ends where the object does.
+static void write_values(cog_mcp_call call, cog_mcp_call arguments) {
+    cog_bytes object = mcp_api->call_get_object(arguments, "values");
+    if (!object.ptr) mcp_api->call_write_string(call, nullptr, "none");
+    cog_json in = cog_json_open(object);
+    cog_json_string name;
+    cog_json_begin_object(&in);
+    while (object.ptr && cog_json_take_field(&in, &name)) {
+        char text[64];
+        if (cog_json_is_equal(name, "id")) {
+            snprintf(text, sizeof text, "id %llu", (unsigned long long)cog_json_read_uint64(&in));
+        } else {
+            cog_bytes value = cog_mcp_json_get_bytes(in);
+            snprintf(text, sizeof text, "%.*s %.*s", (int)name.size, name.ptr, (int)value.size,
+                     (const char *)value.ptr);
+            cog_json_skip(&in);
+        }
+        mcp_api->call_write_string(call, nullptr, text);
+    }
+    if (object.ptr && !cog_json_close(&in)) printf("the object is no JSON: %s\n", in.problem);
+    for (uint32_t i = 0; i < mcp_api->call_get_count(arguments, "names"); i++)
+        mcp_api->call_write_string(call, nullptr, mcp_api->call_get_item_string(arguments, "names", i));
+}
+
+// Reads all of it in each of two frames.
+static bool take_values(void *, void *state, cog_mcp_call call) {
+    bool *has_run = state;
+    mcp_api->call_begin_list(call, *has_run ? "second" : "first");
+    write_values(call, call);
+    for (uint32_t i = 0; i < mcp_api->call_get_count(call, "parts"); i++)
+        write_values(call, mcp_api->call_get_item(call, "parts", i));
+    mcp_api->call_end_list(call);
+    bool has_answered = *has_run;
+    *has_run = true;
+    return has_answered;
+}
+
+static void register_values(void) {
+    mcp_api->tool_register(&(cog_mcp_tool_desc){.name = "values",
+                                                .description = "",
+                                                .parameters = value_parameters,
+                                                .parameter_count = 3,
+                                                .call = take_values,
+                                                .state_size = sizeof(bool)});
+}
+
+#define VALUES(arguments) CALL("\"name\":\"values\",\"arguments\":" arguments)
+
+TEST_WITH_TOOLS(an_object_of_any_keys_and_a_list_of_strings_reach_the_tool_whole, register_values) {
+    static const struct {
+        const char *body;
+        bool has_failed;
+        const char *result;
+    } cases[] = {
+        {VALUES("{\"names\":[\"a\",\"\",\"\\u00e9\"],\"values\": {\"id\":18446744073709551615, "
+              "\"a.b\":{\"x\":[1, null]},\"c\":null} ,"
+              "\"parts\":[{\"values\":{},\"names\":[\"b\"]},{\"values\":{\"d\":\"}\"}}]}"),
+         false,
+         "{\"first\":[\"id 18446744073709551615\",\"a.b {\\\"x\\\":[1, null]}\",\"c null\",\"a\",\"\",\"\xc3\xa9\","
+         "\"b\",\"d \\\"}\\\"\"],"
+         "\"second\":[\"id 18446744073709551615\",\"a.b {\\\"x\\\":[1, null]}\",\"c null\",\"a\",\"\",\"\xc3\xa9\","
+         "\"b\",\"d \\\"}\\\"\"],"},
+        {VALUES("{\"values\":null,\"names\":[]}"), false, "{\"first\":[\"none\"],\"second\":[\"none\"],"},
+        {VALUES("{\"values\":\"{}\"}"), true, "values must be an object, not a string"},
+        {VALUES("{\"names\":\"a\"}"), true, "names must be a list, not a string"},
+        {VALUES("{\"names\":[\"a\",null]}"), true, "names[1] must be a string, not null"},
+        {VALUES("{\"parts\":[{\"values\":{},\"names\":[{}]}]}"), true,
+         "parts[0].names[0] must be a string, not an object"},
+        {VALUES("{\"parts\":[{}]}"), true, "parts[0].values is missing"},
+    };
+    client agent;
+    CHECK(open_client(&agent, port));
+    static const char list[] = REQUEST("1", "tools/list", "");
+    CHECK_EQ_INT(200, post(&agent, HOST, list, sizeof list - 1));
+    CHECK(strstr(agent.body, "\"properties\":{"
+                             "\"values\":{\"type\":\"object\",\"description\":\"By name.\","
+                             "\"additionalProperties\":true},"
+                             "\"names\":{\"type\":\"array\",\"description\":\"Some names.\","
+                             "\"items\":{\"type\":\"string\"}},"));
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        CHECK_EQ_INT(200, post(&agent, HOST, cases[i].body, strlen(cases[i].body)));
+        bool has_failed;
+        const char *result = read_result(&agent, &has_failed);
+        if (has_failed != cases[i].has_failed || strncmp(cases[i].result, result, strlen(cases[i].result)) != 0)
+            printf("%s\nin place of: %s\n", result, cases[i].result);
+    }
+}
+
 // ---- the game a tool changes
 
 static int64_t position, speed; // the game's own, which its update moves on
@@ -505,6 +605,9 @@ static void misuse_call(cog_mcp_call call) {
                   mcp_api->call_get_string(call, "units", ""));
     CHECK_REFUSED("mcp_api->call_has_argument: bad has no parameter named NULL",
                   mcp_api->call_has_argument(call, nullptr));
+    CHECK_REFUSED("mcp_api->call_get_object: bad has no object named units", mcp_api->call_get_object(call, "units"));
+    CHECK_REFUSED("mcp_api->call_get_item_string: names has 1 strings, and none at 1",
+                  mcp_api->call_get_item_string(call, "names", 1));
     cog_mcp_call none = {.id = 1};
     CHECK_REFUSED("mcp_api->call_get_item: units has 1 items, and none at 1",
                   none = mcp_api->call_get_item(call, "units", 1));
@@ -553,8 +656,10 @@ static bool write_badly(void *, void *, cog_mcp_call call) {
 
 static void register_badly(void) {
     core_api->set_log_level(COG_LOG_FATAL); // the errors are checked as they are made
-    static const cog_mcp_parameter unit = {
-        .name = "units", .type = COG_MCP_LIST, .parameters = item_parameters, .parameter_count = 2};
+    static const cog_mcp_parameter parameters[] = {
+        {.name = "units", .type = COG_MCP_LIST, .parameters = item_parameters, .parameter_count = 2},
+        {.name = "names", .type = COG_MCP_STRINGS},
+    };
     static const char *const choices[] = {"b", nullptr};
     static const cog_mcp_parameter endless[] = {
         {.name = "children", .type = COG_MCP_LIST, .parameters = endless, .parameter_count = 1}};
@@ -562,7 +667,7 @@ static void register_badly(void) {
         {{.name = nullptr}},
         {{.name = "a_name_of_more_than_the_sixty_three_bytes_that_the_name_may_have_"}},
         {{.name = "a"}, {.name = "a", .type = COG_MCP_BOOL}},
-        {{.name = "a", .type = (cog_mcp_type)5}},
+        {{.name = "a", .type = (cog_mcp_type)7}},
         {{.name = "a", .type = COG_MCP_CHOICE}},
         {{.name = "a", .type = COG_MCP_CHOICE, .choices = choices, .choice_count = 2}},
         {{.name = "a", .type = COG_MCP_LIST, .parameter_count = 1}},
@@ -579,7 +684,7 @@ static void register_badly(void) {
         {{"t", "", wrong[0], 1, write_badly}, "t: parameter 0's name is not 1 to 63 bytes"},
         {{"t", "", wrong[1], 1, write_badly}, "t: parameter 0's name is not 1 to 63 bytes"},
         {{"t", "", wrong[2], 2, write_badly}, "t: two parameters are named a"},
-        {{"t", "", wrong[3], 1, write_badly}, "t: a's type is 5, none of cog_mcp_type's"},
+        {{"t", "", wrong[3], 1, write_badly}, "t: a's type is 7, none of cog_mcp_type's"},
         {{"t", "", wrong[4], 1, write_badly}, "t: a has no choices, or a NULL one"},
         {{"t", "", wrong[5], 1, write_badly}, "t: a has no choices, or a NULL one"},
         {{"t", "", wrong[6], 1, write_badly}, "t: parameters is NULL with a count of 1"},
@@ -592,14 +697,14 @@ static void register_badly(void) {
         CHECK_EQ_STR(expected, core_api->get_last_error());
     }
     CHECK_REFUSED("mcp_api->tool_register: desc is NULL", mcp_api->tool_register(nullptr));
-    mcp_api->tool_register(&(cog_mcp_tool_desc){"bad", "", &unit, 1, write_badly});
+    mcp_api->tool_register(&(cog_mcp_tool_desc){"bad", "", parameters, 2, write_badly});
 }
 
 TEST_WITH_TOOLS(a_tool_that_is_wrong_is_refused_and_one_that_writes_wrongly_still_answers_in_json, register_badly) {
     CHECK_REFUSED(
         "mcp_api->tool_register: t: the loop runs, and an agent has read the tools: register it before cog_run",
         mcp_api->tool_register(&(cog_mcp_tool_desc){"t", "", .call = write_badly}));
-    static const char bad[] = CALL("\"name\":\"bad\",\"arguments\":{\"units\":[{\"x\":1}]}");
+    static const char bad[] = CALL("\"name\":\"bad\",\"arguments\":{\"units\":[{\"x\":1}],\"names\":[\"a\"]}");
     client agent;
     CHECK(open_client(&agent, port));
     CHECK_EQ_INT(200, post(&agent, HOST, bad, sizeof bad - 1));

@@ -108,8 +108,9 @@ typedef struct cog_mcp_argument {
         const char *text;
         bool flag;
         uint32_t choice;
+        cog_bytes object; // its JSON
         struct {
-            uint32_t first_object, count;
+            uint32_t first, count; // its objects, or, of a list of strings, arguments that are each a text
         } list;
     };
 } cog_mcp_argument;
@@ -124,7 +125,7 @@ typedef struct cog_mcp_arguments {
     cog_mcp_argument_object *objects; // the first the arguments themselves, a list's items one after another
     cog_mcp_argument *arguments;
     size_t object_count, object_capacity, argument_count, argument_capacity;
-    char *texts; // the strings, each terminated
+    char *texts; // the strings, each terminated, and the objects' JSON
 } cog_mcp_arguments;
 
 // Reads object, an object or none, by the tool's parameters; false, with what is wrong written for the agent, where one
