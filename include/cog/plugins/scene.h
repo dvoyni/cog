@@ -343,6 +343,38 @@ typedef struct cog_scene_hit {
     cog_vec3   position;   // world position where the ray enters the bounds
 } cog_scene_hit;
 
+// scene's hooks, for cog_hook_subscribe, and what each gives.
+// In scene_api->update, on its thread, right after the clock has moved and before anything is derived: what a
+// subscriber writes there, a cog_transform or a new entity, counts in that same update. It may apply a command buffer
+// of its own. data is a cog_scene_update_data.
+#define COG_SCENE_UPDATE_HOOK "cog.scene.update"
+
+// On the main thread, inside the render, once a frame for each view, a camera's or one with matrices of its own, its
+// entities chosen and its first pass not begun. A subscriber reads the world and does not change it, and may give the
+// entities joints' matrices. data is a cog_scene_draw_data.
+#define COG_SCENE_DRAW_HOOK "cog.scene.draw"
+
+typedef struct cog_scene_update_data {
+    cog_scene scene;
+} cog_scene_update_data;
+
+// What a joint does to the vertices that follow it, as cog:wgsl/skin's cog_skin reads it: the first three rows of the
+// matrix that takes a vertex from where it stands in its mesh to where the joint has it, in its entity's own space.
+typedef struct cog_joint_matrix {
+    cog_vec4 rows[3];
+} cog_joint_matrix;
+
+typedef struct cog_scene_draw_data {
+    cog_scene         scene;
+    const cog_entity *entities;       // those the view shows after culling, each once, in no particular order
+    uint32_t          entity_count;
+    uint32_t         *first_joints;   // for each of entities, where its joints' matrices begin, by
+                                      // scene_api->joint_matrices_add: 0 = none, the mesh drawn as it is. A
+                                      // subscriber writes it, and what it wrote stands for the frame's later views too
+} cog_scene_draw_data;
+
+COG_STATIC_ASSERT(sizeof(cog_joint_matrix) == 48, "cog_joint_matrix's layout");
+
 typedef struct cog_scene_api {
     // Scenes
     // One scene per world; 0 for a world that has one. The world knows nothing of it: whoever creates it destroys it,
@@ -526,6 +558,13 @@ typedef struct cog_scene_api {
     // The id of one more of scene's components, as the others' above:
     cog_component (*tint_component)(void);   // holds a cog_tint
     cog_component (*local_bounds_component)(void);   // holds a cog_local_bounds
+
+    // Called by a subscriber of COG_SCENE_DRAW_HOOK alone, while it is called: room for count joints' matrices more in
+    // this frame's, which it writes before it returns, from any threads, and in *first where they begin, never 0, for
+    // cog_scene_draw_data's first_joints. Several entities may have the same. Valid until its next call or the
+    // subscriber's return. They go to the GPU once, however many views show the entity. Anywhere else, or for a count
+    // of 0, it gives NULL, with 0 in *first, and sets the last error.
+    cog_joint_matrix *(*joint_matrices_add)(cog_scene scene, uint32_t count, uint32_t *first);
 } cog_scene_api;
 
 #define COG_SCENE_API         "cog.scene"

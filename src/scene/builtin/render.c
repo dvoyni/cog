@@ -3,20 +3,20 @@
 // the scene, and the forward pipeline, a "color" pass per camera in order, each drawn by scene_draw in one gfx
 // pass, in the render callback.
 //
-// A scene's update settles its world's tree, advances its clock by the time since its last update, or since it was
-// made, by platform_api->loop_time, times its time scale, derives what its sprite and text entities need (sprite.c,
-// text.c), derives world transforms, shown and bounds below what changed (transform.c), packs the data of each
-// animation its entities play once (animation.c), derives the entity rows of what draws from them (entity.c), sorts its
-// cameras, collects its lights in world space, and moves its sound emitters and the listener to their entities. The
-// frame's first draw uploads the animation data the last update packed, once for every view, syncs the scene's mirror
-// (mirror.c), and keeps each entity of the mirror's chunks that is shown, in some layer, with a mesh and a material
-// both ready, and not wholly outside its clip: its slot in the mirror, its world bounds, its cog_bounds or, before its
-// update gave it one, its mesh's under its world transform, and its look: its mesh, its material, that one's instance
-// component, the atlas its sprite or text draws from and whether its world transform mirrors it, held once for most
-// sharing it. Many chunks are gone through on several threads at once, each entity kept at its slot. The slots kept are
-// then listed in tree order, depth first over the forest with its roots in order, then those outside the tree by entity
-// index: each entity has a number in that order, so they are put in their places, not sorted. It also keeps each
-// camera's visible lights.
+// A scene's update advances its clock by the time since its last update, or since it was made, by
+// platform_api->loop_time, times its time scale, triggers COG_SCENE_UPDATE_HOOK, derives what its sprite and text
+// entities need (sprite.c, text.c), settles its world's tree, derives world transforms, shown and bounds below what
+// changed (transform.c), packs the data of each animation its entities play once (animation.c), derives the entity rows
+// of what draws from them (entity.c), sorts its cameras, collects its lights in world space, and moves its sound
+// emitters and the listener to their entities. The frame's first draw uploads the animation data the last update
+// packed, once for every view, syncs the scene's mirror (mirror.c), and keeps each entity of the mirror's chunks that
+// is shown, in some layer, with a mesh and a material both ready, and not wholly outside its clip: its slot in the
+// mirror, its world bounds, its cog_bounds or, before its update gave it one, its mesh's under its world transform, and
+// its look: its mesh, its material, that one's instance component, the atlas its sprite or text draws from and whether
+// its world transform mirrors it, held once for most sharing it. Many chunks are gone through on several threads at
+// once, each entity kept at its slot. The slots kept are then listed in tree order, depth first over the forest with
+// its roots in order, then those outside the tree by entity index: each entity has a number in that order, so they are
+// put in their places, not sorted. It also keeps each camera's visible lights.
 //
 // The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse it:
 // the entities in its layers whose world bounds reach its frustum, the rest culled, ordered opaque first, front to
@@ -29,7 +29,9 @@
 // then the indices, each instance's slot in the mirror, one draw's after another's, bound once for the view: a draw
 // reads its own from its first instance, so a view of many draws makes no bind group for each. Each draw binds the
 // mirror's buffer of its material's instance component, beside the mirror's other columns, its material's group 1 where
-// the material changes, and its atlas in group 3 where the atlas changes.
+// the material changes, and its atlas in group 3 where the atlas changes. Once a view is laid out COG_SCENE_DRAW_HOOK's
+// subscribers, where there are any, are told what it draws and may give those entities joints' matrices, kept for the
+// views laid out after it until the next prepare.
 //
 // A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
 // material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
@@ -190,6 +192,15 @@ struct scene_render {
     depth_buffer *depths;
     uint32_t depth_count, depth_capacity;
     uint64_t losses; // the device losses taken at that prepare
+    cog_hook update_hook;
+    cog_hook draw_hook; // got at the first prepare, once the loop has started, so {0} where nobody subscribed
+    // What the draw hook's subscribers gave since that prepare: where each entity's joints' matrices begin, by
+    // slot in the mirror, 0 for none, NULL where nobody subscribed; and the matrices, the first left unused, so that
+    // none begin at 0.
+    uint32_t *first_joints;
+    cog_joint_matrix *joint_matrices;
+    uint32_t joint_matrix_count, joint_matrix_capacity;
+    bool calling_draw_subscribers;
 };
 
 static uint64_t frames_prepared, group_0_uploads;
@@ -207,6 +218,7 @@ scene_render *scene_render_make(cog_world world) {
                                         {scene_components.world_transform, COG_TERM_READONLY},
                                         {scene_components.mesh, COG_TERM_READONLY}};
     r->animated = ecs_api->query_create(world, animated, 3);
+    r->update_hook = cog_hook_get(COG_SCENE_UPDATE_HOOK);
     r->time_scale = 1;
     r->updated_at = platform_api->loop_time();
     ecs_api->world_set_time(world, r->time);
@@ -232,6 +244,8 @@ void scene_render_free(scene_render *r) {
     core_api->free(r->looks);
     core_api->free(r->tree);
     core_api->free(r->places);
+    core_api->free(r->first_joints);
+    core_api->free(r->joint_matrices);
     scene_mirror_free(r->mirror);
     scene_query_destroy(r->world, r->animated);
     scene_animation_data_free(&r->animation_data);
@@ -592,7 +606,12 @@ static void gather(scene_render *r, scene_tree *tree, const char *call) {
         r->opaque = core_api->alloc(r->capacity * sizeof *r->opaque);
         r->blended = core_api->alloc(r->capacity * sizeof *r->blended);
         r->spare = core_api->alloc(r->capacity * sizeof *r->spare);
+        if (r->draw_hook.id) {
+            core_api->free(r->first_joints);
+            r->first_joints = core_api->alloc(r->capacity * sizeof *r->first_joints);
+        }
     }
+    if (r->first_joints) memset(r->first_joints, 0, slots * sizeof *r->first_joints);
     scene_split_chunks(count, keep_chunks, &g);
     order_nodes(&g, count, tree_count, world->next_index);
     rank_looks(r);
@@ -654,6 +673,7 @@ void scene_update(cog_scene scene) {
     r->time += (now - r->updated_at) * r->time_scale;
     r->updated_at = now;
     ecs_api->world_set_time(r->world, r->time);
+    cog_hook_trigger(r->update_hook, &(cog_scene_update_data){scene});
     scene_sprites_derive(scene, call);
     scene_texts_derive(scene, call);
     scene_settle_components(scene, call);
@@ -681,6 +701,7 @@ static cog_gfx_buffer upload_animation_data(const scene_animation_data *data) {
 static void prepare(cog_scene scene, scene_render *r, const char *call) {
     uint64_t frame = platform_api->loop_frames();
     if (r->frame == frame) return;
+    if (!r->frame) r->draw_hook = cog_hook_get(COG_SCENE_DRAW_HOOK);
     if (gfx_api->lost_since(&r->losses)) {
         scene_shader_variants_renew();
         // None drew into in this frame, so all go.
@@ -695,6 +716,7 @@ static void prepare(cog_scene scene, scene_render *r, const char *call) {
     }
     r->layout_count = 0;
     r->count = r->look_count = 0;
+    r->joint_matrix_count = 1;
     // Uploaded once for every view the frame draws, kept until the next prepare, as the layouts are.
     gfx_api->buffer_destroy(r->animation_buffer);
     r->animation_buffer = upload_animation_data(&r->animation_data);
@@ -873,8 +895,50 @@ static cog_gfx_buffer upload(const scene_render *r, layout *l, cog_arena *arena)
                                   (cog_bytes){data, size});
 }
 
-// v's layout in r for the frame, laid out and uploaded by its first draw.
-static const layout *layout_of(scene_render *r, const view *v, cog_arena *arena) {
+cog_joint_matrix *scene_joint_matrices_add(cog_scene scene, uint32_t count, uint32_t *first) {
+    static const char call[] = "scene_api->joint_matrices_add";
+    if (!first) {
+        core_api->fail_at_call(call, "first is NULL");
+        return nullptr;
+    }
+    *first = 0;
+    scene_render *r = scene_get_render(scene, call);
+    if (!r) return nullptr;
+    if (!r->calling_draw_subscribers || !count) {
+        core_api->fail_at_call(call, "%s", count ? "called outside a subscriber of COG_SCENE_DRAW_HOOK for this scene"
+                                                 : "count is 0");
+        return nullptr;
+    }
+    uint32_t end = r->joint_matrix_count + count;
+    if (end > r->joint_matrix_capacity) {
+        r->joint_matrix_capacity = end > r->joint_matrix_capacity * 2 ? end : r->joint_matrix_capacity * 2;
+        r->joint_matrices =
+            core_api->realloc(r->joint_matrices, r->joint_matrix_capacity * sizeof *r->joint_matrices);
+    }
+    *first = r->joint_matrix_count;
+    r->joint_matrix_count = end;
+    return &r->joint_matrices[*first];
+}
+
+// Calls COG_SCENE_DRAW_HOOK's subscribers, where there are any, with the entities l draws and where each's joints'
+// matrices begin, as the frame's views before it left them, and keeps what they wrote. Its lists are arena's.
+static void call_draw_subscribers(cog_scene scene, scene_render *r, const layout *l, cog_arena *arena) {
+    if (!r->draw_hook.id) return;
+    cog_entity *entities = COG_ARENA_ALLOC_ARRAY(arena, cog_entity, l->order_count);
+    uint32_t *first_joints = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, l->order_count);
+    for (uint32_t i = 0; i < l->order_count; i++) {
+        entities[i] = r->nodes[l->order[i]].entity;
+        first_joints[i] = r->first_joints[l->order[i]];
+    }
+    r->calling_draw_subscribers = true;
+    cog_hook_trigger(r->draw_hook, &(cog_scene_draw_data){scene, entities, l->order_count, first_joints});
+    r->calling_draw_subscribers = false;
+    for (uint32_t i = 0; i < l->order_count; i++) r->first_joints[l->order[i]] = first_joints[i];
+}
+
+// v's layout in r, scene's, for the frame, laid out and uploaded by its first draw, COG_SCENE_DRAW_HOOK's subscribers
+// called between.
+static const layout *layout_of(cog_scene scene, scene_render *r, const view *v, cog_arena *arena) {
     for (uint32_t i = 0; i < r->layout_count; i++)
         if (!memcmp(&r->layouts[i].v, v, sizeof *v)) return &r->layouts[i];
     if (r->layout_count == r->layout_capacity) {
@@ -885,6 +949,7 @@ static const layout *layout_of(scene_render *r, const view *v, cog_arena *arena)
     }
     layout *l = &r->layouts[r->layout_count++];
     lay_out(r, v, l);
+    call_draw_subscribers(scene, r, l, arena);
     if (l->batch_count) l->buffer = upload(r, l, arena);
     return l;
 }
@@ -1144,7 +1209,7 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     prepare(scene, r, call);
     cog_arena *arena = core_api->get_thread_arena();
     size_t start = core_api->arena_mark(arena);
-    const layout *l = layout_of(r, &v, arena);
+    const layout *l = layout_of(scene, r, &v, arena);
     // The load would clear the whole of an attachment, so those the viewport clears load what they hold.
     const cog_gfx_attachment *color = &pass->targets.color[0], *depth = &pass->targets.depth;
     bool clear_color = partial && (viewport_clears & clears_color) && color->texture.id && !color->keep;
