@@ -3997,7 +3997,9 @@ fn packData(b: *std.Build, data: std.Build.LazyPath, resource_set: ?[]const u8, 
 /// saves in the build's cache (`useExamplesHome`). The storefront example,
 /// which saves nothing, runs as a game under development does, in its source folder
 /// `path`, where its `plugin-files/` and `steam_appid.txt` are, and with the
-/// user's home, in which Steam's library finds the running Steam.
+/// user's home, in which Steam's library finds the running Steam. The models
+/// example is given the folder of Khronos' models, which it shows where they
+/// were fetched.
 fn exampleRun(b: *std.Build, compile: *std.Build.Step.Compile, folder: std.Build.LazyPath, path: []const u8) *std.Build.Step.Run {
     const run = std.Build.Step.Run.create(b, b.fmt("run {s}", .{compile.name}));
     run.addFileArg(folder.path(b, compile.out_filename));
@@ -4005,6 +4007,8 @@ fn exampleRun(b: *std.Build, compile: *std.Build.Step.Compile, folder: std.Build
         run.setCwd(b.path(path));
         return run;
     }
+    // There or not: nothing need be fetched.
+    if (std.mem.eql(u8, compile.name, "models")) run.addDirectoryArg(b.path("tests/gltf/models"));
     useExamplesHome(run);
     return run;
 }

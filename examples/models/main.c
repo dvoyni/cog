@@ -12,8 +12,12 @@
 // - A click, or a tap, puts a crate where it hits, on the ground or on top of what is there, in the next of six
 //   colours.
 // - No error in the log.
+// - On the desktop, where tests/gltf/fetch_models.sh fetched Khronos' sample models: Right and Left turn to a page for
+//   each, the model beside its screenshot, and past the last back to the level.
 //
 // Closing the window, or Cmd-Q, ends it.
+
+#include "pages.h"
 
 #include <cog.h>
 
@@ -142,6 +146,7 @@ static void fill_places(cog_command_buffer buffer) {
 
 static cog_prefab level_prefab, crate_prefab;
 static bool is_shown;
+static const char *hint = "Click: a crate";
 static cog_entity camera;   // the level's own, once it is shown
 
 // The level's places name the crate's file, so loading the level loads both.
@@ -159,7 +164,7 @@ static bool has_loaded(void) {
 static void show_level(void) {
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     ecs_api->command_buffer_destroy_entities(buffer, (const cog_entity[]){bar, words}, 2);
-    record_words(buffer, "Click: a crate", (cog_vec3){0, -270, 0});
+    record_words(buffer, hint, (cog_vec3){0, -270, 0});
     cog_entity part = ecs_api->prefab_find(level_prefab, (cog_entity){0}, "Camera");
     ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){
         .prefab = level_prefab, .count = 1, .parts = &part, .part_count = 1, .part_ids = &camera});
@@ -195,13 +200,21 @@ static void place_crate(void) {
 // ---- the game
 
 static void update(void *) {
+#if HAS_PAGES
+    if (is_shown && update_pages()) return;
+#endif
     if (!is_shown && has_loaded()) show_level();
     else if (is_shown && platform_api->is_mouse_button_pressed(COG_MOUSE_LEFT)) place_crate();
     ecs_api->world_drain_buffers(world);
     scene_api->update(scene);
 }
 
+// The desktop's takes the folder of Khronos' models, which zig build run-models gives it.
+#if HAS_PAGES
+int main(int argc, char **argv) {
+#else
 int main(void) {
+#endif
     cog_plugin_register_builtins();
     cog_plugin_register_builtins_3d();   // the loader of glTF models
     cog_decoder_register_builtins();     // what reads their images
@@ -227,6 +240,10 @@ int main(void) {
     add_overlay(buffer);
     ecs_api->world_submit(world, buffer);
     ecs_api->world_drain_buffers(world);   // so that the bar is there for the first progress
+
+#if HAS_PAGES
+    if (argc > 1 && find_pages(argv[1], scene)) hint = "Click: a crate   Left, Right: Khronos' models";
+#endif
 
     core_api->on_resource_progress(show_progress, nullptr);
     load_level();
