@@ -1302,7 +1302,7 @@ void core_resource_destroy(uint64_t handle, const cog_resource_type *type, const
     const char *id = nullptr;
     core_mutex_lock(&registry.lock);
     holder *h = holder_of(handle, &a, call);
-    if (h && h->type && h->type != type) {
+    if (h && type && h->type && h->type != type) {
         held = h->type;
         id = h->entry ? h->entry->id : nullptr;
     } else if (h && h->entry && h->type) {

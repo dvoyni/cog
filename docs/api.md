@@ -467,7 +467,7 @@ Resource types: a plugin makes its own resources as cog's modules make theirs, w
     COG_THREADSAFE void *(*resource_object)(uint64_t handle, const cog_resource_type *type, const char *call, cog_resource_state *state, bool *reloading);
     // resource_object for a call refusing a FAILED handle: why gets the reason to fail the call with, "" when none.
     COG_THREADSAFE void *(*resource_object_why)(uint64_t handle, const cog_resource_type *type, const char *call, cog_resource_state *state, char why[COG_RESOURCE_WHY_SIZE]);
-    COG_THREADSAFE void (*resource_destroy)(uint64_t handle, const cog_resource_type *type, const char *call);   // an unmanaged resource's; an id's is refused
+    COG_THREADSAFE void (*resource_destroy)(uint64_t handle, const cog_resource_type *type, const char *call);   // an unmanaged resource's, or its handle's where nothing was made into it; type NULL = of any type; an id's is refused
     // Embeds id, a "cog:" one, for good, fn its loader, which no pattern replaces: what fn creates is in place on return.
     COG_THREADSAFE void (*resource_embed)(const char *id, cog_resource_loader_fn fn, void *payload);
     // Device loss: a resource whose contents are gone reads PENDING, and the next create into its handle replaces it.
@@ -3085,7 +3085,8 @@ typedef struct cog_resource_form {
     void            *payload;
     // Creates the resource into res, a sub-id of the id being loaded, inside its loader: a reload calls it again for
     // the same sub-id. False where value makes none, saying why through core_api->fail_at_call, which fails the load at
-    // the object's line. One that fails later fails the whole id, as any of its sub-ids does.
+    // the object's line. One that fails later fails the whole id, as any of its sub-ids does. A world's save read makes
+    // one in no loader, into a handle of core_api->new_resource_id with no id, and false leaves the field none.
     COG_THREADSAFE bool (*make)(void *payload, cog_resource res, const void *value);
     // Fills value, zeroed, with what the resource is made from now; false where it cannot tell, as for one gone.
     COG_THREADSAFE bool (*read)(void *payload, uint64_t resource, void *value);
@@ -3452,7 +3453,7 @@ COG_THREADSAFE bool cog_component_read_json(cog_component component, cog_json *i
 
 ### A world's save
 
-A plain export too, `cog_world_write_json`, which with the JSON writer is carried by its callers alone. See architecture.md, A world's save.
+Plain exports too, `cog_world_write_json` and `cog_world_read_json`, each carried by its callers alone, the first with the JSON writer, the second with the reader. See architecture.md, A world's save.
 
 ```c
 // A world's save: a plain export, which a static or web game carries only where it calls it. See architecture.md, A
@@ -3482,6 +3483,33 @@ typedef struct cog_world_writing {
 // once the game's drains, ui_api->update and scene_api->update are done. Nothing is written for {0}, silently, nor for a
 // stale world, failing the call. As any call on a world, beside no other on the same one.
 void cog_world_write_json(cog_json_writer *out, const char *name, cog_world world, const cog_world_writing *writing);
+
+// What cog_world_read_json recorded.
+typedef struct cog_world_recording {
+    cog_command_buffer buffer;       // the caller's to submit or discard; {0} but where state is READY
+    cog_resource_state state;        // READY: recorded. PENDING: it copies in a prefab not loaded yet, which now loads, so the same call works later. FAILED: refused
+    const cog_entity  *roots;        // the ids of those with no parent, in the file's order, in the thread's arena
+    uint32_t           root_count;
+} cog_world_recording;
+
+// Reads the value due, what cog_world_write_json wrote or the array of a prefab's file, with any number of roots, into
+// a buffer taken from world, for the caller to submit: new entities, beside what the world holds, which stays as it is
+// until the buffer is drained. Siblings keep the array's order. An empty array gives an empty buffer.
+//
+// Refused whole, nothing of it kept but what it had begun to load by then, where the text is no JSON, is cut off or is
+// no such array, numbers two entities alike, has parents that go round, or for anything else that fails a prefab's file
+// but its number of roots: the last error names the line, and in has the same problem, so cog_json_close is false too. A
+// stale world, and {0} with no error, is a problem of in as well. While state is PENDING in has none, and reads on past
+// the value, so check state.
+//
+// What a changed game no longer fits is warned of with its line and skipped, as in a prefab's file; an entity whose
+// parent is not there is dropped with all below it, and fields naming any of them are none. A resource named is loaded
+// and held as by its get, once however many name it, and stays until the game unloads it. One written in place, as a
+// text the game made, is made under a handle of its own, the game's to destroy, or, where it cannot be made, warned of
+// and none. A spawn time is the world's time as the buffer is drained, less the age written.
+//
+// Not in a loader, which makes a prefab. A buffer discarded leaves what was loaded and made in place as it is.
+COG_THREADSAFE cog_world_recording cog_world_read_json(cog_world world, cog_json *in);
 ```
 
 **Requires:** core, and for the loader of prefabs' files fs. **Uses if present:** none.
