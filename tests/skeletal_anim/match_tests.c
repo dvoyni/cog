@@ -14,7 +14,7 @@ static cog_world world;
 static cog_scene scene;
 
 // The lines logged that say something is not in another skeleton, or is wrong.
-static char lines[4][256];
+static char lines[4][512];
 static uint32_t line_count;
 
 static void keep_lines(void *, cog_log_level level, const char *message) {
@@ -217,4 +217,37 @@ TEST_CHILD(fits_no_joint) {
 
 TEST(a_motion_that_fits_a_body_in_no_joint_or_whose_skeleton_is_gone_leaves_it_at_rest) {
     CHECK_CHILD_PASSED(fits_no_joint);
+}
+
+// The folders of a downloaded pack, long as they come.
+#define PACK "packs/Fantasy Characters [Standard]/Exports/glTF (Godot-Unreal)/Rigs/Animations/Medium/General and melee/"
+
+static void load_rig(void *joints, cog_resource, const char *id, cog_bytes, cog_bytes, bool) {
+    char skeleton_id[256];
+    snprintf(skeleton_id, sizeof skeleton_id, "%s#skeleton/12", id);
+    skeletal_anim_api->skeleton_create(core_api->resource_id(skeleton_id), &(cog_skeleton_desc){joints, 6});
+}
+
+static void check_long_ids(void) {
+    create_scene();
+    core_api->loader_register("*.dancer", 0, load_rig, (void *)dancer);
+    core_api->loader_register("*.giant", 0, load_rig, (void *)giant);
+    const cog_skeleton library = skeletal_anim_api->skeleton_get(PACK "moves.dancer#skeleton/12");
+    const cog_skeleton body = skeletal_anim_api->skeleton_get(PACK "body.giant#skeleton/12");
+    while (core_api->get_resource_state(PACK "moves.dancer") == COG_RESOURCE_PENDING ||
+           core_api->get_resource_state(PACK "body.giant") == COG_RESOURCE_PENDING)
+        CHECK(platform_api->test_step());
+    CHECK_POSITION(0, 2, create_player(body, create_dance(library)), "hips");
+    CHECK_EQ_UINT(1, line_count);
+    CHECK_EQ_STR("skeletal_anim: 1 of the 6 joints of skeleton \"" PACK "body.giant#skeleton/12\" are not in \"" PACK
+                 "moves.dancer#skeleton/12\", and stand at rest in the motions made for that one", lines[0]);
+}
+
+TEST_CHILD(names_long_ids) {
+    compose();
+    run_stepping(0.25f, check_long_ids);
+}
+
+TEST(what_a_skeleton_lacks_is_told_by_the_whole_of_its_id) {
+    CHECK_CHILD_PASSED(names_long_ids);
 }
