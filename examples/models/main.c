@@ -216,7 +216,7 @@ int main(int argc, char **argv) {
 int main(void) {
 #endif
     cog_plugin_register_builtins();
-    cog_plugin_register_builtins_3d();   // the loader of glTF models
+    cog_plugin_register_builtins_3d();   // the loader of glTF models, and skeletal animation
     cog_decoder_register_builtins();     // what reads their images
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();

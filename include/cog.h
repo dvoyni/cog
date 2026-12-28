@@ -19,6 +19,7 @@
 #include "cog/gltf.h"
 #include "cog/plugins/ecs.h"
 #include "cog/plugins/scene.h"
+#include "cog/plugins/skeletal_anim.h"
 #include "cog/plugins/ui.h"
 #include "cog/plugins/tween.h"
 #include "cog/plugins/storefront.h"

@@ -1269,8 +1269,8 @@ typedef struct cog_skeletal_anim_api {
 static inline const cog_skeletal_anim_api *cog_skeletal_anim_api_get(void);   // the registered skeletal_anim at this header's version, or NULL
 
 // Registers skeletal animation's plugin, which cog_plugin_register_builtins_3d does before the loader of models: cog's,
-// under COG_SKELETAL_ANIM_API, in the place of whatever is there. Requires core, ecs and scene. It registers its
-// components with ecs and subscribes to scene's two hooks, so ecs's plugin comes before it, and a game's own components
+// under COG_SKELETAL_ANIM_API, in the place of whatever is there. Requires core, platform, ecs and scene. It registers
+// its components with ecs and subscribes to scene's two hooks, so ecs's plugin comes before it, and a game's own components
 // after: without ecs, or with a component of one of their names, it ends the process with a fatal log.
 COG_API void cog_skeletal_anim_builtin_register(void);
 

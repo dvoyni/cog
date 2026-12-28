@@ -110,8 +110,9 @@ COG_API COG_THREADSAFE const char *cog_plugin_get_files(uint32_t index);
 // builtins it wants one by one.
 COG_API void cog_plugin_register_builtins(void);
 
-// Registers what of cog's only a 3D game needs, after cog_plugin_register_builtins, or after core's plugin: the loader
-// of glTF models, cog_gltf_loader_register. No more than that call, and those later 3D work adds.
+// Registers what of cog's only a 3D game needs, after cog_plugin_register_builtins, or after the plugins of core, ecs
+// and scene: skeletal animation, cog_skeletal_anim_builtin_register, then the loader of glTF models,
+// cog_gltf_loader_register. No more than those calls, and those later 3D work adds.
 COG_API void cog_plugin_register_builtins_3d(void);
 
 // Registers the tools for an agent of each of cog's modules the game registered, each as its cog_<module>_mcp_register
