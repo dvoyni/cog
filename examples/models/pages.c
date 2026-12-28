@@ -16,6 +16,7 @@ static const cog_fs_api *fs_api;
 static const cog_gfx_api *gfx_api;
 static const cog_ecs_api *ecs_api;
 static const cog_scene_api *scene_api;
+static const cog_skeletal_anim_api *skeletal_anim_api;
 
 static char *join_texts(const char *first, const char *second, const char *third) {
     size_t size = strlen(first) + strlen(second) + strlen(third) + 1;
@@ -31,35 +32,43 @@ static char *join_texts(const char *first, const char *second, const char *third
 
 static const char *folder;
 
-// A file's bytes, from its read until cog lets go of them.
+// A file's bytes. One that cog reads is held until cog lets go of it.
 typedef struct held_read {
     struct held_read *next;
     uint64_t request;
+    size_t   size;
     uint8_t  bytes[];
 } held_read;
 
 static held_read *held_reads;
 static cog_mutex reads_lock;   // cog may let go of a file on any thread
 
-static void read_file(void *, cog_fs_request request, const char *path) {
+// Reads the file at path in the folder, to be freed. NULL where it is not there, or cannot be read.
+static held_read *load_file(const char *path, bool *is_there) {
     char *full_path = join_texts(folder, "/", path);
     FILE *file = fopen(full_path, "rb");
     free(full_path);
-    if (!file) {
-        fs_api->complete_read(request, COG_FS_NOT_FOUND, (cog_bytes){0});
-        return;
-    }
+    *is_there = file;
+    if (!file) return nullptr;
     fseek(file, 0, SEEK_END);
     long end = ftell(file);
     rewind(file);
     size_t size = end < 0 ? 0 : (size_t)end;
     held_read *read = malloc(sizeof *read + size);
     if (!read) abort();
+    read->size = size;
     bool is_whole = end >= 0 && fread(read->bytes, 1, size, file) == size;
     fclose(file);
-    if (!is_whole) {
-        free(read);
-        fs_api->complete_read(request, COG_FS_ERROR, (cog_bytes){0});
+    if (is_whole) return read;
+    free(read);
+    return nullptr;
+}
+
+static void read_file(void *, cog_fs_request request, const char *path) {
+    bool is_there;
+    held_read *read = load_file(path, &is_there);
+    if (!read) {
+        fs_api->complete_read(request, is_there ? COG_FS_ERROR : COG_FS_NOT_FOUND, (cog_bytes){0});
         return;
     }
     read->request = request.id;
@@ -67,7 +76,7 @@ static void read_file(void *, cog_fs_request request, const char *path) {
     read->next = held_reads;
     held_reads = read;
     core_api->mutex_unlock(&reads_lock);
-    fs_api->complete_read(request, COG_FS_OK, (cog_bytes){read->bytes, size});
+    fs_api->complete_read(request, COG_FS_OK, (cog_bytes){read->bytes, read->size});
 }
 
 static void release_file(void *, cog_fs_request request) {
@@ -139,6 +148,77 @@ static char *find_screenshot(const char *model_id) {
     return found;
 }
 
+// ---- a model's clips, read from its file, since no api lists them: a game knows the names of its own
+
+static char **motion_ids;   // of the page's model, "khronos/Fox/glTF-Binary/Fox.glb#motion/Walk", in the file's order
+static uint32_t clip_count;
+
+// The clip's motion goes by its name, or by its number where it has none, "", or one that a clip before it has.
+static void add_clip(const char *model_id, const char *name) {
+    char *motion_id = join_texts(model_id, "#motion/", name);
+    bool is_named = *name;
+    for (uint32_t i = 0; i < clip_count; i++) is_named = is_named && strcmp(motion_ids[i], motion_id) != 0;
+    if (!is_named) {
+        char number[sizeof "4294967295"];
+        snprintf(number, sizeof number, "%u", clip_count);
+        free(motion_id);
+        motion_id = join_texts(model_id, "#motion/", number);
+    }
+    motion_ids = realloc(motion_ids, (clip_count + 1) * sizeof *motion_ids);
+    if (!motion_ids) abort();
+    motion_ids[clip_count++] = motion_id;
+}
+
+// The JSON of a model's file: a .gltf is all JSON, and a .glb has it after 20 bytes, its size in those from the 12th.
+static cog_bytes get_json(const held_read *file) {
+    if (file->size < 20 || memcmp(file->bytes, "glTF", 4) != 0) return (cog_bytes){file->bytes, file->size};
+    uint32_t size = 0;
+    for (uint32_t i = 0; i < 4; i++) size |= (uint32_t)file->bytes[12 + i] << 8 * i;
+    return (cog_bytes){file->bytes + 20, size < file->size - 20 ? size : file->size - 20};
+}
+
+static void read_clip(cog_json *json, const char *model_id) {
+    char *name = "";
+    cog_json_string field;
+    cog_json_begin_object(json);
+    while (cog_json_take_field(json, &field)) {
+        if (!cog_json_is_equal(field, "name")) {
+            cog_json_skip(json);
+            continue;
+        }
+        cog_json_string value = cog_json_read_string(json);
+        name = COG_ARENA_ALLOC_ARRAY(core_api->get_thread_arena(), char, value.size + 1);
+        cog_json_copy_string(json, value, name, value.size + 1);
+    }
+    add_clip(model_id, name);
+}
+
+// What is wrong with a file is left to cog to say, which loads it too.
+static void find_clips(const char *model_id) {
+    bool is_there;
+    held_read *file = load_file(model_id + strlen(MOUNT), &is_there);
+    if (!file) return;
+    cog_json json = cog_json_open(get_json(file));
+    cog_json_string field;
+    cog_json_begin_object(&json);
+    while (cog_json_take_field(&json, &field)) {
+        if (!cog_json_is_equal(field, "animations")) {
+            cog_json_skip(&json);
+            continue;
+        }
+        cog_json_begin_array(&json);
+        while (cog_json_take_item(&json)) read_clip(&json, model_id);
+    }
+    free(file);
+}
+
+static void forget_clips(void) {
+    for (uint32_t i = 0; i < clip_count; i++) free(motion_ids[i]);
+    free(motion_ids);
+    motion_ids = nullptr;
+    clip_count = 0;
+}
+
 // ---- what is around the model: words, and the screenshot in the window's right half, which stay from page to page
 
 static constexpr cog_color WHITE = {255, 255, 255, 255}, BACKGROUND = {90, 96, 104, 255};
@@ -148,7 +228,7 @@ enum { FRAME_HEIGHT = 600 };   // what the frame's camera shows down the window,
 
 static cog_world frame_world;
 static cog_scene frame_scene;
-static cog_gfx_text title, model_words, screenshot_words;
+static cog_gfx_text title, clip_words, model_words, screenshot_words;
 static cog_entity model_words_entity, screenshot_words_entity, screenshot_entity;
 static cog_material screenshot_material;
 static char *screenshot_id;          // NULL for none
@@ -183,7 +263,8 @@ static void make_frame(void) {
                                                         .clear_color = BACKGROUND}},
         2, nullptr);
     title = record_words(buffer, "", 270, nullptr);
-    record_words(buffer, "Left, Right: another model", -270, nullptr);
+    record_words(buffer, "Left, Right: another model", -280, nullptr);
+    clip_words = record_words(buffer, "", -255, nullptr);
     model_words = record_words(buffer, "", 0, &model_words_entity);
     screenshot_words = record_words(buffer, "", 0, &screenshot_words_entity);
     transform.scale = (cog_vec3){0};
@@ -248,10 +329,12 @@ static constexpr float FIELD_OF_VIEW = 0.5f;
 static uint32_t page;   // 0 is the level's, 1 the first model's
 static cog_world world;
 static cog_scene scene;
-static cog_query bounds_query;
+static cog_query bounds_query, character_query;
 static cog_prefab model;
 static cog_entity camera;
 static bool has_copy;   // false until the model has loaded, and with it the camera
+static cog_box shown_box;   // around all that has been shown on the page
+static uint32_t clip;   // the one that plays, of clip_count
 
 // Every model has the same light, a sun from the camera's side and some from all around, and what its file has.
 static void open_model(const char *id) {
@@ -261,6 +344,9 @@ static void open_model(const char *id) {
     bounds_query = ecs_api->query_create(
         world, (const cog_term[]){{scene_api->bounds_component(), COG_TERM_READONLY},
                                   {scene_api->world_transform_component(), COG_TERM_READONLY}}, 2);
+    character_query = ecs_api->query_create(
+        world, (const cog_term[]){{skeletal_anim_api->skeleton_component(), COG_TERM_READONLY}}, 1);
+    shown_box = (cog_box){{FLT_MAX, FLT_MAX, FLT_MAX}, {-FLT_MAX, -FLT_MAX, -FLT_MAX}};
     cog_transform transform = make_transform((cog_vec3){0});
     transform.rotation = cog_quat_from_euler(cog_deg_to_rad(-40), cog_deg_to_rad(-20), 0);
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
@@ -278,6 +364,37 @@ static void close_model(void) {
     core_api->resources_unload((const char *const *)&model_ids[page - 1], 1);
 }
 
+// All in the model that moves by joints, in the thread's arena, since a play moves what the query's chunks hold.
+static cog_entity *find_characters(uint32_t *count) {
+    uint32_t chunk_count;
+    cog_chunk *chunks = ecs_api->query_chunks(character_query, &chunk_count);
+    *count = 0;
+    for (uint32_t i = 0; i < chunk_count; i++) *count += chunks[i].count;
+    cog_entity *characters = COG_ARENA_ALLOC_ARRAY(core_api->get_thread_arena(), cog_entity, *count);
+    uint32_t found_count = 0;
+    for (uint32_t i = 0; i < chunk_count; i++)
+        for (uint32_t row = 0; row < chunks[i].count; row++)
+            characters[found_count++] = cog_chunk_ids(&chunks[i])[row];
+    return characters;
+}
+
+// Plays the clip at index from its start, over and over, and names it. A file seldom has more than one character, and
+// one that the clip is not for stands still.
+static void play_clip(uint32_t index) {
+    clip = index;
+    uint32_t character_count;
+    cog_entity *characters = find_characters(&character_count);
+    char words[256];
+    snprintf(words, sizeof words, "Clip %u of %u: %s%s   Space: the next", clip + 1, clip_count, strchr(motion_ids[clip], '#'),
+             character_count ? "" : ", which moves nothing here");
+    gfx_api->text_update(clip_words, words, nullptr);
+    core_api->log(COG_LOG_INFO, "%s", words);
+    if (!character_count) return;   // the file has no motion to ask for
+    cog_motion motion = skeletal_anim_api->motion_get(motion_ids[clip]);
+    for (uint32_t i = 0; i < character_count; i++)
+        skeletal_anim_api->motion_play(scene, characters[i], nullptr, motion, COG_MOTION_LOOP, 0);
+}
+
 static void add_model_copy(void) {
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){.prefab = model, .count = 1});
@@ -290,12 +407,15 @@ static void add_model_copy(void) {
                                                         .clear_color = BACKGROUND}},
         2, &camera);
     ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);   // so that the query finds what plays
     has_copy = true;
+    if (clip_count) play_clip(0);
 }
 
-// The box around all that is shown, false while no mesh of it has arrived.
-static bool get_model_box(cog_box *box) {
-    *box = (cog_box){{FLT_MAX, FLT_MAX, FLT_MAX}, {-FLT_MAX, -FLT_MAX, -FLT_MAX}};
+// Widens shown_box by all that is shown now, so that the camera does not follow what a clip moves to and fro. False
+// while no mesh has arrived.
+static bool widen_box(void) {
+    cog_box *box = &shown_box;
     uint32_t count;
     cog_chunk *chunks = ecs_api->query_chunks(bounds_query, &count);
     for (uint32_t i = 0; i < count; i++) {
@@ -362,6 +482,8 @@ static void turn_page(uint32_t next_page) {
     if (page) {
         close_model();
         hide_screenshot();
+        forget_clips();
+        gfx_api->text_update(clip_words, "", nullptr);
     }
     page = next_page;
     if (!page) return;
@@ -371,6 +493,7 @@ static void turn_page(uint32_t next_page) {
     gfx_api->text_update(title, words, nullptr);
     core_api->log(COG_LOG_INFO, "page: %s", words);
     show_screenshot(id);
+    find_clips(id);
     open_model(id);
 }
 
@@ -381,6 +504,7 @@ uint32_t find_pages(const char *models_folder, cog_scene scene_of_level) {
     gfx_api = cog_gfx_api_get();
     ecs_api = cog_ecs_api_get();
     scene_api = cog_scene_api_get();
+    skeletal_anim_api = cog_skeletal_anim_api_get();
 
     level_scene = scene_of_level;
     folder = models_folder;
@@ -406,11 +530,11 @@ bool update_pages(void) {
 
     cog_resource_state state = ecs_api->prefab_get_state(model, false);
     if (!has_copy && state == COG_RESOURCE_READY) add_model_copy();
+    else if (has_copy && clip_count && platform_api->is_key_pressed(COG_KEY_SPACE)) play_clip((clip + 1) % clip_count);
     ecs_api->world_drain_buffers(world);
     scene_api->update(scene);
-    cog_box box;
-    if (has_copy && get_model_box(&box)) {   // on every update, since its meshes arrive one after another
-        frame_model(&box);
+    if (has_copy && widen_box()) {   // on every update, since its meshes arrive one after another
+        frame_model(&shown_box);
         scene_api->update(scene);
     }
     update_frame(state);

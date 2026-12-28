@@ -122,13 +122,13 @@ static skeletal_anim_match *find_match(skeletal_anim_match *const *matches, cog_
     return match;
 }
 
-typedef char skeleton_name[128];
-
-// Writes how a log line names skeleton: by its id, or by its handle for one made in code.
-static const char *write_name(skeleton_name name, cog_skeleton skeleton) {
+// How a log line names skeleton: by its id, or by its handle for one made in code, in the thread's arena.
+static const char *describe_skeleton(cog_skeleton skeleton) {
     const char *id = core_api->resource_id_of(skeleton.id);
-    if (id) snprintf(name, sizeof(skeleton_name), "\"%s\"", id);
-    else snprintf(name, sizeof(skeleton_name), "0x%016" PRIx64, skeleton.id);
+    const size_t size = id ? strlen(id) + sizeof "\"\"" : sizeof "0x0123456789abcdef";
+    char *name = core_api->arena_alloc(core_api->get_thread_arena(), size, 1);
+    if (id) snprintf(name, size, "\"%s\"", id);
+    else snprintf(name, size, "0x%016" PRIx64, skeleton.id);
     return name;
 }
 
@@ -155,10 +155,9 @@ static skeletal_anim_match *get_match(const skeletal_anim_skeleton *skeleton, co
         }
         core_api->mutex_unlock(&kept.lock);
         if (is_new && !match->shared_count) {
-            skeleton_name own, other;
             core_api->log(COG_LOG_ERROR, "skeletal_anim: skeletons %s and %s have no joint of one name, so no motion "
                                          "or skin made for the second fits the first",
-                          write_name(own, skeleton_id), write_name(other, made_for));
+                          describe_skeleton(skeleton_id), describe_skeleton(made_for));
         }
     }
     return match->shared_count ? match : nullptr;
@@ -173,11 +172,10 @@ const skeletal_anim_match *skeletal_anim_match_motion(const skeletal_anim_skelet
                                                       cog_skeleton made_for) {
     skeletal_anim_match *match = get_match(skeleton, skeleton_id, made_for);
     if (match && match->shared_count < skeleton->joint_count && is_first_told(&match->is_told_of_motions)) {
-        skeleton_name own, other;
         core_api->log(COG_LOG_INFO, "skeletal_anim: %" PRIu32 " of the %" PRIu32 " joints of skeleton %s are not in "
                                     "%s, and stand at rest in the motions made for that one",
                       skeleton->joint_count - match->shared_count, skeleton->joint_count,
-                      write_name(own, skeleton_id), write_name(other, made_for));
+                      describe_skeleton(skeleton_id), describe_skeleton(made_for));
     }
     return match;
 }
@@ -186,11 +184,10 @@ const skeletal_anim_match *skeletal_anim_match_skin(const skeletal_anim_skeleton
                                                     cog_skeleton made_for) {
     skeletal_anim_match *match = get_match(skeleton, skeleton_id, made_for);
     if (match && match->shared_count < match->source->joint_count && is_first_told(&match->is_told_of_skins)) {
-        skeleton_name own, other;
         core_api->log(COG_LOG_INFO, "skeletal_anim: %" PRIu32 " of the %" PRIu32 " joints of skeleton %s are not in "
                                     "%s, on which a skin made for the first has them stiff on the joints above them",
                       match->source->joint_count - match->shared_count, match->source->joint_count,
-                      write_name(other, made_for), write_name(own, skeleton_id));
+                      describe_skeleton(made_for), describe_skeleton(skeleton_id));
     }
     return match;
 }
