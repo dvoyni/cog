@@ -71,15 +71,17 @@ static bool is_pose_of(const skeletal_anim_kept_pose *kept, const skeletal_anim_
         return false;
     for (uint32_t i = 0; i < count; i++)
         if (kept->showing[i].id != showing[i].id || kept->showing[i].motion != showing[i].motion ||
-            kept->showing[i].time != showing[i].time || kept->showing[i].weight != showing[i].weight)
+            kept->showing[i].time != showing[i].time || kept->showing[i].weight != showing[i].weight ||
+            kept->showing[i].body_part != showing[i].body_part)
             return false;
     return true;
 }
 
-// Fills places with where skeleton's joints stand while count of showing show, each in its parent's space: every motion
-// a pose of its own, at rest where it moves nothing, joined by their weights, and the rest pose for what they leave.
-static void work_out_places(const skeletal_anim_skeleton *skeleton, const skeletal_anim_showing *showing,
-                            uint32_t count, skeletal_anim_places *places) {
+// Fills places with where skeleton's joints stand while count of showing show, all on one body part, each in its
+// parent's space: every motion a pose of its own, at rest where it moves nothing, joined by their weights, and below
+// for what they leave.
+static void work_out_layer(const skeletal_anim_skeleton *skeleton, const skeletal_anim_showing *showing,
+                           uint32_t count, const skeletal_anim_places *below, skeletal_anim_places *places) {
     const skeletal_anim_places *rest = skeleton->rest.places;
     const uint32_t group_count = (skeleton->joint_count + 3) / 4;
     if (!count || (count == 1 && showing->weight == 1)) {
@@ -99,9 +101,29 @@ static void work_out_places(const skeletal_anim_skeleton *skeleton, const skelet
         weights[i] = showing[i].weight;
         left -= weights[i];
     }
-    given[count] = rest;
+    given[count] = below;
     weights[count] = fmaxf(left, 0);
     skeletal_anim_join_places(given, weights, count + 1, skeleton->joint_count, places);
+    core_api->arena_reset_to(arena, mark);
+}
+
+// The same for all of showing, as skeletal_anim_list_showing gives it: the whole body, then each part over what is
+// there.
+static void work_out_places(const skeletal_anim_skeleton *skeleton, const skeletal_anim_showing *showing,
+                            uint32_t count, skeletal_anim_places *places) {
+    uint32_t first = 0;
+    if (count && showing->body_part == skeletal_anim_no_joint) first = skeletal_anim_count_layer(showing, count);
+    work_out_layer(skeleton, showing, first, skeleton->rest.places, places);
+    if (first == count) return;
+    cog_arena *arena = core_api->get_thread_arena();
+    const size_t mark = core_api->arena_mark(arena);
+    skeletal_anim_places *layer = COG_ARENA_ALLOC_ARRAY(arena, skeletal_anim_places, (skeleton->joint_count + 3) / 4);
+    while (first < count) {
+        const uint32_t layer_count = skeletal_anim_count_layer(&showing[first], count - first);
+        work_out_layer(skeleton, &showing[first], layer_count, places, layer);
+        skeletal_anim_put_body_part(skeleton->parents, skeleton->joint_count, showing[first].body_part, layer, places);
+        first += layer_count;
+    }
     core_api->arena_reset_to(arena, mark);
 }
 

@@ -354,7 +354,7 @@ TEST_CHILD(refuses_motions) {
     const cog_component transform = scene_api->transform_component();
     const cog_entity rock = entity_in(world, &transform, nullptr, 1);
     CHECK(play(hero, raised, COG_MOTION_HOLD));
-    CHECK(!skeletal_anim_api->motion_play(scene, hero, "arm", raised, COG_MOTION_HOLD, 0));
+    CHECK(!skeletal_anim_api->motion_play(scene, hero, "tail", raised, COG_MOTION_HOLD, 0));
     CHECK(!skeletal_anim_api->motion_play(scene, hero, nullptr, raised, COG_MOTION_HOLD, -0.5f));
     CHECK(!skeletal_anim_api->motion_stop(scene, hero, nullptr, NAN));
     CHECK(!skeletal_anim_api->motion_set_speed(scene, hero, nullptr, NAN));

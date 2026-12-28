@@ -81,6 +81,7 @@ typedef enum cog_motion_end {
 // One motion a character plays. Its times are seconds since cog_motion_state's spawned.
 typedef struct cog_motion_playing {
     cog_motion     motion;        // {0} = a free place
+    const char    *body_part;     // the name of the joint it plays on with all below; NULL = the whole body
     cog_motion_end end;
     uint32_t       mix;           // those of one mix have one number, from 1; 0 = it plays alone
     float          weight;        // its share in its mix, beside the others' of that number
@@ -166,31 +167,36 @@ typedef struct cog_skeletal_anim_api {
 
     // What a character plays. Each call takes the character's scene, whose clock it plays by, and writes its
     // cog_motion_state at once, the two that play adding it where the entity has none, which moves the entity's row as a
-    // drain does, so a walk's pointers into its chunks are not valid after. body_part is NULL, the whole body: any other
-    // gives false and sets the last error. Each gives false, and sets the last error, for an entity with no skeleton,
-    // and false alone for scene 0 or an entity not alive in its world. The skeleton may still be loading.
+    // drain does, so a walk's pointers into its chunks are not valid after. body_part is a joint's name, for it and all
+    // below it, or NULL for the whole body; each has motions, fades and a speed of its own, and where two overlap the
+    // deeper joint's shows. The name is kept, as by core_api->string_keep. Each gives false, and sets the last error,
+    // for an entity with no skeleton and for a joint the skeleton has not, and false alone for scene 0 or an entity not
+    // alive in its world. While the skeleton still loads its joints are not known: a call goes by the name as given,
+    // and one the skeleton turns out not to have shows nothing.
 
-    // Plays motion from its first key, what played leaving meanwhile, both over fade_seconds of the scene's clock: 0 is
-    // a cut, and so is the whole body's from nothing. A motion still loading is left out until it is READY, then joins
-    // at the time it would have reached. Past COG_MOTION_MAX_PLAYING it takes the place of the oldest on its way out,
-    // the one that began to leave first, and never of one that is to stay: with none on its way out it logs a warning
-    // that names the character and gives false, nothing changed.
+    // Plays motion from its first key, what played on that body part leaving meanwhile, both over fade_seconds of the
+    // scene's clock: 0 is a cut, and so is the whole body's from nothing. A part's comes in over what plays below it. A
+    // motion still loading is left out until it is READY, then joins at the time it would have reached. Past
+    // COG_MOTION_MAX_PLAYING it takes the place of the oldest on its way out, the one that began to leave first, and
+    // never of one that is to stay: with none on its way out it logs a warning that names the character and gives
+    // false, nothing changed.
     bool (*motion_play)(cog_scene scene, cog_entity character, const char *body_part, cog_motion motion, cog_motion_end end, float fade_seconds);
     // Plays count motions as one, 1 to COG_MOTION_MAX_MIXED, looping and in step: they go through their cycles
     // together, in a length between theirs by their weights, one of no length counting for nothing in it. weights are
     // shares of their sum, one for each: none below 0, and not all 0. More motions, or such weights, give false and set
     // the last error. Past COG_MOTION_MAX_PLAYING it makes room as motion_play does, for all its motions or for none.
     bool (*motion_play_mix)(cog_scene scene, cog_entity character, const char *body_part, const cog_motion *motions, const float *weights, uint32_t count, float fade_seconds);
-    // Gives the mix that plays other weights, one for each of its count motions, where it is in its cycle, so it may be
-    // called at each update. False, with the last error, where no mix of count plays.
+    // Gives the mix that plays there other weights, one for each of its count motions, where it is in its cycle, so it
+    // may be called at each update. False, with the last error, where no mix of count plays there.
     bool (*motion_set_weights)(cog_scene scene, cog_entity character, const char *body_part, const float *weights, uint32_t count);
-    // The speed of what plays now, 1 as it is played, from where it stands: 0 holds it, and below 0 it goes back, one
-    // held at its end from there. False, with the last error, where nothing plays.
+    // The speed of what plays there now, 1 as it is played, from where it stands: 0 holds it, and below 0 it goes back,
+    // one held at its end from there. False, with the last error, where nothing plays there.
     bool (*motion_set_speed)(cog_scene scene, cog_entity character, const char *body_part, float speed);
-    // What plays leaves over fade_seconds, for the rest pose. True where nothing played.
+    // What plays there leaves over fade_seconds, for what plays below it, or for the whole body its rest pose. True
+    // where nothing played.
     bool (*motion_stop)(cog_scene scene, cog_entity character, const char *body_part, float fade_seconds);
-    // Seconds into the motion that plays, looped, or held at its ends, and a mix's first motion's. 0 where nothing
-    // plays, and until the motion is READY.
+    // Seconds into the motion that plays there, looped, or held at its ends, and a mix's first motion's. 0 where
+    // nothing plays there, and until the motion is READY.
     float (*motion_get_time)(cog_scene scene, cog_entity character, const char *body_part);
 
     // The character's joints, by their names. Both give false and set the last error for an entity with no skeleton and
