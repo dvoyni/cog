@@ -1484,13 +1484,14 @@ static shown_primitive get_shown(const model *model, uint32_t node_index, uint32
 
 // What the loader gives one entity: its components and, by the same index, where their values are, among those below.
 typedef struct loaded_components {
-    cog_component components[8];
-    const void *values[8];
+    cog_component components[9];
+    const void *values[9];
     uint32_t count;
     cog_node node;
     cog_transform transform;
     shown_primitive shown;
     cog_visibility visibility;
+    cog_joint_bind bind;
     cog_light light;
     cog_camera camera;
 } loaded_components;
@@ -1519,9 +1520,9 @@ static void hide_loaded(loaded_components *loaded) {
 // ---- where a node's entities stand
 //
 // As the file has them, but for two kinds. A bone, a joint that is not its character itself, has an entity only where
-// it holds something that is no bone: at its place at rest, right below the character. A skinned mesh stands right
-// below its character too, and moves nothing; where its node holds others, or is a character, another entity, with no
-// name, has the node's place.
+// something hangs on it (What hangs on joints, below), right below the character. A skinned mesh stands right below its
+// character too, and moves nothing; where its node holds others, or is a character, another entity, with no name, has
+// the node's place.
 
 static bool is_bone(const model *model, uint32_t index) {
     const uint32_t skeleton = get_joint_skeleton(model, index);
@@ -1534,11 +1535,37 @@ static bool is_mesh_apart(const model *model, uint32_t index) {
     return skeleton != GLTF_NONE && model->skeletons.items[skeleton].character != index;
 }
 
+// ---- what hangs on joints
+//
+// All that the artist put on a bone, a mesh, a light, a camera or a component of its own, or below it, hangs on its
+// joint by one entity, named after that, which skeletal_anim keeps where the joint is.
+
+static bool has_component_property(const model *model, uint32_t index);
+
+// Whether a bone has something of its own to hang on its joint, whatever stands below it.
+static bool has_hung_content(const model *model, uint32_t index) {
+    const gltf_node *node = &model->file.nodes[index];
+    return node->mesh != GLTF_NONE || node->light != GLTF_NONE || node->camera != GLTF_NONE ||
+           has_component_property(model, index);
+}
+
+// Has the entity that loaded is for follow the joint that the node at index is.
+static void hang_on_joint(const model *model, uint32_t index, loaded_components *loaded) {
+    loaded->bind = (cog_joint_bind){core_api->string_keep(model->joint_names[index])};
+    add_loaded(loaded, skeletal_anim_api->joint_bind_component(), &loaded->bind);
+}
+
+// The name of the node's entity: a bone's is its joint's, but for a skinned mesh's own. NULL for none.
+static const char *get_entity_name(const model *model, uint32_t index) {
+    if (is_bone(model, index) && !is_mesh_apart(model, index)) return model->joint_names[index];
+    return gltf_copy_text(&model->file, model->file.nodes[index].name);
+}
+
+// ---- where a node's entities stand, found and recorded
+
 // Whether something of a node's own is where it is, whatever it holds.
 static bool has_own_content(const model *model, uint32_t index) {
-    const gltf_node *node = &model->file.nodes[index];
-    if (is_mesh_apart(model, index)) return false;
-    return !is_bone(model, index) || node->mesh != GLTF_NONE || node->light != GLTF_NONE || node->camera != GLTF_NONE;
+    return !is_mesh_apart(model, index) && (!is_bone(model, index) || has_hung_content(model, index));
 }
 
 // Finds which nodes have an entity at their place, and how many are hidden above each.
@@ -1575,6 +1602,7 @@ static void begin_place(const model *model, cog_entity parent, uint32_t index, s
     if (is_bone(model, index)) {
         const cog_matrix_parts rest = cog_matrix_split(model->joint_matrices[index].m);
         begin_loaded(loaded, parent, (cog_transform){rest.position, rest.rotation, rest.scale}, shown);
+        hang_on_joint(model, index, loaded);
         if (is_hidden_below(model, get_joint_skeleton(model, index), index)) hide_loaded(loaded);
         return;
     }
@@ -1651,10 +1679,9 @@ static cog_entity record_entity(cog_command_buffer buffer, const loaded_componen
 // Records the entity of the node at index, with all it has but the children made for its mesh's primitives and what
 // the artist wrote on it.
 static cog_entity record_node(const model *model, cog_command_buffer buffer, cog_entity parent, uint32_t index) {
-    const gltf_node *node = &model->file.nodes[index];
     loaded_components loaded;
     gather_node_components(model, parent, index, false, &loaded);
-    return record_entity(buffer, &loaded, gltf_copy_text(&model->file, node->name));
+    return record_entity(buffer, &loaded, get_entity_name(model, index));
 }
 
 static void warn_of_skewed_nodes(const model *model) {
@@ -1713,7 +1740,7 @@ static void list_named_nodes(property_reading *with) {
     named_node *nodes = core_api->resource_alloc(model->res, file->tree_count * sizeof *nodes);
     for (uint32_t i = 0; i < file->tree_count; i++) {
         const uint32_t node = file->tree[i];
-        const char *name = model->entities[node].index ? gltf_copy_text(file, file->nodes[node].name) : nullptr;
+        const char *name = model->entities[node].index ? get_entity_name(model, node) : nullptr;
         if (name && *name) nodes[with->named_count++] = (named_node){name, node};
     }
     named_node *spare = core_api->resource_alloc(model->res, with->named_count * sizeof *spare);
@@ -1773,13 +1800,26 @@ static void log_ignored(const property_reading *with) {
 
 // The component that a property names, with its description; 0 for none, for one that no file holds, and for cog_node,
 // since the tree is the file's.
-static cog_component find_written_component(const property_reading *with, cog_json_string name,
-                                            cog_component_desc *desc) {
-    const char *text = gltf_copy_text(&with->model->file, name);
+static cog_component find_written_component(const model *model, cog_json_string name, cog_component_desc *desc) {
+    const char *text = gltf_copy_text(&model->file, name);
     const cog_component component = text ? ecs_api->component_find(text) : 0;
     if (!component || component == scene_api->node_component()) return 0;
     if (!ecs_api->component_get_desc(component, desc)) return 0;
     return desc->field_count || !desc->inspected_count ? component : 0;
+}
+
+// Whether the artist wrote a component on the node at index.
+static bool has_component_property(const model *model, uint32_t index) {
+    cog_json in = cog_json_open(model->file.nodes[index].extras);
+    if (cog_json_get_type(&in) != COG_JSON_OBJECT) return false;
+    cog_json_string name;
+    cog_json_begin_object(&in);
+    while (cog_json_take_field(&in, &name)) {
+        cog_component_desc desc;
+        if (find_written_component(model, name, &desc)) return true;
+        cog_json_skip(&in);
+    }
+    return false;
 }
 
 // What a component is written over: a copy of what the loader set of it on the node, or of its default.
@@ -1808,7 +1848,7 @@ static bool is_light_left_out(const property_reading *with) {
 // Reads the value due of a property, over what it was given before where the node has it twice.
 static void read_property(property_reading *with, cog_json *in, cog_json_string name, written_component **written) {
     cog_component_desc desc;
-    const cog_component component = find_written_component(with, name, &desc);
+    const cog_component component = find_written_component(with->model, name, &desc);
     if (!component) {
         note_ignored(with, name);
         cog_json_skip(in);
@@ -1853,15 +1893,14 @@ static void read_node_properties(property_reading *with, cog_command_buffer buff
 }
 
 // Records what the artist wrote on the nodes, over all that the loader set: last, when every node has its entity, so
-// that a field may name any.
+// that a field may name any. A bone with no entity has no component either, but names for the log.
 static void record_properties(const model *model, cog_command_buffer buffer) {
     property_reading with = {.model = model};
     with.reading = (cog_component_reading){
         .res = model->res, .payload = &with, .read_entity = read_named_entity, .warn = warn_of_property};
     for (uint32_t i = 0; i < model->file.tree_count; i++) {
         const uint32_t node = model->file.tree[i];
-        if (model->file.nodes[node].extras.ptr && model->entities[node].index)
-            read_node_properties(&with, buffer, node);
+        if (model->file.nodes[node].extras.ptr) read_node_properties(&with, buffer, node);
     }
     log_ignored(&with);
 }

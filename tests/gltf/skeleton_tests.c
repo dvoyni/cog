@@ -1,6 +1,6 @@
 // The skeletons and the skins of models (architecture.md, Models, Skeletons, skins and clips): which nodes of a file
-// become joints, which one the character, what stands below it, what its skins are made of, and what a broken skin
-// gets. Each body is a child's, on headless.
+// become joints, which one the character, what stands below it and hangs on its joints, what its skins are made of,
+// and what a broken skin gets. Each body is a child's, on headless.
 
 #include "gltf/good_files.h"
 #include "run.h"
@@ -128,7 +128,7 @@ static void run(void (*checks)(void)) {
 static const char *const names[] = {
     "ArmA", "ArmB", "Armature", "Badge", "Body", "BodyA", "BodyB", "Clothes", "Empty",
     "Hair", "Hat", "Hero", "Horse", "HorseBody", "Level", "Lost", "Plain", "Rider",
-    "RiderBody", "Sword", "Top", "arm", "hair", "hand", "head", "hips", "saddle"};
+    "RiderBody", "Sword", "Top", "arm", "hair", "hand", "head", "hips", "node/1", "saddle"};
 #define NAME_COUNT (sizeof names / sizeof *names)
 static cog_entity named_entities[NAME_COUNT]; // the last copy's, by the index of their name; {0} for none
 
@@ -165,13 +165,16 @@ static void outline_part(cog_world world, cog_entity entity, cog_component compo
 }
 
 // Adds an entity of the last copy to outline, by its name or a ?, with its skeleton's number after a * and its
-// skin's after a ~, a ! where it is hidden, and those below it.
+// skin's after a ~, the joint it hangs on after an @, a ! where it is hidden, and those below it.
 static void outline_entity(cog_world world, cog_entity entity, char *outline, size_t size) {
     const cog_skeletal_anim_api *api = cog_skeletal_anim_api_get();
     size_t used = strlen(outline);
     snprintf(outline + used, size - used, "%s", get_name(entity));
     outline_part(world, entity, api ? api->skeleton_component() : 0, '*', outline, size);
     outline_part(world, entity, api ? api->skin_component() : 0, '~', outline, size);
+    const cog_joint_bind *bind = api ? ecs_api->entity_read(world, entity, api->joint_bind_component()) : nullptr;
+    used = strlen(outline);
+    if (bind) snprintf(outline + used, size - used, "@%s", bind->joint);
     used = strlen(outline);
     if (ecs_api->entity_read(world, entity, scene_api->visibility_component()))
         snprintf(outline + used, size - used, "!");
@@ -189,7 +192,7 @@ static const struct {
     const char *text, *outline, *log;
 } trees[] = {
     // A bone has an entity only where it holds something, and the two skins are one.
-    {hero_text, "Hero*0(hand(Sword) Body~0 Hat(?~0 ?~0))", ""},
+    {hero_text, "Hero*0(hand@hand(Sword) Body~0 Hat(?~0 ?~0))", ""},
     // Two armatures in one level, a mesh beside the first, and a character with a node of its own.
     {SKINNED(NODE("Level", CHILDREN("1, 3, 4")) ", " NODE("ArmA", CHILDREN("2")) ", " NODE("hips", "") ", "
              NODE("BodyA", BODY("0")) ", " NODE("ArmB", CHILDREN("5, 6")) ", " NODE("hips", "") ", "
@@ -207,11 +210,13 @@ static const struct {
              NODE("Rider", CHILDREN("3, 5")) ", " NODE("hips", "") ", " NODE("HorseBody", BODY("0")) ", "
              NODE("RiderBody", BODY("1")),
              "{\"joints\": [1, 1]}, {\"joints\": [3, 3]}"),
-     "Horse*0(saddle(Rider*1(RiderBody~1)) HorseBody~0)", ""},
+     "Horse*0(saddle@saddle(Rider*1(RiderBody~1)) HorseBody~0)", ""},
     // The loader's root is the character of what is on top. Joints with no name, or one that is taken, have a number.
-    {SKINNED(NODE("arm", CHILDREN("1")) ", " NODE("arm", CHILDREN("2")) ", {}, " NODE("Body", BODY("0")),
+    {SKINNED(NODE("arm", CHILDREN("1")) ", " NODE("arm", CHILDREN("2, 4")) ", {}, " NODE("Body", BODY("0")) ", "
+             NODE("Sword", ""),
              SKIN("0, 2")),
-     "?*0(Body~0)", "\"skins/4.gltf\": nodes[1]: a joint before it is named \"arm\" too, so this one is \"node/1\""},
+     "?*0(node/1@node/1(Sword) Body~0)",
+     "\"skins/4.gltf\": nodes[1]: a joint before it is named \"arm\" too, so this one is \"node/1\""},
     // The one top node may be a joint, or the mesh itself.
     {SKINNED(NODE("hips", CHILDREN("1, 2")) ", " NODE("arm", "") ", " NODE("Body", BODY("0")), SKIN("0, 1")),
      "hips*0(Body~0)", ""},
@@ -233,6 +238,17 @@ static const struct {
      "\"skins/8.gltf\": skins[1] has no joint, so it is left out\n"
      "\"skins/8.gltf\": nodes[3] has a skin, and meshes[2] no JOINTS_0 and WEIGHTS_0 that cog reads, so it is drawn "
      "with none"},
+    // Bones that have a mesh or hold something hang side by side, wherever each is among the others, and what stands
+    // below one stands as in the file.
+    {SKINNED(NODE("Hero", CHILDREN("1, 6")) ", " NODE("hips", ", \"mesh\": 2" CHILDREN("2")) ", "
+             NODE("arm", CHILDREN("3")) ", " NODE("hand", CHILDREN("4")) ", " NODE("Empty", CHILDREN("5")) ", "
+             NODE("Sword", ", \"mesh\": 1") ", " NODE("Body", BODY("0")),
+             SKIN("1, 3")),
+     "Hero*0(hips@hips hand@hand(Empty(Sword(? ?))) Body~0)", ""},
+    // A bone that is a skinned mesh's node too: the name is the mesh's.
+    {SKINNED(NODE("Hero", CHILDREN("1")) ", " NODE("hips", BODY("0") CHILDREN("2")) ", " NODE("Badge", ""),
+             "{\"joints\": [1, 1]}"),
+     "Hero*0(?@hips(Badge) hips~0)", ""},
 };
 
 static void check_trees(void) {
@@ -293,6 +309,12 @@ static void check_place(cog_vec3 position, float scale, cog_transform place) {
     CHECK_EQ_FLOAT(0.70710678, place.rotation.z, 1e-5);
 }
 
+static void check_origin(cog_vec3 position, cog_mat4 matrix) {
+    CHECK_EQ_FLOAT(position.x, matrix.m[12], 1e-4);
+    CHECK_EQ_FLOAT(position.y, matrix.m[13], 1e-4);
+    CHECK_EQ_FLOAT(position.z, matrix.m[14], 1e-4);
+}
+
 static void check_character(void) {
     const cog_prefab prefab = load("hero.gltf", hero_text);
     CHECK_EQ_STR("", logged);
@@ -328,6 +350,17 @@ static void check_character(void) {
     const cog_transform *moved = ecs_api->prefab_read(prefab, body, transform);
     CHECK_EQ_FLOAT(0, moved->position.x, 0);
     CHECK_EQ_FLOAT(1, moved->scale.x, 0);
+    // The sword half a meter of the armature's along the hand, and after it once that turns.
+    cog_entity sword = {};
+    for (uint32_t i = 0; i < NAME_COUNT; i++)
+        if (strcmp(names[i], "Sword") == 0) sword = named_entities[i];
+    CHECK(sword.index);
+    scene_api->update(scene);
+    check_origin((cog_vec3){3, 51, 0}, scene_api->entity_world_transform(world, sword));
+    CHECK(skeletal_anim_api->joint_turn(scene, hero, "hand", (cog_quat){0, 0, 0, 1}, COG_JOINT_SPACE_CHARACTER,
+                                        COG_JOINT_TURN_REPLACE, 1));
+    scene_api->update(scene);
+    check_origin((cog_vec3){53, 1, 0}, scene_api->entity_world_transform(world, sword));
 }
 
 TEST_CHILD(stands_at_rest) {
@@ -339,6 +372,57 @@ TEST_CHILD(stands_at_rest) {
 
 TEST(a_copy_of_a_character_stands_in_its_rest_pose_by_the_scale_of_its_armature) {
     CHECK_CHILD_PASSED(stands_at_rest);
+}
+
+// ---- what an artist wrote on a bone
+
+typedef struct hold {
+    cog_entity target;
+    int32_t strength;
+} hold;
+
+static cog_component hold_component;
+
+static void check_bone_properties(void) {
+    static const cog_field fields[] = {COG_FIELD_ENTITY(hold, target), COG_FIELD_INT32(hold, strength)};
+    hold_component = ecs_api->component_register("game.hold", sizeof(hold));
+    CHECK(ecs_api->component_describe(hold_component, &(cog_component_desc){.fields = fields, .field_count = 2}));
+    core_api->set_log_level(COG_LOG_DEBUG);
+    const cog_prefab prefab = load(
+        "written.gltf",
+        SKINNED(NODE("Hero", CHILDREN("1, 4") ", \"extras\": {\"game.hold\": {\"target\": \"hand\"}}") ", "
+                NODE("hips", CHILDREN("2") ", \"extras\": {\"game.hodl\": {}}") ", "
+                NODE("arm", CHILDREN("3") ", \"extras\": {\"game.note\": 1, \"game.hold\": {\"strength\": 3}}") ", "
+                NODE("hand", CHILDREN("5")) ", " NODE("Body", BODY("0")) ", " NODE("Sword", ""),
+                SKIN("1, 3")));
+    // A name on a bone that has no entity is looked at too, so that a mistyped one is found.
+    const char *ignored = strstr(logged, "\"written.gltf\": custom properties");
+    CHECK(ignored);
+    CHECK(strstr(ignored, "ignored: game.hodl, game.note"));
+
+    const cog_world world = ecs_api->world_create();
+    scene_api->create(world);
+    char outline[128] = "";
+    const cog_entity hero = make_copy(world, prefab);
+    outline_entity(world, hero, outline, sizeof outline);
+    CHECK_EQ_STR("Hero*0(arm@arm hand@hand(Sword) Body~0)", outline);
+    const cog_entity arm = scene_api->node_get_first_child(world, hero);
+    const hold *written = ecs_api->entity_read(world, arm, hold_component);
+    CHECK(written);
+    CHECK_EQ_INT(3, written->strength);
+    written = ecs_api->entity_read(world, hero, hold_component);
+    CHECK(written);
+    CHECK(cog_entity_equal(scene_api->node_get_next_sibling(world, arm), written->target));
+}
+
+TEST_CHILD(loads_bone_properties) {
+    test_register_headless();
+    cog_plugin_register_builtins_3d();
+    run(check_bone_properties);
+}
+
+TEST(a_component_written_on_a_bone_is_on_an_entity_hung_on_its_joint_and_a_field_finds_such_an_entity) {
+    CHECK_CHILD_PASSED(loads_bone_properties);
 }
 
 // ---- without skeletal animation
