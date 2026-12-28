@@ -669,7 +669,7 @@ For glTF:
 - **The example,** `examples/models`, a small level of cog's own, run with the others on every platform: a sun, a lamp, a camera marked for the game, spawn points by a custom property, a material on a shader of its own by the traits, a click placing a tinted copy, and the loading's progress. On a desktop the arrow keys page through Khronos' models, where they were fetched, each beside its picture.
 - **An export from Blender,** made once by a script, checked, and its light compared with Blender's own render.
 - **Broken files:** an hour of `zig build fuzz-gltf`.
-- **Speed on the web,** once, with the research's level of 54 MB: ready no later than 0.9 to 1.1 s, and no frame held longer than 20 ms. Well short of either goes back to the owner. No benchmark is kept: a 3D one comes with [cog: v0.3.0 proved, a small 3D game and a 3D benchmark](https://github.com/dvoyni/cog/issues/2126).
+- **Speed on the web,** once, with the research's level of 54 MB: ready no later than 0.9 to 1.1 s, and no frame held longer than 20 ms. Well short of either goes back to the owner. As built it is short of both, 1.7 s and 30 to 38 ms, as [Models](architecture.md#models) has it. No benchmark is kept: a 3D one comes with [cog: v0.3.0 proved, a small 3D game and a 3D benchmark](https://github.com/dvoyni/cog/issues/2126).
 - **The weight on the web,** measured as built, part by part, in [Models](architecture.md#models): 28.4 KB in gzip for a game that registers the loader, and nothing for one that does not, but the 1.4 `lit` grew by. It has no limit.
 
 ## Testing Decisions
