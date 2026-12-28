@@ -196,6 +196,14 @@ _Avoid_: blend, which is how colours are drawn over one another, blend tree
 An entity with a skeleton, and what stands below it: its body, its hair, what it wears and holds. A chest or a machine that moves by joints is one too.
 _Avoid_: actor, avatar, model, which is a file
 
+**Joint bind**:
+What makes an entity follow a joint of the character it stands below, so that a sword stays in a hand.
+_Avoid_: socket, attachment, follower, bind pose, which is how a skeleton stands at rest
+
+**Turn**:
+A rotation the game itself gives a joint, in place of what plays or over it, as a head that looks at someone.
+_Avoid_: override, look-at, aim
+
 **Pose**:
 How a character's body stands at one moment, worked out from what it plays and what the game has moved itself.
 _Avoid_: frame, which is the loop's, state, stance
