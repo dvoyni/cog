@@ -40,6 +40,10 @@ _Avoid_: plugin constructor, factory, ctor, binding
 What a plugin does as the main loop starts, at each frame, between updates, as the app suspends and resumes, and as the loop ends. It is the plugin's, never an API's: every plugin registered lives its own, whoever implements its APIs by then.
 _Avoid_: lifecycle, hooks, update
 
+**Hook**:
+A named moment in one plugin's work at which it calls whoever subscribed to it, giving them what they need there. Any plugin may have hooks and any may subscribe, as may the game, while it is composed.
+_Avoid_: event, which is the system's or the player's, callback, signal, lifetime
+
 **Carried file**:
 A file a plugin or the game needs beside its code, such as a store's library or a licence notice, kept in a folder it registers and shipped beside the executable. Any plugin finds it by name, whoever carries it.
 _Avoid_: redistributable, dependency, asset
@@ -161,6 +165,12 @@ _Avoid_: birth, creation time, start, which is where in that time an animation b
 **Save**:
 A world's entities, or some of them with all below them, written as JSON with their described components. Loading one adds them to a world as new entities. The game keeps the text where it likes, most often among data of its own.
 _Avoid_: snapshot, dump, saved game, which is the game's whole file
+
+## Skeletons
+
+**Pose**:
+How a character's body stands at one moment, worked out from what it plays and what the game has moved itself.
+_Avoid_: frame, which is the loop's, state, stance
 
 ## Decoders
 
