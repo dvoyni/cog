@@ -3097,7 +3097,7 @@ typedef struct cog_component_desc {
     uint32_t         field_count;
     const cog_field *inspected;         // what tools may read besides, and no file, save or copy knows of
     uint32_t         inspected_count;
-    const void      *default_value;     // the whole component's, which a field no file gives takes; NULL = zeros
+    const void      *default_value;     // the whole component's, which a field no file gives takes, kept and not copied; NULL = zeros
 } cog_component_desc;
 
 // A row of a component's table, from its struct's type and the field, its name the field's: the field is of the C type

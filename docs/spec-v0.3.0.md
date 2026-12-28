@@ -2,7 +2,7 @@
 
 What v0.3.0 builds, framed for implementation: 3D, so that a small 3D game can ship on cog, and what it stands on.
 - Behaviour is in [architecture.md](architecture.md). For prefabs and JSON that is [Described components](architecture.md#described-components), [Prefabs](architecture.md#prefabs) and [A prefab's file](architecture.md#a-prefabs-file) in its ECS, [JSON](architecture.md#json), and what [Resources](architecture.md#resources), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [The binding](architecture.md#the-binding) say of them. For glTF it is [Models](architecture.md#models), and what [Composition](architecture.md#composition), [Jobs](architecture.md#jobs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene) and [Resources](architecture.md#resources) say of it.
-- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. The [API surface](#the-api-surface) below is what each map adds to it, and until a map's tickets land, what api.md will hold. That of prefabs and JSON is built, and api.md has it; glTF's is not yet.
+- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. The [API surface](#the-api-surface) below is what each map adds to it, and until a map's tickets land, what api.md will hold. That of prefabs and JSON and that of glTF are built, and api.md has them.
 - v0.3.0 is made of maps, one a feature, as the [Roadmap](architecture.md#roadmap) lists them. Each map's docs ticket adds its part under every heading below, beside those there, and its stories go on from the last number. Here so far:
   - **prefabs and JSON,** every decision of the map [cog: prefabs, a set of entities kept as a value and put into a world as often as a game asks](https://github.com/dvoyni/cog/issues/2116) and of [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131).
   - **glTF models,** every decision of the map [cog: glTF models, a file's meshes, materials and nodes loaded and put into a world](https://github.com/dvoyni/cog/issues/2115).
@@ -348,7 +348,7 @@ typedef struct cog_component_desc {
     uint32_t         field_count;
     const cog_field *inspected;       // what tools may read besides, and nothing holds
     uint32_t         inspected_count;
-    const void      *default_value;   // the whole component's; NULL = zeros
+    const void      *default_value;   // the whole component's, kept and not copied; NULL = zeros
 } cog_component_desc;
 
 // What a resource is made from, written in a file where its id would stand. value is a struct of the game's or the
@@ -493,7 +493,8 @@ typedef struct cog_ui_field {
 ```c
 // Registers the loader of glTF 2.0 models with core, for "*.gltf" and "*.glb": each a prefab, had by
 // ecs_api->prefab_get, with its meshes, materials and the images inside it under sub-ids, "hero.glb#mesh/3/0",
-// "hero.glb#material/2" and "hero.glb#image/3". cog_plugin_register_builtins_3d calls it.
+// "hero.glb#material/2" and "hero.glb#image/3", and with its lights, a cog_light each, their intensities times the
+// "light_scale" of its traits, 1/683 where they have none. cog_plugin_register_builtins_3d calls it.
 // It needs core registered before it, and ecs, scene and gfx by the time a model loads. Images are read by the
 // decoders the game registers. See architecture.md, Models.
 COG_API void cog_gltf_loader_register(void);
@@ -510,7 +511,7 @@ COG_API void cog_plugin_register_builtins_3d(void);
 **core,** appended to `cog_core_api`, with [core: a loader's work done in pieces, and the progress that counts them](https://github.com/dvoyni/cog/issues/2219):
 
 ```c
-// One piece of a loader's work. index is from 0 to the count given. See resource_run.
+// One piece of a loader's work. index is from 0 to one less than the count given. See resource_run.
 typedef COG_THREADSAFE void (*cog_resource_run_fn)(void *payload, cog_resource res, uint32_t index);
 
 // Inside a loader: splits its work. fn is called once for each index below count, in any order and at once from
@@ -668,8 +669,8 @@ For glTF:
 - **The example,** `examples/models`, a small level of cog's own, run with the others on every platform: a sun, a lamp, a camera marked for the game, spawn points by a custom property, a material on a shader of its own by the traits, a click placing a tinted copy, and the loading's progress. On a desktop the arrow keys page through Khronos' models, where they were fetched, each beside its picture.
 - **An export from Blender,** made once by a script, checked, and its light compared with Blender's own render.
 - **Broken files:** an hour of `zig build fuzz-gltf`.
-- **Speed on the web,** once, with the research's level of 54 MB: ready no later than 0.9 to 1.1 s, and no frame held longer than 20 ms. Well short of either goes back to the owner. No benchmark is kept: a 3D one comes with [cog: v0.3.0 proved, a small 3D game and a 3D benchmark](https://github.com/dvoyni/cog/issues/2126).
-- **The weight on the web,** measured part by part into [Models](architecture.md#models), with no limit: about 10.5 KB in gzip for the reader and 4.4 for meshoptimizer are expected.
+- **Speed on the web,** once, with the research's level of 54 MB: ready no later than 0.9 to 1.1 s, and no frame held longer than 20 ms. As built it is short of both, 1.7 s and 30 to 38 ms, as [Models](architecture.md#models) has it, and the owner took it so: a game may raise the background budget behind its loading screen. No benchmark is kept: a 3D one comes with [cog: v0.3.0 proved, a small 3D game and a 3D benchmark](https://github.com/dvoyni/cog/issues/2126).
+- **The weight on the web,** measured as built, part by part, in [Models](architecture.md#models): 28.4 KB in gzip for a game that registers the loader, and nothing for one that does not, but the 1.4 `lit` grew by. It has no limit.
 
 ## Testing Decisions
 

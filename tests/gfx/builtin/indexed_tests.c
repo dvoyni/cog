@@ -113,7 +113,7 @@ static struct {
 
 // Each quadrant's square: the top ones a list's two triangles of 16-bit then 32-bit indices, red and green; the
 // bottom ones strips of 16-bit then 32-bit indices, blue and white. Each index buffer holds a list's 6 indices, then
-// a strip's 4.
+// a strip's 4, with one between them in the 16-bit one, whose 22 bytes then end off a multiple of 4.
 static void render_indexed(void *, cog_gfx_texture target) {
     pass_begin(target);
     if (indexed.list.id) {
@@ -128,7 +128,7 @@ static void render_indexed(void *, cog_gfx_texture target) {
         gfx_api->set_pipeline(indexed.strip);
         gfx_api->set_index_buffer(indexed.u16, COG_GFX_INDEX_U16);
         set_color((cog_vec4){0, 0, 1, 1});
-        gfx_api->draw_indexed(6, 4, 0, 1);
+        gfx_api->draw_indexed(7, 4, 0, 1);
         gfx_api->set_index_buffer(indexed.u32, COG_GFX_INDEX_U32);
         set_color((cog_vec4){1, 1, 1, 1});
         gfx_api->draw_indexed(6, 4, 0, 1);
@@ -142,7 +142,7 @@ static void drawing_indexed(void) {
     quadrant_corners(vertices);
     // A list's corners top left, top right, bottom right, then top left, bottom right, bottom left; a strip's top
     // left, top right, bottom left, bottom right.
-    const uint16_t u16[] = {0, 1, 2, 0, 2, 3, 8, 9, 11, 10};
+    const uint16_t u16[] = {0, 1, 2, 0, 2, 3, 0, 8, 9, 11, 10};
     const uint32_t u32[] = {4, 5, 6, 4, 6, 7, 12, 13, 15, 14};
     indexed.vertices = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
     indexed.u16 = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDEX, COG_BYTES(u16));
