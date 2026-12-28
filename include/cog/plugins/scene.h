@@ -38,12 +38,17 @@ typedef struct cog_mesh_layout {
 // "cog:shaders/text".
 // They read vertex attributes at these locations, any float, unorm or snorm format, and adapt to the ones a mesh has:
 //   0 position, 1 normal, 2 UV, 3 tangent, 4 color, 5 joints, 6 weights.
-// Each set of them is a variant compiled in the background the first time a mesh with that set is drawn with the shader,
-// so such a mesh draws a few frames after its material reads READY, once its variant is ready.
+// Each set of them, and of the textures a material on unlit or lit sets, is a variant compiled in the background the
+// first time something with that set is drawn with the shader, so such a mesh draws a few frames after its material
+// reads READY, once its variant is ready, and is missing for a few after its material is first given a texture. A
+// texture not set costs nothing; one set from the start, "cog:textures/white" say, may be replaced with no such gap.
 typedef struct cog_material_desc {
     cog_gfx_shader  shader;
     cog_gfx_blend   blend;           // NONE = opaque; opaque draws front to back, the rest back to front
-    cog_gfx_cull    cull;
+    float           alpha_cutoff;    // 0 = none; below it a fragment is not drawn. For lit and unlit: with another
+                                     // shader the desc is refused, as such a shader discards by itself. Each value is
+                                     // compiled into variants of its own, so use few
+    cog_gfx_cull    cull;            // a mesh its world transform mirrors shows and hides the faces it would unmirrored
     cog_gfx_compare depth_compare;   // DEFAULT = LESS; ALWAYS = no depth test
     bool            no_depth_write;  // writing depth, a blended entity hides those drawn after it at its depth; sprites and text write none
     cog_component   instance_component;   // its bytes on each entity drawn are its instance data, zeros for one lacking
@@ -65,8 +70,8 @@ typedef struct cog_material_desc {
 //   @group(0) @binding(6) var<storage> entities: array<CogEntity>; // each entity's clip, its corners in its local
 //                                                                 // space, what it plays, animation and previous
 //                                                                 // animation: data offset, start, speed, duration
-//                                                                 // (0 = none), loop; fade start and length, and its
-//                                                                 // layers;
+//                                                                 // (0 = none), loop; fade start and length, its
+//                                                                 // layers and its tint;
 //   @group(0) @binding(7) var<storage> sprites: array<CogSprite>; // the mirror, by slot: cog_sprite_data, declared
 //                                                                 // by #include cog:wgsl/sprite; or, sharing it,
 //   @group(0) @binding(7) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text
@@ -81,11 +86,13 @@ typedef struct cog_material_desc {
 //                                                                 // uv, page) gives a letter's or an icon's colour
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
 //   without vs_<name> is skipped in that pass. Index instances with @builtin(instance_index), and find an
-//   instance's data in the mirror through the helpers, which follow its indices.
+//   instance's data in the mirror through the helpers, which follow its indices. @builtin(front_facing) is true on a
+//   mesh's front faces, mirrored by its world transform or not; a sprite's or a text's read false where it is flipped.
 //   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_slot(instance), the instance's
-//   slot, read as instances[cog_slot(instance)], cog_world(instance), cog_layers(instance) and
-//   cog_animations(instance), and three functions: cog_animation_time(animation), the seconds into an animation
-//   as scene_api->animation_get_time gives them, cog_animation_fade(playing), from 0 to 1, to mix from the previous
+//   slot, read as instances[cog_slot(instance)], cog_world(instance), cog_layers(instance),
+//   cog_animations(instance) and cog_tint_get(instance), its cog_tint in linear RGB with its alpha, a vec4f, white
+//   for none, and three functions: cog_animation_time(animation), the seconds into an animation as
+//   scene_api->animation_get_time gives them, cog_animation_fade(playing), from 0 to 1, to mix from the previous
 //   animation to the current one by, and cog_clip(instance, position), which discards a fragment whose position
 //   in the entity's local space lies outside its cog_clip, called in the fragment stage after anything taking
 //   derivatives. The built-in sprite and text shaders clip, and cog:wgsl/sprite's cog_sprite_sample does.
@@ -111,6 +118,9 @@ typedef struct cog_camera {
 // Lights: entities carrying cog_light. The world transform scene_api->update derives places it, so its entity needs
 // cog_transform; directional and spot lights shine down its -Z axis.
 // A light only describes itself; how it is shaded and whether it casts shadows is up to the render pipeline.
+// Its intensity is as Blender counts a light's strength: watts per square metre for a directional light, so that 1 lights
+// a white surface facing it to 1/pi of full white, and watts per steradian for a point or a spot, a lamp of W watts
+// being W / 4 pi.
 // Its entity not shown, hidden or under a hidden node, switches it off at the next update: it gives no light and is
 // listed by no camera.
 typedef enum cog_light_type { COG_LIGHT_DIRECTIONAL, COG_LIGHT_POINT, COG_LIGHT_SPOT } cog_light_type;
@@ -118,7 +128,7 @@ typedef enum cog_light_type { COG_LIGHT_DIRECTIONAL, COG_LIGHT_POINT, COG_LIGHT_
 typedef struct cog_light {
     cog_light_type type;
     cog_vec3 color;           // linear RGB; all zero = default white
-    float    intensity;       // multiplier; 0 = default 1
+    float    intensity;       // W/m2 for a directional one, W/sr for a point or a spot; 0 = default 1
     float    range;           // point, spot: no light beyond this distance; 0 = default 10
     float    inner_angle;     // spot: full light inside this half-angle, radians; 0 = default 30 degrees
     float    outer_angle;     // spot: no light outside this half-angle; 0 = default 45 degrees
@@ -154,6 +164,13 @@ typedef struct cog_draw_order {
 typedef struct cog_clip {
     cog_rect rect;
 } cog_clip;
+
+// A colour of the entity's own, which lit and unlit multiply into the base colour, its alpha too, so entities of
+// different ones share a material and a draw. It darkens or colours, and cannot brighten. It is the entity's alone, not
+// that of the nodes below it. An entity without it is white, and a sprite or a text, which has a colour, does not read it.
+typedef struct cog_tint {
+    cog_color color;
+} cog_tint;
 
 // Each update moves its voice to its entity's world position, visible or not, playing or not; on an entity without
 // cog_transform the voice stays where it is. Nothing removes it, and removing it or destroying its entity leaves its
@@ -272,6 +289,7 @@ COG_STATIC_ASSERT(sizeof(cog_transform) == 40 && offsetof(cog_transform, rotatio
 COG_STATIC_ASSERT(sizeof(cog_visibility) == 8 && offsetof(cog_visibility, layers) == 4, "cog_visibility's layout");
 COG_STATIC_ASSERT(sizeof(cog_draw_order) == 4, "cog_draw_order's layout");
 COG_STATIC_ASSERT(sizeof(cog_clip) == 16, "cog_clip's layout");
+COG_STATIC_ASSERT(sizeof(cog_tint) == 4, "cog_tint's layout");
 COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "cog_mesh's and cog_material's handles");
 COG_STATIC_ASSERT(sizeof(cog_sound_emitter) == 8, "cog_sound_emitter's layout");
 COG_STATIC_ASSERT(sizeof(cog_animation_track) == 24 && offsetof(cog_animation_track, start) == 8 &&
@@ -495,6 +513,9 @@ typedef struct cog_scene_api {
     // shapes whose seconds have passed by it dropped, with those whose scene is gone.
     void (*render_default)(cog_gfx_texture target);
     void (*debug_update)(double step);
+
+    // The id of one more of scene's components, as the others' above:
+    cog_component (*tint_component)(void);   // holds a cog_tint
 } cog_scene_api;
 
 #define COG_SCENE_API         "cog.scene"

@@ -275,6 +275,7 @@ typedef struct cog_gfx_pipeline_desc {
     cog_gfx_vertex_layout buffers[4];      // per vertex buffer slot
     cog_gfx_primitive     primitive;
     cog_gfx_cull          cull;
+    bool                  front_clockwise; // true = faces wound clockwise are in front, as a mirrored mesh's are; false = counter-clockwise
     cog_gfx_format        color[4];        // target formats; NONE = unused; at least one, or a depth
     cog_gfx_blend         blend[4];        // an R32U target takes only NONE
     cog_gfx_format        depth;           // NONE = no depth
@@ -827,10 +828,21 @@ typedef struct cog_gfx_api {
     // waits for nothing, but where the window or vsync has changed since. Called again before it, it does nothing, as
     // on the web and on headless gfx. An acquire_window with no wait before it waits itself.
     void (*wait_for_surface)(void);
+
+    // The format a texture is in, sRGB or not, so that a loader sees whether an image came out as colour or as data.
+    // COG_GFX_FORMAT_NONE for a texture not made yet, failed, or not there. An image's is known before it is decoded,
+    // but for a KTX2's.
+    COG_THREADSAFE cog_gfx_format (*texture_get_format)(cog_gfx_texture texture);
+
+    // Images.
+    // How many bytes the pixels of images being decoded may take, for textures and sprites alike, from the decode's
+    // start to the upload: 128 MB until set. The rest wait their turn, in order. At least one always decodes, however
+    // large, so 0 is one at a time. At any time: what is decoding goes on, and the next follow it.
+    COG_THREADSAFE void (*set_image_decode_memory)(size_t bytes);
 } cog_gfx_api;
 
 #define COG_GFX_API         "cog.gfx"
-#define COG_GFX_API_VERSION COG_VERSION_NUM(6, 0, 0)
+#define COG_GFX_API_VERSION COG_VERSION_NUM(7, 0, 0)
 
 static inline const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
 
@@ -848,8 +860,8 @@ static inline uint32_t cog_gfx_next_codepoint(const char **text);
 static inline uint32_t cog_gfx_next_character(const char **text);
 
 // Registers gfx's plugin, which cog_plugin_register_builtins does after platform's: cog's gfx, under COG_GFX_API, in
-// the place of whatever is there, and gfx's loaders for "*.png", "*.jpg", "*.webp", "*.ktx2", "*.wgsl", "*.ttf", "*.otf"
-// and "*.bin". Requires core and platform.
+// the place of whatever is there, and gfx's loaders for "*.png", "*.jpg", "*.jpeg", "*.webp", "*.ktx2", "*.wgsl", "*.ttf",
+// "*.otf" and "*.bin". Requires core and platform.
 COG_API void cog_gfx_builtin_register(void);
 
 // Registers headless gfx's plugin, called in the builtin's place, never after it: a gfx that has no GPU, for a server,

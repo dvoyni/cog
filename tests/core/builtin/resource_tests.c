@@ -1520,7 +1520,8 @@ TEST(an_id_unloaded_or_failing_while_loading_counts_as_done) {
     run_until(first_gated, nullptr);
     CHECK_EQ_INT(1, deliver());
     CHECK(events.loading[0]);
-    CHECK_EQ_FLOAT(0.5f, events.progress[0], 0);
+    // gone/none, of both ids and the resource gone/a still waits for.
+    CHECK_EQ_FLOAT(1.0f / 3, events.progress[0], 1e-6f);
     unload("gone/a");
     CHECK_EQ_INT(1, deliver());
     CHECK(!events.loading[1]);

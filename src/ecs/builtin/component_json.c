@@ -143,7 +143,7 @@ static cog_color read_color(cog_json *in) {
     for (size_t i = 0; is_color && i < digit_count; i += 2) {
         int high = read_hex_digit(string.ptr[i + 1]), low = read_hex_digit(string.ptr[i + 2]);
         is_color = high >= 0 && low >= 0;
-        channels[i / 2] = (uint8_t)(high << 4 | low);
+        if (is_color) channels[i / 2] = (uint8_t)(high << 4 | low);
     }
     if (!is_color) cog_json_fail(in, "expected a colour, \"#ffcc00\" or \"#ffcc00ff\"");
     return (cog_color){channels[0], channels[1], channels[2], channels[3]};

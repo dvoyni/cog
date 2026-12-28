@@ -470,6 +470,7 @@ void cog_file_wait_for_writes(void) {
             cog_wait(&space.writes_in_flight, count);
             continue;
         }
+        cog_job_renew_background_budget();
         cog_job_run_background(cog_hooks.clock);
 #if defined(__wasm__)
         // The browser completes the read-write disk's writes only once the game gives control back.

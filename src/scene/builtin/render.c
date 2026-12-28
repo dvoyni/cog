@@ -12,23 +12,24 @@
 // (mirror.c), and keeps each entity of the mirror's chunks that is shown, in some layer, with a mesh and a material
 // both ready, and not wholly outside its clip: its slot in the mirror, its world bounds, its cog_bounds or, before its
 // update gave it one, its mesh's under its world transform, and its look: its mesh, its material, that one's instance
-// component and the atlas its sprite or text draws from, held once for most sharing it. Many chunks are gone through on
-// several threads at once, each entity kept at its slot. The slots kept are then listed in tree order, depth first over
-// the forest with its roots in order, then those outside the tree by entity index: each entity has a number in that
-// order, so they are put in their places, not sorted. It also keeps each camera's visible lights.
+// component, the atlas its sprite or text draws from and whether its world transform mirrors it, held once for most
+// sharing it. Many chunks are gone through on several threads at once, each entity kept at its slot. The slots kept are
+// then listed in tree order, depth first over the forest with its roots in order, then those outside the tree by entity
+// index: each entity has a number in that order, so they are put in their places, not sorted. It also keeps each
+// camera's visible lights.
 //
 // The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse it:
 // the entities in its layers whose world bounds reach its frustum, the rest culled, ordered opaque first, front to
 // back, then the others by cog_draw_order, then back to front, those at one order and depth in tree order. Each has a
 // number that says so, and they are ordered by its bytes, comparing none, or left where tree order is already that, as
 // in a 2D scene at one depth. They are batched into instanced draws of entities sharing a mesh, a material and the
-// atlases they draw from. Opaque entities batch whatever their order; the others only in runs, so their order holds.
-// The layout is group 0's one buffer for the view, kept until the next prepare, since WebGPU applies a frame's buffer
-// writes before its draws: the view with the scene's time and ambient light, the lights the view sees, then the
-// indices, each instance's slot in the mirror, one draw's after another's, bound once for the view: a draw reads its
-// own from its first instance, so a view of many draws makes no bind group for each. Each draw binds the mirror's
-// buffer of its material's instance component, beside the mirror's other columns, its material's group 1 where the
-// material changes, and its atlas in group 3 where the atlas changes.
+// atlases they draw from, mirrored ones apart. Opaque entities batch whatever their order; the others only in runs, so
+// their order holds. The layout is group 0's one buffer for the view, kept until the next prepare, since WebGPU applies
+// a frame's buffer writes before its draws: the view with the scene's time and ambient light, the lights the view sees,
+// then the indices, each instance's slot in the mirror, one draw's after another's, bound once for the view: a draw
+// reads its own from its first instance, so a view of many draws makes no bind group for each. Each draw binds the
+// mirror's buffer of its material's instance component, beside the mirror's other columns, its material's group 1 where
+// the material changes, and its atlas in group 3 where the atlas changes.
 //
 // A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
 // material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
@@ -97,6 +98,7 @@ typedef struct look {
     uint32_t rank;          // where it sorts among the prepare's opaque looks, one for those that batch together
     cog_component instance; // its material's instance component, 0 for none
     scene_atlas atlas;      // what a sprite or text draws from, bound in group 3; zeros for none
+    bool mirrored;          // its entities' world transforms mirror it, a sprite's or text's never counted
 } look;
 
 // An entity a prepare kept, at its slot in the mirror: its look, among the prepare's, and its world bounds. Small, as
@@ -303,12 +305,13 @@ static cog_material default_material(void) {
     return material;
 }
 
-// What an entity drawing mesh and material from atlas draws with: its look's place among the render's, no_look while
-// either is not ready.
+// What an entity drawing mesh, mirrored or not, and material from atlas draws with: its look's place among the
+// render's, no_look while either is not ready.
 typedef struct found_look {
     cog_mesh mesh;
     cog_material material;
     scene_atlas atlas;
+    bool mirrored;
     uint32_t place;
 } found_look;
 
@@ -367,25 +370,28 @@ static uint32_t add_look(gathering *g, const look *added) {
     return place;
 }
 
-static inline bool is_look_of(const found_look *f, cog_mesh mesh, cog_material material, const scene_atlas *atlas) {
-    return f->mesh.id == mesh.id && f->material.id == material.id && !memcmp(&f->atlas, atlas, sizeof *atlas);
+static inline bool is_look_of(const found_look *f, cog_mesh mesh, cog_material material, const scene_atlas *atlas,
+                              bool mirrored) {
+    return f->mesh.id == mesh.id && f->material.id == material.id && f->mirrored == mirrored &&
+           !memcmp(&f->atlas, atlas, sizeof *atlas);
 }
 
-// The place among g's render's looks of mesh, not 0, and material with atlas, NULL for none: one found holds, or a new
-// one. no_look while either is not ready, a stale one failing the call.
+// The place among g's render's looks of mesh, not 0, mirrored or not, and material with atlas, NULL for none: one found
+// holds, or a new one. no_look while either is not ready, a stale one failing the call.
 static inline uint32_t find_look(gathering *g, found_looks *found, cog_mesh mesh, cog_material material,
-                                 const scene_atlas *atlas) {
+                                 const scene_atlas *atlas, bool mirrored) {
     static const scene_atlas none;
     if (!atlas) atlas = &none;
-    if (found->last && is_look_of(found->last, mesh, material, atlas)) return found->last->place;
+    if (found->last && is_look_of(found->last, mesh, material, atlas, mirrored)) return found->last->place;
     // Multiplied, so that ids apart in any bits are apart in the highest, which pick the place.
-    uint64_t hash = (mesh.id * 31 + material.id) * 31 + atlas->texture.id;
+    uint64_t hash = (mesh.id * 31 + material.id) * 31 + atlas->texture.id * 2 + mirrored;
     found_look *item = &found->items[hash * 0x9e3779b97f4a7c15 >> 59];
     found->last = item;
-    if (is_look_of(item, mesh, material, atlas)) return item->place;
-    *item = (found_look){mesh, material, *atlas, no_look};
+    if (is_look_of(item, mesh, material, atlas, mirrored)) return item->place;
+    *item = (found_look){mesh, material, *atlas, mirrored, no_look};
     if (look_up(found, mesh, material, g->call)) {
         found->looked_up.atlas = *atlas;
+        found->looked_up.mirrored = mirrored;
         item->place = add_look(g, &found->looked_up);
     }
     return item->place;
@@ -405,6 +411,14 @@ typedef struct kept_from {
     const cog_entity *ids;
 } kept_from;
 
+// Whether m mirrors what it transforms, turning a triangle's winding around: its upper 3x3's determinant is negative.
+static inline bool is_mirroring(const cog_mat4 *m) {
+    const float *x = m->m, *y = x + 4, *z = x + 8;
+    float determinant = x[0] * (y[1] * z[2] - y[2] * z[1]) + x[1] * (y[2] * z[0] - y[0] * z[2]) +
+                        x[2] * (y[0] * z[1] - y[1] * z[0]);
+    return determinant < 0;
+}
+
 // Keeps the entity at row of the columns c in *node if it is shown, has layers, has a mesh and a material, its own or
 // the default, both ready, and is not wholly outside its clip: false for one that is not. One not ready, such as one
 // whose id still loads, is left out silently, and a stale one failing the call.
@@ -417,7 +431,9 @@ static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared
     if (!world->shown || !own->layers || !mesh.id) return false;
     cog_material material = c->materials ? c->materials[row] : (cog_material){};
     if (!material.id) material = g->unnamed;
-    uint32_t look = find_look(g, found, mesh, material, c->atlases ? &c->atlases[row] : nullptr);
+    // A sprite's or a text's faces show from both sides, so a flipped one still batches with the others.
+    const scene_atlas *atlas = c->atlases ? &c->atlases[row] : nullptr;
+    uint32_t look = find_look(g, found, mesh, material, atlas, !atlas && is_mirroring(&world->matrix));
     if (look == no_look) return false;
     // Its mesh's bounds, placed as its sprite places them, in its own space.
     cog_box placed = {};
@@ -519,12 +535,13 @@ static int by_id(uint64_t a, uint64_t b) {
     return a < b ? -1 : a > b;
 }
 
-// How looks a and b sort: by material, mesh and atlases; 0 for two that batch together.
+// How looks a and b sort: by material, mesh, atlases and mirroring; 0 for two that batch together.
 static int compare_looks(const look *a, const look *b) {
     int order = by_id(a->material.id, b->material.id);
     if (!order) order = by_id(a->mesh.id, b->mesh.id);
     if (!order) order = by_id(a->atlas.texture.id, b->atlas.texture.id);
-    return order ? order : by_id(a->atlas.icon_texture.id, b->atlas.icon_texture.id);
+    if (!order) order = by_id(a->atlas.icon_texture.id, b->atlas.icon_texture.id);
+    return order ? order : by_id(a->mirrored, b->mirrored);
 }
 
 static int by_look(const void *a, const void *b) {
@@ -769,8 +786,8 @@ static int by_batch_order(const void *a_, const void *b_) {
     return a->tree < b->tree ? -1 : a->tree > b->tree;
 }
 
-// Adds list's entries, in order, to l's order and draws: a draw is where an entry's mesh, material or atlas differs
-// from the one before it.
+// Adds list's entries, in order, to l's order and draws: a draw is where an entry's mesh, material, atlas or
+// mirroring differs from the one before it.
 static void batch_entries(const scene_render *r, layout *l, const entry_list *list) {
     const look *looks = r->looks;
     for (uint32_t i = 0; i < list->count; i++) {
@@ -1144,7 +1161,7 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     memset(pipelines, 0, l->batch_count * sizeof *pipelines);
     for (uint32_t i = 0; drawn && i < l->batch_count; i++) {
         const look *p = &r->looks[r->nodes[l->order[l->batches[i].first]].look];
-        pipelines[i] = scene_material_pipeline(p->material, pass->name, p->drawn, &targets, call);
+        pipelines[i] = scene_material_pipeline(p->material, pass->name, p->drawn, p->mirrored, &targets, call);
     }
     if (l->buffer.id && drawn) {
         draw_all(r, l, pass, pipelines, call);

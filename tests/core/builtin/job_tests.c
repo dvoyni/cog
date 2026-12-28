@@ -868,11 +868,17 @@ static void time_items(float budget, double seconds) {
     fake_now = 1000;
 }
 
+// A frame's background step, with a budget of its own.
+static void run_background_step(void) {
+    cog_job_renew_background_budget();
+    cog_job_run_background(fake_clock);
+}
+
 // Runs frames until job is done, up to 100, and gives how many.
 static uint32_t frames_until_done(cog_job job) {
     uint32_t frames = 0;
     while (!core_api->job_is_done(job) && frames < 100) {
-        cog_job_run_background(fake_clock);
+        run_background_step();
         frames++;
     }
     return frames;
@@ -883,12 +889,12 @@ TEST(without_workers_a_frames_background_step_runs_items_until_the_budget_is_spe
     time_items(4, 1);
     cog_job job = core_api->job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
     CHECK_EQ_UINT(0, core_api->job_get_progress(job));
-    cog_job_run_background(fake_clock);
+    run_background_step();
     CHECK_EQ_UINT(4, core_api->job_get_progress(job));
     CHECK_EQ_FLOAT(1004, fake_now, 0);
-    cog_job_run_background(fake_clock);
+    run_background_step();
     CHECK_EQ_UINT(8, core_api->job_get_progress(job));
-    cog_job_run_background(fake_clock);
+    run_background_step();
     CHECK(core_api->job_is_done(job));
     CHECK_EQ_UINT(10, core_api->job_get_progress(job));
 }
@@ -897,7 +903,7 @@ TEST(without_workers_an_item_started_within_the_budget_finishes_past_it) {
     NEED_NO_WORKERS();
     time_items(4, 3);
     cog_job job = core_api->job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
-    cog_job_run_background(fake_clock);
+    run_background_step();
     CHECK_EQ_UINT(2, core_api->job_get_progress(job));
     CHECK_EQ_FLOAT(1006, fake_now, 0);
     CHECK_EQ_UINT(4, frames_until_done(job));
@@ -908,12 +914,12 @@ TEST(without_workers_two_background_jobs_together_take_one_budget_per_frame) {
     time_items(4, 1);
     cog_job first = core_api->job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
     cog_job second = core_api->job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
-    cog_job_run_background(fake_clock);
+    run_background_step();
     CHECK_EQ_UINT(4, core_api->job_get_progress(first) + core_api->job_get_progress(second));
     // Items of 3 s cross the budget with the second.
     item_seconds = 3;
     double before = fake_now;
-    cog_job_run_background(fake_clock);
+    run_background_step();
     CHECK_EQ_UINT(6, core_api->job_get_progress(first) + core_api->job_get_progress(second));
     CHECK_EQ_FLOAT(before + 6, fake_now, 0);
     frames_until_done(first);
@@ -926,7 +932,7 @@ TEST(a_background_job_polled_across_frames_finishes_its_progress_reaching_its_co
     cog_job job = core_api->job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
     uint32_t last = 0, decreases = 0, frames = 0;
     for (; !core_api->job_is_done(job); frames++) {
-        cog_job_run_background(fake_clock);
+        run_background_step();
         uint32_t progress = core_api->job_get_progress(job);
         if (progress < last) decreases++;
         last = progress;
@@ -955,8 +961,46 @@ TEST(a_negative_budget_changes_nothing_and_sets_the_last_error) {
     CHECK(strstr(core_api->get_last_error(), "core_api->set_background_budget: seconds is -1") == core_api->get_last_error());
     if (core_api->job_get_worker_count() != 0) return; // the budget shows only without workers
     cog_job job = core_api->job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
-    cog_job_run_background(fake_clock);
+    run_background_step();
     CHECK_EQ_UINT(4, core_api->job_get_progress(job));
+    frames_until_done(job);
+}
+
+TEST(time_a_plugin_spends_comes_off_the_frames_budget_before_its_items_and_the_next_frame_begins_anew) {
+    EXPECT_ERROR("core_api->spend_background_time: seconds is -1, not 0 or more");
+    time_items(4, 1);
+    cog_job_renew_background_budget();
+    CHECK(core_api->spend_background_time(3));
+    CHECK(!core_api->spend_background_time(-1));
+    CHECK(core_api->spend_background_time(0));
+    if (core_api->job_get_worker_count() == 0) {
+        cog_job job = core_api->job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
+        cog_job_run_background(fake_clock);
+        CHECK_EQ_UINT(1, core_api->job_get_progress(job));
+        CHECK(!core_api->spend_background_time(0));
+        frames_until_done(job);
+    } else {
+        CHECK(!core_api->spend_background_time(1));
+    }
+    cog_job_renew_background_budget();
+    CHECK(core_api->spend_background_time(0));
+    core_api->set_background_budget(0);
+    CHECK(!core_api->spend_background_time(0));
+}
+
+// Takes a second, and spends another that the clock does not see.
+static bool spend_unseen_second(void *, uint32_t) {
+    fake_now += 1;
+    core_api->spend_background_time(1);
+    return true;
+}
+
+TEST(without_workers_time_an_item_spends_comes_off_the_budget_beside_what_it_took) {
+    NEED_NO_WORKERS();
+    time_items(4, 1);
+    cog_job job = core_api->job_run(spend_unseen_second, nullptr, 10, COG_JOB_BACKGROUND);
+    run_background_step();
+    CHECK_EQ_UINT(2, core_api->job_get_progress(job));
     frames_until_done(job);
 }
 
@@ -966,7 +1010,7 @@ TEST_CHILD(runs_a_background_step_on_the_default_budget) {
     // Items of 1/1024 s, never setting the budget: 4 ms takes 4.096 of them, so the fifth crosses it.
     item_seconds = 1.0 / 1024;
     cog_job job = core_api->job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
-    cog_job_run_background(fake_clock);
+    run_background_step();
     CHECK_EQ_UINT(5, core_api->job_get_progress(job));
 }
 
@@ -978,32 +1022,32 @@ TEST(without_workers_the_default_budget_is_4_ms) {
 }
 
 // What a background job's item, and the item of a high-priority job it starts and waits for, saw of
-// cog_job_in_background_item.
+// core_job_is_in_background.
 static bool in_background, in_nested_high, in_background_after_wait;
 
 static bool note_in_high(void *, uint32_t) {
-    in_nested_high = cog_job_in_background_item();
+    in_nested_high = core_job_is_in_background();
     return true;
 }
 
 static bool note_in_background(void *, uint32_t) {
-    in_background = cog_job_in_background_item();
+    in_background = core_job_is_in_background();
     cog_job inner = core_api->job_run(note_in_high, nullptr, 1, COG_JOB_HIGH);
     core_api->job_wait(inner);
     core_api->job_release(inner);
-    in_background_after_wait = cog_job_in_background_item();
+    in_background_after_wait = core_job_is_in_background();
     return true;
 }
 
 TEST(a_background_jobs_items_and_the_items_of_jobs_they_start_run_in_a_background_item_and_nothing_else_does) {
-    CHECK(!cog_job_in_background_item());
+    CHECK(!core_job_is_in_background());
     cog_job job = core_api->job_run(note_in_background, nullptr, 1, COG_JOB_BACKGROUND);
     core_api->job_wait(job);
     core_api->job_release(job);
     CHECK(in_background);
     CHECK(in_nested_high);
     CHECK(in_background_after_wait);
-    CHECK(!cog_job_in_background_item());
+    CHECK(!core_job_is_in_background());
     job = core_api->job_run(note_in_high, nullptr, 1, COG_JOB_HIGH);
     core_api->job_wait(job);
     core_api->job_release(job);

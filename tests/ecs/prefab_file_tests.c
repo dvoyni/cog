@@ -256,7 +256,7 @@ static const char *const skipped_texts[] = {
     "  \"at\": [1, 2],\n"
     "  \"turn\": [1, 2, 3, 4, 5],\n"
     "  \"area\": [1, {\"x\": [2]}, 3, 4],\n"
-    "  \"solid\": \"#ffcc0\",\n"
+    "  \"solid\": \"#ffcc0\", \"clear\": \"#ffccg0\",\n"
     "  \"mode\": \"sad\",\n"
     "  \"flags\": [\"hot\", \"cold\", 257, \"fast\"],\n"
     "  \"counts\": [1, null, 3],\n"
@@ -278,6 +278,7 @@ static void check_wrong_values(void) {
                  WRONG("7", "\"turn\": expected 4 numbers")
                  WRONG("8", "\"area\": expected a number")
                  WRONG("9", "\"solid\": expected a colour, \"#ffcc00\" or \"#ffcc00ff\"")
+                 WRONG("9", "\"clear\": expected a colour, \"#ffcc00\" or \"#ffcc00ff\"")
                  WRONG("10", "\"mode\": no value of it is named \"sad\"")
                  WRONG("11", "\"flags\": no value of it is named \"cold\"")
                  WRONG("11", "\"flags\": expected a whole number from 0 to 255")

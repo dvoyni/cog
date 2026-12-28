@@ -7,3 +7,5 @@ zig-pkg/
 # file that runs it outside Steam while developing.
 /examples/storefront/plugin-files/
 /examples/storefront/steam_appid.txt
+# Khronos' sample models, which tests/gltf/fetch_models.sh fetches, and no downloaded model is ever committed.
+/tests/gltf/models/

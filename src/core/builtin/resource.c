@@ -1,7 +1,7 @@
 // Resources: handles reserved by id for life, sub-ids, loaders matched by pattern, requests run as
 // background job items, gets that load on first use, creates into handles, an id's readiness and failure, reference
-// counts, dependencies between ids, the progress event, reloads, the reads of loaders' files and their waits for other
-// resources (api.md, Resources and Files; architecture.md, Resources).
+// counts, dependencies between ids, the progress event, reloads, the reads of loaders' files, their waits for other
+// resources and their work in pieces (api.md, Resources and Files; architecture.md, Resources).
 //
 // One lock guards the ids, their requests and what every handle holds; the loaders are loader.c's, under its own.
 // Each handle of the table holds a holder: the resource put into it, and the id whose handle it is, or none for an
@@ -14,16 +14,22 @@
 // loader it was embedded with, which its reloads run too; gets, loads and unloads of it do nothing. A reload is a
 // request too, flagged so its work holds nothing; it marks each handle of its id holding a resource as awaiting its
 // create, and the work's end fails the id if one still awaits. An id is in flight, for progress, while it is loaded and
-// PENDING; unloaded, it reads FAILED. Messages are logged, and resources destroyed, once the lock is given up, since
+// PENDING; unloaded, it reads FAILED. What it waits for, its pieces and its resources still pending, counts beside it
+// while it is in flight, and all of it as finished once it no longer is. Messages are logged, and resources destroyed, once the lock is given up, since
 // the game's log callback and a module's destroy may call back in.
 //
 // A request starts its loader's own files, the id's and its traits', through the file space, both at once, and a
 // background job item, which returns false while either is pending, so it blocks no thread. Once they settle it calls
-// the loader, or fails the id, and closes them. A read fs_api->resource_read asked for is such an item too, of one
-// file, which holds one piece of its request's work open and calls the read's callback as the request's work. Once the
-// request is dropped, each closes its files at its next call, pending or not, calling nothing. A wait,
+// the loader, or fails the id. A read fs_api->resource_read asked for is such an item too, of one file, which holds one
+// piece of its request's work open and calls the read's callback as the request's work. Once the request is dropped,
+// each ends at its next call, its files pending or not, calling nothing. A wait,
 // core_api->resources_wait's, is an item of the same kind that looks at its ids' handles instead of a file, all under
 // one lock, so nothing need tell it that one of them was made, failed or unloaded.
+//
+// core_api->resource_run's pieces are one background job, which holds one piece of its request's work open for them all
+// and calls nothing once the request is dropped or its id failed. The files a call was given, and what
+// core_api->resource_alloc gave, outlast it: the loader's files and the memory are the request's, freed as its work
+// ends, and a read's file is freed once its callback and all the work begun there, which holds the read too, have ended.
 
 #include "core/builtin/core.h"
 #include "platform/api.h"
@@ -32,6 +38,7 @@
 
 #include <inttypes.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -39,6 +46,11 @@
 constexpr size_t message_size = 1024;
 
 typedef struct entry entry;
+
+// Memory of core_api->resource_alloc's, before the bytes it gave.
+typedef struct shared_block {
+    alignas(max_align_t) struct shared_block *next;
+} shared_block;
 
 struct cog_resource_request {
     entry *entry; // a root
@@ -48,6 +60,7 @@ struct cog_resource_request {
     uint32_t flags; // COG_LOADER_READ_*, the files the loader is given
     cog_file file;  // the id's, and its traits', being read for the loader; 0 for one it is not given
     cog_file traits;
+    shared_block *shared; // what its work was given by core_api->resource_alloc
     bool created; // something was created under the id
     bool reload;  // the id is loaded already, and its loader runs again
 };
@@ -75,7 +88,7 @@ struct entry {
     uint32_t refs;
     cog_resource_state state;     // while loaded
     cog_resource_request *active; // the request in flight, or NULL
-    uint32_t pending;             // resources put under it still pending
+    uint32_t pending;             // resources put under it still pending, and pieces of its request's not yet ended
     entry **deps;                 // the ids it depends on, each holding a reference for it
     uint32_t dep_count, dep_capacity;
     uint32_t visit;               // the last cycle search that passed it
@@ -110,7 +123,8 @@ static struct {
     entry **by_name; // open addressing, a power of 2 long
     uint32_t name_count, name_capacity;
     uint32_t searches; // cycle searches made, each marking the entries it passes
-    // Progress: ids that went in flight since loading began, and those of them no longer in flight.
+    // Progress: ids that went in flight since loading began, the pieces and the resources of those in flight, and those
+    // of them all that are done.
     uint32_t started, finished;
     cog_resource_progress_fn progress;
     void *progress_payload;
@@ -121,9 +135,33 @@ static cog_handles handles = {.name = "resource"};
 // The request whose work this thread runs, or NULL.
 static thread_local cog_resource_request *current;
 
+typedef struct resource_read resource_read;
+
+// The read whose callback began the work this thread runs, or NULL for the loader's own.
+static thread_local resource_read *current_read;
+
+// What a piece of a request's work holds until it ends: the request, and the read whose callback began it, or NULL.
+typedef struct work {
+    cog_resource_request *request;
+    resource_read *read;
+} work;
+
+// Makes w the work this thread runs, and gives the one it ran.
+static work swap_work(work w) {
+    work outer = {current, current_read};
+    current = w.request;
+    current_read = w.read;
+    return outer;
+}
+
 // Whether r's id was unloaded to 0 since r started, so r changes nothing. Under the lock.
 static bool dropped(const cog_resource_request *r) {
     return r->entry->active != r;
+}
+
+// Whether r's pieces are dropped: r is, or its id failed. Under the lock.
+static bool is_over(const cog_resource_request *r) {
+    return dropped(r) || r->entry->state == COG_RESOURCE_FAILED;
 }
 
 // dropped, taking the lock.
@@ -230,11 +268,34 @@ static int name_of(const char *id, uint64_t handle, char *buffer, size_t size) {
     return id ? snprintf(buffer, size, "\"%s\"", id) : snprintf(buffer, size, "resource 0x%016" PRIx64, handle);
 }
 
+// Whether id, which holds a resource of held, was loaded as CPU data by the built-in "*" loader, since no other's
+// pattern matches it.
+static bool is_loaded_as_data(const char *id, const cog_resource_type *held) {
+    cog_loader loader;
+    return held == &cog_data_type && cog_match_loader(id, &loader, nullptr, 0) && loader.fn == cog_data_load;
+}
+
+// Fails call for the use as another resource of id, a file no loader of its own is registered for.
+static void fail_loaded_as_data(const char *call, const char *id) {
+    const char *extension = strrchr(id, '.');
+    if (!extension || strchr(extension, '/')) {
+        core_fail_at_call(call, "%s: no loader is registered for it, so it was loaded as plain data", id);
+        return;
+    }
+    bool is_model = strcmp(extension, ".glb") == 0 || strcmp(extension, ".gltf") == 0;
+    core_fail_at_call(call, "%s: no loader is registered for *%s, so it was loaded as plain data%s", id, extension,
+                      is_model ? ": call cog_plugin_register_builtins_3d" : "");
+}
+
 // Fails call for the get, use or destroy of type given handle, which holds a resource of held, the id's when id is
 // given. A NULL call fails nothing.
 static void fail_holds_another(const char *call, const char *id, uint64_t handle, const cog_resource_type *held,
                                const cog_resource_type *type) {
     if (!call) return;
+    if (id && is_loaded_as_data(id, held)) {
+        fail_loaded_as_data(call, id);
+        return;
+    }
     char name[message_size];
     name_of(id, handle, name, sizeof name);
     core_fail_at_call(call, "%s holds a %s, not a %s", name, held->name, type->name);
@@ -296,10 +357,22 @@ static void finish(after *a) {
     core_api->free(a->doomed);
 }
 
-// Counts root as no longer in flight if it was, before it leaves PENDING: ready, failed or unloaded, its reload with
-// it. Under the lock.
-static void land(entry *root) {
+// Adds count resources or pieces root waits for, for progress too while it is in flight. Under the lock.
+static void add_pending(entry *root, uint32_t count) {
+    root->pending += count;
+    if (root->state == COG_RESOURCE_PENDING) registry.started += count;
+}
+
+// One of what root waits for is done. Under the lock.
+static void end_pending(entry *root) {
+    root->pending--;
     registry.finished += root->state == COG_RESOURCE_PENDING;
+}
+
+// Counts root, and what it still waits for, as no longer in flight if it was, before it leaves PENDING: ready, failed
+// or unloaded, its reload with it. Under the lock.
+static void land(entry *root) {
+    if (root->state == COG_RESOURCE_PENDING) registry.finished += 1 + root->pending;
     root->reloading = false;
 }
 
@@ -372,7 +445,7 @@ static cog_resource_request *reload_root(entry *root, after *a) {
     }
     if (root->state == COG_RESOURCE_READY) {
         root->state = COG_RESOURCE_PENDING;
-        registry.started++;
+        registry.started += 1 + root->pending;
     }
     root->reloading = true;
     for (entry *e = root; e; e = next_under(root, e)) e->holder.awaiting = e->holder.type != nullptr;
@@ -388,11 +461,10 @@ static void check_reloaded(entry *root, after *a) {
     }
 }
 
-// Ends one piece of r's work; the last makes the id READY once nothing under it is pending, or fails it if nothing was
+// Ends r, whose work has all ended: makes the id READY once nothing under it is pending, or fails it if nothing was
 // created under it, or a reload's handle was not created into, frees r, and gives the reload owed, to be run once the
 // lock is given up. Under the lock.
-static cog_resource_request *work_done(cog_resource_request *r, after *a) {
-    if (--r->open) return nullptr;
+static cog_resource_request *end_request(cog_resource_request *r, after *a) {
     entry *root = r->entry;
     cog_resource_request *owed = nullptr;
     if (!dropped(r)) {
@@ -413,13 +485,66 @@ static cog_resource_request *work_done(cog_resource_request *r, after *a) {
 
 static void run_request(cog_resource_request *r);
 
-static void end_work(cog_resource_request *r) {
+// Takes one from open, and tells whether it was the last.
+static bool take_last(uint32_t *open) {
+    core_mutex_lock(&registry.lock);
+    bool last = --*open == 0;
+    core_mutex_unlock(&registry.lock);
+    return last;
+}
+
+// A read fs_api->resource_read asked for, holding a piece of its request's work open until its callback has returned,
+// and its file until all the work begun there has ended.
+struct resource_read {
+    work work;     // begun by
+    uint64_t res;  // the handle fn is given
+    cog_resource_read_fn fn;
+    void *payload;
+    cog_file file;
+    uint32_t open; // its own, until its callback has returned, and one for each piece of work begun there
+};
+
+// Ends one of what holds read open; the last closes its file, then lets go of the read it was begun by, in turn.
+static void release_read(resource_read *read) {
+    while (read && take_last(&read->open)) {
+        resource_read *begun_by = read->work.read;
+        fs_api->close(read->file);
+        core_api->free(read);
+        read = begun_by;
+    }
+}
+
+// Closes the files r's loader was given and frees what its work was given by core_api->resource_alloc.
+static void free_holdings(cog_resource_request *r) {
+    if (r->file.id) fs_api->close(r->file);
+    if (r->traits.id) fs_api->close(r->traits);
+    for (shared_block *b = r->shared, *next; b; b = next) {
+        next = b->next;
+        core_api->free(b);
+    }
+}
+
+// Ends a piece of work, w. What the last piece held is let go before the id is done.
+static void end_work(work w) {
+    release_read(w.read);
+    cog_resource_request *r = w.request;
+    if (!take_last(&r->open)) return;
+    free_holdings(r);
     after a = {};
     core_mutex_lock(&registry.lock);
-    cog_resource_request *owed = work_done(r, &a);
+    cog_resource_request *owed = end_request(r, &a);
     core_mutex_unlock(&registry.lock);
     finish(&a);
     run_request(owed);
+}
+
+// Holds a new piece of the work this thread runs open, until end_work is called with it.
+static work hold_work(void) {
+    core_mutex_lock(&registry.lock);
+    current->open++;
+    if (current_read) current_read->open++;
+    core_mutex_unlock(&registry.lock);
+    return (work){current, current_read};
 }
 
 // Calls r's loader with file and traits, as r's work, unless the id was unloaded first.
@@ -430,11 +555,10 @@ static void call_loader(cog_resource_request *r, cog_bytes file, cog_bytes trait
     if (run) r->entry->owed = false;
     core_mutex_unlock(&registry.lock);
     if (!run) return;
-    cog_resource_request *outer = current;
-    current = r;
+    work outer = swap_work((work){r});
     entry *root = r->entry;
     r->fn(r->payload, (cog_resource){root->handle}, root->id, file, traits, r->reload);
-    current = outer;
+    swap_work(outer);
 }
 
 // Fails the id of r, whose loader's files settled in file and traits, if one of them keeps the loader from being
@@ -470,7 +594,7 @@ static cog_bytes get_file_data(cog_file file, cog_file_state state) {
 }
 
 // The job item running r's loader: returns false while a file it is given is pending and r is not dropped. Once they
-// have settled it calls the loader with them, or fails the id, and closes them.
+// have settled it calls the loader with them, or fails the id. They close as r's work ends.
 static bool run_loader(void *payload, uint32_t) {
     cog_resource_request *r = payload;
     cog_file_state file = poll_file(r->file), traits = poll_file(r->traits);
@@ -478,50 +602,35 @@ static bool run_loader(void *payload, uint32_t) {
     if (is_pending && !is_dropped(r)) return false;
     if (!is_pending && !fail_unread(r, file, traits))
         call_loader(r, get_file_data(r->file, file), get_file_data(r->traits, traits));
-    if (r->file.id) fs_api->close(r->file);
-    if (r->traits.id) fs_api->close(r->traits);
-    end_work(r);
+    end_work((work){r});
     return true;
 }
 
-// A read fs_api->resource_read asked for, holding a piece of its request's work open.
-typedef struct resource_read {
-    cog_resource_request *request;
-    uint64_t res; // the handle fn is given
-    cog_resource_read_fn fn;
-    void *payload;
-    cog_file file;
-} resource_read;
-
 // The job item of a read: returns false while its file is pending and its request is not dropped. Once settled, or
-// dropped, it gives the file to its callback as the request's work unless dropped, closes it and ends its piece of the
-// request's work.
+// dropped, it gives the file to its callback as the request's work unless dropped, and ends its piece of the request's
+// work.
 static bool run_read(void *payload, uint32_t) {
     resource_read *read = payload;
-    cog_resource_request *r = read->request;
+    cog_resource_request *r = read->work.request;
     cog_file_state state = fs_api->poll(read->file);
     bool gone = is_dropped(r);
     if (state == COG_FILE_PENDING && !gone) return false;
     if (!gone) {
-        cog_resource_request *outer = current;
-        current = r;
+        work outer = swap_work((work){r, read});
         cog_bytes data = state == COG_FILE_READY ? fs_api->get_data(read->file) : (cog_bytes){};
         read->fn(read->payload, (cog_resource){read->res}, state, data);
-        current = outer;
+        swap_work(outer);
     }
-    fs_api->close(read->file);
-    core_api->free(read);
-    end_work(r);
+    end_work((work){r, read});
     return true;
 }
 
-// Starts a read of path, a valid one, for r, and a background job item waiting for it, asking nothing of the job after.
-// Its piece of r's work is open already.
-static void start_read(cog_resource_request *r, uint64_t res, const char *path, cog_resource_read_fn fn,
-                       void *payload) {
+// Starts a read of path, a valid one, for w, a piece of work held open for it, and a background job item waiting for it,
+// asking nothing of the job after.
+static void start_read(work w, uint64_t res, const char *path, cog_resource_read_fn fn, void *payload) {
     resource_read *read = core_api->alloc(sizeof *read);
     *read = (resource_read){
-        .request = r, .res = res, .fn = fn, .payload = payload, .file = fs_api->read(path)};
+        .work = w, .res = res, .fn = fn, .payload = payload, .file = fs_api->read(path), .open = 1};
     core_job_release(core_job_run(run_read, read, 1, COG_JOB_BACKGROUND));
 }
 
@@ -731,7 +840,7 @@ void core_resource_embed(const char *id, cog_resource_loader_fn fn, void *payloa
     finish(&a);
     if (!r) return;
     call_loader(r, (cog_bytes){}, (cog_bytes){});
-    end_work(r);
+    end_work((work){r});
 }
 
 cog_resource_state core_get_resource_state(const char *id) {
@@ -796,7 +905,7 @@ cog_resource_request *cog_resource_work_hold(void) {
 }
 
 void cog_resource_work_done(cog_resource_request *request) {
-    if (request) end_work(request);
+    if (request) end_work((work){request});
 }
 
 // Whether this thread runs the work of res's id, as call needs, which fails otherwise, saying that only there it does
@@ -806,7 +915,7 @@ static bool is_inside_work(cog_resource res, const char *call, const char *what)
     core_mutex_lock(&registry.lock);
     holder *h = holder_of(res.id, &a, call);
     bool own = h && current && h->entry && h->entry->root == current->entry;
-    if (h && !own) refuse(&a, call, h, res.id, " %s only from its id's loader or its callbacks", what);
+    if (h && !own) refuse(&a, call, h, res.id, " %s only from its id's loader, its callbacks or its pieces", what);
     core_mutex_unlock(&registry.lock);
     finish(&a);
     return own;
@@ -820,21 +929,26 @@ void core_resource_read(cog_resource res, const char *path, cog_resource_read_fn
     }
     // The caller's own piece of the work keeps its request until it returns.
     if (is_inside_work(res, "fs_api->resource_read", "reads files"))
-        start_read(cog_resource_work_hold(), res.id, path, fn, payload);
+        start_read(hold_work(), res.id, path, fn, payload);
 }
 
 // ---- waits for other resources
 
 // A wait core_api->resources_wait asked for, holding a piece of its request's work open.
 typedef struct resources_wait {
-    cog_resource_request *request;
+    work work;
     cog_resource res; // the handle fn is given
     cog_resources_wait_fn fn;
     void *payload;
     bool *failed; // of each entry, as it was last looked at
     uint32_t count;
+    bool is_put_off; // to the next round, before it first looks
     entry *entries[];
 } resources_wait;
+
+// Whether this thread runs a wait's callback. A wait begun there is put off, so that waiting again and again for what
+// a made resource has only later ends the round each time, and other work goes on.
+static thread_local bool in_wait_callback;
 
 // Whether e's own handle holds a resource, or no work is left that would put one there. Under the lock.
 static bool is_made_or_failed(const entry *e) {
@@ -855,21 +969,28 @@ static bool is_wait_over(resources_wait *wait) {
 // dropped. Then it calls its callback as the request's work, unless dropped, and ends its piece of the request's work.
 static bool run_wait(void *payload, uint32_t) {
     resources_wait *wait = payload;
-    cog_resource_request *r = wait->request;
+    if (wait->is_put_off) {
+        wait->is_put_off = false;
+        return false;
+    }
+    cog_resource_request *r = wait->work.request;
     core_mutex_lock(&registry.lock);
     bool gone = dropped(r);
     bool waiting = !gone && !is_wait_over(wait);
     core_mutex_unlock(&registry.lock);
     if (waiting) return false;
     if (!gone) {
-        cog_resource_request *outer = current;
-        current = r;
+        work outer = swap_work(wait->work);
+        const bool was_in_callback = in_wait_callback;
+        in_wait_callback = true;
         wait->fn(wait->payload, wait->res, wait->failed, wait->count);
-        current = outer;
+        in_wait_callback = was_in_callback;
+        swap_work(outer);
     }
+    work ended = wait->work;
     core_api->free(wait->failed);
     core_api->free(wait);
-    end_work(r);
+    end_work(ended);
     return true;
 }
 
@@ -912,14 +1033,80 @@ void core_resources_wait(cog_resource res, const char *const *ids, uint32_t coun
     if (!res.id || !check_wait(ids, count, fn)) return;
     if (!is_inside_work(res, "core_api->resources_wait", "waits for resources")) return;
     resources_wait *wait = core_api->alloc(sizeof *wait + count * sizeof *wait->entries);
-    *wait = (resources_wait){.request = cog_resource_work_hold(),
+    *wait = (resources_wait){.work = hold_work(),
                              .res = res,
                              .fn = fn,
                              .payload = payload,
                              .failed = core_api->alloc_zero(count * sizeof *wait->failed),
-                             .count = count};
+                             .count = count,
+                             .is_put_off = in_wait_callback};
     for (uint32_t i = 0; i < count; i++) wait->entries[i] = hold_waited(ids[i]);
     core_job_release(core_job_run(run_wait, wait, 1, COG_JOB_BACKGROUND));
+}
+
+// ---- a loader's work in pieces
+
+// The pieces core_api->resource_run asked for, holding one piece of their request's work open between them.
+typedef struct piece_batch {
+    work work;
+    cog_resource res; // the handle fn is given
+    cog_resource_run_fn fn;
+    void *payload;
+    uint32_t open; // pieces not yet ended
+} piece_batch;
+
+// The job item of one piece: calls fn as the request's work, unless the request is dropped or its id failed. The last
+// to end ends their work.
+static bool run_piece(void *payload, uint32_t index) {
+    piece_batch *p = payload;
+    cog_resource_request *r = p->work.request;
+    core_mutex_lock(&registry.lock);
+    bool runs = !is_over(r);
+    core_mutex_unlock(&registry.lock);
+    if (runs) {
+        work outer = swap_work(p->work);
+        p->fn(p->payload, p->res, index);
+        swap_work(outer);
+    }
+    core_mutex_lock(&registry.lock);
+    // Failed or unloaded, the id counts nothing it waited for any more.
+    if (!is_over(r)) end_pending(r->entry);
+    bool last = --p->open == 0;
+    core_mutex_unlock(&registry.lock);
+    if (!last) return true;
+    work ended = p->work;
+    core_api->free(p);
+    end_work(ended);
+    return true;
+}
+
+void core_resource_run(cog_resource res, cog_resource_run_fn fn, void *payload, uint32_t count) {
+    static const char call[] = "core_api->resource_run";
+    if (!res.id) return;
+    if (!fn) {
+        core_fail_at_call(call, "fn is NULL");
+        return;
+    }
+    if (!is_inside_work(res, call, "splits its work") || !count) return;
+    core_mutex_lock(&registry.lock);
+    bool runs = !is_over(current);
+    if (runs) add_pending(current->entry, count);
+    core_mutex_unlock(&registry.lock);
+    if (!runs) return;
+    piece_batch *p = core_api->alloc(sizeof *p);
+    *p = (piece_batch){.work = hold_work(), .res = res, .fn = fn, .payload = payload, .open = count};
+    core_job_release(core_job_run(run_piece, p, count, COG_JOB_BACKGROUND));
+}
+
+void *core_resource_alloc(cog_resource res, size_t size) {
+    if (!res.id || !is_inside_work(res, "core_api->resource_alloc", "allocates")) return nullptr;
+    // A size too large to add to asks for the most there is, which runs out of memory, fatal as in any allocation.
+    shared_block *b = core_api->alloc_zero(size > SIZE_MAX - sizeof *b ? SIZE_MAX : sizeof *b + size);
+    core_mutex_lock(&registry.lock);
+    b->next = current->shared;
+    current->shared = b;
+    core_mutex_unlock(&registry.lock);
+    return b + 1;
 }
 
 // ---- creates
@@ -972,13 +1159,15 @@ uint64_t core_resource_put(cog_resource res, const cog_resource_type *type, void
         h->awaiting = false;
         current->created = true;
     } else if (done == PUT) {
-        // A lost resource goes, and with it its count as pending.
-        if (h->type && h->entry) h->entry->root->pending--;
+        // A lost resource was counted as pending, and is no more: the one in its place takes its count.
+        bool counted = h->type;
         empty(h, &a);
         *h = (holder){.entry = h->entry, .type = type, .object = object, .state = state};
         if (h->entry) {
             current->created = true;
-            if (state == COG_RESOURCE_PENDING) h->entry->root->pending++;
+            entry *root = h->entry->root;
+            if (!counted) add_pending(root, 1);
+            if (state == COG_RESOURCE_READY) end_pending(root);
         }
     }
     core_mutex_unlock(&registry.lock);
@@ -1024,7 +1213,7 @@ void core_resource_ready(uint64_t handle, const void *object) {
     if (h && h->state == COG_RESOURCE_PENDING) {
         h->state = COG_RESOURCE_READY;
         if (h->entry) {
-            h->entry->root->pending--;
+            end_pending(h->entry->root);
             maybe_ready(h->entry->root);
         }
     }
@@ -1136,7 +1325,7 @@ void core_resource_lost(uint64_t handle, const void *object) {
     holder *h = holding(handle, object);
     if (h) {
         // Pending until a create puts another in its place.
-        if (h->entry && h->state == COG_RESOURCE_READY) h->entry->root->pending++;
+        if (h->entry && h->state == COG_RESOURCE_READY) add_pending(h->entry->root, 1);
         h->state = COG_RESOURCE_PENDING;
         h->lost = true;
     }

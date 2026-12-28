@@ -352,14 +352,14 @@ TEST(cog_resource_read_outside_its_ids_loader_or_with_dotdot_does_nothing_and_se
     BEGIN(files);
     forget();
     other_handle = core_api->resource_id("misuse/other");
-    EXPECT_ERROR("fs_api->resource_read: \"misuse/other\" reads files only from its id's loader or its callbacks");
+    EXPECT_ERROR("fs_api->resource_read: \"misuse/other\" reads files only from its id's loader, its callbacks or its pieces");
     EXPECT_ERROR("fs_api->resource_read: \"../file\": paths may not contain \"..\"");
     fs_api->resource_read(other_handle, "misuse/file", first_read, nullptr);
     CHECK(strstr(core_api->get_last_error(), "fs_api->resource_read: \"misuse/other\" reads files only") != nullptr);
     core_api->loader_register("misuse/*", COG_LOADER_READ_FILE, misread, nullptr);
     load("misuse/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("misuse/a"));
-    CHECK_EQ_STR("fs_api->resource_read: \"misuse/other\" reads files only from its id's loader or its callbacks",
+    CHECK_EQ_STR("fs_api->resource_read: \"misuse/other\" reads files only from its id's loader, its callbacks or its pieces",
                  noted.errors[0]);
     // Handle 0 left the last error as the ".." path set it.
     CHECK_EQ_STR("fs_api->resource_read: \"../file\": paths may not contain \"..\"", noted.errors[1]);
@@ -371,9 +371,9 @@ TEST(cog_resource_read_outside_its_ids_loader_or_with_dotdot_does_nothing_and_se
 
 // ---- unloading while reads are pending
 
-static bool released_one(const void *) {
+static bool has_released(const void *count) {
     core_api->mutex_lock(&game.lock);
-    bool released = game.releases > 0;
+    bool released = game.releases >= *(const int *)count;
     core_api->mutex_unlock(&game.lock);
     return released;
 }
@@ -389,7 +389,7 @@ TEST(unloading_an_id_while_its_file_is_pending_closes_the_read_and_its_loader_is
     unload("pend/a");
     answer_first();
     // Closed, so the file space releases what it was given.
-    run_until(released_one, nullptr);
+    run_until(has_released, &(int){1});
     CHECK_EQ_INT(0, calls());
     CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("pend/a"));
     forget_loader("pend/*");
@@ -411,14 +411,10 @@ TEST(unloading_an_id_while_a_read_is_pending_closes_it_and_its_callback_is_never
     answer_first();
     until_held(1);
     CHECK_EQ_INT(1, calls());
-    // The loader's own file was released once it returned.
-    run_until(released_one, nullptr);
-    core_api->mutex_lock(&game.lock);
-    game.releases = 0;
-    core_api->mutex_unlock(&game.lock);
     unload("pendread/a");
     CHECK_EQ_STR("pendread/more", answer_first());
-    run_until(released_one, nullptr);
+    // The loader's own file is kept until the read it began has ended.
+    run_until(has_released, &(int){2});
     CHECK_EQ_INT(0, callbacks());
     CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("pendread/a"));
     forget_loader("pendread/*");
@@ -476,6 +472,42 @@ TEST(a_wait_is_called_once_every_id_is_made_or_failed_told_which_and_its_ids_are
     CHECK(had_failed[1]);
     unload("wait/a");
     CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("wait/made"));
+    forget_loader("wait/a");
+}
+
+static bool may_end_wait;
+
+static void wait_until_told(void *, cog_resource res, const bool *failed, uint32_t count) {
+    note_wait(failed, count);
+    if (may_end_wait) core_api->data_create(res, (cog_bytes){"waited", 6});
+    else core_api->resources_wait(res, waited, 1, wait_until_told, nullptr);
+}
+
+static void begin_wait_until_told(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
+    core_api->resources_wait(res, waited, 1, wait_until_told, nullptr);
+}
+
+TEST(a_wait_begun_again_for_what_is_made_already_looks_once_a_round) {
+    static const game_file files[] = {{"wait/made", "made"}};
+    BEGIN(files);
+    waits_ended = 0;
+    may_end_wait = false;
+    core_api->loader_register("wait/a", 0, begin_wait_until_told, nullptr);
+    load("wait/made");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("wait/made"));
+    cog_job_keep_background_on_main(true);
+    load("wait/a");
+    cog_job_run_background(nullptr);
+    CHECK_EQ_INT(1, waits_ended);
+    cog_job_run_background(nullptr);
+    CHECK_EQ_INT(2, waits_ended);
+    may_end_wait = true;
+    cog_job_run_background(nullptr);
+    CHECK_EQ_INT(3, waits_ended);
+    cog_job_keep_background_on_main(false);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("wait/a"));
+    unload("wait/a");
+    unload("wait/made");
     forget_loader("wait/a");
 }
 
@@ -546,7 +578,7 @@ TEST(two_ids_waiting_for_each_other_and_one_for_its_own_sub_id_fail_with_the_cyc
 TEST(a_wait_outside_its_ids_loader_or_for_a_null_id_does_nothing_and_sets_the_last_error) {
     static const char *const with_null[] = {"wait/made", nullptr};
     cog_resource res = core_api->resource_id("wait/a");
-    EXPECT_ERROR("core_api->resources_wait: \"wait/a\" waits for resources only from its id's loader or its callbacks");
+    EXPECT_ERROR("core_api->resources_wait: \"wait/a\" waits for resources only from its id's loader, its callbacks or its pieces");
     EXPECT_ERROR("core_api->resources_wait: ids[1] is NULL");
     core_api->resources_wait(res, waited, 1, create_after_wait, nullptr);
     CHECK(strstr(core_api->get_last_error(), "waits for resources only from") != nullptr);
@@ -571,6 +603,33 @@ TEST(with_only_the_built_in_loaders_cog_data_get_gives_empty_bytes_at_once_then_
     CHECK_EQ_UINT(0, core_api->data_get("config.txt").size);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("config.txt"));
     unload("config.txt");
+}
+
+static void drop_object(void *) {}
+
+// Checks that id, loaded and got as a resource that is no CPU data, says problem.
+static void check_got_as_another(const char *id, const char *problem) {
+    static const cog_resource_type hat_type = {"hat", drop_object};
+    char expected[256];
+    snprintf(expected, sizeof expected, "hat_get: %s: no loader is registered for %s", id, problem);
+    load(id);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle(id));
+    CHECK_EQ_UINT(0, core_api->resource_get(id, &hat_type, "hat_get", nullptr).id);
+    CHECK_EQ_STR(expected, core_api->get_last_error());
+    unload(id);
+}
+
+TEST(a_file_that_fell_to_the_built_in_star_loader_got_as_another_resource_says_no_loader_is_registered_for_it) {
+    static const game_file files[] = {{"red.hat", ""}, {"hats.old/red", ""}, {"hero.glb", ""}, {"hero.gltf", ""}};
+    BEGIN(files);
+    EXPECT_ERROR("hat_get: red.hat: ");
+    EXPECT_ERROR("hat_get: hats.old/red: ");
+    EXPECT_ERROR("hat_get: hero.glb: ");
+    EXPECT_ERROR("hat_get: hero.gltf: ");
+    check_got_as_another("red.hat", "*.hat, so it was loaded as plain data");
+    check_got_as_another("hats.old/red", "it, so it was loaded as plain data");
+    check_got_as_another("hero.glb", "*.glb, so it was loaded as plain data: call cog_plugin_register_builtins_3d");
+    check_got_as_another("hero.gltf", "*.gltf, so it was loaded as plain data: call cog_plugin_register_builtins_3d");
 }
 
 TEST(a_games_own_star_loader_replaces_the_built_in_one_and_a_more_specific_pattern_wins_over_either) {

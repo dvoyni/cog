@@ -6,13 +6,15 @@
 //
 // An object has two references: its handle's, which its type's destroy gives up through its release, and its upload's,
 // and one more for each cog_gfx_object_hold, as each write queued into it holds. Uploads, writes and releases run on
-// the main thread, uploads and writes at once inside the render callback, and otherwise in the order they were queued,
-// releases always at step 2. A destroy marks the
-// object released at once, from any thread, so an upload that has not run yet, as when a refused or dropped create
-// destroyed the object inside its put or the game destroyed it before the next frame, makes nothing.
-// The last to give up its reference frees the object. Uploads and writes that find no device yet wait, in order, until
-// it opens. A made object is listed for a device loss until its release, and a loss unmakes it and marks it lost, or
-// makes a kept one again, empty, its layers written before the loss no longer waiting for their mips.
+// the main thread, uploads and writes at once inside the render callback, and otherwise in the order they were
+// queued, releases always at step 2. What a background job's item queues is deferred: it runs on the main thread in
+// order too, but within the background budget, the rest waiting for the next frame, and what is queued after it into
+// the same object, or the same sprite, is deferred behind it, so it lands in order. A destroy marks the object
+// released at once, from any thread, so an upload that has not run yet, as when a refused or dropped create destroyed
+// the object inside its put or the game destroyed it before the next frame, makes nothing. The last to give up its
+// reference frees the object. Uploads and writes that find no device yet wait, in order, until it opens. A made
+// object is listed for a device loss until its release, and a loss unmakes it and marks it lost, or makes a kept one
+// again, empty, its layers written before the loss no longer waiting for their mips.
 //
 // A texture's or a buffer's update into a handle holding none yet while its id loads, or whose id reloads and has not
 // created into it yet, is held, under the held lock, until a create puts into that handle; the put takes the same lock,
@@ -191,13 +193,16 @@ void cog_gfx_generate_written_mips(void) {
     written_mips.count = 0;
 }
 
+// The bytes of browsers' images copied in since run_deferred last took them: the main thread's.
+static uint64_t browser_bytes_copied;
+
 // Writes into write's object, if made, a texture grown first to the layers it now has, tells done how it went, and
-// frees the write. The main thread's.
+// frees the write. One of a part gone since writes nothing. The main thread's.
 static void run_write(cog_gfx_write *write) {
     cog_gfx_object *object = write->object;
     char why[cog_gfx_why_size] = "it was not made";
     bool ok = false;
-    if (!object->gpu) {
+    if (!object->gpu || (write->part && __atomic_load_n(&write->part->gone, __ATOMIC_ACQUIRE))) {
         if (object->refusal) snprintf(why, sizeof why, "%s", object->refusal);
     } else if (object->kind == COG_GFX_KIND_BUFFER) {
         ok = cog_gfx_hooks.write_buffer(write, why);
@@ -206,11 +211,13 @@ static void run_write(cog_gfx_write *write) {
              (write->mips ? cog_gfx_hooks.generate_mips(object, 0, cog_gfx_mip_layers(&object->texture, 0), why)
                           : !(write->data || write->bitmap.image) || cog_gfx_hooks.write_texture(write, why));
     }
+    if (ok && write->bitmap.image) browser_bytes_copied += write->bitmap.image->data_size;
     if (ok && write->layer_mips) note_written(object, write->layer);
     write->done(write->payload, ok, why);
     cog_gfx_object_drop(object);
     core_api->free((void *)write->data);
     cog_gfx_image_free(write->bitmap.image);
+    cog_gfx_image_return_memory(write->claimed);
     core_api->free(write);
 }
 
@@ -236,19 +243,12 @@ static void run_all_or_wait(works *list) {
     *list = (works){};
 }
 
-// The pointer on_main was given, from the bytes it copied.
-static void *pointer_at(const void *data) {
-    void *pointer;
-    memcpy(&pointer, data, sizeof pointer);
-    return pointer;
+static void upload_queued(void *object) {
+    run_or_wait((work){.upload = object});
 }
 
-static void upload_queued(void *data) {
-    run_or_wait((work){.upload = pointer_at(data)});
-}
-
-static void write_queued(void *data) {
-    run_or_wait((work){.write = pointer_at(data)});
+static void write_queued(void *write) {
+    run_or_wait((work){.write = write});
 }
 
 void cog_gfx_upload_waiting(void) {
@@ -257,13 +257,107 @@ void cog_gfx_upload_waiting(void) {
     waiting = (works){};
 }
 
-// Runs fn with pointer on the main thread: at once inside the render callback, else at step 2 of the next frame, after
-// the work queued before it.
-static void on_main(void (*fn)(void *data), void *pointer) {
-    if (cog_gfx_rendering())
-        fn(&pointer);
-    else
-        platform_api->loop_queue(fn, &pointer, sizeof pointer);
+// Work queued for the main thread: fn, called with what it takes.
+typedef struct queued {
+    void (*fn)(void *taken);
+    void *taken;
+    uint32_t *deferred_count; // for work done within the background budget, the count it is in until it runs; else NULL
+} queued;
+
+// The deferred work that has reached the main thread, in order: the main thread's.
+static struct {
+    queued *items;
+    uint32_t first, count, capacity; // those before first have run
+    bool is_next_queued;             // run_next_deferred waits in the main thread's queue
+} deferred_work;
+
+static void add_deferred(queued q) {
+    if (deferred_work.count == deferred_work.capacity && deferred_work.first) {
+        deferred_work.count -= deferred_work.first;
+        memmove(deferred_work.items, deferred_work.items + deferred_work.first,
+                deferred_work.count * sizeof *deferred_work.items);
+        deferred_work.first = 0;
+    }
+    if (deferred_work.count == deferred_work.capacity) {
+        deferred_work.capacity = deferred_work.capacity ? deferred_work.capacity * 2 : 16;
+        deferred_work.items =
+            core_api->realloc(deferred_work.items, deferred_work.capacity * sizeof *deferred_work.items);
+    }
+    deferred_work.items[deferred_work.count++] = q;
+}
+
+static void run_next_deferred(void *);
+
+// What a browser's GPU process takes to copy an image in, its texture and mips included, in seconds a byte: about 0.65 ms
+// a megabyte in Chromium, some three times what the call that asks for it takes here. The page's next frame waits for it.
+constexpr double browser_copy_seconds = 0.65e-9;
+
+// What the budget pays for work that took seconds here: those, or the GPU process's beside them where it takes longer. A
+// clock that stands still, as under cog_test_run, pays nothing.
+static double count_spent(double seconds) {
+    const double copying = (double)browser_bytes_copied * browser_copy_seconds;
+    browser_bytes_copied = 0;
+    return seconds > 0 && copying > seconds ? copying : seconds;
+}
+
+// Runs the deferred work in order while the frame's background budget lasts, and queues the rest's next try, which the
+// main thread makes before what is queued after it: at the end of this frame's updates, or as the next begins. None
+// runs before there is a device.
+static void run_deferred(void) {
+    if (cog_gfx_hooks.has_device() && core_api->spend_background_time(0)) {
+        double began = platform_api->clock();
+        browser_bytes_copied = 0;
+        for (bool left = true; left && deferred_work.first < deferred_work.count;) {
+            queued q = deferred_work.items[deferred_work.first++];
+            __atomic_sub_fetch(q.deferred_count, 1, __ATOMIC_ACQ_REL);
+            q.fn(q.taken);
+            double now = platform_api->clock();
+            left = core_api->spend_background_time(count_spent(now - began));
+            began = now;
+        }
+    }
+    if (deferred_work.first == deferred_work.count) {
+        deferred_work.first = deferred_work.count = 0;
+    } else if (!deferred_work.is_next_queued) {
+        deferred_work.is_next_queued = true;
+        platform_api->loop_queue(run_next_deferred, nullptr, 0);
+    }
+}
+
+static void run_next_deferred(void *) {
+    deferred_work.is_next_queued = false;
+    run_deferred();
+}
+
+static void run_queued(void *data) {
+    const queued *q = data;
+    if (!q->deferred_count) {
+        q->fn(q->taken);
+        return;
+    }
+    add_deferred(*q);
+    run_deferred();
+}
+
+static bool is_any_deferred(const uint32_t *count) {
+    return __atomic_load_n(count, __ATOMIC_ACQUIRE);
+}
+
+// Runs fn with taken, work of object's, or of part's where given, on the main thread: at once inside the render
+// callback, else at step 2 of the next frame, after the work queued before it. Deferred, from a background job's item
+// or behind what is deferred into the same object or part, it is queued even inside the render callback, where what
+// it follows may still be on its way.
+static void on_main(void (*fn)(void *taken), void *taken, cog_gfx_object *object, cog_gfx_part *part) {
+    queued q = {.fn = fn, .taken = taken};
+    if (core_api->job_is_in_background() || is_any_deferred(&object->deferred_count) ||
+        (part && is_any_deferred(&part->deferred_count))) {
+        q.deferred_count = part ? &part->deferred_count : &object->deferred_count;
+        __atomic_add_fetch(q.deferred_count, 1, __ATOMIC_ACQ_REL);
+    } else if (cog_gfx_rendering()) {
+        fn(taken);
+        return;
+    }
+    platform_api->loop_queue(run_queued, &q, sizeof q);
 }
 
 // An update of a texture's region or a buffer's bytes at an offset, or a generation of a texture's mips.
@@ -329,7 +423,7 @@ static cog_gfx_write *queued_write(const cog_gfx_write *write, bool copy) {
 }
 
 static void queue(const cog_gfx_write *write, bool copy) {
-    on_main(write_queued, queued_write(write, copy));
+    on_main(write_queued, queued_write(write, copy), write->object, write->part);
 }
 
 // Resolves to, of bytes, into object's write: false, with why, where it does not fit. A buffer's must end inside it; a
@@ -456,7 +550,7 @@ static void queue_or_hold(uint64_t handle, const update *to, cog_bytes data, con
     core_api->mutex_unlock(&holding.lock);
     if (now) {
         // Its upload was queued under the lock before the object could be found, so the write follows it.
-        on_main(write_queued, update_write(object, &write, copy, data.size));
+        on_main(write_queued, update_write(object, &write, copy, data.size), object, nullptr);
         cog_gfx_object_drop(object);
     }
     if (!taken) core_api->free(copy);
@@ -482,8 +576,8 @@ typedef struct put_work {
     works held;
 } put_work;
 
-static void put_queued(void *data) {
-    put_work *p = pointer_at(data);
+static void put_queued(void *queued) {
+    put_work *p = queued;
     if (p->upload) run_or_wait((work){.upload = p->upload});
     run_all_or_wait(&p->held);
     core_api->free(p);
@@ -504,9 +598,10 @@ static uint64_t put_with(uint64_t (*put)(cog_resource, const cog_resource_type *
     if (held.count) {
         put_work *p = core_api->alloc(sizeof *p);
         *p = (put_work){upload, held};
-        on_main(put_queued, p);
+        // Counted in what the updates go into, which is not object where the put kept another.
+        on_main(put_queued, p, held.items[0].write->object, nullptr);
     } else if (upload) {
-        on_main(upload_queued, upload);
+        on_main(upload_queued, upload, object, nullptr);
     }
     core_api->mutex_unlock(&holding.lock);
     // Refused: the object's release is under way already, and no upload follows it.
@@ -527,6 +622,7 @@ typedef struct landed {
     cog_gfx_object *texture;
     bool again; // it is written over, uploaded before
     cog_decoded_image *image;
+    uint64_t claimed; // of the memory images decode within
     cog_gfx_image_owner owner;
     works held; // the writes of its updates held while it decoded
 } landed;
@@ -548,7 +644,7 @@ static void run_held_or_wait(cog_gfx_object *texture, cog_gfx_write write) {
 // into it, then generates its mips, if it has more than one and did not come with them, then tells its owner, if any,
 // with a write of nothing, then runs its held updates' writes, each as soon as the device can.
 static void image_queued(void *queued) {
-    landed *l = pointer_at(queued);
+    landed *l = queued;
     cog_gfx_object *texture = l->texture;
     cog_size size = l->image->size;
     size_t bytes = l->image->data_size;
@@ -567,6 +663,7 @@ static void image_queued(void *queued) {
                                               .bytes = data ? bytes : 0,
                                               .data_mips = generated ? 1 : texture->texture.mips,
                                               .bitmap = {.image = l->image},
+                                              .claimed = l->claimed,
                                               .done = image_written,
                                               .payload = texture});
     if (texture->texture.mips > 1 && generated)
@@ -577,25 +674,27 @@ static void image_queued(void *queued) {
     core_api->free(l);
 }
 
-void cog_gfx_image_decoded(cog_gfx_object *texture, cog_decoded_image *image, cog_gfx_format format, uint32_t mips,
-                           cog_gfx_image_owner owner) {
+void cog_gfx_image_decoded(cog_gfx_object *texture, cog_decoded_image *image, uint64_t claimed, cog_gfx_format format,
+                           uint32_t mips, cog_gfx_image_owner owner) {
     landed *l = core_api->alloc(sizeof *l);
-    *l = (landed){.texture = texture, .image = image, .owner = owner};
+    *l = (landed){.texture = texture, .image = image, .claimed = claimed, .owner = owner};
     core_api->mutex_lock(&holding.lock);
     texture->texture.size = image->size;
-    texture->texture.format = format;
+    __atomic_store_n(&texture->texture.format, format, __ATOMIC_RELAXED);
+    __atomic_store_n(&texture->format_pending, false, __ATOMIC_RELEASE);
     texture->texture.mips = mips;
     texture->decoding = false;
     // Taken before its upload's reference goes to the main thread, which may let it go, and run with the upload.
     take_held(texture->handle, &l->held);
-    on_main(image_queued, l);
+    on_main(image_queued, l, texture, nullptr);
     core_api->mutex_unlock(&holding.lock);
 }
 
-void cog_gfx_image_decoded_again(cog_gfx_object *texture, cog_decoded_image *image, cog_gfx_image_owner owner) {
+void cog_gfx_image_decoded_again(cog_gfx_object *texture, cog_decoded_image *image, uint64_t claimed,
+                                 cog_gfx_image_owner owner) {
     landed *l = core_api->alloc(sizeof *l);
-    *l = (landed){.texture = texture, .again = true, .image = image, .owner = owner};
-    on_main(image_queued, l);
+    *l = (landed){.texture = texture, .again = true, .image = image, .claimed = claimed, .owner = owner};
+    on_main(image_queued, l, texture, nullptr);
 }
 
 void cog_gfx_image_failed(cog_gfx_object *texture, const char *why) {
@@ -617,10 +716,10 @@ void cog_gfx_queue_write_taking(const cog_gfx_write *write) {
 }
 
 static void release_queued(void *data) {
-    cog_gfx_object *object = pointer_at(data);
+    cog_gfx_object *object = *(cog_gfx_object **)data;
     cog_gfx_made_remove(&object->made);
     unmake(object);
-    // An upload still waiting for the device needs its data no more.
+    // An upload still waiting, for the device or the background budget, needs its data no more.
     free_data(object);
     cog_gfx_object_drop(object);
 }

@@ -35,9 +35,20 @@ static uint64_t count_mips_bytes(cog_gfx_format_layout layout, cog_size size, ui
     return bytes;
 }
 
-cog_decoder_answer cog_gfx_image_decode(cog_bytes file, cog_decoded_image *image, char *why, size_t why_size) {
+// What a browser takes of the page's thread to hand over an image it has decoded off it, in seconds a byte: about 0.5 ms
+// a megabyte in Chromium. The background budget pays for it as the decode starts, or those started together would all be
+// handed over in one frame.
+constexpr double browser_decode_seconds = 0.5e-9;
+
+cog_decoder_answer cog_gfx_image_decode(cog_bytes file, cog_decoded_image *image, uint64_t *claimed, char *why,
+                                        size_t why_size) {
+    const bool is_started = image->browser_image;
     cog_decoder_answer answer = cog_decoder_read_image(file, image);
-    if (answer == COG_DECODER_WORKING) return answer;
+    if (answer == COG_DECODER_WORKING) {
+        if (!is_started && image->browser_image)
+            core_api->spend_background_time((double)*claimed * browser_decode_seconds);
+        return answer;
+    }
     if (answer != COG_DECODER_DONE) {
         snprintf(why, why_size, "%s", image->why);
         return COG_DECODER_BROKEN;
@@ -64,8 +75,11 @@ cog_decoder_answer cog_gfx_image_decode(cog_bytes file, cog_decoded_image *image
         snprintf(why, why_size,
                  "it decodes to %zu bytes, not the %" PRIu64 " of {%" PRId32 ", %" PRId32 "} in %s, mips: %" PRIu32, bytes,
                  count_mips_bytes(layout, size, mips), size.w, size.h, name, mips);
-    else
+    else {
+        // A header may lie, and a game's own format has none cog reads.
+        cog_gfx_image_correct_memory(claimed, bytes);
         return answer;
+    }
     cog_decoder_release_image(image);
     return COG_DECODER_BROKEN;
 }
@@ -93,6 +107,7 @@ typedef struct image_decoding {
     uint32_t mips; // as cog_gfx_image_texture_decode was given them
     cog_gfx_image_owner owner;
     cog_decoded_image *image;
+    uint64_t claimed; // of the memory images decode within
 } image_decoding;
 
 // Hands d's image, decoded, to its texture and its owner, with the mips asked for, or a compressed one's own: false,
@@ -113,7 +128,7 @@ static bool land(const image_decoding *d, char *why, size_t why_size) {
     }
     if (d->owner.decoded && !d->owner.decoded(d->owner.payload, size, why, why_size)) return false;
     if (!d->again) {
-        cog_gfx_image_decoded(d->texture, d->image, format, mips, d->owner);
+        cog_gfx_image_decoded(d->texture, d->image, d->claimed, format, mips, d->owner);
         return true;
     }
     if (format != had->format || mips != had->mips) {
@@ -122,15 +137,19 @@ static bool land(const image_decoding *d, char *why, size_t why_size) {
                  cog_gfx_format_name(format), mips, cog_gfx_format_name(had->format), had->mips);
         return false;
     }
-    cog_gfx_image_decoded_again(d->texture, d->image, d->owner);
+    cog_gfx_image_decoded_again(d->texture, d->image, d->claimed, d->owner);
     return true;
 }
 
 static bool decode_item(void *payload, uint32_t) {
     if (__atomic_load_n(&cog_gfx_image_decodes_held, __ATOMIC_ACQUIRE)) return false;
     image_decoding *d = payload;
-    char why[cog_gfx_why_size];
-    cog_decoder_answer answer = cog_gfx_image_decode((cog_bytes){d->file, d->size}, d->image, why, sizeof why);
+    const cog_bytes file = {d->file, d->size};
+    char why[cog_gfx_why_size] = "it was destroyed";
+    cog_decoder_answer answer = COG_DECODER_BROKEN;
+    // One destroyed meanwhile gives its room to the next, undecoded.
+    if (!__atomic_load_n(&d->texture->released, __ATOMIC_ACQUIRE))
+        answer = cog_gfx_image_decode(file, d->image, &d->claimed, why, sizeof why);
     if (answer == COG_DECODER_WORKING) return false;
     if (answer != COG_DECODER_DONE || !land(d, why, sizeof why)) {
         // Its owner first, whose failure is the one to read: a managed one's takes the texture with it, silently.
@@ -140,6 +159,7 @@ static bool decode_item(void *payload, uint32_t) {
         else
             cog_gfx_image_failed(d->texture, why);
         cog_gfx_image_free(d->image);
+        cog_gfx_image_return_memory(d->claimed);
     }
     core_api->free(d->file);
     core_api->free(d);
@@ -158,7 +178,12 @@ bool cog_gfx_image_file_ok(cog_bytes file, const char *call) {
     return true;
 }
 
-cog_gfx_object *cog_gfx_image_texture_new(cog_gfx_texture_type type, bool linear) {
+static bool is_ktx2(cog_bytes file) {
+    static const uint8_t start[] = {0xab, 'K', 'T', 'X', ' ', '2', '0', 0xbb, '\r', '\n', 0x1a, '\n'};
+    return file.size >= sizeof start && memcmp(file.ptr, start, sizeof start) == 0;
+}
+
+cog_gfx_object *cog_gfx_image_texture_new(cog_gfx_texture_type type, bool linear, cog_bytes file) {
     cog_gfx_object *texture = cog_gfx_object_new(COG_GFX_KIND_TEXTURE, nullptr, 0);
     texture->texture = (cog_gfx_texture_shape){
         .type = type,
@@ -169,6 +194,7 @@ cog_gfx_object *cog_gfx_image_texture_new(cog_gfx_texture_type type, bool linear
         .images = true,
     };
     texture->decoding = true;
+    texture->format_pending = is_ktx2(file);
     return texture;
 }
 
@@ -183,13 +209,13 @@ void cog_gfx_image_texture_decode(cog_gfx_object *texture, cog_bytes file, uint3
                           .mips = mips,
                           .owner = owner,
                           .image = cog_gfx_image_new()};
-    core_api->job_release(core_api->job_run(decode_item, d, 1, COG_JOB_BACKGROUND));
+    cog_gfx_image_decode_later(&d->claimed, (cog_bytes){d->file, d->size}, decode_item, d);
 }
 
 cog_gfx_texture gfx_texture_create_image(cog_resource res, cog_bytes file, const cog_gfx_image_desc *desc) {
     static const char call[] = "gfx_api->texture_create_image";
     if (!res.id || !cog_gfx_image_file_ok(file, call)) return (cog_gfx_texture){};
-    cog_gfx_object *texture = cog_gfx_image_texture_new(COG_GFX_TEXTURE_2D, desc && desc->linear);
+    cog_gfx_object *texture = cog_gfx_image_texture_new(COG_GFX_TEXTURE_2D, desc && desc->linear, file);
     cog_gfx_texture made = {cog_gfx_put(res, &cog_gfx_texture_resource, texture, call)};
     const uint32_t mips = desc && desc->no_mips ? 1 : COG_GFX_ALL_MIPS;
     if (made.id) cog_gfx_image_texture_decode(texture, file, mips, (cog_gfx_image_owner){});

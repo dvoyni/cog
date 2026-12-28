@@ -16,7 +16,7 @@ static void destroy(void *object) {
     core_api->free(object);
 }
 
-static const cog_resource_type data_type = {.name = "data", .destroy = destroy};
+const cog_resource_type cog_data_type = {.name = "data", .destroy = destroy};
 
 void core_data_create(cog_resource res, cog_bytes bytes) {
     if (!bytes.ptr && bytes.size) {
@@ -26,12 +26,12 @@ void core_data_create(cog_resource res, cog_bytes bytes) {
     data *d = core_api->alloc(sizeof *d + bytes.size);
     d->size = bytes.size;
     if (bytes.size) memcpy(d->bytes, bytes.ptr, bytes.size);
-    core_resource_put(res, &data_type, d, COG_RESOURCE_READY, "core_api->data_create");
+    core_resource_put(res, &cog_data_type, d, COG_RESOURCE_READY, "core_api->data_create");
 }
 
 cog_bytes core_data_get(const char *id) {
     void *object;
-    core_resource_get(id, &data_type, "core_api->data_get", &object);
+    core_resource_get(id, &cog_data_type, "core_api->data_get", &object);
     const data *d = object;
     return d ? (cog_bytes){d->bytes, d->size} : (cog_bytes){};
 }

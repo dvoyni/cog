@@ -27,6 +27,9 @@
 // priority's round, so an item that returned false is called again in the next frame. Both run the same way on a
 // machine of one core, which has no workers either.
 //
+// The budget is a frame's, which cog_job_renew_background_budget begins: core counts the time its background items take
+// of it, and what a plugin tells it that its own background work took on the main thread, workers or none.
+//
 // While background work is kept on the main thread, as cog_test_run keeps it, workers take high-priority items alone
 // and time the rounds of those alone: background items and their rounds are cog_job_run_background's, once a step. A
 // wait ends once an item of its job has returned false, as in single-thread mode, since the item may wait for
@@ -76,7 +79,8 @@ static struct {
     bool timing;                     // a thread is parked until the next round
     bool started;
     uint32_t workers;
-    double budget; // seconds, set
+    double budget;       // seconds, set
+    double budget_spent; // of the budget, since the frame began
 } jobs = {.budget = default_budget};
 
 static cog_handles handles = {.name = "job"};
@@ -214,7 +218,7 @@ static void wake_parked(uint32_t n) {
 // Whether the calling thread runs an item of a background job, or of a job started inside one's item.
 static thread_local bool in_background_item;
 
-bool cog_job_in_background_item(void) {
+bool core_job_is_in_background(void) {
     return in_background_item;
 }
 
@@ -464,6 +468,29 @@ void core_set_background_budget(float seconds) {
     core_mutex_unlock(&jobs.lock);
 }
 
+void cog_job_renew_background_budget(void) {
+    core_mutex_lock(&jobs.lock);
+    jobs.budget_spent = 0;
+    core_mutex_unlock(&jobs.lock);
+}
+
+bool core_spend_background_time(double seconds) {
+    static const char call[] = "core_api->spend_background_time";
+    if (core_job_get_thread_index() != 0) {
+        core_fail_at_call(call, "valid only on the main thread");
+        return false;
+    }
+    if (!(seconds >= 0)) {
+        core_fail_at_call(call, "seconds is %g, not 0 or more", seconds);
+        return false;
+    }
+    core_mutex_lock(&jobs.lock);
+    jobs.budget_spent += seconds;
+    bool left = jobs.budget_spent < jobs.budget;
+    core_mutex_unlock(&jobs.lock);
+    return left;
+}
+
 void cog_job_keep_background_on_main(bool keep) {
     core_mutex_lock(&jobs.lock);
     jobs.background_on_main = keep;
@@ -481,13 +508,20 @@ bool cog_job_is_background_on_main(void) {
     return kept || start_workers() == 0;
 }
 
-// Starts priority's round and runs its items on the calling thread, while less than the budget has passed by clock, or
-// until none is left for a NULL clock.
+// Starts priority's round and runs its items on the calling thread, while the frame's budget lasts by clock, or until
+// none is left for a NULL clock, which spends nothing.
 static void run_round(cog_job_priority priority, double (*clock)(void)) {
     core_mutex_lock(&jobs.lock);
     start_round(priority);
-    double start = clock ? clock() : 0;
-    for (record *j; (j = startable_job(priority)) && (!clock || clock() - start < jobs.budget);) run_item(j);
+    double before = clock ? clock() : 0;
+    for (record *j; (!clock || jobs.budget_spent < jobs.budget) && (j = startable_job(priority));) {
+        run_item(j);
+        if (!clock) continue;
+        // Added, since the item may have spent some itself, on what it starts and the main thread does later.
+        const double after = clock();
+        jobs.budget_spent += after - before;
+        before = after;
+    }
     core_mutex_unlock(&jobs.lock);
 }
 

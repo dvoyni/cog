@@ -32,6 +32,7 @@ static const struct {
     {offsetof(cog_scene_api, sprite_data_component), "cog_sprite_data", 64},
     {offsetof(cog_scene_api, text_data_component), "cog_text_data", sizeof(cog_text_data)},
     {offsetof(cog_scene_api, clip_component), "cog_clip", sizeof(cog_clip)},
+    {offsetof(cog_scene_api, tint_component), "cog_tint", 4},
 };
 constexpr uint32_t count = sizeof expected / sizeof *expected;
 

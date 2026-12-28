@@ -18,8 +18,8 @@
 // Where each file's data starts.
 constexpr uint64_t alignment = 16;
 
-// The pack being written, which a failure closes and removes, and the folder a bundle is being made in, which it
-// removes with everything in it.
+// The pack or the new file being written, which a failure closes and removes, and the folder a bundle is being made
+// in, which it removes with everything in it.
 static FILE *partial_file;
 static const char *partial_path, *partial_folder;
 
@@ -220,6 +220,17 @@ void write_whole(const char *path, const void *bytes, size_t size) {
     FILE *out = system_open(path, "wb");
     if (!out) fail("%s: cannot write it: %s", path, system_error());
     if (fwrite(bytes, 1, size, out) != size || fclose(out) != 0) fail("%s: cannot write it: %s", path, system_error());
+}
+
+void write_new(const char *path, const void *bytes, size_t size) {
+    // The x refuses a file that is there, so only this one's own is ever removed.
+    FILE *out = system_open(path, "wbx");
+    if (!out) fail("%s: cannot write it: %s", path, system_error());
+    partial_path = path, partial_file = out;
+    put_bytes(out, path, bytes, size);
+    partial_file = nullptr;
+    if (fclose(out) != 0) fail("%s: cannot write it: %s", path, system_error());
+    partial_path = nullptr;
 }
 
 uint8_t *read_whole(const char *path, size_t *size) {

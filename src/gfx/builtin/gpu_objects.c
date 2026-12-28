@@ -163,7 +163,9 @@ static void make_buffer(cog_gfx_object *object) {
     WGPUBufferDescriptor descriptor = {
         .usage = buffer_usage(object->usage),
         .size = cog_gfx_buffer_size_get(object),
+#if !defined(__wasm__) // see fill_buffer
         .mappedAtCreation = object->data != nullptr,
+#endif
     };
     object->gpu = cog_gfx_make_gpu_buffer(cog_gfx_device(), &descriptor);
     if (object->gpu) __atomic_add_fetch(&cog_gfx_gpu_buffers_made, 1, __ATOMIC_RELAXED);
@@ -174,11 +176,26 @@ static void unmake_buffer(const cog_gfx_object *object) {
     __atomic_add_fetch(&cog_gfx_gpu_buffers_released, 1, __ATOMIC_RELAXED);
 }
 
+// Writes a made buffer's data: through its mapping, or on the web by the queue, which copies the bytes once from wasm
+// memory. A mapping there is copied into memory of cog's own and back, and Chromium's GPU process, once many are done,
+// holds a frame for 100 ms to let go of them.
 static void fill_buffer(cog_gfx_object *object) {
     if (!object->data) return;
+#if defined(__wasm__)
+    // The queue takes multiples of 4 bytes, so what is left past the last goes by itself, zeros after it.
+    const uint8_t *data = object->data;
+    const size_t rest = object->size % 4, whole = object->size - rest;
+    if (whole) wgpuQueueWriteBuffer(cog_gfx_queue(), object->gpu, 0, data, whole);
+    if (rest) {
+        uint8_t last[4] = {};
+        memcpy(last, data + whole, rest);
+        wgpuQueueWriteBuffer(cog_gfx_queue(), object->gpu, whole, last, sizeof last);
+    }
+#else
     void *mapped = wgpuBufferGetMappedRange(object->gpu, 0, cog_gfx_buffer_size_get(object));
     if (mapped) memcpy(mapped, object->data, object->size);
     wgpuBufferUnmap(object->gpu);
+#endif
     cog_gfx_count_write(object->size);
 }
 

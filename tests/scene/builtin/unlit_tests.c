@@ -1,9 +1,10 @@
 // cog:shaders/unlit (api.md, scene and Resources; architecture.md, Scene, Materials): its variants for the sets of
-// attributes meshes have, shared between meshes with one set, in this process; then, each in a child stepping an
-// offscreen cog_test_run, meshes with only a position, with a colour, with UV and a texture, and the built-in meshes
-// drawn through it, positions in each float, half-float and normalized format drawing alike, the material's colour
-// multiplying the texture and the vertex colour, and attributes unlit does not read, or a texture a mesh without UV
-// cannot sample, left out silently, all read back at probe pixels.
+// attributes meshes have and of textures materials set, shared between those with one set, in this process; then, each
+// in a child stepping an offscreen cog_test_run, meshes with only a position, with a colour, with UV and a texture, and
+// the built-in meshes drawn through it, positions in each float, half-float and normalized format drawing alike, the
+// material's colour multiplying the texture and the vertex colour, an alpha cutoff making holes through unlit and lit,
+// and attributes unlit does not read, or a texture a mesh without UV cannot sample, left out silently, all read back at
+// probe pixels.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -29,32 +30,38 @@ static const cog_mesh_layout textured = {{[0] = COG_GFX_VERTEX_FLOAT32X3, [2] = 
 
 // ---- variants, with no device
 
-TEST(meshes_with_the_same_set_of_attributes_share_one_variant_and_a_mesh_with_a_new_set_adds_one) {
+TEST(meshes_and_materials_with_the_same_set_of_attributes_and_textures_share_one_variant_and_a_new_set_adds_one) {
     cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");
+    const uint32_t texture = scene_shader_feature_get(unlit, "base_color_texture");
+    CHECK(texture != 0);
     // A position alone, in any format, is unlit itself.
-    CHECK_EQ_UINT(unlit.id, scene_shader_variant(unlit, &(cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}).id);
-    CHECK_EQ_UINT(unlit.id, scene_shader_variant(unlit, &(cog_mesh_layout){{COG_GFX_VERTEX_SNORM16X4}}).id);
-    // Locations unlit does not read, and an integer format where it reads a float, are left out of the set.
-    cog_gfx_shader color = scene_shader_variant(unlit, &colored);
+    CHECK_EQ_UINT(unlit.id, scene_shader_variant(unlit, &(cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}, 0, 0).id);
+    CHECK_EQ_UINT(unlit.id, scene_shader_variant(unlit, &(cog_mesh_layout){{COG_GFX_VERTEX_SNORM16X4}}, 0, 0).id);
+    // Locations unlit does not read, and an integer format where it reads a float, are left out of the set, and the
+    // texture with the UV.
+    cog_gfx_shader color = scene_shader_variant(unlit, &colored, 0, 0);
     CHECK(color.id != 0 && color.id != unlit.id);
-    CHECK_EQ_UINT(color.id, scene_shader_variant(unlit, &everything).id);
+    CHECK_EQ_UINT(color.id, scene_shader_variant(unlit, &everything, texture, 0).id);
     const cog_mesh_layout integer_uv = {
         {[0] = COG_GFX_VERTEX_FLOAT16X4, [2] = COG_GFX_VERTEX_UINT16X2, [4] = COG_GFX_VERTEX_FLOAT32X3}};
-    CHECK_EQ_UINT(color.id, scene_shader_variant(unlit, &integer_uv).id);
-    CHECK_EQ_UINT(unlit.id, scene_shader_variant(unlit, &(cog_mesh_layout){{[0] = COG_GFX_VERTEX_FLOAT32X3,
-                                                                                [2] = COG_GFX_VERTEX_SINT16X2}})
-                                .id);
-    // A new set adds one, and the sets before keep theirs.
-    cog_gfx_shader uv = scene_shader_variant(unlit, &textured);
+    CHECK_EQ_UINT(color.id, scene_shader_variant(unlit, &integer_uv, texture, 0).id);
+    // The UV alone, with no texture to sample by it, adds none; with one it does, and the sets before keep theirs.
+    CHECK_EQ_UINT(unlit.id, scene_shader_variant(unlit, &textured, 0, 0).id);
+    cog_gfx_shader uv = scene_shader_variant(unlit, &textured, texture, 0);
     CHECK(uv.id != 0 && uv.id != unlit.id && uv.id != color.id);
     CHECK_EQ_UINT(COG_RESOURCE_PENDING, gfx_api->shader_get_state(uv));
-    CHECK_EQ_UINT(uv.id, scene_shader_variant(unlit, &textured).id);
-    CHECK_EQ_UINT(color.id, scene_shader_variant(unlit, &colored).id);
+    CHECK_EQ_UINT(uv.id, scene_shader_variant(unlit, &textured, texture, 0).id);
+    CHECK_EQ_UINT(color.id, scene_shader_variant(unlit, &colored, 0, 0).id);
+    // An alpha cutoff makes one more, shared by the materials of that value.
+    cog_gfx_shader cut = scene_shader_variant(unlit, &colored, 0, 0.5f);
+    CHECK(cut.id != 0 && cut.id != color.id);
+    CHECK_EQ_UINT(cut.id, scene_shader_variant(unlit, &colored, 0, 0.5f).id);
+    CHECK(scene_shader_variant(unlit, &colored, 0, 0.25f).id != cut.id);
     // Each adapting shader has its own; any other shader is its own variant.
     cog_gfx_shader lit = gfx_api->shader_get("cog:shaders/lit");
-    CHECK(scene_shader_variant(lit, &colored).id != color.id);
+    CHECK(scene_shader_variant(lit, &colored, 0, 0).id != color.id);
     cog_gfx_shader sprite = gfx_api->shader_get("cog:shaders/sprite");
-    CHECK_EQ_UINT(sprite.id, scene_shader_variant(sprite, &textured).id);
+    CHECK_EQ_UINT(sprite.id, scene_shader_variant(sprite, &textured, 0, 0).id);
 }
 
 // ---- drawn offscreen, read back at probe pixels
@@ -277,6 +284,70 @@ TEST_CHILD(unlit_multiplies) {
 TEST(the_materials_color_multiplies_the_texture_and_the_vertex_color) {
     struct test_child child;
     SPAWN(unlit_multiplies, &child);
+    check_child(&child);
+}
+
+// ---- an alpha cutoff, through unlit and lit
+
+static void cutting(void) {
+    make_scene_clearing_to((cog_color){0, 0, 255, 255});
+    // The material's alpha is 0.8 and the vertex colour's too; the texture's is 1 on the left, where all three make
+    // 0.64, and 0.75 on the right, where they make 0.48 and any two of them more than the cutoff.
+    static const float base_color[12] = {1, 1, 1, 0.8f};
+    static const uint8_t texels[] = {255, 255, 255, 255, 255, 255, 255, 191, 255, 255, 255, 255, 255, 255, 255, 191};
+    struct {
+        float position[3], uv[2];
+        uint8_t color[4];
+    } vertices[4];
+    for (int i = 0; i < 4; i++)
+        vertices[i] = (typeof(vertices[0])){
+            {corner_x[i], corner_y[i], 0}, {(corner_x[i] + 1) / 2, (1 - corner_y[i]) / 2}, {255, 255, 255, 204}};
+    cog_mesh leaf = scene_api->mesh_create(
+        core_api->new_resource_id(),
+        (cog_mesh_layout){
+            {[0] = COG_GFX_VERTEX_FLOAT32X3, [2] = COG_GFX_VERTEX_FLOAT32X2, [4] = COG_GFX_VERTEX_UNORM8X4}},
+        COG_BYTES(vertices), COG_BYTES(square_indices));
+    cog_gfx_texture texture = texture_of(2, texels);
+    cog_gfx_sampler sampler = nearest();
+    // Unlit with the cutoff, lit with it, and unlit with none.
+    const char *const shaders[] = {"cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/unlit"};
+    for (int i = 0; i < 3; i++) {
+        cog_material material = scene_api->material_create(
+            core_api->new_resource_id(),
+            &(cog_material_desc){.shader = gfx_api->shader_get(shaders[i]), .alpha_cutoff = i < 2 ? 0.5f : 0});
+        scene_api->material_set_binding(material, "material",
+                                        (cog_gfx_bind){.data = {base_color, i == 1 ? 48 : 16}});
+        scene_api->material_set_binding(material, "base_color_texture", (cog_gfx_bind){.texture = texture});
+        scene_api->material_set_binding(material, "material_sampler", (cog_gfx_bind){.sampler = sampler});
+        draw_at(leaf, -150 + i * 150, 0, material);
+    }
+    // Green behind them all, drawn after them: a hole leaves no depth, or it would not show there.
+    cog_material behind = unlit();
+    cog_mesh quad = scene_api->mesh_get("cog:meshes/quad");
+    scene_api->material_set_binding(behind, "material", (cog_gfx_bind){.data = COG_BYTES(green)});
+    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_component(),
+                                        scene_api->material_component()},
+                (const void *const[]){&(cog_transform){{0, 0, -1}, cog_quat_identity(), {500, 150, 1}}, &quad, &behind},
+                3);
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")) &&
+          settle_shader(gfx_api->shader_get("cog:shaders/lit")));
+    // Lit, with no light, is black.
+    PROBE({AT(-175, 0), {255, 255, 255, 163}, 1}, {AT(-125, 0), GREEN}, {AT(-25, 0), {0, 0, 0, 163}, 1},
+          {AT(25, 0), GREEN}, {AT(125, 0), {255, 255, 255, 163}, 1}, {AT(175, 0), {255, 255, 255, 122}, 1});
+}
+
+BODY(cutting)
+
+TEST_CHILD(unlit_and_lit_cut) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_cutting);
+}
+
+TEST(an_alpha_cutoff_leaves_out_what_the_material_the_texture_and_the_vertex_color_together_make_fainter) {
+    struct test_child child;
+    SPAWN(unlit_and_lit_cut, &child);
     check_child(&child);
 }
 

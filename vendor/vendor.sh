@@ -20,6 +20,8 @@ LIBWEBP_TAR_SHA256=e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4
 LIBOPUS_VERSION=1.6.1
 LIBOPUS_TAR_SHA256=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
 
+MESHOPTIMIZER_REV=9e1f07b159d3cb777f1c67ed31fc11fd117986f4 # v1.3
+
 # One of the fork's non-Windows zips: the Windows ones have CRLF line ends.
 WGPU_RELEASE=v29.0.1.1-cog.4
 WGPU_ZIP=wgpu-macos-aarch64-release.zip
@@ -220,6 +222,19 @@ libopus() {
 	cat > "$d/VERSION" <<- EOF
 		libopus $LIBOPUS_VERSION, its decoder's files alone
 		https://downloads.xiph.org/releases/opus/$name.tar.gz with SHA-256 $LIBOPUS_TAR_SHA256
+	EOF
+}
+
+# The files that unpack views and make tangents alone (src/gltf/meshopt_config.h).
+meshoptimizer() {
+	local d
+	d=$(fresh meshoptimizer)
+	github zeux/meshoptimizer $MESHOPTIMIZER_REV "$d/src" src/meshoptimizer.h \
+		src/{indexcodec,tangentspace,vertexcodec,vertexfilter}.cpp
+	github zeux/meshoptimizer $MESHOPTIMIZER_REV "$d" LICENSE.md
+	cat > "$d/VERSION" <<- EOF
+		meshoptimizer 1.3, the files that unpack views and make tangents alone
+		https://github.com/zeux/meshoptimizer commit $MESHOPTIMIZER_REV
 	EOF
 }
 
@@ -495,6 +510,7 @@ miniaudio
 stb
 libwebp
 libopus
+meshoptimizer
 webgpu
 x11
 xkbcommon

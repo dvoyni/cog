@@ -1,0 +1,1697 @@
+// The loader of glTF models, "*.gltf" and "*.glb" (architecture.md, Models), in an object file of its own, which
+// cog_gltf_loader_register alone brings in. It keeps the core registered as it registers itself, and gets ecs, scene
+// and gfx once a model loads.
+//
+// A file's structure is read and checked first (gltf.h), then its buffers are found and what meshopt packed in them is
+// unpacked, and then each thing in it is made into its sub-id's handle: its meshes, its materials and the images inside
+// it, and into the file's own the prefab that names them, with its lights and what the artist wrote on its nodes. The
+// shaders of the game's own that its traits name are waited for before the unpacking, since what they declare says
+// which textures are drawn, and so where a mesh's UVs lie, and the images beside it before the materials, to be made
+// and not decoded, but where such a shader draws them.
+//
+// Each packed view, each mesh and each image inside the file is a piece of the work by itself, run in any order and at
+// once. The last view unpacked begins the meshes and the images, and the last of those, or of the images beside the
+// model, makes the rest. What the file's structure alone tells is warned of before the pieces, so that the log keeps
+// the file's order.
+
+#include "core/api.h"
+#include "core/traits.h"
+#include "ecs/api.h"
+#include "gfx/api.h"
+#include "gltf/gltf.h"
+#include "platform/api.h"
+#include "scene/api.h"
+#include "cog/gltf.h"
+
+#include <float.h>
+#include <inttypes.h>
+#include <math.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+
+// An image that a material uses, as a texture.
+typedef struct model_image {
+    cog_gfx_texture texture; // 0 for a missing one, and one that no material uses
+    const char *path;        // its id, for one beside the model; NULL for one inside it
+    bool is_own;             // a shader of the game's own draws it
+} model_image;
+
+// A texture that the traits give a shader of the game's own.
+typedef struct own_texture {
+    struct own_texture *next;
+    const char *name, *id;
+} own_texture;
+
+// What the traits say of the materials of one name: a shader of the game's own.
+typedef struct material_trait {
+    struct material_trait *next;
+    const char *name; // "*" for all that no other names
+    const char *shader;
+    own_texture *textures; // those that the shader declares, once it is ready
+    cog_component instance_component; // 0 for none
+    // What the shader declares of lit's names, once it is ready.
+    uint32_t slots; // a bit, 1 << gltf_slot, for each texture
+    bool has_values, has_sampler;
+} material_trait;
+
+// A primitive or an image inside the file, which a piece of the work makes.
+typedef struct model_part {
+    uint32_t mesh;  // the primitive's; GLTF_NONE for an image
+    uint32_t index; // among the mesh's primitives, or the file's images
+} model_part;
+
+// Memory that a thread interleaves vertices in, one primitive's after another's.
+typedef struct vertex_memory {
+    uint8_t *bytes;
+    size_t size;
+} vertex_memory;
+
+// A model being loaded. It and all of its file's structure are core_api->resource_alloc's, so they last as long as its
+// loading does.
+typedef struct model {
+    cog_resource res;
+    const char *id;
+    float light_scale; // what the intensities of the file's lights are multiplied by, by its traits
+    gltf_file file;
+    uint32_t found_buffer_count; // the first of the file's buffers, whose bytes are found
+    const char *path;            // of the one after them, while it is read from a file beside the model
+    cog_entity *entities;        // each node's, by its index in the file; {0} for one the model is not made of
+    model_image *images;         // the file's, in its order
+    material_trait *traits;      // the one written last first; once the shaders are chosen, those a material has
+    material_trait **own;        // each material's of them, then the default material's; NULL for lit or unlit
+    uint32_t settled_image_count; // the first of the images, which no shader of the game's own waits for
+    uint32_t *packed_views;       // those to unpack
+    model_part *parts;
+    uint32_t part_count;
+    uint32_t open_view_count; // atomically: the packed views not yet unpacked
+    uint32_t open_part_count; // atomically: the parts not yet made, and one more until the images beside it are
+    vertex_memory *vertex_memories; // each thread's, by core_api->job_get_thread_index
+    uint32_t trait_name_count;    // the materials that the traits name, and the textures of theirs
+    uint64_t mesh_size;           // atomically: bytes of the meshes begun so far
+    uint64_t tangent_pair_count;  // atomically: of the tangents begun so far (gltf_count_tangent_pairs)
+} model;
+
+static void *allocate(void *payload, size_t size) {
+    return core_api->resource_alloc(((const model *)payload)->res, size);
+}
+
+constexpr int most_name_bytes = 64; // of a name that a message shows
+
+// How many of a name's bytes a message shows.
+static int get_shown_size(cog_json_string name) {
+    return name.size < (size_t)most_name_bytes ? (int)name.size : most_name_bytes;
+}
+
+// ---- traits
+
+// The lumens of a watt, by which glTF's lux and candela are Blender's watts again: its exporter's own number.
+constexpr float lumens_per_watt = 683;
+
+static void read_light_scale(cog_json *in, void *payload) {
+    const float scale = cog_json_read_float(in);
+    if (scale < 0) cog_json_fail(in, "light_scale is below 0");
+    ((model *)payload)->light_scale = scale;
+}
+
+// A copy of a string of the traits' in the model's memory, its escapes read.
+static const char *copy_text(cog_json *in, model *model, cog_json_string string) {
+    char *text = allocate(model, string.size + 1);
+    cog_json_copy_string(in, string, text, string.size + 1);
+    return text;
+}
+
+static const char *read_text(cog_json *in, model *model) {
+    return copy_text(in, model, cog_json_read_string(in));
+}
+
+// Counts a name in the traits. Each is looked for among the file's materials, so many would take long.
+static void count_trait_name(cog_json *in, model *model) {
+    constexpr uint32_t most_names = 1024;
+    if (++model->trait_name_count > most_names)
+        cog_json_fail(in, "more than %" PRIu32 " materials and textures", most_names);
+}
+
+static void read_own_textures(cog_json *in, model *model, material_trait *trait) {
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        count_trait_name(in, model);
+        own_texture *texture = allocate(model, sizeof *texture);
+        const char *text = copy_text(in, model, name);
+        *texture = (own_texture){trait->textures, text, read_text(in, model)};
+        trait->textures = texture;
+    }
+}
+
+// Reads the name of a registered component that holds something, and finds it.
+static cog_component read_instance_component(cog_json *in, model *model) {
+    const char *name = read_text(in, model);
+    const cog_component component = ecs_api->component_find(name);
+    uint32_t size = 0;
+    ecs_api->component_info(component, nullptr, &size);
+    if (!size) cog_json_fail(in, "the instance_component \"%s\" is no registered component of some size", name);
+    return component;
+}
+
+static void read_material_trait(cog_json *in, model *model, material_trait *trait) {
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "shader")) trait->shader = read_text(in, model);
+        else if (cog_json_is_equal(name, "textures")) read_own_textures(in, model, trait);
+        else if (cog_json_is_equal(name, "instance_component"))
+            trait->instance_component = read_instance_component(in, model);
+        else {
+            core_api->log(COG_LOG_WARN, "\"%s.traits\": line %" PRIu32 ": cog knows no \"%.*s\" of a material",
+                          model->id, cog_json_get_line(in), get_shown_size(name), name.ptr);
+            cog_json_skip(in);
+        }
+    }
+    if (!trait->shader) cog_json_fail(in, "the material \"%s\" names no shader", trait->name);
+}
+
+static void read_material_traits(cog_json *in, void *payload) {
+    model *model = payload;
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        count_trait_name(in, model);
+        material_trait *trait = allocate(model, sizeof *trait);
+        *trait = (material_trait){.next = model->traits, .name = copy_text(in, model, name)};
+        model->traits = trait;
+        read_material_trait(in, model, trait);
+    }
+}
+
+// Reads the traits beside the model, the defaults where there are none. False where they are wrong, which fails the
+// model.
+static bool read_traits(model *model, cog_bytes traits) {
+    static const cog_trait known[] = {{"light_scale", read_light_scale}, {"materials", read_material_traits}};
+    model->light_scale = 1 / lumens_per_watt;
+    return cog_traits_read("cog_gltf_loader_register", model->res, model->id, traits, known,
+                           sizeof known / sizeof *known, model);
+}
+
+// ---- meshes
+
+static const gltf_primitive *get_primitive(const gltf_file *file, uint32_t mesh, uint32_t index) {
+    return &file->primitives[file->meshes[mesh].first_primitive + index];
+}
+
+// The handle of a primitive's mesh, "hero.glb#mesh/3/0".
+static cog_mesh get_primitive_mesh(const model *model, uint32_t mesh, uint32_t primitive) {
+    const size_t size = strlen(model->id) + sizeof "#mesh/4294967295/4294967295";
+    char *id = core_api->arena_alloc(core_api->get_thread_arena(), size, 1);
+    snprintf(id, size, "%s#mesh/%" PRIu32 "/%" PRIu32, model->id, mesh, primitive);
+    return (cog_mesh){core_api->resource_id(id).id};
+}
+
+// Reads an accessor's elements. False where its data is wrong, which fails the model.
+static bool read_elements(model *model, uint32_t accessor, gltf_element_array *elements) {
+    char problem[GLTF_PROBLEM_SIZE];
+    if (gltf_read_elements(&model->file, accessor, elements, problem)) return true;
+    core_api->resource_fail(model->res, "%s", problem);
+    return false;
+}
+
+// Counts bytes of a mesh before memory is asked for them, since many meshes are made at once. False where the model's
+// meshes are then too large, which fails it.
+static bool count_mesh_bytes(model *model, const char *place, size_t size) {
+    if (__atomic_add_fetch(&model->mesh_size, size, __ATOMIC_RELAXED) <= GLTF_MOST_DATA) return true;
+    core_api->resource_fail(model->res, "%s: with it, the model's meshes hold more than %u MB", place,
+                            GLTF_MOST_DATA >> 20);
+    return false;
+}
+
+constexpr uint32_t location_count = sizeof((cog_mesh_layout){}.formats);
+constexpr uint32_t first_own_location = 13; // of the artist's own, to the last
+
+// The locations of what tangents are made from, the only UVs that lit reads among them, and theirs.
+enum { POSITION, NORMAL, UV, TANGENT };
+
+// What a primitive's vertices have at one location: the file's elements, and what they are stored as. its format
+// NONE for nothing.
+typedef struct vertex_attribute {
+    gltf_element_array elements;
+    gltf_component component;
+    uint32_t component_count;
+    bool is_normalized;
+    bool is_made_float;     // plain whole numbers stored as floats of the same value
+    uint8_t format;         // a cog_gfx_vertex_format
+    uint32_t format_count;  // its components: more than the element's where WebGPU has no format of as few
+    size_t offset;          // in an interleaved vertex
+} vertex_attribute;
+
+typedef struct vertex_attributes {
+    vertex_attribute at[location_count];
+    uint32_t vertex_count;
+    size_t stride; // of the vertices once interleaved
+} vertex_attributes;
+
+// Sets what an attribute of the accessor's is stored as: the file's own format, or the nearest that WebGPU has.
+static void set_format(vertex_attribute *attribute, const gltf_accessor *accessor, bool is_float_needed) {
+    static const uint8_t float_formats[] = {COG_GFX_VERTEX_FLOAT32, COG_GFX_VERTEX_FLOAT32X2, COG_GFX_VERTEX_FLOAT32X3,
+                                            COG_GFX_VERTEX_FLOAT32X4};
+    static const uint8_t integer_formats[] = {COG_GFX_VERTEX_UINT32, COG_GFX_VERTEX_UINT32X2, COG_GFX_VERTEX_UINT32X3,
+                                              COG_GFX_VERTEX_UINT32X4};
+    // Of 2 and of 4 components, plain and then normalized.
+    static const uint8_t narrow_formats[][2][2] = {
+        [GLTF_INT8 - GLTF_INT8] = {{COG_GFX_VERTEX_SINT8X2, COG_GFX_VERTEX_SINT8X4},
+                                   {COG_GFX_VERTEX_SNORM8X2, COG_GFX_VERTEX_SNORM8X4}},
+        [GLTF_UINT8 - GLTF_INT8] = {{COG_GFX_VERTEX_UINT8X2, COG_GFX_VERTEX_UINT8X4},
+                                    {COG_GFX_VERTEX_UNORM8X2, COG_GFX_VERTEX_UNORM8X4}},
+        [GLTF_INT16 - GLTF_INT8] = {{COG_GFX_VERTEX_SINT16X2, COG_GFX_VERTEX_SINT16X4},
+                                    {COG_GFX_VERTEX_SNORM16X2, COG_GFX_VERTEX_SNORM16X4}},
+        [GLTF_UINT16 - GLTF_INT8] = {{COG_GFX_VERTEX_UINT16X2, COG_GFX_VERTEX_UINT16X4},
+                                     {COG_GFX_VERTEX_UNORM16X2, COG_GFX_VERTEX_UNORM16X4}},
+    };
+    const uint32_t count = accessor->component_count;
+    const bool is_wide = accessor->component == GLTF_UINT32;
+    *attribute = (vertex_attribute){.component = accessor->component, .component_count = count, .format_count = count};
+    attribute->is_normalized = accessor->is_normalized && accessor->component != GLTF_FLOAT && !is_wide;
+    attribute->is_made_float = is_float_needed && accessor->component != GLTF_FLOAT && !attribute->is_normalized;
+    if (attribute->is_made_float || accessor->component == GLTF_FLOAT) {
+        attribute->format = float_formats[count - 1];
+    } else if (is_wide) {
+        attribute->format = integer_formats[count - 1];
+    } else {
+        attribute->format_count = count > 2 ? 4 : 2;
+        attribute->format = narrow_formats[accessor->component - GLTF_INT8][attribute->is_normalized][count > 2];
+    }
+}
+
+// The attributes of a primitive by their locations, NULL for none.
+typedef struct attribute_locations {
+    const gltf_attribute *at[location_count];
+    char left_out[192]; // the names of those with no location, as many as fit
+} attribute_locations;
+
+static void leave_out(attribute_locations *locations, const gltf_attribute *attribute) {
+    const size_t used = strlen(locations->left_out);
+    snprintf(locations->left_out + used, sizeof locations->left_out - used, "%s%s", used ? ", " : "", attribute->name);
+}
+
+// Puts one of the artist's own among those there, in the order of their names, the last left out where it was full.
+static void insert_own_attribute(attribute_locations *locations, const gltf_attribute *attribute) {
+    for (uint32_t i = first_own_location; i < location_count && attribute; i++) {
+        const gltf_attribute *there = locations->at[i];
+        if (there && strcmp(there->name, attribute->name) <= 0) continue;
+        locations->at[i] = attribute;
+        attribute = there;
+    }
+    if (attribute) leave_out(locations, attribute);
+}
+
+// The location of an attribute of glTF's own, or location_count.
+static uint32_t get_named_location(const char *name) {
+    static const char *const names[first_own_location] = {
+        "POSITION",   "NORMAL",     "TEXCOORD_0", "TANGENT", "COLOR_0",  "JOINTS_0", "WEIGHTS_0",
+        "TEXCOORD_1", "TEXCOORD_2", "TEXCOORD_3", "COLOR_1", "JOINTS_1", "WEIGHTS_1"};
+    for (uint32_t i = 0; i < first_own_location; i++)
+        if (strcmp(name, names[i]) == 0) return i;
+    return location_count;
+}
+
+// Finds the location of each attribute, the UVs of uv_set at UV, and TEXCOORD_0 at theirs.
+static void find_locations(const model *model, const gltf_primitive *primitive, uint32_t uv_set,
+                           attribute_locations *locations) {
+    char uv_name[sizeof "TEXCOORD_4294967295"];
+    snprintf(uv_name, sizeof uv_name, "TEXCOORD_%" PRIu32, uv_set);
+    *locations = (attribute_locations){};
+    for (uint32_t i = 0; i < primitive->attribute_count; i++) {
+        const gltf_attribute *attribute = &model->file.attributes[primitive->first_attribute + i];
+        uint32_t location = get_named_location(attribute->name);
+        if (strcmp(attribute->name, uv_name) == 0) location = UV;
+        else if (location == UV) location = get_named_location(uv_name);
+        if (model->file.accessors[attribute->accessor].is_matrix) leave_out(locations, attribute); // of several
+        else if (location < location_count) locations->at[location] = attribute;
+        else if (attribute->name[0] == '_') insert_own_attribute(locations, attribute);
+        else leave_out(locations, attribute);
+    }
+}
+
+// lit reads floats at these, whole numbers never.
+static bool is_position_or_uv(uint32_t location) {
+    return location == 0 || location == UV || (location >= 7 && location <= 9);
+}
+
+static float read_integer_as_float(const uint8_t *at, gltf_component component) {
+    switch (component) {
+    case GLTF_INT8: return (int8_t)at[0];
+    case GLTF_INT16: return (int16_t)gltf_read_index(at, GLTF_UINT16);
+    default: return (float)gltf_read_index(at, component);
+    }
+}
+
+// The whole number that stands for 1 in a normalized component, of 8 or 16 bits.
+static uint32_t get_normalized_one(gltf_component component) {
+    const bool is_signed = component == GLTF_INT8 || component == GLTF_INT16;
+    return (1u << (8 * gltf_get_component_size(component) - is_signed)) - 1;
+}
+
+// The number that a shader reads of a component.
+static float read_component(const uint8_t *at, gltf_component component, bool is_normalized) {
+    float value;
+    if (component == GLTF_FLOAT) {
+        memcpy(&value, at, sizeof value);
+        return value;
+    }
+    value = read_integer_as_float(at, component);
+    if (!is_normalized) return value;
+    value /= (float)get_normalized_one(component);
+    return value < -1 ? -1 : value;
+}
+
+static bool is_moved(const gltf_coordinates *coordinates) {
+    return coordinates->offset[0] != 0 || coordinates->offset[1] != 0 || coordinates->rotation != 0 ||
+           coordinates->scale[0] != 1 || coordinates->scale[1] != 1;
+}
+
+// Moves UVs as KHR_texture_transform says, into floats of their own, since those of whole numbers may not hold what
+// comes out. False where they are too many, which fails the model.
+static bool move_uvs(model *model, const char *place, const gltf_coordinates *coordinates, vertex_attribute *uvs) {
+    const gltf_element_array from = uvs->elements;
+    if (from.count > GLTF_LARGEST_BUFFER / sizeof(float[2])) {
+        core_api->resource_fail(model->res, "%s: its vertices are more than a buffer holds", place);
+        return false;
+    }
+    // Scaled, then turned counter-clockwise on the image, whose v points down, then offset. The extension's GLSL turns
+    // the other way, against its own words and example, and against Blender and Khronos' renderer.
+    const float cosine = cosf(coordinates->rotation), sine = sinf(coordinates->rotation);
+    const size_t component_size = gltf_get_component_size(uvs->component);
+    float (*moved)[2] = allocate(model, from.count * sizeof *moved);
+    for (size_t i = 0; i < from.count; i++) {
+        float scaled[2] = {};
+        for (uint32_t c = 0; c < 2 && c < uvs->component_count; c++)
+            scaled[c] = coordinates->scale[c] * read_component(from.at + i * from.stride + c * component_size,
+                                                               uvs->component, uvs->is_normalized);
+        moved[i][0] = cosine * scaled[0] + sine * scaled[1] + coordinates->offset[0];
+        moved[i][1] = cosine * scaled[1] - sine * scaled[0] + coordinates->offset[1];
+    }
+    *uvs = (vertex_attribute){.elements = {(const uint8_t *)moved, sizeof *moved, from.count},
+                              .component = GLTF_FLOAT,
+                              .component_count = 2,
+                              .format = COG_GFX_VERTEX_FLOAT32X2,
+                              .format_count = 2};
+    return true;
+}
+
+static gltf_coordinates get_coordinates(const model *model, const gltf_primitive *primitive) {
+    return primitive->material == GLTF_NONE ? gltf_make_default_material().coordinates
+                                            : model->file.materials[primitive->material].coordinates;
+}
+
+// Warns of what a primitive has and its mesh does not, or of one that no mesh is made of.
+static void warn_of_primitive(const model *model, const gltf_primitive *primitive, const char *place) {
+    if (!gltf_has_triangles(primitive)) {
+        core_api->log(COG_LOG_WARN, "\"%s\": %s is of points or lines, which a mesh does not draw, left out", model->id,
+                      place);
+        return;
+    }
+    const uint32_t uv_set = get_coordinates(model, primitive).uv_set;
+    attribute_locations locations;
+    find_locations(model, primitive, uv_set, &locations);
+    if (locations.left_out[0])
+        core_api->log(COG_LOG_WARN, "\"%s\": %s: a mesh has no location for its %s, left out", model->id, place,
+                      locations.left_out);
+    if (uv_set && !locations.at[UV])
+        core_api->log(COG_LOG_WARN, "\"%s\": %s has no TEXCOORD_%" PRIu32 ", which its material's textures need, so it "
+                                    "is drawn without them", model->id, place, uv_set);
+}
+
+// Gathers what a primitive's vertices have at each location, before they are interleaved: the one place that says what
+// a mesh is made of. False where its data is wrong, which fails the model.
+static bool gather_attributes(model *model, const gltf_primitive *primitive, const char *place,
+                              vertex_attributes *vertices) {
+    const gltf_coordinates coordinates = get_coordinates(model, primitive);
+    attribute_locations locations;
+    find_locations(model, primitive, coordinates.uv_set, &locations);
+    *vertices = (vertex_attributes){.vertex_count = model->file.accessors[primitive->positions].count};
+    for (uint32_t i = 0; i < location_count; i++) {
+        if (!locations.at[i]) continue;
+        const uint32_t accessor = locations.at[i]->accessor;
+        set_format(&vertices->at[i], &model->file.accessors[accessor], is_position_or_uv(i));
+        if (!read_elements(model, accessor, &vertices->at[i].elements)) return false;
+    }
+    vertex_attribute *uvs = &vertices->at[UV];
+    return !uvs->format || !is_moved(&coordinates) || move_uvs(model, place, &coordinates, uvs);
+}
+
+static inline void copy_elements(uint8_t *to, size_t stride, gltf_element_array from, size_t size) {
+    for (size_t i = 0; i < from.count; i++) memcpy(to + i * stride, from.at + i * from.stride, size);
+}
+
+// Writes an attribute of each vertex, the first's at to and the others' stride apart.
+static void write_attribute(uint8_t *to, size_t stride, const vertex_attribute *attribute) {
+    const gltf_element_array from = attribute->elements;
+    const size_t component_size = gltf_get_component_size(attribute->component);
+    if (attribute->is_made_float) {
+        for (size_t i = 0; i < from.count; i++)
+            for (uint32_t c = 0; c < attribute->component_count; c++) {
+                const float value =
+                    read_integer_as_float(from.at + i * from.stride + c * component_size, attribute->component);
+                memcpy(to + i * stride + c * sizeof value, &value, sizeof value);
+            }
+        return;
+    }
+    // By sizes the compiler knows, those most files have, each copied in a few instructions.
+    const size_t size = attribute->component_count * component_size;
+    switch (size) {
+    case 4: copy_elements(to, stride, from, 4); break;
+    case 8: copy_elements(to, stride, from, 8); break;
+    case 12: copy_elements(to, stride, from, 12); break;
+    case 16: copy_elements(to, stride, from, 16); break;
+    default: copy_elements(to, stride, from, size);
+    }
+    if (attribute->component_count != 3 || attribute->format_count != 4) return;
+    // The fourth, which the file has not: 1, as a shader reads what a format lacks.
+    const uint32_t one = attribute->is_normalized ? get_normalized_one(attribute->component) : 1;
+    const uint8_t bytes[] = {(uint8_t)one, (uint8_t)(one >> 8)};
+    for (size_t i = 0; i < from.count; i++) memcpy(to + i * stride + size, bytes, component_size);
+}
+
+// This thread's memory for interleaved vertices, of size bytes or more, up to a buffer's most, with the first kept_size
+// of them as they are. It is the model's, so nobody frees it: memory in use already is far quicker to fill than new,
+// above all WebAssembly's.
+static uint8_t *reserve_vertex_memory(model *model, size_t size, size_t kept_size) {
+    vertex_memory *memory = &model->vertex_memories[core_api->job_get_thread_index()];
+    if (memory->size < size) {
+        // At least twice as much each time, so that what is outgrown stays little.
+        const size_t doubled = memory->size < GLTF_LARGEST_BUFFER / 2 ? memory->size * 2 : GLTF_LARGEST_BUFFER;
+        const size_t larger = doubled > size ? doubled : size;
+        uint8_t *bytes = allocate(model, larger);
+        if (kept_size) memcpy(bytes, memory->bytes, kept_size);
+        *memory = (vertex_memory){bytes, larger};
+    }
+    return memory->bytes;
+}
+
+// Interleaves vertices as scene lays a mesh of layout out, in this thread's memory for them. False where they are too
+// many, which fails the model.
+static bool interleave_vertices(model *model, const char *place, vertex_attributes *vertices,
+                                cog_mesh_layout *layout, cog_bytes *made) {
+    size_t end = 0;
+    for (uint32_t i = 0; i < location_count; i++) {
+        vertex_attribute *attribute = &vertices->at[i];
+        layout->formats[i] = attribute->format;
+        if (!attribute->format) continue;
+        const size_t component_size =
+            attribute->is_made_float ? sizeof(float) : gltf_get_component_size(attribute->component);
+        const size_t size = attribute->format_count * component_size, alignment = size < 4 ? size : 4;
+        attribute->offset = (end + alignment - 1) / alignment * alignment;
+        end = attribute->offset + size;
+    }
+    const size_t stride = vertices->stride = (end + 3) / 4 * 4;
+    if (vertices->vertex_count > GLTF_LARGEST_BUFFER / stride) {
+        core_api->resource_fail(model->res, "%s: its vertices are more than a buffer holds", place);
+        return false;
+    }
+    const size_t size = vertices->vertex_count * stride;
+    if (!count_mesh_bytes(model, place, size)) return false;
+    uint8_t *bytes = reserve_vertex_memory(model, size, 0);
+    memset(bytes, 0, size); // what no attribute fills is 0, and not what the last primitive left there
+    for (uint32_t i = 0; i < location_count; i++)
+        if (vertices->at[i].format) write_attribute(bytes + vertices->at[i].offset, stride, &vertices->at[i]);
+    *made = (cog_bytes){bytes, size};
+    return true;
+}
+
+// The place among a primitive's indices of the corner-th of its triangles' corners, by glTF's own order.
+static uint32_t get_corner_place(gltf_mode mode, uint32_t corner) {
+    const uint32_t triangle = corner / 3, of_triangle = corner % 3;
+    switch (mode) {
+    case GLTF_TRIANGLE_STRIP: // every other one turned, so that all face the same way
+        return of_triangle == 0   ? triangle
+               : of_triangle == 1 ? triangle + 1 + triangle % 2
+                                  : triangle + 2 - triangle % 2;
+    case GLTF_TRIANGLE_FAN: return of_triangle == 2 ? 0 : triangle + 1 + of_triangle;
+    default: return corner;
+    }
+}
+
+// The indices of a primitive's whole triangles, as a list, into indices, for the caller to free, ptr NULL for none.
+// False where one is past the vertices, no triangle is whole, or they are too many, which fails the model.
+static bool make_indices(model *model, const gltf_primitive *primitive, const char *place, cog_bytes *indices) {
+    const bool is_indexed = primitive->indices != GLTF_NONE, is_list = primitive->mode == GLTF_TRIANGLES;
+    if (!is_indexed && is_list) return true;
+    const uint32_t vertex_count = model->file.accessors[primitive->positions].count;
+    gltf_component component = GLTF_UINT32;
+    gltf_element_array elements = {.count = vertex_count};
+    if (is_indexed) {
+        component = model->file.accessors[primitive->indices].component;
+        if (!read_elements(model, primitive->indices, &elements)) return false;
+    }
+    const uint32_t triangle_count = is_list ? elements.count / 3 : elements.count < 3 ? 0 : elements.count - 2;
+    if (!triangle_count || triangle_count > GLTF_LARGEST_BUFFER / (3 * sizeof(uint32_t))) {
+        core_api->resource_fail(model->res, "%s: its %s", place,
+                                triangle_count ? "triangles are more than a buffer holds"
+                                : is_indexed   ? "indices make no triangle"
+                                               : "vertices make no triangle");
+        return false;
+    }
+    const uint32_t count = triangle_count * 3;
+    if (!count_mesh_bytes(model, place, count * sizeof(uint32_t))) return false;
+    uint32_t *made = core_api->alloc(count * sizeof *made);
+    *indices = (cog_bytes){made, count * sizeof *made};
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t at = get_corner_place(primitive->mode, i);
+        made[i] = is_indexed ? gltf_read_index(elements.at + at * elements.stride, component) : at;
+        if (made[i] < vertex_count) continue;
+        core_api->resource_fail(model->res, "%s: index %" PRIu32 " is %" PRIu32 ", past its %" PRIu32 " vertices",
+                                place, at, made[i], vertex_count);
+        return false;
+    }
+    return true;
+}
+
+// Leaves room at location 3 for tangents where the primitive needs them: its material has a normal map, and the file
+// gives none. Without normals or UVs none can be made, and lit leaves the normal map out.
+static bool reserve_tangents(const gltf_file *file, const gltf_primitive *primitive, vertex_attributes *vertices) {
+    if (primitive->material == GLTF_NONE || file->materials[primitive->material].textures[GLTF_NORMAL] == GLTF_NONE)
+        return false;
+    if (!vertices->at[NORMAL].format || !vertices->at[UV].format || vertices->at[TANGENT].format) return false;
+    vertices->at[TANGENT] = (vertex_attribute){
+        .component = GLTF_FLOAT, .component_count = 4, .format = COG_GFX_VERTEX_FLOAT32X4, .format_count = 4};
+    return true;
+}
+
+// Reads the first count components of an interleaved vertex's attribute, as a shader reads them, 0 for those it lacks.
+static void read_floats(const uint8_t *vertex, const vertex_attribute *attribute, float *values, uint32_t count) {
+    const uint8_t *at = vertex + attribute->offset;
+    if (attribute->component_count < count) count = attribute->component_count;
+    const gltf_component component = attribute->is_made_float ? GLTF_FLOAT : attribute->component;
+    const size_t size = gltf_get_component_size(component);
+    for (uint32_t i = 0; i < count; i++)
+        values[i] = read_component(at + i * size, component, attribute->is_normalized);
+}
+
+// What a vertex, the file's or one added, has a tangent from.
+typedef struct tangent_use {
+    uint32_t corner; // the first of the triangles' corners with it; GLTF_NONE for none
+    uint32_t source; // the file's vertex that this one is
+    uint32_t repeat; // the next vertex that is the same one with another tangent; GLTF_NONE for none
+} tangent_use;
+
+// Whether two tangents differ by no more than rounding, as those of triangles that meet at a vertex and share no edge
+// may.
+static bool is_same_tangent(cog_vec4 a, cog_vec4 b) {
+    constexpr float rounding = 1e-4f;
+    return fabsf(a.x - b.x) < rounding && fabsf(a.y - b.y) < rounding && fabsf(a.z - b.z) < rounding && a.w == b.w;
+}
+
+// Gives each corner a vertex with its tangent, the file's own one for the first, and further ones at the end for those
+// that need another, into indices, NULL where each corner has a vertex of its own. Gives how many vertices there are.
+static uint32_t share_out_tangents(const cog_vec4 *tangents, uint32_t *indices, uint32_t corner_count,
+                                   uint32_t vertex_count, tangent_use *uses) {
+    for (uint32_t i = 0; i < vertex_count; i++) uses[i] = (tangent_use){GLTF_NONE, i, GLTF_NONE};
+    for (uint32_t corner = 0; corner < corner_count; corner++) {
+        const uint32_t source = indices ? indices[corner] : corner;
+        uint32_t vertex = source;
+        while (uses[vertex].corner != GLTF_NONE &&
+               !is_same_tangent(tangents[uses[vertex].corner], tangents[corner])) {
+            if (uses[vertex].repeat == GLTF_NONE) {
+                uses[vertex].repeat = vertex_count;
+                uses[vertex_count++] = (tangent_use){GLTF_NONE, source, GLTF_NONE};
+            }
+            vertex = uses[vertex].repeat;
+        }
+        if (uses[vertex].corner == GLTF_NONE) uses[vertex].corner = corner;
+        if (indices) indices[corner] = vertex;
+    }
+    return vertex_count;
+}
+
+// Makes the tangents of interleaved vertices with room for them, from the values the vertices have there. A vertex that
+// needs several is repeated at the end, and indices changed to match. False where they are then too many, or would take
+// too long, which fails the model.
+static bool add_tangents(model *model, const char *place, const vertex_attributes *vertices, cog_bytes *made,
+                         cog_bytes indices) {
+    const uint32_t count = vertices->vertex_count;
+    const uint32_t corner_count = indices.ptr ? (uint32_t)(indices.size / sizeof(uint32_t)) : count / 3 * 3;
+    if (!corner_count) return true;
+    uint8_t *bytes = (uint8_t *)made->ptr;
+    gltf_surface_point *points = core_api->alloc_zero(count * sizeof *points);
+    for (uint32_t i = 0; i < count; i++) {
+        const uint8_t *vertex = bytes + i * vertices->stride;
+        read_floats(vertex, &vertices->at[POSITION], points[i].position, 3);
+        read_floats(vertex, &vertices->at[NORMAL], points[i].normal, 3);
+        read_floats(vertex, &vertices->at[UV], points[i].uv, 2);
+    }
+    constexpr uint64_t most_pairs = 1u << 30; // a second's, or 32 768 triangles around one vertex
+    const uint32_t point_count = indices.ptr ? count : corner_count;
+    const uint64_t pair_count = gltf_count_tangent_pairs(indices.ptr, corner_count, points, point_count);
+    if (__atomic_add_fetch(&model->tangent_pair_count, pair_count, __ATOMIC_RELAXED) > most_pairs) {
+        core_api->free(points);
+        core_api->resource_fail(model->res, "%s: too many of its triangles meet at one vertex to make tangents for its "
+                                            "normal map: export it with tangents", place);
+        return false;
+    }
+    cog_vec4 *tangents = core_api->alloc(corner_count * sizeof *tangents);
+    gltf_make_tangents(tangents, indices.ptr, corner_count, points, point_count);
+    core_api->free(points);
+
+    tangent_use *uses = core_api->alloc(((size_t)count + corner_count) * sizeof *uses);
+    const uint32_t made_count = share_out_tangents(tangents, (uint32_t *)indices.ptr, corner_count, count, uses);
+    bool is_right = made_count <= GLTF_LARGEST_BUFFER / vertices->stride;
+    if (!is_right)
+        core_api->resource_fail(model->res, "%s: its vertices, with those repeated for their tangents, are more than a "
+                                            "buffer holds", place);
+    else is_right = count_mesh_bytes(model, place, (made_count - count) * vertices->stride);
+    if (is_right) {
+        bytes = reserve_vertex_memory(model, made_count * vertices->stride, made->size);
+        *made = (cog_bytes){bytes, made_count * vertices->stride};
+        for (uint32_t i = 0; i < made_count; i++) {
+            uint8_t *vertex = bytes + i * vertices->stride;
+            if (i >= count) memcpy(vertex, bytes + uses[i].source * vertices->stride, vertices->stride);
+            if (uses[i].corner != GLTF_NONE)
+                memcpy(vertex + vertices->at[TANGENT].offset, &tangents[uses[i].corner], sizeof *tangents);
+        }
+    }
+    core_api->free(uses);
+    core_api->free(tangents);
+    return is_right;
+}
+
+static void write_place(char *place, size_t size, uint32_t mesh, uint32_t index) {
+    snprintf(place, size, "meshes[%" PRIu32 "].primitives[%" PRIu32 "]", mesh, index);
+}
+
+// Makes the mesh of one primitive of triangles. False where its data is wrong, which fails the model.
+static bool create_mesh(model *model, uint32_t mesh, uint32_t index) {
+    const gltf_primitive *primitive = get_primitive(&model->file, mesh, index);
+    char place[64];
+    write_place(place, sizeof place, mesh, index);
+    vertex_attributes attributes;
+    cog_mesh_layout layout;
+    cog_bytes vertices = {}, indices = {};
+    bool is_right = make_indices(model, primitive, place, &indices) &&
+                    gather_attributes(model, primitive, place, &attributes);
+    if (is_right) {
+        const bool has_tangents_to_make = reserve_tangents(&model->file, primitive, &attributes);
+        is_right = interleave_vertices(model, place, &attributes, &layout, &vertices) &&
+                   (!has_tangents_to_make || add_tangents(model, place, &attributes, &vertices, indices));
+    }
+    if (is_right)
+        scene_api->mesh_create((cog_resource){get_primitive_mesh(model, mesh, index).id}, layout, vertices, indices);
+    core_api->free((void *)indices.ptr);
+    return is_right;
+}
+
+static void warn_of_primitives(const model *model) {
+    for (uint32_t mesh = 0; mesh < model->file.mesh_count; mesh++) {
+        for (uint32_t i = 0; i < model->file.meshes[mesh].primitive_count; i++) {
+            char place[64];
+            write_place(place, sizeof place, mesh, i);
+            warn_of_primitive(model, get_primitive(&model->file, mesh, i), place);
+        }
+    }
+}
+
+// ---- images
+
+// The bytes of an image inside the file: ptr NULL for data not in base64.
+static cog_bytes get_image_bytes(const gltf_file *file, const gltf_image *image) {
+    return image->view == GLTF_NONE ? gltf_decode_data_uri(file, image->uri) : gltf_get_view_bytes(file, image->view);
+}
+
+// Makes the texture of the image at index, one inside the file, "hero.glb#image/3". False where it has no data, which
+// fails the model, as an image that does not decode does later.
+static bool create_image(model *model, uint32_t index) {
+    const gltf_image *image = &model->file.images[index];
+    const cog_bytes bytes = get_image_bytes(&model->file, image);
+    if (!bytes.ptr || !bytes.size) {
+        core_api->resource_fail(model->res, "images[%" PRIu32 "]: %s", index,
+                                bytes.ptr ? "it is empty" : "its data is not in base64");
+        return false;
+    }
+    const bool is_data = !(image->slots & ~GLTF_DATA_SLOTS); // one used both ways is colour, where a fault shows most
+    const size_t size = strlen(model->id) + sizeof "#image/4294967295";
+    char *id = core_api->arena_alloc(core_api->get_thread_arena(), size, 1);
+    snprintf(id, size, "%s#image/%" PRIu32, model->id, index);
+    model->images[index].texture =
+        gfx_api->texture_create_image(core_api->resource_id(id), bytes, &(cog_gfx_image_desc){.linear = is_data});
+    return true;
+}
+
+static void warn_of_mixed_use(const model *model, uint32_t index) {
+    const uint32_t slots = model->file.images[index].slots;
+    if (slots & GLTF_DATA_SLOTS && slots & ~GLTF_DATA_SLOTS)
+        core_api->log(COG_LOG_WARN, "\"%s\": images[%" PRIu32 "] is used as colour and as data, so it is made as "
+                                    "colour", model->id, index);
+}
+
+// Names the file of the image at index, one beside the model. One that names none is missing.
+static void find_image_file(model *model, uint32_t index) {
+    const gltf_image *image = &model->file.images[index];
+    const char *problem = "is left out";
+    const char *path = image->uri.ptr ? gltf_make_path(&model->file, model->id, image->uri, &problem) : nullptr;
+    model->images[index].path = path;
+    if (path)
+        model->images[index].texture = (cog_gfx_texture){core_api->resource_id(path).id};
+    else
+        core_api->log(COG_LOG_WARN, "\"%s\": images[%" PRIu32 "]: its uri %s, so it counts as missing", model->id,
+                      index, problem);
+}
+
+static bool is_srgb(cog_gfx_format format) {
+    switch (format) {
+    case COG_GFX_FORMAT_RGBA8_SRGB:
+    case COG_GFX_FORMAT_BGRA8_SRGB:
+    case COG_GFX_FORMAT_BC1_SRGB:
+    case COG_GFX_FORMAT_BC7_SRGB:
+    case COG_GFX_FORMAT_ASTC_4X4_SRGB:
+    case COG_GFX_FORMAT_ASTC_6X6_SRGB:
+    case COG_GFX_FORMAT_ASTC_8X8_SRGB: return true;
+    default: return false;
+    }
+}
+
+// The state of the resource in handle as one of gfx's of that type, FAILED for another, as an image of a format that no
+// loader is registered for is, loaded as plain data, which has_another_type tells: the one state that has no reason.
+static cog_resource_state get_state(uint64_t handle, cog_gfx_resource type, bool *has_another_type) {
+    cog_resource_state state;
+    char why[COG_RESOURCE_WHY_SIZE];
+    core_api->resource_object_why(handle, gfx_resource_type_get(type), nullptr, &state, why);
+    *has_another_type = state == COG_RESOURCE_FAILED && !why[0];
+    return state;
+}
+
+// Looks at an image beside the model, made or failed. One that failed keeps its handle, drawn as its slot's default.
+static void check_image_file(model *model, uint32_t index) {
+    model_image *image = &model->images[index];
+    bool has_another_type;
+    get_state(image->texture.id, COG_GFX_RESOURCE_TEXTURE, &has_another_type);
+    if (has_another_type) {
+        core_api->log(COG_LOG_WARN, "\"%s\": images[%" PRIu32 "]: its file \"%s\" is not loaded as a texture, so it "
+                                    "counts as missing", model->id, index, image->path);
+        image->texture = (cog_gfx_texture){};
+        return;
+    }
+    const uint32_t data_slots = model->file.images[index].slots & GLTF_DATA_SLOTS;
+    if (!data_slots || !is_srgb(gfx_api->texture_get_format(image->texture))) return;
+    core_api->log(COG_LOG_WARN, "%s is %s in %s: add {\"linear\": true} to %s.traits", image->path,
+                  data_slots & 1u << GLTF_NORMAL               ? "a normal map"
+                  : data_slots & 1u << GLTF_METALLIC_ROUGHNESS ? "a metallic-roughness map"
+                                                               : "an occlusion map",
+                  model->id, image->path);
+}
+
+// The path of the first image beside the model that a shader of the game's own draws and that still decodes; NULL for
+// none. scene draws lit's failed images as their slots' defaults, but not such a shader's, so the loader has to see how
+// they end.
+static const char *find_decoding_image(model *model) {
+    for (; model->settled_image_count < model->file.image_count; model->settled_image_count++) {
+        const model_image *image = &model->images[model->settled_image_count];
+        bool has_another_type;
+        if (image->is_own && image->path &&
+            get_state(image->texture.id, COG_GFX_RESOURCE_TEXTURE, &has_another_type) == COG_RESOURCE_PENDING)
+            return image->path;
+    }
+    return nullptr;
+}
+
+// ---- materials
+
+static const char *const texture_names[GLTF_SLOT_COUNT] = {
+    "base_color_texture", "metallic_roughness_texture", "normal_texture", "emissive_texture", "occlusion_texture"};
+
+// The uniform data of cog:shaders/lit's "material" binding, as WGSL lays out its CogLitMaterial.
+typedef struct lit_values {
+    float base_color[4];
+    float emissive[3], metallic;
+    float roughness, normal_scale, occlusion_strength, padding;
+} lit_values;
+
+static_assert(sizeof(lit_values) == 48);
+
+// The handle of the file's material at index, "hero.glb#material/2", or for GLTF_NONE that of the primitives which name
+// none, "hero.glb#material/default". scene gives it, and not core, so that scene has its shaders under their ids by
+// the time one is asked for.
+static cog_material get_material(const model *model, uint32_t index) {
+    const size_t size = strlen(model->id) + sizeof "#material/4294967295";
+    char *id = core_api->arena_alloc(core_api->get_thread_arena(), size, 1);
+    if (index == GLTF_NONE) snprintf(id, size, "%s#material/default", model->id);
+    else snprintf(id, size, "%s#material/%" PRIu32, model->id, index);
+    return scene_api->material_get(id);
+}
+
+// The one of cog's samplers that is the file's at index, or for GLTF_NONE the specification's default. One whose two
+// directions wrap differently wraps both as the one that is not clamp does, or as the first where neither is.
+static const char *get_sampler_id(const gltf_file *file, uint32_t index) {
+    if (index == GLTF_NONE) return "cog:samplers/linear_repeat";
+    const gltf_sampler *sampler = &file->samplers[index];
+    switch (sampler->wrap_u == GLTF_CLAMP ? sampler->wrap_v : sampler->wrap_u) {
+    case GLTF_CLAMP: return sampler->is_nearest ? "cog:samplers/nearest_clamp" : "cog:samplers/linear_clamp";
+    case GLTF_MIRROR: return sampler->is_nearest ? "cog:samplers/nearest_mirror" : "cog:samplers/linear_mirror";
+    default: return sampler->is_nearest ? "cog:samplers/nearest_repeat" : "cog:samplers/linear_repeat";
+    }
+}
+
+// Binds the textures of the material at index, and the one sampler of them all: the base colour's, else its first's. A
+// shader of the game's own gets lit's defaults for what it declares and the file has not, or whose image failed.
+static void bind_textures(const model *model, cog_material handle, uint32_t index, const gltf_material *material,
+                          const material_trait *own) {
+    const bool has_sampler = !own || own->has_sampler;
+    const char *sampler = nullptr;
+    for (uint32_t slot = 0; slot < GLTF_SLOT_COUNT; slot++) {
+        if (material->misplaced_slots & 1u << slot)
+            core_api->log(COG_LOG_WARN, "\"%s\": materials[%" PRIu32 "]: its %s needs other UVs than its %s, left out",
+                          model->id, index, texture_names[slot],
+                          material->textures[GLTF_BASE_COLOR] == GLTF_NONE ? "first texture"
+                                                                           : texture_names[GLTF_BASE_COLOR]);
+        if (material->textures[slot] != GLTF_NONE) {
+            const char *asked = get_sampler_id(&model->file, model->file.textures[material->textures[slot]].sampler);
+            if (!sampler) sampler = asked;
+            else if (has_sampler && strcmp(sampler, asked) != 0)
+                core_api->log(COG_LOG_WARN, "\"%s\": materials[%" PRIu32 "]: its %s asks for %s, and is drawn with %s, "
+                                            "as the material's first", model->id, index, texture_names[slot], asked,
+                              sampler);
+        }
+        const uint32_t used = gltf_get_slot_image(&model->file, material, slot);
+        cog_gfx_texture image = used == GLTF_NONE ? (cog_gfx_texture){} : model->images[used].texture;
+        if (own && own->slots & 1u << slot && (!image.id || gfx_api->texture_get_state(image) == COG_RESOURCE_FAILED))
+            image = gfx_api->texture_get(slot == GLTF_NORMAL ? "cog:textures/normal" : "cog:textures/white");
+        if (image.id) scene_api->material_set_binding(handle, texture_names[slot], (cog_gfx_bind){.texture = image});
+    }
+    if (own && !sampler) sampler = "cog:samplers/linear_repeat";
+    if (sampler && has_sampler)
+        scene_api->material_set_binding(handle, "material_sampler",
+                                        (cog_gfx_bind){.sampler = gfx_api->sampler_get(sampler)});
+}
+
+// Binds the textures that the traits give a shader of the game's own, one of lit's names among them over the file's.
+static void bind_own_textures(cog_material handle, const material_trait *own) {
+    for (const own_texture *texture = own->textures; texture; texture = texture->next) {
+        const cog_gfx_texture image = gfx_api->texture_get(texture->id);
+        if (image.id) scene_api->material_set_binding(handle, texture->name, (cog_gfx_bind){.texture = image});
+    }
+}
+
+// The material's value of what the texture in slot keeps to a part of the surface: none where that texture is left out
+// for its UVs, since the whole surface would have it.
+static float get_masked_value(const gltf_material *material, gltf_slot slot, float value) {
+    return material->misplaced_slots & 1u << slot ? 0 : value;
+}
+
+// How much of a material covers what is behind it, 1 for all. Glass, which lets light through by its transmission, is
+// drawn by plain blending, and the clearest covers this little, so that its colour and its highlights still show.
+static float get_cover(const gltf_material *material) {
+    constexpr float least = 0.25f;
+    // A texture keeps the glass to a part of the surface, and the number alone would make glass of a lamp's stand too.
+    if (material->is_unlit || material->is_scattering || material->has_transmission_texture) return 1;
+    // A metal lets nothing through. Where a texture says what is metal, the glass is what is not.
+    const float metallic = material->all_textures[GLTF_METALLIC_ROUGHNESS] == GLTF_NONE ? material->metallic : 0;
+    // Light takes the glass's colour on its way, so dark glass lets little through.
+    const float *color = material->base_color;
+    const float passed = material->transmission * (1 - metallic) * fmaxf(color[0], fmaxf(color[1], color[2]));
+    return 1 - fminf(fmaxf(passed, 0), 1) * (1 - least);
+}
+
+// Makes a material's resource: its state, then its numbers. own is NULL for one on lit or unlit.
+static void create_material(cog_material handle, const gltf_material *material, const material_trait *own) {
+    // A cutoff of 0, as one below it, hides nothing, and is none to scene, which refuses one with the game's shader.
+    const bool has_cutoff = !own && material->alpha_mode == GLTF_MASK && material->alpha_cutoff > 0;
+    const float cover = get_cover(material);
+    const bool is_blended = material->alpha_mode == GLTF_BLEND || cover < 1;
+    scene_api->material_create(
+        (cog_resource){handle.id},
+        &(cog_material_desc){
+            .shader = gfx_api->shader_get(own                  ? own->shader
+                                          : material->is_unlit ? "cog:shaders/unlit"
+                                                               : "cog:shaders/lit"),
+            .blend = is_blended ? COG_GFX_BLEND_ALPHA : COG_GFX_BLEND_NONE,
+            .alpha_cutoff = has_cutoff ? material->alpha_cutoff * cover : 0,
+            .cull = material->is_double_sided ? COG_GFX_CULL_NONE : COG_GFX_CULL_BACK,
+            .no_depth_write = is_blended,
+            .instance_component = own ? own->instance_component : 0,
+        });
+    if (own && !own->has_values) return;
+    lit_values values = {
+        .metallic = get_masked_value(material, GLTF_METALLIC_ROUGHNESS, material->metallic),
+        .roughness = material->roughness,
+        .normal_scale = material->normal_scale,
+        .occlusion_strength = material->occlusion_strength,
+    };
+    memcpy(values.base_color, material->base_color, sizeof values.base_color);
+    values.base_color[3] *= cover;
+    for (uint32_t i = 0; i < 3; i++)
+        values.emissive[i] = get_masked_value(material, GLTF_EMISSIVE, material->emissive[i]);
+    // unlit's struct is the colour that lit's begins with.
+    const size_t size = material->is_unlit && !own ? sizeof values.base_color : sizeof values;
+    scene_api->material_set_binding(handle, "material", (cog_gfx_bind){.data = {&values, size}});
+}
+
+static bool has_primitive_without_material(const gltf_file *file) {
+    for (uint32_t i = 0; i < file->primitive_count; i++)
+        if (file->primitives[i].material == GLTF_NONE) return true;
+    return false;
+}
+
+// Makes the file's material at index, or for GLTF_NONE the default one, with all it is bound.
+static void make_material(const model *model, uint32_t index, const gltf_material *material,
+                          const material_trait *own) {
+    const cog_material handle = get_material(model, index);
+    create_material(handle, material, own);
+    bind_textures(model, handle, index, material, own);
+    if (own) bind_own_textures(handle, own);
+}
+
+static void create_materials(const model *model) {
+    const uint32_t count = model->file.material_count;
+    for (uint32_t i = 0; i < count; i++) make_material(model, i, &model->file.materials[i], model->own[i]);
+    if (!has_primitive_without_material(&model->file)) return;
+    const gltf_material material = gltf_make_default_material();
+    make_material(model, GLTF_NONE, &material, model->own[count]);
+}
+
+// ---- shaders of the game's own
+
+// What the traits say of the material at index, or for GLTF_NONE of the default one; NULL for nothing.
+static material_trait *find_trait(const model *model, uint32_t index) {
+    material_trait *of_others = nullptr;
+    for (material_trait *trait = model->traits; trait; trait = trait->next) {
+        const cog_json_string name = index == GLTF_NONE ? (cog_json_string){} : model->file.materials[index].name;
+        if (name.ptr && cog_json_is_equal(name, trait->name)) return trait;
+        if (!of_others && strcmp(trait->name, "*") == 0) of_others = trait;
+    }
+    return of_others;
+}
+
+// Whether a material of the model has the trait.
+static bool is_used(const model *model, const material_trait *trait) {
+    for (uint32_t i = 0; i <= model->file.material_count; i++)
+        if (model->own[i] == trait) return true;
+    return false;
+}
+
+// Finds each material's shader in the traits, and drops the traits that no material has.
+static void choose_shaders(model *model) {
+    const uint32_t count = model->file.material_count;
+    model->own = allocate(model, (count + (size_t)1) * sizeof *model->own);
+    for (uint32_t i = 0; i < count; i++) model->own[i] = find_trait(model, i);
+    if (has_primitive_without_material(&model->file)) model->own[count] = find_trait(model, GLTF_NONE);
+    for (material_trait **at = &model->traits; *at;) {
+        if (is_used(model, *at)) {
+            at = &(*at)->next;
+            continue;
+        }
+        if (strcmp((*at)->name, "*") != 0)
+            core_api->log(COG_LOG_WARN, "\"%s\": its traits name a material \"%s\", which it does not have", model->id,
+                          (*at)->name);
+        *at = (*at)->next;
+    }
+}
+
+// Whether a shader declares a name among its material's bindings.
+static bool is_declared(const cog_wgsl_reflection *reflection, const char *name) {
+    const cog_wgsl_binding *binding = gfx_api->wgsl_find_binding(reflection, name);
+    return binding && binding->group == 1;
+}
+
+// Notes what a trait's shader declares, and leaves out the textures of its own that it does not.
+static void note_declared(const model *model, material_trait *trait, const cog_wgsl_reflection *reflection) {
+    trait->has_values = is_declared(reflection, "material");
+    trait->has_sampler = is_declared(reflection, "material_sampler");
+    for (uint32_t slot = 0; slot < GLTF_SLOT_COUNT; slot++)
+        if (is_declared(reflection, texture_names[slot])) trait->slots |= 1u << slot;
+    for (own_texture **at = &trait->textures; *at;) {
+        if (is_declared(reflection, (*at)->name)) {
+            at = &(*at)->next;
+            continue;
+        }
+        core_api->log(COG_LOG_WARN, "\"%s\": its traits give its material \"%s\" a texture \"%s\", which %s does not "
+                                    "declare, left out", model->id, trait->name, (*at)->name, trait->shader);
+        *at = (*at)->next;
+    }
+}
+
+// Chooses the textures of the materials on shaders of the game's own, whose names those declare. An image that no
+// material then draws is not made.
+static void choose_declared_textures(model *model) {
+    for (uint32_t i = 0; i < model->file.material_count; i++)
+        if (model->own[i]) gltf_choose_textures(&model->file.materials[i], model->own[i]->slots);
+    gltf_note_slots(&model->file);
+}
+
+static bool is_extension_required(const gltf_file *file, cog_json_string name) {
+    for (uint32_t i = 0; i < file->required_extension_count; i++) {
+        const cog_json_string required = file->required_extensions[i];
+        if (required.size == name.size && memcmp(required.ptr, name.ptr, name.size) == 0) return true;
+    }
+    return false;
+}
+
+// Says which of the file's extensions cog does not read: a warning for each material's that it requires, whose effect
+// is missing, and for copies that are, and one line for all that it only uses, as many as fit.
+static void log_unread_extensions(const model *model) {
+    const gltf_file *file = &model->file;
+    for (uint32_t i = 0; i < file->required_extension_count; i++) {
+        const cog_json_string name = file->required_extensions[i];
+        if (gltf_get_extension_support(name) == GLTF_EFFECT)
+            core_api->log(COG_LOG_WARN, "\"%s\": it requires %.*s, which cog does not read, so it is loaded without "
+                                        "its effect", model->id, get_shown_size(name), name.ptr);
+    }
+    char names[512] = "";
+    for (uint32_t i = 0, used = 0; i < file->used_extension_count; i++) {
+        const cog_json_string name = file->used_extensions[i];
+        if (gltf_get_extension_support(name) == GLTF_READ || is_extension_required(file, name)) continue;
+        if (cog_json_is_equal(name, "EXT_mesh_gpu_instancing"))
+            core_api->log(COG_LOG_WARN, "\"%s\": it uses EXT_mesh_gpu_instancing, which cog does not read, so the "
+                                        "copies it makes of its meshes are missing", model->id);
+        else if (used < sizeof names)
+            used += (uint32_t)snprintf(names + used, sizeof names - used, "%s%.*s", used ? ", " : "",
+                                       get_shown_size(name), name.ptr);
+    }
+    if (names[0])
+        core_api->log(COG_LOG_INFO, "\"%s\": it uses extensions that cog does not read: %s", model->id, names);
+}
+
+// Warns of what in the file's textures cog draws otherwise than the file says, whichever materials use them.
+static void warn_of_textures(const model *model) {
+    for (uint32_t i = 0; i < model->file.texture_count; i++)
+        if (model->file.textures[i].image == GLTF_NONE)
+            core_api->log(COG_LOG_WARN, "\"%s\": textures[%" PRIu32 "] has no image that cog reads, so it counts as "
+                                        "missing", model->id, i);
+    for (uint32_t i = 0; i < model->file.sampler_count; i++)
+        if (model->file.samplers[i].wrap_u != model->file.samplers[i].wrap_v)
+            core_api->log(COG_LOG_WARN,
+                          "\"%s\": samplers[%" PRIu32 "] wraps its two directions differently, so %s is used for it",
+                          model->id, i, get_sampler_id(&model->file, i));
+}
+
+// ---- the tree
+
+static const cog_transform unmoved = {.rotation = {0, 0, 0, 1}, .scale = {1, 1, 1}};
+
+// What an entity shows of a mesh: one primitive. No mesh for one of points or lines.
+typedef struct shown_primitive {
+    cog_mesh mesh;
+    cog_material material;
+} shown_primitive;
+
+static shown_primitive get_shown(const model *model, uint32_t mesh, uint32_t index) {
+    const gltf_primitive *primitive = get_primitive(&model->file, mesh, index);
+    if (!gltf_has_triangles(primitive)) return (shown_primitive){};
+    return (shown_primitive){get_primitive_mesh(model, mesh, index), get_material(model, primitive->material)};
+}
+
+// What the loader gives one entity: its components and, by the same index, where their values are, among those below.
+typedef struct loaded_components {
+    cog_component components[7];
+    const void *values[7];
+    uint32_t count;
+    cog_node node;
+    cog_transform transform;
+    shown_primitive shown;
+    cog_visibility visibility;
+    cog_light light;
+    cog_camera camera;
+} loaded_components;
+
+static void add_loaded(loaded_components *loaded, cog_component component, const void *value) {
+    loaded->components[loaded->count] = component;
+    loaded->values[loaded->count++] = value;
+}
+
+// Fills loaded for an entity below parent, {0} for the root, with the mesh and material of shown where it has them.
+static void begin_loaded(loaded_components *loaded, cog_entity parent, cog_transform transform, shown_primitive shown) {
+    *loaded = (loaded_components){.node = {.parent = parent}, .transform = transform, .shown = shown};
+    add_loaded(loaded, scene_api->node_component(), &loaded->node);
+    add_loaded(loaded, scene_api->transform_component(), &loaded->transform);
+    if (!shown.mesh.id) return;
+    add_loaded(loaded, scene_api->mesh_component(), &loaded->shown.mesh);
+    add_loaded(loaded, scene_api->material_component(), &loaded->shown.material);
+}
+
+// value, or for 0, which cog reads as a default of its own, the smallest above it.
+static float avoid_zero(float value) {
+    return value ? value : FLT_MIN;
+}
+
+// Makes a node's light into light, as bright as in Blender. False for one left out: of no brightness, or of a kind that
+// is none of the extension's.
+static bool make_light(const model *model, const gltf_light *from, cog_light *light) {
+    static const cog_light_type types[] = {
+        [GLTF_DIRECTIONAL] = COG_LIGHT_DIRECTIONAL, [GLTF_POINT] = COG_LIGHT_POINT, [GLTF_SPOT] = COG_LIGHT_SPOT};
+    // A white surface that faces the light has this much of full white at the end of its range.
+    constexpr float range_end_brightness = 0.01f, pi = 3.14159265358979323846f;
+    const float intensity = from->intensity * model->light_scale;
+    const float brightest = fmaxf(from->color[0], fmaxf(from->color[1], from->color[2]));
+    if (from->type == GLTF_NO_LIGHT || !(intensity > 0) || !(brightest > 0)) return false;
+    *light = (cog_light){
+        .type = types[from->type],
+        .color = {from->color[0], from->color[1], from->color[2]},
+        .intensity = intensity,
+    };
+    if (from->type == GLTF_DIRECTIONAL) return true;
+    light->range = from->range > 0 ? from->range : sqrtf(intensity * brightest / (pi * range_end_brightness));
+    if (from->type == GLTF_POINT) return true;
+    light->inner_angle = avoid_zero(from->inner_angle);
+    light->outer_angle = avoid_zero(from->outer_angle);
+    return true;
+}
+
+static cog_camera make_camera(const gltf_camera *from) {
+    if (!from->is_orthographic)
+        return (cog_camera){.fov_y = from->fov_y, .near_plane = from->near_plane, .far_plane = from->far_plane};
+    return (cog_camera){
+        .projection = COG_CAMERA_ORTHOGRAPHIC,
+        .height = 2 * from->half_height,
+        .near_plane = avoid_zero(from->near_plane),
+        .far_plane = from->far_plane,
+    };
+}
+
+// Fills loaded for the entity of the node at index: the one place that says what of it the loader sets, the file's
+// camera only where the artist's property marks it.
+static void gather_node_components(const model *model, cog_entity parent, uint32_t index, bool is_camera_marked,
+                                   loaded_components *loaded) {
+    const gltf_node *node = &model->file.nodes[index];
+    shown_primitive shown = {};
+    if (node->mesh != GLTF_NONE && model->file.meshes[node->mesh].primitive_count == 1)
+        shown = get_shown(model, node->mesh, 0);
+    begin_loaded(loaded, parent, (cog_transform){node->position, node->rotation, node->scale}, shown);
+    if (node->is_hidden) {
+        loaded->visibility = (cog_visibility){.visible = false, .layers = 1};
+        add_loaded(loaded, scene_api->visibility_component(), &loaded->visibility);
+    }
+    if (node->light != GLTF_NONE && make_light(model, &model->file.lights[node->light], &loaded->light))
+        add_loaded(loaded, scene_api->light_component(), &loaded->light);
+    if (node->camera != GLTF_NONE && is_camera_marked) {
+        loaded->camera = make_camera(&model->file.cameras[node->camera]);
+        add_loaded(loaded, scene_api->camera_component(), &loaded->camera);
+    }
+}
+
+static cog_entity record_entity(cog_command_buffer buffer, const loaded_components *loaded, const char *name) {
+    cog_entity entity;
+    ecs_api->command_buffer_create_entities(buffer, 1, loaded->components, loaded->values, loaded->count, &entity);
+    if (name) ecs_api->command_buffer_set_entity_name(buffer, entity, name);
+    return entity;
+}
+
+// Records the entity of the node at index, with all it has but the children made for its mesh's primitives and what
+// the artist wrote on it.
+static cog_entity record_node(const model *model, cog_command_buffer buffer, cog_entity parent, uint32_t index) {
+    const gltf_node *node = &model->file.nodes[index];
+    const char *name = gltf_copy_text(&model->file, node->name);
+    loaded_components loaded;
+    gather_node_components(model, parent, index, false, &loaded);
+    if (node->is_skewed)
+        core_api->log(COG_LOG_WARN, "\"%s\": nodes[%" PRIu32 "] \"%s\": its matrix is skewed, so it gets the nearest "
+                                    "position, rotation and scale", model->id, index, name ? name : "");
+    return record_entity(buffer, &loaded, name);
+}
+
+// Records a child of the node at index, named after its material, for each primitive shown of a mesh of several.
+static void record_primitives(const model *model, cog_command_buffer buffer, uint32_t index) {
+    const gltf_file *file = &model->file;
+    const uint32_t mesh = file->nodes[index].mesh;
+    if (mesh == GLTF_NONE || file->meshes[mesh].primitive_count < 2) return;
+    for (uint32_t i = 0; i < file->meshes[mesh].primitive_count; i++) {
+        const shown_primitive shown = get_shown(model, mesh, i);
+        if (!shown.mesh.id) continue;
+        const uint32_t material = get_primitive(file, mesh, i)->material;
+        const char *name = material == GLTF_NONE ? nullptr : gltf_copy_text(file, file->materials[material].name);
+        loaded_components loaded;
+        begin_loaded(&loaded, model->entities[index], unmoved, shown);
+        record_entity(buffer, &loaded, name);
+    }
+}
+
+// ---- custom properties
+
+// A node that an entity field may name.
+typedef struct named_node {
+    const char *name;
+    cog_entity entity;
+} named_node;
+
+constexpr uint32_t most_ignored_names = 24; // that a line of the log holds
+
+// The custom properties of a model's nodes being read, each node's once every node has its entity.
+typedef struct property_reading {
+    const model *model;
+    cog_component_reading reading;
+    uint32_t node;         // whose are being read
+    const char *node_name; // "" for none
+    named_node *named;     // by their names, once a field names one; NULL until then
+    uint32_t named_count;
+    cog_json_string ignored[most_ignored_names]; // each name once
+    uint32_t ignored_count;
+    bool has_more_ignored;
+} property_reading;
+
+// A component written on the node being read, in the thread's arena.
+typedef struct written_component {
+    struct written_component *next;
+    cog_component component;
+    void *value;
+} written_component;
+
+// Sorts nodes by name, those of one name staying in their order, by merging, which no file's names make slow. Gives
+// where they are then, nodes or spare.
+static named_node *sort_named_nodes(named_node *nodes, named_node *spare, uint32_t count) {
+    for (uint32_t run = 1; run < count; run *= 2) {
+        for (uint32_t first = 0; first < count; first += 2 * run) {
+            const uint32_t middle = first + run < count ? first + run : count;
+            const uint32_t end = first + 2 * run < count ? first + 2 * run : count;
+            for (uint32_t i = first, left = first, right = middle; i < end; i++) {
+                const bool is_left_next =
+                    left < middle && (right == end || strcmp(nodes[left].name, nodes[right].name) <= 0);
+                spare[i] = nodes[is_left_next ? left++ : right++];
+            }
+        }
+        named_node *sorted = spare;
+        spare = nodes;
+        nodes = sorted;
+    }
+    return nodes;
+}
+
+static void list_named_nodes(property_reading *with) {
+    const model *model = with->model;
+    const gltf_file *file = &model->file;
+    named_node *nodes = core_api->resource_alloc(model->res, file->tree_count * sizeof *nodes);
+    for (uint32_t i = 0; i < file->tree_count; i++) {
+        const char *name = gltf_copy_text(file, file->nodes[file->tree[i]].name);
+        if (name && *name) nodes[with->named_count++] = (named_node){name, model->entities[file->tree[i]]};
+    }
+    named_node *spare = core_api->resource_alloc(model->res, with->named_count * sizeof *spare);
+    with->named = sort_named_nodes(nodes, spare, with->named_count);
+}
+
+// The entity of the first node of that name in tree order; {0} for none.
+static cog_entity find_named_node(property_reading *with, const char *name) {
+    if (!with->named) list_named_nodes(with);
+    uint32_t first = 0, end = with->named_count;
+    while (first < end) {
+        const uint32_t middle = first + (end - first) / 2;
+        if (strcmp(with->named[middle].name, name) < 0) first = middle + 1;
+        else end = middle;
+    }
+    const bool is_found = first < with->named_count && strcmp(with->named[first].name, name) == 0;
+    return is_found ? with->named[first].entity : (cog_entity){};
+}
+
+static cog_entity read_named_entity(void *payload, cog_json *in) {
+    property_reading *with = payload;
+    in->file = in->at; // a problem's line, which nobody reads, is counted from here
+    const cog_json_string string = cog_json_read_string(in);
+    if (in->problem[0]) return (cog_entity){};
+    const char *name = gltf_copy_text(&with->model->file, string);
+    const cog_entity entity = name ? find_named_node(with, name) : (cog_entity){};
+    if (!entity.index)
+        cog_json_fail(in, "no node is named \"%.*s\"", get_shown_size(string), string.ptr);
+    return entity;
+}
+
+static void warn_of_property(void *payload, cog_json *, const char *text) {
+    const property_reading *with = payload;
+    core_api->log(COG_LOG_WARN, "\"%s\": nodes[%" PRIu32 "] \"%.*s\": %s", with->model->id, with->node, most_name_bytes,
+                  with->node_name, text);
+}
+
+// Keeps the name of a property that is no component, for the log.
+static void note_ignored(property_reading *with, cog_json_string name) {
+    for (uint32_t i = 0; i < with->ignored_count; i++)
+        if (with->ignored[i].size == name.size && memcmp(with->ignored[i].ptr, name.ptr, name.size) == 0) return;
+    if (with->ignored_count < most_ignored_names) with->ignored[with->ignored_count++] = name;
+    else with->has_more_ignored = true;
+}
+
+static void log_ignored(const property_reading *with) {
+    if (!with->ignored_count) return;
+    char names[most_ignored_names * (most_name_bytes + 2) + 1];
+    for (uint32_t i = 0, used = 0; i < with->ignored_count; i++) {
+        const cog_json_string name = with->ignored[i];
+        used += (uint32_t)snprintf(names + used, sizeof names - used, "%s%.*s", i ? ", " : "",
+                                   get_shown_size(name), name.ptr);
+    }
+    core_api->log(COG_LOG_DEBUG, "\"%s\": custom properties that name no described component, ignored: %s%s",
+                  with->model->id, names, with->has_more_ignored ? " and others" : "");
+}
+
+// The component that a property names, with its description; 0 for none, for one that no file holds, and for cog_node,
+// since the tree is the file's.
+static cog_component find_written_component(const property_reading *with, cog_json_string name,
+                                            cog_component_desc *desc) {
+    const char *text = gltf_copy_text(&with->model->file, name);
+    const cog_component component = text ? ecs_api->component_find(text) : 0;
+    if (!component || component == scene_api->node_component()) return 0;
+    if (!ecs_api->component_get_desc(component, desc)) return 0;
+    return desc->field_count || !desc->inspected_count ? component : 0;
+}
+
+// What a component is written over: a copy of what the loader set of it on the node, or of its default.
+static void *copy_initial_value(const property_reading *with, cog_component component, const cog_component_desc *desc) {
+    uint32_t size = 0;
+    ecs_api->component_info(component, nullptr, &size);
+    void *value = core_api->arena_alloc(core_api->get_thread_arena(), size ? size : 1, alignof(max_align_t));
+    if (!size) return value;
+    loaded_components loaded;
+    gather_node_components(with->model, (cog_entity){}, with->node, true, &loaded);
+    const void *initial = desc->default_value;
+    for (uint32_t i = 0; i < loaded.count; i++)
+        if (loaded.components[i] == component) initial = loaded.values[i];
+    return memcpy(value, initial, size);
+}
+
+// Whether the node being read has a light in the file that the loader left out. What the artist wrote changes that
+// light, so it is left out too, and does not become a light of cog's defaults.
+static bool is_light_left_out(const property_reading *with) {
+    const gltf_file *file = &with->model->file;
+    const uint32_t index = file->nodes[with->node].light;
+    cog_light light;
+    return index != GLTF_NONE && !make_light(with->model, &file->lights[index], &light);
+}
+
+// Reads the value due of a property, over what it was given before where the node has it twice.
+static void read_property(property_reading *with, cog_json *in, cog_json_string name, written_component **written) {
+    cog_component_desc desc;
+    const cog_component component = find_written_component(with, name, &desc);
+    if (!component) {
+        note_ignored(with, name);
+        cog_json_skip(in);
+        return;
+    }
+    if (component == scene_api->light_component() && is_light_left_out(with)) {
+        cog_json_skip(in);
+        return;
+    }
+    written_component *found = *written;
+    while (found && found->component != component) found = found->next;
+    if (!found) {
+        found = COG_ARENA_ALLOC_ARRAY(core_api->get_thread_arena(), written_component, 1);
+        *found = (written_component){*written, component, copy_initial_value(with, component, &desc)};
+        *written = found;
+    }
+    cog_json value = *in;
+    value.file = value.at; // as read_named_entity has it
+    cog_component_read_json(component, &value, found->value, &with->reading);
+    // JSON it is, so this is a resource written in place that cannot be made.
+    if (value.problem[0]) warn_of_property(with, &value, strstr(value.problem, ": ") + 2); // past "line 1: "
+    cog_json_skip(in);
+}
+
+static void read_node_properties(property_reading *with, cog_command_buffer buffer, uint32_t index) {
+    const gltf_node *node = &with->model->file.nodes[index];
+    cog_json in = cog_json_open(node->extras);
+    if (cog_json_get_type(&in) != COG_JSON_OBJECT) return;
+    cog_arena *arena = core_api->get_thread_arena();
+    const size_t mark = core_api->arena_mark(arena);
+    const char *node_name = gltf_copy_text(&with->model->file, node->name);
+    with->node = index;
+    with->node_name = node_name ? node_name : "";
+    written_component *written = nullptr;
+    cog_json_string name;
+    cog_json_begin_object(&in);
+    while (cog_json_take_field(&in, &name)) read_property(with, &in, name, &written);
+    for (; written; written = written->next)
+        ecs_api->command_buffer_set_or_add(buffer, &with->model->entities[index], 1, written->component,
+                                           written->value);
+    core_api->arena_reset_to(arena, mark);
+}
+
+// Records what the artist wrote on the nodes, over all that the loader set: last, when every node has its entity, so
+// that a field may name any.
+static void record_properties(const model *model, cog_command_buffer buffer) {
+    property_reading with = {.model = model};
+    with.reading = (cog_component_reading){
+        .res = model->res, .payload = &with, .read_entity = read_named_entity, .warn = warn_of_property};
+    for (uint32_t i = 0; i < model->file.tree_count; i++)
+        if (model->file.nodes[model->file.tree[i]].extras.ptr) read_node_properties(&with, buffer, model->file.tree[i]);
+    log_ignored(&with);
+}
+
+// ---- the prefab
+
+// Names in the log the scenes that the model leaves out, as many as fit a line.
+static void log_scenes_left_out(const model *model) {
+    if (model->file.scene_count < 2) return;
+    char names[512] = "";
+    for (uint32_t i = 0, used = 0; i < model->file.scene_count && used < sizeof names; i++) {
+        if (i == model->file.scene) continue;
+        const char *name = gltf_copy_text(&model->file, model->file.scenes[i].name);
+        used += (uint32_t)snprintf(names + used, sizeof names - used, "%sscenes[%" PRIu32 "] \"%s\"",
+                                   used ? ", " : "", i, name ? name : "");
+    }
+    core_api->log(COG_LOG_INFO, "\"%s\" is made of scenes[%" PRIu32 "], and leaves out %s", model->id,
+                  model->file.scene, names);
+}
+
+static void create_prefab(model *model) {
+    const gltf_file *file = &model->file;
+    log_scenes_left_out(model);
+    model->entities = core_api->resource_alloc(model->res, file->node_count * sizeof *model->entities);
+    const cog_command_buffer buffer = ecs_api->prefab_get_command_buffer();
+    cog_entity root = {};
+    if (file->top_count != 1) {
+        loaded_components loaded;
+        begin_loaded(&loaded, (cog_entity){}, unmoved, (shown_primitive){});
+        root = record_entity(buffer, &loaded, nullptr);
+    }
+    for (uint32_t i = 0; i < file->tree_count; i++) {
+        const uint32_t index = file->tree[i], parent = file->nodes[index].parent;
+        model->entities[index] =
+            record_node(model, buffer, parent == GLTF_NONE ? root : model->entities[parent], index);
+    }
+    // Siblings stand as they are recorded, so these come after the nodes' own children.
+    for (uint32_t i = 0; i < file->tree_count; i++) record_primitives(model, buffer, file->tree[i]);
+    record_properties(model, buffer);
+    ecs_api->prefab_create(model->res, buffer, file->top_count == 1 ? model->entities[file->tree[0]] : root);
+}
+
+// ---- loading
+
+// The api that a model needs and the game did not register, or NULL.
+static const char *find_missing_api(void) {
+    return !cog_ecs_api_get() ? COG_ECS_API : !cog_scene_api_get() ? COG_SCENE_API : !cog_gfx_api_get() ? COG_GFX_API
+                                                                                                      : nullptr;
+}
+
+// Ends one of the model's parts, or the wait for the images beside it. The last makes what is made of them all.
+static void end_part(model *model) {
+    if (__atomic_sub_fetch(&model->open_part_count, 1, __ATOMIC_ACQ_REL)) return;
+    for (uint32_t i = 0; i < model->file.image_count; i++)
+        if (model->images[i].path) check_image_file(model, i);
+    create_materials(model);
+    create_prefab(model);
+}
+
+// The piece of the work of the part at index. One that fails the model never ends, so nothing more is made of it.
+static void create_part(void *payload, cog_resource, uint32_t index) {
+    model *model = payload;
+    const model_part part = model->parts[index];
+    if (part.mesh == GLTF_NONE ? create_image(model, part.index) : create_mesh(model, part.mesh, part.index))
+        end_part(model);
+}
+
+// The piece of the work of the packed view at index in the model's list. The last begins the parts, which lie in them.
+static void unpack_view(void *payload, cog_resource res, uint32_t index) {
+    model *model = payload;
+    const uint32_t view = model->packed_views[index];
+    uint8_t *unpacked = allocate(model, (size_t)model->file.views[view].size);
+    if (!gltf_unpack_view(&model->file, view, unpacked)) {
+        core_api->resource_fail(res, "bufferViews[%" PRIu32 "]: its data packed by meshopt is damaged", view);
+        return;
+    }
+    model->file.views[view].unpacked = unpacked;
+    if (__atomic_sub_fetch(&model->open_view_count, 1, __ATOMIC_ACQ_REL)) return;
+    core_api->resource_run(res, create_part, model, model->part_count);
+}
+
+// Lists the views packed by meshopt that the model's meshes and images lie in, and not a clip's, say.
+static void list_packed_views(model *model) {
+    model->packed_views = allocate(model, model->file.view_count * sizeof *model->packed_views);
+    for (uint32_t i = 0; i < model->file.view_count; i++) {
+        const gltf_view *view = &model->file.views[i];
+        if (view->packing != GLTF_NOT_PACKED && view->is_used) model->packed_views[model->open_view_count++] = i;
+    }
+}
+
+static void add_part(model *model, uint32_t mesh, uint32_t index) {
+    model->parts[model->part_count++] = (model_part){mesh, index};
+}
+
+// Lists the images inside the file, which the system decodes while the meshes are made, then the primitives.
+static void list_parts(model *model) {
+    const gltf_file *file = &model->file;
+    model->parts = allocate(model, ((size_t)file->image_count + file->primitive_count) * sizeof *model->parts);
+    for (uint32_t i = 0; i < file->image_count; i++)
+        if (file->images[i].slots && gltf_is_image_inside(&file->images[i])) add_part(model, GLTF_NONE, i);
+    for (uint32_t mesh = 0; mesh < file->mesh_count; mesh++)
+        for (uint32_t i = 0; i < file->meshes[mesh].primitive_count; i++)
+            if (gltf_has_triangles(get_primitive(file, mesh, i))) add_part(model, mesh, i);
+}
+
+// Ends the wait once each image beside the model is made or has failed, and those that a shader of the game's own draws
+// have decoded.
+static void take_image_files(void *payload, cog_resource res, const bool *, uint32_t) {
+    model *model = payload;
+    const char *decoding = find_decoding_image(model);
+    if (decoding) core_api->resources_wait(res, &decoding, 1, take_image_files, model);
+    else end_part(model);
+}
+
+// Finds which images are inside the file and which beside it, and lists the paths of these. Gives how many they are.
+static uint32_t find_images(model *model, const char **paths) {
+    const uint32_t count = model->file.image_count;
+    uint32_t path_count = 0;
+    for (uint32_t i = 0; i < model->file.material_count; i++) {
+        for (uint32_t slot = 0; model->own[i] && slot < GLTF_SLOT_COUNT; slot++) {
+            const uint32_t image = gltf_get_slot_image(&model->file, &model->file.materials[i], slot);
+            if (image != GLTF_NONE) model->images[image].is_own = true;
+        }
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        if (!model->file.images[i].slots) continue;
+        if (gltf_is_image_inside(&model->file.images[i])) warn_of_mixed_use(model, i);
+        else find_image_file(model, i);
+        if (model->images[i].path) paths[path_count++] = model->images[i].path;
+    }
+    return path_count;
+}
+
+// Begins the pieces that the model is made in, once the textures that the materials draw are known, and waits for the
+// images beside it, whose paths' resources are made as their files have been read.
+static void create_parts(model *model) {
+    warn_of_primitives(model);
+    log_unread_extensions(model);
+    warn_of_textures(model);
+    const uint32_t image_count = model->file.image_count;
+    model->images = allocate(model, image_count * sizeof *model->images);
+    const char **paths = allocate(model, image_count * sizeof *paths);
+    const uint32_t path_count = find_images(model, paths);
+    list_packed_views(model);
+    list_parts(model);
+    model->vertex_memories =
+        allocate(model, (core_api->job_get_worker_count() + (size_t)1) * sizeof *model->vertex_memories);
+    model->open_part_count = model->part_count + 1;
+    // A piece may run and end before resource_run returns, but the wait's one keeps the last from being it.
+    const uint32_t view_count = model->open_view_count;
+    if (view_count) core_api->resource_run(model->res, unpack_view, model, view_count);
+    else core_api->resource_run(model->res, create_part, model, model->part_count);
+    if (path_count) core_api->resources_wait(model->res, paths, path_count, take_image_files, model);
+    else end_part(model);
+}
+
+// Makes the model once the shaders of the game's own have compiled: a shader is made before that, so the one that has
+// not is waited for again until then. One that failed fails the model.
+static void take_shaders(void *payload, cog_resource res, const bool *, uint32_t) {
+    model *model = payload;
+    for (const material_trait *trait = model->traits; trait; trait = trait->next) {
+        bool has_another_type;
+        switch (get_state(core_api->resource_id(trait->shader).id, COG_GFX_RESOURCE_SHADER, &has_another_type)) {
+        case COG_RESOURCE_PENDING: core_api->resources_wait(res, &trait->shader, 1, take_shaders, model); return;
+        case COG_RESOURCE_READY: break;
+        case COG_RESOURCE_FAILED:
+            core_api->resource_fail(res, "the shader \"%s\" of its material \"%s\" %s", trait->shader, trait->name,
+                                    has_another_type ? "is not loaded as a shader" : "failed");
+            return;
+        }
+    }
+    for (material_trait *trait = model->traits; trait; trait = trait->next)
+        note_declared(model, trait, gfx_api->shader_reflection(gfx_api->shader_get(trait->shader)));
+    choose_declared_textures(model);
+    create_parts(model);
+}
+
+// Waits for the shaders of the game's own that the materials have, where there are any, then makes the model.
+static void create_model(model *model) {
+    choose_shaders(model);
+    if (!model->traits) {
+        create_parts(model);
+        return;
+    }
+    // scene embeds the sources that such a shader includes at its first call for a material.
+    uint32_t first = 0;
+    while (!model->own[first]) first++;
+    get_material(model, first < model->file.material_count ? first : GLTF_NONE);
+    uint32_t count = 0;
+    for (const material_trait *trait = model->traits; trait; trait = trait->next) count++;
+    const char **shaders = allocate(model, count * sizeof *shaders);
+    uint32_t i = 0;
+    for (const material_trait *trait = model->traits; trait; trait = trait->next) shaders[i++] = trait->shader;
+    core_api->resources_wait(model->res, shaders, count, take_shaders, model);
+}
+
+// Gives the next buffer its bytes. False where they are too few, which fails the model.
+static bool set_next_buffer(model *model, cog_bytes bytes) {
+    if (gltf_set_buffer(&model->file, model->found_buffer_count, bytes)) {
+        model->found_buffer_count++;
+        return true;
+    }
+    core_api->resource_fail(model->res, "%s", model->file.problem);
+    return false;
+}
+
+// Finds the bytes of the next buffer in the model's own file. False where they are not there, which fails the model.
+static bool find_own_buffer(model *model) {
+    const cog_json_string uri = model->file.buffers[model->found_buffer_count].uri;
+    const cog_bytes bytes = uri.ptr ? gltf_decode_data_uri(&model->file, uri) : model->file.packed;
+    if (bytes.ptr) return set_next_buffer(model, bytes);
+    core_api->resource_fail(model->res,
+                            uri.ptr ? "buffers[%" PRIu32 "]: its data is not in base64"
+                                    : "buffers[%" PRIu32 "] has no uri, and nothing is packed in the file",
+                            model->found_buffer_count);
+    return false;
+}
+
+static void take_buffer_file(void *payload, cog_resource res, cog_file_state state, cog_bytes bytes);
+
+// Starts reading the next buffer from the file its uri names. One that names none fails the model.
+static void read_buffer_file(model *model) {
+    const char *problem;
+    model->path = gltf_make_path(&model->file, model->id, model->file.buffers[model->found_buffer_count].uri, &problem);
+    if (model->path) fs_api->resource_read(model->res, model->path, take_buffer_file, model);
+    else core_api->resource_fail(model->res, "buffers[%" PRIu32 "]: its uri %s", model->found_buffer_count, problem);
+}
+
+// Finds the buffers left, but for those that nothing reads, then makes the model. A file's bytes last until the work
+// begun in its read's callback has ended, so each read begins the next, and all of them are there for the last.
+static void find_buffers(model *model) {
+    while (model->found_buffer_count < model->file.buffer_count) {
+        const gltf_buffer *buffer = &model->file.buffers[model->found_buffer_count];
+        if (!buffer->is_read) {
+            model->found_buffer_count++;
+            continue;
+        }
+        if (buffer->uri.ptr && !gltf_is_data_uri(buffer->uri)) {
+            read_buffer_file(model);
+            return;
+        }
+        if (!find_own_buffer(model)) return;
+    }
+    create_model(model);
+}
+
+static void take_buffer_file(void *payload, cog_resource res, cog_file_state state, cog_bytes bytes) {
+    model *model = payload;
+    if (state != COG_FILE_READY) {
+        core_api->resource_fail(res, "buffers[%" PRIu32 "]: its file \"%s\" %s", model->found_buffer_count, model->path,
+                                state == COG_FILE_NOT_FOUND ? "is not found" : "could not be read");
+        return;
+    }
+    if (set_next_buffer(model, bytes)) find_buffers(model);
+}
+
+static void load_model(void *, cog_resource res, const char *, cog_bytes bytes, cog_bytes traits, bool) {
+    const char *missing = find_missing_api();
+    if (missing) {
+        core_api->resource_fail(res, "a model needs %s, which is not registered", missing);
+        return;
+    }
+    model *model = core_api->resource_alloc(res, sizeof *model);
+    model->res = res;
+    model->id = core_api->resource_id_of(res.id); // the one given may not outlast this call
+    if (!gltf_open(&model->file, bytes, (gltf_memory){.alloc = allocate, .payload = model}))
+        core_api->resource_fail(res, "%s", model->file.problem);
+    else if (read_traits(model, traits)) find_buffers(model);
+}
+
+void cog_gltf_loader_register(void) {
+    core_api->loader_register("*.gltf", COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS, load_model, nullptr);
+    core_api->loader_register("*.glb", COG_LOADER_READ_FILE | COG_LOADER_READ_TRAITS, load_model, nullptr);
+}

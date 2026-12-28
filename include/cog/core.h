@@ -121,11 +121,11 @@ typedef enum cog_resource_state {
 
 // A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
 // core_api->resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
-// loader, every read it started (fs_api->resource_read) and every wait (resources_wait) have returned, and ready once
-// everything it created is.
-// file: the bytes of the file at path id, valid during the call, when the loader was registered with
+// loader, every read it started (fs_api->resource_read), every wait (resources_wait) and every piece (resource_run) have
+// returned, and ready once everything it created is.
+// file: the bytes of the file at path id, valid until the id is done, when the loader was registered with
 // COG_LOADER_READ_FILE; otherwise empty.
-// traits: the bytes of the file's traits, "<id>.traits", valid during the call, when the loader was registered with
+// traits: the bytes of the file's traits, "<id>.traits", valid as file's are, when the loader was registered with
 // COG_LOADER_READ_TRAITS; ptr NULL where there is no such file, or without the flag. A module's reader makes its desc
 // of them, as gfx_api->image_read_traits does, and a game's own are read with cog/json.h.
 // reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,
@@ -145,9 +145,12 @@ typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resourc
 // tells whether the i-th failed. See resources_wait.
 typedef COG_THREADSAFE void (*cog_resources_wait_fn)(void *payload, cog_resource res, const bool *failed, uint32_t count);
 
-// Event: overall progress of everything in flight, dependencies included, 0..1: the ids done loading, ready or failed,
-// over those that started loading since loading began, so it steps back as more start; once more with loading false
-// when done.
+// One piece of a loader's work. index is from 0 to one less than the count given. See resource_run.
+typedef COG_THREADSAFE void (*cog_resource_run_fn)(void *payload, cog_resource res, uint32_t index);
+
+// Event: overall progress of everything in flight, dependencies included, 0..1: what is done, ready or failed, over what
+// started since loading began, each id, each piece of a loader's work (resource_run) and each resource an id creates
+// counting as one, so it steps back as more start; once more with loading false when done.
 typedef void (*cog_resource_progress_fn)(void *payload, bool loading, float progress);
 
 // A plugin's type of resource, such as a texture, defined statically: its address tells types apart. destroy runs on
@@ -297,7 +300,7 @@ typedef struct cog_core_api {
     // (e.g. "*.png", "levels/*.json", "ui/logo.png"). The most specific match wins: the most literal characters.
     // Replaces a previous loader for the same pattern, built-in ones included; NULL fn removes it.
     // An id no pattern matches fails, and is logged.
-    // Built-in, each reading its file: "*.png", "*.jpg" and "*.webp" make textures (sRGB, full mip chain), "*.ktx2" too
+    // Built-in, each reading its file: "*.png", "*.jpg", "*.jpeg" and "*.webp" make textures (sRGB, full mip chain), "*.ktx2" too
     // (sRGB, the file's mips), "*.opus", "*.ogg", "*.mp3" and "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin"
     // buffers of every usage, "*.strings.json" string tables, "*.prefab.json" prefabs, and "*" CPU data; gfx's plugin registers gfx's, so a composition without gfx has none of them.
     // Those of images, sounds and fonts read the file's traits too, which say otherwise.
@@ -351,14 +354,42 @@ typedef struct cog_core_api {
     // did not keep counts as failed.
     // Unloading res drops the wait: fn is never called, so payload holds nothing that only fn would free.
     // A resource may be made a moment before its id is READY: fn reads it by its handle, as resource_object does, since
-    // a call that gives contents only once the id is READY, such as data_get, may still give none.
-    // Outside res's id's loader and its callbacks, or with a NULL fn or id, it does nothing and sets the last error.
+    // a call that gives contents only once the id is READY, such as data_get, may still give none. fn may then wait
+    // again: a wait begun in fn first looks in the next round of background items, so one repeated until then, as for a
+    // shader's reflection, blocks nothing.
+    // Outside res's id's loader, its callbacks and its pieces, or with a NULL fn or id, it does nothing and sets the last
+    // error.
     COG_THREADSAFE void (*resources_wait)(cog_resource res, const char *const *ids, uint32_t count, cog_resources_wait_fn fn, void *payload);
 
     // 2.3.0. The one copy core keeps of text until the game exits: the same pointer for equal strings, from any thread.
     // Never written nor freed. NULL gives NULL. Each distinct string stays, so it is for names, not for text that keeps
     // changing.
     COG_THREADSAFE const char *(*string_keep)(const char *text);
+
+    // 2.3.0. Whether the calling thread runs an item of a background job, a loader's work among it, or of a job started
+    // inside such an item, whatever its priority. An item of a job started elsewhere, as by the update, run by a thread
+    // that waits inside a background item, is not.
+    COG_THREADSAFE bool (*job_is_in_background)(void);
+
+    // 2.3.0. For a plugin that does on the main thread what background work left it, as gfx does its uploads: takes
+    // seconds, 0 or more, that it spent there, or has a browser spend, from this frame's background budget, which the
+    // background items on the main thread take theirs from too, and tells whether any is left. 0 only asks; with a
+    // budget of 0 none ever is. The main thread's alone.
+    bool (*spend_background_time)(double seconds);
+
+    // 2.3.0. Inside a loader: splits its work. fn is called once for each index below count, in any order and at once from
+    // several threads, as background job items, so in single-thread mode within the background budget of each frame. It
+    // creates, reads, waits, runs more or fails res, as the loader may, and res stays PENDING until all have returned.
+    // Once res fails or is unloaded, the calls not begun are dropped, so payload holds nothing that only fn would free. The
+    // bytes of the file the loader or a read's callback was given stay valid until then.
+    // Outside res's id's loader, its callbacks and its pieces, or with a NULL fn, it does nothing and sets the last error;
+    // with a count of 0 it does nothing, silently.
+    COG_THREADSAFE void (*resource_run)(cog_resource res, cog_resource_run_fn fn, void *payload, uint32_t count);
+
+    // 2.3.0. Inside a loader, as resource_run: zeroed memory for what its pieces share, aligned for any type and freed by
+    // core once all of res's work has ended, done, failed or unloaded, when none of it runs any more. NULL, setting the
+    // last error, anywhere else.
+    COG_THREADSAFE void *(*resource_alloc)(cog_resource res, size_t size);
 } cog_core_api;
 
 #define COG_CORE_API         "cog.core"

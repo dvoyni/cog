@@ -1,0 +1,363 @@
+// The loader of glTF models' private header: a file's structure, which structure.c reads and checks, over the JSON
+// reader, cog's math and libc alone, so that cogtool reads a model by the same code (architecture.md, Models), and
+// last, what meshopt.c does with meshoptimizer.
+//
+// The structure is plain data: arrays in the file's order, each naming another's item by its index. Once gltf_open has
+// given true, every index is within its array and every accessor within its view, and that within its buffer, so what
+// reads the data checks nothing but the data itself. The bytes come later: a buffer's by gltf_set_buffer, and then a
+// packed view's from gltf_unpack_view.
+
+#ifndef COG_GLTF_H
+#define COG_GLTF_H
+
+#include "cog/json.h"
+#include "cog/math.h"
+
+#define GLTF_NONE UINT32_MAX   // the index of nothing: what the file leaves out
+#define GLTF_PROBLEM_SIZE 256
+#define GLTF_LARGEST_BUFFER (256u << 20) // bytes of WebGPU's largest buffer, so a mesh's data is never more
+#define GLTF_MOST_DATA (1u << 30) // bytes of all a model's meshes, or of its unpacked views, which few bytes ask for
+
+// Where a structure's memory comes from. alloc never gives NULL, and what it gave stays for as long as the structure is
+// used, whose owner frees it all at once.
+typedef struct gltf_memory {
+    void *(*alloc)(void *payload, size_t size);
+    void *payload;
+} gltf_memory;
+
+typedef struct gltf_buffer {
+    cog_json_string uri; // ptr NULL for the one packed in a .glb
+    uint64_t size;       // as the file says
+    const uint8_t *bytes; // at least size of them; NULL until gltf_set_buffer
+    bool is_read;         // false for one that no view lies in, such as packed views' fallback, which needs no bytes
+} gltf_buffer;
+
+// How a view's bytes are packed, by the modes of EXT_meshopt_compression and KHR_meshopt_compression, which cog reads
+// alike: each may use what the other alone describes.
+typedef enum gltf_packing {
+    GLTF_NOT_PACKED,
+    GLTF_PACKED_ATTRIBUTES,
+    GLTF_PACKED_TRIANGLES,
+    GLTF_PACKED_INDICES
+} gltf_packing;
+
+// What is undone to a packed view's elements once they are unpacked.
+typedef enum gltf_filter { GLTF_NO_FILTER, GLTF_OCTAHEDRAL, GLTF_QUATERNION, GLTF_EXPONENTIAL, GLTF_COLOR } gltf_filter;
+
+typedef struct gltf_view {
+    uint32_t buffer; // where its bytes lie, packed or not
+    uint64_t offset;
+    uint64_t size;   // of its bytes, once unpacked
+    uint64_t stride; // 0 for elements one right after another
+    gltf_packing packing;
+    // Of a packed one alone:
+    gltf_filter filter;
+    uint64_t packed_size;
+    uint64_t element_size;
+    uint32_t element_count;
+    bool is_used;            // by a mesh or an image that a model is made of, and so to be unpacked
+    const uint8_t *unpacked; // size bytes; NULL until whoever unpacks it sets it
+} gltf_view;
+
+// The kind of an accessor's components, by glTF's own numbers.
+typedef enum gltf_component {
+    GLTF_INT8 = 5120,
+    GLTF_UINT8 = 5121,
+    GLTF_INT16 = 5122,
+    GLTF_UINT16 = 5123,
+    GLTF_UINT32 = 5125,
+    GLTF_FLOAT = 5126
+} gltf_component;
+
+// The elements of a sparse accessor that differ from those in its view: the number of each, then its value.
+typedef struct gltf_sparse {
+    uint32_t count;      // 0 for an accessor that is not sparse
+    uint32_t index_view, value_view;
+    uint64_t index_offset, value_offset; // in their views
+    gltf_component index_component;
+} gltf_sparse;
+
+typedef struct gltf_accessor {
+    uint32_t view; // GLTF_NONE for zeros
+    uint32_t count;
+    uint64_t offset;         // in the view
+    gltf_component component;
+    uint32_t component_count; // of one element: 3 for a VEC3
+    bool is_normalized;       // whole numbers that stand for 0 to 1, or -1 to 1
+    bool is_matrix;
+    gltf_sparse sparse;
+} gltf_accessor;
+
+typedef struct gltf_attribute {
+    const char *name; // "POSITION", or "_WIND" of the artist's own
+    uint32_t accessor;
+} gltf_attribute;
+
+// How a primitive's vertices are joined, by glTF's own numbers.
+typedef enum gltf_mode {
+    GLTF_POINTS,
+    GLTF_LINES,
+    GLTF_LINE_LOOP,
+    GLTF_LINE_STRIP,
+    GLTF_TRIANGLES,
+    GLTF_TRIANGLE_STRIP,
+    GLTF_TRIANGLE_FAN
+} gltf_mode;
+
+typedef struct gltf_primitive {
+    uint32_t positions, indices; // accessors; indices GLTF_NONE for none
+    uint32_t material;           // GLTF_NONE for none
+    uint32_t first_attribute, attribute_count; // among the file's attributes, POSITION too, all of as many elements
+    gltf_mode mode;
+} gltf_primitive;
+
+// Whether a mesh of cog's is made of a primitive: not of points or lines.
+static inline bool gltf_has_triangles(const gltf_primitive *primitive) {
+    return primitive->mode >= GLTF_TRIANGLES;
+}
+
+typedef struct gltf_mesh {
+    uint32_t first_primitive, primitive_count; // among the file's primitives
+    uint64_t name_size; // bytes of the names of its primitives' materials, one after another
+} gltf_mesh;
+
+// Some of the file's nodes, one after another among its node_indices.
+typedef struct gltf_node_list {
+    uint32_t first, count;
+} gltf_node_list;
+
+// An image, a file beside the model or bytes inside it (gltf_is_image_inside).
+typedef struct gltf_image {
+    cog_json_string uri; // ptr NULL for none
+    uint32_t view;       // GLTF_NONE for none
+    uint32_t slots;      // a bit, 1 << gltf_slot, for each that a material of the file uses it in; 0 for an unused one
+} gltf_image;
+
+// How a texture repeats past its edges, by glTF's own numbers.
+typedef enum gltf_wrap { GLTF_REPEAT = 10497, GLTF_CLAMP = 33071, GLTF_MIRROR = 33648 } gltf_wrap;
+
+typedef struct gltf_sampler {
+    gltf_wrap wrap_u, wrap_v;
+    bool is_nearest; // its magnification filter
+} gltf_sampler;
+
+typedef struct gltf_texture {
+    uint32_t image;   // GLTF_NONE for none that cog reads
+    uint32_t sampler; // GLTF_NONE for the specification's default: linear, repeating
+} gltf_texture;
+
+// What a material uses a texture for.
+typedef enum gltf_slot {
+    GLTF_BASE_COLOR,
+    GLTF_METALLIC_ROUGHNESS,
+    GLTF_NORMAL,
+    GLTF_EMISSIVE,
+    GLTF_OCCLUSION,
+    GLTF_SLOT_COUNT
+} gltf_slot;
+
+// The slots whose images hold data, and are linear; the others' are colour, as is one inside the file that both use.
+#define GLTF_DATA_SLOTS (1u << GLTF_METALLIC_ROUGHNESS | 1u << GLTF_NORMAL | 1u << GLTF_OCCLUSION)
+
+// Where on a mesh a texture lies: one of its sets of UVs, and KHR_texture_transform's move of them.
+typedef struct gltf_coordinates {
+    uint32_t uv_set; // 1 for TEXCOORD_1
+    float offset[2];
+    float rotation; // in radians, counter-clockwise on the image
+    float scale[2];
+} gltf_coordinates;
+
+typedef enum gltf_alpha_mode { GLTF_OPAQUE, GLTF_MASK, GLTF_BLEND } gltf_alpha_mode;
+
+// A material's numbers, the specification's default where the file leaves one out, and its textures. Colours are
+// linear.
+typedef struct gltf_material {
+    cog_json_string name; // ptr NULL for none
+    float base_color[4];
+    float emissive[3]; // times KHR_materials_emissive_strength's
+    float metallic, roughness;
+    float normal_scale, occlusion_strength;
+    float alpha_cutoff; // for GLTF_MASK alone
+    float transmission; // KHR_materials_transmission's factor, 0 to 1, whatever texture and metal keep it to a part
+    bool has_transmission_texture;
+    bool is_scattering; // KHR_materials_scatter: what gets into it is spread there, as in wax
+    gltf_alpha_mode alpha_mode;
+    bool is_double_sided;
+    bool is_unlit; // KHR_materials_unlit
+    // Each slot's texture. GLTF_NONE for none, and for one that is not drawn with: a normal scale's or an occlusion
+    // strength's of 0, an unlit material's but for its base colour, and one of misplaced_slots.
+    uint32_t textures[GLTF_SLOT_COUNT];
+    gltf_coordinates coordinates; // of them all: the base colour's, else its first texture's
+    uint32_t misplaced_slots;     // a bit, 1 << gltf_slot, for each whose texture needs others, and is left out
+    // What the three above are chosen from: an unlit material's other textures too, and those of misplaced_slots.
+    uint32_t all_textures[GLTF_SLOT_COUNT];
+    gltf_coordinates all_coordinates[GLTF_SLOT_COUNT];
+} gltf_material;
+
+// A light's kind. One that the extension does not have is no light.
+typedef enum gltf_light_type { GLTF_NO_LIGHT, GLTF_DIRECTIONAL, GLTF_POINT, GLTF_SPOT } gltf_light_type;
+
+// A light of KHR_lights_punctual, the extension's default where the file leaves a number out.
+typedef struct gltf_light {
+    gltf_light_type type;
+    float color[3];  // linear
+    float intensity; // in the file's own units: lux for a directional one, candela for the others
+    float range;     // 0 for none
+    float inner_angle, outer_angle; // a spot's, half-angles in radians
+} gltf_light;
+
+typedef struct gltf_camera {
+    bool is_orthographic;
+    float fov_y;               // a perspective one's, radians
+    float half_height;         // an orthographic one's, ymag
+    float near_plane, far_plane; // far_plane 0 for none
+} gltf_camera;
+
+typedef struct gltf_node {
+    cog_json_string name; // ptr NULL for none
+    uint32_t mesh, light, camera; // GLTF_NONE for none
+    uint32_t parent;      // GLTF_NONE for a top node, one whose parent the scene leaves out among them
+    gltf_node_list children;
+    cog_vec3 position;
+    cog_quat rotation;
+    cog_vec3 scale;
+    cog_bytes extras; // its custom properties' JSON, any value, checked; ptr NULL for none
+    bool is_skewed; // its matrix is no position, rotation and scale, and these are the nearest
+    bool is_hidden;
+} gltf_node;
+
+typedef struct gltf_scene {
+    cog_json_string name; // ptr NULL for none
+    gltf_node_list nodes;
+} gltf_scene;
+
+// What cog does with an extension.
+typedef enum gltf_extension_support {
+    GLTF_UNREAD, // nothing, so a file that requires it fails
+    GLTF_EFFECT, // nothing, but it is a material's, without which a file that requires it is loaded
+    GLTF_READ
+} gltf_extension_support;
+
+typedef struct gltf_file {
+    gltf_memory memory;
+    cog_bytes json;
+    cog_bytes packed; // the buffer inside a .glb; ptr NULL for none
+    gltf_buffer *buffers;
+    gltf_view *views;
+    gltf_accessor *accessors;
+    gltf_attribute *attributes; // every primitive's, one primitive's after another's
+    gltf_primitive *primitives; // every mesh's, one mesh's after another's
+    gltf_mesh *meshes;
+    gltf_image *images;
+    gltf_sampler *samplers;
+    gltf_texture *textures;
+    gltf_material *materials;
+    gltf_light *lights;
+    gltf_camera *cameras;
+    gltf_node *nodes;
+    cog_json_string *used_extensions, *required_extensions; // the latter those it cannot be read without
+    gltf_scene *scenes;
+    uint32_t *node_indices; // what every node's list and every scene's point into
+    uint32_t buffer_count, view_count, accessor_count, attribute_count, primitive_count, mesh_count, image_count,
+        sampler_count, texture_count, material_count, light_count, camera_count, node_count, used_extension_count,
+        required_extension_count, scene_count, node_index_count;
+    uint32_t scene;      // the one the model is made of; GLTF_NONE where the file has none
+    uint32_t *tree;      // the nodes the model is made of, in tree order: each before those below it
+    uint32_t tree_count;
+    uint32_t top_count;  // how many of them are top nodes
+    char problem[GLTF_PROBLEM_SIZE]; // the first thing wrong, naming its place; "" while nothing is
+} gltf_file;
+
+// An accessor's elements where they lie, for whoever reads them: nothing says that they are aligned.
+typedef struct gltf_element_array {
+    const uint8_t *at;
+    size_t stride; // 0 where they are all the one at at
+    uint32_t count;
+} gltf_element_array;
+
+// Reads a .glb's or a .gltf's structure, told apart by the first bytes, into file, and checks it. bytes stay valid for
+// as long as file is used. False with file->problem where it cannot be used.
+bool gltf_open(gltf_file *file, cog_bytes bytes, gltf_memory memory);
+
+gltf_extension_support gltf_get_extension_support(cog_json_string name);
+
+// The specification's default material, that of a primitive which names none: white, fully metallic and rough.
+gltf_material gltf_make_default_material(void);
+
+// Chooses which of all its textures a material is drawn with, those of slots, a bit each, and their coordinates, and
+// leaves out those that need others. gltf_open does so for lit and unlit: this is for another shader.
+void gltf_choose_textures(gltf_material *material, uint32_t slots);
+
+// The image that a material is drawn with in a slot; GLTF_NONE for none.
+uint32_t gltf_get_slot_image(const gltf_file *file, const gltf_material *material, gltf_slot slot);
+
+// Notes on each image the slots that the file's materials now use it in, and that its view is used, as gltf_open does:
+// for whoever has chosen their textures anew.
+void gltf_note_slots(gltf_file *file);
+
+// Gives the buffer at index its bytes, which stay valid for as long as file is used. False with file->problem where
+// they are fewer than the file says.
+bool gltf_set_buffer(gltf_file *file, uint32_t index, cog_bytes bytes);
+
+// The bytes of the view at index, its buffer having its own, and a packed one's unpacked set.
+cog_bytes gltf_get_view_bytes(const gltf_file *file, uint32_t index);
+
+// A copy of a string of the file's in its memory, its escapes read, terminated: NULL for none, and for one that no such
+// text holds.
+char *gltf_copy_text(const gltf_file *file, cog_json_string string);
+
+// Whether an image is inside the file, in a view or its uri, rather than a file that its uri names. One with neither is
+// not.
+bool gltf_is_image_inside(const gltf_image *image);
+
+// Whether a uri holds its data itself, "data:...", rather than naming a file.
+bool gltf_is_data_uri(cog_json_string uri);
+
+// The bytes a data: uri holds in base64, in file's memory; ptr NULL where it does not.
+cog_bytes gltf_decode_data_uri(const gltf_file *file, cog_json_string uri);
+
+// The path of the file that a uri names beside the model of that id, in file's memory: %20 and its like decoded, . and
+// .. folded. NULL, with a phrase in problem, for one that names no file of the game's.
+const char *gltf_make_path(const gltf_file *file, const char *id, cog_json_string uri, const char **problem);
+
+// Reads the elements of the accessor at index, its buffers having their bytes, into elements: where they lie, but for a
+// sparse one's, a copy in file's memory. False where a sparse one changes an element past its last, with what is
+// wrong in problem, which has room for GLTF_PROBLEM_SIZE bytes. It changes nothing of file, so threads may each read an
+// accessor where the memory's alloc may be called from them.
+bool gltf_read_elements(const gltf_file *file, uint32_t index, gltf_element_array *elements, char *problem);
+
+// The bytes of one component.
+uint32_t gltf_get_component_size(gltf_component component);
+
+// The whole number at at, of a component from 0.
+static inline uint32_t gltf_read_index(const uint8_t *at, gltf_component component) {
+    switch (component) {
+    case GLTF_UINT8: return at[0];
+    case GLTF_UINT16: return at[0] | (uint32_t)at[1] << 8;
+    default: return at[0] | (uint32_t)at[1] << 8 | (uint32_t)at[2] << 16 | (uint32_t)at[3] << 24;
+    }
+}
+
+// ---- meshopt.c, for the loader alone
+
+// Unpacks the packed view at index, its buffer having its bytes, into its size bytes at unpacked, aligned to 4. False
+// where its data is damaged. It keeps and changes nothing else, so threads may each unpack a view of one file.
+bool gltf_unpack_view(const gltf_file *file, uint32_t index, uint8_t *unpacked);
+
+// What of a vertex its tangent is made from, all as glTF has it.
+typedef struct gltf_surface_point {
+    float position[3], normal[3], uv[2];
+} gltf_surface_point;
+
+// How long making tangents of these takes, about, as pairs of triangles that meet at one vertex compared, and pairs of
+// points looked up in one place: the sum of the squares of how many there are. The rest of it is as long as they are.
+uint64_t gltf_count_tangent_pairs(const uint32_t *indices, size_t corner_count, const gltf_surface_point *points,
+                                  size_t point_count);
+
+// Makes the tangents of a list of triangles, whose bitangents' signs are w, as MikkTSpace does: one for each corner,
+// since corners at one vertex may need different ones. corner_count is a multiple of 3 above 0. indices NULL for a
+// point for each corner.
+void gltf_make_tangents(cog_vec4 *tangents, const uint32_t *indices, size_t corner_count,
+                        const gltf_surface_point *points, size_t point_count);
+
+#endif // COG_GLTF_H

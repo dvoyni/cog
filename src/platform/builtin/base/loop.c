@@ -654,6 +654,7 @@ static bool run_frame(void) {
     if (draws && cog_hooks.wait_for_surface) cog_hooks.wait_for_surface();
     count_main_thread_time(&frame_metrics[wait_time], loop.round_ended);
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
+    cog_job_renew_background_budget();
     apply_queue();
     if (loop.lifecycle != suspended) cog_plugin_run_phase(COG_PLUGIN_FRAME, 0);
     run_background_items();
@@ -692,6 +693,7 @@ static bool run_step(void) {
     presented = false;
     count_main_thread_time(&frame_metrics[wait_time], loop.round_ended);
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
+    cog_job_renew_background_budget();
     apply_queue();
     if (loop.lifecycle != suspended) cog_plugin_run_phase(COG_PLUGIN_FRAME, 0);
     if (loop.lifecycle == suspend_asked) {

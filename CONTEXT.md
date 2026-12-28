@@ -17,7 +17,7 @@ One of the plugins that can stand behind an API, any of which may take its place
 _Avoid_: backend, driver, variant
 
 **Builtin**:
-The implementation of each API that `cog_plugin_register_builtins` registers, but for MCP's, which a game registers itself; a game registers any other in its place.
+The implementation of each API that `cog_plugin_register_builtins` registers, but for MCP's, which a game registers itself; a game registers any other in its place. A second call, `cog_plugin_register_builtins_3d`, registers what only a 3D game needs.
 _Avoid_: default plugin, core plugin
 
 **Base**:
@@ -59,8 +59,8 @@ What is said of one file in an optional file beside it, such as that an image ho
 _Avoid_: meta, import settings, info, options
 
 **Loader**:
-What makes a file's resources when the game first asks for the file, chosen by the file's name. cog registers its own, and a game may register others or replace cog's. It is no plugin: it has no API.
-_Avoid_: importer, decoder, which reads one format's bytes and may be called by a loader
+What makes a file's resources when the game first asks for the file, chosen by the file's name. cog registers its own, most with their modules' plugins, the one of glTF models by a call of its own, and a game may register others or replace cog's. It is no plugin: it has no API.
+_Avoid_: importer, plugin, decoder, which reads one format's bytes and may be called by a loader
 
 ## Storefront
 
