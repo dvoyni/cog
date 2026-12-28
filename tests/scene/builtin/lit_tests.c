@@ -40,11 +40,16 @@ TEST(lit_adapts_to_what_a_mesh_has_and_a_material_sets_and_leaves_out_what_it_do
     CHECK(occluded.id != plain.id && bumped.id != plain.id && bumped.id != occluded.id);
     CHECK_EQ_UINT(occluded.id, scene_shader_variant(lit, &no_tangent, occlusion | normal_map, 0).id);
     CHECK_EQ_UINT(plain.id, scene_shader_variant(lit, &no_uv, occlusion | normal_map, 0).id);
-    // Joints, weights and other locations are not read.
-    more.formats[5] = COG_GFX_VERTEX_UINT16X4;
-    more.formats[6] = COG_GFX_VERTEX_UNORM8X4;
+    // Other locations are not read, nor weights without joints; the two together, in any of their formats, are.
     more.formats[9] = COG_GFX_VERTEX_FLOAT32;
+    more.formats[6] = COG_GFX_VERTEX_UNORM8X4;
     CHECK_EQ_UINT(bumped.id, scene_shader_variant(lit, &more, occlusion | normal_map, 0).id);
+    more.formats[5] = COG_GFX_VERTEX_UINT16X4;
+    cog_gfx_shader bent = scene_shader_variant(lit, &more, occlusion | normal_map, 0);
+    CHECK(bent.id != bumped.id);
+    more.formats[5] = COG_GFX_VERTEX_UINT8X4;
+    more.formats[6] = COG_GFX_VERTEX_FLOAT32X4;
+    CHECK_EQ_UINT(bent.id, scene_shader_variant(lit, &more, occlusion | normal_map, 0).id);
 }
 
 #include "offscreen.h"

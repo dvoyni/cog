@@ -1580,12 +1580,12 @@ Skinning:
       let normal = cog_normal_to_world(world, in.normal);
   ```
 
-- **The matrices** are 48 bytes a joint, those that a subscriber of `cog.scene.draw` gave, in group 0's binding 7, which sprites and texts use for theirs, since a skinned mesh is neither. So the eighth storage buffer stays free, and no shader includes `cog:wgsl/skin` together with `cog:wgsl/sprite` or `cog:wgsl/text`.
+- **The matrices** are 48 bytes a joint, those that a subscriber of `cog.scene.draw` gave, in group 0's binding 7, which sprites and texts use for theirs, since a skinned mesh is neither. So the eighth storage buffer stays free, and no shader includes `cog:wgsl/skin` together with `cog:wgsl/sprite` or `cog:wgsl/text`. All of a frame's are in one buffer, those a later view adds after the others, so each goes up once; only in a frame that outgrows it do they go up again, into a larger one. Where each instance's begin follows the view's indices, in a view that shows an entity given any.
 - **An entity given none** gets the matrix that moves nothing, and is drawn in its bind pose. A shader that does not call `cog_skin` draws every mesh so.
 - **Meshes with no joints pay nothing for it:** in `lit` and `unlit` the two attributes and the call stand under `//#if`, by `HAS_JOINTS` and `HAS_WEIGHTS`. The `#include` stands at the top, as the preprocessor takes none inside an `#if`, and leaves the other variants a declaration, so that all of a shader's variants keep one layout of group 0.
 - **4 joints a vertex,** in 8 or 16 bits, their weights floats or normalized, divided by their sum. A second four stay in the mesh, at locations 11 and 12, for a game's own shader: of the free packs' 184 skins 2 have a fifth weight, of 0.075 at most.
 - **Characters of one mesh and one material are one draw,** each instance with its own joints.
-- **Normals** are right under uneven scale, by `cog_normal_to_world`, and a body scaled to 0 gives no broken pixel. A mirrored character is drawn as any mirrored entity is. One mirrored joint alone turns its triangles inside out, which is not handled.
+- **Normals** are right under uneven scale, by `cog_normal_to_world`, and a body scaled to 0 gives no broken pixel: a normal or a tangent that the scale leaves no length stays as the mesh has it. A mirrored character is drawn as any mirrored entity is. One mirrored joint alone turns its triangles inside out, which is not handled.
 - **`lit` and `unlit` place a vertex by one function,** which each pass's vertex entry point calls, so a pass of depth alone bends a mesh as the picture does.
 - **A game's own shader draws a model's other meshes too:** it has no variants, and a mesh lacking a location it reads is not drawn, but for locations 5 and 6: a mesh without them gives zeros there, by a buffer of one value for all vertices, and `cog_skin` then moves nothing. So one shader serves a body and the sword that shares its material.
 

@@ -538,6 +538,7 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogAnimation`, `CogAnimations`, `CogLight`, their bindings and the mirror's helpers |
 | `cog:wgsl/lighting` | WGSL source | the metallic-roughness lighting functions of `cog:shaders/lit` |
 | `cog:wgsl/material` | WGSL source | `CogLitMaterial`, the struct of `cog:shaders/lit`'s `material` |
+| `cog:wgsl/skin` | WGSL source | `cog_skin`, the matrix an instance's joints bend a vertex by, and the joints' matrices' binding in group 0, the one `cog:wgsl/sprite` and `cog:wgsl/text` give theirs |
 | `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, the atlas in group 3, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
 | `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, the font's and the icons' atlases in group 3, and functions for SDF, bitmap and pixel glyphs and for icons |
 | `cog:sprites/white` | sprite | 1×1 white, in an atlas of its own, so a `cog_sprite` of it in a colour draws a rectangle of its size in that colour; ready from the first update |
@@ -560,7 +561,9 @@ The built-in scene shaders read group 1 of their materials by these names. A bin
 
 `cog:wgsl/lighting` includes `cog:wgsl/scene` and gives a custom shader `cog:shaders/lit`'s lighting: `CogSurface`, a point's world position, unit world normal, linear base colour, metallic, roughness and occlusion, how much of the ambient light reaches it, 1 where nothing darkens it; `cog_lighting(surface, layers)`, the light it sends toward the pass's viewer, the ambient light times its base colour and its occlusion, which a metal reflects as a sky, a horizon and a ground (architecture.md, Scene), plus each visible light sharing a bit with `layers`, an entity's, emission left to the shader; and the pieces lit is made of: `cog_handedness(world)`, `cog_normal_to_world(world, normal)`, `cog_tangent_to_world(world, tangent)`, `cog_flat_normal(position)`, `cog_normal_from_map(normal, tangent, texel, scale)`, which takes a normal texture's RG and works out its Z, `cog_view_direction(position)`, `cog_light_sample(light, position)` and `cog_brdf(surface, view, to_light)`. With no ambient light, the default, a metal that no light's highlight falls on is near black.
 
-Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own. Scene embeds its own, `cog:wgsl/scene`, `cog:wgsl/lighting`, `cog:wgsl/material`, `cog:wgsl/sprite` and `cog:wgsl/text`, through `gfx_api->embed_wgsl` at its first call that may need them, `scene_api->create`, `scene_api->mesh_get`, `scene_api->material_create` or `scene_api->material_get`: a game's shader including them is created after one of those.
+`cog:wgsl/skin` includes `cog:wgsl/scene` and bends a mesh on a custom shader as `cog:shaders/lit` does, by one call: `let world = cog_world(instance) * cog_skin(instance, joints, weights);`, with the vertex's joints, a `vec4u` at location 5, and their weights, a `vec4f` at 6. The position, `cog_normal_to_world` and `cog_tangent_to_world` then take `world`. `cog_skin` divides the weights by their sum, and gives the matrix that moves nothing for weights that are all 0 and for an entity given no joints' matrices, so such a mesh stands as it is. A shader that does not call it draws every mesh so. A shader includes one of it, `cog:wgsl/sprite` and `cog:wgsl/text` at most, as they share a binding.
+
+Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own. Scene embeds its own, `cog:wgsl/scene`, `cog:wgsl/lighting`, `cog:wgsl/material`, `cog:wgsl/skin`, `cog:wgsl/sprite` and `cog:wgsl/text`, through `gfx_api->embed_wgsl` at its first call that may need them, `scene_api->create`, `scene_api->mesh_get`, `scene_api->material_create` or `scene_api->material_get`: a game's shader including them is created after one of those.
 
 ### Metrics
 
@@ -3621,6 +3624,8 @@ typedef struct cog_mesh_layout {
 // "cog:shaders/text".
 // They read vertex attributes at these locations, any float, unorm or snorm format, and adapt to the ones a mesh has:
 //   0 position, 1 normal, 2 UV, 3 tangent, 4 color, 5 joints, 6 weights.
+// Joints, 4 a vertex, are UINT8X4 or UINT16X4, and their weights any of those formats of 4 components: unlit and lit
+// bend a mesh that has both, by the matrices a subscriber of COG_SCENE_DRAW_HOOK gives its entity.
 // Each set of them, and of the textures a material on unlit or lit sets, is a variant compiled in the background the
 // first time something with that set is drawn with the shader, so such a mesh draws a few frames after its material
 // reads READY, once its variant is ready, and is missing for a few after its material is first given a texture. A
@@ -3657,7 +3662,11 @@ typedef struct cog_material_desc {
 //                                                                 // layers and its tint;
 //   @group(0) @binding(7) var<storage> sprites: array<CogSprite>; // the mirror, by slot: cog_sprite_data, declared
 //                                                                 // by #include cog:wgsl/sprite; or, sharing it,
-//   @group(0) @binding(7) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text
+//   @group(0) @binding(7) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text;
+//                                                                 // or, in place of both,
+//   @group(0) @binding(7) var<storage> joint_matrices: array<mat3x4f>; // the joints' matrices of the frame's
+//                                                                 // skinned meshes, declared by
+//                                                                 // #include cog:wgsl/skin, for its cog_skin
 //   @group(1) ...                                                 // the material's bindings
 //   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
 //   @group(3) @binding(0) var cog_atlas: texture_2d_array<f32>;   // the batch's atlas, of its sprites or its texts'

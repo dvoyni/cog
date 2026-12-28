@@ -38,6 +38,8 @@ typedef struct cog_mesh_layout {
 // "cog:shaders/text".
 // They read vertex attributes at these locations, any float, unorm or snorm format, and adapt to the ones a mesh has:
 //   0 position, 1 normal, 2 UV, 3 tangent, 4 color, 5 joints, 6 weights.
+// Joints, 4 a vertex, are UINT8X4 or UINT16X4, and their weights any of those formats of 4 components: unlit and lit
+// bend a mesh that has both, by the matrices a subscriber of COG_SCENE_DRAW_HOOK gives its entity.
 // Each set of them, and of the textures a material on unlit or lit sets, is a variant compiled in the background the
 // first time something with that set is drawn with the shader, so such a mesh draws a few frames after its material
 // reads READY, once its variant is ready, and is missing for a few after its material is first given a texture. A
@@ -74,7 +76,11 @@ typedef struct cog_material_desc {
 //                                                                 // layers and its tint;
 //   @group(0) @binding(7) var<storage> sprites: array<CogSprite>; // the mirror, by slot: cog_sprite_data, declared
 //                                                                 // by #include cog:wgsl/sprite; or, sharing it,
-//   @group(0) @binding(7) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text
+//   @group(0) @binding(7) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text;
+//                                                                 // or, in place of both,
+//   @group(0) @binding(7) var<storage> joint_matrices: array<mat3x4f>; // the joints' matrices of the frame's
+//                                                                 // skinned meshes, declared by
+//                                                                 // #include cog:wgsl/skin, for its cog_skin
 //   @group(1) ...                                                 // the material's bindings
 //   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
 //   @group(3) @binding(0) var cog_atlas: texture_2d_array<f32>;   // the batch's atlas, of its sprites or its texts'

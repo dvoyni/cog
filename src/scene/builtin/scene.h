@@ -296,6 +296,10 @@ scene_render *scene_get_render(cog_scene scene, const char *call);
 uint64_t scene_frames_prepared(void);
 uint64_t scene_group_0_uploads(void);
 
+// How many joints' matrices have gone to the GPU so far, across every scene: for tests, which see those a frame's
+// views share go once.
+uint64_t scene_uploaded_joint_matrices_get(void);
+
 // The inspection hook (spec-v0.1.0.md, Testing Decisions): what each scene_draw of the last frame that drew
 // anything gave gfx. Kept only while scene_inspect is on, so it costs nothing unread. For tests; the main thread's,
 // read between renders.
@@ -444,19 +448,19 @@ scene_lights *scene_get_lights(cog_scene scene, const char *call);
 // "cog:shaders/text", "cog:shaders/clear", "cog:shaders/debug", "cog:materials/default" and the meshes
 // "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call
 // that may need them: a scene's create, a mesh's get, or a material's create or get, which first embeds
-// "cog:wgsl/scene", "cog:wgsl/lighting", "cog:wgsl/material", "cog:wgsl/sprite" and "cog:wgsl/text" through
-// gfx_api->embed_wgsl.
+// "cog:wgsl/scene", "cog:wgsl/lighting", "cog:wgsl/material", "cog:wgsl/skin", "cog:wgsl/sprite" and "cog:wgsl/text"
+// through gfx_api->embed_wgsl.
 COG_THREADSAFE void scene_embed(void);
 
 // The built-in shaders (api.md, scene: the locations they read). "cog:shaders/unlit" and "cog:shaders/lit" draw a mesh
-// through their variant for the set of those locations the mesh has in a float, unorm or snorm format and for the
-// material's features, the textures it sets, and its alpha cutoff, from defines naming them: HAS_UV for location 2 and
-// HAS_COLOR for 4, HAS_NORMAL, HAS_TANGENT, HAS_JOINTS and HAS_WEIGHTS for 1, 3, 5 and 6, HAS_BASE_COLOR_TEXTURE and
-// the like for the textures, and HAS_ALPHA_CUTOFF for the cutoff, with its float's bits in ALPHA_CUTOFF_BITS.
-// Locations a shader does not read, or holding an integer format, are left out of the set, and so are a texture the
-// mesh lacks a location for and the UV and tangents where no texture takes them. A variant is made the first time it
-// is asked for, shared by every draw with its set and kept for good; the shader itself is the variant for the empty
-// set. The main thread's.
+// through their variant for the set of those locations the mesh has in a float, unorm or snorm format, joints in one
+// scene_layout_has_joints takes, and for the material's features, the textures it sets, and its alpha cutoff, from
+// defines naming them: HAS_UV for location 2 and HAS_COLOR for 4, HAS_NORMAL, HAS_TANGENT, HAS_JOINTS and HAS_WEIGHTS
+// for 1, 3, 5 and 6, HAS_BASE_COLOR_TEXTURE and the like for the textures, and HAS_ALPHA_CUTOFF for the cutoff, with
+// its float's bits in ALPHA_CUTOFF_BITS. Locations a shader does not read, or holding another format, are left out of
+// the set, and so are a texture the mesh lacks a location for, the UV and tangents where no texture takes them, and
+// joints without weights or weights without joints. A variant is made the first time it is asked for, shared by every
+// draw with its set and kept for good; the shader itself is the variant for the empty set. The main thread's.
 
 // A group 1 binding a built-in shader's material takes while it sets none of that name: a uniform's bytes, or an
 // embedded texture's or sampler's id. A texture's has the define of the variants sampling it and the locations it takes
@@ -514,6 +518,10 @@ typedef struct scene_mesh {
 
 // Whether a shader reads format as floats: a float, half-float, unorm or snorm format, not an integer one or NONE.
 bool scene_format_reads_as_float(uint8_t format);
+
+// Whether layout has the 4 joints a vertex and their weights that bend a mesh: unsigned integers at location 5, and a
+// format read as floats at 6.
+bool scene_layout_has_joints(const cog_mesh_layout *layout);
 
 // A ready mesh, NULL while it is not ready and for 0, silently, and for a stale handle, failing call. The main
 // thread's: it stays valid until the frame ends.

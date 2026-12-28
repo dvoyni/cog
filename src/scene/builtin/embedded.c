@@ -1,13 +1,13 @@
 // Scene's embedded resources (api.md, Resources): the WGSL sources "cog:wgsl/scene", "cog:wgsl/lighting",
-// "cog:wgsl/material", "cog:wgsl/sprite" and "cog:wgsl/text", embedded through gfx_api->embed_wgsl by scene's first
-// call, so any shader created after it can include them; and the shaders
-// "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear" and
-// "cog:shaders/debug", the material "cog:materials/default", and the meshes "cog:meshes/quad", "cog:meshes/plane",
-// "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids
-// that core keeps loaded for good. The WGSL is the files beside this one, in src/scene/builtin/wgsl/, which build.zig
-// takes the comments out of. Unlit and lit adapt to a mesh's attributes, to the textures a material sets and to its
-// alpha cutoff through variants made from defines, one for each set of them that something is drawn with, and debug
-// text draws through debug's variant made with TEXT. The variants are scene's own shaders, which no id's reload makes
+// "cog:wgsl/material", "cog:wgsl/skin", "cog:wgsl/sprite" and "cog:wgsl/text", embedded through gfx_api->embed_wgsl by
+// scene's first call, so any shader created after it can include them; and the shaders "cog:shaders/unlit",
+// "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear" and "cog:shaders/debug", the
+// material "cog:materials/default", and the meshes "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and
+// "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids that core keeps loaded
+// for good. The WGSL is the files beside this one, in src/scene/builtin/wgsl/, which build.zig takes the comments out
+// of. Unlit and lit adapt to a mesh's attributes, to the textures a material sets and to its alpha cutoff through
+// variants made from defines, one for each set of them that something is drawn with, and debug text draws through
+// debug's variant made with TEXT. The variants are scene's own shaders, which no id's reload makes
 // again: the first prepare after a device loss makes them again, into handles of their own.
 
 #include "gfx/api.h"
@@ -30,6 +30,10 @@ static const char lighting_wgsl[] = {
 
 static const char material_wgsl[] = {
 #embed <scene/builtin/wgsl/material.wgsl>
+    , 0};
+
+static const char skin_wgsl[] = {
+#embed <scene/builtin/wgsl/skin.wgsl>
     , 0};
 
 static const char unlit_wgsl[] = {
@@ -168,7 +172,7 @@ static void load_shader(void *source, cog_resource res, const char *, cog_bytes,
 }
 
 // The locations the built-in shaders read past the position, a bit each.
-enum { NORMAL = 1 << 1, UV = 1 << 2, TANGENT = 1 << 3, COLOR = 1 << 4 };
+enum { NORMAL = 1 << 1, UV = 1 << 2, TANGENT = 1 << 3, COLOR = 1 << 4, JOINTS = 1 << 5, WEIGHTS = 1 << 6 };
 
 // What the built-in material shaders' group 1 defaults to (api.md, Resources), and, of a texture, the define of the
 // variants sampling it and the locations sampling it takes.
@@ -208,8 +212,8 @@ static struct built_in {
     const scene_default_binding *defaults;
     uint32_t default_count;
 } built_in_shaders[] = {
-    {"cog:shaders/unlit", unlit_wgsl, COLOR, unlit_defaults, COUNT(unlit_defaults)},
-    {"cog:shaders/lit", lit_wgsl, NORMAL | COLOR, lit_defaults, COUNT(lit_defaults)},
+    {"cog:shaders/unlit", unlit_wgsl, COLOR | JOINTS | WEIGHTS, unlit_defaults, COUNT(unlit_defaults)},
+    {"cog:shaders/lit", lit_wgsl, NORMAL | COLOR | JOINTS | WEIGHTS, lit_defaults, COUNT(lit_defaults)},
     {"cog:shaders/sprite", sprite_shader_wgsl, 0, nullptr, 0},
     {"cog:shaders/text", text_shader_wgsl, 0, nullptr, 0},
     {"cog:shaders/clear", clear_wgsl, 0, nullptr, 0},
@@ -264,6 +268,8 @@ static variant_key make_variant_key(const struct built_in *b, const cog_mesh_lay
     uint16_t has = 0, reads = b->reads;
     for (int location = 1; location < 16; location++)
         if (scene_format_reads_as_float(layout->formats[location])) has |= 1 << location;
+    // Joints and weights bend a mesh together, or not at all.
+    has = scene_layout_has_joints(layout) ? has | JOINTS | WEIGHTS : has & ~(JOINTS | WEIGHTS);
     for (uint32_t i = 0; i < b->default_count; i++) {
         if (!(features >> i & 1)) continue;
         if (b->defaults[i].takes & ~has)
@@ -374,6 +380,7 @@ void scene_embed(void) {
         gfx_api->embed_wgsl("cog:wgsl/scene", scene_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/lighting", lighting_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/material", material_wgsl);
+        gfx_api->embed_wgsl("cog:wgsl/skin", skin_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/sprite", sprite_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/text", text_wgsl);
         for (size_t i = 0; i < built_in_count; i++)

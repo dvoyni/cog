@@ -237,6 +237,13 @@ bool scene_format_reads_as_float(uint8_t format) {
            formats[format].kind != SINT;
 }
 
+bool scene_layout_has_joints(const cog_mesh_layout *layout) {
+    uint8_t joints = layout->formats[5], weights = layout->formats[6];
+    // A format of fewer components would have a shader read 1 for the last weight.
+    return joints < sizeof formats / sizeof *formats && formats[joints].kind == UINT && formats[joints].count == 4 &&
+           scene_format_reads_as_float(weights) && formats[weights].count == 4;
+}
+
 constexpr size_t wrong_size = 160;
 
 // Fills shape's offsets and stride from its layout: attributes in location order, each aligned to its size up to 4

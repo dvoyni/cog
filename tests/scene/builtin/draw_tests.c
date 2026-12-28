@@ -107,12 +107,13 @@ static bool settle(void) {
     return settle_shader(gfx_api->shader_get("cog:shaders/unlit"));
 }
 
-// ---- a game's own scene shader, created after scene's first call, sharing unlit's group 0 layout
+// ---- a game's own scene shader, created after scene's first call, declaring what unlit does of group 0
 
 #include "gfx/builtin/gpu.h"
 
-// A scene shader of the game's: cog:wgsl/scene, and its own instance data, read.
+// A scene shader of the game's: cog:wgsl/scene, cog:wgsl/skin, and its own instance data, read.
 static const char tinted_wgsl[] = "#include cog:wgsl/scene\n"
+                                  "#include cog:wgsl/skin\n"
                                   "struct Tint { color: vec4f, strength: f32 }\n"
                                   "@group(0) @binding(2) var<storage> instances: array<Tint>;\n"
                                   "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f)\n"
