@@ -274,6 +274,7 @@ static cog_world_recording read_among_fields(cog_world world, cog_json *in) {
 }
 
 static void check_refused(void) {
+    test_allocations_wait_for_workers();
     core_api->resources_load((const char *const[]){"turret.prefab.json"}, 1);
     wait_for("turret.prefab.json");
     cog_world world = ecs_api->world_create();

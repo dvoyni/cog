@@ -65,3 +65,21 @@ static inline void test_compose_counting_core(void) {
 static inline int64_t test_allocations_count_live(void) {
     return __atomic_load_n(&test_allocations.live, __ATOMIC_RELAXED);
 }
+
+static uint32_t test_allocations_begun; // atomically
+
+// Begins an item and keeps its thread until every one has begun, so each is on a thread of its own.
+static inline bool test_allocations_begin_on_each(void *, uint32_t) {
+    __atomic_add_fetch(&test_allocations_begun, 1, __ATOMIC_ACQ_REL);
+    while (__atomic_load_n(&test_allocations_begun, __ATOMIC_ACQUIRE) <= core_api->job_get_worker_count()) {}
+    return true;
+}
+
+// Waits, once in a child, until every worker's thread has begun, for a test that compares counts of live blocks: what
+// starts a thread is freed by the thread as it begins, which under load may be long after.
+static inline void test_allocations_wait_for_workers(void) {
+    const uint32_t thread_count = core_api->job_get_worker_count() + 1;
+    cog_job job = core_api->job_run(test_allocations_begin_on_each, nullptr, thread_count, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    core_api->job_release(job);
+}
