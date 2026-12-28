@@ -32,7 +32,9 @@ typedef struct gltf_buffer {
     cog_json_string uri; // ptr NULL for the one packed in a .glb
     uint64_t size;       // as the file says
     const uint8_t *bytes; // at least size of them; NULL until gltf_set_buffer
-    bool is_read;         // false for one that no view lies in, such as packed views' fallback, which needs no bytes
+    // False for one that needs no bytes: no view lies in it, as in packed views' fallback, or none of a clip's, once
+    // gltf_note_clip_views_alone has been called.
+    bool is_read;
 } gltf_buffer;
 
 // How a view's bytes are packed, by the modes of EXT_meshopt_compression and KHR_meshopt_compression, which cog reads
@@ -340,6 +342,10 @@ void gltf_note_slots(gltf_file *file);
 
 // Notes that the views of the clip at index are used, for whoever makes a motion of it.
 void gltf_note_clip_views(gltf_file *file, uint32_t index);
+
+// Notes that the views of the file's clips are used and no others, and that the buffers with none of them are not read:
+// for whoever makes nothing but motions of the file, before any buffer has its bytes.
+void gltf_note_clip_views_alone(gltf_file *file);
 
 // Gives the buffer at index its bytes, which stay valid for as long as file is used. False with file->problem where
 // they are fewer than the file says.
