@@ -2954,9 +2954,9 @@ The loader of glTF models, `.glb` and `.gltf`. It is no api and no plugin: one p
 ```c
 // Registers the loader of glTF 2.0 models with core, for "*.gltf" and "*.glb": each a prefab, had by
 // ecs_api->prefab_get, with its meshes, materials and the images inside it under sub-ids, "hero.glb#mesh/3/0",
-// "hero.glb#material/2" and "hero.glb#image/3", with its skeletons and skins, "hero.glb#skeleton/0" and
-// "hero.glb#skin/0", and with its lights, a cog_light each, their intensities times the "light_scale" of its traits,
-// 1/683 where they have none. cog_plugin_register_builtins_3d calls it.
+// "hero.glb#material/2" and "hero.glb#image/3", with its skeletons, its skins and its motions, "hero.glb#skeleton/0",
+// "hero.glb#skin/0" and "hero.glb#motion/Walk", and with its lights, a cog_light each, their intensities times the
+// "light_scale" of its traits, 1/683 where they have none. cog_plugin_register_builtins_3d calls it.
 // It needs core registered before it, and ecs, scene and gfx by the time a model loads. Without skeletal_anim a model's
 // bones are plain nodes. Images are read by the decoders the game registers. See architecture.md, Models.
 void cog_gltf_loader_register(void);
@@ -4410,7 +4410,7 @@ typedef struct cog_skeletal_anim_api {
     // tracks of one kind for one joint, no key, times that do not rise or a number that is not finite give 0 and set
     // the last error.
     COG_THREADSAFE cog_motion (*motion_create)(cog_resource res, const cog_motion_desc *desc);
-    COG_THREADSAFE cog_motion (*motion_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE cog_motion (*motion_get)(const char *id);   // "hero.glb#motion/Walk"; loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*motion_destroy)(cog_motion motion);
 
     // What a character plays. Each call takes the character's scene, whose clock it plays by, and writes its
@@ -4476,6 +4476,8 @@ A mesh with a `cog_skin` is placed by its own entity's transform, as any, and be
 `skeletal_anim_api->joint_turn` keeps the joint's name, as by `core_api->string_keep`. Its rotation need not be unit, and one of all zeros turns nothing. In the character's space and the world's, `COG_JOINT_TURN_REPLACE` gives the joint the very rotation that `skeletal_anim_api->joint_get_transform` then tells in that space, and only a skew, by uneven scales above it, has it come near. A NULL joint, a space or a way that is none of the enum's, a rotation that is not finite and a weight that is not a number give false, set the last error and change nothing. At weight 0 a joint that is not turned is let go too, true and nothing written. A `cog_joint_turns` given in a creation, an addition or a prefab is worth the same as one the call wrote, and a joint in it that the skeleton has not turns nothing. In a file a turn's `space` is `"parent"`, `"character"` or `"world"`, the first where it is left out, its `way` `"replace"` or `"add"`, the same, and its `weight` 0, so a file gives it.
 
 `skeletal_anim_api->motion_create` copies all of its desc and takes the tracks in any order. A turn's rotations need not be unit, and one of all zeros turns nothing. With its skeleton READY the motion is READY, or FAILED, as the call returns; a skeleton that is 0, stale or another type's resource gives 0 and sets the last error, and one that fails later fails the motion. A motion made for another skeleton than the character's is matched by the joints' names and keeps the character's proportions; one that fits it in no joint, or whose skeleton is destroyed, shows nothing.
+
+`skeletal_anim_api->motion_get` with a name its file does not have gives a motion that has failed. The error lists the motions the file has: it is logged once the file has loaded, and set as the last error too where the file has loaded before the call, and by a call that would play the motion.
 
 `skeletal_anim_api->motion_play` with motion 0 does nothing and gives false, silently. A motion that is stale or has failed, an `end` that is none of the enum's, a speed that is not finite and a `fade_seconds` that is not a finite number of 0 or more give false, set the last error and change nothing. A motion destroyed, or whose load fails, while it plays shows nothing: others that play fill in for it, and with none the character stands at rest.
 

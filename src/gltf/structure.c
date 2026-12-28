@@ -753,6 +753,74 @@ static void read_scene(gltf_file *file, cog_json *in) {
     file->scenes[file->scene_count++] = scene;
 }
 
+static void read_clip_sampler(gltf_file *file, cog_json *in) {
+    gltf_clip_sampler sampler = {.times = GLTF_NONE, .values = GLTF_NONE};
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "input")) sampler.times = read_index(in);
+        else if (cog_json_is_equal(name, "output")) sampler.values = read_index(in);
+        else if (cog_json_is_equal(name, "interpolation")) {
+            const cog_json_string way = cog_json_read_string(in);
+            sampler.interpolation = cog_json_is_equal(way, "STEP")          ? GLTF_STEP
+                                    : cog_json_is_equal(way, "CUBICSPLINE") ? GLTF_CUBIC
+                                                                            : GLTF_LINEAR;
+        } else cog_json_skip(in);
+    }
+    file->clip_samplers = make_room(file, file->clip_samplers, file->clip_sampler_count, sizeof *file->clip_samplers);
+    file->clip_samplers[file->clip_sampler_count++] = sampler;
+}
+
+// Reads the channel due, the clip's number-th, and keeps one that moves a node.
+static void read_channel(gltf_file *file, cog_json *in, gltf_clip *clip, uint32_t number) {
+    gltf_channel channel = {.number = number, .node = GLTF_NONE, .sampler = GLTF_NONE};
+    cog_json_string name, path = {};
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "sampler")) channel.sampler = read_index(in);
+        else if (cog_json_is_equal(name, "target")) {
+            cog_json_begin_object(in);
+            while (cog_json_take_field(in, &name)) {
+                if (cog_json_is_equal(name, "node")) channel.node = read_index(in);
+                else if (cog_json_is_equal(name, "path")) path = cog_json_read_string(in);
+                else cog_json_skip(in);
+            }
+        } else cog_json_skip(in);
+    }
+    if (!path.ptr) return;
+    if (cog_json_is_equal(path, "weights")) clip->has_weights = true;
+    if (cog_json_is_equal(path, "pointer")) clip->has_pointers = true;
+    if (cog_json_is_equal(path, "rotation")) channel.kind = GLTF_TURN;
+    else if (cog_json_is_equal(path, "translation")) channel.kind = GLTF_MOVE;
+    else if (cog_json_is_equal(path, "scale")) channel.kind = GLTF_SCALE;
+    else return;
+    if (channel.node == GLTF_NONE) return; // an extension's, which the specification has others pass over
+    file->channels = make_room(file, file->channels, file->channel_count, sizeof *file->channels);
+    file->channels[file->channel_count++] = channel;
+}
+
+static void read_clip(gltf_file *file, cog_json *in) {
+    gltf_clip clip = {.first_channel = file->channel_count, .first_sampler = file->clip_sampler_count};
+    uint32_t number = 0;
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        const bool is_channels = cog_json_is_equal(name, "channels");
+        if (cog_json_is_equal(name, "name")) clip.name = cog_json_read_string(in);
+        else if (is_channels || cog_json_is_equal(name, "samplers")) {
+            cog_json_begin_array(in);
+            while (cog_json_take_item(in)) {
+                if (is_channels) read_channel(file, in, &clip, number++);
+                else read_clip_sampler(file, in);
+            }
+        } else cog_json_skip(in);
+    }
+    clip.channel_count = file->channel_count - clip.first_channel;
+    clip.sampler_count = file->clip_sampler_count - clip.first_sampler;
+    file->clips = make_room(file, file->clips, file->clip_count, sizeof *file->clips);
+    file->clips[file->clip_count++] = clip;
+}
+
 // The file's arrays that are read, and what reads an item of each.
 static const struct {
     const char *name;
@@ -769,6 +837,7 @@ static const struct {
     {"cameras", read_camera},
     {"skins", read_skin},
     {"nodes", read_node},
+    {"animations", read_clip},
     {"extensionsUsed", read_used_extension},
     {"extensionsRequired", read_required_extension},
     {"scenes", read_scene},
@@ -1102,6 +1171,58 @@ static bool check_nodes(gltf_file *file) {
     return true;
 }
 
+// Checks that a channel has times, and as many values of its kind, at place.
+static bool check_keys(gltf_file *file, const char *place, gltf_channel_kind kind, const gltf_clip_sampler *sampler) {
+    if (sampler->times >= file->accessor_count || sampler->values >= file->accessor_count)
+        return fail(file, "%s: its sampler's %s names no accessor", place,
+                    sampler->times >= file->accessor_count ? "input" : "output");
+    const gltf_accessor *times = &file->accessors[sampler->times], *values = &file->accessors[sampler->values];
+    if (times->component_count != 1 || times->component != GLTF_FLOAT)
+        return fail(file, "%s: its times are no floats", place);
+    const uint32_t due = kind == GLTF_TURN ? 4 : 3;
+    if (values->component_count != due || values->is_matrix ||
+        (values->component != GLTF_FLOAT &&
+         !(values->is_normalized && gltf_get_component_size(values->component) < sizeof(float))))
+        return fail(file, "%s: its values are no VEC%" PRIu32 " of floats, or of what stands for them", place, due);
+    if (values->count != times->count * (uint64_t)(sampler->interpolation == GLTF_CUBIC ? 3 : 1))
+        return fail(file, "%s has %" PRIu32 " times, and %" PRIu32 " values", place, times->count, values->count);
+    return true;
+}
+
+// Checks what each clip's channels name, and makes their samplers' numbers the file's. How much data they are read into
+// is checked too: many channels may name the same keys, each of which is read for each.
+static bool check_clips(gltf_file *file) {
+    uint64_t size = 0;
+    for (uint32_t i = 0; i < file->clip_count; i++) {
+        const gltf_clip *clip = &file->clips[i];
+        for (uint32_t at = 0; at < clip->channel_count; at++) {
+            gltf_channel *channel = &file->channels[clip->first_channel + at];
+            char place[64];
+            snprintf(place, sizeof place, "animations[%" PRIu32 "].channels[%" PRIu32 "]", i, channel->number);
+            if (channel->node >= file->node_count) return fail(file, "%s names no node", place);
+            if (channel->sampler >= clip->sampler_count) return fail(file, "%s names no sampler", place);
+            channel->sampler += clip->first_sampler;
+            const gltf_clip_sampler *sampler = &file->clip_samplers[channel->sampler];
+            if (!check_keys(file, place, channel->kind, sampler)) return false;
+            const uint32_t most_steps = sampler->interpolation == GLTF_CUBIC ? GLTF_MOST_CURVE_STEPS : 1;
+            const uint32_t float_count = channel->kind == GLTF_TURN ? 5 : 4; // its time's among them
+            size += (uint64_t)file->accessors[sampler->times].count * most_steps * float_count * sizeof(float);
+            if (size > GLTF_MOST_DATA)
+                return fail(file, "%s: the keys up to it are more than %u MB", place, GLTF_MOST_DATA >> 20);
+        }
+    }
+    return true;
+}
+
+void gltf_note_clip_views(gltf_file *file, uint32_t index) {
+    const gltf_clip *clip = &file->clips[index];
+    for (uint32_t i = 0; i < clip->channel_count; i++) {
+        const gltf_clip_sampler *sampler = &file->clip_samplers[file->channels[clip->first_channel + i].sampler];
+        use_accessor_views(file, sampler->times);
+        use_accessor_views(file, sampler->values);
+    }
+}
+
 static bool check_scenes(gltf_file *file) {
     if (file->scene == GLTF_NONE && file->scene_count) file->scene = 0;
     if (file->scene != GLTF_NONE && file->scene >= file->scene_count) return fail(file, "scene names no scene");
@@ -1203,7 +1324,8 @@ bool gltf_open(gltf_file *file, cog_bytes bytes, gltf_memory memory) {
     else if (!open_packed(file, bytes)) return false;
     return check_version(file) && read_json(file) && check_required_extensions(file) && check_views(file) &&
            check_accessors(file) && check_meshes(file) && check_textures(file) && check_materials(file) &&
-           check_skins(file) && check_nodes(file) && check_scenes(file) && make_tree(file) && check_entities(file);
+           check_skins(file) && check_nodes(file) && check_clips(file) && check_scenes(file) && make_tree(file) &&
+           check_entities(file);
 }
 
 // ---- the data
