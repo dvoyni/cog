@@ -23,7 +23,9 @@ typedef struct skin_resource {
 } skin_resource;
 
 static void free_queued(void *data) {
-    core_api->free(*(skin_resource **)data);
+    skin_resource *resource = *(skin_resource **)data;
+    skeletal_anim_drop_boxes(&resource->skin);
+    core_api->free(resource);
 }
 
 static void let_go(skin_resource *resource) {
@@ -34,6 +36,7 @@ static void let_go(skin_resource *resource) {
 static void destroy(void *object) {
     skin_resource *resource = object;
     __atomic_store_n(&resource->destroyed, true, __ATOMIC_RELEASE);
+    skeletal_anim_tell_resource_changed();
     let_go(resource);
 }
 
@@ -70,6 +73,7 @@ static void finish(skin_resource *resource, const skeletal_anim_skeleton *skelet
         return;
     }
     core_api->resource_ready(resource->handle, resource);
+    skeletal_anim_tell_resource_changed();
 }
 
 // The queued making: tries again at the next frame while the skeleton loads, then lets go of its hold.

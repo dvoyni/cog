@@ -23,11 +23,13 @@ typedef skeletal_anim_named_joint named_joint;
 
 static void free_queued(void *data) {
     skeletal_anim_skeleton *skeleton = *(skeletal_anim_skeleton **)data;
+    skeletal_anim_drop_boxes(skeleton);
     skeletal_anim_drop_matches(skeleton);
     core_api->free(skeleton);
 }
 
 static void destroy(void *object) {
+    skeletal_anim_tell_resource_changed();
     platform_api->loop_queue(free_queued, &object, sizeof object);
 }
 
@@ -230,8 +232,10 @@ cog_skeleton skeletal_anim_skeleton_create(cog_resource res, const cog_skeleton_
     };
     uint32_t *chain = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, count);
     cog_skeleton skeleton = {};
-    if (sort_names(&made) && find_parents(&made) && sort_joints(&made, chain))
+    if (sort_names(&made) && find_parents(&made) && sort_joints(&made, chain)) {
         skeleton.id = core_api->resource_put(res, &skeleton_type, build_skeleton(&made), COG_RESOURCE_READY, call);
+        skeletal_anim_tell_resource_changed();
+    }
     core_api->arena_reset_to(arena, mark);
     return skeleton;
 }

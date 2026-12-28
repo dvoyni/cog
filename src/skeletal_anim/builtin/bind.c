@@ -21,44 +21,19 @@
 
 static const char call[] = "scene_api->update";
 
-// ---- the entities of each world
+// ---- the entities of a world
 
-typedef struct bound_query {
-    cog_world world;
-    cog_query query; // the world's own, which goes with it
-} bound_query;
-
-// The terms of a bound_query's query.
+// The terms of the query of a world's entities that hang on joints.
 enum { BOUND_JOINT, BOUND_TRANSFORM, BOUND_NODE, BOUND_TERM_COUNT };
 
-static struct {
-    bound_query *items;
-    uint32_t count, capacity;
-} bound_queries;
-
-// The query of world's entities that hang on joints, made at world's first update, in the place of a world's that is
-// gone where there is one.
 static cog_query get_query(cog_world world) {
-    bound_query *place = nullptr;
-    for (uint32_t i = 0; i < bound_queries.count; i++) {
-        if (bound_queries.items[i].world.id == world.id) return bound_queries.items[i].query;
-        if (!ecs_api->world_head(bound_queries.items[i].world, nullptr)) place = &bound_queries.items[i];
-    }
-    if (!place) {
-        if (bound_queries.count == bound_queries.capacity) {
-            bound_queries.capacity = bound_queries.capacity ? bound_queries.capacity * 2 : 4;
-            bound_queries.items =
-                core_api->realloc(bound_queries.items, bound_queries.capacity * sizeof *bound_queries.items);
-        }
-        place = &bound_queries.items[bound_queries.count++];
-    }
+    static skeletal_anim_world_queries made;
     const cog_term terms[BOUND_TERM_COUNT] = {
         [BOUND_JOINT] = {skeletal_anim_components.joint_bind, COG_TERM_READONLY},
         [BOUND_TRANSFORM] = {scene_api->transform_component(), COG_TERM_READONLY},
         [BOUND_NODE] = {scene_api->node_component(), COG_TERM_READONLY},
     };
-    *place = (bound_query){world, ecs_api->query_create(world, terms, BOUND_TERM_COUNT)};
-    return place->query;
+    return skeletal_anim_get_world_query(&made, world, terms, BOUND_TERM_COUNT);
 }
 
 // ---- joints that are not there
