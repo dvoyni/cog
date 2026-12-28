@@ -146,7 +146,7 @@ static bool find_place(cog_scene scene, const cog_world_head *world, cog_entity 
 
     const skeletal_anim_pose pose = skeletal_anim_get_pose(&character);
     if (joint != skeletal_anim_no_joint && !above.is_apart && skeleton->parents[joint] == joint_above) {
-        *place = skeletal_anim_get_joint_place(&pose, joint);
+        *place = skeletal_anim_get_place(pose.places, joint);
         return true;
     }
     cog_mat4 matrix =

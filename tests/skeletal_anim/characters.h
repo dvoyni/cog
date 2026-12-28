@@ -7,6 +7,7 @@
 #include "test.h"
 
 #include "cog.h"
+#include "cog/test.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -25,6 +26,16 @@ static inline void compose(void) {
     core_api->on_log(keep_log, nullptr);
 }
 
+static inline int run_body(void *body) {
+    ((void (*)(void))body)();
+    return 0;
+}
+
+// Runs body in a loop whose steps are seconds long.
+static inline void run_stepping(float seconds, void (*body)(void)) {
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.no_audio = true, .frame_time = seconds}, run_body, (void *)body));
+}
+
 #define CHECK_CHILD_PASSED(name)                                                                                       \
     do {                                                                                                               \
         struct test_child child;                                                                                       \
@@ -36,8 +47,8 @@ static inline void compose(void) {
 // A quarter turn to the left about +Z, so that +X becomes +Y.
 #define QUARTER_TURN {0, 0, 0.70710678f, 0.70710678f}
 
-static const cog_quat unturned = {0, 0, 0, 1};
-static const cog_vec3 unscaled = {1, 1, 1};
+[[maybe_unused]] static const cog_quat unturned = {0, 0, 0, 1};
+[[maybe_unused]] static const cog_vec3 unscaled = {1, 1, 1};
 
 static inline cog_skeleton create_skeleton(const cog_joint *joints, uint32_t count) {
     return skeletal_anim_api->skeleton_create(core_api->new_resource_id(), &(cog_skeleton_desc){joints, count});

@@ -7,17 +7,6 @@
 #include "core/api.h"
 #include "core/matrix_split.h"
 
-cog_transform skeletal_anim_get_joint_place(const skeletal_anim_pose *pose, uint32_t joint) {
-    const skeletal_anim_places *group = &pose->places[joint / 4];
-    const uint32_t lane = joint % 4;
-    return (cog_transform){
-        .position = {group->position[0][lane], group->position[1][lane], group->position[2][lane]},
-        .rotation = {group->rotation[0][lane], group->rotation[1][lane], group->rotation[2][lane],
-                     group->rotation[3][lane]},
-        .scale = {group->scale[0][lane], group->scale[1][lane], group->scale[2][lane]},
-    };
-}
-
 cog_mat4 skeletal_anim_get_joint_matrix(const skeletal_anim_pose *pose, uint32_t joint) {
     cog_mat4 matrix = cog_mat4_identity();
     for (int row = 0; row < 3; row++)
@@ -52,7 +41,7 @@ bool skeletal_anim_joint_get_transform(cog_scene scene, cog_entity entity, const
 
     const skeletal_anim_pose pose = skeletal_anim_get_pose(&character);
     if (space == COG_JOINT_SPACE_PARENT) {
-        *transform = skeletal_anim_get_joint_place(&pose, joint);
+        *transform = skeletal_anim_get_place(pose.places, joint);
         return true;
     }
     cog_mat4 matrix = skeletal_anim_get_joint_matrix(&pose, joint);

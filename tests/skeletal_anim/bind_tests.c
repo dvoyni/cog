@@ -3,7 +3,7 @@
 // again, a joint that is not there, and a prefab's file and a world's save that hold them. Each body is a child's, as
 // skeleton_tests.c's are, and but for the one that loads files, no loop runs.
 
-#include "characters.h"
+#include "skeletal_anim/characters.h"
 #include "test.h"
 #include "text_files.h"
 
@@ -237,15 +237,10 @@ static void check_files(void) {
     CHECK_EQ_STR("", logged);
 }
 
-static int run_body(void *) {
-    check_files();
-    return 0;
-}
-
 TEST_CHILD(loads_a_thing_hung) {
     compose();
     cog_prefab_loader_register();
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.no_audio = true}, run_body, nullptr));
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.no_audio = true}, run_body, (void *)check_files));
 }
 
 TEST(a_prefabs_file_and_a_worlds_save_hold_a_thing_hung_on_a_joint) {

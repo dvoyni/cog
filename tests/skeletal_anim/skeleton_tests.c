@@ -2,7 +2,7 @@
 // animation), on headless. No plugin of the harness's own process has them, so each body is a child's, which registers
 // skeletal animation, and but for the one that loads files, no loop runs.
 
-#include "characters.h"
+#include "skeletal_anim/characters.h"
 #include "test.h"
 #include "text_files.h"
 
@@ -200,15 +200,10 @@ static void check_loaded(void) {
     CHECK_EQ_FLOAT(3, place.position.y, 1e-6f);
 }
 
-static int run_body(void *) {
-    check_loaded();
-    return 0;
-}
-
 TEST_CHILD(loads_a_skeleton) {
     compose();
     cog_prefab_loader_register();
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.no_audio = true}, run_body, nullptr));
+    run_stepping(0, check_loaded);
 }
 
 TEST(a_skeleton_is_had_by_its_id_from_a_loader_and_a_prefabs_file_names_it) {

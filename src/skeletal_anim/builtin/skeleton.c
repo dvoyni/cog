@@ -13,7 +13,6 @@
 #include "core/api.h"
 
 #include <inttypes.h>
-#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,14 +39,19 @@ void skeletal_anim_skeleton_destroy(cog_skeleton skeleton) {
     core_api->resource_destroy(skeleton.id, &skeleton_type, "skeletal_anim_api->skeleton_destroy");
 }
 
+const skeletal_anim_skeleton *skeletal_anim_read_skeleton_state(cog_skeleton skeleton, const char *call,
+                                                                cog_resource_state *state,
+                                                                char why[COG_RESOURCE_WHY_SIZE]) {
+    const skeletal_anim_skeleton *object = core_api->resource_object_why(skeleton.id, &skeleton_type, call, state, why);
+    return *state == COG_RESOURCE_READY ? object : nullptr;
+}
+
 const skeletal_anim_skeleton *skeletal_anim_read_skeleton(cog_skeleton skeleton, const char *call) {
     char why[COG_RESOURCE_WHY_SIZE];
     cog_resource_state state;
-    const skeletal_anim_skeleton *object =
-        core_api->resource_object_why(skeleton.id, &skeleton_type, call, &state, why);
-    if (state == COG_RESOURCE_READY) return object;
+    const skeletal_anim_skeleton *object = skeletal_anim_read_skeleton_state(skeleton, call, &state, why);
     if (state == COG_RESOURCE_FAILED && why[0]) core_api->fail_at_call(call, "%s", why);
-    return nullptr;
+    return object;
 }
 
 // ---- joints by their names
@@ -156,12 +160,7 @@ static bool sort_joints(making *made, uint32_t *chain) {
 
 // Puts rest into the lane of a group, its rotation made 1 long, one of zeros turning nothing.
 static void put_place(skeletal_anim_places *group, uint32_t lane, const cog_transform *rest) {
-    cog_quat rotation = rest->rotation;
-    const float length = sqrtf(rotation.x * rotation.x + rotation.y * rotation.y + rotation.z * rotation.z +
-                               rotation.w * rotation.w);
-    rotation = length == 0 ? cog_quat_identity()
-                           : (cog_quat){rotation.x / length, rotation.y / length, rotation.z / length,
-                                        rotation.w / length};
+    const cog_quat rotation = skeletal_anim_make_unit(rest->rotation);
     group->rotation[0][lane] = rotation.x;
     group->rotation[1][lane] = rotation.y;
     group->rotation[2][lane] = rotation.z;
