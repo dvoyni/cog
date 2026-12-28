@@ -1892,7 +1892,10 @@ What of a file `skeletal_anim` moves, and what the loader makes of it. What is d
 - **A channel whose data cannot be played,** with times that do not rise, a number that is not finite, no key, or a node that a channel of the clip before it moves in the same way, is left out, with one warning for the clip that names the first and says how many. One that names what is not there fails the file (see What of a file is read).
 - **Clips that move plain nodes** are not played yet, until [gltf: clips that move plain nodes, a chest's lid and a figure of rigid parts](https://github.com/dvoyni/cog/issues/2322): one line in the log says how many nodes they move, and names the first.
 - **Not read:** clips that move a colour, a light's strength or visibility, `KHR_animation_pointer`, and morph targets' weights, with one line in the log.
-- **A file loaded for its motions alone:** `{"motions_only": true}` in its traits, for a library of clips that brings a body along, as many packs' do. It has its skeletons and its motions by the same ids, and no mesh, material or image is made or asked for. Its prefab, copied, is an entity with a skeleton and no mesh.
+- **A file loaded for its motions alone:** `{"motions_only": true}` in its traits, for a library of clips that brings a body along, as many packs' do. It has its skeletons and its motions by the same ids, and no mesh, skin, material or image is made or asked for. Its prefab, copied, is an entity with a skeleton and no mesh.
+  - That entity is the character, at the place and by the name the file gives it, and beside it stand only the nodes above it, where it is not the root, and the root. Lights, cameras and custom properties are left out too.
+  - Nothing of what is left out is read or waited for: no view it lies in is unpacked, and a buffer with nothing of the clips' is not looked for. So a file whose mesh or image has damaged data, or none, loads, while one whose JSON describes them wrongly fails as it does without the trait.
+  - The other traits mean nothing beside it: no shader or texture that `materials` names is loaded, and `light_scale` has no light. They are still read, and a wrong one fails the file.
 - **A damaged one** is refused or warned of as the rest of the file is, and never read past its end.
 
 ### Custom properties

@@ -81,6 +81,39 @@ static const char clips_text[] = MODEL(
          ", " CHANNEL("2", "2", "scale"),
          LINE ", " SAMPLER(FALLING_TIMES, MOVES, "LINEAR") ", " SAMPLER(TWO_TIMES, ENDLESS_MOVES, "LINEAR")));
 
+// A clip of the character's joints in a file that brings a body along: of its meshes one's data and its image are in
+// files that are not there, and of another's indices one is past its vertices. It has a lamp on a bone too.
+static const char library_text[] =
+    "{\"asset\": {\"version\": \"2.0\"}, \"extensionsUsed\": [\"KHR_lights_punctual\", \"KHR_materials_sheen\"], "
+    "\"extensions\": {\"KHR_lights_punctual\": {\"lights\": [{\"type\": \"point\", \"intensity\": 5}]}}, "
+    "\"nodes\": [{\"name\": \"Rig\", \"children\": [1, 3, 4]}, {\"name\": \"hips\", \"children\": [2, 5]}, "
+    "{\"name\": \"hand\", \"mesh\": 1}, {\"name\": \"Body\", \"mesh\": 0, \"skin\": 0}, {\"name\": \"Empty\"}, "
+    "{\"name\": \"Lamp\", \"extensions\": {\"KHR_lights_punctual\": {\"light\": 0}}}], "
+    "\"skins\": [{\"joints\": [1, 2]}], \"animations\": ["
+    CLIP(NAME("Wave"), CHANNEL("0", "1", "translation"), SAMPLER("0", "1", "LINEAR")) "], "
+    "\"meshes\": [{\"primitives\": [{\"attributes\": {\"POSITION\": 2, \"JOINTS_0\": 3, \"WEIGHTS_0\": 4}, "
+    "\"material\": 0}]}, {\"primitives\": [{\"attributes\": {\"POSITION\": 1}, \"indices\": 5}]}], "
+    "\"materials\": [{\"name\": \"Skin\", \"pbrMetallicRoughness\": {\"baseColorTexture\": {\"index\": 0}}}], "
+    "\"textures\": [{\"source\": 0}], \"images\": [{\"uri\": \"skin.png\"}], "
+    "\"accessors\": [" FLOATS("0", "3", "SCALAR") ", " FLOATS("12", "3", "VEC3")
+    ", {\"bufferView\": 1, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\"}, "
+    "{\"bufferView\": 1, \"componentType\": 5121, \"count\": 3, \"type\": \"VEC4\"}, "
+    "{\"bufferView\": 1, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC4\"}, "
+    "{\"bufferView\": 0, \"componentType\": 5125, \"count\": 3, \"type\": \"SCALAR\"}], "
+    "\"bufferViews\": [{\"buffer\": 0, \"byteLength\": 172}, {\"buffer\": 1, \"byteLength\": 48}], "
+    "\"buffers\": [{\"byteLength\": 172, \"uri\": \"data.bin\"}, {\"byteLength\": 48, \"uri\": \"body.bin\"}]}";
+
+static const char library_traits[] =
+    "{\"motions_only\": true, \"light_scale\": 1, \"materials\": {\"Skin\": {\"shader\": \"skin.wgsl\"}}}";
+
+const char *get_library_text(void) {
+    return library_text;
+}
+
+const char *get_library_traits(void) {
+    return library_traits;
+}
+
 const char *get_clips_text(void) {
     return clips_text;
 }
@@ -91,7 +124,18 @@ cog_bytes get_clips_data(void) {
 
 static const char *file_text; // of the model loaded, whatever its id
 
+static char asked_paths[256]; // the library's file and those beside it, in the order they were read
+
+static cog_bytes get_library_file(const char *path) {
+    const size_t used = strlen(asked_paths);
+    snprintf(asked_paths + used, sizeof asked_paths - used, "%s ", path);
+    if (strstr(path, "data.bin")) return get_clips_data();
+    const char *text = strstr(path, ".gltf.traits") ? library_traits : strstr(path, ".gltf") ? library_text : nullptr;
+    return text ? (cog_bytes){text, strlen(text)} : (cog_bytes){};
+}
+
 static cog_bytes get_file(const char *path) {
+    if (strncmp(path, "library/", 8) == 0) return get_library_file(path);
     if (strstr(path, "data.bin")) return get_clips_data();
     return strstr(path, ".traits") ? (cog_bytes){} : (cog_bytes){file_text, strlen(file_text)};
 }
@@ -137,17 +181,24 @@ static void run(void (*checks)(void)) {
 
 // ---- the motions
 
+static cog_world world;
 static cog_scene scene;
 static cog_entity hero;
 
-static void create_hero(void) {
-    const cog_world world = ecs_api->world_create();
-    scene = scene_api->create(world);
+static cog_entity create_copy(cog_prefab prefab) {
+    cog_entity root = {};
     const cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     ecs_api->command_buffer_instantiate_prefab(
-        buffer, &(cog_prefab_copies){.prefab = ecs_api->prefab_get("hero.gltf"), .count = 1, .roots = &hero});
+        buffer, &(cog_prefab_copies){.prefab = prefab, .count = 1, .roots = &root});
     ecs_api->world_submit(world, buffer);
     ecs_api->world_drain_buffers(world);
+    return root;
+}
+
+static void create_hero(void) {
+    world = ecs_api->world_create();
+    scene = scene_api->create(world);
+    hero = create_copy(ecs_api->prefab_get("hero.gltf"));
 }
 
 // Plays the motion of that name from its start, and half a second of it.
@@ -200,6 +251,43 @@ TEST_CHILD(plays_a_files_clips) {
 
 TEST(a_files_clips_are_motions_by_their_names_without_what_cog_cannot_play) {
     CHECK_CHILD_PASSED(plays_a_files_clips);
+}
+
+// ---- a file loaded for its motions alone
+
+static void check_motions_alone(void) {
+    settle("library/moves.gltf");
+    CHECK_EQ_STR("", logged);
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("library/moves.gltf"));
+    CHECK(strstr(asked_paths, "library/data.bin "));
+    CHECK(!strstr(asked_paths, "body.bin"));
+    CHECK(!strstr(asked_paths, "skin."));
+
+    file_text = clips_text;
+    settle("hero.gltf");
+    create_hero();
+    CHECK(skeletal_anim_api->motion_play(scene, hero, nullptr,
+                                         skeletal_anim_api->motion_get("library/moves.gltf#motion/Wave"),
+                                         COG_MOTION_HOLD, 0));
+    platform_api->test_step();
+    scene_api->update(scene);
+    CHECK_EQ_FLOAT(1.5, get_place("hips").position.x, 1e-6);
+
+    const cog_prefab prefab = ecs_api->prefab_get("library/moves.gltf");
+    const cog_entity rig = create_copy(prefab);
+    const cog_skeleton *skeleton = ecs_api->entity_read(world, rig, skeletal_anim_api->skeleton_component());
+    CHECK(skeleton);
+    CHECK_EQ_UINT(skeletal_anim_api->skeleton_get("library/moves.gltf#skeleton/0").id, skeleton->id);
+    CHECK(!ecs_api->entity_read(world, rig, scene_api->mesh_component()));
+    CHECK(!scene_api->node_get_first_child(world, rig).index);
+}
+
+TEST_CHILD(loads_motions_alone) {
+    run(check_motions_alone);
+}
+
+TEST(a_file_loaded_for_its_motions_alone_reads_nothing_of_its_body_and_plays_on_another_character) {
+    CHECK_CHILD_PASSED(loads_motions_alone);
 }
 
 // ---- a name the file has not

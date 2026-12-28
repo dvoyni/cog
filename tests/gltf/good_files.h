@@ -22,6 +22,10 @@ cog_bytes get_skinned_data(void);
 const char *get_clips_text(void);
 cog_bytes get_clips_data(void);
 
+// One loaded for its motions alone, by its traits, beside the same "data.bin" (clip_tests.c).
+const char *get_library_text(void);
+const char *get_library_traits(void);
+
 // Registers and describes the components of a game's that they name, in cog_test_run's body.
 void describe_good_components(void);
 

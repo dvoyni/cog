@@ -13,6 +13,9 @@
 // work by itself, run in any order and at once. The skeletons are made before them, since the motions are on them. The
 // last view unpacked begins the others, and the last of those, or of the images beside the model, makes the rest. What
 // the file's structure alone tells is warned of before the pieces, so that the log keeps the file's order.
+//
+// A file loaded for its motions alone goes the same way, with the rest of it left out of the structure once its
+// skeletons are found (leave_out_body).
 
 #include "core/api.h"
 #include "core/matrix_split.h"
@@ -88,6 +91,7 @@ typedef struct model {
     cog_resource res;
     const char *id;
     float light_scale; // what the intensities of the file's lights are multiplied by, by its traits
+    bool has_motions_alone; // by its traits: beside its skeletons, nothing else of the file is made
     gltf_file file;
     uint32_t found_buffer_count; // the first of the file's buffers, whose bytes are found
     const char *path;            // of the one after them, while it is read from a file beside the model
@@ -139,6 +143,10 @@ static void read_light_scale(cog_json *in, void *payload) {
     const float scale = cog_json_read_float(in);
     if (scale < 0) cog_json_fail(in, "light_scale is below 0");
     ((model *)payload)->light_scale = scale;
+}
+
+static void read_motions_only(cog_json *in, void *payload) {
+    ((model *)payload)->has_motions_alone = cog_json_read_bool(in);
 }
 
 // A copy of a string of the traits' in the model's memory, its escapes read.
@@ -214,7 +222,9 @@ static void read_material_traits(cog_json *in, void *payload) {
 // Reads the traits beside the model, the defaults where there are none. False where they are wrong, which fails the
 // model.
 static bool read_traits(model *model, cog_bytes traits) {
-    static const cog_trait known[] = {{"light_scale", read_light_scale}, {"materials", read_material_traits}};
+    static const cog_trait known[] = {{"light_scale", read_light_scale},
+                                      {"materials", read_material_traits},
+                                      {"motions_only", read_motions_only}};
     model->light_scale = 1 / lumens_per_watt;
     return cog_traits_read("cog_gltf_loader_register", model->res, model->id, traits, known,
                            sizeof known / sizeof *known, model);
@@ -816,6 +826,7 @@ static void warn_of_skins(const model *model) {
         if (model->skeletons.skin_skeletons[i] == GLTF_NONE)
             core_api->log(COG_LOG_WARN, "\"%s\": skins[%" PRIu32 "] %s, so it is left out", model->id, i,
                           file->skins[i].joints.count ? "has a joint that the model's scene has not" : "has no joint");
+    if (model->has_motions_alone) return; // no mesh is drawn
     for (uint32_t i = 0; i < file->tree_count; i++) {
         const gltf_node *node = &file->nodes[file->tree[i]];
         if (node->skin != GLTF_NONE && node->mesh != GLTF_NONE && !file->meshes[node->mesh].has_joints)
@@ -1559,7 +1570,8 @@ static const char *get_entity_name(const model *model, uint32_t index) {
 
 // Whether something of a node's own is where it is, whatever it holds.
 static bool has_own_content(const model *model, uint32_t index) {
-    return !is_mesh_apart(model, index) && (!is_bone(model, index) || has_hung_content(model, index));
+    return !model->has_motions_alone && !is_mesh_apart(model, index) &&
+           (!is_bone(model, index) || has_hung_content(model, index));
 }
 
 // Finds which nodes have an entity at their place, and how many are hidden above each.
@@ -1571,6 +1583,7 @@ static void find_places(model *model) {
         const uint32_t character = model->skeletons.items[i].character;
         if (character != GLTF_NONE) model->has_place[character] = true;
     }
+    if (file->top_count == 1) model->has_place[file->tree[0]] = true; // the root, whatever it has
     for (uint32_t i = file->tree_count; i > 0; i--) {
         const uint32_t index = file->tree[i - 1], parent = file->nodes[index].parent;
         if (has_own_content(model, index)) model->has_place[index] = true;
@@ -2083,14 +2096,30 @@ static uint32_t find_images(model *model, const char **paths) {
     return path_count;
 }
 
+// Leaves out all of the file but its nodes' places, its skeletons and its clips: its meshes once the skeletons are
+// found, since a character is above those too.
+static void leave_out_body(model *model) {
+    gltf_file *file = &model->file;
+    file->mesh_count = file->primitive_count = file->material_count = file->image_count = file->skin_count = 0;
+    for (uint32_t i = 0; i < file->node_count; i++) {
+        gltf_node *node = &file->nodes[i];
+        node->mesh = node->skin = node->light = node->camera = GLTF_NONE;
+        node->extras = (cog_bytes){};
+        if (model->skeletons.count) model->skeletons.mesh_skeletons[i] = GLTF_NONE;
+    }
+}
+
 // Begins the pieces that the model is made in, once the textures that the materials draw are known, and waits for the
 // images beside it, whose paths' resources are made as their files have been read.
 static void create_parts(model *model) {
-    warn_of_primitives(model);
-    log_unread_extensions(model);
-    warn_of_textures(model);
+    if (!model->has_motions_alone) {
+        warn_of_primitives(model);
+        log_unread_extensions(model);
+        warn_of_textures(model);
+    }
     gltf_log_unread_clips(&model->file, model->id);
     if (!find_skeletons(model) || !create_skeletons(model)) return;
+    if (model->has_motions_alone) leave_out_body(model);
     find_motions(model);
     const uint32_t image_count = model->file.image_count;
     model->images = allocate(model, image_count * sizeof *model->images);
@@ -2132,6 +2161,10 @@ static void take_shaders(void *payload, cog_resource res, const bool *, uint32_t
 
 // Waits for the shaders of the game's own that the materials have, where there are any, then makes the model.
 static void create_model(model *model) {
+    if (model->has_motions_alone) {
+        create_parts(model);
+        return;
+    }
     choose_shaders(model);
     if (!model->traits) {
         create_parts(model);
@@ -2220,7 +2253,10 @@ static void load_model(void *, cog_resource res, const char *, cog_bytes bytes, 
     model->id = core_api->resource_id_of(res.id); // the one given may not outlast this call
     if (!gltf_open(&model->file, bytes, (gltf_memory){.alloc = allocate, .payload = model}))
         core_api->resource_fail(res, "%s", model->file.problem);
-    else if (read_traits(model, traits)) find_buffers(model);
+    else if (read_traits(model, traits)) {
+        if (model->has_motions_alone) gltf_note_clip_views_alone(&model->file);
+        find_buffers(model);
+    }
 }
 
 void cog_gltf_loader_register(void) {

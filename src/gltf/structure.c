@@ -1223,6 +1223,14 @@ void gltf_note_clip_views(gltf_file *file, uint32_t index) {
     }
 }
 
+void gltf_note_clip_views_alone(gltf_file *file) {
+    for (uint32_t i = 0; i < file->view_count; i++) file->views[i].is_used = false;
+    for (uint32_t i = 0; i < file->buffer_count; i++) file->buffers[i].is_read = false;
+    for (uint32_t i = 0; i < file->clip_count; i++) gltf_note_clip_views(file, i);
+    for (uint32_t i = 0; i < file->view_count; i++)
+        if (file->views[i].is_used) file->buffers[file->views[i].buffer].is_read = true;
+}
+
 static bool check_scenes(gltf_file *file) {
     if (file->scene == GLTF_NONE && file->scene_count) file->scene = 0;
     if (file->scene != GLTF_NONE && file->scene >= file->scene_count) return fail(file, "scene names no scene");
