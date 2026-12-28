@@ -1887,7 +1887,10 @@ On each system the sections above name, and in each browser. It checks the prefa
 3. [ ] Click an empty place, then two more. A turret appears at each as the button goes down, with its label and a yellow barrel, and aims and fires as the others do.
 4. [ ] Press W. The log says `wrote saves/target.prefab.json:`, then the file: three entities, the first named `target` and the last `middle`, each with `cog_transform`, `cog_node` and `cog_sprite`.
 5. [ ] Press M. At once 1000 small turrets stand in 25 rows over the window, all aiming at the mouse, and bullets stream towards it. Move the mouse in a circle: they all follow it.
-6. [ ] The log has `the prefabs are loaded` once, and no error and no warning.
+6. [ ] Start the example anew and click two empty places. Look at `Shots`, the count at the top, and press S with bullets in the air: the log says `saved saves/quick.json`, with that count. Click a third place, move the mouse elsewhere and wait a few seconds, then press L. The third turret is gone, the first two are there with every other, the bullets fly on from where they were as S was pressed, and the count goes on from what it was then. The words at the top stand as before, once.
+7. [ ] Quit, on the web reload the page, start the example again and press L. It is as S left it.
+8. [ ] Press C: the log says `saved saves/quick.json` and `cut off half way`. Press L: the log has one error, from `cog_world_read_json`, then `saves/quick.json is refused, and the game goes on as it was`, and nothing in the window jumps. Press S, then L: it loads again.
+9. [ ] The log has `the prefabs are loaded` once a start, and no other error and no warning.
 
 ## Models
 

@@ -38,9 +38,10 @@ const tests = [_]Test{
     .{ .name = "instantiatePrefab_panics_on_a_value_of_another_size", .body = instantiateWrongPrefab, .output = "FATAL: instantiatePrefab: a value's size is not its component's: u64\n", .is_aborted = true },
     .{ .name = "describeComponent_makes_the_table_from_the_struct", .body = describeTurret },
     .{ .name = "describeComponent_takes_the_structs_defaults", .body = describeDefaults },
-    .{ .name = "describeComponent_tells_a_parent_and_a_tag", .body = describeParent, .is_empty = true },
+    .{ .name = "describeComponent_tells_a_parent_a_next_sibling_and_a_tag", .body = describeParent, .is_empty = true },
     .{ .name = "describeComponent_reads_a_component_of_a_file_into_the_struct", .body = readTurret },
     .{ .name = "describeComponent_panics_on_a_struct_of_another_size", .body = describeWrongComponent, .output = "FATAL: describeComponent: the struct's size is not its component's: cog_tests.World.Speed\n", .is_aborted = true },
+    .{ .name = "c_writes_a_world_and_reads_it_back_or_refuses_one_cut_off", .body = saveWorld, .output = "ERROR: cog_world_read_json: line 1: expected , or ]\n" },
     .{ .name = "makeCallback_gives_the_payload_typed_and_the_rest_as_it_is", .body = callEachCallback },
     .{ .name = "panic_logs_the_message_as_it_is_and_ends_the_process", .body = panicWithPercent, .output = "FATAL: 100%s of it\n", .is_aborted = true },
     .{ .name = "log_writes_each_level_and_scope_through_cog", .body = logEachLevel, .output = "ERROR: one 1\nWARN: two\nINFO: game: three\nDEBUG: 100%s\n" },
@@ -402,12 +403,14 @@ fn describeParent() CheckError!void {
     c.cog_core_builtin_register();
     c.cog_ecs_builtin_register();
     const ecs = cog.getApi("ecs");
-    const Link = extern struct { target: c.cog_entity, parent: c.cog_entity };
+    const Link = extern struct { target: c.cog_entity, parent: c.cog_entity, next: c.cog_entity };
     const link = ecs.component_register("link", @sizeOf(Link));
-    try checkEqual(@src(), true, cog.describeComponent(ecs, link, Link, .{ .parent = "parent" }));
+    try checkEqual(@src(), true, cog.describeComponent(ecs, link, Link, .{ .parent = "parent", .next_sibling = "next" }));
     var desc: c.cog_component_desc = undefined;
     try checkEqual(@src(), true, ecs.component_get_desc(link, &desc));
     try checkEqual(@src(), .{ false, true }, .{ desc.fields[0].is_parent, desc.fields[1].is_parent });
+    try checkEqual(@src(), .{ 2, 1 }, .{ desc.field_count, desc.inspected_count });
+    try checkEqual(@src(), true, desc.inspected[0].is_next_sibling);
 
     const tag = ecs.component_register("tag", 0);
     try checkEqual(@src(), true, cog.describeComponent(ecs, tag, void, .{}));
@@ -448,6 +451,64 @@ fn readTurret() CheckError!void {
     try checkEqual(@src(), .{ 2, 5, 2 }, .{ value.barrels[0].length, value.barrels[1].length, value.barrels[2].length });
     try checkEqual(@src(), c.cog_color{ .g = 255, .a = 255 }, value.tint);
     try checkEqual(@src(), true, std.mem.eql(u8, "Tower", std.mem.span(value.title.?)));
+}
+
+/// A game's save, its own count beside the world, written and read as a game does, then cut off.
+fn saveWorld() CheckError!void {
+    const core = cog.getApi("core");
+    const ecs = cog.getApi("ecs");
+    const Unit = extern struct { target: c.cog_entity = .{}, health: f32 = 100 };
+    const unit = ecs.component_register("game.unit", @sizeOf(Unit));
+    try checkEqual(@src(), true, cog.describeComponent(ecs, unit, Unit, .{}));
+    const unsaved = ecs.component_register("game.unsaved", 0);
+    const world = ecs.world_create();
+    const buffer = ecs.world_get_command_buffer(world);
+    const first = cog.createEntity(ecs, buffer, .{.{ unit, Unit{ .health = 40 } }});
+    _ = cog.createEntity(ecs, buffer, .{.{ unit, Unit{ .target = first } }});
+    _ = cog.createEntity(ecs, buffer, .{ .{ unit, Unit{} }, .{ unsaved, {} } });
+    ecs.world_submit(world, buffer);
+    _ = ecs.world_drain_buffers(world);
+
+    var out: c.cog_json_writer = .{};
+    c.cog_json_writer_begin_object(&out, null);
+    c.cog_json_write_uint64(&out, "score", 120);
+    c.cog_world_write_json(&out, "world", world, &.{ .unsaved = unsaved });
+    c.cog_json_writer_end_object(&out);
+    defer core.free(out.ptr);
+    const text = out.ptr[0..out.size]; // for the game's file
+
+    const loaded_world = ecs.world_create();
+    const score, const loaded = readSave(text, loaded_world);
+    try checkEqual(@src(), 120, score);
+    try checkEqual(@src(), true, loaded.state == c.COG_RESOURCE_READY);
+    ecs.world_submit(loaded_world, loaded.buffer);
+    _ = ecs.world_drain_buffers(loaded_world);
+    try checkEqual(@src(), 2, loaded.root_count);
+    const roots = loaded.roots[0..loaded.root_count];
+    const units = [_]Unit{ .{ .health = 40 }, .{ .target = roots[0] } };
+    for (roots, units) |root, expected| {
+        const value = ecs.entity_read(loaded_world, root, unit).?;
+        try checkEqual(@src(), expected, @as(*const Unit, @ptrCast(@alignCast(value))).*);
+    }
+
+    _, const refused = readSave(text[0 .. text.len - 2], loaded_world);
+    try checkEqual(@src(), true, refused.state == c.COG_RESOURCE_FAILED);
+}
+
+fn readSave(text: []const u8, world: c.cog_world) struct { u64, c.cog_world_recording } {
+    var score: u64 = 0;
+    var loaded: c.cog_world_recording = .{};
+    var name: c.cog_json_string = undefined;
+    var in = c.cog_json_open(cog.makeBytes(text));
+    c.cog_json_begin_object(&in);
+    while (c.cog_json_take_field(&in, &name)) {
+        if (c.cog_json_is_equal(name, "score")) {
+            score = c.cog_json_read_uint64(&in);
+        } else if (c.cog_json_is_equal(name, "world")) {
+            loaded = c.cog_world_read_json(world, &in);
+        } else c.cog_json_skip(&in);
+    }
+    return .{ score, loaded };
 }
 
 fn describeWrongComponent() CheckError!void {
