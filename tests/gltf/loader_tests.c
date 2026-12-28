@@ -2659,6 +2659,7 @@ uint32_t get_good_files(const good_file **files) {
         {get_text_bytes(trees[3].text)},
         {get_text_bytes(trees[7].text)},
         {get_text_bytes(get_skinned_text()), get_skinned_data()},
+        {get_text_bytes(get_clips_text()), get_clips_data()},
     };
     static_assert(sizeof made <= sizeof good);
     memcpy(good, made, sizeof made);

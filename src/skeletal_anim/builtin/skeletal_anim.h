@@ -225,6 +225,9 @@ COG_THREADSAFE const skeletal_anim_motion *skeletal_anim_read_motion(cog_motion 
 // resource.
 COG_THREADSAFE bool skeletal_anim_check_motion(cog_motion motion, const char *call);
 
+// Its state, FAILED for one that is gone or is another type's resource: silently.
+COG_THREADSAFE cog_resource_state skeletal_anim_get_motion_state(cog_motion motion);
+
 // Seconds from its first key to its last.
 float skeletal_anim_get_motion_length(const skeletal_anim_motion *motion);
 
@@ -236,6 +239,25 @@ cog_skeleton skeletal_anim_get_motion_skeleton(const skeletal_anim_motion *motio
 // nothing, as skeletal_anim_work_out_matrices.
 void skeletal_anim_read_places(const skeletal_anim_motion *motion, float time, const skeletal_anim_match *match,
                                skeletal_anim_places *places);
+
+// ---- motions that a file does not have (asked.c)
+
+// A motion made under an id, as its resource holds it.
+typedef struct skeletal_anim_listed_motion {
+    struct skeletal_anim_listed_motion *next, **at; // what points to it
+    const char *id;                                 // NULL for one that is not in the list
+} skeletal_anim_listed_motion;
+
+// Puts the motion of handle into the list of those that files have, where handle is an id's, and takes it out.
+COG_THREADSAFE void skeletal_anim_list_motion(skeletal_anim_listed_motion *listed, uint64_t handle);
+COG_THREADSAFE void skeletal_anim_unlist_motion(skeletal_anim_listed_motion *listed);
+
+// Has an error logged once motion's file has loaded, where it does not have it.
+COG_THREADSAFE void skeletal_anim_ask_for_motion(cog_motion motion);
+
+// What to say of a motion that its file, which has loaded, does not have, those it has listed, in the thread's arena.
+// NULL for any other.
+COG_THREADSAFE const char *skeletal_anim_find_missing(cog_motion motion);
 
 // ---- characters (character.c)
 

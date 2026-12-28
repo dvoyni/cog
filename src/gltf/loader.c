@@ -1,24 +1,25 @@
 // The loader of glTF models, "*.gltf" and "*.glb" (architecture.md, Models), in an object file of its own, which
 // cog_gltf_loader_register alone brings in. It keeps the core registered as it registers itself, and gets ecs, scene
-// and gfx once a model loads, and skeletal_anim, without which it leaves out a file's skeletons and skins.
+// and gfx once a model loads, and skeletal_anim, without which it leaves out a file's skeletons, skins and clips.
 //
 // A file's structure is read and checked first (gltf.h), then its buffers are found and what meshopt packed in them is
 // unpacked, and then each thing in it is made into its sub-id's handle: its meshes, its materials and the images inside
-// it, its skeletons and its skins, and into the file's own the prefab that names them, with its lights and what the
-// artist wrote on its nodes. The shaders of the game's own that its traits name are waited for before the unpacking,
-// since what they declare says which textures are drawn, and so where a mesh's UVs lie, and the images beside it before
-// the materials, to be made and not decoded, but where such a shader draws them.
+// it, its skeletons, its skins and its motions (clips.h), and into the file's own the prefab that names them, with its
+// lights and what the artist wrote on its nodes. The shaders of the game's own that its traits name are waited for
+// before the unpacking, since what they declare says which textures are drawn, and so where a mesh's UVs lie, and the
+// images beside it before the materials, to be made and not decoded, but where such a shader draws them.
 //
-// Each packed view, each mesh, each image inside the file and the reading of each skin is a piece of the work by
-// itself, run in any order and at once. The last view unpacked begins the others, and the last of those, or of the
-// images beside the model, makes the rest. What the file's structure alone tells is warned of before the pieces, so
-// that the log keeps the file's order.
+// Each packed view, each mesh, each image inside the file, the reading of each skin and each motion is a piece of the
+// work by itself, run in any order and at once. The skeletons are made before them, since the motions are on them. The
+// last view unpacked begins the others, and the last of those, or of the images beside the model, makes the rest. What
+// the file's structure alone tells is warned of before the pieces, so that the log keeps the file's order.
 
 #include "core/api.h"
 #include "core/matrix_split.h"
 #include "core/traits.h"
 #include "ecs/api.h"
 #include "gfx/api.h"
+#include "gltf/clips.h"
 #include "gltf/gltf.h"
 #include "platform/api.h"
 #include "scene/api.h"
@@ -57,12 +58,12 @@ typedef struct material_trait {
     bool has_values, has_sampler;
 } material_trait;
 
-typedef enum model_part_kind { PRIMITIVE_PART, IMAGE_PART, SKIN_PART } model_part_kind;
+typedef enum model_part_kind { PRIMITIVE_PART, IMAGE_PART, SKIN_PART, CLIP_PART } model_part_kind;
 
-// A primitive, an image inside the file or a skin, which a piece of the work makes or reads.
+// A primitive, an image inside the file, a skin or a clip, which a piece of the work makes or reads.
 typedef struct model_part {
     model_part_kind kind;
-    uint32_t index; // among the file's images or skins, or the mesh's primitives
+    uint32_t index; // among the file's images, skins or clips, or the mesh's primitives
     uint32_t mesh;  // the primitive's
 } model_part;
 
@@ -97,6 +98,8 @@ typedef struct model {
     uint32_t *hidden_counts;     // by a node: how many are hidden of it and those above it
     bool *has_place;             // by a node: whether an entity stands where the file has it
     cog_entity *places;          // that entity, below which are those of the node's children
+    cog_skeleton *skeleton_handles; // by a skeleton
+    gltf_clips clips;            // their motions NULL without skeletal_anim
     model_skin *skins;           // the file's, in its order
     uint32_t *skinned_meshes;
     model_image *images;         // the file's, in its order
@@ -368,33 +371,6 @@ static bool is_position_or_uv(uint32_t location) {
     return location == 0 || location == UV || (location >= 7 && location <= 9);
 }
 
-static float read_integer_as_float(const uint8_t *at, gltf_component component) {
-    switch (component) {
-    case GLTF_INT8: return (int8_t)at[0];
-    case GLTF_INT16: return (int16_t)gltf_read_index(at, GLTF_UINT16);
-    default: return (float)gltf_read_index(at, component);
-    }
-}
-
-// The whole number that stands for 1 in a normalized component, of 8 or 16 bits.
-static uint32_t get_normalized_one(gltf_component component) {
-    const bool is_signed = component == GLTF_INT8 || component == GLTF_INT16;
-    return (1u << (8 * gltf_get_component_size(component) - is_signed)) - 1;
-}
-
-// The number that a shader reads of a component.
-static float read_component(const uint8_t *at, gltf_component component, bool is_normalized) {
-    float value;
-    if (component == GLTF_FLOAT) {
-        memcpy(&value, at, sizeof value);
-        return value;
-    }
-    value = read_integer_as_float(at, component);
-    if (!is_normalized) return value;
-    value /= (float)get_normalized_one(component);
-    return value < -1 ? -1 : value;
-}
-
 static bool is_moved(const gltf_coordinates *coordinates) {
     return coordinates->offset[0] != 0 || coordinates->offset[1] != 0 || coordinates->rotation != 0 ||
            coordinates->scale[0] != 1 || coordinates->scale[1] != 1;
@@ -416,8 +392,8 @@ static bool move_uvs(model *model, const char *place, const gltf_coordinates *co
     for (size_t i = 0; i < from.count; i++) {
         float scaled[2] = {};
         for (uint32_t c = 0; c < 2 && c < uvs->component_count; c++)
-            scaled[c] = coordinates->scale[c] * read_component(from.at + i * from.stride + c * component_size,
-                                                               uvs->component, uvs->is_normalized);
+            scaled[c] = coordinates->scale[c] * gltf_read_component(from.at + i * from.stride + c * component_size,
+                                                                    uvs->component, uvs->is_normalized);
         moved[i][0] = cosine * scaled[0] + sine * scaled[1] + coordinates->offset[0];
         moved[i][1] = cosine * scaled[1] - sine * scaled[0] + coordinates->offset[1];
     }
@@ -482,7 +458,7 @@ static void write_attribute(uint8_t *to, size_t stride, const vertex_attribute *
         for (size_t i = 0; i < from.count; i++)
             for (uint32_t c = 0; c < attribute->component_count; c++) {
                 const float value =
-                    read_integer_as_float(from.at + i * from.stride + c * component_size, attribute->component);
+                    gltf_read_integer_as_float(from.at + i * from.stride + c * component_size, attribute->component);
                 memcpy(to + i * stride + c * sizeof value, &value, sizeof value);
             }
         return;
@@ -498,7 +474,7 @@ static void write_attribute(uint8_t *to, size_t stride, const vertex_attribute *
     }
     if (attribute->component_count != 3 || attribute->format_count != 4) return;
     // The fourth, which the file has not: 1, as a shader reads what a format lacks.
-    const uint32_t one = attribute->is_normalized ? get_normalized_one(attribute->component) : 1;
+    const uint32_t one = attribute->is_normalized ? gltf_get_normalized_one(attribute->component) : 1;
     const uint8_t bytes[] = {(uint8_t)one, (uint8_t)(one >> 8)};
     for (size_t i = 0; i < from.count; i++) memcpy(to + i * stride + size, bytes, component_size);
 }
@@ -615,7 +591,7 @@ static void read_floats(const uint8_t *vertex, const vertex_attribute *attribute
     const gltf_component component = attribute->is_made_float ? GLTF_FLOAT : attribute->component;
     const size_t size = gltf_get_component_size(component);
     for (uint32_t i = 0; i < count; i++)
-        values[i] = read_component(at + i * size, component, attribute->is_normalized);
+        values[i] = gltf_read_component(at + i * size, component, attribute->is_normalized);
 }
 
 // What a vertex, the file's or one added, has a tangent from.
@@ -963,11 +939,11 @@ static bool measure_primitive(model *model, uint32_t skin_index, uint32_t mesh, 
     for (size_t i = 0; i < positions.count; i++) {
         float position[3];
         for (uint32_t c = 0; c < 3; c++)
-            position[c] = read_component(positions.at + i * positions.stride + c * position_size,
-                                         position_kind->component, position_kind->is_normalized);
+            position[c] = gltf_read_component(positions.at + i * positions.stride + c * position_size,
+                                              position_kind->component, position_kind->is_normalized);
         for (uint32_t c = 0; c < 4; c++) {
-            const float weight = read_component(weights.at + i * weights.stride + c * weight_size,
-                                                weight_kind->component, weight_kind->is_normalized);
+            const float weight = gltf_read_component(weights.at + i * weights.stride + c * weight_size,
+                                                     weight_kind->component, weight_kind->is_normalized);
             if (!(weight > 0)) continue;
             const uint32_t joint = gltf_read_index(joints.at + i * joints.stride + c * joint_size, joint_component);
             if (joint < joint_count) {
@@ -1076,22 +1052,39 @@ static void find_same_skins(model *model, uint32_t *firsts) {
     }
 }
 
-// Makes the skeletons, then the skins, two that are the same being one. False where a skeleton is refused, which fails
-// the model.
+// Makes the skeletons. False where one is refused, which fails the model.
 static bool create_skeletons(model *model) {
-    if (!model->skeletons.count) return true;
-    cog_skeleton *skeletons = allocate(model, model->skeletons.count * sizeof *skeletons);
+    model->skeleton_handles = allocate(model, model->skeletons.count * sizeof *model->skeleton_handles);
     for (uint32_t i = 0; i < model->skeletons.count; i++)
-        if (!(skeletons[i] = create_skeleton(model, i)).id) return false;
+        if (!(model->skeleton_handles[i] = create_skeleton(model, i)).id) return false;
+    return true;
+}
+
+// Makes the skins, two that are the same being one.
+static void create_skins(model *model) {
+    if (!model->skeletons.count) return;
     uint32_t *firsts = allocate(model, model->file.skin_count * sizeof *firsts);
     find_same_skins(model, firsts);
     for (uint32_t i = 0; i < model->file.skin_count; i++) {
         const uint32_t skeleton = model->skeletons.skin_skeletons[i];
         if (skeleton == GLTF_NONE) continue;
         model->skins[i].handle =
-            firsts[i] == i ? create_skin(model, i, skeletons[skeleton]) : model->skins[firsts[i]].handle;
+            firsts[i] == i ? create_skin(model, i, model->skeleton_handles[skeleton]) : model->skins[firsts[i]].handle;
     }
-    return true;
+}
+
+// Finds which of the file's clips become motions, on skeletons that are made.
+static void find_motions(model *model) {
+    if (!cog_skeletal_anim_api_get()) return;
+    model->clips = (gltf_clips){
+        .res = model->res,
+        .id = model->id,
+        .file = &model->file,
+        .skeletons = &model->skeletons,
+        .joint_names = model->joint_names,
+        .handles = model->skeleton_handles,
+    };
+    gltf_find_motions(&model->clips);
 }
 
 // ---- images
@@ -1439,6 +1432,7 @@ static void log_unread_extensions(const model *model) {
     for (uint32_t i = 0, used = 0; i < file->used_extension_count; i++) {
         const cog_json_string name = file->used_extensions[i];
         if (gltf_get_extension_support(name) == GLTF_READ || is_extension_required(file, name)) continue;
+        if (cog_json_is_equal(name, "KHR_animation_pointer") && gltf_has_pointer_clip(file)) continue; // told of apart
         if (cog_json_is_equal(name, "EXT_mesh_gpu_instancing"))
             core_api->log(COG_LOG_WARN, "\"%s\": it uses EXT_mesh_gpu_instancing, which cog does not read, so the "
                                         "copies it makes of its meshes are missing", model->id);
@@ -1995,7 +1989,7 @@ static void end_part(model *model) {
     if (__atomic_sub_fetch(&model->open_part_count, 1, __ATOMIC_ACQ_REL)) return;
     for (uint32_t i = 0; i < model->file.image_count; i++)
         if (model->images[i].path) check_image_file(model, i);
-    if (!create_skeletons(model)) return;
+    create_skins(model);
     create_materials(model);
     create_prefab(model);
 }
@@ -2009,6 +2003,7 @@ static void create_part(void *payload, cog_resource, uint32_t index) {
     case PRIMITIVE_PART: is_right = create_mesh(model, part.mesh, part.index); break;
     case IMAGE_PART: is_right = create_image(model, part.index); break;
     case SKIN_PART: is_right = read_skin(model, part.index); break;
+    case CLIP_PART: is_right = gltf_create_motion(&model->clips, part.index); break;
     }
     if (is_right) end_part(model);
 }
@@ -2027,7 +2022,8 @@ static void unpack_view(void *payload, cog_resource res, uint32_t index) {
     core_api->resource_run(res, create_part, model, model->part_count);
 }
 
-// Lists the views packed by meshopt that the model's meshes, skins and images lie in, and not a clip's, say.
+// Lists the views packed by meshopt that the model's meshes, skins, images and motions lie in, and none that only
+// what is not read does.
 static void list_packed_views(model *model) {
     model->packed_views = allocate(model, model->file.view_count * sizeof *model->packed_views);
     for (uint32_t i = 0; i < model->file.view_count; i++) {
@@ -2040,11 +2036,11 @@ static void add_part(model *model, model_part part) {
     model->parts[model->part_count++] = part;
 }
 
-// Lists the images inside the file, which the system decodes while the meshes are made, then the primitives and the
-// skins.
+// Lists the images inside the file, which the system decodes while the meshes are made, then the primitives, the skins
+// and the clips.
 static void list_parts(model *model) {
     const gltf_file *file = &model->file;
-    const size_t most_parts = (size_t)file->image_count + file->primitive_count + file->skin_count;
+    const size_t most_parts = (size_t)file->image_count + file->primitive_count + file->skin_count + file->clip_count;
     model->parts = allocate(model, most_parts * sizeof *model->parts);
     for (uint32_t i = 0; i < file->image_count; i++)
         if (file->images[i].slots && gltf_is_image_inside(&file->images[i]))
@@ -2055,6 +2051,8 @@ static void list_parts(model *model) {
                 add_part(model, (model_part){PRIMITIVE_PART, i, mesh});
     for (uint32_t i = 0; model->skeletons.count && i < file->skin_count; i++)
         if (model->skeletons.skin_skeletons[i] != GLTF_NONE) add_part(model, (model_part){SKIN_PART, i});
+    for (uint32_t i = 0; model->clips.motions && i < file->clip_count; i++)
+        if (model->clips.motions[i].skeleton != GLTF_NONE) add_part(model, (model_part){CLIP_PART, i});
 }
 
 // Ends the wait once each image beside the model is made or has failed, and those that a shader of the game's own draws
@@ -2091,7 +2089,9 @@ static void create_parts(model *model) {
     warn_of_primitives(model);
     log_unread_extensions(model);
     warn_of_textures(model);
-    if (!find_skeletons(model)) return;
+    gltf_log_unread_clips(&model->file, model->id);
+    if (!find_skeletons(model) || !create_skeletons(model)) return;
+    find_motions(model);
     const uint32_t image_count = model->file.image_count;
     model->images = allocate(model, image_count * sizeof *model->images);
     const char **paths = allocate(model, image_count * sizeof *paths);

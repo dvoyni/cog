@@ -162,7 +162,7 @@ typedef struct cog_skeletal_anim_api {
     // tracks of one kind for one joint, no key, times that do not rise or a number that is not finite give 0 and set
     // the last error.
     COG_THREADSAFE cog_motion (*motion_create)(cog_resource res, const cog_motion_desc *desc);
-    COG_THREADSAFE cog_motion (*motion_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE cog_motion (*motion_get)(const char *id);   // "hero.glb#motion/Walk"; loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*motion_destroy)(cog_motion motion);
 
     // What a character plays. Each call takes the character's scene, whose clock it plays by, and writes its

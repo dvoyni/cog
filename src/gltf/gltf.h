@@ -13,10 +13,13 @@
 #include "cog/json.h"
 #include "cog/math.h"
 
+#include <string.h>
+
 #define GLTF_NONE UINT32_MAX   // the index of nothing: what the file leaves out
 #define GLTF_PROBLEM_SIZE 256
 #define GLTF_LARGEST_BUFFER (256u << 20) // bytes of WebGPU's largest buffer, so a mesh's data is never more
-#define GLTF_MOST_DATA (1u << 30) // bytes of all a model's meshes, or of its unpacked views, which few bytes ask for
+#define GLTF_MOST_DATA (1u << 30) // bytes of a model's meshes, its unpacked views or its keys, which few bytes ask for
+#define GLTF_MOST_CURVE_STEPS 32 // keys that one of a curve's and the way to the next become
 
 // Where a structure's memory comes from. alloc never gives NULL, and what it gave stays for as long as the structure is
 // used, whose owner frees it all at once.
@@ -55,7 +58,7 @@ typedef struct gltf_view {
     uint64_t packed_size;
     uint64_t element_size;
     uint32_t element_count;
-    bool is_used;            // by a mesh, a skin or an image that a model is made of, and so to be unpacked
+    bool is_used;            // by a mesh, a skin, an image or a motion made of the file, and so to be unpacked
     const uint8_t *unpacked; // size bytes; NULL until whoever unpacks it sets it
 } gltf_view;
 
@@ -133,6 +136,33 @@ typedef struct gltf_skin {
     gltf_node_list joints;  // in the order the vertices count them
     uint32_t inverse_binds; // an accessor of a matrix for each, or more; GLTF_NONE where they move nothing
 } gltf_skin;
+
+// How a channel's node gets from one key to the next: at once, in a line, or along the curve that the tangents at both
+// give, each key being its value between the one it comes in by and the one it leaves by.
+typedef enum gltf_interpolation { GLTF_LINEAR, GLTF_STEP, GLTF_CUBIC } gltf_interpolation;
+
+typedef struct gltf_clip_sampler {
+    uint32_t times, values; // accessors
+    gltf_interpolation interpolation;
+} gltf_clip_sampler;
+
+// What of its node a channel moves.
+typedef enum gltf_channel_kind { GLTF_TURN, GLTF_MOVE, GLTF_SCALE } gltf_channel_kind;
+
+typedef struct gltf_channel {
+    uint32_t number; // among the clip's in the file
+    uint32_t node;
+    uint32_t sampler; // among the file's clip_samplers, with floats' times and as many values of its kind
+    gltf_channel_kind kind;
+} gltf_channel;
+
+// An animation of the file's. Its channels are those that move a node, whose list is what the clip moves.
+typedef struct gltf_clip {
+    cog_json_string name; // ptr NULL for none
+    uint32_t first_channel, channel_count; // among the file's channels
+    uint32_t first_sampler, sampler_count; // among its clip_samplers
+    bool has_weights, has_pointers; // channels of morph targets and by KHR_animation_pointer, neither of which is kept
+} gltf_clip;
 
 // An image, a file beside the model or bytes inside it (gltf_is_image_inside).
 typedef struct gltf_image {
@@ -264,12 +294,16 @@ typedef struct gltf_file {
     gltf_camera *cameras;
     gltf_skin *skins;
     gltf_node *nodes;
+    gltf_clip_sampler *clip_samplers; // every clip's, one clip's after another's
+    gltf_channel *channels;           // every clip's too
+    gltf_clip *clips;
     cog_json_string *used_extensions, *required_extensions; // the latter those it cannot be read without
     gltf_scene *scenes;
     uint32_t *node_indices; // what every node's list and every scene's point into
     uint32_t buffer_count, view_count, accessor_count, attribute_count, primitive_count, mesh_count, image_count,
         sampler_count, texture_count, material_count, light_count, camera_count, skin_count, node_count,
-        used_extension_count, required_extension_count, scene_count, node_index_count;
+        clip_sampler_count, channel_count, clip_count, used_extension_count, required_extension_count, scene_count,
+        node_index_count;
     uint32_t scene;      // the one the model is made of; GLTF_NONE where the file has none
     uint32_t *tree;      // the nodes the model is made of, in tree order: each before those below it
     uint32_t tree_count;
@@ -303,6 +337,9 @@ uint32_t gltf_get_slot_image(const gltf_file *file, const gltf_material *materia
 // Notes on each image the slots that the file's materials now use it in, and that its view is used, as gltf_open does:
 // for whoever has chosen their textures anew.
 void gltf_note_slots(gltf_file *file);
+
+// Notes that the views of the clip at index are used, for whoever makes a motion of it.
+void gltf_note_clip_views(gltf_file *file, uint32_t index);
 
 // Gives the buffer at index its bytes, which stay valid for as long as file is used. False with file->problem where
 // they are fewer than the file says.
@@ -345,6 +382,34 @@ static inline uint32_t gltf_read_index(const uint8_t *at, gltf_component compone
     case GLTF_UINT16: return at[0] | (uint32_t)at[1] << 8;
     default: return at[0] | (uint32_t)at[1] << 8 | (uint32_t)at[2] << 16 | (uint32_t)at[3] << 24;
     }
+}
+
+// A component of a whole number, plain or normalized, as a float of the same value.
+static inline float gltf_read_integer_as_float(const uint8_t *at, gltf_component component) {
+    switch (component) {
+    case GLTF_INT8: return (int8_t)at[0];
+    case GLTF_INT16: return (int16_t)gltf_read_index(at, GLTF_UINT16);
+    default: return (float)gltf_read_index(at, component);
+    }
+}
+
+// The whole number that stands for 1 in a normalized component, of 8 or 16 bits.
+static inline uint32_t gltf_get_normalized_one(gltf_component component) {
+    const bool is_signed = component == GLTF_INT8 || component == GLTF_INT16;
+    return (1u << (8 * gltf_get_component_size(component) - is_signed)) - 1;
+}
+
+// The number that a component stands for, as a shader reads it.
+static inline float gltf_read_component(const uint8_t *at, gltf_component component, bool is_normalized) {
+    float value;
+    if (component == GLTF_FLOAT) {
+        memcpy(&value, at, sizeof value);
+        return value;
+    }
+    value = gltf_read_integer_as_float(at, component);
+    if (!is_normalized) return value;
+    value /= (float)gltf_get_normalized_one(component);
+    return value < -1 ? -1 : value;
 }
 
 // ---- skeletons.c, for the loader alone

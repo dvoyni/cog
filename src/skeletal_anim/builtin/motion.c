@@ -308,6 +308,7 @@ static skeletal_anim_motion *build_motion(const skeletal_anim_skeleton *skeleton
 // ---- the resource
 
 typedef struct motion_resource {
+    skeletal_anim_listed_motion listed;
     uint32_t holds; // atomically: the resource's, and its making's until that is over
     bool destroyed; // atomically
     uint64_t handle;
@@ -330,6 +331,7 @@ static void let_go(motion_resource *resource) {
 
 static void destroy(void *object) {
     motion_resource *resource = object;
+    skeletal_anim_unlist_motion(&resource->listed);
     __atomic_store_n(&resource->destroyed, true, __ATOMIC_RELEASE);
     skeletal_anim_tell_resource_changed();
     let_go(resource);
@@ -337,8 +339,30 @@ static void destroy(void *object) {
 
 static const cog_resource_type motion_type = {.name = "motion", .destroy = destroy};
 
+// Fails call for a motion that has failed: its file does not have it, or else why, NULL for silently.
+static void fail_call(const char *call, cog_motion motion, const char *why) {
+    cog_arena *arena = core_api->get_thread_arena();
+    const size_t mark = core_api->arena_mark(arena);
+    const char *missing = skeletal_anim_find_missing(motion);
+    if (missing) why = missing;
+    if (why) core_api->fail_at_call(call, "%s", why);
+    core_api->arena_reset_to(arena, mark);
+}
+
 cog_motion skeletal_anim_motion_get(const char *id) {
-    return (cog_motion){core_api->resource_get(id, &motion_type, "skeletal_anim_api->motion_get", nullptr).id};
+    static const char call[] = "skeletal_anim_api->motion_get";
+    void *ready;
+    const cog_motion motion = {core_api->resource_get(id, &motion_type, call, &ready).id};
+    if (!motion.id || ready) return motion;
+    if (skeletal_anim_get_motion_state(motion) == COG_RESOURCE_PENDING) skeletal_anim_ask_for_motion(motion);
+    else fail_call(call, motion, nullptr);
+    return motion;
+}
+
+cog_resource_state skeletal_anim_get_motion_state(cog_motion motion) {
+    cog_resource_state state;
+    core_api->resource_object(motion.id, &motion_type, nullptr, &state, nullptr);
+    return state;
 }
 
 void skeletal_anim_motion_destroy(cog_motion motion) {
@@ -357,7 +381,7 @@ bool skeletal_anim_check_motion(cog_motion motion, const char *call) {
     cog_resource_state state;
     core_api->resource_object_why(motion.id, &motion_type, call, &state, why);
     if (state != COG_RESOURCE_FAILED) return true;
-    if (why[0]) core_api->fail_at_call(call, "%s", why);
+    if (why[0]) fail_call(call, motion, why);
     return false;
 }
 
@@ -494,6 +518,7 @@ cog_motion skeletal_anim_motion_create(cog_resource res, const cog_motion_desc *
     resource->holds = 2;
     resource->handle = res.id;
     if (is_waiting) resource->waiting = copy_desc(desc);
+    skeletal_anim_list_motion(&resource->listed, res.id);
     // Refused or dropped, resource was destroyed, and its making only lets go of it.
     const uint64_t handle = core_api->resource_put(res, &motion_type, resource, COG_RESOURCE_PENDING, call);
     if (is_waiting) {
