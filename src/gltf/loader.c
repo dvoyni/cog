@@ -725,7 +725,7 @@ static bool create_image(model *model, uint32_t index) {
                                 bytes.ptr ? "it is empty" : "its data is not in base64");
         return false;
     }
-    const bool is_data = image->slots & GLTF_DATA_SLOTS;
+    const bool is_data = !(image->slots & ~GLTF_DATA_SLOTS); // one used both ways is colour, where a fault shows most
     const size_t size = strlen(model->id) + sizeof "#image/4294967295";
     char *id = core_api->arena_alloc(core_api->get_thread_arena(), size, 1);
     snprintf(id, size, "%s#image/%" PRIu32, model->id, index);
@@ -737,8 +737,8 @@ static bool create_image(model *model, uint32_t index) {
 static void warn_of_mixed_use(const model *model, uint32_t index) {
     const uint32_t slots = model->file.images[index].slots;
     if (slots & GLTF_DATA_SLOTS && slots & ~GLTF_DATA_SLOTS)
-        core_api->log(COG_LOG_WARN, "\"%s\": images[%" PRIu32 "] is used as colour and as data, so it is made as data",
-                      model->id, index);
+        core_api->log(COG_LOG_WARN, "\"%s\": images[%" PRIu32 "] is used as colour and as data, so it is made as "
+                                    "colour", model->id, index);
 }
 
 // Names the file of the image at index, one beside the model. One that names none is missing.

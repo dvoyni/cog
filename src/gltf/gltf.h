@@ -156,7 +156,7 @@ typedef enum gltf_slot {
     GLTF_SLOT_COUNT
 } gltf_slot;
 
-// The slots whose images hold data, and are linear; the others' are colour.
+// The slots whose images hold data, and are linear; the others' are colour, as is one inside the file that both use.
 #define GLTF_DATA_SLOTS (1u << GLTF_METALLIC_ROUGHNESS | 1u << GLTF_NORMAL | 1u << GLTF_OCCLUSION)
 
 // Where on a mesh a texture lies: one of its sets of UVs, and KHR_texture_transform's move of them.

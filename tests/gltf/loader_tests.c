@@ -886,7 +886,7 @@ static const struct {
 static const char *const expected_warnings[] = {
     HERO "textures[12] has no image that cog reads" MISSING,
     HERO "samplers[2] wraps its two directions differently, so cog:samplers/linear_mirror is used for it",
-    HERO "images[4] is used as colour and as data, so it is made as data",
+    HERO "images[4] is used as colour and as data, so it is made as colour",
     HERO "images[6]: its uri is an address or an absolute path, and not a file beside the model" MISSING,
     "\"models/gone.png\"",
     HERO "images[8]: its file \"models/rock.tga\" is not loaded as a texture" MISSING,
@@ -922,7 +922,7 @@ static void check_images(void) {
     }
     CHECK_EQ_INT(COG_GFX_FORMAT_RGBA8_SRGB, gfx_api->texture_get_format(gfx_api->texture_get(INSIDE("2"))));
     CHECK_EQ_INT(COG_GFX_FORMAT_RGBA8, gfx_api->texture_get_format(gfx_api->texture_get(INSIDE("3"))));
-    CHECK_EQ_INT(COG_GFX_FORMAT_RGBA8, gfx_api->texture_get_format(gfx_api->texture_get(INSIDE("4"))));
+    CHECK_EQ_INT(COG_GFX_FORMAT_RGBA8_SRGB, gfx_api->texture_get_format(gfx_api->texture_get(INSIDE("4"))));
     // Those that no material draws with are not made.
     CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->texture_get_state(gfx_api->texture_get(INSIDE("5"))));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->texture_get_state(gfx_api->texture_get(INSIDE("10"))));
