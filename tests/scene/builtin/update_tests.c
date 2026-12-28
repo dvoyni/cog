@@ -1,13 +1,15 @@
 // What scene_api->update derives, built from entities (api.md, scene; architecture.md, Scene, Transforms and
 // visibility): cog_world_transform with shown on each entity carrying cog_transform, derived top down below what
-// changed, a sibling subtree's chunks left unstamped, an entity outside the tree at its local transform, one without
-// cog_visibility visible; scene_api->entity_world_transform composing what the next update derives; and, in a child
+// changed, a sibling subtree's chunks left unstamped, and not below a node whose child or sibling alone came or went;
+// an entity outside the tree at its local transform, one without cog_visibility visible;
+// scene_api->entity_world_transform composing what the next update derives; and, in a child
 // stepping a headless cog_test_run, cog_bounds on an entity whose mesh is ready, following it as it moves, and a
 // sprite's its size too.
 
 #include "scene/builtin/scene.h"
 #include "cog.h"
 #include "run.h"
+#include "scene/entities.h"
 #include "test.h"
 
 static const cog_vec3 one = {1, 1, 1};
@@ -171,6 +173,148 @@ TEST(moving_a_parent_by_a_write_updates_its_descendants_at_the_next_update_and_s
     CHECK(listed(parent, seen, count));
     CHECK(listed(child, seen, count));
     CHECK(listed(grandchild, seen, count));
+    scene_api->destroy(scene);
+    ecs_api->world_destroy(world);
+}
+
+// A cog_world_transform no update derives, put on an entity to tell whether one derives it again.
+static void spoil(cog_world world, cog_entity entity) {
+    cog_world_transform *derived = ecs_api->entity_write(world, entity, scene_api->world_transform_component());
+    derived->matrix.m[12] = 1234;
+}
+
+static bool is_spoilt(cog_world world, cog_entity entity) {
+    return derived(world, entity)->matrix.m[12] == 1234;
+}
+
+// Checks that a child made under a node, destroyed and moved there and away derives nothing below the node's other
+// child, whose own child, in a chunk of its own, tells. The node has cog_transform, or cog_visibility alone.
+static void check_children_come_and_go(bool placed) {
+    register_tags();
+    cog_world world = ecs_api->world_create();
+    cog_scene scene = scene_api->create(world);
+    cog_transform t = at(1, 2, 3);
+    cog_visibility visible = {.visible = true, .layers = 1};
+    cog_entity parent = make(world, (made){.node = true, .transform = placed ? &t : nullptr, .visibility = &visible});
+    cog_entity sibling = make(world, (made){.node = true, .parent = parent, .transform = &t, .tag = left_tag});
+    cog_entity below = make(world, (made){.node = true, .parent = sibling, .transform = &t, .tag = right_tag});
+    cog_entity other = make(world, (made){.node = true, .transform = &t});
+    scene_api->update(scene);
+    cog_mat4 expected = derived(world, below)->matrix;
+    spoil(world, below);
+
+    cog_entity child = make(world, (made){.node = true, .parent = parent, .transform = &t});
+    scene_api->update(scene);
+    check_mat4(scene_api->entity_world_transform(world, child), derived(world, child)->matrix);
+    CHECK(is_spoilt(world, below));
+    scene_api->node_set_parent(world, child, other);
+    scene_api->update(scene);
+    check_mat4(scene_api->entity_world_transform(world, child), derived(world, child)->matrix);
+    CHECK(is_spoilt(world, below));
+    scene_api->node_set_parent_after(world, child, parent, (cog_entity){});
+    scene_api->update(scene);
+    CHECK(is_spoilt(world, below));
+    destroy_entity(world, child);
+    scene_api->update(scene);
+    CHECK(is_spoilt(world, below));
+
+    // The node moved itself, under one at another place, has all below it derived.
+    scene_api->node_set_parent(world, parent, other);
+    scene_api->update(scene);
+    CHECK(!is_spoilt(world, below));
+    check_mat4(cog_mat4_mul(local(t), expected), derived(world, below)->matrix);
+    scene_api->destroy(scene);
+    ecs_api->world_destroy(world);
+}
+
+TEST(a_child_made_destroyed_or_moved_derives_nothing_below_its_siblings_and_its_parent_moved_derives_all) {
+    check_children_come_and_go(true);
+    check_children_come_and_go(false);
+}
+
+// ---- many changes at once
+
+enum { FOREST_SIZE = 48, FOREST_UPDATES = 300 };
+
+static cog_rng forest_rng;
+
+static int32_t random_below(int32_t count) {
+    return core_api->rng_range(&forest_rng, 0, count - 1);
+}
+
+static cog_transform random_transform(void) {
+    return at((float)random_below(5), (float)random_below(5), (float)random_below(5));
+}
+
+static cog_entity make_random(cog_world world, cog_entity parent) {
+    cog_transform t = random_transform();
+    cog_visibility visibility = {.visible = random_below(4) > 0, .layers = 1};
+    return make(world, (made){.node = true, .parent = parent, .transform = random_below(3) ? &t : nullptr,
+                              .visibility = random_below(2) ? &visibility : nullptr,
+                              .tag = (cog_component[]){0, left_tag, right_tag}[random_below(3)]});
+}
+
+// Gives entity component with value, or takes it where it has it.
+static void toggle(cog_world world, cog_entity entity, cog_component component, const void *value) {
+    put(world, entity, component, ecs_api->entity_read(world, entity, component) ? nullptr : value);
+}
+
+// Makes one change of any kind to one of the forest's entities.
+static void change_one(cog_world world, cog_entity *forest) {
+    cog_entity *entity = &forest[random_below(FOREST_SIZE)], other = forest[random_below(FOREST_SIZE)];
+    cog_transform t = random_transform();
+    cog_visibility visibility = {.visible = random_below(2), .layers = 1};
+    switch (random_below(6)) {
+    case 0: {
+        cog_transform *moved = ecs_api->entity_write(world, *entity, scene_api->transform_component());
+        if (moved) *moved = t;
+        break;
+    }
+    case 1: {
+        cog_visibility *hidden = ecs_api->entity_write(world, *entity, scene_api->visibility_component());
+        if (hidden) *hidden = visibility;
+        break;
+    }
+    case 2:
+        for (cog_entity above = other; above.index; above = scene_api->node_get_parent(world, above))
+            if (same(above, *entity)) return;
+        scene_api->node_set_parent(world, *entity, other);
+        break;
+    case 3: toggle(world, *entity, scene_api->transform_component(), &t); break;
+    case 4: toggle(world, *entity, scene_api->visibility_component(), &visibility); break;
+    case 5:
+        if (same(*entity, other)) return;
+        destroy_entity(world, *entity);
+        *entity = make_random(world, other);
+        break;
+    }
+}
+
+TEST(whatever_changes_in_a_forest_between_updates_each_node_is_derived_as_its_ancestors_place_and_show_it) {
+    register_tags();
+    forest_rng = core_api->rng_seed(1);
+    cog_world world = ecs_api->world_create();
+    cog_scene scene = scene_api->create(world);
+    cog_entity forest[FOREST_SIZE];
+    for (uint32_t i = 0; i < FOREST_SIZE; i++)
+        forest[i] = make_random(world, i ? forest[random_below(i)] : (cog_entity){});
+    for (uint32_t update = 0; update < FOREST_UPDATES; update++) {
+        scene_api->update(scene);
+        for (uint32_t i = 0; i < FOREST_SIZE; i++) {
+            const cog_world_transform *given = derived(world, forest[i]);
+            CHECK_EQ_UINT(ecs_api->entity_read(world, forest[i], scene_api->transform_component()) != nullptr,
+                          given != nullptr);
+            if (!given) continue;
+            bool shown = true;
+            for (cog_entity at = forest[i]; at.index; at = scene_api->node_get_parent(world, at)) {
+                const cog_visibility *own = ecs_api->entity_read(world, at, scene_api->visibility_component());
+                shown &= !own || own->visible;
+            }
+            CHECK_EQ_UINT(shown, given->shown);
+            check_mat4(scene_api->entity_world_transform(world, forest[i]), given->matrix);
+        }
+        for (uint32_t change = random_below(4); change-- > 0;) change_one(world, forest);
+    }
     scene_api->destroy(scene);
     ecs_api->world_destroy(world);
 }

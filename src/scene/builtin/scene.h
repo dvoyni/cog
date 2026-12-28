@@ -218,8 +218,9 @@ void scene_derived_give(scene_derived *derived, cog_command_buffer buffer);
 // The update's derivation, after scene_derived_give and its tree's settle: gives cog_bounds to each entity whose mesh
 // got ready since it was given the rest, takes cog_world_transform and cog_bounds from those that no longer qualify,
 // through buffer, applied at once, then computes them top down for the entities in the chunks whose cog_transform,
-// cog_node or cog_visibility were stamped since its last call, and their subtrees, and the bounds of those whose mesh
-// changed, or of every one where a mesh's bounds or a flipbook's frames changed since.
+// cog_node or cog_visibility were stamped since its last call, and for all below each whose world transform or shown
+// changed, and the bounds of those whose mesh changed, or of every one where a mesh's bounds or a flipbook's
+// frames changed since.
 void scene_derived_update(scene_derived *derived, cog_command_buffer buffer);
 
 // Tells every scene's next derivation that a mesh's bounds or a flipbook's frames changed outside it, so each entity's
