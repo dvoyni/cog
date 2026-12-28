@@ -27,11 +27,37 @@ bool skeletal_anim_find_character(cog_scene scene, cog_entity entity, const char
     return true;
 }
 
-// Whether kept is how character stands while count of showing show.
+bool skeletal_anim_find_character_joint(cog_scene scene, cog_entity entity, const char *name, const char *call,
+                                        skeletal_anim_character *character, uint32_t *joint) {
+    if (!name) {
+        core_api->fail_at_call(call, "joint is NULL");
+        return false;
+    }
+    if (!skeletal_anim_find_character(scene, entity, call, character)) return false;
+    *joint = skeletal_anim_find_joint(character->skeleton, name);
+    if (*joint != skeletal_anim_no_joint) return true;
+    core_api->fail_at_call(call, "the skeleton of entity %u has no joint \"%s\"", entity.index, name);
+    return false;
+}
+
+void skeletal_anim_write_component(cog_world world, cog_entity entity, cog_component component, const void *value,
+                                   size_t size, const char *call) {
+    void *held = ecs_api->entity_write(world, entity, component);
+    if (held) {
+        memcpy(held, value, size);
+        return;
+    }
+    const cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_add(buffer, &entity, 1, component, value);
+    ecs_api->command_buffer_apply(buffer, call);
+    ecs_api->command_buffer_discard(buffer);
+}
+
+// Whether kept is how character stands while count of showing show and turns are turned.
 static bool is_pose_of(const skeletal_anim_kept_pose *kept, const skeletal_anim_character *character,
-                       const skeletal_anim_showing *showing, uint32_t count) {
+                       const skeletal_anim_showing *showing, uint32_t count, const skeletal_anim_turn_list *turns) {
     if (kept->skeleton != character->skeleton || kept->skeleton_id.id != character->skeleton_id.id ||
-        kept->showing_count != count)
+        kept->showing_count != count || !skeletal_anim_is_same_turn_list(&kept->turns, turns))
         return false;
     for (uint32_t i = 0; i < count; i++)
         if (kept->showing[i].id != showing[i].id || kept->showing[i].motion != showing[i].motion ||
@@ -52,16 +78,20 @@ skeletal_anim_pose skeletal_anim_get_pose(const skeletal_anim_character *charact
     const skeletal_anim_skeleton *skeleton = character->skeleton;
     skeletal_anim_showing showing[COG_MOTION_MAX_PLAYING];
     const uint32_t count = skeletal_anim_list_showing(character, showing);
-    if (!count) return skeleton->rest;
+    skeletal_anim_turn_list turns;
+    skeletal_anim_list_turns(character, &turns);
+    if (!count && !turns.count) return skeleton->rest;
     skeletal_anim_kept_pose *kept =
         skeletal_anim_get_kept_pose(character->world, character->entity, skeleton->joint_count);
-    if (!is_pose_of(kept, character, showing, count)) {
+    if (!is_pose_of(kept, character, showing, count, &turns)) {
         work_out_places(skeleton, showing, count, kept->places);
+        skeletal_anim_turn_joints(&turns, skeleton->parents, kept->places);
         skeletal_anim_work_out_matrices(skeleton->parents, skeleton->joint_count, kept->places, kept->matrices);
         kept->skeleton = skeleton;
         kept->skeleton_id = character->skeleton_id;
         kept->showing_count = count;
         memcpy(kept->showing, showing, count * sizeof *showing);
+        kept->turns = turns;
     }
     return (skeletal_anim_pose){kept->places, kept->matrices};
 }

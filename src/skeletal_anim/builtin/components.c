@@ -29,6 +29,15 @@ static const cog_field motion_state_fields[] = {
     COG_FIELD_SPAWN_TIME(cog_motion_state, spawned),
 };
 
+static const cog_field turn_fields[] = {
+    COG_FIELD_STRING_REF(cog_joint_turn, joint),
+    COG_FIELD_QUAT(cog_joint_turn, rotation),
+    COG_FIELD_ENUM(cog_joint_turn, space, "parent", "character", "world"),
+    COG_FIELD_ENUM(cog_joint_turn, way, "replace", "add"),
+    COG_FIELD_FLOAT(cog_joint_turn, weight),
+};
+static const cog_field joint_turns_fields[] = {COG_FIELD_STRUCT(cog_joint_turns, turns, cog_joint_turn, turn_fields)};
+
 static const cog_field joint_bind_fields[] = {COG_FIELD_STRING_REF(cog_joint_bind, joint)};
 
 #define ROWS(table) table, sizeof table / sizeof *table
@@ -42,6 +51,7 @@ static const struct {
     {&skeletal_anim_components.skeleton, "cog_skeleton", sizeof(cog_skeleton), {ROWS(skeleton_fields)}},
     {&skeletal_anim_components.motion_state, "cog_motion_state", sizeof(cog_motion_state),
      {ROWS(motion_state_fields), .default_value = &skeletal_anim_default_motion_state}},
+    {&skeletal_anim_components.joint_turns, "cog_joint_turns", sizeof(cog_joint_turns), {ROWS(joint_turns_fields)}},
     {&skeletal_anim_components.joint_bind, "cog_joint_bind", sizeof(cog_joint_bind), {ROWS(joint_bind_fields)}},
 };
 
@@ -61,6 +71,10 @@ cog_component skeletal_anim_skeleton_component(void) {
 
 cog_component skeletal_anim_motion_state_component(void) {
     return skeletal_anim_components.motion_state;
+}
+
+cog_component skeletal_anim_joint_turns_component(void) {
+    return skeletal_anim_components.joint_turns;
 }
 
 cog_component skeletal_anim_joint_bind_component(void) {

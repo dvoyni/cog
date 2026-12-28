@@ -23,21 +23,13 @@ bool skeletal_anim_joint_get_transform(cog_scene scene, cog_entity entity, const
         return false;
     }
     *transform = (cog_transform){.rotation = {0, 0, 0, 1}, .scale = {1, 1, 1}};
-    if (!name) {
-        core_api->fail_at_call(call, "joint is NULL");
-        return false;
-    }
     if (space > COG_JOINT_SPACE_WORLD) {
         core_api->fail_at_call(call, "space is %u, no cog_joint_space", (unsigned)space);
         return false;
     }
     skeletal_anim_character character;
-    if (!skeletal_anim_find_character(scene, entity, call, &character)) return false;
-    const uint32_t joint = skeletal_anim_find_joint(character.skeleton, name);
-    if (joint == skeletal_anim_no_joint) {
-        core_api->fail_at_call(call, "the skeleton of entity %u has no joint \"%s\"", entity.index, name);
-        return false;
-    }
+    uint32_t joint;
+    if (!skeletal_anim_find_character_joint(scene, entity, name, call, &character, &joint)) return false;
 
     const skeletal_anim_pose pose = skeletal_anim_get_pose(&character);
     if (space == COG_JOINT_SPACE_PARENT) {

@@ -13,6 +13,7 @@
 // Its own files call them directly; every other module reaches them through the registry.
 cog_component skeletal_anim_skeleton_component(void);
 cog_component skeletal_anim_motion_state_component(void);
+cog_component skeletal_anim_joint_turns_component(void);
 cog_component skeletal_anim_joint_bind_component(void);
 COG_THREADSAFE cog_skeleton skeletal_anim_skeleton_create(cog_resource res, const cog_skeleton_desc *desc);
 COG_THREADSAFE cog_skeleton skeletal_anim_skeleton_get(const char *id);
@@ -27,6 +28,8 @@ bool skeletal_anim_motion_stop(cog_scene scene, cog_entity character, const char
 float skeletal_anim_motion_get_time(cog_scene scene, cog_entity character, const char *body_part);
 bool skeletal_anim_joint_get_transform(cog_scene scene, cog_entity character, const char *joint, cog_joint_space space,
                                        cog_transform *transform);
+bool skeletal_anim_joint_turn(cog_scene scene, cog_entity character, const char *joint, cog_quat rotation,
+                              cog_joint_space space, cog_joint_turn_way way, float weight);
 
 // ---- components (components.c)
 
@@ -34,6 +37,7 @@ bool skeletal_anim_joint_get_transform(cog_scene scene, cog_entity character, co
 typedef struct skeletal_anim_component_ids {
     cog_component skeleton;
     cog_component motion_state;
+    cog_component joint_turns;
     cog_component joint_bind;
 } skeletal_anim_component_ids;
 
@@ -167,9 +171,19 @@ cog_skeleton skeletal_anim_find_skeleton(cog_scene scene, cog_entity entity, con
 bool skeletal_anim_find_character(cog_scene scene, cog_entity entity, const char *call,
                                   skeletal_anim_character *character);
 
-// How the character stands as its scene's clock does: its skeleton's rest pose while nothing plays, else a pose worked
-// out at the first ask and kept until the clock moves or what plays changes, so valid until the next ask or until the
-// character is gone. Threads may ask of different characters at once.
+// The same, and finds the character's joint of that name. False, failing call, for a NULL name and for one that is no
+// joint of its skeleton's too.
+bool skeletal_anim_find_character_joint(cog_scene scene, cog_entity entity, const char *name, const char *call,
+                                        skeletal_anim_character *character, uint32_t *joint);
+
+// Gives entity, alive in world, component with value, of size bytes, at once, adding it where the entity has none.
+void skeletal_anim_write_component(cog_world world, cog_entity entity, cog_component component, const void *value,
+                                   size_t size, const char *call);
+
+// How the character stands as its scene's clock does: its skeleton's rest pose while nothing plays and nothing is
+// turned, else a pose worked out at the first ask and kept until the clock moves, what plays or is turned changes or,
+// where a joint is turned in the world's space, its place does, so valid until the next ask or until the character is
+// gone. Threads may ask of different characters at once.
 skeletal_anim_pose skeletal_anim_get_pose(const skeletal_anim_character *character);
 
 // ---- what plays (playing.c)
@@ -188,6 +202,40 @@ typedef struct skeletal_anim_showing {
 uint32_t skeletal_anim_list_showing(const skeletal_anim_character *character,
                                     skeletal_anim_showing showing[COG_MOTION_MAX_PLAYING]);
 
+// ---- joints turned (turn.c)
+
+// A joint a character shows turned.
+typedef struct skeletal_anim_shown_turn {
+    uint32_t joint;
+    cog_quat rotation; // 1 long
+    cog_joint_space space;
+    cog_joint_turn_way way;
+    float weight; // above 0, to 1
+} skeletal_anim_shown_turn;
+
+// All those of a character, and what of its place they follow from.
+typedef struct skeletal_anim_turn_list {
+    uint32_t count;
+    skeletal_anim_shown_turn turns[COG_JOINT_MAX_TURNS]; // by their joints, so each after those above it
+    bool is_in_world;                                    // whether one is turned in the world's space
+    cog_mat4 character_to_world;                         // set where is_in_world
+} skeletal_anim_turn_list;
+
+// Whether turns, NULL for none, has a joint turned in the world's space, so that the pose follows the character's
+// place.
+bool skeletal_anim_has_world_turn(const cog_joint_turns *turns);
+
+// Fills list with what the character's cog_joint_turns comes to as it stands now. A joint the skeleton has not is left
+// out.
+void skeletal_anim_list_turns(const skeletal_anim_character *character, skeletal_anim_turn_list *list);
+
+// Whether the two turn a pose alike.
+bool skeletal_anim_is_same_turn_list(const skeletal_anim_turn_list *a, const skeletal_anim_turn_list *b);
+
+// Turns the joints of places as list says, each below the joint that parents gives it.
+void skeletal_anim_turn_joints(const skeletal_anim_turn_list *list, const uint32_t *parents,
+                               skeletal_anim_places *places);
+
 // ---- poses kept (kept_pose.c)
 
 // A character's pose, and what it was worked out of.
@@ -196,6 +244,7 @@ typedef struct skeletal_anim_kept_pose {
     cog_skeleton skeleton_id;
     uint32_t showing_count;
     skeletal_anim_showing showing[COG_MOTION_MAX_PLAYING];
+    skeletal_anim_turn_list turns;
     uint32_t joint_count; // it has room for
     skeletal_anim_places *places;
     skeletal_anim_matrix *matrices;
