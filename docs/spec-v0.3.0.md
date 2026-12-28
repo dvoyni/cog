@@ -392,7 +392,7 @@ For skeletal animation, each with the ticket that builds it:
 | `joint_get_transform` gives a `cog_transform`, as an entity at the joint would have, so it is written to one as it is and is the same thing a `cog_joint_bind` writes; a skewed place gives the nearest, as a skewed node of a model's does | [skeletal_anim: a skeleton made in code, and where its joints are](https://github.com/dvoyni/cog/issues/2307) |
 | `cog_skin` is made of a skeleton and, for each of the mesh's joints in its order, a joint's name, its inverse bind matrix and a box: that of the vertices that follow it, in the joint's space, as the research measured with, all zeros for none | [skeletal_anim: a skinned mesh drawn in its character's pose](https://github.com/dvoyni/cog/issues/2314) |
 | Joints are named by strings in every desc, as in every call, a parent among them, and may come in any order | [skeletal_anim: a skeleton made in code, and where its joints are](https://github.com/dvoyni/cog/issues/2307), [skeletal_anim: a motion made in code and played](https://github.com/dvoyni/cog/issues/2308), [skeletal_anim: a skinned mesh drawn in its character's pose](https://github.com/dvoyni/cog/issues/2314) |
-| The calls that play and turn give a bool, false changing nothing. A motion more than 8 with none on its way out is refused | [skeletal_anim: a motion made in code and played](https://github.com/dvoyni/cog/issues/2308), [skeletal_anim: motions faded from one to the next, and one that gives the body back](https://github.com/dvoyni/cog/issues/2309) |
+| The calls that play and turn give a bool, false changing nothing. A motion more than 8 takes the place of the oldest on its way out, the one that began to leave first; with none on its way out the call logs a warning that names the character and is refused | [skeletal_anim: a motion made in code and played](https://github.com/dvoyni/cog/issues/2308), [skeletal_anim: motions faded from one to the next, and one that gives the body back](https://github.com/dvoyni/cog/issues/2309) |
 | A mix always loops, its weights shares of their sum | [skeletal_anim: motions mixed by weights that keep step](https://github.com/dvoyni/cog/issues/2310) |
 | `motion_set_speed` is of what plays on the body part, from where it stands, so that a lid held open closes at -1; the next motion played there starts at 1 | [skeletal_anim: a motion made in code and played](https://github.com/dvoyni/cog/issues/2308) |
 | A joint the file gives no name, or one a joint before it has, is named by its node's number, `node/12`, the repeated name warned of; no file of the packs has one | [gltf: a file's skeletons and skins, its character standing in its rest pose](https://github.com/dvoyni/cog/issues/2318), [gltf: clips that move plain nodes, a chest's lid and a figure of rigid parts](https://github.com/dvoyni/cog/issues/2322) |
@@ -1224,13 +1224,14 @@ typedef struct cog_skeletal_anim_api {
     // Plays motion from its start, what played on that body part leaving meanwhile, both over fade_seconds of the
     // scene's clock: 0 is a cut, and so is the whole body's from nothing. A part's comes in over what plays below it. A
     // motion still loading is left out until it is READY, then joins at the time it would have reached. Past
-    // COG_MOTION_MAX_PLAYING the lightest on its way out is dropped; with none on its way out, false and the last
-    // error, nothing changed.
+    // COG_MOTION_MAX_PLAYING it takes the place of the oldest on its way out, the one that began to leave first, and
+    // never of one that is to stay: with none on its way out it logs a warning that names the character, gives false
+    // and sets the last error, nothing changed.
     bool (*motion_play)(cog_scene scene, cog_entity character, const char *body_part, cog_motion motion, cog_motion_end end, float fade_seconds);
     // Plays count motions as one, 1 to COG_MOTION_MAX_MIXED, looping and in step: they go through their cycles
     // together, in a length between theirs by their weights, one of no length counting for nothing in it. weights are
     // shares of their sum, one for each: none below 0, and not all 0. More motions, or such weights, give false and set
-    // the last error.
+    // the last error. Past COG_MOTION_MAX_PLAYING it makes room as motion_play does, for all its motions or for none.
     bool (*motion_play_mix)(cog_scene scene, cog_entity character, const char *body_part, const cog_motion *motions, const float *weights, uint32_t count, float fade_seconds);
     // Gives the mix that plays there other weights, one for each of its count motions, where it is in its cycle, so it
     // may be called at each update. False, with the last error, where no mix of count plays there.

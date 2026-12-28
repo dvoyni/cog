@@ -2119,7 +2119,7 @@ Decided in [skeletal: what a character plays, a fade, clips mixed by weight and 
 - **What a character plays is its `cog_motion_state`,** up to 8 motions at once, those on their way out among them, written through the calls that play, at once, as scene's animation calls write theirs. Everything follows from it and from the scene's clock, with nothing added up from frame to frame: a paused scene's characters stand, and one nobody has seen for a minute is where it should be.
 - **A fade:** `skeletal_anim_api->motion_play` and `skeletal_anim_api->motion_stop` take its length, over which what comes in rises and what was there falls. The whole body played from nothing is a cut, or it would rise out of its rest pose, and stopped it fades to its rest pose.
 - **A fade cut short does not jump:** every motion on its way out goes on falling from the weight it had. The same motion played again while it fades out starts anew beside its old self.
-- **One motion more than 8** drops the lightest on its way out, which can show as a small jump. With none on its way out, as with 8 doors held open, the call is refused.
+- **One motion more than 8** takes the place of the oldest on its way out, the one that began to leave first, which can show as a small jump. One that is to stay is never dropped: with none on its way out, as with 8 doors held open, the call changes nothing, gives false, sets the last error and logs a warning that names the character and says that all 8 are playing to stay. A mix makes room for all its motions or for none. The way out for a level's doors is an empty above each (see Plain nodes that move, below).
 - **At its end** a motion does as the game said when it played it:
 
   | | |
@@ -2172,7 +2172,7 @@ A chest's lid, a windmill's sails and a figure of rigid parts have no skin: thei
 - **A node a clip moves is a joint that keeps its entity,** its place in the tree, its mesh, its children and its name, with a `cog_joint_bind` by its own name. So the one player does everything: the same calls, on the root, with fades, mixes, body parts, turns and asks. The lid is found by `ecs_api->prefab_find`, picked, culled, lit and hidden as any mesh, and nothing about it is skinned.
 - **Who owns what:** the root is the game's, and the moved nodes are the animation's, always, even while nothing plays, when they stand at rest. A game that wants a lid for itself turns it by `skeletal_anim_api->joint_turn`, or takes `cog_joint_bind` off it. A node no clip touches, such as a turret, is an ordinary entity, the game's to turn, unless it stands between the root and a moved node (see Skeletons, skins and clips, in Models).
 - **They are placed in the update,** in view or not, since where a lid is decides whether it is seen and picked. A lid that holds still writes nothing.
-- **In a level's file** doors side by side share one root, the level's, and each is played as a body part, `motion_play(scene, level, "door_2", open, COG_MOTION_HOLD, 0)`. An open door that holds counts towards the 8. For more of them, each stands below an empty, which is then that door's own root, or in a file of its own.
+- **In a level's file** doors side by side share one root, the level's, and each is played as a body part, `motion_play(scene, level, "door_2", open, COG_MOTION_HOLD, 0)`. An open door that holds counts towards the 8, and a ninth is refused with a warning. For more of them, each stands below an empty, which is then that door's own root, or in a file of its own.
 
 ### When a pose is made
 
