@@ -1138,7 +1138,8 @@ typedef struct cog_motion_playing {
     float          fade_start;    // since when its fade runs, in, or out once it leaves
     float          fade_length;   // 0 = a cut
     float          leaving;       // 0 while it is to stay; else what it weighed as it was told to leave, from which it
-                                  // falls to 0
+                                  // falls to 0, or more where a later fade took it over, so that it goes on from
+                                  // what it weighed then
 } cog_motion_playing;
 
 // What a character plays, on the entity with its cog_skeleton: written by the calls below, or given in a creation, an
@@ -1225,8 +1226,8 @@ typedef struct cog_skeletal_anim_api {
     // scene's clock: 0 is a cut, and so is the whole body's from nothing. A part's comes in over what plays below it. A
     // motion still loading is left out until it is READY, then joins at the time it would have reached. Past
     // COG_MOTION_MAX_PLAYING it takes the place of the oldest on its way out, the one that began to leave first, and
-    // never of one that is to stay: with none on its way out it logs a warning that names the character, gives false
-    // and sets the last error, nothing changed.
+    // never of one that is to stay: with none on its way out it logs a warning that names the character and gives
+    // false, nothing changed.
     bool (*motion_play)(cog_scene scene, cog_entity character, const char *body_part, cog_motion motion, cog_motion_end end, float fade_seconds);
     // Plays count motions as one, 1 to COG_MOTION_MAX_MIXED, looping and in step: they go through their cycles
     // together, in a length between theirs by their weights, one of no length counting for nothing in it. weights are

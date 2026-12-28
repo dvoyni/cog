@@ -71,17 +71,38 @@ static bool is_pose_of(const skeletal_anim_kept_pose *kept, const skeletal_anim_
         return false;
     for (uint32_t i = 0; i < count; i++)
         if (kept->showing[i].id != showing[i].id || kept->showing[i].motion != showing[i].motion ||
-            kept->showing[i].time != showing[i].time)
+            kept->showing[i].time != showing[i].time || kept->showing[i].weight != showing[i].weight)
             return false;
     return true;
 }
 
-// Fills places with where skeleton's joints stand while count of showing show: at rest, but for what each motion moves,
-// a later one over those before it.
+// Fills places with where skeleton's joints stand while count of showing show, each in its parent's space: every motion
+// a pose of its own, at rest where it moves nothing, joined by their weights, and the rest pose for what they leave.
 static void work_out_places(const skeletal_anim_skeleton *skeleton, const skeletal_anim_showing *showing,
                             uint32_t count, skeletal_anim_places *places) {
-    memcpy(places, skeleton->rest.places, (skeleton->joint_count + 3) / 4 * sizeof *places);
-    for (uint32_t i = 0; i < count; i++) skeletal_anim_read_places(showing[i].motion, showing[i].time, places);
+    const skeletal_anim_places *rest = skeleton->rest.places;
+    const uint32_t group_count = (skeleton->joint_count + 3) / 4;
+    if (!count || (count == 1 && showing->weight == 1)) {
+        memcpy(places, rest, group_count * sizeof *places);
+        if (count) skeletal_anim_read_places(showing->motion, showing->time, places);
+        return;
+    }
+    cog_arena *arena = core_api->get_thread_arena();
+    const size_t mark = core_api->arena_mark(arena);
+    const skeletal_anim_places *given[COG_MOTION_MAX_PLAYING + 1];
+    float weights[COG_MOTION_MAX_PLAYING + 1], left = 1;
+    for (uint32_t i = 0; i < count; i++) {
+        skeletal_anim_places *moved = COG_ARENA_ALLOC_ARRAY(arena, skeletal_anim_places, group_count);
+        memcpy(moved, rest, group_count * sizeof *moved);
+        skeletal_anim_read_places(showing[i].motion, showing[i].time, moved);
+        given[i] = moved;
+        weights[i] = showing[i].weight;
+        left -= weights[i];
+    }
+    given[count] = rest;
+    weights[count] = fmaxf(left, 0);
+    skeletal_anim_join_places(given, weights, count + 1, skeleton->joint_count, places);
+    core_api->arena_reset_to(arena, mark);
 }
 
 skeletal_anim_pose skeletal_anim_get_pose(const skeletal_anim_character *character) {

@@ -225,16 +225,6 @@ static const char *get_text(const char *path) {
            "  \"cog_motion_state\": {\"motions\": [{\"motion\": \"hero.dance#wave\", \"end\": \"loop\"}]}}]";
 }
 
-static cog_entity find_only_hero(cog_world in) {
-    const cog_component skeleton = skeletal_anim_api->skeleton_component();
-    const cog_query query = ecs_api->query_create(in, &(cog_term){skeleton, COG_TERM_READONLY}, 1);
-    uint32_t count;
-    const cog_chunk *chunks = ecs_api->query_chunks(query, &count);
-    const cog_entity hero = count == 1 && chunks->count == 1 ? *cog_chunk_ids(chunks) : (cog_entity){};
-    ecs_api->query_destroy(query);
-    return hero;
-}
-
 static void check_files(void) {
     create_scene();
     mount_text_files(get_text);
@@ -261,19 +251,12 @@ static void check_files(void) {
     // Saved midway at another speed, and read into a scene whose clock is new.
     CHECK(skeletal_anim_api->motion_set_speed(scene, hero, nullptr, 2));
     step();
-    cog_json_writer out = {};
-    cog_world_write_json(&out, nullptr, world, nullptr);
     const cog_world saved_world = world;
     const cog_scene saved_scene = scene;
     const cog_entity saved_hero = hero;
     world = ecs_api->world_create();
     scene = scene_api->create(world);
-    cog_json in = cog_json_open((cog_bytes){out.ptr, strlen(out.ptr)});
-    const cog_world_recording read = cog_world_read_json(world, &in);
-    CHECK_EQ_INT(COG_RESOURCE_READY, read.state);
-    drain(world, read.buffer);
-    core_api->free(out.ptr);
-    hero = find_only_hero(world);
+    hero = copy_by_save(world, saved_world);
     CHECK_EQ_FLOAT(0.4f, get_time(hero), 1e-4f);
     CHECK(platform_api->test_step());
     scene_api->update(saved_scene);
@@ -372,8 +355,8 @@ TEST_CHILD(refuses_motions) {
     const cog_entity rock = entity_in(world, &transform, nullptr, 1);
     CHECK(play(hero, raised, COG_MOTION_HOLD));
     CHECK(!skeletal_anim_api->motion_play(scene, hero, "arm", raised, COG_MOTION_HOLD, 0));
-    CHECK(!skeletal_anim_api->motion_play(scene, hero, nullptr, raised, COG_MOTION_HOLD, 0.5f));
-    CHECK(!skeletal_anim_api->motion_stop(scene, hero, nullptr, 0.5f));
+    CHECK(!skeletal_anim_api->motion_play(scene, hero, nullptr, raised, COG_MOTION_HOLD, -0.5f));
+    CHECK(!skeletal_anim_api->motion_stop(scene, hero, nullptr, NAN));
     CHECK(!skeletal_anim_api->motion_set_speed(scene, hero, nullptr, NAN));
     const cog_motion gone = create_motion(skeleton, nullptr, 0);
     skeletal_anim_api->motion_destroy(gone);

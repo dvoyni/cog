@@ -27,9 +27,12 @@ static const cog_field skin_fields[] = {COG_FIELD_RESOURCE(skin_handle, id)};
 
 static const cog_field playing_fields[] = {
     COG_FIELD_RESOURCE(cog_motion_playing, motion),
-    COG_FIELD_ENUM(cog_motion_playing, end, "hold", "loop"),
+    COG_FIELD_ENUM(cog_motion_playing, end, "hold", "loop", "give_back"),
     COG_FIELD_FLOAT(cog_motion_playing, speed),
     COG_FIELD_FLOAT(cog_motion_playing, start),
+    COG_FIELD_FLOAT(cog_motion_playing, fade_start),
+    COG_FIELD_FLOAT(cog_motion_playing, fade_length),
+    COG_FIELD_FLOAT(cog_motion_playing, leaving),
 };
 static const cog_field motion_state_fields[] = {
     COG_FIELD_STRUCT(cog_motion_state, motions, cog_motion_playing, playing_fields),

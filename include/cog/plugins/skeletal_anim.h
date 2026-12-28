@@ -69,25 +69,32 @@ typedef struct cog_motion_desc {
 
 // What a motion does once it has played to its end.
 typedef enum cog_motion_end {
-    COG_MOTION_HOLD,   // keeps the last pose: a death, a lid held open
-    COG_MOTION_LOOP    // starts over
+    COG_MOTION_HOLD,        // keeps the last pose: a death, a lid held open
+    COG_MOTION_LOOP,        // starts over
+    COG_MOTION_GIVE_BACK    // fades out so that it ends with the motion, over the time it faded in, and what plays below
+                            // it shows again: a shot, a hit
 } cog_motion_end;
 
-#define COG_MOTION_MAX_PLAYING 8   // on one character
+#define COG_MOTION_MAX_PLAYING 8   // on one character, those on their way out among them
 
 // One motion a character plays. Its times are seconds since cog_motion_state's spawned.
 typedef struct cog_motion_playing {
-    cog_motion     motion;   // {0} = a free place
+    cog_motion     motion;        // {0} = a free place
     cog_motion_end end;
     float          speed;
-    float          start;    // the time since spawned, times speed, at which its own time was 0
+    float          start;         // the time since spawned, times speed, at which its own time was 0
+    float          fade_start;    // since when its fade runs, in, or out once it leaves
+    float          fade_length;   // 0 = a cut
+    float          leaving;       // 0 while it is to stay; else what it weighed as it was told to leave, from which it
+                                  // falls to 0, or more where a later fade took it over, so that it goes on from
+                                  // what it weighed then
 } cog_motion_playing;
 
 // What a character plays, on the entity with its cog_skeleton: written by the calls below, or given in a creation, an
 // addition or a prefab, which then plays from when the entity appears. By default each motion has a speed of 1 and zeros
 // elsewhere, so a file names a motion, and an end.
 typedef struct cog_motion_state {
-    cog_motion_playing motions[COG_MOTION_MAX_PLAYING];   // a later one over those before it
+    cog_motion_playing motions[COG_MOTION_MAX_PLAYING];   // in no particular order
     float              spawned;   // as cog_animation_state's: COG_FIELD_SPAWN_TIME
 } cog_motion_state;
 
@@ -157,17 +164,19 @@ typedef struct cog_skeletal_anim_api {
     // What a character plays. Each call takes the character's scene, whose clock it plays by, and writes its
     // cog_motion_state at once, motion_play adding it where the entity has none, which moves the entity's row as a drain
     // does, so a walk's pointers into its chunks are not valid after. body_part is NULL, the whole body: any other gives
-    // false and sets the last error, and so does a fade_seconds that is not 0. Each gives false, and sets the last
-    // error, for an entity with no skeleton, and false alone for scene 0 or an entity not alive in its world. The
-    // skeleton may still be loading.
+    // false and sets the last error. Each gives false, and sets the last error, for an entity with no skeleton, and
+    // false alone for scene 0 or an entity not alive in its world. The skeleton may still be loading.
 
-    // Plays motion from its first key, in place of what played. A motion still loading is left out until it is READY,
-    // then joins at the time it would have reached.
+    // Plays motion from its first key, what played leaving meanwhile, both over fade_seconds of the scene's clock: 0 is
+    // a cut, and so is the whole body's from nothing. A motion still loading is left out until it is READY, then joins
+    // at the time it would have reached. Past COG_MOTION_MAX_PLAYING it takes the place of the oldest on its way out,
+    // the one that began to leave first, and never of one that is to stay: with none on its way out it logs a warning
+    // that names the character and gives false, nothing changed.
     bool (*motion_play)(cog_scene scene, cog_entity character, const char *body_part, cog_motion motion, cog_motion_end end, float fade_seconds);
     // The speed of what plays now, 1 as it is played, from where it stands: 0 holds it, and below 0 it goes back, one
     // held at its end from there. False, with the last error, where nothing plays.
     bool (*motion_set_speed)(cog_scene scene, cog_entity character, const char *body_part, float speed);
-    // What plays leaves, for the rest pose. True where nothing played.
+    // What plays leaves over fade_seconds, for the rest pose. True where nothing played.
     bool (*motion_stop)(cog_scene scene, cog_entity character, const char *body_part, float fade_seconds);
     // Seconds into the motion that plays, looped, or held at its ends. 0 where nothing plays, and until the motion is
     // READY.
