@@ -1901,3 +1901,11 @@ On each system the sections above name, and in each browser. It checks the model
 6. [ ] Click the ground at six empty places. A crate appears at each as the button goes down, each turned a little further than the last: red, yellow, green, turquoise, blue and violet.
 7. [ ] Click the top of a crate, then the pond. A crate stands on top of the one clicked, and one on the water. Click the sky: nothing appears.
 8. [ ] The log has `loading: 100%`, then `the level is shown` once, and no error and no warning.
+
+On one desktop, Khronos' sample models:
+
+1. [ ] Run `tests/gltf/fetch_models.sh`, then `zig build`, then `zig-out/bin/cogtool write-traits tests/gltf/models`, then `zig build run-models`. The level is as above, and the line at the bottom is `Click: a crate   Left, Right: Khronos' models`.
+2. [ ] Press Right. In place of the level a chess set is in the left half, seen whole, and its photograph-like picture in the right half; `ABeautifulGame/glTF/ABeautifulGame.gltf   1 of 190` is at the top.
+3. [ ] Press Right about twenty more times, waiting for each. Every model is whole in its half, and looks as its picture does but for what [architecture.md](architecture.md#how-khronos-models-look) lists. Where the picture is a `.gif`, the right half says that cog cannot show it.
+4. [ ] Press Left back to the first model, and once more. The level is back, and a click puts a crate on it.
+5. [ ] Press Left once more. The last model, `190 of 190`, a rounded cube, is shown. Close the window: the example ends.
