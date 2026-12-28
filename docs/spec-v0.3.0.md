@@ -712,7 +712,7 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
 - **For glTF,** as the map [cog: glTF models, a file's meshes, materials and nodes loaded and put into a world](https://github.com/dvoyni/cog/issues/2115) rules out:
   - skins and clips, [cog: skeletal animation, a model's skins and clips played, blended and asked for a joint's place](https://github.com/dvoyni/cog/issues/2117), and [cog: morph targets, a mesh's shape moved between the ones its model holds](https://github.com/dvoyni/cog/issues/2118), each a map of its own;
   - a converted format of cog's own, made by a tool and put in a glTF's place by a resource set: after v0.3.0;
-  - glass beyond plain alpha blending, [its own ticket](https://github.com/dvoyni/cog/issues/2258), and clearcoat, sheen and what else glTF's core material lacks: a game's own shader draws them;
+  - glass beyond plain alpha blending, clearcoat, sheen and what else glTF's core material lacks: until their own tickets, which the [Roadmap](architecture.md#roadmap) lists, a game's own shader draws them;
   - Draco, and Basis Universal's KTX2;
   - writing glTF, and any other format of models;
   - downloading: its progress, resuming and versions.
