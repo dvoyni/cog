@@ -1,9 +1,8 @@
-// A file's clips made into motions (clips.h; architecture.md, Models, Skeletons, skins and clips). What the structure
-// alone tells, which clip is a motion of which skeleton, by which name, and which channels are left out, is found
-// first, in the file's order; then each motion is made by itself, on any thread.
+// A file's clips made into motions (clips.h; architecture.md, Models, Skeletons, skins and clips). Which nodes they
+// move from their rest is found first, since some of the skeletons are made of those; then which clip is a motion of
+// which skeleton, and by which name, in the file's order; and then each motion is made by itself, on any thread.
 //
-// The nodes that a clip moves are those its channels name, gltf_file's list, with no key read. A channel of a node that
-// is neither a joint nor a character is left out.
+// A channel of a node that is no joint, or that is the root, is left out.
 
 #include "gltf/clips.h"
 #include "core/api.h"
@@ -63,6 +62,11 @@ static const gltf_channel *get_channel(const gltf_clips *clips, uint32_t clip, u
     return &clips->file->channels[clips->file->clips[clip].first_channel + index];
 }
 
+// The one top node of the model, which is its root; GLTF_NONE where the loader adds that.
+static uint32_t get_root(const gltf_file *file) {
+    return file->top_count == 1 ? file->tree[0] : GLTF_NONE;
+}
+
 // The skeleton that the node at index is a joint of, and not its character; GLTF_NONE for none.
 static uint32_t get_moved_skeleton(const gltf_clips *clips, uint32_t index) {
     return clips->character_skeletons[index] == GLTF_NONE ? clips->skeletons->joint_skeletons[index] : GLTF_NONE;
@@ -79,12 +83,15 @@ static const uint32_t *find_character_skeletons(const gltf_clips *clips) {
     return found;
 }
 
-// Chooses the skeleton that the clip at index moves most of, by its channels, or, where it moves no joint, that of the
-// character it moves. counts has a 0 for each skeleton, and is left so.
-static uint32_t choose_skeleton(const gltf_clips *clips, uint32_t index, uint32_t *counts) {
-    const uint32_t channel_count = clips->file->clips[index].channel_count;
+// Chooses the skeleton that the clip at index moves most of, by its channels, without those that keep a joint at rest
+// where skips_rest, or, where it moves no joint, that of the character it moves. counts has a 0 for each skeleton, and
+// is left so.
+static uint32_t choose_skeleton_by(const gltf_clips *clips, uint32_t index, bool skips_rest, uint32_t *counts) {
+    const gltf_clip *clip = &clips->file->clips[index];
+    const uint32_t channel_count = clip->channel_count;
     uint32_t chosen = GLTF_NONE, moved = GLTF_NONE, moved_count = 0;
     for (uint32_t i = 0; i < channel_count; i++) {
+        if (skips_rest && !clips->channel_moves[clip->first_channel + i]) continue;
         const uint32_t node = get_channel(clips, index, i)->node, skeleton = get_moved_skeleton(clips, node);
         if (skeleton == GLTF_NONE) {
             if (moved == GLTF_NONE) moved = clips->character_skeletons[node];
@@ -104,23 +111,24 @@ static uint32_t choose_skeleton(const gltf_clips *clips, uint32_t index, uint32_
     return chosen == GLTF_NONE ? moved : chosen;
 }
 
-// Logs how many nodes that are no joints the clips move.
-static void log_plain_nodes(const gltf_clips *clips) {
-    const gltf_file *file = clips->file;
-    bool *is_seen = allocate(clips, file->node_count);
-    memset(is_seen, 0, file->node_count);
-    uint32_t count = 0, first = 0;
-    for (uint32_t i = 0; i < file->channel_count; i++) {
-        const uint32_t node = file->channels[i].node;
-        const bool is_plain = !clips->skeletons->count || (get_moved_skeleton(clips, node) == GLTF_NONE &&
-                                                           clips->character_skeletons[node] == GLTF_NONE);
-        if (!is_plain || is_seen[node]) continue;
-        is_seen[node] = true;
-        if (!count++) first = node;
+static uint32_t choose_skeleton(const gltf_clips *clips, uint32_t index, uint32_t *counts) {
+    const uint32_t chosen = choose_skeleton_by(clips, index, true, counts);
+    return chosen == GLTF_NONE ? choose_skeleton_by(clips, index, false, counts) : chosen;
+}
+
+// Warns of each clip that moves the root.
+static void warn_of_moved_root(const gltf_clips *clips) {
+    const uint32_t root = get_root(clips->file);
+    for (uint32_t i = 0; i < clips->file->clip_count; i++) {
+        const gltf_clip *clip = &clips->file->clips[i];
+        for (uint32_t at = clip->first_channel; at < clip->first_channel + clip->channel_count; at++) {
+            if (clips->file->channels[at].node != root || !clips->channel_moves[at]) continue;
+            core_api->log(COG_LOG_WARN, "\"%s\": %s moves %s, the root, whose place is the game's, so that is left "
+                                        "out: what is to move goes below an empty", clips->id, describe_clip(clips, i),
+                          describe_node(clips, root));
+            break;
+        }
     }
-    if (count)
-        core_api->log(COG_LOG_INFO, "\"%s\": its clips move nodes that are no joints, %s the first of %" PRIu32 ", "
-                                    "which cog leaves at rest", clips->id, describe_node(clips, first), count);
 }
 
 // ---- names
@@ -195,7 +203,7 @@ void gltf_find_motions(gltf_clips *clips) {
         for (uint32_t i = 0; i < file->clip_count; i++)
             clips->motions[i].skeleton = choose_skeleton(clips, i, counts);
     }
-    log_plain_nodes(clips);
+    warn_of_moved_root(clips);
     const char **names = allocate(clips, file->clip_count * sizeof *names);
     find_names(clips, names);
     for (uint32_t i = 0; i < file->clip_count; i++) {
@@ -314,7 +322,7 @@ static bool read_keys(const gltf_clips *clips, const gltf_channel *channel, cog_
     return true;
 }
 
-// ---- making a motion
+// ---- which nodes the clips move
 
 // Whether a track has its node anywhere but where the file does.
 static bool is_moving(const cog_motion_track *track, const gltf_node *node) {
@@ -336,13 +344,80 @@ static bool is_moving(const cog_motion_track *track, const gltf_node *node) {
     return false;
 }
 
+bool gltf_unpack_model_view(cog_resource res, gltf_file *file, uint32_t index) {
+    uint8_t *unpacked = file->memory.alloc(file->memory.payload, (size_t)file->views[index].size);
+    if (!gltf_unpack_view(file, index, unpacked)) {
+        core_api->resource_fail(res, "bufferViews[%" PRIu32 "]: its data packed by meshopt is damaged", index);
+        return false;
+    }
+    file->views[index].unpacked = unpacked;
+    return true;
+}
+
+// Unpacks the views of an accessor that are packed. False where one's data is damaged, which fails the model.
+static bool unpack_accessor(const gltf_clips *clips, uint32_t index) {
+    const gltf_accessor *accessor = &clips->file->accessors[index];
+    const uint32_t views[] = {accessor->view, accessor->sparse.count ? accessor->sparse.index_view : GLTF_NONE,
+                              accessor->sparse.count ? accessor->sparse.value_view : GLTF_NONE};
+    for (uint32_t i = 0; i < sizeof views / sizeof *views; i++) {
+        if (views[i] == GLTF_NONE) continue;
+        const gltf_view *view = &clips->file->views[views[i]];
+        if (view->packing != GLTF_NOT_PACKED && !view->unpacked &&
+            !gltf_unpack_model_view(clips->res, clips->file, views[i]))
+            return false;
+    }
+    return true;
+}
+
+// Reads whether the channel at index moves its node. One that cannot be played is taken to, but for the root's, so that
+// the clip's motion warns of it. False where its data is wrong, which fails the model.
+static bool read_move(const gltf_clips *clips, uint32_t index) {
+    const gltf_channel *channel = &clips->file->channels[index];
+    const gltf_clip_sampler *sampler = &clips->file->clip_samplers[channel->sampler];
+    if (!unpack_accessor(clips, sampler->times) || !unpack_accessor(clips, sampler->values)) return false;
+    cog_arena *arena = core_api->get_thread_arena();
+    const size_t mark = core_api->arena_mark(arena);
+    cog_motion_track track = {};
+    const char *problem;
+    const bool is_right = read_keys(clips, channel, &track, &problem);
+    if (is_right)
+        clips->channel_moves[index] = problem ? channel->node != get_root(clips->file)
+                                              : is_moving(&track, &clips->file->nodes[channel->node]);
+    core_api->arena_reset_to(arena, mark);
+    return is_right;
+}
+
+bool gltf_find_moves(gltf_clips *clips) {
+    const gltf_file *file = clips->file;
+    const uint32_t root = get_root(file);
+    bool *is_skin_joint = memset(allocate(clips, file->node_count), 0, file->node_count);
+    for (uint32_t i = 0; i < file->skin_count; i++)
+        for (uint32_t at = 0; at < file->skins[i].joints.count; at++)
+            is_skin_joint[file->node_indices[file->skins[i].joints.first + at]] = true;
+    if (root != GLTF_NONE) is_skin_joint[root] = false;
+    clips->channel_moves = allocate(clips, file->channel_count * sizeof *clips->channel_moves);
+    bool has_moved_node = false;
+    for (uint32_t i = 0; i < file->channel_count; i++) {
+        clips->channel_moves[i] = true;
+        const uint32_t node = file->channels[i].node;
+        if (is_skin_joint[node]) continue;
+        if (!read_move(clips, i)) return false;
+        has_moved_node |= node != root && clips->channel_moves[i];
+    }
+    // Which joints move with those nodes, a clip's channels for the others being there too.
+    for (uint32_t i = 0; has_moved_node && i < file->channel_count; i++)
+        if (is_skin_joint[file->channels[i].node] && !read_move(clips, i)) return false;
+    return true;
+}
+
+// ---- making a motion
+
 // The channels of a clip read into tracks, and what is wrong with those that are not.
 typedef struct clip_reading {
     cog_motion_track *tracks;
     uint32_t track_count;
     uint32_t left_out_count, first_left_out; // channels, and the number of the first of them
     const char *problem;                     // its
-    uint32_t moved_character;                // a node; GLTF_NONE for none
 } clip_reading;
 
 // What the channels of a clip read so far move of a node.
@@ -363,19 +438,16 @@ static bool note_moved(moved_node *slots, size_t slot_count, const gltf_channel 
 }
 
 static bool read_clip(const gltf_clips *clips, uint32_t index, clip_reading *reading) {
-    const gltf_file *file = clips->file;
-    const uint32_t channel_count = file->clips[index].channel_count, skeleton = clips->motions[index].skeleton;
+    const uint32_t channel_count = clips->file->clips[index].channel_count, skeleton = clips->motions[index].skeleton;
     size_t slot_count = 1;
     while (slot_count <= channel_count) slot_count *= 2;
     cog_arena *arena = core_api->get_thread_arena();
     moved_node *slots = COG_ARENA_ALLOC_ARRAY(arena, moved_node, slot_count);
     memset(slots, 0, slot_count * sizeof *slots);
-    *reading = (clip_reading){.tracks = COG_ARENA_ALLOC_ARRAY(arena, cog_motion_track, channel_count),
-                              .moved_character = GLTF_NONE};
+    *reading = (clip_reading){.tracks = COG_ARENA_ALLOC_ARRAY(arena, cog_motion_track, channel_count)};
     for (uint32_t i = 0; i < channel_count; i++) {
         const gltf_channel *channel = get_channel(clips, index, i);
-        const bool is_character = clips->character_skeletons[channel->node] != GLTF_NONE;
-        if (!is_character && get_moved_skeleton(clips, channel->node) != skeleton) continue;
+        if (get_moved_skeleton(clips, channel->node) != skeleton) continue;
         cog_motion_track track = {.joint = clips->joint_names[channel->node]};
         const char *problem = nullptr;
         if (!note_moved(slots, slot_count, channel)) problem = "moves what one before it does";
@@ -385,9 +457,7 @@ static bool read_clip(const gltf_clips *clips, uint32_t index, clip_reading *rea
                 reading->first_left_out = channel->number;
                 reading->problem = problem;
             }
-        } else if (!is_character) reading->tracks[reading->track_count++] = track;
-        else if (reading->moved_character == GLTF_NONE && is_moving(&track, &file->nodes[channel->node]))
-            reading->moved_character = channel->node;
+        } else reading->tracks[reading->track_count++] = track;
     }
     return true;
 }
@@ -401,10 +471,6 @@ bool gltf_create_motion(const gltf_clips *clips, uint32_t index) {
         core_api->log(COG_LOG_WARN, "\"%s\": %s: channels[%" PRIu32 "] %s, the first of %" PRIu32 " left out",
                       clips->id, describe_clip(clips, index), reading.first_left_out, reading.problem,
                       reading.left_out_count);
-    if (is_right && reading.moved_character != GLTF_NONE)
-        core_api->log(COG_LOG_WARN, "\"%s\": %s moves %s, the character itself, whose place is the game's, so that is "
-                                    "left out: what is to move goes below an empty", clips->id,
-                      describe_clip(clips, index), describe_node(clips, reading.moved_character));
     if (is_right) {
         const gltf_clip_motion *motion = &clips->motions[index];
         is_right = skeletal_anim_api->motion_create((cog_resource){motion->handle.id},

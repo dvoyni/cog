@@ -18,6 +18,8 @@ typedef struct gltf_clips {
     cog_resource res;
     const char *id;
     gltf_file *file;
+    bool *channel_moves; // by a channel of the file's, whether it has its node anywhere but at rest (gltf_find_moves)
+    // What gltf_find_moves needs none of:
     const gltf_skeletons *skeletons; // with none, no clip is a motion
     const char *const *joint_names;  // by a node, for one that is a joint
     const cog_skeleton *handles;     // the skeletons', each made before any motion
@@ -31,8 +33,17 @@ void gltf_log_unread_clips(const gltf_file *file, const char *id);
 // Whether some clip moves what KHR_animation_pointer names, which gltf_log_unread_clips says.
 bool gltf_has_pointer_clip(const gltf_file *file);
 
-// Finds which clip becomes a motion, on which skeleton and by which name, into clips->motions, over the file's
-// structure alone, notes that their views are used, and logs what is left out.
+// Unpacks the packed view at index, its buffer having its bytes, for whoever reads it next. False where its data is
+// damaged, which fails res. Threads may each unpack a view of one file.
+bool gltf_unpack_model_view(cog_resource res, gltf_file *file, uint32_t index);
+
+// Finds which channels move their nodes from where the file has them, into clips->channel_moves, which it makes, by
+// their keys, since exporters write channels for nodes that stand still too. Those of skins' joints are read only where
+// a clip moves another node, and otherwise taken to move them. False where the data is wrong, which fails the model.
+bool gltf_find_moves(gltf_clips *clips);
+
+// Finds which clip becomes a motion, on which skeleton and by which name, into clips->motions, reading no
+// key, notes that their views are used, and logs what is left out.
 void gltf_find_motions(gltf_clips *clips);
 
 // Makes the motion of the clip at index, one that becomes one, once the file's data is there. It changes nothing of

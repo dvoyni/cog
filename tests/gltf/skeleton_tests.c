@@ -1,6 +1,6 @@
 // The skeletons and the skins of models (architecture.md, Models, Skeletons, skins and clips): which nodes of a file
-// become joints, which one the character, what stands below it and hangs on its joints, what its skins are made of,
-// and what a broken skin gets. Each body is a child's, on headless.
+// become joints, by a skin or by a clip, which one the character, what stands below it and hangs on its joints, what
+// its skins are made of, and what a broken skin gets. Each body is a child's, on headless.
 
 #include "gltf/good_files.h"
 #include "run.h"
@@ -47,10 +47,22 @@ static_assert(sizeof data == 260);
     ", \"type\": \"VEC4\"}, "                                                                                          \
     "{\"bufferView\": 0, \"byteOffset\": 72, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC4\"}, "             \
     "{\"bufferView\": 0, \"byteOffset\": 120, \"componentType\": 5126, \"count\": " matrix_count                       \
-    ", \"type\": \"MAT4\"}], "                                                                                         \
+    ", \"type\": \"MAT4\"}, {\"bufferView\": 0, \"byteOffset\": 8, \"componentType\": 5126, \"count\": 2, "            \
+    "\"type\": \"SCALAR\"}, "                                                                                          \
+    "{\"bufferView\": 0, \"byteOffset\": 12, \"componentType\": 5126, \"count\": 2, \"type\": \"VEC3\"}, "             \
+    "{\"componentType\": 5126, \"count\": 2, \"type\": \"VEC3\"}], "                                                   \
     "\"bufferViews\": [{\"buffer\": 0, \"byteLength\": 260}], "                                                        \
     "\"buffers\": [{\"byteLength\": 260, \"uri\": \"data.bin\"}], " fields "}"
 #define SKINNED(nodes, skins) MODEL("3", "2", "\"nodes\": [" nodes "], \"skins\": [" skins "]")
+
+// With clips, whose samplers' times are the first positions' numbers 0 and 2, and their values two of those, or zeros.
+#define ANIMATED(nodes, skins, clips) MODEL("3", "2", "\"nodes\": [" nodes "], " skins "\"animations\": [" clips "]")
+#define CLIP(channels)                                                                                                 \
+    "{\"samplers\": [{\"input\": 5, \"output\": 6}, {\"input\": 5, \"output\": 7}], \"channels\": [" channels "]}"
+#define CHANNEL(sampler, node)                                                                                         \
+    "{\"sampler\": " sampler ", \"target\": {\"node\": " node ", \"path\": \"translation\"}}"
+#define MOVE(node) CHANNEL("0", node)
+#define KEEP(node) CHANNEL("1", node)
 
 #define NODE(name, fields) "{\"name\": \"" name "\"" fields "}"
 #define CHILDREN(list) ", \"children\": [" list "]"
@@ -126,9 +138,9 @@ static void run(void (*checks)(void)) {
 
 // The names of the trees' nodes, since a world's entities have none.
 static const char *const names[] = {
-    "ArmA", "ArmB", "Armature", "Badge", "Body", "BodyA", "BodyB", "Clothes", "Empty",
-    "Hair", "Hat", "Hero", "Horse", "HorseBody", "Level", "Lost", "Plain", "Rider",
-    "RiderBody", "Sword", "Top", "arm", "hair", "hand", "head", "hips", "node/1", "saddle"};
+    "ArmA", "ArmB", "Armature", "Badge", "Body", "BodyA", "BodyB", "Clothes", "Door", "Empty",
+    "Fan", "Hair", "Hat", "Hero", "Horse", "HorseBody", "Level", "Lost", "Plain", "Rider",
+    "RiderBody", "Shed", "Sword", "Top", "arm", "hair", "hand", "head", "hips", "node/1", "saddle"};
 #define NAME_COUNT (sizeof names / sizeof *names)
 static cog_entity named_entities[NAME_COUNT]; // the last copy's, by the index of their name; {0} for none
 
@@ -188,9 +200,11 @@ static void outline_entity(cog_world world, cog_entity entity, char *outline, si
     if (first.index) snprintf(outline + used, size - used, ")");
 }
 
-static const struct {
+typedef struct tree {
     const char *text, *outline, *log;
-} trees[] = {
+} tree;
+
+static const tree trees[] = {
     // A bone has an entity only where it holds something, and the two skins are one.
     {hero_text, "Hero*0(hand@hand(Sword) Body~0 Hat(?~0 ?~0))", ""},
     // Two armatures in one level, a mesh beside the first, and a character with a node of its own.
@@ -249,20 +263,30 @@ static const struct {
     {SKINNED(NODE("Hero", CHILDREN("1")) ", " NODE("hips", BODY("0") CHILDREN("2")) ", " NODE("Badge", ""),
              "{\"joints\": [1, 1]}"),
      "Hero*0(?@hips(Badge) hips~0)", ""},
+    // Joints in two branches, each below a node that is then a joint too.
+    {SKINNED(NODE("Hero", CHILDREN("1, 3, 5")) ", " NODE("arm", ", \"mesh\": 2" CHILDREN("2")) ", "
+             NODE("hand", "") ", " NODE("head", CHILDREN("4")) ", " NODE("hair", "") ", " NODE("Body", BODY("0")),
+             SKIN("2, 4")),
+     "Hero*0(arm@arm Body~0)", ""},
 };
 
-static void check_trees(void) {
+// Checks each of count trees, loaded as the first of folder's files, the second and so on.
+static void check_all(const char *folder, const tree *all, size_t count) {
     const cog_world world = ecs_api->world_create();
     scene_api->create(world);
-    for (uint32_t i = 0; i < sizeof trees / sizeof *trees; i++) {
+    for (uint32_t i = 0; i < count; i++) {
         char id[32], outline[128] = "";
-        snprintf(id, sizeof id, "skins/%u.gltf", i);
-        const cog_prefab prefab = load(id, trees[i].text);
-        CHECK_EQ_STR(trees[i].log, logged);
+        snprintf(id, sizeof id, "%s/%u.gltf", folder, i);
+        const cog_prefab prefab = load(id, all[i].text);
+        CHECK_EQ_STR(all[i].log, logged);
         const cog_entity root = make_copy(world, prefab);
         outline_entity(world, root, outline, sizeof outline);
-        CHECK_EQ_STR(trees[i].outline, outline);
+        CHECK_EQ_STR(all[i].outline, outline);
     }
+}
+
+static void check_trees(void) {
+    check_all("skins", trees, sizeof trees / sizeof *trees);
 }
 
 TEST_CHILD(loads_skinned_trees) {
@@ -273,6 +297,109 @@ TEST_CHILD(loads_skinned_trees) {
 
 TEST(a_files_bones_are_joints_of_the_character_above_them_and_its_skinned_meshes_stand_below_it) {
     CHECK_CHILD_PASSED(loads_skinned_trees);
+}
+
+// ---- nodes that clips move
+
+#define TWO_JOINTS "\"skins\": [{\"joints\": [2, 2]}], "
+
+static const tree moved_trees[] = {
+    // A part that moves keeps its entity, one on the way to another too, and one a clip keeps at rest is the game's.
+    {ANIMATED(NODE("Top", CHILDREN("1, 4")) ", " NODE("hips", CHILDREN("2")) ", " NODE("arm", CHILDREN("3")) ", "
+              NODE("hand", "") ", " NODE("Hat", ""), "", CLIP(MOVE("1") ", " KEEP("4")) ", " CLIP(MOVE("3"))),
+     "Top*0(hips@hips(arm@arm(hand@hand)) Hat)", ""},
+    // The character is the lowest node above what moves, and doors that no clip ties together may share it.
+    {ANIMATED(NODE("Level", CHILDREN("1, 2")) ", " NODE("Hat", "") ", " NODE("Shed", CHILDREN("3, 4")) ", "
+              NODE("Door", "") ", " NODE("Fan", ""), "", CLIP(MOVE("3")) ", " CLIP(MOVE("4"))),
+     "Level(Hat Shed*0(Door@Door Fan@Fan))", ""},
+    // Below an empty of its own each is played by itself, but where one clip moves both.
+#define TWO_SHEDS                                                                                                      \
+    NODE("Level", CHILDREN("1, 3")) ", " NODE("Shed", CHILDREN("2")) ", " NODE("Door", "") ", "                        \
+    NODE("Empty", CHILDREN("4")) ", " NODE("Fan", "")
+    {ANIMATED(TWO_SHEDS, "", CLIP(MOVE("2")) ", " CLIP(MOVE("4"))), "Level(Shed*0(Door@Door) Empty*1(Fan@Fan))", ""},
+    {ANIMATED(TWO_SHEDS, "", CLIP(MOVE("2") ", " MOVE("4"))),
+     "Level*0(Shed@Shed(Door@Door) Empty@Empty(Fan@Fan))", ""},
+    // The root is never moved, and one that the loader adds leaves all to move.
+    {ANIMATED(NODE("Fan", ""), "", CLIP(MOVE("0"))), "Fan",
+     "\"moved/4.gltf\": animations[0] moves nodes[0] \"Fan\", the root, whose place is the game's, so that is left "
+     "out: what is to move goes below an empty"},
+    {ANIMATED(NODE("Fan", "") ", " NODE("Hat", ""), "", CLIP(MOVE("0"))), "?*0(Fan@Fan Hat)", ""},
+    // Beside a skin's joints: one skeleton where a clip moves both, or both have one character, and else two.
+#define HERO_AND_FAN                                                                                                   \
+    NODE("Level", CHILDREN("1, 4")) ", " NODE("Hero", CHILDREN("2, 3")) ", " NODE("hips", "") ", "                     \
+    NODE("Body", BODY("0")) ", " NODE("Fan", "")
+    {ANIMATED(HERO_AND_FAN, TWO_JOINTS, CLIP(MOVE("2") ", " MOVE("4"))),
+     "Level*0(Hero@Hero Fan@Fan Body~0)", ""},
+    {ANIMATED(HERO_AND_FAN, TWO_JOINTS, CLIP(KEEP("2") ", " MOVE("4"))),
+     "Level*1(Hero*0(Body~0) Fan@Fan)", ""},
+    {ANIMATED(NODE("Hero", CHILDREN("1, 3, 4")) ", " NODE("Armature", CHILDREN("2")) ", " NODE("hips", "") ", "
+              NODE("Body", BODY("0")) ", " NODE("Fan", ""), TWO_JOINTS, CLIP(MOVE("2")) ", " CLIP(MOVE("4"))),
+     "Hero*0(Fan@Fan Body~0)", ""},
+    // What moves on a bone, and a character that a clip moves, which is then a joint of one further up.
+    {ANIMATED(NODE("Hero", CHILDREN("1, 4")) ", " NODE("arm", CHILDREN("2")) ", " NODE("hand", CHILDREN("3")) ", "
+              NODE("Sword", "") ", " NODE("Body", BODY("0")), TWO_JOINTS, CLIP(MOVE("3"))),
+     "Hero*0(hand@hand(Sword@Sword) Body~0)", ""},
+    {ANIMATED(NODE("Top", CHILDREN("1")) ", " NODE("Hero", CHILDREN("2, 3")) ", " NODE("hips", "") ", "
+              NODE("Body", BODY("0")), TWO_JOINTS, CLIP(MOVE("1"))),
+     "Top*0(Hero@Hero Body~0)", ""},
+    // Two skins that one clip moves stay two characters, and a node that it moves too is of the one it moves most.
+    {ANIMATED(NODE("Level", CHILDREN("1, 3")) ", " NODE("ArmA", CHILDREN("2, 5")) ", " NODE("hips", "") ", "
+              NODE("ArmB", CHILDREN("4")) ", " NODE("arm", "") ", " NODE("Fan", ""),
+              "\"skins\": [{\"joints\": [2, 2]}, {\"joints\": [4, 4]}], ",
+              CLIP(MOVE("4") ", " MOVE("5") ", " MOVE("2"))),
+     "Level*0(ArmA@ArmA(Fan@Fan) ArmB@ArmB)", ""},
+};
+
+const char *get_moved_text(void) {
+    return ANIMATED(HERO_AND_FAN, TWO_JOINTS, CLIP(MOVE("2") ", " MOVE("4")) ", " CLIP(MOVE("0") ", " KEEP("1")));
+}
+
+static void check_moved_trees(void) {
+    check_all("moved", moved_trees, sizeof moved_trees / sizeof *moved_trees);
+}
+
+TEST_CHILD(loads_moved_trees) {
+    test_register_headless();
+    cog_plugin_register_builtins_3d();
+    run(check_moved_trees);
+}
+
+TEST(a_node_that_a_clip_moves_is_a_joint_that_keeps_its_entity_below_the_lowest_node_above_all_that_move_together) {
+    CHECK_CHILD_PASSED(loads_moved_trees);
+}
+
+// A level of door_count doors, each with a clip of its own.
+static const char *write_doors(uint32_t door_count, char *text, size_t size) {
+    char nodes[1024] = "", clips[2048] = "", children[128] = "";
+    for (uint32_t i = 1; i <= door_count; i++) {
+        size_t used = strlen(children);
+        snprintf(children + used, sizeof children - used, "%s%u", used ? ", " : "", i);
+        used = strlen(nodes);
+        snprintf(nodes + used, sizeof nodes - used, ", {}");
+        used = strlen(clips);
+        snprintf(clips + used, sizeof clips - used, "%s" CLIP(MOVE("%u")), used ? ", " : "", i);
+    }
+    snprintf(text, size, ANIMATED(NODE("Level", CHILDREN("%s")) "%s", "", "%s"), children, nodes, clips);
+    return text;
+}
+
+static void check_doors(void) {
+    static char text[4096];
+    load("eight.gltf", write_doors(8, text, sizeof text));
+    CHECK_EQ_STR("", logged);
+    load("nine.gltf", write_doors(9, text, sizeof text));
+    CHECK_EQ_STR("\"nine.gltf\": 9 groups of nodes that no clip ties together move below nodes[0], which plays 8 "
+                 "motions at once: one below an empty of its own is played by itself", logged);
+}
+
+TEST_CHILD(loads_doors) {
+    test_register_headless();
+    cog_plugin_register_builtins_3d();
+    run(check_doors);
+}
+
+TEST(more_doors_than_play_at_once_below_one_root_are_warned_of) {
+    CHECK_CHILD_PASSED(loads_doors);
 }
 
 // ---- how a character stands, and its skins
@@ -458,7 +585,7 @@ static const struct {
 } broken_files[] = {
     {ONE_BODY("{\"joints\": [1, 2]}"), "skins[0]: its joint 1 is no node"},
     {ONE_BODY(""), "nodes[0] names no skin"},
-    {ONE_BODY("{\"joints\": [1], \"inverseBindMatrices\": 5}"), "skins[0]: its inverseBindMatrices name no accessor"},
+    {ONE_BODY("{\"joints\": [1], \"inverseBindMatrices\": 8}"), "skins[0]: its inverseBindMatrices name no accessor"},
     {ONE_BODY("{\"joints\": [1], \"inverseBindMatrices\": 3}"),
      "skins[0]: its inverseBindMatrices are no MAT4 of floats"},
     {ONE_BODY(SKIN("1, 0, 1")), "skins[0] has 3 joints, and 2 inverseBindMatrices"},

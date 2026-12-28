@@ -2641,7 +2641,7 @@ void describe_good_components(void) {
 }
 
 uint32_t get_good_files(const good_file **files) {
-    static good_file good[17];
+    static good_file good[18];
     const cog_bytes packed = make_packed_file(2, true);
     const good_file made[] = {
         {packed},
@@ -2659,6 +2659,7 @@ uint32_t get_good_files(const good_file **files) {
         {get_text_bytes(trees[3].text)},
         {get_text_bytes(trees[7].text)},
         {get_text_bytes(get_skinned_text()), get_skinned_data()},
+        {get_text_bytes(get_moved_text()), get_skinned_data()},
         {get_text_bytes(get_clips_text()), get_clips_data()},
         {get_text_bytes(get_library_text()), get_clips_data(), get_text_bytes(get_library_traits())},
     };
