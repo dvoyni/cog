@@ -1400,7 +1400,7 @@ For glTF:
 - **An export from Blender,** made once by a script, checked, and its light compared with Blender's own render.
 - **Broken files:** an hour of `zig build fuzz-gltf`.
 - **Speed on the web,** once, with the research's level of 54 MB: ready no later than 0.9 to 1.1 s, and no frame held longer than 20 ms. As built it is short of both, 1.7 s and 30 to 38 ms, as [Models](architecture.md#models) has it, and the owner took it so: a game may raise the background budget behind its loading screen. No benchmark is kept: a 3D one comes with [cog: v0.3.0 proved, a small 3D game and a 3D benchmark](https://github.com/dvoyni/cog/issues/2126).
-- **The weight on the web,** measured as built, part by part, in [Models](architecture.md#models): 28.4 KB in gzip for a game that registers the loader, and nothing for one that does not, but the 1.4 `lit` grew by. It has no limit.
+- **The weight on the web,** measured as built, part by part, in [Models](architecture.md#models): 28.4 KB in gzip for a game that registers the loader, before skeletons and clips, and nothing for one that does not, but the 1.4 `lit` grew by. It has no limit.
 
 For a world's save:
 
@@ -1431,7 +1431,7 @@ For skeletal animation:
   | 100 on the web, in Chromium on the same | 0.3 ms |
   | the same out of view, or standing still | next to nothing |
 
-  It prints too, with no limit set, 1000 that each hold a sword, 1000 windmills, 1000 shut chests, which write nothing, and a motion's first play, where its box is made. What is well over goes back to the owner.
+  It prints too, with no limit set, 1000 that each hold a sword, 1000 windmills, 1000 shut chests, which write nothing, and a motion's first play, where its box is made. What is well over goes back to the owner. What it gave is in [What skeletal animation costs](architecture.md#what-skeletal-animation-costs): with one motion each both crowds are within the limits.
 - **The weight on the web,** measured as built, part by part in gzip, into [What skeletal animation costs](architecture.md#what-skeletal-animation-costs). It has no limit.
 - **By hand,** a section of the checklist, the example's steps with what should appear, for each system and browser. The Android phone's has the crowd of 100 with profiling on, to hold 60 frames a second, and the pose's time written down: no phone has been measured, and that item is the owner's to run.
 - **Zig** gets a short passage in its guide that plays a motion, and Pop stays as it is.
