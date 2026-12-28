@@ -7,16 +7,19 @@
 // memory already. Of each it times the copies recorded, then drained, scene's first update, which derives all they
 // need, and the update after. Prints a row for each, the least and the median of the rounds in milliseconds: the
 // machine's other work only adds, so the least is the nearest to the cost.
+//
+// A world's save comes after them, saves.c.
 
-#include <cog.h>
+#include "bench.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 
-static const cog_core_api *core_api;         // got right after the composition
-static const cog_platform_api *platform_api; // got right after the composition
-static const cog_ecs_api *ecs_api;           // got right after the composition
-static const cog_scene_api *scene_api;       // got right after the composition
+const cog_core_api *core_api;
+const cog_platform_api *platform_api;
+const cog_gfx_api *gfx_api;
+const cog_ecs_api *ecs_api;
+const cog_scene_api *scene_api;
 
 enum { ROUNDS = 60 };
 
@@ -123,6 +126,11 @@ static int compare_times(const void *a, const void *b) {
     return (first > second) - (first < second);
 }
 
+void print_times(double *times, int count) {
+    qsort(times, (size_t)count, sizeof *times, compare_times);
+    printf("  %7.3f %7.3f", times[0], times[count / 2]);
+}
+
 static bool time_scenario(const scenario *timed) {
     cog_prefab prefab = make_prefab(timed->entities);
     for (int round = 0; round < ROUNDS; round++) {
@@ -151,11 +159,7 @@ static bool time_scenario(const scenario *timed) {
     ecs_api->prefab_destroy(prefab);
     for (int again = 0; again < 2; again++) {
         printf("%6u %8u %-9s", timed->copies, timed->entities, again ? "again" : "new world");
-        for (int at = 0; at < TIMED_COUNT; at++) {
-            double *sorted = times[again][at];
-            qsort(sorted, ROUNDS, sizeof *sorted, compare_times);
-            printf("  %7.3f %7.3f", sorted[0], sorted[ROUNDS / 2]);
-        }
+        for (int at = 0; at < TIMED_COUNT; at++) print_times(times[again][at], ROUNDS);
         printf("\n");
     }
     fflush(stdout);
@@ -175,25 +179,27 @@ static int run_scenarios(void *payload) {
     mesh = scene_api->mesh_create(core_api->new_resource_id(), (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}},
                                   (cog_bytes){corners, sizeof corners}, (cog_bytes){faces, sizeof faces});
     material = scene_api->material_create(core_api->new_resource_id(),
-                                          &(cog_material_desc){.shader = cog_gfx_api_get()->shader_get("cog:shaders/unlit")});
+                                          &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit")});
     for (int frame = 0; frame < 5; frame++) platform_api->test_step(); // the mesh ready, so that scene derives its bounds
 
     printf("least and median ms\n%6s %8s %-9s  %-15s  %-15s  %-15s  %-15s  %s\n", "copies", "entities", "",
            "record + drain", "record", "drain", "first update", "next update");
     for (size_t i = 0; i < sizeof scenarios / sizeof *scenarios; i++)
         if (!time_scenario(&scenarios[i])) return 1;
-    return 0;
+    return time_saves() ? 0 : 1;
 }
 
 int main(void) {
     cog_core_builtin_register();
     cog_platform_headless_register();
     cog_gfx_headless_register();
+    cog_gfx_default_font_register();
     cog_audio_headless_register();
     cog_ecs_builtin_register();
     cog_scene_builtin_register();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
+    gfx_api = cog_gfx_api_get();
     ecs_api = cog_ecs_api_get();
     scene_api = cog_scene_api_get();
     return cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, run_scenarios, NULL);

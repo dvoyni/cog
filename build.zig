@@ -1522,6 +1522,7 @@ const refused_components = [_]struct { name: []const u8, zig_error: []const u8 }
     .{ .name = "voice", .zig_error = ".voice is a handle, but of no resource of cog's: name it in the options' resources or skipped" },
     .{ .name = "unknown_field", .zig_error = " has no field inner.nubmer" },
     .{ .name = "parent", .zig_error = ".above is not one entity, as the parent is" },
+    .{ .name = "next_sibling", .zig_error = ".beside is not one entity, as the next sibling is" },
     .{ .name = "spawn_time", .zig_error = ".spawned is not an f32, as a spawn time is" },
     .{ .name = "resource", .zig_error = ".bullet is no resource's handle, a struct of one u64, id" },
     .{ .name = "enum_default", .zig_error = ".aim needs a default, since none of its enum's values is 0" },
@@ -3722,14 +3723,15 @@ fn addBench(b: *std.Build, o: Options) void {
     addPrefabsBench(b, fast, prefabs, libcog);
 }
 
-/// `zig build bench-prefabs`: prefabs' proof, `bench/prefabs/`, on headless
-/// platform and gfx. On the web it runs as a test program does, in
-/// `tests/web/runner.js`, its page isolated for the finer clock.
+/// `zig build bench-prefabs`: prefabs' proof, `bench/prefabs/`, and a
+/// world's save, on headless platform and gfx. On the web it runs as a test
+/// program does, in `tests/web/runner.js`, its page isolated for the finer
+/// clock.
 fn addPrefabsBench(b: *std.Build, o: Options, step: *std.Build.Step, libcog: std.Build.LazyPath) void {
     const web = OsDir.web.builds(o.target.result);
     const mod = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true, .stack_protector = if (web) false else null });
     mod.addIncludePath(b.path("include"));
-    mod.addCSourceFile(.{ .file = b.path("bench/prefabs/bench.c"), .flags = &example_flags });
+    mod.addCSourceFiles(.{ .root = b.path("bench/prefabs"), .files = &.{ "bench.c", "saves.c" }, .flags = &example_flags });
     mod.addObjectFile(libcog);
     linkWgpuNeeds(mod, o.target.result);
     const exe = b.addExecutable(.{ .name = "prefabs", .root_module = mod });

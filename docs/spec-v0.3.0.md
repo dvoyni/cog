@@ -2,7 +2,7 @@
 
 What v0.3.0 builds, framed for implementation: 3D, so that a small 3D game can ship on cog, and what it stands on.
 - Behaviour is in [architecture.md](architecture.md). For prefabs and JSON that is [Described components](architecture.md#described-components), [Prefabs](architecture.md#prefabs) and [A prefab's file](architecture.md#a-prefabs-file) in its ECS, [JSON](architecture.md#json), and what [Resources](architecture.md#resources), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [The binding](architecture.md#the-binding) say of them. For glTF it is [Models](architecture.md#models), and what [Composition](architecture.md#composition), [Jobs](architecture.md#jobs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene) and [Resources](architecture.md#resources) say of it. For a world's save it is [A world's save](architecture.md#a-worlds-save) and, for what a module derived, the next sibling and the spawn time, [Described components](architecture.md#described-components).
-- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. The [API surface](#the-api-surface) below is what each map adds to it, and until a map's tickets land, what api.md will hold. That of prefabs and JSON and that of glTF are built, and api.md has them; that of saves is not yet.
+- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. The [API surface](#the-api-surface) below is what each map adds to it, and until a map's tickets land, what api.md will hold. That of prefabs and JSON, that of glTF and that of saves are built, and api.md has them.
 - v0.3.0 is made of maps, one a feature, as the [Roadmap](architecture.md#roadmap) lists them. Each map's docs ticket adds its part under every heading below, beside those there, and its stories go on from the last number. Here so far:
   - **prefabs and JSON,** every decision of the map [cog: prefabs, a set of entities kept as a value and put into a world as often as a game asks](https://github.com/dvoyni/cog/issues/2116) and of [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131).
   - **glTF models,** every decision of the map [cog: glTF models, a file's meshes, materials and nodes loaded and put into a world](https://github.com/dvoyni/cog/issues/2115).
@@ -719,7 +719,7 @@ COG_API COG_THREADSAFE cog_world_recording cog_world_read_json(cog_world world, 
 
 `cog_component_read_json` and the loader of prefabs' files pass over a spawn time with no warning, with [save: a world, or some of its entities with all below them, written as JSON](https://github.com/dvoyni/cog/issues/2271).
 
-**For Zig** the two calls come through the translated headers, and a helper only where a test finds the plain calls awkward, with [save: a quick save and load in the `prefabs` example, from Zig too, and what they weigh](https://github.com/dvoyni/cog/issues/2273).
+**For Zig** the two calls come through the translated headers with no helper, since the test finds the plain calls no more awkward than in C, and `describeComponent` takes a `next_sibling` beside its `parent`, with [save: a quick save and load in the `prefabs` example, from Zig too, and what they weigh](https://github.com/dvoyni/cog/issues/2273).
 
 ### Build order
 
@@ -797,7 +797,7 @@ For glTF:
 For a world's save:
 
 - **The example,** `examples/prefabs`: a key writes its world into a file in its save folder, with a count of its own beside it, and another empties the world and loads it. Something is left out by a tag, and a save cut off is refused with the world as it was. The checklist has the item, and a game in Zig does the same.
-- **The cost,** measured once as built and written into [A world's save](architecture.md#a-worlds-save): the time to write and to read 1000 and 10 000 entities, natively and on the web, and what each call adds to a web game, in gzip too. By the figures of prefabs' files, 10 000 are expected to be about 2.6 MB and to take about 50 ms to write natively. They are no test and no limit.
+- **The cost,** measured once as built and written into [A world's save](architecture.md#a-worlds-save): the time to write and to read 1000 and 10 000 entities, natively and on the web, and what each call adds to a web game, in gzip too. As built 10 000 are 2.45 MB, written in 19 ms and read in 13 natively, and in 40 and 23 on the web, and the two calls add 5.3 KB in gzip to a game with every builtin. They are no test and no limit.
 
 ## Testing Decisions
 

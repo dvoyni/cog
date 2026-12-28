@@ -83,6 +83,8 @@ TEST(json_writes_numbers_that_read_back_the_same) {
     for (size_t i = 0; i < 3 && !setlocale(LC_NUMERIC, locales[i]); i++) {}
     check_float(0.1f, "0.1");
     check_float(-0.0f, "-0");
+    check_float(-999999, "-999999");
+    check_float(1000000, "1e+06");
     check_float(16777216, "16777216");
     check_float(FLT_MAX, nullptr);
     check_float(FLT_TRUE_MIN, nullptr);
