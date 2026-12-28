@@ -556,6 +556,16 @@ COG_THREADSAFE cog_material scene_material_make(cog_resource res, const cog_mate
 // made from. The main thread's.
 bool scene_material_desc(cog_material material, cog_material_desc *desc, const char *call);
 
+// A pipeline that draws a mesh. Where its shader reads the joints or the weights, locations 5 and 6, that the mesh does
+// not have, it reads zeros in their place, one element of scene_zeros_size bytes for every vertex, from the vertex
+// buffer slot zeros_slot, the first past the mesh's.
+typedef struct scene_mesh_pipeline {
+    cog_gfx_pipeline pipeline; // 0 where nothing is drawn
+    uint32_t zeros_slot;       // scene_no_zeros for a pipeline that reads none
+} scene_mesh_pipeline;
+
+constexpr uint32_t scene_no_zeros = UINT32_MAX, scene_zeros_size = 16;
+
 // The pipeline that draws mesh with material, its render state, in the pass named pass into targets of those formats
 // and samples, made the first time it is asked for and kept with the material: one for each pass, mesh layout, mirrored
 // or not, targets and features of the material's, from the variant of its shader for mesh's layout and them. mirrored
@@ -563,9 +573,9 @@ bool scene_material_desc(cog_material material, cog_material_desc *desc, const c
 // clockwise. Its fragment entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only and
 // leaving any colour targets as they are. 0 while the material or that variant is not ready, for 0 silently and a stale
 // handle failing call, and where the material is skipped in the pass: the variant failed, or has no vs_<pass>,
-// silently, or it reads a location mesh does not have, logged once. The render callback's.
-cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
-                                         bool mirrored, const cog_gfx_targets *targets, const char *call);
+// silently, or it reads a location mesh does not have, but for 5 and 6, logged once. The render callback's.
+scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
+                                            bool mirrored, const cog_gfx_targets *targets, const char *call);
 
 // How many pipelines scene_material_pipeline has made so far, across every material: for tests, which see later
 // frames reuse them.

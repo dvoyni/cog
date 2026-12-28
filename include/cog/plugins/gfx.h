@@ -252,6 +252,7 @@ typedef struct cog_gfx_vertex_attribute {
 typedef struct cog_gfx_vertex_layout {
     uint32_t            stride;        // 0 = buffer slot unused; a multiple of 4 holding every attribute
     bool                per_instance;
+    bool                per_draw;      // every vertex and instance reads the buffer's first element, of stride bytes; not with per_instance
     cog_gfx_vertex_attribute attributes[8];
 } cog_gfx_vertex_layout;
 

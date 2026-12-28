@@ -432,8 +432,8 @@ static const cog_gfx_pipeline_object *draw_ready(const char *call) {
 }
 
 // Whether p's vertex buffers hold the vertices a draw reads, to vertex_end, and its per-instance ones the instances, to
-// instance_end, as WebGPU counts them, failing call if not. An indexed draw reads vertices its indices give, which only
-// the GPU reads, so it gives a vertex_end of 0.
+// instance_end, as WebGPU counts them, and its per-draw ones their one element, failing call if not. An indexed draw
+// reads vertices its indices give, which only the GPU reads, so it gives a vertex_end of 0.
 static bool vertices_fit(const cog_gfx_pipeline_object *p, uint64_t vertex_end, uint64_t instance_end,
                          const char *call) {
     for (uint32_t slot = 0; slot < 4; slot++) {
@@ -441,9 +441,9 @@ static bool vertices_fit(const cog_gfx_pipeline_object *p, uint64_t vertex_end, 
         if (!layout->stride) continue;
         uint64_t size = cog_gfx_buffer_size_get(draw.vertex[slot].object), reach = p->reach[slot];
         uint64_t holds = size < reach ? 0 : (size - reach) / layout->stride + 1;
-        uint64_t reads = layout->per_instance ? instance_end : vertex_end;
+        uint64_t reads = layout->per_draw ? 1 : layout->per_instance ? instance_end : vertex_end;
         if (reads <= holds) continue;
-        const char *what = layout->per_instance ? "instances" : "vertices";
+        const char *what = layout->per_draw ? "elements" : layout->per_instance ? "instances" : "vertices";
         core_api->fail_at_call(call, "the vertex buffer in slot %u holds %" PRIu64 " %s, and the draw reads %" PRIu64, slot,
                          holds, what, reads);
         return false;

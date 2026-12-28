@@ -208,6 +208,7 @@ struct scene_render {
     bool calling_draw_subscribers;
     cog_gfx_buffer joint_buffer; // of joint_buffer_capacity matrices, the frame's below joint_matrices_uploaded in it
     uint32_t joint_buffer_capacity, joint_matrices_uploaded;
+    cog_gfx_buffer zeros; // a scene_mesh_pipeline's, made by the first draw that reads them
 };
 
 static uint64_t frames_prepared, group_0_uploads, uploaded_joint_matrices;
@@ -254,6 +255,7 @@ void scene_render_free(scene_render *r) {
     core_api->free(r->first_joints);
     core_api->free(r->joint_matrices);
     gfx_api->buffer_destroy(r->joint_buffer);
+    gfx_api->buffer_destroy(r->zeros);
     scene_mirror_free(r->mirror);
     scene_query_destroy(r->world, r->animated);
     scene_animation_data_free(&r->animation_data);
@@ -719,6 +721,8 @@ static void prepare(cog_scene scene, scene_render *r, const char *call) {
         // None drew into in this frame, so all go.
         drop_depths(r, frame);
         r->joint_buffer_capacity = 0; // so the next joints' matrices take a buffer made again
+        gfx_api->buffer_destroy(r->zeros);
+        r->zeros = (cog_gfx_buffer){};
     }
     drop_depths(r, r->frame);
     r->frame = frame;
@@ -1051,7 +1055,7 @@ static_assert(sizeof(cog_sprite_data) >= sizeof(cog_joint_matrix) &&
 // Draws l's draws into the pass begun, each with its pipeline, those without one left out, and pass's group 2. A
 // pipeline, a material's group 1, an atlas's group 3 or a mesh is set only where it changes.
 static void draw_all(const scene_render *r, const layout *l, const cog_scene_pass *pass,
-                     const cog_gfx_pipeline *pipelines, const char *call) {
+                     const scene_mesh_pipeline *pipelines, const char *call) {
     if (pass->binding_count) gfx_api->set_group(2, pass->bindings, pass->binding_count);
     gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = l->buffer, .size = sizeof(gpu_scene)});
     // Once for every draw, each reading its own from its first instance.
@@ -1063,13 +1067,14 @@ static void draw_all(const scene_render *r, const layout *l, const cog_scene_pas
                          (cog_gfx_bind){.buffer = r->animation_buffer, .size = room_for(r->animation_data.size)});
     gfx_api->set_binding((cog_gfx_slot){0, 5}, scene_mirror_binding(r->mirror, SCENE_COLUMN_WORLD));
     gfx_api->set_binding((cog_gfx_slot){0, 6}, scene_mirror_binding(r->mirror, SCENE_COLUMN_ENTITY));
-    cog_gfx_pipeline pipeline = {};
+    scene_mesh_pipeline pipeline_set = {};
     const look *previous = nullptr;
     for (uint32_t i = 0; i < l->batch_count; i++) {
-        if (!pipelines[i].id) continue;
+        const scene_mesh_pipeline *drawn_with = &pipelines[i];
+        if (!drawn_with->pipeline.id) continue;
         const batch *b = &l->batches[i];
         const look *p = &r->looks[r->nodes[l->order[b->first]].look];
-        if (pipelines[i].id != pipeline.id) gfx_api->set_pipeline(pipeline = pipelines[i]);
+        if (drawn_with->pipeline.id != pipeline_set.pipeline.id) gfx_api->set_pipeline(drawn_with->pipeline);
         if (!previous || p->material.id != previous->material.id) scene_material_set_group_1(p->material, call);
         bool is_sprite_or_text = p->atlas.texture.id;
         if (!previous || is_sprite_or_text != (previous->atlas.texture.id != 0))
@@ -1081,10 +1086,15 @@ static void draw_all(const scene_render *r, const layout *l, const cog_scene_pas
             gfx_api->set_binding((cog_gfx_slot){3, 2}, (cog_gfx_bind){.texture = p->atlas.icon_texture});
             gfx_api->set_binding((cog_gfx_slot){3, 3}, (cog_gfx_bind){.sampler = p->atlas.icon_sampler});
         }
-        if (!previous || p->drawn != previous->drawn) {
+        if (!previous || p->drawn != previous->drawn || drawn_with->zeros_slot != pipeline_set.zeros_slot) {
             // Slot 1 for the pipelines reading more attributes than one vertex layout holds.
-            cog_gfx_buffer vertices[2] = {p->drawn->vertices, p->drawn->vertices};
-            gfx_api->set_vertex_buffers(vertices, p->drawn->slots);
+            cog_gfx_buffer vertices[3] = {p->drawn->vertices, p->drawn->vertices};
+            uint32_t slots = p->drawn->slots;
+            if (drawn_with->zeros_slot != scene_no_zeros) {
+                vertices[drawn_with->zeros_slot] = r->zeros;
+                if (slots <= drawn_with->zeros_slot) slots = drawn_with->zeros_slot + 1;
+            }
+            gfx_api->set_vertex_buffers(vertices, slots);
             if (p->drawn->index_count) gfx_api->set_index_buffer(p->drawn->indices, p->drawn->index_format);
         }
         gfx_api->set_binding((cog_gfx_slot){0, 2}, scene_mirror_instance_binding(r->mirror, p->instance));
@@ -1092,6 +1102,7 @@ static void draw_all(const scene_render *r, const layout *l, const cog_scene_pas
             gfx_api->draw_indexed(p->drawn->first_index, p->drawn->index_count, b->first, b->count);
         else
             gfx_api->draw(0, p->drawn->vertex_count, b->first, b->count);
+        pipeline_set = *drawn_with;
         previous = p;
     }
 }
@@ -1119,7 +1130,7 @@ const scene_inspected_pass *scene_inspection(uint32_t *count) {
 
 // Keeps what a draw of pass gave gfx from l, drawn with pipelines, a frame's first draw letting the last frame's go.
 static void inspect(cog_scene scene, const cog_scene_pass *pass, const scene_render *r, const layout *l,
-                    const cog_gfx_pipeline *pipelines) {
+                    const scene_mesh_pipeline *pipelines) {
     uint64_t frame = platform_api->loop_frames();
     if (!inspection.arena) inspection.arena = core_api->arena_create(64 * 1024);
     if (inspection.frame != frame) {
@@ -1146,14 +1157,14 @@ static void inspect(cog_scene scene, const cog_scene_pass *pass, const scene_ren
     memcpy(in->bindings, pass->bindings, sizeof in->bindings);
     scene_inspected_draw *draws = COG_ARENA_ALLOC_ARRAY(arena, scene_inspected_draw, l->batch_count);
     for (uint32_t i = 0; i < l->batch_count; i++) {
-        if (!pipelines[i].id) continue;
+        if (!pipelines[i].pipeline.id) continue;
         const batch *b = &l->batches[i];
         const look *first = &r->looks[r->nodes[l->order[b->first]].look];
         cog_entity *entities = COG_ARENA_ALLOC_ARRAY(arena, cog_entity, b->count);
         for (uint32_t j = 0; j < b->count; j++)
             entities[j] = r->nodes[l->order[b->first + j]].entity;
         draws[in->draw_count++] =
-            (scene_inspected_draw){first->mesh, first->material, pipelines[i], b->count, entities};
+            (scene_inspected_draw){first->mesh, first->material, pipelines[i].pipeline, b->count, entities};
     }
     in->draws = draws;
     cog_entity *culled = COG_ARENA_ALLOC_ARRAY(arena, cog_entity, l->culled_count);
@@ -1281,11 +1292,14 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     if (drawn && partial) gfx_api->set_viewport(viewport);
     if (drawn && (clear_color || clear_depth))
         clear_viewport(&targets, clear_color, clear_depth, (gpu_clear){.color = color->clear, .depth = depth->clear.x});
-    cog_gfx_pipeline *pipelines = COG_ARENA_ALLOC_ARRAY(arena, cog_gfx_pipeline, l->batch_count);
+    scene_mesh_pipeline *pipelines = COG_ARENA_ALLOC_ARRAY(arena, scene_mesh_pipeline, l->batch_count);
     memset(pipelines, 0, l->batch_count * sizeof *pipelines);
     for (uint32_t i = 0; drawn && i < l->batch_count; i++) {
         const look *p = &r->looks[r->nodes[l->order[l->batches[i].first]].look];
         pipelines[i] = scene_material_pipeline(p->material, pass->name, p->drawn, p->mirrored, &targets, call);
+        if (pipelines[i].pipeline.id && pipelines[i].zeros_slot != scene_no_zeros && !r->zeros.id)
+            r->zeros = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX,
+                                              (cog_bytes){nullptr, scene_zeros_size});
     }
     if (l->buffer.id && drawn) {
         draw_all(r, l, pass, pipelines, call);
