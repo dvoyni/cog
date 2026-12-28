@@ -4251,7 +4251,7 @@ void cog_scene_builtin_register(void);
 
 The api's header, in `cog/plugins/skeletal_anim.h`, which includes `cog/core.h`, `cog/math.h`, `cog/plugins/ecs.h` and `cog/plugins/scene.h`.
 
-Characters that move by their joints. A skeleton is a resource, joints with their names, parents and rest poses, and an entity with a `cog_skeleton` is a character: nothing else makes it one, and its joints are no entities. A skin is a resource too, which ties a mesh's vertices to those joints, and an entity with a `cog_skin` beside its `cog_mesh` is drawn as the character it stands below stands. A motion is a resource too, keys for the joints of a skeleton, and what a character plays is its `cog_motion_state`. A joint is named by its name in every call. skeletal_anim is an api, `cog_skeletal_anim_api`, got as `skeletal_anim_api` from the registry by `cog_skeletal_anim_api_get()`, its fields named in this section by that pointer, `skeletal_anim_api->joint_get_transform`. A call's log lines name it by its field, as `skeletal_anim_api->joint_get_transform: ...`. The calls on a character are the update's, as scene's are. `cog_plugin_register_builtins` leaves it out, and `cog_plugin_register_builtins_3d` registers it, so a static or web game that makes neither that call nor its own links none of it. See architecture.md, Skeletal animation.
+Characters that move by their joints. A skeleton is a resource, joints with their names, parents and rest poses, and an entity with a `cog_skeleton` is a character: nothing else makes it one, and its joints are no entities. A skin is a resource too, which ties a mesh's vertices to those joints, and an entity with a `cog_skin` beside its `cog_mesh` is drawn as the character it stands below stands. A motion is a resource too, keys for the joints of a skeleton, and what a character plays is its `cog_motion_state`. The joints the game turns after it are its `cog_joint_turns`. A joint is named by its name in every call. skeletal_anim is an api, `cog_skeletal_anim_api`, got as `skeletal_anim_api` from the registry by `cog_skeletal_anim_api_get()`, its fields named in this section by that pointer, `skeletal_anim_api->joint_get_transform`. A call's log lines name it by its field, as `skeletal_anim_api->joint_get_transform: ...`. The calls on a character are the update's, as scene's are. `cog_plugin_register_builtins` leaves it out, and `cog_plugin_register_builtins_3d` registers it, so a static or web game that makes neither that call nor its own links none of it. See architecture.md, Skeletal animation.
 
 ### Its types and constants
 
@@ -4334,12 +4334,33 @@ typedef struct cog_motion_state {
     float              spawned;   // as cog_animation_state's: COG_FIELD_SPAWN_TIME
 } cog_motion_state;
 
-// The space a joint's place is given in.
+// The space a joint's place or a turn is given in.
 typedef enum cog_joint_space {
     COG_JOINT_SPACE_PARENT,      // of the joint above it, or the character's for one with none
     COG_JOINT_SPACE_CHARACTER,   // the character's entity's own
     COG_JOINT_SPACE_WORLD
 } cog_joint_space;
+
+typedef enum cog_joint_turn_way {
+    COG_JOINT_TURN_REPLACE,   // the rotation in place of what plays: a head that looks at someone
+    COG_JOINT_TURN_ADD        // the rotation after what plays, about the space's axes: a spine that pitches with the aim
+} cog_joint_turn_way;
+
+#define COG_JOINT_MAX_TURNS 8   // on one character
+
+typedef struct cog_joint_turn {
+    const char        *joint;      // NULL = a free place
+    cog_quat           rotation;
+    cog_joint_space    space;
+    cog_joint_turn_way way;
+    float              weight;     // 0 to 1, how far from what plays to the turned
+} cog_joint_turn;
+
+// The joints of a character the game turns, on the entity with its cog_skeleton, written by
+// skeletal_anim_api->joint_turn.
+typedef struct cog_joint_turns {
+    cog_joint_turn turns[COG_JOINT_MAX_TURNS];   // in no particular order
+} cog_joint_turns;
 
 // Has its entity follow a joint: skeletal_anim writes the entity's cog_transform, which it needs, in each
 // scene_api->update, so the game does not. The entity is a child of the character, or stands below the entity of a
@@ -4359,6 +4380,7 @@ typedef struct cog_skeletal_anim_api {
     cog_component (*skeleton_component)(void);       // holds a bare cog_skeleton
     cog_component (*skin_component)(void);           // holds a bare cog_skin
     cog_component (*motion_state_component)(void);   // holds a cog_motion_state
+    cog_component (*joint_turns_component)(void);    // holds a cog_joint_turns
     cog_component (*joint_bind_component)(void);     // holds a cog_joint_bind
 
     // Skeletons. A desc with no joint, a joint with no name, two of one name, a parent that is no joint of it or a ring
@@ -4398,16 +4420,21 @@ typedef struct cog_skeletal_anim_api {
     // READY.
     float (*motion_get_time)(cog_scene scene, cog_entity character, const char *body_part);
 
-    // The character's joints, by their names.
+    // The character's joints, by their names. Both give false and set the last error for an entity with no skeleton and
+    // for a joint the skeleton has not, and false alone for scene 0, for an entity not alive in its world and while the
+    // skeleton still loads.
 
-    // Where a joint is as the scene's clock stands, what plays in it, in view or not, on headless too: in the world by
-    // the character's place now, as scene_api->entity_world_transform gives it. As a transform, as an entity there would
-    // have; a skewed place, by uneven scales above it, gives the nearest. The first ask works out the character's whole
-    // pose, which is kept, and may write it, so no two threads ask of one character at once.
-    // False, setting the last error, for an entity with no skeleton and for a joint the skeleton has not, and false
-    // alone for scene 0, for an entity not alive in its world and while the skeleton still loads: *transform is then
-    // the one that moves nothing.
+    // Where a joint is as the scene's clock stands, all that plays and every turn in it, in view or not, on headless
+    // too: in the world by the character's place now, as scene_api->entity_world_transform gives it. As a transform, as
+    // an entity there would have; a skewed place, by uneven scales above it, gives the nearest. The first ask works out
+    // the character's whole pose, which is kept, and may write it, so no two threads ask of one character at once.
+    // false leaves *transform the one that moves nothing.
     bool (*joint_get_transform)(cog_scene scene, cog_entity character, const char *joint, cog_joint_space space, cog_transform *transform);
+    // Turns a joint after all that plays, from the root down, the joints below following, until it is turned again:
+    // another call for that joint takes this one's place. weight is from 0 to 1, clamped, and at 0 the joint is let go,
+    // exactly as what plays has it. It writes cog_joint_turns at once, as the calls above their component. A joint past
+    // COG_JOINT_MAX_TURNS gives false and sets the last error.
+    bool (*joint_turn)(cog_scene scene, cog_entity character, const char *joint, cog_quat rotation, cog_joint_space space, cog_joint_turn_way way, float weight);
 } cog_skeletal_anim_api;
 ```
 
@@ -4418,6 +4445,8 @@ A joint's name, given in a call, is any string equal to it. `skeletal_anim_api->
 `skeletal_anim_api->skin_create` copies all of its desc. With its skeleton READY the skin is READY, or FAILED, as the call returns; a skeleton that is 0, stale or another type's resource, no joint and a joint with no name give 0 and set the last error, and a skeleton that fails later fails the skin. A `reach` changes nothing of how the mesh is drawn.
 
 A mesh with a `cog_skin` is placed by its own entity's transform, as any, and bent in the character's space, so its entity stands where the character does: directly below it with a transform that moves nothing, or on the character's own entity. Meshes of one skin below one character share its joints' matrices. One is drawn in its bind pose, with a warning once for each skin and skeleton, where no skeleton is at or above it and where the skin was made for another than the nearest one; and silently while its skin still loads.
+
+`skeletal_anim_api->joint_turn` keeps the joint's name, as by `core_api->string_keep`. Its rotation need not be unit, and one of all zeros turns nothing. In the character's space and the world's, `COG_JOINT_TURN_REPLACE` gives the joint the very rotation that `skeletal_anim_api->joint_get_transform` then tells in that space, and only a skew, by uneven scales above it, has it come near. A NULL joint, a space or a way that is none of the enum's, a rotation that is not finite and a weight that is not a number give false, set the last error and change nothing. At weight 0 a joint that is not turned is let go too, true and nothing written. A `cog_joint_turns` given in a creation, an addition or a prefab is worth the same as one the call wrote, and a joint in it that the skeleton has not turns nothing. In a file a turn's `space` is `"parent"`, `"character"` or `"world"`, the first where it is left out, its `way` `"replace"` or `"add"`, the same, and its `weight` 0, so a file gives it.
 
 `skeletal_anim_api->motion_create` copies all of its desc and takes the tracks in any order. A turn's rotations need not be unit, and one of all zeros turns nothing. With its skeleton READY the motion is READY, or FAILED, as the call returns; a skeleton that is 0, stale or another type's resource gives 0 and sets the last error, and one that fails later fails the motion. A motion made for another skeleton than the character's shows nothing.
 

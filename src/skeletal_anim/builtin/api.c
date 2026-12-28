@@ -7,6 +7,7 @@ static const cog_skeletal_anim_api api = {
     .skeleton_component = skeletal_anim_skeleton_component,
     .skin_component = skeletal_anim_skin_component,
     .motion_state_component = skeletal_anim_motion_state_component,
+    .joint_turns_component = skeletal_anim_joint_turns_component,
     .joint_bind_component = skeletal_anim_joint_bind_component,
     .skeleton_create = skeletal_anim_skeleton_create,
     .skeleton_get = skeletal_anim_skeleton_get,
@@ -22,6 +23,7 @@ static const cog_skeletal_anim_api api = {
     .motion_stop = skeletal_anim_motion_stop,
     .motion_get_time = skeletal_anim_motion_get_time,
     .joint_get_transform = skeletal_anim_joint_get_transform,
+    .joint_turn = skeletal_anim_joint_turn,
 };
 
 // cog's skeletal_anim, in the place of whatever is there.

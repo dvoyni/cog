@@ -91,12 +91,33 @@ typedef struct cog_motion_state {
     float              spawned;   // as cog_animation_state's: COG_FIELD_SPAWN_TIME
 } cog_motion_state;
 
-// The space a joint's place is given in.
+// The space a joint's place or a turn is given in.
 typedef enum cog_joint_space {
     COG_JOINT_SPACE_PARENT,      // of the joint above it, or the character's for one with none
     COG_JOINT_SPACE_CHARACTER,   // the character's entity's own
     COG_JOINT_SPACE_WORLD
 } cog_joint_space;
+
+typedef enum cog_joint_turn_way {
+    COG_JOINT_TURN_REPLACE,   // the rotation in place of what plays: a head that looks at someone
+    COG_JOINT_TURN_ADD        // the rotation after what plays, about the space's axes: a spine that pitches with the aim
+} cog_joint_turn_way;
+
+#define COG_JOINT_MAX_TURNS 8   // on one character
+
+typedef struct cog_joint_turn {
+    const char        *joint;      // NULL = a free place
+    cog_quat           rotation;
+    cog_joint_space    space;
+    cog_joint_turn_way way;
+    float              weight;     // 0 to 1, how far from what plays to the turned
+} cog_joint_turn;
+
+// The joints of a character the game turns, on the entity with its cog_skeleton, written by
+// skeletal_anim_api->joint_turn.
+typedef struct cog_joint_turns {
+    cog_joint_turn turns[COG_JOINT_MAX_TURNS];   // in no particular order
+} cog_joint_turns;
 
 // Has its entity follow a joint: skeletal_anim writes the entity's cog_transform, which it needs, in each
 // scene_api->update, so the game does not. The entity is a child of the character, or stands below the entity of a
@@ -112,6 +133,7 @@ typedef struct cog_skeletal_anim_api {
     cog_component (*skeleton_component)(void);       // holds a bare cog_skeleton
     cog_component (*skin_component)(void);           // holds a bare cog_skin
     cog_component (*motion_state_component)(void);   // holds a cog_motion_state
+    cog_component (*joint_turns_component)(void);    // holds a cog_joint_turns
     cog_component (*joint_bind_component)(void);     // holds a cog_joint_bind
 
     // Skeletons. A desc with no joint, a joint with no name, two of one name, a parent that is no joint of it or a ring
@@ -151,16 +173,21 @@ typedef struct cog_skeletal_anim_api {
     // READY.
     float (*motion_get_time)(cog_scene scene, cog_entity character, const char *body_part);
 
-    // The character's joints, by their names.
+    // The character's joints, by their names. Both give false and set the last error for an entity with no skeleton and
+    // for a joint the skeleton has not, and false alone for scene 0, for an entity not alive in its world and while the
+    // skeleton still loads.
 
-    // Where a joint is as the scene's clock stands, what plays in it, in view or not, on headless too: in the world by
-    // the character's place now, as scene_api->entity_world_transform gives it. As a transform, as an entity there would
-    // have; a skewed place, by uneven scales above it, gives the nearest. The first ask works out the character's whole
-    // pose, which is kept, and may write it, so no two threads ask of one character at once.
-    // False, setting the last error, for an entity with no skeleton and for a joint the skeleton has not, and false
-    // alone for scene 0, for an entity not alive in its world and while the skeleton still loads: *transform is then
-    // the one that moves nothing.
+    // Where a joint is as the scene's clock stands, all that plays and every turn in it, in view or not, on headless
+    // too: in the world by the character's place now, as scene_api->entity_world_transform gives it. As a transform, as
+    // an entity there would have; a skewed place, by uneven scales above it, gives the nearest. The first ask works out
+    // the character's whole pose, which is kept, and may write it, so no two threads ask of one character at once.
+    // false leaves *transform the one that moves nothing.
     bool (*joint_get_transform)(cog_scene scene, cog_entity character, const char *joint, cog_joint_space space, cog_transform *transform);
+    // Turns a joint after all that plays, from the root down, the joints below following, until it is turned again:
+    // another call for that joint takes this one's place. weight is from 0 to 1, clamped, and at 0 the joint is let go,
+    // exactly as what plays has it. It writes cog_joint_turns at once, as the calls above their component. A joint past
+    // COG_JOINT_MAX_TURNS gives false and sets the last error.
+    bool (*joint_turn)(cog_scene scene, cog_entity character, const char *joint, cog_quat rotation, cog_joint_space space, cog_joint_turn_way way, float weight);
 } cog_skeletal_anim_api;
 
 #define COG_SKELETAL_ANIM_API         "cog.skeletal_anim"

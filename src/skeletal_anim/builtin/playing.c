@@ -52,7 +52,6 @@ typedef struct player {
     cog_world world;
     cog_entity entity;
     double time; // the scene's
-    bool has_state;
     cog_motion_state state; // where it has none, what the entity is given
 } player;
 
@@ -65,7 +64,6 @@ static bool find_player(cog_scene scene, cog_entity entity, const char *body_par
         return false;
     }
     const cog_motion_state *state = ecs_api->entity_read(found->world, entity, skeletal_anim_components.motion_state);
-    found->has_state = state;
     found->state = state ? *state : skeletal_anim_default_motion_state;
     if (!state) found->state.spawned = (float)ecs_api->world_get_time(found->world); // as ecs fills it once added
     found->time = scene_api->get_time(scene);
@@ -73,15 +71,8 @@ static bool find_player(cog_scene scene, cog_entity entity, const char *body_par
 }
 
 static void write_state(const player *found, const char *call) {
-    const cog_component component = skeletal_anim_components.motion_state;
-    if (found->has_state) {
-        *(cog_motion_state *)ecs_api->entity_write(found->world, found->entity, component) = found->state;
-        return;
-    }
-    const cog_command_buffer buffer = ecs_api->world_get_command_buffer(found->world);
-    ecs_api->command_buffer_add(buffer, &found->entity, 1, component, &found->state);
-    ecs_api->command_buffer_apply(buffer, call);
-    ecs_api->command_buffer_discard(buffer);
+    skeletal_anim_write_component(found->world, found->entity, skeletal_anim_components.motion_state, &found->state,
+                                  sizeof found->state, call);
 }
 
 // Leaves nothing playing.
