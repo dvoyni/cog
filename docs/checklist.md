@@ -1910,5 +1910,7 @@ On one desktop, Khronos' sample models:
 1. [ ] Run `tests/gltf/fetch_models.sh`, then `zig build`, then `zig-out/bin/cogtool write-traits tests/gltf/models`, then `zig build run-models`. The level is as above, and the line at the bottom is `Click: a crate   Left, Right: Khronos' models`.
 2. [ ] Press Right. In place of the level a chess set is in the left half, seen whole, and its photograph-like picture in the right half; `ABeautifulGame/glTF/ABeautifulGame.gltf   1 of 190` is at the top.
 3. [ ] Press Right about twenty more times, waiting for each. Every model is whole in its half, and looks as its picture does but for what [architecture.md](architecture.md#how-khronos-models-look) lists. Where the picture is a `.gif`, the right half says that cog cannot show it.
-4. [ ] Press Left back to the first model, and once more. The level is back, and a click puts a crate on it.
-5. [ ] Press Left once more. The last model, `190 of 190`, a rounded cube, is shown. Close the window: the example ends.
+4. [ ] Look at page 22, `BoxAnimated`. A pink box rises out of a blue one, turns in the air and sinks back, over and over, the blue one still. `Clip 1 of 1: #motion/0   Space: the next` is at the bottom. On page 4, `AnimatedCube`, the line has `which moves nothing here`, and the cube stands still.
+5. [ ] Press Right to page 83, `Fox`. The fox stands and looks around, and the line is `Clip 1 of 3: #motion/Survey   Space: the next`. Press Space: it walks on the spot, `Clip 2 of 3: #motion/Walk`. Again: it runs, `Clip 3 of 3: #motion/Run`. Again: it looks around as at first.
+6. [ ] Press Left back to the first model, and once more. The level is back, and a click puts a crate on it.
+7. [ ] Press Left once more. The last model, `190 of 190`, a rounded cube, is shown. Close the window: the example ends.

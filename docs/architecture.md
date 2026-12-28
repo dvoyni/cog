@@ -2025,13 +2025,13 @@ For what moves:
 
 ### How Khronos' models look
 
-Decided in [gltf: Khronos' models compared by eye with their screenshots](https://github.com/dvoyni/cog/issues/2240). All 157 were drawn with a sun and ambient light alike and compared by eye with Khronos' own pictures, in December 2026, and each other variant with its model's first. The tests of alpha, normal maps, tangents, mirrored nodes, UVs, texture transforms, vertex colours, encodings and orientation pass as their READMEs ask. These look different, each for a reason known:
+Decided in [gltf: Khronos' models compared by eye with their screenshots](https://github.com/dvoyni/cog/issues/2240). All 157 were drawn with a sun and ambient light alike and compared by eye with Khronos' own pictures, in December 2026, and each other variant with its model's first. The 28 with clips were compared again once skeletal animation played them, each clip at three moments, by [skeletal_anim: Khronos' clips played on the pages of `examples/models`, and compared by eye](https://github.com/dvoyni/cog/issues/2324): the skins bend and the parts move as the pictures show, but for the first three rows. The tests of alpha, normal maps, tangents, mirrored nodes, UVs, texture transforms, vertex colours, encodings and orientation pass as their READMEs ask. These look different, each for a reason known:
 
 | Why | Which |
 |---|---|
-| clips were not played as they were compared, before skeletal animation, and are looked at again with [skeletal_anim: Khronos' clips played on the pages of `examples/models`, and compared by eye](https://github.com/dvoyni/cog/issues/2324). Then only these of them differ: AnimatedCube and AnimatedTriangle, whose clip turns the root, and those that move a colour, a light, visibility or UVs, which is not read | AnimatedColorsCube, AnimatedCube, AnimatedTriangle, AnimationPointerUVs, BoxAnimated, CesiumMilkTruck, ChronographWatch, CommercialRefrigerator, CubeVisibility, DiffuseTransmissionPlant, InterpolationTest, IridescentDishWithOlives, LightVisibility, MeshoptCubeTest, PotOfCoalsAnimationPointer, ScatterPlant, VirtualCity |
-| a skin stood as it was bound, before skeletal animation, and is looked at again with the same ticket | BrainStem, CesiumMan, Fox, RiggedFigure, RiggedSimple, SimpleSkin; RecursiveSkeletons, whose 84 skins all stand in one place; ScatterAnemone, which lies on its side |
-| no morph targets, until [their map](https://github.com/dvoyni/cog/issues/2118) | AnimatedMorphCube, MorphPrimitivesTest, MorphStressTest, SimpleMorph |
+| a clip that turns the root, whose place is the game's, is left out | AnimatedCube, AnimatedTriangle, which stand still |
+| a clip that moves a colour, a texture's UVs or whether something is visible, glTF's `KHR_animation_pointer`, is not read | AnimatedColorsCube, whose moving cube keeps its red; AnimationPointerUVs; CubeVisibility; LightVisibility; PotOfCoalsAnimationPointer |
+| no morph targets, nor the clips that move them, until [their map](https://github.com/dvoyni/cog/issues/2118) | AnimatedMorphCube, MorphPrimitivesTest, MorphStressTest, SimpleMorph |
 | no environment to reflect, until [its map](https://github.com/dvoyni/cog/issues/2121), so metals and glossy things are plain | every model with them, most of all BoomBox, BoomBoxWithAxes, CompareMetallic, CompareRoughness, DamagedHelmet, EnvironmentTest, MetalRoughSpheres, MetalRoughSpheresNoTextures, NegativeScaleTest, NormalTangentTest, NormalTangentMirrorTest, SciFiHelmet, WaterBottle |
 | no glow around what is brighter than white, until [the HDR map](https://github.com/dvoyni/cog/issues/2120) | CompareEmissiveStrength, EmissiveStrengthTest |
 | glass is plain alpha blending, not bent, blurred by roughness or coloured by its volume, until [its ticket](https://github.com/dvoyni/cog/issues/2258), and its colour is paler | ABeautifulGame, AnisotropyBarnLamp, AttenuationTest, CarConcept, ChronographWatch, CommercialRefrigerator, CompareTransmission, CompareVolume, DispersionTest, DragonAttenuation, DragonDispersion, FlightHelmet, GlassBrokenWindow, GlassHurricaneCandleHolder, GlassVaseFlowers, IORTestGrid, IridescenceLamp, IridescentDishWithOlives, MosquitoInAmber, PotOfCoalsAnimationPointer, SunglassesKhronos, ToyCar, TransmissionOrderTest, TransmissionRoughnessTest, TransmissionTest, TransmissionThinwallTestGrid, USDShaderBallForGltf |
@@ -2052,7 +2052,7 @@ Decided in [gltf: Khronos' models compared by eye with their screenshots](https:
 
 - **An occlusion left out for its UVs hardly shows:** CarConcept, ChairDamaskPurplegold, ChronographWatch, GlamVelvetSofa, MorphStressTest, SheenCloth, SheenWoodLeatherSofa and ToyCar lack one, and only their folds are a little lighter.
 - **VirtualCity's images,** each used as colour and as data, are made as colour, and look right.
-- **To look again,** `zig build run-models` pages through them with the arrow keys, each beside its picture, once `tests/gltf/fetch_models.sh` has fetched them.
+- **To look again,** `zig build run-models` pages through them with the arrow keys, each beside its picture and its clips by Space, one at a time, once `tests/gltf/fetch_models.sh` has fetched them.
 
 ### What it costs
 
