@@ -28,24 +28,31 @@ struct CogLightSample {
 
 // -1 where world mirrors, its upper 3x3's determinant negative, else 1.
 fn cog_handedness(world: mat4x4f) -> f32 {
-    return sign(dot(world[0].xyz, cross(world[1].xyz, world[2].xyz)));
+    return select(1.0, -1.0, dot(world[0].xyz, cross(world[1].xyz, world[2].xyz)) < 0.0);
+}
+
+// turned at unit length, or given's where turned has none to keep, as under a world transform scaled to 0: a normal of
+// one corner divided by 0 would spoil every pixel of its triangles.
+fn cog_make_unit(turned: vec3f, given: vec3f) -> vec3f {
+    return normalize(select(turned, given, dot(turned, turned) < 1e-35));
 }
 
 // A normal in object space turned into world space under world: through its upper 3x3's inverse transpose, as the
-// cofactors give it, so a non-uniform scale keeps normals perpendicular to their surfaces; unit length.
+// cofactors give it, so a non-uniform scale keeps normals perpendicular to their surfaces; unit length. As it is where
+// world leaves it none.
 fn cog_normal_to_world(world: mat4x4f, normal: vec3f) -> vec3f {
     let x = world[0].xyz;
     let y = world[1].xyz;
     let z = world[2].xyz;
     let cofactors = mat3x3f(cross(y, z), cross(z, x), cross(x, y));
-    return normalize(cofactors * normal) * cog_handedness(world);
+    return cog_make_unit(cofactors * normal, normal) * cog_handedness(world);
 }
 
 // A tangent in object space, its w the bitangent's sign as glTF has it, turned into world space under world: w flips
 // with a mirroring world transform, so the bitangent cog_normal_from_map makes stays the one the mesh meant.
 fn cog_tangent_to_world(world: mat4x4f, tangent: vec4f) -> vec4f {
     let turned = (world * vec4f(tangent.xyz, 0.0)).xyz;
-    return vec4f(normalize(turned), tangent.w * cog_handedness(world));
+    return vec4f(cog_make_unit(turned, tangent.xyz), tangent.w * cog_handedness(world));
 }
 
 // The flat normal of the triangle drawn at world position position, facing the viewer, from its screen-space

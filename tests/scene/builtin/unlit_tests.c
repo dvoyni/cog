@@ -14,7 +14,7 @@
 #include "test.h"
 
 // A position and a colour, and a position, a normal, a tangent, a colour, joints, weights and two locations no
-// built-in shader reads: the same set of attributes to unlit.
+// built-in shader reads.
 static const cog_mesh_layout colored = {{[0] = COG_GFX_VERTEX_FLOAT32X3, [4] = COG_GFX_VERTEX_UNORM8X4}};
 static const cog_mesh_layout everything = {{
     [0] = COG_GFX_VERTEX_FLOAT32X3,
@@ -37,11 +37,13 @@ TEST(meshes_and_materials_with_the_same_set_of_attributes_and_textures_share_one
     // A position alone, in any format, is unlit itself.
     CHECK_EQ_UINT(unlit.id, scene_shader_variant(unlit, &(cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}, 0, 0).id);
     CHECK_EQ_UINT(unlit.id, scene_shader_variant(unlit, &(cog_mesh_layout){{COG_GFX_VERTEX_SNORM16X4}}, 0, 0).id);
-    // Locations unlit does not read, and an integer format where it reads a float, are left out of the set, and the
-    // texture with the UV.
+    // Locations unlit does not read, and an integer format where it reads a float, are left out of the set, joints
+    // without weights, and the texture with the UV.
     cog_gfx_shader color = scene_shader_variant(unlit, &colored, 0, 0);
     CHECK(color.id != 0 && color.id != unlit.id);
-    CHECK_EQ_UINT(color.id, scene_shader_variant(unlit, &everything, texture, 0).id);
+    cog_mesh_layout no_weights = everything;
+    no_weights.formats[6] = COG_GFX_VERTEX_NONE;
+    CHECK_EQ_UINT(color.id, scene_shader_variant(unlit, &no_weights, texture, 0).id);
     const cog_mesh_layout integer_uv = {
         {[0] = COG_GFX_VERTEX_FLOAT16X4, [2] = COG_GFX_VERTEX_UINT16X2, [4] = COG_GFX_VERTEX_FLOAT32X3}};
     CHECK_EQ_UINT(color.id, scene_shader_variant(unlit, &integer_uv, texture, 0).id);
