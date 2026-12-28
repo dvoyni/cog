@@ -150,12 +150,12 @@ typedef struct cog_skeletal_anim_api {
     // Skeletons. A desc with no joint, a joint with no name, two of one name, a parent that is no joint of it or a ring
     // of parents gives 0 and sets the last error, which names them. READY at once.
     COG_THREADSAFE cog_skeleton (*skeleton_create)(cog_resource res, const cog_skeleton_desc *desc);
-    COG_THREADSAFE cog_skeleton (*skeleton_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE cog_skeleton (*skeleton_get)(const char *id);   // "hero.glb#skeleton/0"; loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*skeleton_destroy)(cog_skeleton skeleton);
 
     // Skins, each PENDING until its skeleton is READY. A joint the skeleton has not fails it, naming the joint.
     COG_THREADSAFE cog_skin (*skin_create)(cog_resource res, const cog_skin_desc *desc);
-    COG_THREADSAFE cog_skin (*skin_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE cog_skin (*skin_get)(const char *id);   // "hero.glb#skin/0"; loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*skin_destroy)(cog_skin skin);
 
     // Motions, each PENDING until its skeleton is READY. A joint the skeleton has not fails it, naming the joint; two

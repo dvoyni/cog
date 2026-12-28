@@ -1,0 +1,271 @@
+// Which of a file's nodes are joints, of which skeleton, and which node is its character (gltf.h; architecture.md,
+// Models, Skeletons, skins and clips), over the file's structure alone: it reads no data and calls no api.
+//
+// It works on the tree the model is made of, by places in its order: each node after those above it, and all below it
+// right after it, so that a stretch of places is all below one of them. Where the loader adds a root, that is place 0.
+// It walks the tree a set number of times, however the nodes hang and however many skins there are.
+
+#include "gltf/gltf.h"
+
+#include <string.h>
+
+// A place in the tree. The first is its own parent.
+typedef struct tree_place {
+    uint32_t node; // GLTF_NONE for the root that the loader adds
+    uint32_t parent;
+    uint32_t end;   // the place after the last one below it
+    uint32_t depth;
+    uint32_t jump;  // one above it, further up the deeper it is, by which any above is found in few steps
+    // The one that this node, or those below it, are joints of, while the groups are found; then the one it is a joint
+    // of; GLTF_NONE for none.
+    uint32_t group;
+    bool is_skin_joint; // a skin names it
+} tree_place;
+
+// Skins whose joints are of one skeleton, by the first of them.
+typedef struct skin_group {
+    uint32_t leader; // a skin nearer to the group's first, whose own it is itself
+    bool is_left_out; // it has no joint, or one outside the tree, so it is in no group
+    // Of the first alone:
+    uint32_t joint_count, found_count; // nodes that its skins name, and those of them seen on the way up
+    uint32_t joints_top; // the lowest place above its joints
+    uint32_t first_place, last_place; // of those that its character is at or above, by its joints and skinned meshes
+    uint32_t character; // a place
+} skin_group;
+
+typedef struct finding {
+    const gltf_file *file;
+    tree_place *places;
+    uint32_t place_count;
+    uint32_t *node_places; // GLTF_NONE for a node outside the tree
+    skin_group *groups;    // a skin's, by its number
+} finding;
+
+static void *allocate_items(const gltf_file *file, size_t count, size_t item_size) {
+    void *items = file->memory.alloc(file->memory.payload, count * item_size);
+    if (count) memset(items, 0, count * item_size);
+    return items;
+}
+
+static uint32_t *allocate_indices(const gltf_file *file, size_t count) {
+    uint32_t *indices = file->memory.alloc(file->memory.payload, count * sizeof *indices);
+    if (count) memset(indices, 0xff, count * sizeof *indices); // GLTF_NONE each
+    return indices;
+}
+
+static void list_places(finding *with) {
+    const gltf_file *file = with->file;
+    const uint32_t added = file->top_count != 1;
+    with->place_count = file->tree_count + added;
+    with->places = allocate_items(file, with->place_count, sizeof *with->places);
+    with->node_places = allocate_indices(file, file->node_count);
+    if (added) with->places[0] = (tree_place){.node = GLTF_NONE, .group = GLTF_NONE};
+    for (uint32_t i = 0; i < file->tree_count; i++) {
+        const uint32_t node = file->tree[i], above = file->nodes[node].parent, at = i + added;
+        const uint32_t parent = above == GLTF_NONE ? 0 : with->node_places[above];
+        const tree_place *parent_place = &with->places[parent], *jump_place = &with->places[parent_place->jump];
+        // Two jumps of one length above make one of both, which a number's digits do in the skew binary system.
+        const bool is_doubled = parent_place->depth - jump_place->depth ==
+                                jump_place->depth - with->places[jump_place->jump].depth;
+        with->node_places[node] = at;
+        with->places[at] = (tree_place){.node = node,
+                                        .parent = parent,
+                                        .depth = at ? parent_place->depth + 1 : 0,
+                                        .jump = is_doubled ? jump_place->jump : parent,
+                                        .group = GLTF_NONE};
+    }
+    for (uint32_t i = with->place_count; i > 0; i--) {
+        tree_place *place = &with->places[i - 1], *parent = &with->places[place->parent];
+        if (place->end < i) place->end = i;
+        if (parent->end < place->end) parent->end = place->end;
+    }
+}
+
+// The lowest place that is above both, or is one of them, first standing no later in the tree than last.
+static uint32_t find_common_place(const finding *with, uint32_t first, uint32_t last) {
+    uint32_t at = first;
+    while (with->places[at].end <= last) {
+        const uint32_t jump = with->places[at].jump;
+        at = with->places[jump].end <= last ? jump : with->places[at].parent;
+    }
+    return at;
+}
+
+// ---- the groups
+
+static uint32_t find_group(finding *with, uint32_t skin) {
+    skin_group *groups = with->groups;
+    while (groups[skin].leader != skin) skin = groups[skin].leader = groups[groups[skin].leader].leader;
+    return skin;
+}
+
+// Makes one group of two, GLTF_NONE for none, and gives it.
+static uint32_t join_groups(finding *with, uint32_t a, uint32_t b) {
+    if (a == GLTF_NONE || b == GLTF_NONE) return a == GLTF_NONE ? b : a;
+    a = find_group(with, a);
+    b = find_group(with, b);
+    if (a == b) return a;
+    const uint32_t first = a < b ? a : b, other = a < b ? b : a;
+    with->groups[other].leader = first;
+    with->groups[first].joint_count += with->groups[other].joint_count;
+    with->groups[first].found_count += with->groups[other].found_count;
+    return first;
+}
+
+// Whether a skin has joints, all of them among the nodes the model is made of.
+static bool has_all_joints(const finding *with, const gltf_skin *skin) {
+    for (uint32_t i = 0; i < skin->joints.count; i++)
+        if (with->node_places[with->file->node_indices[skin->joints.first + i]] == GLTF_NONE) return false;
+    return skin->joints.count;
+}
+
+// Puts the skins that share a joint into one group.
+static void group_skins(finding *with) {
+    const gltf_file *file = with->file;
+    with->groups = allocate_items(file, file->skin_count, sizeof *with->groups);
+    for (uint32_t skin = 0; skin < file->skin_count; skin++) {
+        with->groups[skin].leader = skin;
+        const gltf_node_list joints = file->skins[skin].joints;
+        with->groups[skin].is_left_out = !has_all_joints(with, &file->skins[skin]);
+        if (with->groups[skin].is_left_out) continue;
+        for (uint32_t i = 0; i < joints.count; i++) {
+            tree_place *place = &with->places[with->node_places[file->node_indices[joints.first + i]]];
+            if (place->is_skin_joint) {
+                join_groups(with, place->group, skin);
+                continue;
+            }
+            place->is_skin_joint = true;
+            place->group = skin;
+            with->groups[find_group(with, skin)].joint_count++;
+        }
+    }
+}
+
+// Finds the lowest place above each group's joints, and gives each node between that and a joint to the group. Groups
+// that meet on the way up are one: those whose joints would stand below one entity, and one whose character would be a
+// joint of the other's.
+static void find_joints(finding *with) {
+    for (uint32_t i = with->place_count; i > 0; i--) {
+        tree_place *place = &with->places[i - 1];
+        if (place->group == GLTF_NONE) continue;
+        const uint32_t group = place->group = find_group(with, place->group);
+        with->groups[group].found_count += place->is_skin_joint;
+        const bool is_above_all = with->groups[group].found_count == with->groups[group].joint_count;
+        if (i == 1 || (is_above_all && !place->is_skin_joint)) {
+            with->groups[group].joints_top = i - 1;
+            // The top node itself may be a joint too, and then stands where its character does.
+            if (!place->is_skin_joint) place->group = GLTF_NONE;
+            continue;
+        }
+        tree_place *parent = &with->places[place->parent];
+        parent->group = join_groups(with, parent->group, group);
+    }
+    for (uint32_t i = 0; i < with->place_count; i++)
+        if (with->places[i].group != GLTF_NONE) with->places[i].group = find_group(with, with->places[i].group);
+}
+
+// ---- the characters
+
+// The skin that the node at a place has a mesh bent by, GLTF_NONE for none.
+static uint32_t find_skin(const finding *with, uint32_t place) {
+    const uint32_t index = with->places[place].node;
+    if (index == GLTF_NONE) return GLTF_NONE;
+    const gltf_node *node = &with->file->nodes[index];
+    if (node->skin == GLTF_NONE || node->mesh == GLTF_NONE || !with->file->meshes[node->mesh].has_joints)
+        return GLTF_NONE;
+    return with->groups[node->skin].is_left_out ? GLTF_NONE : node->skin;
+}
+
+// Whether a skin is the first of a group, which a skeleton is made of.
+static bool is_first(const finding *with, uint32_t skin) {
+    return with->groups[skin].leader == skin && !with->groups[skin].is_left_out;
+}
+
+// Finds each group's character: the lowest place above its joints and the meshes skinned to them, but for groups where
+// one's would stand at or above the other's, each of which then has the lowest above its joints alone. The nodes from
+// a group's joints up to its character are joints of it too.
+static void find_characters(finding *with) {
+    const uint32_t count = with->file->skin_count;
+    // By a place: how many groups have their joints' top before it, and how many their character at it or above it.
+    uint32_t *earlier_tops = allocate_items(with->file, with->place_count + (size_t)1, sizeof *earlier_tops);
+    uint32_t *characters_above = allocate_items(with->file, with->place_count, sizeof *characters_above);
+    for (uint32_t i = 0; i < count; i++) {
+        skin_group *group = &with->groups[i];
+        if (!is_first(with, i)) continue;
+        group->character = find_common_place(with, group->first_place, group->last_place);
+        earlier_tops[group->joints_top + 1]++;
+        characters_above[group->character]++;
+    }
+    for (uint32_t i = 0; i < with->place_count; i++) earlier_tops[i + 1] += earlier_tops[i];
+    for (uint32_t i = 1; i < with->place_count; i++) characters_above[i] += characters_above[with->places[i].parent];
+    for (uint32_t i = 0; i < count; i++) {
+        skin_group *group = &with->groups[i];
+        if (!is_first(with, i)) continue;
+        const uint32_t tops_below = earlier_tops[with->places[group->character].end] - earlier_tops[group->character];
+        if (tops_below > 1 || characters_above[group->joints_top] > 1) group->character = group->joints_top;
+        // What is between them moves the joints, an armature's scale among it. No other group has a node there: its top
+        // would be below this character, or its character above these joints.
+        for (uint32_t j = group->joints_top; j != group->character; j = with->places[j].parent)
+            with->places[j].group = i;
+    }
+}
+
+// Notes the skinned meshes, and which places each group's character is to be above.
+static void find_skinned_meshes(finding *with, gltf_skeletons *skeletons) {
+    for (uint32_t i = 0; i < with->file->skin_count; i++)
+        with->groups[i].first_place = with->groups[i].last_place = with->groups[i].joints_top;
+    for (uint32_t i = 0; i < with->place_count; i++) {
+        const uint32_t skin = find_skin(with, i);
+        if (skin == GLTF_NONE) continue;
+        const uint32_t above = with->places[i].parent, number = find_group(with, skin);
+        skin_group *group = &with->groups[number];
+        if (group->first_place > above) group->first_place = above;
+        if (group->last_place < above) group->last_place = above;
+        skeletons->mesh_skeletons[with->places[i].node] = number; // the group's, until the skeletons have theirs
+    }
+}
+
+// ---- what is found
+
+gltf_skeletons gltf_find_skeletons(const gltf_file *file) {
+    finding with = {.file = file};
+    list_places(&with);
+    group_skins(&with);
+    find_joints(&with);
+    gltf_skeletons skeletons = {
+        .items = allocate_items(file, file->skin_count, sizeof *skeletons.items),
+        .joints = allocate_indices(file, file->tree_count),
+        .joint_skeletons = allocate_indices(file, file->node_count),
+        .mesh_skeletons = allocate_indices(file, file->node_count),
+        .skin_skeletons = allocate_indices(file, file->skin_count),
+    };
+    find_skinned_meshes(&with, &skeletons);
+    find_characters(&with);
+
+    uint32_t *numbers = allocate_indices(file, file->skin_count); // of the groups' skeletons
+    for (uint32_t i = 0; i < file->skin_count; i++) {
+        if (!is_first(&with, i)) continue;
+        numbers[i] = skeletons.count;
+        skeletons.items[skeletons.count++].character = with.places[with.groups[i].character].node;
+    }
+    for (uint32_t i = 0; i < file->skin_count; i++) skeletons.skin_skeletons[i] = numbers[find_group(&with, i)];
+    for (uint32_t i = 0; i < with.place_count; i++) {
+        const uint32_t node = with.places[i].node;
+        if (node == GLTF_NONE) continue;
+        if (skeletons.mesh_skeletons[node] != GLTF_NONE)
+            skeletons.mesh_skeletons[node] = numbers[skeletons.mesh_skeletons[node]];
+        if (with.places[i].group == GLTF_NONE) continue;
+        skeletons.joint_skeletons[node] = numbers[with.places[i].group];
+        skeletons.items[numbers[with.places[i].group]].joint_count++;
+    }
+    for (uint32_t i = 1; i < skeletons.count; i++)
+        skeletons.items[i].first_joint = skeletons.items[i - 1].first_joint + skeletons.items[i - 1].joint_count;
+    for (uint32_t i = 0; i < skeletons.count; i++) skeletons.items[i].joint_count = 0;
+    for (uint32_t i = 0; i < file->tree_count; i++) {
+        const uint32_t node = file->tree[i];
+        if (skeletons.joint_skeletons[node] == GLTF_NONE) continue;
+        gltf_skeleton *skeleton = &skeletons.items[skeletons.joint_skeletons[node]];
+        skeletons.joints[skeleton->first_joint + skeleton->joint_count++] = node;
+    }
+    return skeletons;
+}

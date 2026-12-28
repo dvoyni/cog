@@ -1,6 +1,6 @@
 // The loader of glTF models' private header: a file's structure, which structure.c reads and checks, over the JSON
-// reader, cog's math and libc alone, so that cogtool reads a model by the same code (architecture.md, Models), and
-// last, what meshopt.c does with meshoptimizer.
+// reader, cog's math and libc alone, so that cogtool reads a model by the same code (architecture.md, Models), then
+// the skeletons that skeletons.c finds in it, and last, what meshopt.c does with meshoptimizer.
 //
 // The structure is plain data: arrays in the file's order, each naming another's item by its index. Once gltf_open has
 // given true, every index is within its array and every accessor within its view, and that within its buffer, so what
@@ -55,7 +55,7 @@ typedef struct gltf_view {
     uint64_t packed_size;
     uint64_t element_size;
     uint32_t element_count;
-    bool is_used;            // by a mesh or an image that a model is made of, and so to be unpacked
+    bool is_used;            // by a mesh, a skin or an image that a model is made of, and so to be unpacked
     const uint8_t *unpacked; // size bytes; NULL until whoever unpacks it sets it
 } gltf_view;
 
@@ -107,6 +107,7 @@ typedef enum gltf_mode {
 typedef struct gltf_primitive {
     uint32_t positions, indices; // accessors; indices GLTF_NONE for none
     uint32_t material;           // GLTF_NONE for none
+    uint32_t joints, weights;    // accessors, by which it is bent; both GLTF_NONE unless a shader can read both
     uint32_t first_attribute, attribute_count; // among the file's attributes, POSITION too, all of as many elements
     gltf_mode mode;
 } gltf_primitive;
@@ -119,12 +120,19 @@ static inline bool gltf_has_triangles(const gltf_primitive *primitive) {
 typedef struct gltf_mesh {
     uint32_t first_primitive, primitive_count; // among the file's primitives
     uint64_t name_size; // bytes of the names of its primitives' materials, one after another
+    bool has_joints;    // some primitive of triangles is bent
 } gltf_mesh;
 
 // Some of the file's nodes, one after another among its node_indices.
 typedef struct gltf_node_list {
     uint32_t first, count;
 } gltf_node_list;
+
+// What ties the vertices of a mesh to the nodes that bend it.
+typedef struct gltf_skin {
+    gltf_node_list joints;  // in the order the vertices count them
+    uint32_t inverse_binds; // an accessor of a matrix for each, or more; GLTF_NONE where they move nothing
+} gltf_skin;
 
 // An image, a file beside the model or bytes inside it (gltf_is_image_inside).
 typedef struct gltf_image {
@@ -215,7 +223,7 @@ typedef struct gltf_camera {
 
 typedef struct gltf_node {
     cog_json_string name; // ptr NULL for none
-    uint32_t mesh, light, camera; // GLTF_NONE for none
+    uint32_t mesh, skin, light, camera; // GLTF_NONE for none
     uint32_t parent;      // GLTF_NONE for a top node, one whose parent the scene leaves out among them
     gltf_node_list children;
     cog_vec3 position;
@@ -254,13 +262,14 @@ typedef struct gltf_file {
     gltf_material *materials;
     gltf_light *lights;
     gltf_camera *cameras;
+    gltf_skin *skins;
     gltf_node *nodes;
     cog_json_string *used_extensions, *required_extensions; // the latter those it cannot be read without
     gltf_scene *scenes;
     uint32_t *node_indices; // what every node's list and every scene's point into
     uint32_t buffer_count, view_count, accessor_count, attribute_count, primitive_count, mesh_count, image_count,
-        sampler_count, texture_count, material_count, light_count, camera_count, node_count, used_extension_count,
-        required_extension_count, scene_count, node_index_count;
+        sampler_count, texture_count, material_count, light_count, camera_count, skin_count, node_count,
+        used_extension_count, required_extension_count, scene_count, node_index_count;
     uint32_t scene;      // the one the model is made of; GLTF_NONE where the file has none
     uint32_t *tree;      // the nodes the model is made of, in tree order: each before those below it
     uint32_t tree_count;
@@ -337,6 +346,30 @@ static inline uint32_t gltf_read_index(const uint8_t *at, gltf_component compone
     default: return at[0] | (uint32_t)at[1] << 8 | (uint32_t)at[2] << 16 | (uint32_t)at[3] << 24;
     }
 }
+
+// ---- skeletons.c, for the loader alone
+
+// Joints that move together, and the node whose entity is their character: the lowest above all of them and all the
+// meshes skinned to them, but where that would be another skeleton's too, or stand above it.
+typedef struct gltf_skeleton {
+    uint32_t character; // GLTF_NONE for the root that the loader adds above several top nodes
+    uint32_t first_joint, joint_count; // among gltf_skeletons' joints
+} gltf_skeleton;
+
+// The skeletons of the nodes the model is made of, in the order of the first skin of each. Each node is one's joint at
+// most, those between a joint and the character joints too, and so a character is no other's joint. It is its own
+// skeleton's alone where it is the file's one top node and a skin names it.
+typedef struct gltf_skeletons {
+    gltf_skeleton *items;
+    uint32_t count;
+    uint32_t *joints;          // nodes, one skeleton's after another's, each after the one it hangs from
+    uint32_t *joint_skeletons; // by a node, the skeleton it is a joint of; GLTF_NONE for none
+    uint32_t *mesh_skeletons;  // by a node, the skeleton that bends its mesh; GLTF_NONE for none
+    uint32_t *skin_skeletons;  // by a skin; GLTF_NONE for one left out: with no joint, or one outside the model
+} gltf_skeletons;
+
+// Finds the skeletons of the skins of a file that gltf_open has read, in the file's memory.
+gltf_skeletons gltf_find_skeletons(const gltf_file *file);
 
 // ---- meshopt.c, for the loader alone
 

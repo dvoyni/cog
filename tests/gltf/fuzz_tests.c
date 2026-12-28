@@ -1,6 +1,6 @@
-// Damaged models loaded (architecture.md, Models, What of a file is read): the files of loader_tests.c, a few of their
-// bytes, numbers, names and values changed at random, each of which loads or fails, and neither ends the process nor
-// reads past its files.
+// Damaged models loaded (architecture.md, Models, What of a file is read): the files of loader_tests.c and
+// skeleton_tests.c, a few of their bytes, numbers, names and values changed at random, each of which loads or fails,
+// and neither ends the process nor reads past its files.
 //
 // Each file is read twice. First its structure alone, by src/gltf/'s own calls, its files and what is unpacked of them
 // each placed against a page that may not be touched, so that one byte too far ends the process. Then by the loader, as
@@ -433,6 +433,8 @@ static void read_structure(void) {
                 read_accessor(&file, file.attributes[primitive->first_attribute + j].accessor);
             if (primitive->indices != GLTF_NONE) read_accessor(&file, primitive->indices);
         }
+        for (uint32_t i = 0; i < file.skin_count; i++)
+            if (file.skins[i].inverse_binds != GLTF_NONE) read_accessor(&file, file.skins[i].inverse_binds);
         for (uint32_t i = 0; i < file.image_count; i++) {
             const gltf_image *image = &file.images[i];
             const char *problem;
@@ -517,7 +519,7 @@ static int fuzz_loader(void *) {
 
 TEST_CHILD(loads_damaged_files) {
     test_register_headless();
-    cog_gltf_loader_register();
+    cog_plugin_register_builtins_3d();
     test_get_apis();
     core_api->set_log_level(COG_LOG_WARN); // without the version's line
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {64, 64}, .offscreen = true, .no_audio = true}, fuzz_loader,

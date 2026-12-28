@@ -271,7 +271,8 @@ static void read_attributes(gltf_file *file, cog_json *in, gltf_primitive *primi
 
 static void read_primitive(gltf_file *file, cog_json *in) {
     gltf_primitive primitive = {
-        .positions = GLTF_NONE, .indices = GLTF_NONE, .material = GLTF_NONE, .mode = GLTF_TRIANGLES};
+        .positions = GLTF_NONE, .indices = GLTF_NONE, .material = GLTF_NONE, .joints = GLTF_NONE,
+        .weights = GLTF_NONE, .mode = GLTF_TRIANGLES};
     cog_json_string name;
     cog_json_begin_object(in);
     while (cog_json_take_field(in, &name)) {
@@ -568,6 +569,19 @@ static gltf_node_list read_node_list(gltf_file *file, cog_json *in) {
     return list;
 }
 
+static void read_skin(gltf_file *file, cog_json *in) {
+    gltf_skin skin = {.inverse_binds = GLTF_NONE};
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "joints")) skin.joints = read_node_list(file, in);
+        else if (cog_json_is_equal(name, "inverseBindMatrices")) skin.inverse_binds = read_index(in);
+        else cog_json_skip(in);
+    }
+    file->skins = make_room(file, file->skins, file->skin_count, sizeof *file->skins);
+    file->skins[file->skin_count++] = skin;
+}
+
 // Reads an array of exactly count numbers.
 static void read_all_floats(cog_json *in, float *values, uint32_t count) {
     const uint32_t taken = read_floats(in, values, count);
@@ -690,7 +704,8 @@ static cog_bytes take_value(cog_json *in) {
 }
 
 static void read_node(gltf_file *file, cog_json *in) {
-    gltf_node node = {.mesh = GLTF_NONE, .light = GLTF_NONE, .camera = GLTF_NONE, .parent = GLTF_NONE};
+    gltf_node node = {
+        .mesh = GLTF_NONE, .skin = GLTF_NONE, .light = GLTF_NONE, .camera = GLTF_NONE, .parent = GLTF_NONE};
     float position[3] = {}, rotation[4] = {0, 0, 0, 1}, scale[3] = {1, 1, 1}, matrix[16];
     bool has_matrix = false;
     cog_json_string name;
@@ -698,6 +713,7 @@ static void read_node(gltf_file *file, cog_json *in) {
     while (cog_json_take_field(in, &name)) {
         if (cog_json_is_equal(name, "name")) node.name = cog_json_read_string(in);
         else if (cog_json_is_equal(name, "mesh")) node.mesh = read_index(in);
+        else if (cog_json_is_equal(name, "skin")) node.skin = read_index(in);
         else if (cog_json_is_equal(name, "camera")) node.camera = read_index(in);
         else if (cog_json_is_equal(name, "children")) node.children = read_node_list(file, in);
         else if (cog_json_is_equal(name, "translation")) read_all_floats(in, position, 3);
@@ -751,6 +767,7 @@ static const struct {
     {"textures", read_texture},
     {"materials", read_material},
     {"cameras", read_camera},
+    {"skins", read_skin},
     {"nodes", read_node},
     {"extensionsUsed", read_used_extension},
     {"extensionsRequired", read_required_extension},
@@ -880,6 +897,26 @@ static bool check_accessors(gltf_file *file) {
     return true;
 }
 
+// Notes which attributes bend a primitive, where it has both and they are of the kinds that glTF has for them.
+static void find_joints(const gltf_file *file, gltf_primitive *primitive) {
+    uint32_t joints = GLTF_NONE, weights = GLTF_NONE;
+    for (uint32_t i = 0; i < primitive->attribute_count; i++) {
+        const gltf_attribute *attribute = &file->attributes[primitive->first_attribute + i];
+        const gltf_accessor *accessor = &file->accessors[attribute->accessor];
+        if (accessor->component_count != 4 || accessor->is_matrix) continue;
+        if (strcmp(attribute->name, "JOINTS_0") == 0 && is_index_component(accessor->component) &&
+            !accessor->is_normalized)
+            joints = attribute->accessor;
+        if (strcmp(attribute->name, "WEIGHTS_0") == 0 &&
+            (accessor->component == GLTF_FLOAT ||
+             (accessor->is_normalized && gltf_get_component_size(accessor->component) < 4)))
+            weights = attribute->accessor;
+    }
+    if (joints == GLTF_NONE || weights == GLTF_NONE) return;
+    primitive->joints = joints;
+    primitive->weights = weights;
+}
+
 // Checks that each of a primitive's attributes is there, and has as many elements as its positions.
 static bool check_attributes(gltf_file *file, const char *place, const gltf_primitive *primitive) {
     const uint32_t vertex_count = file->accessors[primitive->positions].count;
@@ -928,11 +965,13 @@ static void use_accessor_views(gltf_file *file, uint32_t index) {
 static bool check_meshes(gltf_file *file) {
     for (uint32_t i = 0; i < file->mesh_count; i++)
         for (uint32_t at = 0; at < file->meshes[i].primitive_count; at++) {
-            const gltf_primitive *primitive = &file->primitives[file->meshes[i].first_primitive + at];
+            gltf_primitive *primitive = &file->primitives[file->meshes[i].first_primitive + at];
             if (!check_primitive(file, i, at, primitive)) return false;
             if (primitive->material != GLTF_NONE)
                 file->meshes[i].name_size += file->materials[primitive->material].name.size;
             if (!gltf_has_triangles(primitive)) continue;
+            find_joints(file, primitive);
+            if (primitive->joints != GLTF_NONE) file->meshes[i].has_joints = true;
             for (uint32_t j = 0; j < primitive->attribute_count; j++)
                 use_accessor_views(file, file->attributes[primitive->first_attribute + j].accessor);
             if (primitive->indices != GLTF_NONE) use_accessor_views(file, primitive->indices);
@@ -1017,12 +1056,35 @@ static bool check_required_extensions(gltf_file *file) {
     return true;
 }
 
+// Checks what each skin names, and notes which views its matrices lie in.
+static bool check_skins(gltf_file *file) {
+    for (uint32_t i = 0; i < file->skin_count; i++) {
+        const gltf_skin *skin = &file->skins[i];
+        for (uint32_t at = 0; at < skin->joints.count; at++)
+            if (file->node_indices[skin->joints.first + at] >= file->node_count)
+                return fail(file, "skins[%" PRIu32 "]: its joint %" PRIu32 " is no node", i, at);
+        if (skin->inverse_binds == GLTF_NONE) continue;
+        if (skin->inverse_binds >= file->accessor_count)
+            return fail(file, "skins[%" PRIu32 "]: its inverseBindMatrices name no accessor", i);
+        const gltf_accessor *matrices = &file->accessors[skin->inverse_binds];
+        if (matrices->component_count != 16 || matrices->component != GLTF_FLOAT)
+            return fail(file, "skins[%" PRIu32 "]: its inverseBindMatrices are no MAT4 of floats", i);
+        if (matrices->count < skin->joints.count)
+            return fail(file, "skins[%" PRIu32 "] has %" PRIu32 " joints, and %" PRIu32 " inverseBindMatrices", i,
+                        skin->joints.count, matrices->count);
+        use_accessor_views(file, skin->inverse_binds);
+    }
+    return true;
+}
+
 // Checks what each node names, and tells each child its parent.
 static bool check_nodes(gltf_file *file) {
     for (uint32_t i = 0; i < file->node_count; i++) {
         const gltf_node *node = &file->nodes[i];
         if (node->mesh != GLTF_NONE && node->mesh >= file->mesh_count)
             return fail(file, "nodes[%" PRIu32 "] names no mesh", i);
+        if (node->skin != GLTF_NONE && node->skin >= file->skin_count)
+            return fail(file, "nodes[%" PRIu32 "] names no skin", i);
         if (node->light != GLTF_NONE && node->light >= file->light_count)
             return fail(file, "nodes[%" PRIu32 "] names no light", i);
         if (node->camera != GLTF_NONE && node->camera >= file->camera_count)
@@ -1141,7 +1203,7 @@ bool gltf_open(gltf_file *file, cog_bytes bytes, gltf_memory memory) {
     else if (!open_packed(file, bytes)) return false;
     return check_version(file) && read_json(file) && check_required_extensions(file) && check_views(file) &&
            check_accessors(file) && check_meshes(file) && check_textures(file) && check_materials(file) &&
-           check_nodes(file) && check_scenes(file) && make_tree(file) && check_entities(file);
+           check_skins(file) && check_nodes(file) && check_scenes(file) && make_tree(file) && check_entities(file);
 }
 
 // ---- the data
