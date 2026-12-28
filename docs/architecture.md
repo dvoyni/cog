@@ -2155,8 +2155,8 @@ Decided in [skeletal: a joint's place asked, a thing hung on a joint, and a join
 **Hung:** an entity with a `cog_joint_bind` that names a joint follows it, and what it holds, a sword with its light and its sound, is its child, with a transform of its own for how it sits in the hand.
 
 - **It is a child of the character,** which is how it knows whose joint it follows, or stands below the entity of a joint above its own, and its place is then relative to that.
-- **`skeletal_anim` writes its `cog_transform`,** so the game does not, at the hook `cog.scene.update`, before world transforms, so hand and sword show one moment. It does so in the character's own space, so a rider that itself hangs on a horse's joint comes right whichever was made first; and in view or not, since a hidden character's torch may light a wall. One that has not moved is not written again.
-- **A joint the skeleton does not have** leaves the entity at the character's place, with one warning.
+- **`skeletal_anim` writes its `cog_transform`,** so the game does not, at the hook `cog.scene.update`, before world transforms, so hand and sword show one moment. It does so in the character's own space, so a rider that itself hangs on a horse's joint comes right whichever was made first; and in view or not, since a hidden character's torch may light a wall. One that has not moved is not written again, told by what its `cog_transform` holds, and one with no character above it, or whose skeleton still loads, is left as it is.
+- **A joint the skeleton does not have** leaves the entity at the character's place, with one warning for each skeleton and name.
 
 **Turned:** `skeletal_anim_api->joint_turn` gives a joint a rotation, in place of what plays, as a head that looks at the player, or over it, as a spine that pitches with the aim and keeps the walk's sway.
 

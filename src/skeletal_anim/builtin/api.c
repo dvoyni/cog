@@ -5,6 +5,7 @@
 
 static const cog_skeletal_anim_api api = {
     .skeleton_component = skeletal_anim_skeleton_component,
+    .joint_bind_component = skeletal_anim_joint_bind_component,
     .skeleton_create = skeletal_anim_skeleton_create,
     .skeleton_get = skeletal_anim_skeleton_get,
     .skeleton_destroy = skeletal_anim_skeleton_destroy,
@@ -19,5 +20,8 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
 
 void cog_skeletal_anim_builtin_register(void) {
     cog_api_register(COG_SKELETAL_ANIM_API, construct_api, nullptr);
+    // Nothing unsubscribes, so a second call subscribes no second time.
+    if (!skeletal_anim_components.skeleton)
+        cog_hook_subscribe(COG_SCENE_UPDATE_HOOK, skeletal_anim_place_bound, nullptr);
     skeletal_anim_register_components();
 }

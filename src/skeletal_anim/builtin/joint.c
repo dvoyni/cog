@@ -7,8 +7,7 @@
 #include "core/api.h"
 #include "core/matrix_split.h"
 
-// Joint's place in its parent's space.
-static cog_transform get_place(const skeletal_anim_pose *pose, uint32_t joint) {
+cog_transform skeletal_anim_get_joint_place(const skeletal_anim_pose *pose, uint32_t joint) {
     const skeletal_anim_places *group = &pose->places[joint / 4];
     const uint32_t lane = joint % 4;
     return (cog_transform){
@@ -19,8 +18,7 @@ static cog_transform get_place(const skeletal_anim_pose *pose, uint32_t joint) {
     };
 }
 
-// Joint's matrix to the character's space, in cog's form, by columns.
-static cog_mat4 get_matrix(const skeletal_anim_pose *pose, uint32_t joint) {
+cog_mat4 skeletal_anim_get_joint_matrix(const skeletal_anim_pose *pose, uint32_t joint) {
     cog_mat4 matrix = cog_mat4_identity();
     for (int row = 0; row < 3; row++)
         for (int column = 0; column < 4; column++)
@@ -54,10 +52,10 @@ bool skeletal_anim_joint_get_transform(cog_scene scene, cog_entity entity, const
 
     const skeletal_anim_pose pose = skeletal_anim_get_pose(&character);
     if (space == COG_JOINT_SPACE_PARENT) {
-        *transform = get_place(&pose, joint);
+        *transform = skeletal_anim_get_joint_place(&pose, joint);
         return true;
     }
-    cog_mat4 matrix = get_matrix(&pose, joint);
+    cog_mat4 matrix = skeletal_anim_get_joint_matrix(&pose, joint);
     if (space == COG_JOINT_SPACE_WORLD)
         matrix = cog_mat4_mul(scene_api->entity_world_transform(character.world, entity), matrix);
     const cog_matrix_parts parts = cog_matrix_split(matrix.m);

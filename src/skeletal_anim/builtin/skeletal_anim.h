@@ -11,6 +11,7 @@
 // skeletal_anim's api's functions, which api.c puts in its struct (api.md, skeletal_anim), named skeletal_anim_<field>.
 // Its own files call them directly; every other module reaches them through the registry.
 cog_component skeletal_anim_skeleton_component(void);
+cog_component skeletal_anim_joint_bind_component(void);
 COG_THREADSAFE cog_skeleton skeletal_anim_skeleton_create(cog_resource res, const cog_skeleton_desc *desc);
 COG_THREADSAFE cog_skeleton skeletal_anim_skeleton_get(const char *id);
 COG_THREADSAFE void skeletal_anim_skeleton_destroy(cog_skeleton skeleton);
@@ -21,7 +22,7 @@ bool skeletal_anim_joint_get_transform(cog_scene scene, cog_entity character, co
 
 // The components' ids, in the order they are registered in.
 typedef struct skeletal_anim_component_ids {
-    cog_component skeleton;
+    cog_component skeleton, joint_bind;
 } skeletal_anim_component_ids;
 
 extern skeletal_anim_component_ids skeletal_anim_components;
@@ -101,5 +102,19 @@ bool skeletal_anim_find_character(cog_scene scene, cog_entity entity, const char
 
 // How the character stands as its scene's clock does.
 skeletal_anim_pose skeletal_anim_get_pose(const skeletal_anim_character *character);
+
+// ---- joints (joint.c)
+
+// Joint's place in its parent's space.
+cog_transform skeletal_anim_get_joint_place(const skeletal_anim_pose *pose, uint32_t joint);
+
+// Joint's matrix to the character's space, in cog's form, by columns.
+cog_mat4 skeletal_anim_get_joint_matrix(const skeletal_anim_pose *pose, uint32_t joint);
+
+// ---- things hung on joints (bind.c)
+
+// COG_SCENE_UPDATE_HOOK's subscriber: writes the cog_transform of each entity of the scene with a cog_joint_bind whose
+// joint's place is not what it holds.
+void skeletal_anim_place_bound(void *payload, void *data);
 
 #endif // COG_SKELETAL_ANIM_H
