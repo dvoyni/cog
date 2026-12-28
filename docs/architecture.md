@@ -1524,11 +1524,11 @@ The reader is cog's own, over the JSON reader. Decided in [gltf: how much of glT
   | `EXT_meshopt_compression`, `KHR_meshopt_compression` | read, with their filters, always, with no call to register, and both alike: a view of either may be packed by the versions and the filters of the other |
   | `KHR_draco_mesh_compression` | not read; the error of a file that requires it suggests exporting with meshopt |
   | `KHR_texture_basisu` | not read, since cog's KTX2 takes no Basis Universal; the texture's PNG or JPEG is used where there is one |
-  | `EXT_mesh_gpu_instancing` | not read, with a warning, since Blender does not mark it as required, and copies would be missing in silence |
+  | `EXT_mesh_gpu_instancing` | not read, with a warning where a file only uses it, since Blender does not mark it as required, and copies would be missing in silence |
   | any other `KHR_materials_*` | not read; a file that requires one loads without the effect, with a warning naming it |
   | any other | not read |
 
-  A file that requires any other that cog does not read fails, naming it. Those a file only uses are named in one info line for the file.
+  A file that requires any other that cog does not read fails, naming it. Those a file only uses are named in one info line for the file, but for `EXT_mesh_gpu_instancing`, whose warning names it.
 - **A file that breaks the specification loads as far as it can be used:** with a scene that names a node which is no root, an image that is missing, a colour a little above 1, or bounds that are wrong, since cog works out its own. A fifth of the free packs' files break it somewhere.
 - **It fails whole, the message naming the place in the file,** for:
   - JSON that is broken, with its line, as [JSON](#json) says;
@@ -1538,6 +1538,15 @@ The reader is cog's own, over the JSON reader. Decided in [gltf: how much of glT
   - nodes that go round, or one with two parents;
   - a glTF version cog does not read, 1.0 among them.
 - **A damaged or crafted file fails and is never read outside its memory:** every offset, count and index is checked before it is used, in 64 bits, since `size_t` has 32 on the web. That is more than cog promises of its decoders, through which a model's images still go (see Data, in Errors).
+- **A small file that asks for far more than its size fails too,** before it fills the game's memory or holds it for minutes, by limits that no real file meets:
+
+  | Limit | What a file without it could do |
+  |---|---|
+  | 1 048 576 entities, a node's own and one for each primitive of a mesh of several, and 1 GB of their materials' names | a few nodes that name one mesh of many primitives multiply: 2000 of each, in 120 KB, are 4 million entities and 1.9 GB |
+  | 1 GB of vertices and indices in all its meshes, and 256 MB in one | many primitives name one accessor, which may have no data and be zeros by its count alone: 40 of them, in 1.5 KB, are 10 GB |
+  | 1 GB in all its views packed by meshopt, unpacked, and 256 MB in one | a run of equal bytes packs to almost nothing |
+  | for its tangents, the squares of the triangles at each vertex add up to 2³⁰, about 32 000 triangles at one vertex | meshoptimizer compares each with each: 65 000 at one take 2 s, and time grows by the square; different points that its table puts in one place count as one vertex, since it compares those too |
+  | 256 extensions in each of its lists, and 1024 materials and textures in its traits | each is looked for among the others: 40 000 in the traits of 40 000 materials take 7 s |
 - **Skins, clips and morph targets are not read,** until [cog: skeletal animation, a model's skins and clips played, blended and asked for a joint's place](https://github.com/dvoyni/cog/issues/2117) and [cog: morph targets, a mesh's shape moved between the ones its model holds](https://github.com/dvoyni/cog/issues/2118): such a file loads, its meshes in their bind pose, and nothing plays. Its bones are plain nodes.
 
 ### The tree
@@ -3472,7 +3481,7 @@ cog's own tests:
   - The `prefabs` example's smoke runs show it on screen, and `zig build bench-prefabs` measures it, by hand; no test asks how long anything took.
 - **Models** have a test program of their own, `tests/gltf/`, `zig build test-gltf`, natively and in Chromium, on headless but where only pixels tell. Its models are small texts in the source, since a `.gltf` may hold its buffers in base64, so a test shows what it reads. Decided in [gltf: what proves it, an example and its models, the tests' files, and what it weighs and takes to load](https://github.com/dvoyni/cog/issues/2198).
   - **What is read** is checked through the public calls: the tree and its names, a mesh's vertices and layout, materials and samplers, custom properties, lights and cameras; each thing warned of, by its message; and each that fails the file, naming the place.
-  - **Damaged files:** half a second of a fuzz program, from a fixed seed, on the host: models of the tests' with bytes changed, cut and joined, each laid against a page of memory that may not be read, so that one byte too far ends the program, and each loading or failing. `zig build fuzz-gltf` runs it for as long as `-Dfuzz-seconds=<seconds>` says, by hand; it prints its seed, and keeps the file that broke it. A change to what reads a file runs it.
+  - **Damaged files:** half a second of a fuzz program, from a fixed seed, on the host: models of the tests' with bytes changed, cut and joined, each laid against a page of memory that may not be read, so that one byte too far ends the program, and each loading or failing. `zig build fuzz-gltf` runs it for as long as `-Dfuzz-seconds=<seconds>` says, by hand; it prints its seed, names the one of the file that broke it, from which `COG_FUZZ_SEED=<seed>` begins another run, and keeps that file in `zig-out/fuzz-gltf/`. A change to what reads a file runs it.
   - **Khronos' sample models,** 157 of them, 577 MB: `tests/gltf/fetch_models.sh` fetches one commit of them, `6927e3f7`, into `tests/gltf/models/`, and `zig build check-models` loads every one with no window and says which failed. It is run by hand when what reads a file changes, and by neither the suite nor CI; with nothing fetched it passes and says how to fetch. No model, image or export that was downloaded is ever committed. What each looks like is compared with Khronos' own pictures once, by eye, and those that differ are listed in the docs with why.
   - **Blender's own export:** a scene made by a script in Blender with no window, exported and loaded, by hand, and its light compared with Blender's render. What the exporter wrote is in the tests' texts.
   - **Its pieces** are run last first, with all that comes out checked again, stopped at each in turn by an unload and by a failure, counting what is allocated, and run on the workers at once under `cog_run`.

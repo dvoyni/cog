@@ -87,10 +87,20 @@ typedef struct model {
     uint32_t open_view_count; // atomically: the packed views not yet unpacked
     uint32_t open_part_count; // atomically: the parts not yet made, and one more until the images beside it are
     vertex_memory *vertex_memories; // each thread's, by core_api->job_get_thread_index
+    uint32_t trait_name_count;    // the materials that the traits name, and the textures of theirs
+    uint64_t mesh_size;           // atomically: bytes of the meshes begun so far
+    uint64_t tangent_pair_count;  // atomically: of the tangents begun so far (gltf_count_tangent_pairs)
 } model;
 
 static void *allocate(void *payload, size_t size) {
     return core_api->resource_alloc(((const model *)payload)->res, size);
+}
+
+constexpr int most_name_bytes = 64; // of a name that a message shows
+
+// How many of a name's bytes a message shows.
+static int get_shown_size(cog_json_string name) {
+    return name.size < (size_t)most_name_bytes ? (int)name.size : most_name_bytes;
 }
 
 // ---- traits
@@ -115,10 +125,18 @@ static const char *read_text(cog_json *in, model *model) {
     return copy_text(in, model, cog_json_read_string(in));
 }
 
+// Counts a name in the traits. Each is looked for among the file's materials, so many would take long.
+static void count_trait_name(cog_json *in, model *model) {
+    constexpr uint32_t most_names = 1024;
+    if (++model->trait_name_count > most_names)
+        cog_json_fail(in, "more than %" PRIu32 " materials and textures", most_names);
+}
+
 static void read_own_textures(cog_json *in, model *model, material_trait *trait) {
     cog_json_string name;
     cog_json_begin_object(in);
     while (cog_json_take_field(in, &name)) {
+        count_trait_name(in, model);
         own_texture *texture = allocate(model, sizeof *texture);
         const char *text = copy_text(in, model, name);
         *texture = (own_texture){trait->textures, text, read_text(in, model)};
@@ -146,7 +164,7 @@ static void read_material_trait(cog_json *in, model *model, material_trait *trai
             trait->instance_component = read_instance_component(in, model);
         else {
             core_api->log(COG_LOG_WARN, "\"%s.traits\": line %" PRIu32 ": cog knows no \"%.*s\" of a material",
-                          model->id, cog_json_get_line(in), name.size < 64 ? (int)name.size : 64, name.ptr);
+                          model->id, cog_json_get_line(in), get_shown_size(name), name.ptr);
             cog_json_skip(in);
         }
     }
@@ -158,6 +176,7 @@ static void read_material_traits(cog_json *in, void *payload) {
     cog_json_string name;
     cog_json_begin_object(in);
     while (cog_json_take_field(in, &name)) {
+        count_trait_name(in, model);
         material_trait *trait = allocate(model, sizeof *trait);
         *trait = (material_trait){.next = model->traits, .name = copy_text(in, model, name)};
         model->traits = trait;
@@ -193,6 +212,15 @@ static bool read_elements(model *model, uint32_t accessor, gltf_element_array *e
     char problem[GLTF_PROBLEM_SIZE];
     if (gltf_read_elements(&model->file, accessor, elements, problem)) return true;
     core_api->resource_fail(model->res, "%s", problem);
+    return false;
+}
+
+// Counts bytes of a mesh before memory is asked for them, since many meshes are made at once. False where the model's
+// meshes are then too large, which fails it.
+static bool count_mesh_bytes(model *model, const char *place, size_t size) {
+    if (__atomic_add_fetch(&model->mesh_size, size, __ATOMIC_RELAXED) <= GLTF_MOST_DATA) return true;
+    core_api->resource_fail(model->res, "%s: with it, the model's meshes hold more than %u MB", place,
+                            GLTF_MOST_DATA >> 20);
     return false;
 }
 
@@ -480,6 +508,7 @@ static bool interleave_vertices(model *model, const char *place, vertex_attribut
         return false;
     }
     const size_t size = vertices->vertex_count * stride;
+    if (!count_mesh_bytes(model, place, size)) return false;
     uint8_t *bytes = reserve_vertex_memory(model, size, 0);
     memset(bytes, 0, size); // what no attribute fills is 0, and not what the last primitive left there
     for (uint32_t i = 0; i < location_count; i++)
@@ -522,6 +551,7 @@ static bool make_indices(model *model, const gltf_primitive *primitive, const ch
         return false;
     }
     const uint32_t count = triangle_count * 3;
+    if (!count_mesh_bytes(model, place, count * sizeof(uint32_t))) return false;
     uint32_t *made = core_api->alloc(count * sizeof *made);
     *indices = (cog_bytes){made, count * sizeof *made};
     for (uint32_t i = 0; i < count; i++) {
@@ -593,8 +623,8 @@ static uint32_t share_out_tangents(const cog_vec4 *tangents, uint32_t *indices, 
 }
 
 // Makes the tangents of interleaved vertices with room for them, from the values the vertices have there. A vertex that
-// needs several is repeated at the end, and indices changed to match. False where they are then too many, which fails
-// the model.
+// needs several is repeated at the end, and indices changed to match. False where they are then too many, or would take
+// too long, which fails the model.
 static bool add_tangents(model *model, const char *place, const vertex_attributes *vertices, cog_bytes *made,
                          cog_bytes indices) {
     const uint32_t count = vertices->vertex_count;
@@ -608,13 +638,26 @@ static bool add_tangents(model *model, const char *place, const vertex_attribute
         read_floats(vertex, &vertices->at[NORMAL], points[i].normal, 3);
         read_floats(vertex, &vertices->at[UV], points[i].uv, 2);
     }
+    constexpr uint64_t most_pairs = 1u << 30; // a second's, or 32 768 triangles around one vertex
+    const uint32_t point_count = indices.ptr ? count : corner_count;
+    const uint64_t pair_count = gltf_count_tangent_pairs(indices.ptr, corner_count, points, point_count);
+    if (__atomic_add_fetch(&model->tangent_pair_count, pair_count, __ATOMIC_RELAXED) > most_pairs) {
+        core_api->free(points);
+        core_api->resource_fail(model->res, "%s: too many of its triangles meet at one vertex to make tangents for its "
+                                            "normal map: export it with tangents", place);
+        return false;
+    }
     cog_vec4 *tangents = core_api->alloc(corner_count * sizeof *tangents);
-    gltf_make_tangents(tangents, indices.ptr, corner_count, points, indices.ptr ? count : corner_count);
+    gltf_make_tangents(tangents, indices.ptr, corner_count, points, point_count);
     core_api->free(points);
 
     tangent_use *uses = core_api->alloc(((size_t)count + corner_count) * sizeof *uses);
     const uint32_t made_count = share_out_tangents(tangents, (uint32_t *)indices.ptr, corner_count, count, uses);
-    const bool is_right = made_count <= GLTF_LARGEST_BUFFER / vertices->stride;
+    bool is_right = made_count <= GLTF_LARGEST_BUFFER / vertices->stride;
+    if (!is_right)
+        core_api->resource_fail(model->res, "%s: its vertices, with those repeated for their tangents, are more than a "
+                                            "buffer holds", place);
+    else is_right = count_mesh_bytes(model, place, (made_count - count) * vertices->stride);
     if (is_right) {
         bytes = reserve_vertex_memory(model, made_count * vertices->stride, made->size);
         *made = (cog_bytes){bytes, made_count * vertices->stride};
@@ -624,9 +667,6 @@ static bool add_tangents(model *model, const char *place, const vertex_attribute
             if (uses[i].corner != GLTF_NONE)
                 memcpy(vertex + vertices->at[TANGENT].offset, &tangents[uses[i].corner], sizeof *tangents);
         }
-    } else {
-        core_api->resource_fail(model->res, "%s: its vertices, with those repeated for their tangents, are more than a "
-                                            "buffer holds", place);
     }
     core_api->free(uses);
     core_api->free(tangents);
@@ -697,7 +737,7 @@ static bool create_image(model *model, uint32_t index) {
 static void warn_of_mixed_use(const model *model, uint32_t index) {
     const uint32_t slots = model->file.images[index].slots;
     if (slots & GLTF_DATA_SLOTS && slots & ~GLTF_DATA_SLOTS)
-        core_api->log(COG_LOG_WARN, "%s: images[%" PRIu32 "] is used as colour and as data, so it is made as data",
+        core_api->log(COG_LOG_WARN, "\"%s\": images[%" PRIu32 "] is used as colour and as data, so it is made as data",
                       model->id, index);
 }
 
@@ -710,8 +750,8 @@ static void find_image_file(model *model, uint32_t index) {
     if (path)
         model->images[index].texture = (cog_gfx_texture){core_api->resource_id(path).id};
     else
-        core_api->log(COG_LOG_WARN, "%s: images[%" PRIu32 "]: its uri %s, so it counts as missing", model->id, index,
-                      problem);
+        core_api->log(COG_LOG_WARN, "\"%s\": images[%" PRIu32 "]: its uri %s, so it counts as missing", model->id,
+                      index, problem);
 }
 
 static bool is_srgb(cog_gfx_format format) {
@@ -743,7 +783,7 @@ static void check_image_file(model *model, uint32_t index) {
     bool has_another_type;
     get_state(image->texture.id, COG_GFX_RESOURCE_TEXTURE, &has_another_type);
     if (has_another_type) {
-        core_api->log(COG_LOG_WARN, "%s: images[%" PRIu32 "]: its file \"%s\" is not loaded as a texture, so it "
+        core_api->log(COG_LOG_WARN, "\"%s\": images[%" PRIu32 "]: its file \"%s\" is not loaded as a texture, so it "
                                     "counts as missing", model->id, index, image->path);
         image->texture = (cog_gfx_texture){};
         return;
@@ -816,7 +856,7 @@ static void bind_textures(const model *model, cog_material handle, uint32_t inde
     const char *sampler = nullptr;
     for (uint32_t slot = 0; slot < GLTF_SLOT_COUNT; slot++) {
         if (material->misplaced_slots & 1u << slot)
-            core_api->log(COG_LOG_WARN, "%s: materials[%" PRIu32 "]: its %s needs other UVs than its %s, left out",
+            core_api->log(COG_LOG_WARN, "\"%s\": materials[%" PRIu32 "]: its %s needs other UVs than its %s, left out",
                           model->id, index, texture_names[slot],
                           material->textures[GLTF_BASE_COLOR] == GLTF_NONE ? "first texture"
                                                                            : texture_names[GLTF_BASE_COLOR]);
@@ -824,8 +864,8 @@ static void bind_textures(const model *model, cog_material handle, uint32_t inde
             const char *asked = get_sampler_id(&model->file, model->file.textures[material->textures[slot]].sampler);
             if (!sampler) sampler = asked;
             else if (has_sampler && strcmp(sampler, asked) != 0)
-                core_api->log(COG_LOG_WARN, "%s: materials[%" PRIu32 "]: its %s asks for %s, and is drawn with %s, as "
-                                            "the material's first", model->id, index, texture_names[slot], asked,
+                core_api->log(COG_LOG_WARN, "\"%s\": materials[%" PRIu32 "]: its %s asks for %s, and is drawn with %s, "
+                                            "as the material's first", model->id, index, texture_names[slot], asked,
                               sampler);
         }
         const uint32_t used = gltf_get_slot_image(&model->file, material, slot);
@@ -933,7 +973,7 @@ static void choose_shaders(model *model) {
             continue;
         }
         if (strcmp((*at)->name, "*") != 0)
-            core_api->log(COG_LOG_WARN, "%s: its traits name a material \"%s\", which it does not have", model->id,
+            core_api->log(COG_LOG_WARN, "\"%s\": its traits name a material \"%s\", which it does not have", model->id,
                           (*at)->name);
         *at = (*at)->next;
     }
@@ -956,7 +996,7 @@ static void note_declared(const model *model, material_trait *trait, const cog_w
             at = &(*at)->next;
             continue;
         }
-        core_api->log(COG_LOG_WARN, "%s: its traits give its material \"%s\" a texture \"%s\", which %s does not "
+        core_api->log(COG_LOG_WARN, "\"%s\": its traits give its material \"%s\" a texture \"%s\", which %s does not "
                                     "declare, left out", model->id, trait->name, (*at)->name, trait->shader);
         *at = (*at)->next;
     }
@@ -970,31 +1010,49 @@ static void choose_declared_textures(model *model) {
     gltf_note_slots(&model->file);
 }
 
-// Warns of each material extension that the file requires and cog does not read: the model loads without its effect.
-static void warn_of_missing_effects(const model *model) {
-    static const char prefix[] = "KHR_materials_";
-    constexpr size_t prefix_size = sizeof prefix - 1;
-    for (uint32_t i = 0; i < model->file.required_extension_count; i++) {
-        const cog_json_string name = model->file.required_extensions[i];
-        if (name.size < prefix_size || memcmp(name.ptr, prefix, prefix_size) != 0) continue;
-        if (cog_json_is_equal(name, "KHR_materials_unlit") ||
-            cog_json_is_equal(name, "KHR_materials_emissive_strength"))
-            continue;
-        core_api->log(COG_LOG_WARN, "%s: it requires %.*s, which cog does not read, so it is loaded without its effect",
-                      model->id, name.size < 64 ? (int)name.size : 64, name.ptr);
+static bool is_extension_required(const gltf_file *file, cog_json_string name) {
+    for (uint32_t i = 0; i < file->required_extension_count; i++) {
+        const cog_json_string required = file->required_extensions[i];
+        if (required.size == name.size && memcmp(required.ptr, name.ptr, name.size) == 0) return true;
     }
+    return false;
+}
+
+// Says which of the file's extensions cog does not read: a warning for each material's that it requires, whose effect
+// is missing, and for copies that are, and one line for all that it only uses, as many as fit.
+static void log_unread_extensions(const model *model) {
+    const gltf_file *file = &model->file;
+    for (uint32_t i = 0; i < file->required_extension_count; i++) {
+        const cog_json_string name = file->required_extensions[i];
+        if (gltf_get_extension_support(name) == GLTF_EFFECT)
+            core_api->log(COG_LOG_WARN, "\"%s\": it requires %.*s, which cog does not read, so it is loaded without "
+                                        "its effect", model->id, get_shown_size(name), name.ptr);
+    }
+    char names[512] = "";
+    for (uint32_t i = 0, used = 0; i < file->used_extension_count; i++) {
+        const cog_json_string name = file->used_extensions[i];
+        if (gltf_get_extension_support(name) == GLTF_READ || is_extension_required(file, name)) continue;
+        if (cog_json_is_equal(name, "EXT_mesh_gpu_instancing"))
+            core_api->log(COG_LOG_WARN, "\"%s\": it uses EXT_mesh_gpu_instancing, which cog does not read, so the "
+                                        "copies it makes of its meshes are missing", model->id);
+        else if (used < sizeof names)
+            used += (uint32_t)snprintf(names + used, sizeof names - used, "%s%.*s", used ? ", " : "",
+                                       get_shown_size(name), name.ptr);
+    }
+    if (names[0])
+        core_api->log(COG_LOG_INFO, "\"%s\": it uses extensions that cog does not read: %s", model->id, names);
 }
 
 // Warns of what in the file's textures cog draws otherwise than the file says, whichever materials use them.
 static void warn_of_textures(const model *model) {
     for (uint32_t i = 0; i < model->file.texture_count; i++)
         if (model->file.textures[i].image == GLTF_NONE)
-            core_api->log(COG_LOG_WARN, "%s: textures[%" PRIu32 "] has no image that cog reads, so it counts as "
+            core_api->log(COG_LOG_WARN, "\"%s\": textures[%" PRIu32 "] has no image that cog reads, so it counts as "
                                         "missing", model->id, i);
     for (uint32_t i = 0; i < model->file.sampler_count; i++)
         if (model->file.samplers[i].wrap_u != model->file.samplers[i].wrap_v)
             core_api->log(COG_LOG_WARN,
-                          "%s: samplers[%" PRIu32 "] wraps its two directions differently, so %s is used for it",
+                          "\"%s\": samplers[%" PRIu32 "] wraps its two directions differently, so %s is used for it",
                           model->id, i, get_sampler_id(&model->file, i));
 }
 
@@ -1147,7 +1205,6 @@ typedef struct named_node {
 } named_node;
 
 constexpr uint32_t most_ignored_names = 24; // that a line of the log holds
-constexpr int most_name_bytes = 64;         // of one there
 
 // The custom properties of a model's nodes being read, each node's once every node has its entity.
 typedef struct property_reading {
@@ -1212,11 +1269,6 @@ static cog_entity find_named_node(property_reading *with, const char *name) {
     }
     const bool is_found = first < with->named_count && strcmp(with->named[first].name, name) == 0;
     return is_found ? with->named[first].entity : (cog_entity){};
-}
-
-// How many of a name's bytes a message shows.
-static int get_shown_size(cog_json_string name) {
-    return name.size < (size_t)most_name_bytes ? (int)name.size : most_name_bytes;
 }
 
 static cog_entity read_named_entity(void *payload, cog_json *in) {
@@ -1482,7 +1534,7 @@ static uint32_t find_images(model *model, const char **paths) {
 // images beside it, whose paths' resources are made as their files have been read.
 static void create_parts(model *model) {
     warn_of_primitives(model);
-    warn_of_missing_effects(model);
+    log_unread_extensions(model);
     warn_of_textures(model);
     const uint32_t image_count = model->file.image_count;
     model->images = allocate(model, image_count * sizeof *model->images);

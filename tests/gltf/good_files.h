@@ -1,0 +1,21 @@
+// The files that loader_tests.c loads, for fuzz_tests.c to damage.
+
+#pragma once
+
+#include "cog.h"
+
+// A model that loads: its file, and what is read beside it, ptr NULL for none.
+typedef struct good_file {
+    cog_bytes bytes; // a .gltf's or a .glb's
+    cog_bytes data;  // of "data.bin"
+    cog_bytes traits;
+} good_file;
+
+// Gives how many files there are, and the first in *files.
+uint32_t get_good_files(const good_file **files);
+
+// Registers and describes the components of a game's that they name, in cog_test_run's body.
+void describe_good_components(void);
+
+// Any other file they name, an image or a shader; ptr NULL for one that is not there.
+cog_bytes read_file_beside(const char *path);

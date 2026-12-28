@@ -6,6 +6,7 @@
 // cog_test_run runs once per process, so each body is a child's, on headless but where only pixels tell.
 
 #include "allocations.h"
+#include "gltf/good_files.h"
 #include "gfx/images.h"
 #include "run.h"
 #include "test.h"
@@ -415,8 +416,8 @@ static void check_materials(void) {
     constexpr uint32_t count = sizeof expected_materials / sizeof *expected_materials;
     core_api->on_log(keep_log, nullptr);
     const cog_prefab prefab = load("hero.gltf", get_text_bytes(materials_text));
-    CHECK_EQ_STR("hero.gltf: it requires KHR_materials_clearcoat, which cog does not read, so it is loaded without its "
-                 "effect", logged);
+    CHECK_EQ_STR("\"hero.gltf\": it requires KHR_materials_clearcoat, which cog does not read, so it is loaded without "
+                 "its effect", logged);
     CHECK_EQ_INT(COG_RESOURCE_READY, ecs_api->prefab_get_state(prefab, false));
     CHECK_EQ_UINT(count, made_material_count);
     for (uint32_t i = 0; i < count; i++) {
@@ -544,10 +545,9 @@ static const struct {
     {"TEXCOORD_0", "VEC2", offsetof(file_vertex, small_uv), 5122, false},
 };
 
-static void check_attributes(void) {
+// Of file_vertices, in "data.bin".
+static const char *make_attributes_text(void) {
     constexpr size_t first_attribute_count = 19;
-    core_api->on_log(keep_log, nullptr);
-    data_bytes = (cog_bytes){file_vertices, sizeof file_vertices};
     static char text[8192];
     char attributes[2][1024] = {}, accessors[4096] = "";
     for (size_t i = 0; i < sizeof file_attributes / sizeof *file_attributes; i++) {
@@ -567,7 +567,14 @@ static void check_attributes(void) {
                    "{\"byteLength\": %zu, \"uri\": \"data.bin\"}"),
              attributes[0], attributes[1], accessors, sizeof file_vertices, sizeof *file_vertices,
              sizeof file_vertices);
-    CHECK_EQ_INT(COG_RESOURCE_READY, ecs_api->prefab_get_state(load("full.gltf", get_text_bytes(text)), false));
+    return text;
+}
+
+static void check_attributes(void) {
+    core_api->on_log(keep_log, nullptr);
+    data_bytes = (cog_bytes){file_vertices, sizeof file_vertices};
+    const cog_prefab prefab = load("full.gltf", get_text_bytes(make_attributes_text()));
+    CHECK_EQ_INT(COG_RESOURCE_READY, ecs_api->prefab_get_state(prefab, false));
     CHECK_EQ_STR("\"full.gltf\": meshes[0].primitives[0]: a mesh has no location for its _D, _AA, COLOR_2, left out",
                  logged);
     CHECK_EQ_UINT(2, made_mesh_count);
@@ -620,10 +627,9 @@ static void check_joined(const made_mesh *made, uint32_t primitive, const uint32
     for (uint32_t i = 0; i < count; i++) CHECK_EQ_UINT(indices[i], made->indices[i]);
 }
 
-static void check_shapes(void) {
-    core_api->on_log(keep_log, nullptr);
-    data_bytes = (cog_bytes){&shape, sizeof shape};
-    char text[2560];
+// Of shape, in "data.bin".
+static const char *make_shapes_text(void) {
+    static char text[2560];
     snprintf(text, sizeof text,
              MODEL(ASSET, "{\"mesh\": 0}, {\"mesh\": 0}",
                    "{\"mode\": 5, \"attributes\": {\"POSITION\": 0}}, "
@@ -645,7 +651,14 @@ static void check_shapes(void) {
              offsetof(typeof(shape), fan), offsetof(typeof(shape), changed_vertex),
              offsetof(typeof(shape), changed_position), offsetof(typeof(shape), changed_vertex),
              offsetof(typeof(shape), normal), sizeof shape, sizeof shape);
-    CHECK_EQ_INT(COG_RESOURCE_READY, ecs_api->prefab_get_state(load("shapes.gltf", get_text_bytes(text)), false));
+    return text;
+}
+
+static void check_shapes(void) {
+    core_api->on_log(keep_log, nullptr);
+    data_bytes = (cog_bytes){&shape, sizeof shape};
+    const cog_prefab prefab = load("shapes.gltf", get_text_bytes(make_shapes_text()));
+    CHECK_EQ_INT(COG_RESOURCE_READY, ecs_api->prefab_get_state(prefab, false));
     CHECK_EQ_STR("\"shapes.gltf\": meshes[0].primitives[2] is of points or lines, which a mesh does not draw, left out"
                  "\n"
                  "\"shapes.gltf\": meshes[0].primitives[3] is of points or lines, which a mesh does not draw, left out",
@@ -722,10 +735,9 @@ static void check_tangent(const float *expected, const float *tangent) {
     for (uint32_t i = 0; i < 4; i++) CHECK(fabsf(expected[i] - tangent[i]) < 1e-6f);
 }
 
-static void check_tangents(void) {
-    core_api->on_log(keep_log, nullptr);
-    data_bytes = (cog_bytes){&mirrored, sizeof mirrored};
-    char text[3072];
+// Of mirrored, in "data.bin".
+static const char *make_tangents_text(void) {
+    static char text[3072];
     snprintf(text, sizeof text,
              MODEL(ASSET, NODES,
                    MIRRORED("0", ", \"NORMAL\": 1, \"TEXCOORD_0\": 2") ", "
@@ -744,7 +756,14 @@ static void check_tangents(void) {
                    "{\"byteLength\": %zu, \"uri\": \"data.bin\"}], \"images\": [{\"uri\": \"shared/rough.png\"}], "
                    "\"textures\": [{\"source\": 0}], \"materials\": [{\"normalTexture\": {\"index\": 0}}, {}"),
              sizeof mirrored);
-    CHECK_EQ_INT(COG_RESOURCE_READY, ecs_api->prefab_get_state(load("tangents.gltf", get_text_bytes(text)), false));
+    return text;
+}
+
+static void check_tangents(void) {
+    core_api->on_log(keep_log, nullptr);
+    data_bytes = (cog_bytes){&mirrored, sizeof mirrored};
+    const cog_prefab prefab = load("tangents.gltf", get_text_bytes(make_tangents_text()));
+    CHECK_EQ_INT(COG_RESOURCE_READY, ecs_api->prefab_get_state(prefab, false));
     CHECK_EQ_STR("", logged);
     CHECK_EQ_UINT(6, made_mesh_count);
 
@@ -861,7 +880,7 @@ static const struct {
     {{}, "cog:samplers/linear_repeat"},
 };
 
-#define HERO "models/hero.gltf: "
+#define HERO "\"models/hero.gltf\": "
 #define MISSING ", so it counts as missing"
 
 static const char *const expected_warnings[] = {
@@ -1102,10 +1121,10 @@ static void check_uvs(void) {
     CHECK_EQ_INT(COG_RESOURCE_READY, settle_model("models/moved.gltf"));
     CHECK_EQ_STR("\"models/moved.gltf\": meshes[0].primitives[2] has no TEXCOORD_1, which its material's textures "
                  "need, so it is drawn without them\n"
-                 "models/moved.gltf: materials[0]: its occlusion_texture needs other UVs than its base_color_texture, "
-                 "left out\n"
-                 "models/moved.gltf: materials[2]: its emissive_texture needs other UVs than its first texture, left "
-                 "out",
+                 "\"models/moved.gltf\": materials[0]: its occlusion_texture needs other UVs than its "
+                 "base_color_texture, left out\n"
+                 "\"models/moved.gltf\": materials[2]: its emissive_texture needs other UVs than its first texture, "
+                 "left out",
                  logged);
     CHECK_EQ_UINT(4, made_mesh_count);
     CHECK_EQ_UINT(4, made_material_count);
@@ -1195,9 +1214,9 @@ static void check_own_shaders(void) {
     load("own.gltf", get_text_bytes(own_text));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle_model("own.gltf"));
     static const char *const warnings[] = {
-        "own.gltf: its traits name a material \"Gone\", which it does not have\n",
-        "own.gltf: its traits give its material \"Water\" a texture \"foam_texture\", which shaders/water.wgsl does "
-        "not declare, left out",
+        "\"own.gltf\": its traits name a material \"Gone\", which it does not have\n",
+        "\"own.gltf\": its traits give its material \"Water\" a texture \"foam_texture\", which shaders/water.wgsl "
+        "does not declare, left out",
         "\"shared/broken.png\""};
     uint32_t line_count = 1;
     for (const char *at = logged; (at = strchr(at, '\n')); at++) line_count++;
@@ -1974,6 +1993,8 @@ TEST(a_files_camera_is_taken_only_where_the_artist_marks_its_node) {
 
 #define WRONG_PACKING "bufferViews[0]: its meshopt compression has a byteStride or a count that it cannot have"
 
+#define LARGEST_VIEW PACKED_VIEW("EXT", "0", "36", "4", "67108864", "268435456", "\"ATTRIBUTES\"")
+
 static const struct {
     const char *text, *problem;
 } broken_files[] = {
@@ -1989,6 +2010,9 @@ static const struct {
      "accessors[0] goes past the end of bufferViews[0]"},
     {WITH_POSITIONS("{\"bufferView\": 0, \"byteOffset\": " LARGEST
                     ", \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\"}"),
+     "accessors[0] goes past the end of bufferViews[0]"},
+    {WITH_POSITIONS("{\"bufferView\": 0, \"byteOffset\": " LARGEST
+                    ", \"componentType\": 5126, \"count\": 0, \"type\": \"VEC3\"}"),
      "accessors[0] goes past the end of bufferViews[0]"},
     {WITH_POSITIONS("{\"bufferView\": 0, \"componentType\": 5126, \"count\": 1431655766, \"type\": \"VEC3\"}"),
      "accessors[0] goes past the end of bufferViews[0]"},
@@ -2074,6 +2098,19 @@ static const struct {
     {WITH_VIEWS(PACKED_VIEW("EXT", "0", "36", "4", "10", "40", "\"TRIANGLES\"")), WRONG_PACKING},
     {WITH_VIEWS(PACKED_VIEW("EXT", "0", "36", "4", "67108865", "268435460", "\"ATTRIBUTES\"")),
      "bufferViews[0] has more data than a buffer holds"},
+    {WITH_VIEWS(LARGEST_VIEW ", " LARGEST_VIEW ", " LARGEST_VIEW ", " LARGEST_VIEW ", " LARGEST_VIEW),
+     "bufferViews[4]: the views packed by meshopt up to it hold more than 1024 MB"},
+    // Every corner of many triangles at one vertex, in a file of few bytes.
+    {MODEL(ASSET, NODES,
+           "{\"attributes\": {\"POSITION\": 0, \"NORMAL\": 0, \"TEXCOORD_0\": 1}, \"indices\": 2, "
+           "\"material\": 0}",
+           "{\"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\"}, "
+           "{\"componentType\": 5126, \"count\": 3, \"type\": \"VEC2\"}, "
+           "{\"componentType\": 5125, \"count\": 99000, \"type\": \"SCALAR\"}", VIEWS,
+           BUFFER "], \"images\": [{\"uri\": \"../shared/rock.png\"}], \"textures\": [{\"source\": 0}], "
+           "\"materials\": [{\"normalTexture\": {\"index\": 0}}"),
+     "meshes[0].primitives[0]: too many of its triangles meet at one vertex to make tangents for its normal map: "
+     "export it with tangents"},
     {TRIANGLE(PACKED_BUFFER), "buffers[0] has no uri, and nothing is packed in the file"},
     {TRIANGLE("{\"byteLength\": 43, \"uri\": \"data:;base64," TRIANGLE_BASE64 "\"}"),
      "buffers[0] has 42 bytes of its 43"},
@@ -2100,6 +2137,8 @@ static const struct {
     {WITH_MATERIALS(PRIMITIVE, "", "\"KHR_draco_mesh_compression\""),
      "it requires KHR_draco_mesh_compression, which cog does not read: export it with meshopt's compression, or with "
      "none"},
+    {WITH_MATERIALS(PRIMITIVE, "", "\"KHR_mesh_quantization\", \"EXT_mesh_gpu_instancing\""),
+     "it requires EXT_mesh_gpu_instancing, which cog does not read"},
 };
 
 // Checks that bytes fail as the index-th file, its log naming it and problem alone.
@@ -2162,6 +2201,120 @@ TEST_CHILD(loads_broken_files) {
 
 TEST(a_broken_file_fails_its_model_naming_the_place) {
     CHECK_CHILD_PASSED(loads_broken_files);
+}
+
+// ---- a small file that asks for more than any real one
+
+// Adds count copies of item to text, a comma between them, and gives its size then.
+static size_t add_copies(char *text, size_t used, const char *item, uint32_t count) {
+    const size_t size = strlen(item);
+    for (uint32_t i = 0; i < count; i++) {
+        if (i) text[used++] = ',';
+        memcpy(text + used, item, size);
+        used += size;
+    }
+    text[used] = '\0';
+    return used;
+}
+
+static size_t add_text(char *text, size_t used, const char *added) {
+    return add_copies(text, used, added, 1);
+}
+
+// The start of a file of the triangle's, whose mesh and nodes follow.
+static const char crafted_start[] =
+    "{\"asset\": " ASSET ", \"accessors\": [" POSITIONS ", " INDICES "], \"bufferViews\": [" VIEWS "], "
+    "\"buffers\": [" BUFFER "], \"meshes\": [{\"primitives\": [";
+
+static void check_crafted_files(void) {
+    constexpr uint32_t name_size = 1 << 20;
+    core_api->on_log(keep_log, nullptr);
+    char *text = core_api->alloc(name_size + (64 << 10));
+    // A thousand nodes of a thousand primitives and more.
+    size_t used = add_text(text, 0, crafted_start);
+    used = add_copies(text, used, "{\"attributes\":{\"POSITION\":0}}", 1024);
+    used = add_text(text, used, "]}], \"nodes\": [");
+    used = add_copies(text, used, "{\"mesh\":0}", 1024);
+    add_text(text, used, "]}");
+    check_failing(0, get_text_bytes(text), "its nodes and their primitives make more than 1048576 entities");
+
+    // A name of a megabyte for each of many entities.
+    used = add_text(text, 0, crafted_start);
+    used = add_text(text, used, PRIMITIVE_OF("0") ", " PRIMITIVE_OF("0") "]}], \"nodes\": [");
+    used = add_copies(text, used, "{\"mesh\":0}", 513);
+    used = add_text(text, used, "], \"materials\": [{\"name\": \"");
+    memset(text + used, 'n', name_size);
+    add_text(text, used + name_size, "\"}]}");
+    check_failing(1, get_text_bytes(text), "nodes[512]: the names of the materials up to it are more than 1024 MB");
+
+    used = add_text(text, 0, "{\"asset\": " ASSET ", \"extensionsUsed\": [");
+    used = add_copies(text, used, "\"EXT_a\"", 257);
+    add_text(text, used, "]}");
+    check_failing(2, get_text_bytes(text), "line 1: more than 256 extensions");
+
+    used = add_text(text, 0, "{\"materials\": {");
+    used = add_copies(text, used, "\"a\":{\"shader\":\"a.wgsl\"}", 1025);
+    add_text(text, used, "}}");
+    traits_bytes = get_text_bytes(text);
+    load("many.gltf", get_text_bytes(TRIANGLE(BUFFER)));
+    CHECK_EQ_STR("\"many.gltf\": \"many.gltf.traits\": line 1: more than 1024 materials and textures", logged);
+    traits_bytes = (cog_bytes){};
+    core_api->free(text);
+}
+
+TEST_CHILD(loads_crafted_files) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    run(check_crafted_files);
+}
+
+TEST(a_small_file_that_asks_for_more_than_a_real_one_fails) {
+    CHECK_CHILD_PASSED(loads_crafted_files);
+}
+
+// ---- what breaks the specification and loads
+
+static char extension_lines[1024];
+
+// Keeps the lines that speak of extensions, after their levels.
+static void keep_extension_log(void *, cog_log_level level, const char *text) {
+    const size_t used = strlen(extension_lines);
+    if (strstr(text, "cog does not read"))
+        snprintf(extension_lines + used, sizeof extension_lines - used, "%s%s\n",
+                 level == COG_LOG_INFO ? "" : "! ", text);
+}
+
+// A colour above 1, bounds of no mesh's, and extensions that cog does not read, one of them required too.
+static void check_lenient_file(void) {
+    core_api->set_log_level(COG_LOG_INFO);
+    core_api->on_log(keep_extension_log, nullptr);
+    const cog_prefab prefab = load("lenient.gltf", get_text_bytes(MODEL(
+        ASSET, NODES, PRIMITIVE_OF("0"),
+        "{\"bufferView\": 0, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\", \"min\": [9, 9, 9], "
+        "\"max\": [1e9, -1]}, " INDICES,
+        VIEWS, BUFFER "], \"extensionsUsed\": [\"KHR_lights_punctual\", \"KHR_materials_sheen\", \"KHR_xmp_json_ld\", "
+        "\"EXT_mesh_gpu_instancing\", \"KHR_materials_clearcoat\", \"KHR_texture_basisu\"], "
+        "\"extensionsRequired\": [\"KHR_materials_clearcoat\"], \"materials\": [{\"pbrMetallicRoughness\": "
+        "{\"baseColorFactor\": [1.0000002, 1.5, 1, 1]}}")));
+    CHECK_EQ_INT(COG_RESOURCE_READY, ecs_api->prefab_get_state(prefab, false));
+    CHECK_EQ_FLOAT(1.5, made_materials[0].values[1], 0);
+    CHECK_EQ_STR("! \"lenient.gltf\": it requires KHR_materials_clearcoat, which cog does not read, so it is loaded "
+                 "without its effect\n"
+                 "! \"lenient.gltf\": it uses EXT_mesh_gpu_instancing, which cog does not read, so the copies it makes "
+                 "of its meshes are missing\n"
+                 "\"lenient.gltf\": it uses extensions that cog does not read: KHR_materials_sheen, KHR_xmp_json_ld, "
+                 "KHR_texture_basisu\n", extension_lines);
+}
+
+TEST_CHILD(loads_a_lenient_file) {
+    test_register_headless();
+    cog_gltf_loader_register();
+    cog_api_register(COG_SCENE_API, wrap_scene, nullptr);
+    run(check_lenient_file);
+}
+
+TEST(a_colour_above_1_and_wrong_bounds_load_and_the_extensions_left_unread_are_named) {
+    CHECK_CHILD_PASSED(loads_a_lenient_file);
 }
 
 // The start of a WebP, inside the file, in a game that registered no decoder.
@@ -2424,4 +2577,67 @@ TEST_CHILD(loads_on_the_workers) {
 TEST(meshes_made_on_the_workers_at_once_are_each_its_own_primitives) {
     SKIP_QUITTING_ON_IOS();
     CHECK_CHILD_PASSED(loads_on_the_workers);
+}
+
+// ---- the files that fuzz_tests.c damages
+
+// What the nodes of components_text are written with: each component that a file may hold.
+#define ON_NODE(component) "{\"name\": \"Door\", \"mesh\": 0" EXTRAS(component) "}"
+
+static const char components_text[] = MODEL(ASSET,
+    ON_NODE("\"cog_transform\": {\"position\": [1, 2, 3], \"rotation\": [0, 0, 0, 1], \"scale\": [2, 2, 2]}") ", "
+    ON_NODE("\"cog_visibility\": {\"visible\": false, \"layers\": 3}, \"cog_draw_order\": {\"order\": -2}") ", "
+    ON_NODE("\"cog_mesh\": {\"id\": \"hero.gltf#mesh/0/0\"}, \"cog_material\": {\"id\": \"materials/gold\"}") ", "
+    ON_NODE("\"cog_camera\": {\"projection\": \"orthographic\", \"height\": 5, \"viewport\": [0, 0, 1, 1], "
+            "\"target\": \"a.png\", \"clear_color\": \"#ff8000\"}") ", "
+    ON_NODE("\"cog_light\": {\"type\": \"spot\", \"color\": [1, 0.5, 0], \"cast_shadows\": true}") ", "
+    ON_NODE("\"cog_sprite\": {\"sprite\": \"cog:sprites/white\", \"size\": [2, 3], \"color\": \"#ff000080\"}") ", "
+    ON_NODE("\"cog_text\": {\"color\": \"#ff0000\", \"outline_width\": 0.5, "
+            "\"text\": {\"font\": \"lost.ttf\", \"string\": \"Hello\"}}") ", "
+    ON_NODE("\"cog_animation_state\": {\"current\": {\"animation\": \"walk\", \"speed\": 2, \"loop\": 1}, "
+            "\"fade_length\": 0.5}, \"cog_clip\": {\"rect\": [0, 0, 5, 5]}, "
+            "\"cog_tint\": {\"color\": \"#00ff00\"}") ", "
+    ON_NODE("\"cog_ui_element\": {\"flags\": [\"auto_width\", \"wrap\"], \"layout\": \"grid\", \"columns\": 3, "
+            "\"padding\": [1, 2, 3, 4], \"text\": {\"string\": \"Play\"}, \"cursor\": \"hand\"}") ", "
+    ON_NODE("\"cog_ui_looks\": {\"looks\": [{\"states\": [\"hovered\"], \"color\": \"#ffffff\"}]}, "
+            "\"cog_ui_neighbours\": {\"up\": \"Door\", \"down\": null}, \"cog_ui_name\": {\"name\": \"play\"}") ", "
+    ON_NODE("\"cog_ui_field\": {\"string\": \"Ann\", \"flags\": [\"multiline\"], \"max_length\": 9, "
+            "\"kind\": \"email\"}, "
+            "\"cog_ui_scroll\": {\"position\": [0, 7]}") ", "
+    ON_NODE("\"game.spawn\": {\"team\": 7, \"delay\": 5}, \"game.tag\": {}, "
+            "\"game.button\": {\"door\": \"Door\", \"others\": [null, \"Door\"], \"torch\": \"torch.prefab.json\"}"),
+    PRIMITIVE, POSITIONS ", " INDICES, VIEWS, BUFFER);
+
+void describe_good_components(void) {
+    describe_components();
+    ecs_api->component_register("game.wave", 16); // of own_traits
+}
+
+uint32_t get_good_files(const good_file **files) {
+    static good_file good[16];
+    const cog_bytes packed = make_packed_file(2, true);
+    const good_file made[] = {
+        {packed},
+        {get_text_bytes(TRIANGLE(BUFFER))},
+        {get_text_bytes(packed_text), COG_BYTES(packed_data)},
+        {get_text_bytes(images_text)},
+        {get_text_bytes(components_text)},
+        {get_text_bytes(make_attributes_text()), {file_vertices, sizeof file_vertices}},
+        {get_text_bytes(make_shapes_text()), {&shape, sizeof shape}},
+        {get_text_bytes(make_tangents_text()), {&mirrored, sizeof mirrored}},
+        {get_text_bytes(own_text), {}, get_text_bytes(own_traits)},
+        {get_text_bytes(materials_text)},
+        {get_text_bytes(uvs_text), {&uvs, sizeof uvs}},
+        {get_text_bytes(lights_text), {}, get_text_bytes("{\"light_scale\": 1}")},
+        {get_text_bytes(trees[3].text)},
+        {get_text_bytes(trees[7].text)},
+    };
+    static_assert(sizeof made <= sizeof good);
+    memcpy(good, made, sizeof made);
+    *files = good;
+    return sizeof made / sizeof *made;
+}
+
+cog_bytes read_file_beside(const char *path) {
+    return get_file(path);
 }

@@ -7,6 +7,8 @@
 #include "core/api.h"
 #include "gltf/gltf.h"
 
+#include <string.h>
+
 void *cog_meshopt_allocate(size_t size) {
     return core_api->alloc(size);
 }
@@ -38,6 +40,38 @@ bool gltf_unpack_view(const gltf_file *file, uint32_t index, uint8_t *unpacked) 
     case GLTF_COLOR: meshopt_decodeFilterColor(unpacked, count, size); break;
     }
     return true;
+}
+
+// The place where meshoptimizer's table of points begins to look for one, as its VertexHasherF has it: its number is
+// written again here, since equal points meet there, and different ones that a crafted file has all in one place.
+static uint32_t hash_point(const gltf_surface_point *point) {
+    uint32_t p[3], n[3], t[2];
+    memcpy(p, point->position, sizeof p);
+    memcpy(n, point->normal, sizeof n);
+    memcpy(t, point->uv, sizeof t);
+    for (int i = 0; i < 3; i++) {
+        p[i] = p[i] == 0x80000000 ? 0 : p[i];
+        p[i] ^= p[i] >> 17;
+        p[i] ^= n[i] == 0x80000000 ? 0 : n[i] >> 15;
+    }
+    uint32_t w = (t[0] ^ t[1]) & 0x7fffffff;
+    w ^= w >> 13;
+    return (p[0] * 73856093) ^ (p[1] * 19349663) ^ (p[2] * 83492791) ^ (w * 50331653);
+}
+
+uint64_t gltf_count_tangent_pairs(const uint32_t *indices, size_t corner_count, const gltf_surface_point *points,
+                                  size_t point_count) {
+    size_t place_count = 1;
+    while (place_count < point_count + point_count / 4) place_count *= 2; // as its table is made
+    uint32_t *counts = core_api->alloc_zero(place_count * sizeof *counts);
+    uint32_t *places = core_api->alloc(point_count * sizeof *places);
+    for (size_t i = 0; i < point_count; i++) counts[places[i] = hash_point(&points[i]) & (place_count - 1)]++;
+    for (size_t i = 0; indices && i < corner_count; i++) counts[places[indices[i]]]++;
+    uint64_t pair_count = 0;
+    for (size_t i = 0; i < place_count; i++) pair_count += (uint64_t)counts[i] * counts[i];
+    core_api->free(places);
+    core_api->free(counts);
+    return pair_count;
 }
 
 void gltf_make_tangents(cog_vec4 *tangents, const uint32_t *indices, size_t corner_count,
