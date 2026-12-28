@@ -1,6 +1,6 @@
 # Cog API
 
-The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`. `include/cog/` itself holds what every plugin is built on and what is no api: the headers of core, the registry, the decoders, the JSON reader and writer, math and the tests. `include/cog/plugins/` holds the header of every api but core's. Each is transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, decoder, json, ecs, scene, ui, tween, storefront, network, localization, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`. `include/cog/` itself holds what every plugin is built on and what is no api: the headers of core, the registry, the decoders, the JSON reader and writer, math and the tests. `include/cog/plugins/` holds the header of every api but core's. Each is transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, decoder, json, ecs, scene, skeletal_anim, ui, tween, storefront, network, localization, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
 
@@ -84,8 +84,9 @@ COG_THREADSAFE const char *cog_plugin_get_files(uint32_t index);
 // builtins it wants one by one.
 void cog_plugin_register_builtins(void);
 
-// Registers what of cog's only a 3D game needs, after cog_plugin_register_builtins, or after core's plugin: the loader
-// of glTF models, cog_gltf_loader_register. No more than that call, and those later 3D work adds.
+// Registers what of cog's only a 3D game needs, after cog_plugin_register_builtins, or after the plugins of core, ecs
+// and scene: skeletal animation, cog_skeletal_anim_builtin_register, then the loader of glTF models,
+// cog_gltf_loader_register. No more than those calls, and those later 3D work adds.
 void cog_plugin_register_builtins_3d(void);
 
 // Registers the tools for an agent of each of cog's modules the game registered, each as its cog_<module>_mcp_register
@@ -94,7 +95,7 @@ void cog_plugin_register_builtins_3d(void);
 void cog_plugin_register_builtin_mcp_tools(void);
 ```
 
-`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, right after gfx's its default font, by `cog_gfx_default_font_register`, and right after ecs's the loader of prefabs' files, by `cog_prefab_loader_register`. `cog_plugin_register_builtins_3d`, which that one leaves out, registers what a 3D game alone needs, by `cog_gltf_loader_register` (see gltf). gfx's, audio's and localization's register their loaders with core, as that one does, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor or lifetime, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, right after gfx's its default font, by `cog_gfx_default_font_register`, and right after ecs's the loader of prefabs' files, by `cog_prefab_loader_register`. `cog_plugin_register_builtins_3d`, which that one leaves out, registers what a 3D game alone needs, by `cog_skeletal_anim_builtin_register` (see skeletal_anim) and then `cog_gltf_loader_register` (see gltf). gfx's, audio's and localization's register their loaders with core, as that one does, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor or lifetime, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
 
 ## core
 
@@ -4152,6 +4153,87 @@ void cog_scene_builtin_register(void);
 ```
 
 **Requires:** core, ecs, gfx, platform, audio. **Uses if present:** none.
+
+## skeletal_anim
+
+The api's header, in `cog/plugins/skeletal_anim.h`, which includes `cog/core.h`, `cog/math.h`, `cog/plugins/ecs.h` and `cog/plugins/scene.h`.
+
+Characters that move by their joints. A skeleton is a resource, joints with their names, parents and rest poses, and an entity with a `cog_skeleton` is a character: nothing else makes it one, and its joints are no entities. A joint is named by its name in every call. skeletal_anim is an api, `cog_skeletal_anim_api`, got as `skeletal_anim_api` from the registry by `cog_skeletal_anim_api_get()`, its fields named in this section by that pointer, `skeletal_anim_api->joint_get_transform`. A call's log lines name it by its field, as `skeletal_anim_api->joint_get_transform: ...`. The calls on a character are the update's, as scene's are. `cog_plugin_register_builtins` leaves it out, and `cog_plugin_register_builtins_3d` registers it, so a static or web game that makes neither that call nor its own links none of it. See architecture.md, Skeletal animation.
+
+### Its types and constants
+
+```c
+// A resource. On an entity it is a component too, a bare handle: cog_skeleton makes the entity a character.
+typedef struct cog_skeleton { uint64_t id; } cog_skeleton;
+
+// A skeleton: joints, in any order, each hanging from its parent.
+typedef struct cog_joint {
+    const char   *name;     // not empty, and no other joint's of the skeleton
+    const char   *parent;   // a joint's name; NULL = none, the joint standing in the character's own space
+    cog_transform rest;     // where it stands while nothing plays, in its parent's space
+} cog_joint;
+
+typedef struct cog_skeleton_desc {
+    const cog_joint *joints;        // copied, their names too
+    uint32_t         joint_count;   // at least 1
+} cog_skeleton_desc;
+
+// The space a joint's place is given in.
+typedef enum cog_joint_space {
+    COG_JOINT_SPACE_PARENT,      // of the joint above it, or the character's for one with none
+    COG_JOINT_SPACE_CHARACTER,   // the character's entity's own
+    COG_JOINT_SPACE_WORLD
+} cog_joint_space;
+```
+
+### Its struct
+
+```c
+typedef struct cog_skeletal_anim_api {
+    // skeletal_anim's components' ids, there from cog_skeletal_anim_builtin_register on, which registers and describes
+    // them:
+    cog_component (*skeleton_component)(void);   // holds a bare cog_skeleton
+
+    // Skeletons. A desc with no joint, a joint with no name, two of one name, a parent that is no joint of it or a ring
+    // of parents gives 0 and sets the last error, which names them. READY at once.
+    COG_THREADSAFE cog_skeleton (*skeleton_create)(cog_resource res, const cog_skeleton_desc *desc);
+    COG_THREADSAFE cog_skeleton (*skeleton_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE void (*skeleton_destroy)(cog_skeleton skeleton);
+
+    // The character's joints, by their names.
+
+    // Where a joint is as the scene's clock stands, in view or not, on headless too: in the world by the character's
+    // place now, as scene_api->entity_world_transform gives it. As a transform, as an entity there would have; a skewed
+    // place, by uneven scales above it, gives the nearest. No two threads ask of one character at once.
+    // False, setting the last error, for an entity with no skeleton and for a joint the skeleton has not, and false
+    // alone for scene 0, for an entity not alive in its world and while the skeleton still loads: *transform is then
+    // the one that moves nothing.
+    bool (*joint_get_transform)(cog_scene scene, cog_entity character, const char *joint, cog_joint_space space, cog_transform *transform);
+} cog_skeletal_anim_api;
+```
+
+A joint's name, given in a call, is any string equal to it. `skeletal_anim_api->skeleton_create` copies all of its desc and takes the joints in any order; its error names the first joint found wrong, and for a ring of parents the joints in it. A rest pose's rotation need not be unit, and one of all zeros turns nothing.
+
+`skeletal_anim_api->joint_get_transform` may be called for two characters on two threads at once, and in a scene that no update has reached yet. A NULL joint or transform, or a space that is none of the enum's, gives false and sets the last error too.
+
+### Its name, version and getter
+
+Its name, version and getter, and its plugin's register function. It registers no loader. `cog_skeletal_anim_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+
+```c
+#define COG_SKELETAL_ANIM_API         "cog.skeletal_anim"
+#define COG_SKELETAL_ANIM_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_skeletal_anim_api *cog_skeletal_anim_api_get(void);   // the registered skeletal_anim at this header's version, or NULL
+
+// Registers skeletal animation's plugin, which cog_plugin_register_builtins_3d does before the loader of models: cog's,
+// under COG_SKELETAL_ANIM_API, in the place of whatever is there. Requires core, platform, ecs and scene. It registers
+// its components with ecs, so ecs's plugin comes before it, and a game's own components after: without ecs, or with a
+// component of one of their names, it ends the process with a fatal log.
+void cog_skeletal_anim_builtin_register(void);
+```
+
+**Requires:** core, platform, ecs, scene. **Uses if present:** none.
 
 ## ui
 

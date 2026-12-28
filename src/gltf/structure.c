@@ -9,6 +9,7 @@
 // having 32 bits on the web.
 
 #include "gltf/gltf.h"
+#include "core/matrix_split.h"
 
 #include <inttypes.h>
 #include <stdarg.h>
@@ -573,67 +574,6 @@ static void read_all_floats(cog_json *in, float *values, uint32_t count) {
     if (taken != count) cog_json_fail(in, "%" PRIu32 " numbers, where %" PRIu32 " are due", taken, count);
 }
 
-static double get_dot(const double a[3], const double b[3]) {
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-// Splits a node's matrix, its columns one after another, into its position, rotation and scale. A skewed one, whose
-// axes are not at right angles, gets the rotation nearest to its axes' directions and the scale that fits it best.
-//
-// That rotation is the quaternion which a symmetric matrix made of the directions stretches the most (Horn, 1987), and
-// a matrix multiplied by itself over and over keeps that alone. So an axis scaled to 0 leaves the others theirs.
-static void split_matrix(gltf_node *node, const float matrix[16]) {
-    constexpr int squarings = 20;
-    constexpr double right_angle = 1e-3; // the cosine that still counts as one, about a 20th of a degree off
-    double axes[3][3], lengths[3];
-    for (int i = 0; i < 3; i++) {
-        for (int j = 0; j < 3; j++) axes[i][j] = matrix[i * 4 + j];
-        lengths[i] = sqrt(get_dot(axes[i], axes[i]));
-        for (int j = 0; j < 3 && lengths[i] > 0; j++) axes[i][j] /= lengths[i];
-    }
-    const double *x = axes[0], *y = axes[1], *z = axes[2];
-    const double across[3] = {y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0]};
-    if (get_dot(x, across) < 0) { // mirrored, which no rotation is: along x, as good as along any
-        lengths[0] = -lengths[0];
-        for (int j = 0; j < 3; j++) axes[0][j] = -axes[0][j];
-    }
-    node->is_skewed = fabs(get_dot(x, y)) > right_angle || fabs(get_dot(y, z)) > right_angle ||
-                      fabs(get_dot(z, x)) > right_angle;
-
-    // By x, y, z and w, with 1 added along the diagonal, so that none is turned round and stretched more.
-    double stretch[4][4] = {
-        {1 + x[0] - y[1] - z[2], x[1] + y[0], x[2] + z[0], y[2] - z[1]},
-        {x[1] + y[0], 1 - x[0] + y[1] - z[2], y[2] + z[1], z[0] - x[2]},
-        {x[2] + z[0], y[2] + z[1], 1 - x[0] - y[1] + z[2], x[1] - y[0]},
-        {y[2] - z[1], z[0] - x[2], x[1] - y[0], 1 + x[0] + y[1] + z[2]},
-    };
-    for (int n = 0; n < squarings; n++) {
-        double squared[4][4] = {}, trace = 0;
-        for (int i = 0; i < 4; i++)
-            for (int j = 0; j < 4; j++)
-                for (int k = 0; k < 4; k++) squared[i][j] += stretch[i][k] * stretch[k][j];
-        for (int i = 0; i < 4; i++) trace += squared[i][i];
-        for (int i = 0; i < 4; i++)
-            for (int j = 0; j < 4; j++) stretch[i][j] = squared[i][j] / trace;
-    }
-    int longest = 3;
-    for (int i = 0; i < 3; i++)
-        if (stretch[i][i] > stretch[longest][longest]) longest = i;
-    const double *q = stretch[longest];
-    const double length = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-    node->rotation = (cog_quat){(float)(q[0] / length), (float)(q[1] / length), (float)(q[2] / length),
-                                (float)(q[3] / length)};
-
-    const cog_mat4 rotated = cog_mat4_from_quat(node->rotation);
-    float scale[3];
-    for (int i = 0; i < 3; i++) {
-        const double turned[3] = {rotated.m[i * 4], rotated.m[i * 4 + 1], rotated.m[i * 4 + 2]};
-        scale[i] = (float)(lengths[i] * get_dot(axes[i], turned));
-    }
-    node->scale = (cog_vec3){scale[0], scale[1], scale[2]};
-    node->position = (cog_vec3){matrix[12], matrix[13], matrix[14]};
-}
-
 static bool read_visibility(cog_json *in) {
     bool is_visible = true;
     cog_json_string name;
@@ -773,7 +713,13 @@ static void read_node(gltf_file *file, cog_json *in) {
     node.position = (cog_vec3){position[0], position[1], position[2]};
     node.rotation = (cog_quat){rotation[0], rotation[1], rotation[2], rotation[3]};
     node.scale = (cog_vec3){scale[0], scale[1], scale[2]};
-    if (has_matrix) split_matrix(&node, matrix);
+    if (has_matrix) {
+        const cog_matrix_parts parts = cog_matrix_split(matrix);
+        node.position = parts.position;
+        node.rotation = parts.rotation;
+        node.scale = parts.scale;
+        node.is_skewed = parts.is_skewed;
+    }
     file->nodes = make_room(file, file->nodes, file->node_count, sizeof *file->nodes);
     file->nodes[file->node_count++] = node;
 }

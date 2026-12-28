@@ -101,6 +101,7 @@ const sources = [_]Sources{
     .{ .dir = "ecs", .files = &.{ "mcp.c", "world_tree.c" } },
     .{ .dir = "scene", .files = &.{"text_form.c"} },
     .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "components.c", "debug.c", "embedded.c", "entity.c", "given.c", "glyphs.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "runs.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
+    .{ .dir = "skeletal_anim/builtin", .files = &.{ "api.c", "character.c", "components.c", "joint.c", "pose.c", "skeleton.c" } },
     .{ .dir = "ui/builtin", .files = &.{ "api.c", "clip.c", "components.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
     .{ .dir = "ui", .files = &.{"mcp.c"} },
     .{ .dir = "tween/builtin", .files = &.{ "api.c", "easing.c", "marker.c", "override.c", "path.c", "sequence.c", "timeline.c" } },
@@ -333,6 +334,7 @@ const test_programs = [_]Sources{
     .{ .dir = "gltf", .files = &.{ "fuzz_tests.c", "loader_tests.c" } },
     .{ .dir = "ecs", .files = &.{ "component_write_tests.c", "description_tests.c", "layout_tests.c", "metrics_tests.c", "prefab_file_copy_tests.c", "prefab_file_tests.c", "prefab_load_tests.c", "prefab_part_tests.c", "prefab_resource_tests.c", "prefab_tests.c", "spawn_time_tests.c", "string_tests.c", "world_load_tests.c", "world_save_tests.c", "builtin/addition_tests.c", "builtin/change_tests.c", "builtin/command_tests.c", "builtin/command_thread_tests.c", "builtin/component_tests.c", "builtin/destroy_tests.c", "builtin/query_tests.c", "builtin/removal_tests.c", "builtin/stamp_tests.c", "builtin/storage_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "prefab_file_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/design_size_tests.c", "builtin/draw_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/icon_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/loss_tests.c", "builtin/material_tests.c", "builtin/mesh_tests.c", "builtin/metrics_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/prebaked_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/tint_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/world_tests.c" } },
+    .{ .dir = "skeletal_anim", .files = &.{"skeleton_tests.c"} },
     .{ .dir = "ui", .shards = 3, .files = &.{ "component_tests.c", "example_tests.c", "metrics_tests.c", "prefab_file_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
@@ -1926,7 +1928,8 @@ const module_headers = [_][]const u8{
     "cog/plugin.h",             "cog/core.h",            "cog/math.h",                 "cog/plugins/platform.h",
     "cog/plugins/fs.h",         "cog/plugins/locale.h",  "cog/plugins/browser.h",      "cog/plugins/text_input.h",
     "cog/plugins/gfx.h",        "cog/plugins/audio.h",   "cog/decoder.h",              "cog/json.h",
-    "cog/gltf.h",               "cog/plugins/ecs.h",     "cog/plugins/scene.h",        "cog/plugins/ui.h",
+    "cog/gltf.h",               "cog/plugins/ecs.h",     "cog/plugins/scene.h",        "cog/plugins/skeletal_anim.h",
+    "cog/plugins/ui.h",
     "cog/plugins/tween.h",      "cog/plugins/storefront.h",
     "cog/plugins/network.h",    "cog/plugins/localization.h",
     "cog/plugins/mcp.h",        "cog/test.h",
@@ -2157,16 +2160,17 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// others', nor the JSON reader, which gfx's and audio's readers of traits
 /// call and nothing in it does, ecs among it. Nor does any of those hold the
 /// loader of prefabs' files, its reading of a component or what writes such a
-/// file, nor the loader of models and the 3D call that registers it, nor the
-/// first two gfx's default font, which they do not register. One more,
-/// `tests/build/models.c`, registers the loader of models and holds neither the
-/// loader of prefabs' files nor what writes one. The
+/// file, nor the loader of models, skeletal animation and the 3D call that
+/// registers both, nor the first two gfx's default font, which they do not
+/// register. One more, `tests/build/models.c`, registers the loader of models
+/// and holds neither the loader of prefabs' files nor what writes one, nor
+/// skeletal animation. The
 /// web's libcog.a holds no libwebp, libopus, stb_vorbis or
 /// miniaudio, so none of them may. On Windows neither imports winhttp.dll,
 /// network's client; ws2_32.dll, MCP's sockets, they may, since Rust's runtime
 /// does.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
-    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network, localization and MCP, platform's, gfx's, network's and audio's devices, a decoder, the JSON reader, the loader of models, or gfx's default font");
+    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network, localization and MCP, platform's, gfx's, network's and audio's devices, a decoder, the JSON reader, the loader of models, skeletal animation, or gfx's default font");
     const checker = b.addExecutable(.{
         .name = "plugins-symbols",
         .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
@@ -2191,7 +2195,7 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     game.checkWorldSave();
     step.dependOn(&game.check.step);
     for ([_]PluginsProgram{ no_audio, headless, game }) |program| {
-        program.checkModels();
+        program.check3d();
         program.checkPart(.{ .dir = "mcp" }, "MCP's", "cog_mcp_builtin_register");
         program.checkPart(.{ .file = "mcp.c" }, "the modules' tools'", "cog_platform_mcp_register");
         // gfx's tool brings it, but on the web, which has none.
@@ -2211,12 +2215,13 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
         // Without gfx and audio, whose readers of traits call it, and with ecs, but without its loader of prefabs' files.
         program.checkPart(.{ .dir = "json" }, "the JSON reader's", "cog_json_open");
         program.checkPrefabFiles();
-        program.checkModels();
+        program.check3d();
         step.dependOn(&program.check.step);
     }
     // The loader of models reads a component as a prefab's file writes it, and brings no more of that file's code.
     const models = PluginsProgram.add(b, o, static, checker, "models", "tests/build", &.{"models.c"});
     models.checkPrefabFileLoader();
+    models.checkSkeletalAnim();
     step.dependOn(&models.check.step);
     for (decoder_names, 0..) |name, i| {
         const part: SourcesPart = .{ .file = b.fmt("{s}.c", .{name}) };
@@ -2335,11 +2340,17 @@ const PluginsProgram = struct {
         p.checkPart(.{ .file = "world_read_json.c" }, "the reading of a world's save's", "cog_world_read_json");
     }
 
-    /// Checks the program against the loader of models, which cog_plugin_register_builtins does not register, and the
-    /// call that does.
-    fn checkModels(p: PluginsProgram) void {
+    /// Checks the program against what a 3D game alone needs, which cog_plugin_register_builtins does not register: the
+    /// loader of models, skeletal animation, and the call that registers both.
+    fn check3d(p: PluginsProgram) void {
+        p.checkSkeletalAnim();
         p.checkPart(.{ .dir = "gltf" }, "the loader of models'", "cog_gltf_loader_register");
         p.checkPart(.{ .file = "builtins_3d.c" }, "the 3D call's", "cog_plugin_register_builtins_3d");
+    }
+
+    /// Checks the program against skeletal animation, which the loader of models does without.
+    fn checkSkeletalAnim(p: PluginsProgram) void {
+        p.checkPart(.{ .dir = "skeletal_anim" }, "skeletal animation's", "cog_skeletal_anim_builtin_register");
     }
 
     /// Has `step` check that the program, a Windows one, does not import `dll`.
