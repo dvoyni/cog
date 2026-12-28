@@ -3548,14 +3548,14 @@ COG_THREADSAFE cog_world_recording cog_world_read_json(cog_world world, cog_json
 A plain export too, carried by its callers alone.
 
 ```c
-// Registers ecs's tools for an agent, which look into the game's worlds: ecs_worlds, ecs_entities and ecs_entity (see
-// MCP in architecture.md). Called before cog_run, after cog_mcp_builtin_register, without which it ends the process with
-// a fatal log. cog_plugin_register_builtin_mcp_tools calls it where ecs is registered. A game that calls neither links
-// none of it. Requires ecs and mcp.
+// Registers ecs's tools for an agent, which look into the game's worlds and change them: ecs_worlds, ecs_entities,
+// ecs_entity, ecs_change, ecs_create and ecs_destroy (see MCP in architecture.md). Called before cog_run, after
+// cog_mcp_builtin_register, without which it ends the process with a fatal log. cog_plugin_register_builtin_mcp_tools
+// calls it where ecs is registered. A game that calls neither links none of it. Requires ecs and mcp.
 void cog_ecs_mcp_register(void);
 ```
 
-The tools show what a game's components are described with, `ecs_api->component_describe`; of one that is not described they tell the name alone.
+The tools show and change what a game's components are described with, `ecs_api->component_describe`; of one that is not described they tell the name alone, and may only take it off an entity.
 
 **Requires:** core, for the loader of prefabs' files fs, and for its tools mcp. **Uses if present:** none.
 

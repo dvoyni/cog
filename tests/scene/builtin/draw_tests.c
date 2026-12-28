@@ -374,3 +374,38 @@ TEST(an_entity_sharing_no_bit_with_the_cameras_layers_0_meaning_1_is_not_drawn) 
     SPAWN(leaves_out_layers, &child);
     check_child(&child);
 }
+
+// ---- a render with no update since a drain
+
+static void render_with_no_update(void *, cog_gfx_texture target) {
+    scene_api->render_forward(scene, target);
+    probe_read(target);
+}
+
+static void destroying_between_updates(void) {
+    cog_material unlit = make_scene();
+    square((cog_entity){}, -150, 0, unlit);
+    cog_entity middle = square((cog_entity){}, 0, 0, unlit);
+    square((cog_entity){}, 150, 0, unlit);
+    CHECK(settle());
+    platform_api->on_render(render_with_no_update, nullptr);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_destroy_entities(buffer, &middle, 1);
+    drain(scene_world, buffer);
+    PROBE({AT(-150, 0), WHITE}, {AT(0, 0), BLUE}, {AT(150, 0), WHITE});
+}
+
+BODY(destroying_between_updates)
+
+TEST_CHILD(destroys_between_updates) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_destroying_between_updates);
+}
+
+TEST(a_node_destroyed_since_the_last_update_as_in_a_paused_game_is_not_drawn_and_its_siblings_are) {
+    struct test_child child;
+    SPAWN(destroys_between_updates, &child);
+    check_child(&child);
+}
