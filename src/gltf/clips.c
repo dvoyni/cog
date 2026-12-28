@@ -242,7 +242,7 @@ static bool read_numbers(const gltf_clips *clips, uint32_t index, const float **
 }
 
 // How many steps go from one of a curve's keys to the next, seconds later: 60 a second, which no screen shows the lines
-// between, and no more than leave the lines about a thousandth of the way from the curve.
+// between, and no more than leave the lines of a slow one about a thousandth of the way from it.
 static uint32_t count_curve_steps(float seconds) {
     const float steps = ceilf(seconds * 60);
     return steps < 1 ? 1 : steps < GLTF_MOST_CURVE_STEPS ? (uint32_t)steps : GLTF_MOST_CURVE_STEPS;
