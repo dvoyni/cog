@@ -43,12 +43,15 @@ static void create_resources(void) {
                                             &(cog_motion_desc){skeleton, tracks, JOINT_COUNT});
 }
 
-// A character at x with a mesh, start seconds into its motion, which has half faded in, its head turned in the world's
-// space.
+// A character at x with a mesh, start seconds into its motion, which has half faded in, with another half in on its arm
+// alone, its head turned in the world's space.
 static dressed create_dressed(float x, float start) {
     const cog_transform place = {{x, 0, 0}, QUARTER_TURN, unscaled}, still = {{}, unturned, unscaled};
-    const cog_motion_state state = {.motions = {{.motion = sway, .end = COG_MOTION_LOOP, .speed = 1, .start = -start,
-                                                  .fade_start = -500, .fade_length = 1000}}};
+    const cog_motion_state state = {.motions = {
+        {.motion = sway, .end = COG_MOTION_LOOP, .speed = 1, .start = -start, .fade_start = -500, .fade_length = 1000},
+        {.motion = sway, .body_part = "arm", .end = COG_MOTION_LOOP, .speed = 1, .start = -start - 1,
+         .fade_start = -500, .fade_length = 1000},
+    }};
     const cog_joint_turns turns = {
         .turns = {{"head", {0.6f, 0, 0, 0.8f}, COG_JOINT_SPACE_WORLD, COG_JOINT_TURN_ADD, 0.7f}}};
     dressed made;

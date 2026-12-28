@@ -1,6 +1,7 @@
 // What a character plays (architecture.md, Skeletal animation, What plays): its cog_motion_state, written by the calls
 // here, and what it comes to at a moment of the scene's clock. Nothing is added up from frame to frame. What each
-// motion weighs, and how it leaves, is fade.c's, and how those of a mix keep step mix.c's.
+// motion weighs, and how it leaves, is fade.c's, how those of a mix keep step mix.c's, and what a body part is
+// body_part.c's.
 
 #include "ecs/api.h"
 #include "scene/api.h"
@@ -41,7 +42,6 @@ uint32_t skeletal_anim_list_showing(const skeletal_anim_character *character,
     const cog_motion_state *state =
         ecs_api->entity_read(character->world, character->entity, skeletal_anim_components.motion_state);
     uint32_t count = 0;
-    float total_weight = 0, shown_weight = 0;
     skeletal_anim_mix mix = {}; // of the motion before, a mix's being beside one another as a rule
     for (uint32_t i = 0; state && i < COG_MOTION_MAX_PLAYING; i++) {
         const cog_motion_playing *playing = &state->motions[i];
@@ -53,15 +53,17 @@ uint32_t skeletal_anim_list_showing(const skeletal_anim_character *character,
             weight *= (float)(playing->weight / mix.weight);
         }
         if (!(weight > 0)) continue;
-        total_weight += weight;
-        if (!motion || !skeletal_anim_is_motion_for(motion, character->skeleton_id)) continue;
-        shown_weight += weight;
-        const double into = get_time_into_motion(state, playing, &mix, motion, character->time);
-        showing[count++] = (skeletal_anim_showing){playing->motion.id, motion, (float)into, weight};
+        uint32_t body_part = skeletal_anim_no_joint;
+        if (playing->body_part) {
+            body_part = skeletal_anim_find_joint(character->skeleton, playing->body_part);
+            if (body_part == skeletal_anim_no_joint) continue;
+        }
+        if (motion && !skeletal_anim_is_motion_for(motion, character->skeleton_id)) motion = nullptr;
+        const double into = motion ? get_time_into_motion(state, playing, &mix, motion, character->time) : 0;
+        showing[count++] =
+            (skeletal_anim_showing){playing->motion.id, motion, (float)into, weight, body_part};
     }
-    // Those that show share what all of them weigh, so they fill in for one that is not there.
-    for (uint32_t i = 0; i < count; i++) showing[i].weight *= fminf(total_weight, 1) / shown_weight;
-    return count;
+    return skeletal_anim_share_weights(showing, count);
 }
 
 // ---- the calls
@@ -70,17 +72,23 @@ uint32_t skeletal_anim_list_showing(const skeletal_anim_character *character,
 typedef struct player {
     cog_world world;
     cog_entity entity;
+    const char *body_part; // as given
     double time; // the scene's
     cog_motion_state state; // where it has none, what the entity is given
 } player;
 
 static bool find_player(cog_scene scene, cog_entity entity, const char *body_part, const char *call, player *found) {
-    *found = (player){.entity = entity};
-    if (!skeletal_anim_find_skeleton(scene, entity, call, &found->world).id) return false;
+    *found = (player){.entity = entity, .body_part = body_part};
+    const cog_skeleton held = skeletal_anim_find_skeleton(scene, entity, call, &found->world);
+    if (!held.id) return false;
     if (body_part) {
-        core_api->fail_at_call(call, "body_part is \"%s\", and a motion plays on the whole body alone, NULL",
-                               body_part);
-        return false;
+        cog_resource_state skeleton_state;
+        const skeletal_anim_skeleton *skeleton =
+            skeletal_anim_read_skeleton_state(held, nullptr, &skeleton_state, nullptr);
+        if (skeleton && skeletal_anim_find_joint(skeleton, body_part) == skeletal_anim_no_joint) {
+            core_api->fail_at_call(call, "the skeleton of entity %u has no joint \"%s\"", entity.index, body_part);
+            return false;
+        }
     }
     const cog_motion_state *state = ecs_api->entity_read(found->world, entity, skeletal_anim_components.motion_state);
     found->state = state ? *state : skeletal_anim_default_motion_state;
@@ -94,11 +102,12 @@ static void write_state(const player *found, const char *call) {
                                   sizeof found->state, call);
 }
 
-// What plays now, neither on its way out nor over. NULL for none.
+// What plays now on found's body part, neither on its way out nor over. NULL for none.
 static cog_motion_playing *find_playing(player *found) {
     for (uint32_t i = 0; i < COG_MOTION_MAX_PLAYING; i++) {
         cog_motion_playing *playing = &found->state.motions[i];
         if (playing->motion.id && playing->leaving == 0 &&
+            skeletal_anim_is_same_body_part(playing->body_part, found->body_part) &&
             !skeletal_anim_is_over(&found->state, playing, skeletal_anim_read_motion(playing->motion), found->time))
             return playing;
     }
@@ -120,19 +129,23 @@ static bool check_fade(float fade_seconds, const char *call) {
     return false;
 }
 
-// Has count motions play on found, what played leaving meanwhile, and gives their places in their order. False, warning
-// in call's name, where there is no room.
+// Has count motions play on found's body part, what played there leaving meanwhile, and gives their places in their
+// order. False, warning in call's name, where there is no room.
 static bool start_motions(player *found, const cog_motion *motions, uint32_t count, cog_motion_end end,
                           float fade_seconds, const char *call, cog_motion_playing *places[]) {
-    const bool is_from_nothing = !skeletal_anim_leave_motions(&found->state, found->time, fade_seconds, true);
+    const bool is_any_left =
+        skeletal_anim_leave_motions(&found->state, found->body_part, found->time, fade_seconds, true);
     if (!make_places(found, count, call, places)) return false;
     const float now = (float)(found->time - found->state.spawned);
-    // From nothing it is a cut: its fade is behind it, and its length is there for its end.
+    // The whole body's from nothing is a cut: its fade is behind it, and its length is there for its end.
+    const bool is_cut = !found->body_part && !is_any_left;
+    const char *body_part = found->body_part ? core_api->string_keep(found->body_part) : nullptr;
     const float fade_start =
-        is_from_nothing ? skeletal_anim_get_fade_start(&found->state, found->time, fade_seconds) : now;
+        is_cut ? skeletal_anim_get_fade_start(&found->state, found->time, fade_seconds) : now;
     for (uint32_t i = 0; i < count; i++)
         *places[i] = (cog_motion_playing){
             .motion = motions[i],
+            .body_part = body_part,
             .end = end,
             .weight = 1,
             .speed = 1,
@@ -230,7 +243,10 @@ bool skeletal_anim_motion_set_weights(cog_scene scene, cog_entity character, con
         mixed_count++;
     }
     if (mixed_count != count) {
-        core_api->fail_at_call(call, "no mix of %u motions plays on entity %u", count, character.index);
+        if (body_part)
+            core_api->fail_at_call(call, "no mix of %u motions plays on \"%s\" of entity %u", count, body_part,
+                                   character.index);
+        else core_api->fail_at_call(call, "no mix of %u motions plays on entity %u", count, character.index);
         return false;
     }
     skeletal_anim_keep_step(&found.state, &before, found.time);
@@ -248,7 +264,8 @@ bool skeletal_anim_motion_set_speed(cog_scene scene, cog_entity character, const
     }
     cog_motion_playing *playing = find_playing(&found);
     if (!playing) {
-        core_api->fail_at_call(call, "nothing plays on entity %u", character.index);
+        if (body_part) core_api->fail_at_call(call, "nothing plays on \"%s\" of entity %u", body_part, character.index);
+        else core_api->fail_at_call(call, "nothing plays on entity %u", character.index);
         return false;
     }
     const uint32_t mix = playing->mix;
@@ -266,7 +283,7 @@ bool skeletal_anim_motion_stop(cog_scene scene, cog_entity character, const char
     player found;
     if (!find_player(scene, character, body_part, call, &found) || !check_fade(fade_seconds, call)) return false;
     if (!ecs_api->entity_read(found.world, character, skeletal_anim_components.motion_state)) return true;
-    skeletal_anim_leave_motions(&found.state, found.time, fade_seconds, false);
+    skeletal_anim_leave_motions(&found.state, body_part, found.time, fade_seconds, false);
     write_state(&found, call);
     return true;
 }

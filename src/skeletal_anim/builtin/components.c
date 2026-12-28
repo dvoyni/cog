@@ -27,6 +27,7 @@ static const cog_field skin_fields[] = {COG_FIELD_RESOURCE(skin_handle, id)};
 
 static const cog_field playing_fields[] = {
     COG_FIELD_RESOURCE(cog_motion_playing, motion),
+    COG_FIELD_STRING_REF(cog_motion_playing, body_part),
     COG_FIELD_ENUM(cog_motion_playing, end, "hold", "loop", "give_back"),
     COG_FIELD_UINT32(cog_motion_playing, mix),
     COG_FIELD_FLOAT(cog_motion_playing, weight),

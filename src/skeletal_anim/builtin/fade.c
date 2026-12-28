@@ -50,12 +50,13 @@ static void clear_place(cog_motion_playing *place) {
     *place = skeletal_anim_default_motion_state.motions[0];
 }
 
-bool skeletal_anim_leave_motions(cog_motion_state *state, double time, float fade_seconds, bool is_replaced) {
+bool skeletal_anim_leave_motions(cog_motion_state *state, const char *body_part, double time, float fade_seconds,
+                                 bool is_replaced) {
     const double now = time - state->spawned;
     bool is_any_left = false;
     for (uint32_t i = 0; i < COG_MOTION_MAX_PLAYING; i++) {
         cog_motion_playing *playing = &state->motions[i];
-        if (!playing->motion.id) continue;
+        if (!playing->motion.id || !skeletal_anim_is_same_body_part(playing->body_part, body_part)) continue;
         const float weight =
             skeletal_anim_get_weight(state, playing, skeletal_anim_read_motion(playing->motion), time);
         if (!(weight > 0) || fade_seconds == 0) {
