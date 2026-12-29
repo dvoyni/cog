@@ -2510,8 +2510,8 @@ Decided in [terrain: painting it, how many materials, how they are kept and how 
 
 Decided in [terrain: steep slopes, triplanar mapping, one projection or neither](https://github.com/dvoyni/cog/issues/2341).
 
-- **Ground steeper than 45° is laid from the side,** facing the nearest of 8 compass directions, and all else from above, so rock on a cliff is not stretched. It is so for every ground, always, with no setting: each map of a ground is still read once, and its normals are turned with it. A faint line may show where the direction changes. A game that minds what it costs flat land writes its own shader.
-- **`TRIPLANAR`** mixes three projections instead, on steep points alone. It shows no line, and blurs and doubles the pattern where two mix, so it suits a soft and even ground, such as sandstone or snow.
+- **Ground steeper than 45° is laid from the side,** facing the nearest of 8 compass directions, and all else from above, so rock on a cliff is not stretched. It is so for every ground, always, with no setting: each map of a ground is still read once, and its normals are turned with it. A picture's top is up the slope, and its right is to the right of whoever looks at the slope. A faint line may show where the direction changes. A game that minds what it costs flat land writes its own shader.
+- **`TRIPLANAR`** mixes three projections instead, on steep points alone: from above and along x and z, each by the fourth power of the normal's part towards it, less 0.05, so land up to about 25° is laid from above alone. It shows no line, and blurs and doubles the pattern where two mix, so it suits a soft and even ground, such as sandstone or snow.
 - **With `HIDE_REPEATS`** too a steep point reads each map of a ground up to 6 times. cog drops no read by itself, which would make a cliff look unlike the ground beside it.
 
 ### A shader of the game's own for terrain
@@ -2715,7 +2715,7 @@ The research's figures, on a landscape of 4 × 4 km at 1 m, at 1080p, GPU time o
 | | Small Radeon | Extra | GeForce | Extra |
 |---|---|---|---|---|
 | Laid from above alone | 3.45 ms | | 0.113 ms | |
-| One of 3 projections, as one of 8 should cost | 3.85 | +0.4 | 0.112 | none |
+| One of 3 projections | 3.85 | +0.4 | 0.112 | none |
 | Triplanar on steep points | 4.34 | +0.9 | 0.151 | +0.04 |
 
 - **The shape is cheap,** 0.5 to 0.8 ms in a pass of depth on the small Radeon. The grounds and the lights cost.
@@ -2727,6 +2727,16 @@ The research's figures, on a landscape of 4 × 4 km at 1 m, at 1080p, GPU time o
   | `HIDE_REPEATS` | 4.35 | +0.4 | 3.65 | +0.3 |
   | A `height_texture` | 4.69 | +0.7 | 3.99 | +0.6 |
   | Both | 5.30 | +1.3 | 4.42 | +1.0 |
+
+- **Steep ground laid from the side** came after that table and is in every figure since, 0.1 to 0.2 ms. Measured the same way, with no heights, the flat land and the cliff each filling the screen, the cliff of 61° and more:
+
+  | | Flat land | From the air | A cliff |
+  |---|---|---|---|
+  | All from above, as it was | 2.71 ms | 3.95 ms | 4.47 ms |
+  | The nearest of 8 directions, as it is | 2.82 | 4.12 | 4.82 |
+  | and `HIDE_REPEATS` | 2.99 | 4.50 | 5.13 |
+  | `TRIPLANAR` | 3.23 | 5.29 | 6.30 |
+  | and `HIDE_REPEATS` | 3.52 | 6.22 | 7.26 |
 
 - **On the small Radeon** the research found 1 to 1.4 ms for hidden repeats in a shader of its own; each more map of a ground adds 0.2 to 0.4 by estimate; anisotropic filtering 1.8 at 4 times and 2.2 at 8; the colour picture takes 3.5 down to 2.4 from the air.
 - **A light that reaches no ground** costs next to nothing (see Lights, in Scene).
