@@ -140,6 +140,8 @@ fn getEveryApi() CheckError!void {
     c.cog_mcp_builtin_register(0, "test", null);
     // And skeletal_anim's, a 3D game's alone.
     c.cog_plugin_register_builtins_3d();
+    // And terrain's, which a game registers by its own call.
+    c.cog_terrain_builtin_register();
     inline for (api_names) |name|
         try checkEqual(@src(), @intFromPtr(@field(c, "cog_" ++ name ++ "_api_get")()), @intFromPtr(cog.getApi(name)));
 }

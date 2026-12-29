@@ -1,7 +1,7 @@
 // zig build check-plugins: a game composed of every builtin but audio's, storefront's, network's and localization's,
 // one by one, with no MCP and without gfx's default font, which quits on its first update. It is linked, never run, and
 // nm reads it for audio's, miniaudio's, storefront's, network's, localization's, MCP's, the modules' tools', the
-// font's, the loader of models' and skeletal animation's symbols (tests/build/plugins.c).
+// font's, the loader of models', skeletal animation's and terrain's symbols (tests/build/plugins.c).
 
 #include <cog.h>
 

@@ -507,6 +507,24 @@
 +}
 +#endif
 +#endif // COG_PUBLIC_SKELETAL_ANIM_H
+=== cog/plugins/terrain.h
+@@
++// cog/plugins/terrain.h: terrain's api: large land, made of square terrains of heights. Transcribed from docs/api.md,
++// terrain; a change here changes api.md in the same commit.
++#ifndef COG_PUBLIC_TERRAIN_H
++#define COG_PUBLIC_TERRAIN_H
++#include "../plugin.h"
++#include "../math.h"
++#include "../core.h"
++#include "ecs.h"
++#ifdef __cplusplus
++extern "C" {
++#endif
+@@
++#ifdef __cplusplus
++}
++#endif
++#endif // COG_PUBLIC_TERRAIN_H
 === cog/plugins/ui.h
 @@
 +// cog/plugins/ui.h: ui's part of the Cog API: elements as scene entities, their layout and interaction. Transcribed

@@ -553,7 +553,7 @@ Where new code goes, where two tickets built at once would choose apart:
 | detail | `src/scene/builtin/detail.c` | [scene: detail, how large a thing stands on the screen, and one control for it](https://github.com/dvoyni/cog/issues/2361) |
 | drawings, their numbers, bindings and flags | `src/scene/builtin/drawing.c` | [scene: an entity drawn several times in a view, each with a number of its own](https://github.com/dvoyni/cog/issues/2362), [scene: textures, buffers and flags that a plugin gives an entity as it is drawn](https://github.com/dvoyni/cog/issues/2363) |
 | the exact PNG | `src/decoder/native/exact_png.c`, `src/decoder/web/exact_png.c` with `exact_png.js` beside it | [decoder: a PNG unpacked on the web without the browser's image decoder](https://github.com/dvoyni/cog/issues/2364) |
-| terrain | `src/terrain/api.h`; in `src/terrain/builtin/` `terrain.h`, `terrain.c`, `loader.c`, `patches.c`, `normals.c`, `changes.c` and `questions.c`; in its `wgsl/` `terrain.wgsl`, the include, `ground.wgsl` and `terrain_shader.wgsl` | [terrain: a terrain made in code, and the ground asked for at any point](https://github.com/dvoyni/cog/issues/2365) to [terrain: grounds repainted while the game runs](https://github.com/dvoyni/cog/issues/2380) |
+| terrain | `src/terrain/api.h`; in `src/terrain/builtin/` `terrain.h`, `api.c`, `terrain.c`, `loader.c`, `patches.c`, `normals.c`, `changes.c` and `questions.c`; in its `wgsl/` `terrain.wgsl`, the include, `ground.wgsl` and `terrain_shader.wgsl` | [terrain: a terrain made in code, and the ground asked for at any point](https://github.com/dvoyni/cog/issues/2365) to [terrain: grounds repainted while the game runs](https://github.com/dvoyni/cog/issues/2380) |
 | a ray's walk | `questions.c`, over the least and greatest heights that `patches.c` keeps | [terrain: patches out of view left out, and what the profiler tells of it](https://github.com/dvoyni/cog/issues/2370), [terrain: a ray against the ground](https://github.com/dvoyni/cog/issues/2373) |
 | `cut-landscape` | `tools/cogtool/landscape.c`, tests in `tests/cogtool/` | [cogtool: a landscape's heights cut into terrains](https://github.com/dvoyni/cog/issues/2381), [cogtool: a landscape's splat maps and colour picture cut too](https://github.com/dvoyni/cog/issues/2382) |
 | tests | `tests/terrain/`, a file a ticket, and `tests/terrain/builtin/` for what needs its private header | [terrain: a terrain made in code, and the ground asked for at any point](https://github.com/dvoyni/cog/issues/2365) on |
@@ -1791,7 +1791,7 @@ typedef struct cog_terrain_api {
     // that is drawn far away, and needs no GPU. A terrain still loading is not there yet.
 
     // The ground under each of count places, or over it: a place's y is not read. points: count of them. From any
-    // threads at once, while none writes the world or changes a terrain.
+    // threads at once, while none makes another call on the world, writes it or changes a terrain.
     void (*get_points)(cog_world world, const cog_vec3 *places, cog_terrain_point *points, uint32_t count);
     // The nearest place where ray meets the ground, from above alone and through holes; false, with *hit zeroed, for
     // none. scene_api->raycast leaves terrains out: for the nearest of both, cast both and compare the distances. From
