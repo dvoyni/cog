@@ -420,6 +420,12 @@ typedef struct cog_wgsl_entry {
     uint32_t              input_count;
 } cog_wgsl_entry;
 
+// A name that a shader's source, or anything it includes, tests in an #if, or gives a default to by a #const.
+typedef struct cog_wgsl_flag {
+    const char *name;
+    bool        has_value;   // a #const's: given as "NAME=VALUE"
+} cog_wgsl_flag;
+
 typedef struct cog_wgsl_reflection {
     const cog_wgsl_binding *bindings;   // the module-scope variables with @group and @binding, in the order declared
     uint32_t                binding_count;
@@ -429,6 +435,8 @@ typedef struct cog_wgsl_reflection {
     const char             *error;         // NULL, or the declaration it cannot read, and why
     uint32_t                error_line;    // the module's line of it, from 1
     cog_arena              *arena;         // holds all of it
+    const cog_wgsl_flag    *flags;         // each once, in the order first met
+    uint32_t                flag_count;
 } cog_wgsl_reflection;
 
 // What the objects of gfx's sprite, atlas and font resources begin with, published for the inline readers after the
@@ -687,8 +695,9 @@ typedef struct cog_gfx_api {
     COG_THREADSAFE void (*text_set_composition)(cog_gfx_text text, uint32_t byte_offset, const char *utf8);
 
     // Shaders.
-    // wgsl: copied until compiled; the shader keeps only its reflection. Relative includes resolve against the handle's
-    // id, the part before '#' for a sub-id, or the file system's root for an unmanaged shader.
+    // wgsl: copied until compiled; the shader keeps only its reflection, and its source where that has flags. Relative
+    // includes resolve against the handle's id, the part before '#' for a sub-id, or the file system's root for an
+    // unmanaged shader.
     // defines: "NAME" (a flag) or "NAME=VALUE" (overrides a #const); WGSL text, not interpreted: "16" and "16u" differ.
     // An empty name or value, or a newline, fails the call. Preprocessing and compile errors are logged with file and
     // line, and the shader fails.
@@ -840,6 +849,11 @@ typedef struct cog_gfx_api {
     // start to the upload: 128 MB until set. The rest wait their turn, in order. At least one always decodes, however
     // large, so 0 is one at a time. At any time: what is decoding goes on, and the next follow it.
     COG_THREADSAFE void (*set_image_decode_memory)(size_t bytes);
+    // Another shader of shader's source and includes, with defines beside those it was created with, one of the same
+    // name taking the place of the old. Only a shader whose reflection has flags keeps its source: of any other, and of
+    // one not ready, it returns 0 and sets the last error. defines are shader_create's. It outlives shader.
+    COG_THREADSAFE cog_gfx_shader (*shader_create_variant)(cog_resource res, cog_gfx_shader shader,
+        const char *const *defines, uint32_t define_count);
 } cog_gfx_api;
 
 #define COG_GFX_API         "cog.gfx"

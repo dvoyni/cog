@@ -81,6 +81,8 @@ struct pre {
         cog_wgsl_location at;
     } merged[2];
     struct decl *diagnostics;
+
+    struct decl *flags; // the names #ifs test and #consts declare, in the order first met, a const's with its value
 };
 
 static const char *const merged_words[] = {"enable", "requires"};
@@ -682,6 +684,22 @@ static bool hoist_prologue(struct pre *p, const char *name, char **lines, uint32
     return true;
 }
 
+// Lists a flag once, value being a const's, NULL where an #if tests it.
+static void list_flag(struct pre *p, const char *name, const char *value) {
+    struct decl **at = &p->flags;
+    while (*at && strcmp((*at)->name, name) != 0) at = &(*at)->next;
+    if (!*at) {
+        *at = zeroed(p, sizeof **at);
+        (*at)->name = name;
+    }
+    if (value) (*at)->value = value;
+}
+
+static void list_tested(struct pre *p, const struct cond *c) {
+    if (!c->op) list_flag(p, c->name, nullptr);
+    for (const struct cond *t = c->terms; t; t = t->next) list_tested(p, t);
+}
+
 static void append(struct pre *p, char *text, cog_wgsl_location at, enum kind kind, struct cond *cond) {
     struct line *line = zeroed(p, sizeof *line);
     *line = (struct line){.text = text, .at = at, .kind = kind, .cond = cond};
@@ -724,6 +742,7 @@ static bool declare_const(struct pre *p, const char *line, const char *argument,
     // The defines given configure a declaration and never introduce one, so the source's value is the default.
     struct decl *given = find(p->given, name);
     const char *text = given && given->value ? given->value : dup(p, value);
+    list_flag(p, name, text);
     struct span indent = {line, strlen(line) - trim_left(span_of(line)).len};
     append(p, format(p, "%.*sconst %s = %s;", (int)indent.len, indent.ptr, name, text), at, KIND_NONE, nullptr);
     return true;
@@ -811,6 +830,7 @@ static bool emit_source(struct pre *p, struct frame *frame, cog_bytes text) {
         }
         if (kind != KIND_NONE) blank(lines[i], strlen(lines[i]));
         append(p, lines[i], at, kind, scanned[i].cond);
+        if (scanned[i].cond) list_tested(p, scanned[i].cond);
         if (kind == KIND_INCLUDE && !include(p, frame, scanned[i].argument, at)) return false;
         if (kind == KIND_DEFINE && !declare_define(p, scanned[i].argument, at)) return false;
     }
@@ -955,6 +975,13 @@ static void preprocess(struct pre *p, const char *root, cog_bytes root_text, con
         *map++ = l->at;
     }
     *text = '\0';
+
+    for (const struct decl *f = p->flags; f; f = f->next) out->flag_count++;
+    if (!out->flag_count) return;
+    cog_wgsl_flag *flags = zeroed_in(out->arena, sizeof *flags * out->flag_count);
+    out->flags = flags;
+    for (const struct decl *f = p->flags; f; f = f->next)
+        *flags++ = (cog_wgsl_flag){keep(p, f->name), f->value != nullptr};
 }
 
 cog_wgsl *cog_wgsl_preprocess(const char *root, cog_bytes root_text, const char *const *defines,

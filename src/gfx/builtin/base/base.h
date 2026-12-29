@@ -45,6 +45,8 @@ typedef struct cog_wgsl {
     const cog_wgsl_location *lines;  // where each of the module's line_count lines came from; a merged directive
     uint32_t line_count;             // at the top names the first line that gave it
     const char *shader;              // the root's name and the defines kept, sorted by name: "lit.wgsl [N=8 SKIN]"
+    const cog_wgsl_flag *flags;      // the names its sources test in an #if or give a default to by a #const, each
+    uint32_t flag_count;             // once, in the order first met, those in branches dropped too
     const char *error;               // NULL, or the message: where, what, and the other lines it names
     const cog_wgsl_location *at;     // the error's lines: the failing one, then a conflict's other line if it has
     uint32_t at_count;               // one; none for a define given with no legal spelling
@@ -80,12 +82,20 @@ typedef struct cog_wgsl_reading cog_wgsl_reading;
 // Starts preprocessing root_text, the source of the shader created into id's handle, NULL for an unmanaged shader's:
 // id names the root, and its "./" and "../" resolve as cog_wgsl_preprocess's root's do. A path the file space refuses,
 // absolute or with "..", is not found. embedded is called from the job for each cog: path, NULL for none; a source it
-// gives is copied. Everything given is copied. Never NULL; close it with cog_wgsl_reading_close.
+// gives stays valid for good. All else given is copied. Never NULL; close it with cog_wgsl_reading_close.
 COG_THREADSAFE cog_wgsl_reading *cog_wgsl_read(const char *id, cog_bytes root_text, const char *const *defines,
                                                uint32_t define_count, cog_wgsl_lookup_fn embedded, void *payload);
 
 // The preprocessed shader, or its error, once every source is in; NULL until then. It stays the reading's.
 COG_THREADSAFE const cog_wgsl *cog_wgsl_reading_poll(cog_wgsl_reading *reading);
+
+// Frees the result of a reading that has one, which then polls NULL, and keeps its sources for cog_wgsl_read_variant.
+COG_THREADSAFE void cog_wgsl_reading_drop_result(cog_wgsl_reading *reading);
+
+// Starts preprocessing the sources of a reading that has had its result, with no read, named as it is and with defines
+// after its own, so the last of a name wins. It shares the sources, so reading may be closed first. Never NULL.
+COG_THREADSAFE cog_wgsl_reading *cog_wgsl_read_variant(cog_wgsl_reading *reading, const char *const *defines,
+                                                       uint32_t define_count);
 
 // Frees the reading and its result, or abandons it while reads are pending, closing them. NULL does nothing.
 COG_THREADSAFE void cog_wgsl_reading_close(cog_wgsl_reading *reading);
@@ -116,7 +126,7 @@ COG_THREADSAFE const cog_wgsl_binding *cog_wgsl_find_binding(const cog_wgsl_refl
 // thread at step 2 of the first frame that finds it preprocessed and a device; until then, and on the web until the
 // device has answered whether it compiled, it reads PENDING. Its errors name the file and line they point to, the root
 // named by the handle's id, or "line N" in an unmanaged one's. Includes starting with cog: are the sources registered
-// here, which need no file system.
+// here, which need no file system. One whose sources test a flag keeps them for gfx_api->shader_create_variant.
 
 // Registers text as the embedded WGSL source at path, a "cog:" name, for shaders to include; registering a path again
 // replaces its text. Both stay valid for good. The first 16 paths allocate nothing and call no core. Other plugins
@@ -1210,6 +1220,8 @@ cog_gfx_text_line gfx_text_get_line(cog_gfx_text text, uint32_t byte_offset);
 void gfx_text_set_composition(cog_gfx_text text, uint32_t byte_offset, const char *utf8);
 cog_gfx_shader gfx_shader_create(cog_resource res, const char *wgsl, const char *const *defines, uint32_t define_count);
 cog_gfx_shader gfx_shader_get(const char *id);
+cog_gfx_shader gfx_shader_create_variant(cog_resource res, cog_gfx_shader shader, const char *const *defines,
+                                         uint32_t define_count);
 cog_resource_state gfx_shader_get_state(cog_gfx_shader shader);
 void gfx_shader_destroy(cog_gfx_shader shader);
 cog_gfx_pipeline gfx_pipeline_create(cog_resource res, const cog_gfx_pipeline_desc *desc);
