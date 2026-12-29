@@ -2,7 +2,8 @@
 // stepping an offscreen cog_test_run, through a decoder of the test's own that is still working until the test lets it
 // end: images begin in the order they were made, within the limit by their headers' sizes, each once the one before it
 // is uploaded, in that same step; one too large alone, and with a limit of 0 one at a time; the limit changed; one no
-// header tells of counted by what it took; and every way an image can go giving its room back, after a device loss too.
+// header tells of counted by what it took; an array's images one by one; and every way an image can go giving its room
+// back, after a device loss too.
 
 #include "gfx/builtin/gfx.h"
 #include "cog.h"
@@ -65,6 +66,13 @@ static cog_gfx_texture create(int number, int megabytes) {
                                          &(cog_gfx_image_desc){.no_mips = true});
 }
 
+// An array of the two images from number on, of a megabyte each.
+static cog_gfx_texture create_array(cog_resource res, int number) {
+    const image_file first = make_file(number, 1, true), second = make_file(number + 1, 1, true);
+    const cog_bytes files[] = {COG_BYTES(first.bytes), COG_BYTES(second.bytes)};
+    return gfx_api->texture_create_image_array(res, files, 2, &(cog_gfx_image_desc){.no_mips = true});
+}
+
 static cog_gfx_atlas create_atlas(void) {
     return gfx_api->atlas_create(core_api->new_resource_id(),
                                  &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 2048});
@@ -107,6 +115,10 @@ static void load_texture(void *, cog_resource res, const char *, cog_bytes, cog_
     gfx_api->texture_create_image(res, COG_BYTES(rgba_png), nullptr);
 }
 
+static void load_array(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
+    create_array(res, 0);
+}
+
 static void run_gated(void (*register_gfx)(void), cog_test_fn body) {
     cog_core_builtin_register();
     if (register_gfx == cog_gfx_headless_register) cog_platform_headless_register();
@@ -117,6 +129,7 @@ static void run_gated(void (*register_gfx)(void), cog_test_fn body) {
     test_get_apis();
     core_api->loader_register("sprite", 0, load_sprite, nullptr);
     core_api->loader_register("texture", 0, load_texture, nullptr);
+    core_api->loader_register("array", 0, load_array, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {8, 8}}, body, nullptr));
 }
 
@@ -190,6 +203,41 @@ BODY(counting_the_untold)
 
 TEST_CHILD(counts_the_untold) {
     run_gated(cog_gfx_headless_register, body_counting_the_untold);
+}
+
+// An array's images are decoded and uploaded one by one, as any others, and it is READY with the last alone; one that
+// fails leaves the rest undecoded.
+static void decoding_an_array(void) {
+    gfx_api->set_image_decode_memory(0);
+    const cog_gfx_texture array = create_array(core_api->new_resource_id(), 0);
+    const cog_gfx_texture broken = create_array(core_api->new_resource_id(), 2);
+    create(4, 1);
+    CHECK_BEGUN(0b00001);
+    is_ended[0] = true;
+    STEP_UNTIL_BEGUN(1);
+    CHECK_EQ_INT(0b00011, begun);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(array));
+    is_ended[1] = true;
+    STEP_UNTIL_BEGUN(2);
+    CHECK(is_ready(array));
+    CHECK_EQ_UINT(2, gfx_api->texture_get_layers(array));
+    is_broken[2] = true;
+    STEP_UNTIL_BEGUN(4);
+    CHECK_EQ_INT(0b10111, begun);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->texture_get_state(broken));
+}
+
+BODY(decoding_an_array)
+
+TEST_CHILD(decodes_an_array) {
+    run_gated(cog_gfx_headless_register, body_decoding_an_array);
+}
+
+TEST(an_arrays_images_decode_within_the_limit_one_by_one_and_once_one_fails_the_rest_do_not) {
+    struct test_child child;
+    SPAWN(decodes_an_array, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK(strstr(child.output, ": its image 0: the gated does not decode"));
 }
 
 TEST(images_begin_in_order_within_the_limit_the_next_in_the_step_that_makes_room) {
@@ -291,5 +339,36 @@ TEST_CHILD(loses_the_device_decoding) {
 TEST(images_decoded_again_after_a_device_loss_and_one_it_caught_decoding_give_their_room_back) {
     struct test_child child;
     SPAWN(loses_the_device_decoding, &child);
+    check_child(&child);
+}
+
+// An array with one of its two layers uploaded as the device goes loads again whole, the images of before let go.
+static void losing_half_an_array(void) {
+    gfx_api->set_image_decode_memory(0);
+    const cog_gfx_texture array = gfx_api->texture_get("array");
+    STEP_UNTIL_BEGUN(0);
+    is_ended[0] = true;
+    STEP_UNTIL_BEGUN(1);
+    begun = 0;
+    is_ended[0] = false;
+    lose();
+    STEP_UNTIL_BEGUN(0);
+    is_ended[0] = true;
+    STEP_UNTIL_BEGUN(1);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(array));
+    is_ended[1] = true;
+    while (!is_ready(array)) CHECK(platform_api->test_step());
+    check_all_room(2);
+}
+
+BODY(losing_half_an_array)
+
+TEST_CHILD(loses_half_an_array) {
+    run_gated(cog_gfx_builtin_register, body_losing_half_an_array);
+}
+
+TEST(an_array_whose_device_is_lost_with_some_of_its_layers_uploaded_loads_again_whole) {
+    struct test_child child;
+    SPAWN(loses_half_an_array, &child);
     check_child(&child);
 }

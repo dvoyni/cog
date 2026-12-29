@@ -1,10 +1,11 @@
 // Images through the registered decoders, and textures from them (api.md, Textures; architecture.md, Graphics,
-// Resources and Errors, and Decoders; base.h): a texture's file copied and the texture put into its handle at once,
-// PENDING and decoding, then decoded by a background job item under the background budget, which runs again while its
-// decoder is still working, as the browser is on the web. The upload with its pixels, or with the browser's decoded
-// image, and its mips, a full chain for a texture of its own, follow on the main thread. A compressed image's blocks are
-// uploaded as they are, its mips those it came with, whatever was asked for. A prebaked atlas's image is such a
-// texture, the atlas its owner, told as it decodes and once it is uploaded.
+// Resources and Errors, and Decoders; base.h): a texture's file, or each of its layers' (image_array.c), copied and the
+// texture put into its handle at once, PENDING and decoding, then decoded by a background job item of the file's own
+// under the background budget, which runs again while its decoder is still working, as the browser is on the web. The
+// upload with its pixels, or with the browser's decoded image, and its mips, a full chain for a texture of its own,
+// follow on the main thread. A compressed image's blocks are uploaded as they are, its mips those it came with,
+// whatever was asked for. A prebaked atlas's image is such a texture, the atlas its owner, told as it decodes and once
+// it is uploaded.
 
 #include "gfx/builtin/base/base.h"
 #include "cog.h"
@@ -98,68 +99,78 @@ void cog_gfx_image_free(cog_decoded_image *image) {
     core_api->free(image);
 }
 
-// An image texture's file, copied, until decoded, and its decode.
+// One of an image texture's files, copied, until decoded, and its decode.
 typedef struct image_decoding {
-    cog_gfx_object *texture; // holding its upload's reference, or one of its own where written over
-    bool again;              // it was uploaded before, and is written over
+    cog_gfx_image_landing landing; // its image, once decoded
+    bool again;                    // its texture was uploaded before, and is written over
     void *file;
     size_t size;
     uint32_t mips; // as cog_gfx_image_texture_decode was given them
-    cog_gfx_image_owner owner;
-    cog_decoded_image *image;
-    uint64_t claimed; // of the memory images decode within
 } image_decoding;
 
 // Hands d's image, decoded, to its texture and its owner, with the mips asked for, or a compressed one's own: false,
-// with why, where it has fewer, its owner refuses it, or one written over is not of the format and the mips it had.
-static bool land(const image_decoding *d, char *why, size_t why_size) {
-    cog_size size = d->image->size;
-    const cog_gfx_texture_shape *had = &d->texture->texture;
-    const bool srgb = cog_gfx_format_layout_of(had->format).srgb;
-    const cog_gfx_format format = srgb ? cog_gfx_srgb_format(d->image->format) : d->image->format;
+// with why, where it has fewer, its owner refuses it, it does not match the texture's others, or one written over is not
+// of the format and the mips it had.
+static bool land(const image_decoding *d, char why[cog_gfx_why_size]) {
+    const cog_gfx_image_landing *landing = &d->landing;
+    const cog_gfx_image_owner *owner = &landing->owner;
+    cog_size size = landing->image->size;
+    const cog_gfx_texture_shape *had = &landing->texture->texture;
+    const bool srgb = cog_gfx_format_layout_of(__atomic_load_n(&had->format, __ATOMIC_RELAXED)).srgb;
+    const cog_gfx_format format = srgb ? cog_gfx_srgb_format(landing->image->format) : landing->image->format;
     uint32_t chain = full_chain(size);
     uint32_t mips = d->mips == COG_GFX_ALL_MIPS ? chain : d->mips ? d->mips : 1;
-    if (cog_gfx_format_layout_of(format).compressed) mips = d->image->mip_count;
+    if (cog_gfx_format_layout_of(format).compressed) mips = landing->image->mip_count;
     if (mips > chain) {
-        snprintf(why, why_size,
+        snprintf(why, cog_gfx_why_size,
                  "mips is %" PRIu32 ", more than the %" PRIu32 " of a full chain of its {%" PRId32 ", %" PRId32 "} image",
                  mips, chain, size.w, size.h);
         return false;
     }
-    if (d->owner.decoded && !d->owner.decoded(d->owner.payload, size, why, why_size)) return false;
-    if (!d->again) {
-        cog_gfx_image_decoded(d->texture, d->image, d->claimed, format, mips, d->owner);
-        return true;
-    }
+    if (owner->decoded && !owner->decoded(owner->payload, size, why, cog_gfx_why_size)) return false;
+    if (!d->again) return cog_gfx_image_decoded(landing, format, mips, why);
     if (format != had->format || mips != had->mips) {
-        snprintf(why, why_size,
+        snprintf(why, cog_gfx_why_size,
                  "its reload's image is %s with %" PRIu32 " mips, not the %s with %" PRIu32 " it had",
                  cog_gfx_format_name(format), mips, cog_gfx_format_name(had->format), had->mips);
         return false;
     }
-    cog_gfx_image_decoded_again(d->texture, d->image, d->claimed, d->owner);
+    cog_gfx_image_decoded_again(landing);
     return true;
+}
+
+// Whether d's image is still wanted: its texture not destroyed, nor failed or lost by another image's time.
+static bool is_wanted(const image_decoding *d) {
+    const cog_gfx_object *texture = d->landing.texture;
+    return !__atomic_load_n(&texture->released, __ATOMIC_ACQUIRE) &&
+           (d->again || __atomic_load_n(&texture->decoding, __ATOMIC_ACQUIRE));
 }
 
 static bool decode_item(void *payload, uint32_t) {
     if (__atomic_load_n(&cog_gfx_image_decodes_held, __ATOMIC_ACQUIRE)) return false;
     image_decoding *d = payload;
+    cog_gfx_image_landing *landing = &d->landing;
+    const cog_gfx_image_owner owner = landing->owner;
     const cog_bytes file = {d->file, d->size};
     char why[cog_gfx_why_size] = "it was destroyed";
     cog_decoder_answer answer = COG_DECODER_BROKEN;
-    // One destroyed meanwhile gives its room to the next, undecoded.
-    if (!__atomic_load_n(&d->texture->released, __ATOMIC_ACQUIRE))
-        answer = cog_gfx_image_decode(file, d->image, &d->claimed, why, sizeof why);
+    // One no longer wanted gives its room to the next, undecoded.
+    if (is_wanted(d)) {
+        // One of several is named by its number.
+        const bool is_numbered = landing->texture->texture.type != COG_GFX_TEXTURE_2D && !owner.done;
+        const int named = is_numbered ? snprintf(why, sizeof why, "its image %" PRIu32 ": ", landing->layer) : 0;
+        answer = cog_gfx_image_decode(file, landing->image, &landing->claimed, why + named, sizeof why - (size_t)named);
+    }
     if (answer == COG_DECODER_WORKING) return false;
-    if (answer != COG_DECODER_DONE || !land(d, why, sizeof why)) {
+    if (answer != COG_DECODER_DONE || !land(d, why)) {
         // Its owner first, whose failure is the one to read: a managed one's takes the texture with it, silently.
-        if (d->owner.done) d->owner.done(d->owner.payload, false, why);
+        if (owner.done) owner.done(owner.payload, false, why);
         if (d->again)
-            cog_gfx_object_drop(d->texture);
+            cog_gfx_object_drop(landing->texture);
         else
-            cog_gfx_image_failed(d->texture, why);
-        cog_gfx_image_free(d->image);
-        cog_gfx_image_return_memory(d->claimed);
+            cog_gfx_image_failed(landing->texture, why);
+        cog_gfx_image_free(landing->image);
+        cog_gfx_image_return_memory(landing->claimed);
     }
     core_api->free(d->file);
     core_api->free(d);
@@ -183,43 +194,46 @@ static bool is_ktx2(cog_bytes file) {
     return file.size >= sizeof start && memcmp(file.ptr, start, sizeof start) == 0;
 }
 
-cog_gfx_object *cog_gfx_image_texture_new(cog_gfx_texture_type type, bool linear, cog_bytes file) {
+cog_gfx_object *cog_gfx_image_texture_new(cog_gfx_texture_type type, bool linear, const cog_bytes *files, uint32_t count) {
     cog_gfx_object *texture = cog_gfx_object_new(COG_GFX_KIND_TEXTURE, nullptr, 0);
     texture->texture = (cog_gfx_texture_shape){
         .type = type,
         .format = linear ? COG_GFX_FORMAT_RGBA8 : COG_GFX_FORMAT_RGBA8_SRGB,
-        .layers = 1,
+        .layers = count,
         .mips = 1,
         .samples = 1,
         .images = true,
     };
-    texture->decoding = true;
-    texture->format_pending = is_ktx2(file);
+    texture->decoding = texture->from_files = true;
+    texture->images_left = count;
+    // Those of an array are all of one format, or fail.
+    texture->format_pending = is_ktx2(files[0]);
     return texture;
 }
 
-void cog_gfx_image_texture_decode(cog_gfx_object *texture, cog_bytes file, uint32_t mips, cog_gfx_image_owner owner) {
-    bool again = !texture->decoding;
-    if (again) cog_gfx_object_hold(texture);
-    image_decoding *d = core_api->alloc(sizeof *d);
-    *d = (image_decoding){.texture = texture,
-                          .again = again,
-                          .file = memcpy(core_api->alloc(file.size), file.ptr, file.size),
-                          .size = file.size,
-                          .mips = mips,
-                          .owner = owner,
-                          .image = cog_gfx_image_new()};
-    cog_gfx_image_decode_later(&d->claimed, (cog_bytes){d->file, d->size}, decode_item, d);
+void cog_gfx_image_texture_decode(cog_gfx_object *texture, const cog_bytes *files, uint32_t count, uint32_t mips,
+                                  cog_gfx_image_owner owner) {
+    const bool again = !__atomic_load_n(&texture->decoding, __ATOMIC_ACQUIRE);
+    // A reference for each image, the first having the upload's, all of them before any may be done.
+    for (uint32_t i = again ? 0 : 1; i < count; i++) cog_gfx_object_hold(texture);
+    for (uint32_t i = 0; i < count; i++) {
+        const cog_bytes file = files[i];
+        image_decoding *d = core_api->alloc(sizeof *d);
+        *d = (image_decoding){
+            .landing = {.texture = texture, .layer = i, .image = cog_gfx_image_new(), .owner = owner},
+            .again = again,
+            .file = memcpy(core_api->alloc(file.size), file.ptr, file.size),
+            .size = file.size,
+            .mips = mips,
+        };
+        cog_gfx_image_decode_later(&d->landing.claimed, (cog_bytes){d->file, d->size}, decode_item, d);
+    }
 }
 
 cog_gfx_texture gfx_texture_create_image(cog_resource res, cog_bytes file, const cog_gfx_image_desc *desc) {
     static const char call[] = "gfx_api->texture_create_image";
     if (!res.id || !cog_gfx_image_file_ok(file, call)) return (cog_gfx_texture){};
-    cog_gfx_object *texture = cog_gfx_image_texture_new(COG_GFX_TEXTURE_2D, desc && desc->linear, file);
-    cog_gfx_texture made = {cog_gfx_put(res, &cog_gfx_texture_resource, texture, call)};
-    const uint32_t mips = desc && desc->no_mips ? 1 : COG_GFX_ALL_MIPS;
-    if (made.id) cog_gfx_image_texture_decode(texture, file, mips, (cog_gfx_image_owner){});
-    return made;
+    return cog_gfx_image_texture_create(res, COG_GFX_TEXTURE_2D, &file, 1, desc, call);
 }
 
 static void read_linear(cog_json *in, void *desc) {

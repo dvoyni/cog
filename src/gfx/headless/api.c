@@ -124,6 +124,8 @@ static const cog_gfx_api api = {
     .wait_for_surface = cog_gfx_headless_wait_for_surface,
     .texture_get_format = gfx_texture_get_format,
     .set_image_decode_memory = gfx_set_image_decode_memory,
+    .texture_create_image_array = gfx_texture_create_image_array,
+    .texture_get_layers = gfx_texture_get_layers,
 };
 
 // headless gfx, in the place of whatever is there.

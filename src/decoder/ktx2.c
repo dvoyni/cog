@@ -171,22 +171,26 @@ static cog_decoder_answer read_ktx2(void *, cog_bytes file, cog_decoded_image *i
     return COG_DECODER_DONE;
 }
 
-static uint64_t count_ktx2_bytes(cog_bytes file) {
-    if (cog_decoder_find_image_format(file) != COG_DECODER_IMAGE_KTX2 || file.size < LEVEL_INDEX) return 0;
+static bool read_ktx2_header(cog_bytes file, cog_decoder_image_header *header) {
+    if (cog_decoder_find_image_format(file) != COG_DECODER_IMAGE_KTX2 || file.size < LEVEL_INDEX) return false;
     cog_size size;
     char why[COG_DECODER_WHY_SIZE];
     const block_format *format = read_header(file, &size, why);
-    if (!format) return 0;
-    const uint32_t levels = read_u32(file, LEVEL_COUNT);
+    if (!format) return false;
+    const uint32_t levels = read_u32(file, LEVEL_COUNT), mips = levels ? levels : 1;
     uint64_t bytes = 0;
     // Its blocks are copied out of the file, so they are no more than it holds, whatever it tells.
-    for (uint32_t mip = 0; mip < (levels ? levels : 1) && mip < 31 && bytes < file.size; mip++)
+    for (uint32_t mip = 0; mip < mips && mip < 31 && bytes < file.size; mip++)
         bytes += count_mip_bytes(format, size, mip);
-    return bytes < file.size ? bytes : file.size;
+    *header = (cog_decoder_image_header){.size = size,
+                                         .format = format->format,
+                                         .mip_count = mips,
+                                         .bytes = bytes < file.size ? bytes : file.size};
+    return true;
 }
 
 static cog_registered_image_decoder ktx2_decoder = {.decoder = {.name = "KTX2", .read = read_ktx2},
-                                                    .count_bytes = count_ktx2_bytes};
+                                                    .read_header = read_ktx2_header};
 
 void cog_decoder_register_ktx2(void) {
     cog_decoder_register_builtin_image(&ktx2_decoder);

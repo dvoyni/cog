@@ -1515,9 +1515,9 @@ At the end of `cog_gfx_api`:
     // texture_create_image in all else: the files are copied, desc's linear and no_mips hold for all of them, and it is
     // PENDING, of size {0, 0}, until every layer is in, updates held meanwhile. All are of one size, one format and one
     // number of mips, and nothing is resized or converted: PNG, JPEG and WebP mix, and a KTX2 goes only with its like.
-    // One that differs, or does not decode, fails the whole, logged with res's id and the image's number, from 0:
-    // "summer.material.json#base_color_texture: its image 3 is 512x512, not 1024x1024 as image 0". An empty file, no
-    // files or more than 256 return 0 and set the last error.
+    // One that differs, or does not decode, fails the whole, logged with res's id and the image's number, from 0: "its
+    // image 3 is 512x512, not 1024x1024 as image 0". An empty file, no files or more than 256 return 0 and set the last
+    // error.
     COG_THREADSAFE cog_gfx_texture (*texture_create_image_array)(cog_resource res, const cog_bytes *files,
         uint32_t file_count, const cog_gfx_image_desc *desc);
     // A cube made of six image files, faces +X, -X, +Y, -Y, +Z, -Z, each square. As texture_create_image_array in all

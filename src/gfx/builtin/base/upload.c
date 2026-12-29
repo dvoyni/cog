@@ -20,9 +20,9 @@
 // created into it yet, is held, under the held lock, until a create puts into that handle; the put takes the same lock,
 // so an update either finds its object, and its write queues after the upload, or is held and queued by the put with
 // it, as one piece of the main thread's work, so the step that makes the object READY runs it too. An image texture's
-// updates are held the same way while its file decodes, and queued once it has with its upload, after it and its
-// mips. A generation of mips is queued and held as an update is. The layers layer_mips writes land on have their mips
-// generated once a frame, however many writes land on each.
+// updates are held the same way while its files decode, and queued with the last of them, after it and its mips. A
+// generation of mips is queued and held as an update is. The layers layer_mips writes land on have their mips generated
+// once a frame, however many writes land on each.
 
 #include "gfx/builtin/base/base.h"
 #include "platform/api.h"
@@ -97,6 +97,9 @@ static bool unmake(void *data) {
     return true;
 }
 
+// A device loss's release of an image texture it does not keep: one still decoding, some of its layers gone with the
+// device, takes no more of them, nor holds updates.
+static bool lose(void *data);
 static bool remake(void *data);
 
 // Makes object's GPU object, its data written, listing it for a device loss: false, failing it, with why. The main
@@ -105,7 +108,7 @@ static bool make(cog_gfx_object *object) {
     char why[cog_gfx_why_size];
     bool made = cog_gfx_screen_sized(object) ? cog_gfx_make_screen_sized(object, why) : cog_gfx_hooks.make(object, why);
     if (made) {
-        cog_gfx_made_add(&object->made, object->handle, object, object->kept ? remake : unmake);
+        cog_gfx_made_add(&object->made, object->handle, object, object->kept ? remake : object->from_files ? lose : unmake);
     } else {
         keep_refusal(object, why);
         core_api->resource_failed(object->handle, object, "%s", why);
@@ -113,9 +116,10 @@ static bool make(cog_gfx_object *object) {
     return made;
 }
 
-// Makes object's GPU object, unless its handle let it go, and gives up the upload's reference. The main thread's.
+// Makes object's GPU object, unless its handle let it go, READY but for an image texture, whose layers are still to be
+// written, and gives up the upload's reference. The main thread's.
 static void upload(cog_gfx_object *object) {
-    if (!__atomic_load_n(&object->released, __ATOMIC_ACQUIRE) && make(object))
+    if (!__atomic_load_n(&object->released, __ATOMIC_ACQUIRE) && make(object) && !object->from_files)
         core_api->resource_ready(object->handle, object);
     free_data(object);
     cog_gfx_object_drop(object);
@@ -207,9 +211,10 @@ static void write_into(const cog_gfx_write *write) {
     } else if (object->kind == COG_GFX_KIND_BUFFER) {
         ok = cog_gfx_hooks.write_buffer(write, why);
     } else {
-        ok = cog_gfx_hooks.grow_texture(object, why) &&
-             (write->mips ? cog_gfx_hooks.generate_mips(object, 0, cog_gfx_mip_layers(&object->texture, 0), why)
-                          : !(write->data || write->bitmap.image) || cog_gfx_hooks.write_texture(write, why));
+        const bool has_data = write->data || write->bitmap.image;
+        const uint32_t layers = has_data ? 1 : cog_gfx_mip_layers(&object->texture, 0);
+        ok = cog_gfx_hooks.grow_texture(object, why) && (!has_data || cog_gfx_hooks.write_texture(write, why)) &&
+             (!write->mips || cog_gfx_hooks.generate_mips(object, write->layer, layers, why));
     }
     if (ok && write->bitmap.image) browser_bytes_copied += write->bitmap.image->data_size;
     if (ok && write->layer_mips) note_written(object, write->layer);
@@ -393,6 +398,17 @@ static struct {
     held *items;
     uint32_t count, capacity;
 } holding;
+
+static void end_decoding(cog_gfx_object *texture) {
+    __atomic_store_n(&texture->decoding, false, __ATOMIC_RELEASE);
+}
+
+static bool lose(void *data) {
+    core_api->mutex_lock(&holding.lock);
+    end_decoding(data);
+    core_api->mutex_unlock(&holding.lock);
+    return unmake(data);
+}
 
 // The resource type of an update's kind, a buffer or a texture.
 static const cog_resource_type *type_of(cog_gfx_kind kind) {
@@ -649,19 +665,23 @@ uint64_t cog_gfx_put_part(cog_resource res, const cog_resource_type *type, cog_g
 
 // A decoded image, which the main thread gives its texture, since only the main thread lets a texture's data go.
 typedef struct landed {
-    cog_gfx_object *texture;
-    bool again; // it is written over, uploaded before
-    cog_decoded_image *image;
-    uint64_t claimed; // of the memory images decode within
-    cog_gfx_image_owner owner;
-    works held; // the writes of its updates held while it decoded
+    cog_gfx_image_landing landing;
+    bool is_first, is_last; // of its texture's; neither where it is written over, uploaded before
+    works held; // the last's: the writes of its texture's updates held while its files decoded
 } landed;
 
-// An image texture's image has been written: logged where the device refused it.
+// An image texture's image has been written, and its layer's mips made: logged where the device refused it.
 static void image_written(void *payload, bool ok, const char *why) {
     const cog_gfx_object *texture = payload;
     if (!ok && texture->gpu)
         core_api->fail_later("texture 0x%016" PRIx64 ": its image was not written: %s", texture->handle, why);
+}
+
+// The last of an image texture's images has been written, which makes the texture READY.
+static void last_image_written(void *payload, bool ok, const char *why) {
+    const cog_gfx_object *texture = payload;
+    image_written(payload, ok, why);
+    if (texture->gpu) core_api->resource_ready(texture->handle, texture);
 }
 
 // Queues write into texture, holding it, to run as soon as the device can.
@@ -670,69 +690,87 @@ static void run_held_or_wait(cog_gfx_object *texture, cog_gfx_write write) {
     run_or_wait((work){.write = queued_write(&write, false)});
 }
 
-// Uploads an image texture, unless it was before, and writes its pixels, its blocks, every mip's, or the browser's image
-// into it, then generates its mips, if it has more than one and did not come with them, then tells its owner, if any,
-// with a write of nothing, then runs its held updates' writes, each as soon as the device can.
+// Uploads the first image's texture, and writes an image's pixels, its blocks, every mip's, or the browser's image into
+// its layer, then generates the layer's mips, if it has more than one and did not come with them, the last's making the
+// texture READY, then tells its owner, if any, with a write of nothing, then runs its held updates' writes, each as soon
+// as the device can.
 static void image_queued(void *queued) {
     landed *l = queued;
-    cog_gfx_object *texture = l->texture;
-    cog_size size = l->image->size;
-    size_t bytes = l->image->data_size;
-    uint8_t *data = cog_gfx_image_take_data(&l->image);
+    cog_gfx_image_landing *landing = &l->landing;
+    cog_gfx_object *texture = landing->texture;
+    cog_size size = landing->image->size;
+    size_t bytes = landing->image->data_size;
+    uint8_t *data = cog_gfx_image_take_data(&landing->image);
     // Where none can be generated, the image came with every one.
     const bool generated = cog_gfx_mips_generated(&texture->texture, nullptr, 0);
-    if (!l->again) {
-        // Its own, while its writes queue, as one written over has: the upload gives up the last where the texture was
+    if (l->is_first) {
+        // The image's own reference, while its writes queue: the upload gives up the last where the texture was
         // destroyed while it decoded.
         cog_gfx_object_hold(texture);
         run_or_wait((work){.upload = texture});
     }
     // The image is left where it had no data: the browser's.
-    run_held_or_wait(texture, (cog_gfx_write){.size = size,
+    run_held_or_wait(texture, (cog_gfx_write){.layer = landing->layer,
+                                              .size = size,
                                               .data = data,
                                               .bytes = data ? bytes : 0,
                                               .data_mips = generated ? 1 : texture->texture.mips,
-                                              .bitmap = {.image = l->image},
-                                              .claimed = l->claimed,
-                                              .done = image_written,
+                                              .bitmap = {.image = landing->image},
+                                              .claimed = landing->claimed,
+                                              .mips = generated,
+                                              .done = l->is_last ? last_image_written : image_written,
                                               .payload = texture});
-    if (texture->texture.mips > 1 && generated)
-        run_held_or_wait(texture, (cog_gfx_write){.mips = true, .done = mips_made, .payload = texture});
-    if (l->owner.done) run_held_or_wait(texture, (cog_gfx_write){.done = l->owner.done, .payload = l->owner.payload});
+    if (landing->owner.done)
+        run_held_or_wait(texture, (cog_gfx_write){.done = landing->owner.done, .payload = landing->owner.payload});
     cog_gfx_object_drop(texture);
     run_all_or_wait(&l->held);
     core_api->free(l);
 }
 
-void cog_gfx_image_decoded(cog_gfx_object *texture, cog_decoded_image *image, uint64_t claimed, cog_gfx_format format,
-                           uint32_t mips, cog_gfx_image_owner owner) {
-    landed *l = core_api->alloc(sizeof *l);
-    *l = (landed){.texture = texture, .image = image, .claimed = claimed, .owner = owner};
+bool cog_gfx_image_decoded(const cog_gfx_image_landing *landing, cog_gfx_format format, uint32_t mips,
+                           char why[cog_gfx_why_size]) {
+    cog_gfx_object *texture = landing->texture;
+    cog_gfx_texture_shape *shape = &texture->texture;
     core_api->mutex_lock(&holding.lock);
-    texture->texture.size = image->size;
-    __atomic_store_n(&texture->texture.format, format, __ATOMIC_RELAXED);
-    __atomic_store_n(&texture->format_pending, false, __ATOMIC_RELEASE);
-    texture->texture.mips = mips;
-    texture->decoding = false;
-    // Taken before its upload's reference goes to the main thread, which may let it go, and run with the upload.
-    take_held(texture->handle, &l->held);
-    on_main(image_queued, l, texture, nullptr);
+    const bool is_first = texture->images_left == shape->layers;
+    bool taken = texture->decoding;
+    if (taken && is_first) {
+        shape->size = landing->image->size;
+        __atomic_store_n(&shape->format, format, __ATOMIC_RELAXED);
+        __atomic_store_n(&texture->format_pending, false, __ATOMIC_RELEASE);
+        shape->mips = mips;
+        texture->first_image = landing->layer;
+    } else if (taken) {
+        const cog_gfx_texture_shape image = {.size = landing->image->size, .format = format, .mips = mips};
+        taken = cog_gfx_image_is_alike(&image, landing->layer, shape, texture->first_image, why);
+    }
+    if (taken) {
+        landed *l = core_api->alloc(sizeof *l);
+        *l = (landed){.landing = *landing, .is_first = is_first, .is_last = !--texture->images_left};
+        if (l->is_last) {
+            end_decoding(texture);
+            // Taken before the image's reference goes to the main thread, which may let it go, and run with it.
+            take_held(texture->handle, &l->held);
+        }
+        on_main(image_queued, l, texture, nullptr);
+    }
     core_api->mutex_unlock(&holding.lock);
+    return taken;
 }
 
-void cog_gfx_image_decoded_again(cog_gfx_object *texture, cog_decoded_image *image, uint64_t claimed,
-                                 cog_gfx_image_owner owner) {
+void cog_gfx_image_decoded_again(const cog_gfx_image_landing *landing) {
     landed *l = core_api->alloc(sizeof *l);
-    *l = (landed){.texture = texture, .again = true, .image = image, .claimed = claimed, .owner = owner};
-    on_main(image_queued, l, texture, nullptr);
+    *l = (landed){.landing = *landing};
+    on_main(image_queued, l, landing->texture, nullptr);
 }
 
 void cog_gfx_image_failed(cog_gfx_object *texture, const char *why) {
     // Failed first, so no update finds it decoded with no shape.
     core_api->resource_failed(texture->handle, texture, "%s", why);
     core_api->mutex_lock(&holding.lock);
-    texture->decoding = false;
-    drop_held(texture->handle);
+    // Once alone: by a later image's failure, or after a loss, the handle may hold another's updates.
+    if (texture->decoding) drop_held(texture->handle);
+    end_decoding(texture);
     core_api->mutex_unlock(&holding.lock);
     cog_gfx_object_drop(texture);
 }

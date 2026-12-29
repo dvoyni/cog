@@ -36,30 +36,43 @@ static const uint8_t checksums_mp3[] = {
 
 typedef struct image_file {
     cog_bytes file;
-    uint64_t bytes; // of its image, decoded
+    cog_size size;  // of its image, decoded
+    uint64_t bytes; // likewise
     size_t header;  // how much of the file tells it
 } image_file;
 
 static const image_file image_files[] = {
-    {COG_BYTES(rgba_png), 4 * 4 * 4, 24},
-    {COG_BYTES(quadrants_jpg), 16 * 16 * 4, 0},
-    {COG_BYTES(progressive_jpg), 16 * 16 * 4, 0},
-    {COG_BYTES(gradient_webp), 70 * 38 * 4, 30},       // lossy
-    {COG_BYTES(soft_webp), 70 * 38 * 4, 30},           // extended, with an alpha
-    {COG_BYTES(every_alpha_webp), 16 * 16 * 4, 25},    // lossless
-    {COG_BYTES(quadrants_bc7_ktx2), 336, 80},          // 16, 4 and 1 blocks of 16 bytes
+    {COG_BYTES(rgba_png), {4, 4}, 4 * 4 * 4, 24},
+    {COG_BYTES(quadrants_jpg), {16, 16}, 16 * 16 * 4, 0},
+    {COG_BYTES(progressive_jpg), {16, 16}, 16 * 16 * 4, 0},
+    {COG_BYTES(gradient_webp), {70, 38}, 70 * 38 * 4, 30},    // lossy
+    {COG_BYTES(soft_webp), {70, 38}, 70 * 38 * 4, 30},        // extended, with an alpha
+    {COG_BYTES(every_alpha_webp), {16, 16}, 16 * 16 * 4, 25}, // lossless
+    {COG_BYTES(quadrants_bc7_ktx2), {16, 16}, 336, 80},       // 16, 4 and 1 blocks of 16 bytes
 };
+
+// The bytes file's header tells of, 0 where it tells nothing.
+static uint64_t read_told_bytes(cog_bytes file) {
+    cog_decoder_image_header header;
+    return cog_decoder_read_image_header(file, &header) ? header.bytes : 0;
+}
 
 TEST_CHILD(counts_images) {
     cog_decoder_register_builtins();
     for (size_t i = 0; i < sizeof image_files / sizeof *image_files; i++) {
         const image_file *image = &image_files[i];
-        CHECK_EQ_UINT(image->bytes, cog_decoder_count_image_bytes(image->file));
+        const bool is_ktx2 = cog_decoder_find_image_format(image->file) == COG_DECODER_IMAGE_KTX2;
+        cog_decoder_image_header header;
+        CHECK(cog_decoder_read_image_header(image->file, &header));
+        CHECK_EQ_UINT(image->bytes, header.bytes);
+        CHECK(header.size.w == image->size.w && header.size.h == image->size.h);
+        CHECK_EQ_INT(is_ktx2 ? COG_GFX_FORMAT_BC7 : COG_GFX_FORMAT_RGBA8, header.format);
+        CHECK_EQ_UINT(is_ktx2 ? 3 : 1, header.mip_count);
         size_t cut = image->file.size;
-        while (cut && cog_decoder_count_image_bytes((cog_bytes){image->file.ptr, cut - 1})) cut--;
+        while (cut && read_told_bytes((cog_bytes){image->file.ptr, cut - 1})) cut--;
         if (image->header) CHECK_EQ_UINT(image->header, cut);
         else CHECK(cut > 2 && cut < image->file.size);
-        for (; cut; cut--) CHECK_EQ_UINT(0, cog_decoder_count_image_bytes((cog_bytes){image->file.ptr, cut - 1}));
+        for (; cut; cut--) CHECK_EQ_UINT(0, read_told_bytes((cog_bytes){image->file.ptr, cut - 1}));
     }
 }
 
@@ -69,24 +82,24 @@ TEST_CHILD(counts_lies) {
     uint8_t png[sizeof rgba_png];
     memcpy(png, rgba_png, sizeof png);
     memset(png + 16, 0xff, 8);
-    CHECK_EQ_UINT(UINT32_MAX * 4ull, cog_decoder_count_image_bytes(COG_BYTES(png)));
+    CHECK_EQ_UINT(UINT32_MAX * 4ull, read_told_bytes(COG_BYTES(png)));
     ktx2_file ktx2 = make_ktx2(&compressed_formats[0], 1);
     put_ktx2(&ktx2, KTX2_PIXEL_WIDTH, 4, INT32_MAX & ~0xff);
     put_ktx2(&ktx2, KTX2_PIXEL_HEIGHT, 4, INT32_MAX & ~0xff);
     put_ktx2(&ktx2, KTX2_LEVEL_COUNT, 4, UINT32_MAX);
-    CHECK_EQ_UINT(ktx2.size, cog_decoder_count_image_bytes(ktx2_bytes(&ktx2)));
+    CHECK_EQ_UINT(ktx2.size, read_told_bytes(ktx2_bytes(&ktx2)));
     // A JPEG with nothing but segments of no length after its start, and one that goes round no segment for good.
     static const uint8_t endless[] = {0xff, 0xd8, 0xff, 0xe0, 0, 0, 0xff, 0xe0, 0, 0, 0xff};
-    CHECK_EQ_UINT(0, cog_decoder_count_image_bytes(COG_BYTES(endless)));
+    CHECK_EQ_UINT(0, read_told_bytes(COG_BYTES(endless)));
 }
 
 TEST_CHILD(counts_registered_alone) {
     cog_decoder_register_jpeg();
-    CHECK_EQ_UINT(0, cog_decoder_count_image_bytes(COG_BYTES(rgba_png)));
-    CHECK_EQ_UINT(16 * 16 * 4, cog_decoder_count_image_bytes(COG_BYTES(quadrants_jpg)));
+    CHECK_EQ_UINT(0, read_told_bytes(COG_BYTES(rgba_png)));
+    CHECK_EQ_UINT(16 * 16 * 4, read_told_bytes(COG_BYTES(quadrants_jpg)));
 }
 
-TEST(an_images_header_tells_the_bytes_it_decodes_to_and_a_cut_or_lying_ones_no_more_than_can_be) {
+TEST(an_images_header_tells_what_it_decodes_to_and_a_cut_or_lying_ones_no_more_bytes_than_can_be) {
     struct test_child child;
     SPAWN(counts_images, &child);
     CHECK_EQ_STR("", child.output);

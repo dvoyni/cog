@@ -840,6 +840,18 @@ typedef struct cog_gfx_api {
     // start to the upload: 128 MB until set. The rest wait their turn, in order. At least one always decodes, however
     // large, so 0 is one at a time. At any time: what is decoding goes on, and the next follow it.
     COG_THREADSAFE void (*set_image_decode_memory)(size_t bytes);
+
+    // A 2D array made of image files, a layer for each in their order: 1 to 256, one giving an array of one layer. As
+    // texture_create_image in all else: the files are copied, desc's linear and no_mips hold for all of them, and it is
+    // PENDING, of size {0, 0}, until every layer is in, updates held meanwhile. All are of one size, one format and one
+    // number of mips, and nothing is resized or converted: PNG, JPEG and WebP mix, and a KTX2 goes only with its like.
+    // One that differs, or does not decode, fails the whole, logged with res's id and the image's number, from 0: "its
+    // image 3 is 512x512, not 1024x1024 as image 0". An empty file, no files or more than 256 return 0 and set the last
+    // error.
+    COG_THREADSAFE cog_gfx_texture (*texture_create_image_array)(cog_resource res, const cog_bytes *files,
+        uint32_t file_count, const cog_gfx_image_desc *desc);
+    // A texture's array layers, 6 for a cube, or a 3D one's depth; 0 for 0, for a stale one and until an image has decoded.
+    COG_THREADSAFE uint32_t (*texture_get_layers)(cog_gfx_texture texture);
 } cog_gfx_api;
 
 #define COG_GFX_API         "cog.gfx"
