@@ -135,7 +135,7 @@ static bool find_point(const terrain_placed *placed, cog_vec3 place, cog_terrain
         cog_vec3_lerp(terrain_get_normal(terrain, x, z + 1), terrain_get_normal(terrain, x + 1, z + 1), u);
     // As the light has it: x and z are mixed, and y is what makes them a unit.
     cog_vec3 normal = cog_vec3_lerp(near_normal, far_normal, v);
-    normal.y = sqrtf(fmaxf(0, 1 - normal.x * normal.x - normal.z * normal.z));
+    normal.y = terrain_get_up(normal.x, normal.z);
     *point = (cog_terrain_point){placed->entity, {place.x, placed->corner.y + height, place.z}, normal};
     return true;
 }

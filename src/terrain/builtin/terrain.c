@@ -48,7 +48,8 @@ terrain_resource *terrain_resource_make(uint32_t squares, uint32_t patch_squares
     const size_t side = squares + 1;
     terrain_resource *terrain = core_api->alloc(sizeof *terrain + side * side * sizeof *terrain->heights);
     *terrain = (terrain_resource){.holder_count = 1, .squares = squares, .patch_squares = patch_squares,
-                                  .grid_step = grid_step, .lowest = lowest, .highest = highest};
+                                  .grid_step = grid_step, .lowest = lowest, .highest = highest,
+                                  .edges = terrain_edges_make()};
     return terrain;
 }
 
@@ -59,6 +60,7 @@ void terrain_resource_hold(terrain_resource *terrain) {
 void terrain_resource_release(terrain_resource *terrain) {
     if (!terrain || __atomic_sub_fetch(&terrain->holder_count, 1, __ATOMIC_ACQ_REL)) return;
     terrain_free_gpu_copy(terrain->gpu_copy);
+    terrain_edges_free(terrain->edges);
     core_api->free(terrain);
 }
 

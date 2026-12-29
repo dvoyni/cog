@@ -5,6 +5,7 @@
 
 #include "cog.h"
 
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -25,8 +26,10 @@ void terrain_register_component(void);
 #define TERRAIN_DEFAULT_PATCH_SQUARES 16u   // a side
 #define TERRAIN_MAX_SQUARES 4096u   // a side
 
-// What the GPU has of a terrain (gpu_copy.c).
+// What the GPU has of a terrain (gpu_copy.c), and what is kept of its neighbours and of the normals along its edges
+// (normals.c).
 typedef struct terrain_gpu_copy terrain_gpu_copy;
+typedef struct terrain_edges terrain_edges;
 
 // A terrain, whole. What its handle holds of it is let go of on the main thread, at step 2 of the frame after its
 // destroy, or after its file's next load took its place, so whoever reads it keeps it until the frame ends.
@@ -37,6 +40,7 @@ typedef struct terrain_resource {
     uint32_t patch_squares; // a patch's, a side
     float grid_step;
     float lowest, highest;
+    terrain_edges *edges; // written by scene_api->update alone
     uint16_t heights[];   // (squares + 1)^2, as cog_terrain_desc has them
 } terrain_resource;
 
@@ -97,13 +101,60 @@ void terrain_register_loader(void);
 // ---- normals (normals.c)
 
 // The unit normal at grid point x, z, squares at most each: across the slope over the heights on both sides of it,
-// along x and along z, and at an edge over its own and the one within.
+// along x and along z. At an edge it is as the last scene_api->update to find a neighbour there left it, and with none
+// so far it is over the edge's own height and the one within.
 cog_vec3 terrain_get_normal(const terrain_resource *terrain, uint32_t x, uint32_t z);
 
 // Lays out the texels of region of the normals' texture, a texel for each point of its mip's grid, the last repeated
 // past them: a normal's x and z, a byte each. A mip's grid has every (1 << mip)th height, and its normals are worked
 // out from those alone.
 void terrain_lay_out_normals(const terrain_resource *terrain, const cog_gfx_texture_region *region, uint8_t *texels);
+
+// The sides of a terrain, by which its edges are told apart.
+typedef enum terrain_side {
+    TERRAIN_SIDE_LEFT,  // of least x
+    TERRAIN_SIDE_RIGHT, // of greatest x
+    TERRAIN_SIDE_NEAR,  // of least z
+    TERRAIN_SIDE_FAR,   // of greatest z
+    TERRAIN_SIDE_COUNT,
+} terrain_side;
+
+// Whether side runs along z, and whether it is the one of greatest x or z.
+static inline bool terrain_is_side_column(terrain_side side) {
+    return side == TERRAIN_SIDE_LEFT || side == TERRAIN_SIDE_RIGHT;
+}
+
+static inline bool terrain_is_side_greatest(terrain_side side) {
+    return side == TERRAIN_SIDE_RIGHT || side == TERRAIN_SIDE_FAR;
+}
+
+// The y of a unit normal of land whose x and z these are.
+static inline float terrain_get_up(float x, float z) {
+    return sqrtf(fmaxf(0, 1 - x * x - z * z));
+}
+
+// Those of a terrain made now, with no neighbour found.
+COG_THREADSAFE terrain_edges *terrain_edges_make(void);
+COG_THREADSAFE void terrain_edges_free(terrain_edges *edges);
+
+// A number no other terrain has, not even one that stands where this one was in memory.
+COG_THREADSAFE uint64_t terrain_get_number(const terrain_resource *terrain);
+
+// Goes up, from 0, each time the normals along side change.
+COG_THREADSAFE uint32_t terrain_get_edge_version(const terrain_resource *terrain, terrain_side side);
+
+// A terrain as an entity shows it in an update.
+typedef struct terrain_standing {
+    const terrain_resource *terrain;
+    cog_terrain handle;
+    cog_mat4 transform; // the entity's, in the world
+    bool has_changed;   // since the update before: it came, moved or changed
+} terrain_standing;
+
+// Finds the neighbours of those of standing, all of a world's, that have changed, and of those they stand beside, and
+// works out anew the normals along each edge that has another neighbour than before. Warns of each terrain that is not
+// as the others are, once.
+void terrain_find_neighbours(const terrain_standing *standing, uint32_t count);
 
 // ---- ids of cog's own (embedded.c)
 
@@ -132,6 +183,12 @@ static inline uint32_t terrain_count_levels(const terrain_resource *terrain) {
     return count;
 }
 
+// How many mips the GPU has of a terrain's heights and of its normals: at the last, 16 squares a side are all of it,
+// whatever its patches have, so that terrains side by side are as simple as one another far away.
+static inline uint32_t terrain_count_mips(const terrain_resource *terrain) {
+    return (uint32_t)__builtin_ctz(terrain->squares / TERRAIN_DEFAULT_PATCH_SQUARES) + 1;
+}
+
 // Whether the GPU has all of its copy of terrain, true at once where it has. Where it has none it is begun, to be
 // made over the frames to come, and once more where the device was lost since. The main thread's.
 bool terrain_prepare_gpu_copy(terrain_resource *terrain);
@@ -155,12 +212,16 @@ void terrain_draw_patches(void *payload, void *data);
 // Beside a cog_terrain that terrain has given its entity what it is drawn by, a component of terrain's own.
 typedef struct terrain_given {
     cog_material material; // the cog_material given; 0 = none, the game's own standing there
+    // The terrain shown and the entity's world transform at the last update.
+    uint64_t terrain_number;
+    cog_mat4 transform;
 } terrain_given;
 
 cog_component terrain_given_component(void); // terrain.c's, registered with cog_terrain
 
 // A subscriber of COG_SCENE_UPDATE_HOOK: gives each entity of the scene's world whose terrain is READY its
-// cog_local_bounds and, where it has none, its cog_material, and takes both away with its cog_terrain.
+// cog_local_bounds and, where it has none, its cog_material, and takes both away with its cog_terrain. Where a terrain
+// came, moved or changed since the last update it has the neighbours found.
 void terrain_give_components(void *payload, void *data);
 
 // Tells ecs which cog_material terrain gave, for ecs_api->derived_check_register.
