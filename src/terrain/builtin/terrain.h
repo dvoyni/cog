@@ -16,6 +16,7 @@ COG_THREADSAFE cog_terrain terrain_create(cog_resource res, const cog_terrain_de
 COG_THREADSAFE cog_terrain terrain_get(const char *id);
 COG_THREADSAFE void terrain_destroy(cog_terrain terrain);
 void terrain_get_points(cog_world world, const cog_vec3 *places, cog_terrain_point *points, uint32_t count);
+bool terrain_raycast(cog_world world, cog_ray ray, cog_terrain_hit *hit);
 
 // ---- the component and the resource (terrain.c)
 
@@ -324,7 +325,7 @@ typedef enum terrain_query {
     TERRAIN_QUERY_COUNT,
 } terrain_query;
 
-// The chunks of a query of world, as ecs_api->query_chunks gives them, while no thread asks for points: none for {0},
+// The chunks of a query of world, as ecs_api->query_chunks gives them, while no thread asks for points or a ray: none for {0},
 // silently, and for a stale world, failing call.
 const cog_chunk *terrain_get_chunks(cog_world world, terrain_query query, uint32_t *count, const char *call);
 
