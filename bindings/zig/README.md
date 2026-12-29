@@ -231,6 +231,53 @@ _ = skeletal_anim.motion_play(game.scene, hero, null, walk, c.COG_MOTION_LOOP, 0
 
 `null` is the whole body, and a joint's name, such as `"spine"`, that joint with all below it. Mixes, turned heads and things held in a hand are in [Skeletal animation](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#skeletal-animation), and the [`characters` example](../../examples/characters/main.c), in C, shows each once.
 
+## Making a terrain
+
+A game registers terrain by a call of its own, beside the 3D plugins, whose loader reads the material's file, in `start`:
+
+```zig
+c.cog_plugin_register_builtins_3d(); // after c.cog_plugin_register_builtins()
+c.cog_terrain_builtin_register(); // neither of the two does
+...
+terrain = cog.getApi("terrain"); // *const cog.Api(c.cog_terrain_api)
+```
+
+A terrain is made of heights, here a hill of 128 by 128 metres, and drawn by an entity that has it and a material:
+
+```zig
+const side = 65; // points, one more than the squares
+var heights: [side * side]u16 = undefined;
+for (&heights, 0..) |*height, i| {
+    const x = @as(f32, @floatFromInt(i % side)) / (side - 1);
+    const z = @as(f32, @floatFromInt(i / side)) / (side - 1);
+    height.* = @intFromFloat(65535 * @sin(x * std.math.pi) * @sin(z * std.math.pi));
+}
+const hill = terrain.create(core.new_resource_id(), &.{
+    .squares = side - 1,
+    .grid_step = 2,
+    .lowest = 0, // metres: a height of 0
+    .highest = 30, // and one of 65535
+    .heights = &heights, // copied
+});
+_ = cog.createEntity(ecs, buffer, .{
+    .{ scene.transform_component(), transform }, // of its corner; it is never turned nor scaled
+    .{ terrain.component(), hill },
+    .{ scene.material_component(), scene.material_get("hill.material.json") },
+});
+```
+
+Ask for a material on `cog:shaders/terrain`, as this one is, after a terrain is made or asked for, never before: the shader is there from then on. `hill.material.json` names an image for each ground:
+
+```json
+{
+  "shader": "cog:shaders/terrain",
+  "textures": { "base_color_texture": ["grass.png", "rock.png"] },
+  "vars": { "repeat_every": [4, 8] }
+}
+```
+
+This hill is all grass, the first ground. `splat_maps` tell where each is, and `terrain.write_ground` paints one while the game runs. Larger lands, drawn elsewhere and cut by `cogtool cut-landscape`, holes, digging and walking are in [Terrain](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#terrain), and the [`terrain` example](../../examples/terrain/main.c), in C, shows each once.
+
 ## Saving
 
 A world is saved by two of cog's own calls, which need no helper in Zig. `cog_world_write_json` writes its entities, with every component described, into JSON beside data of your own, and you write the file:

@@ -1,0 +1,24 @@
+{
+  "squares": 128,
+  "folder": "island",
+  "grid_step": 2.0,
+  "lowest": -40.0,
+  "highest": 100.0,
+  "heights": "heights.png",
+  "holes": true,
+  "splat_maps": [
+    "grounds_0.png",
+    "grounds_1.png"
+  ],
+  "grounds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    null,
+    null
+  ],
+  "material": "looks/summer.material.json"
+}
