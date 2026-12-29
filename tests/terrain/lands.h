@@ -67,6 +67,34 @@ static inline cog_terrain_point get_point(cog_world world, float x, float z) {
     return point;
 }
 
+static inline bool is_within(float reach, cog_vec3 expected, cog_vec3 actual) {
+    return cog_vec3_length(cog_vec3_sub(expected, actual)) < reach;
+}
+
+// The height, in metres, that a change gives the point at x, z of the world's grid, which stands at height.
+typedef float (*change_fn)(int32_t x, int32_t z, float height);
+
+// Reads the heights of world in area and writes them as change gives them.
+static inline void change_area(cog_world world, cog_terrain_area area, change_fn change) {
+    float *heights = malloc((size_t)area.width * area.depth * sizeof *heights);
+    terrain_api->read_heights(world, area, heights);
+    for (uint32_t i = 0; i < area.width * area.depth; i++)
+        heights[i] = change(area.x + (int32_t)(i % area.width), area.z + (int32_t)(i / area.width), heights[i]);
+    terrain_api->write_heights(world, area, heights);
+    free(heights);
+}
+
+// The height of world at the point x, z of its grid.
+static inline float read_height(cog_world world, int32_t x, int32_t z) {
+    float height = 0;
+    terrain_api->read_heights(world, (cog_terrain_area){x, z, 1, 1}, &height);
+    return height;
+}
+
+static inline void write_height(cog_world world, int32_t x, int32_t z, float height) {
+    terrain_api->write_heights(world, (cog_terrain_area){x, z, 1, 1}, &height);
+}
+
 // Whether point is all zero, as where there is no terrain.
 static inline bool is_nowhere(cog_terrain_point point) {
     static const cog_terrain_point nowhere;

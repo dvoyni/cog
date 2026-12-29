@@ -141,19 +141,30 @@ const terrain_resource *terrain_read_drawn(cog_terrain terrain) {
     return held;
 }
 
-terrain_resource *terrain_begin_write(const terrain_write *write) {
+// The terrain that handle holds, to be written now, once the writes held for it are made; NULL where it is not there or
+// loads again, and then write, unless it is NULL, is held.
+static terrain_resource *read_to_write(cog_terrain handle, const terrain_write *write) {
     cog_resource_state state;
     bool is_reload_due;
     core_api->mutex_lock(&held_lock);
-    terrain_object *object =
-        core_api->resource_object(write->terrain.id, &terrain_type, nullptr, &state, &is_reload_due);
+    terrain_object *object = core_api->resource_object(handle.id, &terrain_type, nullptr, &state, &is_reload_due);
     terrain_resource *terrain = object ? __atomic_load_n(&object->terrain, __ATOMIC_ACQUIRE) : nullptr;
     if (terrain && (is_reload_due || state == COG_RESOURCE_PENDING)) {
-        terrain_hold_write(&object->held_writes, terrain, write);
+        if (write) terrain_hold_write(&object->held_writes, terrain, write);
         terrain = nullptr;
     }
+    if (terrain) terrain_make_held_writes(&object->held_writes, terrain);
     core_api->mutex_unlock(&held_lock);
     return terrain;
+}
+
+terrain_resource *terrain_begin_write(const terrain_write *write) {
+    return read_to_write(write->terrain, write);
+}
+
+// Makes the writes held for a terrain that was kept as its id loaded again: on the main thread, since it is in use.
+static void make_held_queued(void *data) {
+    read_to_write(*(const cog_terrain *)data, nullptr);
 }
 
 void terrain_write_name(cog_terrain terrain, char *name, size_t size) {
@@ -281,12 +292,10 @@ cog_terrain terrain_create(cog_resource res, const cog_terrain_desc *desc) {
     terrain_measure_patches(terrain, all);
     terrain_measure_coarser_patches(terrain, all);
     terrain_object *object = make_object(res, terrain);
-    core_api->mutex_lock(&held_lock);
-    // Inside its id's reload, by a loader of the game's own, it takes the place of another.
+    // Inside its id's reload, by a loader of the game's own, core keeps the terrain that is there and drops this one.
     bool is_lost;
-    terrain_object *awaited = core_api->resource_awaited(res.id, &terrain_type, &is_lost);
-    if (awaited) terrain_make_held_writes(&awaited->held_writes, terrain);
+    const bool is_reload = core_api->resource_awaited(res.id, &terrain_type, &is_lost);
     const cog_terrain made = {core_api->resource_put(res, &terrain_type, object, COG_RESOURCE_READY, call)};
-    core_api->mutex_unlock(&held_lock);
+    if (is_reload) platform_api->loop_queue(make_held_queued, &made, sizeof made);
     return made;
 }

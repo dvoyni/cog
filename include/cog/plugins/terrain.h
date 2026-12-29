@@ -43,6 +43,11 @@ typedef struct cog_terrain_point {
     cog_vec3   normal;     // unit, smooth: mixed from the four heights' around, as the light has it
 } cog_terrain_point;
 
+typedef struct cog_terrain_hit {
+    cog_terrain_point point;
+    float             distance;   // along the ray
+} cog_terrain_hit;
+
 // A rectangle of a world's grid points, counted in grid steps from the world's origin.
 typedef struct cog_terrain_area {
     int32_t  x, z;           // its least corner
@@ -67,6 +72,10 @@ typedef struct cog_terrain_api {
     // The ground under each of count places, or over it: a place's y is not read. points: count of them. From any
     // threads at once, while none makes another call on the world, writes it or changes a terrain.
     void (*get_points)(cog_world world, const cog_vec3 *places, cog_terrain_point *points, uint32_t count);
+    // The nearest place where ray meets the ground, from above alone and through holes; false, with *hit zeroed, for
+    // none. scene_api->raycast leaves terrains out: for the nearest of both, cast both and compare the distances. From
+    // threads as get_points.
+    bool (*raycast)(cog_world world, cog_ray ray, cog_terrain_hit *hit);
 
     // Heights in metres, in the world, of area's points, width * depth of them, rows towards +Z, each towards +X. A
     // read gives COG_TERRAIN_HOLE for a hole and where there is no terrain. A write changes every terrain under area,

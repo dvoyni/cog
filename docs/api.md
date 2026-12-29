@@ -4653,7 +4653,7 @@ void cog_skeletal_anim_builtin_register(void);
 
 The api's header, in `cog/plugins/terrain.h`, which includes `cog/plugin.h`, `cog/math.h`, `cog/core.h` and `cog/plugins/ecs.h`.
 
-Large land. A terrain is a resource, a square of heights, and an entity with a `cog_terrain` beside its `cog_transform` shows it. Land wider than one terrain is several, side by side. The game asks where the ground is, at any number of places at once. terrain is an api, `cog_terrain_api`, got as `terrain_api` from the registry by `cog_terrain_api_get()`, its fields named in this section by that pointer, `terrain_api->get_points`. A call's log lines name it by its field, as `terrain_api->get_points: ...`. A game registers it by a call of its own, `cog_terrain_builtin_register`, which neither `cog_plugin_register_builtins` nor `cog_plugin_register_builtins_3d` makes, so a static or web game that does not call it links none of it. See architecture.md, Terrain.
+Large land. A terrain is a resource, a square of heights, and an entity with a `cog_terrain` beside its `cog_transform` shows it. Land wider than one terrain is several, side by side. The game asks where the ground is, at any number of places at once, and where a ray meets it. terrain is an api, `cog_terrain_api`, got as `terrain_api` from the registry by `cog_terrain_api_get()`, its fields named in this section by that pointer, `terrain_api->get_points`. A call's log lines name it by its field, as `terrain_api->get_points: ...`. A game registers it by a call of its own, `cog_terrain_builtin_register`, which neither `cog_plugin_register_builtins` nor `cog_plugin_register_builtins_3d` makes, so a static or web game that does not call it links none of it. See architecture.md, Terrain.
 
 ### Its types
 
@@ -4690,6 +4690,11 @@ typedef struct cog_terrain_point {
     cog_vec3   normal;     // unit, smooth: mixed from the four heights' around, as the light has it
 } cog_terrain_point;
 
+typedef struct cog_terrain_hit {
+    cog_terrain_point point;
+    float             distance;   // along the ray
+} cog_terrain_hit;
+
 // A rectangle of a world's grid points, counted in grid steps from the world's origin.
 typedef struct cog_terrain_area {
     int32_t  x, z;           // its least corner
@@ -4718,6 +4723,10 @@ typedef struct cog_terrain_api {
     // The ground under each of count places, or over it: a place's y is not read. points: count of them. From any
     // threads at once, while none makes another call on the world, writes it or changes a terrain.
     void (*get_points)(cog_world world, const cog_vec3 *places, cog_terrain_point *points, uint32_t count);
+    // The nearest place where ray meets the ground, from above alone and through holes; false, with *hit zeroed, for
+    // none. scene_api->raycast leaves terrains out: for the nearest of both, cast both and compare the distances. From
+    // threads as get_points.
+    bool (*raycast)(cog_world world, cog_ray ray, cog_terrain_hit *hit);
 
     // Heights in metres, in the world, of area's points, width * depth of them, rows towards +Z, each towards +X. A
     // read gives COG_TERRAIN_HOLE for a hole and where there is no terrain. A write changes every terrain under area,
@@ -4746,7 +4755,9 @@ All are needed but `holes`, `false` where it is left out, as in `cog_terrain_des
 
 `terrain_api->get_points` fills all of `points`, whatever it finds. Each call goes over the world's terrains once, so many places are best asked for in one. A place in a hole is on no ground of that terrain, by the same squares as are drawn. A place belongs to a terrain up to a hundredth of a grid step past its edges, so none falls between two that stand side by side, and where two terrains stand over one place the first in the world's order gives the point. Every square is cut in two by the diagonal from its corner at (x + 1, z) to that at (x, z + 1), and the height is the triangle's. The normal is mixed from those at the square's four corners, each worked out from the heights on both sides of it: x and z are mixed, and y is what makes them a unit, as in the light. A terrain counts by its entity's place in the world, its ancestors' transforms among it, and never by a turn or a scale; an entity without a `cog_transform` shows none. A world of `{0}` gives points all zero silently, and a stale world, or an entity whose terrain was destroyed, does so and sets the last error. A NULL `points` does nothing and sets the last error, and NULL `places` gives points all zero and sets it.
 
-`terrain_api->read_heights` and `terrain_api->write_heights` count an area's points by the grid step of the world's first terrain. A terrain whose corner is at no whole step counts at the nearest, and one of another step is passed over. Where two terrains stand over one point the first in the world's order that has land there is read, and both are written. A height is kept as the terrain's nearest whole number, so a read gives it to within half of one, 4 mm over a range of 500 metres; in a terrain with holes the highest is 65534. A write counts by the entity's own height, so of two entities that show one terrain at two heights the second in the world's order says how high the land is. A terrain still loading for the first time is not there, so a write to it does nothing: wait until its id is READY. One that loads again reads as it was until it has loaded, and then has the file's heights with the writes held over them, in the order they came; unloaded meanwhile, or failed, it drops them. `get_points` has a write's heights at once, and its normals but along an edge that two terrains share, whose follow with the next `scene_api->update`. A world of `{0}` reads all holes and writes nothing, silently, and a stale one does so and sets the last error, as NULL `heights` does. Neither may be called beside another call on the world or on a world that shows the same terrain.
+`terrain_api->raycast` gives in `point` what `terrain_api->get_points` gives there, by the same squares, holes and triangles, and in `distance` how many lengths of the ray's direction away it is, so metres where that is a unit. A ray that starts under the ground comes out of it without a hit, and may meet it from above further on. Of terrains whose ground it meets at one distance the first in the world's order is hit. A ray of no direction, or with a number that is not finite, meets nothing. A world of `{0}`, a stale one and an entity whose terrain was destroyed are as for `terrain_api->get_points`, and a NULL `hit` gives `false` and sets the last error.
+
+`terrain_api->read_heights` and `terrain_api->write_heights` count an area's points by the grid step of the world's first terrain. A terrain whose corner is at no whole step counts at the nearest, and one of another step is passed over. Where two terrains stand over one point the first in the world's order that has land there is read, and both are written. A height is kept as the terrain's nearest whole number, so a read gives it to within half of one, 4 mm over a range of 500 metres; in a terrain with holes the highest is 65534. A write counts by the entity's own height, so of two entities that show one terrain at two heights the second in the world's order says how high the land is. A terrain still loading for the first time is not there, so a write to it does nothing: wait until its id is READY. One that loads again reads as it was until it has loaded, and then has the file's heights with the writes held over them, in the order they came; unloaded meanwhile, or failed, it drops them. One that a loader of the game's own makes by `terrain_api->create` is kept as its id loads again, as any resource still alive is, so its changes stay. `get_points` has a write's heights at once, and its normals but along an edge that two terrains share, whose follow with the next `scene_api->update`. A world of `{0}` reads all holes and writes nothing, silently, and a stale one does so and sets the last error, as NULL `heights` does. Neither may be called beside another call on the world or on a world that shows the same terrain.
 
 ### Its name, version, getter and register function
 
