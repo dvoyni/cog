@@ -1,15 +1,15 @@
 // cog:shaders/lit: a mesh shaded by the metallic-roughness model, matching glTF, in the color pass (api.md, scene and
 // Resources; architecture.md, Scene, Materials and Lights), through cog:wgsl/lighting. It reads the position at
 // location 0, and, as scene makes a variant for the attributes a mesh has, the normal at 1 under HAS_NORMAL, the UV at
-// 2 under HAS_UV, the tangent at 3 under HAS_TANGENT, the colour at 4 under HAS_COLOR, and the joints at 5 and their
-// weights at 6, which bend the mesh by cog:wgsl/skin, under HAS_JOINTS and HAS_WEIGHTS. Without normals it shades
-// each triangle flat, as glTF has it; without colour the mesh draws as if white. The entity's cog_tint multiplies
-// the base colour. It samples a texture only in the variants for the materials that set it, on a mesh with what
-// sampling it takes: HAS_BASE_COLOR_TEXTURE, HAS_METALLIC_ROUGHNESS_TEXTURE, HAS_EMISSIVE_TEXTURE and
-// HAS_OCCLUSION_TEXTURE come with HAS_UV alone, and HAS_NORMAL_TEXTURE with HAS_NORMAL, HAS_UV and HAS_TANGENT.
-// A back face, drawn where the material culls none, is shaded by its own side. Under HAS_ALPHA_CUTOFF, the variants
-// for the materials that have one, it discards what is below the alpha whose bits ALPHA_CUTOFF_BITS holds. Group 1 is
-// declared the same in every variant, so they share its layout and a material's bindings.
+// 2 under HAS_UV, the tangent at 3 under HAS_TANGENT where a normal texture takes it, the colour at 4 under HAS_COLOR,
+// and the joints at 5 and their weights at 6, which bend the mesh by cog:wgsl/skin, under HAS_JOINTS and HAS_WEIGHTS.
+// Without normals it shades each triangle flat, as glTF has it; without colour the mesh draws as if white. The entity's
+// cog_tint multiplies the base colour. It samples a texture only in the variants for the materials that set it, on a
+// mesh with what sampling it takes: under HAS_BASE_COLOR_TEXTURE, HAS_METALLIC_ROUGHNESS_TEXTURE, HAS_EMISSIVE_TEXTURE
+// and HAS_OCCLUSION_TEXTURE where HAS_UV is there too, and under HAS_NORMAL_TEXTURE where HAS_NORMAL and HAS_TANGENT
+// are. A back face, drawn where the material culls none, is shaded by its own side. Under HAS_ALPHA_CUTOFF, the
+// variants for the materials that have one, it discards what is below the alpha whose bits ALPHA_CUTOFF_BITS holds.
+// Group 1 is declared the same in every variant, so they share its layout and a material's bindings.
 
 #include cog:wgsl/lighting
 #include cog:wgsl/material
@@ -38,7 +38,7 @@ struct Vertex {
 //#if HAS_UV
     @location(2) uv: vec2f,
 //#endif
-//#if HAS_TANGENT
+//#if HAS_TANGENT & HAS_NORMAL_TEXTURE
     @location(3) tangent: vec4f,
 //#endif
 //#if HAS_COLOR
@@ -88,7 +88,7 @@ fn make_vertex_world(in: Vertex, instance: u32) -> mat4x4f {
 //#if HAS_UV
     out.uv = in.uv;
 //#endif
-//#if HAS_TANGENT
+//#if HAS_TANGENT & HAS_NORMAL_TEXTURE
     out.tangent = cog_tangent_to_world(world, in.tangent);
 //#endif
 //#if HAS_COLOR
@@ -109,21 +109,21 @@ fn read_0_as_1(value: f32) -> f32 {
     var roughness = material.roughness;
     var emissive = material.emissive;
     var occlusion = 1.0;
-//#if HAS_BASE_COLOR_TEXTURE
+//#if HAS_BASE_COLOR_TEXTURE & HAS_UV
     base_color *= textureSample(base_color_texture, material_sampler, in.uv);
 //#endif
 //#if HAS_ALPHA_CUTOFF
     if base_color.a < bitcast<f32>(ALPHA_CUTOFF_BITS) { discard; }
 //#endif
-//#if HAS_METALLIC_ROUGHNESS_TEXTURE
+//#if HAS_METALLIC_ROUGHNESS_TEXTURE & HAS_UV
     let metallic_roughness = textureSample(metallic_roughness_texture, material_sampler, in.uv);
     roughness *= metallic_roughness.g;
     metallic *= metallic_roughness.b;
 //#endif
-//#if HAS_EMISSIVE_TEXTURE
+//#if HAS_EMISSIVE_TEXTURE & HAS_UV
     emissive *= textureSample(emissive_texture, material_sampler, in.uv).rgb;
 //#endif
-//#if HAS_OCCLUSION_TEXTURE
+//#if HAS_OCCLUSION_TEXTURE & HAS_UV
     occlusion = mix(1.0, textureSample(occlusion_texture, material_sampler, in.uv).r,
                     read_0_as_1(material.occlusion_strength));
 //#endif
@@ -132,7 +132,7 @@ fn read_0_as_1(value: f32) -> f32 {
 //#else
     var normal = cog_flat_normal(in.world_position);
 //#endif
-//#if HAS_NORMAL_TEXTURE
+//#if HAS_NORMAL_TEXTURE & HAS_NORMAL & HAS_TANGENT & HAS_UV
     normal = cog_normal_from_map(normal, in.tangent, textureSample(normal_texture, material_sampler, in.uv).rg,
                                  read_0_as_1(material.normal_scale));
 //#endif

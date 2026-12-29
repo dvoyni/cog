@@ -469,49 +469,43 @@ scene_lights *scene_get_lights(cog_scene scene, const char *call);
 // through gfx_api->embed_wgsl.
 COG_THREADSAFE void scene_embed(void);
 
-// The built-in shaders (api.md, scene: the locations they read). "cog:shaders/unlit" and "cog:shaders/lit" draw a mesh
-// through their variant for the set of those locations the mesh has in a float, unorm or snorm format, joints in one
-// scene_layout_has_joints takes, and for the material's features, the textures it sets, and its alpha cutoff, from
-// defines naming them: HAS_UV for location 2 and HAS_COLOR for 4, HAS_NORMAL, HAS_TANGENT, HAS_JOINTS and HAS_WEIGHTS
-// for 1, 3, 5 and 6, HAS_BASE_COLOR_TEXTURE and the like for the textures, and HAS_ALPHA_CUTOFF for the cutoff, with
-// its float's bits in ALPHA_CUTOFF_BITS. Locations a shader does not read, or holding another format, are left out of
-// the set, and so are a texture the mesh lacks a location for, the UV and tangents where no texture takes them, and
-// joints without weights or weights without joints. A variant is made the first time it is asked for, shared by every
-// draw with its set and kept for good; the shader itself is the variant for the empty set. The main thread's.
-
 // A group 1 binding a built-in shader's material takes while it sets none of that name: a uniform's bytes, or an
-// embedded texture's or sampler's id. A texture's has the define of the variants sampling it and the locations it takes
-// of a mesh, a bit each; it is the feature of its place among the defaults, a bit too.
+// embedded texture's or sampler's id.
 typedef struct scene_default_binding {
     const char *name;
     cog_bytes data;
     const char *texture, *sampler;
-    const char *define;
-    uint16_t takes;
 } scene_default_binding;
 
 // shader's group 1 defaults (api.md, Resources), their count in *count: none for a shader not built in.
 const scene_default_binding *scene_shader_defaults(cog_gfx_shader shader, uint32_t *count);
 
-// The feature a material on shader has once it sets its binding named name: a texture's bit, 0 for any other name or
-// shader.
-uint32_t scene_shader_feature_get(cog_gfx_shader shader, const char *name);
+// Shaders' variants (architecture.md, Scene, Materials), for any shader whose source tests a flag: one for each set of
+// those flags that a mesh and a material drawn with it have between them.
 
-// Whether shader discards by a material's alpha_cutoff: unlit and lit alone.
-COG_THREADSAFE bool scene_shader_has_alpha_cutoff(cog_gfx_shader shader);
+// What a mesh and a material drawn have, by which their shader's variant is chosen.
+typedef struct scene_variant_traits {
+    const cog_mesh_layout *layout; // HAS_NORMAL and the like for each location scene_layout_has_attribute gives
+    const char *const *textures;   // the names of those the material sets, HAS_ and the name in capitals each
+    uint32_t texture_count;
+    float alpha_cutoff;            // HAS_ALPHA_CUTOFF unless it is 0, its bits in ALPHA_CUTOFF_BITS
+} scene_variant_traits;
 
-// shader's variant for a mesh of layout and a material of features and alpha_cutoff, 0 for none; shader itself for any
-// other shader.
-cog_gfx_shader scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout *layout, uint32_t features,
-                                    float alpha_cutoff);
+// Whether the source of the shader reflected tests the flag of what is named name, a texture or "alpha_cutoff": HAS_
+// and the name in capitals.
+bool scene_shader_tests(const cog_wgsl_reflection *reflection, const char *name);
+
+// shader's variant for what is drawn of traits, made the first time it is asked for, PENDING until it has compiled,
+// and shared by all that have the same of the flags shader tests: shader itself where they have none of them, and while
+// it is not ready. The main thread's.
+cog_gfx_shader scene_variant_get(cog_gfx_shader shader, const scene_variant_traits *traits);
+
+// Lets go of the variants of shaders that are not ready or were made again since, and of all once the device was lost,
+// debug's made with TEXT too, so that each is made again as it is next asked for. Each prepare's.
+void scene_variants_drop_stale(void);
 
 // Whether a variant made so far is still PENDING: for tests, which step until the variants a render asked for draw.
-bool scene_shader_variants_pending(void);
-
-// Once per device loss, at the first call after it: every variant made so far made again on the new device, each into
-// a handle of its own, the old one destroyed, and debug's variant made with TEXT destroyed, made again as it is next
-// asked for. Each prepare's, so they compile while the ids the loss lost reload.
-void scene_shader_variants_renew(void);
+bool scene_variants_pending(void);
 
 // Meshes (api.md, scene; architecture.md, Scene, Meshes): a resource holding one vertex buffer and, when indexed, one
 // index buffer, each part of it, made on the main thread; it turns READY once they are. An update makes new parts,
@@ -533,12 +527,9 @@ typedef struct scene_mesh {
     cog_gfx_index_format index_format;  // U16 where every index fits, else U32
 } scene_mesh;
 
-// Whether a shader reads format as floats: a float, half-float, unorm or snorm format, not an integer one or NONE.
-bool scene_format_reads_as_float(uint8_t format);
-
-// Whether layout has the 4 joints a vertex and their weights that bend a mesh: unsigned integers at location 5, and a
-// format read as floats at 6.
-bool scene_layout_has_joints(const cog_mesh_layout *layout);
+// Whether layout has at location what a shader reads there: 4 unsigned integers for the joints at 5, for the weights at
+// 6 a format of 4 components read as floats, which is a float, half-float, unorm or snorm one, and any such elsewhere.
+bool scene_layout_has_attribute(const cog_mesh_layout *layout, uint32_t location);
 
 // A ready mesh, NULL while it is not ready and for 0, silently, and for a stale handle, failing call. The main
 // thread's: it stays valid until the frame ends.
@@ -585,8 +576,8 @@ constexpr uint32_t scene_no_zeros = UINT32_MAX, scene_zeros_size = 16;
 
 // The pipeline that draws mesh with material, its render state, in the pass named pass into targets of those formats
 // and samples, made the first time it is asked for and kept with the material: one for each pass, mesh layout, mirrored
-// or not, targets and features of the material's, from the variant of its shader for mesh's layout and them. mirrored
-// is for entities whose world transforms mirror mesh, turning its triangles' winding around: their front faces are
+// or not, targets and count of the textures the material sets, from its shader's variant for mesh and it. mirrored is
+// for entities whose world transforms mirror mesh, turning its triangles' winding around: their front faces are
 // clockwise. Its fragment entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only and
 // leaving any colour targets as they are. 0 while the material or that variant is not ready, for 0 silently and a stale
 // handle failing call, and where the material is skipped in the pass: the variant failed, or has no vs_<pass>,
@@ -1106,6 +1097,9 @@ void scene_debug_draw(const scene_debug *d, cog_mat4 view_projection, cog_rect a
 // "cog:shaders/debug"'s variant made with TEXT, which draws the texts, made by the first call: for tests, which step
 // until it is ready. The main thread's.
 cog_gfx_shader scene_debug_text_shader(void);
+
+// Lets go of it, lost with the device, so that it is made again as it is next asked for.
+void scene_debug_text_shader_drop(void);
 
 // How many times scene_debug_draw has drawn shapes so far, across every scene: for tests, which see a scene with
 // none draw none.

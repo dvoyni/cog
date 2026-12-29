@@ -7,16 +7,22 @@
 #include "cog.h"
 #include "core/api.h"
 
-// A 1×1 RGBA8 texture's texel, unencoded.
+#include <string.h>
+
+// A 1×1 RGBA8 texture's texel, unencoded, the same in each of a cube's faces.
 typedef struct texel {
     const char *id;
     uint8_t rgba[4];
+    cog_gfx_texture_type type;
 } texel;
 
 static const texel textures[] = {
     {"cog:textures/white", {255, 255, 255, 255}},
     {"cog:textures/black", {0, 0, 0, 255}},
     {"cog:textures/normal", {128, 128, 255, 255}},
+    {"cog:textures/white_array", {255, 255, 255, 255}, COG_GFX_TEXTURE_2D_ARRAY},
+    {"cog:textures/white_cube", {255, 255, 255, 255}, COG_GFX_TEXTURE_CUBE},
+    {"cog:textures/white_3d", {255, 255, 255, 255}, COG_GFX_TEXTURE_3D},
 };
 
 typedef struct sampler {
@@ -38,10 +44,13 @@ static const sampler samplers[] = {
 
 static void load_texture(void *payload, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     const texel *t = payload;
+    uint8_t faces[6][4];
+    for (int i = 0; i < 6; i++) memcpy(faces[i], t->rgba, sizeof t->rgba);
     gfx_texture_create(res, &(cog_gfx_texture_desc){
+                                .type = t->type,
                                 .format = COG_GFX_FORMAT_RGBA8,
                                 .size = {1, 1},
-                                .data = {t->rgba, sizeof t->rgba},
+                                .data = {faces, t->type == COG_GFX_TEXTURE_CUBE ? sizeof faces : sizeof t->rgba},
                             });
 }
 

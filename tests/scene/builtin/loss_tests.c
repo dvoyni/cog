@@ -261,7 +261,7 @@ static bool pending(void) {
         if (embedded_get_state(embedded_ids[i].id, embedded_ids[i].type) == COG_RESOURCE_PENDING) return true;
     for (uint32_t i = 0; i < material_count; i++)
         if (is_material_pending(materials[i])) return true;
-    if (scene_shader_variants_pending()) return true;
+    if (scene_variants_pending()) return true;
     if (gfx_api->shader_get_state(scene_debug_text_shader()) == COG_RESOURCE_PENDING) return true;
     cog_gfx_text_glyph glyphs[8];
     uint32_t count = text_glyphs(glyphs);
@@ -333,7 +333,7 @@ static void lose_and_recover(bool twice) {
     // The new device comes the step after the loss's natively, some steps later on the web.
     if (twice) {
         // A frame of the recovery, which makes scene's shader variants again, compiled at a later frame's step 2.
-        while (!scene_shader_variants_pending()) CHECK(platform_api->test_step());
+        while (!scene_variants_pending()) CHECK(platform_api->test_step());
         platform_api->test_lose_device();
         CHECK(platform_api->test_step());
     }
