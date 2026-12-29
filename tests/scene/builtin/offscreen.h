@@ -1,6 +1,6 @@
 // What scene's drawing tests share beside scene_run.h: its render callback reading the target for PROBE, settling a
-// shader, its variants or a sprite until the device has answered about them, and the whole target read. It reads
-// builtin gfx's device, so a test composed on headless shares scene_run.h alone.
+// shader, its variants or a sprite until the device has answered about them, the whole target read, and two reads
+// compared. It reads builtin gfx's device, so a test composed on headless shares scene_run.h alone.
 
 #pragma once
 
@@ -11,6 +11,8 @@
 #include "test.h"
 
 #include "scene_run.h"
+
+#include <stdio.h>
 
 // draw_scene, then the target read for PROBE.
 static inline void render_scene(void *, cog_gfx_texture target) {
@@ -69,6 +71,21 @@ static inline bool settle_sprite(cog_gfx_sprite sprite) {
 // The bytes of pixel x, y of target as read_whole_target reads it.
 static inline const uint8_t *pixel_in(const uint8_t *target, int32_t x, int32_t y) {
     return target + ((size_t)y * target_width + (size_t)x) * 4;
+}
+
+// Whether target reads as expected everywhere, each byte within tolerance, failing the test at the first pixel that
+// does not. Both are as read_whole_target reads them.
+[[maybe_unused]] static bool has_same_pixels(const uint8_t *target, const uint8_t *expected, uint8_t tolerance) {
+    for (int32_t y = 0; y < target_height; y++)
+        for (int32_t x = 0; x < target_width; x++) {
+            const uint8_t *is = pixel_in(target, x, y), *wanted = pixel_in(expected, x, y);
+            if (probe_near(is, wanted, tolerance)) continue;
+            char message[128];
+            snprintf(message, sizeof message, "(%d, %d) reads (%u, %u, %u, %u), not (%u, %u, %u, %u)", x, y, is[0],
+                     is[1], is[2], is[3], wanted[0], wanted[1], wanted[2], wanted[3]);
+            return test_check(false, __FILE__, __LINE__, message);
+        }
+    return true;
 }
 
 // The target pixel of world position x, y.
