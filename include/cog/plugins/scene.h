@@ -62,7 +62,8 @@ typedef struct cog_material_desc {
 //   @group(0) @binding(0) var<uniform> scene: CogScene;           // view, projection, camera position, scene time,
 //                                                                 // ambient light, light count
 //   @group(0) @binding(1) var<storage> indices: array<u32>;       // each instance's slot in the mirror, a draw's
-//                                                                 // from its first instance_index, not from 0
+//                                                                 // from its first instance_index, not from 0;
+//                                                                 // cog's own numbers may follow them
 //   @group(0) @binding(2) var<storage> instances: array<T>;       // the mirror, by slot: the material's instance
 //                                                                 // component; declared by the shader, with its
 //                                                                 // own T, of the component's size
@@ -99,10 +100,11 @@ typedef struct cog_material_desc {
 //   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_slot(instance), the instance's
 //   slot, read as instances[cog_slot(instance)], cog_world(instance), cog_layers(instance),
 //   cog_animations(instance) and cog_tint_get(instance), its cog_tint in linear RGB with its alpha, a vec4f, white
-//   for none, and three functions: cog_animation_time(animation), the seconds into an animation as
-//   scene_api->animation_get_time gives them, cog_animation_fade(playing), from 0 to 1, to mix from the previous
-//   animation to the current one by, and cog_clip(instance, position), which discards a fragment whose position
-//   in the entity's local space lies outside its cog_clip, called in the fragment stage after anything taking
+//   for none, cog_number_get(instance), the number a subscriber of COG_SCENE_DRAW_HOOK gave this drawing of the
+//   entity by scene_api->drawing_add, and three functions: cog_animation_time(animation), the seconds into an
+//   animation as scene_api->animation_get_time gives them, cog_animation_fade(playing), from 0 to 1, to mix from the
+//   previous animation to the current one by, and cog_clip(instance, position), which discards a fragment whose
+//   position in the entity's local space lies outside its cog_clip, called in the fragment stage after anything taking
 //   derivatives. The built-in sprite and text shaders clip, and cog:wgsl/sprite's cog_sprite_sample does.
 
 // Cameras: entities carrying cog_camera. The camera entity's world transform places it; it looks down its -Z axis, +Y up.
@@ -182,8 +184,10 @@ typedef struct cog_tint {
 
 // A box in the entity's own space that takes the place of its mesh's bounds in working out cog_bounds, and so in
 // culling, in the order of drawing and in picking: for an entity whose vertices its shader moves, as a flag's. An
-// entity without it has its mesh's, and one with no mesh, or a mesh not ready, has no bounds either way. A change
-// counts at the next scene_api->update. On an entity with a cog_skin below a skeleton, skeletal_anim writes it.
+// entity without it has its mesh's, and one with a mesh not ready has none. One with no mesh has its bounds by it, and
+// is among a view's entities, so that a subscriber of COG_SCENE_DRAW_HOOK can have it drawn; picking leaves it out. A
+// change counts at the next scene_api->update. On an entity with a cog_skin below a skeleton skeletal_anim writes it,
+// and on one with a cog_terrain terrain does.
 typedef struct cog_local_bounds {
     cog_box box;
 } cog_local_bounds;
@@ -260,8 +264,8 @@ typedef struct cog_node {
 } cog_node;
 
 // Derived by scene_api->update below what changed, which the game reads but never writes: cog_world_transform on each
-// entity carrying cog_transform, and cog_bounds on each of those whose mesh is ready. Each is stamped only where its
-// value changed.
+// entity carrying cog_transform, and cog_bounds on each of those whose mesh is ready, or that has no mesh and a
+// cog_local_bounds. Each is stamped only where its value changed.
 typedef struct cog_world_transform {
     cog_mat4 matrix;
     bool     shown;   // visible, and every node above it visible
@@ -344,7 +348,7 @@ typedef struct cog_scene_pass {
 // Picking: nearest first; tests the ray against cog_bounds as the last scene_api->update left them, on the entities it
 // derived shown whose layers share a bit with layers, one without cog_visibility on layer 1: an entity moved since is
 // hit where it was. Bounds only, not triangles. The ray never enters bounds holding its origin, so they are not hit,
-// and a mesh not ready at the last update gave no bounds.
+// a mesh not ready at the last update gave no bounds, and an entity with no mesh is left out.
 typedef struct cog_scene_hit {
     cog_entity entity;
     float      distance;   // along the ray
@@ -359,7 +363,8 @@ typedef struct cog_scene_hit {
 
 // On the main thread, inside the render, once a frame for each view, a camera's or one with matrices of its own, its
 // entities chosen and its first pass not begun. A subscriber reads the world and does not change it, and may give the
-// entities joints' matrices. data is a cog_scene_draw_data.
+// entities joints' matrices, by first_joints, and have any of them drawn several times in the view, by
+// scene_api->drawing_add. data is a cog_scene_draw_data.
 #define COG_SCENE_DRAW_HOOK "cog.scene.draw"
 
 typedef struct cog_scene_update_data {
@@ -380,6 +385,13 @@ typedef struct cog_scene_draw_data {
                                       // scene_api->joint_matrices_add: 0 = none, the mesh drawn as it is. A
                                       // subscriber writes it, and what it wrote stands for the frame's later views too
 } cog_scene_draw_data;
+
+// How an entity is drawn in one view, given by a subscriber of COG_SCENE_DRAW_HOOK.
+typedef struct cog_scene_drawing {
+    uint32_t entity;   // its place in cog_scene_draw_data's entities
+    cog_mesh mesh;     // 0 = its cog_mesh
+    uint32_t count;    // how many times, all in one draw; 0 = not in this view
+} cog_scene_drawing;
 
 COG_STATIC_ASSERT(sizeof(cog_joint_matrix) == 48, "cog_joint_matrix's layout");
 
@@ -573,6 +585,14 @@ typedef struct cog_scene_api {
     // subscriber's return. They go to the GPU once, however many views show the entity. Anywhere else, or for a count
     // of 0, it gives NULL, with 0 in *first, and sets the last error.
     cog_joint_matrix *(*joint_matrices_add)(cog_scene scene, uint32_t count, uint32_t *first);
+
+    // Called by a subscriber of COG_SCENE_DRAW_HOOK alone, on the thread it is called on, while it is called: has an
+    // entity drawn as drawing says in this view alone, and gives room for drawing's count numbers, one for each
+    // drawing, which the subscriber writes before its next call here or its return, and the shader reads by
+    // cog:wgsl/scene's cog_number_get. A second for the same entity takes the place of the first. Not for an entity
+    // given joints' matrices in this view, nor one that shows a sprite or a text. NULL for a count of 0; and anywhere
+    // else, or for a drawing that is wrong, NULL too, setting the last error.
+    uint32_t *(*drawing_add)(cog_scene scene, const cog_scene_drawing *drawing);
 } cog_scene_api;
 
 #define COG_SCENE_API         "cog.scene"

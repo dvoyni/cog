@@ -77,6 +77,7 @@ const cog_entity      *scene_get_cameras(cog_scene scene, uint32_t *count);
 const cog_entity      *scene_get_visible_lights(cog_scene scene, cog_entity camera, uint32_t *count);
 void scene_draw_debug(cog_scene scene, const cog_scene_pass *pass);
 cog_joint_matrix *scene_joint_matrices_add(cog_scene scene, uint32_t count, uint32_t *first);
+uint32_t *scene_drawing_add(cog_scene scene, const cog_scene_drawing *drawing);
 bool scene_raycast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hit);
 uint32_t scene_raycast_all(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hits, uint32_t max);
 COG_THREADSAFE void scene_debug_line(cog_scene scene, cog_vec3 from, cog_vec3 to, cog_color color, float seconds);
@@ -103,10 +104,10 @@ bool scene_is_component_derived(void *payload, cog_world world, cog_entity entit
 typedef struct scene_component_ids {
     cog_component transform, node, visibility, draw_order, mesh, material, camera, light, sprite, text, sound_emitter,
         animation_state, world_transform, bounds, sprite_data, text_data, clip, tint, local_bounds;
-    // Scene's own, which cog.h leaves out: on each entity carrying cog_transform and cog_mesh, so cog_world_transform
-    // once derived, its scene_gpu_entity, which scene_update derives after packing its animations; and on each
-    // entity drawing a sprite or a text, its scene_atlas, which scene_update derives with its cog_sprite_data or
-    // cog_text_data.
+    // Scene's own, which cog.h leaves out: on each entity carrying cog_transform and cog_mesh, or cog_local_bounds in
+    // its place, so cog_world_transform once derived, its scene_gpu_entity, which scene_update derives after packing
+    // its animations; and on each entity drawing a sprite or a text, its scene_atlas, which scene_update derives with
+    // its cog_sprite_data or cog_text_data.
     cog_component entity, atlas;
 } scene_component_ids;
 
@@ -195,7 +196,7 @@ void scene_derive(cog_scene scene, const char *call);
 typedef enum scene_query {
     SCENE_QUERY_CAMERAS, // cog_camera, read-only
     SCENE_QUERY_LIGHTS,  // cog_light and cog_world_transform, read-only
-    SCENE_QUERY_PICKS,   // cog_bounds and cog_world_transform, read-only, and cog_visibility where there is one
+    SCENE_QUERY_PICKS,   // cog_bounds, cog_world_transform and cog_mesh, read-only, and cog_visibility, optional
     SCENE_QUERY_COUNT,
 } scene_query;
 
@@ -286,6 +287,37 @@ typedef struct scene_render scene_render;
 
 scene_render *scene_render_make(cog_world world);
 void scene_render_free(scene_render *render);
+
+// Drawings (drawing.c): what a view's subscribers gave by scene_api->drawing_add, kept until the next view's.
+typedef struct scene_drawing {
+    cog_mesh mesh;                 // 0 for the entity's own
+    uint32_t count, first_number;  // its numbers, among the view's
+    uint32_t node;                 // its entity, by its place among the prepared nodes in tree order
+} scene_drawing;
+
+typedef struct scene_drawing_list {
+    scene_drawing *items;
+    uint32_t count, capacity;
+    uint32_t *numbers;
+    uint32_t number_count, number_capacity;
+    uint32_t *by_slot; // by an entity's slot in the mirror: its drawing counted from 1, 0 for none; valid if count
+    uint32_t slot_count, slot_capacity;
+} scene_drawing_list;
+
+// Empties drawings for a view of the mirror's first slot_count slots.
+void scene_drawing_list_begin(scene_drawing_list *drawings, uint32_t slot_count);
+
+// Has the entity at slot, prepared at node, drawn as mesh, 0 for its own, count times, in place of what it was
+// given before: room for its numbers, until the next add, NULL for none.
+uint32_t *scene_drawing_list_add(scene_drawing_list *drawings, uint32_t slot, uint32_t node, cog_mesh mesh,
+                                 uint32_t count);
+
+// The drawing of the entity at slot, which was given one.
+static inline const scene_drawing *scene_drawing_list_get(const scene_drawing_list *drawings, uint32_t slot) {
+    return &drawings->items[drawings->by_slot[slot] - 1];
+}
+
+void scene_drawing_list_free(scene_drawing_list *drawings);
 
 // The default render, the loop's when the game sets no render callback (architecture.md, Main loop): every live scene
 // through the forward pipeline into target, in the order they were created.
@@ -731,7 +763,7 @@ typedef enum scene_column {
 // The terms of the mirror's query, which its chunks give columns in.
 typedef enum scene_mirror_term {
     SCENE_MIRROR_WORLD,        // cog_world_transform
-    SCENE_MIRROR_MESH,         // cog_mesh
+    SCENE_MIRROR_MESH,         // cog_mesh, optional: one without it has cog_local_bounds
     SCENE_MIRROR_ENTITY,       // cog_scene_entity
     SCENE_MIRROR_MATERIAL,     // cog_material, optional
     SCENE_MIRROR_BOUNDS,       // cog_bounds, optional
@@ -842,7 +874,7 @@ uint32_t scene_waiting_take(scene_waiting *waiting);
 void scene_waiting_free(scene_waiting *waiting);
 
 // What an update adds to an entity carrying cog_transform (transform.c), in this order: with a mesh, the second too,
-// and with a mesh that is ready, the third.
+// and with a mesh that is ready, or none and a cog_local_bounds, the third.
 constexpr uint32_t SCENE_GAIN_COUNT = 3;
 static inline void scene_list_gained_components(cog_component gained[SCENE_GAIN_COUNT]) {
     gained[0] = scene_components.world_transform;

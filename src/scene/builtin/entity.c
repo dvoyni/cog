@@ -2,15 +2,15 @@
 // what it plays, its clip and its tint, merged into one row, cog_scene_entity, which each scene update derives
 // and the mirror copies straight, as it copies every column.
 //
-// Each entity carrying cog_transform and cog_mesh, so cog_world_transform once the update derives it, has
-// cog_scene_entity. An update first takes it from those that no longer qualify, through scene's buffer, applied at
-// once, and gives it to those that lack it with all else scene adds to them (scene_derived_give), before the tree is
-// settled and world transforms are derived, so the rows those move are stamped before their queries look and no later
-// update sees them as changed. After the animations are packed it walks every chunk carrying it, and derives the rows
-// of those whose cog_scene_entity, cog_visibility, cog_clip or cog_tint were stamped since its last walk, and of
-// those playing animations, whose offsets in the update's animation data move as what plays changes. It writes a
-// chunk's rows and stamps them only where they differ from what the chunk holds, so a still entity's row is stamped
-// once and uploaded once.
+// Each entity carrying cog_transform and cog_mesh, or cog_local_bounds in its place, so cog_world_transform once the
+// update derives it, has cog_scene_entity. An update first takes it from those that no longer qualify, through scene's
+// buffer, applied at once, and gives it to those that lack it with all else scene adds to them (scene_derived_give),
+// before the tree is settled and world transforms are derived, so the rows those move are stamped before their queries
+// look and no later update sees them as changed. After the animations are packed it walks every chunk carrying it, and
+// derives the rows of those whose cog_scene_entity, cog_visibility, cog_clip or cog_tint were stamped since its last
+// walk, and of those playing animations, whose offsets in the update's animation data move as what plays changes. It
+// writes a chunk's rows and stamps them only where they differ from what the chunk holds, so a still entity's row is
+// stamped once and uploaded once.
 
 #include "scene/builtin/scene.h"
 #include "cog.h"
@@ -22,7 +22,7 @@ static const char call[] = "scene_api->update";
 
 // The queries a scene keeps: what keeps its row wrongly, and every row.
 typedef enum query_kind {
-    UNMESHED, // cog_scene_entity without cog_mesh
+    UNMESHED, // cog_scene_entity without cog_mesh or cog_local_bounds
     UNPLACED, // cog_scene_entity without cog_transform
     ROWS,     // cog_scene_entity, with cog_visibility, cog_clip, cog_animation_state and cog_tint where there are
     QUERY_COUNT,
@@ -45,7 +45,9 @@ struct scene_entities {
 
 scene_entities *scene_entities_make(cog_world world) {
     const cog_term terms[QUERY_COUNT][ROWS_TERM_COUNT] = {
-        [UNMESHED] = {{scene_components.entity, COG_TERM_READONLY}, {scene_components.mesh, COG_TERM_WITHOUT}},
+        [UNMESHED] = {{scene_components.entity, COG_TERM_READONLY},
+                      {scene_components.mesh, COG_TERM_WITHOUT},
+                      {scene_components.local_bounds, COG_TERM_WITHOUT}},
         [UNPLACED] = {{scene_components.entity, COG_TERM_READONLY}, {scene_components.transform, COG_TERM_WITHOUT}},
         [ROWS] = {[ROW] = {scene_components.entity, COG_TERM_READONLY},
                   [VISIBILITY] = {scene_components.visibility, COG_TERM_READONLY | COG_TERM_OPTIONAL},

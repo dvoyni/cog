@@ -1,6 +1,6 @@
 // Picking (api.md, scene; architecture.md, Scene, Picking): a ray tested against the world bounds the last update
 // derived, cog_bounds, of the entities it derived shown whose layers share a bit with the caller's, nearest first.
-// The picks query hands out only entities with bounds, so the rest are never tested.
+// The picks query hands out only entities with bounds and a mesh, so the rest are never tested.
 
 #include "core/api.h"
 #include "scene/builtin/scene.h"
