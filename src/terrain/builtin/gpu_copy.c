@@ -25,16 +25,10 @@ typedef struct terrain_uniform {
     uint32_t patch_squares;
 } terrain_uniform;
 
-static uint32_t count_levels(const terrain_resource *terrain) {
-    uint32_t count = 0;
-    while (terrain_count_patches(terrain, count)) count++;
-    return count;
-}
-
 // The texels a side of the heights' mip of level. One more than its squares are used, and the last repeated past them:
 // a mip has half the texels of the one above it, rounded down, so with one more for each patch none is one short.
 static uint32_t get_side(const terrain_resource *terrain, uint32_t level) {
-    return terrain_count_patches(terrain, level) * (TERRAIN_PATCH_SQUARES + 1);
+    return terrain_count_patches(terrain, level) * (terrain->patch_squares + 1);
 }
 
 constexpr uint32_t band_size = 256 * 1024; // what one item lays out at most, unless a row is larger
@@ -84,7 +78,7 @@ static bool make_band(void *payload, uint32_t index) {
                             (cog_bytes){texels, size});
     core_api->free(texels);
     if (__atomic_sub_fetch(&copy->unmade_count, 1, __ATOMIC_ACQ_REL) > 1) return true;
-    const terrain_uniform uniform = {terrain->lowest, terrain->highest, terrain->grid_step, TERRAIN_PATCH_SQUARES};
+    const terrain_uniform uniform = {terrain->lowest, terrain->highest, terrain->grid_step, terrain->patch_squares};
     gfx_api->buffer_create((cog_resource){copy->uniform.id}, COG_GFX_BUFFER_UNIFORM, COG_BYTES(uniform));
     __atomic_store_n(&copy->unmade_count, 0, __ATOMIC_RELEASE); // from here on copy may be freed
     terrain_resource_release(terrain);
@@ -95,7 +89,7 @@ static void begin_copy(terrain_resource *terrain) {
     terrain_gpu_copy *copy = terrain->gpu_copy = core_api->alloc_zero(sizeof *copy);
     gfx_api->lost_since(&copy->losses);
     const int32_t side = (int32_t)get_side(terrain, 0);
-    const uint32_t level_count = count_levels(terrain);
+    const uint32_t level_count = terrain_count_levels(terrain);
     copy->heights = gfx_api->texture_create(
         core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RG8, .size = {side, side}, .mips = level_count});

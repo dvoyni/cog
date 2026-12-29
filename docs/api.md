@@ -4671,11 +4671,12 @@ typedef struct cog_terrain { uint64_t id; } cog_terrain;
 
 // All that is pointed at is copied.
 typedef struct cog_terrain_desc {
-    uint32_t         squares;         // a side: a power of two, 16 to 4096
+    uint32_t         squares;         // a side: a power of two, patch_squares to 4096
     float            grid_step;       // metres from one height to the next; above 0
     float            lowest;          // metres above the entity that 0 stands for, and 65535; for good
     float            highest;         // above lowest
     const uint16_t  *heights;         // (squares + 1)^2, rows towards +Z, each towards +X, the first at the entity
+    uint32_t         patch_squares;   // 16, 32 or 64; 0 = 16. Larger ones are fewer to choose and more triangles
 } cog_terrain_desc;
 
 // A place on the ground. All zero where there is no terrain, or one still loading.

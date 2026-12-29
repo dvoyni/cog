@@ -22,8 +22,7 @@ void terrain_get_points(cog_world world, const cog_vec3 *places, cog_terrain_poi
 // registered, so after ecs is: the process ends with a fatal log without it, or where a component has its name already.
 void terrain_register_component(void);
 
-#define TERRAIN_PATCH_SQUARES 16u   // a patch's, a side
-#define TERRAIN_MIN_SQUARES TERRAIN_PATCH_SQUARES
+#define TERRAIN_DEFAULT_PATCH_SQUARES 16u   // a side
 #define TERRAIN_MAX_SQUARES 4096u   // a side
 
 // What the GPU has of a terrain (gpu_copy.c).
@@ -34,14 +33,21 @@ typedef struct terrain_gpu_copy terrain_gpu_copy;
 typedef struct terrain_resource {
     uint32_t holder_count;    // atomically
     terrain_gpu_copy *gpu_copy; // the main thread's; NULL until it is first drawn
-    uint32_t squares;     // a side
+    uint32_t squares;       // a side
+    uint32_t patch_squares; // a patch's, a side
     float grid_step;
     float lowest, highest;
     uint16_t heights[];   // (squares + 1)^2, as cog_terrain_desc has them
 } terrain_resource;
 
 // A new one of those, whose heights the caller fills before anyone else sees it, held once.
-COG_THREADSAFE terrain_resource *terrain_resource_make(uint32_t squares, float grid_step, float lowest, float highest);
+COG_THREADSAFE terrain_resource *terrain_resource_make(uint32_t squares, uint32_t patch_squares, float grid_step,
+                                                       float lowest, float highest);
+
+// Whether a patch may have squares a side.
+static inline bool terrain_is_patch_size(uint64_t squares) {
+    return squares == 16 || squares == 32 || squares == 64;
+}
 
 // Holds terrain once more, and lets go of one hold, which frees it, the GPU's copy with it, after the last.
 COG_THREADSAFE void terrain_resource_hold(terrain_resource *terrain);
@@ -96,14 +102,14 @@ cog_vec3 terrain_get_normal(const terrain_resource *terrain, uint32_t x, uint32_
 
 // ---- ids of cog's own (embedded.c)
 
-// Embeds "cog:wgsl/terrain", "cog:shaders/terrain", "cog:materials/terrain" and the patches' grid, at its first call.
+// Embeds "cog:wgsl/terrain", "cog:shaders/terrain", "cog:materials/terrain" and the patches' grids, at its first call.
 // Whatever may be the first of terrain's functions to run calls it. It gets nothing, since in a loader what is got is
 // waited for.
 COG_THREADSAFE void terrain_embed(void);
 
-// The grid every patch of TERRAIN_PATCH_SQUARES is drawn from, its vertices the squares' corners, counted from its own
+// The grid every patch of patch_squares a side is drawn from, its vertices the squares' corners, counted from its own
 // of least x and z, and "cog:materials/terrain".
-cog_mesh terrain_get_patch_mesh(void);
+cog_mesh terrain_get_patch_mesh(uint32_t patch_squares);
 cog_material terrain_get_default_material(void);
 
 // ---- what the GPU has of a terrain (gpu_copy.c)
@@ -111,7 +117,14 @@ cog_material terrain_get_default_material(void);
 // How many patches a side a terrain has at level, where a patch is 1 << level patches of the finest a side: 0 past its
 // last level.
 static inline uint32_t terrain_count_patches(const terrain_resource *terrain, uint32_t level) {
-    return terrain->squares / TERRAIN_PATCH_SQUARES >> level;
+    return terrain->squares / terrain->patch_squares >> level;
+}
+
+// How many levels a terrain has: at the last, one patch is all of it.
+static inline uint32_t terrain_count_levels(const terrain_resource *terrain) {
+    uint32_t count = 0;
+    while (terrain_count_patches(terrain, count)) count++;
+    return count;
 }
 
 // Whether the GPU has all of its copy of terrain, true at once where it has. Where it has none it is begun, to be
@@ -128,8 +141,8 @@ const cog_gfx_bind *terrain_get_gpu_bindings(const terrain_resource *terrain, ui
 
 // ---- what is drawn (patches.c)
 
-// A subscriber of COG_SCENE_DRAW_HOOK: has each terrain the view shows drawn, a drawing for each patch, and has the
-// GPU's copies made of all that the world's entities show, in view or not.
+// A subscriber of COG_SCENE_DRAW_HOOK: has each terrain the view shows drawn, a drawing for each patch, whose level it
+// chooses by the view's detail, and has the GPU's copies made of all that the world's entities show, in view or not.
 void terrain_draw_patches(void *payload, void *data);
 
 // ---- what terrain gives an entity that shows one (given.c)

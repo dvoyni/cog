@@ -21,26 +21,57 @@ struct CogTerrain {
 // How far from a whole number of grid steps from the world's origin a terrain is still drawn at it, in steps.
 const COG_TERRAIN_REACH = 0.01;
 
+// How many pixels a square covers where it doubles in size. patches.c has the same.
+const COG_TERRAIN_SQUARE_PIXELS = 6.0;
+// How much of its level's range a vertex has behind it, in distance, where it begins to slide onto the next level.
+const COG_TERRAIN_SLIDE_START = 0.85;
+
 // The height at a point of the grid of level's squares, in metres above the entity.
 fn cog_terrain_height(point: vec2u, level: u32) -> f32 {
-    let bytes = round(textureLoad(cog_terrain_heights, point, level).rg * 255.0);
+    // Patches of more squares have fewer mips, and past the last one the same height is in that.
+    let mip = min(level, textureNumLevels(cog_terrain_heights) - 1u);
+    let bytes = round(textureLoad(cog_terrain_heights, point << vec2u(level - mip), mip).rg * 255.0);
     return mix(cog_terrain.lowest, cog_terrain.highest, (bytes.r * 256.0 + bytes.g) / 65535.0);
 }
 
-// Where the vertex stands in the world: its patch's, by the drawing's number, at its height. corner is the shared
-// grid's vertex, at location 0. The vertex stage's.
+// Where the vertex stands in the world: its patch's, by the drawing's number, slid towards the next level, at its
+// height. corner is the shared grid's vertex, at location 0. The vertex stage's.
 //
 // Two terrains side by side hold the same edge, and a crack opens where they round it apart. So a place is counted in
 // whole grid steps from the world's origin, the terrain's corner too where it stands at one, and multiplied but once.
+//
+// From its patch's level on, a vertex slides at each level towards its even neighbour, which the next level has, by how
+// far that level's range is behind it, and from there on as that neighbour does, by the neighbour's own distance. So
+// two vertices that end as one stay one, over any number of levels, and where a vertex stands follows from its place
+// and the view alone, not from its patch.
 fn cog_terrain_place(instance: u32, corner: vec2f) -> vec3f {
     // The patch: x and z in patches of its level, from the terrain's corner, and the level.
     let number = cog_number_get(instance);
-    let level = number >> 24u;
-    let point = (vec2u(number, number >> 12u) & vec2u(0xfffu)) * cog_terrain.patch_squares + vec2u(corner);
+    var level = number >> 24u;
+    var point = (vec2u(number, number >> 12u) & vec2u(0xfffu)) * cog_terrain.patch_squares + vec2u(corner);
+    // The one with 16 squares a side of the terrain, whatever its patches have, so that neighbours slide alike.
+    let last_level = textureNumLevels(cog_terrain_heights) - 1u + firstTrailingBit(cog_terrain.patch_squares / 16u);
     let entity = cog_world(instance)[3].xyz;
     let origin = entity.xz / cog_terrain.grid_step;
     let whole = round(origin);
-    let steps = select(origin, whole, abs(origin - whole) <= vec2f(COG_TERRAIN_REACH)) + vec2f(point << vec2u(level));
-    let place = steps * cog_terrain.grid_step;
-    return vec3f(place.x, entity.y + cog_terrain_height(point, level), place.y);
+    let first = select(origin, whole, abs(origin - whole) <= vec2f(COG_TERRAIN_REACH));
+    var place = vec3f(0.0); // x and z in steps
+    var share = 1.0;        // what of the vertex has slid as far as level
+    loop {
+        let steps = first + vec2f(point << vec2u(level));
+        let height = entity.y + cog_terrain_height(point, level);
+        var slid = 0.0;
+        if level < last_level {
+            let square = cog_terrain.grid_step * f32(1u << level);
+            let at = vec3f(steps.x * cog_terrain.grid_step, height, steps.y * cog_terrain.grid_step);
+            let passed = COG_TERRAIN_SQUARE_PIXELS / (square * cog_detail_pixels(at));
+            slid = saturate((passed - COG_TERRAIN_SLIDE_START) / (1.0 - COG_TERRAIN_SLIDE_START));
+        }
+        place += vec3f(steps.x, height, steps.y) * (share * (1.0 - slid));
+        share *= slid;
+        if share == 0.0 { break; }
+        point >>= vec2u(1u);
+        level += 1u;
+    }
+    return vec3f(place.x * cog_terrain.grid_step, place.y, place.z * cog_terrain.grid_step);
 }

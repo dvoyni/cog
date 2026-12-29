@@ -215,9 +215,18 @@ static void check_wrong_files(void) {
                "{\"heights\": \"a.r16\", \"grid_step\": 1, " RANGE "}");
     heights_size = 16 * 16 * 2;
     check_file(COG_RESOURCE_FAILED,
-               ID "terrain: its heights, \"levels/hills.r16\", are 512 bytes: a terrain has 17, 33, 65, 129, 257, 513, "
-                  "1025, 2049 or 4097 heights a side, of 2 bytes each",
+               ID "terrain: its heights, \"levels/hills.r16\", are 512 bytes: a terrain in patches of 16 has 1 "
+                  "height more a side than a power of two from 16 to 4096, of 2 bytes each",
                "{\"heights\": \"hills.r16\", \"grid_step\": 1, " RANGE "}");
+    check_file(COG_RESOURCE_FAILED, ID "line 2: patch_squares is 48, not 16, 32 or 64",
+               "{\"heights\": \"hills.r16\", \"grid_step\": 1, " RANGE ",\n\"patch_squares\": 48}");
+    write_heights_file(32, give_level);
+    check_file(COG_RESOURCE_READY, "",
+               "{\"heights\": \"hills.r16\", \"grid_step\": 1, " RANGE ", \"patch_squares\": 32}");
+    check_file(COG_RESOURCE_FAILED,
+               ID "terrain: its heights, \"levels/hills.r16\", are 2178 bytes: a terrain in patches of 64 has 1 "
+                  "height more a side than a power of two from 64 to 4096, of 2 bytes each",
+               "{\"heights\": \"hills.r16\", \"grid_step\": 1, " RANGE ", \"patch_squares\": 64}");
 #undef ID
 }
 
