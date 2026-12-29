@@ -1,5 +1,5 @@
-// What the GPU has of a terrain (architecture.md, Terrain, Size and heights): its heights, its normals, its holes and
-// its uniform.
+// What the GPU has of a terrain (architecture.md, Terrain, Size and heights): its heights, its normals, its holes,
+// its splat map and its uniform.
 //
 // It is made from the heights the CPU keeps, once a world that is drawn shows the terrain, so a server makes none, and
 // again after a device loss. What changes in play is written into it a rectangle at a time. The heights are a texture
@@ -12,10 +12,13 @@
 #include "cog.h"
 #include "core/api.h"
 
+#include <string.h>
+
 struct terrain_gpu_copy {
     cog_gfx_texture heights;  // cog:wgsl/terrain's
     cog_gfx_texture normals;  // laid out as the heights are, mip by mip
     cog_gfx_texture holes;    // a mask, a texel for each of the finest squares; 0 for a terrain without holes
+    cog_gfx_texture splat_maps; // an array of one layer; 0 for a terrain without one
     cog_gfx_buffer uniform;   // its CogTerrain, made last
     cog_gfx_bind bindings[7]; // those, as cog:wgsl/terrain declares group 3
     uint64_t losses;          // the device losses taken as it was begun
@@ -28,14 +31,17 @@ typedef struct terrain_uniform {
     float lowest, highest;
     float grid_step;
     uint32_t patch_squares;
+    uint32_t grounds[TERRAIN_SPLAT_GROUNDS];
+    float splat_step;
+    float padding[3];
 } terrain_uniform;
 
-// The texels a side of the mip of level, of the heights and of the normals. One more than its squares are used, and the
-// last repeated past them: a mip has half the texels of the one above it, rounded down, so with one more for every 16
-// squares none is one short.
-static uint32_t get_side(const terrain_resource *terrain, uint32_t level) {
-    constexpr uint32_t squares = TERRAIN_DEFAULT_PATCH_SQUARES;
-    return (terrain->squares / squares >> level) * (squares + 1);
+// The texels a side of the mip of level of a texture over squares a side, the heights', the normals' or the splat
+// map's. One more than its squares are used, and the last repeated past them: a mip has half the texels of the one
+// above it, rounded down, so with one more for every 16 squares none is one short.
+static uint32_t get_side(uint32_t squares, uint32_t level) {
+    constexpr uint32_t least = TERRAIN_DEFAULT_PATCH_SQUARES;
+    return squares < least ? squares + 1 : (squares / least >> level) * (least + 1);
 }
 
 constexpr uint32_t band_size = 256 * 1024; // what one item lays out at most, unless a row is larger
@@ -46,8 +52,16 @@ static uint32_t count_band_rows(uint32_t side, uint32_t texel_size) {
     return rows < side ? rows : side;
 }
 
+// The band of index in a mip of side, of rows_at_once rows but for the last.
+static cog_gfx_texture_region get_band_region(uint32_t level, uint32_t side, uint32_t rows_at_once, uint32_t index) {
+    const uint32_t first = index * rows_at_once;
+    const uint32_t row_count = side - first < rows_at_once ? side - first : rows_at_once;
+    return (cog_gfx_texture_region){
+        .mip = level, .y = (int32_t)first, .size = {(int32_t)side, (int32_t)row_count}};
+}
+
 static uint32_t count_bands(const terrain_resource *terrain, uint32_t level) {
-    const uint32_t side = get_side(terrain, level), rows = count_band_rows(side, 2);
+    const uint32_t side = get_side(terrain->squares, level), rows = count_band_rows(side, 2);
     return (side + rows - 1) / rows;
 }
 
@@ -96,6 +110,38 @@ static void make_mask_band(const terrain_resource *terrain, uint32_t index) {
     write_region(terrain, terrain->gpu_copy->holes, region, 1, terrain_lay_out_holes);
 }
 
+constexpr uint32_t splat_band_points = 1 << 20; // what one item averages at most, unless a row takes more
+
+// The rows of a mip of the splat map that are laid out at once, and how many bands that makes. Each is averaged over
+// twice as many rows of points as in the mip above it, so fewer are.
+static uint32_t count_splat_band_rows(const terrain_resource *terrain, uint32_t level) {
+    const uint32_t rows = count_band_rows(get_side(terrain->splat_squares, level), TERRAIN_SPLAT_GROUNDS);
+    const uint32_t rows_averaged = splat_band_points / ((2u << level) * (terrain->splat_squares + 1));
+    return !rows_averaged ? 1 : rows_averaged < rows ? rows_averaged : rows;
+}
+
+static uint32_t count_splat_bands(const terrain_resource *terrain, uint32_t level) {
+    const uint32_t rows = count_splat_band_rows(terrain, level);
+    return (get_side(terrain->splat_squares, level) + rows - 1) / rows;
+}
+
+static uint32_t count_all_splat_bands(const terrain_resource *terrain) {
+    uint32_t count = 0;
+    if (terrain->splat_map)
+        for (uint32_t level = 0; level < terrain_count_mips_over(terrain->splat_squares); level++)
+            count += count_splat_bands(terrain, level);
+    return count;
+}
+
+// Makes a band of the splat map, counted through its mips.
+static void make_splat_band(const terrain_resource *terrain, uint32_t index) {
+    uint32_t level = 0;
+    for (uint32_t count; index >= (count = count_splat_bands(terrain, level)); level++) index -= count;
+    const uint32_t side = get_side(terrain->splat_squares, level), rows_at_once = count_splat_band_rows(terrain, level);
+    const cog_gfx_texture_region region = get_band_region(level, side, rows_at_once, index);
+    write_region(terrain, terrain->gpu_copy->splat_maps, region, TERRAIN_SPLAT_GROUNDS, terrain_lay_out_splat_map);
+}
+
 // Makes a band, counted through the levels, of the heights and of the normals in turn.
 static void make_level_band(const terrain_resource *terrain, uint32_t index) {
     const terrain_gpu_copy *copy = terrain->gpu_copy;
@@ -103,24 +149,25 @@ static void make_level_band(const terrain_resource *terrain, uint32_t index) {
     index /= 2;
     uint32_t level = 0;
     for (uint32_t count; index >= (count = count_bands(terrain, level)); level++) index -= count;
-    const uint32_t side = get_side(terrain, level), rows_at_once = count_band_rows(side, 2);
-    const uint32_t first = index * rows_at_once;
-    const uint32_t row_count = side - first < rows_at_once ? side - first : rows_at_once;
-    const cog_gfx_texture_region region = {
-        .mip = level, .y = (int32_t)first, .size = {(int32_t)side, (int32_t)row_count}};
+    const uint32_t side = get_side(terrain->squares, level), rows_at_once = count_band_rows(side, 2);
+    const cog_gfx_texture_region region = get_band_region(level, side, rows_at_once, index);
     if (is_of_normals) write_region(terrain, copy->normals, region, 2, terrain_lay_out_normals);
     else write_region(terrain, copy->heights, region, 2, lay_out_heights);
 }
 
-// A job's item: makes a band, the holes' first. The last one makes the uniform and lets go of the terrain.
+// A job's item: makes a band, the holes' first, then the splat map's. The last one makes the uniform and lets go of the
+// terrain.
 static bool make_band(void *payload, uint32_t index) {
     terrain_resource *terrain = payload;
     terrain_gpu_copy *copy = terrain->gpu_copy;
-    const uint32_t mask_band_count = count_mask_bands(terrain);
+    const uint32_t mask_band_count = count_mask_bands(terrain), splat_band_count = count_all_splat_bands(terrain);
     if (index < mask_band_count) make_mask_band(terrain, index);
-    else make_level_band(terrain, index - mask_band_count);
+    else if ((index -= mask_band_count) < splat_band_count) make_splat_band(terrain, index);
+    else make_level_band(terrain, index - splat_band_count);
     if (__atomic_sub_fetch(&copy->unmade_count, 1, __ATOMIC_ACQ_REL) > 1) return true;
-    const terrain_uniform uniform = {terrain->lowest, terrain->highest, terrain->grid_step, terrain->patch_squares};
+    terrain_uniform uniform = {terrain->lowest, terrain->highest, terrain->grid_step, terrain->patch_squares};
+    memcpy(uniform.grounds, terrain->grounds.numbers, sizeof uniform.grounds);
+    if (terrain->splat_map) uniform.splat_step = (float)(terrain->squares / terrain->splat_squares);
     gfx_api->buffer_create((cog_resource){copy->uniform.id}, COG_GFX_BUFFER_UNIFORM, COG_BYTES(uniform));
     __atomic_store_n(&copy->unmade_count, 0, __ATOMIC_RELEASE); // from here on copy may be freed
     terrain_resource_release(terrain);
@@ -128,7 +175,7 @@ static bool make_band(void *payload, uint32_t index) {
 }
 
 static cog_gfx_texture create_texture(const terrain_resource *terrain) {
-    const int32_t side = (int32_t)get_side(terrain, 0);
+    const int32_t side = (int32_t)get_side(terrain->squares, 0);
     return gfx_api->texture_create(
         core_api->new_resource_id(),
         &(cog_gfx_texture_desc){
@@ -149,16 +196,25 @@ static void begin_copy(terrain_resource *terrain) {
             core_api->new_resource_id(),
             &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_R8, .size = {squares, squares}, .mips = 1});
     }
+    if (terrain->splat_map) {
+        const int32_t side = (int32_t)get_side(terrain->splat_squares, 0);
+        copy->splat_maps = gfx_api->texture_create(
+            core_api->new_resource_id(),
+            &(cog_gfx_texture_desc){.type = COG_GFX_TEXTURE_2D_ARRAY, .format = COG_GFX_FORMAT_RGBA8,
+                                    .size = {side, side}, .layers = 1,
+                                    .mips = terrain_count_mips_over(terrain->splat_squares)});
+    }
     copy->uniform = (cog_gfx_buffer){core_api->new_resource_id().id};
     const cog_gfx_texture white = gfx_api->texture_get("cog:textures/white");
     copy->bindings[0].buffer = copy->uniform;
     copy->bindings[1].texture = copy->heights;
     copy->bindings[2].texture = copy->normals;
     copy->bindings[3].texture = terrain->has_holes ? copy->holes : white;
-    // Not declared yet, but one left out is refused.
-    for (uint32_t i = 4; i < 6; i++) copy->bindings[i].texture = white;
+    copy->bindings[4].texture =
+        terrain->splat_map ? copy->splat_maps : gfx_api->texture_get("cog:textures/white_array");
+    copy->bindings[5].texture = white; // not declared yet, but one left out is refused
     copy->bindings[6].sampler = gfx_api->sampler_get("cog:samplers/linear_clamp");
-    uint32_t band_count = count_mask_bands(terrain); // of all textures
+    uint32_t band_count = count_mask_bands(terrain) + count_all_splat_bands(terrain); // of all textures
     for (uint32_t level = 0; level < terrain_count_mips(terrain); level++)
         band_count += count_bands(terrain, level) * 2;
     copy->unmade_count = band_count + 1;
@@ -253,7 +309,8 @@ static bool is_whole(const terrain_gpu_copy *copy) {
                                      &uniform, nullptr) &&
            uniform == COG_RESOURCE_READY && gfx_api->texture_get_state(copy->heights) == COG_RESOURCE_READY &&
            gfx_api->texture_get_state(copy->normals) == COG_RESOURCE_READY &&
-           (!copy->holes.id || gfx_api->texture_get_state(copy->holes) == COG_RESOURCE_READY);
+           (!copy->holes.id || gfx_api->texture_get_state(copy->holes) == COG_RESOURCE_READY) &&
+           (!copy->splat_maps.id || gfx_api->texture_get_state(copy->splat_maps) == COG_RESOURCE_READY);
 }
 
 bool terrain_has_gpu_copy(const terrain_resource *terrain) {
@@ -279,6 +336,7 @@ void terrain_free_gpu_copy(terrain_gpu_copy *copy) {
     gfx_api->texture_destroy(copy->heights);
     gfx_api->texture_destroy(copy->normals);
     if (copy->holes.id) gfx_api->texture_destroy(copy->holes);
+    if (copy->splat_maps.id) gfx_api->texture_destroy(copy->splat_maps);
     gfx_api->buffer_destroy(copy->uniform);
     core_api->free(copy);
 }

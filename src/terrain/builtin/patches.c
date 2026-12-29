@@ -268,8 +268,10 @@ void terrain_draw_patches(void *, void *data) {
     for (uint32_t i = 0; i < draw->entity_count; i++) {
         const cog_record *record = cog_world_record(head, draw->entities[i]);
         const cog_terrain *held = cog_record_value(record, terrain_component());
-        const terrain_resource *terrain = held ? terrain_read_drawn(*held) : nullptr;
+        terrain_resource *terrain = held ? terrain_read_drawn(*held) : nullptr;
         if (!terrain) continue;
+        const cog_material *material = cog_record_value(record, scene_api->material_component());
+        if (material) terrain_check_grounds(terrain, *held, *material);
         // Where the shader has it: as the last update left it, wherever the entity has gone since.
         const cog_world_transform *stands = cog_record_value(record, scene_api->world_transform_component());
         draw_terrain(draw, i, terrain, (cog_vec3){stands->matrix.m[12], stands->matrix.m[13], stands->matrix.m[14]});

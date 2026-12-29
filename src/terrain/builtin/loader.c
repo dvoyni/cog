@@ -1,5 +1,5 @@
 // The loader of terrains' files, "*.terrain.json" (architecture.md, Terrain, A terrain): the file's keys, read by the
-// loader itself, then its heights, read, copied and measured by background jobs of its own.
+// loader itself, then its heights and its splat map, read, unpacked, copied and measured by background jobs of its own.
 //
 // The jobs are no core_api->resource_run's pieces: one of those is dropped with no call where the id is unloaded, and
 // heights of 32 MB, half copied, would have nobody to free them. An item of a job is always called, so the last frees
@@ -7,6 +7,7 @@
 
 #include "core/api.h"
 #include "platform/api.h"
+#include "scene/api.h"
 #include "terrain/builtin/terrain.h"
 #include "cog.h"
 
@@ -21,14 +22,20 @@ typedef struct terrain_file {
     uint32_t patch_squares;
     bool has_holes;
     char *heights_path;
+    char *splat_path;       // NULL for no splat map
+    char *material_id;      // NULL for terrain's own
+    terrain_ground_list grounds; // of count 0 until read
     terrain_load load;
-    cog_file heights;
+    cog_file heights, splat;
+    cog_decoded_image weights; // what splat holds
     terrain_resource *terrain; // what the heights are copied into
     uint32_t undone_items;     // of the job copying them, then of the one measuring them; atomically
 } terrain_file;
 
 static void free_file(terrain_file *file) {
     core_api->free(file->heights_path);
+    core_api->free(file->splat_path);
+    core_api->free(file->material_id);
     core_api->free(file);
 }
 
@@ -86,6 +93,41 @@ static void read_heights(cog_json *in, const char *id, terrain_file *file) {
         cog_json_fail(in, "heights is \"%s\", and heights are read from .r16 alone", file->heights_path);
 }
 
+static void read_splat_maps(cog_json *in, const char *id, terrain_file *file) {
+    cog_json_begin_array(in);
+    for (uint32_t count = 0; cog_json_take_item(in); count++) {
+        if (count) {
+            cog_json_fail(in, "splat_maps has more than 1, and a terrain has one, of 4 grounds, for now");
+            return;
+        }
+        core_api->free(file->splat_path); // of a key given twice
+        file->splat_path = read_path(in, "splat_maps", id);
+    }
+}
+
+static void read_grounds(cog_json *in, const char *, terrain_file *file) {
+    uint32_t numbers[TERRAIN_SPLAT_GROUNDS], count = 0;
+    cog_json_begin_array(in);
+    while (cog_json_take_item(in)) {
+        const uint64_t number = cog_json_read_uint64(in);
+        if (count == TERRAIN_SPLAT_GROUNDS) {
+            cog_json_fail(in, "grounds has more than 4 for each splat map");
+            return;
+        }
+        if (number > UINT32_MAX) cog_json_fail(in, "a ground's number is %" PRIu64 ", past every set", number);
+        numbers[count++] = (uint32_t)number;
+    }
+    if (count) file->grounds = terrain_make_grounds(numbers, count);
+    else cog_json_fail(in, "grounds is empty");
+}
+
+static void read_material(cog_json *in, const char *, terrain_file *file) {
+    const cog_json_string id = cog_json_read_string(in);
+    core_api->free(file->material_id); // of a key given twice
+    file->material_id = core_api->alloc(id.size + 1);
+    cog_json_copy_string(in, id, file->material_id, id.size + 1);
+}
+
 static void read_holes(cog_json *in, const char *, terrain_file *file) {
     file->has_holes = cog_json_read_bool(in);
 }
@@ -101,6 +143,9 @@ static const struct {
     {"heights", read_heights, true},
     {"holes", read_holes, false},
     {"patch_squares", read_patch_squares, false},
+    {"splat_maps", read_splat_maps, false},
+    {"grounds", read_grounds, false},
+    {"material", read_material, false},
 };
 constexpr uint32_t key_count = sizeof keys / sizeof *keys;
 
@@ -130,12 +175,13 @@ static bool read_keys(terrain_file *file, cog_resource res, const char *id, cog_
     }
     for (uint32_t i = 0; i < key_count; i++)
         if (keys[i].is_required && !is_given[i]) cog_json_fail(&in, "it has no \"%s\"", keys[i].name);
+    if (file->grounds.count && !file->splat_path) cog_json_fail(&in, "it has grounds and no splat_maps");
     if (cog_json_close(&in)) return true;
     core_api->resource_fail(res, "%s", in.problem);
     return false;
 }
 
-// ---- its heights
+// ---- its heights and its splat map
 
 // The squares a side of a terrain in patches of patch_squares whose heights are size bytes, 0 for a size that no such
 // terrain's are.
@@ -148,6 +194,8 @@ static uint32_t find_squares(size_t size, uint32_t patch_squares) {
 // Ends the load with what was made of file, or for why, where it is not NULL.
 static void end_file(terrain_file *file, const char *why) {
     fs_api->close(file->heights);
+    if (file->splat_path) fs_api->close(file->splat);
+    cog_decoder_release_image(&file->weights);
     if (why) terrain_fail_load(file->load, why);
     else terrain_end_load(file->load, file->terrain);
     free_file(file);
@@ -189,35 +237,85 @@ static bool copy_rows(void *payload, uint32_t index) {
     return true;
 }
 
-// A job's item: once the heights' file is read, has it copied; called again the next round until then.
-static bool take_heights(void *payload, uint32_t) {
+// How far reading what file names has come.
+typedef enum terrain_progress {
+    TERRAIN_WAITING, // to be asked again the next round
+    TERRAIN_WRONG,
+    TERRAIN_READ,
+} terrain_progress;
+
+constexpr size_t why_size = 512;
+
+// Whether opened, what of a terrain is at path, is read, or why it is WRONG.
+static terrain_progress poll_file(cog_file opened, const char *what, const char *path, char why[why_size]) {
+    const cog_file_state state = fs_api->poll(opened);
+    if (state == COG_FILE_PENDING) return TERRAIN_WAITING;
+    if (state == COG_FILE_READY) return TERRAIN_READ;
+    snprintf(why, why_size, "its %s, \"%s\", %s", what, path,
+             state == COG_FILE_NOT_FOUND ? "are not found" : "could not be read");
+    return TERRAIN_WRONG;
+}
+
+// Unpacks the splat map of a terrain of squares, whose file is read.
+static terrain_progress unpack_splat_map(terrain_file *file, uint32_t squares, char why[why_size]) {
+    cog_decoded_image *weights = &file->weights;
+    const cog_decoder_answer answer = cog_decoder_read_exact_png(fs_api->get_data(file->splat), weights);
+    if (answer == COG_DECODER_WORKING) return TERRAIN_WAITING;
+    const cog_size size = weights->size;
+    if (answer != COG_DECODER_DONE)
+        snprintf(why, why_size, "its splat map, \"%s\": %s", file->splat_path,
+                 answer == COG_DECODER_BROKEN ? weights->why : "it is no PNG");
+    else if (size.w != size.h || !terrain_is_splat_size(squares, (uint32_t)size.w))
+        snprintf(why, why_size, "its splat map, \"%s\", is %" PRId32 "x%" PRId32 ": that of a terrain of %" PRIu32
+                                " squares has 1 point more a side than a power of two from 1 to %" PRIu32,
+                 file->splat_path, size.w, size.h, squares, squares);
+    else return TERRAIN_READ;
+    return TERRAIN_WRONG;
+}
+
+// Makes file's terrain of what it names, all but its heights, once all of that is read.
+static terrain_progress make_terrain(terrain_file *file, char why[why_size]) {
+    terrain_progress progress = poll_file(file->heights, "heights", file->heights_path, why);
+    if (progress != TERRAIN_READ) return progress;
+    const size_t size = fs_api->get_data(file->heights).size;
+    const uint32_t squares = find_squares(size, file->patch_squares);
+    if (!squares) {
+        snprintf(why, why_size, "its heights, \"%s\", are %zu bytes: a terrain in patches of %" PRIu32
+                                " has 1 height more a side than a power of two from %" PRIu32 " to %u, of 2 bytes "
+                                "each",
+                 file->heights_path, size, file->patch_squares, file->patch_squares, TERRAIN_MAX_SQUARES);
+        return TERRAIN_WRONG;
+    }
+    if (file->splat_path) {
+        progress = poll_file(file->splat, "splat map's weights", file->splat_path, why);
+        if (progress == TERRAIN_READ) progress = unpack_splat_map(file, squares, why);
+        if (progress != TERRAIN_READ) return progress;
+    }
+    file->terrain = terrain_resource_make(squares, file->patch_squares, file->grid_step, file->lowest, file->highest,
+                                          file->has_holes);
+    if (file->splat_path) {
+        terrain_take_splat_map(file->terrain, file->weights.data, (uint32_t)file->weights.size.w,
+                               file->grounds.count ? file->grounds : terrain_make_grounds(nullptr, 0));
+        file->weights.data = nullptr;
+    }
+    // Not in the loader, for which the id would wait until the material is READY, which with no device it never is.
+    if (file->material_id) file->terrain->material = scene_api->material_get(file->material_id);
+    return TERRAIN_READ;
+}
+
+// A job's item: once the files are read, has the heights copied; called again the next round until then.
+static bool take_files(void *payload, uint32_t) {
     terrain_file *file = payload;
-    const cog_file_state state = fs_api->poll(file->heights);
     if (terrain_is_load_over(file->load)) {
         end_file(file, nullptr);
         return true;
     }
-    if (state == COG_FILE_PENDING) return false;
-    char why[512];
-    if (state != COG_FILE_READY) {
-        snprintf(why, sizeof why, "its heights, \"%s\", %s", file->heights_path,
-                 state == COG_FILE_NOT_FOUND ? "are not found" : "could not be read");
-        end_file(file, why);
-        return true;
+    char why[why_size];
+    switch (make_terrain(file, why)) {
+    case TERRAIN_WAITING: return false;
+    case TERRAIN_WRONG: end_file(file, why); return true;
+    case TERRAIN_READ: run_items(file, copy_rows, file->terrain->squares / rows_at_once + 1); return true;
     }
-    const size_t size = fs_api->get_data(file->heights).size;
-    const uint32_t squares = find_squares(size, file->patch_squares);
-    if (!squares) {
-        snprintf(why, sizeof why, "its heights, \"%s\", are %zu bytes: a terrain in patches of %" PRIu32
-                                  " has 1 height more a side than a power of two from %" PRIu32 " to %u, of 2 bytes "
-                                  "each",
-                 file->heights_path, size, file->patch_squares, file->patch_squares, TERRAIN_MAX_SQUARES);
-        end_file(file, why);
-        return true;
-    }
-    file->terrain = terrain_resource_make(squares, file->patch_squares, file->grid_step, file->lowest, file->highest,
-                                          file->has_holes);
-    run_items(file, copy_rows, squares / rows_at_once + 1);
     return true;
 }
 
@@ -233,7 +331,8 @@ static void load_terrain_file(void *, cog_resource res, const char *id, cog_byte
         return;
     }
     file->heights = fs_api->read(file->heights_path);
-    core_api->job_release(core_api->job_run(take_heights, file, 1, COG_JOB_BACKGROUND));
+    if (file->splat_path) file->splat = fs_api->read(file->splat_path);
+    core_api->job_release(core_api->job_run(take_files, file, 1, COG_JOB_BACKGROUND));
 }
 
 void terrain_register_loader(void) {

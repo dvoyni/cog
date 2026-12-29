@@ -669,6 +669,10 @@ typedef struct cog_scene_api {
     // have, a matrix, one in a uniform bound to a buffer, and a count that is more than it holds are each logged, and
     // change nothing.
     COG_THREADSAFE void (*material_set_var)(cog_material material, const char *name, const float *values, uint32_t count);
+    // material's binding of group 1 named name, as material_set_binding, material_set_var or its file set it, its data
+    // valid until the next change of the material. False, with *bind zeroed, where none is set, or not yet, as the
+    // material or its shader loads, silently, and for 0 or a stale material.
+    bool (*material_get_binding)(cog_material material, const char *name, cog_gfx_bind *bind);
 } cog_scene_api;
 
 #define COG_SCENE_API         "cog.scene"

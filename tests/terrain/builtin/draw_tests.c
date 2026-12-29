@@ -12,6 +12,7 @@
 #include "gfx/ticking_platform.h"
 #include "run.h"
 #include "scene/builtin/offscreen.h"
+#include "terrain/builtin/looks.h"
 #include "terrain/builtin/terrain.h"
 #include "terrain/lands.h"
 #include "test.h"
@@ -22,16 +23,7 @@
 #include <math.h>
 #include <string.h>
 
-constexpr float pi = 3.14159265f;
 constexpr uint32_t patches_drawn = 4; // of a terrain of 32 squares
-
-// Has the scene's camera look down at place, x to its right and z down.
-static void look_down_at(cog_vec3 place, float pixels_per_metre) {
-    *transform_of(scene_world, scene_camera) =
-        (cog_transform){place, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, -pi / 2), {1, 1, 1}};
-    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()))->height =
-        target_height / pixels_per_metre;
-}
 
 static const cog_color blue = {0, 0, 255, 255}; // what the camera clears to, and no land has
 
@@ -46,37 +38,17 @@ static cog_entity show_at(cog_vec3 place, cog_terrain terrain) {
     return show_terrain(scene_world, (cog_entity){}, place, terrain);
 }
 
-static bool step_until_drawn(cog_entity entity) {
-    while (!was_drawn(entity))
-        if (!platform_api->test_step()) return false;
-    return true;
-}
-
 // A material of the shader wgsl, which shader is given.
 static cog_material create_material(const char *wgsl, cog_gfx_shader *shader) {
     *shader = gfx_api->shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
     return scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = *shader});
 }
 
-// What a shader returns for color, so that an sRGB target stores it as it is.
-#define STORE_WGSL                                                                                                     \
-    "fn store(color: vec3f) -> vec4f {\n"                                                                              \
-    "    let curved = pow((color + 0.055) / 1.055, vec3f(2.4));\n"                                                     \
-    "    return vec4f(select(color / 12.92, curved, color > vec3f(0.04045)), 1.0);\n"                                  \
-    "}\n"
-
 // ---- where the ground stands
 
 // Its colour is the ground's height, in quarters of a metre above 0, in red and green, and no blue.
 static const char height_wgsl[] =
-    "#include cog:wgsl/terrain\n" STORE_WGSL
-    "struct Out {\n"
-    "    @builtin(position) position: vec4f, @location(0) at: vec3f, @location(1) @interpolate(flat) i: u32\n"
-    "}\n"
-    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) corner: vec2f) -> Out {\n"
-    "    let at = cog_terrain_place(i, corner);\n"
-    "    return Out(scene.projection * scene.view * vec4f(at, 1.0), at, i);\n"
-    "}\n"
+    "#include cog:wgsl/terrain\n" LAND_WGSL STORE_WGSL
     "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
     "    cog_terrain_cut_holes(in.i, in.at);\n"
     "    return store(vec3f(vec2f(in.at.y * 4.0 / 255.0), 0.0));\n"
@@ -153,14 +125,6 @@ static void check_ground(void) {
 
 BODY(check_ground)
 
-static void compose_drawn(void) {
-    test_register_builtins();
-    cog_terrain_builtin_register();
-    test_get_apis();
-    platform_api->on_render(render_scene, nullptr);
-    scene_inspect(true);
-}
-
 TEST_CHILD(draws_the_ground) {
     compose_drawn();
     run_offscreen(body_check_ground);
@@ -176,14 +140,7 @@ TEST(the_ground_is_drawn_where_get_points_says_with_no_crack_between_patches_or_
 
 // Its colour is the normal, each part from -1 to 1 as 0 to 1.
 static const char normal_wgsl[] =
-    "#include cog:wgsl/terrain\n" STORE_WGSL
-    "struct Out {\n"
-    "    @builtin(position) position: vec4f, @location(0) at: vec3f, @location(1) @interpolate(flat) i: u32\n"
-    "}\n"
-    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) corner: vec2f) -> Out {\n"
-    "    let at = cog_terrain_place(i, corner);\n"
-    "    return Out(scene.projection * scene.view * vec4f(at, 1.0), at, i);\n"
-    "}\n"
+    "#include cog:wgsl/terrain\n" LAND_WGSL STORE_WGSL
     "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
     "    let normal = cog_terrain_normal(in.i, in.at);\n"
     "    cog_terrain_cut_holes(in.i, in.at);\n"

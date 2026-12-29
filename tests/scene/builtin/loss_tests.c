@@ -42,7 +42,9 @@ static void keeping_what_scene_holds(void) {
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->shader_get_state(unlit));
 
     CHECK_EQ_UINT(material.id, material_of(scene_world, entity).id);
-    CHECK_EQ_UINT(texture.id, scene_material_binding(material, "base_color_texture", "test").texture.id);
+    cog_gfx_bind bind;
+    CHECK(scene_api->material_get_binding(material, "base_color_texture", &bind));
+    CHECK_EQ_UINT(texture.id, bind.texture.id);
     CHECK(memcmp(ecs_api->entity_read(scene_world, entity, sized_component(16)), tint, sizeof tint) == 0);
 }
 

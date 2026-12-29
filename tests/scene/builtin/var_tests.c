@@ -54,7 +54,9 @@ typedef struct values {
 
 // Whether material's uniform named name holds the bytes of expected.
 static bool has_data(cog_material material, const char *name, cog_bytes expected) {
-    cog_bytes data = scene_material_binding(material, name, "test").data;
+    cog_gfx_bind bind;
+    scene_api->material_get_binding(material, name, &bind);
+    cog_bytes data = bind.data;
     return data.size == expected.size && !memcmp(data.ptr, expected.ptr, data.size);
 }
 
@@ -114,7 +116,9 @@ static void setting_vars(void) {
     CHECK_EQ_UINT(0, scene_api->material_create(core_api->new_resource_id(), &wrong_listed).id);
     CHECK(platform_api->test_step());
     CHECK(has_data(material, "values", COG_BYTES(expected)));
-    CHECK_FLOATS(material, "others", 0);
+    // It draws with zeros, which nobody set.
+    cog_gfx_bind bind;
+    CHECK(!scene_api->material_get_binding(material, "others", &bind) && !bind.data.size);
 }
 
 BODY(setting_vars)

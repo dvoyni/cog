@@ -53,8 +53,10 @@ static void give(giving *g, cog_entity entity, cog_terrain handle, terrain_resou
     const cog_local_bounds bounds = {{{0, terrain->lowest, 0}, {side, terrain->highest, side}}};
     const cog_component components[] = {scene_api->local_bounds_component(), scene_api->material_component(),
                                         terrain_given_component()};
-    terrain_given given = {held.material ? (cog_material){} : terrain_get_default_material(),
-                           terrain_get_number(terrain), scene_api->entity_world_transform(g->world, entity)};
+    const cog_material own = terrain->material.id ? terrain->material : terrain_get_default_material();
+    const bool is_games_own = held.material && !is_given(held.given, *held.material);
+    terrain_given given = {is_games_own ? (cog_material){} : own, terrain_get_number(terrain),
+                           scene_api->entity_world_transform(g->world, entity)};
     const bool is_as_before = held.given && held.given->terrain_number == given.terrain_number &&
                               memcmp(&held.given->transform, &given.transform, sizeof given.transform) == 0;
     g->standing[g->standing_count++] = (terrain_standing){terrain, handle, given.transform, !is_as_before};
@@ -62,8 +64,10 @@ static void give(giving *g, cog_entity entity, cog_terrain handle, terrain_resou
     g->is_written |= terrain->changed_areas.count > 0;
     if (held.bounds && memcmp(held.bounds, &bounds, sizeof bounds) != 0)
         *(cog_local_bounds *)ecs_api->entity_write(g->world, entity, components[0]) = bounds;
-    if (held.given && held.material) given.material = held.given->material;
-    if (held.given && !(is_as_before && held.material))
+    // Another terrain is shown, or its file, loaded again, names another.
+    if (held.material && !is_games_own && held.material->id != own.id)
+        *(cog_material *)ecs_api->entity_write(g->world, entity, components[1]) = own;
+    if (held.given && !(is_as_before && held.given->material.id == given.material.id))
         *(terrain_given *)ecs_api->entity_write(g->world, entity, components[2]) = given;
     if (held.bounds && held.material && held.given) return;
     // One it has keeps its value.

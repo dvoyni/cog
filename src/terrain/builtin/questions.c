@@ -141,7 +141,9 @@ static cog_terrain_point make_point(const terrain_placed *placed, square_place p
     // As the light has it: x and z are mixed, and y is what makes them a unit.
     cog_vec3 normal = cog_vec3_lerp(near_normal, far_normal, place.v);
     normal.y = terrain_get_up(normal.x, normal.z);
-    return (cog_terrain_point){placed->entity, {x, placed->corner.y + get_ground_height(terrain, place), z}, normal};
+    return (cog_terrain_point){
+        placed->entity, {x, placed->corner.y + get_ground_height(terrain, place), z}, normal,
+        terrain_get_ground(terrain, (float)place.x + place.u, (float)place.z + place.v)};
 }
 
 // Fills point where place is over or under placed; false where it is not, or in a hole of it.
