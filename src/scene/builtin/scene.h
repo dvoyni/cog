@@ -28,6 +28,8 @@ COG_THREADSAFE cog_mesh scene_mesh_get(const char *id);
 COG_THREADSAFE void scene_mesh_destroy(cog_mesh mesh);
 COG_THREADSAFE cog_material scene_material_create(cog_resource res, const cog_material_desc *desc);
 COG_THREADSAFE void scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind);
+COG_THREADSAFE void scene_material_set_var(cog_material material, const char *name, const float *values,
+                                           uint32_t count);
 COG_THREADSAFE cog_material scene_material_get(const char *id);
 COG_THREADSAFE void scene_material_destroy(cog_material material);
 bool scene_camera_get_ray(cog_scene scene, cog_entity camera, cog_vec2 target_pixel, cog_ray *ray);
@@ -501,16 +503,20 @@ scene_lights *scene_get_lights(cog_scene scene, const char *call);
 // through gfx_api->embed_wgsl.
 COG_THREADSAFE void scene_embed(void);
 
-// A group 1 binding a built-in shader's material takes while it sets none of that name: a uniform's bytes, or an
-// embedded texture's or sampler's id.
+// A texture or a sampler of group 1 that a built-in shader's material takes while it sets none of that name: an embedded
+// one's id.
 typedef struct scene_default_binding {
     const char *name;
-    cog_bytes data;
     const char *texture, *sampler;
 } scene_default_binding;
 
-// shader's group 1 defaults (api.md, Resources), their count in *count: none for a shader not built in.
+// shader's group 1 textures' and samplers' defaults (api.md, Resources), their count in *count: none for a shader not
+// built in.
 const scene_default_binding *scene_shader_defaults(cog_gfx_shader shader, uint32_t *count);
+
+// What a uniform of the WGSL type named type holds while a material sets none of it: the bytes of a built-in shader's
+// struct, CogLitMaterial in a game's own shader too, and {} for any other type, whose uniforms are zeros.
+cog_bytes scene_struct_get_defaults(const char *type);
 
 // Shaders' variants (architecture.md, Scene, Materials), for any shader whose source tests a flag: one for each set of
 // those flags that a mesh and a material drawn with it have between them.
