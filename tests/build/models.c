@@ -1,7 +1,7 @@
 // zig build check-plugins: a game that registers the loader of models and not that of prefabs' files, over headless
 // platform and gfx. It is linked, never run, and nm reads it for that loader's symbols and those of what writes such a
-// file, though a model's custom properties are read by the same code, and for skeletal animation's and terrain's, which
-// it does not register (tests/build/plugins.c).
+// file, though a model's custom properties are read by the same code, and for skeletal animation's, terrain's and the
+// loader's of materials' files, which it does not register (tests/build/plugins.c).
 
 #include <cog.h>
 

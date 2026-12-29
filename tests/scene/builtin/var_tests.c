@@ -107,6 +107,11 @@ static void setting_vars(void) {
     scene_api->material_set_var(material, nullptr, (const float[]){1}, 1);
     scene_api->material_set_var(material, "speed", nullptr, 1);
     scene_api->material_set_var(material, "speed", (const float[]){1}, 0);
+    const cog_material_var nameless = {.values = (const float[]){1}, .count = 1};
+    const cog_material_desc nothing_listed = {.shader = shader, .var_count = 1},
+                            wrong_listed = {.shader = shader, .vars = &nameless, .var_count = 1};
+    CHECK_EQ_UINT(0, scene_api->material_create(core_api->new_resource_id(), &nothing_listed).id);
+    CHECK_EQ_UINT(0, scene_api->material_create(core_api->new_resource_id(), &wrong_listed).id);
     CHECK(platform_api->test_step());
     CHECK(has_data(material, "values", COG_BYTES(expected)));
     CHECK_FLOATS(material, "others", 0);
@@ -134,6 +139,8 @@ TEST(a_var_changes_its_own_bytes_of_a_uniform_alone_and_one_that_cannot_be_set_i
         "scene_api->material_set_var: name is NULL",
         "scene_api->material_set_var: values is NULL",
         "scene_api->material_set_var: count is 0",
+        "scene_api->material_create: desc->vars is NULL with a count of 1",
+        "scene_api->material_create: desc->vars[0]: name is NULL",
     };
     for (size_t i = 0; i < sizeof told / sizeof *told; i++)
         test_check(strstr(child.output, told[i]), __FILE__, __LINE__, told[i]);

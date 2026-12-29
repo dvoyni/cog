@@ -5,5 +5,6 @@
 
 void cog_plugin_register_builtins_3d(void) {
     cog_skeletal_anim_builtin_register();
+    cog_material_loader_register();
     cog_gltf_loader_register();
 }

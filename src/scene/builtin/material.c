@@ -27,6 +27,7 @@
 #include "gfx/api.h"
 #include "platform/api.h"
 #include "scene/builtin/scene.h"
+#include "scene/material_names.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -281,18 +282,12 @@ static void replace_binding(material *m, named n) {
 // are two, it holds no plain numbers, or it holds fewer than count.
 static const cog_wgsl_field *find_var(const material *m, const cog_wgsl_reflection *reflection, const char *name,
                                       size_t count) {
-    const cog_wgsl_field *found = nullptr;
-    for (uint32_t i = 0; i < reflection->field_count; i++) {
-        const cog_wgsl_field *f = &reflection->fields[i];
-        if (f->group != 1 || strcmp(f->name, name) != 0) continue;
-        if (found) {
-            fail(m, "its shader has more than one var \"%s\"", name);
-            return nullptr;
-        }
-        found = f;
-    }
-    uint32_t held = found ? found->components * (found->count ? found->count : 1) : 0;
-    if (!found)
+    bool is_repeated;
+    const cog_wgsl_field *found = scene_find_var(reflection, name, &is_repeated);
+    uint32_t held = found ? scene_count_var_numbers(found) : 0;
+    if (is_repeated)
+        fail(m, "its shader has more than one var \"%s\"", name);
+    else if (!found)
         fail(m, "its shader has no var \"%s\"", name);
     else if (found->scalar == COG_WGSL_NO_SCALAR)
         fail(m, "its var \"%s\" is a matrix, a struct, or of a size cog cannot work out, and is not set by its name",
@@ -415,11 +410,17 @@ static void settle_queued(void *data) {
     let_go(m);
 }
 
-// Whether feature is "NAME" or "NAME=VALUE", on one line, as gfx takes a define.
-static bool is_feature(const char *feature) {
-    if (!feature) return false;
-    size_t length = strcspn(feature, "=");
-    return length && (!feature[length] || feature[length + 1]) && !strpbrk(feature, "\r\n");
+// Why var sets nothing, NULL where it does.
+static const char *find_var_problem(const cog_material_var *var) {
+    return !var->name ? "name is NULL" : !var->values ? "values is NULL" : !var->count ? "count is 0" : nullptr;
+}
+
+// A var's setting, its name and values copied.
+static binding_set copy_var(const cog_material_var *var) {
+    return (binding_set){
+        .set = copy_named(var->name, (cog_gfx_bind){.data = {var->values, var->count * sizeof *var->values}}),
+        .is_var = true,
+    };
 }
 
 // Whether desc describes a material, failing call with why if not: a stale shader handle, or one holding another
@@ -441,8 +442,18 @@ static bool valid(const char *call, const cog_material_desc *desc) {
         core_api->fail_at_call(call, "desc->features is NULL with a count of %" PRIu32, desc->feature_count);
         return false;
     }
+    if (desc->var_count && !desc->vars) {
+        core_api->fail_at_call(call, "desc->vars is NULL with a count of %" PRIu32, desc->var_count);
+        return false;
+    }
+    for (uint32_t i = 0; i < desc->var_count; i++) {
+        wrong = find_var_problem(&desc->vars[i]);
+        if (!wrong) continue;
+        core_api->fail_at_call(call, "desc->vars[%" PRIu32 "]: %s", i, wrong);
+        return false;
+    }
     for (uint32_t i = 0; i < desc->feature_count; i++) {
-        if (is_feature(desc->features[i])) continue;
+        if (desc->features[i] && scene_is_feature(desc->features[i])) continue;
         core_api->fail_at_call(call, "desc->features[%" PRIu32 "] is no \"NAME\" or \"NAME=VALUE\"", i);
         return false;
     }
@@ -529,10 +540,9 @@ static void hold(binding_set *b) {
     holding.items[holding.count++] = *b;
 }
 
-// Sets the binding or the var named name on material, bind and its data copied, failing call for a stale one.
-static void set_by_name(cog_material material, const char *name, cog_gfx_bind bind, bool is_var, const char *call) {
-    if (!material.id) return;
-    binding_set b = {.handle = material.id, .set = copy_named(name, bind), .is_var = is_var};
+// Sets b, a binding or a var, on material, taking its name and data, failing call for a stale one.
+static void set_by_name(cog_material material, binding_set b, const char *call) {
+    b.handle = material.id;
     cog_resource_state state;
     core_api->mutex_lock(&holding.lock);
     struct material *m = core_api->resource_object(material.id, &material_type, call, &state, nullptr);
@@ -546,16 +556,17 @@ static void set_by_name(cog_material material, const char *name, cog_gfx_bind bi
 }
 
 void scene_material_bind(cog_material material, const char *name, cog_gfx_bind bind, const char *call) {
-    set_by_name(material, name, bind, false, call);
+    if (material.id) set_by_name(material, (binding_set){.set = copy_named(name, bind)}, call);
 }
 
 void scene_material_set_var(cog_material material, const char *name, const float *values, uint32_t count) {
     static const char call[] = "scene_api->material_set_var";
-    const char *wrong = !name ? "name is NULL" : !values ? "values is NULL" : !count ? "count is 0" : nullptr;
+    const cog_material_var var = {name, values, count};
+    const char *wrong = find_var_problem(&var);
     if (wrong)
         core_api->fail_at_call(call, "%s", wrong);
-    else
-        set_by_name(material, name, (cog_gfx_bind){.data = {values, count * sizeof *values}}, true, call);
+    else if (material.id)
+        set_by_name(material, copy_var(&var), call);
 }
 
 // Whether bind sets exactly one of its four members, data with bytes, failing call if not.
@@ -643,6 +654,13 @@ cog_material scene_material_make(cog_resource res, const cog_material_desc *desc
     m->desc = *desc;
     m->desc.features = copy_features(desc->features, desc->feature_count);
     if (m->desc.depth_compare == COG_GFX_COMPARE_DEFAULT) m->desc.depth_compare = COG_GFX_COMPARE_LESS;
+    // They wait first of all, so what is set by a call goes over them.
+    for (uint32_t i = 0; i < desc->var_count; i++) {
+        binding_set set = copy_var(&desc->vars[i]);
+        add_waiting(m, &set);
+    }
+    m->desc.vars = nullptr;
+    m->desc.var_count = 0;
     m->holds = 2;
     m->handle = res.id;
     // Refused or dropped, m was destroyed, and the settling only lets go of it. Once queued, m may be gone.
