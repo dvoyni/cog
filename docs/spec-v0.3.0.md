@@ -1427,11 +1427,11 @@ For skeletal animation:
 
   | | At most |
   |---|---|
-  | 1000 characters of 50 joints in view, all playing, on the owner's desktop | 1.5 ms |
+  | 1000 characters of 50 joints in view, each playing one motion, on the owner's desktop | 1.5 ms |
   | 100 on the web, in Chromium on the same | 0.3 ms |
   | the same out of view, or standing still | next to nothing |
 
-  It prints too, with no limit set, 1000 that each hold a sword, 1000 windmills, 1000 shut chests, which write nothing, and a motion's first play, where its box is made. What is well over goes back to the owner. What it gave is in [What skeletal animation costs](architecture.md#what-skeletal-animation-costs): with one motion each both crowds are within the limits.
+  It prints too, with no limit set, 1000 that each hold a sword, 1000 windmills, 1000 shut chests, which write nothing, and a motion's first play, where its box is made. What is well over goes back to the owner. What it gave is in [What skeletal animation costs](architecture.md#what-skeletal-animation-costs): both crowds are within the limits.
 - **The weight on the web,** measured as built, part by part in gzip, into [What skeletal animation costs](architecture.md#what-skeletal-animation-costs). It has no limit.
 - **By hand,** a section of the checklist, the example's steps with what should appear, for each system and browser. The Android phone's has the crowd of 100 with profiling on, to hold 60 frames a second, and the pose's time written down: no phone has been measured, and that item is the owner's to run.
 - **Zig** gets a short passage in its guide that plays a motion, and Pop stays as it is.
