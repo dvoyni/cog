@@ -17,6 +17,8 @@ struct CogScene {
     time: f32,           // seconds on the scene clock
     ambient_light: vec3f, // linear RGB
     light_count: u32,    // of lights
+    detail: vec4f,       // the view's place, and in w its pixels a metre, times what scene_api->set_detail gave: below
+                         // 0 where it is orthographic, and the same at any distance
 }
 
 // An animation an entity plays, all zero for none: where its data starts in animation_data, its start, its speed and
@@ -70,6 +72,12 @@ struct CogLight {
 // The mirror, by slot.
 @group(0) @binding(5) var<storage> world_transforms: array<mat4x4f>;
 @group(0) @binding(6) var<storage> entities: array<CogEntity>;
+
+// How many pixels a metre covers at place, in the world, as cog_scene_detail_get_pixels gives it.
+fn cog_detail_pixels(place: vec3f) -> f32 {
+    if scene.detail.w < 0.0 { return -scene.detail.w; }
+    return scene.detail.w / max(distance(place, scene.detail.xyz), 1e-6);
+}
 
 // The slot in the mirror of the draw's instance, where instances holds its material instance data.
 fn cog_slot(instance: u32) -> u32 {

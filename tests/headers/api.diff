@@ -485,6 +485,8 @@
 +extern "C" {
 +#endif
 @@
+-static inline float cog_scene_detail_get_pixels(const cog_scene_detail *detail, cog_vec3 place);
+@@
 +#ifdef __cplusplus
 +}
 +#endif

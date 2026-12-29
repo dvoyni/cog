@@ -77,6 +77,8 @@ const cog_entity      *scene_get_cameras(cog_scene scene, uint32_t *count);
 const cog_entity      *scene_get_visible_lights(cog_scene scene, cog_entity camera, uint32_t *count);
 void scene_draw_debug(cog_scene scene, const cog_scene_pass *pass);
 cog_joint_matrix *scene_joint_matrices_add(cog_scene scene, uint32_t count, uint32_t *first);
+COG_THREADSAFE void scene_set_detail(float detail);
+cog_scene_detail scene_camera_get_detail(cog_scene scene, cog_entity camera, cog_size size);
 bool scene_raycast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hit);
 uint32_t scene_raycast_all(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hits, uint32_t max);
 COG_THREADSAFE void scene_debug_line(cog_scene scene, cog_vec3 from, cog_vec3 to, cog_color color, float seconds);
@@ -341,6 +343,11 @@ const scene_inspected_pass *scene_inspection(uint32_t *count);
 // viewport's height, so one unit is one pixel.
 cog_mat4 scene_camera_projection(const cog_camera *camera, float width, float height);
 
+// The view and projection of camera on its entity of world through viewport, in pixels, and its place in the world:
+// false while the viewport has no size.
+bool scene_camera_get_view(cog_world world, cog_entity entity, const cog_camera *camera, cog_rect viewport,
+                           cog_mat4 *view, cog_mat4 *projection, cog_vec3 *position);
+
 // Sound (sound.c; api.md, scene; architecture.md, Scene, Threads and sound): the queries a scene keeps to move its
 // world's emitters, made with the scene and freed with it, and the listener, which at most one entity, in any scene, is
 // at a time.
@@ -400,6 +407,12 @@ const cog_camera *scene_camera_of(cog_scene scene, cog_entity camera, const char
 
 // scene's cameras (render.c), NULL if scene cannot be used.
 scene_cameras *scene_get_camera_list(cog_scene scene, const char *call);
+
+// Detail (detail.c; architecture.md, Scene, Detail).
+
+// The measure of detail of the view of these matrices, at position, in a picture height pixels high.
+cog_scene_detail scene_detail_measure(const cog_mat4 *view, const cog_mat4 *projection, cog_vec3 position,
+                                      float height);
 
 // Lights (light.c; api.md, scene; architecture.md, Scene, Lights).
 

@@ -75,9 +75,10 @@ typedef struct gpu_scene {
     float time;
     cog_vec3 ambient_light;
     uint32_t light_count;
+    cog_vec4 detail;
 } gpu_scene;
 
-static_assert(sizeof(gpu_scene) == 160);
+static_assert(sizeof(gpu_scene) == 176);
 
 // WebGPU's default minimum offset alignment for uniform and storage bindings, which every device accepts.
 constexpr uint32_t binding_alignment = 256;
@@ -118,11 +119,13 @@ typedef struct prepared {
     cog_box bounds;
 } prepared;
 
-// What a view draws from: its view and projection, and the layers it draws, 0 read as 1.
+// What a view draws from: its view and projection, the layers it draws, 0 read as 1, and its measure of detail as
+// CogScene has it, which leaves no padding, since views are told apart by their bytes.
 typedef struct view {
     cog_mat4 view, projection;
     cog_vec3 position;
     uint32_t layers;
+    cog_vec4 detail;
 } view;
 
 // One instanced draw of a view: count entities sharing a mesh, a material and an atlas, from first in its layout's
@@ -658,17 +661,20 @@ static cog_size texture_size(cog_gfx_texture texture, uint32_t mip, const char *
     return size;
 }
 
-// The view of camera on its entity of world through viewport, in pixels: false while the viewport has no size.
-static bool camera_view(cog_world world, cog_entity entity, const cog_camera *camera, cog_rect viewport, view *v) {
-    if (viewport.w <= 0 || viewport.h <= 0) return false;
-    cog_mat4 placed = scene_entity_world_transform(world, entity);
-    *v = (view){
-        .view = cog_mat4_invert(placed),
-        .projection = scene_camera_projection(camera, viewport.w, viewport.h),
-        .position = {placed.m[12], placed.m[13], placed.m[14]},
-        .layers = camera->layers ? camera->layers : 1,
-    };
-    return true;
+// detail as CogScene has it: its pixels below 0 where it is orthographic.
+static cog_vec4 pack_detail(cog_scene_detail detail) {
+    return (cog_vec4){detail.position.x, detail.position.y, detail.position.z,
+                      detail.is_orthographic ? -detail.pixels : detail.pixels};
+}
+
+static cog_scene_detail unpack_detail(cog_vec4 detail) {
+    return (cog_scene_detail){{detail.x, detail.y, detail.z}, fabsf(detail.w), detail.w < 0};
+}
+
+// The detail of pass's view v in a picture height pixels high: what pass gives, or else its own.
+static cog_vec4 choose_detail(const cog_scene_pass *pass, const view *v, float height) {
+    if (pass->detail.pixels) return pack_detail(pass->detail);
+    return pack_detail(scene_detail_measure(&v->view, &v->projection, v->position, height));
 }
 
 // Keeps each of the cameras r's update sorted's visible lights among those it collected, each camera seen over its own
@@ -680,9 +686,11 @@ static void keep_visible_lights(cog_world world, scene_render *r) {
         const cog_camera *camera = ecs_api->entity_read(world, entity, scene_components.camera);
         if (!camera) continue;
         cog_size size = camera->target.id ? texture_size(camera->target, 0, nullptr) : gfx_api->target_size();
-        view v;
-        if (camera_view(world, entity, camera, scene_camera_viewport(camera, size), &v))
-            scene_lights_keep_visible(&r->lights, entity, cog_mat4_mul(v.projection, v.view));
+        cog_mat4 view, projection;
+        cog_vec3 position;
+        if (scene_camera_get_view(world, entity, camera, scene_camera_viewport(camera, size), &view, &projection,
+                                  &position))
+            scene_lights_keep_visible(&r->lights, entity, cog_mat4_mul(projection, view));
     }
 }
 
@@ -964,6 +972,7 @@ static cog_gfx_buffer upload(const scene_render *r, layout *l, cog_arena *arena)
         .time = (float)r->time,
         .ambient_light = r->ambient_light,
         .light_count = l->lights,
+        .detail = l->v.detail,
     };
     memcpy(data, &scene, sizeof scene);
     scene_light *visible = (scene_light *)(data + lights_at);
@@ -1014,7 +1023,8 @@ static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, c
         first_joints[i] = r->first_joints[l->order[i]];
     }
     r->calling_draw_subscribers = true;
-    cog_hook_trigger(r->draw_hook, &(cog_scene_draw_data){scene, entities, l->order_count, first_joints});
+    cog_hook_trigger(r->draw_hook, &(cog_scene_draw_data){scene, entities, l->order_count, first_joints, l->v.view,
+                                                            l->v.projection, unpack_detail(l->v.detail)});
     r->calling_draw_subscribers = false;
     for (uint32_t i = 0; i < l->order_count; i++) {
         r->first_joints[l->order[i]] = first_joints[i];
@@ -1086,7 +1096,8 @@ static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *cal
     if (!pass->camera.index) {
         cog_mat4 world = cog_mat4_invert(pass->view);
         *v = (view){pass->view, pass->projection, {world.m[12], world.m[13], world.m[14]},
-                    pass->layers ? pass->layers : 1};
+                    pass->layers ? pass->layers : 1, {}};
+        v->detail = choose_detail(pass, v, (float)targets_size(&pass->targets, call).h);
         return true;
     }
     cog_world world;
@@ -1095,7 +1106,10 @@ static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *cal
     if (!camera) return false;
     cog_size size = targets_size(&pass->targets, call);
     *viewport = scene_camera_viewport(camera, size);
-    if (!camera_view(world, pass->camera, camera, *viewport, v)) return false;
+    if (!scene_camera_get_view(world, pass->camera, camera, *viewport, &v->view, &v->projection, &v->position))
+        return false;
+    v->layers = camera->layers ? camera->layers : 1;
+    v->detail = choose_detail(pass, v, viewport->h);
     scene_camera_set_rendered(cameras, pass->camera, size);
     if (viewport->w == size.w && viewport->h == size.h) *viewport = (cog_rect){};
     return true;
@@ -1253,7 +1267,12 @@ static bool pass_valid(const cog_scene_pass *pass, const char *call) {
         core_api->fail_at_call(call, "%s", wrong);
     else if (pass->binding_count > 8)
         core_api->fail_at_call(call, "pass->binding_count is %u, more than its 8 bindings", pass->binding_count);
-    return !wrong && pass->binding_count <= 8;
+    else if (!isfinite(pass->detail.pixels) || pass->detail.pixels < 0)
+        core_api->fail_at_call(call, "pass->detail.pixels is %g, not a number of 0 or more",
+                               (double)pass->detail.pixels);
+    else
+        return true;
+    return false;
 }
 
 // The pipelines drawing "cog:shaders/clear" over a viewport, one for each set of targets and what it clears: made the

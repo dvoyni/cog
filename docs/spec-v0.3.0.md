@@ -1605,7 +1605,7 @@ At the end of `cog_scene_api`:
     COG_THREADSAFE void (*set_detail)(float detail);
     // The measure of detail of camera's view, as it stands now, in a target of size pixels: its viewport's height
     // counts. For the detail of a cog_scene_pass with matrices of its own. All zero for an entity without a camera,
-    // which sets the last error.
+    // which sets the last error, and, silently, where its viewport there has no size.
     cog_scene_detail (*camera_get_detail)(cog_scene scene, cog_entity camera, cog_size size);
 ```
 
