@@ -1493,7 +1493,7 @@ Each opens a test program's page, whose tests run by themselves; the console's l
 - [ ] Ogg Opus, decoded whole and streamed: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/decoder/harness.html?args=["ogg_opus"]`: the console ends with `test: 9 passed, 0 failed, 0 skipped`.
 - [ ] Ogg Vorbis, streamed: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/audio/harness.html?args=["with_no_gap"]`: the console ends with `test: 5 passed, 0 failed, 0 skipped`, the loops of Vorbis, Opus, MP3 and WAV streamed and of Opus decoded.
 - [ ] Ogg Vorbis, decoded whole: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/decoder/harness.html?args=["an_ogg_vorbis_reads_whole"]`: it may fail as it does in the Mac's Safari, which drops the first 128 frames, so that `CHECK_EQ_FLOAT(0, worst)` alone fails. A failed `CHECK_EQ_INT(COG_DECODER_DONE, ...)` would be new: the file refused.
-- [ ] A splat map read exactly where its fourth weight is 0: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/decoder/harness.html?args=["exact_png"]`, on the iPhone and in the Mac's Safari: the console ends with `test: 4 passed, 0 failed, 0 skipped`.
+- [ ] A splat map read exactly where its fourth weight is 0: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/decoder/harness.html?args=["exact_png"]`, on the iPhone, then in the Mac's Safari, and tick it once both pass: the console ends with `test: 4 passed, 0 failed, 0 skipped`.
 - [ ] An ASTC image: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/gfx/harness.html?args=["astc"]`: the console ends with `test: 4 passed, 0 failed, 0 skipped`, none skipped for a GPU without the format.
 
 **Loading from a pack**
@@ -1829,6 +1829,21 @@ On a desktop host with the NDK, the Android SDK with its build-tools, a JDK and 
   3. Press `Crowd`. 100 figures walk and run behind the first one, every one of them in view, with no hitch or stutter.
   4. Watch for a minute. The first number after `frame`, its mean, stays at 16.7 ms, 60 frames a second. In the lines of `cog.skeletal_anim` `characters` is 101 or more.
   5. Write down the phone's model, both numbers after `pose`, the mean and the highest, and those after `characters` and `updates`.
+
+**Terrain's speed**
+
+- [ ] The terrain benchmark, once, with 4 grounds and with 8: the first time a phone is measured. The owner runs it. It draws offscreen, so the screen shows nothing of it, and it leaves nothing on the phone.
+  1. Let the phone cool, close every app, unlock it and keep its screen on until the end.
+  2. Run it from the clone, in one command:
+
+     ```sh
+     zig build bench-terrain -Dtarget=aarch64-linux-android -Dndk=<NDK>
+     ```
+
+     Its first line names the phone's GPU. The rows come one by one, in a few minutes, the last of them `1000 level rays, 2 m up`.
+  3. Look at the two rows `4 grounds, from the air` and `4 grounds, from the ground`, and under `a whole frame` at the second number, the median. Both are 16.7 or less: the phone holds 60 frames a second. Then come the two of `8 grounds`, which have no limit.
+  4. Keep all that it printed, with the phone's model. The numbers of `4 grounds` and `8 grounds` go into [architecture.md, What terrain costs](architecture.md#what-terrain-costs), a column for the phone beside `Native` and `Chromium`, in the table under "What it gave".
+  5. Where a row of `4 grounds` is over 16.7, terrain's build is not done yet: send all of the rows back, and what costs the most is seen to first. The rows below tell which it is: `a colour picture`, `HIDE_REPEATS`, `TRIPLANAR`, the lights and `terrain's own`, each beside `4 grounds` or the plain cliff.
 
 ## Steam
 
