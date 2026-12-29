@@ -1,6 +1,6 @@
 // Terrains (architecture.md, Terrain, A terrain, and Size and heights): a resource holding its heights in CPU memory,
 // READY at its create, from any thread, or once its file is loaded, which loader.c reads; its desc's checks; and the
-// component by which an entity shows it.
+// component by which an entity shows it, with the one that keeps what terrain gave the entity.
 
 #include "ecs/api.h"
 #include "platform/api.h"
@@ -14,7 +14,7 @@
 
 // ---- the component: it alone here calls ecs, so ecs is asked for as terrain is registered
 
-static cog_component component;
+static cog_component component, given_component;
 
 // cog_terrain is a bare handle, whole a field named as its own is.
 typedef struct terrain_handle {
@@ -29,19 +29,44 @@ void terrain_register_component(void) {
     if (!component || !ecs_api->component_describe(component, &(cog_component_desc){fields, 1}))
         core_api->log(COG_LOG_FATAL, "cog_terrain_builtin_register: cog_terrain is not registered: a game registers "
                                      "its own components after its plugins");
+    given_component = ecs_api->component_register("cog_terrain_given", sizeof(terrain_given));
+    ecs_api->derived_check_register(terrain_is_component_derived, nullptr);
 }
 
 cog_component terrain_component(void) {
     return component;
 }
 
+cog_component terrain_given_component(void) {
+    return given_component;
+}
+
 // ---- the resource
+
+terrain_resource *terrain_resource_make(uint32_t squares, float grid_step, float lowest, float highest) {
+    const size_t side = squares + 1;
+    terrain_resource *terrain = core_api->alloc(sizeof *terrain + side * side * sizeof *terrain->heights);
+    *terrain = (terrain_resource){.holder_count = 1, .squares = squares, .grid_step = grid_step, .lowest = lowest,
+                                  .highest = highest};
+    return terrain;
+}
+
+void terrain_resource_hold(terrain_resource *terrain) {
+    __atomic_add_fetch(&terrain->holder_count, 1, __ATOMIC_RELAXED);
+}
+
+void terrain_resource_release(terrain_resource *terrain) {
+    if (!terrain || __atomic_sub_fetch(&terrain->holder_count, 1, __ATOMIC_ACQ_REL)) return;
+    terrain_free_gpu_copy(terrain->gpu_copy);
+    core_api->free(terrain);
+}
 
 // What a cog_terrain's handle holds. The terrain in it is never written over but replaced, by a load of its file, so
 // that one loading again is there as it was until it is whole anew.
 struct terrain_object {
     uint64_t handle;
     terrain_resource *terrain; // atomically; NULL until its first load ends
+    terrain_resource *drawn;   // the last one drawn, held; NULL until one is; the main thread's
     uint32_t load_number;      // the latest load's, and one more once destroyed; atomically, written under the lock
     uint32_t holder_count;     // the handle and each load under way, atomically
 };
@@ -59,7 +84,8 @@ static terrain_object *make_object(cog_resource res, terrain_resource *terrain) 
 
 static void release_object(terrain_object *object) {
     if (__atomic_sub_fetch(&object->holder_count, 1, __ATOMIC_ACQ_REL)) return;
-    core_api->free(object->terrain);
+    terrain_resource_release(object->terrain);
+    terrain_resource_release(object->drawn);
     core_api->free(object);
 }
 
@@ -67,8 +93,8 @@ static void release_queued(void *data) {
     release_object(*(terrain_object **)data);
 }
 
-static void free_queued(void *data) {
-    core_api->free(*(terrain_resource **)data);
+static void release_resource_queued(void *data) {
+    terrain_resource_release(*(terrain_resource **)data);
 }
 
 static void destroy(void *resource) {
@@ -86,7 +112,23 @@ const terrain_resource *terrain_read(cog_terrain terrain, const char *call) {
     return object ? __atomic_load_n(&object->terrain, __ATOMIC_ACQUIRE) : nullptr;
 }
 
+const terrain_resource *terrain_read_drawn(cog_terrain terrain) {
+    terrain_object *object = core_api->resource_object(terrain.id, &terrain_type, nullptr, nullptr, nullptr);
+    terrain_resource *held = object ? __atomic_load_n(&object->terrain, __ATOMIC_ACQUIRE) : nullptr;
+    if (!held) return nullptr;
+    if (!terrain_prepare_gpu_copy(held))
+        return object->drawn && terrain_has_gpu_copy(object->drawn) ? object->drawn : nullptr;
+    if (object->drawn != held) {
+        // An earlier view of the frame may show the one before.
+        if (object->drawn) platform_api->loop_queue(release_resource_queued, &object->drawn, sizeof object->drawn);
+        terrain_resource_hold(held);
+        object->drawn = held;
+    }
+    return held;
+}
+
 cog_terrain terrain_get(const char *id) {
+    terrain_embed();
     return (cog_terrain){core_api->resource_get(id, &terrain_type, "terrain_api->get", nullptr).id};
 }
 
@@ -133,7 +175,7 @@ void terrain_end_load(terrain_load load, terrain_resource *terrain) {
     }
     core_api->mutex_unlock(&lock);
     // The one it took the place of, which may be read until the frame ends, or its own where it came too late.
-    if (terrain) platform_api->loop_queue(free_queued, &terrain, sizeof terrain);
+    if (terrain) platform_api->loop_queue(release_resource_queued, &terrain, sizeof terrain);
     release_object(object);
 }
 
@@ -177,13 +219,11 @@ static bool is_desc_valid(const cog_terrain_desc *desc, const char *call) {
 cog_terrain terrain_create(cog_resource res, const cog_terrain_desc *desc) {
     static const char call[] = "terrain_api->create";
     if (!res.id || !is_desc_valid(desc, call)) return (cog_terrain){};
-    const size_t side = desc->squares + 1, size = side * side * sizeof *desc->heights;
-    terrain_resource *terrain = core_api->alloc(sizeof *terrain + size);
-    terrain->squares = desc->squares;
-    terrain->grid_step = desc->grid_step;
-    terrain->lowest = desc->lowest;
-    terrain->highest = desc->highest;
-    memcpy(terrain->heights, desc->heights, size);
+    terrain_embed();
+    const size_t side = desc->squares + 1;
+    terrain_resource *terrain =
+        terrain_resource_make(desc->squares, desc->grid_step, desc->lowest, desc->highest);
+    memcpy(terrain->heights, desc->heights, side * side * sizeof *desc->heights);
     terrain_object *object = make_object(res, terrain);
     return (cog_terrain){core_api->resource_put(res, &terrain_type, object, COG_RESOURCE_READY, call)};
 }

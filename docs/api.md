@@ -535,6 +535,7 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:samplers/linear_clamp`, `cog:samplers/linear_repeat`, `cog:samplers/linear_mirror` | sampler | linear filtering and mips |
 | `cog:samplers/nearest_clamp`, `cog:samplers/nearest_repeat`, `cog:samplers/nearest_mirror` | sampler | nearest filtering, for pixel art |
 | `cog:shaders/unlit`, `cog:shaders/lit`, `cog:shaders/sprite`, `cog:shaders/text` | shader | built-in scene shaders; lit is metallic-roughness |
+| `cog:shaders/terrain` | shader | a terrain's, lit through `cog:wgsl/lighting`; there once `cog_terrain_builtin_register` has been called, as terrain's others here are |
 | `cog:shaders/debug` | shader | debug lines and text, for `scene_api->draw_debug`; not a material shader |
 | `cog:shaders/clear` | shader | a camera's clear over a viewport that leaves part of its target out, for `scene_api->render_forward`; not a material shader |
 | `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogAnimation`, `CogAnimations`, `CogLight`, their bindings and the mirror's helpers |
@@ -543,8 +544,10 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:wgsl/skin` | WGSL source | `cog_skin`, the matrix an instance's joints bend a vertex by, and the joints' matrices' binding in group 0, the one `cog:wgsl/sprite` and `cog:wgsl/text` give theirs |
 | `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, the atlas in group 3, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
 | `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, the font's and the icons' atlases in group 3, and functions for SDF, bitmap and pixel glyphs and for icons |
+| `cog:wgsl/terrain` | WGSL source | `cog_terrain_place`, where a vertex of a terrain stands in the world, and terrain's bindings in group 3; it includes `cog:wgsl/scene` |
 | `cog:sprites/white` | sprite | 1×1 white, in an atlas of its own, so a `cog_sprite` of it in a colour draws a rectangle of its size in that colour; ready from the first update |
 | `cog:materials/default` | material | `cog:shaders/lit`, white; used by an entity with a mesh and no material |
+| `cog:materials/terrain` | material | `cog:shaders/terrain`, white and rough; given to an entity with a `cog_terrain` and no material |
 | `cog:meshes/quad` | mesh | 1×1 in the XY plane, centered, facing +Z |
 | `cog:meshes/plane` | mesh | 1×1 in the XZ plane, centered, facing +Y |
 | `cog:meshes/cube` | mesh | 1×1×1, centered |
@@ -565,7 +568,7 @@ The built-in scene shaders read group 1 of their materials by these names. A bin
 
 `cog:wgsl/skin` includes `cog:wgsl/scene` and bends a mesh on a custom shader as `cog:shaders/lit` does, by one call: `let world = cog_world(instance) * cog_skin(instance, joints, weights);`, with the vertex's joints, a `vec4u` at location 5, and their weights, a `vec4f` at 6. The position, `cog_normal_to_world` and `cog_tangent_to_world` then take `world`. `cog_skin` divides the weights by their sum, and gives the matrix that moves nothing for weights that are all 0 and for an entity given no joints' matrices, so such a mesh stands as it is. A mesh without locations 5 and 6 gives zeros there, so one shader draws every mesh of a model, those with no joints too. A shader that does not call it draws every mesh so. A shader includes one of it, `cog:wgsl/sprite` and `cog:wgsl/text` at most, as they share a binding.
 
-Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own. Scene embeds its own, `cog:wgsl/scene`, `cog:wgsl/lighting`, `cog:wgsl/material`, `cog:wgsl/skin`, `cog:wgsl/sprite` and `cog:wgsl/text`, through `gfx_api->embed_wgsl` at its first call that may need them, `scene_api->create`, `scene_api->mesh_get`, `scene_api->material_create` or `scene_api->material_get`: a game's shader including them is created after one of those.
+Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own. Scene embeds its own, `cog:wgsl/scene`, `cog:wgsl/lighting`, `cog:wgsl/material`, `cog:wgsl/skin`, `cog:wgsl/sprite` and `cog:wgsl/text`, through `gfx_api->embed_wgsl` at its first call that may need them, `scene_api->create`, `scene_api->mesh_get`, `scene_api->material_create` or `scene_api->material_get`: a game's shader including them is created after one of those. terrain embeds `cog:wgsl/terrain` the same way, at the first `terrain_api->create`, `terrain_api->get` or `scene_api->update` once it is registered.
 
 ### Metrics
 

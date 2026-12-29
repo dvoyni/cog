@@ -1,0 +1,146 @@
+// What the GPU has of a terrain (architecture.md, Terrain, Size and heights): its heights and its uniform.
+//
+// It is made from the heights the CPU keeps, once a world that is drawn shows the terrain, so a server makes none, and
+// again after a device loss. The heights are a texture of 48 MB for 4096 squares: background jobs lay it out and hand
+// it to gfx a band of rows at a time, whose uploads take the background budget of as many frames as they need. The
+// uniform is made by the last of them, so gfx has it only after all the rows, and once it is READY the copy is whole.
+
+#include "gfx/api.h"
+#include "terrain/builtin/terrain.h"
+#include "cog.h"
+#include "core/api.h"
+
+struct terrain_gpu_copy {
+    cog_gfx_texture heights;  // cog:wgsl/terrain's
+    cog_gfx_buffer uniform;   // its CogTerrain, made last
+    cog_gfx_bind bindings[2]; // those
+    uint64_t losses;          // the device losses taken as it was begun
+    uint32_t unmade_count;    // the bands not yet handed to gfx, and the uniform; atomically
+};
+
+// What cog:wgsl/terrain's CogTerrain is.
+typedef struct terrain_uniform {
+    float lowest, highest;
+    float grid_step;
+    uint32_t patch_squares;
+} terrain_uniform;
+
+static uint32_t count_levels(const terrain_resource *terrain) {
+    uint32_t count = 0;
+    while (terrain_count_patches(terrain, count)) count++;
+    return count;
+}
+
+// The texels a side of the heights' mip of level. One more than its squares are used, and the last repeated past them:
+// a mip has half the texels of the one above it, rounded down, so with one more for each patch none is one short.
+static uint32_t get_side(const terrain_resource *terrain, uint32_t level) {
+    return terrain_count_patches(terrain, level) * (TERRAIN_PATCH_SQUARES + 1);
+}
+
+constexpr uint32_t band_size = 256 * 1024; // what one item lays out at most, unless a row is larger
+
+// The rows of a level's mip that are laid out at once.
+static uint32_t count_band_rows(uint32_t side) {
+    const uint32_t rows = band_size / (side * 2);
+    return rows < side ? rows : side;
+}
+
+static uint32_t count_bands(const terrain_resource *terrain, uint32_t level) {
+    const uint32_t side = get_side(terrain, level), rows = count_band_rows(side);
+    return (side + rows - 1) / rows;
+}
+
+// Lays out row_count rows of level's mip from first_row on, each height's high byte first.
+static void lay_out_rows(const terrain_resource *terrain, uint32_t level, uint32_t first_row, uint32_t row_count,
+                         uint8_t *texels) {
+    const uint32_t side = get_side(terrain, level), squares = terrain->squares >> level;
+    for (uint32_t row = first_row; row < first_row + row_count; row++) {
+        const size_t z = (size_t)(row < squares ? row : squares) << level;
+        const uint16_t *heights = &terrain->heights[z * (terrain->squares + 1)];
+        for (uint32_t column = 0; column < side; column++) {
+            const uint16_t height = heights[(column < squares ? column : squares) << level];
+            *texels++ = (uint8_t)(height >> 8);
+            *texels++ = (uint8_t)height;
+        }
+    }
+}
+
+// A job's item: lays out a band, counted through the levels, and has gfx write it. The last one makes the uniform and
+// lets go of the terrain.
+static bool make_band(void *payload, uint32_t index) {
+    terrain_resource *terrain = payload;
+    terrain_gpu_copy *copy = terrain->gpu_copy;
+    uint32_t level = 0;
+    for (uint32_t count; index >= (count = count_bands(terrain, level)); level++) index -= count;
+    const uint32_t side = get_side(terrain, level), rows_at_once = count_band_rows(side);
+    const uint32_t first = index * rows_at_once;
+    const uint32_t row_count = side - first < rows_at_once ? side - first : rows_at_once;
+    const size_t size = (size_t)row_count * side * 2;
+    uint8_t *texels = core_api->alloc(size);
+    lay_out_rows(terrain, level, first, row_count, texels);
+    gfx_api->texture_update(copy->heights,
+                            &(cog_gfx_texture_region){.mip = level, .y = (int32_t)first,
+                                                      .size = {(int32_t)side, (int32_t)row_count}},
+                            (cog_bytes){texels, size});
+    core_api->free(texels);
+    if (__atomic_sub_fetch(&copy->unmade_count, 1, __ATOMIC_ACQ_REL) > 1) return true;
+    const terrain_uniform uniform = {terrain->lowest, terrain->highest, terrain->grid_step, TERRAIN_PATCH_SQUARES};
+    gfx_api->buffer_create((cog_resource){copy->uniform.id}, COG_GFX_BUFFER_UNIFORM, COG_BYTES(uniform));
+    __atomic_store_n(&copy->unmade_count, 0, __ATOMIC_RELEASE); // from here on copy may be freed
+    terrain_resource_release(terrain);
+    return true;
+}
+
+static void begin_copy(terrain_resource *terrain) {
+    terrain_gpu_copy *copy = terrain->gpu_copy = core_api->alloc_zero(sizeof *copy);
+    gfx_api->lost_since(&copy->losses);
+    const int32_t side = (int32_t)get_side(terrain, 0);
+    const uint32_t level_count = count_levels(terrain);
+    copy->heights = gfx_api->texture_create(
+        core_api->new_resource_id(),
+        &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RG8, .size = {side, side}, .mips = level_count});
+    copy->uniform = (cog_gfx_buffer){core_api->new_resource_id().id};
+    // Group 3, as cog:wgsl/terrain declares it.
+    copy->bindings[0].buffer = copy->uniform;
+    copy->bindings[1].texture = copy->heights;
+    uint32_t band_count = 0;
+    for (uint32_t level = 0; level < level_count; level++) band_count += count_bands(terrain, level);
+    copy->unmade_count = band_count + 1;
+    terrain_resource_hold(terrain);
+    core_api->job_release(core_api->job_run(make_band, terrain, band_count, COG_JOB_BACKGROUND));
+}
+
+// Whether all of copy has landed. gfx tells a texture's state alone, so the buffer's is asked of core.
+static bool is_whole(const terrain_gpu_copy *copy) {
+    cog_resource_state uniform;
+    return core_api->resource_object(copy->uniform.id, gfx_resource_type_get(COG_GFX_RESOURCE_BUFFER), nullptr,
+                                     &uniform, nullptr) &&
+           uniform == COG_RESOURCE_READY && gfx_api->texture_get_state(copy->heights) == COG_RESOURCE_READY;
+}
+
+bool terrain_has_gpu_copy(const terrain_resource *terrain) {
+    return terrain->gpu_copy && is_whole(terrain->gpu_copy);
+}
+
+bool terrain_prepare_gpu_copy(terrain_resource *terrain) {
+    terrain_gpu_copy *copy = terrain->gpu_copy;
+    // One whose bands are still laid out is theirs until they end.
+    if (copy && !__atomic_load_n(&copy->unmade_count, __ATOMIC_ACQUIRE) && gfx_api->lost_since(&copy->losses)) {
+        terrain_free_gpu_copy(copy);
+        terrain->gpu_copy = nullptr;
+    }
+    if (!terrain->gpu_copy) begin_copy(terrain);
+    return terrain_has_gpu_copy(terrain);
+}
+
+void terrain_free_gpu_copy(terrain_gpu_copy *copy) {
+    if (!copy) return;
+    gfx_api->texture_destroy(copy->heights);
+    gfx_api->buffer_destroy(copy->uniform);
+    core_api->free(copy);
+}
+
+const cog_gfx_bind *terrain_get_gpu_bindings(const terrain_resource *terrain, uint32_t *count) {
+    *count = sizeof terrain->gpu_copy->bindings / sizeof *terrain->gpu_copy->bindings;
+    return terrain->gpu_copy->bindings;
+}

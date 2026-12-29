@@ -22,21 +22,39 @@ void terrain_get_points(cog_world world, const cog_vec3 *places, cog_terrain_poi
 // registered, so after ecs is: the process ends with a fatal log without it, or where a component has its name already.
 void terrain_register_component(void);
 
-#define TERRAIN_MIN_SQUARES 16u     // a patch's, a side
+#define TERRAIN_PATCH_SQUARES 16u   // a patch's, a side
+#define TERRAIN_MIN_SQUARES TERRAIN_PATCH_SQUARES
 #define TERRAIN_MAX_SQUARES 4096u   // a side
 
-// A terrain, whole. It is freed on the main thread, at step 2 of the frame after its destroy, or after its file's next
-// load took its place, so whoever reads it keeps it until the frame ends.
+// What the GPU has of a terrain (gpu_copy.c).
+typedef struct terrain_gpu_copy terrain_gpu_copy;
+
+// A terrain, whole. What its handle holds of it is let go of on the main thread, at step 2 of the frame after its
+// destroy, or after its file's next load took its place, so whoever reads it keeps it until the frame ends.
 typedef struct terrain_resource {
+    uint32_t holder_count;    // atomically
+    terrain_gpu_copy *gpu_copy; // the main thread's; NULL until it is first drawn
     uint32_t squares;     // a side
     float grid_step;
     float lowest, highest;
     uint16_t heights[];   // (squares + 1)^2, as cog_terrain_desc has them
 } terrain_resource;
 
+// A new one of those, whose heights the caller fills before anyone else sees it, held once.
+COG_THREADSAFE terrain_resource *terrain_resource_make(uint32_t squares, float grid_step, float lowest, float highest);
+
+// Holds terrain once more, and lets go of one hold, which frees it, the GPU's copy with it, after the last.
+COG_THREADSAFE void terrain_resource_hold(terrain_resource *terrain);
+COG_THREADSAFE void terrain_resource_release(terrain_resource *terrain);
+
 // What terrain holds once it is whole, NULL before, silently, and for one that failed; NULL for a stale handle and for
 // another type's too, failing call. One loading again gives what it held until that is whole.
 COG_THREADSAFE const terrain_resource *terrain_read(cog_terrain terrain, const char *call);
+
+// What is drawn of terrain, NULL for nothing, silently: what it holds once the GPU has a copy, which this begins where
+// it has none, and until then what was drawn before, where its file was loaded again. It is kept until the frame has
+// been drawn. The main thread's.
+const terrain_resource *terrain_read_drawn(cog_terrain terrain);
 
 // The height at grid point x, z, squares at most each, in metres above the terrain's entity.
 static inline float terrain_get_height(const terrain_resource *terrain, uint32_t x, uint32_t z) {
@@ -58,7 +76,7 @@ COG_THREADSAFE terrain_load terrain_begin_load(cog_resource res);
 // Whether what load reads is of no use any more, its id unloaded, failed or loading anew. It stays so.
 COG_THREADSAFE bool terrain_is_load_over(terrain_load load);
 
-// Takes terrain, core_api->alloc's, which reads READY and whole from now on, or is freed where load is over. It may be
+// Takes terrain, held once, which reads READY and whole from now on, or is freed where load is over. It may be
 // NULL there alone.
 COG_THREADSAFE void terrain_end_load(terrain_load load, terrain_resource *terrain);
 
@@ -76,7 +94,75 @@ void terrain_register_loader(void);
 // along x and along z, and at an edge over its own and the one within.
 cog_vec3 terrain_get_normal(const terrain_resource *terrain, uint32_t x, uint32_t z);
 
+// ---- ids of cog's own (embedded.c)
+
+// Embeds "cog:wgsl/terrain", "cog:shaders/terrain", "cog:materials/terrain" and the patches' grid, at its first call.
+// Whatever may be the first of terrain's functions to run calls it. It gets nothing, since in a loader what is got is
+// waited for.
+COG_THREADSAFE void terrain_embed(void);
+
+// The grid every patch of TERRAIN_PATCH_SQUARES is drawn from, its vertices the squares' corners, counted from its own
+// of least x and z, and "cog:materials/terrain".
+cog_mesh terrain_get_patch_mesh(void);
+cog_material terrain_get_default_material(void);
+
+// ---- what the GPU has of a terrain (gpu_copy.c)
+
+// How many patches a side a terrain has at level, where a patch is 1 << level patches of the finest a side: 0 past its
+// last level.
+static inline uint32_t terrain_count_patches(const terrain_resource *terrain, uint32_t level) {
+    return terrain->squares / TERRAIN_PATCH_SQUARES >> level;
+}
+
+// Whether the GPU has all of its copy of terrain, true at once where it has. Where it has none it is begun, to be
+// made over the frames to come, and once more where the device was lost since. The main thread's.
+bool terrain_prepare_gpu_copy(terrain_resource *terrain);
+
+// Whether it still has it all, beginning nothing. The main thread's.
+bool terrain_has_gpu_copy(const terrain_resource *terrain);
+
+COG_THREADSAFE void terrain_free_gpu_copy(terrain_gpu_copy *copy); // nothing for NULL
+
+// What scene binds in group 3 for a terrain that has one, *count of them, until it is freed. The main thread's.
+const cog_gfx_bind *terrain_get_gpu_bindings(const terrain_resource *terrain, uint32_t *count);
+
+// ---- what is drawn (patches.c)
+
+// A subscriber of COG_SCENE_DRAW_HOOK: has each terrain the view shows drawn, a drawing for each patch, and has the
+// GPU's copies made of all that the world's entities show, in view or not.
+void terrain_draw_patches(void *payload, void *data);
+
+// ---- what terrain gives an entity that shows one (given.c)
+
+// Beside a cog_terrain that terrain has given its entity what it is drawn by, a component of terrain's own.
+typedef struct terrain_given {
+    cog_material material; // the cog_material given; 0 = none, the game's own standing there
+} terrain_given;
+
+cog_component terrain_given_component(void); // terrain.c's, registered with cog_terrain
+
+// A subscriber of COG_SCENE_UPDATE_HOOK: gives each entity of the scene's world whose terrain is READY its
+// cog_local_bounds and, where it has none, its cog_material, and takes both away with its cog_terrain.
+void terrain_give_components(void *payload, void *data);
+
+// Tells ecs which cog_material terrain gave, for ecs_api->derived_check_register.
+bool terrain_is_component_derived(void *payload, cog_world world, cog_entity entity, cog_component component);
+
 // ---- a world's terrains (questions.c)
+
+// The terms of the query of a world's terrains.
+enum { TERRAIN_SHOWN, TERRAIN_TRANSFORM, TERRAIN_LOCAL_BOUNDS, TERRAIN_MATERIAL, TERRAIN_GIVEN, TERRAIN_TERM_COUNT };
+
+// A world's queries.
+typedef enum terrain_query {
+    TERRAIN_QUERY_SHOWN, // the entities with cog_terrain and cog_transform, by the terms above
+    TERRAIN_QUERY_LEFT,  // those that lost their cog_terrain and still have terrain_given, their one column
+    TERRAIN_QUERY_COUNT,
+} terrain_query;
+
+// The chunks of a query of world, as ecs_api->query_chunks gives them, while no thread asks for points: none for {0},
+// silently, and for a stale world, failing call.
+const cog_chunk *terrain_get_chunks(cog_world world, terrain_query query, uint32_t *count, const char *call);
 
 // A terrain as an entity shows it.
 typedef struct terrain_placed {
