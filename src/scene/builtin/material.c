@@ -1,10 +1,10 @@
 // Materials (api.md, scene; architecture.md, Scene, Materials and Resources): a resource whose desc is checked and
 // copied at its create, from any thread, which turns READY with its shader, at step 2 of a frame or at once inside
 // the render callback, and FAILED with it. Drawing makes a pipeline for each pass, mesh layout, mirrored or not, set
-// of target formats and set of the textures it sets, from the variant of its shader for the layout, those textures and
-// its alpha cutoff, with the material's render state, in the render callback, and keeps it with the material until the
-// material goes, or the device does: the first draw after a loss makes them again, on the new device, as at start,
-// while the material keeps its bindings.
+// of target formats and set of the textures it sets, from the variant of its shader for the layout, those textures, and
+// its alpha cutoff and features, both fixed with its desc, with the material's render state, in the render callback,
+// and keeps it with the material until the material goes, or the device does: the first draw after a loss makes them
+// again, on the new device, as at start, while the material keeps its bindings.
 //
 // A material has two holds, each let go on the main thread, as a gfx pipeline's: its settling's, and its resource's,
 // which its type's destroy lets go by queueing the release. So the settling never runs on a freed material, a
@@ -58,7 +58,7 @@ typedef struct named {
 } named;
 
 typedef struct material {
-    cog_material_desc desc; // its depth_compare DEFAULT read as LESS
+    cog_material_desc desc; // its depth_compare DEFAULT read as LESS, its features a copy in one allocation
     uint64_t handle;
     uint32_t holds; // atomically; let go on the main thread
     bool destroyed; // set by its type's destroy, from any thread
@@ -96,6 +96,7 @@ static void let_go(material *m) {
     for (uint32_t i = 0; i < m->binding_count; i++) free_named(&m->bindings[i]);
     core_api->free(m->bindings);
     core_api->free(m->textures);
+    core_api->free((void *)m->desc.features);
     core_api->free(m);
 }
 
@@ -193,6 +194,16 @@ static void add_defaults(material *m, const cog_wgsl_reflection *reflection) {
     }
 }
 
+// Warns that m's feature does nothing, unless the shader reflected tests it.
+static void warn_of_untested(const material *m, const cog_wgsl_reflection *reflection, const char *feature) {
+    if (scene_shader_tests_feature(reflection, feature)) return;
+    char name[256];
+    write_name(m, name, sizeof name);
+    size_t length = strcspn(feature, "=");
+    core_api->log(COG_LOG_WARN, "%s: its shader %s %.*s, so its feature \"%s\" does nothing", name,
+                  feature[length] ? "has no #const" : "tests no", (int)length, feature, feature);
+}
+
 // Turns m READY once its shader is, its bindings resolved and its defaults added, or FAILED with
 // it: true once it has, false while the shader is pending.
 static bool settle(material *m) {
@@ -208,6 +219,7 @@ static bool settle(material *m) {
             core_api->log(COG_LOG_WARN, "%s: its shader tests no HAS_ALPHA_CUTOFF, so its alpha_cutoff does nothing",
                           name);
         }
+        for (uint32_t i = 0; i < m->desc.feature_count; i++) warn_of_untested(m, reflection, m->desc.features[i]);
         core_api->resource_ready(m->handle, m);
         return true;
     }
@@ -226,6 +238,13 @@ static void settle_queued(void *data) {
     let_go(m);
 }
 
+// Whether feature is "NAME" or "NAME=VALUE", on one line, as gfx takes a define.
+static bool is_feature(const char *feature) {
+    if (!feature) return false;
+    size_t length = strcspn(feature, "=");
+    return length && (!feature[length] || feature[length + 1]) && !strpbrk(feature, "\r\n");
+}
+
 // Whether desc describes a material, failing call with why if not: a stale shader handle, or one holding another
 // type, fails call by itself. A shader that failed, or whose id is not loaded, is no reason: the material fails with it.
 static bool valid(const char *call, const cog_material_desc *desc) {
@@ -239,6 +258,15 @@ static bool valid(const char *call, const cog_material_desc *desc) {
                                                                        : nullptr;
     if (wrong) {
         core_api->fail_at_call(call, "%s", wrong);
+        return false;
+    }
+    if (desc->feature_count && !desc->features) {
+        core_api->fail_at_call(call, "desc->features is NULL with a count of %" PRIu32, desc->feature_count);
+        return false;
+    }
+    for (uint32_t i = 0; i < desc->feature_count; i++) {
+        if (is_feature(desc->features[i])) continue;
+        core_api->fail_at_call(call, "desc->features[%" PRIu32 "] is no \"NAME\" or \"NAME=VALUE\"", i);
         return false;
     }
     uint32_t instance_size = 0;
@@ -437,11 +465,27 @@ uint32_t scene_instance_components(cog_component *components, uint32_t capacity)
     return count;
 }
 
+// A copy of features, its texts after its pointers in one allocation, NULL for none.
+static const char *const *copy_features(const char *const *features, uint32_t count) {
+    if (!count) return nullptr;
+    size_t size = count * sizeof *features;
+    for (uint32_t i = 0; i < count; i++) size += strlen(features[i]) + 1;
+    const char **copy = core_api->alloc(size);
+    char *text = (char *)(copy + count);
+    for (uint32_t i = 0; i < count; i++) {
+        size_t length = strlen(features[i]) + 1;
+        copy[i] = memcpy(text, features[i], length);
+        text += length;
+    }
+    return copy;
+}
+
 cog_material scene_material_make(cog_resource res, const cog_material_desc *desc, const char *call) {
     if (!res.id || !valid(call, desc)) return (cog_material){};
     name_component(desc->instance_component);
     material *m = core_api->alloc_zero(sizeof *m);
     m->desc = *desc;
+    m->desc.features = copy_features(desc->features, desc->feature_count);
     if (m->desc.depth_compare == COG_GFX_COMPARE_DEFAULT) m->desc.depth_compare = COG_GFX_COMPARE_LESS;
     m->holds = 2;
     m->handle = res.id;
@@ -565,6 +609,8 @@ scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *p
                                                                   .textures = m->textures,
                                                                   .texture_count = m->texture_count,
                                                                   .alpha_cutoff = m->desc.alpha_cutoff,
+                                                                  .features = m->desc.features,
+                                                                  .feature_count = m->desc.feature_count,
                                                               });
     if (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) return (scene_mesh_pipeline){};
     if (m->count == m->capacity) {

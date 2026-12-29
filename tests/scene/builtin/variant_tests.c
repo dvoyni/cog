@@ -2,7 +2,7 @@
 // material get of a shader, by each kind of flag, and that one testing none has no other than itself; then, stepping an
 // offscreen cog_test_run, a shader of the game's own drawn through its variants, read back at probe pixels: a texture
 // set and those not set, of each shape, an alpha cutoff with a shader that tests it and one that does not, the same
-// after a device loss, and the new source of a shader loaded again.
+// after a device loss, materials of one shader with features of their own, and the new source of a shader loaded again.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -212,6 +212,75 @@ TEST(a_games_shader_draws_what_is_set_white_for_what_is_not_and_its_cutoff_and_a
     const char *warned = strstr(child.output, warning);
     CHECK(warned && !strstr(warned + 1, warning));
     CHECK(strstr(child.output, "\"paint\""));
+}
+
+// ---- a material's features
+
+static const char featured_wgsl[] = VERTEX "#const LEVEL=0.0\n"
+                                           "@fragment fn fs_color() -> @location(0) vec4f {\n"
+                                           "    var color = vec4f(tint.rg, LEVEL, 1.0);\n"
+                                           "//#if INVERTED\n"
+                                           "    color = vec4f(1.0 - color.rgb, 1.0);\n"
+                                           "//#endif\n"
+                                           "    return color;\n"
+                                           "}\n";
+static const char *const featured_source = featured_wgsl;
+
+// A square at x of red, through a shader that INVERTED inverts and whose blue is LEVEL, with first, then second, as its
+// features, each NULL for none.
+static void add_featured_square(float x, const char *first, const char *second) {
+    // Gone once the material is made, which keeps its own.
+    char texts[2][16];
+    snprintf(texts[0], sizeof *texts, "%s", first ? first : "");
+    snprintf(texts[1], sizeof *texts, "%s", second ? second : "");
+    const char *const features[] = {texts[0], texts[1]};
+    cog_material material = scene_api->material_create(
+        core_api->new_resource_id(), &(cog_material_desc){.shader = gfx_api->shader_get("featured.wgsl"),
+                                                          .features = features,
+                                                          .feature_count = !!first + !!second});
+    memset(texts, 'X', sizeof texts);
+    const float red[4] = {1, 0, 0, 1};
+    scene_api->material_set_binding(material, "tint", (cog_gfx_bind){.data = COG_BYTES(red)});
+    square((cog_entity){}, x, 0, material);
+}
+
+static void drawing_with_features(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    add_featured_square(-250, nullptr, nullptr);
+    add_featured_square(-125, "INVERTED", nullptr);
+    add_featured_square(0, "LEVEL=0.5", "LEVEL=1.0"); // the last counts
+    add_featured_square(125, "INVERTED", "LEVEL=1.0");
+    add_featured_square(250, "GLOSSY", "INVERTED=2");
+    CHECK(settle_shader(gfx_api->shader_get("featured.wgsl")));
+    PROBE({AT(-250, 0), RED}, {AT(-125, 0), CYAN}, {AT(0, 0), MAGENTA}, {AT(125, 0), GREEN}, {AT(250, 0), RED});
+}
+
+BODY(drawing_with_features)
+
+TEST_CHILD(draws_with_features) {
+    test_register_builtins();
+    test_get_apis();
+    core_api->loader_register("featured.wgsl", 0, load_wgsl, (void *)&featured_source);
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_with_features);
+}
+
+TEST(materials_of_one_shader_draw_by_their_own_features_and_one_the_shader_never_tests_is_warned_of_once) {
+    struct test_child child;
+    SPAWN(draws_with_features, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    static const char *const warnings[] = {
+        ": its shader tests no GLOSSY, so its feature \"GLOSSY\" does nothing",
+        ": its shader has no #const INVERTED, so its feature \"INVERTED=2\" does nothing",
+    };
+    for (int i = 0; i < 2; i++) {
+        const char *warned = strstr(child.output, warnings[i]);
+        CHECK(warned && !strstr(warned + 1, warnings[i]));
+        // Of the material, by its handle, as it has no id.
+        static const char name[] = "material 0x0123456789abcdef";
+        CHECK(warned - child.output >= (ptrdiff_t)(sizeof name - 1));
+        CHECK(strncmp(warned - (sizeof name - 1), name, strlen("material 0x")) == 0);
+    }
 }
 
 // ---- a shader loaded again with another source

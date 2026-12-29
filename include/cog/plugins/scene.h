@@ -45,8 +45,9 @@ typedef struct cog_mesh_layout {
 // shader that tests none is compiled once. From the mesh: HAS_NORMAL, HAS_UV, HAS_TANGENT, HAS_COLOR, HAS_JOINTS and
 // HAS_WEIGHTS, for an attribute it has at its location above, in a format read there. From the material: HAS_<NAME>
 // for each texture of group 1 that it sets, HAS_PAINT for "paint", and HAS_ALPHA_CUTOFF for an alpha_cutoff, whose
-// float's bits are in ALPHA_CUTOFF_BITS, a u32. Group 1's bindings stand outside every #if. A texture not set whose
-// flag is tested is white of its shape, or unlit's and lit's default; another not set is an error, and nothing is drawn.
+// float's bits are in ALPHA_CUTOFF_BITS, a u32, and its features. Group 1's bindings stand outside every #if. A texture
+// not set whose flag is tested is white of its shape, or unlit's and lit's default; another not set is an error, and
+// nothing is drawn.
 // Each variant is compiled in the background the first time something is drawn with it, so a mesh draws a few frames
 // after its material reads READY, once its variant is ready, and is missing for a few after its material is first given
 // a texture. A texture not set costs nothing; one set from the start, "cog:textures/white" say, may be replaced with no
@@ -63,6 +64,9 @@ typedef struct cog_material_desc {
     cog_component   instance_component;   // its bytes on each entity drawn are its instance data, zeros for one lacking
                                           // it; laid out as the shader's instance struct; 0 = none; one not
                                           // registered, or of size 0, refuses the desc
+    const char *const *features;     // flags the shader tests, "HIDE_REPEATS", or with a value for its #const,
+    uint32_t        feature_count;   // "HEIGHT_BLEND=12"; copied. Fixed once the material is made. One the shader
+                                     // never tests is warned of once. Each set is compiled apart, so use few values
 } cog_material_desc;
 
 // Scene shader contract (WGSL):
@@ -592,7 +596,8 @@ typedef struct cog_scene_api {
     // target for all zero. Its width or height may be 0.
     cog_rect (*camera_viewport)(const cog_camera *camera, cog_size size);
     // The main thread's: material's desc as its create kept it, its depth_compare DEFAULT read as LESS: false for 0
-    // silently, for a stale handle failing call, and for one whose id still loads.
+    // silently, for a stale handle failing call, and for one whose id still loads. Its features are the material's own,
+    // and go with it.
     bool (*material_desc)(cog_material material, cog_material_desc *desc, const char *call);
 
     // The main thread's: cog_run calls these; a game does not. render_default is the render where the game sets none:
