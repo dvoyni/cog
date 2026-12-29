@@ -1,11 +1,12 @@
 // The GPU mirror of the chunks that draw (architecture.md, Scene, Instancing; api.md, scene): per-entity data in a
 // storage buffer per column render reads, copied at a frame's first draw only for the chunks stamped since.
 //
-// A kept query, of read-only terms, finds the chunks whose entities carry cog_world_transform and cog_mesh. Each such
-// chunk has a range of its table's capacity of slots, the same in every column's buffer, given from the free ranges,
-// first fit, or past the last one, and given back when the chunk no longer draws, its neighbours merged. A sync matches
-// the query's chunks with those of the last by their blocks, sorted, so a chunk moved to another table, or a block
-// freed and allocated again for another, takes a range of its own.
+// A kept query, of read-only terms, finds the chunks whose entities carry cog_world_transform and cog_scene_entity,
+// those with cog_mesh, or cog_local_bounds in its place. Each such chunk has a range of its table's capacity of slots,
+// the same in every column's buffer, given from the free ranges, first fit, or past the last one, and given back when
+// the chunk no longer draws, its neighbours merged. A sync matches the query's chunks with those of the last by their
+// blocks, sorted, so a chunk moved to another table, or a block freed and allocated again for another, takes a range of
+// its own.
 //
 // A chunk new to its range copies every column. After that, its world transforms are copied where its
 // cog_world_transform was stamped since its last copy, its entity rows where its cog_scene_entity was, which the update
@@ -90,7 +91,7 @@ struct scene_mirror {
 scene_mirror *scene_mirror_make(cog_world world) {
     const cog_term terms[] = {
         [SCENE_MIRROR_WORLD] = {scene_components.world_transform, COG_TERM_READONLY},
-        [SCENE_MIRROR_MESH] = {scene_components.mesh, COG_TERM_READONLY},
+        [SCENE_MIRROR_MESH] = {scene_components.mesh, COG_TERM_READONLY | COG_TERM_OPTIONAL},
         [SCENE_MIRROR_ENTITY] = {scene_components.entity, COG_TERM_READONLY},
         [SCENE_MIRROR_MATERIAL] = {scene_components.material, COG_TERM_READONLY | COG_TERM_OPTIONAL},
         [SCENE_MIRROR_BOUNDS] = {scene_components.bounds, COG_TERM_READONLY | COG_TERM_OPTIONAL},
@@ -228,9 +229,11 @@ typedef struct source {
 static bool find_changed(const target *to, const range *r, const cog_chunk *chunk, source *from) {
     cog_component component = to->component;
     if (to->instance) {
-        // A chunk without the component is told by its meshes, and its rows are zeros.
+        // A chunk without the component is told by its meshes, or its boxes in their place, and its rows are zeros.
         *from = (source){cog_table_column(r->table, chunk->base, component), to->size};
-        if (!from->rows) component = scene_components.mesh;
+        if (!from->rows)
+            component = cog_chunk_column(chunk, SCENE_MIRROR_MESH) ? scene_components.mesh
+                                                                   : scene_components.local_bounds;
     } else if (to->column == SCENE_COLUMN_WORLD) {
         const cog_world_transform *worlds = cog_chunk_column(chunk, SCENE_MIRROR_WORLD);
         *from = (source){(const char *)&worlds->matrix, sizeof *worlds};

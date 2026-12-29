@@ -109,7 +109,7 @@ cog_scene scene_create(cog_world world) {
     s->sounds = scene_sounds_make(world);
     // The terms of the queries cameras, lights and picking keep.
     const struct {
-        cog_term terms[3];
+        cog_term terms[4];
         uint32_t count;
     } query_terms[SCENE_QUERY_COUNT] = {
         [SCENE_QUERY_CAMERAS] = {{{scene_components.camera, COG_TERM_READONLY}}, 1},
@@ -118,8 +118,9 @@ cog_scene scene_create(cog_world world) {
                                 2},
         [SCENE_QUERY_PICKS] = {{{scene_components.bounds, COG_TERM_READONLY},
                                 {scene_components.world_transform, COG_TERM_READONLY},
-                                {scene_components.visibility, COG_TERM_READONLY | COG_TERM_OPTIONAL}},
-                               3},
+                                {scene_components.visibility, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+                                {scene_components.mesh, COG_TERM_READONLY}},
+                               4},
     };
     for (scene_query which = 0; which < SCENE_QUERY_COUNT; which++)
         s->queries[which] = ecs_api->query_create(world, query_terms[which].terms, query_terms[which].count);

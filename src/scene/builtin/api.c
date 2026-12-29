@@ -84,6 +84,7 @@ static const cog_scene_api api = {
     .joint_matrices_add = scene_joint_matrices_add,
     .set_detail = scene_set_detail,
     .camera_get_detail = scene_camera_get_detail,
+    .drawing_add = scene_drawing_add,
 };
 
 // cog's scene, in the place of whatever is there.
