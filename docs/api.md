@@ -2780,6 +2780,14 @@ COG_THREADSAFE bool cog_decoder_take_pixels(cog_decoded_image *image);
 // the field NULL first, and free it with core_api->free. An image all zero is left so.
 COG_THREADSAFE void cog_decoder_release_image(cog_decoded_image *image);
 
+// Reads an 8-bit PNG, RGB or RGBA, to its exact bytes on every system, for numbers kept in a picture, such as a splat
+// map's weights: a browser's decoder, and so cog_decoder_read_image on the web, may have multiplied its first three
+// channels by the fourth. Needs no decoder registered. RGBA8, one mip, its data in the game's memory; a fourth channel
+// the file lacks reads 0. The answers, and what is valid until when and released, are cog_decoder_read_image's: on the
+// web it is WORKING until the browser has unpacked the file. NOT_MINE for what is no PNG. BROKEN, with why, for a
+// palette, a grey, a 16-bit or an interlaced one, and for one that is damaged.
+COG_THREADSAFE cog_decoder_answer cog_decoder_read_exact_png(cog_bytes file, cog_decoded_image *image);
+
 // Reads a whole sound through the first decoder that takes it, as cog_decoder_read_image reads an image: the same
 // answers, and what the caller releases after each. A file that ends short of the length it told has the frame_count
 // that came. BROKEN too: a sound of more than 2 channels, whichever decoder read it, since cog mixes none down, or of

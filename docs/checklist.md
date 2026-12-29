@@ -1492,6 +1492,7 @@ Each opens a test program's page, whose tests run by themselves; the console's l
 - [ ] Ogg Opus, decoded whole and streamed: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/decoder/harness.html?args=["ogg_opus"]`: the console ends with `test: 9 passed, 0 failed, 0 skipped`.
 - [ ] Ogg Vorbis, streamed: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/audio/harness.html?args=["with_no_gap"]`: the console ends with `test: 5 passed, 0 failed, 0 skipped`, the loops of Vorbis, Opus, MP3 and WAV streamed and of Opus decoded.
 - [ ] Ogg Vorbis, decoded whole: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/decoder/harness.html?args=["an_ogg_vorbis_reads_whole"]`: it may fail as it does in the Mac's Safari, which drops the first 128 frames, so that `CHECK_EQ_FLOAT(0, worst)` alone fails. A failed `CHECK_EQ_INT(COG_DECODER_DONE, ...)` would be new: the file refused.
+- [ ] A splat map read exactly where its fourth weight is 0: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/decoder/harness.html?args=["exact_png"]`, on the iPhone and in the Mac's Safari: the console ends with `test: 4 passed, 0 failed, 0 skipped`.
 - [ ] An ASTC image: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/gfx/harness.html?args=["astc"]`: the console ends with `test: 4 passed, 0 failed, 0 skipped`, none skipped for a GPU without the format.
 
 **Loading from a pack**
