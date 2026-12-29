@@ -159,7 +159,7 @@ bool write_png(const char *path, int width, int height, int channels, int bits, 
     uint8_t *at = png;
     memcpy(at, "\x89PNG\r\n\x1a\n", 8);
     at += 8;
-    uint8_t header[13] = {0, 0, 0, 0, 0, 0, 0, 0, (uint8_t)bits, channels == 1 ? 0 : 6, 0, 0, 0};
+    uint8_t header[13] = {0, 0, 0, 0, 0, 0, 0, 0, (uint8_t)bits, channels == 1 ? 0 : channels == 3 ? 2 : 6, 0, 0, 0};
     put_be32(header, (uint32_t)width);
     put_be32(header + 4, (uint32_t)height);
     put_chunk(&at, "IHDR", header, sizeof header);
@@ -169,6 +169,17 @@ bool write_png(const char *path, int width, int height, int channels, int bits, 
     free(zlib);
     free(png);
     return ok;
+}
+
+bool write_picture(const char *name, uint32_t width, uint32_t depth, uint32_t channels, uint32_t first,
+                   sample_fn get_sample) {
+    uint8_t *samples = malloc((size_t)width * depth * channels), *to = samples;
+    for (uint32_t z = 0; z < depth; z++)
+        for (uint32_t x = 0; x < width; x++)
+            for (uint32_t i = 0; i < channels; i++) *to++ = get_sample(first + i, x, z);
+    const bool is_written = write_png(in_scratch(name), (int)width, (int)depth, (int)channels, 8, samples);
+    free(samples);
+    return is_written;
 }
 
 // ---- Mach-O, PE and ELF
@@ -481,6 +492,12 @@ const char *in_scratch(const char *name) {
         make_folder(path);
     }
     return path;
+}
+
+cog_bytes get_scratch_file(const char *path) {
+    size_t size;
+    const uint8_t *bytes = read_file(in_scratch(path), &size);
+    return bytes ? (cog_bytes){bytes, size} : (cog_bytes){};
 }
 
 const char *write_scratch(const char *name, const char *text) {

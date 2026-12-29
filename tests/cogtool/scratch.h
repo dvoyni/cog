@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "cog/core.h"
 #include "test.h"
 
 #include <stdint.h>
@@ -64,9 +65,15 @@ uint32_t read_be32(const uint8_t *at);
 // Whether the size bytes at png are a PNG of size by size pixels.
 bool png_of_size(const uint8_t *png, size_t size, uint32_t pixels);
 
-// Writes width by height pixels at path as a PNG, grey for 1 channel and RGBA for 4, of bits each, 8 or 16, the high
-// byte first, its rows unfiltered and its zlib stream stored, not deflated.
+// Writes width by height pixels at path as a PNG, grey for 1 channel, RGB for 3 and RGBA for 4, of bits each, 8 or 16,
+// the high byte first, its rows unfiltered and its zlib stream stored, not deflated.
 bool write_png(const char *path, int width, int height, int channels, int bits, const uint8_t *samples);
+
+typedef uint8_t (*sample_fn)(uint32_t channel, uint32_t x, uint32_t z);
+
+// Writes a PNG of 8 bits in the scratch folder at name, its channels get_sample's from first on.
+bool write_picture(const char *name, uint32_t width, uint32_t depth, uint32_t channels, uint32_t first,
+                   sample_fn get_sample);
 
 // ---- Mach-O
 
@@ -167,6 +174,10 @@ void scratch(void);
 
 // The path of name in the scratch folder; a name ending in "/" is a folder, made here.
 const char *in_scratch(const char *name);
+
+// What the file at path in the scratch folder holds, for mount_file_bytes, kept until the child ends; ptr NULL where it
+// is not there.
+cog_bytes get_scratch_file(const char *path);
 
 // Writes text at name in the scratch folder, making the folders it is in; its path.
 const char *write_scratch(const char *name, const char *text);
