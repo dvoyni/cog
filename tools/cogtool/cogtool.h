@@ -12,6 +12,9 @@
 // if any, and exits with 1.
 [[noreturn, gnu::format(printf, 1, 2)]] void fail(const char *format, ...);
 
+// Prints "cogtool: warning: " and the message as one line on stderr, after what stdout holds.
+[[gnu::format(printf, 1, 2)]] void warn(const char *format, ...);
+
 // Makes fail remove the folder at path, with everything in it, until called again; NULL for none.
 void remove_on_failure(const char *path);
 
@@ -25,7 +28,7 @@ void *grow(void *items, size_t *capacity, size_t count, size_t item_size);
 // base, then "/" unless it is empty or ends in a separator, then name, from allocate.
 char *join(const char *base, const char *name);
 
-// ---- the commands, in cogtool.c, bundle.c and traits.c
+// ---- the commands, in cogtool.c, bundle.c, traits.c and landscape.c
 
 // cogtool pack <folder> <out.pack>, with --resource-set's set or NULL, cogtool list <pack>, and cogtool bundle with the
 // arguments after "bundle".
@@ -36,6 +39,10 @@ int bundle_command(int argc, char **args);
 // cogtool write-traits <folder>, with --dry-run where is_dry_run: 1 where a model under the folder is damaged, once the
 // others are done, else 0.
 int write_traits_command(const char *folder, bool is_dry_run);
+
+// cogtool cut-landscape <name>.landscape.json <folder>: cuts the landscape at path into terrains, written into folder
+// with a prefab of them all, over what is there of their names.
+int cut_landscape_command(const char *path, const char *folder);
 
 // ---- files, in cogtool.c
 
@@ -158,6 +165,10 @@ image icons_make(icons *icons, int size);
 
 // image as a PNG, from allocate, its size in *png_size.
 uint8_t *png_encode(image image, size_t *png_size);
+
+// The numbers of the 16-bit grey PNG at path, row by row, from allocate. Fails naming it where it cannot be read or is
+// no such PNG, an 8-bit one among them.
+uint16_t *png_read_grey_16(const char *path, uint32_t *width, uint32_t *height);
 
 // ---- bundles, in bundle.c
 

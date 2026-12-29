@@ -1,7 +1,8 @@
 // Icons from PNGs, for every platform cogtool bundles (architecture.md, Shipping: Icons), with stb_image, which
 // decodes the PNGs, stb_image_resize2, which scales them, and stb_image_write, which encodes the icons a platform
 // writes as PNGs. All three are compiled into cogtool alone, with internal linkage, in this file, where they are
-// called. cog's own icon, cog-icon.png beside this file, is embedded.
+// called, so a landscape's heights are read from a PNG here too. cog's own icon, cog-icon.png beside this file, is
+// embedded.
 
 #include "cogtool.h"
 
@@ -128,4 +129,25 @@ uint8_t *png_encode(image image, size_t *png_size) {
     if (!png) fail("cannot encode the %d px icon as a PNG", image.size);
     *png_size = (size_t)length;
     return png;
+}
+
+uint16_t *png_read_grey_16(const char *path, uint32_t *width, uint32_t *height) {
+    FILE *in = system_open(path, "rb");
+    if (!in) fail("%s: cannot read it: %s", path, system_error());
+    // The signature, then the header: its size, its name, the width, the height, a number's bits, the kind of colour.
+    static const uint8_t start[16] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R'};
+    uint8_t header[26];
+    if (fread(header, 1, sizeof header, in) != sizeof header || memcmp(header, start, sizeof start) != 0)
+        fail("%s: heights are read from .r16 and from a 16-bit grey PNG, and it is neither", path);
+    // stb_image would stretch 8 bits to 16, and mix colours into a grey.
+    if (header[24] != 16 || header[25] != 0)
+        fail("%s: a PNG of %d-bit %s; heights are read from a 16-bit grey one", path, header[24],
+             header[25] == 0 ? "grey" : header[25] == 4 ? "grey with alpha" : "colour");
+    rewind(in);
+    int columns, rows, channels;
+    uint16_t *numbers = stbi_load_from_file_16(in, &columns, &rows, &channels, 1);
+    if (!numbers) fail("%s: not a PNG it can read: %s", path, stbi_failure_reason());
+    fclose(in);
+    *width = (uint32_t)columns, *height = (uint32_t)rows;
+    return numbers;
 }

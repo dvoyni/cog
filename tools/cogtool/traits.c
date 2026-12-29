@@ -6,7 +6,6 @@
 #include "cogtool.h"
 #include "gltf/gltf.h"
 
-#include <stdarg.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,17 +23,6 @@ typedef struct image_use_list {
     image_use *uses;
     size_t count, capacity;
 } image_use_list;
-
-// Prints the message as one line on stderr, after what stdout holds.
-[[gnu::format(printf, 1, 2)]] static void warn(const char *format, ...) {
-    fflush(stdout);
-    fputs("cogtool: warning: ", stderr);
-    va_list args;
-    va_start(args, format);
-    vfprintf(stderr, format, args);
-    va_end(args);
-    fputc('\n', stderr);
-}
 
 // ---- the models
 
