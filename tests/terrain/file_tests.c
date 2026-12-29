@@ -131,6 +131,35 @@ TEST(a_terrains_file_loads_its_heights_row_by_row_from_the_corner_and_a_prefab_h
     CHECK_CHILD_PASSED(loads_a_file);
 }
 
+// ---- with holes
+
+static uint16_t give_peak(uint32_t x, uint32_t z) {
+    return x == 4 && z == 4 ? 65535 : 40;
+}
+
+static void check_holes(void) {
+    write_heights_file(16, give_peak);
+    const cog_world world = ecs_api->world_create();
+    land_text = "{\"grid_step\": 1, " RANGE ", \"heights\": \"hills.r16\", \"holes\": true}";
+    show_terrain(world, (cog_entity){}, (cog_vec3){}, terrain_api->get(land_id));
+    wait_for_land();
+    CHECK(is_nowhere(get_point(world, 4, 4)));
+    CHECK_EQ_FLOAT(40, get_point(world, 5.5f, 4).position.y, 0.01f);
+    land_text = "{\"grid_step\": 1, " RANGE ", \"heights\": \"hills.r16\"}";
+    core_api->resource_reload(land_id);
+    wait_for_land();
+    CHECK_EQ_FLOAT(65535, get_point(world, 4, 4).position.y, 0.01f);
+}
+
+TEST_CHILD(loads_holes) {
+    run_with_files(check_holes);
+    CHECK_EQ_STR("", logged);
+}
+
+TEST(the_highest_height_is_a_hole_where_the_terrains_file_says_it_has_holes) {
+    CHECK_CHILD_PASSED(loads_holes);
+}
+
 // ---- loaded again
 
 static void check_reloaded(void) {
@@ -182,6 +211,63 @@ TEST(a_terrain_loaded_again_is_as_it_was_until_the_new_one_is_whole) {
     CHECK_CHILD_PASSED(reloads_a_file);
 }
 
+// ---- written while it loads again
+
+static float dig_ten(int32_t, int32_t, float height) {
+    return height - 10;
+}
+
+static void check_held(void) {
+    land_text = "{\"grid_step\": 1, " RANGE ", \"heights\": \"hills.r16\"}";
+    write_heights_file(16, give_level);
+    const cog_world world = ecs_api->world_create();
+    is_held = true;
+    show_terrain(world, (cog_entity){}, (cog_vec3){0, 5, 0}, terrain_api->get(land_id));
+    step_a_few();
+    write_height(world, 3, 3, 90); // to none yet
+    complete_held(0);
+    wait_for_land();
+    CHECK_EQ_FLOAT(45, read_height(world, 3, 3), 0.01f);
+    change_area(world, (cog_terrain_area){0, 0, 17, 17}, dig_ten);
+    CHECK_EQ_FLOAT(35, read_height(world, 3, 3), 0.01f);
+
+    // Two writes, the one that comes before the loader has begun too, are made in their order once the file's are
+    // back, and nothing else is as it was dug.
+    core_api->resource_reload(land_id);
+    fill_area(world, (cog_terrain_area){-4, 2, 12, 4}, 70);
+    step_a_few();
+    write_height(world, 4, 3, 80);
+    CHECK_EQ_FLOAT(35, read_height(world, 4, 3), 0.01f);
+    complete_held(1);
+    wait_for_land();
+    CHECK_EQ_FLOAT(80, read_height(world, 4, 3), 0.01f);
+    CHECK_EQ_FLOAT(70, read_height(world, 0, 2), 0.01f);
+    CHECK_EQ_FLOAT(70, read_height(world, 7, 5), 0.01f);
+    CHECK_EQ_FLOAT(45, read_height(world, 8, 5), 0.01f);
+
+    // One made after a second reload was asked for waits for that, though the first ends meanwhile.
+    core_api->resource_reload(land_id);
+    step_a_few();
+    core_api->resource_reload(land_id);
+    write_height(world, 1, 1, 60);
+    complete_held(2);
+    step_a_few();
+    CHECK_EQ_INT(4, held_count);
+    complete_held(3);
+    wait_for_land();
+    CHECK_EQ_FLOAT(60, read_height(world, 1, 1), 0.01f);
+    CHECK_EQ_FLOAT(45, read_height(world, 0, 2), 0.01f);
+}
+
+TEST_CHILD(holds_writes) {
+    run_with_files(check_held);
+    CHECK_EQ_STR("", logged);
+}
+
+TEST(what_is_written_while_a_terrain_loads_again_is_made_over_its_files_heights_once_it_has) {
+    CHECK_CHILD_PASSED(holds_writes);
+}
+
 // ---- warned of and refused
 
 // Loads text as the terrain's file, whose state and last warning or error are then expected.
@@ -215,9 +301,18 @@ static void check_wrong_files(void) {
                "{\"heights\": \"a.r16\", \"grid_step\": 1, " RANGE "}");
     heights_size = 16 * 16 * 2;
     check_file(COG_RESOURCE_FAILED,
-               ID "terrain: its heights, \"levels/hills.r16\", are 512 bytes: a terrain has 17, 33, 65, 129, 257, 513, "
-                  "1025, 2049 or 4097 heights a side, of 2 bytes each",
+               ID "terrain: its heights, \"levels/hills.r16\", are 512 bytes: a terrain in patches of 16 has 1 "
+                  "height more a side than a power of two from 16 to 4096, of 2 bytes each",
                "{\"heights\": \"hills.r16\", \"grid_step\": 1, " RANGE "}");
+    check_file(COG_RESOURCE_FAILED, ID "line 2: patch_squares is 48, not 16, 32 or 64",
+               "{\"heights\": \"hills.r16\", \"grid_step\": 1, " RANGE ",\n\"patch_squares\": 48}");
+    write_heights_file(32, give_level);
+    check_file(COG_RESOURCE_READY, "",
+               "{\"heights\": \"hills.r16\", \"grid_step\": 1, " RANGE ", \"patch_squares\": 32}");
+    check_file(COG_RESOURCE_FAILED,
+               ID "terrain: its heights, \"levels/hills.r16\", are 2178 bytes: a terrain in patches of 64 has 1 "
+                  "height more a side than a power of two from 64 to 4096, of 2 bytes each",
+               "{\"heights\": \"hills.r16\", \"grid_step\": 1, " RANGE ", \"patch_squares\": 64}");
 #undef ID
 }
 

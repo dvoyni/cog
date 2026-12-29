@@ -9,6 +9,9 @@ static const cog_terrain_api api = {
     .get = terrain_get,
     .destroy = terrain_destroy,
     .get_points = terrain_get_points,
+    .raycast = terrain_raycast,
+    .read_heights = terrain_read_heights,
+    .write_heights = terrain_write_heights,
 };
 
 // cog's terrain, in the place of whatever is there.
@@ -19,6 +22,11 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
 
 void cog_terrain_builtin_register(void) {
     cog_api_register(COG_TERRAIN_API, construct_api, nullptr);
+    // Nothing unsubscribes, so a second call subscribes no second time.
+    if (!terrain_component()) {
+        cog_hook_subscribe(COG_SCENE_UPDATE_HOOK, terrain_give_components, nullptr);
+        cog_hook_subscribe(COG_SCENE_DRAW_HOOK, terrain_draw_patches, nullptr);
+    }
     terrain_register_component();
     terrain_register_loader();
 }

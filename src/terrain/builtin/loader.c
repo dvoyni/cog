@@ -1,5 +1,5 @@
 // The loader of terrains' files, "*.terrain.json" (architecture.md, Terrain, A terrain): the file's keys, read by the
-// loader itself, then its heights, read and copied by background jobs of its own.
+// loader itself, then its heights, read, copied and measured by background jobs of its own.
 //
 // The jobs are no core_api->resource_run's pieces: one of those is dropped with no call where the id is unloaded, and
 // heights of 32 MB, half copied, would have nobody to free them. An item of a job is always called, so the last frees
@@ -18,11 +18,13 @@
 // A file being loaded, freed as its load ends.
 typedef struct terrain_file {
     float grid_step, lowest, highest; // NAN until read
+    uint32_t patch_squares;
+    bool has_holes;
     char *heights_path;
     terrain_load load;
     cog_file heights;
-    terrain_resource *terrain;    // what the heights are copied into
-    uint32_t uncopied_row_groups; // atomically
+    terrain_resource *terrain; // what the heights are copied into
+    uint32_t undone_items;     // of the job copying them, then of the one measuring them; atomically
 } terrain_file;
 
 static void free_file(terrain_file *file) {
@@ -53,6 +55,12 @@ static void read_highest(cog_json *in, const char *, terrain_file *file) {
     check_range(in, file);
 }
 
+static void read_patch_squares(cog_json *in, const char *, terrain_file *file) {
+    const uint64_t squares = cog_json_read_uint64(in);
+    if (!terrain_is_patch_size(squares)) cog_json_fail(in, "patch_squares is %" PRIu64 ", not 16, 32 or 64", squares);
+    file->patch_squares = (uint32_t)squares;
+}
+
 // Reads the value of key, a file named from id's folder, as a whole path, core_api->alloc's.
 static char *read_path(cog_json *in, const char *key, const char *id) {
     const cog_json_string name = cog_json_read_string(in);
@@ -78,6 +86,10 @@ static void read_heights(cog_json *in, const char *id, terrain_file *file) {
         cog_json_fail(in, "heights is \"%s\", and heights are read from .r16 alone", file->heights_path);
 }
 
+static void read_holes(cog_json *in, const char *, terrain_file *file) {
+    file->has_holes = cog_json_read_bool(in);
+}
+
 static const struct {
     const char *name;
     void (*read)(cog_json *in, const char *id, terrain_file *file); // its value, due
@@ -87,6 +99,8 @@ static const struct {
     {"lowest", read_lowest, true},
     {"highest", read_highest, true},
     {"heights", read_heights, true},
+    {"holes", read_holes, false},
+    {"patch_squares", read_patch_squares, false},
 };
 constexpr uint32_t key_count = sizeof keys / sizeof *keys;
 
@@ -123,9 +137,10 @@ static bool read_keys(terrain_file *file, cog_resource res, const char *id, cog_
 
 // ---- its heights
 
-// The squares a side of a terrain whose heights are size bytes, 0 for a size that no terrain's are.
-static uint32_t find_squares(size_t size) {
-    for (uint32_t squares = TERRAIN_MIN_SQUARES; squares <= TERRAIN_MAX_SQUARES; squares *= 2)
+// The squares a side of a terrain in patches of patch_squares whose heights are size bytes, 0 for a size that no such
+// terrain's are.
+static uint32_t find_squares(size_t size, uint32_t patch_squares) {
+    for (uint32_t squares = patch_squares; squares <= TERRAIN_MAX_SQUARES; squares *= 2)
         if ((size_t)(squares + 1) * (squares + 1) * sizeof(uint16_t) == size) return squares;
     return 0;
 }
@@ -138,10 +153,28 @@ static void end_file(terrain_file *file, const char *why) {
     free_file(file);
 }
 
-constexpr uint32_t rows_at_once = TERRAIN_MIN_SQUARES; // 128 KB of the widest
+// Has run called for each of item_count items, in the background, the last of which ends with undone_items at 0.
+static void run_items(terrain_file *file, cog_job_fn run, uint32_t item_count) {
+    file->undone_items = item_count;
+    core_api->job_release(core_api->job_run(run, file, item_count, COG_JOB_BACKGROUND));
+}
+
+// A job's item: measures a row of patches, once every height is there. The last to end ends the load.
+static bool measure_patch_row(void *payload, uint32_t index) {
+    terrain_file *file = payload;
+    const uint32_t patches = terrain_count_patches(file->terrain, 0);
+    if (!terrain_is_load_over(file->load))
+        terrain_measure_patches(file->terrain, (terrain_patch_area){0, index, patches, index + 1});
+    if (__atomic_sub_fetch(&file->undone_items, 1, __ATOMIC_ACQ_REL)) return true;
+    terrain_measure_coarser_patches(file->terrain, (terrain_patch_area){0, 0, patches, patches});
+    end_file(file, nullptr);
+    return true;
+}
+
+constexpr uint32_t rows_at_once = 16; // 128 KB of the widest
 
 // A job's item: copies a group of rows, as they are, every system of cog's being little-endian too. The last to end
-// ends the load.
+// has them measured.
 static bool copy_rows(void *payload, uint32_t index) {
     terrain_file *file = payload;
     const size_t side = file->terrain->squares + 1, first = (size_t)index * rows_at_once;
@@ -151,7 +184,8 @@ static bool copy_rows(void *payload, uint32_t index) {
     if (!terrain_is_load_over(file->load))
         memcpy(file->terrain->heights + first * side,
                (const uint8_t *)fs_api->get_data(file->heights).ptr + first * row_size, row_count * row_size);
-    if (!__atomic_sub_fetch(&file->uncopied_row_groups, 1, __ATOMIC_ACQ_REL)) end_file(file, nullptr);
+    if (!__atomic_sub_fetch(&file->undone_items, 1, __ATOMIC_ACQ_REL))
+        run_items(file, measure_patch_row, terrain_count_patches(file->terrain, 0));
     return true;
 }
 
@@ -172,21 +206,18 @@ static bool take_heights(void *payload, uint32_t) {
         return true;
     }
     const size_t size = fs_api->get_data(file->heights).size;
-    const uint32_t squares = find_squares(size);
+    const uint32_t squares = find_squares(size, file->patch_squares);
     if (!squares) {
-        snprintf(why, sizeof why, "its heights, \"%s\", are %zu bytes: a terrain has 17, 33, 65, 129, 257, 513, 1025, "
-                                  "2049 or 4097 heights a side, of 2 bytes each", file->heights_path, size);
+        snprintf(why, sizeof why, "its heights, \"%s\", are %zu bytes: a terrain in patches of %" PRIu32
+                                  " has 1 height more a side than a power of two from %" PRIu32 " to %u, of 2 bytes "
+                                  "each",
+                 file->heights_path, size, file->patch_squares, file->patch_squares, TERRAIN_MAX_SQUARES);
         end_file(file, why);
         return true;
     }
-    file->terrain = core_api->alloc(sizeof *file->terrain + size);
-    file->terrain->squares = squares;
-    file->terrain->grid_step = file->grid_step;
-    file->terrain->lowest = file->lowest;
-    file->terrain->highest = file->highest;
-    const uint32_t group_count = squares / rows_at_once + 1;
-    file->uncopied_row_groups = group_count;
-    core_api->job_release(core_api->job_run(copy_rows, file, group_count, COG_JOB_BACKGROUND));
+    file->terrain = terrain_resource_make(squares, file->patch_squares, file->grid_step, file->lowest, file->highest,
+                                          file->has_holes);
+    run_items(file, copy_rows, squares / rows_at_once + 1);
     return true;
 }
 
@@ -195,6 +226,7 @@ static bool take_heights(void *payload, uint32_t) {
 static void load_terrain_file(void *, cog_resource res, const char *id, cog_bytes bytes, cog_bytes, bool) {
     terrain_file *file = core_api->alloc_zero(sizeof *file);
     file->lowest = file->highest = NAN;
+    file->patch_squares = TERRAIN_DEFAULT_PATCH_SQUARES;
     if (read_keys(file, res, id, bytes)) file->load = terrain_begin_load(res);
     if (!file->load.object) {
         free_file(file);

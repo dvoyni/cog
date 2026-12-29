@@ -64,6 +64,10 @@ uint32_t read_be32(const uint8_t *at);
 // Whether the size bytes at png are a PNG of size by size pixels.
 bool png_of_size(const uint8_t *png, size_t size, uint32_t pixels);
 
+// Writes width by height pixels at path as a PNG, grey for 1 channel and RGBA for 4, of bits each, 8 or 16, the high
+// byte first, its rows unfiltered and its zlib stream stored, not deflated.
+bool write_png(const char *path, int width, int height, int channels, int bits, const uint8_t *samples);
+
 // ---- Mach-O
 
 // The CPU types, file types and platforms of Mach-O headers.

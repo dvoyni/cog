@@ -37,6 +37,16 @@ void fail(const char *format, ...) {
     exit(1);
 }
 
+void warn(const char *format, ...) {
+    fflush(stdout);
+    fputs("cogtool: warning: ", stderr);
+    va_list args;
+    va_start(args, format);
+    vfprintf(stderr, format, args);
+    va_end(args);
+    fputc('\n', stderr);
+}
+
 void remove_on_failure(const char *path) {
     partial_folder = path;
 }

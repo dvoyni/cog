@@ -51,6 +51,9 @@ static bool has_flag(const scene_variant_traits *traits, const char *flag) {
             return true;
     for (uint32_t i = 0; i < traits->texture_count; i++)
         if (is_flag_for(flag, traits->textures[i])) return true;
+    const char *given = traits->given.text, *end = given + traits->given.size;
+    for (; given < end; given += strlen(given) + 1)
+        if (strcmp(given, flag) == 0) return true;
     return false;
 }
 
