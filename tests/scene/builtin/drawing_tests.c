@@ -1,8 +1,9 @@
 // An entity drawn several times in a view (api.md, scene; architecture.md, Scene, scene's hooks), by a subscriber of
 // COG_SCENE_DRAW_HOOK of the test's own, each in a child stepping an offscreen cog_test_run: by pixels, in two cameras'
 // views, each drawing where its number says, in one draw for one mesh and one material, with an entity's tint, layers,
-// order and visibility, or not at all, beside a bent mesh and a sprite; and on headless,
-// an entity of a box alone, which only a subscriber has drawn and no ray hits, what counts as drawn, and what
+// order and visibility, or not at all, beside a bent mesh and a sprite; with bindings and flags of its own, in as many
+// draws as those take, between sprites and texts, and left out where its shader takes none; and on headless, an entity
+// of a box alone, which only a subscriber has drawn and no ray hits, what counts as drawn, and what
 // scene_api->drawing_add refuses.
 
 #include "scene/builtin/scene.h"
@@ -13,6 +14,8 @@
 #include "test.h"
 
 #include "offscreen.h"
+
+#include <stdlib.h>
 
 // What the subscriber gives an entity in the frame's view numbered view, counted from 0.
 typedef struct given {
@@ -47,6 +50,12 @@ static void draw_givens(void *, void *data) {
         }
     }
     view_count++;
+}
+
+static uint32_t find_place(const cog_scene_draw_data *draw, cog_entity entity) {
+    uint32_t i = 0;
+    while (i < draw->entity_count && !cog_entity_equal(draw->entities[i], entity)) i++;
+    return i;
 }
 
 // ---- by pixels
@@ -106,17 +115,18 @@ static void render_views(void *, cog_gfx_texture target) {
     render_scene(nullptr, target);
 }
 
-// Checks that the frame's camera numbered view made one draw of material, of instances.
-static void check_one_draw(uint32_t view, cog_material material, uint32_t instances) {
-    const scene_inspected_pass *passes = passes_drawn(2);
+// Checks that the frame's camera numbered view made so many draws of material, of so many instances in all.
+static void check_draws(uint32_t view, cog_material material, uint32_t draws, uint32_t instances) {
+    const scene_inspected_pass *passes = passes_drawn(view_count);
     CHECK(passes);
-    uint32_t draws = 0;
+    uint32_t made = 0, drawn = 0;
     for (uint32_t i = 0; i < passes[view].draw_count; i++) {
         if (passes[view].draws[i].material.id != material.id) continue;
-        draws++;
-        CHECK_EQ_UINT(instances, passes[view].draws[i].instance_count);
+        made++;
+        drawn += passes[view].draws[i].instance_count;
     }
-    CHECK_EQ_UINT(1, draws);
+    CHECK_EQ_UINT(draws, made);
+    CHECK_EQ_UINT(instances, drawn);
 }
 
 // One blended writes no depth, so that what is drawn after it at its depth lies over it.
@@ -189,8 +199,8 @@ static void drawing(void) {
         {RIGHT(0, -40), WHITE}, {LEFT(100, -40), BLUE}, {RIGHT(100, -40), BLUE}, {LEFT(-100, -80), GREEN},             \
         {LEFT(100, -80), BLUE}, {RIGHT(-100, -80), RED}
     PROBE(DRAWN_IN_TWO_VIEWS);
-    check_one_draw(0, numbered, 3);
-    check_one_draw(1, numbered, 3);
+    check_draws(0, numbered, 1, 3);
+    check_draws(1, numbered, 1, 3);
 }
 
 BODY(drawing)
@@ -207,6 +217,160 @@ TEST(an_entity_is_drawn_in_each_view_as_often_as_a_subscriber_says_each_by_its_n
     struct test_child child;
     SPAWN(draws_by_number, &child);
     check_child(&child);
+}
+
+// ---- bindings and flags of an entity's own
+
+// Its texture times its scale, plus what its buffer adds, and blue where it has holes.
+static const char given_wgsl[] =
+    "#include cog:wgsl/scene\n"
+    "@group(3) @binding(0) var paint: texture_2d<f32>;\n"
+    "@group(3) @binding(1) var<storage> added: array<vec4f>;\n"
+    "@group(3) @binding(2) var<uniform> scale: vec4f;\n"
+    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> @builtin(position) vec4f {\n"
+    "    return scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0);\n"
+    "}\n"
+    "@fragment fn fs_color() -> @location(0) vec4f {\n"
+    "    var color = textureLoad(paint, vec2u(0), 0) * scale + added[0];\n"
+    "//#if HAS_HOLES\n"
+    "    color.b = 1.0;\n"
+    "//#endif\n"
+    "    return color;\n"
+    "}\n";
+
+// An entity drawn once with what is its own.
+typedef struct owning {
+    cog_entity entity;
+    cog_gfx_texture paint;
+    cog_gfx_buffer added;
+    cog_vec4 scale;
+    const char *flags[3];
+    uint32_t flag_count;
+} owning;
+
+static owning ownings[16];
+static uint32_t owning_count;
+
+static void own(owning o) {
+    ownings[owning_count++] = o;
+}
+
+static void draw_ownings(void *, void *data) {
+    const cog_scene_draw_data *draw = data;
+    for (const owning *o = ownings; o < ownings + owning_count; o++) {
+        const uint32_t place = find_place(draw, o->entity);
+        if (place == draw->entity_count) continue; // before its material is ready
+        // Copies, whose place is another entity's next, so that what is given is told apart by what it holds.
+        const cog_vec4 scale = o->scale;
+        const char *flags[3];
+        memcpy(flags, o->flags, sizeof flags);
+        const cog_gfx_bind bindings[] = {{.texture = o->paint}, {.buffer = o->added}, {.data = COG_BYTES(scale)}};
+        const cog_scene_drawing drawing = {.entity = place, .count = 1, .bindings = bindings, .binding_count = 3,
+                                           .flags = flags, .flag_count = o->flag_count};
+        uint32_t *number = scene_api->drawing_add(draw->scene, &drawing);
+        CHECK(number);
+        *number = 0;
+    }
+    view_count++;
+}
+
+static cog_gfx_texture make_paint(cog_color color) {
+    return gfx_api->texture_create(core_api->new_resource_id(),
+                                   &(cog_gfx_texture_desc){.size = {1, 1}, .format = COG_GFX_FORMAT_RGBA8,
+                                                           .data = COG_BYTES(color)});
+}
+
+static cog_gfx_buffer make_added(cog_vec4 color) {
+    return gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, COG_BYTES(color));
+}
+
+static void owning_bindings(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    const cog_gfx_texture red = make_paint((cog_color){255, 0, 0, 255}), blue = make_paint((cog_color){0, 0, 255, 255});
+    const cog_gfx_buffer nothing = make_added((cog_vec4){}), green = make_added((cog_vec4){0, 1, 0, 0});
+    const cog_vec4 whole = {1, 1, 1, 1}, none = {0, 0, 0, 1};
+    const cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), given_wgsl, nullptr, 0),
+                         unlit = gfx_api->shader_get("cog:shaders/unlit");
+    const cog_mesh quad = scene_api->mesh_get("cog:meshes/quad");
+    const cog_material opaque = make_material(shader, COG_GFX_BLEND_NONE),
+                       blended = make_material(shader, COG_GFX_BLEND_ALPHA),
+                       plain = make_material(unlit, COG_GFX_BLEND_NONE);
+
+    // Five draws: the three that are the same but for a flag their shader does not test, one for each of another
+    // texture, buffer and data, and the two with holes.
+    own((owning){draw_at(quad, -100, 80, opaque), red, nothing, whole});
+    own((owning){draw_at(quad, -50, 80, opaque), blue, nothing, whole});
+    own((owning){draw_at(quad, 0, 80, opaque), red, nothing, whole});
+    own((owning){draw_at(quad, 50, 80, opaque), red, green, whole});
+    own((owning){draw_at(quad, 100, 80, opaque), red, green, none});
+    own((owning){draw_at(quad, -100, 40, opaque), red, nothing, whole, {"UNTESTED"}, 1});
+    own((owning){draw_at(quad, -50, 40, opaque), red, nothing, whole, {"HAS_HOLES"}, 1});
+    own((owning){draw_at(quad, 0, 40, opaque), red, nothing, whole, {"UNTESTED", "HAS_HOLES", "HAS_HOLES"}, 3});
+    // Two whose shader declares nothing in group 3.
+    own((owning){draw_at(quad, 50, 40, plain), red, nothing, whole});
+    own((owning){draw_at(quad, 100, 40, plain), blue, nothing, whole});
+
+    // Drawn by turns, by order: a text, one with its own, a sprite, another with its own, a text and a sprite.
+    const cog_gfx_font font = gfx_api->font_get("cog:fonts/default");
+    const cog_gfx_text_style style = {.size = 64};
+    const cog_gfx_text dash = gfx_api->text_create(core_api->new_resource_id(), font, "-", &style);
+    const cog_gfx_sprite white = gfx_api->sprite_get("cog:sprites/white");
+    const cog_entity texts[] = {text_entity(scene_world, dash, (cog_color){0, 255, 0, 255}, -100, -40),
+                                text_entity(scene_world, dash, (cog_color){0, 255, 0, 255}, 60, -40)};
+    const cog_entity ordered[] = {texts[0],
+                                  draw_at(quad, -60, -40, blended),
+                                  sprite_entity(scene_world, white, (cog_vec2){20, 20}, -20, -40),
+                                  draw_at(quad, 20, -40, blended),
+                                  texts[1],
+                                  sprite_entity(scene_world, white, (cog_vec2){20, 20}, 100, -40)};
+    for (int32_t i = 0; i < 6; i++) set_order(ordered[i], i + 1);
+    own((owning){ordered[1], red, nothing, whole});
+    own((owning){ordered[3], blue, nothing, whole});
+
+    CHECK(settle_shader(shader) && settle_shader(unlit) && settle_shader(gfx_api->shader_get("cog:shaders/text")) &&
+          settle_sprite(white));
+    for (int i = 0; i < 2; i++)
+        while (!mesh_of(scene_world, texts[i]).id) CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step() && settle_variants());
+    cog_gfx_text_glyph glyph;
+    CHECK_EQ_UINT(1, gfx_api->font_layout_text(font, "-", &style, &glyph, 1));
+    const int32_t dash_x = (int32_t)(glyph.rect.x + glyph.rect.w / 2),
+                  dash_y = (int32_t)(glyph.rect.y + glyph.rect.h / 2);
+    scene_inspect(true);
+#define DRAWN_WITH_ITS_OWN(first)                                                                                      \
+    {AT(-100, 80), first}, {AT(-50, 80), BLUE}, {AT(0, 80), RED}, {AT(50, 80), YELLOW}, {AT(100, 80), GREEN},          \
+        {AT(-100, 40), RED}, {AT(-50, 40), MAGENTA}, {AT(0, 40), MAGENTA}, {AT(50, 40), BLACK}, {AT(100, 40), BLACK},  \
+        {AT(-100 + dash_x, -40 + dash_y), GREEN, 8}, {AT(-60, -40), RED}, {AT(-20, -40), WHITE}, {AT(20, -40), BLUE},  \
+        {AT(60 + dash_x, -40 + dash_y), GREEN, 8}, {AT(100, -40), WHITE}
+    PROBE(DRAWN_WITH_ITS_OWN(RED));
+    check_draws(0, opaque, 5, 8);
+    // What another frame gives is that frame's.
+    ownings[0].paint = blue;
+    PROBE(DRAWN_WITH_ITS_OWN(BLUE));
+}
+
+BODY(owning_bindings)
+
+TEST_CHILD(draws_with_its_own) {
+    test_register_builtins();
+    cog_hook_subscribe(COG_SCENE_DRAW_HOOK, draw_ownings, nullptr);
+    test_get_apis();
+    platform_api->on_render(render_views, nullptr);
+    run_offscreen(body_owning_bindings);
+}
+
+TEST(an_entity_is_drawn_with_the_bindings_and_flags_a_subscriber_gives_it_in_no_more_draws_than_those_take) {
+    struct test_child child;
+    SPAWN(draws_with_its_own, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    // One warning alone, of an entity and the shader that takes none.
+    static const char start[] = "WARN: scene_api->drawing_add: entity ";
+    char *line = strstr(after_version(&child), start);
+    CHECK(line);
+    char *rest;
+    CHECK(strtoul(line + strlen(start), &rest, 10));
+    CHECK_EQ_STR(" is not drawn: it is given bindings, and its shader, cog:shaders/unlit, declares nothing in "
+                 "group 3\n", rest);
 }
 
 // ---- a box alone, and what is refused
@@ -226,12 +390,6 @@ static void check_refused(const cog_scene_drawing *drawing, const char *why) {
     CHECK_EQ_STR(why, error + strlen(call));
 }
 
-static uint32_t find_place(const cog_scene_draw_data *draw, cog_entity entity) {
-    uint32_t i = 0;
-    while (i < draw->entity_count && !cog_entity_equal(draw->entities[i], entity)) i++;
-    return i;
-}
-
 static void refuse(const cog_scene_draw_data *draw) {
     CHECK_EQ_UINT(3, draw->entity_count);
     const uint32_t place = find_place(draw, boxed), bent_place = find_place(draw, meshed);
@@ -239,6 +397,17 @@ static void refuse(const cog_scene_draw_data *draw) {
     check_refused(&(cog_scene_drawing){3, {}, 1}, "drawing->entity is 3, past the view's 3 entities");
     check_refused(&(cog_scene_drawing){place, {}, 1}, "drawing->mesh is 0, and its entity has no cog_mesh");
     check_refused(&(cog_scene_drawing){find_place(draw, sprite), {}, 1}, "its entity shows a sprite or a text");
+    const cog_gfx_bind bindings[9] = {{.data = COG_BYTES("four")}, {.data = {.size = 4}}};
+    cog_scene_drawing wrong = {.entity = bent_place, .count = 1, .binding_count = 9, .bindings = bindings};
+    check_refused(&wrong, "drawing->binding_count is 9, more than its 8 bindings");
+    wrong.binding_count = 3;
+    check_refused(&wrong, "drawing->bindings[1].data.ptr is NULL with a size");
+    wrong.bindings = nullptr;
+    check_refused(&wrong, "drawing->bindings is NULL with a count of 3");
+    wrong = (cog_scene_drawing){.entity = bent_place, .count = 1, .flag_count = 2};
+    check_refused(&wrong, "drawing->flags is NULL with a count of 2");
+    wrong.flags = (const char *const[]){"HAS_HOLES", nullptr};
+    check_refused(&wrong, "drawing->flags[1] is NULL");
     CHECK(!scene_api->drawing_add(scene, &(cog_scene_drawing){place, stale, 1}));
     CHECK(strstr(core_api->get_last_error(), "scene_api->drawing_add: "));
     CHECK(scene_api->joint_matrices_add(scene, 1, &draw->first_joints[bent_place]));

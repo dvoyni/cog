@@ -292,11 +292,26 @@ typedef struct scene_render scene_render;
 scene_render *scene_render_make(cog_world world);
 void scene_render_free(scene_render *render);
 
-// Drawings (drawing.c): what a view's subscribers gave by scene_api->drawing_add, kept until the next view's.
+// Flags that choose a shader's variant: their names in one text, each with its ending zero, in strcmp's order, each
+// once, so that two lists of the same flags are the same bytes.
+typedef struct scene_flag_names {
+    const char *text; // NULL for none
+    size_t size;      // with the zeros
+} scene_flag_names;
+
+// Drawings (drawing.c): what a view's subscribers gave by scene_api->drawing_add, kept until the next view's, and what
+// they gave an entity with one, kept until the next prepare, since a view may be drawn in several passes.
+typedef struct scene_given {
+    const cog_gfx_bind *bindings; // group 3's, by @binding, their data copied
+    uint32_t binding_count;
+    scene_flag_names flags;
+} scene_given;
+
 typedef struct scene_drawing {
     cog_mesh mesh;                 // 0 for the entity's own
     uint32_t count, first_number;  // its numbers, among the view's
     uint32_t node;                 // its entity, by its place among the prepared nodes in tree order
+    const scene_given *given;      // NULL for nothing
 } scene_drawing;
 
 typedef struct scene_drawing_list {
@@ -306,15 +321,31 @@ typedef struct scene_drawing_list {
     uint32_t number_count, number_capacity;
     uint32_t *by_slot; // by an entity's slot in the mirror: its drawing counted from 1, 0 for none; valid if count
     uint32_t slot_count, slot_capacity;
+    cog_arena *given; // the frame's scene_givens and all they point at, NULL until one is given
 } scene_drawing_list;
+
+// Drops what was given with the last frame's drawings. Each prepare's.
+void scene_drawing_list_drop_given(scene_drawing_list *drawings);
 
 // Empties drawings for a view of the mirror's first slot_count slots.
 void scene_drawing_list_begin(scene_drawing_list *drawings, uint32_t slot_count);
 
-// Has the entity at slot, prepared at node, drawn as mesh, 0 for its own, count times, in place of what it was
-// given before: room for its numbers, until the next add, NULL for none.
-uint32_t *scene_drawing_list_add(scene_drawing_list *drawings, uint32_t slot, uint32_t node, cog_mesh mesh,
-                                 uint32_t count);
+// What drawing gives its entity of its own, copied: NULL for nothing. Of its flags, those that the shader reflected
+// tests, since the others change nothing, or all of them for NULL.
+const scene_given *scene_drawing_list_keep_given(scene_drawing_list *drawings, const cog_scene_drawing *drawing,
+                                                 const cog_wgsl_reflection *reflection);
+
+// How the numbers a and b, such as two ids, sort: 0 for the same.
+static inline int scene_compare_numbers(uint64_t a, uint64_t b) {
+    return a < b ? -1 : a > b;
+}
+
+// How a and b, either NULL for nothing, sort: 0 where both give the same, data by its bytes.
+int scene_given_compare(const scene_given *a, const scene_given *b);
+
+// Has the entity at slot drawn as drawing says, all but its first_number, in place of what it was given before: room
+// for its numbers, until the next add, NULL for none.
+uint32_t *scene_drawing_list_add(scene_drawing_list *drawings, uint32_t slot, scene_drawing drawing);
 
 // The drawing of the entity at slot, which was given one.
 static inline const scene_drawing *scene_drawing_list_get(const scene_drawing_list *drawings, uint32_t slot) {
@@ -519,9 +550,9 @@ const scene_default_binding *scene_shader_defaults(cog_gfx_shader shader, uint32
 cog_bytes scene_struct_get_defaults(const char *type);
 
 // Shaders' variants (architecture.md, Scene, Materials), for any shader whose source tests a flag: one for each set of
-// those flags that a mesh and a material drawn with it have between them.
+// those flags that a mesh, a material drawn with it and what a subscriber gave its entity have between them.
 
-// What a mesh and a material drawn have, by which their shader's variant is chosen.
+// What a mesh and a material drawn have, and what was given with them, by which their shader's variant is chosen.
 typedef struct scene_variant_traits {
     const cog_mesh_layout *layout; // HAS_NORMAL and the like for each location scene_layout_has_attribute gives
     const char *const *textures;   // the names of those the material sets, HAS_ and the name in capitals each
@@ -529,6 +560,7 @@ typedef struct scene_variant_traits {
     float alpha_cutoff;            // HAS_ALPHA_CUTOFF unless it is 0, its bits in ALPHA_CUTOFF_BITS
     const char *const *features;   // the material's, "NAME" or "NAME=VALUE" each, the last of a name counting
     uint32_t feature_count;
+    scene_flag_names given;        // by scene_api->drawing_add
 } scene_variant_traits;
 
 // Whether the source of the shader reflected tests the flag of what is named name, a texture or "alpha_cutoff": HAS_
@@ -619,14 +651,23 @@ constexpr uint32_t scene_no_zeros = UINT32_MAX, scene_zeros_size = 16;
 
 // The pipeline that draws mesh with material, its render state, in the pass named pass into targets of those formats
 // and samples, made the first time it is asked for and kept with the material: one for each pass, mesh layout, mirrored
-// or not, targets and count of the textures the material sets, from its shader's variant for mesh and it. mirrored is
-// for entities whose world transforms mirror mesh, turning its triangles' winding around: their front faces are
-// clockwise. Its fragment entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only and
-// leaving any colour targets as they are. 0 while the material or that variant is not ready, for 0 silently and a stale
-// handle failing call, and where the material is skipped in the pass: the variant failed, or has no vs_<pass>,
-// silently, or it reads a location mesh does not have, but for 5 and 6, logged once. The render callback's.
+// or not, targets, count of the textures the material sets and flags given with the entity's drawing, from its shader's
+// variant for mesh, it and them. mirrored is for entities whose world transforms mirror mesh, turning its triangles'
+// winding around: their front faces are clockwise. Its fragment entry point is fs_<pass>, or none where the shader has
+// no fs_<pass>, drawing depth only and leaving any colour targets as they are. 0 while the material or that variant is
+// not ready, for 0 silently and a stale handle failing call, and where the material is skipped in the pass: the variant
+// failed, or has no vs_<pass>, silently, or it reads a location mesh does not have, but for 5 and 6, logged once. The
+// render callback's.
 scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
-                                            bool mirrored, const cog_gfx_targets *targets, const char *call);
+                                            bool mirrored, scene_flag_names given, const cog_gfx_targets *targets,
+                                            const char *call);
+
+// Whether material's shader declares anything in group 3, for what is given with entity's drawing: where it does not, a
+// warning naming both, once for the material. True while the shader is not ready. The render callback's.
+bool scene_material_check_group_3(cog_material material, cog_entity entity, const char *call);
+
+// What is wrong with bind, as what follows its name in a message, NULL where it sets exactly one of its members.
+const char *scene_find_bind_problem(const cog_gfx_bind *bind);
 
 // How many pipelines scene_material_pipeline has made so far, across every material: for tests, which see later
 // frames reuse them.
