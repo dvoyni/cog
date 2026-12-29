@@ -131,6 +131,35 @@ TEST(a_terrains_file_loads_its_heights_row_by_row_from_the_corner_and_a_prefab_h
     CHECK_CHILD_PASSED(loads_a_file);
 }
 
+// ---- with holes
+
+static uint16_t give_peak(uint32_t x, uint32_t z) {
+    return x == 4 && z == 4 ? 65535 : 40;
+}
+
+static void check_holes(void) {
+    write_heights_file(16, give_peak);
+    const cog_world world = ecs_api->world_create();
+    land_text = "{\"grid_step\": 1, " RANGE ", \"heights\": \"hills.r16\", \"holes\": true}";
+    show_terrain(world, (cog_entity){}, (cog_vec3){}, terrain_api->get(land_id));
+    wait_for_land();
+    CHECK(is_nowhere(get_point(world, 4, 4)));
+    CHECK_EQ_FLOAT(40, get_point(world, 5.5f, 4).position.y, 0.01f);
+    land_text = "{\"grid_step\": 1, " RANGE ", \"heights\": \"hills.r16\"}";
+    core_api->resource_reload(land_id);
+    wait_for_land();
+    CHECK_EQ_FLOAT(65535, get_point(world, 4, 4).position.y, 0.01f);
+}
+
+TEST_CHILD(loads_holes) {
+    run_with_files(check_holes);
+    CHECK_EQ_STR("", logged);
+}
+
+TEST(the_highest_height_is_a_hole_where_the_terrains_file_says_it_has_holes) {
+    CHECK_CHILD_PASSED(loads_holes);
+}
+
 // ---- loaded again
 
 static void check_reloaded(void) {

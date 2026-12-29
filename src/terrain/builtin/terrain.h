@@ -24,6 +24,7 @@ void terrain_register_component(void);
 
 #define TERRAIN_DEFAULT_PATCH_SQUARES 16u   // a side
 #define TERRAIN_MAX_SQUARES 4096u   // a side
+#define TERRAIN_HOLE_MARK 65535u
 
 // What the GPU has of a terrain (gpu_copy.c).
 typedef struct terrain_gpu_copy terrain_gpu_copy;
@@ -37,12 +38,13 @@ typedef struct terrain_resource {
     uint32_t patch_squares; // a patch's, a side
     float grid_step;
     float lowest, highest;
+    bool has_holes;         // a height of TERRAIN_HOLE_MARK is no height but a hole
     uint16_t heights[];   // (squares + 1)^2, as cog_terrain_desc has them
 } terrain_resource;
 
 // A new one of those, whose heights the caller fills before anyone else sees it, held once.
 COG_THREADSAFE terrain_resource *terrain_resource_make(uint32_t squares, uint32_t patch_squares, float grid_step,
-                                                       float lowest, float highest);
+                                                       float lowest, float highest, bool has_holes);
 
 // Whether a patch may have squares a side.
 static inline bool terrain_is_patch_size(uint64_t squares) {
@@ -62,7 +64,21 @@ COG_THREADSAFE const terrain_resource *terrain_read(cog_terrain terrain, const c
 // been drawn. The main thread's.
 const terrain_resource *terrain_read_drawn(cog_terrain terrain);
 
-// The height at grid point x, z, squares at most each, in metres above the terrain's entity.
+// Whether height, one of terrain's, is the mark of a hole.
+static inline bool terrain_is_hole_mark(const terrain_resource *terrain, uint16_t height) {
+    return terrain->has_holes && height == TERRAIN_HOLE_MARK;
+}
+
+// Whether the square from grid point x, z to the next along both, below squares each, is land: a hole takes out every
+// square that touches its mark. All that is drawn and asked goes by this alone.
+static inline bool terrain_is_square_land(const terrain_resource *terrain, uint32_t x, uint32_t z) {
+    const uint16_t *near = &terrain->heights[(size_t)z * (terrain->squares + 1) + x];
+    const uint16_t *far = near + terrain->squares + 1;
+    return !terrain_is_hole_mark(terrain, near[0]) && !terrain_is_hole_mark(terrain, near[1]) &&
+           !terrain_is_hole_mark(terrain, far[0]) && !terrain_is_hole_mark(terrain, far[1]);
+}
+
+// The height at grid point x, z, squares at most each, no hole's mark, in metres above the terrain's entity.
 static inline float terrain_get_height(const terrain_resource *terrain, uint32_t x, uint32_t z) {
     const uint16_t height = terrain->heights[(size_t)z * (terrain->squares + 1) + x];
     return cog_lerp(terrain->lowest, terrain->highest, (float)height / 65535);
@@ -94,15 +110,34 @@ COG_THREADSAFE void terrain_fail_load(terrain_load load, const char *why);
 // Registers the loader of "*.terrain.json" with core.
 void terrain_register_loader(void);
 
+// ---- holes (holes.c)
+
+// Lays out the texels of region of the holes' mask, a texel for each square: 0 in a hole, 255 on land.
+void terrain_lay_out_holes(const terrain_resource *terrain, const cog_gfx_texture_region *region, uint8_t *texels);
+
+// terrain_find_land for a hole's mark.
+bool terrain_find_land_beside_mark(const terrain_resource *terrain, uint32_t level, uint32_t *x, uint32_t *z);
+
+// Moves *x, *z, a grid point of level, to the land that stands in for it on the GPU: itself, or for a hole's mark the
+// nearest to it, whatever the level, though no further off than a pixel of land could be in a square of level with that
+// corner. false where there is none, so that no pixel shows what stands there.
+//
+// Near by no pixel shows a mark at all, but simpler land has only every second, fourth or eighth height, and a mark
+// among them is the corner of a square that has land in it still. At its number it would be a spike beside the hole.
+static inline bool terrain_find_land(const terrain_resource *terrain, uint32_t level, uint32_t *x, uint32_t *z) {
+    const uint16_t height = terrain->heights[(size_t)*z * (terrain->squares + 1) + *x];
+    return !terrain_is_hole_mark(terrain, height) || terrain_find_land_beside_mark(terrain, level, x, z);
+}
+
 // ---- normals (normals.c)
 
-// The unit normal at grid point x, z, squares at most each: across the slope over the heights on both sides of it,
-// along x and along z, and at an edge over its own and the one within.
+// The unit normal at grid point x, z, squares at most each, no hole's mark: across the slope over the heights on both
+// sides of it, along x and along z, and at an edge, or beside a hole's mark, over its own and the one on the other side.
 cog_vec3 terrain_get_normal(const terrain_resource *terrain, uint32_t x, uint32_t z);
 
 // Lays out the texels of region of the normals' texture, a texel for each point of its mip's grid, the last repeated
 // past them: a normal's x and z, a byte each. A mip's grid has every (1 << mip)th height, and its normals are worked
-// out from those alone.
+// out from those alone. A hole's mark has the normal of the land nearest to it, straight up where there is none.
 void terrain_lay_out_normals(const terrain_resource *terrain, const cog_gfx_texture_region *region, uint8_t *texels);
 
 // ---- ids of cog's own (embedded.c)

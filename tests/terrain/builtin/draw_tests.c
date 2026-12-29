@@ -1,6 +1,7 @@
 // Terrains drawn (architecture.md, Terrain), each test in a child stepping an offscreen cog_test_run, read by pixels:
 // the ground stands where get_points says, with no crack between two patches or two terrains, and faces as it says,
-// near and far, by a game's own shader; its light is lit's on a mesh of its shape; cog's is lit, tinted, on its layers
+// near and far, by a game's own shader; its holes are cut where get_points finds none, whatever its level, in a depth
+// pass too, and the land beside them stands and faces as without; its light is lit's on a mesh of its shape; cog's is lit, tinted, on its layers
 // and hidden as a mesh is, all in one draw; it is simpler with distance, with no crack and the same picture whatever
 // its patches are, and slides from level to level; a terrain is drawn once it is whole, as it was while its file is
 // loaded again, and after a device loss; and one made and destroyed leaves nothing. And on headless, what an entity
@@ -68,13 +69,16 @@ static cog_material create_material(const char *wgsl, cog_gfx_shader *shader) {
 // Its colour is the ground's height, in quarters of a metre above 0, in red and green, and no blue.
 static const char height_wgsl[] =
     "#include cog:wgsl/terrain\n" STORE_WGSL
-    "struct Out { @builtin(position) position: vec4f, @location(0) height: f32 }\n"
+    "struct Out {\n"
+    "    @builtin(position) position: vec4f, @location(0) at: vec3f, @location(1) @interpolate(flat) i: u32\n"
+    "}\n"
     "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) corner: vec2f) -> Out {\n"
     "    let at = cog_terrain_place(i, corner);\n"
-    "    return Out(scene.projection * scene.view * vec4f(at, 1.0), at.y);\n"
+    "    return Out(scene.projection * scene.view * vec4f(at, 1.0), at, i);\n"
     "}\n"
     "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
-    "    return store(vec3f(vec2f(in.height * 4.0 / 255.0), 0.0));\n"
+    "    cog_terrain_cut_holes(in.i, in.at);\n"
+    "    return store(vec3f(vec2f(in.at.y * 4.0 / 255.0), 0.0));\n"
     "}\n";
 
 // Where the terrains side by side meet, in points of the grid, far from the world's origin: where their edges, each
@@ -180,7 +184,9 @@ static const char normal_wgsl[] =
     "    return Out(scene.projection * scene.view * vec4f(at, 1.0), at, i);\n"
     "}\n"
     "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
-    "    return store(cog_terrain_normal(in.i, in.at) * 0.5 + 0.5);\n"
+    "    let normal = cog_terrain_normal(in.i, in.at);\n"
+    "    cog_terrain_cut_holes(in.i, in.at);\n"
+    "    return store(normal * 0.5 + 0.5);\n"
     "}\n";
 
 // Hills and valleys, 128 points from top to top, up to 34 degrees steep with a metre a point and 65535 at 64 metres.
@@ -250,6 +256,131 @@ TEST_CHILD(draws_normals) {
 TEST(the_light_has_the_normals_of_get_points_near_and_those_of_the_land_and_not_its_furrows_far_away) {
     struct test_child child;
     SPAWN(draws_normals, &child);
+    check_child(&child);
+}
+
+// ---- holes
+
+// A slope of an eighth along x and a sixteenth along z, with holes at every place among the levels' squares: single
+// ones, one of 21 by 14 points with a strip of land through it, and one over the edge.
+static uint16_t give_holed_slope(uint32_t x, uint32_t z) {
+    const bool is_single = (x * 7 + z * 13) % 211 == 0;
+    const bool is_wide = x >= 53 && x <= 73 && z >= 58 && z <= 71 && (x < 62 || x > 64);
+    const bool is_on_edge = x <= 3 && z >= 29 && z <= 43;
+    return is_single || is_wide || is_on_edge ? 65535 : (uint16_t)(1000 + 125 * x + 62 * z);
+}
+
+// The camera's view, whose one pass is named depth, into a depth target, and after it the color pass, which keeps it.
+static cog_gfx_texture depth;
+
+static void render_after_depth(void *, cog_gfx_texture target) {
+    scene_api->update(scene);
+    cog_scene_pass pass = {.name = "depth", .camera = scene_camera,
+                           .targets.depth = {.texture = depth, .clear = {1}}};
+    scene_api->draw(scene, &pass);
+    pass.name = "color";
+    pass.targets = (cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 1, 1}},
+                                  .depth = {.texture = depth, .keep = true}};
+    scene_api->draw(scene, &pass);
+    probe_read(target);
+}
+
+static void check_holes(void) {
+    make_scene_clearing_to(blue);
+    cog_gfx_shader heights, normals;
+    const cog_material height_material = create_material(height_wgsl, &heights),
+                       normal_material = create_material(normal_wgsl, &normals);
+    const cog_terrain_desc desc = {.squares = 128, .grid_step = 1, .lowest = 0, .highest = 65.535f, .holes = true};
+    const cog_entity land = show_at((cog_vec3){}, create_terrain(desc, give_holed_slope));
+    put(scene_world, land, scene_api->material_component(), &height_material);
+    look_down_at((cog_vec3){64, 100, 64}, 1);
+    CHECK(settle_shader(heights) && step_until_drawn(land));
+
+    // Squares of the finest level, of each one after it half way to the next, and of the last.
+    const uint8_t clear[] = {SCREEN_BYTES(0, 0, 255)}, floor[] = {SCREEN_BYTES(255, 255, 255)};
+    static const float details[] = {100, 6.5f, 3.25f, 1.6f, 1};
+    static uint8_t target[target_width * target_height * 4];
+    static bool is_hole[128][128];
+    uint32_t hole_count = 0;
+    for (uint32_t i = 0; i < sizeof details / sizeof *details; i++) {
+        scene_api->set_detail(details[i]);
+        CHECK(read_whole_target(target));
+        uint32_t wrong = 0;
+        for (int32_t z = 0; z < 128; z++) {
+            for (int32_t x = 0; x < 128; x++) {
+                const float at_x = (float)x + 0.5f, at_z = (float)z + 0.5f;
+                is_hole[z][x] = is_nowhere(get_point(scene_world, at_x, at_z));
+                hole_count += is_hole[z][x];
+                const uint8_t *pixel = pixel_in(target, target_width / 2 - 64 + x, target_height / 2 - 64 + z);
+                // Within half a metre, of 65 that a mark is above the land or up to 25 below it.
+                const float height = 1 + 0.125f * at_x + 0.062f * at_z;
+                const bool is_clear = probe_near(pixel, clear, 0);
+                wrong += is_hole[z][x] ? !is_clear : is_clear || fabsf((float)pixel[1] / 4 - height) > 0.5f;
+            }
+        }
+        CHECK_EQ_UINT(0, wrong);
+    }
+    CHECK(hole_count > 1000);
+
+    // Four squares to a pixel, from mips of every second and fourth height.
+    put(scene_world, land, scene_api->material_component(), &normal_material);
+    CHECK(settle_shader(normals));
+    look_down_at((cog_vec3){64, 100, 64}, 0.25f);
+    CHECK(read_whole_target(target));
+    const cog_vec3 normal = cog_vec3_normalize((cog_vec3){-0.125f, 1, -0.062f});
+    uint32_t wrong = 0;
+    for (int32_t i = 0; i < 32 * 32; i++) {
+        const int32_t x = i % 32, z = i / 32;
+        const uint8_t *pixel = pixel_in(target, target_width / 2 - 16 + x, target_height / 2 - 16 + z);
+        if (is_nowhere(get_point(scene_world, (float)x * 4 + 2, (float)z * 4 + 2))) continue;
+        wrong += fabsf((float)pixel[2] / 127.5f - 1 - normal.x) > 0.02f ||
+                 fabsf((float)pixel[0] / 127.5f - 1 - normal.z) > 0.02f;
+    }
+    CHECK_EQ_UINT(0, wrong);
+
+    // cog's own shader, over a white floor that shows through the holes alone, and in a depth pass, which hides the
+    // floor behind the land and not in the holes.
+    put(scene_world, land, scene_api->material_component(), nullptr);
+    const cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");
+    const cog_material white = scene_api->material_create(core_api->new_resource_id(),
+                                                          &(cog_material_desc){.shader = unlit});
+    const cog_mesh quad = scene_api->mesh_get("cog:meshes/quad");
+    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_component(),
+                                        scene_api->material_component()},
+                (const void *const[]){&(cog_transform){{64, -10, 64},
+                                                       cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, -pi / 2),
+                                                       {128, 128, 1}},
+                                      &quad, &white}, 3);
+    look_down_at((cog_vec3){64, 100, 64}, 1);
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/terrain")) && settle_shader(unlit));
+    for (int i = 0; i < 2; i++) {
+        CHECK(read_whole_target(target));
+        wrong = 0;
+        for (int32_t z = 0; z < 128; z++)
+            for (int32_t x = 0; x < 128; x++)
+                wrong += probe_near(pixel_in(target, target_width / 2 - 64 + x, target_height / 2 - 64 + z), floor,
+                                    0) != is_hole[z][x];
+        CHECK_EQ_UINT(0, wrong);
+        if (i) break;
+        depth = gfx_api->texture_create(core_api->new_resource_id(),
+                                        &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F,
+                                                                .size = {target_width, target_height},
+                                                                .render_target = true});
+        platform_api->on_render(render_after_depth, nullptr);
+        CHECK(settle_variants());
+    }
+}
+
+BODY(check_holes)
+
+TEST_CHILD(draws_holes) {
+    compose_drawn();
+    run_offscreen(body_check_holes);
+}
+
+TEST(holes_are_cut_where_get_points_finds_none_at_every_level_and_the_land_beside_them_is_as_without) {
+    struct test_child child;
+    SPAWN(draws_holes, &child);
     check_child(&child);
 }
 

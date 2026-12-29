@@ -44,11 +44,12 @@ cog_component terrain_given_component(void) {
 // ---- the resource
 
 terrain_resource *terrain_resource_make(uint32_t squares, uint32_t patch_squares, float grid_step, float lowest,
-                                        float highest) {
+                                        float highest, bool has_holes) {
     const size_t side = squares + 1;
     terrain_resource *terrain = core_api->alloc(sizeof *terrain + side * side * sizeof *terrain->heights);
     *terrain = (terrain_resource){.holder_count = 1, .squares = squares, .patch_squares = patch_squares,
-                                  .grid_step = grid_step, .lowest = lowest, .highest = highest};
+                                  .grid_step = grid_step, .lowest = lowest, .highest = highest,
+                                  .has_holes = has_holes};
     return terrain;
 }
 
@@ -234,7 +235,7 @@ cog_terrain terrain_create(cog_resource res, const cog_terrain_desc *desc) {
     terrain_embed();
     const size_t side = desc->squares + 1;
     terrain_resource *terrain = terrain_resource_make(desc->squares, get_patch_squares(desc), desc->grid_step,
-                                                      desc->lowest, desc->highest);
+                                                      desc->lowest, desc->highest, desc->holes);
     memcpy(terrain->heights, desc->heights, side * side * sizeof *desc->heights);
     terrain_object *object = make_object(res, terrain);
     return (cog_terrain){core_api->resource_put(res, &terrain_type, object, COG_RESOURCE_READY, call)};

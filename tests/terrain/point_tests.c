@@ -85,6 +85,42 @@ TEST(the_normal_is_smooth_and_mixed_from_the_grid_points_around) {
     CHECK_CHILD_PASSED(asks_for_normals);
 }
 
+// ---- holes
+
+static uint16_t give_holed_slope(uint32_t x, uint32_t z) {
+    return x == 8 && z == 6 ? 65535 : give_slope(x, z);
+}
+
+TEST_CHILD(asks_beside_a_hole) {
+    compose();
+    const cog_world world = ecs_api->world_create();
+    cog_terrain_desc desc = {.squares = 16, .grid_step = 2, METRES};
+    show_terrain(world, (cog_entity){}, (cog_vec3){100, 0, 0}, create_terrain(desc, give_holed_slope));
+    desc.holes = true;
+    const cog_entity holed = show_terrain(world, (cog_entity){}, (cog_vec3){}, create_terrain(desc, give_holed_slope));
+    // The middle and a point near each corner of every square: none in the four around the mark, and the slope as it
+    // was in all others, their normals with it.
+    const cog_vec3 normal = cog_vec3_normalize((cog_vec3){-1.5f, 1, -1});
+    uint32_t wrong = 0;
+    for (uint32_t i = 0; i < 16 * 16 * 5; i++) {
+        const uint32_t x = i / 5 % 16, z = i / 5 / 16, at = i % 5;
+        const float u = at == 4 ? 0.5f : at & 1 ? 0.99f : 0.01f, v = at == 4 ? 0.5f : at & 2 ? 0.99f : 0.01f;
+        const cog_vec3 place = {((float)x + u) * 2, 0, ((float)z + v) * 2};
+        const cog_terrain_point point = get_point(world, place.x, place.z);
+        const bool is_hole = (x == 7 || x == 8) && (z == 5 || z == 6);
+        wrong += is_hole ? !is_nowhere(point)
+                         : !same_entity(holed, point.terrain) || !is_near(normal, point.normal) ||
+                               fabsf(point.position.y - (place.x * 1.5f + place.z)) > 1e-3f;
+    }
+    CHECK_EQ_UINT(0, wrong);
+    // Where a terrain has no holes it is the highest peak.
+    CHECK_EQ_FLOAT(65535, get_point(world, 116, 12).position.y, 0.01f);
+}
+
+TEST(a_hole_is_no_ground_in_every_square_that_touches_its_mark_and_the_land_beside_it_is_as_it_was) {
+    CHECK_CHILD_PASSED(asks_beside_a_hole);
+}
+
 // ---- which terrain
 
 static uint16_t give_ends(uint32_t x, uint32_t) {

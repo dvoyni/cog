@@ -1,6 +1,6 @@
 // cog:wgsl/terrain: the land a terrain's shader draws (api.md, Resources; architecture.md, Terrain): where a vertex of
-// the patch being drawn stands in the world, and the land's normal at a pixel, for cog:shaders/terrain and for a game's
-// own shader. It includes cog:wgsl/scene, and group 3 is its own: what terrain gives scene with each terrain it draws.
+// the patch being drawn stands in the world, the land's normal at a pixel, and its holes cut, for cog:shaders/terrain and
+// for a game's own shader. It includes cog:wgsl/scene, and group 3 is its own: what terrain gives scene with each terrain it draws.
 // A shader reads it through the functions alone.
 
 #include cog:wgsl/scene
@@ -14,12 +14,14 @@ struct CogTerrain {
 }
 
 @group(3) @binding(0) var<uniform> cog_terrain: CogTerrain;
-// Each height's two bytes, the high one in red; a mip has every second height of the one above it. Read by its texels,
-// never filtered.
+// Each height's two bytes, the high one in red; a mip has every second height of the one above it. A hole's mark has the
+// height of the land nearest to it. Read by its texels, never filtered.
 @group(3) @binding(1) var cog_terrain_heights: texture_2d<f32>;
 // The x and z of the normal at each height, -1 to 1 as 1 to 255 of 255; a mip has those of the land with every second
 // height of the one above it.
 @group(3) @binding(2) var cog_terrain_normals: texture_2d<f32>;
+// 0 for each of the finest squares that is in a hole, else 1; of one texel for a terrain without holes.
+@group(3) @binding(3) var cog_terrain_holes: texture_2d<f32>;
 @group(3) @binding(6) var cog_terrain_sampler: sampler;
 
 // How far from a whole number of grid steps from the world's origin a terrain is still drawn at it, in steps.
@@ -110,4 +112,14 @@ fn cog_terrain_normal(instance: u32, world_position: vec3f) -> vec3f {
     if fract(detail) > 0.0 { stored = mix(stored, cog_terrain_read_normal(steps, mip + 1u), fract(detail)); }
     let flat_part = (stored * 255.0 - 128.0) / 127.0;
     return normalize(vec3f(flat_part.x, sqrt(max(1.0 - dot(flat_part, flat_part), 0.0)), flat_part.y));
+}
+
+// Discards the fragment where world_position lies in a hole; nothing without HAS_HOLES. The fragment stage's, called
+// after anything taking derivatives.
+fn cog_terrain_cut_holes(instance: u32, world_position: vec3f) {
+//#if HAS_HOLES
+    let steps = world_position.xz / cog_terrain.grid_step - cog_terrain_corner(instance);
+    let square = min(vec2u(max(steps, vec2f(0.0))), textureDimensions(cog_terrain_holes) - 1u);
+    if textureLoad(cog_terrain_holes, square, 0).r == 0.0 { discard; }
+//#endif
 }

@@ -61,10 +61,12 @@ static void draw_terrain(const cog_scene_draw_data *draw, uint32_t place, const 
     choose_patches(&choice, 0, 0, largest);
     uint32_t binding_count;
     const cog_gfx_bind *bindings = terrain_get_gpu_bindings(terrain, &binding_count);
+    static const char *const flags[] = {"HAS_HOLES"};
     choice.numbers = scene_api->drawing_add(
         draw->scene, &(cog_scene_drawing){.entity = place, .mesh = terrain_get_patch_mesh(terrain->patch_squares),
                                           .count = choice.count, .bindings = bindings,
-                                          .binding_count = binding_count});
+                                          .binding_count = binding_count, .flags = flags,
+                                          .flag_count = terrain->has_holes});
     if (!choice.numbers) return;
     choice.count = 0;
     choose_patches(&choice, 0, 0, largest);
