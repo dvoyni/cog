@@ -102,6 +102,24 @@ TEST(a_material_with_an_alpha_cutoff_below_0_or_not_finite_is_0_and_sets_the_las
     }
 }
 
+TEST(a_material_with_a_feature_that_is_no_name_or_name_and_value_is_0_and_sets_the_last_error) {
+    EXPECT_ERROR("scene_api->material_create: desc->features");
+    cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");
+    const char *const wrong[] = {nullptr, "", "=12", "GRAIN=", "GRAIN=1\n2"};
+    for (int i = 0; i < 5; i++) {
+        const char *const features[] = {"SCRATCHES", wrong[i]};
+        CHECK_EQ_UINT(0, scene_api->material_create(
+                             core_api->new_resource_id(),
+                             &(cog_material_desc){.shader = unlit, .features = features, .feature_count = 2})
+                             .id);
+        CHECK(strstr(core_api->get_last_error(), "desc->features[1] is no \"NAME\" or \"NAME=VALUE\""));
+    }
+    CHECK_EQ_UINT(0, scene_api->material_create(core_api->new_resource_id(),
+                                                &(cog_material_desc){.shader = unlit, .feature_count = 1})
+                         .id);
+    CHECK(strstr(core_api->get_last_error(), "desc->features is NULL with a count of 1"));
+}
+
 TEST(a_binding_with_a_null_name_or_a_bind_setting_none_or_several_members_does_nothing_and_sets_the_last_error) {
     EXPECT_ERROR("scene_api->material_set_binding: name is NULL");
     EXPECT_ERROR("scene_api->material_set_binding: bind sets none of buffer, texture, sampler and data");

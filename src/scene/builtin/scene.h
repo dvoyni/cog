@@ -521,11 +521,16 @@ typedef struct scene_variant_traits {
     const char *const *textures;   // the names of those the material sets, HAS_ and the name in capitals each
     uint32_t texture_count;
     float alpha_cutoff;            // HAS_ALPHA_CUTOFF unless it is 0, its bits in ALPHA_CUTOFF_BITS
+    const char *const *features;   // the material's, "NAME" or "NAME=VALUE" each, the last of a name counting
+    uint32_t feature_count;
 } scene_variant_traits;
 
 // Whether the source of the shader reflected tests the flag of what is named name, a texture or "alpha_cutoff": HAS_
 // and the name in capitals.
 bool scene_shader_tests(const cog_wgsl_reflection *reflection, const char *name);
+
+// Whether the source of the shader reflected tests feature: "NAME" in an #if, or "NAME=VALUE" by a #const of that name.
+bool scene_shader_tests_feature(const cog_wgsl_reflection *reflection, const char *feature);
 
 // shader's variant for what is drawn of traits, made the first time it is asked for, PENDING until it has compiled,
 // and shared by all that have the same of the flags shader tests: shader itself where they have none of them, and while

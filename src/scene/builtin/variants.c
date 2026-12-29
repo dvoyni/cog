@@ -35,7 +35,26 @@ bool scene_shader_tests(const cog_wgsl_reflection *reflection, const char *name)
     return false;
 }
 
-// Whether what is drawn, of traits, has flag.
+// Whether feature gives flag, with a value where flag takes one and without where it does not.
+static bool is_feature_for(const cog_wgsl_flag *flag, const char *feature) {
+    size_t length = strlen(flag->name);
+    return strncmp(feature, flag->name, length) == 0 && feature[length] == (flag->has_value ? '=' : '\0');
+}
+
+bool scene_shader_tests_feature(const cog_wgsl_reflection *reflection, const char *feature) {
+    for (uint32_t i = 0; i < reflection->flag_count; i++)
+        if (is_feature_for(&reflection->flags[i], feature)) return true;
+    return false;
+}
+
+// The last of traits' features that gives flag, NULL for none.
+static const char *find_feature(const scene_variant_traits *traits, const cog_wgsl_flag *flag) {
+    for (uint32_t i = traits->feature_count; i-- > 0;)
+        if (is_feature_for(flag, traits->features[i])) return traits->features[i];
+    return nullptr;
+}
+
+// Whether what is drawn, of traits, has flag, but by a feature.
 static bool has_flag(const scene_variant_traits *traits, const char *flag) {
     if (traits->alpha_cutoff != 0 && is_flag_for(flag, "alpha_cutoff")) return true;
     for (uint32_t location = 1; location < sizeof attributes / sizeof *attributes; location++)
@@ -57,18 +76,20 @@ typedef struct define_list {
 static define_list write_defines(const cog_wgsl_reflection *reflection, const scene_variant_traits *traits) {
     size_t room = sizeof "=4294967295u";
     for (uint32_t i = 0; i < reflection->flag_count; i++) room += strlen(reflection->flags[i].name) + 1;
+    for (uint32_t i = 0; i < traits->feature_count; i++) room += strlen(traits->features[i]) + 1;
     define_list d = {.text = core_api->alloc(room)};
     for (uint32_t i = 0; i < reflection->flag_count; i++) {
         const cog_wgsl_flag *flag = &reflection->flags[i];
         char *at = d.text + d.size;
-        if (!flag->has_value && has_flag(traits, flag->name)) {
-            d.size += (size_t)snprintf(at, room - d.size, "%s", flag->name) + 1;
-        } else if (flag->has_value && traits->alpha_cutoff != 0 && strcmp(flag->name, cutoff_value) == 0) {
+        if (traits->alpha_cutoff != 0 && flag->has_value && strcmp(flag->name, cutoff_value) == 0) {
             uint32_t bits;
             memcpy(&bits, &traits->alpha_cutoff, sizeof bits);
             d.size += (size_t)snprintf(at, room - d.size, "%s=%" PRIu32 "u", flag->name, bits) + 1;
         } else {
-            continue;
+            const char *define =
+                !flag->has_value && has_flag(traits, flag->name) ? flag->name : find_feature(traits, flag);
+            if (!define) continue;
+            d.size += (size_t)snprintf(at, room - d.size, "%s", define) + 1;
         }
         d.count++;
     }
