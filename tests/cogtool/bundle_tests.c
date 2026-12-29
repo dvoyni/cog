@@ -9,67 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-// ---- PNGs, written here, apart from cogtool's encoder
-
-static void put_be32(uint8_t *at, uint32_t value) {
-    at[0] = (uint8_t)(value >> 24), at[1] = (uint8_t)(value >> 16), at[2] = (uint8_t)(value >> 8), at[3] = (uint8_t)value;
-}
-
-static uint32_t crc32_of(const uint8_t *bytes, size_t size) {
-    uint32_t crc = 0xffffffff;
-    for (size_t i = 0; i < size; i++) {
-        crc ^= bytes[i];
-        for (int bit = 0; bit < 8; bit++) crc = crc & 1 ? (crc >> 1) ^ 0xedb88320 : crc >> 1;
-    }
-    return ~crc;
-}
-
-// Appends a chunk of type, holding size bytes of data, at *at, moving *at past it.
-static void put_chunk(uint8_t **at, const char *type, const uint8_t *data, size_t size) {
-    put_be32(*at, (uint32_t)size);
-    memcpy(*at + 4, type, 4);
-    if (size) memcpy(*at + 8, data, size);
-    put_be32(*at + 8 + size, crc32_of(*at + 4, 4 + size));
-    *at += 12 + size;
-}
-
-// Writes width by height RGBA pixels at path as a PNG, its rows unfiltered and its zlib stream stored, not deflated.
-static bool write_png(const char *path, int width, int height, const uint8_t *rgba) {
-    size_t row = 1 + (size_t)width * 4, raw_size = row * (size_t)height;
-    size_t blocks = raw_size / 65535 + 1;
-    size_t zlib_size = 2 + raw_size + 5 * blocks + 4;
-    uint8_t *zlib = malloc(zlib_size), *png = malloc(8 + 25 + 12 + zlib_size + 12);
-    // The stream: its header, stored blocks of the rows, each led by filter 0, then the Adler-32 of the rows.
-    uint8_t *z = zlib;
-    *z++ = 0x78, *z++ = 0x01;
-    uint32_t a = 1, b = 0;
-    size_t done = 0;
-    for (size_t block = 0; block < blocks; block++) {
-        size_t length = raw_size - done < 65535 ? raw_size - done : 65535;
-        *z++ = block + 1 == blocks;
-        *z++ = (uint8_t)length, *z++ = (uint8_t)(length >> 8), *z++ = (uint8_t)~length, *z++ = (uint8_t)(~length >> 8);
-        for (size_t i = 0; i < length; i++, done++) {
-            size_t y = done / row, x = done % row;
-            uint8_t byte = x == 0 ? 0 : rgba[y * (size_t)width * 4 + x - 1];
-            *z++ = byte;
-            a = (a + byte) % 65521, b = (b + a) % 65521;
-        }
-    }
-    put_be32(z, b << 16 | a);
-    uint8_t *at = png;
-    memcpy(at, "\x89PNG\r\n\x1a\n", 8);
-    at += 8;
-    uint8_t header[13] = {0, 0, 0, 0, 0, 0, 0, 0, 8, 6, 0, 0, 0};
-    put_be32(header, (uint32_t)width);
-    put_be32(header + 4, (uint32_t)height);
-    put_chunk(&at, "IHDR", header, sizeof header);
-    put_chunk(&at, "IDAT", zlib, zlib_size);
-    put_chunk(&at, "IEND", nullptr, 0);
-    bool ok = write_file(path, png, (size_t)(at - png));
-    free(zlib);
-    free(png);
-    return ok;
-}
+// ---- icons
 
 // width by height pixels whose channels differ from pixel to pixel, from malloc.
 static uint8_t *pattern(int width, int height) {
@@ -82,7 +22,7 @@ static uint8_t *pattern(int width, int height) {
 static const char *pattern_png(const char *name, int size) {
     const char *path = in_scratch(name);
     uint8_t *rgba = pattern(size, size);
-    bool ok = write_png(path, size, size, rgba);
+    bool ok = write_png(path, size, size, 4, 8, rgba);
     free(rgba);
     return ok ? path : nullptr;
 }
@@ -169,7 +109,7 @@ SCRATCH_TEST(a_missing_binary_a_files_path_not_a_folder_and_a_bad_icon_fail_nami
 
     const char *wide_png = in_scratch("wide.png");
     uint8_t *rgba = pattern(32, 16);
-    CHECK(write_png(wide_png, 32, 16, rgba));
+    CHECK(write_png(wide_png, 32, 16, 4, 8, rgba));
     free(rgba);
     BUNDLE_FAILS(NAMES("wide.png", "not square"), "--id", "com.example.game", "--icon", wide_png, game);
 
@@ -279,7 +219,7 @@ SCRATCH_TEST(a_solid_colour_512_px_png_scaled_to_48_px_keeps_its_colour_and_alph
         uint8_t *rgba = malloc(512 * 512 * 4);
         for (int i = 0; i < 512 * 512; i++) memcpy(rgba + 4 * i, colours[c], 4);
         const char *path = in_scratch("solid.png");
-        CHECK(write_png(path, 512, 512, rgba));
+        CHECK(write_png(path, 512, 512, 4, 8, rgba));
         free(rgba);
         icons icons = icons_read(&path, 1);
         image made = icons_make(&icons, 48);

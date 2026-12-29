@@ -356,7 +356,7 @@ const wickwalk_files = [_][]const u8{ "art.c", "controls.c", "game.c", "levels.c
 
 /// cogtool's test program, built only for a desktop host, with cogtool's own
 /// files but its main.
-const cogtool_tests: Sources = .{ .dir = "cogtool", .files = &.{ "android_tests.c", "bundle_tests.c", "cogtool_tests.c", "folder_tests.c", "ios_tests.c", "macos_tests.c", "scratch.c", "traits_tests.c", "web_tests.c" } };
+const cogtool_tests: Sources = .{ .dir = "cogtool", .files = &.{ "android_tests.c", "bundle_tests.c", "cogtool_tests.c", "folder_tests.c", "ios_tests.c", "landscape_tests.c", "macos_tests.c", "scratch.c", "traits_tests.c", "web_tests.c" } };
 
 /// The desktop hosts cogtool is built for (architecture.md, Targets).
 const tool_hosts = [_]std.Target.Query{
@@ -2798,8 +2798,9 @@ fn addCogtool(b: *std.Build, mod: *std.Build.Module, t: std.Target, with_main: b
     mod.addIncludePath(b.path("vendor/stb_image_resize2"));
     // Its commands, and the system's own file.
     const system = if (OsDir.windows.builds(t)) "windows.c" else "posix.c";
-    mod.addCSourceFiles(.{ .root = b.path("tools/cogtool"), .files = &.{ "android.c", "apple.c", "bundle.c", "cogtool.c", "folder.c", "ios.c", "macos.c", "traits.c", "web.c", system }, .flags = &cogtool_flags });
-    // What it reads a model and its images' traits with (traits.c), the loader's own, which its tests have from libcog.a.
+    mod.addCSourceFiles(.{ .root = b.path("tools/cogtool"), .files = &.{ "android.c", "apple.c", "bundle.c", "cogtool.c", "folder.c", "ios.c", "landscape.c", "macos.c", "traits.c", "web.c", system }, .flags = &cogtool_flags });
+    // What it reads a model, its images' traits (traits.c) and a landscape's file (landscape.c) with, the loader's own,
+    // which its tests have from libcog.a.
     if (with_main) mod.addCSourceFiles(.{ .root = b.path("src"), .files = &.{ "gltf/structure.c", "json/json.c" }, .flags = &c_flags });
     // Optimized in Debug too, where scaling cog's icon to an app's sizes would take each bundle a third of a second.
     mod.addCSourceFile(.{ .file = b.path("tools/cogtool/icons.c"), .flags = &(cogtool_flags ++ .{"-O2"}) });
