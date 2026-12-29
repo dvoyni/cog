@@ -26,6 +26,7 @@ Each section opens with how to run it, then its items, each saying what to do an
 - [Prefabs](#prefabs)
 - [Models](#models)
 - [Characters](#characters)
+- [Terrain](#terrain)
 
 ## macOS
 
@@ -1950,3 +1951,24 @@ On each system the sections above name, and in each browser. It checks the chara
 11. [ ] Draw the slider and click the ground: the figure in front alone answers. Press `Crowd` again: the crowd is gone and the camera is back.
 12. [ ] Press C, twice: the crowd comes and goes as by the button.
 13. [ ] The log has `the characters are shown` once, and no error and no warning.
+
+## Terrain
+
+On each system the sections above name, and in each browser. It checks the terrain example, [`examples/terrain`](../examples/terrain/README.md). Build and bundle it as each system's section says, with `terrain` among the names. On a phone a tap is the click, one finger drags, and the steps with a key or the right button are left out.
+
+1. [ ] Start the example. An island in a blue sea is seen from the air: a sandy beach, grass with some 300 pines, a grey mountain with a cliff at the back, brown paths that meet in the middle, a few burnt spots, and the grey stairs of a hole right of the middle. No line and no gap shows where the four terrains meet, in the middle of the island. At the left is a dark square, `Go`, and at the bottom the buttons `Walk`, `Paint`, `Winter`, `Triplanar` and `Hide repeats`, the last one orange, and a slider under `Detail`, its thumb in the middle.
+2. [ ] Drag over the land, to all sides. The view turns with the drag, and nothing is dug.
+3. [ ] Press on `Go` above its middle and hold, then move to its sides, then below its middle. The camera flies on where it looks, turns to that side, and flies back. It stops as the button or the finger goes up.
+4. [ ] Hold W, A, S and D, then each arrow. The camera flies forward, left, back and right, and never goes into the ground.
+5. [ ] Fly low over the island from one end to the other. The land ahead grows finer with no jump that catches the eye, no gap opens in it, and it does not flicker.
+6. [ ] Click the grass. A round crater is there at once, dark at its bottom, and the pines that stood there stand in it. Click its rim: it grows. Click where the paths meet: that crater has no gap and no step across it either.
+7. [ ] Hold the right button and move over the grass, quickly too. A brown path follows the pointer with no break. The view does not turn.
+8. [ ] Press `Paint`, which turns orange, and drag. A path follows as in step 7. Press it again: a drag looks around.
+9. [ ] Fly to the hole and look into it. Stairs go down between stone walls. The hole's edge lies on the ground's with no gap, and the grass around it is whole.
+10. [ ] Before the top of the stairs press `Walk`. The camera goes down to a person's height. Go on with W or `Go`: down the stairs, into a cave with crystals under a warm lamp, whose light stays in the cave. Turn around and go up the stairs again.
+11. [ ] On foot, walk over a hill, and into a crater and out of it. The eye follows the ground with no shaking. Walk to the beach and on: the sea stops you once it is a metre deep. Press `Walk` again: the camera flies.
+12. [ ] Press `Winter`. The grass is snow and the pines are white, and the paths, the craters and what was painted are where they were. Press it again: it is summer as before.
+13. [ ] Fly up to the cliff and press `Triplanar`. The land may be gone for a moment, the first time alone. Before, the rock's pattern breaks along upright lines where the cliff turns; now it has no line, and is a little softer.
+14. [ ] From the air, press `Hide repeats`, which turns blue. The land may be gone for a moment, the first time alone. The grass and the rock are now an even pattern that repeats; press it again, and no repeat catches the eye.
+15. [ ] Draw the slider to the left. The mountain and the far land grow simpler, with no gap. Draw it to the right: they are as fine as they get. No tree or stone changes.
+16. [ ] The log has `the island is shown` once, and no error and no warning.

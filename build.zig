@@ -4079,8 +4079,9 @@ fn exampleFolder(b: *std.Build, path: []const u8, compile: *std.Build.Step.Compi
 }
 
 /// Adds to `out`, in its folder `subfolder`, the files shipped from the folder
-/// `path`: its `files/` as they are, and its `data/` packed into `data.pack`
-/// by `packer`, the host's cogtool, with `resource_set`'s versions where given.
+/// `path`: its `files/` as they are, and its `data/`, with the land of its
+/// `landscape/` (`addLandscape`), packed into `data.pack` by `packer`, the
+/// host's cogtool, with `resource_set`'s versions where given.
 fn addShipped(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, subfolder: []const u8, resource_set: ?[]const u8, packer: *std.Build.Step.Compile) void {
     const io = b.graph.io;
     const files = b.fmt("{s}/files", .{path});
@@ -4089,8 +4090,32 @@ fn addShipped(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, s
     } else |_| {}
     const data = b.fmt("{s}/data", .{path});
     if (b.root.access(io, data, .{})) {
-        _ = out.addCopyFile(packData(b, b.path(data), resource_set, packer), b.pathJoin(&.{ subfolder, "data.pack" }));
+        const packed_files = b.addWriteFiles();
+        _ = packed_files.addCopyDirectory(b.path(data), "", .{});
+        addLandscape(b, packed_files, b.fmt("{s}/landscape", .{path}), packer);
+        _ = out.addCopyFile(packData(b, packed_files.getDirectory(), resource_set, packer), b.pathJoin(&.{ subfolder, "data.pack" }));
     } else |_| {}
+}
+
+/// Adds to `out` the terrains that `cogtool`, the host's, cuts from the
+/// landscape in the folder `path`, `<name>.landscape.json`, where there is
+/// one: in the folder `<name>`, which is what that file's `folder` says.
+fn addLandscape(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, cogtool: *std.Build.Step.Compile) void {
+    const io = b.graph.io;
+    const ending = ".landscape.json";
+    var dir = b.root.openDir(io, path, .{ .iterate = true }) catch return;
+    defer dir.close(io);
+    // A copy, whose path changes with what it holds (packData).
+    const land = b.addWriteFiles().addCopyDirectory(b.path(path), "", .{});
+    var it = dir.iterate();
+    while (it.next(io) catch |err| std.process.fatal("{s}: {t}", .{ path, err })) |entry| {
+        if (!std.mem.endsWith(u8, entry.name, ending)) continue;
+        const name = b.dupe(entry.name[0 .. entry.name.len - ending.len]);
+        const cut = b.addRunArtifact(cogtool);
+        cut.addArg("cut-landscape");
+        cut.addFileArg(land.path(b, b.fmt("{s}{s}", .{ name, ending })));
+        _ = out.addCopyDirectory(cut.addOutputDirectoryArg(name), name, .{});
+    }
 }
 
 /// The folder `data` packed into a `data.pack` by `packer`, the host's cogtool, with `resource_set`'s versions of its

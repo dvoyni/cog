@@ -361,6 +361,7 @@ static bool take_files(void *payload, uint32_t) {
 // ---- the loader
 
 static void load_terrain_file(void *, cog_resource res, const char *id, cog_bytes bytes, cog_bytes, bool) {
+    terrain_embed(); // for the file's material: a prefab that names the terrain makes no call of terrain_api's
     terrain_file *file = core_api->alloc_zero(sizeof *file);
     file->lowest = file->highest = NAN;
     file->patch_squares = TERRAIN_DEFAULT_PATCH_SQUARES;
