@@ -137,7 +137,8 @@ WGPURenderPipeline cog_gfx_make_render_pipeline(WGPUDevice device, const cog_gfx
             .stepMode = !layout->stride        ? WGPUVertexStepMode_Undefined
                         : layout->per_instance ? WGPUVertexStepMode_Instance
                                                : WGPUVertexStepMode_Vertex,
-            .arrayStride = layout->stride,
+            // WebGPU's stride of 0 reads the first element for every vertex and instance.
+            .arrayStride = layout->per_draw ? 0 : layout->stride,
             .attributeCount = layout->stride ? count : 0,
             .attributes = attributes[slot],
         };

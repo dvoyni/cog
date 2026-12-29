@@ -25,6 +25,7 @@ Each section opens with how to run it, then its items, each saying what to do an
 - [Localization](#localization)
 - [Prefabs](#prefabs)
 - [Models](#models)
+- [Characters](#characters)
 
 ## macOS
 
@@ -1810,6 +1811,22 @@ On a desktop host with the NDK, the Android SDK with its build-tools, a JDK and 
      ```
 
      Each prints a row for 100, 1000 and 10000 sprites, and logs no error. Write down `frame ms`, on beside off. Where on is longer by more than the runs of one kind differ among themselves, and `gpu` was there in step 2, tell the owner before ticking: whether `cog.gpu` stays with the one call is theirs to decide.
+- [ ] The characters example's crowd of 100, with profiling on. The owner runs it.
+  1. Build and bundle the example with its numbers shown:
+
+     ```sh
+     zig build examples -Dtarget=aarch64-linux-android -Doptimize=ReleaseFast -Dndk=<NDK> -Dprofiling --prefix stage/profiling
+     rm -rf stage/characters && cp -R stage/profiling/examples/characters stage/characters && rm stage/characters/libcharacters.so
+     zig-out/bin/cogtool bundle android --out bundles/android --cog zips/android --name characters \
+       --id com.dvoyni.cog.characters --version 0.2.0 --orientation landscape --files stage/characters \
+       stage/profiling/examples/characters/libcharacters.so
+     adb install -r bundles/android/characters.apk
+     ```
+
+  2. Start it from the launcher, with the phone's display at 60 frames a second. From the second second on, lines of numbers stand at the top left.
+  3. Press `Crowd`. 100 figures walk and run behind the first one, every one of them in view, with no hitch or stutter.
+  4. Watch for a minute. The first number after `frame`, its mean, stays at 16.7 ms, 60 frames a second. In the lines of `cog.skeletal_anim` `characters` is 101 or more.
+  5. Write down the phone's model, both numbers after `pose`, the mean and the highest, and those after `characters` and `updates`.
 
 ## Steam
 
@@ -1910,5 +1927,25 @@ On one desktop, Khronos' sample models:
 1. [ ] Run `tests/gltf/fetch_models.sh`, then `zig build`, then `zig-out/bin/cogtool write-traits tests/gltf/models`, then `zig build run-models`. The level is as above, and the line at the bottom is `Click: a crate   Left, Right: Khronos' models`.
 2. [ ] Press Right. In place of the level a chess set is in the left half, seen whole, and its photograph-like picture in the right half; `ABeautifulGame/glTF/ABeautifulGame.gltf   1 of 190` is at the top.
 3. [ ] Press Right about twenty more times, waiting for each. Every model is whole in its half, and looks as its picture does but for what [architecture.md](architecture.md#how-khronos-models-look) lists. Where the picture is a `.gif`, the right half says that cog cannot show it.
-4. [ ] Press Left back to the first model, and once more. The level is back, and a click puts a crate on it.
-5. [ ] Press Left once more. The last model, `190 of 190`, a rounded cube, is shown. Close the window: the example ends.
+4. [ ] Look at page 22, `BoxAnimated`. A pink box rises out of a blue one, turns in the air and sinks back, over and over, the blue one still. `Clip 1 of 1: #motion/0   Space: the next` is at the bottom. On page 4, `AnimatedCube`, the line has `which moves nothing here`, and the cube stands still.
+5. [ ] Press Right to page 83, `Fox`. The fox stands and looks around, and the line is `Clip 1 of 3: #motion/Survey   Space: the next`. Press Space: it walks on the spot, `Clip 2 of 3: #motion/Walk`. Again: it runs, `Clip 3 of 3: #motion/Run`. Again: it looks around as at first.
+6. [ ] Press Left back to the first model, and once more. The level is back, and a click puts a crate on it.
+7. [ ] Press Left once more. The last model, `190 of 190`, a rounded cube, is shown. Close the window: the example ends.
+
+## Characters
+
+On each system the sections above name, and in each browser. It checks the characters example, [`examples/characters`](../examples/characters/README.md). Build and bundle it as each system's section says, with `characters` among the names. On a phone a tap is the click, the head turns to where a finger is or last was, and the step with a key is left out.
+
+1. [ ] Start the example. A figure of boxes in a blue shirt stands on grey-green ground, a sword in its right hand and a pistol in its left, beside a shut chest at the right. It breathes: its shoulders rise and fall a little, and its feet stay still. At the bottom are a slider under `Stand`, `Walk` and `Run`, its thumb at the left, and a button, `Crowd`.
+2. [ ] Move the pointer around the window; on a phone drag a finger over the ground. The figure's head turns to it at once, up, down and to both sides, and its body does not.
+3. [ ] Draw the slider slowly to the middle. The figure begins to step and comes to a walk, its arms swinging against its legs. Nothing jumps on the way.
+4. [ ] Draw it slowly to the right. The walk becomes a run, leaning forward, with both feet off the ground at moments. Neither foot goes into the ground, and the two never lose step.
+5. [ ] Draw it quickly to and fro. The figure follows at once, and never starts its cycle over.
+6. [ ] With the figure running, click the ground. It raises its left arm, a yellow line flies from the pistol, the arm is thrown up, and it is running as before in under a second. Its legs run on all the while, and its head still follows the pointer.
+7. [ ] Click quickly five times. It shoots anew at each, and ends running as before.
+8. [ ] Look at the sword through all of this. It stays in the right hand, and turns with it.
+9. [ ] Click the chest. Its lid swings up and stays, and gold shows inside. Click it again: it shuts. Click it twice quickly: the lid turns back from where it is, with no jump.
+10. [ ] Press `Crowd`. The camera steps back at once, and behind the figure stands a crowd of the same one, 100 on a phone and on the web and 1000 on a desktop, each with its sword, at paces from a slow walk to a run. They soon fall out of step, and none flickers or vanishes at the window's edges.
+11. [ ] Draw the slider and click the ground: the figure in front alone answers. Press `Crowd` again: the crowd is gone and the camera is back.
+12. [ ] Press C, twice: the crowd comes and goes as by the button.
+13. [ ] The log has `the characters are shown` once, and no error and no warning.

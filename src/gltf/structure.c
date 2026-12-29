@@ -9,6 +9,7 @@
 // having 32 bits on the web.
 
 #include "gltf/gltf.h"
+#include "core/matrix_split.h"
 
 #include <inttypes.h>
 #include <stdarg.h>
@@ -270,7 +271,8 @@ static void read_attributes(gltf_file *file, cog_json *in, gltf_primitive *primi
 
 static void read_primitive(gltf_file *file, cog_json *in) {
     gltf_primitive primitive = {
-        .positions = GLTF_NONE, .indices = GLTF_NONE, .material = GLTF_NONE, .mode = GLTF_TRIANGLES};
+        .positions = GLTF_NONE, .indices = GLTF_NONE, .material = GLTF_NONE, .joints = GLTF_NONE,
+        .weights = GLTF_NONE, .mode = GLTF_TRIANGLES};
     cog_json_string name;
     cog_json_begin_object(in);
     while (cog_json_take_field(in, &name)) {
@@ -567,71 +569,23 @@ static gltf_node_list read_node_list(gltf_file *file, cog_json *in) {
     return list;
 }
 
+static void read_skin(gltf_file *file, cog_json *in) {
+    gltf_skin skin = {.inverse_binds = GLTF_NONE};
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "joints")) skin.joints = read_node_list(file, in);
+        else if (cog_json_is_equal(name, "inverseBindMatrices")) skin.inverse_binds = read_index(in);
+        else cog_json_skip(in);
+    }
+    file->skins = make_room(file, file->skins, file->skin_count, sizeof *file->skins);
+    file->skins[file->skin_count++] = skin;
+}
+
 // Reads an array of exactly count numbers.
 static void read_all_floats(cog_json *in, float *values, uint32_t count) {
     const uint32_t taken = read_floats(in, values, count);
     if (taken != count) cog_json_fail(in, "%" PRIu32 " numbers, where %" PRIu32 " are due", taken, count);
-}
-
-static double get_dot(const double a[3], const double b[3]) {
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-// Splits a node's matrix, its columns one after another, into its position, rotation and scale. A skewed one, whose
-// axes are not at right angles, gets the rotation nearest to its axes' directions and the scale that fits it best.
-//
-// That rotation is the quaternion which a symmetric matrix made of the directions stretches the most (Horn, 1987), and
-// a matrix multiplied by itself over and over keeps that alone. So an axis scaled to 0 leaves the others theirs.
-static void split_matrix(gltf_node *node, const float matrix[16]) {
-    constexpr int squarings = 20;
-    constexpr double right_angle = 1e-3; // the cosine that still counts as one, about a 20th of a degree off
-    double axes[3][3], lengths[3];
-    for (int i = 0; i < 3; i++) {
-        for (int j = 0; j < 3; j++) axes[i][j] = matrix[i * 4 + j];
-        lengths[i] = sqrt(get_dot(axes[i], axes[i]));
-        for (int j = 0; j < 3 && lengths[i] > 0; j++) axes[i][j] /= lengths[i];
-    }
-    const double *x = axes[0], *y = axes[1], *z = axes[2];
-    const double across[3] = {y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0]};
-    if (get_dot(x, across) < 0) { // mirrored, which no rotation is: along x, as good as along any
-        lengths[0] = -lengths[0];
-        for (int j = 0; j < 3; j++) axes[0][j] = -axes[0][j];
-    }
-    node->is_skewed = fabs(get_dot(x, y)) > right_angle || fabs(get_dot(y, z)) > right_angle ||
-                      fabs(get_dot(z, x)) > right_angle;
-
-    // By x, y, z and w, with 1 added along the diagonal, so that none is turned round and stretched more.
-    double stretch[4][4] = {
-        {1 + x[0] - y[1] - z[2], x[1] + y[0], x[2] + z[0], y[2] - z[1]},
-        {x[1] + y[0], 1 - x[0] + y[1] - z[2], y[2] + z[1], z[0] - x[2]},
-        {x[2] + z[0], y[2] + z[1], 1 - x[0] - y[1] + z[2], x[1] - y[0]},
-        {y[2] - z[1], z[0] - x[2], x[1] - y[0], 1 + x[0] + y[1] + z[2]},
-    };
-    for (int n = 0; n < squarings; n++) {
-        double squared[4][4] = {}, trace = 0;
-        for (int i = 0; i < 4; i++)
-            for (int j = 0; j < 4; j++)
-                for (int k = 0; k < 4; k++) squared[i][j] += stretch[i][k] * stretch[k][j];
-        for (int i = 0; i < 4; i++) trace += squared[i][i];
-        for (int i = 0; i < 4; i++)
-            for (int j = 0; j < 4; j++) stretch[i][j] = squared[i][j] / trace;
-    }
-    int longest = 3;
-    for (int i = 0; i < 3; i++)
-        if (stretch[i][i] > stretch[longest][longest]) longest = i;
-    const double *q = stretch[longest];
-    const double length = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-    node->rotation = (cog_quat){(float)(q[0] / length), (float)(q[1] / length), (float)(q[2] / length),
-                                (float)(q[3] / length)};
-
-    const cog_mat4 rotated = cog_mat4_from_quat(node->rotation);
-    float scale[3];
-    for (int i = 0; i < 3; i++) {
-        const double turned[3] = {rotated.m[i * 4], rotated.m[i * 4 + 1], rotated.m[i * 4 + 2]};
-        scale[i] = (float)(lengths[i] * get_dot(axes[i], turned));
-    }
-    node->scale = (cog_vec3){scale[0], scale[1], scale[2]};
-    node->position = (cog_vec3){matrix[12], matrix[13], matrix[14]};
 }
 
 static bool read_visibility(cog_json *in) {
@@ -750,7 +704,8 @@ static cog_bytes take_value(cog_json *in) {
 }
 
 static void read_node(gltf_file *file, cog_json *in) {
-    gltf_node node = {.mesh = GLTF_NONE, .light = GLTF_NONE, .camera = GLTF_NONE, .parent = GLTF_NONE};
+    gltf_node node = {
+        .mesh = GLTF_NONE, .skin = GLTF_NONE, .light = GLTF_NONE, .camera = GLTF_NONE, .parent = GLTF_NONE};
     float position[3] = {}, rotation[4] = {0, 0, 0, 1}, scale[3] = {1, 1, 1}, matrix[16];
     bool has_matrix = false;
     cog_json_string name;
@@ -758,6 +713,7 @@ static void read_node(gltf_file *file, cog_json *in) {
     while (cog_json_take_field(in, &name)) {
         if (cog_json_is_equal(name, "name")) node.name = cog_json_read_string(in);
         else if (cog_json_is_equal(name, "mesh")) node.mesh = read_index(in);
+        else if (cog_json_is_equal(name, "skin")) node.skin = read_index(in);
         else if (cog_json_is_equal(name, "camera")) node.camera = read_index(in);
         else if (cog_json_is_equal(name, "children")) node.children = read_node_list(file, in);
         else if (cog_json_is_equal(name, "translation")) read_all_floats(in, position, 3);
@@ -773,7 +729,13 @@ static void read_node(gltf_file *file, cog_json *in) {
     node.position = (cog_vec3){position[0], position[1], position[2]};
     node.rotation = (cog_quat){rotation[0], rotation[1], rotation[2], rotation[3]};
     node.scale = (cog_vec3){scale[0], scale[1], scale[2]};
-    if (has_matrix) split_matrix(&node, matrix);
+    if (has_matrix) {
+        const cog_matrix_parts parts = cog_matrix_split(matrix);
+        node.position = parts.position;
+        node.rotation = parts.rotation;
+        node.scale = parts.scale;
+        node.is_skewed = parts.is_skewed;
+    }
     file->nodes = make_room(file, file->nodes, file->node_count, sizeof *file->nodes);
     file->nodes[file->node_count++] = node;
 }
@@ -791,6 +753,74 @@ static void read_scene(gltf_file *file, cog_json *in) {
     file->scenes[file->scene_count++] = scene;
 }
 
+static void read_clip_sampler(gltf_file *file, cog_json *in) {
+    gltf_clip_sampler sampler = {.times = GLTF_NONE, .values = GLTF_NONE};
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "input")) sampler.times = read_index(in);
+        else if (cog_json_is_equal(name, "output")) sampler.values = read_index(in);
+        else if (cog_json_is_equal(name, "interpolation")) {
+            const cog_json_string way = cog_json_read_string(in);
+            sampler.interpolation = cog_json_is_equal(way, "STEP")          ? GLTF_STEP
+                                    : cog_json_is_equal(way, "CUBICSPLINE") ? GLTF_CUBIC
+                                                                            : GLTF_LINEAR;
+        } else cog_json_skip(in);
+    }
+    file->clip_samplers = make_room(file, file->clip_samplers, file->clip_sampler_count, sizeof *file->clip_samplers);
+    file->clip_samplers[file->clip_sampler_count++] = sampler;
+}
+
+// Reads the channel due, the clip's number-th, and keeps one that moves a node.
+static void read_channel(gltf_file *file, cog_json *in, gltf_clip *clip, uint32_t number) {
+    gltf_channel channel = {.number = number, .node = GLTF_NONE, .sampler = GLTF_NONE};
+    cog_json_string name, path = {};
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "sampler")) channel.sampler = read_index(in);
+        else if (cog_json_is_equal(name, "target")) {
+            cog_json_begin_object(in);
+            while (cog_json_take_field(in, &name)) {
+                if (cog_json_is_equal(name, "node")) channel.node = read_index(in);
+                else if (cog_json_is_equal(name, "path")) path = cog_json_read_string(in);
+                else cog_json_skip(in);
+            }
+        } else cog_json_skip(in);
+    }
+    if (!path.ptr) return;
+    if (cog_json_is_equal(path, "weights")) clip->has_weights = true;
+    if (cog_json_is_equal(path, "pointer")) clip->has_pointers = true;
+    if (cog_json_is_equal(path, "rotation")) channel.kind = GLTF_TURN;
+    else if (cog_json_is_equal(path, "translation")) channel.kind = GLTF_MOVE;
+    else if (cog_json_is_equal(path, "scale")) channel.kind = GLTF_SCALE;
+    else return;
+    if (channel.node == GLTF_NONE) return; // an extension's, which the specification has others pass over
+    file->channels = make_room(file, file->channels, file->channel_count, sizeof *file->channels);
+    file->channels[file->channel_count++] = channel;
+}
+
+static void read_clip(gltf_file *file, cog_json *in) {
+    gltf_clip clip = {.first_channel = file->channel_count, .first_sampler = file->clip_sampler_count};
+    uint32_t number = 0;
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        const bool is_channels = cog_json_is_equal(name, "channels");
+        if (cog_json_is_equal(name, "name")) clip.name = cog_json_read_string(in);
+        else if (is_channels || cog_json_is_equal(name, "samplers")) {
+            cog_json_begin_array(in);
+            while (cog_json_take_item(in)) {
+                if (is_channels) read_channel(file, in, &clip, number++);
+                else read_clip_sampler(file, in);
+            }
+        } else cog_json_skip(in);
+    }
+    clip.channel_count = file->channel_count - clip.first_channel;
+    clip.sampler_count = file->clip_sampler_count - clip.first_sampler;
+    file->clips = make_room(file, file->clips, file->clip_count, sizeof *file->clips);
+    file->clips[file->clip_count++] = clip;
+}
+
 // The file's arrays that are read, and what reads an item of each.
 static const struct {
     const char *name;
@@ -805,7 +835,9 @@ static const struct {
     {"textures", read_texture},
     {"materials", read_material},
     {"cameras", read_camera},
+    {"skins", read_skin},
     {"nodes", read_node},
+    {"animations", read_clip},
     {"extensionsUsed", read_used_extension},
     {"extensionsRequired", read_required_extension},
     {"scenes", read_scene},
@@ -934,6 +966,26 @@ static bool check_accessors(gltf_file *file) {
     return true;
 }
 
+// Notes which attributes bend a primitive, where it has both and they are of the kinds that glTF has for them.
+static void find_joints(const gltf_file *file, gltf_primitive *primitive) {
+    uint32_t joints = GLTF_NONE, weights = GLTF_NONE;
+    for (uint32_t i = 0; i < primitive->attribute_count; i++) {
+        const gltf_attribute *attribute = &file->attributes[primitive->first_attribute + i];
+        const gltf_accessor *accessor = &file->accessors[attribute->accessor];
+        if (accessor->component_count != 4 || accessor->is_matrix) continue;
+        if (strcmp(attribute->name, "JOINTS_0") == 0 && is_index_component(accessor->component) &&
+            !accessor->is_normalized)
+            joints = attribute->accessor;
+        if (strcmp(attribute->name, "WEIGHTS_0") == 0 &&
+            (accessor->component == GLTF_FLOAT ||
+             (accessor->is_normalized && gltf_get_component_size(accessor->component) < 4)))
+            weights = attribute->accessor;
+    }
+    if (joints == GLTF_NONE || weights == GLTF_NONE) return;
+    primitive->joints = joints;
+    primitive->weights = weights;
+}
+
 // Checks that each of a primitive's attributes is there, and has as many elements as its positions.
 static bool check_attributes(gltf_file *file, const char *place, const gltf_primitive *primitive) {
     const uint32_t vertex_count = file->accessors[primitive->positions].count;
@@ -982,11 +1034,13 @@ static void use_accessor_views(gltf_file *file, uint32_t index) {
 static bool check_meshes(gltf_file *file) {
     for (uint32_t i = 0; i < file->mesh_count; i++)
         for (uint32_t at = 0; at < file->meshes[i].primitive_count; at++) {
-            const gltf_primitive *primitive = &file->primitives[file->meshes[i].first_primitive + at];
+            gltf_primitive *primitive = &file->primitives[file->meshes[i].first_primitive + at];
             if (!check_primitive(file, i, at, primitive)) return false;
             if (primitive->material != GLTF_NONE)
                 file->meshes[i].name_size += file->materials[primitive->material].name.size;
             if (!gltf_has_triangles(primitive)) continue;
+            find_joints(file, primitive);
+            if (primitive->joints != GLTF_NONE) file->meshes[i].has_joints = true;
             for (uint32_t j = 0; j < primitive->attribute_count; j++)
                 use_accessor_views(file, file->attributes[primitive->first_attribute + j].accessor);
             if (primitive->indices != GLTF_NONE) use_accessor_views(file, primitive->indices);
@@ -1071,12 +1125,35 @@ static bool check_required_extensions(gltf_file *file) {
     return true;
 }
 
+// Checks what each skin names, and notes which views its matrices lie in.
+static bool check_skins(gltf_file *file) {
+    for (uint32_t i = 0; i < file->skin_count; i++) {
+        const gltf_skin *skin = &file->skins[i];
+        for (uint32_t at = 0; at < skin->joints.count; at++)
+            if (file->node_indices[skin->joints.first + at] >= file->node_count)
+                return fail(file, "skins[%" PRIu32 "]: its joint %" PRIu32 " is no node", i, at);
+        if (skin->inverse_binds == GLTF_NONE) continue;
+        if (skin->inverse_binds >= file->accessor_count)
+            return fail(file, "skins[%" PRIu32 "]: its inverseBindMatrices name no accessor", i);
+        const gltf_accessor *matrices = &file->accessors[skin->inverse_binds];
+        if (matrices->component_count != 16 || matrices->component != GLTF_FLOAT)
+            return fail(file, "skins[%" PRIu32 "]: its inverseBindMatrices are no MAT4 of floats", i);
+        if (matrices->count < skin->joints.count)
+            return fail(file, "skins[%" PRIu32 "] has %" PRIu32 " joints, and %" PRIu32 " inverseBindMatrices", i,
+                        skin->joints.count, matrices->count);
+        use_accessor_views(file, skin->inverse_binds);
+    }
+    return true;
+}
+
 // Checks what each node names, and tells each child its parent.
 static bool check_nodes(gltf_file *file) {
     for (uint32_t i = 0; i < file->node_count; i++) {
         const gltf_node *node = &file->nodes[i];
         if (node->mesh != GLTF_NONE && node->mesh >= file->mesh_count)
             return fail(file, "nodes[%" PRIu32 "] names no mesh", i);
+        if (node->skin != GLTF_NONE && node->skin >= file->skin_count)
+            return fail(file, "nodes[%" PRIu32 "] names no skin", i);
         if (node->light != GLTF_NONE && node->light >= file->light_count)
             return fail(file, "nodes[%" PRIu32 "] names no light", i);
         if (node->camera != GLTF_NONE && node->camera >= file->camera_count)
@@ -1092,6 +1169,66 @@ static bool check_nodes(gltf_file *file) {
         }
     }
     return true;
+}
+
+// Checks that a channel has times, and as many values of its kind, at place.
+static bool check_keys(gltf_file *file, const char *place, gltf_channel_kind kind, const gltf_clip_sampler *sampler) {
+    if (sampler->times >= file->accessor_count || sampler->values >= file->accessor_count)
+        return fail(file, "%s: its sampler's %s names no accessor", place,
+                    sampler->times >= file->accessor_count ? "input" : "output");
+    const gltf_accessor *times = &file->accessors[sampler->times], *values = &file->accessors[sampler->values];
+    if (times->component_count != 1 || times->component != GLTF_FLOAT)
+        return fail(file, "%s: its times are no floats", place);
+    const uint32_t due = kind == GLTF_TURN ? 4 : 3;
+    if (values->component_count != due || values->is_matrix ||
+        (values->component != GLTF_FLOAT &&
+         !(values->is_normalized && gltf_get_component_size(values->component) < sizeof(float))))
+        return fail(file, "%s: its values are no VEC%" PRIu32 " of floats, or of what stands for them", place, due);
+    if (values->count != times->count * (uint64_t)(sampler->interpolation == GLTF_CUBIC ? 3 : 1))
+        return fail(file, "%s has %" PRIu32 " times, and %" PRIu32 " values", place, times->count, values->count);
+    return true;
+}
+
+// Checks what each clip's channels name, and makes their samplers' numbers the file's. How much data they are read into
+// is checked too: many channels may name the same keys, each of which is read for each.
+static bool check_clips(gltf_file *file) {
+    uint64_t size = 0;
+    for (uint32_t i = 0; i < file->clip_count; i++) {
+        const gltf_clip *clip = &file->clips[i];
+        for (uint32_t at = 0; at < clip->channel_count; at++) {
+            gltf_channel *channel = &file->channels[clip->first_channel + at];
+            char place[64];
+            snprintf(place, sizeof place, "animations[%" PRIu32 "].channels[%" PRIu32 "]", i, channel->number);
+            if (channel->node >= file->node_count) return fail(file, "%s names no node", place);
+            if (channel->sampler >= clip->sampler_count) return fail(file, "%s names no sampler", place);
+            channel->sampler += clip->first_sampler;
+            const gltf_clip_sampler *sampler = &file->clip_samplers[channel->sampler];
+            if (!check_keys(file, place, channel->kind, sampler)) return false;
+            const uint32_t most_steps = sampler->interpolation == GLTF_CUBIC ? GLTF_MOST_CURVE_STEPS : 1;
+            const uint32_t float_count = channel->kind == GLTF_TURN ? 5 : 4; // its time's among them
+            size += (uint64_t)file->accessors[sampler->times].count * most_steps * float_count * sizeof(float);
+            if (size > GLTF_MOST_DATA)
+                return fail(file, "%s: the keys up to it are more than %u MB", place, GLTF_MOST_DATA >> 20);
+        }
+    }
+    return true;
+}
+
+void gltf_note_clip_views(gltf_file *file, uint32_t index) {
+    const gltf_clip *clip = &file->clips[index];
+    for (uint32_t i = 0; i < clip->channel_count; i++) {
+        const gltf_clip_sampler *sampler = &file->clip_samplers[file->channels[clip->first_channel + i].sampler];
+        use_accessor_views(file, sampler->times);
+        use_accessor_views(file, sampler->values);
+    }
+}
+
+void gltf_note_clip_views_alone(gltf_file *file) {
+    for (uint32_t i = 0; i < file->view_count; i++) file->views[i].is_used = false;
+    for (uint32_t i = 0; i < file->buffer_count; i++) file->buffers[i].is_read = false;
+    for (uint32_t i = 0; i < file->clip_count; i++) gltf_note_clip_views(file, i);
+    for (uint32_t i = 0; i < file->view_count; i++)
+        if (file->views[i].is_used) file->buffers[file->views[i].buffer].is_read = true;
 }
 
 static bool check_scenes(gltf_file *file) {
@@ -1195,7 +1332,8 @@ bool gltf_open(gltf_file *file, cog_bytes bytes, gltf_memory memory) {
     else if (!open_packed(file, bytes)) return false;
     return check_version(file) && read_json(file) && check_required_extensions(file) && check_views(file) &&
            check_accessors(file) && check_meshes(file) && check_textures(file) && check_materials(file) &&
-           check_nodes(file) && check_scenes(file) && make_tree(file) && check_entities(file);
+           check_skins(file) && check_nodes(file) && check_clips(file) && check_scenes(file) && make_tree(file) &&
+           check_entities(file);
 }
 
 // ---- the data

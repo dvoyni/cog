@@ -1,7 +1,8 @@
 // The registry: registering runs the API constructor at once with its payload and what is there, which it keeps, wraps,
 // replaces or drops; a get matches the major and at least the minor, the patch ignored; a miss is NULL and logs
-// nothing; the entries grow with the names; lifetimes, each phase of every one run in its order; gets from jobs once
-// the engine runs; and folders of carried files, joined with the current folder at the call and given back in order.
+// nothing; the entries grow with the names; lifetimes, each phase of every one run in its order; hooks, their
+// subscribers called in order, each with its payload and the trigger's data; gets from jobs once the engine runs; and
+// folders of carried files, joined with the current folder at the call and given back in order.
 // Each test's body runs in a SPAWNed child, a fresh process, since the registry has no reset, those running the engine
 // on headless.
 
@@ -458,6 +459,132 @@ TEST(a_null_lifetime_or_an_unknown_phase_does_nothing_and_reports_it) {
     SPAWN(refuses_a_null_lifetime_and_an_unknown_phase, &child);
     CHECK_EQ_STR("ERROR: cog_plugin_register_lifetime: lifetime is NULL\n"
                  "ERROR: cog_plugin_run_phase: phase is 6, none of cog_plugin_phase's\n",
+                 child.output);
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
+// ---- hooks
+
+#define GREETED_HOOK "game.greeter.greeted"
+
+// What the greeter's hook gives: whom it greeted, and room for the subscribers' answer.
+typedef struct greeted_data {
+    char guest;
+    int answers;
+} greeted_data;
+
+static void answer_greeting(void *payload, void *data) {
+    greeted_data *greeted = data;
+    note_call(greeted->guest, payload);
+    greeted->answers++;
+}
+
+// Triggers hook for guest, checking it called expected, and nothing else.
+static void check_trigger(const char *expected, cog_hook hook, char guest) {
+    called_length = 0;
+    called[0] = '\0';
+    greeted_data greeted = {.guest = guest};
+    cog_hook_trigger(hook, &greeted);
+    CHECK_EQ_STR(expected, called);
+    CHECK_EQ_INT((int)strlen(expected) / 2, greeted.answers);
+}
+
+TEST_CHILD(triggers_hooks) {
+    cog_core_builtin_register();
+    // One subscribes before the hook's owner gets it, the others after, and one to another hook.
+    cog_hook_subscribe(GREETED_HOOK, answer_greeting, "1");
+    cog_hook hook = cog_hook_get(GREETED_HOOK);
+    cog_hook_subscribe("game.greeter.left", answer_greeting, "x");
+    cog_hook_subscribe(GREETED_HOOK, answer_greeting, "2");
+    cog_hook_subscribe(GREETED_HOOK, answer_greeting, "3");
+    check_trigger("a1a2a3", hook, 'a');
+    cog_plugin_run_phase(COG_PLUGIN_INIT, 0);
+    check_trigger("b1b2b3", hook, 'b');
+    check_trigger("c1c2c3", cog_hook_get(GREETED_HOOK), 'c');
+}
+
+TEST(a_trigger_calls_the_hooks_subscribers_in_order_each_with_its_payload_and_the_data_it_may_answer_in) {
+    CHECK_CHILD_PASSED(triggers_hooks);
+}
+
+TEST_CHILD(triggers_with_no_subscriber) {
+    cog_core_builtin_register();
+    cog_hook hook = cog_hook_get(GREETED_HOOK);
+    CHECK(hook.id != 0);
+    check_trigger("", hook, 'a');
+    cog_plugin_run_phase(COG_PLUGIN_INIT, 0);
+    check_trigger("", hook, 'b');
+    CHECK_EQ_UINT(0, cog_hook_get(GREETED_HOOK).id);
+    CHECK_EQ_UINT(0, cog_hook_get("game.greeter.left").id);
+    check_trigger("", (cog_hook){}, 'c');
+}
+
+TEST(a_hook_nobody_subscribed_to_does_nothing_and_is_none_once_the_loop_has_started) {
+    CHECK_CHILD_PASSED(triggers_with_no_subscriber);
+}
+
+// Each hook has its number of subscribers, one more than the last's, past what each list first holds.
+TEST_CHILD(grows_hooks) {
+    cog_core_builtin_register();
+    enum { hook_total = 40 };
+    char name[32];
+    for (int i = 0; i < hook_total; i++) {
+        name_of(&name, i);
+        for (int j = 0; j < i; j++) cog_hook_subscribe(name, answer_greeting, "1");
+    }
+    for (int i = 0; i < hook_total; i++) {
+        name_of(&name, i);
+        greeted_data greeted = {.guest = 'a'};
+        called_length = 0;
+        cog_hook_trigger(cog_hook_get(name), &greeted);
+        CHECK_EQ_INT(i, greeted.answers);
+    }
+}
+
+TEST(the_hooks_and_their_subscribers_grow_with_no_limit_and_the_names_are_copied) {
+    CHECK_CHILD_PASSED(grows_hooks);
+}
+
+static void check_late_subscription(cog_hook hook) {
+    cog_hook_subscribe(GREETED_HOOK, answer_greeting, "2");
+    CHECK_EQ_STR("cog_hook_subscribe: \"" GREETED_HOOK "\": called once the loop has started: call it in main(), "
+                 "before cog_run", core_api->get_last_error());
+    check_trigger("a1", hook, 'a');
+}
+
+static int body_subscribing_late(void *payload) {
+    check_late_subscription(*(const cog_hook *)payload);
+    return 0;
+}
+
+TEST_CHILD(refuses_late_subscriptions) {
+    test_register_headless();
+    test_get_apis();
+    cog_hook_subscribe(GREETED_HOOK, answer_greeting, "1");
+    cog_hook hook = cog_hook_get(GREETED_HOOK);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){0}, body_subscribing_late, &hook));
+}
+
+TEST(subscribing_once_the_loop_has_started_does_nothing_and_reports_it) {
+    struct test_child child;
+    SPAWN(refuses_late_subscriptions, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
+TEST_CHILD(refuses_null_hooks) {
+    cog_core_builtin_register();
+    cog_hook_subscribe(nullptr, answer_greeting, "1");
+    cog_hook_subscribe(GREETED_HOOK, nullptr, "1");
+    CHECK_EQ_UINT(0, cog_hook_get(nullptr).id);
+    check_trigger("", cog_hook_get(GREETED_HOOK), 'a');
+}
+
+TEST(a_hook_with_a_null_name_or_function_does_nothing_and_reports_it) {
+    struct test_child child;
+    SPAWN(refuses_null_hooks, &child);
+    CHECK_EQ_STR("ERROR: cog_hook_subscribe: name is NULL\n"
+                 "ERROR: cog_hook_subscribe: fn is NULL\n"
+                 "ERROR: cog_hook_get: name is NULL\n",
                  child.output);
     CHECK_EQ_INT(0, child.exit_code);
 }

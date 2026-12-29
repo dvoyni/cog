@@ -1,6 +1,6 @@
-// Damaged models loaded (architecture.md, Models, What of a file is read): the files of loader_tests.c, a few of their
-// bytes, numbers, names and values changed at random, each of which loads or fails, and neither ends the process nor
-// reads past its files.
+// Damaged models loaded (architecture.md, Models, What of a file is read): the files of loader_tests.c,
+// skeleton_tests.c and clip_tests.c, a few of their bytes, numbers, names and values changed at random, each of which loads or fails,
+// and neither ends the process nor reads past its files.
 //
 // Each file is read twice. First its structure alone, by src/gltf/'s own calls, its files and what is unpacked of them
 // each placed against a page that may not be touched, so that one byte too far ends the process. Then by the loader, as
@@ -418,6 +418,11 @@ static bool unpack_views(gltf_file *file) {
     return true;
 }
 
+static bool note_clip_views(gltf_file *file) {
+    for (uint32_t i = 0; i < file->clip_count; i++) gltf_note_clip_views(file, i);
+    return true;
+}
+
 static void read_structure(void) {
     guarded_count = 0;
     memory_block *blocks = nullptr;
@@ -425,13 +430,20 @@ static void read_structure(void) {
     uint8_t *bytes = take_guarded(damaged.model.size);
     memcpy(bytes, damaged.model.bytes, damaged.model.size);
     if (gltf_open(&file, (cog_bytes){bytes, damaged.model.size}, (gltf_memory){allocate_block, &blocks}) &&
-        set_buffers(&file) && unpack_views(&file)) {
+        note_clip_views(&file) && set_buffers(&file) && unpack_views(&file)) {
         for (uint32_t i = 0; i < file.primitive_count; i++) {
             const gltf_primitive *primitive = &file.primitives[i];
             if (!gltf_has_triangles(primitive)) continue;
             for (uint32_t j = 0; j < primitive->attribute_count; j++)
                 read_accessor(&file, file.attributes[primitive->first_attribute + j].accessor);
             if (primitive->indices != GLTF_NONE) read_accessor(&file, primitive->indices);
+        }
+        for (uint32_t i = 0; i < file.skin_count; i++)
+            if (file.skins[i].inverse_binds != GLTF_NONE) read_accessor(&file, file.skins[i].inverse_binds);
+        for (uint32_t i = 0; i < file.channel_count; i++) {
+            const gltf_clip_sampler *sampler = &file.clip_samplers[file.channels[i].sampler];
+            read_accessor(&file, sampler->times);
+            read_accessor(&file, sampler->values);
         }
         for (uint32_t i = 0; i < file.image_count; i++) {
             const gltf_image *image = &file.images[i];
@@ -517,7 +529,7 @@ static int fuzz_loader(void *) {
 
 TEST_CHILD(loads_damaged_files) {
     test_register_headless();
-    cog_gltf_loader_register();
+    cog_plugin_register_builtins_3d();
     test_get_apis();
     core_api->set_log_level(COG_LOG_WARN); // without the version's line
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {64, 64}, .offscreen = true, .no_audio = true}, fuzz_loader,

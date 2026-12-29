@@ -71,7 +71,7 @@ const sources = [_]Sources{
     // The JSON reader and writer, no module either.
     .{ .dir = "json", .files = &.{ "double.c", "json.c", "writer.c" } },
     // The loader of glTF models, no module either.
-    .{ .dir = "gltf", .files = &.{ "loader.c", "structure.c" } }, // and meshopt.c, in vendor_libraries
+    .{ .dir = "gltf", .files = &.{ "clips.c", "loader.c", "skeletons.c", "structure.c" } }, // and meshopt.c, in vendor_libraries
     .{ .dir = "gfx/builtin/base", .files = &.{ "atlas.c", "buffer.c", "default_font.c", "draw.c", "embedded.c", "font.c", "image.c", "image_memory.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "plugin.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/builtin", .files = &.{ "api.c", "error_scopes.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c" } },
     .{ .dir = "gfx/builtin/native", .files = &.{ "device.c", "gpu_time.c" } },
@@ -101,6 +101,7 @@ const sources = [_]Sources{
     .{ .dir = "ecs", .files = &.{ "mcp.c", "world_tree.c" } },
     .{ .dir = "scene", .files = &.{"text_form.c"} },
     .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "components.c", "debug.c", "embedded.c", "entity.c", "given.c", "glyphs.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "runs.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
+    .{ .dir = "skeletal_anim/builtin", .files = &.{ "api.c", "asked.c", "bind.c", "body_part.c", "box.c", "character.c", "components.c", "crowd.c", "draw.c", "fade.c", "join.c", "joint.c", "kept_pose.c", "match.c", "mix.c", "motion.c", "playing.c", "pose.c", "skeleton.c", "skin.c", "skin_box.c", "turn.c", "world_query.c" } },
     .{ .dir = "ui/builtin", .files = &.{ "api.c", "clip.c", "components.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
     .{ .dir = "ui", .files = &.{"mcp.c"} },
     .{ .dir = "tween/builtin", .files = &.{ "api.c", "easing.c", "marker.c", "override.c", "path.c", "sequence.c", "timeline.c" } },
@@ -121,7 +122,7 @@ const sources = [_]Sources{
 /// writes it.
 const wgsl_sources = [_]Sources{
     .{ .dir = "gfx/builtin/wgsl", .files = &.{"mips.wgsl"} },
-    .{ .dir = "scene/builtin/wgsl", .files = &.{ "clear.wgsl", "debug.wgsl", "lighting.wgsl", "lit.wgsl", "material.wgsl", "scene.wgsl", "sprite.wgsl", "sprite_shader.wgsl", "text.wgsl", "text_shader.wgsl", "unlit.wgsl" } },
+    .{ .dir = "scene/builtin/wgsl", .files = &.{ "clear.wgsl", "debug.wgsl", "lighting.wgsl", "lit.wgsl", "material.wgsl", "scene.wgsl", "skin.wgsl", "sprite.wgsl", "sprite_shader.wgsl", "text.wgsl", "text_shader.wgsl", "unlit.wgsl" } },
 };
 
 /// The systems whose libraries embed SDL_GameControllerDB (architecture.md, Input).
@@ -330,9 +331,10 @@ const test_programs = [_]Sources{
     .{ .dir = "gfx", .windowed = true, .files = &.{ "design_size_tests.c", "implementation_tests.c", "builtin/atlas_loss_tests.c", "builtin/atlas_tests.c", "builtin/bindings_tests.c", "builtin/buffer_tests.c", "builtin/caret_tests.c", "builtin/compressed_tests.c", "builtin/compute_tests.c", "builtin/decoder_tests.c", "builtin/device_tests.c", "builtin/draw_tests.c", "builtin/font_run_tests.c", "builtin/font_tests.c", "builtin/frame_metrics_tests.c", "builtin/glyph_tests.c", "builtin/gpu_time_tests.c", "builtin/icon_tests.c", "builtin/image_memory_tests.c", "builtin/image_sdf_tests.c", "builtin/image_tests.c", "builtin/includes_tests.c", "builtin/indexed_tests.c", "builtin/ktx2_tests.c", "builtin/loaders_tests.c", "builtin/loss_tests.c", "builtin/metrics_tests.c", "builtin/pass_tests.c", "builtin/pipeline_tests.c", "builtin/prebaked_tests.c", "builtin/preprocessor_tests.c", "builtin/quit_tests.c", "builtin/readback_tests.c", "builtin/reflect_tests.c", "builtin/resources_tests.c", "builtin/sampler_tests.c", "builtin/screen_tests.c", "builtin/shader_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/texture_tests.c", "builtin/upload_budget_tests.c", "builtin/web_device_tests.c", "builtin/web_loss_tests.c", "headless/frames_tests.c", "headless/resources_tests.c" } },
     .{ .dir = "decoder", .files = &.{ "header_tests.c", "image_tests.c", "ktx2_tests.c", "register_tests.c", "sound_register_tests.c", "sound_tests.c" } },
     .{ .dir = "json", .files = &.{ "json_tests.c", "writer_tests.c" } },
-    .{ .dir = "gltf", .files = &.{ "fuzz_tests.c", "loader_tests.c" } },
+    .{ .dir = "gltf", .files = &.{ "clip_tests.c", "fuzz_tests.c", "loader_tests.c", "skeleton_tests.c" } },
     .{ .dir = "ecs", .files = &.{ "component_write_tests.c", "description_tests.c", "layout_tests.c", "metrics_tests.c", "prefab_file_copy_tests.c", "prefab_file_tests.c", "prefab_load_tests.c", "prefab_part_tests.c", "prefab_resource_tests.c", "prefab_tests.c", "spawn_time_tests.c", "string_tests.c", "world_load_tests.c", "world_save_tests.c", "builtin/addition_tests.c", "builtin/change_tests.c", "builtin/command_tests.c", "builtin/command_thread_tests.c", "builtin/component_tests.c", "builtin/destroy_tests.c", "builtin/query_tests.c", "builtin/removal_tests.c", "builtin/stamp_tests.c", "builtin/storage_tests.c", "builtin/world_tests.c" } },
-    .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "prefab_file_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/design_size_tests.c", "builtin/draw_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/icon_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/loss_tests.c", "builtin/material_tests.c", "builtin/mesh_tests.c", "builtin/metrics_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/prebaked_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/tint_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/world_tests.c" } },
+    .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "prefab_file_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/design_size_tests.c", "builtin/draw_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/hook_tests.c", "builtin/icon_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/local_bounds_tests.c", "builtin/loss_tests.c", "builtin/material_tests.c", "builtin/mesh_tests.c", "builtin/metrics_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/prebaked_tests.c", "builtin/skin_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/tint_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/world_tests.c" } },
+    .{ .dir = "skeletal_anim", .files = &.{ "bind_tests.c", "body_part_tests.c", "box_tests.c", "fade_tests.c", "match_tests.c", "mix_tests.c", "motion_tests.c", "skeleton_tests.c", "skin_tests.c", "turn_tests.c", "builtin/crowd_tests.c", "builtin/draw_tests.c", "builtin/memory_tests.c", "builtin/place_tests.c" } },
     .{ .dir = "ui", .shards = 3, .files = &.{ "component_tests.c", "example_tests.c", "metrics_tests.c", "prefab_file_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
@@ -460,7 +462,7 @@ pub fn build(b: *std.Build) !void {
     const ndk_path = b.option([]const u8, "ndk", "Android's NDK, whose sysroot the Android targets build against");
     const sdk_path = b.option([]const u8, "sdk", "Apple's SDK to build macOS or iOS against, instead of the one xcrun finds");
     const mcp = b.option(bool, "mcp", "examples: build the release game, wickwalk, with MCP and its tools, for an agent to play it") orelse false;
-    const profiling = b.option(bool, "profiling", "examples: build the release game, wickwalk, with profiling on") orelse false;
+    const profiling = b.option(bool, "profiling", "examples: build the release game, wickwalk, and the characters example with profiling on") orelse false;
     const tests: TestOptions = .{
         .filter = b.option([]const u8, "test-filter", "Run only the tests whose names contain this text"),
         .kcov = b.option(bool, "kcov", "test: run each program under kcov, merging their coverage into zig-out/kcov/") orelse false,
@@ -1926,7 +1928,8 @@ const module_headers = [_][]const u8{
     "cog/plugin.h",             "cog/core.h",            "cog/math.h",                 "cog/plugins/platform.h",
     "cog/plugins/fs.h",         "cog/plugins/locale.h",  "cog/plugins/browser.h",      "cog/plugins/text_input.h",
     "cog/plugins/gfx.h",        "cog/plugins/audio.h",   "cog/decoder.h",              "cog/json.h",
-    "cog/gltf.h",               "cog/plugins/ecs.h",     "cog/plugins/scene.h",        "cog/plugins/ui.h",
+    "cog/gltf.h",               "cog/plugins/ecs.h",     "cog/plugins/scene.h",        "cog/plugins/skeletal_anim.h",
+    "cog/plugins/ui.h",
     "cog/plugins/tween.h",      "cog/plugins/storefront.h",
     "cog/plugins/network.h",    "cog/plugins/localization.h",
     "cog/plugins/mcp.h",        "cog/test.h",
@@ -2157,16 +2160,17 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// others', nor the JSON reader, which gfx's and audio's readers of traits
 /// call and nothing in it does, ecs among it. Nor does any of those hold the
 /// loader of prefabs' files, its reading of a component or what writes such a
-/// file, nor the loader of models and the 3D call that registers it, nor the
-/// first two gfx's default font, which they do not register. One more,
-/// `tests/build/models.c`, registers the loader of models and holds neither the
-/// loader of prefabs' files nor what writes one. The
+/// file, nor the loader of models, skeletal animation and the 3D call that
+/// registers both, nor the first two gfx's default font, which they do not
+/// register. One more, `tests/build/models.c`, registers the loader of models
+/// and holds neither the loader of prefabs' files nor what writes one, nor
+/// skeletal animation. The
 /// web's libcog.a holds no libwebp, libopus, stb_vorbis or
 /// miniaudio, so none of them may. On Windows neither imports winhttp.dll,
 /// network's client; ws2_32.dll, MCP's sockets, they may, since Rust's runtime
 /// does.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
-    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network, localization and MCP, platform's, gfx's, network's and audio's devices, a decoder, the JSON reader, the loader of models, or gfx's default font");
+    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network, localization and MCP, platform's, gfx's, network's and audio's devices, a decoder, the JSON reader, the loader of models, skeletal animation, or gfx's default font");
     const checker = b.addExecutable(.{
         .name = "plugins-symbols",
         .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
@@ -2191,7 +2195,7 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     game.checkWorldSave();
     step.dependOn(&game.check.step);
     for ([_]PluginsProgram{ no_audio, headless, game }) |program| {
-        program.checkModels();
+        program.check3d();
         program.checkPart(.{ .dir = "mcp" }, "MCP's", "cog_mcp_builtin_register");
         program.checkPart(.{ .file = "mcp.c" }, "the modules' tools'", "cog_platform_mcp_register");
         // gfx's tool brings it, but on the web, which has none.
@@ -2211,12 +2215,13 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
         // Without gfx and audio, whose readers of traits call it, and with ecs, but without its loader of prefabs' files.
         program.checkPart(.{ .dir = "json" }, "the JSON reader's", "cog_json_open");
         program.checkPrefabFiles();
-        program.checkModels();
+        program.check3d();
         step.dependOn(&program.check.step);
     }
     // The loader of models reads a component as a prefab's file writes it, and brings no more of that file's code.
     const models = PluginsProgram.add(b, o, static, checker, "models", "tests/build", &.{"models.c"});
     models.checkPrefabFileLoader();
+    models.checkSkeletalAnim();
     step.dependOn(&models.check.step);
     for (decoder_names, 0..) |name, i| {
         const part: SourcesPart = .{ .file = b.fmt("{s}.c", .{name}) };
@@ -2335,11 +2340,17 @@ const PluginsProgram = struct {
         p.checkPart(.{ .file = "world_read_json.c" }, "the reading of a world's save's", "cog_world_read_json");
     }
 
-    /// Checks the program against the loader of models, which cog_plugin_register_builtins does not register, and the
-    /// call that does.
-    fn checkModels(p: PluginsProgram) void {
+    /// Checks the program against what a 3D game alone needs, which cog_plugin_register_builtins does not register: the
+    /// loader of models, skeletal animation, and the call that registers both.
+    fn check3d(p: PluginsProgram) void {
+        p.checkSkeletalAnim();
         p.checkPart(.{ .dir = "gltf" }, "the loader of models'", "cog_gltf_loader_register");
         p.checkPart(.{ .file = "builtins_3d.c" }, "the 3D call's", "cog_plugin_register_builtins_3d");
+    }
+
+    /// Checks the program against skeletal animation, which the loader of models does without.
+    fn checkSkeletalAnim(p: PluginsProgram) void {
+        p.checkPart(.{ .dir = "skeletal_anim" }, "skeletal animation's", "cog_skeletal_anim_builtin_register");
     }
 
     /// Has `step` check that the program, a Windows one, does not import `dll`.
@@ -3517,7 +3528,7 @@ const example_flags = [_][]const u8{ "-std=c23", "-Wall", "-Wextra", "-Werror" }
 /// Folders are read while configuring, which Zig repeats when one is added or
 /// its files change, so a new example needs no change here. `mcp`, `-Dmcp`,
 /// sets `game_mcp`, and `profiling`, `-Dprofiling`, `game_profiling`: wickwalk's
-/// own flags, which no other example reads.
+/// own flags, the second the characters example's too, which no other reads.
 fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?*std.Build.Step.Compile, mcp: bool, profiling: bool, package_copy: std.Build.LazyPath) void {
     const t = o.target.result;
     const web = OsDir.web.builds(t);
@@ -3700,19 +3711,25 @@ fn addPackageBuild(b: *std.Build, folder: std.Build.LazyPath, what: []const u8, 
 
 /// The proofs' benchmarks (spec-v0.2.0.md, The proof), outside the suite,
 /// built for the host in ReleaseFast against this tree's libcog.a, which they
-/// share: `bench-sprites`, `bench-ui` and `bench-prefabs`, which runs on the
-/// web too, in ReleaseSmall, as a game ships there.
+/// share: `bench-sprites`, `bench-ui`, `bench-prefabs` and
+/// `bench-characters`, whose library is in single-thread mode, as what it
+/// measures is held to one thread. The last two run on the web too, in
+/// ReleaseSmall, as a game ships there.
 fn addBench(b: *std.Build, o: Options) void {
     const sprites = b.step("bench-sprites", "Build the sprites benchmark for the host and run it, on the world and on v0.1.0, from C and Go");
     const ui = b.step("bench-ui", "Build the UI benchmark for the host and run it, from C and Go");
     const prefabs = b.step("bench-prefabs", "Build the prefabs benchmark for the host, or the web, and run it");
+    const characters = b.step("bench-characters", "Build the characters benchmark for the host, or the web, and run it");
     const web = OsDir.web.builds(o.target.result);
     if (web) {
         var small = o;
         small.optimize = .small;
-        addPrefabsBench(b, small, prefabs, staticLibcog(b, small, cogLibrary(b, small, .static)));
+        const libcog = staticLibcog(b, small, cogLibrary(b, small, .static));
+        addWebBench(b, small, prefabs, prefabs_bench, libcog);
+        addWebBench(b, small, characters, characters_bench, libcog);
     } else if (!o.target.query.isNative()) {
         prefabs.dependOn(&b.addFail("bench-prefabs runs on the host and on wasm32-wasi: leave out another -Dtarget").step);
+        characters.dependOn(&b.addFail("bench-characters runs on the host and on wasm32-wasi: leave out another -Dtarget").step);
     }
     if (!o.target.query.isNative()) {
         sprites.dependOn(&b.addFail("bench-sprites runs on the host: leave out -Dtarget").step);
@@ -3724,29 +3741,41 @@ fn addBench(b: *std.Build, o: Options) void {
     const libcog = staticLibcog(b, fast, cogLibrary(b, fast, .static));
     addSpritesBench(b, fast, sprites, libcog);
     addUiBench(b, fast, ui, libcog);
-    addPrefabsBench(b, fast, prefabs, libcog);
+    addWebBench(b, fast, prefabs, prefabs_bench, libcog);
+    var one_thread = fast;
+    one_thread.single_thread = true;
+    addWebBench(b, one_thread, characters, characters_bench, staticLibcog(b, one_thread, cogLibrary(b, one_thread, .static)));
 }
 
-/// `zig build bench-prefabs`: prefabs' proof, `bench/prefabs/`, and a
-/// world's save, on headless platform and gfx. On the web it runs as a test
-/// program does, in `tests/web/runner.js`, its page isolated for the finer
-/// clock.
-fn addPrefabsBench(b: *std.Build, o: Options, step: *std.Build.Step, libcog: std.Build.LazyPath) void {
+/// A benchmark that runs on the web too: `bench/<name>/`, in C alone.
+const WebBench = struct { name: []const u8, files: []const []const u8 };
+
+/// `zig build bench-prefabs`: prefabs' proof, and a world's save.
+const prefabs_bench: WebBench = .{ .name = "prefabs", .files = &.{ "bench.c", "saves.c" } };
+
+/// `zig build bench-characters`: skeletal animation's proof.
+const characters_bench: WebBench = .{ .name = "characters", .files = &.{ "bench.c", "models.c" } };
+
+/// Builds `bench` over `libcog`, on headless platform and gfx, and runs it.
+/// On the web it runs as a test program does, in `tests/web/runner.js`, its
+/// page isolated for the finer clock.
+fn addWebBench(b: *std.Build, o: Options, step: *std.Build.Step, bench: WebBench, libcog: std.Build.LazyPath) void {
     const web = OsDir.web.builds(o.target.result);
     const mod = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true, .stack_protector = if (web) false else null });
     mod.addIncludePath(b.path("include"));
-    mod.addCSourceFiles(.{ .root = b.path("bench/prefabs"), .files = &.{ "bench.c", "saves.c" }, .flags = &example_flags });
+    mod.addCSourceFiles(.{ .root = b.path(b.fmt("bench/{s}", .{bench.name})), .files = bench.files, .flags = &example_flags });
     mod.addObjectFile(libcog);
     linkWgpuNeeds(mod, o.target.result);
-    const exe = b.addExecutable(.{ .name = "prefabs", .root_module = mod });
-    if (!web) return runInTurn(b, step, &.{exe.getEmittedBin()}, "run the prefabs benchmark");
+    const exe = b.addExecutable(.{ .name = bench.name, .root_module = mod });
+    const run_name = b.fmt("run the {s} benchmark", .{bench.name});
+    if (!web) return runInTurn(b, step, &.{exe.getEmittedBin()}, run_name);
     exe.wasi_exec_model = .reactor;
     const folder = b.addWriteFiles();
     addHarnessFiles(b, folder, "", exe, getCogJs(b, o.optimize));
     const run = b.addSystemCommand(&.{"node"});
-    run.setName("run the prefabs benchmark");
+    run.setName(run_name);
     run.addFileArg(b.path("tests/web/runner.js"));
-    run.addArgs(&.{ "--name=prefabs", "--isolated" });
+    run.addArgs(&.{ b.fmt("--name={s}", .{bench.name}), "--isolated" });
     run.addDirectoryArg(folder.getDirectory());
     run.stdio = .inherit;
     step.dependOn(&run.step);

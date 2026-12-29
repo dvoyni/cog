@@ -3,20 +3,20 @@
 // the scene, and the forward pipeline, a "color" pass per camera in order, each drawn by scene_draw in one gfx
 // pass, in the render callback.
 //
-// A scene's update settles its world's tree, advances its clock by the time since its last update, or since it was
-// made, by platform_api->loop_time, times its time scale, derives what its sprite and text entities need (sprite.c,
-// text.c), derives world transforms, shown and bounds below what changed (transform.c), packs the data of each
-// animation its entities play once (animation.c), derives the entity rows of what draws from them (entity.c), sorts its
-// cameras, collects its lights in world space, and moves its sound emitters and the listener to their entities. The
-// frame's first draw uploads the animation data the last update packed, once for every view, syncs the scene's mirror
-// (mirror.c), and keeps each entity of the mirror's chunks that is shown, in some layer, with a mesh and a material
-// both ready, and not wholly outside its clip: its slot in the mirror, its world bounds, its cog_bounds or, before its
-// update gave it one, its mesh's under its world transform, and its look: its mesh, its material, that one's instance
-// component, the atlas its sprite or text draws from and whether its world transform mirrors it, held once for most
-// sharing it. Many chunks are gone through on several threads at once, each entity kept at its slot. The slots kept are
-// then listed in tree order, depth first over the forest with its roots in order, then those outside the tree by entity
-// index: each entity has a number in that order, so they are put in their places, not sorted. It also keeps each
-// camera's visible lights.
+// A scene's update advances its clock by the time since its last update, or since it was made, by
+// platform_api->loop_time, times its time scale, triggers COG_SCENE_UPDATE_HOOK, derives what its sprite and text
+// entities need (sprite.c, text.c), settles its world's tree, derives world transforms, shown and bounds below what
+// changed (transform.c), packs the data of each animation its entities play once (animation.c), derives the entity rows
+// of what draws from them (entity.c), sorts its cameras, collects its lights in world space, and moves its sound
+// emitters and the listener to their entities. The frame's first draw uploads the animation data the last update
+// packed, once for every view, syncs the scene's mirror (mirror.c), and keeps each entity of the mirror's chunks that
+// is shown, in some layer, with a mesh and a material both ready, and not wholly outside its clip: its slot in the
+// mirror, its world bounds, its cog_bounds or, before its update gave it one, its mesh's under its world transform, and
+// its look: its mesh, its material, that one's instance component, the atlas its sprite or text draws from and whether
+// its world transform mirrors it, held once for most sharing it. Many chunks are gone through on several threads at
+// once, each entity kept at its slot. The slots kept are then listed in tree order, depth first over the forest with
+// its roots in order, then those outside the tree by entity index: each entity has a number in that order, so they are
+// put in their places, not sorted. It also keeps each camera's visible lights.
 //
 // The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse it:
 // the entities in its layers whose world bounds reach its frustum, the rest culled, many culled on several threads
@@ -31,6 +31,12 @@
 // first instance, so a view of many draws makes no bind group for each. Each draw binds the mirror's buffer of its
 // material's instance component where that changes, beside the mirror's other columns, its material's group 1 where the
 // material changes, and its atlas in group 3 where the atlas changes.
+//
+// Once a view is laid out COG_SCENE_DRAW_HOOK's subscribers, where there are any, are told what it draws and may give
+// those entities joints' matrices, kept for the views laid out after it until the next prepare. Those given since the
+// last view go up into one buffer of the frame's, after the others, so each goes up once. Where a view shows an entity
+// given any, its indices are followed by as many more, where each instance's matrices begin, and its draws bind that
+// buffer at binding 7, but for sprites and texts, which bind the mirror's there.
 //
 // A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
 // material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
@@ -168,6 +174,7 @@ typedef struct layout {
     uint32_t *order, *culled;
     batch *batches;
     uint32_t order_count, culled_count, batch_count, capacity;
+    bool has_joints; // whether an entity it draws was given joints' matrices, so where each's begin follow its order
 } layout;
 
 struct scene_render {
@@ -204,9 +211,21 @@ struct scene_render {
     depth_buffer *depths;
     uint32_t depth_count, depth_capacity;
     uint64_t losses; // the device losses taken at that prepare
+    cog_hook update_hook;
+    cog_hook draw_hook; // got at the first prepare, once the loop has started, so {0} where nobody subscribed
+    // What the draw hook's subscribers gave since that prepare: where each entity's joints' matrices begin, by
+    // slot in the mirror, 0 for none, NULL where nobody subscribed; and the matrices, the first left unused, so that
+    // none begin at 0.
+    uint32_t *first_joints;
+    cog_joint_matrix *joint_matrices;
+    uint32_t joint_matrix_count, joint_matrix_capacity;
+    bool calling_draw_subscribers;
+    cog_gfx_buffer joint_buffer; // of joint_buffer_capacity matrices, the frame's below joint_matrices_uploaded in it
+    uint32_t joint_buffer_capacity, joint_matrices_uploaded;
+    cog_gfx_buffer zeros; // a scene_mesh_pipeline's, made by the first draw that reads them
 };
 
-static uint64_t frames_prepared, group_0_uploads;
+static uint64_t frames_prepared, group_0_uploads, uploaded_joint_matrices;
 
 static cog_kept_metric update_time = {"cog.scene.update", COG_METRIC_SECONDS, false};
 static cog_kept_metric draw_time = {"cog.scene.draw", COG_METRIC_SECONDS, false};
@@ -221,6 +240,7 @@ scene_render *scene_render_make(cog_world world) {
                                         {scene_components.world_transform, COG_TERM_READONLY},
                                         {scene_components.mesh, COG_TERM_READONLY}};
     r->animated = ecs_api->query_create(world, animated, 3);
+    r->update_hook = cog_hook_get(COG_SCENE_UPDATE_HOOK);
     r->time_scale = 1;
     r->updated_at = platform_api->loop_time();
     ecs_api->world_set_time(world, r->time);
@@ -248,6 +268,10 @@ void scene_render_free(scene_render *r) {
     core_api->free(r->looks);
     core_api->free(r->tree);
     core_api->free(r->places);
+    core_api->free(r->first_joints);
+    core_api->free(r->joint_matrices);
+    gfx_api->buffer_destroy(r->joint_buffer);
+    gfx_api->buffer_destroy(r->zeros);
     scene_mirror_free(r->mirror);
     scene_query_destroy(r->world, r->animated);
     scene_animation_data_free(&r->animation_data);
@@ -263,6 +287,10 @@ uint64_t scene_frames_prepared(void) {
 
 uint64_t scene_group_0_uploads(void) {
     return group_0_uploads;
+}
+
+uint64_t scene_uploaded_joint_matrices_get(void) {
+    return uploaded_joint_matrices;
 }
 
 const scene_upload *scene_uploads(cog_scene scene) {
@@ -422,6 +450,7 @@ typedef struct kept_from {
     const cog_sprite_data *sprites;
     const cog_animation_state *playing;
     const cog_bounds *bounds;
+    const cog_local_bounds *local_bounds;
     const cog_draw_order *draw_orders;
     const scene_atlas *atlases;
     const cog_entity *ids;
@@ -451,22 +480,21 @@ static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared
     const scene_atlas *atlas = c->atlases ? &c->atlases[row] : nullptr;
     uint32_t look = find_look(g, found, mesh, material, atlas, !atlas && is_mirroring(&world->matrix));
     if (look == no_look) return false;
-    // Its mesh's bounds, placed as its sprite places them, in its own space.
-    cog_box placed = {};
+    cog_box own_box = {}; // in its own space
     bool clipped = memcmp(own->clip, (float[])scene_unclipped, sizeof own->clip);
     if (!c->bounds || clipped) {
-        placed = scene_mesh_get_bounds(mesh);
-        const cog_animation_state *playing = c->playing ? &c->playing[row] : nullptr;
-        if (c->sprites) placed = scene_sprite_bounds(&c->sprites[row], playing, placed, call);
+        own_box = scene_get_own_box(c->local_bounds ? &c->local_bounds[row] : nullptr,
+                                    c->sprites ? &c->sprites[row] : nullptr, c->playing ? &c->playing[row] : nullptr,
+                                    scene_mesh_get_bounds(mesh), call);
     }
-    if (clipped && scene_clipped_away(own, placed)) return false;
+    if (clipped && scene_clipped_away(own, own_box)) return false;
     *node = (prepared){
         .entity = c->ids[row],
         .layers = own->layers,
         .look = look,
         .draw_order = c->draw_orders ? c->draw_orders[row].order : 0,
         // Bounds its update derived, or those under its world transform.
-        .bounds = c->bounds ? c->bounds[row].box : scene_box_transform(placed, world->matrix),
+        .bounds = c->bounds ? c->bounds[row].box : scene_box_transform(own_box, world->matrix),
     };
     return true;
 }
@@ -485,6 +513,7 @@ static void keep_chunks(void *payload, uint32_t first, uint32_t end) {
             .sprites = cog_chunk_column(chunk, SCENE_MIRROR_SPRITE),
             .playing = cog_chunk_column(chunk, SCENE_MIRROR_ANIMATION),
             .bounds = cog_chunk_column(chunk, SCENE_MIRROR_BOUNDS),
+            .local_bounds = cog_chunk_column(chunk, SCENE_MIRROR_LOCAL_BOUNDS),
             .draw_orders = cog_chunk_column(chunk, SCENE_MIRROR_DRAW_ORDER),
             .atlases = cog_chunk_column(chunk, SCENE_MIRROR_ATLAS),
             .ids = cog_chunk_ids(chunk),
@@ -609,9 +638,14 @@ static void gather(scene_render *r, scene_tree *tree, const char *call) {
         r->opaque = core_api->alloc(r->capacity * sizeof *r->opaque);
         r->blended = core_api->alloc(r->capacity * sizeof *r->blended);
         r->spare = core_api->alloc(r->capacity * sizeof *r->spare);
+        if (r->draw_hook.id) {
+            core_api->free(r->first_joints);
+            r->first_joints = core_api->alloc(r->capacity * sizeof *r->first_joints);
+        }
         r->run_counts = core_api->alloc(r->capacity * sizeof *r->run_counts);
         r->seen_nodes = core_api->alloc(r->capacity * sizeof *r->seen_nodes);
     }
+    if (r->first_joints) memset(r->first_joints, 0, slots * sizeof *r->first_joints);
     scene_split_chunks(count, keep_chunks, &g);
     order_nodes(&g, count, tree_count, world->next_index);
     rank_looks(r);
@@ -673,6 +707,7 @@ void scene_update(cog_scene scene) {
     r->time += (now - r->updated_at) * r->time_scale;
     r->updated_at = now;
     ecs_api->world_set_time(r->world, r->time);
+    cog_hook_trigger(r->update_hook, &(cog_scene_update_data){scene});
     scene_sprites_derive(scene, call);
     scene_texts_derive(scene, call);
     scene_settle_components(scene, call);
@@ -700,10 +735,14 @@ static cog_gfx_buffer upload_animation_data(const scene_animation_data *data) {
 static void prepare(cog_scene scene, scene_render *r, const char *call) {
     uint64_t frame = platform_api->loop_frames();
     if (r->frame == frame) return;
+    if (!r->frame) r->draw_hook = cog_hook_get(COG_SCENE_DRAW_HOOK);
     if (gfx_api->lost_since(&r->losses)) {
         scene_shader_variants_renew();
         // None drew into in this frame, so all go.
         drop_depths(r, frame);
+        r->joint_buffer_capacity = 0; // so the next joints' matrices take a buffer made again
+        gfx_api->buffer_destroy(r->zeros);
+        r->zeros = (cog_gfx_buffer){};
     }
     drop_depths(r, r->frame);
     r->frame = frame;
@@ -714,6 +753,7 @@ static void prepare(cog_scene scene, scene_render *r, const char *call) {
     }
     r->layout_count = 0;
     r->count = r->look_count = 0;
+    r->joint_matrix_count = r->joint_matrices_uploaded = 1;
     // Uploaded once for every view the frame draws, kept until the next prepare, as the layouts are.
     gfx_api->buffer_destroy(r->animation_buffer);
     r->animation_buffer = upload_animation_data(&r->animation_data);
@@ -905,12 +945,13 @@ static uint32_t order_at(const layout *l) {
     return lights_at + room_for(lights_size(l->lights));
 }
 
+// The bytes of l's order, and of where its instances' joints' matrices begin after it, where any has some.
 static uint32_t order_size(const layout *l) {
-    return l->order_count * (uint32_t)sizeof *l->order;
+    return l->order_count * (uint32_t)sizeof *l->order * (l->has_joints ? 2 : 1);
 }
 
 // Uploads l's buffer, from arena: the view with the scene's time and ambient light, the lights v sees, and its
-// order, every draw's indices one after another. 0 if the device refused it.
+// order, every draw's indices one after another, with where their joints' matrices begin. 0 if the device refused it.
 static cog_gfx_buffer upload(const scene_render *r, layout *l, cog_arena *arena) {
     uint32_t *lights = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, r->lights.count);
     l->lights = scene_lights_cull(&r->lights, cog_mat4_mul(l->v.projection, l->v.view), lights);
@@ -927,14 +968,82 @@ static cog_gfx_buffer upload(const scene_render *r, layout *l, cog_arena *arena)
     memcpy(data, &scene, sizeof scene);
     scene_light *visible = (scene_light *)(data + lights_at);
     for (uint32_t i = 0; i < l->lights; i++) visible[i] = r->lights.lights[lights[i]];
-    memcpy(data + order_at(l), l->order, order_size(l));
+    uint32_t *order = (uint32_t *)(data + order_at(l));
+    memcpy(order, l->order, l->order_count * sizeof *order);
+    for (uint32_t i = 0; l->has_joints && i < l->order_count; i++)
+        order[l->order_count + i] = r->first_joints[l->order[i]];
     group_0_uploads++;
     return gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_UNIFORM | COG_GFX_BUFFER_STORAGE,
                                   (cog_bytes){data, size});
 }
 
-// v's layout in r for the frame, laid out and uploaded by its first draw.
-static const layout *layout_of(scene_render *r, const view *v, cog_arena *arena) {
+cog_joint_matrix *scene_joint_matrices_add(cog_scene scene, uint32_t count, uint32_t *first) {
+    static const char call[] = "scene_api->joint_matrices_add";
+    if (!first) {
+        core_api->fail_at_call(call, "first is NULL");
+        return nullptr;
+    }
+    *first = 0;
+    scene_render *r = scene_get_render(scene, call);
+    if (!r) return nullptr;
+    if (!r->calling_draw_subscribers || !count) {
+        core_api->fail_at_call(call, "%s", count ? "called outside a subscriber of COG_SCENE_DRAW_HOOK for this scene"
+                                                 : "count is 0");
+        return nullptr;
+    }
+    uint32_t end = r->joint_matrix_count + count;
+    if (end > r->joint_matrix_capacity) {
+        r->joint_matrix_capacity = end > r->joint_matrix_capacity * 2 ? end : r->joint_matrix_capacity * 2;
+        r->joint_matrices =
+            core_api->realloc(r->joint_matrices, r->joint_matrix_capacity * sizeof *r->joint_matrices);
+    }
+    *first = r->joint_matrix_count;
+    r->joint_matrix_count = end;
+    return &r->joint_matrices[*first];
+}
+
+// Calls COG_SCENE_DRAW_HOOK's subscribers, where there are any, with the entities l draws and where each's joints'
+// matrices begin, as the frame's views before it left them, and keeps what they wrote. Its lists are arena's.
+static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, cog_arena *arena) {
+    l->has_joints = false;
+    if (!r->draw_hook.id) return;
+    cog_entity *entities = COG_ARENA_ALLOC_ARRAY(arena, cog_entity, l->order_count);
+    uint32_t *first_joints = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, l->order_count);
+    for (uint32_t i = 0; i < l->order_count; i++) {
+        entities[i] = r->nodes[l->order[i]].entity;
+        first_joints[i] = r->first_joints[l->order[i]];
+    }
+    r->calling_draw_subscribers = true;
+    cog_hook_trigger(r->draw_hook, &(cog_scene_draw_data){scene, entities, l->order_count, first_joints});
+    r->calling_draw_subscribers = false;
+    for (uint32_t i = 0; i < l->order_count; i++) {
+        r->first_joints[l->order[i]] = first_joints[i];
+        l->has_joints |= first_joints[i] != 0;
+    }
+}
+
+// Uploads the joints' matrices given since the last upload, after the frame's others. Where they outgrow the buffer,
+// one of more room takes its place with all of the frame's, the views drawn before keeping theirs.
+static void upload_joint_matrices(scene_render *r) {
+    if (r->joint_matrix_count > r->joint_buffer_capacity) {
+        gfx_api->buffer_destroy(r->joint_buffer);
+        r->joint_buffer_capacity = r->joint_matrix_capacity;
+        r->joint_buffer = gfx_api->buffer_create(
+            core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE,
+            (cog_bytes){nullptr, (size_t)r->joint_buffer_capacity * sizeof *r->joint_matrices});
+        r->joint_matrices_uploaded = 1;
+    }
+    uint32_t first = r->joint_matrices_uploaded, count = r->joint_matrix_count - first;
+    if (!count) return;
+    gfx_api->buffer_update(r->joint_buffer, first * sizeof *r->joint_matrices,
+                           (cog_bytes){&r->joint_matrices[first], count * sizeof *r->joint_matrices});
+    r->joint_matrices_uploaded = r->joint_matrix_count;
+    uploaded_joint_matrices += count;
+}
+
+// v's layout in r, scene's, for the frame, laid out and uploaded by its first draw, COG_SCENE_DRAW_HOOK's subscribers
+// called between.
+static const layout *layout_of(cog_scene scene, scene_render *r, const view *v, cog_arena *arena) {
     for (uint32_t i = 0; i < r->layout_count; i++)
         if (!memcmp(&r->layouts[i].v, v, sizeof *v)) return &r->layouts[i];
     if (r->layout_count == r->layout_capacity) {
@@ -945,6 +1054,8 @@ static const layout *layout_of(scene_render *r, const view *v, cog_arena *arena)
     }
     layout *l = &r->layouts[r->layout_count++];
     lay_out(r, v, l);
+    call_draw_subscribers(scene, r, l, arena);
+    if (l->has_joints) upload_joint_matrices(r);
     if (l->batch_count) l->buffer = upload(r, l, arena);
     return l;
 }
@@ -990,11 +1101,23 @@ static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *cal
     return true;
 }
 
+// What a draw of l's binds at binding 7, a sprite's or a text's the mirror's own, any other's the joints' matrices. In
+// a view with none, the view's buffer stands in, never read, of a size that holds one matrix, by which cog:wgsl/skin
+// tells there are none, and one sprite, so that a mesh on a shader reading those draws.
+static cog_gfx_bind make_joints_or_sprites_binding(const scene_render *r, const layout *l, bool is_sprite_or_text) {
+    if (is_sprite_or_text) return scene_mirror_binding(r->mirror, SCENE_COLUMN_SPRITE_OR_TEXT);
+    if (!l->has_joints) return (cog_gfx_bind){.buffer = l->buffer, .size = sizeof(cog_sprite_data)};
+    return (cog_gfx_bind){.buffer = r->joint_buffer, .size = r->joint_buffer_capacity * sizeof *r->joint_matrices};
+}
+
+static_assert(sizeof(cog_sprite_data) >= sizeof(cog_joint_matrix) &&
+              sizeof(cog_sprite_data) < 2 * sizeof(cog_joint_matrix), "one matrix, and no second");
+
 // Draws l's draws into the pass begun, each with its pipeline, those without one left out, and pass's group 2. A
 // pipeline, a material's group 1, the instances its component has, an atlas's group 3 or a mesh is set only where it
 // changes.
 static void draw_all(const scene_render *r, const layout *l, const cog_scene_pass *pass,
-                     const cog_gfx_pipeline *pipelines, const char *call) {
+                     const scene_mesh_pipeline *pipelines, const char *call) {
     if (pass->binding_count) gfx_api->set_group(2, pass->bindings, pass->binding_count);
     gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = l->buffer, .size = sizeof(gpu_scene)});
     // Once for every draw, each reading its own from its first instance.
@@ -1004,27 +1127,36 @@ static void draw_all(const scene_render *r, const layout *l, const cog_scene_pas
                          (cog_gfx_bind){.buffer = l->buffer, .offset = lights_at, .size = lights_size(l->lights)});
     gfx_api->set_binding((cog_gfx_slot){0, 4},
                          (cog_gfx_bind){.buffer = r->animation_buffer, .size = room_for(r->animation_data.size)});
-    for (scene_column column = 0; column < SCENE_COLUMN_COUNT; column++)
-        gfx_api->set_binding((cog_gfx_slot){0, 5 + column}, scene_mirror_binding(r->mirror, column));
-    cog_gfx_pipeline pipeline = {};
+    gfx_api->set_binding((cog_gfx_slot){0, 5}, scene_mirror_binding(r->mirror, SCENE_COLUMN_WORLD));
+    gfx_api->set_binding((cog_gfx_slot){0, 6}, scene_mirror_binding(r->mirror, SCENE_COLUMN_ENTITY));
+    scene_mesh_pipeline pipeline_set = {};
     const look *previous = nullptr;
     for (uint32_t i = 0; i < l->batch_count; i++) {
-        if (!pipelines[i].id) continue;
+        const scene_mesh_pipeline *drawn_with = &pipelines[i];
+        if (!drawn_with->pipeline.id) continue;
         const batch *b = &l->batches[i];
         const look *p = &r->looks[r->nodes[l->order[b->first]].look];
-        if (pipelines[i].id != pipeline.id) gfx_api->set_pipeline(pipeline = pipelines[i]);
+        if (drawn_with->pipeline.id != pipeline_set.pipeline.id) gfx_api->set_pipeline(drawn_with->pipeline);
         if (!previous || p->material.id != previous->material.id) scene_material_set_group_1(p->material, call);
-        if (p->atlas.texture.id && (!previous || memcmp(&p->atlas, &previous->atlas, sizeof p->atlas))) {
+        bool is_sprite_or_text = p->atlas.texture.id;
+        if (!previous || is_sprite_or_text != (previous->atlas.texture.id != 0))
+            gfx_api->set_binding((cog_gfx_slot){0, 7}, make_joints_or_sprites_binding(r, l, is_sprite_or_text));
+        if (is_sprite_or_text && (!previous || memcmp(&p->atlas, &previous->atlas, sizeof p->atlas))) {
             gfx_api->set_binding((cog_gfx_slot){3, 0}, (cog_gfx_bind){.texture = p->atlas.texture});
             gfx_api->set_binding((cog_gfx_slot){3, 1}, (cog_gfx_bind){.sampler = p->atlas.sampler});
             // None for a sprite, which sets nothing.
             gfx_api->set_binding((cog_gfx_slot){3, 2}, (cog_gfx_bind){.texture = p->atlas.icon_texture});
             gfx_api->set_binding((cog_gfx_slot){3, 3}, (cog_gfx_bind){.sampler = p->atlas.icon_sampler});
         }
-        if (!previous || p->drawn != previous->drawn) {
+        if (!previous || p->drawn != previous->drawn || drawn_with->zeros_slot != pipeline_set.zeros_slot) {
             // Slot 1 for the pipelines reading more attributes than one vertex layout holds.
-            cog_gfx_buffer vertices[2] = {p->drawn->vertices, p->drawn->vertices};
-            gfx_api->set_vertex_buffers(vertices, p->drawn->slots);
+            cog_gfx_buffer vertices[3] = {p->drawn->vertices, p->drawn->vertices};
+            uint32_t slots = p->drawn->slots;
+            if (drawn_with->zeros_slot != scene_no_zeros) {
+                vertices[drawn_with->zeros_slot] = r->zeros;
+                if (slots <= drawn_with->zeros_slot) slots = drawn_with->zeros_slot + 1;
+            }
+            gfx_api->set_vertex_buffers(vertices, slots);
             if (p->drawn->index_count) gfx_api->set_index_buffer(p->drawn->indices, p->drawn->index_format);
         }
         if (!previous || p->instance != previous->instance)
@@ -1033,6 +1165,7 @@ static void draw_all(const scene_render *r, const layout *l, const cog_scene_pas
             gfx_api->draw_indexed(p->drawn->first_index, p->drawn->index_count, b->first, b->count);
         else
             gfx_api->draw(0, p->drawn->vertex_count, b->first, b->count);
+        pipeline_set = *drawn_with;
         previous = p;
     }
 }
@@ -1060,7 +1193,7 @@ const scene_inspected_pass *scene_inspection(uint32_t *count) {
 
 // Keeps what a draw of pass gave gfx from l, drawn with pipelines, a frame's first draw letting the last frame's go.
 static void inspect(cog_scene scene, const cog_scene_pass *pass, const scene_render *r, const layout *l,
-                    const cog_gfx_pipeline *pipelines) {
+                    const scene_mesh_pipeline *pipelines) {
     uint64_t frame = platform_api->loop_frames();
     if (!inspection.arena) inspection.arena = core_api->arena_create(64 * 1024);
     if (inspection.frame != frame) {
@@ -1087,14 +1220,14 @@ static void inspect(cog_scene scene, const cog_scene_pass *pass, const scene_ren
     memcpy(in->bindings, pass->bindings, sizeof in->bindings);
     scene_inspected_draw *draws = COG_ARENA_ALLOC_ARRAY(arena, scene_inspected_draw, l->batch_count);
     for (uint32_t i = 0; i < l->batch_count; i++) {
-        if (!pipelines[i].id) continue;
+        if (!pipelines[i].pipeline.id) continue;
         const batch *b = &l->batches[i];
         const look *first = &r->looks[r->nodes[l->order[b->first]].look];
         cog_entity *entities = COG_ARENA_ALLOC_ARRAY(arena, cog_entity, b->count);
         for (uint32_t j = 0; j < b->count; j++)
             entities[j] = r->nodes[l->order[b->first + j]].entity;
         draws[in->draw_count++] =
-            (scene_inspected_draw){first->mesh, first->material, pipelines[i], b->count, entities};
+            (scene_inspected_draw){first->mesh, first->material, pipelines[i].pipeline, b->count, entities};
     }
     in->draws = draws;
     cog_entity *culled = COG_ARENA_ALLOC_ARRAY(arena, cog_entity, l->culled_count);
@@ -1206,7 +1339,7 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     prepare(scene, r, call);
     cog_arena *arena = core_api->get_thread_arena();
     size_t start = core_api->arena_mark(arena);
-    const layout *l = layout_of(r, &v, arena);
+    const layout *l = layout_of(scene, r, &v, arena);
     // The load would clear the whole of an attachment, so those the viewport clears load what they hold.
     const cog_gfx_attachment *color = &pass->targets.color[0], *depth = &pass->targets.depth;
     bool clear_color = partial && (viewport_clears & clears_color) && color->texture.id && !color->keep;
@@ -1222,11 +1355,14 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     if (drawn && partial) gfx_api->set_viewport(viewport);
     if (drawn && (clear_color || clear_depth))
         clear_viewport(&targets, clear_color, clear_depth, (gpu_clear){.color = color->clear, .depth = depth->clear.x});
-    cog_gfx_pipeline *pipelines = COG_ARENA_ALLOC_ARRAY(arena, cog_gfx_pipeline, l->batch_count);
+    scene_mesh_pipeline *pipelines = COG_ARENA_ALLOC_ARRAY(arena, scene_mesh_pipeline, l->batch_count);
     memset(pipelines, 0, l->batch_count * sizeof *pipelines);
     for (uint32_t i = 0; drawn && i < l->batch_count; i++) {
         const look *p = &r->looks[r->nodes[l->order[l->batches[i].first]].look];
         pipelines[i] = scene_material_pipeline(p->material, pass->name, p->drawn, p->mirrored, &targets, call);
+        if (pipelines[i].pipeline.id && pipelines[i].zeros_slot != scene_no_zeros && !r->zeros.id)
+            r->zeros = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX,
+                                              (cog_bytes){nullptr, scene_zeros_size});
     }
     if (l->buffer.id && drawn) {
         draw_all(r, l, pass, pipelines, call);

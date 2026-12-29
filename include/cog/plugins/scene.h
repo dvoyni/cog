@@ -38,6 +38,8 @@ typedef struct cog_mesh_layout {
 // "cog:shaders/text".
 // They read vertex attributes at these locations, any float, unorm or snorm format, and adapt to the ones a mesh has:
 //   0 position, 1 normal, 2 UV, 3 tangent, 4 color, 5 joints, 6 weights.
+// Joints, 4 a vertex, are UINT8X4 or UINT16X4, and their weights any of those formats of 4 components: unlit and lit
+// bend a mesh that has both, by the matrices a subscriber of COG_SCENE_DRAW_HOOK gives its entity.
 // Each set of them, and of the textures a material on unlit or lit sets, is a variant compiled in the background the
 // first time something with that set is drawn with the shader, so such a mesh draws a few frames after its material
 // reads READY, once its variant is ready, and is missing for a few after its material is first given a texture. A
@@ -74,7 +76,11 @@ typedef struct cog_material_desc {
 //                                                                 // layers and its tint;
 //   @group(0) @binding(7) var<storage> sprites: array<CogSprite>; // the mirror, by slot: cog_sprite_data, declared
 //                                                                 // by #include cog:wgsl/sprite; or, sharing it,
-//   @group(0) @binding(7) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text
+//   @group(0) @binding(7) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text;
+//                                                                 // or, in place of both,
+//   @group(0) @binding(7) var<storage> joint_matrices: array<mat3x4f>; // the joints' matrices of the frame's
+//                                                                 // skinned meshes, declared by
+//                                                                 // #include cog:wgsl/skin, for its cog_skin
 //   @group(1) ...                                                 // the material's bindings
 //   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
 //   @group(3) @binding(0) var cog_atlas: texture_2d_array<f32>;   // the batch's atlas, of its sprites or its texts'
@@ -85,7 +91,9 @@ typedef struct cog_material_desc {
 //                                                                 // cog:wgsl/text alone, whose cog_text_sample(text,
 //                                                                 // uv, page) gives a letter's or an icon's colour
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
-//   without vs_<name> is skipped in that pass. Index instances with @builtin(instance_index), and find an
+//   without vs_<name> is skipped in that pass. A mesh without locations 5 and 6, the joints and the weights, gives a
+//   shader that reads them, as a vec4u and a vec4f, zeros, so cog_skin leaves it as it is; one lacking any other
+//   location vs_<name> reads is not drawn, which is logged. Index instances with @builtin(instance_index), and find an
 //   instance's data in the mirror through the helpers, which follow its indices. @builtin(front_facing) is true on a
 //   mesh's front faces, mirrored by its world transform or not; a sprite's or a text's read false where it is flipped.
 //   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_slot(instance), the instance's
@@ -172,6 +180,14 @@ typedef struct cog_tint {
     cog_color color;
 } cog_tint;
 
+// A box in the entity's own space that takes the place of its mesh's bounds in working out cog_bounds, and so in
+// culling, in the order of drawing and in picking: for an entity whose vertices its shader moves, as a flag's. An
+// entity without it has its mesh's, and one with no mesh, or a mesh not ready, has no bounds either way. A change
+// counts at the next scene_api->update. On an entity with a cog_skin below a skeleton, skeletal_anim writes it.
+typedef struct cog_local_bounds {
+    cog_box box;
+} cog_local_bounds;
+
 // Each update moves its voice to its entity's world position, visible or not, playing or not; on an entity without
 // cog_transform the voice stays where it is. Nothing removes it, and removing it or destroying its entity leaves its
 // voice playing, for the game to stop or destroy. It is not described (see cog_component_desc): no file or tool knows
@@ -252,7 +268,7 @@ typedef struct cog_world_transform {
 } cog_world_transform;
 
 typedef struct cog_bounds {
-    cog_box box;   // its mesh's bounds under its world transform
+    cog_box box;   // its mesh's bounds, or its cog_local_bounds, under its world transform
 } cog_bounds;
 
 // A sprite's CogSprite in "cog:wgsl/sprite", which the sprite shader reads, on each entity carrying cog_sprite whose
@@ -290,6 +306,7 @@ COG_STATIC_ASSERT(sizeof(cog_visibility) == 8 && offsetof(cog_visibility, layers
 COG_STATIC_ASSERT(sizeof(cog_draw_order) == 4, "cog_draw_order's layout");
 COG_STATIC_ASSERT(sizeof(cog_clip) == 16, "cog_clip's layout");
 COG_STATIC_ASSERT(sizeof(cog_tint) == 4, "cog_tint's layout");
+COG_STATIC_ASSERT(sizeof(cog_local_bounds) == 24, "cog_local_bounds' layout");
 COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "cog_mesh's and cog_material's handles");
 COG_STATIC_ASSERT(sizeof(cog_sound_emitter) == 8, "cog_sound_emitter's layout");
 COG_STATIC_ASSERT(sizeof(cog_animation_track) == 24 && offsetof(cog_animation_track, start) == 8 &&
@@ -333,6 +350,38 @@ typedef struct cog_scene_hit {
     float      distance;   // along the ray
     cog_vec3   position;   // world position where the ray enters the bounds
 } cog_scene_hit;
+
+// scene's hooks, for cog_hook_subscribe, and what each gives.
+// In scene_api->update, on its thread, right after the clock has moved and before anything is derived: what a
+// subscriber writes there, a cog_transform or a new entity, counts in that same update. It may apply a command buffer
+// of its own. data is a cog_scene_update_data.
+#define COG_SCENE_UPDATE_HOOK "cog.scene.update"
+
+// On the main thread, inside the render, once a frame for each view, a camera's or one with matrices of its own, its
+// entities chosen and its first pass not begun. A subscriber reads the world and does not change it, and may give the
+// entities joints' matrices. data is a cog_scene_draw_data.
+#define COG_SCENE_DRAW_HOOK "cog.scene.draw"
+
+typedef struct cog_scene_update_data {
+    cog_scene scene;
+} cog_scene_update_data;
+
+// What a joint does to the vertices that follow it, as cog:wgsl/skin's cog_skin reads it: the first three rows of the
+// matrix that takes a vertex from where it stands in its mesh to where the joint has it, in its entity's own space.
+typedef struct cog_joint_matrix {
+    cog_vec4 rows[3];
+} cog_joint_matrix;
+
+typedef struct cog_scene_draw_data {
+    cog_scene         scene;
+    const cog_entity *entities;       // those the view shows after culling, each once, in no particular order
+    uint32_t          entity_count;
+    uint32_t         *first_joints;   // for each of entities, where its joints' matrices begin, by
+                                      // scene_api->joint_matrices_add: 0 = none, the mesh drawn as it is. A
+                                      // subscriber writes it, and what it wrote stands for the frame's later views too
+} cog_scene_draw_data;
+
+COG_STATIC_ASSERT(sizeof(cog_joint_matrix) == 48, "cog_joint_matrix's layout");
 
 typedef struct cog_scene_api {
     // Scenes
@@ -516,6 +565,14 @@ typedef struct cog_scene_api {
 
     // The id of one more of scene's components, as the others' above:
     cog_component (*tint_component)(void);   // holds a cog_tint
+    cog_component (*local_bounds_component)(void);   // holds a cog_local_bounds
+
+    // Called by a subscriber of COG_SCENE_DRAW_HOOK alone, while it is called: room for count joints' matrices more in
+    // this frame's, which it writes before it returns, from any threads, and in *first where they begin, never 0, for
+    // cog_scene_draw_data's first_joints. Several entities may have the same. Valid until its next call or the
+    // subscriber's return. They go to the GPU once, however many views show the entity. Anywhere else, or for a count
+    // of 0, it gives NULL, with 0 in *first, and sets the last error.
+    cog_joint_matrix *(*joint_matrices_add)(cog_scene scene, uint32_t count, uint32_t *first);
 } cog_scene_api;
 
 #define COG_SCENE_API         "cog.scene"

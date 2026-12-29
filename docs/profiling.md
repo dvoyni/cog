@@ -69,6 +69,7 @@ Then cog's own share of the update and the render:
 |---|---|---|
 | `cog.scene.update` | `scene_api->update` | Many entities that move or change each frame. Leave alone those that do not |
 | `cog.scene.draw` | `scene_api->render_forward`, which the default render calls | Many draws or many entities drawn |
+| `cog.skeletal_anim.pose` | Characters posed, a part of the update or the render | Many characters in view, or many joints: see their counts below |
 | `cog.ui.update` | `ui_api->input` and `ui_api->update` | Many elements, or many texts that change |
 
 `cog.scene.draw` times `render_forward` alone. If you have a pipeline of your own over `scene_api->draw`, time that yourself, as in step 5.
@@ -92,6 +93,7 @@ Then cog's own share of the update and the render:
 | `cog.scene.drawn` | Entities drawn after culling, once for each camera | Hide what cannot be seen, and give a camera only the layers it needs |
 | `cog.ecs.entities` | Entities alive, in all worlds | Growing without end: something is made and never destroyed |
 | `cog.ecs.commands` | Entities made, destroyed or given a component or a value by command buffers | A value that changes each frame is written in place, in a query's chunks, not by a command |
+| `cog.skeletal_anim.characters`, `cog.skeletal_anim.joints` | Characters posed, and their joints | Only those in view that play are posed, and those you ask for a joint or hang a thing on, seen or not. Show fewer, or give those of a crowd fewer joints |
 | `cog.ui.elements` | Elements laid out, summed over the frame's updates | A long list: make elements only for the rows in sight |
 | `cog.core.allocations` | Blocks asked of cog's allocator | Keep your buffers from frame to frame |
 

@@ -40,6 +40,10 @@ _Avoid_: plugin constructor, factory, ctor, binding
 What a plugin does as the main loop starts, at each frame, between updates, as the app suspends and resumes, and as the loop ends. It is the plugin's, never an API's: every plugin registered lives its own, whoever implements its APIs by then.
 _Avoid_: lifecycle, hooks, update
 
+**Hook**:
+A named moment in one plugin's work at which it calls whoever subscribed to it, giving them what they need there. Any plugin may have hooks and any may subscribe, as may the game, while it is composed.
+_Avoid_: event, which is the system's or the player's, callback, signal, lifetime
+
 **Carried file**:
 A file a plugin or the game needs beside its code, such as a store's library or a licence notice, kept in a folder it registers and shipped beside the executable. Any plugin finds it by name, whoever carries it.
 _Avoid_: redistributable, dependency, asset
@@ -165,6 +169,56 @@ _Avoid_: birth, creation time, start, which is where in that time an animation b
 **Save**:
 A world's entities, or some of them with all below them, written as JSON with their described components. Loading one adds them to a world as new entities. The game keeps the text where it likes, most often among data of its own.
 _Avoid_: snapshot, dump, saved game, which is the game's whole file
+
+## Skeletons
+
+**Skeleton**:
+The joints a character moves by, their names, how they hang from one another, and how they stand at rest.
+_Avoid_: rig, armature, which is Blender's object
+
+**Joint**:
+One of the places in a skeleton at which a body bends or something is held, found by its name. A bone is no entity; a part that moves whole, such as a chest's lid, is one too.
+_Avoid_: bone, which is the artist's word, socket, node
+
+**Skin**:
+What ties a mesh's vertices to the joints of a skeleton, so that the mesh follows its pose.
+_Avoid_: rigging, weights, texture
+
+**Motion**:
+How joints move over a length of time: a walk, a nod, a chest's lid opening. It is made for one skeleton and plays on any whose joints have the same names.
+_Avoid_: clip, which cuts drawing, animation, which is data a shader reads, action, which is Blender's
+
+**Body part**:
+A joint of a character and all below it, on which motions play apart from the rest of its body.
+_Avoid_: part alone, which is a prefab's, layer, mask
+
+**Mix**:
+Motions played together by weights that keep step with one another, as a walk and a run do at the speeds between them.
+_Avoid_: blend, which is how colours are drawn over one another, blend tree
+
+**Character**:
+An entity with a skeleton, and what stands below it: its body, its hair, what it wears and holds. A chest or a machine that moves by joints is one too. Its own place is the game's, and no motion changes it.
+_Avoid_: actor, avatar, model, which is a file
+
+**Joint bind**:
+What makes an entity follow a joint of the character it stands below, so that a sword stays in a hand and a lid opens.
+_Avoid_: socket, attachment, follower, bind pose, which is a skin's
+
+**Turn**:
+A rotation the game itself gives a joint, in place of what plays or over it, as a head that looks at someone.
+_Avoid_: override, look-at, aim
+
+**Pose**:
+How a character's body stands at one moment, worked out from what it plays and what the game has moved itself.
+_Avoid_: frame, which is the loop's, state, stance
+
+**Rest pose**:
+How a skeleton stands while nothing plays on it.
+_Avoid_: bind pose, which may be another, T-pose, default pose
+
+**Bind pose**:
+How a skeleton stood when a mesh was tied to it by its skin, and so how the mesh's own vertices stand.
+_Avoid_: rest pose, which may be another, joint bind, which makes an entity follow a joint
 
 ## Decoders
 

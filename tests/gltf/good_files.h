@@ -1,4 +1,4 @@
-// The files that loader_tests.c loads, for fuzz_tests.c to damage.
+// The files that loader_tests.c, skeleton_tests.c and clip_tests.c load, for fuzz_tests.c to damage.
 
 #pragma once
 
@@ -13,6 +13,21 @@ typedef struct good_file {
 
 // Gives how many files there are, and the first in *files.
 uint32_t get_good_files(const good_file **files);
+
+// A character's file, and its "data.bin" (skeleton_tests.c).
+const char *get_skinned_text(void);
+cog_bytes get_skinned_data(void);
+
+// A character's beside a node, with a clip that moves both, and the same "data.bin" (skeleton_tests.c).
+const char *get_moved_text(void);
+
+// A character's with clips, and its "data.bin" (clip_tests.c).
+const char *get_clips_text(void);
+cog_bytes get_clips_data(void);
+
+// One loaded for its motions alone, by its traits, beside the same "data.bin" (clip_tests.c).
+const char *get_library_text(void);
+const char *get_library_traits(void);
 
 // Registers and describes the components of a game's that they name, in cog_test_run's body.
 void describe_good_components(void);

@@ -1,7 +1,7 @@
 // cog/plugin.h: the registry, where the apis live: an API constructor is given to it under an api's name, and the
 // game and plugins get an api from it by name and version; where a plugin registers its lifetime, which the main loop
-// runs; and where the folders of the files they carry are registered. Transcribed from docs/api.md, registry; a change
-// here changes api.md in the same commit.
+// runs; where plugins trigger hooks and subscribe to each other's; and where the folders of the files they carry are
+// registered. Transcribed from docs/api.md, registry; a change here changes api.md in the same commit.
 
 #ifndef COG_PUBLIC_PLUGIN_H
 #define COG_PUBLIC_PLUGIN_H
@@ -67,6 +67,30 @@ typedef enum cog_plugin_phase {
 // updates: how many the game has run, which COG_PLUGIN_BETWEEN_UPDATES alone reads.
 COG_API void cog_plugin_run_phase(cog_plugin_phase phase, uint64_t updates);
 
+// A moment in a plugin's work at which it calls whoever subscribed to it by its name (see Hooks in architecture.md).
+// {0} is none, whose trigger does nothing.
+typedef struct cog_hook { uint64_t id; } cog_hook;
+
+// payload is the subscriber's own, as it gave it. data is the triggering plugin's, a struct its header describes beside
+// the hook's name, valid during the call; a subscriber may write an answer into it where that header says so.
+typedef void (*cog_hook_fn)(void *payload, void *data);
+
+// Has fn called each time the hook named name is triggered, on the thread that triggers it, after those that subscribed
+// before. The plugin that triggers it may be registered later, or never, which nothing tells. Names are as apis' are,
+// "cog." being cog's. Nothing unsubscribes. Called only on main()'s thread, before cog_run or cog_test_run: later it
+// does nothing and sets the last error, as with a NULL name or fn. The name is copied.
+COG_API void cog_hook_subscribe(const char *name, cog_hook_fn fn, void *payload);
+
+// The hook named name, which the plugin that triggers it gets once and keeps. {0} once the loop has started where
+// nobody subscribed, since nobody can any more: its owner may then leave out making what it would have given. Before
+// that, called only on main()'s thread, it is never {0}; from then on any thread may call it. A NULL name gives {0} and
+// sets the last error.
+COG_API cog_hook cog_hook_get(const char *name);
+
+// Calls every subscriber of hook in the order they subscribed, on this thread, and returns once all have. It takes no
+// lock, and costs next to nothing where there are none.
+COG_API void cog_hook_trigger(cog_hook hook, void *data);
+
 // Registers a folder of the files a plugin or the game carries, by a plain path relative to the current folder at the
 // call, "files", the same in every language. It holds all/, <os>/ and <os>-<cpu>/, named as cog's zips are, such as
 // linux-x86_64/, each with lib/ for libraries and res/ for other files. A target takes the three that match it as one.
@@ -86,8 +110,9 @@ COG_API COG_THREADSAFE const char *cog_plugin_get_files(uint32_t index);
 // builtins it wants one by one.
 COG_API void cog_plugin_register_builtins(void);
 
-// Registers what of cog's only a 3D game needs, after cog_plugin_register_builtins, or after core's plugin: the loader
-// of glTF models, cog_gltf_loader_register. No more than that call, and those later 3D work adds.
+// Registers what of cog's only a 3D game needs, after cog_plugin_register_builtins, or after the plugins of core, ecs
+// and scene: skeletal animation, cog_skeletal_anim_builtin_register, then the loader of glTF models,
+// cog_gltf_loader_register. No more than those calls, and those later 3D work adds.
 COG_API void cog_plugin_register_builtins_3d(void);
 
 // Registers the tools for an agent of each of cog's modules the game registered, each as its cog_<module>_mcp_register

@@ -1,7 +1,8 @@
 // cog:shaders/lit: a mesh shaded by the metallic-roughness model, matching glTF, in the color pass (api.md, scene and
 // Resources; architecture.md, Scene, Materials and Lights), through cog:wgsl/lighting. It reads the position at
 // location 0, and, as scene makes a variant for the attributes a mesh has, the normal at 1 under HAS_NORMAL, the UV at
-// 2 under HAS_UV, the tangent at 3 under HAS_TANGENT and the colour at 4 under HAS_COLOR. Without normals it shades
+// 2 under HAS_UV, the tangent at 3 under HAS_TANGENT, the colour at 4 under HAS_COLOR, and the joints at 5 and their
+// weights at 6, which bend the mesh by cog:wgsl/skin, under HAS_JOINTS and HAS_WEIGHTS. Without normals it shades
 // each triangle flat, as glTF has it; without colour the mesh draws as if white. The entity's cog_tint multiplies
 // the base colour. It samples a texture only in the variants for the materials that set it, on a mesh with what
 // sampling it takes: HAS_BASE_COLOR_TEXTURE, HAS_METALLIC_ROUGHNESS_TEXTURE, HAS_EMISSIVE_TEXTURE and
@@ -12,9 +13,10 @@
 
 #include cog:wgsl/lighting
 #include cog:wgsl/material
+#include cog:wgsl/skin
 
-// Read by no entry point, and declared as every scene shader declares it, so group 0's layout is the one every scene
-// pipeline shares.
+// Read by no entry point, and declared as other scene shaders declare it, so group 0's layout is one that those
+// declaring cog:wgsl/skin's binding too share.
 @group(0) @binding(2) var<storage> instances: array<vec4f>;
 
 @group(1) @binding(0) var<uniform> material: CogLitMaterial;
@@ -42,6 +44,10 @@ struct Vertex {
 //#if HAS_COLOR
     @location(4) color: vec4f,
 //#endif
+//#if HAS_JOINTS & HAS_WEIGHTS
+    @location(5) joints: vec4u,
+    @location(6) weights: vec4f,
+//#endif
 }
 
 struct Fragment {
@@ -54,8 +60,19 @@ struct Fragment {
     @location(5) @interpolate(flat) layers: u32,
 }
 
+// The matrix that places in in the world: its entity's world transform, after what its joints do. Each pass's vertex
+// entry point places its vertices by it. instance is in.instance, which on D3D12 counts from the draw's first instance
+// only where an entry point itself reads it (architecture.md, gfx).
+fn make_vertex_world(in: Vertex, instance: u32) -> mat4x4f {
+//#if HAS_JOINTS & HAS_WEIGHTS
+    return cog_world(instance) * cog_skin(instance, in.joints, in.weights);
+//#else
+    return cog_world(instance);
+//#endif
+}
+
 @vertex fn vs_color(in: Vertex) -> Fragment {
-    let world = cog_world(in.instance);
+    let world = make_vertex_world(in, in.instance);
     let position = world * vec4f(in.position, 1.0);
     var out: Fragment;
     out.position = scene.projection * scene.view * position;

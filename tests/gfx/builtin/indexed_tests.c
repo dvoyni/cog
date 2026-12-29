@@ -348,7 +348,8 @@ TEST(indirect_draws_indexed_and_not_take_their_counts_at_an_offset_and_arguments
 
 static struct {
     cog_gfx_pipeline list, compute, instanced; // instanced: the list's, its positions per instance
-    cog_gfx_buffer corners, square, indices, three_indices, vertex_only, args;
+    cog_gfx_pipeline shared; // the list's, one position for all
+    cog_gfx_buffer half_position, corners, square, indices, three_indices, vertex_only, args;
     bool tried, indirect; // indirect: the device makes indirect buffers, so the refusals of their arguments are tried
     char errors[13][160];
 } refused;
@@ -381,6 +382,10 @@ static void render_refused(void *, cog_gfx_texture target) {
         keep_error(&count);
         gfx_api->set_pipeline(refused.instanced);
         gfx_api->draw(0, 3, 2, 3);
+        keep_error(&count);
+        gfx_api->set_pipeline(refused.shared);
+        gfx_api->set_vertex_buffers(&refused.half_position, 1);
+        gfx_api->draw(0, 3, 0, 1);
         keep_error(&count);
         gfx_api->set_pipeline(refused.list);
         gfx_api->draw_indexed(0, 6, 0, 1);
@@ -425,6 +430,7 @@ static const struct {
     {"gfx_api->draw: the pipeline is a compute one, which is set and dispatched outside passes"},
     {"gfx_api->draw: the vertex buffer in slot 0 holds 4 vertices, and the draw reads 6"},
     {"gfx_api->draw: the vertex buffer in slot 0 holds 4 instances, and the draw reads 5"},
+    {"gfx_api->draw: the vertex buffer in slot 0 holds 0 elements, and the draw reads 1"},
     {"gfx_api->draw_indexed: no index buffer is set"},
     {"gfx_api->draw_indexed: the index buffer set lacks COG_GFX_BUFFER_INDEX usage"},
     {"gfx_api->draw_indexed: the draw reads indices 4 to 9, past the 6 the index buffer holds"},
@@ -446,6 +452,8 @@ static void refusing(void) {
     const uint16_t indices[] = {0, 1, 2, 0, 2, 3};
     const uint32_t args[4] = {6, 1, 0, 0};
     refused.corners = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(corners_of));
+    refused.half_position =
+        gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, (cog_bytes){corners_of, 4});
     refused.square = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(square));
     refused.indices = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDEX, COG_BYTES(indices));
     refused.three_indices =
@@ -462,7 +470,10 @@ static void refusing(void) {
     cog_gfx_pipeline_desc instanced_desc = plain_desc(shader, COG_GFX_TRIANGLES);
     instanced_desc.buffers[0].per_instance = true;
     refused.instanced = gfx_api->pipeline_create(core_api->new_resource_id(), &instanced_desc);
-    CHECK(settle(refused.list) && settle(refused.compute) && settle(refused.instanced));
+    cog_gfx_pipeline_desc shared_desc = plain_desc(shader, COG_GFX_TRIANGLES);
+    shared_desc.buffers[0].per_draw = true;
+    refused.shared = gfx_api->pipeline_create(core_api->new_resource_id(), &shared_desc);
+    CHECK(settle(refused.list) && settle(refused.compute) && settle(refused.instanced) && settle(refused.shared));
     PROBE({0, 0, RED}, {10, 10, RED}, {19, 19, RED});
     CHECK(refused.tried);
     int kept = 0;

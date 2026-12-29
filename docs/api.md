@@ -1,6 +1,6 @@
 # Cog API
 
-The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`. `include/cog/` itself holds what every plugin is built on and what is no api: the headers of core, the registry, the decoders, the JSON reader and writer, math and the tests. `include/cog/plugins/` holds the header of every api but core's. Each is transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, decoder, json, ecs, scene, ui, tween, storefront, network, localization, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`. `include/cog/` itself holds what every plugin is built on and what is no api: the headers of core, the registry, the decoders, the JSON reader and writer, math and the tests. `include/cog/plugins/` holds the header of every api but core's. Each is transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, decoder, json, ecs, scene, skeletal_anim, ui, tween, storefront, network, localization, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
 
@@ -13,6 +13,8 @@ In `cog/plugin.h`, which includes no other of cog's headers. `cog/core.h` includ
 The registry is where the apis live: an API constructor is given to it under an api's name, and the game and plugins get an api from it by name and version. There is one, cog's own, for the whole process, empty when it starts. A plugin is an ordinary function the game calls, `cog_<module>_<implementation>_register()` for each of cog's, which registers each api it implements with `cog_api_register` and, where it needs one, its lifetime with `cog_plugin_register_lifetime`. See architecture.md, Plugins.
 
 The game composes first, at the top of `main()`, before any other call of cog's: `cog_plugin_register_builtins()`, or the builtins it wants one by one, each by its register function, then its own plugins, in the order they wrap each other in, and beside them the decoders of its images and sounds, `cog_decoder_register_builtins()` for all of cog's (see decoder). `cog_api_register` and `cog_plugin_register_lifetime` are called only on the thread running `main()`, before `cog_run` or `cog_test_run`; the apis then never change, so `cog_api_get` works from any thread at any time, and what it returns stays valid until the process ends, through later overrides too. An api has no start, no stop and no frame: what a plugin does as the loop starts, at each frame, between updates, as the app suspends and resumes and as the loop ends is its lifetime, which the main loop runs through `cog_plugin_run_phase`, under `cog_run` and `cog_test_run` alike. A game's own platform calls it the same way.
+
+A plugin calls others at a moment of its own work through a hook: it gets the hook by name, `cog_hook_get`, and triggers it, `cog_hook_trigger`, and each plugin that subscribed to that name while the game composed, `cog_hook_subscribe`, is called. See architecture.md, Hooks.
 
 The folders of the files the game and its plugins carry are registered through it as well, `cog_plugin_register_files("files")`, from which the game reads its `res` files while it is developed, with nothing copied. See architecture.md, Files a plugin carries.
 
@@ -65,6 +67,30 @@ typedef enum cog_plugin_phase {
 // updates: how many the game has run, which COG_PLUGIN_BETWEEN_UPDATES alone reads.
 void cog_plugin_run_phase(cog_plugin_phase phase, uint64_t updates);
 
+// A moment in a plugin's work at which it calls whoever subscribed to it by its name (see Hooks in architecture.md).
+// {0} is none, whose trigger does nothing.
+typedef struct cog_hook { uint64_t id; } cog_hook;
+
+// payload is the subscriber's own, as it gave it. data is the triggering plugin's, a struct its header describes beside
+// the hook's name, valid during the call; a subscriber may write an answer into it where that header says so.
+typedef void (*cog_hook_fn)(void *payload, void *data);
+
+// Has fn called each time the hook named name is triggered, on the thread that triggers it, after those that subscribed
+// before. The plugin that triggers it may be registered later, or never, which nothing tells. Names are as apis' are,
+// "cog." being cog's. Nothing unsubscribes. Called only on main()'s thread, before cog_run or cog_test_run: later it
+// does nothing and sets the last error, as with a NULL name or fn. The name is copied.
+void cog_hook_subscribe(const char *name, cog_hook_fn fn, void *payload);
+
+// The hook named name, which the plugin that triggers it gets once and keeps. {0} once the loop has started where
+// nobody subscribed, since nobody can any more: its owner may then leave out making what it would have given. Before
+// that, called only on main()'s thread, it is never {0}; from then on any thread may call it. A NULL name gives {0} and
+// sets the last error.
+cog_hook cog_hook_get(const char *name);
+
+// Calls every subscriber of hook in the order they subscribed, on this thread, and returns once all have. It takes no
+// lock, and costs next to nothing where there are none.
+void cog_hook_trigger(cog_hook hook, void *data);
+
 // Registers a folder of the files a plugin or the game carries, by a plain path relative to the current folder at the
 // call, "files", the same in every language. It holds all/, <os>/ and <os>-<cpu>/, named as cog's zips are, such as
 // linux-x86_64/, each with lib/ for libraries and res/ for other files. A target takes the three that match it as one.
@@ -84,8 +110,9 @@ COG_THREADSAFE const char *cog_plugin_get_files(uint32_t index);
 // builtins it wants one by one.
 void cog_plugin_register_builtins(void);
 
-// Registers what of cog's only a 3D game needs, after cog_plugin_register_builtins, or after core's plugin: the loader
-// of glTF models, cog_gltf_loader_register. No more than that call, and those later 3D work adds.
+// Registers what of cog's only a 3D game needs, after cog_plugin_register_builtins, or after the plugins of core, ecs
+// and scene: skeletal animation, cog_skeletal_anim_builtin_register, then the loader of glTF models,
+// cog_gltf_loader_register. No more than those calls, and those later 3D work adds.
 void cog_plugin_register_builtins_3d(void);
 
 // Registers the tools for an agent of each of cog's modules the game registered, each as its cog_<module>_mcp_register
@@ -94,7 +121,7 @@ void cog_plugin_register_builtins_3d(void);
 void cog_plugin_register_builtin_mcp_tools(void);
 ```
 
-`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, right after gfx's its default font, by `cog_gfx_default_font_register`, and right after ecs's the loader of prefabs' files, by `cog_prefab_loader_register`. `cog_plugin_register_builtins_3d`, which that one leaves out, registers what a 3D game alone needs, by `cog_gltf_loader_register` (see gltf). gfx's, audio's and localization's register their loaders with core, as that one does, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor or lifetime, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, right after gfx's its default font, by `cog_gfx_default_font_register`, and right after ecs's the loader of prefabs' files, by `cog_prefab_loader_register`. `cog_plugin_register_builtins_3d`, which that one leaves out, registers what a 3D game alone needs, by `cog_skeletal_anim_builtin_register` (see skeletal_anim) and then `cog_gltf_loader_register` (see gltf). gfx's, audio's and localization's register their loaders with core, as that one does, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor, lifetime or subscriber's function, a subscription once the loop has started, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
 
 ## core
 
@@ -512,6 +539,7 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogAnimation`, `CogAnimations`, `CogLight`, their bindings and the mirror's helpers |
 | `cog:wgsl/lighting` | WGSL source | the metallic-roughness lighting functions of `cog:shaders/lit` |
 | `cog:wgsl/material` | WGSL source | `CogLitMaterial`, the struct of `cog:shaders/lit`'s `material` |
+| `cog:wgsl/skin` | WGSL source | `cog_skin`, the matrix an instance's joints bend a vertex by, and the joints' matrices' binding in group 0, the one `cog:wgsl/sprite` and `cog:wgsl/text` give theirs |
 | `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, the atlas in group 3, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
 | `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, the font's and the icons' atlases in group 3, and functions for SDF, bitmap and pixel glyphs and for icons |
 | `cog:sprites/white` | sprite | 1×1 white, in an atlas of its own, so a `cog_sprite` of it in a colour draws a rectangle of its size in that colour; ready from the first update |
@@ -534,7 +562,9 @@ The built-in scene shaders read group 1 of their materials by these names. A bin
 
 `cog:wgsl/lighting` includes `cog:wgsl/scene` and gives a custom shader `cog:shaders/lit`'s lighting: `CogSurface`, a point's world position, unit world normal, linear base colour, metallic, roughness and occlusion, how much of the ambient light reaches it, 1 where nothing darkens it; `cog_lighting(surface, layers)`, the light it sends toward the pass's viewer, the ambient light times its base colour and its occlusion, which a metal reflects as a sky, a horizon and a ground (architecture.md, Scene), plus each visible light sharing a bit with `layers`, an entity's, emission left to the shader; and the pieces lit is made of: `cog_handedness(world)`, `cog_normal_to_world(world, normal)`, `cog_tangent_to_world(world, tangent)`, `cog_flat_normal(position)`, `cog_normal_from_map(normal, tangent, texel, scale)`, which takes a normal texture's RG and works out its Z, `cog_view_direction(position)`, `cog_light_sample(light, position)` and `cog_brdf(surface, view, to_light)`. With no ambient light, the default, a metal that no light's highlight falls on is near black.
 
-Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own. Scene embeds its own, `cog:wgsl/scene`, `cog:wgsl/lighting`, `cog:wgsl/material`, `cog:wgsl/sprite` and `cog:wgsl/text`, through `gfx_api->embed_wgsl` at its first call that may need them, `scene_api->create`, `scene_api->mesh_get`, `scene_api->material_create` or `scene_api->material_get`: a game's shader including them is created after one of those.
+`cog:wgsl/skin` includes `cog:wgsl/scene` and bends a mesh on a custom shader as `cog:shaders/lit` does, by one call: `let world = cog_world(instance) * cog_skin(instance, joints, weights);`, with the vertex's joints, a `vec4u` at location 5, and their weights, a `vec4f` at 6. The position, `cog_normal_to_world` and `cog_tangent_to_world` then take `world`. `cog_skin` divides the weights by their sum, and gives the matrix that moves nothing for weights that are all 0 and for an entity given no joints' matrices, so such a mesh stands as it is. A mesh without locations 5 and 6 gives zeros there, so one shader draws every mesh of a model, those with no joints too. A shader that does not call it draws every mesh so. A shader includes one of it, `cog:wgsl/sprite` and `cog:wgsl/text` at most, as they share a binding.
+
+Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own. Scene embeds its own, `cog:wgsl/scene`, `cog:wgsl/lighting`, `cog:wgsl/material`, `cog:wgsl/skin`, `cog:wgsl/sprite` and `cog:wgsl/text`, through `gfx_api->embed_wgsl` at its first call that may need them, `scene_api->create`, `scene_api->mesh_get`, `scene_api->material_create` or `scene_api->material_get`: a game's shader including them is created after one of those.
 
 ### Metrics
 
@@ -1699,6 +1729,7 @@ typedef struct cog_gfx_vertex_attribute {
 typedef struct cog_gfx_vertex_layout {
     uint32_t            stride;        // 0 = buffer slot unused; a multiple of 4 holding every attribute
     bool                per_instance;
+    bool                per_draw;      // every vertex and instance reads the buffer's first element, of stride bytes; not with per_instance
     cog_gfx_vertex_attribute attributes[8];
 } cog_gfx_vertex_layout;
 
@@ -2211,7 +2242,7 @@ A pass draws into up to four colour attachments and a depth attachment, all of o
 
 Valid only inside the render callback. Pipeline, buffers and bindings stay set until replaced or the pass ends. A draw draws only inside a pass, and builds the bind groups its pipeline's shader declares from the bindings set. One whose pipeline, vertex buffers or bindings are not ready yet, such as a texture whose id still loads, draws nothing and logs nothing; one missing a vertex buffer or a binding the shader declares draws nothing and logs which, as does one binding a texture its pass renders into. A draw with a binding WebGPU would refuse draws nothing, sets the last error and logs the binding: one of another kind than declared, a buffer without the `UNIFORM` or `STORAGE` usage its declaration needs, a range whose offset is not a multiple of 256 or that runs past its buffer, a texture of another dimension or sample type than declared, or a storage texture not created with `storage`, of another format or of several mips. A bind setting more than one of buffer, texture, sampler and `data`, or `data` over 64 KiB, does nothing and sets the last error, and so does `gfx_api->set_group` for any of its array; a bind setting nothing is ignored. `data` is copied as it is set, so each draw reads its own bytes. Inside a pass refused at its begin, they all do nothing, silently.
 
-An indexed draw reads the index buffer set, which needs the `INDEX` usage, and a strip drawn indexed takes its index format. Instances step a pipeline's per-instance vertex layouts, and WGSL's `instance_index` numbers them, both from the draw's `first_instance`, so draws can share one buffer of per-instance data with nothing bound again between them. An indirect draw or dispatch reads its arguments from a buffer with the `INDIRECT` usage, usually written by a dispatch, at an offset that is a multiple of 4, as `uint32_t`s laid out as WebGPU lays them out: a draw's vertex count, instance count, first vertex and first instance, 16 bytes; an indexed draw's index count, instance count, first index, base vertex and first instance, 20 bytes; a dispatch's workgroups along x, y and z, 12 bytes. An indirect draw's first instance stays 0. A dispatch runs the compute pipeline set outside passes, with the bindings set there, at most 65535 workgroups along each dimension, in order with the passes around it, which see what it wrote with no barriers. A draw or dispatch WebGPU would refuse does nothing, sets the last error and logs why, and the frame's other draws still show: a draw outside a pass or with a compute pipeline, a dispatch inside a pass or with a render pipeline, an indexed draw with no index buffer set or one without `INDEX`, a draw reading past its index buffer or vertex buffers, a per-instance one's included, an indirect buffer without `INDIRECT`, as one of `ALL` usage on a device without indirect execution, an offset not a multiple of 4 or arguments past the buffer's end, and a dispatch of more workgroups than that.
+An indexed draw reads the index buffer set, which needs the `INDEX` usage, and a strip drawn indexed takes its index format. A pipeline's per-draw vertex layout gives every vertex and instance its buffer's first element, so its buffer needs no more than that one. Instances step a pipeline's per-instance vertex layouts, and WGSL's `instance_index` numbers them, both from the draw's `first_instance`, so draws can share one buffer of per-instance data with nothing bound again between them. On D3D12 `instance_index`, and `vertex_index` with a draw's first vertex, count so only where the vertex entry point itself reads them: a function given its whole input struct sees them counted from 0, so give it the number as an argument of its own. An indirect draw or dispatch reads its arguments from a buffer with the `INDIRECT` usage, usually written by a dispatch, at an offset that is a multiple of 4, as `uint32_t`s laid out as WebGPU lays them out: a draw's vertex count, instance count, first vertex and first instance, 16 bytes; an indexed draw's index count, instance count, first index, base vertex and first instance, 20 bytes; a dispatch's workgroups along x, y and z, 12 bytes. An indirect draw's first instance stays 0. A dispatch runs the compute pipeline set outside passes, with the bindings set there, at most 65535 workgroups along each dimension, in order with the passes around it, which see what it wrote with no barriers. A draw or dispatch WebGPU would refuse does nothing, sets the last error and logs why, and the frame's other draws still show: a draw outside a pass or with a compute pipeline, a dispatch inside a pass or with a render pipeline, an indexed draw with no index buffer set or one without `INDEX`, a draw reading past its index buffer or vertex buffers, a per-instance or per-draw one's included, an indirect buffer without `INDIRECT`, as one of `ALL` usage on a device without indirect execution, an offset not a multiple of 4 or arguments past the buffer's end, and a dispatch of more workgroups than that.
 
 ```c
     // Drawing.
@@ -2923,10 +2954,11 @@ The loader of glTF models, `.glb` and `.gltf`. It is no api and no plugin: one p
 ```c
 // Registers the loader of glTF 2.0 models with core, for "*.gltf" and "*.glb": each a prefab, had by
 // ecs_api->prefab_get, with its meshes, materials and the images inside it under sub-ids, "hero.glb#mesh/3/0",
-// "hero.glb#material/2" and "hero.glb#image/3", and with its lights, a cog_light each, their intensities times the
+// "hero.glb#material/2" and "hero.glb#image/3", with its skeletons, its skins and its motions, "hero.glb#skeleton/0",
+// "hero.glb#skin/0" and "hero.glb#motion/Walk", and with its lights, a cog_light each, their intensities times the
 // "light_scale" of its traits, 1/683 where they have none. cog_plugin_register_builtins_3d calls it.
-// It needs core registered before it, and ecs, scene and gfx by the time a model loads. Images are read by the
-// decoders the game registers. See architecture.md, Models.
+// It needs core registered before it, and ecs, scene and gfx by the time a model loads. Without skeletal_anim a model's
+// bones are plain nodes. Images are read by the decoders the game registers. See architecture.md, Models.
 void cog_gltf_loader_register(void);
 ```
 
@@ -3595,6 +3627,8 @@ typedef struct cog_mesh_layout {
 // "cog:shaders/text".
 // They read vertex attributes at these locations, any float, unorm or snorm format, and adapt to the ones a mesh has:
 //   0 position, 1 normal, 2 UV, 3 tangent, 4 color, 5 joints, 6 weights.
+// Joints, 4 a vertex, are UINT8X4 or UINT16X4, and their weights any of those formats of 4 components: unlit and lit
+// bend a mesh that has both, by the matrices a subscriber of COG_SCENE_DRAW_HOOK gives its entity.
 // Each set of them, and of the textures a material on unlit or lit sets, is a variant compiled in the background the
 // first time something with that set is drawn with the shader, so such a mesh draws a few frames after its material
 // reads READY, once its variant is ready, and is missing for a few after its material is first given a texture. A
@@ -3631,7 +3665,11 @@ typedef struct cog_material_desc {
 //                                                                 // layers and its tint;
 //   @group(0) @binding(7) var<storage> sprites: array<CogSprite>; // the mirror, by slot: cog_sprite_data, declared
 //                                                                 // by #include cog:wgsl/sprite; or, sharing it,
-//   @group(0) @binding(7) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text
+//   @group(0) @binding(7) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text;
+//                                                                 // or, in place of both,
+//   @group(0) @binding(7) var<storage> joint_matrices: array<mat3x4f>; // the joints' matrices of the frame's
+//                                                                 // skinned meshes, declared by
+//                                                                 // #include cog:wgsl/skin, for its cog_skin
 //   @group(1) ...                                                 // the material's bindings
 //   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
 //   @group(3) @binding(0) var cog_atlas: texture_2d_array<f32>;   // the batch's atlas, of its sprites or its texts'
@@ -3642,7 +3680,9 @@ typedef struct cog_material_desc {
 //                                                                 // cog:wgsl/text alone, whose cog_text_sample(text,
 //                                                                 // uv, page) gives a letter's or an icon's colour
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
-//   without vs_<name> is skipped in that pass. Index instances with @builtin(instance_index), and find an
+//   without vs_<name> is skipped in that pass. A mesh without locations 5 and 6, the joints and the weights, gives a
+//   shader that reads them, as a vec4u and a vec4f, zeros, so cog_skin leaves it as it is; one lacking any other
+//   location vs_<name> reads is not drawn, which is logged. Index instances with @builtin(instance_index), and find an
 //   instance's data in the mirror through the helpers, which follow its indices. @builtin(front_facing) is true on a
 //   mesh's front faces, mirrored by its world transform or not; a sprite's or a text's read false where it is flipped.
 //   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_slot(instance), the instance's
@@ -3729,6 +3769,14 @@ typedef struct cog_tint {
     cog_color color;
 } cog_tint;
 
+// A box in the entity's own space that takes the place of its mesh's bounds in working out cog_bounds, and so in
+// culling, in the order of drawing and in picking: for an entity whose vertices its shader moves, as a flag's. An
+// entity without it has its mesh's, and one with no mesh, or a mesh not ready, has no bounds either way. A change
+// counts at the next scene_api->update. On an entity with a cog_skin below a skeleton, skeletal_anim writes it.
+typedef struct cog_local_bounds {
+    cog_box box;
+} cog_local_bounds;
+
 // Each update moves its voice to its entity's world position, visible or not, playing or not; on an entity without
 // cog_transform the voice stays where it is. Nothing removes it, and removing it or destroying its entity leaves its
 // voice playing, for the game to stop or destroy. It is not described (see cog_component_desc): no file or tool knows
@@ -3809,7 +3857,7 @@ typedef struct cog_world_transform {
 } cog_world_transform;
 
 typedef struct cog_bounds {
-    cog_box box;   // its mesh's bounds under its world transform
+    cog_box box;   // its mesh's bounds, or its cog_local_bounds, under its world transform
 } cog_bounds;
 
 // A sprite's CogSprite in "cog:wgsl/sprite", which the sprite shader reads, on each entity carrying cog_sprite whose
@@ -3847,6 +3895,7 @@ COG_STATIC_ASSERT(sizeof(cog_visibility) == 8 && offsetof(cog_visibility, layers
 COG_STATIC_ASSERT(sizeof(cog_draw_order) == 4, "cog_draw_order's layout");
 COG_STATIC_ASSERT(sizeof(cog_clip) == 16, "cog_clip's layout");
 COG_STATIC_ASSERT(sizeof(cog_tint) == 4, "cog_tint's layout");
+COG_STATIC_ASSERT(sizeof(cog_local_bounds) == 24, "cog_local_bounds' layout");
 COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "cog_mesh's and cog_material's handles");
 COG_STATIC_ASSERT(sizeof(cog_sound_emitter) == 8, "cog_sound_emitter's layout");
 COG_STATIC_ASSERT(sizeof(cog_animation_track) == 24 && offsetof(cog_animation_track, start) == 8 &&
@@ -3890,6 +3939,44 @@ typedef struct cog_scene_hit {
     float      distance;   // along the ray
     cog_vec3   position;   // world position where the ray enters the bounds
 } cog_scene_hit;
+```
+
+### Hooks
+
+scene calls whoever subscribed at two moments of its work, by `cog_hook_subscribe` (see registry, and architecture.md, Scene, scene's hooks).
+
+```c
+// scene's hooks, for cog_hook_subscribe, and what each gives.
+// In scene_api->update, on its thread, right after the clock has moved and before anything is derived: what a
+// subscriber writes there, a cog_transform or a new entity, counts in that same update. It may apply a command buffer
+// of its own. data is a cog_scene_update_data.
+#define COG_SCENE_UPDATE_HOOK "cog.scene.update"
+
+// On the main thread, inside the render, once a frame for each view, a camera's or one with matrices of its own, its
+// entities chosen and its first pass not begun. A subscriber reads the world and does not change it, and may give the
+// entities joints' matrices. data is a cog_scene_draw_data.
+#define COG_SCENE_DRAW_HOOK "cog.scene.draw"
+
+typedef struct cog_scene_update_data {
+    cog_scene scene;
+} cog_scene_update_data;
+
+// What a joint does to the vertices that follow it, as cog:wgsl/skin's cog_skin reads it: the first three rows of the
+// matrix that takes a vertex from where it stands in its mesh to where the joint has it, in its entity's own space.
+typedef struct cog_joint_matrix {
+    cog_vec4 rows[3];
+} cog_joint_matrix;
+
+typedef struct cog_scene_draw_data {
+    cog_scene         scene;
+    const cog_entity *entities;       // those the view shows after culling, each once, in no particular order
+    uint32_t          entity_count;
+    uint32_t         *first_joints;   // for each of entities, where its joints' matrices begin, by
+                                      // scene_api->joint_matrices_add: 0 = none, the mesh drawn as it is. A
+                                      // subscriber writes it, and what it wrote stands for the frame's later views too
+} cog_scene_draw_data;
+
+COG_STATIC_ASSERT(sizeof(cog_joint_matrix) == 48, "cog_joint_matrix's layout");
 ```
 
 ### Scenes
@@ -4131,6 +4218,14 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
 
     // The id of one more of scene's components, as the others' above:
     cog_component (*tint_component)(void);   // holds a cog_tint
+    cog_component (*local_bounds_component)(void);   // holds a cog_local_bounds
+
+    // Called by a subscriber of COG_SCENE_DRAW_HOOK alone, while it is called: room for count joints' matrices more in
+    // this frame's, which it writes before it returns, from any threads, and in *first where they begin, never 0, for
+    // cog_scene_draw_data's first_joints. Several entities may have the same. Valid until its next call or the
+    // subscriber's return. They go to the GPU once, however many views show the entity. Anywhere else, or for a count
+    // of 0, it gives NULL, with 0 in *first, and sets the last error.
+    cog_joint_matrix *(*joint_matrices_add)(cog_scene scene, uint32_t count, uint32_t *first);
 } cog_scene_api;
 ```
 
@@ -4152,6 +4247,266 @@ void cog_scene_builtin_register(void);
 ```
 
 **Requires:** core, ecs, gfx, platform, audio. **Uses if present:** none.
+
+## skeletal_anim
+
+The api's header, in `cog/plugins/skeletal_anim.h`, which includes `cog/core.h`, `cog/math.h`, `cog/plugins/ecs.h` and `cog/plugins/scene.h`.
+
+Characters that move by their joints. A skeleton is a resource, joints with their names, parents and rest poses, and an entity with a `cog_skeleton` is a character: nothing else makes it one, and its joints are no entities. A skin is a resource too, which ties a mesh's vertices to those joints, and an entity with a `cog_skin` beside its `cog_mesh` is drawn as the character it stands below stands. A motion is a resource too, keys for the joints of a skeleton, and what a character plays is its `cog_motion_state`. The joints the game turns after it are its `cog_joint_turns`. A joint is named by its name in every call. skeletal_anim is an api, `cog_skeletal_anim_api`, got as `skeletal_anim_api` from the registry by `cog_skeletal_anim_api_get()`, its fields named in this section by that pointer, `skeletal_anim_api->joint_get_transform`. A call's log lines name it by its field, as `skeletal_anim_api->joint_get_transform: ...`. The calls on a character are the update's, as scene's are. `cog_plugin_register_builtins` leaves it out, and `cog_plugin_register_builtins_3d` registers it, so a static or web game that makes neither that call nor its own links none of it. See architecture.md, Skeletal animation.
+
+### Its types and constants
+
+```c
+// A resource each. On an entity each is a component too, a bare handle: cog_skeleton makes the entity a character, and
+// cog_skin, on a skinned mesh's entity, ties the mesh to the nearest skeleton at or above it in the tree.
+typedef struct cog_skeleton { uint64_t id; } cog_skeleton;
+typedef struct cog_skin     { uint64_t id; } cog_skin;
+typedef struct cog_motion   { uint64_t id; } cog_motion;   // a resource alone, in the CPU's memory
+
+// A skeleton: joints, in any order, each hanging from its parent.
+typedef struct cog_joint {
+    const char   *name;     // not empty, and no other joint's of the skeleton
+    const char   *parent;   // a joint's name; NULL = none, the joint standing in the character's own space
+    cog_transform rest;     // where it stands while nothing plays, in its parent's space
+} cog_joint;
+
+typedef struct cog_skeleton_desc {
+    const cog_joint *joints;        // copied, their names too
+    uint32_t         joint_count;   // at least 1
+} cog_skeleton_desc;
+
+// A skin: what a mesh's joints, its shader location 5, count into.
+typedef struct cog_skin_joint {
+    const char *name;           // a joint of the skeleton's
+    cog_mat4    inverse_bind;   // from the mesh's space, as its vertices are, to the joint's, as the two were bound
+    cog_box     reach;          // the box, in the joint's space, of every vertex that gives it a weight above 0, so
+                                // of each vertex under inverse_bind; all zeros = no vertex follows it
+} cog_skin_joint;
+
+typedef struct cog_skin_desc {
+    cog_skeleton          skeleton;      // the one it was made for
+    const cog_skin_joint *joints;        // in the order the mesh's joints count them; copied
+    uint32_t              joint_count;   // at least 1
+} cog_skin_desc;
+
+// A motion: keys for some joints of a skeleton. It runs from the first key of all its tracks to the last, and one whose
+// keys are all at one time is a pose, 0 seconds long.
+typedef enum cog_motion_track_kind {
+    COG_MOTION_TRACK_TURN, COG_MOTION_TRACK_MOVE, COG_MOTION_TRACK_SCALE
+} cog_motion_track_kind;
+
+typedef struct cog_motion_track {
+    const char           *joint;        // of the skeleton's; one track of each kind for a joint
+    cog_motion_track_kind kind;
+    bool                  is_stepped;   // each key holds until the next, in place of going over to it
+    uint32_t              key_count;    // at least 1
+    const float          *times;        // seconds, each later than the one before
+    const float          *values;       // for each key x, y, z, w of a rotation for a turn, x, y, z for the others, in the
+                                        // place of the joint's own rest values, in its parent's space
+} cog_motion_track;
+
+typedef struct cog_motion_desc {
+    cog_skeleton            skeleton;      // the one it was made for
+    const cog_motion_track *tracks;        // copied, their keys too
+    uint32_t                track_count;   // 0 = the rest pose, 0 seconds long
+} cog_motion_desc;
+
+// What a motion does once it has played to its end.
+typedef enum cog_motion_end {
+    COG_MOTION_HOLD,        // keeps the last pose: a death, a lid held open
+    COG_MOTION_LOOP,        // starts over
+    COG_MOTION_GIVE_BACK    // fades out so that it ends with the motion, over the time it faded in, and what plays below
+                            // it shows again: a shot, a hit
+} cog_motion_end;
+
+#define COG_MOTION_MAX_PLAYING 8   // on one character, those on their way out among them
+#define COG_MOTION_MAX_MIXED   4   // in one mix
+
+// One motion a character plays. Its times are seconds since cog_motion_state's spawned.
+typedef struct cog_motion_playing {
+    cog_motion     motion;        // {0} = a free place
+    const char    *body_part;     // the name of the joint it plays on with all below; NULL = the whole body
+    cog_motion_end end;
+    uint32_t       mix;           // those of one mix have one number, from 1; 0 = it plays alone
+    float          weight;        // its share in its mix, beside the others' of that number
+    float          speed;         // the same for all of a mix
+    float          start;         // the time since spawned, times speed, at which its own time, or its mix's, was 0
+    float          fade_start;    // since when its fade runs, in, or out once it leaves
+    float          fade_length;   // 0 = a cut
+    float          leaving;       // 0 while it is to stay; else what it weighed as it was told to leave, from which it
+                                  // falls to 0, or more where a later fade took it over, so that it goes on from
+                                  // what it weighed then
+} cog_motion_playing;
+
+// What a character plays, on the entity with its cog_skeleton: written by the calls below, or given in a creation, an
+// addition or a prefab, which then plays from when the entity appears. By default each motion has a weight and a speed
+// of 1 and zeros elsewhere, so a file names a motion, and an end.
+typedef struct cog_motion_state {
+    cog_motion_playing motions[COG_MOTION_MAX_PLAYING];   // in no particular order, but a mix's in its own
+    float              spawned;   // as cog_animation_state's: COG_FIELD_SPAWN_TIME
+} cog_motion_state;
+
+// The space a joint's place or a turn is given in.
+typedef enum cog_joint_space {
+    COG_JOINT_SPACE_PARENT,      // of the joint above it, or the character's for one with none
+    COG_JOINT_SPACE_CHARACTER,   // the character's entity's own
+    COG_JOINT_SPACE_WORLD
+} cog_joint_space;
+
+typedef enum cog_joint_turn_way {
+    COG_JOINT_TURN_REPLACE,   // the rotation in place of what plays: a head that looks at someone
+    COG_JOINT_TURN_ADD        // the rotation after what plays, about the space's axes: a spine that pitches with the aim
+} cog_joint_turn_way;
+
+#define COG_JOINT_MAX_TURNS 8   // on one character
+
+typedef struct cog_joint_turn {
+    const char        *joint;      // NULL = a free place
+    cog_quat           rotation;
+    cog_joint_space    space;
+    cog_joint_turn_way way;
+    float              weight;     // 0 to 1, how far from what plays to the turned
+} cog_joint_turn;
+
+// The joints of a character the game turns, on the entity with its cog_skeleton, written by
+// skeletal_anim_api->joint_turn.
+typedef struct cog_joint_turns {
+    cog_joint_turn turns[COG_JOINT_MAX_TURNS];   // in no particular order
+} cog_joint_turns;
+
+// Has its entity follow a joint: skeletal_anim writes the entity's cog_transform, which it needs, in each
+// scene_api->update, so the game does not. The entity is a child of the character, or stands below the entity of a
+// joint above its own, by a cog_joint_bind too. What it holds is its child, with a transform of its own. One that names
+// no joint of the character's stands at the character's place, with one warning.
+typedef struct cog_joint_bind {
+    const char *joint;   // its name, as a COG_FIELD_STRING_REF: a literal, or core_api->string_keep's
+} cog_joint_bind;
+```
+
+### Its struct
+
+```c
+typedef struct cog_skeletal_anim_api {
+    // skeletal_anim's components' ids, there from cog_skeletal_anim_builtin_register on, which registers and describes
+    // them:
+    cog_component (*skeleton_component)(void);       // holds a bare cog_skeleton
+    cog_component (*skin_component)(void);           // holds a bare cog_skin
+    cog_component (*motion_state_component)(void);   // holds a cog_motion_state
+    cog_component (*joint_turns_component)(void);    // holds a cog_joint_turns
+    cog_component (*joint_bind_component)(void);     // holds a cog_joint_bind
+
+    // Skeletons. A desc with no joint, a joint with no name, two of one name, a parent that is no joint of it or a ring
+    // of parents gives 0 and sets the last error, which names them. READY at once.
+    COG_THREADSAFE cog_skeleton (*skeleton_create)(cog_resource res, const cog_skeleton_desc *desc);
+    COG_THREADSAFE cog_skeleton (*skeleton_get)(const char *id);   // "hero.glb#skeleton/0"; loads on first use; 0 if the id holds another type
+    COG_THREADSAFE void (*skeleton_destroy)(cog_skeleton skeleton);
+
+    // Skins, each PENDING until its skeleton is READY. A joint the skeleton has not fails it, naming the joint.
+    COG_THREADSAFE cog_skin (*skin_create)(cog_resource res, const cog_skin_desc *desc);
+    COG_THREADSAFE cog_skin (*skin_get)(const char *id);   // "hero.glb#skin/0"; loads on first use; 0 if the id holds another type
+    COG_THREADSAFE void (*skin_destroy)(cog_skin skin);
+
+    // Motions, each PENDING until its skeleton is READY. A joint the skeleton has not fails it, naming the joint; two
+    // tracks of one kind for one joint, no key, times that do not rise or a number that is not finite give 0 and set
+    // the last error.
+    COG_THREADSAFE cog_motion (*motion_create)(cog_resource res, const cog_motion_desc *desc);
+    COG_THREADSAFE cog_motion (*motion_get)(const char *id);   // "hero.glb#motion/Walk"; loads on first use; 0 if the id holds another type
+    COG_THREADSAFE void (*motion_destroy)(cog_motion motion);
+
+    // What a character plays. Each call takes the character's scene, whose clock it plays by, and writes its
+    // cog_motion_state at once, the two that play adding it where the entity has none, which moves the entity's row as a
+    // drain does, so a walk's pointers into its chunks are not valid after. body_part is a joint's name, for it and all
+    // below it, or NULL for the whole body; each has motions, fades and a speed of its own, and where two overlap the
+    // deeper joint's shows. The name is kept, as by core_api->string_keep. Each gives false, and sets the last error,
+    // for an entity with no skeleton and for a joint the skeleton has not, and false alone for scene 0 or an entity not
+    // alive in its world. While the skeleton still loads its joints are not known: a call goes by the name as given,
+    // and one the skeleton turns out not to have shows nothing.
+
+    // Plays motion from its first key, what played on that body part leaving meanwhile, both over fade_seconds of the
+    // scene's clock: 0 is a cut, and so is the whole body's from nothing. A part's comes in over what plays below it. A
+    // motion still loading is left out until it is READY, then joins at the time it would have reached. Past
+    // COG_MOTION_MAX_PLAYING it takes the place of the oldest on its way out, the one that began to leave first, and
+    // never of one that is to stay: with none on its way out it logs a warning that names the character and gives
+    // false, nothing changed.
+    bool (*motion_play)(cog_scene scene, cog_entity character, const char *body_part, cog_motion motion, cog_motion_end end, float fade_seconds);
+    // Plays count motions as one, 1 to COG_MOTION_MAX_MIXED, looping and in step: they go through their cycles
+    // together, in a length between theirs by their weights, one of no length counting for nothing in it. weights are
+    // shares of their sum, one for each: none below 0, and not all 0. More motions, or such weights, give false and set
+    // the last error. Past COG_MOTION_MAX_PLAYING it makes room as motion_play does, for all its motions or for none.
+    bool (*motion_play_mix)(cog_scene scene, cog_entity character, const char *body_part, const cog_motion *motions, const float *weights, uint32_t count, float fade_seconds);
+    // Gives the mix that plays there other weights, one for each of its count motions, where it is in its cycle, so it
+    // may be called at each update. False, with the last error, where no mix of count plays there.
+    bool (*motion_set_weights)(cog_scene scene, cog_entity character, const char *body_part, const float *weights, uint32_t count);
+    // The speed of what plays there now, 1 as it is played, from where it stands: 0 holds it, and below 0 it goes back,
+    // one held at its end from there. False, with the last error, where nothing plays there.
+    bool (*motion_set_speed)(cog_scene scene, cog_entity character, const char *body_part, float speed);
+    // What plays there leaves over fade_seconds, for what plays below it, or for the whole body its rest pose. True
+    // where nothing played.
+    bool (*motion_stop)(cog_scene scene, cog_entity character, const char *body_part, float fade_seconds);
+    // Seconds into the motion that plays there, looped, or held at its ends, and a mix's first motion's. 0 where
+    // nothing plays there, and until the motion is READY.
+    float (*motion_get_time)(cog_scene scene, cog_entity character, const char *body_part);
+
+    // The character's joints, by their names. Both give false and set the last error for an entity with no skeleton and
+    // for a joint the skeleton has not, and false alone for scene 0, for an entity not alive in its world and while the
+    // skeleton still loads.
+
+    // Where a joint is as the scene's clock stands, all that plays and every turn in it, in view or not, on headless
+    // too: in the world by the character's place now, as scene_api->entity_world_transform gives it. As a transform, as
+    // an entity there would have; a skewed place, by uneven scales above it, gives the nearest. The first ask works out
+    // the character's whole pose, which is kept, and may write it, so no two threads ask of one character at once.
+    // false leaves *transform the one that moves nothing.
+    bool (*joint_get_transform)(cog_scene scene, cog_entity character, const char *joint, cog_joint_space space, cog_transform *transform);
+    // Turns a joint after all that plays, from the root down, the joints below following, until it is turned again:
+    // another call for that joint takes this one's place. weight is from 0 to 1, clamped, and at 0 the joint is let go,
+    // exactly as what plays has it. It writes cog_joint_turns at once, as the calls above their component. A joint past
+    // COG_JOINT_MAX_TURNS gives false and sets the last error.
+    bool (*joint_turn)(cog_scene scene, cog_entity character, const char *joint, cog_quat rotation, cog_joint_space space, cog_joint_turn_way way, float weight);
+} cog_skeletal_anim_api;
+```
+
+A joint's name, given in a call, is any string equal to it. `skeletal_anim_api->skeleton_create` copies all of its desc and takes the joints in any order; its error names the first joint found wrong, and for a ring of parents the joints in it. A rest pose's rotation need not be unit, and one of all zeros turns nothing.
+
+`skeletal_anim_api->joint_get_transform` may be called for two characters on two threads at once, and in a scene that no update has reached yet. A NULL joint or transform, or a space that is none of the enum's, gives false and sets the last error too.
+
+`skeletal_anim_api->skin_create` copies all of its desc. With its skeleton READY the skin is READY, or FAILED, as the call returns; a skeleton that is 0, stale or another type's resource, no joint and a joint with no name give 0 and set the last error, and a skeleton that fails later fails the skin. A `reach` changes nothing of how the mesh is drawn.
+
+A mesh with a `cog_skin` is placed by its own entity's transform, as any, and bent in the character's space, so its entity stands where the character does: directly below it with a transform that moves nothing, or on the character's own entity. Meshes of one skin below one character share its joints' matrices. One is drawn in its bind pose, with a warning once for each skin and skeleton, where no skeleton is at or above it and where the skin fits the nearest one in no joint, or was made for one that is destroyed; and silently while its skin or that nearest skeleton still loads. A skin made for another skeleton is matched by the joints' names, and a joint the character lacks is stiff on the nearest above it that the character has, or on the character itself.
+
+`skeletal_anim_api->joint_turn` keeps the joint's name, as by `core_api->string_keep`. Its rotation need not be unit, and one of all zeros turns nothing. In the character's space and the world's, `COG_JOINT_TURN_REPLACE` gives the joint the very rotation that `skeletal_anim_api->joint_get_transform` then tells in that space, and only a skew, by uneven scales above it, has it come near. A NULL joint, a space or a way that is none of the enum's, a rotation that is not finite and a weight that is not a number give false, set the last error and change nothing. At weight 0 a joint that is not turned is let go too, true and nothing written. A `cog_joint_turns` given in a creation, an addition or a prefab is worth the same as one the call wrote, and a joint in it that the skeleton has not turns nothing. In a file a turn's `space` is `"parent"`, `"character"` or `"world"`, the first where it is left out, its `way` `"replace"` or `"add"`, the same, and its `weight` 0, so a file gives it.
+
+`skeletal_anim_api->motion_create` copies all of its desc and takes the tracks in any order. A turn's rotations need not be unit, and one of all zeros turns nothing. With its skeleton READY the motion is READY, or FAILED, as the call returns; a skeleton that is 0, stale or another type's resource gives 0 and sets the last error, and one that fails later fails the motion. A motion made for another skeleton than the character's is matched by the joints' names and keeps the character's proportions; one that fits it in no joint, or whose skeleton is destroyed, shows nothing.
+
+`skeletal_anim_api->motion_get` with a name its file does not have gives a motion that has failed. The error lists the motions the file has: it is logged once the file has loaded, and set as the last error too where the file has loaded before the call, and by a call that would play the motion.
+
+`skeletal_anim_api->motion_play` with motion 0 does nothing and gives false, silently. A motion that is stale or has failed, an `end` that is none of the enum's, a speed that is not finite and a `fade_seconds` that is not a finite number of 0 or more give false, set the last error and change nothing. A motion destroyed, or whose load fails, while it plays shows nothing: others that play fill in for it, and with none the character stands at rest.
+
+A fade cut short by `skeletal_anim_api->motion_play` has all that is on its way out fall from what it weighs at that moment to 0 over the new `fade_seconds`. `skeletal_anim_api->motion_stop` hurries what is on its way out already and never slows it, so a game may call it at each update. What is on its way out no longer counts as playing, nor does a `COG_MOTION_GIVE_BACK` past its end: `skeletal_anim_api->motion_get_time` gives 0 for them. `COG_MOTION_GIVE_BACK` fades out over `fade_seconds` though it was played from nothing, and one whose speed changes on its way out goes on from what it weighs, and ends with the motion still. The motions of a `cog_motion_state` that a game or a file gives, of the same body part and none on its way out, are mixed in equal shares, a mix among them as one.
+
+`skeletal_anim_api->motion_play_mix` with a motion 0 among its own does nothing and gives false, silently. A mix is refused for the rest as one motion is, and for no motions or no weights. Its length is that of its motions by their weights, those of no length left out: a walk of 1 second and a run of 0.6 at equal weights go through their cycles in 0.8. While all the weight is on motions of no length it is the plain mean of the others, so a mix that stands still keeps going, and moves from there once it is given other weights. A motion still loading has no length yet, so as it joins the mix may jump to where it would have been. Every motion of a mix loops, whatever `end` a `cog_motion_state` given by a game or a file has for it. `skeletal_anim_api->motion_set_weights` is of the mix that plays, never of one on its way out, which keeps its weights and its step as it fades.
+
+A body part's motions share out its weight among themselves alone, so one that shows nothing has the others of its part fill in for it, and with none the part shows what plays below. A joint that a part's motion does not move stands at rest within the part. `skeletal_anim_api->motion_stop` with NULL stops what plays on the whole body, and leaves the parts as they are. With a joint the skeleton has not, `skeletal_anim_api->motion_get_time` gives 0 and sets the last error. In a file `body_part` is a joint's name, and the whole body where it is left out.
+
+An entity with a `cog_joint_bind` needs a `cog_node` and a `cog_transform`. Its character is the nearest entity with a skeleton above it, never itself, so a rider with a skeleton of its own may hang on its horse's joint. Entities between them that hang on no joint keep the places the game gave them, and the bound one is at its joint all the same. With no character above it, and while the character's skeleton still loads, its `cog_transform` is left as it is. Its `cog_transform` is stamped only where the place changed. A joint that is not there is warned of once for each skeleton and name, however many entities hang on it.
+
+### Its name, version and getter
+
+Its name, version and getter, and its plugin's register function. It registers no loader. `cog_skeletal_anim_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+
+```c
+#define COG_SKELETAL_ANIM_API         "cog.skeletal_anim"
+#define COG_SKELETAL_ANIM_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_skeletal_anim_api *cog_skeletal_anim_api_get(void);   // the registered skeletal_anim at this header's version, or NULL
+
+// Registers skeletal animation's plugin, which cog_plugin_register_builtins_3d does before the loader of models: cog's,
+// under COG_SKELETAL_ANIM_API, in the place of whatever is there. Requires core, platform, ecs and scene. It registers
+// its components with ecs and subscribes to scene's two hooks, so ecs's plugin comes before it, and a game's own
+// components after: without ecs, or with a component of one of their names, it ends the process with a fatal log.
+void cog_skeletal_anim_builtin_register(void);
+```
+
+**Requires:** core, platform, ecs, scene. **Uses if present:** none.
 
 ## ui
 

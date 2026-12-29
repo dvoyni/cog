@@ -13,7 +13,8 @@
 //   colours.
 // - No error in the log.
 // - On the desktop, where tests/gltf/fetch_models.sh fetched Khronos' sample models: Right and Left turn to a page for
-//   each, the model beside its screenshot, and past the last back to the level.
+//   each, the model beside its screenshot, and past the last back to the level. One with clips plays the first over
+//   and over, named at the bottom, and Space goes to the next, and from the last to the first.
 //
 // Closing the window, or Cmd-Q, ends it.
 
@@ -216,7 +217,7 @@ int main(int argc, char **argv) {
 int main(void) {
 #endif
     cog_plugin_register_builtins();
-    cog_plugin_register_builtins_3d();   // the loader of glTF models
+    cog_plugin_register_builtins_3d();   // the loader of glTF models, and skeletal animation
     cog_decoder_register_builtins();     // what reads their images
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();

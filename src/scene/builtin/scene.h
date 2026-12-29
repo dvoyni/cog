@@ -56,6 +56,7 @@ cog_component scene_sprite_data_component(void);
 cog_component scene_text_data_component(void);
 cog_component scene_clip_component(void);
 cog_component scene_tint_component(void);
+cog_component scene_local_bounds_component(void);
 void scene_node_set_parent(cog_world world, cog_entity node, cog_entity parent);
 void scene_node_set_parent_after(cog_world world, cog_entity node, cog_entity parent, cog_entity after);
 void scene_node_destroy_subtree(cog_world world, cog_command_buffer buffer, cog_entity node);
@@ -75,6 +76,7 @@ void scene_draw(cog_scene scene, const cog_scene_pass *pass);
 const cog_entity      *scene_get_cameras(cog_scene scene, uint32_t *count);
 const cog_entity      *scene_get_visible_lights(cog_scene scene, cog_entity camera, uint32_t *count);
 void scene_draw_debug(cog_scene scene, const cog_scene_pass *pass);
+cog_joint_matrix *scene_joint_matrices_add(cog_scene scene, uint32_t count, uint32_t *first);
 bool scene_raycast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hit);
 uint32_t scene_raycast_all(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hits, uint32_t max);
 COG_THREADSAFE void scene_debug_line(cog_scene scene, cog_vec3 from, cog_vec3 to, cog_color color, float seconds);
@@ -100,7 +102,7 @@ bool scene_is_component_derived(void *payload, cog_world world, cog_entity entit
 // which cog.h's id functions give, then entity and atlas, its own.
 typedef struct scene_component_ids {
     cog_component transform, node, visibility, draw_order, mesh, material, camera, light, sprite, text, sound_emitter,
-        animation_state, world_transform, bounds, sprite_data, text_data, clip, tint;
+        animation_state, world_transform, bounds, sprite_data, text_data, clip, tint, local_bounds;
     // Scene's own, which cog.h leaves out: on each entity carrying cog_transform and cog_mesh, so cog_world_transform
     // once derived, its scene_gpu_entity, which scene_update derives after packing its animations; and on each
     // entity drawing a sprite or a text, its scene_atlas, which scene_update derives with its cog_sprite_data or
@@ -219,8 +221,8 @@ void scene_derived_give(scene_derived *derived, cog_command_buffer buffer);
 // got ready since it was given the rest, takes cog_world_transform and cog_bounds from those that no longer qualify,
 // through buffer, applied at once, then computes them top down for the entities in the chunks whose cog_transform,
 // cog_node or cog_visibility were stamped since its last call, and for all below each whose world transform or shown
-// changed, and the bounds of those whose mesh changed, or of every one where a mesh's bounds or a flipbook's
-// frames changed since.
+// changed, and the bounds of those whose mesh or cog_local_bounds changed, or of every one where a mesh's
+// bounds or a flipbook's frames changed since.
 void scene_derived_update(scene_derived *derived, cog_command_buffer buffer);
 
 // Tells every scene's next derivation that a mesh's bounds or a flipbook's frames changed outside it, so each entity's
@@ -297,6 +299,10 @@ scene_render *scene_get_render(cog_scene scene, const char *call);
 // do each once.
 uint64_t scene_frames_prepared(void);
 uint64_t scene_group_0_uploads(void);
+
+// How many joints' matrices have gone to the GPU so far, across every scene: for tests, which see those a frame's
+// views share go once.
+uint64_t scene_uploaded_joint_matrices_get(void);
 
 // The inspection hook (spec-v0.1.0.md, Testing Decisions): what each scene_draw of the last frame that drew
 // anything gave gfx. Kept only while scene_inspect is on, so it costs nothing unread. For tests; the main thread's,
@@ -446,19 +452,19 @@ scene_lights *scene_get_lights(cog_scene scene, const char *call);
 // "cog:shaders/text", "cog:shaders/clear", "cog:shaders/debug", "cog:materials/default" and the meshes
 // "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call
 // that may need them: a scene's create, a mesh's get, or a material's create or get, which first embeds
-// "cog:wgsl/scene", "cog:wgsl/lighting", "cog:wgsl/material", "cog:wgsl/sprite" and "cog:wgsl/text" through
-// gfx_api->embed_wgsl.
+// "cog:wgsl/scene", "cog:wgsl/lighting", "cog:wgsl/material", "cog:wgsl/skin", "cog:wgsl/sprite" and "cog:wgsl/text"
+// through gfx_api->embed_wgsl.
 COG_THREADSAFE void scene_embed(void);
 
 // The built-in shaders (api.md, scene: the locations they read). "cog:shaders/unlit" and "cog:shaders/lit" draw a mesh
-// through their variant for the set of those locations the mesh has in a float, unorm or snorm format and for the
-// material's features, the textures it sets, and its alpha cutoff, from defines naming them: HAS_UV for location 2 and
-// HAS_COLOR for 4, HAS_NORMAL, HAS_TANGENT, HAS_JOINTS and HAS_WEIGHTS for 1, 3, 5 and 6, HAS_BASE_COLOR_TEXTURE and
-// the like for the textures, and HAS_ALPHA_CUTOFF for the cutoff, with its float's bits in ALPHA_CUTOFF_BITS.
-// Locations a shader does not read, or holding an integer format, are left out of the set, and so are a texture the
-// mesh lacks a location for and the UV and tangents where no texture takes them. A variant is made the first time it
-// is asked for, shared by every draw with its set and kept for good; the shader itself is the variant for the empty
-// set. The main thread's.
+// through their variant for the set of those locations the mesh has in a float, unorm or snorm format, joints in one
+// scene_layout_has_joints takes, and for the material's features, the textures it sets, and its alpha cutoff, from
+// defines naming them: HAS_UV for location 2 and HAS_COLOR for 4, HAS_NORMAL, HAS_TANGENT, HAS_JOINTS and HAS_WEIGHTS
+// for 1, 3, 5 and 6, HAS_BASE_COLOR_TEXTURE and the like for the textures, and HAS_ALPHA_CUTOFF for the cutoff, with
+// its float's bits in ALPHA_CUTOFF_BITS. Locations a shader does not read, or holding another format, are left out of
+// the set, and so are a texture the mesh lacks a location for, the UV and tangents where no texture takes them, and
+// joints without weights or weights without joints. A variant is made the first time it is asked for, shared by every
+// draw with its set and kept for good; the shader itself is the variant for the empty set. The main thread's.
 
 // A group 1 binding a built-in shader's material takes while it sets none of that name: a uniform's bytes, or an
 // embedded texture's or sampler's id. A texture's has the define of the variants sampling it and the locations it takes
@@ -517,6 +523,10 @@ typedef struct scene_mesh {
 // Whether a shader reads format as floats: a float, half-float, unorm or snorm format, not an integer one or NONE.
 bool scene_format_reads_as_float(uint8_t format);
 
+// Whether layout has the 4 joints a vertex and their weights that bend a mesh: unsigned integers at location 5, and a
+// format read as floats at 6.
+bool scene_layout_has_joints(const cog_mesh_layout *layout);
+
 // A ready mesh, NULL while it is not ready and for 0, silently, and for a stale handle, failing call. The main
 // thread's: it stays valid until the frame ends.
 const scene_mesh *scene_mesh_ready(cog_mesh mesh, const char *call);
@@ -550,6 +560,16 @@ COG_THREADSAFE cog_material scene_material_make(cog_resource res, const cog_mate
 // made from. The main thread's.
 bool scene_material_desc(cog_material material, cog_material_desc *desc, const char *call);
 
+// A pipeline that draws a mesh. Where its shader reads the joints or the weights, locations 5 and 6, that the mesh does
+// not have, it reads zeros in their place, one element of scene_zeros_size bytes for every vertex, from the vertex
+// buffer slot zeros_slot, the first past the mesh's.
+typedef struct scene_mesh_pipeline {
+    cog_gfx_pipeline pipeline; // 0 where nothing is drawn
+    uint32_t zeros_slot;       // scene_no_zeros for a pipeline that reads none
+} scene_mesh_pipeline;
+
+constexpr uint32_t scene_no_zeros = UINT32_MAX, scene_zeros_size = 16;
+
 // The pipeline that draws mesh with material, its render state, in the pass named pass into targets of those formats
 // and samples, made the first time it is asked for and kept with the material: one for each pass, mesh layout, mirrored
 // or not, targets and features of the material's, from the variant of its shader for mesh's layout and them. mirrored
@@ -557,9 +577,9 @@ bool scene_material_desc(cog_material material, cog_material_desc *desc, const c
 // clockwise. Its fragment entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only and
 // leaving any colour targets as they are. 0 while the material or that variant is not ready, for 0 silently and a stale
 // handle failing call, and where the material is skipped in the pass: the variant failed, or has no vs_<pass>,
-// silently, or it reads a location mesh does not have, logged once. The render callback's.
-cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
-                                         bool mirrored, const cog_gfx_targets *targets, const char *call);
+// silently, or it reads a location mesh does not have, but for 5 and 6, logged once. The render callback's.
+scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
+                                            bool mirrored, const cog_gfx_targets *targets, const char *call);
 
 // How many pipelines scene_material_pipeline has made so far, across every material: for tests, which see later
 // frames reuse them.
@@ -689,8 +709,8 @@ void scene_entities_update(scene_entities *entities, const scene_animation_data 
 // scene_entities_update for scene's rows.
 void scene_entities_derive(cog_scene scene, const scene_animation_data *data, const char *call);
 
-// Whether an entity of row, its mesh's bounds box placed as its sprite places them, lies wholly outside its clip, or
-// its clip is empty: not drawn.
+// Whether an entity of row, its box in its own space box, as scene_get_own_box gives it, lies wholly outside its clip,
+// or its clip is empty: not drawn.
 bool scene_clipped_away(const scene_gpu_entity *row, cog_box box);
 
 // The GPU mirror (mirror.c; architecture.md, Scene, Instancing): the per-entity data render reads, a storage buffer per
@@ -710,16 +730,17 @@ typedef enum scene_column {
 
 // The terms of the mirror's query, which its chunks give columns in.
 typedef enum scene_mirror_term {
-    SCENE_MIRROR_WORLD,      // cog_world_transform
-    SCENE_MIRROR_MESH,       // cog_mesh
-    SCENE_MIRROR_ENTITY,     // cog_scene_entity
-    SCENE_MIRROR_MATERIAL,   // cog_material, optional
-    SCENE_MIRROR_BOUNDS,     // cog_bounds, optional
-    SCENE_MIRROR_ANIMATION,  // cog_animation_state, optional
-    SCENE_MIRROR_SPRITE,     // cog_sprite_data, optional
-    SCENE_MIRROR_TEXT,       // cog_text_data, optional
-    SCENE_MIRROR_DRAW_ORDER, // cog_draw_order, optional
-    SCENE_MIRROR_ATLAS,      // scene_atlas, optional
+    SCENE_MIRROR_WORLD,        // cog_world_transform
+    SCENE_MIRROR_MESH,         // cog_mesh
+    SCENE_MIRROR_ENTITY,       // cog_scene_entity
+    SCENE_MIRROR_MATERIAL,     // cog_material, optional
+    SCENE_MIRROR_BOUNDS,       // cog_bounds, optional
+    SCENE_MIRROR_ANIMATION,    // cog_animation_state, optional
+    SCENE_MIRROR_SPRITE,       // cog_sprite_data, optional
+    SCENE_MIRROR_TEXT,         // cog_text_data, optional
+    SCENE_MIRROR_DRAW_ORDER,   // cog_draw_order, optional
+    SCENE_MIRROR_ATLAS,        // scene_atlas, optional
+    SCENE_MIRROR_LOCAL_BOUNDS, // cog_local_bounds, optional
 } scene_mirror_term;
 
 // What a sync uploaded to one column: the chunks copied, their entities and bytes, and the buffer updates that took.
@@ -914,6 +935,14 @@ static inline cog_box scene_sprite_bounds(const cog_sprite_data *sprite, const c
                                           cog_box bounds, const char *call) {
     return playing ? scene_flipbook_bounds(sprite, playing, bounds, call)
                    : scene_sprite_place(bounds, sprite->size, sprite->pivot);
+}
+
+// An entity's box in its own space, which its bounds are under its world transform: local's, or else mesh_box, its
+// mesh's bounds, placed for sprite and playing as scene_sprite_bounds places them; each but mesh_box NULL for none.
+static inline cog_box scene_get_own_box(const cog_local_bounds *local, const cog_sprite_data *sprite,
+                                        const cog_animation_state *playing, cog_box mesh_box, const char *call) {
+    if (local) return local->box;
+    return sprite ? scene_sprite_bounds(sprite, playing, mesh_box, call) : mesh_box;
 }
 
 // A flag of CogSprite, cog_sprite_data's bit 31: its size is its sprite's design size, given as {0, 0}, so each frame

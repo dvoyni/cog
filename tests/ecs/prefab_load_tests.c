@@ -147,6 +147,12 @@ static bool are_only_loaded(const char *loaded) {
     return right;
 }
 
+static bool is_any_loaded(void) {
+    for (uint32_t i = 0; i < thing_count; i++)
+        if (core_api->get_resource_state(things[i].id) != COG_RESOURCE_FAILED) return true;
+    return false;
+}
+
 static const char whole_level[] = "level.thing turret.thing bullet.thing spark.thing wall.thing";
 
 // ---- in steps
@@ -374,7 +380,8 @@ TEST_CHILD(unloads_beside_workers) {
         while (get_state("turret.thing") == COG_RESOURCE_PENDING) {}
         CHECK_EQ_INT(COG_RESOURCE_READY, get_state("turret.thing"));
         unload("turret.thing");
-        CHECK(are_only_loaded(""));
+        // A worker loading one more for the level as it was unloaded lets go of it itself: what leaks never goes.
+        while (is_any_loaded()) {}
     }
     CHECK_EQ_STR("", failure);
 }

@@ -111,6 +111,9 @@ static const cog_field clip_fields[] = {COG_FIELD_RECT(cog_clip, rect)};
 static const cog_field tint_fields[] = {COG_FIELD_COLOR(cog_tint, color)};
 static const cog_tint tint_default = {.color = {255, 255, 255, 255}};
 
+static const cog_field box_fields[] = {COG_FIELD_VEC3(cog_box, min), COG_FIELD_VEC3(cog_box, max)};
+static const cog_field local_bounds_fields[] = {COG_FIELD_STRUCT(cog_local_bounds, box, cog_box, box_fields)};
+
 // ---- what scene derives
 
 static const cog_field world_transform_inspected[] = {
@@ -118,7 +121,6 @@ static const cog_field world_transform_inspected[] = {
     COG_FIELD_BOOL(cog_world_transform, shown),
 };
 
-static const cog_field box_fields[] = {COG_FIELD_VEC3(cog_box, min), COG_FIELD_VEC3(cog_box, max)};
 static const cog_field bounds_inspected[] = {COG_FIELD_STRUCT(cog_bounds, box, cog_box, box_fields)};
 
 static const cog_field sprite_data_inspected[] = {
@@ -175,6 +177,7 @@ static const struct {
     {&scene_components.text_data, "cog_text_data", sizeof(cog_text_data), {nullptr, 0, ROWS(text_data_inspected)}},
     {&scene_components.clip, "cog_clip", sizeof(cog_clip), {ROWS(clip_fields)}},
     {&scene_components.tint, "cog_tint", sizeof(cog_tint), {ROWS(tint_fields), .default_value = &tint_default}},
+    {&scene_components.local_bounds, "cog_local_bounds", sizeof(cog_local_bounds), {ROWS(local_bounds_fields)}},
     {&scene_components.entity, "cog_scene_entity", sizeof(scene_gpu_entity), {}},
     {&scene_components.atlas, "cog_scene_atlas", sizeof(scene_atlas), {}},
 };
@@ -261,4 +264,8 @@ cog_component scene_clip_component(void) {
 
 cog_component scene_tint_component(void) {
     return scene_components.tint;
+}
+
+cog_component scene_local_bounds_component(void) {
+    return scene_components.local_bounds;
 }

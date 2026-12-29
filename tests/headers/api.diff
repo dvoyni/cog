@@ -2,8 +2,8 @@
 @@
 +// cog/plugin.h: the registry, where the apis live: an API constructor is given to it under an api's name, and the
 +// game and plugins get an api from it by name and version; where a plugin registers its lifetime, which the main loop
-+// runs; and where the folders of the files they carry are registered. Transcribed from docs/api.md, registry; a change
-+// here changes api.md in the same commit.
++// runs; where plugins trigger hooks and subscribe to each other's; and where the folders of the files they carry are
++// registered. Transcribed from docs/api.md, registry; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_PLUGIN_H
 +#define COG_PUBLIC_PLUGIN_H
 +#include <stdint.h>
@@ -489,6 +489,24 @@
 +}
 +#endif
 +#endif // COG_PUBLIC_SCENE_H
+=== cog/plugins/skeletal_anim.h
+@@
++// cog/plugins/skeletal_anim.h: skeletal animation's api: characters that move by the joints of their skeletons.
++// Transcribed from docs/api.md, skeletal_anim; a change here changes api.md in the same commit.
++#ifndef COG_PUBLIC_SKELETAL_ANIM_H
++#define COG_PUBLIC_SKELETAL_ANIM_H
++#include "../core.h"
++#include "../math.h"
++#include "ecs.h"
++#include "scene.h"
++#ifdef __cplusplus
++extern "C" {
++#endif
+@@
++#ifdef __cplusplus
++}
++#endif
++#endif // COG_PUBLIC_SKELETAL_ANIM_H
 === cog/plugins/ui.h
 @@
 +// cog/plugins/ui.h: ui's part of the Cog API: elements as scene entities, their layout and interaction. Transcribed
