@@ -4669,6 +4669,9 @@ Outside the struct.
 // prefabs, saves and an agent's tools hold its id, never its heights.
 typedef struct cog_terrain { uint64_t id; } cog_terrain;
 
+// The height, in metres, that stands for a hole, and for where there is no terrain.
+#define COG_TERRAIN_HOLE (-1.0e30f)
+
 // All that is pointed at is copied.
 typedef struct cog_terrain_desc {
     uint32_t         squares;         // a side: a power of two, patch_squares to 4096
@@ -4691,6 +4694,12 @@ typedef struct cog_terrain_hit {
     cog_terrain_point point;
     float             distance;   // along the ray
 } cog_terrain_hit;
+
+// A rectangle of a world's grid points, counted in grid steps from the world's origin.
+typedef struct cog_terrain_area {
+    int32_t  x, z;           // its least corner
+    uint32_t width, depth;   // points along x and along z
+} cog_terrain_area;
 ```
 
 ### The api
@@ -4705,11 +4714,11 @@ typedef struct cog_terrain_api {
     COG_THREADSAFE cog_terrain (*get)(const char *id);   // "levels/hills.terrain.json"; loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*destroy)(cog_terrain terrain);
 
-    // What is asked is of a world's land, whichever terrains it is made of, as their entities stand at the call, before
-    // any scene_api->update, shown or not and on any layers. It is the true ground, never the simpler one that is drawn
-    // far away, and needs no GPU. A terrain still loading is not there yet. The normals along an edge alone are as the
-    // last scene_api->update left them: a neighbour counts in them from the first that finds it, and stays once it has
-    // gone.
+    // What is asked and changed is a world's land, whichever terrains it is made of, as their entities stand at the
+    // call, before any scene_api->update, shown or not and on any layers. It is the true ground, never the simpler one
+    // that is drawn far away, and needs no GPU. A terrain still loading is not there yet. The normals along an edge
+    // alone are as the last scene_api->update left them: a neighbour counts in them from the first that finds it, and
+    // stays once it has gone.
 
     // The ground under each of count places, or over it: a place's y is not read. points: count of them. From any
     // threads at once, while none makes another call on the world, writes it or changes a terrain.
@@ -4718,6 +4727,17 @@ typedef struct cog_terrain_api {
     // none. scene_api->raycast leaves terrains out: for the nearest of both, cast both and compare the distances. From
     // threads as get_points.
     bool (*raycast)(cog_world world, cog_ray ray, cog_terrain_hit *hit);
+
+    // Heights in metres, in the world, of area's points, width * depth of them, rows towards +Z, each towards +X. A
+    // read gives COG_TERRAIN_HOLE for a hole and where there is no terrain. A write changes every terrain under area,
+    // the row that two share in both, and is seen in the same frame; a read after it gives what it wrote. A height
+    // outside a terrain's lowest to highest is cut to them, and COG_TERRAIN_HOLE opens a hole, which a height closes, in
+    // a terrain made with holes: in another the point stays, which is warned of once. Where there is no terrain a write
+    // does nothing. A write to a terrain that loads again is held until it has. The changes live as long as the
+    // terrain does: a save holds none, and core_api->resource_reload brings its file's back. Best kept to about
+    // 256 x 256 points a frame.
+    void (*read_heights)(cog_world world, cog_terrain_area area, float *heights);
+    void (*write_heights)(cog_world world, cog_terrain_area area, const float *heights);
 } cog_terrain_api;
 ```
 
@@ -4736,6 +4756,8 @@ All are needed but `holes`, `false` where it is left out, as in `cog_terrain_des
 `terrain_api->get_points` fills all of `points`, whatever it finds. Each call goes over the world's terrains once, so many places are best asked for in one. A place in a hole is on no ground of that terrain, by the same squares as are drawn. A place belongs to a terrain up to a hundredth of a grid step past its edges, so none falls between two that stand side by side, and where two terrains stand over one place the first in the world's order gives the point. Every square is cut in two by the diagonal from its corner at (x + 1, z) to that at (x, z + 1), and the height is the triangle's. The normal is mixed from those at the square's four corners, each worked out from the heights on both sides of it: x and z are mixed, and y is what makes them a unit, as in the light. A terrain counts by its entity's place in the world, its ancestors' transforms among it, and never by a turn or a scale; an entity without a `cog_transform` shows none. A world of `{0}` gives points all zero silently, and a stale world, or an entity whose terrain was destroyed, does so and sets the last error. A NULL `points` does nothing and sets the last error, and NULL `places` gives points all zero and sets it.
 
 `terrain_api->raycast` gives in `point` what `terrain_api->get_points` gives there, by the same squares, holes and triangles, and in `distance` how many lengths of the ray's direction away it is, so metres where that is a unit. A ray that starts under the ground comes out of it without a hit, and may meet it from above further on. Of terrains whose ground it meets at one distance the first in the world's order is hit. A ray of no direction, or with a number that is not finite, meets nothing. A world of `{0}`, a stale one and an entity whose terrain was destroyed are as for `terrain_api->get_points`, and a NULL `hit` gives `false` and sets the last error.
+
+`terrain_api->read_heights` and `terrain_api->write_heights` count an area's points by the grid step of the world's first terrain. A terrain whose corner is at no whole step counts at the nearest, and one of another step is passed over. Where two terrains stand over one point the first in the world's order that has land there is read, and both are written. A height is kept as the terrain's nearest whole number, so a read gives it to within half of one, 4 mm over a range of 500 metres; in a terrain with holes the highest is 65534. A write counts by the entity's own height, so of two entities that show one terrain at two heights the second in the world's order says how high the land is. A terrain still loading for the first time is not there, so a write to it does nothing: wait until its id is READY. One that loads again reads as it was until it has loaded, and then has the file's heights with the writes held over them, in the order they came; unloaded meanwhile, or failed, it drops them. One that a loader of the game's own makes by `terrain_api->create` is kept as its id loads again, as any resource still alive is, so its changes stay. `get_points` has a write's heights at once, and its normals but along an edge that two terrains share, whose follow with the next `scene_api->update`. A world of `{0}` reads all holes and writes nothing, silently, and a stale one does so and sets the last error, as NULL `heights` does. Neither may be called beside another call on the world or on a world that shows the same terrain.
 
 ### Its name, version, getter and register function
 

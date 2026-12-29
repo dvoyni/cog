@@ -22,6 +22,9 @@ extern "C" {
 // prefabs, saves and an agent's tools hold its id, never its heights.
 typedef struct cog_terrain { uint64_t id; } cog_terrain;
 
+// The height, in metres, that stands for a hole, and for where there is no terrain.
+#define COG_TERRAIN_HOLE (-1.0e30f)
+
 // All that is pointed at is copied.
 typedef struct cog_terrain_desc {
     uint32_t         squares;         // a side: a power of two, patch_squares to 4096
@@ -45,6 +48,12 @@ typedef struct cog_terrain_hit {
     float             distance;   // along the ray
 } cog_terrain_hit;
 
+// A rectangle of a world's grid points, counted in grid steps from the world's origin.
+typedef struct cog_terrain_area {
+    int32_t  x, z;           // its least corner
+    uint32_t width, depth;   // points along x and along z
+} cog_terrain_area;
+
 typedef struct cog_terrain_api {
     cog_component (*component)(void);   // holds a cog_terrain
 
@@ -54,11 +63,11 @@ typedef struct cog_terrain_api {
     COG_THREADSAFE cog_terrain (*get)(const char *id);   // "levels/hills.terrain.json"; loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*destroy)(cog_terrain terrain);
 
-    // What is asked is of a world's land, whichever terrains it is made of, as their entities stand at the call, before
-    // any scene_api->update, shown or not and on any layers. It is the true ground, never the simpler one that is drawn
-    // far away, and needs no GPU. A terrain still loading is not there yet. The normals along an edge alone are as the
-    // last scene_api->update left them: a neighbour counts in them from the first that finds it, and stays once it has
-    // gone.
+    // What is asked and changed is a world's land, whichever terrains it is made of, as their entities stand at the
+    // call, before any scene_api->update, shown or not and on any layers. It is the true ground, never the simpler one
+    // that is drawn far away, and needs no GPU. A terrain still loading is not there yet. The normals along an edge
+    // alone are as the last scene_api->update left them: a neighbour counts in them from the first that finds it, and
+    // stays once it has gone.
 
     // The ground under each of count places, or over it: a place's y is not read. points: count of them. From any
     // threads at once, while none makes another call on the world, writes it or changes a terrain.
@@ -67,6 +76,17 @@ typedef struct cog_terrain_api {
     // none. scene_api->raycast leaves terrains out: for the nearest of both, cast both and compare the distances. From
     // threads as get_points.
     bool (*raycast)(cog_world world, cog_ray ray, cog_terrain_hit *hit);
+
+    // Heights in metres, in the world, of area's points, width * depth of them, rows towards +Z, each towards +X. A
+    // read gives COG_TERRAIN_HOLE for a hole and where there is no terrain. A write changes every terrain under area,
+    // the row that two share in both, and is seen in the same frame; a read after it gives what it wrote. A height
+    // outside a terrain's lowest to highest is cut to them, and COG_TERRAIN_HOLE opens a hole, which a height closes, in
+    // a terrain made with holes: in another the point stays, which is warned of once. Where there is no terrain a write
+    // does nothing. A write to a terrain that loads again is held until it has. The changes live as long as the
+    // terrain does: a save holds none, and core_api->resource_reload brings its file's back. Best kept to about
+    // 256 x 256 points a frame.
+    void (*read_heights)(cog_world world, cog_terrain_area area, float *heights);
+    void (*write_heights)(cog_world world, cog_terrain_area area, const float *heights);
 } cog_terrain_api;
 
 #define COG_TERRAIN_API         "cog.terrain"

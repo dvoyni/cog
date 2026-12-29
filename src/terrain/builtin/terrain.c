@@ -10,6 +10,7 @@
 
 #include <inttypes.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 // ---- the component: it alone here calls ecs, so ecs is asked for as terrain is registered
@@ -74,11 +75,13 @@ struct terrain_object {
     uint64_t handle;
     terrain_resource *terrain; // atomically; NULL until its first load ends
     terrain_resource *drawn;   // the last one drawn, held; NULL until one is; the main thread's
+    terrain_held_writes held_writes; // until the load they wait for ends; under the lock
     uint32_t load_number;      // the latest load's, and one more once destroyed; atomically, written under the lock
     uint32_t holder_count;     // the handle and each load under way, atomically
 };
 
-// Taken as a load begins, as one ends and as an object is destroyed.
+// Taken as a load begins, as one ends, as an object is destroyed, and as a write is held or finds that it is not to be,
+// so that none is left behind as a load ends.
 static cog_mutex lock;
 
 static terrain_object *make_object(cog_resource res, terrain_resource *terrain) {
@@ -93,6 +96,7 @@ static void release_object(terrain_object *object) {
     if (__atomic_sub_fetch(&object->holder_count, 1, __ATOMIC_ACQ_REL)) return;
     terrain_resource_release(object->terrain);
     terrain_resource_release(object->drawn);
+    terrain_make_held_writes(&object->held_writes, nullptr);
     core_api->free(object);
 }
 
@@ -114,7 +118,7 @@ static void destroy(void *resource) {
 
 static const cog_resource_type terrain_type = {.name = "terrain", .destroy = destroy};
 
-const terrain_resource *terrain_read(cog_terrain terrain, const char *call) {
+terrain_resource *terrain_read(cog_terrain terrain, const char *call) {
     const terrain_object *object = core_api->resource_object(terrain.id, &terrain_type, call, nullptr, nullptr);
     return object ? __atomic_load_n(&object->terrain, __ATOMIC_ACQUIRE) : nullptr;
 }
@@ -132,6 +136,32 @@ const terrain_resource *terrain_read_drawn(cog_terrain terrain) {
         object->drawn = held;
     }
     return held;
+}
+
+terrain_resource *terrain_begin_write(cog_terrain handle, const terrain_write *write) {
+    cog_resource_state state;
+    bool is_reload_due;
+    core_api->mutex_lock(&lock);
+    terrain_object *object = core_api->resource_object(handle.id, &terrain_type, nullptr, &state, &is_reload_due);
+    terrain_resource *terrain = object ? __atomic_load_n(&object->terrain, __ATOMIC_ACQUIRE) : nullptr;
+    if (terrain && (is_reload_due || state == COG_RESOURCE_PENDING)) {
+        if (write) terrain_hold_write(&object->held_writes, terrain, write);
+        terrain = nullptr;
+    }
+    if (terrain) terrain_make_held_writes(&object->held_writes, terrain);
+    core_api->mutex_unlock(&lock);
+    return terrain;
+}
+
+// Makes the writes held for a terrain that was kept as its id loaded again: on the main thread, since it is in use.
+static void make_held_queued(void *data) {
+    terrain_begin_write(*(const cog_terrain *)data, nullptr);
+}
+
+void terrain_write_name(cog_terrain terrain, char *name, size_t size) {
+    const char *id = core_api->resource_id_of(terrain.id);
+    if (id) snprintf(name, size, "\"%s\": terrain", id);
+    else snprintf(name, size, "terrain 0x%016" PRIx64, terrain.id);
 }
 
 cog_terrain terrain_get(const char *id) {
@@ -177,6 +207,10 @@ void terrain_end_load(terrain_load load, terrain_resource *terrain) {
     terrain_object *object = load.object;
     core_api->mutex_lock(&lock);
     if (!terrain_is_load_over(load)) {
+        // Where one more reload was asked for meanwhile, they wait for that.
+        bool is_reload_due;
+        core_api->resource_object(object->handle, &terrain_type, nullptr, nullptr, &is_reload_due);
+        if (!is_reload_due) terrain_make_held_writes(&object->held_writes, terrain);
         terrain = __atomic_exchange_n(&object->terrain, terrain, __ATOMIC_ACQ_REL);
         core_api->resource_ready(object->handle, object);
     }
@@ -247,5 +281,10 @@ cog_terrain terrain_create(cog_resource res, const cog_terrain_desc *desc) {
     terrain_measure_patches(terrain, all);
     terrain_measure_coarser_patches(terrain, all);
     terrain_object *object = make_object(res, terrain);
-    return (cog_terrain){core_api->resource_put(res, &terrain_type, object, COG_RESOURCE_READY, call)};
+    // Inside its id's reload, by a loader of the game's own, core keeps the terrain that is there and drops this one.
+    bool is_lost;
+    const bool is_reload = core_api->resource_awaited(res.id, &terrain_type, &is_lost);
+    const cog_terrain made = {core_api->resource_put(res, &terrain_type, object, COG_RESOURCE_READY, call)};
+    if (is_reload) platform_api->loop_queue(make_held_queued, &made, sizeof made);
+    return made;
 }

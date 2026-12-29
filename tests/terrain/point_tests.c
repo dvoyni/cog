@@ -473,6 +473,19 @@ static void check_loaded(void) {
     const cog_world worlds[] = {world, copied, saved};
     for (int i = 0; i < 3; i++)
         CHECK(is_near((cog_vec3){4, i ? 27 : 20, 4}, get_point(worlds[i], 4, 4).position));
+
+    // Loaded again by such a loader, it stays as it was changed, and has what was written meanwhile.
+    write_height(world, 2, 2, 500);
+    core_api->mutex_lock(&holding_back);
+    core_api->resource_reload(id);
+    write_height(world, 4, 4, 300);
+    const float height = read_height(world, 4, 4);
+    core_api->mutex_unlock(&holding_back);
+    CHECK_EQ_FLOAT(20, height, 1e-3f);
+    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING && platform_api->test_step()) {}
+    CHECK(platform_api->test_step());
+    CHECK_EQ_FLOAT(300, read_height(world, 4, 4), 1e-3f);
+    CHECK_EQ_FLOAT(500, read_height(world, 2, 2), 1e-3f);
 }
 
 static int run_check_loaded(void *) {

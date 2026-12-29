@@ -92,6 +92,68 @@ TEST(a_patch_has_the_least_and_the_greatest_height_of_its_points_at_every_level_
     CHECK_CHILD_PASSED(measures_patches);
 }
 
+// ---- after a change
+
+// Digs through some spires, raises one, closes part of the wide hole, opens another at a corner of four patches, and
+// leaves most as it was.
+static float change_spires(int32_t x, int32_t z, float height) {
+    if (x >= 17 && x <= 24 && z >= 17 && z <= 24) return 1;
+    if (x == 60 && z == 3) return 60;
+    if (x >= 30 && x <= 34 && z >= 46 && z <= 50) return COG_TERRAIN_HOLE;
+    return x >= 40 && z >= 40 && x <= 51 && z <= 49 ? 2 : height;
+}
+
+// Whether terrain's patches have the ranges of one made with the heights it has now.
+static bool has_ranges_of_new(const terrain_resource *terrain) {
+    const terrain_resource *made = terrain_read(terrain_api->create(core_api->new_resource_id(), &(cog_terrain_desc){
+        .squares = terrain->squares, .grid_step = terrain->grid_step, .lowest = terrain->lowest,
+        .highest = terrain->highest, .heights = terrain->heights, .holes = terrain->has_holes}), nullptr);
+    return memcmp(made->patch_ranges, terrain->patch_ranges,
+                  terrain_count_finer_patches(made, terrain_count_levels(made)) * sizeof *made->patch_ranges) == 0;
+}
+
+TEST_CHILD(measures_changes) {
+    test_register_headless();
+    cog_core_metrics_register();
+    register_stepped_clock();
+    cog_terrain_builtin_register();
+    test_get_apis();
+    const cog_world world = ecs_api->world_create();
+    const cog_scene scene = scene_api->create(world);
+    const cog_terrain land = create_terrain(
+        (cog_terrain_desc){.squares = small_squares, .grid_step = 1, .lowest = 0, .highest = 60, .holes = true},
+        give_holed_spires);
+    show_terrain(world, (cog_entity){}, (cog_vec3){}, land);
+    scene_api->update(scene);
+    core_api->metrics_end_frame();
+    scene_api->update(scene);
+    core_api->metrics_end_frame();
+    CHECK(find_metric("cog.terrain.update").value == 0);
+
+    // One write of all, and then a row of small ones, more than the areas that are kept.
+    const terrain_resource *terrain = terrain_read(land, nullptr);
+    change_area(world, (cog_terrain_area){0, 0, small_squares + 1, small_squares + 1}, change_spires);
+    CHECK(!has_ranges_of_new(terrain));
+    scene_api->update(scene);
+    core_api->metrics_end_frame();
+    CHECK(find_metric("cog.terrain.update").value > 0);
+    CHECK(has_ranges_of_new(terrain));
+    for (int32_t i = 0; i < 40; i++) write_height(world, i % 8 * 9, i / 8 * 13, 0.5f * (float)i);
+    scene_api->update(scene);
+    CHECK(has_ranges_of_new(terrain));
+    core_api->metrics_end_frame();
+
+    // The same heights once more are no change.
+    write_height(world, 9, 0, 0.5f);
+    scene_api->update(scene);
+    core_api->metrics_end_frame();
+    CHECK(find_metric("cog.terrain.update").value == 0);
+}
+
+TEST(a_patchs_least_and_greatest_height_follow_a_change_at_every_level_and_nothing_runs_without_one) {
+    CHECK_CHILD_PASSED(measures_changes);
+}
+
 // ---- what stands in for a hole's mark
 
 static uint32_t part_x; // where the terrain being made has its corner in the spires' land

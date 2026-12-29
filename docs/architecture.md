@@ -2584,21 +2584,60 @@ terrain_api->write_heights(world, area, heights);
 - **Grounds are painted by their number in the material's set,** by `read_ground` and `write_ground`, 0 to 255 for each point of the same kind of area, the point's other grounds sharing what is left in proportion; where they had nothing, the ground written has the point whole. Where splat maps are coarser than the heights only the values on their points count, and a read gives each point the value mixed from those around it. So one area serves a crater and its burnt ground.
 - **A terrain's `grounds` are fixed once it is made.** Painting one it does not have does nothing, with one warning, and it reads 0.
 - **Seen in the same frame, whatever the size.** The CPU's heights and weights change at the call, so a read after it gives them, and `get_points` too. The rest follows once a frame, before drawing, for all that changed: normals, a neighbour's along the edge too, the simpler levels, each patch's least and greatest height, the holes' mask.
-- **Two entities showing one terrain** both show a change. To change one alone, the game gives it a terrain of its own.
+  - **In two steps:** `scene_api->update` measures the patches and makes the normals kept along edges, and the next draw writes the rectangles that changed into the textures, mip by mip. So a write made between the two is seen a frame later. A server that has no scene goes without either: a patch's range is widened at the write already, so it always holds the land.
+  - **What changed alone:** the points whose height is another than it was, in up to 32 rectangles a terrain, and as much around them as rests on them: at each mip a square of its own for the normals, and beside holes as far again as land may stand in for a mark. A frame with no write does nothing but look.
+  - **While the textures are first made,** or made again after a lost device, the rectangles wait until they are whole, and are then written before the terrain is drawn.
+- **Two entities showing one terrain** both show a change. Where they are in two worlds, the light along its neighbours' edges follows in the world that updates first alone. To change one alone, the game gives it a terrain of its own.
 - **Saves hold no changes,** a terrain's id alone, and a save loaded in the same session finds the terrain in memory still changed. Keeping them is the game's: a list of its craters, or the changed areas read and stored. On loading it calls `core_api->resource_reload` for each changed terrain, which brings the file's heights and splat maps back, then writes the changed areas again, which are held until the reload is done, as every update to a resource is. So it keeps the heights themselves and not how much was dug: until the reload is done a read gives what was there before it.
+- **A terrain that has never loaded holds no writes,** as there is none yet: in a new session the game waits until its terrains are READY before it writes. Those of a reload are all made, whichever reload they came after, so a game that loads two saves one after the other waits for the first one's reload before it asks for the second.
+
+A game that keeps its craters in its own save notes each area it writes, and reads the areas whole as it saves:
 
 ```c
-core_api->resource_reload("levels/island/island_x0_z0.terrain.json");
-for (uint32_t i = 0; i < changed_count; i++) terrain_api->write_heights(world, changed[i].area, changed[i].heights);
+typedef struct change { cog_terrain_area area; float *heights; } change;   // the game's own, one for each crater
+
+// saving: the land as it is now, after every write
+for (uint32_t i = 0; i < change_count; i++) {
+    terrain_api->read_heights(world, changes[i].area, changes[i].heights);
+    save_change(&changes[i]);   // the game's own file: area and width * depth heights
+}
+
+// loading, once the save's world is read: the files' land, which in this session may hold other changes
+for (uint32_t i = 0; i < changed_id_count; i++) core_api->resource_reload(changed_ids[i]);
 ```
 
-Timed on one thread of a Ryzen 9 7950X3D, a change of heights with all that follows it but the sending:
+```c
+// in each update after that, until it is done: no terrain is still on its way, for the first time or again
+bool are_ready = true;
+for (uint32_t i = 0; i < changed_id_count; i++)
+    are_ready &= core_api->get_resource_state(changed_ids[i]) == COG_RESOURCE_READY;
+if (are_ready) {
+    for (uint32_t i = 0; i < change_count; i++)
+        terrain_api->write_heights(world, changes[i].area, changes[i].heights);
+    is_restored = true;
+}
+```
+
+`changed_ids` are the ids of the terrains that were written, `"levels/island/island_x0_z0.terrain.json"` and so on, and a hole is a height like any other here, `COG_TERRAIN_HOLE`. Where all of them have loaded before, as when a player goes back to an earlier save, the writes may follow the reloads at once, and are held.
+
+The research's figures, on one thread of a Ryzen 9 7950X3D, for a change of heights with all that follows it but the sending:
 
 | Area | Native | WebAssembly, in Node | Sent to the GPU |
 |---|---|---|---|
 | 64 × 64 | 0.01 ms | 0.02 ms | 22 KB |
 | 256 × 256 | 0.1 | 0.3 | 350 KB |
 | 1024 × 1024 | 1.5 | 3.5 | 5.6 MB |
+
+As built, natively on the same machine, in a landscape of four terrains of 1024 squares, each time the middle one of 200 frames. The sending counts up to gfx's copy of the texels, with no device behind it:
+
+| Area | The write | `scene_api->update` | The draw | With holes, the draw |
+|---|---|---|---|---|
+| none | | 0.001 ms | 0.005 ms | 0.009 ms |
+| 65 × 65 | 0.009 ms | 0.007 | 0.03 | 0.06 |
+| the same over the corner of all four | 0.01 | 0.05 | 0.035 | 0.07 |
+| 256 × 256 | 0.14 | 0.07 | 0.34 | 0.7 |
+| 1025 × 1025 | 2.3 | 1.5 | 5.3 | 11 |
+| 20 of 9 × 9, apart | 0.01 | 0.01 | 0.04 | 0.1 |
 
 ### Asking it
 

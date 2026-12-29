@@ -26,14 +26,10 @@ static bool has_land_near(const terrain_resource *terrain, uint32_t x, uint32_t 
     return false;
 }
 
-// Points of a terrain's grid, the last ones included.
-typedef struct grid_area {
-    int32_t first_x, first_z, last_x, last_z;
-} grid_area;
-
 // Moves *x, *z to the point of area nearest to it that is no hole's mark, reach points away at most along either axis,
 // and leaves them where there is none.
-static bool find_land_in(const terrain_resource *terrain, grid_area area, int32_t reach, uint32_t *x, uint32_t *z) {
+static bool find_land_in(const terrain_resource *terrain, terrain_grid_area area, int32_t reach, uint32_t *x,
+                         uint32_t *z) {
     const int32_t at_x = (int32_t)*x, at_z = (int32_t)*z;
     for (int32_t distance = 1; distance <= reach; distance++) {
         for (int32_t row = at_z - distance; row <= at_z + distance; row++) {
@@ -59,8 +55,8 @@ bool terrain_find_land_beside_mark(const terrain_resource *terrain, uint32_t lev
     // Along an edge first, which a terrain beside it has too, so that the two part nowhere. At a corner, where four
     // may meet, each has two of the four edges alone.
     if (at_x == 0 || at_x == squares)
-        if (find_land_in(terrain, (grid_area){at_x, 0, at_x, squares}, reach, x, z)) return true;
+        if (find_land_in(terrain, (terrain_grid_area){at_x, 0, at_x, squares}, reach, x, z)) return true;
     if (at_z == 0 || at_z == squares)
-        if (find_land_in(terrain, (grid_area){0, at_z, squares, at_z}, reach, x, z)) return true;
-    return find_land_in(terrain, (grid_area){0, 0, squares, squares}, reach, x, z);
+        if (find_land_in(terrain, (terrain_grid_area){0, at_z, squares, at_z}, reach, x, z)) return true;
+    return find_land_in(terrain, (terrain_grid_area){0, 0, squares, squares}, reach, x, z);
 }

@@ -759,6 +759,163 @@ TEST(from_an_orthographic_camera_all_land_is_of_one_level_and_slides_to_the_next
     check_child(&child);
 }
 
+// ---- changed while the game runs
+
+// A crater across the corner that four terrains share, one of whose patches it fills, and a hill across an edge.
+static float dig_crater(int32_t x, int32_t z, float height) {
+    const float depth = 14 - 0.05f * (float)(x * x + z * z);
+    const bool is_on_hill = x >= 60 && x <= 80 && z >= -6 && z <= 9;
+    return height - (depth > 0 ? depth : 0) + (is_on_hill ? 6 : 0);
+}
+
+static const cog_terrain_area crater = {-20, -20, 41, 41}, hill = {60, -6, 21, 16};
+
+// From close by, and from so far that each mip is read.
+static const float change_scales[] = {16, 1, 0.2f, 0.125f};
+constexpr uint32_t change_view_count = sizeof change_scales / sizeof *change_scales;
+
+typedef struct change_views {
+    uint8_t pictures[change_view_count][target_width * target_height * 4];
+} change_views;
+
+static bool take_change_views(change_views *views) {
+    for (uint32_t i = 0; i < change_view_count; i++) {
+        look_down_at((cog_vec3){0, 100, 0}, change_scales[i]);
+        if (!read_whole_target(views->pictures[i])) return false;
+    }
+    return true;
+}
+
+static bool has_same_views(const change_views *views, const change_views *expected, uint8_t tolerance) {
+    bool is_same = true;
+    for (uint32_t i = 0; i < change_view_count; i++)
+        is_same &= has_same_pixels(views->pictures[i], expected->pictures[i], tolerance);
+    return is_same;
+}
+
+// The heights of the terrain that entity of world shows.
+static const uint16_t *get_heights(cog_world world, cog_entity entity) {
+    return terrain_read(*(const cog_terrain *)ecs_api->entity_read(world, entity, terrain_api->component()),
+                        nullptr)->heights;
+}
+
+static void check_crater(void) {
+    make_scene_clearing_to(blue);
+    cog_gfx_shader shader;
+    const cog_material material = create_material(normal_wgsl, &shader);
+    cog_entity shown[4];
+    static change_views before, changed, expected;
+    CHECK(show_hills(material, shader, false, shown));
+    CHECK(take_change_views(&before));
+    change_area(scene_world, crater, dig_crater);
+    change_area(scene_world, hill, dig_crater);
+    // The first frame after them has all of it.
+    CHECK(take_change_views(&changed));
+    CHECK(memcmp(before.pictures[0], changed.pictures[0], sizeof *before.pictures) != 0);
+
+    // One terrain made with those heights.
+    for (uint32_t i = 0; i < 4; i++) destroy_entity(scene_world, shown[i]);
+    constexpr uint32_t squares = 2 * wide_squares;
+    hills_x = hills_z = 0;
+    const cog_vec3 corner = {-(float)wide_squares, 0, -(float)wide_squares};
+    cog_terrain_desc desc = {.squares = squares, .grid_step = 1, .lowest = 0, .highest = 64};
+    const cog_world world = ecs_api->world_create(); // drawn by no scene
+    const cog_entity dug = show_terrain(world, (cog_entity){}, corner, create_terrain(desc, give_hills));
+    change_area(world, crater, dig_crater);
+    change_area(world, hill, dig_crater);
+    desc.heights = get_heights(world, dug);
+    const cog_entity whole = show_at(corner, terrain_api->create(core_api->new_resource_id(), &desc));
+    put(scene_world, whole, scene_api->material_component(), &material);
+    CHECK(step_until_drawn(whole));
+    CHECK(take_change_views(&expected));
+    // Across the hill's side the normal turns half way over between two texels, so the 256ths that a sampler mixes them
+    // by show: a few pixels there are 3 apart in a browser.
+    CHECK(has_same_views(&changed, &expected, 4));
+}
+
+BODY(check_crater)
+
+TEST_CHILD(draws_a_crater) {
+    compose_drawn();
+    run_offscreen(body_check_crater);
+}
+
+TEST(a_crater_across_the_corner_of_four_terrains_is_that_in_one_near_and_far_in_the_same_frame) {
+    struct test_child child;
+    SPAWN(draws_a_crater, &child);
+    check_child(&child);
+}
+
+// Changes of land of give_holed_slope, each to the very edge of its area, counted from the corner of the left one of
+// two: closes the wide hole but for a strip, opens two, one over the edge at 128, and lowers land beside single ones,
+// over the edge and up to the last point before it.
+static const struct {
+    cog_terrain_area area;
+    float height;
+} hole_changes[] = {
+    {{58, 58, 16, 14}, 5}, {{120, 40, 14, 10}, COG_TERRAIN_HOLE}, {{20, 90, 17, 8}, COG_TERRAIN_HOLE},
+    {{80, 100, 21, 15}, 2}, {{124, 80, 9, 9}, 3},   {{122, 14, 6, 9}, 4},
+};
+
+// Shows two terrains with holes side by side, of heights of their own, and steps until both are drawn.
+static bool show_two(const uint16_t *left, const uint16_t *right, cog_material material, cog_entity shown[2]) {
+    for (uint32_t i = 0; i < 2; i++) {
+        const cog_terrain_desc desc = {.squares = 128, .grid_step = 1, .lowest = 0, .highest = 65.535f,
+                                       .heights = i ? right : left, .holes = true};
+        shown[i] = show_at((cog_vec3){128 * (float)i - 128, 0, -64},
+                           terrain_api->create(core_api->new_resource_id(), &desc));
+        put(scene_world, shown[i], scene_api->material_component(), &material);
+    }
+    look_down_at((cog_vec3){0, 100, 0}, 1);
+    return step_until_drawn(shown[0]) && step_until_drawn(shown[1]);
+}
+
+static void check_changed_holes(void) {
+    make_scene_clearing_to(blue);
+    cog_gfx_shader shaders[2];
+    const cog_material materials[2] = {create_material(height_wgsl, &shaders[0]),
+                                       create_material(normal_wgsl, &shaders[1])};
+    static uint16_t heights[129 * 129];
+    for (uint32_t i = 0; i < 129 * 129; i++) heights[i] = give_holed_slope(i % 129, i / 129);
+    cog_entity changed[2], made[2];
+    CHECK(show_two(heights, heights, materials[0], changed));
+    CHECK(settle_shader(shaders[0]) && settle_shader(shaders[1]));
+    for (uint32_t i = 0; i < sizeof hole_changes / sizeof *hole_changes; i++) {
+        cog_terrain_area area = hole_changes[i].area;
+        area.x -= 128, area.z -= 64;
+        fill_area(scene_world, area, hole_changes[i].height);
+    }
+    static change_views views[2], expected[2];
+    for (uint32_t i = 0; i < 2; i++) {
+        for (uint32_t at = 0; at < 2; at++)
+            put(scene_world, changed[at], scene_api->material_component(), &materials[i]);
+        CHECK(platform_api->test_step() && settle_variants() && take_change_views(&views[i]));
+    }
+    const uint16_t *const left = get_heights(scene_world, changed[0]),
+                   *const right = get_heights(scene_world, changed[1]);
+    for (uint32_t at = 0; at < 2; at++) destroy_entity(scene_world, changed[at]);
+    CHECK(show_two(left, right, materials[0], made));
+    for (uint32_t i = 0; i < 2; i++) {
+        for (uint32_t at = 0; at < 2; at++)
+            put(scene_world, made[at], scene_api->material_component(), &materials[i]);
+        CHECK(platform_api->test_step() && settle_variants() && take_change_views(&expected[i]));
+        CHECK(has_same_views(&views[i], &expected[i], 0));
+    }
+}
+
+BODY(check_changed_holes)
+
+TEST_CHILD(draws_changed_holes) {
+    compose_drawn();
+    run_offscreen(body_check_changed_holes);
+}
+
+TEST(land_whose_holes_and_heights_changed_is_drawn_as_land_made_so) {
+    struct test_child child;
+    SPAWN(draws_changed_holes, &child);
+    check_child(&child);
+}
+
 // ---- once it is whole, gfx uploading one thing of what waits a step
 
 static uint16_t land_height;
@@ -838,6 +995,63 @@ TEST_CHILD(draws_whole) {
 TEST(a_terrain_is_drawn_once_it_is_whole_as_it_was_while_it_loads_again_and_after_a_device_loss) {
     struct test_child child;
     SPAWN(draws_whole, &child);
+    check_child(&child);
+}
+
+static float land_metres;
+
+static float give_land_metres(int32_t, int32_t, float) {
+    return land_metres;
+}
+
+static void check_changed_early(void) {
+    make_scene_clearing_to(blue);
+    look_down_at((cog_vec3){256, 0, 256}, 2);
+    land_height = 0;
+    const cog_terrain land = create_terrain(
+        (cog_terrain_desc){.squares = 512, .grid_step = 1, .lowest = 0, .highest = 60}, give_land_height);
+    cog_gfx_shader shader;
+    const cog_material material = create_material(height_wgsl, &shader);
+    put(scene_world, show_at((cog_vec3){}, land), scene_api->material_component(), &material);
+
+    // Changed as the GPU's copy is being made, it is never drawn as it was.
+    const uint8_t clear[] = {SCREEN_BYTES(0, 0, 255)}, high[] = {SCREEN_BYTES(240, 240, 0)},
+                  low[] = {SCREEN_BYTES(120, 120, 0)};
+    const cog_terrain_area all = {0, 0, 513, 513};
+    const terrain_resource *terrain = terrain_read(land, nullptr);
+    while (!terrain->gpu_copy) CHECK(platform_api->test_step());
+    CHECK(!terrain_has_gpu_copy(terrain));
+    land_metres = 30;
+    change_area(scene_world, all, give_land_metres);
+    CHECK(count_frames_until(clear, low) != UINT32_MAX);
+    land_metres = 60;
+    change_area(scene_world, all, give_land_metres);
+    CHECK_EQ_UINT(0, count_frames_until(low, high));
+
+    // What it was changed to is there after a device loss, what it was as the device went too.
+    land_metres = 30;
+    change_area(scene_world, (cog_terrain_area){0, 0, 513, 256}, give_land_metres);
+    platform_api->test_lose_device();
+    change_area(scene_world, (cog_terrain_area){0, 256, 513, 257}, give_land_metres);
+    while (gfx_api->shader_get_state(shader) == COG_RESOURCE_READY) CHECK(platform_api->test_step());
+    gfx_api->shader_create((cog_resource){shader.id}, height_wgsl, nullptr, 0);
+    CHECK(count_frames_until(clear, low) != UINT32_MAX);
+}
+
+BODY(check_changed_early)
+
+TEST_CHILD(draws_changed_early) {
+    test_register_builtins();
+    cog_api_register(COG_PLATFORM_API, construct_ticking_platform, nullptr);
+    cog_terrain_builtin_register();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_check_changed_early);
+}
+
+TEST(a_change_is_drawn_whole_though_the_gpu_is_still_being_given_the_land_or_loses_it) {
+    struct test_child child;
+    SPAWN(draws_changed_early, &child);
     check_child(&child);
 }
 
