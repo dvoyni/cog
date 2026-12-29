@@ -15,12 +15,6 @@ static bool is_near(cog_vec3 expected, cog_vec3 actual) {
     return cog_vec3_length(cog_vec3_sub(expected, actual)) < 1e-3f;
 }
 
-// Whether point is all zero, as where there is no terrain.
-static bool is_nowhere(cog_terrain_point point) {
-    static const cog_terrain_point nowhere;
-    return memcmp(&point, &nowhere, sizeof point) == 0;
-}
-
 // 0 to 65535 stand for 0 to 65535 metres here, so a height is its number.
 #define METRES .lowest = 0, .highest = 65535
 

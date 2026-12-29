@@ -10,6 +10,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static char logged[512];
 
@@ -64,4 +65,10 @@ static inline cog_terrain_point get_point(cog_world world, float x, float z) {
     cog_terrain_point point;
     terrain_api->get_points(world, &(cog_vec3){x, 1000, z}, &point, 1);
     return point;
+}
+
+// Whether point is all zero, as where there is no terrain.
+static inline bool is_nowhere(cog_terrain_point point) {
+    static const cog_terrain_point nowhere;
+    return memcmp(&point, &nowhere, sizeof point) == 0;
 }

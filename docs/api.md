@@ -4602,6 +4602,7 @@ typedef struct cog_terrain_api {
     // A size that is no 2^n squares, or fewer than a patch's, returns 0 and sets the last error, naming those that fit,
     // as every other value the desc does not allow does.
     COG_THREADSAFE cog_terrain (*create)(cog_resource res, const cog_terrain_desc *desc);
+    COG_THREADSAFE cog_terrain (*get)(const char *id);   // "levels/hills.terrain.json"; loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*destroy)(cog_terrain terrain);
 
     // What is asked is of a world's land, whichever terrains it is made of, as their entities stand at the call, before
@@ -4616,6 +4617,14 @@ typedef struct cog_terrain_api {
 
 `terrain_api->create` copies all of its desc, and the terrain is READY as it returns. It refuses a number of squares that is no power of two from 16 to 4096, a `grid_step` that is not above 0, a `highest` that is not above `lowest`, a number that is not finite, and NULL heights: each gives 0 and sets the last error. A height `h` stands `lowest + (highest - lowest) * h / 65535` metres above the entity.
 
+`terrain_api->get` gives the terrain of a file, `*.terrain.json`, PENDING until it is whole:
+
+```json
+{"grid_step": 1, "lowest": -20, "highest": 480, "heights": "hills.r16"}
+```
+
+All four are needed. `heights` names a file in the terrain's own folder, or in one below it, ending in `.r16`: the heights as 16-bit numbers one after another, little-endian, with no header, rows as `cog_terrain_desc`'s. Its size gives the squares, and one that is no 17, 33, 65, 129, 257, 513, 1025, 2049 or 4097 heights a side fails the id, naming those. A key it does not know is logged as a warning with its line, and a wrong value fails the id with its line. `core_api->resource_reload` reads both files again, and the terrain is there as it was until they are read.
+
 `terrain_api->get_points` fills all of `points`, whatever it finds. Each call goes over the world's terrains once, so many places are best asked for in one. A place belongs to a terrain up to a hundredth of a grid step past its edges, so none falls between two that stand side by side, and where two terrains stand over one place the first in the world's order gives the point. Every square is cut in two by the diagonal from its corner at (x + 1, z) to that at (x, z + 1), and the height is the triangle's. The normal is mixed from those at the square's four corners, each worked out from the heights on both sides of it. A terrain counts by its entity's place in the world, its ancestors' transforms among it, and never by a turn or a scale; an entity without a `cog_transform` shows none. A world of `{0}` gives points all zero silently, and a stale world, or an entity whose terrain was destroyed, does so and sets the last error. A NULL `points` does nothing and sets the last error, and NULL `places` gives points all zero and sets it.
 
 ### Its name, version, getter and register function
@@ -4629,9 +4638,10 @@ typedef struct cog_terrain_api {
 const cog_terrain_api *cog_terrain_api_get(void);   // the registered terrain at this header's version, or NULL
 
 // Registers terrain's plugin, which neither cog_plugin_register_builtins nor cog_plugin_register_builtins_3d does:
-// cog's, under COG_TERRAIN_API, in the place of whatever is there. Requires core, platform, ecs and scene. It registers
-// its component with ecs, so ecs's plugin comes before it, and a game's own components after: without ecs, or with a
-// component of its name, it ends the process with a fatal log.
+// cog's, under COG_TERRAIN_API, in the place of whatever is there, with the loader of "*.terrain.json". Requires core,
+// platform, ecs and scene. It registers its component with ecs and its loader with core, so their plugins come before
+// it, and a game's own components after: without them, or with a component of its name, it ends the process with a
+// fatal log.
 void cog_terrain_builtin_register(void);
 ```
 

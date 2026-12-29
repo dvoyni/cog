@@ -44,6 +44,7 @@ typedef struct cog_terrain_api {
     // A size that is no 2^n squares, or fewer than a patch's, returns 0 and sets the last error, naming those that fit,
     // as every other value the desc does not allow does.
     COG_THREADSAFE cog_terrain (*create)(cog_resource res, const cog_terrain_desc *desc);
+    COG_THREADSAFE cog_terrain (*get)(const char *id);   // "levels/hills.terrain.json"; loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*destroy)(cog_terrain terrain);
 
     // What is asked is of a world's land, whichever terrains it is made of, as their entities stand at the call, before
@@ -61,9 +62,10 @@ typedef struct cog_terrain_api {
 static inline const cog_terrain_api *cog_terrain_api_get(void);   // the registered terrain at this header's version, or NULL
 
 // Registers terrain's plugin, which neither cog_plugin_register_builtins nor cog_plugin_register_builtins_3d does:
-// cog's, under COG_TERRAIN_API, in the place of whatever is there. Requires core, platform, ecs and scene. It registers
-// its component with ecs, so ecs's plugin comes before it, and a game's own components after: without ecs, or with a
-// component of its name, it ends the process with a fatal log.
+// cog's, under COG_TERRAIN_API, in the place of whatever is there, with the loader of "*.terrain.json". Requires core,
+// platform, ecs and scene. It registers its component with ecs and its loader with core, so their plugins come before
+// it, and a game's own components after: without them, or with a component of its name, it ends the process with a
+// fatal log.
 COG_API void cog_terrain_builtin_register(void);
 
 static inline const cog_terrain_api *cog_terrain_api_get(void) {
