@@ -180,6 +180,14 @@ _Avoid_: snapshot, dump, saved game, which is the game's whole file
 A square piece of land: its heights, its holes and which ground is where, kept as a resource, which an entity shows as it would a mesh, simpler with distance. A world may hold many, each independent; a cave is a hole in one, with a mesh in it.
 _Avoid_: landscape, which is what several terrains side by side make, heightfield, ground
 
+**Ground**:
+One of the surfaces a terrain is painted with, such as grass or rock, known by its number in a set that many terrains share. A terrain has 8 at most.
+_Avoid_: layer, which is visibility's, ground material, splat, texture
+
+**Splat map**:
+A picture laid once over a terrain that says how much of each of up to 4 grounds there is at each point.
+_Avoid_: paint, weight map, mask, control map, blend map
+
 **Patch**:
 A square part of a terrain, drawn at one level of detail, larger the further away it is. A game says only how many squares one has.
 _Avoid_: chunk, which is ecs's, tile, sector, piece
