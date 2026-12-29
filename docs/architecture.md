@@ -2504,13 +2504,13 @@ Decided in [terrain: painting it, how many materials, how they are kept and how 
 | `HIDE_REPEATS` | each ground is read a second time, its pattern laid larger, at 0.171 of its repeats, and the two mixed half and half, so it is not seen to repeat. Every map is, the heights too, so that a stone and its height stay together | read once |
 | `TRIPLANAR` | steep points mix three projections (see Steep ground, below) | one projection |
 
-- **One colour picture of the whole land,** optional and the terrain's, takes the grounds' place far away, mixed in from 200 m on and alone from 300: repeats are hidden there, and it is cheaper. The two distances are fixed for now, constants in `cog:wgsl/terrain` that no feature, var or key changes, until one place for a game's quality holds every such value (see the Roadmap). The author gives it, and a terrain without one pays nothing: `HAS_COLOR_PICTURE` is a variant too. In `cog:shaders/terrain` the grounds' textures are not read where it is alone, and there the land is smooth, rough and no metal; what lies between is mixed, so no line shows. The distance is from the camera's place. A terrain is first drawn, or changed by a reload, once its picture has loaded, and one whose picture failed, or was destroyed, has its grounds everywhere.
+- **One colour picture of the whole land,** optional and the terrain's, takes the grounds' place far away, mixed in from 200 m on and alone from 300: repeats are hidden there, and it is cheaper. The two distances are fixed for now, constants in `cog:wgsl/terrain` that no feature, var or key changes, until one place for a game's quality holds every such value (see the Roadmap). The author gives it, and a terrain without one pays nothing: `HAS_COLOR_PICTURE` is a variant too. In `cog:shaders/terrain` the grounds' textures are not read where it is alone, and there the land is smooth, rough and no metal. What lies between is mixed, so no line shows but one: grounds that shine, seen from near the ground against a low sun, stop shining between the two distances. The distance is from the camera's place. A terrain is first drawn, or changed by a reload, once its picture has loaded, and one whose picture failed, or was destroyed, has its grounds everywhere.
 
 ### Steep ground
 
 Decided in [terrain: steep slopes, triplanar mapping, one projection or neither](https://github.com/dvoyni/cog/issues/2341).
 
-- **Ground steeper than 45° is laid from the side,** facing the nearest of 8 compass directions, and all else from above, so rock on a cliff is not stretched. It is so for every ground, always, with no setting: each map of a ground is still read once, and its normals are turned with it. A picture's top is up the slope, and its right is to the right of whoever looks at the slope. A faint line may show where the direction changes. A game that minds what it costs flat land writes its own shader.
+- **Ground steeper than 45° is laid from the side,** facing the nearest of 8 compass directions, and all else from above, so rock on a cliff is not stretched. It is so for every ground, always, with no setting: each map of a ground is still read once, and its normals are turned with it. A picture's top is up the slope, and its right is to the right of whoever looks at the slope. A faint line may show where the direction changes. On rough land of about 45°, and where grounds meet by height, single triangles laid from the side stand among others laid from above with hard edges, seen from some 20 m; `TRIPLANAR` shows none. A game that minds what it costs flat land writes its own shader.
 - **`TRIPLANAR`** mixes three projections instead, on steep points alone: from above and along x and z, each by the fourth power of the normal's part towards it, less 0.05, so land up to about 25° is laid from above alone. It shows no line, and blurs and doubles the pattern where two mix, so it suits a soft and even ground, such as sandstone or snow.
 - **With `HIDE_REPEATS`** too a steep point reads each map of a ground up to 6 times. cog drops no read by itself, which would make a cliff look unlike the ground beside it.
 
@@ -2727,7 +2727,7 @@ Decided in [terrain: what a game asks of it, a height, a normal, the ground's ma
 - **From several threads at once,** beside walks of chunks a query handed out before, while none makes another call on the world, writes it or changes a terrain.
 - **For v0.4.0's physics nothing is built:** the whole numbers, their range, step and holes, and the diagonal are kept already.
 
-Timed on one thread of the same machine, over 4 × 4 km at 1 m; no phone was measured:
+The research's figures, on one thread of the same machine, over 4 × 4 km at 1 m; what cog's own give is in What terrain costs, below, and no phone was measured:
 
 | | Native | WebAssembly, in Node |
 |---|---|---|
@@ -2747,7 +2747,8 @@ Timed on one thread of the same machine, over 4 × 4 km at 1 m; no phone was mea
 - **Sink trees and houses a little,** and keep them off the edges of cliffs: far away the ground is drawn simpler than it is, and by the table above it may stand some pixels off there.
 - **Few values of a feature that takes a number:** `HEIGHT_BLEND=12` in one material and `HEIGHT_BLEND=11` in another are two shaders compiled.
 - **`TRIPLANAR` with `HIDE_REPEATS`** reads each map up to 6 times on a steep point. On a cliff that fills the screen that is the dearest a terrain gets (see What terrain costs, below).
-- **Change about 256 × 256 points a frame at most:** 0.3 ms on the web on a desktop, and a slow phone may take several times that.
+- **Change about 256 × 256 points a frame at most:** 1.3 ms of the main thread on the web on a desktop, and a slow phone may take several times that.
+- **Make the colour picture as the grounds are drawn:** where they meet by height the higher takes nearly the whole point, so a picture of the splat maps' weights alone has other colours there, and they change as one comes near.
 - **Holes in as few terrains as may be,** a small one around a cave, since all of one with holes is shaded, what hills hide too: 1.9 to 2.6 ms a frame where the whole land has them (see What terrain costs, below).
 
 `cogtool cut-landscape <name>.landscape.json <folder>` cuts one large land into terrains. Decided in [terrain: what `cogtool` does for a landscape, cutting a large one into terrains](https://github.com/dvoyni/cog/issues/2346).
@@ -2767,7 +2768,7 @@ Timed on one thread of the same machine, over 4 × 4 km at 1 m; no phone was mea
 - **Each terrain keeps the grounds it uses anywhere,** in one splat map for up to 4 or two for up to 8, with its own `grounds` to match. Where it uses more than 8, the 8 with the most paint stay, with a warning that names the terrain, the grounds left out and how much they covered: a seam may show there. A point with no weight at all has the land's first ground, so a terrain with such a point keeps that one, as its first.
 - **The land has a whole number of terrains a side,** and need not be square: 1025, 2049 or 3073 heights for terrains of 1024. Where exactly one row and one column are missing, as in Gaea's 2^n, the last ones are written twice, and it says so, which leaves a flat strip one square wide at the outer edge. Any other size is refused, with the nearest that fit. Splat maps, all of one size, follow the same rule at their own detail, and the colour picture at its own, which need not be a power of two.
 - **Heights are read from `.r16`,** and from a 16-bit grey PNG, which more tools write than any other, and which a land that is not square needs, since a raw file tells no shape. An 8-bit PNG is refused for heights. TIFF and EXR are converted by GDAL first. Splat maps are 8-bit PNGs, RGB or RGBA, and the colour picture one of any kind; one of 16 bits is refused for either. Alpha is a number like any other: nothing is multiplied by it, and a colour where it is 0 stays.
-- **Which tools fit:** World Machine, Gaea and World Creator write both forms, and World Creator's `.raw` of 16 bits is a `.r16` by another name, to be renamed. It flips nothing: where a tool writes heights from the north and splat maps from the south, as World Creator does in TGA, an image editor flips the splat maps.
+- **Which tools fit:** World Machine, Gaea and World Creator write both forms, and World Creator's `.raw` of 16 bits is a `.r16` by another name, to be renamed. It flips nothing: where a tool writes heights from the north and splat maps from the south, as World Creator does in TGA, an image editor flips the splat maps. World Creator's tiles of a large land are first put together: each shares a row and a column with the next, and the last ones hold padding alone.
 - **It is quick:** a land of 8193 heights a side, 64 terrains of 1024 squares, takes about 0.15 s and 18 MB from `.r16`, of which it holds one row of terrains at a time, and 0.7 s and 260 MB from a PNG, which it unpacks whole. Three splat maps of 8193 points a side add about 14 s, most of it the writing of 128 PNGs, and 790 MB: they are unpacked one at a time, 270 MB each and as much again while one is, and of each only the weights that the terrains use are kept. With a point every 2 m that is a quarter of both.
 - **It checks no folder of terrains made in another way.** Edges that differ are their author's mistake, and cog warns of sizes and steps as they are drawn.
 
@@ -2831,8 +2832,41 @@ The research's figures, on a landscape of 4 × 4 km at 1 m, at 1080p, GPU time o
 
 - **Loading** 12 grounds of 3 maps at 1024² takes 10 to 16 ms from KTX2 and 0.3 to 0.5 s from PNG, 30 to 50 ms and 0.6 to 0.8 s in Chromium, from files in memory and with no budget to spread them over frames. The land itself, from its arrays to its first frame, takes 0.2 to 0.9 s and 0.4 to 1.3, by what else the machine does.
 - **1000 points** take 0.07 to 0.15 ms over the land with 8 grounds, 1000 rays down from 50 m up 0.7 to 1.2, and 1000 level ones 1.4 to 1.6; in Chromium 0.1 to 0.2, 1.7 to 1.9 and 3.1 to 3.7.
-- **On the web** its weight has no limit, and is measured as it is built. A game that does not register it carries none of it, which `zig build check-plugins` checks. What a 2D game gains from what gfx and scene learned for it is held to 10 KB in gzip.
 - **While profiling is on,** three metrics tell how many patches were drawn, and how long choosing them and following changes took (see cog's metrics, in Profiling).
+
+**On the web it weighs 29.5 KB in gzip,** 86 KB unpacked, in a game that calls `cog_plugin_register_builtins_3d()`, 428.2 KB without it, and 29.1 beside `cog_material_loader_register()` alone. There is no limit. Each part was measured by leaving it out:
+
+| Part | KB in gzip |
+|---|---|
+| choosing patches, culling them and giving them to scene | 5.6 |
+| the loader of a terrain's file | 4.6 |
+| of it the exact reading of a PNG | 1.7 |
+| its WGSL: the two includes and the shader | 3.8 |
+| what is read and written in play, and what follows it | 3.7 |
+| points and rays | 2.5 |
+| of it rays | 1.6 |
+| neighbours, for the light along an edge | 2.5 |
+| holes | 0.7 |
+| the rest: a terrain made and kept, its textures, normals and splat maps | 6.1 |
+
+**In a game without it,** against `main` before it, `c32c5763`, in the `minimal` example, `game.wasm` and `cog.js` together, which were 367.6 KB:
+
+| Part | KB in gzip |
+|---|---|
+| in every game with scene, together, held to 10 | 8.7 |
+| the fields of a shader's uniforms, 1.0, and a material's vars set by their names, 1.2 | 2.2 |
+| an entity drawn several times in a view | 1.7 |
+| a shader's flags, variants for every shader and a material's features | 1.4 |
+| textures, buffers and flags of a plugin's own | 1.1 |
+| the measure of detail and its control | 0.7 |
+| texture arrays and cubemaps from files | 0.6 |
+| what the loaders of materials' files and of terrains ask of gfx, scene and core | 0.8 |
+| what has the browser unpack a PNG's bytes, nearly all of it in `cog.js` | 0.2 |
+| in a game that calls `cog_plugin_register_builtins_3d()`, the loader of materials' files, beside those | 4.8 |
+
+- Those are kilobytes of 1000 bytes, in ReleaseSmall, by `gzip -9`. The `sprites` example grew by 8.9 and `ui` by 9.0.
+- **A static or web game that does not register terrain** carries nothing of it, which `zig build check-plugins` checks.
+- **Nothing a game without terrain does is slower:** `bench-sprites` and `bench-characters` give the same times before and after, within what the runs of one differ by.
 
 ### What it leaves to the game
 

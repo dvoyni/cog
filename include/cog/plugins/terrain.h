@@ -14,9 +14,10 @@
 extern "C" {
 #endif
 
-// Large land: square terrains of heights, side by side, painted with grounds. All terrains of a scene are of one number
-// of squares and one grid step, and none is turned or scaled, by its own transform or by one above it: cog assumes it.
-// See architecture.md, Terrain.
+// Large land: square terrains of heights, side by side with no seam, simpler with distance, with holes and painted
+// grounds. All terrains of a scene are of one number of squares and one grid step, and none is turned or scaled, by its
+// own transform or by one above it: cog assumes it, and warns once of a terrain that is not so, naming what differs, and
+// draws it as it comes. See architecture.md, Terrain.
 
 // A terrain: its heights, its holes and its splat maps, a resource which any number of entities may show, and the
 // component by which an entity shows it, beside its cog_transform, whose place is the terrain's corner of least x and
@@ -114,9 +115,9 @@ static inline const cog_terrain_api *cog_terrain_api_get(void);   // the registe
 
 // Registers terrain's plugin, which neither cog_plugin_register_builtins nor cog_plugin_register_builtins_3d does:
 // cog's, under COG_TERRAIN_API, in the place of whatever is there, with the loader of "*.terrain.json". Requires core,
-// platform, ecs and scene. It registers its component with ecs and its loader with core, so their plugins come before
-// it, and a game's own components after: without them, or with a component of its name, it ends the process with a
-// fatal log.
+// platform, gfx, ecs and scene, and for a file that names a material, cog_material_loader_register. It registers its
+// component with ecs and its loader with core, so their plugins come before it, and a game's own components after:
+// without them, or with a component of its name, it ends the process with a fatal log.
 COG_API void cog_terrain_builtin_register(void);
 
 static inline const cog_terrain_api *cog_terrain_api_get(void) {
