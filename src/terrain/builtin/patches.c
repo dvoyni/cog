@@ -50,10 +50,15 @@ void terrain_measure_patches(terrain_resource *terrain, terrain_patch_area area)
     metric_end_timing(&update_time, began);
 }
 
+// The patches of the next level that are over area's.
+static terrain_patch_area get_coarser_area(terrain_patch_area area) {
+    return (terrain_patch_area){area.first_x / 2, area.first_z / 2, (area.end_x + 1) / 2, (area.end_z + 1) / 2};
+}
+
 void terrain_measure_coarser_patches(terrain_resource *terrain, terrain_patch_area area) {
     const double began = metric_begin_timing(&update_time);
     for (uint32_t level = 1; terrain_count_patches(terrain, level); level++) {
-        area = (terrain_patch_area){area.first_x / 2, area.first_z / 2, (area.end_x + 1) / 2, (area.end_z + 1) / 2};
+        area = get_coarser_area(area);
         const uint32_t finer_side = terrain_count_patches(terrain, level - 1);
         for (uint32_t z = area.first_z; z < area.end_z; z++) {
             for (uint32_t x = area.first_x; x < area.end_x; x++) {
@@ -64,6 +69,26 @@ void terrain_measure_coarser_patches(terrain_resource *terrain, terrain_patch_ar
         }
     }
     metric_end_timing(&update_time, began);
+}
+
+terrain_patch_area terrain_find_patches(const terrain_resource *terrain, terrain_grid_area area) {
+    // A point on the edge of two patches is of both.
+    const uint32_t squares = terrain->patch_squares, last = terrain_count_patches(terrain, 0) - 1;
+    const uint32_t last_x = (uint32_t)area.last_x / squares, last_z = (uint32_t)area.last_z / squares;
+    return (terrain_patch_area){area.first_x ? ((uint32_t)area.first_x - 1) / squares : 0,
+                                area.first_z ? ((uint32_t)area.first_z - 1) / squares : 0,
+                                (last_x < last ? last_x : last) + 1, (last_z < last ? last_z : last) + 1};
+}
+
+void terrain_widen_patches(terrain_resource *terrain, terrain_patch_area area, terrain_height_range range) {
+    for (uint32_t level = 0; terrain_count_patches(terrain, level); level++, area = get_coarser_area(area)) {
+        for (uint32_t z = area.first_z; z < area.end_z; z++) {
+            for (uint32_t x = area.first_x; x < area.end_x; x++) {
+                terrain_height_range *patch = terrain_get_patch_range(terrain, level, x, z);
+                *patch = add_range(*patch, range);
+            }
+        }
+    }
 }
 
 // ---- a view's

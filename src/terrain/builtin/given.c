@@ -2,7 +2,8 @@
 // before scene works out bounds, the box of the whole terrain, by which scene culls it, and a material where the entity
 // has none. Beside them stands a component of terrain's own, which keeps what was given, so that it goes with the
 // cog_terrain and the game's own material stays. By it terrain knows too which of them came, moved or changed since the
-// last update, and only then looks for neighbours (normals.c).
+// last update, and only then looks for neighbours (normals.c). What was written in play is followed here too
+// (changes.c).
 
 #include "ecs/api.h"
 #include "scene/api.h"
@@ -32,6 +33,7 @@ typedef struct giving {
     terrain_standing *standing; // every terrain shown
     uint32_t standing_count;
     bool has_changed; // whether one of them came, moved or changed
+    bool is_written;  // whether heights of one of them were
 } giving;
 
 static cog_command_buffer get_changes(giving *g) {
@@ -46,7 +48,7 @@ typedef struct held_parts {
     const terrain_given *given;
 } held_parts;
 
-static void give(giving *g, cog_entity entity, cog_terrain handle, const terrain_resource *terrain, held_parts held) {
+static void give(giving *g, cog_entity entity, cog_terrain handle, terrain_resource *terrain, held_parts held) {
     const float side = (float)terrain->squares * terrain->grid_step;
     const cog_local_bounds bounds = {{{0, terrain->lowest, 0}, {side, terrain->highest, side}}};
     const cog_component components[] = {scene_api->local_bounds_component(), scene_api->material_component(),
@@ -57,6 +59,7 @@ static void give(giving *g, cog_entity entity, cog_terrain handle, const terrain
                               memcmp(&held.given->transform, &given.transform, sizeof given.transform) == 0;
     g->standing[g->standing_count++] = (terrain_standing){terrain, handle, given.transform, !is_as_before};
     g->has_changed |= !is_as_before;
+    g->is_written |= terrain->changed.count > 0;
     if (held.bounds && memcmp(held.bounds, &bounds, sizeof bounds) != 0)
         *(cog_local_bounds *)ecs_api->entity_write(g->world, entity, components[0]) = bounds;
     if (held.given && held.material) given.material = held.given->material;
@@ -98,7 +101,7 @@ void terrain_give_components(void *, void *data) {
         const cog_material *materials = cog_chunk_column(&chunks[i], TERRAIN_MATERIAL);
         const terrain_given *given = cog_chunk_column(&chunks[i], TERRAIN_GIVEN);
         for (uint32_t row = 0; row < chunks[i].count; row++) {
-            const terrain_resource *terrain = terrain_read(terrains[row], call);
+            terrain_resource *terrain = terrain_read(terrains[row], call);
             if (!terrain) continue;
             give(&g, entities[row], terrains[row], terrain,
                  (held_parts){bounds ? &bounds[row] : nullptr, materials ? &materials[row] : nullptr,
@@ -112,5 +115,6 @@ void terrain_give_components(void *, void *data) {
         ecs_api->command_buffer_discard(g.changes);
     }
     if (g.has_changed) terrain_find_neighbours(g.standing, g.standing_count);
+    if (g.is_written) terrain_follow_changes(g.standing, g.standing_count);
     core_api->arena_reset_to(arena, mark);
 }

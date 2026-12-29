@@ -102,7 +102,7 @@ const sources = [_]Sources{
     .{ .dir = "scene", .files = &.{"text_form.c"} },
     .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "components.c", "debug.c", "detail.c", "drawing.c", "embedded.c", "entity.c", "given.c", "glyphs.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "runs.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c", "variants.c" } },
     .{ .dir = "skeletal_anim/builtin", .files = &.{ "api.c", "asked.c", "bind.c", "body_part.c", "box.c", "character.c", "components.c", "crowd.c", "draw.c", "fade.c", "join.c", "joint.c", "kept_pose.c", "match.c", "mix.c", "motion.c", "playing.c", "pose.c", "skeleton.c", "skin.c", "skin_box.c", "turn.c", "world_query.c" } },
-    .{ .dir = "terrain/builtin", .files = &.{ "api.c", "embedded.c", "given.c", "gpu_copy.c", "holes.c", "loader.c", "normals.c", "patches.c", "questions.c", "terrain.c" } },
+    .{ .dir = "terrain/builtin", .files = &.{ "api.c", "changes.c", "embedded.c", "given.c", "gpu_copy.c", "holes.c", "loader.c", "normals.c", "patches.c", "questions.c", "terrain.c" } },
     .{ .dir = "ui/builtin", .files = &.{ "api.c", "clip.c", "components.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
     .{ .dir = "ui", .files = &.{"mcp.c"} },
     .{ .dir = "tween/builtin", .files = &.{ "api.c", "easing.c", "marker.c", "override.c", "path.c", "sequence.c", "timeline.c" } },

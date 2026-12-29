@@ -87,7 +87,8 @@ const terrain_placed *terrain_list_placed(cog_world world, cog_arena *arena, uin
                 const terrain_resource *terrain = terrain_read(terrains[row], call);
                 if (!terrain) continue;
                 const cog_mat4 matrix = scene_api->entity_world_transform(world, ids[row]);
-                placed[(*count)++] = (terrain_placed){ids[row], terrain, {matrix.m[12], matrix.m[13], matrix.m[14]}};
+                placed[(*count)++] = (terrain_placed){ids[row], terrains[row], terrain,
+                                                      {matrix.m[12], matrix.m[13], matrix.m[14]}};
             }
         }
     }

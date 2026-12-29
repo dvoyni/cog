@@ -9,6 +9,8 @@ static const cog_terrain_api api = {
     .get = terrain_get,
     .destroy = terrain_destroy,
     .get_points = terrain_get_points,
+    .read_heights = terrain_read_heights,
+    .write_heights = terrain_write_heights,
 };
 
 // cog's terrain, in the place of whatever is there.

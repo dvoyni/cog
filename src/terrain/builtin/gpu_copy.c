@@ -2,7 +2,7 @@
 // its holes and its uniform.
 //
 // It is made from the heights the CPU keeps, once a world that is drawn shows the terrain, so a server makes none, and
-// again after a device loss. The heights are a texture of 48 MB for 4096 squares, and the normals one more: background
+// again after a device loss. What changes in play is written into it a rectangle at a time. The heights are a texture of 48 MB for 4096 squares, and the normals one more: background
 // jobs lay them out and hand them to gfx a band of rows at a time, whose uploads take the background budget of as many
 // frames as they need. The uniform is made by the last of them, so gfx has it only after all the rows, and once it is
 // READY the copy is whole.
@@ -51,15 +51,16 @@ static uint32_t count_bands(const terrain_resource *terrain, uint32_t level) {
     return (side + rows - 1) / rows;
 }
 
-// Lays out region of the heights' texture, whole rows, each height's high byte first. A hole's mark has the height
-// of the land nearest to it, or 0 where there is none.
+// Lays out region of the heights' texture, each height's high byte first. A hole's mark has the height of the land
+// nearest to it, or 0 where there is none.
 static void lay_out_heights(const terrain_resource *terrain, const cog_gfx_texture_region *region, uint8_t *texels) {
-    const uint32_t level = region->mip, side = (uint32_t)region->size.w, squares = terrain->squares >> level;
-    const uint32_t first_row = (uint32_t)region->y, row_size = terrain->squares + 1;
+    const uint32_t level = region->mip, squares = terrain->squares >> level, row_size = terrain->squares + 1;
+    const uint32_t first_row = (uint32_t)region->y, first_column = (uint32_t)region->x;
+    const uint32_t end_column = first_column + (uint32_t)region->size.w;
     for (uint32_t row = first_row; row < first_row + (uint32_t)region->size.h; row++) {
         const uint32_t z = (row < squares ? row : squares) << level;
         const uint16_t *heights = &terrain->heights[(size_t)z * row_size];
-        for (uint32_t column = 0; column < side; column++) {
+        for (uint32_t column = first_column; column < end_column; column++) {
             uint32_t x = (column < squares ? column : squares) << level, land_z = z;
             uint16_t height = heights[x];
             if (terrain_is_hole_mark(terrain, height))
@@ -137,6 +138,7 @@ static cog_gfx_texture create_texture(const terrain_resource *terrain) {
 static void begin_copy(terrain_resource *terrain) {
     terrain_gpu_copy *copy = terrain->gpu_copy = core_api->alloc_zero(sizeof *copy);
     gfx_api->lost_since(&copy->losses);
+    terrain->undrawn.count = 0; // the bands are laid out after them
     for (terrain_side side = 0; side < TERRAIN_SIDE_COUNT; side++)
         copy->edge_versions[side] = terrain_get_edge_version(terrain, side);
     copy->heights = create_texture(terrain);
@@ -164,8 +166,7 @@ static void begin_copy(terrain_resource *terrain) {
     core_api->job_release(core_api->job_run(make_band, terrain, band_count, COG_JOB_BACKGROUND));
 }
 
-// Has gfx write the normals along each edge of terrain that changed since its copy was given them, all of whose bands
-// have been handed over.
+// Has gfx write the normals along each edge of terrain that changed since its copy was given them.
 static void update_edges(const terrain_resource *terrain) {
     terrain_gpu_copy *copy = terrain->gpu_copy;
     for (terrain_side side = 0; side < TERRAIN_SIDE_COUNT; side++) {
@@ -185,6 +186,60 @@ static void update_edges(const terrain_resource *terrain) {
         }
         core_api->free(texels);
     }
+}
+
+// The texels of level's mip that stand on the points of area, reach grid points further to each side: false where terrain
+// has none there. Those past the last, which repeat it, are never seen.
+static bool find_region(const terrain_resource *terrain, terrain_grid_area area, uint32_t level, uint32_t reach,
+                        cog_gfx_texture_region *region) {
+    const int32_t squares = (int32_t)terrain->squares, by = (int32_t)reach, round_up = (1 << level) - 1;
+    const int32_t first_x = area.first_x > by ? area.first_x - by : 0, first_z = area.first_z > by ? area.first_z - by : 0;
+    const int32_t last_x = area.last_x + by < squares ? area.last_x + by : squares,
+                  last_z = area.last_z + by < squares ? area.last_z + by : squares;
+    if (last_x < 0 || last_z < 0) return false;
+    const int32_t x = (first_x + round_up) >> level, z = (first_z + round_up) >> level;
+    const cog_size size = {(last_x >> level) - x + 1, (last_z >> level) - z + 1};
+    *region = (cog_gfx_texture_region){.mip = level, .x = x, .y = z, .size = size};
+    return size.w > 0 && size.h > 0;
+}
+
+// Has gfx write the texels of the holes' mask for the squares that touch a point of area.
+static void write_mask_change(const terrain_resource *terrain, terrain_grid_area area) {
+    const int32_t last = (int32_t)terrain->squares - 1;
+    const int32_t x = area.first_x > 0 ? area.first_x - 1 : 0, z = area.first_z > 0 ? area.first_z - 1 : 0;
+    const cog_size size = {(area.last_x < last ? area.last_x : last) - x + 1,
+                           (area.last_z < last ? area.last_z : last) - z + 1};
+    if (size.w <= 0 || size.h <= 0) return;
+    write_region(terrain, terrain->gpu_copy->holes, (cog_gfx_texture_region){.x = x, .y = z, .size = size}, 1,
+                 terrain_lay_out_holes);
+}
+
+// Has gfx write all that a change of the heights in area changes in terrain's copy. A normal rests on the heights one
+// square of its mip away, and in a terrain with holes what stands at a mark on any within reach of it.
+static void write_change(const terrain_resource *terrain, terrain_grid_area area) {
+    const terrain_gpu_copy *copy = terrain->gpu_copy;
+    if (terrain->has_holes) write_mask_change(terrain, area);
+    for (uint32_t level = 0; level < terrain_count_mips(terrain); level++) {
+        const uint32_t reach = terrain->has_holes ? terrain_get_land_reach(level) : 0;
+        cog_gfx_texture_region region;
+        if (find_region(terrain, area, level, reach, &region))
+            write_region(terrain, copy->heights, region, 2, lay_out_heights);
+        if (find_region(terrain, area, level, reach + (1u << level), &region))
+            write_region(terrain, copy->normals, region, 2, terrain_lay_out_normals);
+    }
+}
+
+// Has gfx write what changed since terrain's copy was made or last written, all of which has landed: what is written
+// before then would wait behind it.
+static void write_changes(terrain_resource *terrain) {
+    // architecture.md, cog's metrics
+    static cog_kept_metric update_time = {"cog.terrain.update", COG_METRIC_SECONDS, false};
+    update_edges(terrain);
+    if (!terrain->undrawn.count) return;
+    const double began = metric_begin_timing(&update_time);
+    for (uint32_t i = 0; i < terrain->undrawn.count; i++) write_change(terrain, terrain->undrawn.items[i]);
+    terrain->undrawn.count = 0;
+    metric_end_timing(&update_time, began);
 }
 
 // Whether all of copy has landed. gfx tells a texture's state alone, so the buffer's is asked of core.
@@ -208,8 +263,8 @@ bool terrain_prepare_gpu_copy(terrain_resource *terrain) {
         if (gfx_api->lost_since(&copy->losses)) {
             terrain_free_gpu_copy(copy);
             terrain->gpu_copy = nullptr;
-        } else {
-            update_edges(terrain);
+        } else if (is_whole(copy)) {
+            write_changes(terrain);
         }
     }
     if (!terrain->gpu_copy) begin_copy(terrain);
