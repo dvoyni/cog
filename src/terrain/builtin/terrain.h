@@ -19,6 +19,8 @@ void terrain_get_points(cog_world world, const cog_vec3 *places, cog_terrain_poi
 bool terrain_raycast(cog_world world, cog_ray ray, cog_terrain_hit *hit);
 void terrain_read_heights(cog_world world, cog_terrain_area area, float *heights);
 void terrain_write_heights(cog_world world, cog_terrain_area area, const float *heights);
+void terrain_read_ground(cog_world world, cog_terrain_area area, uint32_t ground, uint8_t *weights);
+void terrain_write_ground(cog_world world, cog_terrain_area area, uint32_t ground, const uint8_t *weights);
 
 // ---- the component and the resource (terrain.c)
 
@@ -58,7 +60,7 @@ typedef struct terrain_grid_area {
     int32_t first_x, first_z, last_x, last_z;
 } terrain_grid_area;
 
-// Areas of heights that changed, together all that did and as little else as so few may hold.
+// Areas of heights that changed, or of splat points, together all that did and as little else as so few may hold.
 typedef struct terrain_area_list {
     uint32_t count;
     terrain_grid_area items[32];
@@ -86,7 +88,8 @@ typedef struct terrain_resource {
     // Where heights changed (changes.c): since the last scene_api->update; during one, what it follows, a neighbour's
     // near the edge among it, whose areas may lie past the terrain's own; and that since, until the GPU's copy has it.
     terrain_area_list changed_areas, areas_to_follow, undrawn_areas;
-    bool is_warned_of_hole; // atomically
+    terrain_area_list undrawn_paint; // where splat maps changed, in their points, until the GPU's copy has it
+    bool is_warned_of_hole, is_warned_of_paint; // atomically
     uint32_t splat_map_count;
     // Those: (splat_squares + 1)^2 of a weight for each of 4 grounds, core_api->alloc's. NULL past the last.
     uint8_t *splat_maps[TERRAIN_MAX_SPLAT_MAPS];
@@ -94,8 +97,10 @@ typedef struct terrain_resource {
     terrain_ground_list grounds;
     cog_gfx_texture color_picture; // 0 = none
     cog_material material;  // the one its file names; 0 = none
-    // The last material whose set was compared with grounds, and whether it lacked one: scene's draw's alone.
+    // The last material whose set was compared with grounds, how many that has, and whether it lacked one: scene's
+    // draw's, but that a write which paints with a ground past the set has it compared again.
     cog_material checked_material;
+    uint32_t checked_set_size;
     bool is_warned_of_ground;
     uint16_t heights[];   // (squares + 1)^2, as cog_terrain_desc has them
 } terrain_resource;
@@ -123,12 +128,14 @@ COG_THREADSAFE terrain_resource *terrain_read(cog_terrain terrain, const char *c
 // been drawn. The main thread's.
 terrain_resource *terrain_read_drawn(cog_terrain terrain);
 
-// A write of heights to one terrain.
+// A write to one terrain, of heights or of how much there is of a ground.
 typedef struct terrain_write {
     cog_terrain terrain;
-    cog_vec3 corner;       // where an entity shows it
-    cog_terrain_area area; // of the world
-    const float *heights;  // of all of area
+    cog_vec3 corner;        // where an entity shows it
+    cog_terrain_area area;  // of the world
+    const float *heights;   // of all of area; NULL for a write of a ground
+    const uint8_t *weights; // as heights, and NULL for a write of those
+    uint32_t ground;        // the one weights are of, its number in the material's set
 } terrain_write;
 
 // What terrain holds, to be written now, once the writes held for it are made. NULL where there is none, or where it
@@ -243,6 +250,25 @@ void terrain_lay_out_splat_maps(const terrain_resource *terrain, const cog_gfx_t
 // of two alike the first in grounds.
 uint32_t terrain_get_ground(const terrain_resource *terrain, float x, float z);
 
+// A terrain's channels, parted for one of its grounds. The others are in the order of their numbers, so that two
+// terrains that hold the same grounds in other channels round alike.
+typedef struct terrain_ground_channels {
+    uint32_t own[TERRAIN_MAX_GROUNDS], others[TERRAIN_MAX_GROUNDS]; // own has several for a number listed as often
+    uint32_t own_count, other_count;
+} terrain_ground_channels;
+
+terrain_ground_channels terrain_find_channels(const terrain_resource *terrain, uint32_t ground);
+
+// How much there is of the ground of channels, some of terrain's own, at grid point x, z, squares at most each: 0 to
+// 255, mixed between splat points as it is drawn.
+uint8_t terrain_get_weight(const terrain_resource *terrain, const terrain_ground_channels *channels, uint32_t x,
+                           uint32_t z);
+
+// Gives the splat point at column, row weight of the ground of channels, some of terrain's own, and the others what is
+// left, in proportion: false where that changes nothing, as where there is that much or where there are no others.
+bool terrain_change_weight(terrain_resource *terrain, const terrain_ground_channels *channels, uint32_t column,
+                           uint32_t row, uint8_t weight);
+
 // Warns, once for terrain, where it is painted with a ground that material's set does not have, by the layers of its
 // base_color_texture, once that has loaded. The main thread's.
 void terrain_check_grounds(terrain_resource *terrain, cog_terrain handle, cog_material material);
@@ -318,10 +344,6 @@ void terrain_follow_on_edges(terrain_resource *terrain, const terrain_standing *
 
 // Adds area to list, joined with one there where that takes in nothing else, or where the list is full.
 void terrain_add_area(terrain_area_list *list, terrain_grid_area area);
-
-// Makes write into terrain, as far as it reaches there: its heights and, no narrower than they are, its patches'
-// ranges. All else follows with the next scene_api->update.
-void terrain_change_heights(terrain_resource *terrain, const terrain_write *write);
 
 // The writes kept for a terrain that loads again, in the order they came.
 typedef struct terrain_held_write terrain_held_write;

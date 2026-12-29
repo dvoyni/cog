@@ -2,8 +2,8 @@
 // cog_test_run, read by pixels: each ground is drawn where get_points finds it, in the look of the entity's material,
 // repeated from the world's origin, one the set lacks as its last; the normal maps and the light are a mesh's; grounds
 // meet by their heights, and their repeats are hidden; land of several terrains is painted as one, near and far, of 4
-// grounds and of 8; and the colour picture takes the grounds' place far away, with no line on the land. And the splat
-// maps' mips, side by side to the bit, and the shader's textures counted.
+// grounds and of 8, and repainted too; and the colour picture takes the grounds' place far away, with no line on the
+// land. And the splat maps' mips, side by side to the bit, and the shader's textures counted.
 
 #include "gfx/png.h"
 #include "run.h"
@@ -493,6 +493,88 @@ static void lay_out_column(const terrain_resource *terrain, uint32_t mip, int32_
                               texels[0]);
 }
 
+// ---- repainted
+
+// A path of ground 3, with soft sides, which all four terrains have in channels of their own, across the corner they
+// share, and a wide one along an edge between two.
+static void paint_paths(cog_world world) {
+    static uint8_t weights[45][45];
+    for (int32_t z = 0; z < 45; z++)
+        for (int32_t x = 0; x < 45; x++) weights[z][x] = (uint8_t)cog_clamp(300 - 12 * abs(x - z), 0, 240);
+    terrain_api->write_ground(world, (cog_terrain_area){-22, -22, 45, 45}, 3, &weights[0][0]);
+    paint_area(world, (cog_terrain_area){51, -13, 42, 30}, 3, 200);
+}
+
+// Puts what each view of the land shows from the next frame on into targets.
+static bool take_views(uint8_t targets[view_count][target_width * target_height * 4]) {
+    for (uint32_t i = 0; i < view_count; i++) {
+        look_down_at((cog_vec3){0, 10, 0}, pixels_per_metre[i]);
+        if (!read_whole_target(targets[i])) return false;
+    }
+    return true;
+}
+
+static void check_repainted(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    scene_api->set_ambient_light(scene, (cog_vec3){1, 1, 1});
+    const cog_material look = get_weights_look();
+    static uint8_t before[view_count][target_width * target_height * 4], painted[view_count][sizeof *before],
+        expected[view_count][sizeof *before];
+    look_down_at((cog_vec3){0, 10, 0}, 0.5f);
+    cog_entity shown[4];
+    for (uint32_t i = 0; i < 4; i++) {
+        const uint32_t x = i & 1 ? half_squares : 0, z = i & 2 ? half_squares : 0;
+        shown[i] = show_at((cog_vec3){(float)x - half_squares, 0, (float)z - half_squares},
+                           create_painted(half_squares, 16, x / points_apart, z / points_apart, orders[i], i ? 8 : 4),
+                           look);
+    }
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/terrain")));
+    for (uint32_t i = 0; i < 4; i++) CHECK(step_until_drawn(shown[i]));
+    CHECK(settle_variants() && take_views(before));
+    paint_paths(scene_world);
+    // The first frame after them has all of it.
+    CHECK(take_views(painted));
+    CHECK(memcmp(painted[0], before[0], sizeof *before) != 0);
+
+    // One terrain made of those weights.
+    for (uint32_t i = 0; i < 4; i++) destroy_entity(scene_world, shown[i]);
+    const cog_vec3 corner = {-(float)half_squares, 0, -(float)half_squares};
+    const cog_world world = ecs_api->world_create(); // drawn by no scene
+    const cog_terrain one = create_painted(2 * half_squares, 16, 0, 0, orders[0], 8);
+    show_terrain(world, (cog_entity){}, corner, one);
+    paint_paths(world);
+    const terrain_resource *terrain = terrain_read(one, nullptr);
+    const cog_entity whole = show_at(corner, create_terrain(
+        (cog_terrain_desc){.squares = 2 * half_squares, .grid_step = 1, .lowest = 0, .highest = 1,
+                           .splat_points = terrain->splat_squares + 1,
+                           .splat_maps = {terrain->splat_maps[0], terrain->splat_maps[1]}}, give_level), look);
+    CHECK(step_until_drawn(whole));
+    CHECK(take_views(expected));
+    for (uint32_t i = 0; i < view_count; i++) CHECK(has_same_pixels(painted[i], expected[i], 3));
+    destroy_entity(scene_world, whole);
+
+    // A ground the look's set lacks is warned of as soon as there is any of it.
+    const uint32_t past_set[] = {1, 2, 3, 40};
+    const cog_entity lacking = show_at(corner, create_painted(half_squares, 16, 0, 0, past_set, 4), look);
+    CHECK(step_until_drawn(lacking));
+    CHECK_EQ_STR("", logged);
+    paint_area(scene_world, (cog_terrain_area){-100, -100, 5, 5}, 40, 9);
+    CHECK(platform_api->test_step());
+    CHECK(strstr(logged, "is painted with ground 40, and its material has 8"));
+}
+
+BODY(check_repainted)
+
+TEST_CHILD(draws_repainted) {
+    compose_drawn();
+    core_api->on_log(keep_log, nullptr);
+    run_offscreen(body_check_repainted);
+}
+
+TEST(a_path_across_the_corner_of_four_terrains_is_that_in_one_near_and_far_in_the_same_frame) {
+    CHECK_CHILD_PASSED(draws_repainted);
+}
+
 // ---- the colour picture
 
 // A look whose one ground is red.
@@ -734,11 +816,14 @@ static void check_after_loss(void) {
                            .splat_maps = {&weights[0][0][0], &second[0][0][0]},
                            .color_picture = gfx_api->texture_get("far.magenta")}, give_level), material);
     CHECK(settle_shader(shader) && step_until_drawn(land));
+    // What is painted since it was made is there after the loss too.
+    paint_area(scene_world, (cog_terrain_area){-8, -8, 17, 17}, 5, 255);
     static uint8_t before[target_width * target_height * 4], after[sizeof before];
     CHECK(read_whole_target(before));
     const uint8_t red[] = RED, green[] = GREEN, blue[] = BLUE, yellow[] = YELLOW, magenta[] = MAGENTA;
     CHECK(probe_near(pixel_in(before, AT(-40, 40)), red, 1) && probe_near(pixel_in(before, AT(40, 40)), green, 1));
     CHECK(probe_near(pixel_in(before, AT(-40, -40)), blue, 1) && probe_near(pixel_in(before, AT(40, -40)), yellow, 1));
+    CHECK(probe_near(pixel_in(before, AT(-8, 8)), yellow, 1));
 
     // The game's own shader goes with the device, and is the game's to make again.
     platform_api->test_lose_device();

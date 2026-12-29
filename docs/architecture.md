@@ -2580,16 +2580,22 @@ float heights[17 * 17];
 terrain_api->read_heights(world, area, heights);
 // lower them into a bowl
 terrain_api->write_heights(world, area, heights);
+
+uint8_t burnt[17 * 17];
+terrain_api->read_ground(world, area, burnt_ground, burnt);   // its number in the material's set
+// raise them towards the middle
+terrain_api->write_ground(world, area, burnt_ground, burnt);
 ```
 
 - **The calls take a world and an area,** counted in grid steps from the world's origin, which all of a scene's terrains share, and cog finds the terrains under it: a crater across an edge goes into both, the row they share alike. A terrain whose corner is not at a whole step counts at the nearest. There are no such calls for one terrain.
 - **Heights are in metres,** in the world, and kept as the terrain's whole numbers. One outside its range is cut to it. Where there is no terrain, or a hole, a height reads as `COG_TERRAIN_HOLE`, and a write where there is none does nothing.
 - **Holes:** `COG_TERRAIN_HOLE` written as a height opens one, and a height closes it, on a terrain made with `holes`. On another the point stays as it was, with one warning for that terrain. There the highest whole number stands for the hole, so the highest height written is one step below it.
-- **Grounds are painted by their number in the material's set,** by `read_ground` and `write_ground`, 0 to 255 for each point of the same kind of area, the point's other grounds sharing what is left in proportion; where they had nothing, the ground written has the point whole. Where splat maps are coarser than the heights only the values on their points count, and a read gives each point the value mixed from those around it. So one area serves a crater and its burnt ground.
-- **A terrain's `grounds` are fixed once it is made.** Painting one it does not have does nothing, with one warning, and it reads 0.
+- **Grounds are painted by their number in the material's set,** by `read_ground` and `write_ground`, 0 to 255 for each point of the same kind of area, the point's other grounds sharing what is left in proportion; where they had nothing, the ground written has the point whole, so a ground is taken away by painting another. Each number is as the ground is drawn, its share of all there is at the point: without a splat map ground 0 reads 255 everywhere, and painting it changes nothing. Where splat maps are coarser than the heights only the values on their points count, and a read gives each point the value mixed from those around it. So one area serves a crater and its burnt ground.
+- **A terrain's `grounds` are fixed once it is made.** Painting one it does not have does nothing, with one warning, and it reads 0. Writing back the 0 that was read is no painting.
+- **Painted a little at a time,** by a brush that adds 1 or 2 a frame, the other grounds keep their proportion, to a hundredth or two while a good part of them is left. A point's weights are whole numbers that add up to 255, so each write rounds the others, one up and another down, by turns: to the nearest each time it would take from the strongest until all were alike. Two terrains round the points they share alike, whichever channels hold the grounds, and a step there and back leaves them as they were.
 - **Seen in the same frame, whatever the size.** The CPU's heights and weights change at the call, so a read after it gives them, and `get_points` too. The rest follows once a frame, before drawing, for all that changed: normals, a neighbour's along the edge too, the simpler levels, each patch's least and greatest height, the holes' mask.
-  - **In two steps:** `scene_api->update` measures the patches and makes the normals kept along edges, and the next draw writes the rectangles that changed into the textures, mip by mip. So a write made between the two is seen a frame later. A server that has no scene goes without either: a patch's range is widened at the write already, so it always holds the land.
-  - **What changed alone:** the points whose height is another than it was, in up to 32 rectangles a terrain, and as much around them as rests on them: at each mip a square of its own for the normals, and beside holes as far again as land may stand in for a mark. A frame with no write does nothing but look.
+  - **In two steps,** the heights: `scene_api->update` measures the patches and makes the normals kept along edges, and the next draw writes the rectangles that changed into the textures, mip by mip. So a write made between the two is seen a frame later. A server that has no scene goes without either: a patch's range is widened at the write already, so it always holds the land. Paint needs the draw alone, which works out the texels of each mip that a changed splat point counts in.
+  - **What changed alone:** the points whose height, or whose weights, are others than they were, in up to 32 rectangles a terrain for each of the two, and as much around them as rests on them: at each mip a square of its own for the normals, and beside holes as far again as land may stand in for a mark. A frame with no write does nothing but look.
   - **While the textures are first made,** or made again after a lost device, the rectangles wait until they are whole, and are then written before the terrain is drawn.
 - **Two entities showing one terrain** both show a change. Where they are in two worlds, the light along its neighbours' edges follows in the world that updates first alone. To change one alone, the game gives it a terrain of its own.
 - **Saves hold no changes,** a terrain's id alone, and a save loaded in the same session finds the terrain in memory still changed. Keeping them is the game's: a list of its craters, or the changed areas read and stored. On loading it calls `core_api->resource_reload` for each changed terrain, which brings the file's heights and splat maps back, then writes the changed areas again, which are held until the reload is done, as every update to a resource is. So it keeps the heights themselves and not how much was dug: until the reload is done a read gives what was there before it.
@@ -2598,12 +2604,13 @@ terrain_api->write_heights(world, area, heights);
 A game that keeps its craters in its own save notes each area it writes, and reads the areas whole as it saves:
 
 ```c
-typedef struct change { cog_terrain_area area; float *heights; } change;   // the game's own, one for each crater
+typedef struct change { cog_terrain_area area; float *heights; uint8_t *burnt; } change;   // the game's own, one for each crater
 
 // saving: the land as it is now, after every write
 for (uint32_t i = 0; i < change_count; i++) {
     terrain_api->read_heights(world, changes[i].area, changes[i].heights);
-    save_change(&changes[i]);   // the game's own file: area and width * depth heights
+    terrain_api->read_ground(world, changes[i].area, burnt_ground, changes[i].burnt);
+    save_change(&changes[i]);   // the game's own file: area, width * depth heights and as many weights
 }
 
 // loading, once the save's world is read: the files' land, which in this session may hold other changes
@@ -2616,13 +2623,15 @@ bool are_ready = true;
 for (uint32_t i = 0; i < changed_id_count; i++)
     are_ready &= core_api->get_resource_state(changed_ids[i]) == COG_RESOURCE_READY;
 if (are_ready) {
-    for (uint32_t i = 0; i < change_count; i++)
+    for (uint32_t i = 0; i < change_count; i++) {
         terrain_api->write_heights(world, changes[i].area, changes[i].heights);
+        terrain_api->write_ground(world, changes[i].area, burnt_ground, changes[i].burnt);
+    }
     is_restored = true;
 }
 ```
 
-`changed_ids` are the ids of the terrains that were written, `"levels/island/island_x0_z0.terrain.json"` and so on, and a hole is a height like any other here, `COG_TERRAIN_HOLE`. Where all of them have loaded before, as when a player goes back to an earlier save, the writes may follow the reloads at once, and are held.
+`changed_ids` are the ids of the terrains that were written, `"levels/island/island_x0_z0.terrain.json"` and so on, a hole is a height like any other here, `COG_TERRAIN_HOLE`, and `burnt_ground` is the number of the burnt ground in the material's set. The other grounds are the file's, in their proportion there; since a write of one ground changes how much there is of the others, a game that paints several over one another keeps its strokes instead, and makes them again in their order. Where all of them have loaded before, as when a player goes back to an earlier save, the writes may follow the reloads at once, and are held.
 
 The research's figures, on one thread of a Ryzen 9 7950X3D, for a change of heights with all that follows it but the sending:
 
@@ -2642,6 +2651,17 @@ As built, natively on the same machine, in a landscape of four terrains of 1024 
 | 256 × 256 | 0.14 | 0.07 | 0.34 | 0.7 |
 | 1025 × 1025 | 2.3 | 1.5 | 5.3 | 11 |
 | 20 of 9 × 9, apart | 0.01 | 0.01 | 0.04 | 0.1 |
+
+And of a ground in the same landscape, each point given another weight, on a terrain of 4 grounds and one of 8, whose splat maps have a point every 2 squares or every one. `scene_api->update` has nothing to do for it:
+
+| Area | Grounds | A point every 2: the write | the draw | `read_ground` | Every 1: the write | the draw | `read_ground` |
+|---|---|---|---|---|---|---|---|
+| 65 × 65 | 4 | 0.01 ms | 0.013 ms | 0.05 ms | 0.04 ms | 0.05 ms | 0.036 ms |
+| | 8 | 0.02 | 0.026 | 0.07 | 0.08 | 0.1 | 0.046 |
+| 256 × 256 | 4 | 0.16 | 0.11 | 0.8 | 0.6 | 0.45 | 0.55 |
+| | 8 | 0.3 | 0.22 | 1.1 | 1.2 | 0.9 | 0.7 |
+| 1025 × 1025 | 4 | 2.6 | 1.5 | 13 | 10 | 9 | 9 |
+| | 8 | 4.8 | 2.9 | 18 | 19 | 17 | 12 |
 
 ### Asking it
 
@@ -3782,7 +3802,7 @@ The modules':
 | `cog.skeletal_anim.pose` | seconds | no | The time posing them took, inside the update or the render, with the matrices of the skins drawn; on the thread that asks or draws, not the workers' times added up |
 | `cog.terrain.patches` | count | no | Terrains' patches drawn, summed over the views |
 | `cog.terrain.draw` | seconds | no | Choosing and culling them, inside the render |
-| `cog.terrain.update` | seconds | no | Following what changed in terrains: normals, a neighbour's among them, simpler levels, patches' least and greatest heights, as one is made or loaded too, and holes; the times of all threads added up |
+| `cog.terrain.update` | seconds | no | Following what changed in terrains: normals, a neighbour's among them, simpler levels, patches' least and greatest heights, as one is made or loaded too, holes, and splat maps; the times of all threads added up |
 | `cog.ui.update` | seconds | no | `ui_api->input` and `ui_api->update`, inside the update |
 | `cog.ui.elements` | count | no | Elements laid out, summed over the frame's updates |
 | `cog.core.allocated_bytes` | bytes | yes | Held now through `core_api->alloc` and `realloc`: cog's own, and what a game takes through them |

@@ -98,6 +98,13 @@ typedef struct cog_terrain_api {
     // 256 x 256 points a frame.
     void (*read_heights)(cog_world world, cog_terrain_area area, float *heights);
     void (*write_heights)(cog_world world, cog_terrain_area area, const float *heights);
+    // How much of ground, a number in the material's set, there is at area's points, 0 to 255, laid out as heights. A
+    // write shares out what is left among the point's other grounds, in proportion, and where there are none ground has
+    // the point whole, whatever is written. Where a splat map has fewer points than there are heights only those on its
+    // points count, and a read between them mixes. A terrain that does not have ground reads 0, as where there is none,
+    // and is not painted, which is warned of once: list it in grounds from the start. All else is as for heights.
+    void (*read_ground)(cog_world world, cog_terrain_area area, uint32_t ground, uint8_t *weights);
+    void (*write_ground)(cog_world world, cog_terrain_area area, uint32_t ground, const uint8_t *weights);
 } cog_terrain_api;
 
 #define COG_TERRAIN_API         "cog.terrain"

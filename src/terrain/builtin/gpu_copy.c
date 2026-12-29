@@ -195,7 +195,7 @@ static cog_gfx_texture create_texture(const terrain_resource *terrain) {
 static void begin_copy(terrain_resource *terrain) {
     terrain_gpu_copy *copy = terrain->gpu_copy = core_api->alloc_zero(sizeof *copy);
     gfx_api->lost_since(&copy->losses);
-    terrain->undrawn_areas.count = 0; // the bands are laid out after them
+    terrain->undrawn_areas.count = terrain->undrawn_paint.count = 0; // the bands are laid out after them
     for (terrain_side side = 0; side < TERRAIN_SIDE_COUNT; side++)
         copy->edge_versions[side] = terrain_get_edge_version(terrain, side);
     copy->heights = create_texture(terrain);
@@ -259,13 +259,13 @@ static terrain_grid_area cut_area(terrain_grid_area area, int32_t last) {
                                area.last_x < last ? area.last_x : last, area.last_z < last ? area.last_z : last};
 }
 
-// The texels of level's mip that stand on the points of area, reach grid points further to each side: false where
-// terrain has none there. Those past the last, which repeat it, are never seen.
-static bool find_region(const terrain_resource *terrain, terrain_grid_area area, uint32_t level, uint32_t reach,
+// The texels of level's mip, of a texture over squares a side, that stand on the points of area, reach points further
+// to each side: false where there are none. Those past the last, which repeat it, are never seen.
+static bool find_region(uint32_t squares, terrain_grid_area area, uint32_t level, uint32_t reach,
                         cog_gfx_texture_region *region) {
     const int32_t by = (int32_t)reach, round_up = (1 << level) - 1;
     area = cut_area((terrain_grid_area){area.first_x - by, area.first_z - by, area.last_x + by, area.last_z + by},
-                    (int32_t)terrain->squares);
+                    (int32_t)squares);
     const int32_t x = (area.first_x + round_up) >> level, z = (area.first_z + round_up) >> level;
     const cog_size size = {(area.last_x >> level) - x + 1, (area.last_z >> level) - z + 1};
     *region = (cog_gfx_texture_region){.mip = level, .x = x, .y = z, .size = size};
@@ -291,10 +291,22 @@ static void write_change(const terrain_resource *terrain, terrain_grid_area area
     for (uint32_t level = 0; level < terrain_count_mips(terrain); level++) {
         const uint32_t reach = terrain->has_holes ? terrain_get_land_reach(level) : 0;
         cog_gfx_texture_region region;
-        if (find_region(terrain, area, level, reach, &region))
+        if (find_region(terrain->squares, area, level, reach, &region))
             write_region(terrain, copy->heights, region, 2, lay_out_heights);
-        if (find_region(terrain, area, level, reach + (1u << level), &region))
+        if (find_region(terrain->squares, area, level, reach + (1u << level), &region))
             write_region(terrain, copy->normals, region, 2, terrain_lay_out_normals);
+    }
+}
+
+// Has gfx write all that a change of the splat maps in area, of their points, changes in terrain's copy: each texel
+// that a point there counts in, up to the next one to each side.
+static void write_paint_change(const terrain_resource *terrain, terrain_grid_area area) {
+    for (uint32_t level = 0; level < terrain_count_mips_over(terrain->splat_squares); level++) {
+        cog_gfx_texture_region region;
+        if (!find_region(terrain->splat_squares, area, level, (1u << level) - 1, &region)) continue;
+        for (region.layer = 0; region.layer < terrain->splat_map_count; region.layer++)
+            write_region(terrain, terrain->gpu_copy->splat_maps, region, TERRAIN_SPLAT_GROUNDS,
+                         terrain_lay_out_splat_maps);
     }
 }
 
@@ -304,10 +316,12 @@ static void write_changes(terrain_resource *terrain) {
     // architecture.md, cog's metrics
     static cog_kept_metric update_time = {"cog.terrain.update", COG_METRIC_SECONDS, false};
     update_edges(terrain);
-    if (!terrain->undrawn_areas.count) return;
+    if (!terrain->undrawn_areas.count && !terrain->undrawn_paint.count) return;
     const double began = metric_begin_timing(&update_time);
     for (uint32_t i = 0; i < terrain->undrawn_areas.count; i++) write_change(terrain, terrain->undrawn_areas.items[i]);
-    terrain->undrawn_areas.count = 0;
+    for (uint32_t i = 0; i < terrain->undrawn_paint.count; i++)
+        write_paint_change(terrain, terrain->undrawn_paint.items[i]);
+    terrain->undrawn_areas.count = terrain->undrawn_paint.count = 0;
     metric_end_timing(&update_time, began);
 }
 

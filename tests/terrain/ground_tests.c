@@ -1,6 +1,7 @@
 // The grounds a terrain is painted with (architecture.md, Terrain, Grounds and splat maps), on headless, each body a
 // child's, which registers terrain: the strongest asked for at a point, from a desc's bytes and from a file's splat map
-// and list, the material a file names, and what is refused. What is drawn is in builtin/ground_tests.c.
+// and list, the material a file names, what is painted while a file loads again, and what is refused. What is drawn is
+// in builtin/ground_tests.c.
 
 #include "gfx/png.h"
 #include "terrain/lands.h"
@@ -235,6 +236,43 @@ TEST_CHILD(loads_grounds) {
 
 TEST(a_terrains_file_gives_its_splat_map_its_grounds_and_its_material_which_an_entitys_own_goes_before) {
     CHECK_CHILD_PASSED(loads_grounds);
+}
+
+static void check_repainted(void) {
+    const cog_world world = ecs_api->world_create();
+    land_text = "{" LAND ", \"splat_maps\": [\"splat.png\"], \"grounds\": [12, 3, 5]}";
+    memcpy(pixel, (const uint8_t[]){55, 200, 0, 0}, 4);
+    show_terrain(world, (cog_entity){}, (cog_vec3){}, terrain_api->get(land_id));
+    wait_for_land();
+    const cog_terrain_area area = {2, 2, 7, 7};
+    paint_area(world, area, 5, 255);
+    CHECK_EQ_UINT(5, get_ground(world, 4, 4));
+
+    // Two are held, and made over the file's in their order: the second takes half of the first.
+    core_api->resource_reload(land_id);
+    paint_area(world, area, 5, 200);
+    fill_area(world, area, 7);
+    paint_area(world, area, 12, 155);
+    CHECK_EQ_UINT(255, read_weight(world, 4, 4, 5));
+    wait_for_land();
+    CHECK_EQ_UINT(155, read_weight(world, 4, 4, 12));
+    CHECK_EQ_FLOAT(100 * 200 / 243.0f, read_weight(world, 4, 4, 5), 1);
+    CHECK_EQ_FLOAT(7, read_height(world, 4, 4), 1e-3f);
+
+    core_api->resource_reload(land_id);
+    wait_for_land();
+    CHECK_EQ_UINT(55, read_weight(world, 4, 4, 12));
+    CHECK_EQ_UINT(200, read_weight(world, 4, 4, 3));
+    CHECK_EQ_UINT(0, read_weight(world, 4, 4, 5));
+}
+
+TEST_CHILD(reloads_repainted) {
+    run_with_files(check_repainted);
+    CHECK_EQ_STR("", logged);
+}
+
+TEST(a_terrain_loaded_again_is_painted_as_its_file_is_and_then_as_was_written_meanwhile) {
+    CHECK_CHILD_PASSED(reloads_repainted);
 }
 
 // Loads text as the terrain's file, whose last error is then message.
