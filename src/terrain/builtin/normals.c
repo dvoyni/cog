@@ -75,6 +75,11 @@ static size_t find_edge_place(const terrain_resource *terrain, uint32_t mip, ter
 
 // ---- one normal, and a rectangle
 
+static inline cog_vec3 make_normal(float slope_x, float slope_z) {
+    const float up = 1 / sqrtf(slope_x * slope_x + slope_z * slope_z + 1);
+    return (cog_vec3){-slope_x * up, up, -slope_z * up};
+}
+
 // What the normals along one row of a level's grid are worked out from.
 typedef struct slope_row {
     const uint16_t *heights, *near, *far; // the row's, and those on both sides of it, or at an edge itself for one
@@ -115,11 +120,58 @@ static inline cog_vec3 get_normal(const slope_row *row, uint32_t x) {
     const int32_t rise_z = row->far[x << row->level] - row->near[x << row->level];
     const float slope_x = (float)rise_x * (right - left == 2 ? row->slope_x / 2 : row->slope_x);
     const float slope_z = (float)rise_z * row->slope_z;
-    const float up = 1 / sqrtf(slope_x * slope_x + slope_z * slope_z + 1);
-    return (cog_vec3){-slope_x * up, up, -slope_z * up};
+    return make_normal(slope_x, slope_z);
 }
 
+// ---- beside holes
+
+// The slope at height, one of terrain's, along the axis on which the next height is stride away, over those before and
+// after steps to both sides of it. A hole's mark is none, so there it is taken over half as many, and so on down to its
+// own height; 0 where that is all there is.
+static float find_slope_beside_holes(const terrain_resource *terrain, const uint16_t *height, size_t stride,
+                                     uint32_t before, uint32_t after) {
+    while (before && terrain_is_hole_mark(terrain, *(height - before * stride))) before /= 2;
+    while (after && terrain_is_hole_mark(terrain, height[after * stride])) after /= 2;
+    if (!(before + after)) return 0;
+    const int32_t rise = height[after * stride] - *(height - before * stride);
+    const float range = terrain->highest - terrain->lowest;
+    return (float)rise * (range / 65535) / (terrain->grid_step * (float)(before + after));
+}
+
+// The normal at grid point x, z, no hole's mark, of a terrain with holes: as get_normal's over the heights span steps
+// away on both sides of it. Apart from that one, which has nothing to ask of a height and takes a third of the time.
+static cog_vec3 get_normal_beside_holes(const terrain_resource *terrain, uint32_t span, uint32_t x, uint32_t z) {
+    const uint32_t squares = terrain->squares, side = squares + 1;
+    const uint16_t *height = &terrain->heights[(size_t)z * side + x];
+    const uint32_t after_x = squares - x, after_z = squares - z;
+    return make_normal(
+        find_slope_beside_holes(terrain, height, 1, x < span ? x : span, after_x < span ? after_x : span),
+        find_slope_beside_holes(terrain, height, side, z < span ? z : span, after_z < span ? after_z : span));
+}
+
+static bool is_on_edge(const terrain_resource *terrain, uint32_t x, uint32_t z) {
+    return x == 0 || x == terrain->squares || z == 0 || z == terrain->squares;
+}
+
+// The normal at grid point x, z, of level's grid, of a terrain with holes: for a mark that of the land that stands in
+// for it, straight up where none does. What is kept along the edges counts for a point on one alone, since it alone is
+// written again as a neighbour comes.
+static cog_vec3 get_land_normal(const terrain_resource *terrain, uint32_t level, uint32_t x, uint32_t z) {
+    const bool may_be_kept = is_on_edge(terrain, x, z);
+    if (!terrain_find_land(terrain, level, &x, &z)) return (cog_vec3){0, 1, 0};
+    if (may_be_kept && is_on_edge(terrain, x, z)) {
+        // Land that stands in for a mark may be no point of level's grid.
+        const uint32_t mip = (x | z) & ((1u << level) - 1) ? 0 : level;
+        const slope_row row = find_slope_row(terrain, mip, z >> mip);
+        if (row.edge_normals) return get_edge_normal(&row, x >> mip);
+    }
+    return get_normal_beside_holes(terrain, 1u << level, x, z);
+}
+
+// ---- for who asks, and for the light
+
 cog_vec3 terrain_get_normal(const terrain_resource *terrain, uint32_t x, uint32_t z) {
+    if (terrain->has_holes) return get_land_normal(terrain, 0, x, z);
     const slope_row row = find_slope_row(terrain, 0, z);
     return get_normal(&row, x);
 }
@@ -130,13 +182,16 @@ static uint8_t pack(float value) {
 }
 
 void terrain_lay_out_normals(const terrain_resource *terrain, const cog_gfx_texture_region *region, uint8_t *texels) {
-    const uint32_t squares = terrain->squares >> region->mip;
+    const uint32_t level = region->mip, squares = terrain->squares >> level;
     const uint32_t first_x = (uint32_t)region->x, end_x = first_x + (uint32_t)region->size.w;
     const uint32_t first_z = (uint32_t)region->y, end_z = first_z + (uint32_t)region->size.h;
-    for (uint32_t z = first_z; z < end_z; z++) {
-        const slope_row row = find_slope_row(terrain, region->mip, z < squares ? z : squares);
-        for (uint32_t x = first_x; x < end_x; x++) {
-            const cog_vec3 normal = get_normal(&row, x < squares ? x : squares);
+    for (uint32_t row_z = first_z; row_z < end_z; row_z++) {
+        const uint32_t z = row_z < squares ? row_z : squares;
+        const slope_row row = find_slope_row(terrain, level, z);
+        for (uint32_t column = first_x; column < end_x; column++) {
+            const uint32_t x = column < squares ? column : squares;
+            const cog_vec3 normal = terrain->has_holes ? get_land_normal(terrain, level, x << level, z << level)
+                                                       : get_normal(&row, x);
             *texels++ = pack(normal.x);
             *texels++ = pack(normal.z);
         }
@@ -163,23 +218,42 @@ static uint32_t get_direction(int32_t over_x, int32_t over_z) {
     return (uint32_t)((int32_t)itself + over_z * 3 + over_x);
 }
 
-// Heights to take the mean of.
+// Heights to take the mean of, and how many grid steps from the point in the middle they are.
 typedef struct height_sum {
-    double metres;
+    double metres, steps;
     uint32_t count;
 } height_sum;
 
-static void add_height(height_sum *sum, const meeting_terrain *from, int32_t x, int32_t z) {
+// Adds from's height steps away from its point x, z towards side_x, side_z. A hole's mark is none, so where one is
+// there it adds the one half as far, and so on, and nothing where all are marks.
+static void add_height(height_sum *sum, const meeting_terrain *from, int32_t x, int32_t z, int32_t side_x,
+                       int32_t side_z, int32_t steps) {
+    const terrain_resource *terrain = from->terrain;
+    const int32_t row_size = (int32_t)terrain->squares + 1;
+    const uint16_t *height = &terrain->heights[z * row_size + x];
+    const int32_t next = side_z * row_size + side_x;
+    while (steps && terrain_is_hole_mark(terrain, height[steps * next])) steps /= 2;
+    if (!steps) return;
+    sum->metres += from->lowest + from->unit * height[steps * next];
+    sum->steps += steps;
+    sum->count++;
+}
+
+// Adds from's height at its point x, z itself, where it is no hole's mark.
+static void add_middle_height(height_sum *sum, const meeting_terrain *from, int32_t x, int32_t z) {
     const uint16_t height = from->terrain->heights[(size_t)z * (from->terrain->squares + 1) + (size_t)x];
+    if (terrain_is_hole_mark(from->terrain, height)) return;
     sum->metres += from->lowest + from->unit * height;
     sum->count++;
 }
 
-// The slope between the heights a square of side metres before a point and after it, or between one of them and the
-// point's own, middle, where the other is not there.
-static double find_slope(const height_sum *before, const height_sum *after, const height_sum *middle, double side) {
+// The slope between the heights before a point and after it, or between one of them and the point's own, middle, where
+// the other is not there, and 0 where only one of the three is.
+static double find_slope(const height_sum *before, const height_sum *after, const height_sum *middle,
+                         double grid_step) {
     const height_sum *from = before->count ? before : middle, *to = after->count ? after : middle;
-    const double run = side * (uint32_t)((from != middle) + (to != middle));
+    if (from == to || !from->count || !to->count) return 0;
+    const double run = grid_step * (from->steps / from->count + to->steps / to->count);
     return (to->metres / to->count - from->metres / from->count) / run;
 }
 
@@ -197,13 +271,12 @@ static edge_normal work_out_normal(const meeting_terrain around[around_count], i
         const meeting_terrain *from = &around[get_direction(over_x, over_z)];
         if (!from->terrain) continue;
         const int32_t own_x = x - over_x * squares, own_z = z - over_z * squares;
-        add_height(&middle, from, own_x, own_z);
-        add_height(&along_x[i & 1], from, own_x + step_x * stride, own_z);
-        add_height(&along_z[i >> 1], from, own_x, own_z + step_z * stride);
+        add_middle_height(&middle, from, own_x, own_z);
+        add_height(&along_x[i & 1], from, own_x, own_z, step_x, 0, stride);
+        add_height(&along_z[i >> 1], from, own_x, own_z, 0, step_z, stride);
     }
-    const double side = (double)terrain->grid_step * stride;
-    const double slope_x = find_slope(&along_x[0], &along_x[1], &middle, side);
-    const double slope_z = find_slope(&along_z[0], &along_z[1], &middle, side);
+    const double slope_x = find_slope(&along_x[0], &along_x[1], &middle, terrain->grid_step);
+    const double slope_z = find_slope(&along_z[0], &along_z[1], &middle, terrain->grid_step);
     const double up = 1 / sqrt(slope_x * slope_x + slope_z * slope_z + 1);
     return (edge_normal){{(float)(-slope_x * up), (float)(-slope_z * up)}};
 }
@@ -227,17 +300,19 @@ static void work_out_side(const meeting_terrain around[around_count], edge_norma
 }
 
 // Works out anew the normals along the edges of the terrain in the middle of around at each point where one of those
-// that have changed meets it, and at all of them the first time.
+// that have changed meets it, and at all of them the first time. With holes at all of them every time: a mark beside a
+// corner may have the corner's normal, so a side is to be written again though none of its own has changed.
 static void work_out_edges(const meeting_terrain around[around_count], const bool has_changed[around_count]) {
     const terrain_resource *terrain = around[itself].terrain;
     const uint32_t squares = terrain->squares;
     edge_normal *normals = terrain->edges->normals;
     const bool is_first = !normals;
     if (is_first) normals = core_api->alloc(find_edge_place(terrain, 0, TERRAIN_SIDE_COUNT, 0) * sizeof *normals);
+    const bool is_all = is_first || terrain->has_holes;
     for (int32_t over = -1; over <= 1; over += 2) {
         const terrain_side column = over < 0 ? TERRAIN_SIDE_LEFT : TERRAIN_SIDE_RIGHT,
                            row = over < 0 ? TERRAIN_SIDE_NEAR : TERRAIN_SIDE_FAR;
-        if (is_first || has_changed[get_direction(over, 0)]) {
+        if (is_all || has_changed[get_direction(over, 0)]) {
             work_out_side(around, normals, column, 0, squares + 1);
         } else {
             if (has_changed[get_direction(0, -1)] || has_changed[get_direction(over, -1)])
@@ -246,7 +321,7 @@ static void work_out_edges(const meeting_terrain around[around_count], const boo
                 work_out_side(around, normals, column, squares, squares + 1);
         }
         // The corners are read from the columns alone.
-        if (is_first || has_changed[get_direction(0, over)]) work_out_side(around, normals, row, 1, squares);
+        if (is_all || has_changed[get_direction(0, over)]) work_out_side(around, normals, row, 1, squares);
     }
     __atomic_store_n(&terrain->edges->normals, normals, __ATOMIC_RELEASE);
 }

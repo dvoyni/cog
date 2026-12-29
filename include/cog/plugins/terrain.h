@@ -17,9 +17,9 @@ extern "C" {
 // grid step, and none is turned or scaled, by its own transform or by one above it: cog assumes it. See
 // architecture.md, Terrain.
 
-// A terrain: its heights, a resource which any number of entities may show, and the component by which an entity shows
-// it, beside its cog_transform, whose place is the terrain's corner of least x and z. Described, so prefabs, saves and
-// an agent's tools hold its id, never its heights.
+// A terrain: its heights and its holes, a resource which any number of entities may show, and the component by which an
+// entity shows it, beside its cog_transform, whose place is the terrain's corner of least x and z. Described, so
+// prefabs, saves and an agent's tools hold its id, never its heights.
 typedef struct cog_terrain { uint64_t id; } cog_terrain;
 
 // All that is pointed at is copied.
@@ -29,10 +29,11 @@ typedef struct cog_terrain_desc {
     float            lowest;          // metres above the entity that 0 stands for, and 65535; for good
     float            highest;         // above lowest
     const uint16_t  *heights;         // (squares + 1)^2, rows towards +Z, each towards +X, the first at the entity
+    bool             holes;           // 65535 is a hole, taking out every square that touches it; else a height
     uint32_t         patch_squares;   // 16, 32 or 64; 0 = 16. Larger ones are fewer to choose and more triangles
 } cog_terrain_desc;
 
-// A place on the ground. All zero where there is no terrain, or one still loading.
+// A place on the ground. All zero where there is no terrain, a hole, or one still loading.
 typedef struct cog_terrain_point {
     cog_entity terrain;    // the entity that shows it
     cog_vec3   position;   // in the world, on the triangle that is drawn from close by

@@ -86,6 +86,42 @@ TEST(the_normal_is_smooth_and_mixed_from_the_grid_points_around) {
     CHECK_CHILD_PASSED(asks_for_normals);
 }
 
+// ---- holes
+
+static uint16_t give_holed_slope(uint32_t x, uint32_t z) {
+    return x == 8 && z == 6 ? 65535 : give_slope(x, z);
+}
+
+TEST_CHILD(asks_beside_a_hole) {
+    compose();
+    const cog_world world = ecs_api->world_create();
+    cog_terrain_desc desc = {.squares = 16, .grid_step = 2, METRES};
+    show_terrain(world, (cog_entity){}, (cog_vec3){100, 0, 0}, create_terrain(desc, give_holed_slope));
+    desc.holes = true;
+    const cog_entity holed = show_terrain(world, (cog_entity){}, (cog_vec3){}, create_terrain(desc, give_holed_slope));
+    // The middle and a point near each corner of every square: none in the four around the mark, and the slope as it
+    // was in all others, their normals with it.
+    const cog_vec3 normal = cog_vec3_normalize((cog_vec3){-1.5f, 1, -1});
+    uint32_t wrong = 0;
+    for (uint32_t i = 0; i < 16 * 16 * 5; i++) {
+        const uint32_t x = i / 5 % 16, z = i / 5 / 16, at = i % 5;
+        const float u = at == 4 ? 0.5f : at & 1 ? 0.99f : 0.01f, v = at == 4 ? 0.5f : at & 2 ? 0.99f : 0.01f;
+        const cog_vec3 place = {((float)x + u) * 2, 0, ((float)z + v) * 2};
+        const cog_terrain_point point = get_point(world, place.x, place.z);
+        const bool is_hole = (x == 7 || x == 8) && (z == 5 || z == 6);
+        wrong += is_hole ? !is_nowhere(point)
+                         : !same_entity(holed, point.terrain) || !is_near(normal, point.normal) ||
+                               fabsf(point.position.y - (place.x * 1.5f + place.z)) > 1e-3f;
+    }
+    CHECK_EQ_UINT(0, wrong);
+    // Where a terrain has no holes it is the highest peak.
+    CHECK_EQ_FLOAT(65535, get_point(world, 116, 12).position.y, 0.01f);
+}
+
+TEST(a_hole_is_no_ground_in_every_square_that_touches_its_mark_and_the_land_beside_it_is_as_it_was) {
+    CHECK_CHILD_PASSED(asks_beside_a_hole);
+}
+
 // ---- which terrain
 
 static uint16_t give_ends(uint32_t x, uint32_t) {
@@ -197,8 +233,11 @@ static uint16_t give_land(uint32_t x, uint32_t z) {
     return (uint16_t)(2 * ((x * 7919 + z * 104729 + x * z * 31) % 97) + 200);
 }
 
+static height_fn part_of;       // the land it is a part of
+
 static uint16_t give_part(uint32_t x, uint32_t z) {
-    return (uint16_t)((give_land(part_x + x, part_z + z) + part_rise) / part_unit);
+    const uint16_t height = part_of(part_x + x, part_z + z);
+    return height == 65535 ? height : (uint16_t)((height + part_rise) / part_unit);
 }
 
 // Shows a quarter of the land in world, x and z 0 or 1, with other heights for the same places in each: its whole
@@ -208,7 +247,7 @@ static cog_entity show_part(cog_world world, uint32_t x, uint32_t z) {
     const float unit = 0.01f * (float)part_unit, lowest = z ? 5 : 0;
     const cog_terrain part = create_terrain(
         (cog_terrain_desc){.squares = 16, .grid_step = 1, .lowest = lowest,
-                           .highest = lowest + 65535 * unit}, give_part);
+                           .highest = lowest + 65535 * unit, .holes = true}, give_part);
     return show_terrain(world, (cog_entity){}, (cog_vec3){(float)part_x, -lowest, (float)part_z}, part);
 }
 
@@ -237,6 +276,7 @@ TEST_CHILD(asks_along_edges) {
         (cog_terrain_desc){.squares = 32, .grid_step = 1, .lowest = 0, .highest = 655.35f}, give_land));
 
     // They come one after another, the last by moving to its place.
+    part_of = give_land;
     cog_entity parts[4];
     for (uint32_t i = 0; i < 4; i++) parts[i] = show_part(world, i & 1, i >> 1);
     const cog_vec3 place = {16, -5, 16};
@@ -272,6 +312,52 @@ TEST_CHILD(asks_along_edges) {
 
 TEST(along_an_edge_the_normal_is_that_of_one_land_on_both_sides_from_when_a_neighbour_comes) {
     CHECK_CHILD_PASSED(asks_along_edges);
+}
+
+// The land with holes over the lines its quarters meet in, one of them where all four do.
+static uint16_t give_holed_land(uint32_t x, uint32_t z) {
+    const bool is_mark = (x == 16 && z == 16) || (x == 16 && z >= 4 && z <= 6) || (x == 17 && z == 25) ||
+                         (x >= 5 && x <= 8 && z == 16) || (x == 26 && z == 15);
+    return is_mark ? 65535 : give_land(x, z);
+}
+
+static uint16_t give_slope_down_from_hole(uint32_t x, uint32_t z) {
+    return x == 0 && (z == 0 || (z >= 7 && z <= 9)) ? 65535 : (uint16_t)(100 + 3 * (16 + x) + 2 * z);
+}
+
+static uint16_t give_slope_up_to_hole(uint32_t x, uint32_t z) {
+    return (uint16_t)(100 + 3 * x + 2 * z);
+}
+
+TEST_CHILD(asks_beside_holes_over_edges) {
+    compose();
+    const cog_world world = ecs_api->world_create(), whole = ecs_api->world_create();
+    const cog_scene scene = scene_api->create(world);
+    show_terrain(whole, (cog_entity){}, (cog_vec3){}, create_terrain(
+        (cog_terrain_desc){.squares = 32, .grid_step = 1, .lowest = 0, .highest = 655.35f, .holes = true},
+        give_holed_land));
+    part_of = give_holed_land;
+    for (uint32_t i = 0; i < 4; i++) show_part(world, i & 1, i >> 1);
+    scene_api->update(scene);
+    CHECK(is_nowhere(get_point(world, 16.5f, 5)) && is_nowhere(get_point(world, 15.5f, 5)));
+    CHECK_EQ_UINT(0, count_other_normals(world, whole));
+
+    // A hole on one side of the edge alone, which is that land's own: the slope is the same all along the other's.
+    const cog_terrain_desc desc = {.squares = 16, .grid_step = 1, METRES, .holes = true};
+    show_terrain(world, (cog_entity){}, (cog_vec3){200, 0, 0}, create_terrain(desc, give_slope_up_to_hole));
+    show_terrain(world, (cog_entity){}, (cog_vec3){216, 0, 0}, create_terrain(desc, give_slope_down_from_hole));
+    scene_api->update(scene);
+    const cog_vec3 normal = cog_vec3_normalize((cog_vec3){-3, 1, -2});
+    for (float z = 0.5f; z < 16; z++) {
+        CHECK(is_near(normal, get_point(world, 215.5f, z).normal));
+        const cog_terrain_point beyond = get_point(world, 216.5f, z);
+        CHECK(z < 1 || (z > 6 && z < 10) ? is_nowhere(beyond) : is_near(normal, beyond.normal));
+    }
+    CHECK_EQ_STR("", logged);
+}
+
+TEST(beside_a_hole_over_an_edge_the_normal_is_that_of_one_land_and_one_on_one_side_is_that_side_s_alone) {
+    CHECK_CHILD_PASSED(asks_beside_holes_over_edges);
 }
 
 TEST_CHILD(shows_unlike_terrains) {

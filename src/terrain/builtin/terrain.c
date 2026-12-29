@@ -44,10 +44,10 @@ cog_component terrain_given_component(void) {
 // ---- the resource
 
 terrain_resource *terrain_resource_make(uint32_t squares, uint32_t patch_squares, float grid_step, float lowest,
-                                        float highest) {
+                                        float highest, bool has_holes) {
     const terrain_resource sizes = {.holder_count = 1, .squares = squares, .patch_squares = patch_squares,
                                     .grid_step = grid_step, .lowest = lowest, .highest = highest,
-                                    .edges = terrain_edges_make()};
+                                    .has_holes = has_holes, .edges = terrain_edges_make()};
     const size_t height_count = (size_t)(squares + 1) * (squares + 1);
     const uint32_t patch_count = terrain_count_finer_patches(&sizes, terrain_count_levels(&sizes));
     terrain_resource *terrain = core_api->alloc(sizeof *terrain + height_count * sizeof *terrain->heights +
@@ -240,7 +240,7 @@ cog_terrain terrain_create(cog_resource res, const cog_terrain_desc *desc) {
     terrain_embed();
     const size_t side = desc->squares + 1;
     terrain_resource *terrain = terrain_resource_make(desc->squares, get_patch_squares(desc), desc->grid_step,
-                                                      desc->lowest, desc->highest);
+                                                      desc->lowest, desc->highest, desc->holes);
     memcpy(terrain->heights, desc->heights, side * side * sizeof *desc->heights);
     const uint32_t patches = terrain_count_patches(terrain, 0);
     const terrain_patch_area all = {.end_x = patches, .end_z = patches};

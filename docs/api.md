@@ -535,7 +535,7 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:samplers/linear_clamp`, `cog:samplers/linear_repeat`, `cog:samplers/linear_mirror` | sampler | linear filtering and mips |
 | `cog:samplers/nearest_clamp`, `cog:samplers/nearest_repeat`, `cog:samplers/nearest_mirror` | sampler | nearest filtering, for pixel art |
 | `cog:shaders/unlit`, `cog:shaders/lit`, `cog:shaders/sprite`, `cog:shaders/text` | shader | built-in scene shaders; lit is metallic-roughness |
-| `cog:shaders/terrain` | shader | a terrain's, lit through `cog:wgsl/lighting`; there once `cog_terrain_builtin_register` has been called, as terrain's others here are |
+| `cog:shaders/terrain` | shader | a terrain's, lit through `cog:wgsl/lighting`, with a pass named `depth` too, which has a fragment stage only where there are holes to cut; there once `cog_terrain_builtin_register` has been called, as terrain's others here are |
 | `cog:shaders/debug` | shader | debug lines and text, for `scene_api->draw_debug`; not a material shader |
 | `cog:shaders/clear` | shader | a camera's clear over a viewport that leaves part of its target out, for `scene_api->render_forward`; not a material shader |
 | `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogAnimation`, `CogAnimations`, `CogLight`, their bindings and the mirror's helpers |
@@ -544,7 +544,7 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:wgsl/skin` | WGSL source | `cog_skin`, the matrix an instance's joints bend a vertex by, and the joints' matrices' binding in group 0, the one `cog:wgsl/sprite` and `cog:wgsl/text` give theirs |
 | `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, the atlas in group 3, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
 | `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, the font's and the icons' atlases in group 3, and functions for SDF, bitmap and pixel glyphs and for icons |
-| `cog:wgsl/terrain` | WGSL source | `cog_terrain_place`, where a vertex of a terrain stands in the world, `cog_terrain_normal`, the land's smooth normal at a pixel, for the fragment stage in uniform control flow, and terrain's bindings in group 3; it includes `cog:wgsl/scene` |
+| `cog:wgsl/terrain` | WGSL source | `cog_terrain_place`, where a vertex of a terrain stands in the world, `cog_terrain_normal`, the land's smooth normal at a pixel, for the fragment stage in uniform control flow, `cog_terrain_cut_holes`, which discards a fragment in a hole, called after anything taking derivatives, and terrain's bindings in group 3; it includes `cog:wgsl/scene` |
 | `cog:sprites/white` | sprite | 1×1 white, in an atlas of its own, so a `cog_sprite` of it in a colour draws a rectangle of its size in that colour; ready from the first update |
 | `cog:materials/default` | material | `cog:shaders/lit`, white; used by an entity with a mesh and no material |
 | `cog:materials/terrain` | material | `cog:shaders/terrain`, white and rough; given to an entity with a `cog_terrain` and no material |
@@ -4664,9 +4664,9 @@ Outside the struct.
 // grid step, and none is turned or scaled, by its own transform or by one above it: cog assumes it. See
 // architecture.md, Terrain.
 
-// A terrain: its heights, a resource which any number of entities may show, and the component by which an entity shows
-// it, beside its cog_transform, whose place is the terrain's corner of least x and z. Described, so prefabs, saves and
-// an agent's tools hold its id, never its heights.
+// A terrain: its heights and its holes, a resource which any number of entities may show, and the component by which an
+// entity shows it, beside its cog_transform, whose place is the terrain's corner of least x and z. Described, so
+// prefabs, saves and an agent's tools hold its id, never its heights.
 typedef struct cog_terrain { uint64_t id; } cog_terrain;
 
 // All that is pointed at is copied.
@@ -4676,10 +4676,11 @@ typedef struct cog_terrain_desc {
     float            lowest;          // metres above the entity that 0 stands for, and 65535; for good
     float            highest;         // above lowest
     const uint16_t  *heights;         // (squares + 1)^2, rows towards +Z, each towards +X, the first at the entity
+    bool             holes;           // 65535 is a hole, taking out every square that touches it; else a height
     uint32_t         patch_squares;   // 16, 32 or 64; 0 = 16. Larger ones are fewer to choose and more triangles
 } cog_terrain_desc;
 
-// A place on the ground. All zero where there is no terrain, or one still loading.
+// A place on the ground. All zero where there is no terrain, a hole, or one still loading.
 typedef struct cog_terrain_point {
     cog_entity terrain;    // the entity that shows it
     cog_vec3   position;   // in the world, on the triangle that is drawn from close by
@@ -4713,15 +4714,17 @@ typedef struct cog_terrain_api {
 
 `terrain_api->create` copies all of its desc, and the terrain is READY as it returns. It refuses a number of squares that is no power of two from 16 to 4096, a `grid_step` that is not above 0, a `highest` that is not above `lowest`, a number that is not finite, and NULL heights: each gives 0 and sets the last error. A height `h` stands `lowest + (highest - lowest) * h / 65535` metres above the entity.
 
+With `holes` a height of 65535 is no height but the mark of a hole, which takes out every square that touches it, so the least hole is 2 by 2 squares, and the highest height is 65534. Without `holes` 65535 is a height as any other, the highest peak.
+
 `terrain_api->get` gives the terrain of a file, `*.terrain.json`, PENDING until it is whole:
 
 ```json
-{"grid_step": 1, "lowest": -20, "highest": 480, "heights": "hills.r16"}
+{"grid_step": 1, "lowest": -20, "highest": 480, "heights": "hills.r16", "holes": true}
 ```
 
-All four are needed. `heights` names a file in the terrain's own folder, or in one below it, ending in `.r16`: the heights as 16-bit numbers one after another, little-endian, with no header, rows as `cog_terrain_desc`'s. Its size gives the squares, and one that is no 17, 33, 65, 129, 257, 513, 1025, 2049 or 4097 heights a side fails the id, naming those. A key it does not know is logged as a warning with its line, and a wrong value fails the id with its line. `core_api->resource_reload` reads both files again, and the terrain is there as it was until they are read.
+All are needed but `holes`, `false` where it is left out, as in `cog_terrain_desc`. `heights` names a file in the terrain's own folder, or in one below it, ending in `.r16`: the heights as 16-bit numbers one after another, little-endian, with no header, rows as `cog_terrain_desc`'s. Its size gives the squares, and one that is no 17, 33, 65, 129, 257, 513, 1025, 2049 or 4097 heights a side fails the id, naming those. A key it does not know is logged as a warning with its line, and a wrong value fails the id with its line. `core_api->resource_reload` reads both files again, and the terrain is there as it was until they are read.
 
-`terrain_api->get_points` fills all of `points`, whatever it finds. Each call goes over the world's terrains once, so many places are best asked for in one. A place belongs to a terrain up to a hundredth of a grid step past its edges, so none falls between two that stand side by side, and where two terrains stand over one place the first in the world's order gives the point. Every square is cut in two by the diagonal from its corner at (x + 1, z) to that at (x, z + 1), and the height is the triangle's. The normal is mixed from those at the square's four corners, each worked out from the heights on both sides of it: x and z are mixed, and y is what makes them a unit, as in the light. A terrain counts by its entity's place in the world, its ancestors' transforms among it, and never by a turn or a scale; an entity without a `cog_transform` shows none. A world of `{0}` gives points all zero silently, and a stale world, or an entity whose terrain was destroyed, does so and sets the last error. A NULL `points` does nothing and sets the last error, and NULL `places` gives points all zero and sets it.
+`terrain_api->get_points` fills all of `points`, whatever it finds. Each call goes over the world's terrains once, so many places are best asked for in one. A place in a hole is on no ground of that terrain, by the same squares as are drawn. A place belongs to a terrain up to a hundredth of a grid step past its edges, so none falls between two that stand side by side, and where two terrains stand over one place the first in the world's order gives the point. Every square is cut in two by the diagonal from its corner at (x + 1, z) to that at (x, z + 1), and the height is the triangle's. The normal is mixed from those at the square's four corners, each worked out from the heights on both sides of it: x and z are mixed, and y is what makes them a unit, as in the light. A terrain counts by its entity's place in the world, its ancestors' transforms among it, and never by a turn or a scale; an entity without a `cog_transform` shows none. A world of `{0}` gives points all zero silently, and a stale world, or an entity whose terrain was destroyed, does so and sets the last error. A NULL `points` does nothing and sets the last error, and NULL `places` gives points all zero and sets it.
 
 ### Its name, version, getter and register function
 

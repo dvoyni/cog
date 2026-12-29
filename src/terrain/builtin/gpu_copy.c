@@ -1,5 +1,5 @@
-// What the GPU has of a terrain (architecture.md, Terrain, Size and heights): its heights, its normals
-// and its uniform.
+// What the GPU has of a terrain (architecture.md, Terrain, Size and heights): its heights, its normals,
+// its holes and its uniform.
 //
 // It is made from the heights the CPU keeps, once a world that is drawn shows the terrain, so a server makes none, and
 // again after a device loss. The heights are a texture of 48 MB for 4096 squares, and the normals one more: background
@@ -15,6 +15,7 @@
 struct terrain_gpu_copy {
     cog_gfx_texture heights;  // cog:wgsl/terrain's
     cog_gfx_texture normals;  // laid out as the heights are, mip by mip
+    cog_gfx_texture holes;    // a mask, a texel for each of the finest squares; 0 for a terrain without holes
     cog_gfx_buffer uniform;   // its CogTerrain, made last
     cog_gfx_bind bindings[7]; // those, as cog:wgsl/terrain declares group 3
     uint64_t losses;          // the device losses taken as it was begun
@@ -39,52 +40,84 @@ static uint32_t get_side(const terrain_resource *terrain, uint32_t level) {
 
 constexpr uint32_t band_size = 256 * 1024; // what one item lays out at most, unless a row is larger
 
-// The rows of a level's mip that are laid out at once.
-static uint32_t count_band_rows(uint32_t side) {
-    const uint32_t rows = band_size / (side * 2);
+// The rows of side texels, of texel_size bytes, that are laid out at once.
+static uint32_t count_band_rows(uint32_t side, uint32_t texel_size) {
+    const uint32_t rows = band_size / (side * texel_size);
     return rows < side ? rows : side;
 }
 
 static uint32_t count_bands(const terrain_resource *terrain, uint32_t level) {
-    const uint32_t side = get_side(terrain, level), rows = count_band_rows(side);
+    const uint32_t side = get_side(terrain, level), rows = count_band_rows(side, 2);
     return (side + rows - 1) / rows;
 }
 
-// Lays out region of the heights' texture, whole rows, each height's high byte first.
+// Lays out region of the heights' texture, whole rows, each height's high byte first. A hole's mark has the height
+// of the land nearest to it, or 0 where there is none.
 static void lay_out_heights(const terrain_resource *terrain, const cog_gfx_texture_region *region, uint8_t *texels) {
     const uint32_t level = region->mip, side = (uint32_t)region->size.w, squares = terrain->squares >> level;
-    const uint32_t first_row = (uint32_t)region->y;
+    const uint32_t first_row = (uint32_t)region->y, row_size = terrain->squares + 1;
     for (uint32_t row = first_row; row < first_row + (uint32_t)region->size.h; row++) {
-        const size_t z = (size_t)(row < squares ? row : squares) << level;
-        const uint16_t *heights = &terrain->heights[z * (terrain->squares + 1)];
+        const uint32_t z = (row < squares ? row : squares) << level;
+        const uint16_t *heights = &terrain->heights[(size_t)z * row_size];
         for (uint32_t column = 0; column < side; column++) {
-            const uint16_t height = heights[(column < squares ? column : squares) << level];
+            uint32_t x = (column < squares ? column : squares) << level, land_z = z;
+            uint16_t height = heights[x];
+            if (terrain_is_hole_mark(terrain, height))
+                height = terrain_find_land(terrain, level, &x, &land_z)
+                             ? terrain->heights[(size_t)land_z * row_size + x] : 0;
             *texels++ = (uint8_t)(height >> 8);
             *texels++ = (uint8_t)height;
         }
     }
 }
 
-// A job's item: lays out a band, counted through the levels, of the heights and of the normals in turn, and has gfx
-// write it. The last one makes the uniform and lets go of the terrain.
-static bool make_band(void *payload, uint32_t index) {
-    terrain_resource *terrain = payload;
-    terrain_gpu_copy *copy = terrain->gpu_copy;
+// Has lay_out lay out region of texture, whose texels are texel_size bytes, and gfx write it.
+static void write_region(const terrain_resource *terrain, cog_gfx_texture texture, cog_gfx_texture_region region,
+                         uint32_t texel_size,
+                         void (*lay_out)(const terrain_resource *, const cog_gfx_texture_region *, uint8_t *texels)) {
+    const size_t size = (size_t)region.size.w * (size_t)region.size.h * texel_size;
+    uint8_t *texels = core_api->alloc(size);
+    lay_out(terrain, &region, texels);
+    gfx_api->texture_update(texture, &region, (cog_bytes){texels, size});
+    core_api->free(texels);
+}
+
+// How many bands the holes' mask is made in, whose texels are a byte each.
+static uint32_t count_mask_bands(const terrain_resource *terrain) {
+    // Both are powers of two.
+    return terrain->has_holes ? terrain->squares / count_band_rows(terrain->squares, 1) : 0;
+}
+
+static void make_mask_band(const terrain_resource *terrain, uint32_t index) {
+    const uint32_t row_count = count_band_rows(terrain->squares, 1);
+    const cog_gfx_texture_region region = {
+        .y = (int32_t)(index * row_count), .size = {(int32_t)terrain->squares, (int32_t)row_count}};
+    write_region(terrain, terrain->gpu_copy->holes, region, 1, terrain_lay_out_holes);
+}
+
+// Makes a band, counted through the levels, of the heights and of the normals in turn.
+static void make_level_band(const terrain_resource *terrain, uint32_t index) {
+    const terrain_gpu_copy *copy = terrain->gpu_copy;
     const bool is_of_normals = index & 1;
     index /= 2;
     uint32_t level = 0;
     for (uint32_t count; index >= (count = count_bands(terrain, level)); level++) index -= count;
-    const uint32_t side = get_side(terrain, level), rows_at_once = count_band_rows(side);
+    const uint32_t side = get_side(terrain, level), rows_at_once = count_band_rows(side, 2);
     const uint32_t first = index * rows_at_once;
     const uint32_t row_count = side - first < rows_at_once ? side - first : rows_at_once;
     const cog_gfx_texture_region region = {
         .mip = level, .y = (int32_t)first, .size = {(int32_t)side, (int32_t)row_count}};
-    const size_t size = (size_t)row_count * side * 2;
-    uint8_t *texels = core_api->alloc(size);
-    if (is_of_normals) terrain_lay_out_normals(terrain, &region, texels);
-    else lay_out_heights(terrain, &region, texels);
-    gfx_api->texture_update(is_of_normals ? copy->normals : copy->heights, &region, (cog_bytes){texels, size});
-    core_api->free(texels);
+    if (is_of_normals) write_region(terrain, copy->normals, region, 2, terrain_lay_out_normals);
+    else write_region(terrain, copy->heights, region, 2, lay_out_heights);
+}
+
+// A job's item: makes a band, the holes' first. The last one makes the uniform and lets go of the terrain.
+static bool make_band(void *payload, uint32_t index) {
+    terrain_resource *terrain = payload;
+    terrain_gpu_copy *copy = terrain->gpu_copy;
+    const uint32_t mask_band_count = count_mask_bands(terrain);
+    if (index < mask_band_count) make_mask_band(terrain, index);
+    else make_level_band(terrain, index - mask_band_count);
     if (__atomic_sub_fetch(&copy->unmade_count, 1, __ATOMIC_ACQ_REL) > 1) return true;
     const terrain_uniform uniform = {terrain->lowest, terrain->highest, terrain->grid_step, terrain->patch_squares};
     gfx_api->buffer_create((cog_resource){copy->uniform.id}, COG_GFX_BUFFER_UNIFORM, COG_BYTES(uniform));
@@ -108,15 +141,22 @@ static void begin_copy(terrain_resource *terrain) {
         copy->edge_versions[side] = terrain_get_edge_version(terrain, side);
     copy->heights = create_texture(terrain);
     copy->normals = create_texture(terrain);
+    if (terrain->has_holes) {
+        const int32_t squares = (int32_t)terrain->squares;
+        copy->holes = gfx_api->texture_create(
+            core_api->new_resource_id(),
+            &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_R8, .size = {squares, squares}, .mips = 1});
+    }
     copy->uniform = (cog_gfx_buffer){core_api->new_resource_id().id};
     const cog_gfx_texture white = gfx_api->texture_get("cog:textures/white");
     copy->bindings[0].buffer = copy->uniform;
     copy->bindings[1].texture = copy->heights;
     copy->bindings[2].texture = copy->normals;
+    copy->bindings[3].texture = terrain->has_holes ? copy->holes : white;
     // Not declared yet, but one left out is refused.
-    for (uint32_t i = 3; i < 6; i++) copy->bindings[i].texture = white;
+    for (uint32_t i = 4; i < 6; i++) copy->bindings[i].texture = white;
     copy->bindings[6].sampler = gfx_api->sampler_get("cog:samplers/linear_clamp");
-    uint32_t band_count = 0; // of both textures
+    uint32_t band_count = count_mask_bands(terrain); // of all textures
     for (uint32_t level = 0; level < terrain_count_mips(terrain); level++)
         band_count += count_bands(terrain, level) * 2;
     copy->unmade_count = band_count + 1;
@@ -153,7 +193,8 @@ static bool is_whole(const terrain_gpu_copy *copy) {
     return core_api->resource_object(copy->uniform.id, gfx_resource_type_get(COG_GFX_RESOURCE_BUFFER), nullptr,
                                      &uniform, nullptr) &&
            uniform == COG_RESOURCE_READY && gfx_api->texture_get_state(copy->heights) == COG_RESOURCE_READY &&
-           gfx_api->texture_get_state(copy->normals) == COG_RESOURCE_READY;
+           gfx_api->texture_get_state(copy->normals) == COG_RESOURCE_READY &&
+           (!copy->holes.id || gfx_api->texture_get_state(copy->holes) == COG_RESOURCE_READY);
 }
 
 bool terrain_has_gpu_copy(const terrain_resource *terrain) {
@@ -179,6 +220,7 @@ void terrain_free_gpu_copy(terrain_gpu_copy *copy) {
     if (!copy) return;
     gfx_api->texture_destroy(copy->heights);
     gfx_api->texture_destroy(copy->normals);
+    if (copy->holes.id) gfx_api->texture_destroy(copy->holes);
     gfx_api->buffer_destroy(copy->uniform);
     core_api->free(copy);
 }

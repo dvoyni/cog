@@ -111,7 +111,7 @@ static bool find_square(float steps, uint32_t squares, uint32_t *square, float *
     return true;
 }
 
-// Fills point where place is over or under placed; false where it is not.
+// Fills point where place is over or under placed; false where it is not, or in a hole of it.
 static bool find_point(const terrain_placed *placed, cog_vec3 place, cog_terrain_point *point) {
     const terrain_resource *terrain = placed->terrain;
     uint32_t x, z;
@@ -119,6 +119,7 @@ static bool find_point(const terrain_placed *placed, cog_vec3 place, cog_terrain
     if (!find_square((place.x - placed->corner.x) / terrain->grid_step, terrain->squares, &x, &u) ||
         !find_square((place.z - placed->corner.z) / terrain->grid_step, terrain->squares, &z, &v))
         return false;
+    if (!terrain_is_square_land(terrain, x, z)) return false;
     // By the triangle on place's side of the diagonal from (x + 1, z) to (x, z + 1).
     const float right = terrain_get_height(terrain, x + 1, z), far = terrain_get_height(terrain, x, z + 1);
     float height;

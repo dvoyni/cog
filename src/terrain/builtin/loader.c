@@ -19,6 +19,7 @@
 typedef struct terrain_file {
     float grid_step, lowest, highest; // NAN until read
     uint32_t patch_squares;
+    bool has_holes;
     char *heights_path;
     terrain_load load;
     cog_file heights;
@@ -85,6 +86,10 @@ static void read_heights(cog_json *in, const char *id, terrain_file *file) {
         cog_json_fail(in, "heights is \"%s\", and heights are read from .r16 alone", file->heights_path);
 }
 
+static void read_holes(cog_json *in, const char *, terrain_file *file) {
+    file->has_holes = cog_json_read_bool(in);
+}
+
 static const struct {
     const char *name;
     void (*read)(cog_json *in, const char *id, terrain_file *file); // its value, due
@@ -94,6 +99,7 @@ static const struct {
     {"lowest", read_lowest, true},
     {"highest", read_highest, true},
     {"heights", read_heights, true},
+    {"holes", read_holes, false},
     {"patch_squares", read_patch_squares, false},
 };
 constexpr uint32_t key_count = sizeof keys / sizeof *keys;
@@ -209,7 +215,8 @@ static bool take_heights(void *payload, uint32_t) {
         end_file(file, why);
         return true;
     }
-    file->terrain = terrain_resource_make(squares, file->patch_squares, file->grid_step, file->lowest, file->highest);
+    file->terrain = terrain_resource_make(squares, file->patch_squares, file->grid_step, file->lowest, file->highest,
+                                          file->has_holes);
     run_items(file, copy_rows, squares / rows_at_once + 1);
     return true;
 }

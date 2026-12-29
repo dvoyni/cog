@@ -22,6 +22,13 @@ static uint16_t give_spires(uint32_t x, uint32_t z) {
     return (uint16_t)((x * 7919 + z * 104729) % 1024);
 }
 
+// That with holes: one of 40 by 40 points, and single ones where patches meet, beside a spire in one of them.
+static uint16_t give_holed_spires(uint32_t x, uint32_t z) {
+    if (x >= 12 && x <= 51 && z >= 10 && z <= 49) return 65535;
+    if (x % 64 == 0 && z % 32 == 8) return 65535;
+    return x % 64 == 63 && z % 32 == 7 ? 60000 : give_spires(x, z);
+}
+
 // ---- the least and the greatest heights
 
 constexpr uint32_t small_squares = 64;
@@ -36,13 +43,15 @@ static cog_bytes get_small_file(const char *path) {
     return (cog_bytes){heights, sizeof heights};
 }
 
-// Whether the patch at x, z of level has the range of its grid points, those on its edges too.
-static bool has_own_range(const terrain_resource *terrain, uint32_t level, uint32_t x, uint32_t z) {
+// Whether the patch at x, z of level has the range of its grid points, those on its edges too, but for holes' marks.
+static bool has_own_range(const terrain_resource *terrain, height_fn get_height, uint32_t level, uint32_t x,
+                          uint32_t z) {
     const uint32_t side = terrain->patch_squares << level;
     uint16_t least = UINT16_MAX, greatest = 0;
     for (uint32_t row = z * side; row <= (z + 1) * side; row++) {
         for (uint32_t column = x * side; column <= (x + 1) * side; column++) {
-            const uint16_t height = give_spires(column, row);
+            const uint16_t height = get_height(column, row);
+            if (height == 65535) continue;
             if (height < least) least = height;
             if (height > greatest) greatest = height;
         }
@@ -51,22 +60,24 @@ static bool has_own_range(const terrain_resource *terrain, uint32_t level, uint3
     return range->least == least && range->greatest == greatest;
 }
 
-static void check_ranges_of(cog_terrain made) {
+static void check_ranges_of(cog_terrain made, height_fn get_height) {
     const terrain_resource *terrain = terrain_read(made, nullptr);
     CHECK(terrain);
     CHECK_EQ_UINT(3, terrain_count_levels(terrain));
     for (uint32_t level = 0; level < 3; level++)
         for (uint32_t z = 0; z < 4u >> level; z++)
-            for (uint32_t x = 0; x < 4u >> level; x++) CHECK(has_own_range(terrain, level, x, z));
+            for (uint32_t x = 0; x < 4u >> level; x++) CHECK(has_own_range(terrain, get_height, level, x, z));
 }
 
 static void check_ranges(void) {
     mount_file_bytes(get_small_file);
-    check_ranges_of(create_terrain(
-        (cog_terrain_desc){.squares = small_squares, .grid_step = 1, .lowest = 0, .highest = 60}, give_spires));
+    cog_terrain_desc desc = {.squares = small_squares, .grid_step = 1, .lowest = 0, .highest = 60};
+    check_ranges_of(create_terrain(desc, give_spires), give_spires);
+    desc.holes = true;
+    check_ranges_of(create_terrain(desc, give_holed_spires), give_holed_spires);
     const cog_terrain loaded = terrain_api->get("small.terrain.json");
     CHECK(settle_id("small.terrain.json"));
-    check_ranges_of(loaded);
+    check_ranges_of(loaded, give_spires);
 }
 
 BODY(check_ranges)
@@ -79,6 +90,46 @@ TEST_CHILD(measures_patches) {
 
 TEST(a_patch_has_the_least_and_the_greatest_height_of_its_points_at_every_level_made_or_loaded) {
     CHECK_CHILD_PASSED(measures_patches);
+}
+
+// ---- what stands in for a hole's mark
+
+static uint32_t part_x; // where the terrain being made has its corner in the spires' land
+
+static uint16_t give_part(uint32_t x, uint32_t z) {
+    const uint32_t place = part_x + x;
+    const bool is_mark = (place >= 58 && place <= 70 && z >= 20 && z <= 45) || (place == 64 && z == 8);
+    return is_mark ? 65535 : give_spires(place, z);
+}
+
+TEST_CHILD(finds_land_on_an_edge) {
+    compose();
+    const terrain_resource *terrains[2];
+    for (uint32_t i = 0; i < 2; i++) {
+        part_x = i * small_squares;
+        terrains[i] = terrain_read(create_terrain((cog_terrain_desc){.squares = small_squares, .grid_step = 1,
+                                                                     .lowest = 0, .highest = 60, .holes = true},
+                                                  give_part), nullptr);
+    }
+    // Wherever land of the edge can be seen by a square of the level, it stands in on both sides.
+    uint32_t mark_count = 0;
+    for (uint32_t level = 0; level < 3; level++) {
+        for (uint32_t z = 0; z <= small_squares; z += 1u << level) {
+            uint32_t left_x = small_squares, left_z = z, right_x = 0, right_z = z;
+            const bool is_left = terrain_find_land(terrains[0], level, &left_x, &left_z);
+            const bool is_right = terrain_find_land(terrains[1], level, &right_x, &right_z);
+            const uint32_t reach = terrain_get_land_reach(level);
+            const bool is_near_land = z < 20 + reach || z + reach > 45;
+            mark_count += left_z != z;
+            if (is_near_land) CHECK(is_left && is_right && left_x == small_squares && !right_x && left_z == right_z);
+        }
+    }
+    CHECK(mark_count > 8);
+    CHECK_EQ_STR("", logged);
+}
+
+TEST(a_mark_on_the_edge_of_two_terrains_has_the_same_land_stand_in_for_it_on_both_sides) {
+    CHECK_CHILD_PASSED(finds_land_on_an_edge);
 }
 
 // ---- out of view
@@ -111,7 +162,8 @@ static void check_culled(void) {
                 2);
     const cog_entity land = show_terrain(
         scene_world, (cog_entity){}, (cog_vec3){},
-        create_terrain((cog_terrain_desc){.squares = 512, .grid_step = 1, .lowest = 0, .highest = 200}, give_spires));
+        create_terrain((cog_terrain_desc){.squares = 512, .grid_step = 1, .lowest = 0, .highest = 200, .holes = true},
+                       give_holed_spires));
     CHECK(platform_api->test_step());
     CHECK(find_metric("cog.terrain.update").value > 0);
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/terrain")));
@@ -133,6 +185,9 @@ static void check_culled(void) {
         // With squares so large that vertices slide out of their patches.
         {{290.1f, 108.3f, 451.3f}, {-0.211f, -0.511f, -0.348f}, 4.376f, 0.359f, 1.97f},
         {{304.8f, 10.8f, 355.6f}, {0.058f, -0.375f, 0.886f}, 4.609f, 0.003f, 0.27f},
+        // Above the low land, of the finest squares, nearly slid onto the next: there only what stands on a hole's mark
+        // rises into view, as high as the spire in the patch beside it.
+        {{256, 60, -20}, {0, 1, 0}, pi, 1.83f, 0},
     };
     static uint8_t target[target_width * target_height * 4], all[sizeof target];
     for (uint32_t i = 0; i < sizeof looks / sizeof *looks; i++) {
@@ -152,6 +207,8 @@ static void check_culled(void) {
         CHECK(draw_patches(all, &all_count));
         CHECK(has_same_pixels(target, all, 0));
         if (!i) CHECK(count && count < all_count / 10);
+        // All but those that are nothing but a hole.
+        if (i == sizeof looks / sizeof *looks - 1) CHECK_EQ_UINT(32 * 32 - 4, all_count);
     }
 }
 

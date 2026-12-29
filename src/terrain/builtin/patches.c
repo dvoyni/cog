@@ -24,13 +24,15 @@ static terrain_height_range add_range(terrain_height_range range, terrain_height
                                   other.greatest > range.greatest ? other.greatest : range.greatest};
 }
 
-// The range of side * side heights from heights on, in rows of row_size.
-static terrain_height_range measure_heights(const uint16_t *heights, uint32_t row_size, uint32_t side) {
+// The range of side * side heights from heights on, in rows of row_size, but for those above highest.
+static terrain_height_range measure_heights(const uint16_t *heights, uint32_t row_size, uint32_t side,
+                                            uint16_t highest) {
     uint16_t least = UINT16_MAX, greatest = 0;
     for (uint32_t z = 0; z < side; z++, heights += row_size) {
         for (uint32_t x = 0; x < side; x++) {
             least = heights[x] < least ? heights[x] : least;
-            greatest = heights[x] > greatest ? heights[x] : greatest;
+            const uint16_t counted = heights[x] <= highest ? heights[x] : 0;
+            greatest = counted > greatest ? counted : greatest;
         }
     }
     return (terrain_height_range){least, greatest};
@@ -39,10 +41,12 @@ static terrain_height_range measure_heights(const uint16_t *heights, uint32_t ro
 void terrain_measure_patches(terrain_resource *terrain, terrain_patch_area area) {
     const double began = metric_begin_timing(&update_time);
     const uint32_t row_size = terrain->squares + 1, squares = terrain->patch_squares;
+    const uint16_t highest = terrain->has_holes ? TERRAIN_HOLE_MARK - 1 : UINT16_MAX;
     for (uint32_t z = area.first_z; z < area.end_z; z++)
         for (uint32_t x = area.first_x; x < area.end_x; x++)
             *terrain_get_patch_range(terrain, 0, x, z) =
-                measure_heights(&terrain->heights[(size_t)z * squares * row_size + x * squares], row_size, squares + 1);
+                measure_heights(&terrain->heights[(size_t)z * squares * row_size + x * squares], row_size, squares + 1,
+                                highest);
     metric_end_timing(&update_time, began);
 }
 
@@ -159,13 +163,27 @@ static bool is_kept_in_box(const patch_choice *choice, cog_box box, uint32_t lev
     return get_square_pixels(choice, patch_level, farthest) * slide_start * 0.99f >= least_square_pixels;
 }
 
+// The range that the vertices of the patch at x, z of level stand in. In a terrain with holes one on a hole's mark has
+// the height of the nearest land, which may be in a patch beside it, so their ranges count too, but where the patch has
+// no land of its own.
+static terrain_height_range get_drawn_range(const terrain_resource *terrain, uint32_t level, uint32_t x, uint32_t z) {
+    terrain_height_range range = *terrain_get_patch_range(terrain, level, x, z);
+    if (!terrain->has_holes || !terrain_has_land(range)) return range;
+    const uint32_t side = terrain_count_patches(terrain, level);
+    for (uint32_t near_z = z ? z - 1 : z; near_z <= z + 1 && near_z < side; near_z++)
+        for (uint32_t near_x = x ? x - 1 : x; near_x <= x + 1 && near_x < side; near_x++)
+            range = add_range(range, *terrain_get_patch_range(terrain, level, near_x, near_z));
+    return range;
+}
+
 // Chooses the patch at x, z, counted in patches of its level, or those of the levels below in its place, down to where
 // each is as simple as its nearest point allows, and leaves out those out of view. crossed has the bits of the view's
 // sides that the patch above it is not all within.
 static void choose_patches(patch_choice *choice, uint32_t x, uint32_t z, uint32_t level, uint32_t crossed) {
     const terrain_resource *terrain = choice->terrain;
     const float side = (float)(terrain->patch_squares << level) * terrain->grid_step;
-    const terrain_height_range range = *terrain_get_patch_range(terrain, level, x, z);
+    const terrain_height_range range = get_drawn_range(terrain, level, x, z);
+    if (!terrain_has_land(range)) return;
     const cog_box box = {
         {(float)x * side, terrain_get_metres(terrain, range.least), (float)z * side},
         {(float)(x + 1) * side, terrain_get_metres(terrain, range.greatest), (float)(z + 1) * side}};
@@ -189,10 +207,12 @@ static void draw_terrain(const cog_scene_draw_data *draw, uint32_t place, const 
     choose_patches(&choice, 0, 0, largest, all_sides);
     uint32_t binding_count;
     const cog_gfx_bind *bindings = terrain_get_gpu_bindings(terrain, &binding_count);
+    static const char *const flags[] = {"HAS_HOLES"};
     choice.numbers = scene_api->drawing_add(
         draw->scene, &(cog_scene_drawing){.entity = place, .mesh = terrain_get_patch_mesh(terrain->patch_squares),
                                           .count = choice.count, .bindings = bindings,
-                                          .binding_count = binding_count});
+                                          .binding_count = binding_count, .flags = flags,
+                                          .flag_count = terrain->has_holes});
     if (!choice.numbers) return;
     metric_count(&patches_drawn, choice.count);
     choice.count = 0;
