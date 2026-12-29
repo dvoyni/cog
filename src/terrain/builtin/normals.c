@@ -6,6 +6,11 @@
 
 #include <math.h>
 
+static inline cog_vec3 make_normal(float slope_x, float slope_z) {
+    const float up = 1 / sqrtf(slope_x * slope_x + slope_z * slope_z + 1);
+    return (cog_vec3){-slope_x * up, up, -slope_z * up};
+}
+
 // What the normals along one row of a level's grid are worked out from.
 typedef struct slope_row {
     const uint16_t *heights, *near, *far; // the row's, and those on both sides of it, or at an edge itself for one
@@ -30,8 +35,7 @@ static inline cog_vec3 get_normal(const slope_row *row, uint32_t x) {
     const int32_t rise_z = row->far[x << row->level] - row->near[x << row->level];
     const float slope_x = (float)rise_x * (right - left == 2 ? row->slope_x / 2 : row->slope_x);
     const float slope_z = (float)rise_z * row->slope_z;
-    const float up = 1 / sqrtf(slope_x * slope_x + slope_z * slope_z + 1);
-    return (cog_vec3){-slope_x * up, up, -slope_z * up};
+    return make_normal(slope_x, slope_z);
 }
 
 // ---- beside holes
@@ -45,7 +49,8 @@ static float find_slope(const terrain_resource *terrain, const uint16_t *height,
     while (after && terrain_is_hole_mark(terrain, height[after * stride])) after /= 2;
     if (!(before + after)) return 0;
     const int32_t rise = height[after * stride] - *(height - before * stride);
-    return (float)rise * ((terrain->highest - terrain->lowest) / 65535) / (terrain->grid_step * (float)(before + after));
+    const float range = terrain->highest - terrain->lowest;
+    return (float)rise * (range / 65535) / (terrain->grid_step * (float)(before + after));
 }
 
 // The normal at grid point x, z, no hole's mark, of a terrain with holes: as get_normal's over the heights span steps
@@ -56,8 +61,7 @@ static cog_vec3 get_normal_beside_holes(const terrain_resource *terrain, uint32_
     const uint32_t after_x = squares - x, after_z = squares - z;
     const float slope_x = find_slope(terrain, height, 1, x < span ? x : span, after_x < span ? after_x : span);
     const float slope_z = find_slope(terrain, height, side, z < span ? z : span, after_z < span ? after_z : span);
-    const float up = 1 / sqrtf(slope_x * slope_x + slope_z * slope_z + 1);
-    return (cog_vec3){-slope_x * up, up, -slope_z * up};
+    return make_normal(slope_x, slope_z);
 }
 
 // ---- for who asks, and for the light

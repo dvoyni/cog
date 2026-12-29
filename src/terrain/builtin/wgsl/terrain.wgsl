@@ -1,7 +1,7 @@
 // cog:wgsl/terrain: the land a terrain's shader draws (api.md, Resources; architecture.md, Terrain): where a vertex of
-// the patch being drawn stands in the world, the land's normal at a pixel, and its holes cut, for cog:shaders/terrain and
-// for a game's own shader. It includes cog:wgsl/scene, and group 3 is its own: what terrain gives scene with each terrain it draws.
-// A shader reads it through the functions alone.
+// the patch being drawn stands in the world, the land's normal at a pixel, and its holes cut, for cog:shaders/terrain
+// and for a game's own shader. It includes cog:wgsl/scene, and group 3 is its own: what terrain gives scene with each
+// terrain it draws. A shader reads it through the functions alone.
 
 #include cog:wgsl/scene
 
@@ -14,8 +14,8 @@ struct CogTerrain {
 }
 
 @group(3) @binding(0) var<uniform> cog_terrain: CogTerrain;
-// Each height's two bytes, the high one in red; a mip has every second height of the one above it. A hole's mark has the
-// height of the land nearest to it. Read by its texels, never filtered.
+// Each height's two bytes, the high one in red; a mip has every second height of the one above it. A hole's mark has
+// the height of the land nearest to it. Read by its texels, never filtered.
 @group(3) @binding(1) var cog_terrain_heights: texture_2d<f32>;
 // The x and z of the normal at each height, -1 to 1 as 1 to 255 of 255; a mip has those of the land with every second
 // height of the one above it.

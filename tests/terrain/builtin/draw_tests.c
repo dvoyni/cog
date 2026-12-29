@@ -1,11 +1,11 @@
 // Terrains drawn (architecture.md, Terrain), each test in a child stepping an offscreen cog_test_run, read by pixels:
 // the ground stands where get_points says, with no crack between two patches or two terrains, and faces as it says,
 // near and far, by a game's own shader; its holes are cut where get_points finds none, whatever its level, in a depth
-// pass too, and the land beside them stands and faces as without; its light is lit's on a mesh of its shape; cog's is lit, tinted, on its layers
-// and hidden as a mesh is, all in one draw; it is simpler with distance, with no crack and the same picture whatever
-// its patches are, and slides from level to level; a terrain is drawn once it is whole, as it was while its file is
-// loaded again, and after a device loss; and one made and destroyed leaves nothing. And on headless, what an entity
-// that shows a terrain is given, and what is taken back.
+// pass too, and the land beside them stands and faces as without; its light is lit's on a mesh of its shape; cog's is
+// lit, tinted, on its layers and hidden as a mesh is, all in one draw; it is simpler with distance, with no crack and
+// the same picture whatever its patches are, and slides from level to level; a terrain is drawn once it is whole, as it
+// was while its file is loaded again, and after a device loss; and one made and destroyed leaves nothing. And on
+// headless, what an entity that shows a terrain is given, and what is taken back.
 
 #include "allocations.h"
 #include "gfx/ticking_platform.h"
@@ -207,8 +207,10 @@ static uint32_t count_other_normals(cog_world world, int32_t side, float pixels_
     uint32_t count = 0;
     for (int32_t i = 0; i < side * side; i++) {
         const int32_t x = i % side, z = i / side;
-        const cog_vec3 normal =
-            get_point(world, ((float)x + 0.5f) / pixels_per_metre, ((float)z + 0.5f) / pixels_per_metre).normal;
+        const cog_terrain_point point =
+            get_point(world, ((float)x + 0.5f) / pixels_per_metre, ((float)z + 0.5f) / pixels_per_metre);
+        if (is_nowhere(point)) continue; // a hole
+        const cog_vec3 normal = point.normal;
         const uint8_t *pixel = pixel_in(target, (target_width - side) / 2 + x, (target_height - side) / 2 + z);
         const float expected[] = {normal.z, normal.y, normal.x};
         bool is_other = false;
@@ -326,17 +328,7 @@ static void check_holes(void) {
     put(scene_world, land, scene_api->material_component(), &normal_material);
     CHECK(settle_shader(normals));
     look_down_at((cog_vec3){64, 100, 64}, 0.25f);
-    CHECK(read_whole_target(target));
-    const cog_vec3 normal = cog_vec3_normalize((cog_vec3){-0.125f, 1, -0.062f});
-    uint32_t wrong = 0;
-    for (int32_t i = 0; i < 32 * 32; i++) {
-        const int32_t x = i % 32, z = i / 32;
-        const uint8_t *pixel = pixel_in(target, target_width / 2 - 16 + x, target_height / 2 - 16 + z);
-        if (is_nowhere(get_point(scene_world, (float)x * 4 + 2, (float)z * 4 + 2))) continue;
-        wrong += fabsf((float)pixel[2] / 127.5f - 1 - normal.x) > 0.02f ||
-                 fabsf((float)pixel[0] / 127.5f - 1 - normal.z) > 0.02f;
-    }
-    CHECK_EQ_UINT(0, wrong);
+    CHECK_EQ_UINT(0, count_other_normals(scene_world, 32, 0.25f, 0.02f));
 
     // cog's own shader, over a white floor that shows through the holes alone, and in a depth pass, which hides the
     // floor behind the land and not in the holes.
@@ -355,7 +347,7 @@ static void check_holes(void) {
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/terrain")) && settle_shader(unlit));
     for (int i = 0; i < 2; i++) {
         CHECK(read_whole_target(target));
-        wrong = 0;
+        uint32_t wrong = 0;
         for (int32_t z = 0; z < 128; z++)
             for (int32_t x = 0; x < 128; x++)
                 wrong += probe_near(pixel_in(target, target_width / 2 - 64 + x, target_height / 2 - 64 + z), floor,

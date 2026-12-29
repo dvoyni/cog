@@ -31,7 +31,8 @@ static terrain_height_range measure_heights(const uint16_t *heights, uint32_t ro
     for (uint32_t z = 0; z < side; z++, heights += row_size) {
         for (uint32_t x = 0; x < side; x++) {
             least = heights[x] < least ? heights[x] : least;
-            greatest = heights[x] > greatest && heights[x] <= highest ? heights[x] : greatest;
+            const uint16_t counted = heights[x] <= highest ? heights[x] : 0;
+            greatest = counted > greatest ? counted : greatest;
         }
     }
     return (terrain_height_range){least, greatest};
@@ -163,11 +164,11 @@ static bool is_kept_in_box(const patch_choice *choice, cog_box box, uint32_t lev
 }
 
 // The range that the vertices of the patch at x, z of level stand in. In a terrain with holes one on a hole's mark has
-// the height of the nearest land, which may be in a patch beside it, so their ranges count too. Where the patch has no
-// land of its own least is above greatest.
+// the height of the nearest land, which may be in a patch beside it, so their ranges count too, but where the patch has
+// no land of its own.
 static terrain_height_range get_drawn_range(const terrain_resource *terrain, uint32_t level, uint32_t x, uint32_t z) {
     terrain_height_range range = *terrain_get_patch_range(terrain, level, x, z);
-    if (!terrain->has_holes || range.least > range.greatest) return range;
+    if (!terrain->has_holes || !terrain_has_land(range)) return range;
     const uint32_t side = terrain_count_patches(terrain, level);
     for (uint32_t near_z = z ? z - 1 : z; near_z <= z + 1 && near_z < side; near_z++)
         for (uint32_t near_x = x ? x - 1 : x; near_x <= x + 1 && near_x < side; near_x++)
@@ -182,7 +183,7 @@ static void choose_patches(patch_choice *choice, uint32_t x, uint32_t z, uint32_
     const terrain_resource *terrain = choice->terrain;
     const float side = (float)(terrain->patch_squares << level) * terrain->grid_step;
     const terrain_height_range range = get_drawn_range(terrain, level, x, z);
-    if (range.least > range.greatest) return; // all of it is a hole
+    if (!terrain_has_land(range)) return;
     const cog_box box = {
         {(float)x * side, terrain_get_metres(terrain, range.least), (float)z * side},
         {(float)(x + 1) * side, terrain_get_metres(terrain, range.greatest), (float)(z + 1) * side}};
