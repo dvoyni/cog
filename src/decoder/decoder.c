@@ -204,20 +204,26 @@ static cog_decoder_answer end_broken(const cog_registered_image_decoder *registe
     return COG_DECODER_BROKEN;
 }
 
+cog_decoder_answer cog_decoder_read_image_by(const cog_registered_image_decoder *registered, cog_bytes file,
+                                             cog_decoded_image *image) {
+    // What it worked on is its own, so it cannot disown it now.
+    const bool is_working = image->decoder != nullptr;
+    image->decoder = registered;
+    image->why[0] = '\0'; // what a failed cog_decoder_take_pixels left is not the decoder's reason
+    cog_decoder_answer answer = registered->decoder.read(registered->decoder.payload, file, image);
+    if (answer == COG_DECODER_BROKEN || (is_working && answer == COG_DECODER_NOT_MINE)) return end_broken(registered, image);
+    if (answer == COG_DECODER_NOT_MINE) image->decoder = nullptr;
+    return answer;
+}
+
 cog_decoder_answer cog_decoder_read_image(cog_bytes file, cog_decoded_image *image) {
     if (!file.ptr || !file.size) return refuse_empty(image->why);
-    // One still working is asked again, and no other: what it worked on is its own, so it cannot disown it now.
-    const bool is_working = image->decoder != nullptr;
-    const cog_registered_image_decoder *registered = is_working ? image->decoder : first_image_decoder;
+    // One still working is asked again, and no other.
+    const cog_registered_image_decoder *registered = image->decoder ? image->decoder : first_image_decoder;
     for (; registered; registered = registered->next) {
-        image->decoder = registered;
-        image->why[0] = '\0'; // what a failed cog_decoder_take_pixels left is not the decoder's reason
-        cog_decoder_answer answer = registered->decoder.read(registered->decoder.payload, file, image);
-        if (answer == COG_DECODER_BROKEN || (is_working && answer == COG_DECODER_NOT_MINE))
-            return end_broken(registered, image);
+        cog_decoder_answer answer = cog_decoder_read_image_by(registered, file, image);
         if (answer != COG_DECODER_NOT_MINE) return answer;
     }
-    image->decoder = nullptr;
     return refuse_format(&image_formats[cog_decoder_find_image_format(file)], image->why);
 }
 

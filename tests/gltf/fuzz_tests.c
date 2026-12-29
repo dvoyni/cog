@@ -18,6 +18,7 @@
 
 #include "gltf/gltf.h"
 #include "gltf/good_files.h"
+#include "guarded_memory.h"
 #include "text_files.h"
 
 #include "cog/test.h"
@@ -34,7 +35,6 @@
 #include <direct.h>
 #include <windows.h>
 #else
-#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -59,21 +59,6 @@ static size_t draw_below(size_t count) {
 
 constexpr size_t guarded_size = 1 << 18; // of each, a multiple of every system's page
 
-// A stretch of memory with a page after it that may not be touched.
-static uint8_t *allocate_guarded(void) {
-    constexpr size_t page_size = 1 << 16;
-#if defined(_WIN32)
-    uint8_t *memory = VirtualAlloc(nullptr, guarded_size + page_size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    DWORD before;
-    if (!memory || !VirtualProtect(memory + guarded_size, page_size, PAGE_NOACCESS, &before)) abort();
-#else
-    uint8_t *memory =
-        mmap(nullptr, guarded_size + page_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (memory == MAP_FAILED || mprotect(memory + guarded_size, page_size, PROT_NONE) != 0) abort();
-#endif
-    return memory;
-}
-
 static uint8_t *guarded[16];
 static uint32_t guarded_count; // in use by the file being read
 
@@ -81,7 +66,7 @@ static uint32_t guarded_count; // in use by the file being read
 static uint8_t *take_guarded(uint64_t size) {
     constexpr uint32_t most = sizeof guarded / sizeof *guarded;
     if (size > guarded_size || guarded_count == most) return nullptr;
-    if (!guarded[guarded_count]) guarded[guarded_count] = allocate_guarded();
+    if (!guarded[guarded_count]) guarded[guarded_count] = test_allocate_guarded(guarded_size);
     return guarded[guarded_count++] + (guarded_size - size);
 }
 

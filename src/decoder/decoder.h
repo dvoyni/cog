@@ -90,6 +90,10 @@ typedef struct cog_registered_image_decoder {
 // Registers one of cog's, asked after every decoder of the game's; one registered already stays as it is.
 void cog_decoder_register_builtin_image(cog_registered_image_decoder *decoder);
 
+// Reads file through that decoder alone, registered or not, as cog_decoder_read_image does through the first that takes it.
+cog_decoder_answer cog_decoder_read_image_by(const cog_registered_image_decoder *registered, cog_bytes file,
+                                             cog_decoded_image *image);
+
 // How the browser reads whole sounds on the web, web/sound.c's: it keeps what it decoded as browser_sound, from the first
 // read until the samples are taken or the release.
 typedef struct cog_browser_sounds {
