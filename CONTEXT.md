@@ -170,6 +170,16 @@ _Avoid_: birth, creation time, start, which is where in that time an animation b
 A world's entities, or some of them with all below them, written as JSON with their described components. Loading one adds them to a world as new entities. The game keeps the text where it likes, most often among data of its own.
 _Avoid_: snapshot, dump, saved game, which is the game's whole file
 
+## Terrain
+
+**Terrain**:
+An object of a world shaped by a height map and painted with ground materials that blend, drawn simpler with distance. A world may hold many, each independent; a cave is a hole in one, with a mesh in it.
+_Avoid_: landscape, which is what several terrains side by side make, heightfield, ground
+
+**Neighbour**:
+A terrain beside another whose shared edge is drawn as one with it, in shape, light and paint.
+_Avoid_: tile, adjacent terrain
+
 ## Skeletons
 
 **Skeleton**:
