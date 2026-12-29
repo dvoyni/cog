@@ -397,19 +397,24 @@ TEST(a_terrain_is_lit_tinted_on_its_layers_and_hidden_as_a_mesh_is_and_all_who_s
 
 constexpr uint32_t wide_squares = 128; // of each of the four terrains below, side by side around the origin
 
+// Up to 3 metres, of a range of 200.
 static uint16_t give_low_height(uint32_t x, uint32_t z) {
     return give_rugged_height(x, z) / 66;
 }
 
-// Shows rugged ground up to 3 metres high, in four terrains whose patches have patch_squares. Their range reaches far
-// over it, so that the patches below a camera are chosen as if they were near, and their vertices, which are not, slide
-// over several levels.
-static void show_wide_land(const uint32_t patch_squares[4], cog_material material, cog_entity shown[4]) {
+// The same, but for a spire in every 16 squares each way, as high as the range.
+static uint16_t give_spired_height(uint32_t x, uint32_t z) {
+    return x % 16 == 7 && z % 16 == 9 ? UINT16_MAX : give_low_height(x, z);
+}
+
+// Shows ground of get_height's in four terrains whose patches have patch_squares.
+static void show_wide_land(height_fn get_height, const uint32_t patch_squares[4], cog_material material,
+                           cog_entity shown[4]) {
     for (int32_t i = 0; i < 4; i++) {
         first_x = i & 1 ? 0 : -(int32_t)wide_squares, first_z = i & 2 ? 0 : -(int32_t)wide_squares;
         const cog_terrain terrain =
             create_terrain((cog_terrain_desc){.squares = wide_squares, .grid_step = 1, .lowest = 0, .highest = 200,
-                                              .patch_squares = patch_squares[i]}, give_low_height);
+                                              .patch_squares = patch_squares[i]}, get_height);
         shown[i] = show_at((cog_vec3){(float)first_x, 0, (float)first_z}, terrain);
         put(scene_world, shown[i], scene_api->material_component(), &material);
     }
@@ -467,8 +472,10 @@ static void check_no_crack(void) {
         &(cog_camera){.fov_y = pi * 0.55f, .clear_color = blue});
     cog_gfx_shader shader;
     const cog_material material = create_material(height_wgsl, &shader);
+    // The spires reach far over the ground, so that the patches below a camera are chosen as if they were near, and
+    // their vertices, which are not, slide over several levels.
     cog_entity lands[2][4];
-    show_wide_land((const uint32_t[]){16, 64, 32, 16}, material, lands[0]);
+    show_wide_land(give_spired_height, (const uint32_t[]){16, 64, 32, 16}, material, lands[0]);
     CHECK(settle_shader(shader) && step_until_land_drawn(lands[0]));
     static uint8_t mixed[look_count][target_width * target_height * 4], other[look_count][sizeof *mixed];
     CHECK(take_pictures(mixed));
@@ -476,7 +483,7 @@ static void check_no_crack(void) {
 
     // The same ground in other patches is the same picture, so that no one sees a patch take another level.
     for (int i = 0; i < 4; i++) destroy_entity(scene_world, lands[0][i]);
-    show_wide_land((const uint32_t[]){64, 16, 16, 32}, material, lands[1]);
+    show_wide_land(give_spired_height, (const uint32_t[]){64, 16, 16, 32}, material, lands[1]);
     CHECK(step_until_land_drawn(lands[1]));
     CHECK(take_pictures(other));
     for (uint32_t i = 0; i < look_count; i++) CHECK(has_same_pixels(other[i], mixed[i], 0));
@@ -495,18 +502,21 @@ TEST(land_simpler_with_distance_has_no_crack_and_looks_the_same_whatever_its_pat
     check_child(&child);
 }
 
-// Whether pass drew each of the four terrains in one draw, all in patches of level.
-static bool has_level(const scene_inspected_pass *pass, uint32_t level) {
+// Whether pass, over the corner the four terrains share, which it shows for half_width metres to each side and
+// half_depth up and down, drew each of them in one draw, in as many patches as the view reaches where all are of level.
+static bool has_level(const scene_inspected_pass *pass, float half_width, float half_depth, uint32_t level) {
+    const float side = (float)(16u << level);
     bool is_so = pass->draw_count == 4;
     for (uint32_t i = 0; is_so && i < 4; i++)
-        is_so = pass->draws[i].instance_count == (wide_squares / 16) * (wide_squares / 16) >> 2 * level;
+        is_so = pass->draws[i].instance_count == (uint32_t)(ceilf(half_width / side) * ceilf(half_depth / side));
     return is_so;
 }
 
-// has_level for each of the last frame's two views.
+// has_level for each of the last frame's two views, 3 pixels a metre and 6, each 320 pixels by 200.
 static bool has_levels(uint32_t left, uint32_t right) {
     const scene_inspected_pass *passes = passes_drawn(2);
-    return passes && has_level(&passes[0], left) && has_level(&passes[1], right);
+    return passes && has_level(&passes[0], 160.0f / 3, 100.0f / 3, left) &&
+           has_level(&passes[1], 160.0f / 6, 100.0f / 6, right);
 }
 
 // Draws the land into target with its measure scaled, as a zoom scales it, but with each place where it was: a square
@@ -535,7 +545,7 @@ static void check_zoom(void) {
     cog_gfx_shader shader;
     const cog_material material = create_material(height_wgsl, &shader);
     cog_entity shown[4];
-    show_wide_land((const uint32_t[4]){}, material, shown);
+    show_wide_land(give_low_height, (const uint32_t[4]){}, material, shown);
     CHECK(settle_shader(shader) && step_until_land_drawn(shown));
 
     // On the left a square of 2 metres, on the right one of 1, begins to slide where it covers 6 / 0.85 pixels, and has

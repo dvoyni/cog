@@ -1,0 +1,176 @@
+// A terrain's patches (architecture.md, Terrain, Patches and levels): the least and the greatest height in each at every
+// level, on headless; and on an offscreen target, that those out of view are left out and none that shows, and what the
+// profiler tells of it. Each body is a child's.
+
+#include "metrics.h"
+#include "run.h"
+#include "scene/builtin/offscreen.h"
+#include "terrain/builtin/terrain.h"
+#include "terrain/lands.h"
+#include "test.h"
+#include "text_files.h"
+
+#include "cog.h"
+
+#include <string.h>
+
+constexpr float pi = 3.14159265f;
+
+// Ground of 0 to 1023, with spires of 60000, some within a patch and some where four meet.
+static uint16_t give_spires(uint32_t x, uint32_t z) {
+    if ((x % 37 == 20 && z % 37 == 20) || (x % 48 == 0 && z % 48 == 0)) return 60000;
+    return (uint16_t)((x * 7919 + z * 104729) % 1024);
+}
+
+// ---- the least and the greatest heights
+
+constexpr uint32_t small_squares = 64;
+
+static cog_bytes get_small_file(const char *path) {
+    static const char text[] = "{\"grid_step\": 1, \"lowest\": 0, \"highest\": 60, \"heights\": \"small.r16\"}";
+    static uint16_t heights[(small_squares + 1) * (small_squares + 1)];
+    if (strcmp(path, "small.terrain.json") == 0) return (cog_bytes){text, strlen(text)};
+    if (strcmp(path, "small.r16") != 0) return (cog_bytes){};
+    for (uint32_t i = 0; i < sizeof heights / sizeof *heights; i++)
+        heights[i] = give_spires(i % (small_squares + 1), i / (small_squares + 1));
+    return (cog_bytes){heights, sizeof heights};
+}
+
+// Whether the patch at x, z of level has the range of its grid points, those on its edges too.
+static bool has_own_range(const terrain_resource *terrain, uint32_t level, uint32_t x, uint32_t z) {
+    const uint32_t side = terrain->patch_squares << level;
+    uint16_t least = UINT16_MAX, greatest = 0;
+    for (uint32_t row = z * side; row <= (z + 1) * side; row++) {
+        for (uint32_t column = x * side; column <= (x + 1) * side; column++) {
+            const uint16_t height = give_spires(column, row);
+            if (height < least) least = height;
+            if (height > greatest) greatest = height;
+        }
+    }
+    const terrain_height_range *range = terrain_get_patch_range(terrain, level, x, z);
+    return range->least == least && range->greatest == greatest;
+}
+
+static void check_ranges_of(cog_terrain made) {
+    const terrain_resource *terrain = terrain_read(made, nullptr);
+    CHECK(terrain);
+    CHECK_EQ_UINT(3, terrain_count_levels(terrain));
+    for (uint32_t level = 0; level < 3; level++)
+        for (uint32_t z = 0; z < 4u >> level; z++)
+            for (uint32_t x = 0; x < 4u >> level; x++) CHECK(has_own_range(terrain, level, x, z));
+}
+
+static void check_ranges(void) {
+    mount_file_bytes(get_small_file);
+    check_ranges_of(create_terrain(
+        (cog_terrain_desc){.squares = small_squares, .grid_step = 1, .lowest = 0, .highest = 60}, give_spires));
+    const cog_terrain loaded = terrain_api->get("small.terrain.json");
+    CHECK(settle_id("small.terrain.json"));
+    check_ranges_of(loaded);
+}
+
+BODY(check_ranges)
+
+TEST_CHILD(measures_patches) {
+    compose();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.no_audio = true}, body_check_ranges, nullptr));
+    CHECK_EQ_STR("", logged);
+}
+
+TEST(a_patch_has_the_least_and_the_greatest_height_of_its_points_at_every_level_made_or_loaded) {
+    CHECK_CHILD_PASSED(measures_patches);
+}
+
+// ---- out of view
+
+static bool is_all_shown; // whether terrain is told of a view that shows everything, by the hook's subscriber below
+
+static void show_all(void *, void *data) {
+    cog_scene_draw_data *draw = data;
+    constexpr float reach = 1e5f;
+    if (is_all_shown) draw->projection = cog_mat4_ortho(-reach, reach, -reach, reach, -reach, reach);
+}
+
+// Reads the target, and gives how many patches were drawn in it.
+static bool draw_patches(uint8_t target[target_width * target_height * 4], uint32_t *count) {
+    if (!read_whole_target(target)) return false;
+    const scene_inspected_pass *pass = passes_drawn(1);
+    *count = pass && pass->draw_count ? pass->draws[0].instance_count : 0;
+    return pass;
+}
+
+static void check_culled(void) {
+    make_scene_clearing_to((cog_color){0, 0, 255, 255});
+    cog_camera camera = {.fov_y = pi / 3, .clear_color = {0, 0, 255, 255}};
+    put(scene_world, scene_camera, scene_api->camera_component(), &camera);
+    put(scene_world, scene_camera, scene_api->transform_component(),
+        &(cog_transform){{256, 300, 256}, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, -pi / 2), {1, 1, 1}});
+    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->light_component()},
+                (const void *const[]){&(cog_transform){{}, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, -1), {1, 1, 1}},
+                                      &(cog_light){.type = COG_LIGHT_DIRECTIONAL, .color = {1, 1, 1}, .intensity = 3}},
+                2);
+    const cog_entity land = show_terrain(
+        scene_world, (cog_entity){}, (cog_vec3){},
+        create_terrain((cog_terrain_desc){.squares = 512, .grid_step = 1, .lowest = 0, .highest = 200}, give_spires));
+    CHECK(platform_api->test_step());
+    CHECK(find_metric("cog.terrain.update").value > 0);
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/terrain")));
+    while (!was_drawn(land)) CHECK(platform_api->test_step());
+
+    // The corner from above, first; then along the ground, tilted, at the spires' tops from below, from outside, and in
+    // an orthographic view.
+    static const struct {
+        cog_vec3 place, axis;
+        float angle, detail;
+        float fov_y; // 0 = orthographic
+    } looks[] = {
+        {{12, 40, 12}, {1, 0, 0}, -pi / 2, 8, pi / 3},
+        {{250.3f, 5, 260.7f}, {0, 1, 0}, 0.7f, 1, pi / 3},
+        {{400.2f, 30, 90.4f}, {0.6f, 0.5f, 0.6f}, 2, 0.3f, pi / 3},
+        {{130.6f, 4, 330.1f}, {1, 0, 0}, 1.1f, 1, pi / 3},
+        {{-60, 90, 256}, {0, 1, 0}, -pi / 2, 0.5f, pi / 3},
+        {{300, 400, 200}, {1, 0, 0}, -1, 4, 0},
+        // With squares so large that vertices slide out of their patches.
+        {{290.1f, 108.3f, 451.3f}, {-0.211f, -0.511f, -0.348f}, 4.376f, 0.359f, 1.97f},
+        {{304.8f, 10.8f, 355.6f}, {0.058f, -0.375f, 0.886f}, 4.609f, 0.003f, 0.27f},
+    };
+    static uint8_t target[target_width * target_height * 4], all[sizeof target];
+    for (uint32_t i = 0; i < sizeof looks / sizeof *looks; i++) {
+        put(scene_world, scene_camera, scene_api->transform_component(),
+            &(cog_transform){looks[i].place, cog_quat_from_axis_angle(looks[i].axis, looks[i].angle), {1, 1, 1}});
+        camera.projection = looks[i].fov_y ? COG_CAMERA_PERSPECTIVE : COG_CAMERA_ORTHOGRAPHIC;
+        camera.fov_y = looks[i].fov_y;
+        camera.height = 60;
+        put(scene_world, scene_camera, scene_api->camera_component(), &camera);
+        scene_api->set_detail(looks[i].detail);
+        uint32_t count, all_count;
+        is_all_shown = false;
+        CHECK(draw_patches(target, &count));
+        CHECK_EQ_FLOAT(count, find_metric("cog.terrain.patches").value, 0);
+        CHECK(find_metric("cog.terrain.draw").value > 0);
+        is_all_shown = true;
+        CHECK(draw_patches(all, &all_count));
+        CHECK(has_same_pixels(target, all, 0));
+        if (!i) CHECK(count && count < all_count / 10);
+    }
+}
+
+BODY(check_culled)
+
+TEST_CHILD(leaves_patches_out) {
+    test_register_builtins();
+    cog_hook_subscribe(COG_SCENE_DRAW_HOOK, show_all, nullptr); // before terrain's own
+    cog_terrain_builtin_register();
+    cog_core_metrics_register();
+    register_stepped_clock();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    scene_inspect(true);
+    run_offscreen(body_check_culled);
+}
+
+TEST(patches_out_of_view_are_left_out_none_that_shows_is_and_the_profiler_counts_those_drawn) {
+    struct test_child child;
+    SPAWN(leaves_patches_out, &child);
+    check_child(&child);
+}

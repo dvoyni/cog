@@ -28,6 +28,7 @@ const COG_TERRAIN_REACH = 0.01;
 // How many pixels a square covers where it doubles in size. patches.c has the same.
 const COG_TERRAIN_SQUARE_PIXELS = 6.0;
 // How much of its level's range a vertex has behind it, in distance, where it begins to slide onto the next level.
+// patches.c has the same.
 const COG_TERRAIN_SLIDE_START = 0.85;
 
 // The height at a point of the grid of level's squares, in metres above the entity.

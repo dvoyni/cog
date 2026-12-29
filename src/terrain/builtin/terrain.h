@@ -28,6 +28,11 @@ void terrain_register_component(void);
 // What the GPU has of a terrain (gpu_copy.c).
 typedef struct terrain_gpu_copy terrain_gpu_copy;
 
+// The least and the greatest height at a patch's grid points, those on its edges too, as cog_terrain_desc has them.
+typedef struct terrain_height_range {
+    uint16_t least, greatest;
+} terrain_height_range;
+
 // A terrain, whole. What its handle holds of it is let go of on the main thread, at step 2 of the frame after its
 // destroy, or after its file's next load took its place, so whoever reads it keeps it until the frame ends.
 typedef struct terrain_resource {
@@ -37,10 +42,12 @@ typedef struct terrain_resource {
     uint32_t patch_squares; // a patch's, a side
     float grid_step;
     float lowest, highest;
+    terrain_height_range *patch_ranges; // of every patch of every level, the finest first (patches.c); behind heights
     uint16_t heights[];   // (squares + 1)^2, as cog_terrain_desc has them
 } terrain_resource;
 
-// A new one of those, whose heights the caller fills before anyone else sees it, held once.
+// A new one of those, held once, whose heights the caller fills, and then has its patches measured, before anyone else
+// sees it.
 COG_THREADSAFE terrain_resource *terrain_resource_make(uint32_t squares, uint32_t patch_squares, float grid_step,
                                                        float lowest, float highest);
 
@@ -62,10 +69,14 @@ COG_THREADSAFE const terrain_resource *terrain_read(cog_terrain terrain, const c
 // been drawn. The main thread's.
 const terrain_resource *terrain_read_drawn(cog_terrain terrain);
 
+// What one of terrain's heights stands for, in metres above the terrain's entity.
+static inline float terrain_get_metres(const terrain_resource *terrain, uint16_t height) {
+    return cog_lerp(terrain->lowest, terrain->highest, (float)height / 65535);
+}
+
 // The height at grid point x, z, squares at most each, in metres above the terrain's entity.
 static inline float terrain_get_height(const terrain_resource *terrain, uint32_t x, uint32_t z) {
-    const uint16_t height = terrain->heights[(size_t)z * (terrain->squares + 1) + x];
-    return cog_lerp(terrain->lowest, terrain->highest, (float)height / 65535);
+    return terrain_get_metres(terrain, terrain->heights[(size_t)z * (terrain->squares + 1) + x]);
 }
 
 // A load of a terrain's file, which goes on once its loader has returned.
@@ -119,6 +130,20 @@ cog_material terrain_get_default_material(void);
 
 // ---- what the GPU has of a terrain (gpu_copy.c)
 
+// Whether the GPU has all of its copy of terrain, true at once where it has. Where it has none it is begun, to be
+// made over the frames to come, and once more where the device was lost since. The main thread's.
+bool terrain_prepare_gpu_copy(terrain_resource *terrain);
+
+// Whether it still has it all, beginning nothing. The main thread's.
+bool terrain_has_gpu_copy(const terrain_resource *terrain);
+
+COG_THREADSAFE void terrain_free_gpu_copy(terrain_gpu_copy *copy); // nothing for NULL
+
+// What scene binds in group 3 for a terrain that has one, *count of them, until it is freed. The main thread's.
+const cog_gfx_bind *terrain_get_gpu_bindings(const terrain_resource *terrain, uint32_t *count);
+
+// ---- patches (patches.c)
+
 // How many patches a side a terrain has at level, where a patch is 1 << level patches of the finest a side: 0 past its
 // last level.
 static inline uint32_t terrain_count_patches(const terrain_resource *terrain, uint32_t level) {
@@ -132,22 +157,34 @@ static inline uint32_t terrain_count_levels(const terrain_resource *terrain) {
     return count;
 }
 
-// Whether the GPU has all of its copy of terrain, true at once where it has. Where it has none it is begun, to be
-// made over the frames to come, and once more where the device was lost since. The main thread's.
-bool terrain_prepare_gpu_copy(terrain_resource *terrain);
+// How many patches the levels finer than level have together, so where its own begin among patch_ranges:
+// all of them past the last level.
+static inline uint32_t terrain_count_finer_patches(const terrain_resource *terrain, uint32_t level) {
+    const uint32_t finest = terrain_count_patches(terrain, 0), side = finest >> level;
+    return (finest * finest - side * side) * 4 / 3;
+}
 
-// Whether it still has it all, beginning nothing. The main thread's.
-bool terrain_has_gpu_copy(const terrain_resource *terrain);
+// The range of the patch at x, z, counted in patches of its level. Since a coarser patch's holds the finer ones' in it,
+// it holds the patch at whichever level its vertices are drawn.
+static inline terrain_height_range *terrain_get_patch_range(const terrain_resource *terrain, uint32_t level, uint32_t x,
+                                                            uint32_t z) {
+    return &terrain->patch_ranges[terrain_count_finer_patches(terrain, level) +
+                                  z * terrain_count_patches(terrain, level) + x];
+}
 
-COG_THREADSAFE void terrain_free_gpu_copy(terrain_gpu_copy *copy); // nothing for NULL
+// A rectangle of a terrain's finest patches, the ends not in it.
+typedef struct terrain_patch_area {
+    uint32_t first_x, first_z, end_x, end_z;
+} terrain_patch_area;
 
-// What scene binds in group 3 for a terrain that has one, *count of them, until it is freed. The main thread's.
-const cog_gfx_bind *terrain_get_gpu_bindings(const terrain_resource *terrain, uint32_t *count);
+// Works out the ranges of area's patches from the heights, and the second, once that is done for all of area, those of
+// every coarser patch over it. Two areas apart may be measured by two threads at once, by the first alone.
+COG_THREADSAFE void terrain_measure_patches(terrain_resource *terrain, terrain_patch_area area);
+COG_THREADSAFE void terrain_measure_coarser_patches(terrain_resource *terrain, terrain_patch_area area);
 
-// ---- what is drawn (patches.c)
-
-// A subscriber of COG_SCENE_DRAW_HOOK: has each terrain the view shows drawn, a drawing for each patch, whose level it
-// chooses by the view's detail, and has the GPU's copies made of all that the world's entities show, in view or not.
+// A subscriber of COG_SCENE_DRAW_HOOK: has each terrain the view shows drawn, a drawing for each patch in view, whose
+// level it chooses by the view's detail, and has the GPU's copies made of all that the world's entities show, in view
+// or not.
 void terrain_draw_patches(void *payload, void *data);
 
 // ---- what terrain gives an entity that shows one (given.c)
