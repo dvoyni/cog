@@ -227,13 +227,18 @@ static void draw_terrain(const cog_scene_draw_data *draw, uint32_t place, const 
     const uint32_t largest = terrain_count_levels(terrain) - 1; // where one patch is all of the terrain
     choose_patches(&choice, 0, 0, largest, all_sides);
     uint32_t binding_count;
-    const cog_gfx_bind *bindings = terrain_get_gpu_bindings(terrain, &binding_count);
-    static const char *const flags[] = {"HAS_HOLES"};
+    const bool has_picture = terrain_get_picture_state(terrain) != COG_RESOURCE_FAILED;
+    const cog_gfx_bind *bindings = terrain_get_gpu_bindings(terrain, has_picture, &binding_count);
+    const char *flags[3];
+    uint32_t flag_count = 0;
+    if (terrain->has_holes) flags[flag_count++] = "HAS_HOLES";
+    if (terrain->splat_map_count > 1) flags[flag_count++] = "HAS_TWO_SPLAT_MAPS";
+    if (has_picture) flags[flag_count++] = "HAS_COLOR_PICTURE";
     choice.numbers = scene_api->drawing_add(
         draw->scene, &(cog_scene_drawing){.entity = place, .mesh = terrain_get_patch_mesh(terrain->patch_squares),
                                           .count = choice.count, .bindings = bindings,
                                           .binding_count = binding_count, .flags = flags,
-                                          .flag_count = terrain->has_holes});
+                                          .flag_count = flag_count});
     if (!choice.numbers) return;
     metric_count(&patches_drawn, choice.count);
     choice.count = 0;

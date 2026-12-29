@@ -3,8 +3,9 @@
 // textures are arrays with a layer for each ground, read only where they are given: without base colours it is white,
 // without metallic-roughness rough and no metal, and without heights its grounds meet by their weights alone. The
 // feature OCCLUSION has the red of the metallic-roughness darken the ambient light, and cog:wgsl/ground's features are
-// its own too. The entity's cog_tint multiplies its colour. A pass named depth draws it too, with a fragment stage only
-// where there are holes to cut.
+// its own too. Far away the terrain's colour picture takes the grounds' place, where it has one, on the smooth land,
+// rough and no metal, and there no texture of the grounds is read. The entity's cog_tint multiplies its colour. A pass
+// named depth draws it too, with a fragment stage only where there are holes to cut.
 
 #include cog:wgsl/ground
 
@@ -31,8 +32,9 @@ struct Fragment {
 }
 
 @fragment fn fs_color(in: Fragment) -> @location(0) vec4f {
-    var normal = cog_terrain_normal(in.instance, in.world_position);
-    var base_color = in.color.rgb;
+    let land_normal = cog_terrain_normal(in.instance, in.world_position);
+    var normal = land_normal;
+    var base_color = vec3f(1.0);
     var metallic = 0.0;
     var roughness = 1.0;
     var occlusion = 1.0;
@@ -40,25 +42,35 @@ struct Fragment {
 //#if HAS_BASE_COLOR_TEXTURE | HAS_NORMAL_TEXTURE | HAS_METALLIC_ROUGHNESS_TEXTURE
     var splat = cog_terrain_splat(in.instance, in.world_position);
 //#endif
-//#if HAS_HEIGHT_TEXTURE & (HAS_BASE_COLOR_TEXTURE | HAS_NORMAL_TEXTURE | HAS_METALLIC_ROUGHNESS_TEXTURE)
-    splat = cog_ground_weigh(height_texture, splat, at);
-//#endif
+    let picture = cog_terrain_picture(in.instance, in.world_position);
     cog_terrain_cut_holes(in.instance, in.world_position);
+    if picture.a < 1.0 {
+//#if HAS_HEIGHT_TEXTURE & (HAS_BASE_COLOR_TEXTURE | HAS_NORMAL_TEXTURE | HAS_METALLIC_ROUGHNESS_TEXTURE)
+        splat = cog_ground_weigh(height_texture, splat, at);
+//#endif
 //#if HAS_BASE_COLOR_TEXTURE
-    base_color *= cog_ground_blend(base_color_texture, splat, at).rgb;
+        base_color = cog_ground_blend(base_color_texture, splat, at).rgb;
 //#endif
 //#if HAS_NORMAL_TEXTURE
-    normal = cog_ground_blend_normals(normal_texture, splat, at);
+        normal = cog_ground_blend_normals(normal_texture, splat, at);
 //#endif
 //#if HAS_METALLIC_ROUGHNESS_TEXTURE
-    let metallic_roughness = cog_ground_blend(metallic_roughness_texture, splat, at);
-    roughness = metallic_roughness.g;
-    metallic = metallic_roughness.b;
+        let metallic_roughness = cog_ground_blend(metallic_roughness_texture, splat, at);
+        roughness = metallic_roughness.g;
+        metallic = metallic_roughness.b;
 //#endif
 //#if HAS_METALLIC_ROUGHNESS_TEXTURE & OCCLUSION
-    occlusion = metallic_roughness.r;
+        occlusion = metallic_roughness.r;
 //#endif
-    let surface = CogSurface(in.world_position, normal, base_color, metallic, roughness, occlusion);
+    }
+//#if HAS_COLOR_PICTURE
+    base_color = mix(base_color, picture.rgb, picture.a);
+    normal = normalize(mix(normal, land_normal, picture.a));
+    metallic = mix(metallic, 0.0, picture.a);
+    roughness = mix(roughness, 1.0, picture.a);
+    occlusion = mix(occlusion, 1.0, picture.a);
+//#endif
+    let surface = CogSurface(in.world_position, normal, in.color.rgb * base_color, metallic, roughness, occlusion);
     return vec4f(cog_lighting(surface, in.layers), in.color.a);
 }
 

@@ -1,11 +1,13 @@
 // The loader of terrains' files, "*.terrain.json" (architecture.md, Terrain, A terrain): the file's keys, read by the
-// loader itself, then its heights and its splat map, read, unpacked, copied and measured by background jobs of its own.
+// loader itself, then its heights and its splat maps, read, unpacked, copied and measured by background jobs of its
+// own.
 //
 // The jobs are no core_api->resource_run's pieces: one of those is dropped with no call where the id is unloaded, and
 // heights of 32 MB, half copied, would have nobody to free them. An item of a job is always called, so the last frees
 // what is of no use any more.
 
 #include "core/api.h"
+#include "gfx/api.h"
 #include "platform/api.h"
 #include "scene/api.h"
 #include "terrain/builtin/terrain.h"
@@ -22,20 +24,23 @@ typedef struct terrain_file {
     uint32_t patch_squares;
     bool has_holes;
     char *heights_path;
-    char *splat_path;       // NULL for no splat map
+    uint32_t splat_map_count;
+    char *splat_paths[TERRAIN_MAX_SPLAT_MAPS]; // NULL past the last
     char *material_id;      // NULL for terrain's own
+    char *picture_id;       // NULL for none
     terrain_ground_list grounds; // of count 0 until read
     terrain_load load;
-    cog_file heights, splat;
-    cog_decoded_image weights; // what splat holds
+    cog_file heights, splats[TERRAIN_MAX_SPLAT_MAPS];
+    cog_decoded_image weights[TERRAIN_MAX_SPLAT_MAPS]; // what splats hold
     terrain_resource *terrain; // what the heights are copied into
     uint32_t undone_items;     // of the job copying them, then of the one measuring them; atomically
 } terrain_file;
 
 static void free_file(terrain_file *file) {
     core_api->free(file->heights_path);
-    core_api->free(file->splat_path);
+    for (uint32_t i = 0; i < TERRAIN_MAX_SPLAT_MAPS; i++) core_api->free(file->splat_paths[i]);
     core_api->free(file->material_id);
+    core_api->free(file->picture_id);
     core_api->free(file);
 }
 
@@ -94,24 +99,28 @@ static void read_heights(cog_json *in, const char *id, terrain_file *file) {
 }
 
 static void read_splat_maps(cog_json *in, const char *id, terrain_file *file) {
+    for (uint32_t i = 0; i < TERRAIN_MAX_SPLAT_MAPS; i++) { // of a key given twice
+        core_api->free(file->splat_paths[i]);
+        file->splat_paths[i] = nullptr;
+    }
+    file->splat_map_count = 0;
     cog_json_begin_array(in);
-    for (uint32_t count = 0; cog_json_take_item(in); count++) {
-        if (count) {
-            cog_json_fail(in, "splat_maps has more than 1, and a terrain has one, of 4 grounds, for now");
+    while (cog_json_take_item(in)) {
+        if (file->splat_map_count == TERRAIN_MAX_SPLAT_MAPS) {
+            cog_json_fail(in, "splat_maps has more than 2, of 4 grounds each");
             return;
         }
-        core_api->free(file->splat_path); // of a key given twice
-        file->splat_path = read_path(in, "splat_maps", id);
+        file->splat_paths[file->splat_map_count++] = read_path(in, "splat_maps", id);
     }
 }
 
 static void read_grounds(cog_json *in, const char *, terrain_file *file) {
-    uint32_t numbers[TERRAIN_SPLAT_GROUNDS], count = 0;
+    uint32_t numbers[TERRAIN_MAX_GROUNDS], count = 0;
     cog_json_begin_array(in);
     while (cog_json_take_item(in)) {
         const uint64_t number = cog_json_read_uint64(in);
-        if (count == TERRAIN_SPLAT_GROUNDS) {
-            cog_json_fail(in, "grounds has more than 4 for each splat map");
+        if (count == TERRAIN_MAX_GROUNDS) {
+            cog_json_fail(in, "grounds has more than 8, and a terrain has 8 at most");
             return;
         }
         if (number > UINT32_MAX) cog_json_fail(in, "a ground's number is %" PRIu64 ", past every set", number);
@@ -126,6 +135,11 @@ static void read_material(cog_json *in, const char *, terrain_file *file) {
     core_api->free(file->material_id); // of a key given twice
     file->material_id = core_api->alloc(id.size + 1);
     cog_json_copy_string(in, id, file->material_id, id.size + 1);
+}
+
+static void read_color_picture(cog_json *in, const char *id, terrain_file *file) {
+    core_api->free(file->picture_id); // of a key given twice
+    file->picture_id = read_path(in, "color_picture", id);
 }
 
 static void read_holes(cog_json *in, const char *, terrain_file *file) {
@@ -146,6 +160,7 @@ static const struct {
     {"splat_maps", read_splat_maps, false},
     {"grounds", read_grounds, false},
     {"material", read_material, false},
+    {"color_picture", read_color_picture, false},
 };
 constexpr uint32_t key_count = sizeof keys / sizeof *keys;
 
@@ -175,13 +190,16 @@ static bool read_keys(terrain_file *file, cog_resource res, const char *id, cog_
     }
     for (uint32_t i = 0; i < key_count; i++)
         if (keys[i].is_required && !is_given[i]) cog_json_fail(&in, "it has no \"%s\"", keys[i].name);
-    if (file->grounds.count && !file->splat_path) cog_json_fail(&in, "it has grounds and no splat_maps");
+    const uint32_t ground_count = file->grounds.count, most = file->splat_map_count * TERRAIN_SPLAT_GROUNDS;
+    if (ground_count && !most) cog_json_fail(&in, "it has grounds and no splat_maps");
+    else if (ground_count > most)
+        cog_json_fail(&in, "it has %" PRIu32 " grounds, more than 4 for each splat map", ground_count);
     if (cog_json_close(&in)) return true;
     core_api->resource_fail(res, "%s", in.problem);
     return false;
 }
 
-// ---- its heights and its splat map
+// ---- its heights and its splat maps
 
 // The squares a side of a terrain in patches of patch_squares whose heights are size bytes, 0 for a size that no such
 // terrain's are.
@@ -194,8 +212,10 @@ static uint32_t find_squares(size_t size, uint32_t patch_squares) {
 // Ends the load with what was made of file, or for why, where it is not NULL.
 static void end_file(terrain_file *file, const char *why) {
     fs_api->close(file->heights);
-    if (file->splat_path) fs_api->close(file->splat);
-    cog_decoder_release_image(&file->weights);
+    for (uint32_t i = 0; i < file->splat_map_count; i++) {
+        fs_api->close(file->splats[i]);
+        cog_decoder_release_image(&file->weights[i]);
+    }
     if (why) terrain_fail_load(file->load, why);
     else terrain_end_load(file->load, file->terrain);
     free_file(file);
@@ -256,20 +276,40 @@ static terrain_progress poll_file(cog_file opened, const char *what, const char 
     return TERRAIN_WRONG;
 }
 
-// Unpacks the splat map of a terrain of squares, whose file is read.
-static terrain_progress unpack_splat_map(terrain_file *file, uint32_t squares, char why[why_size]) {
-    cog_decoded_image *weights = &file->weights;
-    const cog_decoder_answer answer = cog_decoder_read_exact_png(fs_api->get_data(file->splat), weights);
+// Unpacks the splat map at place in the file of a terrain of squares, which is read.
+static terrain_progress unpack_splat_map(terrain_file *file, uint32_t place, uint32_t squares, char why[why_size]) {
+    cog_decoded_image *weights = &file->weights[place];
+    const char *path = file->splat_paths[place];
+    const cog_decoder_answer answer = cog_decoder_read_exact_png(fs_api->get_data(file->splats[place]), weights);
     if (answer == COG_DECODER_WORKING) return TERRAIN_WAITING;
     const cog_size size = weights->size;
     if (answer != COG_DECODER_DONE)
-        snprintf(why, why_size, "its splat map, \"%s\": %s", file->splat_path,
+        snprintf(why, why_size, "its splat map, \"%s\": %s", path,
                  answer == COG_DECODER_BROKEN ? weights->why : "it is no PNG");
     else if (size.w != size.h || !terrain_is_splat_size(squares, (uint32_t)size.w))
         snprintf(why, why_size, "its splat map, \"%s\", is %" PRId32 "x%" PRId32 ": that of a terrain of %" PRIu32
                                 " squares has 1 point more a side than a power of two from 1 to %" PRIu32,
-                 file->splat_path, size.w, size.h, squares, squares);
+                 path, size.w, size.h, squares, squares);
     else return TERRAIN_READ;
+    return TERRAIN_WRONG;
+}
+
+// Reads and unpacks file's splat maps, each once, none waiting for the other.
+static terrain_progress read_weights(terrain_file *file, uint32_t squares, char why[why_size]) {
+    bool is_waiting = false;
+    for (uint32_t i = 0; i < file->splat_map_count; i++) {
+        if (file->weights[i].data) continue;
+        terrain_progress progress = poll_file(file->splats[i], "splat map's weights", file->splat_paths[i], why);
+        if (progress == TERRAIN_READ) progress = unpack_splat_map(file, i, squares, why);
+        if (progress == TERRAIN_WRONG) return progress;
+        is_waiting |= progress == TERRAIN_WAITING;
+    }
+    if (is_waiting) return TERRAIN_WAITING;
+    const cog_size first = file->weights[0].size, second = file->weights[1].size;
+    if (file->splat_map_count < 2 || first.w == second.w) return TERRAIN_READ;
+    snprintf(why, why_size, "its splat map, \"%s\", is %" PRId32 "x%" PRId32 ", and the first %" PRId32 "x%" PRId32
+                            ": both are of one size",
+             file->splat_paths[1], second.w, second.h, first.w, first.h);
     return TERRAIN_WRONG;
 }
 
@@ -286,20 +326,19 @@ static terrain_progress make_terrain(terrain_file *file, char why[why_size]) {
                  file->heights_path, size, file->patch_squares, file->patch_squares, TERRAIN_MAX_SQUARES);
         return TERRAIN_WRONG;
     }
-    if (file->splat_path) {
-        progress = poll_file(file->splat, "splat map's weights", file->splat_path, why);
-        if (progress == TERRAIN_READ) progress = unpack_splat_map(file, squares, why);
-        if (progress != TERRAIN_READ) return progress;
-    }
+    progress = read_weights(file, squares, why);
+    if (progress != TERRAIN_READ) return progress;
     file->terrain = terrain_resource_make(squares, file->patch_squares, file->grid_step, file->lowest, file->highest,
                                           file->has_holes);
-    if (file->splat_path) {
-        terrain_take_splat_map(file->terrain, file->weights.data, (uint32_t)file->weights.size.w,
-                               file->grounds.count ? file->grounds : terrain_make_grounds(nullptr, 0));
-        file->weights.data = nullptr;
+    if (file->splat_map_count) {
+        uint8_t *const splat_maps[] = {file->weights[0].data, file->weights[1].data};
+        terrain_take_splat_maps(file->terrain, splat_maps, file->splat_map_count, (uint32_t)file->weights[0].size.w,
+                                file->grounds);
+        file->weights[0].data = file->weights[1].data = nullptr;
     }
-    // Not in the loader, for which the id would wait until the material is READY, which with no device it never is.
+    // Not in the loader, for which the id would wait until these are READY, which with no device they never are.
     if (file->material_id) file->terrain->material = scene_api->material_get(file->material_id);
+    if (file->picture_id) file->terrain->color_picture = gfx_api->texture_get(file->picture_id);
     return TERRAIN_READ;
 }
 
@@ -331,7 +370,7 @@ static void load_terrain_file(void *, cog_resource res, const char *id, cog_byte
         return;
     }
     file->heights = fs_api->read(file->heights_path);
-    if (file->splat_path) file->splat = fs_api->read(file->splat_path);
+    for (uint32_t i = 0; i < file->splat_map_count; i++) file->splats[i] = fs_api->read(file->splat_paths[i]);
     core_api->job_release(core_api->job_run(take_files, file, 1, COG_JOB_BACKGROUND));
 }
 

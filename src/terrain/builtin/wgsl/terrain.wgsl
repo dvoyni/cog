@@ -1,7 +1,7 @@
 // cog:wgsl/terrain: the land a terrain's shader draws (api.md, Resources; architecture.md, Terrain): where a vertex of
-// the patch being drawn stands in the world, the land's normal and its grounds at a pixel, and its holes cut, for
-// cog:shaders/terrain and for a game's own shader. It includes cog:wgsl/scene, and group 3 is its own: what terrain
-// gives scene with each terrain it draws. A shader reads it through the functions alone.
+// the patch being drawn stands in the world, the land's normal, its grounds and its colour picture at a pixel, and its
+// holes cut, for cog:shaders/terrain and for a game's own shader. It includes cog:wgsl/scene, and group 3 is its own:
+// what terrain gives scene with each terrain it draws. A shader reads it through the functions alone.
 
 #include cog:wgsl/scene
 
@@ -11,8 +11,9 @@ struct CogTerrain {
     highest: f32,
     grid_step: f32,
     patch_squares: u32, // a side
-    grounds: vec4u,     // the number in the material's set of each channel of the splat map
-    splat_step: f32,    // grid steps from one point of the splat map to the next; 0 for a terrain with none
+    grounds: array<vec4u, 2>, // the number in the material's set of each channel of each splat map
+    splat_step: f32,    // grid steps from one point of a splat map to the next; 0 for a terrain with none
+    squares: f32,       // a side
 }
 
 @group(3) @binding(0) var<uniform> cog_terrain: CogTerrain;
@@ -24,9 +25,11 @@ struct CogTerrain {
 @group(3) @binding(2) var cog_terrain_normals: texture_2d<f32>;
 // 0 for each of the finest squares that is in a hole, else 1; of one texel for a terrain without holes.
 @group(3) @binding(3) var cog_terrain_holes: texture_2d<f32>;
-// How much of each ground there is at each point of the splat map, a layer for each map. A mip's texel is
-// the mean of the points around it, and on the terrain's edge of those along the edge alone.
+// How much of each ground there is at each point of the splat maps, a layer for each map. A mip's texel is the mean of
+// the points around it, and on the terrain's edge of those along the edge alone.
 @group(3) @binding(4) var cog_terrain_splat_maps: texture_2d_array<f32>;
+// All of the land from above, its outermost pixels on the terrain's edges; white for a terrain without one.
+@group(3) @binding(5) var cog_terrain_color_picture: texture_2d<f32>;
 @group(3) @binding(6) var cog_terrain_sampler: sampler;
 
 // How far from a whole number of grid steps from the world's origin a terrain is still drawn at it, in steps.
@@ -125,8 +128,12 @@ fn cog_terrain_normal(instance: u32, world_position: vec3f) -> vec3f {
     return normalize(vec3f(flat_part.x, sqrt(max(1.0 - dot(flat_part, flat_part), 0.0)), flat_part.y));
 }
 
-// How many grounds a terrain may have.
+// How many grounds the terrain may have: 4 for each splat map.
+//#if HAS_TWO_SPLAT_MAPS
+const COG_SPLAT_GROUNDS = 8u;
+//#else
 const COG_SPLAT_GROUNDS = 4u;
+//#endif
 
 // The grounds at a point: their numbers in the material's set, and how much of each there is, adding up to 1.
 struct CogSplat {
@@ -148,29 +155,71 @@ fn cog_splat_drop_least(splat: CogSplat) -> CogSplat {
     return kept;
 }
 
-// The weights of a mip at points of the splat map from the terrain's corner, mixed from its four texels around.
-fn cog_terrain_read_weights(points: vec2f, mip: u32) -> vec4f {
+// The weights of a mip of map at points of it from the terrain's corner, mixed from its four texels around.
+fn cog_terrain_read_weights(map: u32, points: vec2f, mip: u32) -> vec4f {
     let texel = points / f32(1u << mip) + 0.5;
     let size = vec2f(textureDimensions(cog_terrain_splat_maps, mip));
-    return textureSampleLevel(cog_terrain_splat_maps, cog_terrain_sampler, texel / size, 0, f32(mip));
+    return textureSampleLevel(cog_terrain_splat_maps, cog_terrain_sampler, texel / size, map, f32(mip));
 }
 
-// The grounds at a place in the world: the first channel's alone where the splat map has nothing, and the set's ground
-// 0 on a terrain without one. The fragment stage's, in uniform control flow, since it takes derivatives.
+// Those of the two mips that detail, as cog_terrain_find_mip gives it, lies between.
+fn cog_terrain_mix_weights(map: u32, points: vec2f, detail: f32) -> vec4f {
+    let mip = u32(detail);
+    let weights = cog_terrain_read_weights(map, points, mip);
+    if fract(detail) == 0.0 { return weights; }
+    return mix(weights, cog_terrain_read_weights(map, points, mip + 1u), fract(detail));
+}
+
+// The grounds at a place in the world: the first channel's alone where the splat maps have nothing, and the set's
+// ground 0 on a terrain without one. The fragment stage's, in uniform control flow, since it takes derivatives.
 fn cog_terrain_splat(instance: u32, world_position: vec3f) -> CogSplat {
-    let numbers = cog_terrain.grounds;
-    var splat = CogSplat(array<u32, COG_SPLAT_GROUNDS>(numbers.x, numbers.y, numbers.z, numbers.w),
-                         array<f32, COG_SPLAT_GROUNDS>(1.0, 0.0, 0.0, 0.0));
-    if cog_terrain.splat_step == 0.0 { return splat; }
+    var splat: CogSplat;
+    for (var i = 0u; i < COG_SPLAT_GROUNDS; i++) { splat.grounds[i] = cog_terrain.grounds[i / 4u][i % 4u]; }
+    if cog_terrain.splat_step == 0.0 {
+        splat.weights[0] = 1.0;
+        return splat;
+    }
     let points = (world_position.xz / cog_terrain.grid_step - cog_terrain_corner(instance)) / cog_terrain.splat_step;
     let detail = cog_terrain_find_mip(world_position, cog_terrain.grid_step * cog_terrain.splat_step,
                                       textureNumLevels(cog_terrain_splat_maps) - 1u);
-    let mip = u32(detail);
-    var weights = cog_terrain_read_weights(points, mip);
-    if fract(detail) > 0.0 { weights = mix(weights, cog_terrain_read_weights(points, mip + 1u), fract(detail)); }
-    if all(weights == vec4f(0.0)) { return splat; }
-    splat.weights = array<f32, COG_SPLAT_GROUNDS>(weights.x, weights.y, weights.z, weights.w);
+    var most = 0.0;
+    for (var map = 0u; map < COG_SPLAT_GROUNDS / 4u; map++) {
+        let weights = cog_terrain_mix_weights(map, points, detail);
+        for (var i = 0u; i < 4u; i++) {
+            splat.weights[map * 4u + i] = weights[i];
+            most = max(most, weights[i]);
+        }
+    }
+    if most == 0.0 {
+        splat.weights[0] = 1.0;
+        return splat;
+    }
     return cog_splat_drop_least(splat);
+}
+
+// How far from the view, in metres, the colour picture begins to take the grounds' place, and has all of it.
+const COG_TERRAIN_PICTURE_START = 200.0;
+const COG_TERRAIN_PICTURE_END = 300.0;
+
+// The colour picture's colour at a place in the world, linear, and in a how much of the grounds' place it takes: 0
+// near by, where it is not read, and on a terrain without one. The fragment stage's, in uniform control flow, since it
+// takes derivatives.
+fn cog_terrain_picture(instance: u32, world_position: vec3f) -> vec4f {
+//#if HAS_COLOR_PICTURE
+    let share = smoothstep(COG_TERRAIN_PICTURE_START, COG_TERRAIN_PICTURE_END,
+                           distance(world_position, scene.camera_position));
+    let size = vec2f(textureDimensions(cog_terrain_color_picture));
+    let steps = world_position.xz / cog_terrain.grid_step - cog_terrain_corner(instance);
+    // From the middle of its first pixel to that of its last.
+    let place = (steps / cog_terrain.squares * (size - 1.0) + 0.5) / size;
+    let across = dpdx(place);
+    let down = dpdy(place);
+    if share == 0.0 { return vec4f(0.0); }
+    let color = textureSampleGrad(cog_terrain_color_picture, cog_terrain_sampler, place, across, down);
+    return vec4f(color.rgb, share);
+//#else
+    return vec4f(0.0);
+//#endif
 }
 
 // Discards the fragment where world_position lies in a hole; nothing without HAS_HOLES. The fragment stage's, called

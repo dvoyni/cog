@@ -1,4 +1,4 @@
-// A terrain's grounds (architecture.md, Terrain, Grounds and splat maps): its splat map's weights as the CPU keeps
+// A terrain's grounds (architecture.md, Terrain, Grounds and splat maps): its splat maps' weights as the CPU keeps
 // them, laid out for the GPU, mips and all, and asked at a place; and the warning of a ground that its material's set
 // lacks.
 
@@ -11,27 +11,34 @@
 #include <inttypes.h>
 #include <string.h>
 
+static uint32_t get_lesser(uint32_t one, uint32_t other) {
+    return one < other ? one : other;
+}
+
 bool terrain_is_splat_size(uint32_t squares, uint32_t points) {
     return points >= 2 && points - 1 <= squares && !((points - 1) & (points - 2));
 }
 
 terrain_ground_list terrain_make_grounds(const uint32_t *numbers, uint32_t count) {
-    terrain_ground_list grounds = {.count = count ? count : TERRAIN_SPLAT_GROUNDS};
+    terrain_ground_list grounds = {.count = count};
     for (uint32_t i = 0; i < grounds.count; i++) grounds.numbers[i] = numbers ? numbers[i] : i;
     return grounds;
 }
 
-void terrain_take_splat_map(terrain_resource *terrain, uint8_t *weights, uint32_t points, terrain_ground_list grounds) {
-    terrain->splat_map = weights;
+void terrain_take_splat_maps(terrain_resource *terrain, uint8_t *const *splat_maps, uint32_t count, uint32_t points,
+                             terrain_ground_list grounds) {
+    if (!grounds.count) grounds = terrain_make_grounds(nullptr, count * TERRAIN_SPLAT_GROUNDS);
+    memcpy(terrain->splat_maps, splat_maps, count * sizeof *splat_maps);
+    terrain->splat_map_count = count;
     terrain->splat_squares = points - 1;
     terrain->grounds = grounds;
-    if (grounds.count == TERRAIN_SPLAT_GROUNDS) return;
-    for (size_t i = 0; i < (size_t)points * points; i++)
-        memset(&weights[i * TERRAIN_SPLAT_GROUNDS + grounds.count], 0, TERRAIN_SPLAT_GROUNDS - grounds.count);
-}
-
-static uint32_t get_lesser(uint32_t one, uint32_t other) {
-    return one < other ? one : other;
+    for (uint32_t map = 0; map < count; map++) {
+        const uint32_t first = map * TERRAIN_SPLAT_GROUNDS; // of the map's channels
+        const uint32_t kept = grounds.count > first ? get_lesser(grounds.count - first, TERRAIN_SPLAT_GROUNDS) : 0;
+        if (kept == TERRAIN_SPLAT_GROUNDS) continue;
+        for (size_t i = 0; i < (size_t)points * points; i++)
+            memset(&splat_maps[map][i * TERRAIN_SPLAT_GROUNDS + kept], 0, TERRAIN_SPLAT_GROUNDS - kept);
+    }
 }
 
 // ---- for the GPU
@@ -52,8 +59,9 @@ static float get_mean_total(uint32_t reach) {
     return reach ? (float)(reach + 1) * (float)(reach + 1) : 1;
 }
 
-void terrain_lay_out_splat_map(const terrain_resource *terrain, const cog_gfx_texture_region *region,
-                               uint8_t *texels) {
+void terrain_lay_out_splat_maps(const terrain_resource *terrain, const cog_gfx_texture_region *region,
+                                uint8_t *texels) {
+    const uint8_t *splat_map = terrain->splat_maps[region->layer];
     const uint32_t spacing = 1u << region->mip, last = terrain->splat_squares >> region->mip;
     const size_t row_size = (size_t)(terrain->splat_squares + 1) * TERRAIN_SPLAT_GROUNDS;
     const uint32_t first_x = get_lesser(last, (uint32_t)region->x);
@@ -68,7 +76,7 @@ void terrain_lay_out_splat_map(const terrain_resource *terrain, const cog_gfx_te
         const uint32_t reach_z = get_mean_reach(texel_z, last, spacing);
         memset(sums, 0, sum_count * sizeof *sums);
         for (uint32_t at = z - reach_z; at <= z + reach_z; at++) {
-            const uint8_t *weights = &terrain->splat_map[at * row_size + (size_t)begin * TERRAIN_SPLAT_GROUNDS];
+            const uint8_t *weights = &splat_map[at * row_size + (size_t)begin * TERRAIN_SPLAT_GROUNDS];
             const float share = get_mean_weight(at < z ? z - at : at - z, reach_z);
             for (size_t i = 0; i < sum_count; i++) sums[i] += share * weights[i];
         }
@@ -98,20 +106,22 @@ static uint32_t find_splat_point(const terrain_resource *terrain, float steps, f
 }
 
 uint32_t terrain_get_ground(const terrain_resource *terrain, float x, float z) {
-    if (!terrain->splat_map) return 0;
+    if (!terrain->splat_map_count) return 0;
     const float points_per_square = (float)terrain->splat_squares / (float)terrain->squares;
     float u, v;
     const size_t side = terrain->splat_squares + 1;
     const uint32_t column = find_splat_point(terrain, x * points_per_square, &u);
     const uint32_t row = find_splat_point(terrain, z * points_per_square, &v);
-    const uint8_t *near = &terrain->splat_map[(row * side + column) * TERRAIN_SPLAT_GROUNDS];
-    const uint8_t *far = near + side * TERRAIN_SPLAT_GROUNDS;
     uint32_t strongest = 0;
     float most = 0;
-    for (uint32_t i = 0; i < TERRAIN_SPLAT_GROUNDS; i++) {
-        const float weight = cog_lerp(cog_lerp(near[i], near[i + TERRAIN_SPLAT_GROUNDS], u),
-                                      cog_lerp(far[i], far[i + TERRAIN_SPLAT_GROUNDS], u), v);
-        if (weight > most) most = weight, strongest = i;
+    for (uint32_t map = 0; map < terrain->splat_map_count; map++) {
+        const uint8_t *near = &terrain->splat_maps[map][(row * side + column) * TERRAIN_SPLAT_GROUNDS];
+        const uint8_t *far = near + side * TERRAIN_SPLAT_GROUNDS;
+        for (uint32_t i = 0; i < TERRAIN_SPLAT_GROUNDS; i++) {
+            const float weight = cog_lerp(cog_lerp(near[i], near[i + TERRAIN_SPLAT_GROUNDS], u),
+                                          cog_lerp(far[i], far[i + TERRAIN_SPLAT_GROUNDS], u), v);
+            if (weight > most) most = weight, strongest = map * TERRAIN_SPLAT_GROUNDS + i;
+        }
     }
     return terrain->grounds.numbers[strongest];
 }
@@ -120,14 +130,15 @@ uint32_t terrain_get_ground(const terrain_resource *terrain, float x, float z) {
 
 // Whether there is any of the ground of channel.
 static bool is_painted(const terrain_resource *terrain, uint32_t channel) {
+    const uint8_t *splat_map = terrain->splat_maps[channel / TERRAIN_SPLAT_GROUNDS];
     const size_t point_count = (size_t)(terrain->splat_squares + 1) * (terrain->splat_squares + 1);
     for (size_t i = 0; i < point_count; i++)
-        if (terrain->splat_map[i * TERRAIN_SPLAT_GROUNDS + channel]) return true;
+        if (splat_map[i * TERRAIN_SPLAT_GROUNDS + channel % TERRAIN_SPLAT_GROUNDS]) return true;
     return false;
 }
 
 void terrain_check_grounds(terrain_resource *terrain, cog_terrain handle, cog_material material) {
-    if (!terrain->splat_map || terrain->is_warned_of_ground || terrain->checked_material.id == material.id) return;
+    if (!terrain->splat_map_count || terrain->is_warned_of_ground || terrain->checked_material.id == material.id) return;
     cog_gfx_bind map;
     if (!scene_api->material_get_binding(material, "base_color_texture", &map)) return;
     const uint32_t set_size = gfx_api->texture_get_layers(map.texture);

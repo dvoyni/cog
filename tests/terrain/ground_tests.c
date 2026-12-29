@@ -53,6 +53,22 @@ TEST_CHILD(asks_for_grounds) {
     CHECK(terrain_api->raycast(world, (cog_ray){{11, 50, 7.99f}, {0, -1, 0}}, &hit));
     CHECK_EQ_UINT(300, hit.point.ground);
 
+    // Of 8, the first channel of the second map has less than the first map's strongest, and its third more. The one
+    // left out has more than any.
+    fill_weights(weights);
+    uint8_t second[5][5][4];
+    for (uint32_t i = 0; i < 25; i++)
+        memcpy(second[i / 5][i % 5], (const uint8_t[]){50, 0, i % 5 == 4 ? 255 : 0, 255}, 4);
+    const uint32_t of_two[] = {7, 0, 300, 3, 20, 21, 22};
+    cog_terrain_desc two = desc;
+    two.splat_maps[0] = &weights[0][0][0];
+    two.splat_maps[1] = &second[0][0][0];
+    two.grounds = of_two;
+    two.ground_count = 7;
+    show_terrain(world, (cog_entity){}, (cog_vec3){70, 0, 0}, create_terrain(two, give_level));
+    CHECK_EQ_UINT(3, get_ground(world, 71, 3)); // the first map's fourth, which counts now
+    CHECK_EQ_UINT(22, get_ground(world, 78, 3));
+
     // Without numbers each channel is its own, and nothing at a point is the first.
     fill_weights(weights);
     memset(weights[0], 0, sizeof weights[0]);
@@ -94,11 +110,22 @@ TEST_CHILD(refuses_splat_maps) {
     desc.ground_count = 5;
     check_refused(desc, CALL "ground_count is 5, more than 4: 4 for each splat map");
     desc.splat_maps[1] = weights;
-    check_refused(desc, CALL "splat_maps has 2, and a terrain has one, of 4 grounds, for now");
+    desc.ground_count = 9;
+    check_refused(desc, CALL "ground_count is 9, more than 8: 4 for each splat map");
+    desc.ground_count = 8;
+    desc.splat_maps[0] = nullptr;
+    check_refused(desc, CALL "splat_maps has a second and no first");
+    desc.splat_maps[0] = weights;
+    const cog_gfx_texture picture = gfx_api->texture_create(
+        core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .size = {1, 1}});
+    gfx_api->texture_destroy(picture);
+    desc.color_picture = picture;
+    CHECK_EQ_UINT(0, create_terrain(desc, give_level).id);
+    CHECK(strstr(core_api->get_last_error(), CALL));
 #undef CALL
 }
 
-TEST(a_splat_map_of_a_wrong_size_a_second_one_and_too_many_grounds_are_refused) {
+TEST(a_splat_map_of_a_wrong_size_one_with_no_first_too_many_grounds_and_a_stale_picture_are_refused) {
     CHECK_CHILD_PASSED(refuses_splat_maps);
 }
 
@@ -106,22 +133,33 @@ TEST(a_splat_map_of_a_wrong_size_a_second_one_and_too_many_grounds_are_refused) 
 
 static const char land_id[] = "levels/hills.terrain.json";
 
-// What the files hold: land_id's text, its heights, and the splat map beside them, whose pixels are all pixel.
+// What the files hold: land_id's text, its heights, and the splat maps beside them, the first's pixels all pixel, and
+// the second's, half as many squares a side, or as many for has_same_size, all of its first ground.
 static const char *land_text;
 static uint16_t heights[17 * 17];
 static uint8_t pixel[4];
 static cog_size splat_size = {9, 9};
+static bool has_same_size;
+
+// The PNG of size whose pixels are all color, in the place of last.
+static cog_bytes make_png(cog_bytes last, const uint8_t color[4], cog_size size) {
+    uint8_t pixels[17 * 17 * 4];
+    for (int32_t i = 0; i < size.w * size.h; i++) memcpy(&pixels[i * 4], color, 4);
+    core_api->free((void *)last.ptr);
+    return png_of(pixels, size);
+}
 
 static cog_bytes get_file(const char *path) {
-    static cog_bytes splat;
+    static cog_bytes splat, second;
     if (strcmp(path, land_id) == 0) return (cog_bytes){land_text, strlen(land_text)};
     if (strcmp(path, "levels/hills.r16") == 0) return COG_BYTES(heights);
     if (strcmp(path, "levels/grey.png") == 0) return (cog_bytes){"no PNG", 6};
+    if (strcmp(path, "levels/second.png") == 0) {
+        static const uint8_t strongest[4] = {255, 0, 0, 0};
+        return second = make_png(second, strongest, has_same_size ? splat_size : (cog_size){5, 5});
+    }
     if (strcmp(path, "levels/splat.png") != 0) return (cog_bytes){};
-    uint8_t pixels[17 * 17 * 4];
-    for (int32_t i = 0; i < splat_size.w * splat_size.h; i++) memcpy(&pixels[i * 4], pixel, sizeof pixel);
-    core_api->free((void *)splat.ptr);
-    return splat = png_of(pixels, splat_size);
+    return splat = make_png(splat, pixel, splat_size);
 }
 
 static void wait_for_land(void) {
@@ -167,6 +205,13 @@ static void check_loaded(void) {
     CHECK_EQ_UINT(core_api->resource_id("looks/summer.material.json").id, read_material(world, bare).id);
     CHECK_EQ_UINT(games.id, read_material(world, own).id);
 
+    // With a second map, and grounds for its first channel alone.
+    has_same_size = true;
+    land_text = "{" LAND ", \"grounds\": [12, 3, 5, 4, 8], \"splat_maps\": [\"splat.png\", \"second.png\"]}";
+    core_api->resource_reload(land_id);
+    wait_for_land();
+    CHECK_EQ_UINT(8, get_ground(world, 4, 4));
+
     // Loaded again, all of it is its files' as they are now, on an entity it was given to too.
     land_text = "{" LAND ", \"splat_maps\": [\"splat.png\"], \"material\": \"looks/winter.material.json\"}";
     memcpy(pixel, (const uint8_t[]){1, 2, 3, 4}, 4);
@@ -206,10 +251,14 @@ static void check_file(const char *message, const char *text) {
 
 static void check_wrong_files(void) {
 #define ID "\"levels/hills.terrain.json\": "
-    check_file(ID "line 2: splat_maps has more than 1, and a terrain has one, of 4 grounds, for now",
-               "{" LAND ",\n\"splat_maps\": [\"splat.png\", \"splat.png\"]}");
-    check_file(ID "line 2: grounds has more than 4 for each splat map",
+    check_file(ID "line 2: splat_maps has more than 2, of 4 grounds each",
+               "{" LAND ",\n\"splat_maps\": [\"splat.png\", \"splat.png\", \"splat.png\"]}");
+    check_file(ID "line 2: it has 5 grounds, more than 4 for each splat map",
                "{" LAND ", \"splat_maps\": [\"splat.png\"],\n\"grounds\": [0, 1, 2, 3, 4]}");
+    check_file(ID "line 1: grounds has more than 8, and a terrain has 8 at most",
+               "{" LAND ", \"grounds\": [0, 1, 2, 3, 4, 5, 6, 7, 8]}");
+    check_file(ID "terrain: its splat map, \"levels/second.png\", is 5x5, and the first 9x9: both are of one size",
+               "{" LAND ", \"splat_maps\": [\"splat.png\", \"second.png\"]}");
     check_file(ID "line 1: it has grounds and no splat_maps", "{" LAND ", \"grounds\": [0]}");
     check_file(ID "terrain: its splat map, \"levels/grey.png\": it is no PNG",
                "{" LAND ", \"splat_maps\": [\"grey.png\"]}");
