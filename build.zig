@@ -99,7 +99,7 @@ const sources = [_]Sources{
     .{ .dir = "audio", .files = &.{"mcp.c"} },
     .{ .dir = "ecs/builtin", .files = &.{ "api.c", "command.c", "component.c", "component_json.c", "component_write_json.c", "entity_read_json.c", "entity_write_json.c", "prefab.c", "prefab_file.c", "prefab_load.c", "prefab_serialize.c", "query.c", "storage.c", "string.c", "world.c", "world_read_json.c", "world_write_json.c" } },
     .{ .dir = "ecs", .files = &.{ "mcp.c", "world_tree.c" } },
-    .{ .dir = "scene", .files = &.{ "material_form.c", "material_loader.c", "text_form.c" } },
+    .{ .dir = "scene", .files = &.{ "material_form.c", "material_loader.c", "material_parts.c", "text_form.c" } },
     .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "components.c", "debug.c", "detail.c", "drawing.c", "embedded.c", "entity.c", "given.c", "glyphs.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "runs.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c", "variants.c" } },
     .{ .dir = "skeletal_anim/builtin", .files = &.{ "api.c", "asked.c", "bind.c", "body_part.c", "box.c", "character.c", "components.c", "crowd.c", "draw.c", "fade.c", "join.c", "joint.c", "kept_pose.c", "match.c", "mix.c", "motion.c", "playing.c", "pose.c", "skeleton.c", "skin.c", "skin_box.c", "turn.c", "world_query.c" } },
     .{ .dir = "terrain/builtin", .files = &.{ "api.c", "changes.c", "embedded.c", "given.c", "gpu_copy.c", "holes.c", "loader.c", "normals.c", "patches.c", "questions.c", "terrain.c" } },
@@ -2357,6 +2357,7 @@ const PluginsProgram = struct {
         p.checkTerrain();
         p.checkMaterialLoader();
         p.checkPart(.{ .file = "material_form.c" }, "the reading of a material's keys", "scene_material_form_read");
+        p.checkPart(.{ .file = "material_parts.c" }, "the loading of what a material's keys name", "scene_material_form_load_parts");
         p.checkPart(.{ .dir = "gltf" }, "the loader of models'", "cog_gltf_loader_register");
         p.checkPart(.{ .file = "builtins_3d.c" }, "the 3D call's", "cog_plugin_register_builtins_3d");
     }

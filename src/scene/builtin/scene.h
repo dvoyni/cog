@@ -561,9 +561,6 @@ typedef struct scene_variant_traits {
     scene_flag_names given;        // by scene_api->drawing_add
 } scene_variant_traits;
 
-// Whether the source of the shader reflected tests the flag of what is named name, a texture or "alpha_cutoff": HAS_
-// and the name in capitals.
-bool scene_shader_tests(const cog_wgsl_reflection *reflection, const char *name);
 
 // shader's variant for what is drawn of traits, made the first time it is asked for, PENDING until it has compiled,
 // and shared by all that have the same of the flags shader tests: shader itself where they have none of them, and while

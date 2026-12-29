@@ -4,7 +4,8 @@
 //
 // The keys are read in two steps, since what a feature, a texture, a sampler and a var are is the shader's to tell:
 // first the file, then, once the shader it names has compiled, the values that wait for that. Images and samplers are
-// told by their ids alone: whoever calls loads them, or makes them, and lists them in the desc.
+// told by their ids alone, and material_parts.h loads them, or makes them, and lists them in the desc. The material is
+// then the desc, or what the desc is laid over.
 
 #ifndef COG_SCENE_MATERIAL_FORM_H
 #define COG_SCENE_MATERIAL_FORM_H
@@ -32,15 +33,18 @@ typedef struct scene_material_sampler {
 // How many keys wait for the shader: "features", "textures", "samplers" and "vars".
 #define SCENE_MATERIAL_WAITING_KEY_COUNT 4
 
-// A material being read. Begun with res, file and what the material has where a key is left out. What it points at is
-// core_api->resource_alloc's, res's.
+// A material being read. Begun with res, file, place, part_prefix and what the material has where a key is left out.
+// What it points at is core_api->resource_alloc's, res's.
 typedef struct scene_material_form {
-    cog_resource res;       // the loader's
-    const char *file;       // what a warning names, valid while it is read
+    cog_resource res;        // the loader's
+    const char *file;        // what a warning names, valid while it is read
+    const char *place;       // what a failure of res begins with: "" where the file is res's own
+    const char *part_prefix; // of the sub-ids of what is made for it, "gold.material.json#"
     const char *shader;     // an id
     uint32_t shader_line;   // the file's, of that id
-    cog_material_desc desc; // but for its shader, textures and samplers; its features and vars, and the lists below,
-                            // once scene_material_form_fit has read them
+    cog_material_desc desc; // its features and vars, and the lists below, once scene_material_form_fit has read them,
+                            // its shader, textures and samplers by material_parts.h
+    uint32_t stated;        // a bit for each key of the desc's state that the file has
     scene_material_texture *textures;
     uint32_t texture_count;
     scene_material_sampler *samplers;
@@ -57,5 +61,10 @@ void scene_material_form_read(scene_material_form *form, cog_json *in);
 // sampler or a var it does not have are left out, each logged as a warning with its line. NULL, or the first problem,
 // "line 12: ...", valid as long as form.
 const char *scene_material_form_fit(scene_material_form *form, const cog_wgsl_reflection *reflection);
+
+// Lays what form's file says over desc, once all of it is in form's: its shader, the state that it names, its features
+// and its vars in the place of desc's, and its textures and samplers after desc's, so that one of the same name goes
+// over it.
+void scene_material_form_lay_over(const scene_material_form *form, cog_material_desc *desc);
 
 #endif // COG_SCENE_MATERIAL_FORM_H

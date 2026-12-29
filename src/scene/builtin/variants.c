@@ -22,20 +22,6 @@ static const char *const attributes[] = {
 // comma where the game's locale says so.
 static const char cutoff_value[] = "ALPHA_CUTOFF_BITS";
 
-// Whether flag is that of what is named name: HAS_ and the name in capitals.
-static bool is_flag_for(const char *flag, const char *name) {
-    if (strncmp(flag, "HAS_", 4) != 0) return false;
-    for (flag += 4; *name; flag++, name++)
-        if (*flag != (*name >= 'a' && *name <= 'z' ? *name - 'a' + 'A' : *name)) return false;
-    return !*flag;
-}
-
-bool scene_shader_tests(const cog_wgsl_reflection *reflection, const char *name) {
-    for (uint32_t i = 0; i < reflection->flag_count; i++)
-        if (is_flag_for(reflection->flags[i].name, name)) return true;
-    return false;
-}
-
 // The last of traits' features that gives flag, NULL for none.
 static const char *find_feature(const scene_variant_traits *traits, const cog_wgsl_flag *flag) {
     for (uint32_t i = traits->feature_count; i-- > 0;)
@@ -45,12 +31,12 @@ static const char *find_feature(const scene_variant_traits *traits, const cog_wg
 
 // Whether what is drawn, of traits, has flag, but by a feature.
 static bool has_flag(const scene_variant_traits *traits, const char *flag) {
-    if (traits->alpha_cutoff != 0 && is_flag_for(flag, "alpha_cutoff")) return true;
+    if (traits->alpha_cutoff != 0 && scene_is_flag_for(flag, "alpha_cutoff")) return true;
     for (uint32_t location = 1; location < sizeof attributes / sizeof *attributes; location++)
-        if (scene_layout_has_attribute(traits->layout, location) && is_flag_for(flag, attributes[location]))
+        if (scene_layout_has_attribute(traits->layout, location) && scene_is_flag_for(flag, attributes[location]))
             return true;
     for (uint32_t i = 0; i < traits->texture_count; i++)
-        if (is_flag_for(flag, traits->textures[i])) return true;
+        if (scene_is_flag_for(flag, traits->textures[i])) return true;
     const char *given = traits->given.text, *end = given + traits->given.size;
     for (; given < end; given += strlen(given) + 1)
         if (strcmp(given, flag) == 0) return true;
