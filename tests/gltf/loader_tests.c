@@ -127,6 +127,21 @@ static const char plain_wgsl[] =
     "@group(1) @binding(0) var emissive_texture: texture_2d<f32>;\n"
     "@vertex fn vs_color(@location(0) p: vec3f) -> @builtin(position) vec4f { return vec4f(p, 1); }\n";
 
+// One with features, an array and samplers, and one that does without its emissive texture.
+static const char ground_wgsl[] =
+    "#const REPEATS = 1\n"
+    "@group(1) @binding(0) var grounds: texture_2d_array<f32>;\n"
+    "@group(1) @binding(1) var material_sampler: sampler;\n"
+    "@group(1) @binding(2) var emissive_texture: texture_2d<f32>;\n"
+    "@group(1) @binding(3) var<uniform> depth: vec4f;\n"
+    "@vertex fn vs_color(@location(0) p: vec3f) -> @builtin(position) vec4f { return vec4f(p, 1); }\n"
+    "@fragment fn fs_color() -> @location(0) vec4f {\n"
+    "#if HAS_EMISSIVE_TEXTURE\n"
+    "    return textureSample(emissive_texture, material_sampler, vec2f(0.5));\n"
+    "#endif\n"
+    "    return depth * textureSample(grounds, material_sampler, vec2f(0.5), 0) * f32(REPEATS);\n}\n";
+static const char gold_text[] = "{\"vars\": {\"base_color\": \"#ffd700\", \"metallic\": 1}}";
+
 static const char rough_traits[] = "{\"linear\": true}";
 
 static const struct {
@@ -145,6 +160,9 @@ static cog_bytes get_file(const char *path) {
     if (strcmp(path, "shaders/water.wgsl") == 0) return get_text_bytes(water_wgsl);
     if (strcmp(path, "shaders/plain.wgsl") == 0) return get_text_bytes(plain_wgsl);
     if (strcmp(path, "shaders/broken.wgsl") == 0) return get_text_bytes("#include gone.wgsl");
+    if (strcmp(path, "shaders/ground.wgsl") == 0) return get_text_bytes(ground_wgsl);
+    if (strcmp(path, "gold.material.json") == 0) return get_text_bytes(gold_text);
+    if (strcmp(path, "broken.material.json") == 0) return get_text_bytes("{\"cull\": 1}");
     for (size_t i = 0; i < sizeof model_traits / sizeof *model_traits; i++)
         if (strcmp(path, model_traits[i].path) == 0) return get_text_bytes(model_traits[i].text);
     if (strstr(path, ".gltf.traits")) return traits_bytes;
@@ -236,12 +254,14 @@ typedef struct made_material {
     cog_material_desc desc;
     float values[12];
     size_t values_size;
-    uint64_t textures[6]; // in the order of texture_names
+    uint64_t textures[7]; // in the order of texture_names
     uint64_t sampler;
+    char feature[16]; // the first
+    float var[4];     // the first's numbers
 } made_material;
 
 static const char *const texture_names[] = {"base_color_texture", "metallic_roughness_texture", "normal_texture",
-                                            "emissive_texture", "occlusion_texture", "noise_texture"};
+                                            "emissive_texture", "occlusion_texture", "noise_texture", "grounds"};
 
 static made_material made_materials[12]; // the last ones, where more are made
 static uint32_t made_material_count;
@@ -250,26 +270,28 @@ static made_material *last_made_material = made_materials;
 static cog_material note_material(cog_resource res, const cog_material_desc *desc) {
     last_made_material = &made_materials[made_material_count++ % (sizeof made_materials / sizeof *made_materials)];
     *last_made_material = (made_material){.id = res.id, .desc = *desc};
+    // Of two of one name the later stays, as scene has it.
+    for (uint32_t i = 0; i < desc->texture_count; i++)
+        for (uint32_t slot = 0; slot < 7; slot++)
+            if (strcmp(desc->textures[i].name, texture_names[slot]) == 0)
+                last_made_material->textures[slot] = desc->textures[i].texture.id;
+    for (uint32_t i = 0; i < desc->sampler_count; i++)
+        if (strcmp(desc->samplers[i].name, "material_sampler") == 0)
+            last_made_material->sampler = desc->samplers[i].sampler.id;
+    if (desc->feature_count)
+        snprintf(last_made_material->feature, sizeof last_made_material->feature, "%s", desc->features[0]);
+    if (desc->var_count)
+        memcpy(last_made_material->var, desc->vars->values, (desc->vars->count < 4 ? desc->vars->count : 4) * 4);
     return wrapped_scene->material_create(res, desc);
 }
 
 static void note_binding(cog_material material, const char *name, cog_gfx_bind bind) {
     made_material *made = last_made_material;
     CHECK_EQ_UINT(made->id, material.id);
-    if (bind.data.ptr) {
-        CHECK_EQ_STR("material", name);
-        CHECK(bind.data.size <= sizeof made->values);
-        memcpy(made->values, bind.data.ptr, bind.data.size);
-        made->values_size = bind.data.size;
-    } else if (bind.sampler.id) {
-        CHECK_EQ_STR("material_sampler", name);
-        made->sampler = bind.sampler.id;
-    } else {
-        uint32_t slot = 0;
-        while (slot < 6 && strcmp(name, texture_names[slot]) != 0) slot++;
-        CHECK(slot < 6);
-        made->textures[slot] = bind.texture.id;
-    }
+    CHECK_EQ_STR("material", name);
+    CHECK(bind.data.size <= sizeof made->values);
+    memcpy(made->values, bind.data.ptr, bind.data.size);
+    made->values_size = bind.data.size;
     wrapped_scene->material_set_binding(material, name, bind);
 }
 
@@ -1222,7 +1244,7 @@ static const struct {
     {"0", "shaders/water.wgsl", {WHITE, nullptr, "own.gltf#image/2", nullptr, WHITE, "shared/noise.png"},
      "cog:samplers/nearest_repeat", COG_GFX_BLEND_NONE, COG_GFX_CULL_NONE, 48, true},
     {"1", "shaders/water.wgsl", {WHITE, nullptr, "cog:textures/normal", nullptr, WHITE, "shared/noise.png"},
-     "cog:samplers/linear_repeat", COG_GFX_BLEND_ALPHA, COG_GFX_CULL_BACK, 48, true},
+     nullptr, COG_GFX_BLEND_ALPHA, COG_GFX_CULL_BACK, 48, true},
     {"2", "shaders/plain.wgsl", {nullptr, nullptr, nullptr, "shared/rough.png"}, nullptr, COG_GFX_BLEND_NONE,
      COG_GFX_CULL_BACK, 0, false},
     {"default", "shaders/plain.wgsl", {nullptr, nullptr, nullptr, WHITE}, nullptr, COG_GFX_BLEND_NONE,
@@ -1241,14 +1263,14 @@ static void check_own_shaders(void) {
     CHECK_EQ_INT(COG_RESOURCE_READY, settle_model("own.gltf"));
     static const char *const warnings[] = {
         "\"own.gltf\": its traits name a material \"Gone\", which it does not have\n",
-        "\"own.gltf\": its traits give its material \"Water\" a texture \"foam_texture\", which shaders/water.wgsl "
-        "does not declare, left out",
+        "\"own.gltf.traits\": line 2: the shader \"shaders/water.wgsl\" has no texture \"foam_texture\"\n",
+        "\"own.gltf#material/0\": material: its shader tests no HAS_ALPHA_CUTOFF, so its alpha_cutoff does nothing",
         "\"shared/broken.png\""};
     uint32_t line_count = 1;
     for (const char *at = logged; (at = strchr(at, '\n')); at++) line_count++;
-    for (uint32_t i = 0; i < 3; i++)
+    for (uint32_t i = 0; i < 4; i++)
         if (!strstr(logged, warnings[i])) CHECK_EQ_STR(warnings[i], logged);
-    if (line_count != 3) CHECK_EQ_STR("one line each", logged);
+    if (line_count != 4) CHECK_EQ_STR("one line each", logged);
 
     CHECK_EQ_UINT(4, made_material_count);
     for (uint32_t i = 0; i < 4; i++) {
@@ -1263,7 +1285,7 @@ static void check_own_shaders(void) {
         CHECK_EQ_UINT(get_id(expected->sampler), made->sampler);
         CHECK_EQ_INT(expected->blend, made->desc.blend);
         CHECK(made->desc.no_depth_write == (expected->blend == COG_GFX_BLEND_ALPHA));
-        CHECK(made->desc.alpha_cutoff == 0);
+        CHECK_EQ_FLOAT(i == 0 ? 0.5f : 0, made->desc.alpha_cutoff, 0);
         CHECK_EQ_INT(expected->cull, made->desc.cull);
         CHECK_EQ_UINT(expected->values_size, made->values_size);
         CHECK_EQ_UINT(expected->has_wave ? wave : 0, made->desc.instance_component);
@@ -1288,17 +1310,118 @@ TEST(a_material_named_in_the_traits_is_made_on_their_shader_with_the_names_it_de
     CHECK_CHILD_PASSED(loads_own_shaders);
 }
 
+// ---- by the keys of a material's file, and by such a file
+
+// Four triangles with normals and UVs, each in a material of its own.
+#define KEYED_PRIMITIVE(material) \
+    "{\"attributes\": {\"POSITION\": 0, \"NORMAL\": 0, \"TEXCOORD_0\": 2}, \"indices\": 1, \"material\": " material "}"
+static const char keyed_text[] = MODEL(ASSET, NODES,
+    KEYED_PRIMITIVE("0") ", " KEYED_PRIMITIVE("1") ", " KEYED_PRIMITIVE("2") ", " KEYED_PRIMITIVE("3"),
+    POSITIONS ", " INDICES ", {\"bufferView\": 0, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC2\"}", VIEWS,
+    BUFFER "],\n\"images\": [{\"uri\": \"data:image/png;base64," PNG_BASE64 "\"}, "
+    "{\"uri\": \"data:image/png;base64," PNG_BASE64 "\"}],\n"
+    "\"samplers\": [{\"magFilter\": 9728}], \"textures\": [{\"source\": 0, \"sampler\": 0}, {\"source\": 1}],\n"
+    "\"materials\": [{\"name\": \"Leaf\", \"alphaMode\": \"BLEND\", \"doubleSided\": true, "
+    "\"pbrMetallicRoughness\": {\"baseColorFactor\": [0.5, 1, 1, 1], \"baseColorTexture\": {\"index\": 0}}}, "
+    "{\"name\": \"Leaf\", \"extensions\": {\"KHR_materials_unlit\": {}}}, "
+    "{\"name\": \"Ground\"}, {\"name\": \"Gold\", \"normalTexture\": {\"index\": 1}}");
+
+static const char keyed_traits[] =
+    "{\"materials\": {\"Leaf\": {\"blend\": \"add\", \"alpha_cutoff\": 0.25,\n"
+    "\"textures\": {\"normal_texture\": \"shared/leaf.png\"}},\n"
+    "\"Ground\": {\"shader\": \"shaders/ground.wgsl\", \"features\": [\"REPEATS=4\"], \"depth_write\": false,\n"
+    "\"textures\": {\"grounds\": [\"shared/sand.png\", \"shared/rock.png\"]},\n"
+    "\"samplers\": {\"material_sampler\": {\"address\": \"clamp\"}}, \"vars\": {\"depth\": [1, 2, 3, 4]}},\n"
+    "\"Gold\": \"gold.material.json\"}}";
+
+static const made_material *find_made(const char *id) {
+    for (uint32_t i = 0; i < made_material_count; i++)
+        if (made_materials[i].id == get_id(id)) return &made_materials[i];
+    return nullptr;
+}
+
+static void check_keys(void) {
+    core_api->on_log(keep_log, nullptr);
+    traits_bytes = get_text_bytes(keyed_traits);
+    const cog_prefab prefab = load("keyed.gltf", get_text_bytes(keyed_text));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_model("keyed.gltf"));
+    // The unlit leaf alone lacks what the traits give both.
+    CHECK_EQ_STR("\"keyed.gltf.traits\": line 2: the shader \"cog:shaders/unlit\" has no texture \"normal_texture\"",
+                 logged);
+
+    // Over the model's own, which stays where the traits say nothing.
+    const made_material *leaf = find_made("keyed.gltf#material/0"), *unlit = find_made("keyed.gltf#material/1");
+    CHECK(leaf && unlit);
+    CHECK_EQ_UINT(get_id("cog:shaders/lit"), leaf->desc.shader.id);
+    CHECK_EQ_INT(COG_GFX_BLEND_ADD, leaf->desc.blend);
+    CHECK_EQ_FLOAT(0.25f, leaf->desc.alpha_cutoff, 0);
+    CHECK_EQ_INT(COG_GFX_CULL_NONE, leaf->desc.cull);
+    CHECK(leaf->desc.no_depth_write);
+    CHECK_EQ_UINT(get_id("keyed.gltf#image/0"), leaf->textures[0]);
+    CHECK_EQ_UINT(get_id("shared/leaf.png"), leaf->textures[2]);
+    CHECK_EQ_UINT(get_id("cog:samplers/nearest_repeat"), leaf->sampler);
+    CHECK_EQ_FLOAT(0.5f, leaf->values[0], 0);
+    CHECK_EQ_UINT(get_id("cog:shaders/unlit"), unlit->desc.shader.id);
+    CHECK_EQ_INT(COG_GFX_BLEND_ADD, unlit->desc.blend);
+    CHECK_EQ_INT(COG_GFX_CULL_BACK, unlit->desc.cull);
+    // The normal map of the traits' has the tangents it needs, and a material without one none.
+    CHECK_EQ_UINT(COG_GFX_VERTEX_FLOAT32X4, made_meshes[0].layout.formats[3]);
+    CHECK_EQ_UINT(COG_GFX_VERTEX_NONE, made_meshes[1].layout.formats[3]);
+
+    // What is made for the model's material is its own, by its sub-ids. No texture stands in for the emissive one,
+    // which the shader does without.
+    const made_material *made = find_made("keyed.gltf#material/2");
+    CHECK(made);
+    CHECK_EQ_STR("REPEATS=4", made->feature);
+    CHECK_EQ_UINT(get_id("keyed.gltf#material/2/grounds"), made->textures[6]);
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state((cog_gfx_texture){made->textures[6]}));
+    CHECK_EQ_UINT(get_id("keyed.gltf#material/2/material_sampler"), made->sampler);
+    CHECK_EQ_FLOAT(4, made->var[3], 0);
+    CHECK(made->desc.no_depth_write);
+    CHECK_EQ_INT(COG_GFX_BLEND_NONE, made->desc.blend);
+
+    // The file's material is the primitive's, and nothing of the model's own is made in its place.
+    const cog_entity part = ecs_api->prefab_find(prefab, (cog_entity){}, "Gold");
+    const cog_material *gold = ecs_api->prefab_read(prefab, part, scene_api->material_component());
+    CHECK(gold);
+    CHECK_EQ_UINT(get_id("gold.material.json"), gold->id);
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("gold.material.json"));
+    CHECK(!find_made("keyed.gltf#material/3"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->texture_get_state(gfx_api->texture_get("keyed.gltf#image/1")));
+
+    gfx_api->lose_device();
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_model("keyed.gltf"));
+}
+
+TEST_CHILD(loads_keys) {
+    test_register_headless();
+    cog_plugin_register_builtins_3d();
+    cog_api_register(COG_SCENE_API, wrap_scene, nullptr);
+    run(check_keys);
+}
+
+TEST(the_traits_lay_a_materials_keys_over_the_models_own_and_put_a_materials_file_in_its_place) {
+    CHECK_CHILD_PASSED(loads_keys);
+}
+
 static void check_wrong_traits(void) {
     static const struct {
         const char *traits, *problem;
     } wrong[] = {
         {"{\"materials\": {\"*\": {\"shader\": \"shaders/plain.wgsl\",\n\"instance_component\": \"game.none\"}}}",
          "line 2: the instance_component \"game.none\" is no registered component of some size"},
-        {"{\"materials\": {\"*\": {}}}", "line 1: the material \"*\" names no shader"},
         {"{\"materials\": {\"*\": {\"shader\": \"shaders/broken.wgsl\"}}}",
-         "the shader \"shaders/broken.wgsl\" of its material \"*\" failed"},
+         "\"wrong1.gltf\": \"wrong1.gltf.traits\": line 1: the shader \"shaders/broken.wgsl\" failed"},
         {"{\"materials\": {\"*\": {\"shader\": \"data.bin\"}}}",
-         "the shader \"data.bin\" of its material \"*\" is not loaded as a shader"},
+         "line 1: the shader \"data.bin\" is not loaded as a shader"},
+        {"{\"materials\": {\"*\": {\"vars\": {\n\"roughness\": [1, 2]}}}}",
+         "\"wrong3.gltf\": \"wrong3.gltf.traits\": line 2: \"roughness\" holds 1 numbers, and is given more"},
+        {"{\"materials\": {\"*\": \"data.bin\"}}", "line 1: the material \"data.bin\" is not loaded as a material"},
+        {"{\"materials\": {\"*\": \"broken.material.json\"}}",
+         "line 1: the material \"broken.material.json\" failed"},
+        {"{\"materials\": {\"*\": \"wrong6.gltf\"}}",
+         "depending on \"wrong6.gltf\" would close a cycle"},
     };
     core_api->on_log(keep_log, nullptr);
     data_bytes = get_text_bytes("data");
@@ -1315,11 +1438,11 @@ static void check_wrong_traits(void) {
 
 TEST_CHILD(loads_wrong_traits) {
     test_register_headless();
-    cog_gltf_loader_register();
+    cog_plugin_register_builtins_3d();
     run(check_wrong_traits);
 }
 
-TEST(a_component_or_a_shader_in_the_traits_that_is_not_there_fails_the_model_naming_it) {
+TEST(a_wrong_value_in_the_traits_and_a_shader_or_a_file_that_failed_fail_the_model_with_the_line) {
     CHECK_CHILD_PASSED(loads_wrong_traits);
 }
 
@@ -1414,14 +1537,16 @@ TEST(a_copy_of_a_model_shows_its_mesh_in_its_materials_colour_times_its_vertices
     CHECK_CHILD_PASSED(draws_a_copy);
 }
 
-// Two copies on a shader of the game's own, whose uniform the game sets on the material of the prefab.
+// Two copies on a shader of the game's own, whose colour the traits set over the file's, and whose uniform the game
+// sets on the material of the prefab.
 static void check_drawn_own_shader(void) {
     const cog_world world = create_drawn_world();
     traits_bytes = get_text_bytes("{\"materials\": {\"Water\": {\"shader\": \"shaders/water.wgsl\", "
-                                  "\"textures\": {\"noise_texture\": \"cog:textures/white\"}}}}");
+                                  "\"textures\": {\"noise_texture\": \"cog:textures/white\"}, "
+                                  "\"vars\": {\"base_color\": [1, 1, 0, 1]}}}}");
     const cog_prefab prefab = load("own.gltf", get_text_bytes(WITH_MATERIALS(
         PRIMITIVE_OF("0"),
-        "{\"name\": \"Water\", \"pbrMetallicRoughness\": {\"baseColorFactor\": [1, 1, 0, 1]}}", "")));
+        "{\"name\": \"Water\", \"pbrMetallicRoughness\": {\"baseColorFactor\": [1, 0, 1, 1]}}", "")));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle_model("own.gltf"));
     const cog_material *part = ecs_api->prefab_read(prefab, (cog_entity){}, scene_api->material_component());
     static const float depth[4] = {0, 1, 1, 1};
@@ -1440,7 +1565,7 @@ TEST_CHILD(draws_an_own_shader) {
     run(check_drawn_own_shader);
 }
 
-TEST(a_uniform_set_on_a_parts_material_reaches_every_copy_on_a_shader_of_the_games_own) {
+TEST(a_var_of_the_traits_and_a_uniform_set_on_a_parts_material_reach_every_copy_on_a_shader_of_the_games_own) {
     CHECK_CHILD_PASSED(draws_an_own_shader);
 }
 
@@ -2283,7 +2408,7 @@ static void check_crafted_files(void) {
     add_text(text, used, "}}");
     traits_bytes = get_text_bytes(text);
     load("many.gltf", get_text_bytes(TRIANGLE(BUFFER)));
-    CHECK_EQ_STR("\"many.gltf\": \"many.gltf.traits\": line 1: more than 1024 materials and textures", logged);
+    CHECK_EQ_STR("\"many.gltf\": \"many.gltf.traits\": line 1: more than 1024 materials", logged);
     traits_bytes = (cog_bytes){};
     core_api->free(text);
 }
@@ -2641,7 +2766,7 @@ void describe_good_components(void) {
 }
 
 uint32_t get_good_files(const good_file **files) {
-    static good_file good[18];
+    static good_file good[19];
     const cog_bytes packed = make_packed_file(2, true);
     const good_file made[] = {
         {packed},
@@ -2653,6 +2778,7 @@ uint32_t get_good_files(const good_file **files) {
         {get_text_bytes(make_shapes_text()), {&shape, sizeof shape}},
         {get_text_bytes(make_tangents_text()), {&mirrored, sizeof mirrored}},
         {get_text_bytes(own_text), {}, get_text_bytes(own_traits)},
+        {get_text_bytes(keyed_text), {}, get_text_bytes(keyed_traits)},
         {get_text_bytes(materials_text)},
         {get_text_bytes(uvs_text), {&uvs, sizeof uvs}},
         {get_text_bytes(lights_text), {}, get_text_bytes("{\"light_scale\": 1}")},

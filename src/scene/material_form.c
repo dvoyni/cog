@@ -9,6 +9,7 @@
 
 #include <inttypes.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -96,18 +97,21 @@ static void read_instance_component(cog_json *in, scene_material_form *form) {
     if (!size) cog_json_fail(in, "the instance_component \"%s\" is no registered component of some size", name);
 }
 
+#define STATE(field) offsetof(cog_material_desc, field), sizeof((cog_material_desc){}.field)
 static const struct {
     const char *name;
     void (*read)(cog_json *in, scene_material_form *form); // its value, due
+    size_t offset, size;                                   // of what it sets in the desc; size 0 for none
 } keys[] = {
     {"shader", read_shader},
-    {"blend", read_blend},
-    {"cull", read_cull},
-    {"depth_compare", read_depth_compare},
-    {"depth_write", read_depth_write},
-    {"alpha_cutoff", read_alpha_cutoff},
-    {"instance_component", read_instance_component},
+    {"blend", read_blend, STATE(blend)},
+    {"cull", read_cull, STATE(cull)},
+    {"depth_compare", read_depth_compare, STATE(depth_compare)},
+    {"depth_write", read_depth_write, STATE(no_depth_write)},
+    {"alpha_cutoff", read_alpha_cutoff, STATE(alpha_cutoff)},
+    {"instance_component", read_instance_component, STATE(instance_component)},
 };
+#undef STATE
 constexpr uint32_t key_count = sizeof keys / sizeof *keys;
 
 // How many items the array due in in has, which stays due.
@@ -418,6 +422,7 @@ void scene_material_form_read(scene_material_form *form, cog_json *in) {
         while (i < key_count && !cog_json_is_equal(name, keys[i].name)) i++;
         if (i < key_count) {
             keys[i].read(in, form);
+            form->stated |= 1u << i;
             continue;
         }
         while (waiting < SCENE_MATERIAL_WAITING_KEY_COUNT && !cog_json_is_equal(name, waiting_keys[waiting].name))
@@ -435,4 +440,35 @@ const char *scene_material_form_fit(scene_material_form *form, const cog_wgsl_re
         if (in->problem[0]) return in->problem;
     }
     return nullptr;
+}
+
+// A list of res's, of first and then of second, whose items are size bytes.
+static void *append(cog_resource res, const void *first, size_t first_count, const void *second, size_t second_count,
+                    size_t size) {
+    char *list = core_api->resource_alloc(res, (first_count + second_count) * size);
+    if (first_count) memcpy(list, first, first_count * size);
+    memcpy(list + first_count * size, second, second_count * size);
+    return list;
+}
+
+void scene_material_form_lay_over(const scene_material_form *form, cog_material_desc *desc) {
+    const cog_material_desc *own = &form->desc;
+    for (uint32_t i = 0; i < key_count; i++)
+        if (form->stated & 1u << i)
+            memcpy((char *)desc + keys[i].offset, (const char *)own + keys[i].offset, keys[i].size);
+    desc->shader = own->shader;
+    desc->features = own->features;
+    desc->feature_count = own->feature_count;
+    desc->vars = own->vars;
+    desc->var_count = own->var_count;
+    if (own->texture_count) {
+        desc->textures = append(form->res, desc->textures, desc->texture_count, own->textures, own->texture_count,
+                                sizeof *desc->textures);
+        desc->texture_count += own->texture_count;
+    }
+    if (own->sampler_count) {
+        desc->samplers = append(form->res, desc->samplers, desc->sampler_count, own->samplers, own->sampler_count,
+                                sizeof *desc->samplers);
+        desc->sampler_count += own->sampler_count;
+    }
 }

@@ -42,4 +42,15 @@ static const cog_resource_type *gfx_types_kept[COG_GFX_RESOURCE_PIPELINE + 1];
     return type;
 }
 
+// The state of the resource in handle as one of gfx's, FAILED for one of another type, as a file that no loader is
+// registered for is, loaded as plain data, which has_another_type tells: the one state that has no reason.
+[[gnu::unused]] static inline cog_resource_state gfx_resource_get_state(uint64_t handle, cog_gfx_resource resource,
+                                                                        bool *has_another_type) {
+    cog_resource_state state;
+    char why[COG_RESOURCE_WHY_SIZE];
+    core_api->resource_object_why(handle, gfx_resource_type_get(resource), nullptr, &state, why);
+    *has_another_type = state == COG_RESOURCE_FAILED && !why[0];
+    return state;
+}
+
 #endif
