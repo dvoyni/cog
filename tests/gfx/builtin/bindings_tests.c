@@ -2,8 +2,8 @@
 // in this process; then, each in a child stepping an offscreen cog_test_run, a group set once serving draws with two
 // pipelines and gone in the next pass, draws that each change one thing and back, a thousand draws each with its own
 // data, bind groups cached by layout and objects and dropped with them, draws and binds refused for what WebGPU would
-// refuse, and textures of every type, multisampled, depth and storage drawing where their declarations match them and
-// refused where they don't.
+// refuse, textures of every type, multisampled, depth and storage drawing where their declarations match them and
+// refused where they don't, and a uniform's fields read by a shader where its reflection puts them.
 
 #include "gfx/builtin/gfx.h"
 #include "gfx/builtin/gpu.h"
@@ -45,16 +45,24 @@ static bool settle(cog_gfx_pipeline pipeline) {
     return true;
 }
 
-// A pipeline from a new shader of wgsl, its vertex entry point vs and fragment entry point fragment, into the screen
-// format, with no vertex buffers: its vertices come from its bindings.
-static cog_gfx_pipeline make_pipeline(const char *wgsl, const char *fragment) {
-    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
+static cog_gfx_shader make_shader(const char *wgsl) {
+    return gfx_api->shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
+}
+
+// A pipeline from shader, its vertex entry point vs and fragment entry point fragment, into the screen format, with no
+// vertex buffers: its vertices come from its bindings.
+static cog_gfx_pipeline make_shader_pipeline(cog_gfx_shader shader, const char *fragment) {
     return gfx_api->pipeline_create(core_api->new_resource_id(), &(cog_gfx_pipeline_desc){
                                                                .shader = shader,
                                                                .vertex = "vs",
                                                                .fragment = fragment,
                                                                .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
                                                            });
+}
+
+// make_shader_pipeline's from a new shader of wgsl.
+static cog_gfx_pipeline make_pipeline(const char *wgsl, const char *fragment) {
+    return make_shader_pipeline(make_shader(wgsl), fragment);
 }
 
 // A rectangle in clip space, its corners top left (x0, y0) and bottom right (x1, y1), and a colour.
@@ -775,3 +783,78 @@ TEST(textures_of_every_type_multisampled_depth_and_storage_draw_where_declared_s
         after_version(&child));
 }
 
+// ---- a uniform's fields, written where the shader's reflection puts them
+
+// Its numbers count from 1 in the order declared, but the matrix's and the inner struct's; white where each is read so.
+static const char placed_wgsl[] =
+    "const PAIR = 2u;\n"
+    "struct Inner { x: f32, y: vec2f }\n"
+    "struct Placed {\n"
+    "    a: f32, b: vec3f, c: f32, d: vec2<u32>, e: array<vec4f, PAIR>, f: mat3x3f, g: i32,\n"
+    "    @align(32) h: vec3<i32>, @size(32) i: f32, @align(16) inner: Inner, j: u32,\n"
+    "    k: array<vec3<f32>, PAIR * 2 - 2>, l: mat2x2f, m: vec2f,\n"
+    "}\n"
+    "@group(0) @binding(0) var<uniform> p: Placed;\n"
+    "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {\n"
+    "    return vec4f(array(vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3))[i], 0, 1);\n"
+    "}\n"
+    "@fragment fn fs() -> @location(0) vec4f {\n"
+    "    let read = p.a == 1 && all(p.b == vec3f(2, 3, 4)) && p.c == 5 && all(p.d == vec2u(6, 7))\n"
+    "        && all(p.e[0] == vec4f(8, 9, 10, 11)) && all(p.e[1] == vec4f(12, 13, 14, 15)) && p.g == 16\n"
+    "        && all(p.h == vec3i(17, 18, 19)) && p.i == 20 && p.j == 21 && all(p.k[0] == vec3f(22, 23, 24))\n"
+    "        && all(p.k[1] == vec3f(25, 26, 27)) && all(p.m == vec2f(28, 29));\n"
+    "    return vec4f(vec3f(select(0.0, 1.0, read)), 1);\n"
+    "}\n";
+
+static struct {
+    cog_gfx_pipeline pipeline;
+    uint8_t bytes[512];
+    uint32_t size;
+} placed;
+
+static void render_placed(void *, cog_gfx_texture target) {
+    pass_begin(target, false);
+    if (placed.size) {
+        gfx_api->set_pipeline(placed.pipeline);
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = {placed.bytes, placed.size}});
+        gfx_api->draw(0, 3, 0, 1);
+    }
+    gfx_api->pass_end();
+    probe_read(target);
+}
+
+static void placing_fields(void) {
+    cog_gfx_shader shader = make_shader(placed_wgsl);
+    placed.pipeline = make_shader_pipeline(shader, "fs");
+    CHECK(settle(placed.pipeline));
+    const cog_wgsl_reflection *reflection = gfx_api->shader_reflection(shader);
+    CHECK(reflection && reflection->field_count && reflection->fields[0].uniform_size <= sizeof placed.bytes);
+    uint32_t number = 0;
+    for (uint32_t i = 0; i < reflection->field_count; i++) {
+        const cog_wgsl_field *field = &reflection->fields[i];
+        for (uint32_t item = 0; field->scalar && item < (field->count ? field->count : 1); item++)
+            for (uint32_t c = 0; c < field->components; c++) {
+                number++;
+                float real = (float)number;
+                const void *value = field->scalar == COG_WGSL_SCALAR_F32 ? (const void *)&real : &number;
+                memcpy(placed.bytes + field->offset + item * field->stride + c * 4, value, 4);
+            }
+    }
+    placed.size = reflection->fields[0].uniform_size;
+    PROBE({10, 10, WHITE});
+}
+
+BODY(placing_fields)
+
+TEST_CHILD(places_fields) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_placed, nullptr);
+    run_offscreen((cog_size){20, 20}, body_placing_fields);
+}
+
+TEST(a_uniforms_fields_written_where_its_shaders_reflection_puts_them_are_what_the_shader_reads) {
+    struct test_child child;
+    SPAWN(places_fields, &child);
+    check_child(&child);
+}

@@ -324,6 +324,106 @@ TEST(functions_that_are_not_entry_points_are_not_reflected) {
     cog_wgsl_reflection_destroy(r);
 }
 
+// ---- the fields of uniforms
+
+static void check_fields(const cog_wgsl_reflection *r, const cog_wgsl_field *want, uint32_t count) {
+    CHECK_EQ_PTR(nullptr, r->error);
+    CHECK_EQ_UINT(count, r->field_count);
+    for (uint32_t i = 0; i < count; i++) {
+        const cog_wgsl_field *got = &r->fields[i];
+        CHECK_EQ_STR(want[i].name, got->name);
+        CHECK_EQ_UINT(want[i].group, got->group);
+        CHECK_EQ_UINT(want[i].binding, got->binding);
+        CHECK_EQ_INT(want[i].scalar, got->scalar);
+        CHECK_EQ_UINT(want[i].components, got->components);
+        CHECK_EQ_UINT(want[i].offset, got->offset);
+        CHECK_EQ_UINT(want[i].count, got->count);
+        CHECK_EQ_UINT(want[i].stride, got->stride);
+        CHECK_EQ_UINT(want[i].uniform_size, got->uniform_size);
+    }
+}
+
+#define CHECK_FIELDS(r, ...)                                                                                           \
+    check_fields((r), (const cog_wgsl_field[]){__VA_ARGS__},                                                           \
+                 (uint32_t)(sizeof((const cog_wgsl_field[]){__VA_ARGS__}) / sizeof(cog_wgsl_field)))
+
+TEST(a_uniform_structs_fields_lie_where_wgsl_puts_them_and_a_matrix_or_a_struct_among_them_is_not_to_be_set) {
+    cog_wgsl_reflection *r = reflect("@group(1) @binding(2) var<uniform> material: Material;\n"
+                                     "struct Material {\n"
+                                     "    a: f32, b: vec3f, c: f32, d: vec2<u32>,\n"
+                                     "    e: array<vec4f, 4>, f: mat3x3f, g: i32,\n"
+                                     "    @align(32) h: vec3<i32>, @size(32) i: f32,\n"
+                                     "    @align(16) inner: Inner, j: u32,\n"
+                                     "    k: array<vec3<f32>, 2>, l: array<Inner, 2u>, m: vec2f,\n"
+                                     "}\n"
+                                     "struct Inner { x: f32, y: vec2f }\n"
+                                     "struct Unused { x: f32 }\n"
+                                     "@group(1) @binding(3) var<storage> stored: Unused;\n");
+    enum { F32 = COG_WGSL_SCALAR_F32, I32 = COG_WGSL_SCALAR_I32, U32 = COG_WGSL_SCALAR_U32 };
+    CHECK_FIELDS(r, {1, 2, "a", F32, 1, 0, 0, 0, 352}, {1, 2, "b", F32, 3, 16, 0, 0, 352},
+                 {1, 2, "c", F32, 1, 28, 0, 0, 352}, {1, 2, "d", U32, 2, 32, 0, 0, 352},
+                 {1, 2, "e", F32, 4, 48, 4, 16, 352}, {1, 2, "f", COG_WGSL_NO_SCALAR, 0, 112, 0, 0, 352},
+                 {1, 2, "g", I32, 1, 160, 0, 0, 352}, {1, 2, "h", I32, 3, 192, 0, 0, 352},
+                 {1, 2, "i", F32, 1, 204, 0, 0, 352}, {1, 2, "inner", COG_WGSL_NO_SCALAR, 0, 240, 0, 0, 352},
+                 {1, 2, "j", U32, 1, 256, 0, 0, 352}, {1, 2, "k", F32, 3, 272, 2, 16, 352},
+                 {1, 2, "l", COG_WGSL_NO_SCALAR, 0, 304, 2, 16, 352}, {1, 2, "m", F32, 2, 336, 0, 0, 352});
+    cog_wgsl_reflection_destroy(r);
+}
+
+TEST(a_uniform_that_is_no_struct_is_one_field_of_its_own_name) {
+    cog_wgsl_reflection *r = reflect("@group(0) @binding(0) var<uniform> tint: vec4<f32>;\n"
+                                     "@group(0) @binding(1) var<uniform> repeats: array<vec4u, 64>;\n"
+                                     "@group(2) @binding(0) var<uniform> view: mat4x4<f32>;\n");
+    CHECK_FIELDS(r, {0, 0, "tint", COG_WGSL_SCALAR_F32, 4, 0, 0, 0, 16},
+                 {0, 1, "repeats", COG_WGSL_SCALAR_U32, 4, 0, 64, 16, 1024},
+                 {2, 0, "view", COG_WGSL_NO_SCALAR, 0, 0, 0, 0, 64});
+    cog_wgsl_reflection_destroy(r);
+}
+
+static cog_file_state serve_grounds(void *, const char *path, cog_bytes *text) {
+    static const char grounds[] = "#const GROUNDS=8\n"
+                                  "const ROWS: u32 = (GROUNDS + 3u) / 4u; // rounded up\n"
+                                  "alias Row = vec4<Number>;\n"
+                                  "alias Number = f32;\n"
+                                  "struct Grounds { sharpness: Number, repeat_every: array<Row, ROWS>, last: u32 }\n";
+    if (strcmp(path, "grounds.wgsl") != 0) return COG_FILE_NOT_FOUND;
+    *text = (cog_bytes){grounds, sizeof grounds - 1};
+    return COG_FILE_READY;
+}
+
+TEST(an_included_structs_fields_are_given_its_arrays_length_by_a_define) {
+    static const char root[] = "#include grounds.wgsl\n@group(1) @binding(0) var<uniform> grounds: Grounds;\n";
+    cog_wgsl *w = cog_wgsl_preprocess("root.wgsl", (cog_bytes){root, sizeof root - 1}, (const char *[]){"GROUNDS=12u"},
+                                      1, serve_grounds, nullptr);
+    CHECK_EQ_PTR(nullptr, w->error);
+    cog_wgsl_reflection *r = reflect(w->text);
+    CHECK_FIELDS(r, {1, 0, "sharpness", COG_WGSL_SCALAR_F32, 1, 0, 0, 0, 80},
+                 {1, 0, "repeat_every", COG_WGSL_SCALAR_F32, 4, 16, 3, 16, 80},
+                 {1, 0, "last", COG_WGSL_SCALAR_U32, 1, 64, 0, 0, 80});
+    cog_wgsl_reflection_destroy(r);
+    cog_wgsl_destroy(w);
+}
+
+// A length cog does not work out, and ones no device takes: a struct and constants that hold themselves.
+TEST(a_uniform_whose_layout_is_not_worked_out_gives_its_fields_as_ones_not_to_be_set) {
+    static const char *const counts[] = {"1u << 2u", "max(2, 3)", "N", "M", "0", "4 / 0", "2.0"};
+    for (size_t i = 0; i < sizeof counts / sizeof counts[0]; i++) {
+        char text[256];
+        snprintf(text, sizeof text,
+                 "const N = %s;\nconst M = N;\nstruct S { a: f32, b: array<vec4f, N> }\n"
+                 "@group(0) @binding(0) var<uniform> s: S;\n",
+                 counts[i]);
+        cog_wgsl_reflection *r = reflect(text);
+        CHECK_FIELDS(r, {0, 0, "a"}, {0, 0, "b"});
+        cog_wgsl_reflection_destroy(r);
+    }
+    cog_wgsl_reflection *r = reflect("struct S { a: f32, left: S, right: S }\n"
+                                     "@group(0) @binding(0) var<uniform> s: S;\n"
+                                     "@group(0) @binding(1) var<uniform> many: array<S, 4>;\n");
+    CHECK_FIELDS(r, {0, 0, "a"}, {0, 0, "left"}, {0, 0, "right"}, {0, 1, "many"});
+    cog_wgsl_reflection_destroy(r);
+}
+
 // ---- what leaves the reflection unchanged
 
 TEST(comments_attributes_in_either_order_or_split_over_lines_and_declarations_in_function_bodies_leave_it_unchanged) {

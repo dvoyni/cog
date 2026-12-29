@@ -108,7 +108,8 @@ COG_THREADSAFE void cog_wgsl_reading_close(cog_wgsl_reading *reading);
 // cog_wgsl_kind names, of the dimensions cog's textures have. Any other, such as a texture_1d or a texture_cube_array,
 // fails the reflection. Its entry points are the @vertex, @fragment and @compute functions. A vertex entry point's
 // inputs are its @location parameters and the @location members of its struct parameters, in the order they are
-// declared. Its types, cog_wgsl_reflection and the rest, are public (api.md, gfx).
+// declared. Its fields are those of its uniforms, each at its place by WGSL's rules of layout. Its types,
+// cog_wgsl_reflection and the rest, are public (api.md, gfx).
 
 // Whether binding is written: a read-write storage buffer, or a storage texture with write or read_write access. A
 // written binding is visible to the fragment and compute stages, every other binding to every stage.
