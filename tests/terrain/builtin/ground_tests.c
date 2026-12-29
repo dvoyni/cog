@@ -961,6 +961,56 @@ TEST(a_terrains_file_names_its_picture_which_changes_at_once_and_without_which_t
     CHECK_CHILD_PASSED(draws_picture_file);
 }
 
+static cog_bytes get_prefabs_file(const char *path) {
+    static const char prefab[] = "[{\"entity\": 1, \"cog_transform\": {\"position\": [-512, 0, -512]},"
+                                 " \"cog_terrain\": {\"id\": \"land.terrain.json\"}}]";
+    static const char land[] = "{\"grid_step\": 64, \"lowest\": 0, \"highest\": 1, \"heights\": \"land.r16\", "
+                               "\"material\": \"red.material.json\"}";
+    static const char look[] = "{\"shader\": \"cog:shaders/terrain\","
+                               " \"textures\": {\"base_color_texture\": [\"red.png\"]}}";
+    static const uint16_t heights[17 * 17];
+    static cog_bytes png;
+    if (strcmp(path, "land.prefab.json") == 0) return (cog_bytes){prefab, strlen(prefab)};
+    if (strcmp(path, "land.terrain.json") == 0) return (cog_bytes){land, strlen(land)};
+    if (strcmp(path, "red.material.json") == 0) return (cog_bytes){look, strlen(look)};
+    if (strcmp(path, "land.r16") == 0) return COG_BYTES(heights);
+    if (strcmp(path, "red.png") != 0) return (cog_bytes){};
+    return png.ptr ? png : (png = png_of((const uint8_t[]){255, 0, 0, 255}, (cog_size){1, 1}));
+}
+
+// The prefab is loaded before anything else of terrain's has run, a scene's update among it, as from a game's main().
+static void check_prefab_alone(void) {
+    mount_file_bytes(get_prefabs_file);
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    scene_api->set_ambient_light(scene, (cog_vec3){1, 1, 1});
+    look_down_at((cog_vec3){0, 100, 0}, 1);
+    const cog_prefab prefab = ecs_api->prefab_get("land.prefab.json");
+    platform_api->on_render(nullptr, nullptr);
+    while ((ecs_api->prefab_get_state(prefab, true) == COG_RESOURCE_PENDING ||
+            core_api->get_resource_state("red.material.json") == COG_RESOURCE_PENDING) && platform_api->test_step()) {}
+    platform_api->on_render(render_scene, nullptr);
+    CHECK_EQ_STR("", logged);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){.prefab = prefab, .count = 1});
+    drain(scene_world, buffer);
+    CHECK(step_until_middle((const uint8_t[])BLACK, (const uint8_t[])RED));
+    CHECK_EQ_STR("", logged);
+}
+
+BODY(check_prefab_alone)
+
+TEST_CHILD(draws_prefab_alone) {
+    compose_drawn();
+    cog_material_loader_register();
+    cog_decoder_register_builtins();
+    core_api->on_log(keep_log, nullptr);
+    run_offscreen(body_check_prefab_alone);
+}
+
+TEST(a_land_loaded_by_its_prefab_alone_is_drawn_on_the_material_its_file_names) {
+    CHECK_CHILD_PASSED(draws_prefab_alone);
+}
+
 // ---- the shader's textures
 
 static void check_texture_count(void) {
