@@ -100,6 +100,11 @@ void terrain_register_loader(void);
 // along x and along z, and at an edge over its own and the one within.
 cog_vec3 terrain_get_normal(const terrain_resource *terrain, uint32_t x, uint32_t z);
 
+// Lays out the texels of region of the normals' texture, a texel for each point of its mip's grid, the last repeated
+// past them: a normal's x and z, a byte each. A mip's grid has every (1 << mip)th height, and its normals are worked
+// out from those alone.
+void terrain_lay_out_normals(const terrain_resource *terrain, const cog_gfx_texture_region *region, uint8_t *texels);
+
 // ---- ids of cog's own (embedded.c)
 
 // Embeds "cog:wgsl/terrain", "cog:shaders/terrain", "cog:materials/terrain" and the patches' grids, at its first call.

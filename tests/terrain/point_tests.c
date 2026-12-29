@@ -7,6 +7,8 @@
 #include "text_files.h"
 
 #include "cog.h"
+
+#include <math.h>
 #include "cog/test.h"
 
 #include <string.h>
@@ -74,7 +76,8 @@ TEST_CHILD(asks_for_normals) {
     // Over the ridge it turns bit by bit where the triangles' jumps: straight up on top, and half way there between.
     const cog_vec3 up = {0, 1, 0}, side = cog_vec3_normalize((cog_vec3){-0.5f, 1, 0});
     CHECK(is_near(side, get_point(world, 114, 9).normal));
-    CHECK(is_near(cog_vec3_normalize(cog_vec3_add(side, up)), get_point(world, 115, 9).normal));
+    const float half = side.x / 2;
+    CHECK(is_near((cog_vec3){half, sqrtf(1 - half * half), 0}, get_point(world, 115, 9).normal));
     CHECK(is_near(up, get_point(world, 116, 9).normal));
 }
 

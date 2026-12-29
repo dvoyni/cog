@@ -1,6 +1,6 @@
 // cog:shaders/terrain: a terrain's land in the color pass (api.md, Resources; architecture.md, Terrain), placed by
-// cog:wgsl/terrain and lit through cog:wgsl/lighting, as cog:shaders/lit is, white and rough, each triangle flat. The
-// entity's cog_tint multiplies its colour.
+// cog:wgsl/terrain and lit through cog:wgsl/lighting, as cog:shaders/lit is, white and rough. The entity's cog_tint
+// multiplies its colour.
 
 #include cog:wgsl/terrain
 #include cog:wgsl/lighting
@@ -13,15 +13,17 @@ struct Fragment {
     @location(0) world_position: vec3f,
     @location(1) color: vec4f,
     @location(2) @interpolate(flat) layers: u32,
+    @location(3) @interpolate(flat) instance: u32,
 }
 
 @vertex fn vs_color(@builtin(instance_index) instance: u32, @location(0) corner: vec2f) -> Fragment {
     let world_position = cog_terrain_place(instance, corner);
     return Fragment(scene.projection * scene.view * vec4f(world_position, 1.0), world_position,
-                    cog_tint_get(instance), cog_layers(instance));
+                    cog_tint_get(instance), cog_layers(instance), instance);
 }
 
 @fragment fn fs_color(in: Fragment) -> @location(0) vec4f {
-    let surface = CogSurface(in.world_position, cog_flat_normal(in.world_position), in.color.rgb, 0.0, 1.0, 1.0);
+    let normal = cog_terrain_normal(in.instance, in.world_position);
+    let surface = CogSurface(in.world_position, normal, in.color.rgb, 0.0, 1.0, 1.0);
     return vec4f(cog_lighting(surface, in.layers), in.color.a);
 }

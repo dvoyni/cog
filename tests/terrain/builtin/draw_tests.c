@@ -1,9 +1,10 @@
 // Terrains drawn (architecture.md, Terrain), each test in a child stepping an offscreen cog_test_run, read by pixels:
-// the ground stands where get_points says, with no crack between two patches or two terrains, by a game's own shader;
-// cog's is lit, tinted, on its layers and hidden as a mesh is, all in one draw; it is simpler with distance, with no
-// crack and the same picture whatever its patches are, and slides from level to level; a terrain is drawn once it is
-// whole, as it was while its file is loaded again, and after a device loss; and one made and destroyed leaves nothing.
-// And on headless, what an entity that shows a terrain is given, and what is taken back.
+// the ground stands where get_points says, with no crack between two patches or two terrains, and faces as it says,
+// near and far, by a game's own shader; its light is lit's on a mesh of its shape; cog's is lit, tinted, on its layers
+// and hidden as a mesh is, all in one draw; it is simpler with distance, with no crack and the same picture whatever
+// its patches are, and slides from level to level; a terrain is drawn once it is whole, as it was while its file is
+// loaded again, and after a device loss; and one made and destroyed leaves nothing. And on headless, what an entity
+// that shows a terrain is given, and what is taken back.
 
 #include "allocations.h"
 #include "gfx/ticking_platform.h"
@@ -49,28 +50,32 @@ static bool step_until_drawn(cog_entity entity) {
     return true;
 }
 
+// A material of the shader wgsl, which shader is given.
+static cog_material create_material(const char *wgsl, cog_gfx_shader *shader) {
+    *shader = gfx_api->shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
+    return scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = *shader});
+}
+
+// What a shader returns for color, so that an sRGB target stores it as it is.
+#define STORE_WGSL                                                                                                     \
+    "fn store(color: vec3f) -> vec4f {\n"                                                                              \
+    "    let curved = pow((color + 0.055) / 1.055, vec3f(2.4));\n"                                                     \
+    "    return vec4f(select(color / 12.92, curved, color > vec3f(0.04045)), 1.0);\n"                                  \
+    "}\n"
+
 // ---- where the ground stands
 
 // Its colour is the ground's height, in quarters of a metre above 0, in red and green, and no blue.
 static const char height_wgsl[] =
-    "#include cog:wgsl/terrain\n"
+    "#include cog:wgsl/terrain\n" STORE_WGSL
     "struct Out { @builtin(position) position: vec4f, @location(0) height: f32 }\n"
     "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) corner: vec2f) -> Out {\n"
     "    let at = cog_terrain_place(i, corner);\n"
     "    return Out(scene.projection * scene.view * vec4f(at, 1.0), at.y);\n"
     "}\n"
     "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
-    "    let encoded = in.height * 4.0 / 255.0;\n" // which an sRGB target stores as it is
-    "    let level = select(encoded / 12.92, pow((encoded + 0.055) / 1.055, 2.4), encoded > 0.04045);\n"
-    "    return vec4f(level, level, 0.0, 1.0);\n"
+    "    return store(vec3f(vec2f(in.height * 4.0 / 255.0), 0.0));\n"
     "}\n";
-
-// Makes *material, which draws so, and gives its shader.
-static cog_gfx_shader make_height_material(cog_material *material) {
-    const cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), height_wgsl, nullptr, 0);
-    *material = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
-    return shader;
-}
 
 // Where the terrains side by side meet, in points of the grid, far from the world's origin: where their edges, each
 // counted from its own corner, would round apart.
@@ -96,8 +101,8 @@ static void check_ground(void) {
     make_scene_clearing_to(blue);
     look_down_at(middle, pixels_per_metre);
     scene_api->set_detail(100); // the finest squares at any distance
-    cog_material material;
-    const cog_gfx_shader shader = make_height_material(&material);
+    cog_gfx_shader shader;
+    const cog_material material = create_material(height_wgsl, &shader);
     cog_entity last;
     for (int32_t i = 0; i < 4; i++) {
         first_x = middle_x - (i & 1 ? 0 : 32), first_z = middle_z - (i & 2 ? 0 : 32);
@@ -159,6 +164,157 @@ TEST_CHILD(draws_the_ground) {
 TEST(the_ground_is_drawn_where_get_points_says_with_no_crack_between_patches_or_terrains) {
     struct test_child child;
     SPAWN(draws_the_ground, &child);
+    check_child(&child);
+}
+
+// ---- which way it faces
+
+// Its colour is the normal, each part from -1 to 1 as 0 to 1.
+static const char normal_wgsl[] =
+    "#include cog:wgsl/terrain\n" STORE_WGSL
+    "struct Out {\n"
+    "    @builtin(position) position: vec4f, @location(0) at: vec3f, @location(1) @interpolate(flat) i: u32\n"
+    "}\n"
+    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) corner: vec2f) -> Out {\n"
+    "    let at = cog_terrain_place(i, corner);\n"
+    "    return Out(scene.projection * scene.view * vec4f(at, 1.0), at, i);\n"
+    "}\n"
+    "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
+    "    return store(cog_terrain_normal(in.i, in.at) * 0.5 + 0.5);\n"
+    "}\n";
+
+// Hills and valleys, 128 points from top to top, up to 34 degrees steep with a metre a point and 65535 at 64 metres.
+static uint16_t raise_hills(uint32_t x, uint32_t z) {
+    return (uint16_t)(32768 + 10000 * (sinf((float)x * pi / 64) + sinf((float)z * pi / 64 + 1)));
+}
+
+// Those with a furrow two metres deep at each point that no level but the finest two has.
+static uint16_t raise_furrowed_hills(uint32_t x, uint32_t z) {
+    return raise_hills(x, z) - (x % 4 == 1 || z % 4 == 1 ? 2048 : 0);
+}
+
+// How many of the pixels of a terrain of side pixels a side, whose corner is the world's origin and in the middle of
+// the target, show another normal than the ground of world has there, each part within tolerance.
+static uint32_t count_other_normals(cog_world world, int32_t side, float pixels_per_metre, float tolerance) {
+    static uint8_t target[target_width * target_height * 4];
+    if (!read_whole_target(target)) return UINT32_MAX;
+    uint32_t count = 0;
+    for (int32_t i = 0; i < side * side; i++) {
+        const int32_t x = i % side, z = i / side;
+        const cog_vec3 normal =
+            get_point(world, ((float)x + 0.5f) / pixels_per_metre, ((float)z + 0.5f) / pixels_per_metre).normal;
+        const uint8_t *pixel = pixel_in(target, (target_width - side) / 2 + x, (target_height - side) / 2 + z);
+        const float expected[] = {normal.z, normal.y, normal.x};
+        bool is_other = false;
+        for (uint32_t part = 0; part < 3; part++)
+            is_other |= fabsf((float)pixel[part] / 127.5f - 1 - expected[part]) > tolerance;
+        count += is_other;
+    }
+    return count;
+}
+
+static void check_normals(void) {
+    make_scene_clearing_to(blue);
+    cog_gfx_shader shader;
+    const cog_material material = create_material(normal_wgsl, &shader);
+
+    // Rugged ground, 6 pixels to a square, to its very edges.
+    first_x = first_z = 0;
+    const cog_entity rugged = show_at((cog_vec3){}, create_terrain(
+        (cog_terrain_desc){.squares = 32, .grid_step = 0.5f, .lowest = 0, .highest = 0.5f}, give_rugged_height));
+    put(scene_world, rugged, scene_api->material_component(), &material);
+    look_down_at((cog_vec3){8, 10, 8}, 12);
+    CHECK(settle_shader(shader) && step_until_drawn(rugged));
+    CHECK_EQ_UINT(0, count_other_normals(scene_world, 192, 12, 0.02f));
+
+    // Furrowed hills, 4 squares to a pixel, show those of the hills alone, which lie in a world that is not drawn, and
+    // not from half a mip's square beside, which would be 0.1 off.
+    destroy_entity(scene_world, rugged);
+    const cog_terrain_desc desc = {.squares = 512, .grid_step = 1, .lowest = 0, .highest = 64};
+    const cog_entity furrowed = show_at((cog_vec3){}, create_terrain(desc, raise_furrowed_hills));
+    put(scene_world, furrowed, scene_api->material_component(), &material);
+    const cog_world smooth = ecs_api->world_create();
+    show_terrain(smooth, (cog_entity){}, (cog_vec3){}, create_terrain(desc, raise_hills));
+    look_down_at((cog_vec3){256, 100, 256}, 0.25f);
+    CHECK(step_until_drawn(furrowed));
+    CHECK_EQ_UINT(0, count_other_normals(smooth, 128, 0.25f, 0.03f));
+}
+
+BODY(check_normals)
+
+TEST_CHILD(draws_normals) {
+    compose_drawn();
+    run_offscreen(body_check_normals);
+}
+
+TEST(the_light_has_the_normals_of_get_points_near_and_those_of_the_land_and_not_its_furrows_far_away) {
+    struct test_child child;
+    SPAWN(draws_normals, &child);
+    check_child(&child);
+}
+
+// ---- lit as a mesh is
+
+// The mesh of terrain's land, of 32 squares of a metre, that scene_world shows at its origin.
+static cog_mesh make_mesh_of_land(void) {
+    constexpr uint32_t side = 33;
+    static cog_vec3 places[side * side], vertices[side * side][2];
+    static cog_terrain_point points[side * side];
+    static uint32_t indices[32 * 32 * 6];
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < side * side; i++) places[i] = (cog_vec3){(float)(i % side), 0, (float)(i / side)};
+    terrain_api->get_points(scene_world, places, points, side * side);
+    for (uint32_t i = 0; i < side * side; i++) {
+        vertices[i][0] = points[i].position, vertices[i][1] = points[i].normal;
+        if (i % side == 32 || i / side == 32) continue;
+        const uint32_t square[] = {i, i + side, i + 1, i + 1, i + side, i + side + 1};
+        for (uint32_t at = 0; at < 6; at++) indices[count++] = square[at];
+    }
+    return scene_api->mesh_create(core_api->new_resource_id(),
+                                  (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3}},
+                                  COG_BYTES(vertices), COG_BYTES(indices));
+}
+
+static void check_light(void) {
+    make_scene_clearing_to(blue);
+    look_down_at((cog_vec3){16, 60, 16}, 6);
+    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->light_component()},
+                (const void *const[]){
+                    &(cog_transform){{}, cog_quat_from_axis_angle((cog_vec3){0.6f, 0.8f, 0}, -pi / 4), {1, 1, 1}},
+                    &(cog_light){.type = COG_LIGHT_DIRECTIONAL, .color = {1, 1, 1}, .intensity = 2}}, 2);
+    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->light_component()},
+                (const void *const[]){&(cog_transform){{10, 40, 20}, cog_quat_identity(), {1, 1, 1}},
+                                      &(cog_light){.type = COG_LIGHT_POINT, .color = {1, 0.5f, 0},
+                                                   .intensity = 200, .range = 60}}, 2);
+    const cog_entity land = show_at((cog_vec3){}, create_terrain(
+        (cog_terrain_desc){.squares = 32, .grid_step = 1, .lowest = 0, .highest = 64}, raise_hills));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/terrain")) && step_until_drawn(land));
+    static uint8_t target[target_width * target_height * 4], expected[target_width * target_height * 4];
+    CHECK(read_whole_target(target));
+
+    const cog_mesh mesh = make_mesh_of_land();
+    destroy_entity(scene_world, land);
+    const cog_entity shape =
+        make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_component()},
+                    (const void *const[]){&(cog_transform){{}, cog_quat_identity(), {1, 1, 1}}, &mesh}, 2);
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/lit")) && step_until_drawn(shape));
+    CHECK(read_whole_target(expected));
+    CHECK(has_same_pixels(target, expected, 2));
+    // Light there is, and not one everywhere.
+    const uint8_t *here = pixel_in(expected, 240, 40), *there = pixel_in(expected, 400, 160);
+    CHECK(here[2] > 40 && there[2] > 40 && !probe_near(here, there, 10));
+}
+
+BODY(check_light)
+
+TEST_CHILD(draws_lit) {
+    compose_drawn();
+    run_offscreen(body_check_light);
+}
+
+TEST(the_light_on_a_terrain_is_that_of_lit_on_a_mesh_of_its_shape) {
+    struct test_child child;
+    SPAWN(draws_lit, &child);
     check_child(&child);
 }
 
@@ -309,8 +465,8 @@ static void check_no_crack(void) {
     make_scene_clearing_to(blue);
     put(scene_world, scene_camera, scene_api->camera_component(),
         &(cog_camera){.fov_y = pi * 0.55f, .clear_color = blue});
-    cog_material material;
-    const cog_gfx_shader shader = make_height_material(&material);
+    cog_gfx_shader shader;
+    const cog_material material = create_material(height_wgsl, &shader);
     cog_entity lands[2][4];
     show_wide_land((const uint32_t[]){16, 64, 32, 16}, material, lands[0]);
     CHECK(settle_shader(shader) && step_until_land_drawn(lands[0]));
@@ -376,8 +532,8 @@ static void check_zoom(void) {
     camera.viewport.x = 0.5f, camera.order = 1, camera.height /= 2;
     make_entity((const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                 (const void *const[]){transform_of(scene_world, scene_camera), &camera}, 2);
-    cog_material material;
-    const cog_gfx_shader shader = make_height_material(&material);
+    cog_gfx_shader shader;
+    const cog_material material = create_material(height_wgsl, &shader);
     cog_entity shown[4];
     show_wide_land((const uint32_t[4]){}, material, shown);
     CHECK(settle_shader(shader) && step_until_land_drawn(shown));
@@ -445,8 +601,8 @@ static void check_whole(void) {
     look_down_at((cog_vec3){256, 0, 256}, 2);
     land_height = UINT16_MAX;
     const cog_entity land = show_at((cog_vec3){}, terrain_api->get("flat.terrain.json"));
-    cog_material material;
-    const cog_gfx_shader shader = make_height_material(&material);
+    cog_gfx_shader shader;
+    const cog_material material = create_material(height_wgsl, &shader);
     put(scene_world, land, scene_api->material_component(), &material);
 
     const uint8_t clear[] = {SCREEN_BYTES(0, 0, 255)}, high[] = {SCREEN_BYTES(240, 240, 0)},

@@ -2398,7 +2398,7 @@ A terrain's file, `*.terrain.json`, whose loader `terrain` registers:
 - **The heights and the splat maps are read by the terrain's loader itself,** as files, with no traits. The colour picture is a texture by its id, with an image's traits, so it may be a KTX2.
 - **The colour picture's outermost pixels stand on the terrain's edges,** as a splat map's points do, so terrains side by side share theirs. It may have any size.
 - **Its files are of its own folder or of one below it:** a path that begins with `/` or holds `..` fails the file.
-- **It loads in the background, in pieces:** the reading of the files, the normals and the least and greatest heights, by rows of patches, so none holds a frame. The pieces are items of background jobs of terrain's own, and not `core_api->resource_run`'s (see A loader's work in pieces, in Resources): one of those is dropped with no call where the id is unloaded, and heights copied in part would have nobody to free them.
+- **It loads in the background, in pieces:** the reading of the files and the least and greatest heights, by rows of patches, so none holds a frame. The pieces are items of background jobs of terrain's own, and not `core_api->resource_run`'s (see A loader's work in pieces, in Resources): one of those is dropped with no call where the id is unloaded, and heights copied in part would have nobody to free them.
 - **Loaded again, by `core_api->resource_reload`,** a terrain reads PENDING, but is there as it was, drawn and asked, until its files are read anew and whole, and then changes at once, to another size too. A reload asked for meanwhile takes the place of the one under way.
 
 ### Size and heights
@@ -2412,9 +2412,13 @@ Decided in [terrain: its heights, how exact and how large, its holes, and the fi
 - **Every square is cut in two by one diagonal,** the one from its corner at (x + 1, z) to that at (x, z + 1), x and z counted in squares. One triangle is (x, z), (x, z + 1), (x + 1, z) and the other (x + 1, z), (x, z + 1), (x + 1, z + 1), counter-clockwise from above. It is so in what is drawn, at every level by that level's squares, and in what is asked, so feet stand on the ground that is seen.
 - **The CPU always keeps the heights,** 2 MB for 1024 squares and 34 for 4096: questions, changes, a lost device and v0.4.0's physics need them.
 - **On the GPU they are an `RG8` texture,** whose two channels are a height's two bytes, the high one in red, read exactly in the vertex shader and never filtered, so gfx has no format for them alone. Its mips are each every second height and not an average, down to the level at which one patch covers the terrain. A mip of 2^n + 1 texels would be one short, so the texture is one texel larger for each patch along its side, 1040 texels for 1024 squares in patches of 64, its last row and column repeated.
-- **The texture is made once a scene that is drawn shows the terrain,** in view or not, so a server makes none. Background jobs lay it out, mips and all, in bands of rows of at most 256 KB, and gfx uploads them within the background budget (see Jobs): 48 MB for 4096 squares stop no frame. They take 2 frames of a desktop, and 13 in Chromium, whose one thread also lays them out, 4 ms in each.
+- **The texture is made once a scene that is drawn shows the terrain,** in view or not, so a server makes none. Background jobs lay it out and the normals', mips and all, in bands of rows of at most 256 KB, and gfx uploads them within the background budget (see Jobs): 48 MB each for 4096 squares stop no frame. On a desktop whose processor draws in the GPU's place both take 10 frames, and in Chromium 80, 1.4 seconds, since its one thread also lays them out, about 4 ms in each; the heights alone took 8 and 19. A terrain of 1024 squares has a sixteenth of that work.
 - **A terrain is drawn once all of it is there.** It reads READY once its heights are in memory, for questions, and is seen those frames later. After a lost device the texture is made again from the heights in memory, by the same way, and the terrain is not drawn meanwhile. One loaded again is drawn as it was until the new one's texture is whole.
-- **Normals are worked out by cog** from the heights as a terrain loads, into a texture with mips that is read at each pixel, and are in no file. A height's slope is taken over the heights on both sides of it, along x and along z.
+- **Normals are worked out by cog** from the heights, into a texture with mips that is read at each pixel, and are in no file. A height's slope is taken over the heights on both sides of it, along x and along z.
+  - **An `RG8` texture of the heights' size and mips:** a normal's x and z, a byte each, 1 to 255 for -1 to 1, y being what makes them a unit. A point's x and z are mixed from the four heights' around, here and in `get_points`, so the two agree but for the bytes' rounding, half a degree at most on ground up to 45°.
+  - **A mip has the normals of the simpler land,** worked out from every second height of the one above it, and is no average of its texels. So each may be made alone, from the heights, and small furrows go as the land grows distant, where they would flicker.
+  - **A mip's outermost texels stand on the terrain's edges,** as its heights do, where a sampler that mixes mips takes them to stand within, so `cog_terrain_normal` chooses the two mips by how far apart the pixels stand, reads each at its own place and mixes them itself.
+  - **They are made with the heights' texture,** in bands of the same background jobs and again after a lost device, so a server makes none and the CPU keeps none.
 
 ### Holes
 
@@ -2537,7 +2541,7 @@ struct Fragment {
 | Function of `cog:wgsl/terrain` | What it gives |
 |---|---|
 | `cog_terrain_place(instance, corner)` | the vertex's place in the world, at its level, slid and at its height; `corner` is the shared grid's, a `vec2f` at location 0 |
-| `cog_terrain_normal(instance, world_position)` | the smooth normal there, in the world |
+| `cog_terrain_normal(instance, world_position)` | the smooth normal there, in the world. Called in the fragment stage alone, in uniform control flow, since it takes derivatives |
 | `cog_terrain_splat(instance, world_position)` | a `CogSplat`: the numbers in the set of the terrain's grounds there and their weights, which add up to 1 |
 | `cog_terrain_cut_holes(instance, world_position)` | nothing: it discards the fragment in a hole. Called in the fragment stage, once all derivatives are taken; without holes it is empty |
 | `cog_terrain_picture(instance, world_position)` | the colour picture's colour there, linear, and in `a` how much of the grounds' place it takes, 0 without one |

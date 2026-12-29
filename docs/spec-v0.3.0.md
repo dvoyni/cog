@@ -1874,7 +1874,8 @@ Each ticket puts its part where it stands above, in a struct's middle too, since
 // height. corner is the shared grid's vertex, at location 0. The vertex stage's.
 fn cog_terrain_place(instance: u32, corner: vec2f) -> vec3f
 
-// The land's smooth normal at a place in the world, unit.
+// The land's smooth normal at a place in the world, unit. The fragment stage's, in uniform control flow, since it takes
+// derivatives.
 fn cog_terrain_normal(instance: u32, world_position: vec3f) -> vec3f
 
 // Discards the fragment where world_position lies in a hole; nothing without HAS_HOLES. The fragment stage's, called
