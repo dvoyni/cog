@@ -33,6 +33,13 @@ typedef struct cog_mesh_layout {
 //   scene_api->mesh_create(res, (cog_mesh_layout){{ COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_SNORM16X4,
 //                COG_GFX_VERTEX_FLOAT32X2, COG_GFX_VERTEX_UNORM8X4 }}, vertices, indices);
 
+// A value of a shader's, by its name there, as scene_api->material_set_var takes it.
+typedef struct cog_material_var {
+    const char  *name;
+    const float *values;
+    uint32_t     count;   // of values
+} cog_material_var;
+
 // Materials: a shader following the scene shader contract, its render state and its bindings.
 // Built-in shaders are shader resources with reserved ids: "cog:shaders/unlit", "cog:shaders/lit" (metallic-roughness), "cog:shaders/sprite",
 // "cog:shaders/text".
@@ -67,6 +74,8 @@ typedef struct cog_material_desc {
     const char *const *features;     // flags the shader tests, "HIDE_REPEATS", or with a value for its #const,
     uint32_t        feature_count;   // "HEIGHT_BLEND=12"; copied. Fixed once the material is made. One the shader
                                      // never tests is warned of once. Each set is compiled apart, so use few values
+    const cog_material_var *vars;    // what the shader's vars start at, copied, as scene_api->material_set_var sets them,
+    uint32_t        var_count;       // before anything set by it or by material_set_binding, while the id loads too
 } cog_material_desc;
 
 // Scene shader contract (WGSL):
@@ -606,7 +615,7 @@ typedef struct cog_scene_api {
     cog_rect (*camera_viewport)(const cog_camera *camera, cog_size size);
     // The main thread's: material's desc as its create kept it, its depth_compare DEFAULT read as LESS: false for 0
     // silently, for a stale handle failing call, and for one whose id still loads. Its features are the material's own,
-    // and go with it.
+    // and go with it, and its vars are none, since they are set by then.
     bool (*material_desc)(cog_material material, cog_material_desc *desc, const char *call);
 
     // The main thread's: cog_run calls these; a game does not. render_default is the render where the game sets none:
@@ -664,6 +673,14 @@ static inline const cog_scene_api *cog_scene_api_get(void);   // the registered 
 // ecs, so ecs's plugin comes before it, and a game's own components after: without ecs, or with a component of one of
 // their names, it ends the process with a fatal log.
 COG_API void cog_scene_builtin_register(void);
+
+// Registers the loader of materials' files with core, for "*.material.json": each a material, had by
+// scene_api->material_get. Its keys, all of which may be left out: "shader", "features", "vars", "blend", "cull",
+// "depth_compare", "depth_write", "alpha_cutoff" and "instance_component". See architecture.md, Scene, Materials.
+// cog_plugin_register_builtins_3d calls it, and cog_plugin_register_builtins does not. It needs core registered before
+// it, and scene, gfx and ecs by the time a material loads. A material is PENDING until its shader has compiled, and so
+// until there is a device.
+COG_API void cog_material_loader_register(void);
 
 static inline const cog_scene_api *cog_scene_api_get(void) {
     return (const cog_scene_api *)cog_api_get(COG_SCENE_API, COG_SCENE_API_VERSION);

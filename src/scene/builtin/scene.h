@@ -3,6 +3,7 @@
 #ifndef COG_SCENE_H
 #define COG_SCENE_H
 
+#include "scene/linear_color.h"
 #include "ecs/api.h"
 #include "gfx/api.h"
 #include "cog.h"
@@ -567,9 +568,6 @@ typedef struct scene_variant_traits {
 // and the name in capitals.
 bool scene_shader_tests(const cog_wgsl_reflection *reflection, const char *name);
 
-// Whether the source of the shader reflected tests feature: "NAME" in an #if, or "NAME=VALUE" by a #const of that name.
-bool scene_shader_tests_feature(const cog_wgsl_reflection *reflection, const char *feature);
-
 // shader's variant for what is drawn of traits, made the first time it is asked for, PENDING until it has compiled,
 // and shared by all that have the same of the flags shader tests: shader itself where they have none of them, and while
 // it is not ready. The main thread's.
@@ -1127,12 +1125,6 @@ void scene_texts_sync(cog_scene scene, const char *call);
 // How many glyph meshes scenes have built so far, each once its text's glyphs are all there: for tests, which see a
 // mesh built once per whole layout of its text and on no other frame.
 uint64_t scene_text_meshes_built(void);
-
-// An sRGB-encoded channel made linear, as colours reach shaders.
-static inline float scene_linear(uint8_t channel) {
-    float c = channel / 255.0f;
-    return c <= 0.04045f ? c / 12.92f : __builtin_powf((c + 0.055f) / 1.055f, 2.4f);
-}
 
 // Debug shapes (debug.c; api.md, scene; architecture.md, Scene, Debug drawing): lines and texts, kept by one lock from
 // any thread, each for its scene, and each scene's debug layers and what render made of its shapes for the frame.

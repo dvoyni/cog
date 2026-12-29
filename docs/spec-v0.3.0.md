@@ -550,7 +550,7 @@ Where new code goes, where two tickets built at once would choose apart:
 | a shader's flags | the same folder, where the preprocessor is | [gfx: which flags a shader's source tests, and its source kept for variants](https://github.com/dvoyni/cog/issues/2353) |
 | variants and features | `src/scene/builtin/variants.c`, which takes `lit`'s table out of `embedded.c` | [scene: variants for every shader, in place of lit's and unlit's own table](https://github.com/dvoyni/cog/issues/2354), [scene: a material's features, from code](https://github.com/dvoyni/cog/issues/2355) |
 | vars | `src/scene/builtin/`, where materials are | [scene: a material's vars, set from code by their names in the shader](https://github.com/dvoyni/cog/issues/2356) |
-| the reading of a material's keys, and the loader | `src/scene/material_form.c` with `material_form.h`, and `src/scene/material_loader.c`, over apis alone; `src/gltf/` calls the first | [scene: a material's file, its shader, features, vars and state](https://github.com/dvoyni/cog/issues/2357), [scene: textures and samplers in a material's file](https://github.com/dvoyni/cog/issues/2358), [gltf: a material's keys in a model's traits, or the name of a material's file](https://github.com/dvoyni/cog/issues/2359) |
+| the reading of a material's keys, and the loader | `src/scene/material_form.c` with `material_form.h`, and `src/scene/material_loader.c`, over apis alone; `src/gltf/` calls the first; `src/scene/material_names.h`, a feature or a var found in a shader's reflection, which `src/scene/builtin/material.c` shares | [scene: a material's file, its shader, features, vars and state](https://github.com/dvoyni/cog/issues/2357), [scene: textures and samplers in a material's file](https://github.com/dvoyni/cog/issues/2358), [gltf: a material's keys in a model's traits, or the name of a material's file](https://github.com/dvoyni/cog/issues/2359) |
 | detail | `src/scene/builtin/detail.c` | [scene: detail, how large a thing stands on the screen, and one control for it](https://github.com/dvoyni/cog/issues/2361) |
 | drawings, their numbers, bindings and flags | `src/scene/builtin/drawing.c` | [scene: an entity drawn several times in a view, each with a number of its own](https://github.com/dvoyni/cog/issues/2362), [scene: textures, buffers and flags that a plugin gives an entity as it is drawn](https://github.com/dvoyni/cog/issues/2363) |
 | the exact PNG | `src/decoder/native/exact_png.c`, `src/decoder/web/exact_png.c` with `exact_png.js` beside it, and `src/decoder/exact_png.h`, what the two share | [decoder: a PNG unpacked on the web without the browser's image decoder](https://github.com/dvoyni/cog/issues/2364) |
@@ -1554,6 +1554,21 @@ At the end of `cog_gfx_api`:
     const char *const *features;     // flags the shader tests, "HIDE_REPEATS", or with a value for its #const,
     uint32_t        feature_count;   // "HEIGHT_BLEND=12"; copied. Fixed once the material is made. One the shader
                                      // never tests is warned of once. Each set is compiled apart, so use few values
+```
+
+and two more with [scene: a material's file, its shader, features, vars and state](https://github.com/dvoyni/cog/issues/2357), so that what a file gives stands below what code sets while it loads:
+
+```c
+// A value of a shader's, by its name there, as scene_api->material_set_var takes it.
+typedef struct cog_material_var {
+    const char  *name;
+    const float *values;
+    uint32_t     count;   // of values
+} cog_material_var;
+```
+```c
+    const cog_material_var *vars;    // what the shader's vars start at, copied, as scene_api->material_set_var sets them,
+    uint32_t        var_count;       // before anything set by it or by material_set_binding, while the id loads too
 ```
 
 The comment before the desc, on variants, says with the first of them what a flag is, by the table in [Materials](architecture.md#scene), in place of what it says of `unlit` and `lit` alone.

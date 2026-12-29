@@ -5,6 +5,7 @@
 
 #include "gfx/api.h"
 #include "scene/builtin/scene.h"
+#include "scene/material_names.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -35,22 +36,10 @@ bool scene_shader_tests(const cog_wgsl_reflection *reflection, const char *name)
     return false;
 }
 
-// Whether feature gives flag, with a value where flag takes one and without where it does not.
-static bool is_feature_for(const cog_wgsl_flag *flag, const char *feature) {
-    size_t length = strlen(flag->name);
-    return strncmp(feature, flag->name, length) == 0 && feature[length] == (flag->has_value ? '=' : '\0');
-}
-
-bool scene_shader_tests_feature(const cog_wgsl_reflection *reflection, const char *feature) {
-    for (uint32_t i = 0; i < reflection->flag_count; i++)
-        if (is_feature_for(&reflection->flags[i], feature)) return true;
-    return false;
-}
-
 // The last of traits' features that gives flag, NULL for none.
 static const char *find_feature(const scene_variant_traits *traits, const cog_wgsl_flag *flag) {
     for (uint32_t i = traits->feature_count; i-- > 0;)
-        if (is_feature_for(flag, traits->features[i])) return traits->features[i];
+        if (scene_is_feature_for(flag, traits->features[i])) return traits->features[i];
     return nullptr;
 }
 

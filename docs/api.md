@@ -111,8 +111,9 @@ COG_THREADSAFE const char *cog_plugin_get_files(uint32_t index);
 void cog_plugin_register_builtins(void);
 
 // Registers what of cog's only a 3D game needs, after cog_plugin_register_builtins, or after the plugins of core, ecs
-// and scene: skeletal animation, cog_skeletal_anim_builtin_register, then the loader of glTF models,
-// cog_gltf_loader_register. No more than those calls, and those later 3D work adds.
+// and scene: skeletal animation, cog_skeletal_anim_builtin_register, then the loader of materials' files,
+// cog_material_loader_register, then that of glTF models, cog_gltf_loader_register. No more than those calls, and
+// those later 3D work adds. A game with terrain calls cog_terrain_builtin_register too.
 void cog_plugin_register_builtins_3d(void);
 
 // Registers the tools for an agent of each of cog's modules the game registered, each as its cog_<module>_mcp_register
@@ -121,7 +122,7 @@ void cog_plugin_register_builtins_3d(void);
 void cog_plugin_register_builtin_mcp_tools(void);
 ```
 
-`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, right after gfx's its default font, by `cog_gfx_default_font_register`, and right after ecs's the loader of prefabs' files, by `cog_prefab_loader_register`. `cog_plugin_register_builtins_3d`, which that one leaves out, registers what a 3D game alone needs, by `cog_skeletal_anim_builtin_register` (see skeletal_anim) and then `cog_gltf_loader_register` (see gltf). gfx's, audio's and localization's register their loaders with core, as that one does, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor, lifetime or subscriber's function, a subscription once the loop has started, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, right after gfx's its default font, by `cog_gfx_default_font_register`, and right after ecs's the loader of prefabs' files, by `cog_prefab_loader_register`. `cog_plugin_register_builtins_3d`, which that one leaves out, registers what a 3D game alone needs, by `cog_skeletal_anim_builtin_register` (see skeletal_anim), then `cog_material_loader_register` (see scene) and then `cog_gltf_loader_register` (see gltf). gfx's, audio's and localization's register their loaders with core, as that one does, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor, lifetime or subscriber's function, a subscription once the loop has started, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
 
 ## core
 
@@ -3687,6 +3688,13 @@ typedef struct cog_mesh_layout {
 //   scene_api->mesh_create(res, (cog_mesh_layout){{ COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_SNORM16X4,
 //                COG_GFX_VERTEX_FLOAT32X2, COG_GFX_VERTEX_UNORM8X4 }}, vertices, indices);
 
+// A value of a shader's, by its name there, as scene_api->material_set_var takes it.
+typedef struct cog_material_var {
+    const char  *name;
+    const float *values;
+    uint32_t     count;   // of values
+} cog_material_var;
+
 // Materials: a shader following the scene shader contract, its render state and its bindings.
 // Built-in shaders are shader resources with reserved ids: "cog:shaders/unlit", "cog:shaders/lit" (metallic-roughness), "cog:shaders/sprite",
 // "cog:shaders/text".
@@ -3721,6 +3729,8 @@ typedef struct cog_material_desc {
     const char *const *features;     // flags the shader tests, "HIDE_REPEATS", or with a value for its #const,
     uint32_t        feature_count;   // "HEIGHT_BLEND=12"; copied. Fixed once the material is made. One the shader
                                      // never tests is warned of once. Each set is compiled apart, so use few values
+    const cog_material_var *vars;    // what the shader's vars start at, copied, as scene_api->material_set_var sets them,
+    uint32_t        var_count;       // before anything set by it or by material_set_binding, while the id loads too
 } cog_material_desc;
 
 // Scene shader contract (WGSL):
@@ -4315,7 +4325,7 @@ What cog's ui takes of scene, public so that a plugin over a scene's world takes
     cog_rect (*camera_viewport)(const cog_camera *camera, cog_size size);
     // The main thread's: material's desc as its create kept it, its depth_compare DEFAULT read as LESS: false for 0
     // silently, for a stale handle failing call, and for one whose id still loads. Its features are the material's own,
-    // and go with it.
+    // and go with it, and its vars are none, since they are set by then.
     bool (*material_desc)(cog_material material, cog_material_desc *desc, const char *call);
 ```
 
@@ -4385,6 +4395,14 @@ const cog_scene_api *cog_scene_api_get(void);   // the registered scene at this 
 // ecs, so ecs's plugin comes before it, and a game's own components after: without ecs, or with a component of one of
 // their names, it ends the process with a fatal log.
 void cog_scene_builtin_register(void);
+
+// Registers the loader of materials' files with core, for "*.material.json": each a material, had by
+// scene_api->material_get. Its keys, all of which may be left out: "shader", "features", "vars", "blend", "cull",
+// "depth_compare", "depth_write", "alpha_cutoff" and "instance_component". See architecture.md, Scene, Materials.
+// cog_plugin_register_builtins_3d calls it, and cog_plugin_register_builtins does not. It needs core registered before
+// it, and scene, gfx and ecs by the time a material loads. A material is PENDING until its shader has compiled, and so
+// until there is a device.
+void cog_material_loader_register(void);
 ```
 
 **Requires:** core, ecs, gfx, platform, audio. **Uses if present:** none.
