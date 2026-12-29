@@ -7,6 +7,7 @@
 #include "cog.h"
 #include "core/api.h"
 
+#include <math.h>
 #include <string.h>
 
 // ---- a world's terrains
@@ -132,11 +133,10 @@ static bool find_point(const terrain_placed *placed, cog_vec3 place, cog_terrain
         cog_vec3_lerp(terrain_get_normal(terrain, x, z), terrain_get_normal(terrain, x + 1, z), u);
     const cog_vec3 far_normal =
         cog_vec3_lerp(terrain_get_normal(terrain, x, z + 1), terrain_get_normal(terrain, x + 1, z + 1), u);
-    *point = (cog_terrain_point){
-        .terrain = placed->entity,
-        .position = {place.x, placed->corner.y + height, place.z},
-        .normal = cog_vec3_normalize(cog_vec3_lerp(near_normal, far_normal, v)),
-    };
+    // As the light has it: x and z are mixed, and y is what makes them a unit.
+    cog_vec3 normal = cog_vec3_lerp(near_normal, far_normal, v);
+    normal.y = sqrtf(fmaxf(0, 1 - normal.x * normal.x - normal.z * normal.z));
+    *point = (cog_terrain_point){placed->entity, {place.x, placed->corner.y + height, place.z}, normal};
     return true;
 }
 
