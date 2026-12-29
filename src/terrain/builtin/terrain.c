@@ -45,11 +45,15 @@ cog_component terrain_given_component(void) {
 
 terrain_resource *terrain_resource_make(uint32_t squares, uint32_t patch_squares, float grid_step, float lowest,
                                         float highest, bool has_holes) {
-    const size_t side = squares + 1;
-    terrain_resource *terrain = core_api->alloc(sizeof *terrain + side * side * sizeof *terrain->heights);
-    *terrain = (terrain_resource){.holder_count = 1, .squares = squares, .patch_squares = patch_squares,
-                                  .grid_step = grid_step, .lowest = lowest, .highest = highest,
-                                  .has_holes = has_holes};
+    const terrain_resource sizes = {.holder_count = 1, .squares = squares, .patch_squares = patch_squares,
+                                    .grid_step = grid_step, .lowest = lowest, .highest = highest,
+                                    .has_holes = has_holes};
+    const size_t height_count = (size_t)(squares + 1) * (squares + 1);
+    const uint32_t patch_count = terrain_count_finer_patches(&sizes, terrain_count_levels(&sizes));
+    terrain_resource *terrain = core_api->alloc(sizeof *terrain + height_count * sizeof *terrain->heights +
+                                                patch_count * sizeof *terrain->patch_ranges);
+    *terrain = sizes;
+    terrain->patch_ranges = (terrain_height_range *)&terrain->heights[height_count];
     return terrain;
 }
 
@@ -237,6 +241,10 @@ cog_terrain terrain_create(cog_resource res, const cog_terrain_desc *desc) {
     terrain_resource *terrain = terrain_resource_make(desc->squares, get_patch_squares(desc), desc->grid_step,
                                                       desc->lowest, desc->highest, desc->holes);
     memcpy(terrain->heights, desc->heights, side * side * sizeof *desc->heights);
+    const uint32_t patches = terrain_count_patches(terrain, 0);
+    const terrain_patch_area all = {.end_x = patches, .end_z = patches};
+    terrain_measure_patches(terrain, all);
+    terrain_measure_coarser_patches(terrain, all);
     terrain_object *object = make_object(res, terrain);
     return (cog_terrain){core_api->resource_put(res, &terrain_type, object, COG_RESOURCE_READY, call)};
 }
