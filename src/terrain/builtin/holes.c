@@ -28,7 +28,8 @@ static bool has_land_near(const terrain_resource *terrain, uint32_t x, uint32_t 
 
 // Moves *x, *z to the point of area nearest to it that is no hole's mark, reach points away at most along either axis,
 // and leaves them where there is none.
-static bool find_land_in(const terrain_resource *terrain, terrain_grid_area area, int32_t reach, uint32_t *x, uint32_t *z) {
+static bool find_land_in(const terrain_resource *terrain, terrain_grid_area area, int32_t reach, uint32_t *x,
+                         uint32_t *z) {
     const int32_t at_x = (int32_t)*x, at_z = (int32_t)*z;
     for (int32_t distance = 1; distance <= reach; distance++) {
         for (int32_t row = at_z - distance; row <= at_z + distance; row++) {

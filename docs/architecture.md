@@ -2585,7 +2585,7 @@ terrain_api->write_heights(world, area, heights);
 - **A terrain's `grounds` are fixed once it is made.** Painting one it does not have does nothing, with one warning, and it reads 0.
 - **Seen in the same frame, whatever the size.** The CPU's heights and weights change at the call, so a read after it gives them, and `get_points` too. The rest follows once a frame, before drawing, for all that changed: normals, a neighbour's along the edge too, the simpler levels, each patch's least and greatest height, the holes' mask.
   - **In two steps:** `scene_api->update` measures the patches and makes the normals kept along edges, and the next draw writes the rectangles that changed into the textures, mip by mip. So a write made between the two is seen a frame later. A server that has no scene goes without either: a patch's range is widened at the write already, so it always holds the land.
-  - **What changed alone:** the points whose height is another than it was, in up to 8 rectangles a terrain, and as much around them as rests on them: at each mip a square of its own for the normals, and beside holes as far again as land may stand in for a mark. A frame with no write does nothing but look.
+  - **What changed alone:** the points whose height is another than it was, in up to 32 rectangles a terrain, and as much around them as rests on them: at each mip a square of its own for the normals, and beside holes as far again as land may stand in for a mark. A frame with no write does nothing but look.
   - **While the textures are first made,** or made again after a lost device, the rectangles wait until they are whole, and are then written before the terrain is drawn.
 - **Two entities showing one terrain** both show a change. To change one alone, the game gives it a terrain of its own.
 - **Saves hold no changes,** a terrain's id alone, and a save loaded in the same session finds the terrain in memory still changed. Keeping them is the game's: a list of its craters, or the changed areas read and stored. On loading it calls `core_api->resource_reload` for each changed terrain, which brings the file's heights and splat maps back, then writes the changed areas again, which are held until the reload is done, as every update to a resource is. So it keeps the heights themselves and not how much was dug: until the reload is done a read gives what was there before it.
@@ -2633,11 +2633,11 @@ As built, natively on the same machine, in a landscape of four terrains of 1024 
 | Area | The write | `scene_api->update` | The draw | With holes, the draw |
 |---|---|---|---|---|
 | none | | 0.001 ms | 0.005 ms | 0.009 ms |
-| 65 × 65 | 0.009 ms | 0.007 | 0.03 | 0.08 |
-| the same over the corner of all four | 0.01 | 0.05 | 0.035 | 0.09 |
-| 256 × 256 | 0.13 | 0.07 | 0.35 | 1.0 |
-| 1025 × 1025 | 2.1 | 1.5 | 5.5 | 15 |
-| 20 of 9 × 9, apart | 0.01 | 0.01 | 0.05 | 0.15 |
+| 65 × 65 | 0.009 ms | 0.007 | 0.03 | 0.06 |
+| the same over the corner of all four | 0.01 | 0.05 | 0.035 | 0.07 |
+| 256 × 256 | 0.14 | 0.07 | 0.34 | 0.7 |
+| 1025 × 1025 | 2.3 | 1.5 | 5.3 | 11 |
+| 20 of 9 × 9, apart | 0.01 | 0.01 | 0.04 | 0.1 |
 
 ### Asking it
 

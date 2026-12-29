@@ -19,11 +19,6 @@ static cog_kept_metric update_time = {"cog.terrain.update", COG_METRIC_SECONDS, 
 
 // ---- the least and the greatest heights
 
-static terrain_height_range add_range(terrain_height_range range, terrain_height_range other) {
-    return (terrain_height_range){other.least < range.least ? other.least : range.least,
-                                  other.greatest > range.greatest ? other.greatest : range.greatest};
-}
-
 // The range of side * side heights from heights on, in rows of row_size, but for those above highest.
 static terrain_height_range measure_heights(const uint16_t *heights, uint32_t row_size, uint32_t side,
                                             uint16_t highest) {
@@ -41,7 +36,7 @@ static terrain_height_range measure_heights(const uint16_t *heights, uint32_t ro
 void terrain_measure_patches(terrain_resource *terrain, terrain_patch_area area) {
     const double began = metric_begin_timing(&update_time);
     const uint32_t row_size = terrain->squares + 1, squares = terrain->patch_squares;
-    const uint16_t highest = terrain->has_holes ? TERRAIN_HOLE_MARK - 1 : UINT16_MAX;
+    const uint16_t highest = terrain_get_highest_number(terrain);
     for (uint32_t z = area.first_z; z < area.end_z; z++)
         for (uint32_t x = area.first_x; x < area.end_x; x++)
             *terrain_get_patch_range(terrain, 0, x, z) =
@@ -63,8 +58,9 @@ void terrain_measure_coarser_patches(terrain_resource *terrain, terrain_patch_ar
         for (uint32_t z = area.first_z; z < area.end_z; z++) {
             for (uint32_t x = area.first_x; x < area.end_x; x++) {
                 const terrain_height_range *finer = terrain_get_patch_range(terrain, level - 1, x * 2, z * 2);
-                *terrain_get_patch_range(terrain, level, x, z) = add_range(
-                    add_range(finer[0], finer[1]), add_range(finer[finer_side], finer[finer_side + 1]));
+                *terrain_get_patch_range(terrain, level, x, z) = terrain_join_ranges(
+                    terrain_join_ranges(finer[0], finer[1]),
+                    terrain_join_ranges(finer[finer_side], finer[finer_side + 1]));
             }
         }
     }
@@ -85,7 +81,7 @@ void terrain_widen_patches(terrain_resource *terrain, terrain_patch_area area, t
         for (uint32_t z = area.first_z; z < area.end_z; z++) {
             for (uint32_t x = area.first_x; x < area.end_x; x++) {
                 terrain_height_range *patch = terrain_get_patch_range(terrain, level, x, z);
-                *patch = add_range(*patch, range);
+                *patch = terrain_join_ranges(*patch, range);
             }
         }
     }
@@ -197,7 +193,7 @@ static terrain_height_range get_drawn_range(const terrain_resource *terrain, uin
     const uint32_t side = terrain_count_patches(terrain, level);
     for (uint32_t near_z = z ? z - 1 : z; near_z <= z + 1 && near_z < side; near_z++)
         for (uint32_t near_x = x ? x - 1 : x; near_x <= x + 1 && near_x < side; near_x++)
-            range = add_range(range, *terrain_get_patch_range(terrain, level, near_x, near_z));
+            range = terrain_join_ranges(range, *terrain_get_patch_range(terrain, level, near_x, near_z));
     return range;
 }
 

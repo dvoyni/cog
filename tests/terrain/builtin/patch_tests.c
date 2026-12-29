@@ -138,13 +138,13 @@ TEST_CHILD(measures_changes) {
     core_api->metrics_end_frame();
     CHECK(find_metric("cog.terrain.update").value > 0);
     CHECK(has_ranges_of_new(terrain));
-    for (int32_t i = 0; i < 12; i++) write_height(world, 5 * i, 64 - 4 * i, 0.5f * (float)i);
+    for (int32_t i = 0; i < 40; i++) write_height(world, i % 8 * 9, i / 8 * 13, 0.5f * (float)i);
     scene_api->update(scene);
     CHECK(has_ranges_of_new(terrain));
     core_api->metrics_end_frame();
 
     // The same heights once more are no change.
-    write_height(world, 5, 60, 0.5f);
+    write_height(world, 9, 0, 0.5f);
     scene_api->update(scene);
     core_api->metrics_end_frame();
     CHECK(find_metric("cog.terrain.update").value == 0);

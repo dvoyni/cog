@@ -217,10 +217,6 @@ static float dig_ten(int32_t, int32_t, float height) {
     return height - 10;
 }
 
-static float raise_to_70(int32_t, int32_t, float) {
-    return 70;
-}
-
 static void check_held(void) {
     land_text = "{\"grid_step\": 1, " RANGE ", \"heights\": \"hills.r16\"}";
     write_heights_file(16, give_level);
@@ -238,7 +234,7 @@ static void check_held(void) {
     // Two writes, the one that comes before the loader has begun too, are made in their order once the file's are
     // back, and nothing else is as it was dug.
     core_api->resource_reload(land_id);
-    change_area(world, (cog_terrain_area){-4, 2, 12, 4}, raise_to_70);
+    fill_area(world, (cog_terrain_area){-4, 2, 12, 4}, 70);
     step_a_few();
     write_height(world, 4, 3, 80);
     CHECK_EQ_FLOAT(35, read_height(world, 4, 3), 0.01f);

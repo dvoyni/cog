@@ -95,6 +95,14 @@ static inline void write_height(cog_world world, int32_t x, int32_t z, float hei
     terrain_api->write_heights(world, (cog_terrain_area){x, z, 1, 1}, &height);
 }
 
+// Writes height at every point of area.
+static inline void fill_area(cog_world world, cog_terrain_area area, float height) {
+    float *heights = malloc((size_t)area.width * area.depth * sizeof *heights);
+    for (uint32_t i = 0; i < area.width * area.depth; i++) heights[i] = height;
+    terrain_api->write_heights(world, area, heights);
+    free(heights);
+}
+
 // Whether point is all zero, as where there is no terrain.
 static inline bool is_nowhere(cog_terrain_point point) {
     static const cog_terrain_point nowhere;

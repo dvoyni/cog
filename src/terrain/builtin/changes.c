@@ -68,12 +68,12 @@ static bool find_overlap(const terrain_resource *terrain, cog_vec3 corner, cog_t
 typedef struct height_scale {
     float base;       // what 0 stands for
     float per_metre;
-    float highest;    // a number no height is above: the one below the mark of a hole, where there are holes
+    float highest;    // terrain_get_highest_number
 } height_scale;
 
 static height_scale make_height_scale(const terrain_resource *terrain, float corner_y) {
     return (height_scale){corner_y + terrain->lowest, 65535 / (terrain->highest - terrain->lowest),
-                          terrain->has_holes ? TERRAIN_HOLE_MARK - 1 : UINT16_MAX};
+                          terrain_get_highest_number(terrain)};
 }
 
 static uint16_t pack_height(const height_scale *scale, float metres) {
@@ -93,8 +93,8 @@ void terrain_change_heights(terrain_resource *terrain, const terrain_write *writ
     overlap part;
     if (!find_overlap(terrain, write->corner, write->area, &part)) return;
     const height_scale scale = make_height_scale(terrain, write->corner.y);
-    terrain_height_range written = {UINT16_MAX, 0};
-    terrain_grid_area changed = {INT32_MAX, INT32_MAX, -1, -1};
+    terrain_height_range written_range = {UINT16_MAX, 0};
+    terrain_grid_area changed_area = {INT32_MAX, INT32_MAX, -1, -1};
     bool is_hole_refused = false;
     for (uint32_t row = 0; row < part.depth; row++) {
         const float *from = &write->heights[(size_t)(part.row + row) * write->area.width + part.column];
@@ -111,17 +111,15 @@ void terrain_change_heights(terrain_resource *terrain, const terrain_write *writ
             // matter: the area is written again once that copy is whole.
             __atomic_store_n(&to[column], height, __ATOMIC_RELAXED);
             const int32_t x = (int32_t)(part.x + column), z = (int32_t)(part.z + row);
-            changed = join_areas(changed, (terrain_grid_area){x, z, x, z});
-            if (is_hole) continue;
-            written.least = height < written.least ? height : written.least;
-            written.greatest = height > written.greatest ? height : written.greatest;
+            changed_area = join_areas(changed_area, (terrain_grid_area){x, z, x, z});
+            if (!is_hole) written_range = terrain_join_ranges(written_range, (terrain_height_range){height, height});
         }
     }
     if (is_hole_refused) warn_of_hole(terrain, write->terrain);
-    if (changed.last_x < 0) return;
+    if (changed_area.last_x < 0) return;
     // So that the ranges hold the land at once, for a ray, and are as narrow as it is once they follow.
-    terrain_widen_patches(terrain, terrain_find_patches(terrain, changed), written);
-    terrain_add_area(&terrain->changed, changed);
+    terrain_widen_patches(terrain, terrain_find_patches(terrain, changed_area), written_range);
+    terrain_add_area(&terrain->changed_areas, changed_area);
 }
 
 // ---- held until a terrain has loaded again
@@ -167,22 +165,22 @@ void terrain_follow_changes(const terrain_standing *standing, uint32_t count) {
     static cog_kept_metric update_time = {"cog.terrain.update", COG_METRIC_SECONDS, false};
     for (uint32_t i = 0; i < count; i++) {
         terrain_resource *terrain = standing[i].terrain;
-        for (uint32_t at = 0; at < terrain->changed.count; at++) {
-            const terrain_patch_area patches = terrain_find_patches(terrain, terrain->changed.items[at]);
+        for (uint32_t at = 0; at < terrain->changed_areas.count; at++) {
+            const terrain_patch_area patches = terrain_find_patches(terrain, terrain->changed_areas.items[at]);
             terrain_measure_patches(terrain, patches);
             terrain_measure_coarser_patches(terrain, patches);
         }
-        if (terrain->changed.count) terrain_note_changes(&standing[i], &terrain->changed, standing, count);
-        terrain->changed.count = 0;
+        if (terrain->changed_areas.count) terrain_note_changes(&standing[i], &terrain->changed_areas, standing, count);
+        terrain->changed_areas.count = 0;
     }
     // Once for each terrain, whose edges may be near what changed in several.
     const double began = metric_begin_timing(&update_time);
     for (uint32_t i = 0; i < count; i++) {
         terrain_resource *terrain = standing[i].terrain;
         terrain_follow_on_edges(terrain, standing, count);
-        for (uint32_t at = 0; terrain->gpu_copy && at < terrain->to_follow.count; at++)
-            terrain_add_area(&terrain->undrawn, terrain->to_follow.items[at]);
-        terrain->to_follow.count = 0;
+        for (uint32_t at = 0; at < terrain->areas_to_follow.count; at++)
+            terrain_add_area(&terrain->undrawn_areas, terrain->areas_to_follow.items[at]);
+        terrain->areas_to_follow.count = 0;
     }
     metric_end_timing(&update_time, began);
 }
@@ -236,7 +234,7 @@ void terrain_write_heights(cog_world world, cog_terrain_area area, const float *
             !find_overlap(placed[i].terrain, placed[i].corner, area, &part))
             continue;
         const terrain_write write = {placed[i].handle, placed[i].corner, area, heights};
-        terrain_resource *terrain = terrain_begin_write(&write);
+        terrain_resource *terrain = terrain_begin_write(write.terrain, &write);
         if (terrain) terrain_change_heights(terrain, &write);
     }
     core_api->arena_reset_to(arena, mark);

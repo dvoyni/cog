@@ -154,27 +154,40 @@ static bool is_on_edge(const terrain_resource *terrain, uint32_t x, uint32_t z) 
     return x == 0 || x == terrain->squares || z == 0 || z == terrain->squares;
 }
 
-// The normal at grid point x, z, of level's grid, of a terrain with holes: for a mark that of the land that stands in
-// for it, straight up where none does. What is kept along the edges counts for a point on one alone, since it alone is
-// written again as a neighbour comes.
-static cog_vec3 get_land_normal(const terrain_resource *terrain, uint32_t level, uint32_t x, uint32_t z) {
-    const bool may_be_kept = is_on_edge(terrain, x, z);
-    if (!terrain_find_land(terrain, level, &x, &z)) return (cog_vec3){0, 1, 0};
-    if (may_be_kept && is_on_edge(terrain, x, z)) {
+// Whether a height that the normal at point x of row rests on is a hole's mark, its own among them.
+static bool is_beside_mark(const slope_row *row, uint32_t x) {
+    const terrain_resource *terrain = row->terrain;
+    const uint32_t left = x ? x - 1 : x, right = x < row->squares ? x + 1 : x, level = row->level;
+    return terrain_is_hole_mark(terrain, row->heights[x << level]) ||
+           terrain_is_hole_mark(terrain, row->heights[left << level]) ||
+           terrain_is_hole_mark(terrain, row->heights[right << level]) ||
+           terrain_is_hole_mark(terrain, row->near[x << level]) || terrain_is_hole_mark(terrain, row->far[x << level]);
+}
+
+// The normal at point x of row, of a terrain with holes: for a mark that of the land that stands in for it, straight up
+// where none does. What is kept along the edges counts for a point on one alone, since it alone is written again as a
+// neighbour comes.
+static cog_vec3 get_land_normal(const slope_row *row, uint32_t x) {
+    if (!is_beside_mark(row, x)) return get_normal(row, x);
+    const terrain_resource *terrain = row->terrain;
+    const uint32_t level = row->level;
+    uint32_t land_x = x << level, land_z = row->z << level;
+    const bool may_be_kept = is_on_edge(terrain, land_x, land_z);
+    if (!terrain_find_land(terrain, level, &land_x, &land_z)) return (cog_vec3){0, 1, 0};
+    if (may_be_kept && is_on_edge(terrain, land_x, land_z)) {
         // Land that stands in for a mark may be no point of level's grid.
-        const uint32_t mip = (x | z) & ((1u << level) - 1) ? 0 : level;
-        const slope_row row = find_slope_row(terrain, mip, z >> mip);
-        if (row.edge_normals) return get_edge_normal(&row, x >> mip);
+        const uint32_t mip = (land_x | land_z) & ((1u << level) - 1) ? 0 : level;
+        const slope_row land_row = find_slope_row(terrain, mip, land_z >> mip);
+        if (land_row.edge_normals) return get_edge_normal(&land_row, land_x >> mip);
     }
-    return get_normal_beside_holes(terrain, 1u << level, x, z);
+    return get_normal_beside_holes(terrain, 1u << level, land_x, land_z);
 }
 
 // ---- for who asks, and for the light
 
 cog_vec3 terrain_get_normal(const terrain_resource *terrain, uint32_t x, uint32_t z) {
-    if (terrain->has_holes) return get_land_normal(terrain, 0, x, z);
     const slope_row row = find_slope_row(terrain, 0, z);
-    return get_normal(&row, x);
+    return terrain->has_holes ? get_land_normal(&row, x) : get_normal(&row, x);
 }
 
 // -1 to 1 as 1 to 255, so that 0, the normal of flat land, is exact, as cog:wgsl/terrain reads it back.
@@ -191,8 +204,7 @@ void terrain_lay_out_normals(const terrain_resource *terrain, const cog_gfx_text
         const slope_row row = find_slope_row(terrain, level, z);
         for (uint32_t column = first_x; column < end_x; column++) {
             const uint32_t x = column < squares ? column : squares;
-            const cog_vec3 normal = terrain->has_holes ? get_land_normal(terrain, level, x << level, z << level)
-                                                       : get_normal(&row, x);
+            const cog_vec3 normal = terrain->has_holes ? get_land_normal(&row, x) : get_normal(&row, x);
             *texels++ = pack(normal.x);
             *texels++ = pack(normal.z);
         }
@@ -296,24 +308,20 @@ static void work_out_points(const meeting_terrain around[around_count], edge_nor
     }
 }
 
-// Those of every mip that has them, first and end counted in the terrain's own squares.
-static void work_out_side(const meeting_terrain around[around_count], edge_normal *normals, terrain_side side,
-                          uint32_t first, uint32_t end) {
-    const uint32_t mip_count = terrain_count_mips(around[itself].terrain);
-    for (uint32_t mip = 0; mip < mip_count; mip++) {
+// Those of every mip that has them, first and end counted in the terrain's own squares, for a neighbour that has come:
+// the whole side is written into the GPU's copy again.
+static void renew_side(const meeting_terrain around[around_count], edge_normal *normals, terrain_side side,
+                       uint32_t first, uint32_t end) {
+    const terrain_resource *terrain = around[itself].terrain;
+    for (uint32_t mip = 0; mip < terrain_count_mips(terrain); mip++) {
         const uint32_t round_up = (1u << mip) - 1;
         work_out_points(around, normals, side, mip, (first + round_up) >> mip, (end + round_up) >> mip);
     }
+    __atomic_add_fetch(&terrain->edges->versions[side], 1, __ATOMIC_RELEASE);
 }
 
-// Those a neighbour that has come changes, so the whole side is written into the GPU's copy again.
-static void renew_side(const meeting_terrain around[around_count], edge_normal *normals, terrain_side side,
-                       uint32_t first, uint32_t end) {
-    work_out_side(around, normals, side, first, end);
-    __atomic_add_fetch(&around[itself].terrain->edges->versions[side], 1, __ATOMIC_RELEASE);
-}
-
-// Whether a height in area, counted from terrain's corner, counts in a normal it keeps along its edges, if it keeps any.
+// Whether a height in area, counted from terrain's corner, counts in a normal it keeps along its edges, if it keeps
+// any.
 static bool is_near_edge(const terrain_resource *terrain, terrain_grid_area area) {
     // In the last mip, as far as the next height on both sides of a point.
     const int32_t reach = 1 << (terrain_count_mips(terrain) - 1), squares = (int32_t)terrain->squares;
@@ -465,10 +473,9 @@ static void warn_of_unlike(const terrain_standing *standing, uint32_t count) {
     }
 }
 
-// architecture.md, cog's metrics
-static cog_kept_metric update_time = {"cog.terrain.update", COG_METRIC_SECONDS, false};
-
 void terrain_find_neighbours(const terrain_standing *standing, uint32_t count) {
+    // architecture.md, cog's metrics
+    static cog_kept_metric update_time = {"cog.terrain.update", COG_METRIC_SECONDS, false};
     const double began = metric_begin_timing(&update_time);
     warn_of_unlike(standing, count);
     for (uint32_t i = 0; i < count; i++) {
@@ -494,7 +501,7 @@ static void note_areas(terrain_resource *terrain, const terrain_area_list *areas
     for (uint32_t i = 0; i < areas->count; i++) {
         terrain_grid_area area = areas->items[i];
         area = (terrain_grid_area){area.first_x + x, area.first_z + z, area.last_x + x, area.last_z + z};
-        if ((!over_x && !over_z) || is_near_edge(terrain, area)) terrain_add_area(&terrain->to_follow, area);
+        if ((!over_x && !over_z) || is_near_edge(terrain, area)) terrain_add_area(&terrain->areas_to_follow, area);
     }
 }
 
@@ -515,10 +522,10 @@ void terrain_note_changes(const terrain_standing *changed, const terrain_area_li
 void terrain_follow_on_edges(terrain_resource *terrain, const terrain_standing *standing, uint32_t count) {
     meeting_terrain around[around_count];
     bool is_around_found = false;
-    for (uint32_t i = 0; i < terrain->to_follow.count; i++) {
-        if (!is_near_edge(terrain, terrain->to_follow.items[i])) continue;
+    for (uint32_t i = 0; i < terrain->areas_to_follow.count; i++) {
+        if (!is_near_edge(terrain, terrain->areas_to_follow.items[i])) continue;
         if (!is_around_found) find_around(around, terrain, standing, count);
         is_around_found = true;
-        work_out_edges_near(around, terrain->to_follow.items[i]);
+        work_out_edges_near(around, terrain->areas_to_follow.items[i]);
     }
 }

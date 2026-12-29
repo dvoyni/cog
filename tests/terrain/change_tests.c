@@ -22,10 +22,6 @@ static float give_own(int32_t x, int32_t z, float) {
     return 20 + 0.25f * (float)x + 0.5f * (float)z;
 }
 
-static float give_hole(int32_t, int32_t, float) {
-    return COG_TERRAIN_HOLE;
-}
-
 static float keep_height(int32_t, int32_t, float height) {
     return height;
 }
@@ -70,10 +66,10 @@ TEST_CHILD(reads_and_writes) {
     // A hole goes where terrains have them, stays as it is written back, and a height closes it.
     CHECK_EQ_STR("", logged);
     const cog_terrain_area across = {-2, 8, 5, 1};
-    change_area(world, across, give_hole);
+    fill_area(world, across, COG_TERRAIN_HOLE);
     CHECK(strstr(logged, "is not made with holes, so a hole written into it changes nothing"));
     logged[0] = '\0';
-    change_area(world, across, give_hole);
+    fill_area(world, across, COG_TERRAIN_HOLE);
     CHECK_EQ_STR("", logged);
     CHECK(read_height(world, -1, 8) == COG_TERRAIN_HOLE);
     CHECK(is_nowhere(get_point(world, -0.25f, 4.25f)));
@@ -104,12 +100,6 @@ TEST(a_read_after_a_write_gives_what_was_written_in_every_terrain_under_the_area
 
 // ---- a ray right after
 
-static float changed_height;
-
-static float give_changed(int32_t, int32_t, float) {
-    return changed_height;
-}
-
 // How high the ground is that a ray straight down at 40, 40 meets, NAN for none.
 static float cast_down(cog_world world) {
     cog_terrain_hit hit;
@@ -132,12 +122,10 @@ TEST_CHILD(casts_after_writes) {
     CHECK(isnan(cast_down(world)));
     static const float heights[] = {30, 90, 10};
     for (uint32_t i = 0; i < 3; i++) {
-        changed_height = heights[i];
-        change_area(world, area, give_changed);
+        fill_area(world, area, heights[i]);
         CHECK_EQ_FLOAT(heights[i], cast_down(world), 2e-3f);
     }
-    changed_height = COG_TERRAIN_HOLE;
-    change_area(world, area, give_changed);
+    fill_area(world, area, COG_TERRAIN_HOLE);
     CHECK(isnan(cast_down(world)));
     CHECK_EQ_STR("", logged);
 }

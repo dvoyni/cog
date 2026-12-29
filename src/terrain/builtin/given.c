@@ -59,7 +59,7 @@ static void give(giving *g, cog_entity entity, cog_terrain handle, terrain_resou
                               memcmp(&held.given->transform, &given.transform, sizeof given.transform) == 0;
     g->standing[g->standing_count++] = (terrain_standing){terrain, handle, given.transform, !is_as_before};
     g->has_changed |= !is_as_before;
-    g->is_written |= terrain->changed.count > 0;
+    g->is_written |= terrain->changed_areas.count > 0;
     if (held.bounds && memcmp(held.bounds, &bounds, sizeof bounds) != 0)
         *(cog_local_bounds *)ecs_api->entity_write(g->world, entity, components[0]) = bounds;
     if (held.given && held.material) given.material = held.given->material;

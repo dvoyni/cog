@@ -846,9 +846,9 @@ TEST(a_crater_across_the_corner_of_four_terrains_is_that_in_one_near_and_far_in_
     check_child(&child);
 }
 
-// Changes of land of give_holed_slope, each to the very edge of its area, counted from the corner of the left one of two:
-// closes the wide hole but for a strip, opens two, one over the edge at 128, and lowers land beside single ones, over
-// the edge and up to the last point before it.
+// Changes of land of give_holed_slope, each to the very edge of its area, counted from the corner of the left one of
+// two: closes the wide hole but for a strip, opens two, one over the edge at 128, and lowers land beside single ones,
+// over the edge and up to the last point before it.
 static const struct {
     cog_terrain_area area;
     float height;
@@ -856,12 +856,6 @@ static const struct {
     {{58, 58, 16, 14}, 5}, {{120, 40, 14, 10}, COG_TERRAIN_HOLE}, {{20, 90, 17, 8}, COG_TERRAIN_HOLE},
     {{80, 100, 21, 15}, 2}, {{124, 80, 9, 9}, 3},   {{122, 14, 6, 9}, 4},
 };
-
-static uint32_t hole_change;
-
-static float change_hole(int32_t, int32_t, float) {
-    return hole_changes[hole_change].height;
-}
 
 // Shows two terrains with holes side by side, of heights of their own, and steps until both are drawn.
 static bool show_two(const uint16_t *left, const uint16_t *right, cog_material material, cog_entity shown[2]) {
@@ -886,10 +880,10 @@ static void check_changed_holes(void) {
     cog_entity changed[2], made[2];
     CHECK(show_two(heights, heights, materials[0], changed));
     CHECK(settle_shader(shaders[0]) && settle_shader(shaders[1]));
-    for (hole_change = 0; hole_change < sizeof hole_changes / sizeof *hole_changes; hole_change++) {
-        cog_terrain_area area = hole_changes[hole_change].area;
+    for (uint32_t i = 0; i < sizeof hole_changes / sizeof *hole_changes; i++) {
+        cog_terrain_area area = hole_changes[i].area;
         area.x -= 128, area.z -= 64;
-        change_area(scene_world, area, change_hole);
+        fill_area(scene_world, area, hole_changes[i].height);
     }
     static change_views views[2], expected[2];
     for (uint32_t i = 0; i < 2; i++) {
@@ -897,7 +891,8 @@ static void check_changed_holes(void) {
             put(scene_world, changed[at], scene_api->material_component(), &materials[i]);
         CHECK(platform_api->test_step() && settle_variants() && take_change_views(&views[i]));
     }
-    const uint16_t *const left = get_heights(scene_world, changed[0]), *const right = get_heights(scene_world, changed[1]);
+    const uint16_t *const left = get_heights(scene_world, changed[0]),
+                   *const right = get_heights(scene_world, changed[1]);
     for (uint32_t at = 0; at < 2; at++) destroy_entity(scene_world, changed[at]);
     CHECK(show_two(left, right, materials[0], made));
     for (uint32_t i = 0; i < 2; i++) {

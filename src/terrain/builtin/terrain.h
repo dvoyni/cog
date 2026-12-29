@@ -45,6 +45,11 @@ static inline bool terrain_has_land(terrain_height_range range) {
     return range.least <= range.greatest;
 }
 
+static inline terrain_height_range terrain_join_ranges(terrain_height_range one, terrain_height_range other) {
+    return (terrain_height_range){one.least < other.least ? one.least : other.least,
+                                  one.greatest > other.greatest ? one.greatest : other.greatest};
+}
+
 // Points of a terrain's grid, the last ones included.
 typedef struct terrain_grid_area {
     int32_t first_x, first_z, last_x, last_z;
@@ -53,7 +58,7 @@ typedef struct terrain_grid_area {
 // Areas of heights that changed, together all that did and as little else as so few may hold.
 typedef struct terrain_area_list {
     uint32_t count;
-    terrain_grid_area items[8];
+    terrain_grid_area items[32];
 } terrain_area_list;
 
 // A terrain, whole. What its handle holds of it is let go of on the main thread, at step 2 of the frame after its
@@ -70,7 +75,7 @@ typedef struct terrain_resource {
     terrain_edges *edges; // written by scene_api->update alone
     // Where heights changed (changes.c): since the last scene_api->update; during one, what it follows, a neighbour's
     // near the edge among it, whose areas may lie past the terrain's own; and that since, until the GPU's copy has it.
-    terrain_area_list changed, to_follow, undrawn;
+    terrain_area_list changed_areas, areas_to_follow, undrawn_areas;
     bool is_warned_of_hole; // atomically
     uint16_t heights[];   // (squares + 1)^2, as cog_terrain_desc has them
 } terrain_resource;
@@ -106,9 +111,9 @@ typedef struct terrain_write {
     const float *heights;  // of all of area
 } terrain_write;
 
-// What write is to be made into now. NULL where the terrain loads again, which keeps a copy of write, made into what it
-// loads before anyone sees that, or where there is none.
-terrain_resource *terrain_begin_write(const terrain_write *write);
+// What terrain holds, to be written now, once the writes held for it are made. NULL where there is none, or where it
+// loads again, which keeps a copy of write, made into what it loads before anyone sees that. write may be NULL.
+terrain_resource *terrain_begin_write(cog_terrain terrain, const terrain_write *write);
 
 // Writes what a log calls terrain into name: its id, or its handle where it has none.
 void terrain_write_name(cog_terrain terrain, char *name, size_t size);
@@ -125,6 +130,11 @@ static inline bool terrain_is_square_land(const terrain_resource *terrain, uint3
     const uint16_t *far = near + terrain->squares + 1;
     return !terrain_is_hole_mark(terrain, near[0]) && !terrain_is_hole_mark(terrain, near[1]) &&
            !terrain_is_hole_mark(terrain, far[0]) && !terrain_is_hole_mark(terrain, far[1]);
+}
+
+// The highest number that is a height of terrain's: the one below the mark of a hole, where there are holes.
+static inline uint16_t terrain_get_highest_number(const terrain_resource *terrain) {
+    return terrain->has_holes ? TERRAIN_HOLE_MARK - 1 : UINT16_MAX;
 }
 
 // What one of terrain's heights stands for, in metres above the terrain's entity.
@@ -261,8 +271,8 @@ void terrain_follow_on_edges(terrain_resource *terrain, const terrain_standing *
 // Adds area to list, joined with one there where that takes in nothing else, or where the list is full.
 void terrain_add_area(terrain_area_list *list, terrain_grid_area area);
 
-// Makes write into terrain, as far as it reaches there: its heights and, no narrower than they are, its patches' ranges.
-// All else follows with the next scene_api->update.
+// Makes write into terrain, as far as it reaches there: its heights and, no narrower than they are, its patches'
+// ranges. All else follows with the next scene_api->update.
 void terrain_change_heights(terrain_resource *terrain, const terrain_write *write);
 
 // The writes kept for a terrain that loads again, in the order they came.
@@ -277,8 +287,8 @@ void terrain_hold_write(terrain_held_writes *held, const terrain_resource *was, 
 // Makes all of held into terrain, or none where it is NULL, and lets go of them.
 void terrain_make_held_writes(terrain_held_writes *held, terrain_resource *terrain);
 
-// Has the patches' ranges and the normals along edges follow what changed of the terrains in standing, all of a world's,
-// and notes it for the GPU's copies.
+// Has the patches' ranges and the normals along edges follow what changed of the terrains in standing, all of a
+// world's, and notes it for the GPU's copies.
 void terrain_follow_changes(const terrain_standing *standing, uint32_t count);
 
 // ---- ids of cog's own (embedded.c)
@@ -398,8 +408,8 @@ typedef enum terrain_query {
     TERRAIN_QUERY_COUNT,
 } terrain_query;
 
-// The chunks of a query of world, as ecs_api->query_chunks gives them, while no thread asks for points or a ray: none for {0},
-// silently, and for a stale world, failing call.
+// The chunks of a query of world, as ecs_api->query_chunks gives them, while no thread asks for points or a ray: none
+// for {0}, silently, and for a stale world, failing call.
 const cog_chunk *terrain_get_chunks(cog_world world, terrain_query query, uint32_t *count, const char *call);
 
 // A terrain as an entity shows it.
