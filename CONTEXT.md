@@ -193,7 +193,7 @@ Squares of a terrain left out, so that what is below shows, such as a cave's mes
 _Avoid_: cutout, gap, which is a fault between two patches
 
 **Neighbour**:
-A terrain beside another whose shared edge is drawn as one with it, in shape, light and paint.
+A terrain standing exactly beside another of its size and grid step, whose heights count in the light along the edge they share.
 _Avoid_: tile, adjacent terrain
 
 ## Skeletons
