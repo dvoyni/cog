@@ -236,21 +236,6 @@ static uint16_t give_holed_slope(uint32_t x, uint32_t z) {
     return is_single || is_wide || is_on_edge ? 65535 : (uint16_t)(1000 + 125 * x + 62 * z);
 }
 
-// The camera's view, whose one pass is named depth, into a depth target, and after it the color pass, which keeps it.
-static cog_gfx_texture depth;
-
-static void render_after_depth(void *, cog_gfx_texture target) {
-    scene_api->update(scene);
-    cog_scene_pass pass = {.name = "depth", .camera = scene_camera,
-                           .targets.depth = {.texture = depth, .clear = {1}}};
-    scene_api->draw(scene, &pass);
-    pass.name = "color";
-    pass.targets = (cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 1, 1}},
-                                  .depth = {.texture = depth, .keep = true}};
-    scene_api->draw(scene, &pass);
-    probe_read(target);
-}
-
 static void check_holes(void) {
     make_scene_clearing_to(blue);
     cog_gfx_shader heights, normals;
@@ -297,16 +282,7 @@ static void check_holes(void) {
     // cog's own shader, over a white floor that shows through the holes alone, and in a depth pass, which hides the
     // floor behind the land and not in the holes.
     put(scene_world, land, scene_api->material_component(), nullptr);
-    const cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");
-    const cog_material white = scene_api->material_create(core_api->new_resource_id(),
-                                                          &(cog_material_desc){.shader = unlit});
-    const cog_mesh quad = scene_api->mesh_get("cog:meshes/quad");
-    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_component(),
-                                        scene_api->material_component()},
-                (const void *const[]){&(cog_transform){{64, -10, 64},
-                                                       cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, -pi / 2),
-                                                       {128, 128, 1}},
-                                      &quad, &white}, 3);
+    const cog_gfx_shader unlit = lay_white_floor((cog_vec3){64, -10, 64}, 128);
     look_down_at((cog_vec3){64, 100, 64}, 1);
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/terrain")) && settle_shader(unlit));
     for (int i = 0; i < 2; i++) {
@@ -318,11 +294,7 @@ static void check_holes(void) {
                                     0) != is_hole[z][x];
         CHECK_EQ_UINT(0, wrong);
         if (i) break;
-        depth = gfx_api->texture_create(core_api->new_resource_id(),
-                                        &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F,
-                                                                .size = {target_width, target_height},
-                                                                .render_target = true});
-        platform_api->on_render(render_after_depth, nullptr);
+        draw_depth_first();
         CHECK(settle_variants());
     }
 }
