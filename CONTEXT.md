@@ -235,7 +235,7 @@ _Avoid_: tile, adjacent terrain
 ## Skeletons
 
 **Skeleton**:
-The joints a character moves by, their names, how they hang from one another, and how they stand at rest.
+The joints a character moves by, their names, how they hang from one another, and how they stand at rest. It may have none, for a character that only changes its shape.
 _Avoid_: rig, armature, which is Blender's object
 
 **Joint**:
@@ -247,11 +247,11 @@ What ties a mesh's vertices to the joints of a skeleton, so that the mesh follow
 _Avoid_: rigging, weights, texture
 
 **Motion**:
-How joints move over a length of time: a walk, a nod, a chest's lid opening. It is made for one skeleton and plays on any whose joints have the same names.
+How joints move, and how much of each morph target shows, over a length of time: a walk, a smile, a chest's lid opening. It is made for one skeleton and plays on any whose joints have the same names.
 _Avoid_: clip, which cuts drawing, animation, which is data a shader reads, action, which is Blender's
 
 **Body part**:
-A joint of a character and all below it, on which motions play apart from the rest of its body.
+A joint of a character and all below it, on which motions play apart from the rest of its body. Its morph targets are one more, whatever joints they lie at.
 _Avoid_: part alone, which is a prefab's, layer, mask
 
 **Mix**:
