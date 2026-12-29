@@ -136,6 +136,22 @@ _Avoid_: point, unit, logical pixel
 How finely a game has everything drawn: at half, each thing counts as half as large on the screen, and so is drawn simpler sooner. One number for the whole game.
 _Avoid_: quality, LOD bias, level, which is one of the forms a thing is drawn in
 
+**Material**:
+How a surface looks: a shader with the images, vars and features given to it, and how it blends with what is behind. Many entities share one, and what changes in it changes on all of them.
+_Avoid_: look, skin, which is a mesh's bond to joints, shader, which is only the code
+
+**Var**:
+A value a material gives its shader that is no image, such as a colour or how rough the surface is, known by its name in the shader.
+_Avoid_: parameter, property, number, uniform, constant
+
+**Feature**:
+Something a shader can do that a material turns on by name, off when left out, so that a material without it pays nothing.
+_Avoid_: option, keyword, flag, define
+
+**Variant**:
+A shader compiled for one set of what a mesh has, what a material gives and what is turned on.
+_Avoid_: permutation, version, specialization
+
 ## Worlds
 
 **Prefab**:
