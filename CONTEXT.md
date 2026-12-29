@@ -173,8 +173,12 @@ _Avoid_: snapshot, dump, saved game, which is the game's whole file
 ## Terrain
 
 **Terrain**:
-An object of a world shaped by a height map and painted with ground materials that blend, drawn simpler with distance. A world may hold many, each independent; a cave is a hole in one, with a mesh in it.
+A square piece of land: its heights, its holes and which ground is where, kept as a resource, which an entity shows as it would a mesh, simpler with distance. A world may hold many, each independent; a cave is a hole in one, with a mesh in it.
 _Avoid_: landscape, which is what several terrains side by side make, heightfield, ground
+
+**Patch**:
+A square part of a terrain, drawn at one level of detail, larger the further away it is. A game never sees one.
+_Avoid_: chunk, which is ecs's, tile, sector, piece
 
 **Neighbour**:
 A terrain beside another whose shared edge is drawn as one with it, in shape, light and paint.
