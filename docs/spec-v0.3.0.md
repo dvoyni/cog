@@ -1620,7 +1620,8 @@ typedef struct cog_scene_drawing {
     uint32_t             entity;     // its place in cog_scene_draw_data's entities
     cog_mesh             mesh;       // 0 = its cog_mesh
     uint32_t             count;      // how many times, all in one draw; 0 = not in this view
-    const cog_gfx_bind  *bindings;   // group 3, array index = @binding; what they name is kept until the frame has been drawn
+    const cog_gfx_bind  *bindings;   // group 3, array index = @binding; the subscriber keeps what they name until the
+                                     // frame has been drawn
     uint32_t             binding_count;   // at most 8; 0 = none
     const char *const   *flags;      // choose its shader's variant, beside the mesh's and the material's: "HAS_HOLES"
     uint32_t             flag_count;

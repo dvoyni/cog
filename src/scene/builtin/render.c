@@ -114,6 +114,8 @@ typedef struct look {
     scene_atlas atlas;      // what a sprite or text draws from, bound in group 3; zeros for none
     bool mirrored;          // its entities' world transforms mirror it, a sprite's or text's never counted
     bool numbered;          // its entities are drawn by scene_api->drawing_add, each instance with a number
+    const scene_given *given; // what was given with their drawings, of the same content, bound in group 3; NULL for
+                              // nothing, as with an atlas
 } look;
 
 // Whether look p is a sprite's or a text's.
@@ -230,7 +232,6 @@ struct scene_render {
     seen_node *seen_nodes; // the nodes as a layout's view sees them, in tree order
     look *looks;
     uint32_t look_count, look_capacity;
-    uint32_t gathered_look_count; // those the prepare found, before the numbered ones its views added
     uint32_t *tree; // by entity index: its number in tree order, UINT32_MAX outside the tree
     uint32_t tree_capacity;
     uint32_t *places; // by number in tree order, those outside the tree after it by entity index: its slot
@@ -624,19 +625,16 @@ static void order_nodes(const gathering *g, uint32_t chunk_count, uint32_t tree_
         if (r->places[i] != UINT32_MAX) r->ordered[r->count++] = r->places[i];
 }
 
-static int by_id(uint64_t a, uint64_t b) {
-    return a < b ? -1 : a > b;
-}
-
-// How looks a and b sort: by material, mesh, atlases, mirroring and whether they are numbered; 0 for two that batch
-// together.
+// How looks a and b sort: by material, mesh, atlases, mirroring, whether they are numbered and what they were given; 0
+// for two that batch together.
 static int compare_looks(const look *a, const look *b) {
-    int order = by_id(a->material.id, b->material.id);
-    if (!order) order = by_id(a->mesh.id, b->mesh.id);
-    if (!order) order = by_id(a->atlas.texture.id, b->atlas.texture.id);
-    if (!order) order = by_id(a->atlas.icon_texture.id, b->atlas.icon_texture.id);
-    if (!order) order = by_id(a->mirrored, b->mirrored);
-    return order ? order : by_id(a->numbered, b->numbered);
+    int order = scene_compare_numbers(a->material.id, b->material.id);
+    if (!order) order = scene_compare_numbers(a->mesh.id, b->mesh.id);
+    if (!order) order = scene_compare_numbers(a->atlas.texture.id, b->atlas.texture.id);
+    if (!order) order = scene_compare_numbers(a->atlas.icon_texture.id, b->atlas.icon_texture.id);
+    if (!order) order = scene_compare_numbers(a->mirrored, b->mirrored);
+    if (!order) order = scene_compare_numbers(a->numbered, b->numbered);
+    return order ? order : scene_given_compare(a->given, b->given);
 }
 
 static int by_look(const void *a, const void *b) {
@@ -703,7 +701,6 @@ static void gather(scene_render *r, scene_tree *tree, const char *call) {
     scene_split_chunks(count, keep_chunks, &g);
     order_nodes(&g, count, tree_count, world->next_index);
     rank_looks(r);
-    r->gathered_look_count = r->look_count;
 }
 
 // The size of texture at mip, {0, 0} while it is not ready, and for 0 silently and a stale one, failing call.
@@ -813,6 +810,7 @@ static void prepare(cog_scene scene, scene_render *r, const char *call) {
     }
     r->layout_count = 0;
     r->count = r->look_count = 0;
+    scene_drawing_list_drop_given(&r->drawings);
     r->joint_matrix_count = r->joint_matrices_uploaded = 1;
     // Uploaded once for every view the frame draws, kept until the next prepare, as the layouts are.
     gfx_api->buffer_destroy(r->animation_buffer);
@@ -1122,6 +1120,44 @@ static bool can_draw_mesh(cog_mesh mesh, const char *call) {
     return state != COG_RESOURCE_FAILED;
 }
 
+// Whether drawing's bindings and flags can be taken, failing call if not.
+static bool is_given_valid(const cog_scene_drawing *drawing, const char *call) {
+    const uint32_t count = drawing->binding_count;
+    if (count > 8) {
+        core_api->fail_at_call(call, "drawing->binding_count is %u, more than its 8 bindings", count);
+        return false;
+    }
+    if (count && !drawing->bindings) {
+        core_api->fail_at_call(call, "drawing->bindings is NULL with a count of %u", count);
+        return false;
+    }
+    if (drawing->flag_count && !drawing->flags) {
+        core_api->fail_at_call(call, "drawing->flags is NULL with a count of %u", drawing->flag_count);
+        return false;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        const char *problem = scene_find_bind_problem(&drawing->bindings[i]);
+        if (!problem) continue;
+        core_api->fail_at_call(call, "drawing->bindings[%u]%s", i, problem);
+        return false;
+    }
+    for (uint32_t i = 0; i < drawing->flag_count; i++) {
+        if (drawing->flags[i] && drawing->flags[i][0]) continue;
+        core_api->fail_at_call(call, "drawing->flags[%u] is %s", i, drawing->flags[i] ? "empty" : "NULL");
+        return false;
+    }
+    return true;
+}
+
+// What drawing gives its entity, of look own, kept for the frame.
+static const scene_given *keep_given(scene_render *r, const look *own, const cog_scene_drawing *drawing,
+                                     const char *call) {
+    cog_material_desc desc;
+    const bool chooses_variant = drawing->flag_count && scene_material_desc(own->material, &desc, call);
+    return scene_drawing_list_keep_given(&r->drawings, drawing,
+                                         chooses_variant ? gfx_api->shader_reflection(desc.shader) : nullptr);
+}
+
 uint32_t *scene_drawing_add(cog_scene scene, const cog_scene_drawing *drawing) {
     static const char call[] = "scene_api->drawing_add";
     scene_render *r = scene_get_render(scene, call);
@@ -1147,30 +1183,40 @@ uint32_t *scene_drawing_add(cog_scene scene, const cog_scene_drawing *drawing) {
         core_api->fail_at_call(call, "%s", wrong);
         return nullptr;
     }
-    if (drawing->mesh.id && !can_draw_mesh(drawing->mesh, call)) return nullptr;
-    return scene_drawing_list_add(&r->drawings, r->ordered[node], node, drawing->mesh, drawing->count);
+    if (!is_given_valid(drawing, call) || (drawing->mesh.id && !can_draw_mesh(drawing->mesh, call))) return nullptr;
+    const scene_given *given = drawing->count ? keep_given(r, own, drawing, call) : nullptr;
+    return scene_drawing_list_add(&r->drawings, r->ordered[node],
+                                  (scene_drawing){.mesh = drawing->mesh, .count = drawing->count, .node = node,
+                                                  .given = given});
 }
 
-// The place among r's looks of what an entity of look own is drawn with by number, as mesh, or as its own for 0, added
-// where the frame has none yet: no_look while mesh is not ready.
-static uint32_t find_numbered_look(scene_render *r, uint32_t own, cog_mesh mesh, const char *call) {
-    look numbered = r->looks[own];
-    numbered.numbered = true;
-    if (mesh.id) {
-        numbered.mesh = mesh;
-        numbered.drawn = scene_mesh_ready(mesh, call);
-        if (!numbered.drawn) return no_look;
-    }
-    for (uint32_t i = r->gathered_look_count; i < r->look_count; i++)
-        if (!compare_looks(&r->looks[i], &numbered)) return i;
-    // Past every rank the prepare gave, which are fewer than its looks.
-    numbered.rank = r->look_count;
-    return add_look(r, &numbered);
+// An entity a view draws by number: its drawing, and the look it has by it, not yet among the render's.
+typedef struct numbered_node {
+    look look;
+    const scene_drawing *drawing;
+} numbered_node;
+
+static int compare_numbered_nodes(const void *a, const void *b) {
+    return compare_looks(&((const numbered_node *)a)->look, &((const numbered_node *)b)->look);
 }
 
-// Has l's view draw what r's drawings, given by its subscribers, say of its entities.
-static void apply_drawings(scene_render *r, layout *l) {
+// Makes the look that drawing's entity, of look own, is drawn with: false while its mesh is not ready.
+static bool make_numbered_look(look own, const scene_drawing *drawing, const char *call, look *numbered) {
+    *numbered = own;
+    numbered->numbered = true;
+    numbered->given = drawing->given;
+    if (!drawing->mesh.id) return true;
+    numbered->mesh = drawing->mesh;
+    numbered->drawn = scene_mesh_ready(drawing->mesh, call);
+    return numbered->drawn;
+}
+
+// Has l's view draw what r's drawings, given by its subscribers, say of its entities. They are sorted by their looks,
+// so that those batching together, and no others, get one, however many there are.
+static void apply_drawings(scene_render *r, layout *l, cog_arena *arena) {
     static const char call[] = "scene_api->drawing_add";
+    numbered_node *nodes = COG_ARENA_ALLOC_ARRAY(arena, numbered_node, r->drawings.count);
+    uint32_t count = 0;
     for (uint32_t i = 0; i < r->drawings.count; i++) {
         const scene_drawing *drawing = &r->drawings.items[i];
         const uint32_t slot = r->ordered[drawing->node];
@@ -1180,13 +1226,26 @@ static void apply_drawings(scene_render *r, layout *l) {
             continue;
         }
         seen_node *seen = &r->seen_nodes[drawing->node];
-        const uint32_t found = drawing->count ? find_numbered_look(r, seen->look, drawing->mesh, call) : no_look;
-        if (found == no_look) {
-            seen->visibility = UNSEEN;
-            continue;
+        seen->visibility = UNSEEN;
+        if (!drawing->count || !make_numbered_look(r->looks[seen->look], drawing, call, &nodes[count].look)) continue;
+        nodes[count++].drawing = drawing;
+    }
+    if (count) qsort(nodes, count, sizeof *nodes, compare_numbered_nodes);
+    for (uint32_t i = 0, place = no_look; i < count; i++) {
+        look *numbered = &nodes[i].look;
+        const scene_drawing *drawing = nodes[i].drawing;
+        seen_node *seen = &r->seen_nodes[drawing->node];
+        if (!i || compare_looks(&nodes[i - 1].look, numbered)) {
+            // Past every rank the prepare gave, which are fewer than its looks.
+            numbered->rank = r->look_count;
+            const bool is_drawn =
+                !drawing->given || !drawing->given->binding_count ||
+                scene_material_check_group_3(numbered->material, r->nodes[r->ordered[drawing->node]].entity, call);
+            place = is_drawn ? add_look(r, numbered) : no_look;
         }
-        const look *drawn = &r->looks[found];
-        seen->look = found;
+        if (place == no_look) continue;
+        const look *drawn = &r->looks[place];
+        seen->look = place;
         seen->visibility = drawn->blended ? BLENDED : OPAQUE;
         if (!drawn->blended) seen->key = (uint64_t)drawn->rank << 32 | (uint32_t)seen->key;
         l->has_numbers = true;
@@ -1197,7 +1256,7 @@ static void apply_drawings(scene_render *r, layout *l) {
 // Calls COG_SCENE_DRAW_HOOK's subscribers, where there are any, with the entities l's view, culled, shows and where
 // each's joints' matrices begin, as the frame's views before it left them, and keeps what they wrote and how they have
 // each drawn.
-static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l) {
+static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, cog_arena *arena) {
     l->has_joints = l->has_numbers = false;
     l->repeated_count = 0;
     if (!r->draw_hook.id) return;
@@ -1219,7 +1278,7 @@ static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l) {
         r->first_joints[r->ordered[told->nodes[i]]] = told->first_joints[i];
         l->has_joints |= told->first_joints[i] != 0;
     }
-    apply_drawings(r, l);
+    if (r->drawings.count) apply_drawings(r, l, arena);
 }
 
 // Uploads the joints' matrices given since the last upload, after the frame's others. Where they outgrow the buffer,
@@ -1255,7 +1314,7 @@ static const layout *layout_of(cog_scene scene, scene_render *r, const view *v, 
     layout *l = &r->layouts[r->layout_count++];
     l->v = *v;
     cull(r, v);
-    call_draw_subscribers(scene, r, l);
+    call_draw_subscribers(scene, r, l, arena);
     lay_out(r, l);
     if (l->has_joints) upload_joint_matrices(r);
     if (l->batch_count) l->buffer = upload(r, l, arena);
@@ -1347,6 +1406,9 @@ static void draw_all(const scene_render *r, const layout *l, const cog_scene_pas
         if (!previous || p->material.id != previous->material.id) scene_material_set_group_1(p->material, call);
         if (!previous || is_sprite_or_text(p) != is_sprite_or_text(previous) || p->numbered != previous->numbered)
             gfx_api->set_binding((cog_gfx_slot){0, 7}, make_joints_or_sprites_binding(r, l, p));
+        if (p->given && p->given->binding_count &&
+            (!previous || scene_given_compare(p->given, previous->given)))
+            gfx_api->set_group(3, p->given->bindings, p->given->binding_count);
         if (is_sprite_or_text(p) && (!previous || memcmp(&p->atlas, &previous->atlas, sizeof p->atlas))) {
             gfx_api->set_binding((cog_gfx_slot){3, 0}, (cog_gfx_bind){.texture = p->atlas.texture});
             gfx_api->set_binding((cog_gfx_slot){3, 1}, (cog_gfx_bind){.sampler = p->atlas.sampler});
@@ -1570,7 +1632,8 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     memset(pipelines, 0, l->batch_count * sizeof *pipelines);
     for (uint32_t i = 0; drawn && i < l->batch_count; i++) {
         const look *p = &r->looks[l->batches[i].look];
-        pipelines[i] = scene_material_pipeline(p->material, pass->name, p->drawn, p->mirrored, &targets, call);
+        pipelines[i] = scene_material_pipeline(p->material, pass->name, p->drawn, p->mirrored,
+                                               p->given ? p->given->flags : (scene_flag_names){}, &targets, call);
         if (pipelines[i].pipeline.id && pipelines[i].zeros_slot != scene_no_zeros && !r->zeros.id)
             r->zeros = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX,
                                               (cog_bytes){nullptr, scene_zeros_size});

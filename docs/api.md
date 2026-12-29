@@ -3745,6 +3745,9 @@ typedef struct cog_material_desc {
 //   @group(3) @binding(3) var cog_icon_atlas_sampler: sampler;    // sprite's where they have none; declared by
 //                                                                 // cog:wgsl/text alone, whose cog_text_sample(text,
 //                                                                 // uv, page) gives a letter's or an icon's colour
+//   @group(3) ...                                                 // or, for neither a sprite nor a text, what a
+//                                                                 // subscriber of COG_SCENE_DRAW_HOOK gives with the
+//                                                                 // entity's drawing; declared outside every #if
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
 //   without vs_<name> is skipped in that pass. A mesh without locations 5 and 6, the joints and the weights, gives a
 //   shader that reads them, as a vec4u and a vec4f, zeros, so cog_skin leaves it as it is; one lacking any other
@@ -4038,8 +4041,8 @@ scene calls whoever subscribed at two moments of its work, by `cog_hook_subscrib
 
 // On the main thread, inside the render, once a frame for each view, a camera's or one with matrices of its own, its
 // entities chosen and its first pass not begun. A subscriber reads the world and does not change it, and may give the
-// entities joints' matrices, by first_joints, and have any of them drawn several times in the view, by
-// scene_api->drawing_add. data is a cog_scene_draw_data.
+// entities joints' matrices, by first_joints, and have any of them drawn several times in the view, with textures,
+// buffers and flags of their own, by scene_api->drawing_add. data is a cog_scene_draw_data.
 #define COG_SCENE_DRAW_HOOK "cog.scene.draw"
 
 typedef struct cog_scene_update_data {
@@ -4063,11 +4066,17 @@ typedef struct cog_scene_draw_data {
     cog_scene_detail detail;             // its measure
 } cog_scene_draw_data;
 
-// How an entity is drawn in one view, given by a subscriber of COG_SCENE_DRAW_HOOK.
+// How an entity is drawn in one view, given by a subscriber of COG_SCENE_DRAW_HOOK. All that is pointed at is copied
+// as it is given.
 typedef struct cog_scene_drawing {
-    uint32_t entity;   // its place in cog_scene_draw_data's entities
-    cog_mesh mesh;     // 0 = its cog_mesh
-    uint32_t count;    // how many times, all in one draw; 0 = not in this view
+    uint32_t             entity;     // its place in cog_scene_draw_data's entities
+    cog_mesh             mesh;       // 0 = its cog_mesh
+    uint32_t             count;      // how many times, all in one draw; 0 = not in this view
+    const cog_gfx_bind  *bindings;   // group 3, array index = @binding; the subscriber keeps what they name until the
+                                     // frame has been drawn
+    uint32_t             binding_count;   // at most 8; 0 = none
+    const char *const   *flags;      // choose its shader's variant, beside the mesh's and the material's: "HAS_HOLES"
+    uint32_t             flag_count;
 } cog_scene_drawing;
 
 COG_STATIC_ASSERT(sizeof(cog_joint_matrix) == 48, "cog_joint_matrix's layout");
@@ -4333,8 +4342,9 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     // entity drawn as drawing says in this view alone, and gives room for drawing's count numbers, one for each
     // drawing, which the subscriber writes before its next call here or its return, and the shader reads by
     // cog:wgsl/scene's cog_number_get. A second for the same entity takes the place of the first. Not for an entity
-    // given joints' matrices in this view, nor one that shows a sprite or a text. NULL for a count of 0; and anywhere
-    // else, or for a drawing that is wrong, NULL too, setting the last error.
+    // given joints' matrices in this view, nor one that shows a sprite or a text. With bindings, a shader that declares
+    // nothing in group 3 draws nothing, which is warned of once, naming the entity and the shader. NULL for a count of
+    // 0; and anywhere else, or for a drawing that is wrong, NULL too, setting the last error.
     uint32_t *(*drawing_add)(cog_scene scene, const cog_scene_drawing *drawing);
 } cog_scene_api;
 ```

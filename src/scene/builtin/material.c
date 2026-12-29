@@ -1,10 +1,10 @@
 // Materials (api.md, scene; architecture.md, Scene, Materials and Resources): a resource whose desc is checked and
 // copied at its create, from any thread, which turns READY with its shader, at step 2 of a frame or at once inside
 // the render callback, and FAILED with it. Drawing makes a pipeline for each pass, mesh layout, mirrored or not, set
-// of target formats and set of the textures it sets, from the variant of its shader for the layout, those textures and
-// its alpha cutoff, with the material's render state, in the render callback, and keeps it with the material until the
-// material goes, or the device does: the first draw after a loss makes them again, on the new device, as at start,
-// while the material keeps its bindings.
+// of target formats, set of the textures it sets and set of the flags a subscriber gave with an entity's drawing, from
+// the variant of its shader for the layout, those textures, those flags and its alpha cutoff, with the material's
+// render state, in the render callback, and keeps it with the material until the material goes, or the device does: the
+// first draw after a loss makes them again, on the new device, as at start, while the material keeps its bindings.
 //
 // A material has two holds, each let go on the main thread, as a gfx pipeline's: its settling's, and its resource's,
 // which its type's destroy lets go by queueing the release. So the settling never runs on a freed material, a
@@ -30,14 +30,15 @@
 #include <stdio.h>
 #include <string.h>
 
-// A pipeline made for a pass, a mesh layout, mirrored or not, the formats of a pass's targets and the count of textures
-// its material set.
+// A pipeline made for a pass, a mesh layout, mirrored or not, the formats of a pass's targets, the count of textures
+// its material set and the flags given with an entity's drawing.
 typedef struct variant {
     char *pass;
     cog_mesh_layout layout;
     bool mirrored;
     cog_gfx_targets targets;
     uint32_t texture_count;
+    scene_flag_names given; // its own copy
     scene_mesh_pipeline drawn_with; // its pipeline 0 where the material is skipped
 } variant;
 
@@ -71,6 +72,7 @@ typedef struct material {
     const char **textures; // the names of the bindings it set to a texture, the bindings' own; one stays once in, so
                            // their count tells a material's sets of them apart
     uint32_t texture_count;
+    bool warned_of_group_3; // that its shader declares none
 } material;
 
 // A binding of name to bind, unresolved, its name and bind's data copied.
@@ -86,12 +88,18 @@ static void free_named(const named *n) {
     core_api->free((void *)n->bind.data.ptr);
 }
 
-static void let_go(material *m) {
-    if (__atomic_sub_fetch(&m->holds, 1, __ATOMIC_ACQ_REL)) return;
+static void drop_pipelines(material *m) {
     for (uint32_t i = 0; i < m->count; i++) {
         gfx_api->pipeline_destroy(m->variants[i].drawn_with.pipeline);
         core_api->free(m->variants[i].pass);
+        core_api->free((void *)m->variants[i].given.text);
     }
+    m->count = 0;
+}
+
+static void let_go(material *m) {
+    if (__atomic_sub_fetch(&m->holds, 1, __ATOMIC_ACQ_REL)) return;
+    drop_pipelines(m);
     core_api->free(m->variants);
     for (uint32_t i = 0; i < m->binding_count; i++) free_named(&m->bindings[i]);
     core_api->free(m->bindings);
@@ -374,18 +382,15 @@ void scene_material_bind(cog_material material, const char *name, cog_gfx_bind b
     core_api->mutex_unlock(&holding.lock);
 }
 
-// Whether bind sets exactly one of its four members, data with bytes, failing call if not.
-static bool bind_valid(const char *call, cog_gfx_bind bind) {
-    bool data = bind.data.ptr || bind.data.size;
-    int set = (bind.buffer.id != 0) + (bind.texture.id != 0) + (bind.sampler.id != 0) + data;
-    const char *wrong = !set                ? "bind sets none of buffer, texture, sampler and data"
-                        : set > 1           ? "bind sets more than one of buffer, texture, sampler and data"
-                        : !data             ? nullptr
-                        : !bind.data.ptr    ? "bind.data.ptr is NULL with a size"
-                        : !bind.data.size   ? "bind.data.size is 0"
-                                            : nullptr;
-    if (wrong) core_api->fail_at_call(call, "%s", wrong);
-    return !wrong;
+const char *scene_find_bind_problem(const cog_gfx_bind *bind) {
+    bool data = bind->data.ptr || bind->data.size;
+    int set = (bind->buffer.id != 0) + (bind->texture.id != 0) + (bind->sampler.id != 0) + data;
+    return !set               ? " sets none of buffer, texture, sampler and data"
+           : set > 1          ? " sets more than one of buffer, texture, sampler and data"
+           : !data            ? nullptr
+           : !bind->data.ptr  ? ".data.ptr is NULL with a size"
+           : !bind->data.size ? ".data.size is 0"
+                              : nullptr;
 }
 
 void scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind) {
@@ -394,7 +399,11 @@ void scene_material_set_binding(cog_material material, const char *name, cog_gfx
         core_api->fail_at_call(call, "name is NULL");
         return;
     }
-    if (bind_valid(call, bind)) scene_material_bind(material, name, bind, call);
+    const char *problem = scene_find_bind_problem(&bind);
+    if (problem)
+        core_api->fail_at_call(call, "bind%s", problem);
+    else
+        scene_material_bind(material, name, bind, call);
 }
 
 cog_gfx_bind scene_material_binding(cog_material material, const char *name, const char *call) {
@@ -539,24 +548,23 @@ static scene_mesh_pipeline make_pipeline(const material *m, cog_gfx_shader shade
     return (scene_mesh_pipeline){gfx_api->pipeline_create(core_api->new_resource_id(), &desc), zeros_slot};
 }
 
+static bool has_same_flags(scene_flag_names a, scene_flag_names b) {
+    return a.size == b.size && (!a.size || !memcmp(a.text, b.text, a.size));
+}
+
 scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
-                                            bool mirrored, const cog_gfx_targets *targets, const char *call) {
+                                            bool mirrored, scene_flag_names given, const cog_gfx_targets *targets,
+                                            const char *call) {
     cog_resource_state state;
     struct material *m = core_api->resource_object(material.id, &material_type, call, &state, nullptr);
     if (!m || state != COG_RESOURCE_READY) return (scene_mesh_pipeline){};
     // Those made before a device loss went with it.
-    if (gfx_api->lost_since(&m->losses)) {
-        for (uint32_t i = 0; i < m->count; i++) {
-            gfx_api->pipeline_destroy(m->variants[i].drawn_with.pipeline);
-            core_api->free(m->variants[i].pass);
-        }
-        m->count = 0;
-    }
+    if (gfx_api->lost_since(&m->losses)) drop_pipelines(m);
     for (uint32_t i = 0; i < m->count; i++) {
         const variant *v = &m->variants[i];
         if (v->mirrored == mirrored && v->texture_count == m->texture_count &&
             !memcmp(&v->targets, targets, sizeof v->targets) && strcmp(v->pass, pass) == 0 &&
-            !memcmp(&v->layout, &mesh->layout, sizeof v->layout))
+            !memcmp(&v->layout, &mesh->layout, sizeof v->layout) && has_same_flags(v->given, given))
             return v->drawn_with;
     }
     // Asked for again at the next frame while the variant is pending.
@@ -565,6 +573,7 @@ scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *p
                                                                   .textures = m->textures,
                                                                   .texture_count = m->texture_count,
                                                                   .alpha_cutoff = m->desc.alpha_cutoff,
+                                                                  .given = given,
                                                               });
     if (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) return (scene_mesh_pipeline){};
     if (m->count == m->capacity) {
@@ -572,6 +581,7 @@ scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *p
         m->variants = core_api->realloc(m->variants, m->capacity * sizeof *m->variants);
     }
     size_t length = strlen(pass) + 1;
+    if (given.size) given.text = memcpy(core_api->alloc(given.size), given.text, given.size);
     variant *v = &m->variants[m->count++];
     *v = (variant){
         .pass = memcpy(core_api->alloc(length), pass, length),
@@ -579,9 +589,27 @@ scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *p
         .mirrored = mirrored,
         .targets = *targets,
         .texture_count = m->texture_count,
+        .given = given,
         .drawn_with = make_pipeline(m, shader, pass, mesh, mirrored, targets),
     };
     return v->drawn_with;
+}
+
+bool scene_material_check_group_3(cog_material material, cog_entity entity, const char *call) {
+    struct material *m = core_api->resource_object(material.id, &material_type, call, nullptr, nullptr);
+    const cog_wgsl_reflection *reflection = m ? gfx_api->shader_reflection(m->desc.shader) : nullptr;
+    if (!reflection) return true;
+    for (uint32_t i = 0; i < reflection->binding_count; i++)
+        if (reflection->bindings[i].group == 3) return true;
+    if (m->warned_of_group_3) return false;
+    m->warned_of_group_3 = true;
+    const char *id = core_api->resource_id_of(m->desc.shader.id);
+    char handle[32];
+    snprintf(handle, sizeof handle, "0x%016" PRIx64, m->desc.shader.id);
+    core_api->log(COG_LOG_WARN,
+                  "%s: entity %u is not drawn: it is given bindings, and its shader, %s, declares nothing in group 3",
+                  call, entity.index, id ? id : handle);
+    return false;
 }
 
 // The materials scene keeps, one per shader. The update asks for them, sprites' and text's, and render's prepare runs
