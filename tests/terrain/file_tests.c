@@ -1,0 +1,230 @@
+// Terrains loaded from their files and their heights' (architecture.md, Terrain, A terrain, and Size and heights), on
+// headless, each body a child's, which registers terrain. The files are made in the test.
+
+#include "terrain/lands.h"
+#include "test.h"
+#include "text_files.h"
+
+#include "cog.h"
+#include "cog/test.h"
+
+#include <math.h>
+#include <string.h>
+
+static const char land_id[] = "levels/hills.terrain.json";
+
+// What the files hold: land_id's text, and the heights beside it.
+static const char *land_text;
+static uint8_t *heights;
+static size_t heights_size;
+
+// 0 to 65535 stand for 0 to 65535 metres, so a height is its number.
+#define RANGE "\"lowest\": 0, \"highest\": 65535"
+
+static cog_bytes get_file(const char *path) {
+    static const char prefab[] = "[{\"entity\": 1, \"cog_transform\": {\"position\": [100, 7, 0]},"
+                                 " \"cog_terrain\": {\"id\": \"levels/hills.terrain.json\"}}]";
+    if (strcmp(path, land_id) == 0) return (cog_bytes){land_text, strlen(land_text)};
+    if (strcmp(path, "levels/hills.r16") == 0) return (cog_bytes){heights, heights_size};
+    if (strcmp(path, "hills.prefab.json") == 0) return (cog_bytes){prefab, strlen(prefab)};
+    return (cog_bytes){};
+}
+
+// While is_held, the reads of the heights stay under way until complete_held.
+static bool is_held;
+static cog_fs_request held[4];
+static int held_count;
+
+static void read_file(void *, cog_fs_request request, const char *path) {
+    const cog_bytes bytes = get_file(path);
+    if (is_held && bytes.ptr == heights) held[held_count++] = request;
+    else fs_api->complete_read(request, bytes.ptr ? COG_FS_OK : COG_FS_NOT_FOUND, bytes);
+}
+
+// Completes the held read at an index with the heights there are now.
+static void complete_held(int index) {
+    fs_api->complete_read(held[index], COG_FS_OK, (cog_bytes){heights, heights_size});
+}
+
+static void step_a_few(void) {
+    for (int i = 0; i < 4; i++) platform_api->test_step();
+}
+
+// Makes the heights' file, squares + 1 a side, each get_height's in two bytes, the low one first.
+static void write_heights_file(uint32_t squares, height_fn get_height) {
+    const uint32_t side = squares + 1;
+    free(heights);
+    heights_size = (size_t)side * side * 2;
+    heights = malloc(heights_size);
+    for (uint32_t z = 0; z < side; z++) {
+        for (uint32_t x = 0; x < side; x++) {
+            const uint16_t height = get_height(x, z);
+            heights[((size_t)z * side + x) * 2] = (uint8_t)height;
+            heights[((size_t)z * side + x) * 2 + 1] = (uint8_t)(height >> 8);
+        }
+    }
+}
+
+// Another height at each point, a row's first more than 255 above the last's.
+static uint16_t give_own(uint32_t x, uint32_t z) {
+    return (uint16_t)(x + 300 * z);
+}
+
+static uint16_t give_level(uint32_t, uint32_t) {
+    return 40;
+}
+
+static void wait_for_land(void) {
+    while (core_api->get_resource_state(land_id) == COG_RESOURCE_PENDING && platform_api->test_step()) {}
+}
+
+static int run_body(void *body) {
+    static const cog_fs_reader reader = {read_file, stat_text_file, list_text_files, release_text_file, nullptr};
+    mount_files_of(&reader, nullptr);
+    (*(void (**)(void))body)();
+    return 0;
+}
+
+// Runs body in cog_test_run, which mounts the files above.
+static void run_with_files(void (*body)(void)) {
+    compose();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.no_audio = true}, run_body, &body));
+}
+
+// ---- loaded
+
+static void check_loaded(void) {
+    land_text = "{\"grid_step\": 2, " RANGE ", \"heights\": \"hills.r16\"}";
+    write_heights_file(64, give_own);
+    const cog_world world = ecs_api->world_create();
+    is_held = true;
+    show_terrain(world, (cog_entity){}, (cog_vec3){}, terrain_api->get(land_id));
+    step_a_few();
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state(land_id));
+    CHECK(is_nowhere(get_point(world, 4, 4)));
+    is_held = false;
+    complete_held(0);
+    wait_for_land();
+    // Rows run towards +Z, each towards +X, all of them there.
+    bool is_whole = true;
+    for (uint32_t z = 0; z <= 64; z++)
+        for (uint32_t x = 0; x <= 64; x++)
+            is_whole &= fabsf(get_point(world, 2 * (float)x, 2 * (float)z).position.y - give_own(x, z)) < 0.01f;
+    CHECK(is_whole);
+    CHECK(is_nowhere(get_point(world, 129, 4)));
+
+    cog_prefab_loader_register();
+    const cog_prefab prefab = ecs_api->prefab_get("hills.prefab.json");
+    while (ecs_api->prefab_get_state(prefab, true) == COG_RESOURCE_PENDING && platform_api->test_step()) {}
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){.prefab = prefab, .count = 1});
+    drain(world, buffer);
+    CHECK_EQ_FLOAT(7 + 52 + 300, get_point(world, 204, 2).position.y, 0.01f);
+}
+
+TEST_CHILD(loads_a_file) {
+    run_with_files(check_loaded);
+    CHECK_EQ_STR("", logged);
+}
+
+TEST(a_terrains_file_loads_its_heights_row_by_row_from_the_corner_and_a_prefab_holds_it) {
+    CHECK_CHILD_PASSED(loads_a_file);
+}
+
+// ---- loaded again
+
+static void check_reloaded(void) {
+    land_text = "{\"grid_step\": 1, " RANGE ", \"heights\": \"hills.r16\"}";
+    write_heights_file(32, give_own);
+    const cog_world world = ecs_api->world_create();
+    show_terrain(world, (cog_entity){}, (cog_vec3){}, terrain_api->get(land_id));
+    wait_for_land();
+
+    // Two reloads, smaller now, the second asked for while the first is under way. What was there stays until the
+    // second is whole, and the first, whose file comes later, is dropped.
+    is_held = true;
+    core_api->resource_reload(land_id);
+    step_a_few();
+    core_api->resource_reload(land_id);
+    step_a_few();
+    CHECK_EQ_INT(2, held_count);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state(land_id));
+    CHECK_EQ_FLOAT(20 + 300 * 2, get_point(world, 20, 2).position.y, 0.01f);
+    write_heights_file(16, give_level);
+    complete_held(1);
+    wait_for_land();
+    CHECK_EQ_FLOAT(40, get_point(world, 3, 2).position.y, 0.01f);
+    CHECK(is_nowhere(get_point(world, 20, 2)));
+    write_heights_file(16, give_own);
+    complete_held(0);
+    step_a_few();
+    CHECK_EQ_FLOAT(40, get_point(world, 3, 2).position.y, 0.01f);
+
+    // Unloaded while it loads, and loaded once more.
+    const char *const id = land_id;
+    core_api->resource_reload(land_id);
+    step_a_few();
+    core_api->resources_unload(&id, 1);
+    CHECK(is_nowhere(get_point(world, 3, 2)));
+    step_a_few();
+    is_held = false;
+    terrain_api->get(land_id);
+    wait_for_land();
+    CHECK_EQ_FLOAT(3 + 300 * 2, get_point(world, 3, 2).position.y, 0.01f);
+}
+
+TEST_CHILD(reloads_a_file) {
+    run_with_files(check_reloaded);
+    CHECK_EQ_STR("", logged);
+}
+
+TEST(a_terrain_loaded_again_is_as_it_was_until_the_new_one_is_whole) {
+    CHECK_CHILD_PASSED(reloads_a_file);
+}
+
+// ---- warned of and refused
+
+// Loads text as the terrain's file, whose state and last warning or error are then expected.
+static void check_file(cog_resource_state expected, const char *message, const char *text) {
+    const char *const id = land_id;
+    land_text = text;
+    logged[0] = '\0';
+    core_api->resources_load(&id, 1);
+    wait_for_land();
+    CHECK_EQ_STR(message, logged);
+    CHECK_EQ_INT(expected, core_api->get_resource_state(land_id));
+    core_api->resources_unload(&id, 1);
+}
+
+static void check_wrong_files(void) {
+    write_heights_file(16, give_level);
+#define ID "\"levels/hills.terrain.json\": "
+    check_file(COG_RESOURCE_READY, ID "line 2: a terrain has no key \"height\"",
+               "{\"grid_step\": 1, " RANGE ",\n\"height\": [1, 2],\n\"heights\": \"hills.r16\"}");
+    check_file(COG_RESOURCE_FAILED, ID "line 2: grid_step is 0, not above 0",
+               "{" RANGE ",\n\"grid_step\": 0,\n\"heights\": \"hills.r16\"}");
+    check_file(COG_RESOURCE_FAILED, ID "line 3: highest is 5, not above lowest, 5",
+               "{\"highest\": 5,\n\"grid_step\": 1,\n\"lowest\": 5,\n\"heights\": \"hills.r16\"}");
+    check_file(COG_RESOURCE_FAILED, ID "line 2: it has no \"grid_step\"", "{" RANGE ", \"heights\": \"hills.r16\"\n}");
+    check_file(COG_RESOURCE_FAILED, ID "line 1: heights is \"levels/hills.png\", and heights are read from .r16 alone",
+               "{\"heights\": \"hills.png\",\n\"grid_step\": 1, " RANGE "}");
+    check_file(COG_RESOURCE_FAILED,
+               ID "line 1: heights is \"../a.r16\", no file of the terrain's folder: paths may not contain \"..\"",
+               "{\"heights\": \"../a.r16\",\n\"grid_step\": 1, " RANGE "}");
+    check_file(COG_RESOURCE_FAILED, ID "terrain: its heights, \"levels/a.r16\", are not found",
+               "{\"heights\": \"a.r16\", \"grid_step\": 1, " RANGE "}");
+    heights_size = 16 * 16 * 2;
+    check_file(COG_RESOURCE_FAILED,
+               ID "terrain: its heights, \"levels/hills.r16\", are 512 bytes: a terrain has 17, 33, 65, 129, 257, 513, "
+                  "1025, 2049 or 4097 heights a side, of 2 bytes each",
+               "{\"heights\": \"hills.r16\", \"grid_step\": 1, " RANGE "}");
+#undef ID
+}
+
+TEST_CHILD(loads_wrong_files) {
+    run_with_files(check_wrong_files);
+}
+
+TEST(what_is_wrong_in_a_terrains_file_is_told_with_its_line) {
+    CHECK_CHILD_PASSED(loads_wrong_files);
+}
