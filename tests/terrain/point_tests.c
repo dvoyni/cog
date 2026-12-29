@@ -1,0 +1,282 @@
+// Terrains made in code and refused, the ground asked for at any point, and terrains held by a prefab's file and a
+// world's save (architecture.md, Terrain), on headless. No plugin of the harness's own process has them, so each body
+// is a child's, which registers terrain, and but for the one that loads files, no loop runs.
+
+#include "terrain/lands.h"
+#include "test.h"
+#include "text_files.h"
+
+#include "cog.h"
+#include "cog/test.h"
+
+#include <string.h>
+
+static bool is_near(cog_vec3 expected, cog_vec3 actual) {
+    return cog_vec3_length(cog_vec3_sub(expected, actual)) < 1e-3f;
+}
+
+// Whether point is all zero, as where there is no terrain.
+static bool is_nowhere(cog_terrain_point point) {
+    static const cog_terrain_point nowhere;
+    return memcmp(&point, &nowhere, sizeof point) == 0;
+}
+
+// 0 to 65535 stand for 0 to 65535 metres here, so a height is its number.
+#define METRES .lowest = 0, .highest = 65535
+
+// ---- on the ground
+
+// Flat, but for one point of the square at (4, 6) risen by 8, which each of its triangles has or has not.
+static uint16_t raise_near_corner(uint32_t x, uint32_t z) {
+    return x == 4 && z == 6 ? 108 : 100;
+}
+
+static uint16_t raise_right_corner(uint32_t x, uint32_t z) {
+    return x == 5 && z == 6 ? 108 : 100;
+}
+
+TEST_CHILD(asks_by_the_triangle) {
+    compose();
+    const cog_world world = ecs_api->world_create();
+    const cog_terrain_desc desc = {.squares = 16, .grid_step = 2, METRES};
+    show_terrain(world, (cog_entity){}, (cog_vec3){}, create_terrain(desc, raise_near_corner));
+    show_terrain(world, (cog_entity){}, (cog_vec3){100, 0, 0}, create_terrain(desc, raise_right_corner));
+    // Quarters of the square in, from its corner at (8, 12) metres. The diagonal from (x + 1, z) to (x, z + 1) leaves
+    // the near corner to one triangle, and puts half the right corner's rise at the square's middle.
+    CHECK_EQ_FLOAT(104, get_point(world, 8.5f, 12.5f).position.y, 1e-3f);
+    CHECK_EQ_FLOAT(100, get_point(world, 9, 13).position.y, 1e-3f);
+    CHECK_EQ_FLOAT(100, get_point(world, 9.5f, 13.5f).position.y, 1e-3f);
+    CHECK_EQ_FLOAT(104, get_point(world, 109, 13).position.y, 1e-3f);
+    CHECK_EQ_FLOAT(102, get_point(world, 108.5f, 12.5f).position.y, 1e-3f);
+    CHECK_EQ_FLOAT(102, get_point(world, 109.5f, 13.5f).position.y, 1e-3f);
+    CHECK_EQ_STR("", logged);
+}
+
+TEST(the_ground_is_on_the_triangles_that_one_diagonal_cuts_each_square_into) {
+    CHECK_CHILD_PASSED(asks_by_the_triangle);
+}
+
+// 3 up for each point along x and 2 for each along z.
+static uint16_t give_slope(uint32_t x, uint32_t z) {
+    return (uint16_t)(3 * x + 2 * z);
+}
+
+// A ridge along z, at x = 8.
+static uint16_t raise_ridge(uint32_t x, uint32_t) {
+    return (uint16_t)(x < 8 ? x : 16 - x);
+}
+
+TEST_CHILD(asks_for_normals) {
+    compose();
+    const cog_world world = ecs_api->world_create();
+    const cog_terrain_desc desc = {.squares = 16, .grid_step = 2, METRES};
+    show_terrain(world, (cog_entity){}, (cog_vec3){}, create_terrain(desc, give_slope));
+    show_terrain(world, (cog_entity){}, (cog_vec3){100, 0, 0}, create_terrain(desc, raise_ridge));
+    // The same all over a plane, at its edges and corners too.
+    const cog_vec3 up_the_slope = cog_vec3_normalize((cog_vec3){-1.5f, 1, -1});
+    CHECK(is_near(up_the_slope, get_point(world, 11.3f, 6.1f).normal));
+    CHECK(is_near(up_the_slope, get_point(world, 0, 0).normal));
+    CHECK(is_near(up_the_slope, get_point(world, 32, 32).normal));
+    // Over the ridge it turns bit by bit where the triangles' jumps: straight up on top, and half way there between.
+    const cog_vec3 up = {0, 1, 0}, side = cog_vec3_normalize((cog_vec3){-0.5f, 1, 0});
+    CHECK(is_near(side, get_point(world, 114, 9).normal));
+    CHECK(is_near(cog_vec3_normalize(cog_vec3_add(side, up)), get_point(world, 115, 9).normal));
+    CHECK(is_near(up, get_point(world, 116, 9).normal));
+}
+
+TEST(the_normal_is_smooth_and_mixed_from_the_grid_points_around) {
+    CHECK_CHILD_PASSED(asks_for_normals);
+}
+
+// ---- which terrain
+
+static uint16_t give_ends(uint32_t x, uint32_t) {
+    return x < 8 ? 0 : 65535;
+}
+
+TEST_CHILD(asks_a_world) {
+    compose();
+    const cog_world world = ecs_api->world_create();
+    const cog_terrain_desc desc = {.squares = 16, .grid_step = 0.1f, .lowest = -20, .highest = 480};
+    const cog_terrain land = create_terrain(desc, give_ends);
+    CHECK(is_nowhere(get_point(world, 0.2f, 0.2f)));
+
+    // Two entities show one terrain, one of them below a node, hidden and on no layer.
+    const cog_component transform = scene_api->transform_component(), node = scene_api->node_component();
+    const cog_transform moved = {{10, 5, 0}, {0, 0, 0, 1}, {1, 1, 1}};
+    const cog_entity raft = entity_in(world, (const cog_component[]){transform, node},
+                                      (const void *const[]){&moved, &(cog_node){}}, 2);
+    const cog_entity first = show_terrain(world, (cog_entity){}, (cog_vec3){}, land);
+    const cog_entity second = show_terrain(world, raft, (cog_vec3){0, 1, 3}, land);
+    put(world, second, scene_api->visibility_component(), &(cog_visibility){.layers = 0});
+    cog_terrain_point points[4];
+    const cog_vec3 places[] = {{10.2f, -7, 3.2f}, {5, 0, 5}, {1.5f, 9, 0.3f}, {0.2f, 0, -0.2f}};
+    terrain_api->get_points(world, places, points, 4);
+    CHECK(same_entity(second, points[0].terrain) && is_near((cog_vec3){10.2f, -14, 3.2f}, points[0].position));
+    CHECK(is_nowhere(points[1]));
+    CHECK(same_entity(first, points[2].terrain) && is_near((cog_vec3){1.5f, 480, 0.3f}, points[2].position));
+    CHECK(is_nowhere(points[3]));
+
+    // As they stand at the call, with no update since, and in no other world.
+    move_to(world, raft, (cog_vec3){20, 5, 0});
+    CHECK(is_nowhere(get_point(world, 10.2f, 3.2f)));
+    CHECK(same_entity(second, get_point(world, 20.2f, 3.2f).terrain));
+    const cog_world other = ecs_api->world_create();
+    CHECK(is_nowhere(get_point(other, 0.2f, 0.2f)));
+    ecs_api->world_destroy(other);
+    CHECK(is_nowhere(get_point((cog_world){}, 0.2f, 0.2f)));
+    CHECK_EQ_STR("", logged);
+    CHECK(is_nowhere(get_point(other, 0.2f, 0.2f)));
+    CHECK(strstr(logged, "terrain_api->get_points: "));
+
+    // A neighbour may stand a hundredth of a step off, and no place falls between the two.
+    show_terrain(world, (cog_entity){}, (cog_vec3){1.6008f, 0, 0}, land);
+    CHECK(same_entity(first, get_point(world, 1.6004f, 1).terrain));
+    CHECK(is_nowhere(get_point(world, -0.002f, 1)));
+
+    terrain_api->destroy(land);
+    CHECK(is_nowhere(get_point(world, 0.2f, 0.2f)));
+    CHECK(strstr(logged, "terrain_api->get_points: "));
+}
+
+TEST(points_are_of_whichever_terrain_stands_there_at_the_call) {
+    CHECK_CHILD_PASSED(asks_a_world);
+}
+
+static uint16_t give_rough(uint32_t x, uint32_t z) {
+    return (uint16_t)(x * 7919 + z * 104729);
+}
+
+enum { WORLD_COUNT = 64, ASKER_COUNT = 32, ASKED_COUNT = 50 };
+
+typedef struct asking {
+    cog_world worlds[WORLD_COUNT];
+    cog_vec3 places[ASKED_COUNT];
+    cog_terrain_point points[ASKER_COUNT][WORLD_COUNT][ASKED_COUNT];
+} asking;
+
+static bool ask(void *payload, uint32_t index) {
+    asking *asked = payload;
+    for (int i = 0; i < WORLD_COUNT; i++)
+        terrain_api->get_points(asked->worlds[i], asked->places, asked->points[index][i], ASKED_COUNT);
+    return true;
+}
+
+TEST_CHILD(asks_from_threads) {
+    compose();
+    static asking asked;
+    const cog_terrain land = create_terrain((cog_terrain_desc){.squares = 64, .grid_step = 1, METRES}, give_rough);
+    for (int i = 0; i < WORLD_COUNT; i++) {
+        asked.worlds[i] = ecs_api->world_create();
+        for (int side = 0; side < 2; side++)
+            show_terrain(asked.worlds[i], (cog_entity){}, (cog_vec3){64.0f * (float)side, 0, 0}, land);
+    }
+    cog_rng rng = core_api->rng_seed(3);
+    for (int i = 0; i < ASKED_COUNT; i++)
+        asked.places[i] = (cog_vec3){140 * core_api->rng_float(&rng), 0, 70 * core_api->rng_float(&rng)};
+    // Each world's first question comes from several threads.
+    core_api->job_wait(core_api->job_run(ask, &asked, ASKER_COUNT, COG_JOB_HIGH));
+    for (int i = 0; i < WORLD_COUNT; i++) {
+        cog_terrain_point expected[ASKED_COUNT];
+        terrain_api->get_points(asked.worlds[i], asked.places, expected, ASKED_COUNT);
+        for (int asker = 0; asker < ASKER_COUNT; asker++)
+            CHECK(memcmp(expected, asked.points[asker][i], sizeof expected) == 0);
+    }
+}
+
+TEST(several_threads_ask_at_once_and_get_what_one_does) {
+    CHECK_CHILD_PASSED(asks_from_threads);
+}
+
+// ---- what is refused
+
+static void check_refused(const char *expected, cog_terrain_desc desc) {
+    CHECK(!terrain_api->create(core_api->new_resource_id(), &desc).id);
+    CHECK_EQ_STR(expected, core_api->get_last_error());
+}
+
+TEST_CHILD(refuses_terrains) {
+    compose();
+    static const uint16_t heights[17 * 17];
+#define CREATE "terrain_api->create: "
+#define SIZES ": a terrain has 16, 32, 64, 128, 256, 512, 1024, 2048 or 4096 a side, and one height more"
+    check_refused(CREATE "squares is 17" SIZES, (cog_terrain_desc){17, 1, 0, 1, heights});
+    check_refused(CREATE "squares is 8" SIZES, (cog_terrain_desc){8, 1, 0, 1, heights});
+    check_refused(CREATE "squares is 8192" SIZES, (cog_terrain_desc){8192, 1, 0, 1, heights});
+    check_refused(CREATE "grid_step is 0, not above 0", (cog_terrain_desc){16, 0, 0, 1, heights});
+    check_refused(CREATE "highest is 5, not above lowest, 5", (cog_terrain_desc){16, 1, 5, 5, heights});
+    check_refused(CREATE "heights is NULL", (cog_terrain_desc){16, 1, 0, 1, nullptr});
+#undef SIZES
+#undef CREATE
+}
+
+TEST(a_terrain_that_does_not_fit_is_refused_by_a_message_that_says_what_does) {
+    CHECK_CHILD_PASSED(refuses_terrains);
+}
+
+// ---- by its id
+
+static cog_mutex holding_back; // held until the terrain may be made
+
+static void load_land(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
+    core_api->mutex_lock(&holding_back);
+    create_terrain_into(res, (cog_terrain_desc){.squares = 16, .grid_step = 1, METRES}, give_slope);
+    core_api->mutex_unlock(&holding_back);
+}
+
+static const char *get_text(const char *path) {
+    if (strcmp(path, "hills.prefab.json") == 0)
+        return "[{\"entity\": 1, \"cog_transform\": {\"position\": [0, 7, 0]},"
+               " \"cog_terrain\": {\"id\": \"hills.land\"}}]";
+    return nullptr;
+}
+
+static void check_loaded(void) {
+    mount_text_files(get_text);
+    core_api->loader_register("*.land", 0, load_land, nullptr);
+    core_api->mutex_lock(&holding_back);
+    const char *const id = "hills.land";
+    core_api->resources_load(&id, 1);
+    const cog_world world = ecs_api->world_create();
+    show_terrain(world, (cog_entity){}, (cog_vec3){}, (cog_terrain){core_api->resource_id(id).id});
+    const bool is_there_early = !is_nowhere(get_point(world, 4, 4));
+    core_api->mutex_unlock(&holding_back);
+    CHECK(!is_there_early);
+
+    const cog_prefab prefab = ecs_api->prefab_get("hills.prefab.json");
+    while (ecs_api->prefab_get_state(prefab, true) == COG_RESOURCE_PENDING && platform_api->test_step()) {}
+    const cog_world copied = ecs_api->world_create();
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(copied);
+    ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){.prefab = prefab, .count = 1});
+    drain(copied, buffer);
+
+    cog_json_writer out = {};
+    cog_world_write_json(&out, nullptr, copied, nullptr);
+    cog_json in = cog_json_open((cog_bytes){out.ptr, strlen(out.ptr)});
+    const cog_world saved = ecs_api->world_create();
+    const cog_world_recording read = cog_world_read_json(saved, &in);
+    if (read.state == COG_RESOURCE_READY) drain(saved, read.buffer);
+    const bool is_id_alone = strstr(out.ptr, "hills.land") && !strstr(out.ptr, "heights");
+    core_api->free(out.ptr);
+    CHECK(is_id_alone);
+
+    const cog_world worlds[] = {world, copied, saved};
+    for (int i = 0; i < 3; i++)
+        CHECK(is_near((cog_vec3){4, i ? 27 : 20, 4}, get_point(worlds[i], 4, 4).position));
+}
+
+static int run_check_loaded(void *) {
+    check_loaded();
+    return 0;
+}
+
+TEST_CHILD(loads_a_terrain) {
+    compose();
+    cog_prefab_loader_register();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.no_audio = true}, run_check_loaded, nullptr));
+    CHECK_EQ_STR("", logged);
+}
+
+TEST(a_terrain_is_no_ground_while_it_loads_and_a_prefabs_file_and_a_save_hold_its_id) {
+    CHECK_CHILD_PASSED(loads_a_terrain);
+}

@@ -684,6 +684,8 @@ static int run_calls(int argc, char **argv) {
     if (fs.api_count) fputs("    cog_plugin_register_builtins();\n", out);
     // skeletal_anim's plugin, which the one above leaves out.
     if (contains(&fs.names, "cog_plugin_register_builtins_3d")) fputs("    cog_plugin_register_builtins_3d();\n", out);
+    // terrain's, which they both do.
+    if (contains(&fs.names, "cog_terrain_builtin_register")) fputs("    cog_terrain_builtin_register();\n", out);
     if (contains(&fs.names, "cog_mcp_builtin_register")) fputs("    cog_mcp_builtin_register(0, \"calls\", nullptr);\n", out);
     for (size_t a = 0; a < fs.api_count; a++)
         write_api_checks(out, &fs, &fs.apis[a], get_default_implementation(&fs, fs.apis[a].module), nullptr, &stubs);
