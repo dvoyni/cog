@@ -63,7 +63,7 @@ What is said of one file in an optional file beside it, such as that an image ho
 _Avoid_: meta, import settings, info, options
 
 **Loader**:
-What makes a file's resources when the game first asks for the file, chosen by the file's name. cog registers its own, most with their modules' plugins, the one of glTF models by a call of its own, and a game may register others or replace cog's. It is no plugin: it has no API.
+What makes a file's resources when the game first asks for the file, chosen by the file's name. cog registers its own, most with their modules' plugins, those of glTF models, of materials' files and of prefabs' files by a call of their own, and a game may register others or replace cog's. It is no plugin: it has no API.
 _Avoid_: importer, plugin, decoder, which reads one format's bytes and may be called by a loader
 
 ## Storefront
@@ -140,6 +140,10 @@ _Avoid_: quality, LOD bias, level, which is one of the forms a thing is drawn in
 How a surface looks: a shader with the images, vars and features given to it, and how it blends with what is behind. Many entities share one, and what changes in it changes on all of them.
 _Avoid_: look, skin, which is a mesh's bond to joints, shader, which is only the code
 
+**Drawing**:
+One of the times an entity is drawn in a view, told from its others by a number a plugin gives it. A mesh has one; a terrain has one for each patch.
+_Avoid_: instance, which is any entity's place in a draw, copy, which is a prefab's
+
 **Var**:
 A value a material gives its shader that is no image, such as a colour or how rough the surface is, known by its name in the shader.
 _Avoid_: parameter, property, number, uniform, constant
@@ -207,6 +211,10 @@ _Avoid_: layer, which is visibility's, ground material, splat, texture
 **Splat map**:
 A picture laid once over a terrain that says how much of each of up to 4 grounds there is at each point.
 _Avoid_: paint, weight map, mask, control map, blend map
+
+**Colour picture**:
+One picture of a whole terrain from above, optional, that takes its grounds' place far away.
+_Avoid_: far picture, base map, albedo map, satellite image
 
 **Patch**:
 A square part of a terrain, drawn at one level of detail, larger the further away it is. A game says only how many squares one has.
