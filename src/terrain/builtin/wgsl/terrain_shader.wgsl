@@ -1,9 +1,10 @@
 // cog:shaders/terrain: a terrain's land in the color pass (api.md, Resources; architecture.md, Terrain), placed by
 // cog:wgsl/terrain, painted by cog:wgsl/ground and lit through cog:wgsl/lighting, as cog:shaders/lit is. Its material's
 // textures are arrays with a layer for each ground, read only where they are given: without base colours it is white,
-// without metallic-roughness rough and no metal. The feature OCCLUSION has the latter's red darken the ambient light.
-// The entity's cog_tint multiplies its colour. A pass named depth draws it too, with a fragment stage only where there
-// are holes to cut.
+// without metallic-roughness rough and no metal, and without heights its grounds meet by their weights alone. The
+// feature OCCLUSION has the red of the metallic-roughness darken the ambient light, and cog:wgsl/ground's features are
+// its own too. The entity's cog_tint multiplies its colour. A pass named depth draws it too, with a fragment stage only
+// where there are holes to cut.
 
 #include cog:wgsl/ground
 
@@ -13,6 +14,7 @@
 @group(1) @binding(2) var base_color_texture: texture_2d_array<f32>;
 @group(1) @binding(3) var normal_texture: texture_2d_array<f32>;
 @group(1) @binding(4) var metallic_roughness_texture: texture_2d_array<f32>;
+@group(1) @binding(5) var height_texture: texture_2d_array<f32>;
 
 struct Fragment {
     @builtin(position) position: vec4f,
@@ -36,7 +38,10 @@ struct Fragment {
     var occlusion = 1.0;
     let at = cog_ground_place(in.world_position, normal);
 //#if HAS_BASE_COLOR_TEXTURE | HAS_NORMAL_TEXTURE | HAS_METALLIC_ROUGHNESS_TEXTURE
-    let splat = cog_terrain_splat(in.instance, in.world_position);
+    var splat = cog_terrain_splat(in.instance, in.world_position);
+//#endif
+//#if HAS_HEIGHT_TEXTURE & (HAS_BASE_COLOR_TEXTURE | HAS_NORMAL_TEXTURE | HAS_METALLIC_ROUGHNESS_TEXTURE)
+    splat = cog_ground_weigh(height_texture, splat, at);
 //#endif
     cog_terrain_cut_holes(in.instance, in.world_position);
 //#if HAS_BASE_COLOR_TEXTURE
