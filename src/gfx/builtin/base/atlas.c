@@ -812,7 +812,8 @@ static void image_done(void *payload, bool ok, const char *why) {
 
 // Decodes file, a's image, into its texture, with a reference of the caller's to a, given up once it is done.
 static void decode_into(atlas *a, cog_bytes file) {
-    cog_gfx_image_texture_decode(a->object, file, a->image_desc.mips, (cog_gfx_image_owner){image_decoded, image_done, a});
+    cog_gfx_image_texture_decode(a->object, &file, 1, a->image_desc.mips,
+                                 (cog_gfx_image_owner){image_decoded, image_done, a});
 }
 
 // The unmanaged prebaked atlas handle holds, held, where a loss took its image and the game has not created it again
@@ -846,7 +847,7 @@ cog_gfx_atlas gfx_atlas_create_image(cog_resource res, cog_bytes file, const cog
     if (again) decode_into(again, file);
     if (kept || again) return (cog_gfx_atlas){res.id};
     cog_gfx_atlas_image_desc made = desc ? *desc : (cog_gfx_atlas_image_desc){};
-    cog_gfx_object *object = cog_gfx_image_texture_new(COG_GFX_TEXTURE_2D_ARRAY, made.linear, file);
+    cog_gfx_object *object = cog_gfx_image_texture_new(COG_GFX_TEXTURE_2D_ARRAY, made.linear, &file, 1);
     object->kept = true;
     cog_gfx_object_hold(object);
     atlas *a = core_api->alloc(sizeof *a);

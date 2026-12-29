@@ -227,12 +227,16 @@ cog_decoder_answer cog_decoder_read_image(cog_bytes file, cog_decoded_image *ima
     return refuse_format(&image_formats[cog_decoder_find_image_format(file)], image->why);
 }
 
-uint64_t cog_decoder_count_image_bytes(cog_bytes file) {
-    for (const cog_registered_image_decoder *registered = *first_builtin; registered; registered = registered->next) {
-        const uint64_t bytes = registered->count_bytes(file);
-        if (bytes) return bytes;
+bool cog_decoder_read_image_header(cog_bytes file, cog_decoder_image_header *header) {
+    *header = (cog_decoder_image_header){.format = COG_GFX_FORMAT_RGBA8, .mip_count = 1};
+    const cog_registered_image_decoder *registered = *first_builtin;
+    while (registered && !registered->read_header(file, header)) registered = registered->next;
+    if (registered && !header->bytes) {
+        const uint64_t pixels = (uint64_t)(uint32_t)header->size.w * (uint32_t)header->size.h;
+        // So that a damaged file's never overflow a sum.
+        header->bytes = (pixels < UINT32_MAX ? pixels : UINT32_MAX) * 4;
     }
-    return 0;
+    return registered;
 }
 
 bool cog_decoder_take_pixels(cog_decoded_image *image) {

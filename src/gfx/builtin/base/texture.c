@@ -492,6 +492,13 @@ cog_gfx_format gfx_texture_get_format(cog_gfx_texture texture) {
     return __atomic_load_n(&object->texture.format, __ATOMIC_RELAXED);
 }
 
+uint32_t gfx_texture_get_layers(cog_gfx_texture texture) {
+    cog_resource_state state;
+    const cog_gfx_object *object = core_api->resource_object(texture.id, &cog_gfx_texture_resource, "gfx_api->texture_get_layers", &state, nullptr);
+    if (!object || (object->from_files && state != COG_RESOURCE_READY)) return 0;
+    return cog_gfx_mip_layers(&object->texture, 0);
+}
+
 cog_gfx_texture gfx_texture_get(const char *id) {
     cog_gfx_embed_defaults();
     return (cog_gfx_texture){core_api->resource_get(id, &cog_gfx_texture_resource, "gfx_api->texture_get", nullptr).id};

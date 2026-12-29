@@ -66,7 +66,7 @@ static cog_decoder_answer read_webp(void *, cog_bytes file, cog_decoded_image *i
 }
 
 static cog_registered_image_decoder webp_decoder = {.decoder = {.name = "WebP", .read = read_webp},
-                                                   .count_bytes = cog_decoder_count_webp_bytes};
+                                                   .read_header = cog_decoder_read_webp_header};
 
 void cog_decoder_register_webp(void) {
     cog_decoder_register_builtin_image(&webp_decoder);

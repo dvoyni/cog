@@ -42,14 +42,14 @@ typedef struct cog_decoder_web_format {
 
 // A decoder of that format, a file's static cog_registered_image_decoder, by image.c's functions below and its header's
 // reader.
-#define COG_DECODER_WEB_IMAGE(web_format, web_name, web_type, web_count_bytes)                                         \
+#define COG_DECODER_WEB_IMAGE(web_format, web_name, web_type, web_read_header)                                         \
     {                                                                                                                  \
         .decoder = {.name = (web_name),                                                                                \
                     .payload = &(cog_decoder_web_format){(web_format), (web_name), (web_type)},                        \
                     .read = cog_decoder_web_read_image,                                                                \
                     .release = cog_decoder_web_release_image},                                                         \
         .take_pixels = cog_decoder_web_take_pixels,                                                                    \
-        .count_bytes = (web_count_bytes),                                                                              \
+        .read_header = (web_read_header),                                                                              \
     }
 
 // The browser keeps what it decoded, image->browser_image, from the first call until the pixels are taken or the

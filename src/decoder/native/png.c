@@ -10,7 +10,7 @@ static cog_decoder_answer read_png(void *, cog_bytes file, cog_decoded_image *im
 }
 
 static cog_registered_image_decoder png_decoder = {.decoder = {.name = "PNG", .read = read_png},
-                                                   .count_bytes = cog_decoder_count_png_bytes};
+                                                   .read_header = cog_decoder_read_png_header};
 
 void cog_decoder_register_png(void) {
     cog_decoder_register_builtin_image(&png_decoder);
