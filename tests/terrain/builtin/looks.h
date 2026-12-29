@@ -1,5 +1,5 @@
-// What the tests of drawn terrain share: a child's composition, a camera that looks down at the land, and the step
-// after which a terrain is seen.
+// What the tests of drawn terrain share: a child's composition, a set of textures, a camera that looks down at the
+// land, a depth pass before the color one, a floor to see through holes, and the step after which a terrain is seen.
 
 #pragma once
 
@@ -36,12 +36,59 @@ static inline void compose_drawn(void) {
     scene_inspect(true);
 }
 
+// An array of layers of size, its texels rows of each layer in turn, as they are or, for is_color, of sRGB.
+static inline cog_gfx_texture create_set(cog_bytes texels, cog_size size, uint32_t layers, bool is_color) {
+    return gfx_api->texture_create(
+        core_api->new_resource_id(),
+        &(cog_gfx_texture_desc){.type = COG_GFX_TEXTURE_2D_ARRAY,
+                                .format = is_color ? COG_GFX_FORMAT_RGBA8_SRGB : COG_GFX_FORMAT_RGBA8, .size = size,
+                                .layers = layers, .data = texels});
+}
+
 // Has the scene's camera look down at place, x to its right and z down.
 static inline void look_down_at(cog_vec3 place, float pixels_per_metre) {
     *transform_of(scene_world, scene_camera) =
         (cog_transform){place, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, -pi / 2), {1, 1, 1}};
     ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()))->height =
         target_height / pixels_per_metre;
+}
+
+// The camera's view, whose one pass is named depth, into a depth target, and after it the color pass, which keeps it.
+static cog_gfx_texture depth;
+
+static inline void render_after_depth(void *, cog_gfx_texture target) {
+    scene_api->update(scene);
+    cog_scene_pass pass = {.name = "depth", .camera = scene_camera,
+                           .targets.depth = {.texture = depth, .clear = {1}}};
+    scene_api->draw(scene, &pass);
+    pass.name = "color";
+    pass.targets = (cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 1, 1}},
+                                  .depth = {.texture = depth, .keep = true}};
+    scene_api->draw(scene, &pass);
+    probe_read(target);
+}
+
+// Has each render from now on draw so.
+static inline void draw_depth_first(void) {
+    depth = gfx_api->texture_create(core_api->new_resource_id(),
+                                    &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F,
+                                                            .size = {target_width, target_height},
+                                                            .render_target = true});
+    platform_api->on_render(render_after_depth, nullptr);
+}
+
+// Lays a level white square, side metres a side, its middle at place, to be seen through holes; returns its shader.
+static inline cog_gfx_shader lay_white_floor(cog_vec3 place, float side) {
+    const cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");
+    const cog_material white = scene_api->material_create(core_api->new_resource_id(),
+                                                          &(cog_material_desc){.shader = unlit});
+    const cog_mesh quad = scene_api->mesh_get("cog:meshes/quad");
+    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_component(),
+                                        scene_api->material_component()},
+                (const void *const[]){&(cog_transform){place, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, -pi / 2),
+                                                       {side, side, 1}},
+                                      &quad, &white}, 3);
+    return unlit;
 }
 
 static inline bool step_until_drawn(cog_entity entity) {

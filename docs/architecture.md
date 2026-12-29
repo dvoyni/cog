@@ -2516,14 +2516,18 @@ Decided in [terrain: steep slopes, triplanar mapping, one projection or neither]
 
 ### A shader of the game's own for terrain
 
-Decided in [terrain: its shader, cog's own and a game's, with lights, shadows, fog and decals](https://github.com/dvoyni/cog/issues/2342). Two includes, `cog:wgsl/terrain`, which knows the land, and `cog:wgsl/ground`, which brings it and knows how grounds blend:
+Decided in [terrain: its shader, cog's own and a game's, with lights, shadows, fog and decals](https://github.com/dvoyni/cog/issues/2342). Two includes, `cog:wgsl/terrain`, which knows the land, and `cog:wgsl/ground`, which brings it and knows how grounds blend. This one whole, `shaders/wet_land.wgsl`, has a map that cog's has not, how wet each ground is, and two features of its own. `test-terrain` runs the shader as it stands on this page:
 
 ```wgsl
 #include cog:wgsl/ground
 #include cog:wgsl/lighting
 
+// How much of the wetness there is, which the feature RAIN=<number> changes.
+//#const RAIN=1
+
 @group(1) @binding(2) var base_color_texture: texture_2d_array<f32>;
 @group(1) @binding(3) var wetness_texture: texture_2d_array<f32>;
+@group(1) @binding(4) var height_texture: texture_2d_array<f32>;
 
 struct Fragment {
     @builtin(position) position: vec4f,
@@ -2531,37 +2535,74 @@ struct Fragment {
     @location(1) @interpolate(flat) instance: u32,
 }
 
-@vertex fn vs_color(@builtin(instance_index) instance: u32, @location(0) corner: vec2f) -> Fragment {
+fn place_vertex(instance: u32, corner: vec2f) -> Fragment {
     let world_position = cog_terrain_place(instance, corner);
     return Fragment(scene.projection * scene.view * vec4f(world_position, 1.0), world_position, instance);
 }
 
+@vertex fn vs_color(@builtin(instance_index) instance: u32, @location(0) corner: vec2f) -> Fragment {
+    return place_vertex(instance, corner);
+}
+
 @fragment fn fs_color(in: Fragment) -> @location(0) vec4f {
+    // These take derivatives, so they come first, before any branch.
     let normal = cog_terrain_normal(in.instance, in.world_position);
-    let splat = cog_terrain_splat(in.instance, in.world_position);
     let at = cog_ground_place(in.world_position, normal);
-    let color = cog_ground_blend(base_color_texture, splat, at).rgb;
-    let wetness = cog_ground_blend(wetness_texture, splat, at).r;
+    var splat = cog_terrain_splat(in.instance, in.world_position);
     cog_terrain_cut_holes(in.instance, in.world_position);
+    // These may stand anywhere.
+//#if HAS_HEIGHT_TEXTURE
+    splat = cog_ground_weigh(height_texture, splat, at);
+//#endif
+    var color = cog_ground_blend(base_color_texture, splat, at).rgb;
+    let wetness = cog_ground_blend(wetness_texture, splat, at).r * f32(RAIN);
+//#if DARK_WHERE_WET
+    color *= 1.0 - 0.5 * wetness;
+//#endif
     let surface = CogSurface(in.world_position, normal, color, 0.0, 1.0 - wetness, 1.0);
     return vec4f(cog_lighting(surface, cog_layers(in.instance)), 1.0);
 }
+
+// For a pass named depth, with a fragment stage only where there are holes to cut.
+@vertex fn vs_depth(@builtin(instance_index) instance: u32, @location(0) corner: vec2f) -> Fragment {
+    return place_vertex(instance, corner);
+}
+
+//#if HAS_HOLES
+@fragment fn fs_depth(in: Fragment) {
+    cog_terrain_cut_holes(in.instance, in.world_position);
+}
+//#endif
 ```
+
+A material's file on it, an ordinary one:
+
+```json
+{"shader": "shaders/wet_land.wgsl",
+ "features": ["DARK_WHERE_WET", "RAIN=0.5", "HIDE_REPEATS"],
+ "textures": {
+   "base_color_texture": ["grass.webp", "rock.webp", "sand.webp"],
+   "wetness_texture": {"images": ["grass_w.webp", "rock_w.webp", "sand_w.webp"], "linear": true}}}
+```
+
+- **The includes are there once terrain's functions have first run,** in `terrain_api->create`, `terrain_api->get` or, once terrain is registered, `scene_api->update`. A shader made before that fails, its include not found, so a game that makes its own by `gfx_api->shader_create` makes it after one of them.
+- **It is compiled with no flag too,** beside each variant, so what a flag alone gives stands under it: `weights[4]` to `weights[7]` of a `CogSplat` under `//#if HAS_TWO_SPLAT_MAPS`. A loop to `COG_SPLAT_GROUNDS` needs nothing.
+- **Holes, levels, both splat maps and steep ground come by the includes alone.** The colour picture does not: this shader reads none, so its grounds are drawn however far away. One that is to have it calls `cog_terrain_picture` among the first calls and mixes its colour in by its `a`.
 
 | Function of `cog:wgsl/terrain` | What it gives |
 |---|---|
 | `cog_terrain_place(instance, corner)` | the vertex's place in the world, at its level, slid and at its height; `corner` is the shared grid's, a `vec2f` at location 0 |
-| `cog_terrain_normal(instance, world_position)` | the smooth normal there, in the world. Called in the fragment stage alone, in uniform control flow, since it takes derivatives |
-| `cog_terrain_splat(instance, world_position)` | a `CogSplat`: the numbers in the set of the terrain's grounds there and their weights, which add up to 1: `COG_SPLAT_GROUNDS` of each, 4, or 8 under `//#if HAS_TWO_SPLAT_MAPS` |
+| `cog_terrain_normal(instance, world_position)` | the smooth normal there, in the world. Called in the fragment stage alone, in uniform control flow, so before any branch, since it takes derivatives |
+| `cog_terrain_splat(instance, world_position)` | a `CogSplat`: the numbers in the set of the terrain's grounds there and their weights, which add up to 1: `COG_SPLAT_GROUNDS` of each, 4, or 8 under `//#if HAS_TWO_SPLAT_MAPS`. Called as `cog_terrain_normal` is |
 | `cog_terrain_cut_holes(instance, world_position)` | nothing: it discards the fragment in a hole. Called in the fragment stage, once all derivatives are taken; without holes it is empty |
 | `cog_terrain_picture(instance, world_position)` | the colour picture's colour there, linear, and in `a` how much of the grounds' place it takes, 0 near by and without one. Called as `cog_terrain_normal` is. Where `a` is 1 the grounds need not be read, since `cog:wgsl/ground`'s blends take no derivatives |
 
 | Function of `cog:wgsl/ground` | What it gives |
 |---|---|
-| `cog_ground_place(world_position, normal)` | a `CogGroundPlace`: from where a point is laid, for the calls below; in the fragment stage alone |
+| `cog_ground_place(world_position, normal)` | a `CogGroundPlace`, whose fields are cog's own: from where a point is laid, for the calls below, which may stand after a branch. Itself called as `cog_terrain_normal` is |
 | `cog_ground_blend(map, splat, at)` | the blend of any texture array by the grounds, a `vec4f` |
 | `cog_ground_blend_normals(map, splat, at)` | the normal in the world, from an array of normal maps |
-| `cog_ground_weigh(height_map, splat, at)` | the splat with its weights changed by the grounds' heights |
+| `cog_ground_weigh(height_map, splat, at)` | the splat with its weights changed by the grounds' heights, the red of `height_map` |
 
 - **Group 1's bindings 0 and 1 are `cog:wgsl/ground`'s,** `repeat_every` and `material_sampler`, and the shader's own begin at 2. One that includes `cog:wgsl/terrain` alone has all of group 1.
 - **Group 3 is `cog:wgsl/terrain`'s,** by which scene gives a terrain's own textures; a game's shader reads it through the functions alone.

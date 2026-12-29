@@ -30,15 +30,6 @@ static cog_entity show_at(cog_vec3 place, cog_terrain terrain, cog_material mate
     return entity;
 }
 
-// An array of layers of size, its texels rows of each layer in turn, as they are or, for is_color, of sRGB.
-static cog_gfx_texture create_set(cog_bytes texels, cog_size size, uint32_t layers, bool is_color) {
-    return gfx_api->texture_create(
-        core_api->new_resource_id(),
-        &(cog_gfx_texture_desc){.type = COG_GFX_TEXTURE_2D_ARRAY,
-                                .format = is_color ? COG_GFX_FORMAT_RGBA8_SRGB : COG_GFX_FORMAT_RGBA8, .size = size,
-                                .layers = layers, .data = texels});
-}
-
 // A material of cog's shader over a set of base colours and, where heights is not 0, one of heights, with feature on
 // where it is not NULL.
 static cog_material create_blended_look(cog_gfx_texture base_colors, cog_gfx_texture heights, const char *feature) {
