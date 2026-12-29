@@ -282,6 +282,14 @@ _Avoid_: bind pose, which may be another, T-pose, default pose
 How a skeleton stood when a mesh was tied to it by its skin, and so how the mesh's own vertices stand.
 _Avoid_: rest pose, which may be another, joint bind, which makes an entity follow a joint
 
+**Morph target**:
+Another shape of a mesh, held as how far each of its vertices is moved, as a smile of a face or a fatter body. A mesh may show several at once, each by its weight.
+_Avoid_: blend shape, shape key, morph alone, shape, variant, which is a shader's
+
+**Weight**:
+How much of something shows where several are put together: of a morph target, 0 being none of it and 1 all; of a motion in a mix; of a turn over what plays; of a joint over a vertex.
+_Avoid_: strength, amount, influence, factor
+
 ## Decoders
 
 **Decoder**:
