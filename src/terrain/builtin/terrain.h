@@ -30,6 +30,8 @@ void terrain_register_component(void);
 #define TERRAIN_MAX_SQUARES 4096u   // a side
 #define TERRAIN_HOLE_MARK 65535u
 #define TERRAIN_SPLAT_GROUNDS 4u    // that a splat map has weights for
+#define TERRAIN_MAX_SPLAT_MAPS 2u
+#define TERRAIN_MAX_GROUNDS (TERRAIN_SPLAT_GROUNDS * TERRAIN_MAX_SPLAT_MAPS)
 
 // What the GPU has of a terrain (gpu_copy.c), and what is kept of its neighbours and of the normals along its edges
 // (normals.c).
@@ -62,9 +64,10 @@ typedef struct terrain_area_list {
     terrain_grid_area items[32];
 } terrain_area_list;
 
-// The grounds of a terrain's splat map: the number in the material's set of each channel that counts.
+// The grounds of a terrain's splat maps: the number in the material's set of each channel that counts, the first map's
+// and then the second's.
 typedef struct terrain_ground_list {
-    uint32_t numbers[TERRAIN_SPLAT_GROUNDS];
+    uint32_t numbers[TERRAIN_MAX_GROUNDS];
     uint32_t count;
 } terrain_ground_list;
 
@@ -84,9 +87,12 @@ typedef struct terrain_resource {
     // near the edge among it, whose areas may lie past the terrain's own; and that since, until the GPU's copy has it.
     terrain_area_list changed_areas, areas_to_follow, undrawn_areas;
     bool is_warned_of_hole; // atomically
-    uint8_t *splat_map;     // (splat_squares + 1)^2 of a weight for each ground, core_api->alloc's; NULL for none
-    uint32_t splat_squares; // a side, between its points
+    uint32_t splat_map_count;
+    // Those: (splat_squares + 1)^2 of a weight for each of 4 grounds, core_api->alloc's. NULL past the last.
+    uint8_t *splat_maps[TERRAIN_MAX_SPLAT_MAPS];
+    uint32_t splat_squares; // a side of both, between their points
     terrain_ground_list grounds;
+    cog_gfx_texture color_picture; // 0 = none
     cog_material material;  // the one its file names; 0 = none
     // The last material whose set was compared with grounds, and whether it lacked one: scene's draw's alone.
     cog_material checked_material;
@@ -218,18 +224,20 @@ static inline bool terrain_find_land(const terrain_resource *terrain, uint32_t l
 // Whether a splat map of points a side fits a terrain of squares: 2^n + 1 of them, as many as its heights or fewer.
 bool terrain_is_splat_size(uint32_t squares, uint32_t points);
 
-// The grounds of count channels, TERRAIN_SPLAT_GROUNDS at most and 0 for all: numbers, or 0, 1, 2 and so on for NULL.
+// The grounds of count channels, TERRAIN_MAX_GROUNDS at most: numbers, or 0, 1, 2 and so on for NULL.
 terrain_ground_list terrain_make_grounds(const uint32_t *numbers, uint32_t count);
 
-// Has terrain, which no one else sees yet, keep weights, core_api->alloc's, points a side, as its splat map, the
-// channels that grounds leaves out at 0.
-void terrain_take_splat_map(terrain_resource *terrain, uint8_t *weights, uint32_t points, terrain_ground_list grounds);
+// Has terrain, which no one else sees yet, keep count splat_maps, core_api->alloc's, points a side, the channels that
+// grounds leaves out at 0. grounds of count 0 are 0, 1, 2 and so on, one for each channel.
+void terrain_take_splat_maps(terrain_resource *terrain, uint8_t *const *splat_maps, uint32_t count, uint32_t points,
+                             terrain_ground_list grounds);
 
-// Lays out the texels of region of the splat map's texture, a byte for each ground, the last point repeated past them.
+// Lays out the texels of region of the splat maps' texture, a layer for each map, a byte for each of its grounds, the
+// last point repeated past them.
 // A texel of a mip is the mean of the points around it, the nearer the more, up to the next texel on each side: made of
 // the points alone and not of the mip above it, so any region of it may be made alone. One on the terrain's edge is the
 // mean along the edge, and one on its corner the point there, so that two terrains side by side have the same.
-void terrain_lay_out_splat_map(const terrain_resource *terrain, const cog_gfx_texture_region *region, uint8_t *texels);
+void terrain_lay_out_splat_maps(const terrain_resource *terrain, const cog_gfx_texture_region *region, uint8_t *texels);
 
 // The number in the material's set of the ground there is most of at x, z, in grid steps from the corner, 0 to squares:
 // of two alike the first in grounds.
@@ -367,8 +375,12 @@ bool terrain_has_gpu_copy(const terrain_resource *terrain);
 
 COG_THREADSAFE void terrain_free_gpu_copy(terrain_gpu_copy *copy); // nothing for NULL
 
-// What scene binds in group 3 for a terrain that has one, *count of them, until it is freed. The main thread's.
-const cog_gfx_bind *terrain_get_gpu_bindings(const terrain_resource *terrain, uint32_t *count);
+// The state of terrain's colour picture: FAILED for one destroyed too, and for none, all of which are drawn alike.
+cog_resource_state terrain_get_picture_state(const terrain_resource *terrain);
+
+// What scene binds in group 3 for a terrain that has one, *count of them, the colour picture among them for
+// has_picture, until it is freed or asked again. The main thread's.
+const cog_gfx_bind *terrain_get_gpu_bindings(const terrain_resource *terrain, bool has_picture, uint32_t *count);
 
 // ---- patches (patches.c)
 

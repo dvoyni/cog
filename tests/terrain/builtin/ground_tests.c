@@ -1,14 +1,18 @@
 // Terrains painted (architecture.md, Terrain, Grounds and splat maps), each test in a child stepping an offscreen
 // cog_test_run, read by pixels: each ground is drawn where get_points finds it, in the look of the entity's material,
 // repeated from the world's origin, one the set lacks as its last; the normal maps and the light are a mesh's; and land
-// of several terrains is painted as one, near and far. And the splat map's mips, side by side to the bit.
+// of several terrains is painted as one, near and far, of 4 grounds and of 8; the colour picture takes the grounds'
+// place far away, with no line on the land. And the splat maps' mips, side by side to the bit, and the shader's
+// textures counted.
 
+#include "gfx/png.h"
 #include "run.h"
 #include "scene/builtin/offscreen.h"
 #include "terrain/builtin/looks.h"
 #include "terrain/builtin/terrain.h"
 #include "terrain/lands.h"
 #include "test.h"
+#include "text_files.h"
 
 #include "cog.h"
 
@@ -258,11 +262,22 @@ constexpr uint32_t half_squares = 128; // of each of the four terrains below, si
 constexpr uint32_t points_apart = 2;   // the squares from one of their splat points to the next
 
 // How much there is of ground at the splat point x, z of the land: one more and the other less from one corner of it to
-// the other, and a third in a band across it.
+// the other, and a third in a band across it. The last four are past the middle alone, so none is in the terrain at the
+// least x and z, nor on its edges, from which they rise slowly: an edge's means are along it, and those of one terrain
+// across it.
 static uint8_t get_weight(uint32_t x, uint32_t z, uint32_t ground) {
     const uint32_t ramp = x + z; // 256 at the far corner
-    const uint32_t band = x > 60 && x < 68 ? 60 : 0;
-    return (uint8_t)(ground == 0 ? 0 : ground == 1 ? ramp * 195 / 256 : ground == 2 ? 195 - ramp * 195 / 256 : band);
+    const uint32_t past_x = x > 64 ? x - 64 : 0, past_z = z > 64 ? z - 64 : 0;
+    switch (ground) {
+    case 1: return (uint8_t)(ramp * 195 / 256);
+    case 2: return (uint8_t)(195 - ramp * 195 / 256);
+    case 3: return x > 60 && x < 68 ? 60 : 0;
+    case 4: return (uint8_t)(past_x * past_x / 64);
+    case 5: return (uint8_t)(past_z * past_z / 64);
+    case 6: return (uint8_t)(past_x * past_z / 32);
+    case 7: return (uint8_t)(past_x * past_z / 64);
+    default: return 0;
+    }
 }
 
 // The splat map of the land from point first_x, first_z on, side points a side, its channels grounds'.
@@ -275,23 +290,29 @@ static uint8_t *paint_land(uint32_t first_x, uint32_t first_z, uint32_t side, co
 }
 
 static cog_terrain create_painted(uint32_t squares, uint32_t patch_squares, uint32_t first_x, uint32_t first_z,
-                                  const uint32_t grounds[4]) {
+                                  const uint32_t *grounds, uint32_t ground_count) {
     const uint32_t side = squares / points_apart + 1;
     uint8_t *weights = paint_land(first_x, first_z, side, grounds);
+    uint8_t *second = ground_count > 4 ? paint_land(first_x, first_z, side, grounds + 4) : nullptr;
     const cog_terrain terrain = create_terrain(
         (cog_terrain_desc){.squares = squares, .grid_step = 1, .lowest = 0, .highest = 1,
-                           .patch_squares = patch_squares, .splat_points = side, .splat_maps = {weights},
-                           .grounds = grounds}, give_level);
+                           .patch_squares = patch_squares, .splat_points = side, .splat_maps = {weights, second},
+                           .grounds = grounds, .ground_count = ground_count}, give_level);
     free(weights);
+    free(second);
     return terrain;
 }
 
-static const uint32_t orders[4][4] = {{0, 1, 2, 3}, {3, 2, 1, 0}, {2, 0, 3, 1}, {1, 3, 0, 2}};
+static const uint32_t orders[4][8] = {
+    {0, 1, 2, 3, 4, 5, 6, 7}, {3, 6, 1, 0, 5, 4, 7, 2}, {7, 0, 3, 5, 6, 2, 1, 4}, {1, 3, 4, 2, 0, 7, 5, 6}};
 
-// Each ground's weight as a colour.
+// Each ground's weight as a colour, none of them dark, since there it would show that a ground of a hundredth is left out
+// of one pixel and not of its neighbour.
 static cog_material get_weights_look(void) {
-    static const uint8_t colors[4][4] = {{0, 0, 0, 255}, {255, 0, 0, 255}, {0, 255, 0, 255}, {0, 0, 255, 255}};
-    return create_look(create_set(COG_BYTES(colors), (cog_size){1, 1}, 4, true));
+    static const uint8_t colors[8][4] = {
+        {160, 160, 160, 255}, {255, 160, 160, 255}, {160, 255, 160, 255}, {160, 160, 255, 255},
+        {160, 160, 160, 255}, {255, 255, 160, 255}, {160, 255, 255, 255}, {255, 255, 255, 255}};
+    return create_look(create_set(COG_BYTES(colors), (cog_size){1, 1}, 8, true));
 }
 
 static void check_side_by_side(void) {
@@ -304,7 +325,7 @@ static void check_side_by_side(void) {
     static uint8_t whole[view_count][target_width * target_height * 4], target[sizeof *whole];
     const cog_vec3 corner = {-(float)half_squares, 0, -(float)half_squares};
     look_down_at((cog_vec3){0, 10, 0}, 0.5f);
-    const cog_entity one = show_at(corner, create_painted(2 * half_squares, 16, 0, 0, orders[0]), look);
+    const cog_entity one = show_at(corner, create_painted(2 * half_squares, 16, 0, 0, orders[0], 8), look);
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/terrain")) && step_until_drawn(one));
     for (uint32_t i = 0; i < view_count; i++) {
         look_down_at((cog_vec3){0, 10, 0}, pixels_per_metre[i]);
@@ -315,8 +336,9 @@ static void check_side_by_side(void) {
     static const uint32_t patch_squares[] = {16, 64, 32, 16};
     for (uint32_t i = 0; i < 4; i++) {
         const uint32_t x = i & 1 ? half_squares : 0, z = i & 2 ? half_squares : 0;
-        const cog_terrain terrain =
-            create_painted(half_squares, patch_squares[i], x / points_apart, z / points_apart, orders[i]);
+        // The first has 4 grounds, and all there is in it.
+        const cog_terrain terrain = create_painted(half_squares, patch_squares[i], x / points_apart, z / points_apart,
+                                                   orders[i], i ? 8 : 4);
         const cog_entity part = show_at((cog_vec3){corner.x + (float)x, 0, corner.z + (float)z}, terrain, look);
         CHECK(step_until_drawn(part));
     }
@@ -343,36 +365,256 @@ TEST(land_of_four_terrains_is_painted_as_one_is_near_and_far_whichever_channels_
 // The texels of a column of terrain's splat map in mip, count of them.
 static void lay_out_column(const terrain_resource *terrain, uint32_t mip, int32_t column, int32_t count,
                            uint8_t texels[][4]) {
-    terrain_lay_out_splat_map(terrain, &(cog_gfx_texture_region){.mip = mip, .x = column, .size = {1, count}},
+    terrain_lay_out_splat_maps(terrain, &(cog_gfx_texture_region){.mip = mip, .x = column, .size = {1, count}},
                               texels[0]);
+}
+
+// ---- the colour picture
+
+// A look whose one ground is red.
+static cog_material get_red_look(void) {
+    static const uint8_t red[4] = {255, 0, 0, 255};
+    return create_look(create_set(COG_BYTES(red), (cog_size){1, 1}, 1, true));
+}
+
+// A level terrain of squares of 16 metres with picture.
+static cog_terrain create_pictured(uint32_t squares, cog_gfx_texture picture) {
+    return create_terrain((cog_terrain_desc){.squares = squares, .grid_step = 16, .lowest = 0, .highest = 1,
+                                             .color_picture = picture}, give_level);
+}
+
+// Of a picture of the whole land, 5 pixels a side, with no red, those from first_x, first_z on, side a side.
+static cog_gfx_texture create_picture(uint32_t first_x, uint32_t first_z, uint32_t side) {
+    uint8_t pixels[5 * 5 * 4];
+    for (uint32_t i = 0; i < side * side; i++) {
+        const uint8_t x = (uint8_t)(first_x + i % side), z = (uint8_t)(first_z + i / side);
+        memcpy(&pixels[i * 4], (const uint8_t[]){0, x * 60, z * 60, 255}, 4);
+    }
+    return gfx_api->texture_create(
+        core_api->new_resource_id(),
+        &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {(int32_t)side, (int32_t)side},
+                                .data = {pixels, (size_t)side * side * 4}});
+}
+
+static void check_picture(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    scene_api->set_ambient_light(scene, (cog_vec3){1, 1, 1});
+    const cog_material look = get_red_look();
+    const float near_scale = 0.8f, far_scale = 0.18f; // pixels a metre
+    look_down_at((cog_vec3){0, 10, 0}, near_scale);
+    static const uint8_t green[4] = {0, 255, 0, 255};
+    const cog_gfx_texture plain = gfx_api->texture_create(
+        core_api->new_resource_id(),
+        &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {1, 1}, .data = COG_BYTES(green)});
+    const cog_entity land = show_at((cog_vec3){-512, 0, -512}, create_pictured(64, plain), look);
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/terrain")) && step_until_drawn(land));
+    static uint8_t target[target_width * target_height * 4], whole[sizeof target];
+    CHECK(read_whole_target(target));
+    // Along the row through the middle, red as far as 200 metres and green from 300 on, and between them always more
+    // of the one and less of the other, no pixel far from the one before.
+    const uint8_t *last = pixel_in(target, AT(0, 0));
+    for (int32_t x = 0; x < target_width / 2; x++) {
+        const uint8_t *pixel = pixel_in(target, AT(x, 0));
+        const float distance = ((float)x + 0.5f) / near_scale;
+        if (distance < 198) CHECK(pixel[2] == 255 && pixel[1] == 0);
+        if (distance > 302) CHECK(pixel[2] == 0 && pixel[1] == 255);
+        CHECK(pixel[2] <= last[2] && pixel[1] >= last[1]);
+        CHECK(last[2] - pixel[2] < 26 && pixel[1] - last[1] < 26);
+        last = pixel;
+    }
+    destroy_entity(scene_world, land);
+
+    // Its outermost pixels stand on the land's edges, so that of four terrains is that of one.
+    look_down_at((cog_vec3){0, 400, 0}, far_scale);
+    const cog_entity one = show_at((cog_vec3){-512, 0, -512}, create_pictured(64, create_picture(0, 0, 5)), look);
+    CHECK(step_until_drawn(one));
+    CHECK(read_whole_target(whole));
+    const uint8_t middle[] = {120, 120, 0, 255}, corner[] = {0, 240, 0, 255};
+    CHECK(probe_near(pixel_in(whole, AT(0, 0)), middle, 2) && probe_near(pixel_in(whole, AT(91, 91)), corner, 8));
+    destroy_entity(scene_world, one);
+    for (uint32_t i = 0; i < 4; i++) {
+        const uint32_t x = i & 1, z = i >> 1;
+        const cog_entity part = show_at((cog_vec3){(float)x * 512 - 512, 0, (float)z * 512 - 512},
+                                        create_pictured(32, create_picture(x * 2, z * 2, 3)), look);
+        CHECK(step_until_drawn(part));
+    }
+    CHECK(read_whole_target(target));
+    CHECK(has_same_pixels(target, whole, 2));
+}
+
+BODY(check_picture)
+
+TEST_CHILD(draws_picture) {
+    compose_drawn();
+    run_offscreen(body_check_picture);
+}
+
+TEST(a_terrains_colour_picture_takes_the_grounds_place_far_away_little_by_little_and_four_are_as_one) {
+    struct test_child child;
+    SPAWN(draws_picture, &child);
+    check_child(&child);
+}
+
+// A terrain's file whose picture is picture_name's, a file of one colour, picture_color, or none for "none.png".
+static const char *picture_name;
+static uint8_t picture_color[4];
+
+static cog_bytes get_pictured_file(const char *path) {
+    static char text[128];
+    static uint16_t heights[17 * 17];
+    static cog_bytes png;
+    if (strcmp(path, "levels/far.r16") == 0) return COG_BYTES(heights);
+    if (strcmp(path, "levels/far.terrain.json") == 0) {
+        snprintf(text, sizeof text, "{\"grid_step\": 64, \"lowest\": 0, \"highest\": 1, \"heights\": \"far.r16\", "
+                                    "\"color_picture\": \"%s\"}", picture_name);
+        return (cog_bytes){text, strlen(text)};
+    }
+    if (strstr(path, "traits") || strstr(path, "none")) return (cog_bytes){};
+    core_api->free((void *)png.ptr);
+    return png = png_of(picture_color, (cog_size){1, 1});
+}
+
+// Reads the target frame by frame until its middle is after: false for one that is neither that nor before.
+static bool step_until_middle(const uint8_t before[4], const uint8_t after[4]) {
+    static uint8_t target[target_width * target_height * 4];
+    for (;;) {
+        if (!read_whole_target(target)) return false;
+        const uint8_t *middle = pixel_in(target, AT(0, 0));
+        if (probe_near(middle, after, 0)) return true;
+        if (!probe_near(middle, before, 0)) return false;
+    }
+}
+
+static void check_picture_file(void) {
+    mount_file_bytes(get_pictured_file);
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    scene_api->set_ambient_light(scene, (cog_vec3){1, 1, 1});
+    look_down_at((cog_vec3){0, 400, 0}, 1);
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/terrain")));
+    static const char id[] = "levels/far.terrain.json";
+    const uint8_t black[] = BLACK, green[] = GREEN, blue[] = BLUE, red[] = RED;
+    const cog_material look = get_red_look();
+    // One that is not there leaves the grounds.
+    picture_name = "none.png";
+    const cog_entity bare = show_at((cog_vec3){-512, 0, -512}, terrain_api->get(id), look);
+    CHECK(step_until_middle(black, red));
+    CHECK(strstr(logged, "levels/none.png"));
+    destroy_entity(scene_world, bare);
+    core_api->resources_unload(&(const char *){id}, 1);
+    CHECK(platform_api->test_step());
+
+    picture_name = "green.png";
+    memcpy(picture_color, (const uint8_t[]){0, 255, 0, 255}, 4);
+    show_at((cog_vec3){-512, 0, -512}, terrain_api->get(id), look);
+    CHECK(step_until_middle(black, green));
+    // Loaded again it is as it was until the new picture is there too.
+    picture_name = "blue.png";
+    memcpy(picture_color, (const uint8_t[]){0, 0, 255, 255}, 4);
+    core_api->resource_reload(id);
+    CHECK(step_until_middle(green, blue));
+}
+
+BODY(check_picture_file)
+
+TEST_CHILD(draws_picture_file) {
+    compose_drawn();
+    cog_decoder_register_builtins();
+    core_api->on_log(keep_log, nullptr);
+    run_offscreen(body_check_picture_file);
+}
+
+TEST(a_terrains_file_names_its_picture_which_changes_at_once_and_without_which_the_grounds_are_drawn) {
+    CHECK_CHILD_PASSED(draws_picture_file);
+}
+
+// ---- the shader's textures
+
+static void check_texture_count(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    const cog_gfx_shader shader = gfx_api->shader_get("cog:shaders/terrain");
+    terrain_embed();
+    CHECK(settle_shader(shader));
+    // All that it can have at once.
+    const cog_wgsl_reflection *reflection = gfx_api->shader_reflection(shader);
+    static char defines[32][64];
+    const char *all[32];
+    CHECK(reflection->flag_count >= 7 && reflection->flag_count <= 32);
+    for (uint32_t i = 0; i < reflection->flag_count; i++) {
+        snprintf(defines[i], sizeof defines[i], "%s%s", reflection->flags[i].name,
+                 reflection->flags[i].has_value ? "=1" : "");
+        all[i] = defines[i];
+    }
+    const cog_gfx_shader full =
+        gfx_api->shader_create_variant(core_api->new_resource_id(), shader, all, reflection->flag_count);
+    CHECK(settle_shader(full));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->shader_get_state(full));
+    reflection = gfx_api->shader_reflection(full);
+    uint32_t texture_count = 0;
+    for (uint32_t i = 0; i < reflection->binding_count; i++)
+        texture_count += reflection->bindings[i].kind == COG_WGSL_TEXTURE;
+    CHECK(texture_count >= 8 && texture_count <= 9);
+}
+
+BODY(check_texture_count)
+
+TEST_CHILD(counts_textures) {
+    compose_drawn();
+    run_offscreen(body_check_texture_count);
+}
+
+TEST(cogs_terrain_shader_with_all_it_can_have_takes_9_textures_at_most) {
+    struct test_child child;
+    SPAWN(counts_textures, &child);
+    check_child(&child);
 }
 
 // ---- after a lost device
 
-// The weights of the first three channels as a colour.
+// The weights of the first two channels of each map as a colour, and far away the colour picture's.
 static const char weights_wgsl[] =
     "#include cog:wgsl/terrain\n" LAND_WGSL STORE_WGSL
     "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
     "    let splat = cog_terrain_splat(in.i, in.at);\n"
-    "    return store(vec3f(splat.weights[0], splat.weights[1], splat.weights[2]));\n"
+    "    var color = vec3f(splat.weights[0], splat.weights[1], 0.0);\n"
+    "//#if HAS_TWO_SPLAT_MAPS\n"
+    "    color += splat.weights[4] * vec3f(0.0, 0.0, 1.0) + splat.weights[5] * vec3f(1.0, 1.0, 0.0);\n"
+    "//#endif\n"
+    "    let picture = cog_terrain_picture(in.i, in.at);\n"
+    "    return store(mix(color, picture.rgb, picture.a));\n"
     "}\n";
 
+// A loader of a picture that is all magenta, which so comes back by itself.
+static void load_magenta(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
+    static const uint8_t magenta[4] = {255, 0, 255, 255};
+    gfx_api->texture_create(res, &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {1, 1},
+                                                         .data = COG_BYTES(magenta)});
+}
+
 static void check_after_loss(void) {
+    core_api->loader_register("*.magenta", 0, load_magenta, nullptr);
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     look_down_at((cog_vec3){0, 10, 0}, 2);
     const cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), weights_wgsl, nullptr, 0);
     const cog_material material =
         scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
-    uint8_t weights[9][9][4];
+    // The last two quarters are the second map's.
+    uint8_t weights[9][9][4], second[9][9][4] = {};
     paint_quarters(weights);
+    for (uint32_t i = 0; i < 81; i++) {
+        uint8_t *first = weights[i / 9][i % 9];
+        memcpy(second[i / 9][i % 9], &first[2], 2);
+        memset(&first[2], 0, 2);
+    }
     const cog_entity land = show_at((cog_vec3){-32, 0, -32}, create_terrain(
         (cog_terrain_desc){.squares = 64, .grid_step = 1, .lowest = 0, .highest = 1, .splat_points = 9,
-                           .splat_maps = {&weights[0][0][0]}}, give_level), material);
+                           .splat_maps = {&weights[0][0][0], &second[0][0][0]},
+                           .color_picture = gfx_api->texture_get("far.magenta")}, give_level), material);
     CHECK(settle_shader(shader) && step_until_drawn(land));
     static uint8_t before[target_width * target_height * 4], after[sizeof before];
     CHECK(read_whole_target(before));
-    const uint8_t red[] = RED, green[] = GREEN;
+    const uint8_t red[] = RED, green[] = GREEN, blue[] = BLUE, yellow[] = YELLOW, magenta[] = MAGENTA;
     CHECK(probe_near(pixel_in(before, AT(-40, 40)), red, 1) && probe_near(pixel_in(before, AT(40, 40)), green, 1));
+    CHECK(probe_near(pixel_in(before, AT(-40, -40)), blue, 1) && probe_near(pixel_in(before, AT(40, -40)), yellow, 1));
 
     // The game's own shader goes with the device, and is the game's to make again.
     platform_api->test_lose_device();
@@ -383,6 +625,9 @@ static void check_after_loss(void) {
     while (!was_drawn(land));
     CHECK(read_whole_target(after));
     CHECK(has_same_pixels(after, before, 0));
+    look_down_at((cog_vec3){0, 400, 0}, 2);
+    CHECK(read_whole_target(after));
+    CHECK(probe_near(pixel_in(after, AT(40, 40)), magenta, 1));
 }
 
 BODY(check_after_loss)
@@ -398,7 +643,7 @@ TEST(a_terrain_is_painted_as_it_was_after_a_device_loss) {
     check_child(&child);
 }
 
-// ---- the splat map's mips
+// ---- the splat maps' mips
 
 TEST_CHILD(lays_out_splat_maps) {
     compose();
@@ -431,8 +676,8 @@ TEST_CHILD(lays_out_splat_maps) {
     }
     // Inside, a mip's texel is the mean of all the points around it, and any region of it alone is as in the whole.
     static uint8_t whole[17][17][4], part[3][5][4];
-    terrain_lay_out_splat_map(terrains[0], &(cog_gfx_texture_region){.mip = 2, .size = {17, 17}}, whole[0][0]);
-    terrain_lay_out_splat_map(terrains[0], &(cog_gfx_texture_region){.mip = 2, .x = 4, .y = 6, .size = {5, 3}},
+    terrain_lay_out_splat_maps(terrains[0], &(cog_gfx_texture_region){.mip = 2, .size = {17, 17}}, whole[0][0]);
+    terrain_lay_out_splat_maps(terrains[0], &(cog_gfx_texture_region){.mip = 2, .x = 4, .y = 6, .size = {5, 3}},
                               part[0][0]);
     float mean = 0;
     for (int32_t z = -3; z <= 3; z++)

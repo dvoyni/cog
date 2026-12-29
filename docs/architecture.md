@@ -2469,7 +2469,7 @@ Decided in [terrain: painting it, how many materials, how they are kept and how 
 
 **What is where** is the terrain's:
 
-- **A splat map holds a weight for each of 4 grounds at each point,** 8 bits each, and the shader divides them by their sum. A terrain has one for up to 4 grounds, or two for up to 8, never more, both of one size; a third is refused. Two are one texture array of two layers, in a variant that a terrain with one does not have.
+- **A splat map holds a weight for each of 4 grounds at each point,** 8 bits each, and the shader divides them by their sum. A terrain has one for up to 4 grounds, or two for up to 8, never more, both of one size; a third is refused, and so is a second of another size. Two are one texture array of two layers, in a variant that a terrain with one does not have, `HAS_TWO_SPLAT_MAPS`.
 - **`grounds` says which ground of the material's set each channel is,** in order: red, green, blue and alpha of the first map, then of the second. So the set may be large, and a terrain uses 4 or 8 of it; two terrains side by side meet with no seam where both have the same grounds in the same amounts along the edge, whichever channels hold them. How many it lists is how many channels count.
 - **A number the set does not have** is drawn as the set's last ground, with one warning that names the terrain and the number, since a game may change the material. The set's size is the layers of its `base_color_texture`. It is looked at as the terrain is drawn, once for each material, and only for channels that have any weight, so a set of 3 with an RGB map is not warned of.
 - **2^n + 1 points a side,** as many as the heights or fewer, so that they stand on the heights' points and an edge is shared exactly. The image's size tells which, and another is refused, naming those that fit.
@@ -2504,7 +2504,7 @@ Decided in [terrain: painting it, how many materials, how they are kept and how 
 | `HIDE_REPEATS` | each ground is read a second time, its pattern laid larger, at 0.171 of its repeats, and the two mixed half and half, so it is not seen to repeat | read once |
 | `TRIPLANAR` | steep points mix three projections (see Steep ground, below) | one projection |
 
-- **One colour picture of the whole land,** optional and the terrain's, takes the grounds' place far away, mixed in from 200 m on and alone from 300: repeats are hidden there, and it is cheaper. The two distances are fixed for now, constants in `cog:wgsl/terrain` that no feature, var or key changes, until one place for a game's quality holds every such value (see the Roadmap). The author gives it, and a terrain without one pays nothing.
+- **One colour picture of the whole land,** optional and the terrain's, takes the grounds' place far away, mixed in from 200 m on and alone from 300: repeats are hidden there, and it is cheaper. The two distances are fixed for now, constants in `cog:wgsl/terrain` that no feature, var or key changes, until one place for a game's quality holds every such value (see the Roadmap). The author gives it, and a terrain without one pays nothing: `HAS_COLOR_PICTURE` is a variant too. In `cog:shaders/terrain` the grounds' textures are not read where it is alone, and there the land is smooth, rough and no metal; what lies between is mixed, so no line shows. The distance is from the camera's place. A terrain is first drawn, or changed by a reload, once its picture has loaded, and one whose picture failed, or was destroyed, has its grounds everywhere.
 
 ### Steep ground
 
@@ -2552,9 +2552,9 @@ struct Fragment {
 |---|---|
 | `cog_terrain_place(instance, corner)` | the vertex's place in the world, at its level, slid and at its height; `corner` is the shared grid's, a `vec2f` at location 0 |
 | `cog_terrain_normal(instance, world_position)` | the smooth normal there, in the world. Called in the fragment stage alone, in uniform control flow, since it takes derivatives |
-| `cog_terrain_splat(instance, world_position)` | a `CogSplat`: the numbers in the set of the terrain's grounds there and their weights, which add up to 1 |
+| `cog_terrain_splat(instance, world_position)` | a `CogSplat`: the numbers in the set of the terrain's grounds there and their weights, which add up to 1: `COG_SPLAT_GROUNDS` of each, 4, or 8 under `//#if HAS_TWO_SPLAT_MAPS` |
 | `cog_terrain_cut_holes(instance, world_position)` | nothing: it discards the fragment in a hole. Called in the fragment stage, once all derivatives are taken; without holes it is empty |
-| `cog_terrain_picture(instance, world_position)` | the colour picture's colour there, linear, and in `a` how much of the grounds' place it takes, 0 without one |
+| `cog_terrain_picture(instance, world_position)` | the colour picture's colour there, linear, and in `a` how much of the grounds' place it takes, 0 near by and without one. Called as `cog_terrain_normal` is. Where `a` is 1 the grounds need not be read, since `cog:wgsl/ground`'s blends take no derivatives |
 
 | Function of `cog:wgsl/ground` | What it gives |
 |---|---|

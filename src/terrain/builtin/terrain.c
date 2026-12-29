@@ -3,6 +3,7 @@
 // component by which an entity shows it, with the one that keeps what terrain gave the entity.
 
 #include "ecs/api.h"
+#include "gfx/api.h"
 #include "platform/api.h"
 #include "terrain/builtin/terrain.h"
 #include "cog.h"
@@ -66,7 +67,7 @@ void terrain_resource_release(terrain_resource *terrain) {
     if (!terrain || __atomic_sub_fetch(&terrain->holder_count, 1, __ATOMIC_ACQ_REL)) return;
     terrain_free_gpu_copy(terrain->gpu_copy);
     terrain_edges_free(terrain->edges);
-    core_api->free(terrain->splat_map);
+    for (uint32_t i = 0; i < TERRAIN_MAX_SPLAT_MAPS; i++) core_api->free(terrain->splat_maps[i]);
     core_api->free(terrain);
 }
 
@@ -128,7 +129,9 @@ terrain_resource *terrain_read_drawn(cog_terrain terrain) {
     terrain_object *object = core_api->resource_object(terrain.id, &terrain_type, nullptr, nullptr, nullptr);
     terrain_resource *held = object ? __atomic_load_n(&object->terrain, __ATOMIC_ACQUIRE) : nullptr;
     if (!held) return nullptr;
-    if (!terrain_prepare_gpu_copy(held))
+    // The first time it waits for its picture too, so that land loaded again stays as it was until then.
+    const bool is_ready = terrain_prepare_gpu_copy(held);
+    if (!is_ready || (object->drawn != held && terrain_get_picture_state(held) == COG_RESOURCE_PENDING))
         return object->drawn && terrain_has_gpu_copy(object->drawn) ? object->drawn : nullptr;
     if (object->drawn != held) {
         // An earlier view of the frame may show the one before.
@@ -247,13 +250,17 @@ static bool are_sizes_valid(const cog_terrain_desc *desc, const char *call) {
     return false;
 }
 
-// Whether desc's splat map and its grounds are what a terrain may have, failing call otherwise.
+static uint32_t count_splat_maps(const cog_terrain_desc *desc) {
+    return !desc->splat_maps[0] ? 0 : !desc->splat_maps[1] ? 1 : 2;
+}
+
+// Whether desc's splat maps and their grounds are what a terrain may have, failing call otherwise.
 static bool are_grounds_valid(const cog_terrain_desc *desc, const char *call) {
-    if (desc->splat_maps[1]) {
-        core_api->fail_at_call(call, "splat_maps has 2, and a terrain has one, of 4 grounds, for now");
+    if (desc->splat_maps[1] && !desc->splat_maps[0]) {
+        core_api->fail_at_call(call, "splat_maps has a second and no first");
         return false;
     }
-    const uint32_t most = desc->splat_maps[0] ? TERRAIN_SPLAT_GROUNDS : 0;
+    const uint32_t most = count_splat_maps(desc) * TERRAIN_SPLAT_GROUNDS;
     if (desc->ground_count > most) {
         core_api->fail_at_call(call, "ground_count is %" PRIu32 ", more than %" PRIu32 ": 4 for each splat map",
                                desc->ground_count, most);
@@ -264,6 +271,17 @@ static bool are_grounds_valid(const cog_terrain_desc *desc, const char *call) {
                                  "point more a side than a power of two from 1 to %" PRIu32,
                            desc->splat_points, desc->squares, desc->squares);
     return false;
+}
+
+// Whether desc's colour picture is a texture, or none, failing call otherwise. One that failed to load is.
+static bool is_picture_valid(const cog_terrain_desc *desc, const char *call) {
+    if (!desc->color_picture.id) return true;
+    // why is empty for a handle reading FAILED only where the read failed call itself: a stale one or another type's.
+    cog_resource_state state;
+    char why[COG_RESOURCE_WHY_SIZE];
+    core_api->resource_object_why(desc->color_picture.id, gfx_resource_type_get(COG_GFX_RESOURCE_TEXTURE), call,
+                                  &state, why);
+    return state != COG_RESOURCE_FAILED || why[0];
 }
 
 static bool is_desc_valid(const cog_terrain_desc *desc, const char *call) {
@@ -285,7 +303,7 @@ static bool is_desc_valid(const cog_terrain_desc *desc, const char *call) {
         core_api->fail_at_call(call, "heights is NULL");
         return false;
     }
-    return are_grounds_valid(desc, call);
+    return are_grounds_valid(desc, call) && is_picture_valid(desc, call);
 }
 
 cog_terrain terrain_create(cog_resource res, const cog_terrain_desc *desc) {
@@ -296,11 +314,19 @@ cog_terrain terrain_create(cog_resource res, const cog_terrain_desc *desc) {
     terrain_resource *terrain = terrain_resource_make(desc->squares, get_patch_squares(desc), desc->grid_step,
                                                       desc->lowest, desc->highest, desc->holes);
     memcpy(terrain->heights, desc->heights, side * side * sizeof *desc->heights);
-    if (desc->splat_maps[0]) {
+    const uint32_t splat_map_count = count_splat_maps(desc);
+    if (splat_map_count) {
         const size_t splat_size = (size_t)desc->splat_points * desc->splat_points * TERRAIN_SPLAT_GROUNDS;
-        terrain_take_splat_map(terrain, memcpy(core_api->alloc(splat_size), desc->splat_maps[0], splat_size),
-                               desc->splat_points, terrain_make_grounds(desc->grounds, desc->ground_count));
+        uint8_t *splat_maps[TERRAIN_MAX_SPLAT_MAPS];
+        for (uint32_t i = 0; i < splat_map_count; i++)
+            splat_maps[i] = memcpy(core_api->alloc(splat_size), desc->splat_maps[i], splat_size);
+        // Without a count grounds has a number for each channel.
+        const uint32_t ground_count = desc->ground_count ? desc->ground_count
+                                                         : splat_map_count * TERRAIN_SPLAT_GROUNDS;
+        terrain_take_splat_maps(terrain, splat_maps, splat_map_count, desc->splat_points,
+                                terrain_make_grounds(desc->grounds, ground_count));
     }
+    terrain->color_picture = desc->color_picture;
     const uint32_t patches = terrain_count_patches(terrain, 0);
     const terrain_patch_area all = {.end_x = patches, .end_z = patches};
     terrain_measure_patches(terrain, all);
