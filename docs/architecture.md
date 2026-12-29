@@ -2665,7 +2665,7 @@ The research's figures, on a landscape of 4 × 4 km at 1 m, at 1080p, GPU time o
 - **On the small Radeon** `HIDE_REPEATS` adds 1 to 1.4 ms, and each more map of a ground 0.2 to 0.4 by estimate; anisotropic filtering 1.8 at 4 times and 2.2 at 8; the colour picture takes 3.5 down to 2.4 from the air.
 - **A light that reaches no ground** costs next to nothing (see Lights, in Scene).
 - **What it is held to,** with a third map, at 1080p under one sun, on the small Radeon, for a whole frame: 6 ms with 4 grounds and 8 with 8, and in Chromium 7 and 9. terrain's own work in a frame is at most 0.1 ms on one thread, 0.3 on the web. `zig build bench-terrain` prints it, with what has no limit. The owner's Android phone has the last word on 60 frames a second.
-- **On the web** its weight has no limit, and is measured as it is built. A game that does not register it carries none of it, which `zig build check-plugins` checks. What a 2D game gains from what gfx and scene learned for it is held to 1 KB in gzip.
+- **On the web** its weight has no limit, and is measured as it is built. A game that does not register it carries none of it, which `zig build check-plugins` checks. What a 2D game gains from what gfx and scene learned for it is held to 10 KB in gzip.
 - **While profiling is on,** three metrics tell how many patches were drawn, and how long choosing them and following changes took (see cog's metrics, in Profiling).
 
 ### What it leaves to the game
