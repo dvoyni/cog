@@ -1,8 +1,9 @@
-// Texture arrays made of image files (api.md, Textures; architecture.md, Graphics, Resources): what is refused at the
-// call, in this process; then, each in a child stepping an offscreen cog_test_run, the files' layers drawn in their
-// order, each with mips of its own, with the updates held while they decoded; images that do not match, found from their
-// headers before any decodes or, of a game's own format, as they decode; and one that does not decode. How they share
-// the memory images decode within, and a device loss, are image_memory_tests.c's.
+// Texture arrays and cubes made of image files (api.md, Textures; architecture.md, Graphics, Resources): what is
+// refused at the call, in this process; then, each in a child stepping an offscreen cog_test_run, the files' layers
+// drawn in their order, each with mips of its own, with the updates held while they decoded; a cube's faces, sampled by
+// their directions; images that do not match, or a cube's that are not square, found from their headers before any
+// decodes or, of a game's own format, as they decode; and one that does not decode. How they share the memory images
+// decode within, and a device loss, are image_memory_tests.c's.
 
 #include "gfx/builtin/gfx.h"
 #include "cog.h"
@@ -60,6 +61,18 @@ TEST(a_texture_tells_its_layers_a_cubes_faces_and_a_3d_ones_depth_and_an_image_a
     CHECK_EQ_UINT(0, gfx_api->texture_get_layers(array));
     CHECK_EQ_INT(0, gfx_api->texture_get_size(array).w);
     gfx_api->texture_destroy(array);
+}
+
+TEST(a_cubemap_of_no_files_or_with_an_empty_face_returns_0_and_sets_the_last_error) {
+    const cog_resource res = core_api->new_resource_id();
+    static const char none[] = "gfx_api->texture_create_cubemap: faces is NULL";
+    EXPECT_ERROR(none);
+    CHECK_EQ_UINT(0, gfx_api->texture_create_cubemap(res, nullptr, nullptr).id);
+    CHECK_EQ_STR(none, core_api->get_last_error());
+    static const char empty[] = "gfx_api->texture_create_cubemap: file is empty";
+    EXPECT_ERROR(empty);
+    CHECK_EQ_UINT(0, gfx_api->texture_create_cubemap(res, (cog_bytes[6]){COG_BYTES(rgba_png)}, nullptr).id);
+    CHECK_EQ_STR(empty, core_api->get_last_error());
 }
 
 // ---- Drawn
@@ -160,19 +173,70 @@ TEST(a_png_a_jpeg_and_a_webp_share_an_image_array_one_file_makes_one_and_ktx2s_g
     check_child(&child);
 }
 
+// A cube's faces of 4 x 4 texels, tile by tile from the target's top left, four to a row, each texel by the direction
+// WebGPU gives it on its face.
+static const char faces_wgsl[] =
+    "@group(0) @binding(0) var sky: texture_cube<f32>;\n"
+    "@group(0) @binding(1) var texels: sampler;\n"
+    "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {\n"
+    "    return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);\n"
+    "}\n"
+    "@fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {\n"
+    "    let tile = vec2u(at.xy) / 4u;\n"
+    "    let u = (at.x % 4.0) / 2.0 - 1.0;\n"
+    "    let v = (at.y % 4.0) / 2.0 - 1.0;\n"
+    "    var ways = array(vec3f(1.0, -v, -u), vec3f(-1.0, -v, u), vec3f(u, 1.0, v), vec3f(u, -1.0, -v),\n"
+    "                     vec3f(u, -v, 1.0), vec3f(-u, -v, -1.0));\n"
+    "    return textureSampleLevel(sky, texels, ways[min(tile.y * 4u + tile.x, 5u)], 0.0);\n"
+    "}\n";
+
+static void drawing_faces(void) {
+    const cog_bytes files[6] = {COG_BYTES(rgba_png), COG_BYTES(grey_png), COG_BYTES(rgb_png),
+                                COG_BYTES(palette_png), COG_BYTES(checker_png), COG_BYTES(grey_128_png)};
+    const cog_gfx_texture cube = gfx_api->texture_create_cubemap(core_api->new_resource_id(), files, nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(cube));
+    CHECK(step_until_settled(cube));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(cube));
+    CHECK_EQ_UINT(6, gfx_api->texture_get_layers(cube));
+    shown.sampler = gfx_api->sampler_get("cog:samplers/nearest_clamp");
+    CHECK(show_through(gfx_api->shader_create(core_api->new_resource_id(), faces_wgsl, nullptr, 0), cube));
+    // Of each face texels that tell its image, and which way up and round it is.
+    PROBE(RGBA_PNG_AT(0, 0), RGBA_PNG_AT(3, 1),
+          {4, 0, BGRA(0, 0, 0, 255)}, {7, 1, BGRA(64, 64, 64, 255)}, {5, 3, BGRA(255, 255, 255, 255)},
+          {8, 0, BGRA(10, 20, 250, 255)}, {11, 0, BGRA(130, 20, 250, 255)}, {8, 3, BGRA(10, 140, 250, 255)},
+          {12, 0, BGRA(255, 0, 0, 255)}, {13, 3, BGRA(0, 255, 0, 255)}, {15, 1, BGRA(64, 64, 64, 255)},
+          {0, 4, BGRA(0, 0, 0, 255)}, {1, 4, BGRA(255, 255, 255, 255)},
+          {4, 4, BGRA(128, 128, 128, 255)}, {7, 7, BGRA(128, 128, 128, 255)});
+    CHECK_EQ_STR("", core_api->get_last_error());
+}
+
+BODY(drawing_faces)
+
+TEST_CHILD(draws_faces) {
+    test_register_builtins();
+    test_get_apis();
+    run_shown(body_drawing_faces);
+}
+
+TEST(each_file_of_a_cubemap_is_a_face_in_the_order_of_gfxs_cubes) {
+    struct test_child child;
+    SPAWN(draws_faces, &child);
+    check_child(&child);
+}
+
 // ---- Failing whole
 
 static const char not_an_image[] = "this is no image";
 static ktx2_file bc7_of_1_mip, bc7_of_2_mips, bc1_of_1_mip;
 
-// A format of the test's own, OWN and a digit, the side of its image.
+// A format of the test's own, OWN and two digits, the sides of its image.
 static cog_decoder_answer read_own(void *, cog_bytes file, cog_decoded_image *image) {
-    if (file.size != 4 || memcmp(file.ptr, "OWN", 3)) return COG_DECODER_NOT_MINE;
-    const int32_t side = ((const char *)file.ptr)[3] - '0';
-    image->size = (cog_size){side, side};
+    if (file.size != 5 || memcmp(file.ptr, "OWN", 3)) return COG_DECODER_NOT_MINE;
+    const char *sides = (const char *)file.ptr + 3;
+    image->size = (cog_size){sides[0] - '0', sides[1] - '0'};
     image->format = COG_GFX_FORMAT_RGBA8;
     image->mip_count = 1;
-    image->data_size = (size_t)(side * side) * 4;
+    image->data_size = (size_t)(image->size.w * image->size.h) * 4;
     image->data = core_api->alloc_zero(image->data_size);
     return COG_DECODER_DONE;
 }
@@ -184,7 +248,7 @@ static void load_failing(void *, cog_resource res, const char *id, cog_bytes, co
     if (strstr(id, "size")) files[2] = (cog_bytes)COG_BYTES(grey_4x2_png);
     if (strstr(id, "ktx2")) files[1] = ktx2_bytes(&bc7_of_1_mip);
     if (strstr(id, "text")) files[1] = (cog_bytes)COG_BYTES(not_an_image);
-    if (strstr(id, "own")) files[0] = (cog_bytes){"OWN4", 4}, files[1] = files[0], files[2] = (cog_bytes){"OWN2", 4};
+    if (strstr(id, "own")) files[0] = (cog_bytes){"OWN44", 5}, files[1] = files[0], files[2] = (cog_bytes){"OWN22", 5};
     if (strstr(id, "format") || strstr(id, "mips")) {
         files[0] = files[1] = ktx2_bytes(&bc7_of_1_mip);
         files[2] = ktx2_bytes(strstr(id, "format") ? &bc1_of_1_mip : &bc7_of_2_mips);
@@ -192,12 +256,25 @@ static void load_failing(void *, cog_resource res, const char *id, cog_bytes, co
     gfx_api->texture_create_image_array(res, files, COUNT(files), nullptr);
 }
 
+// "cube/<name>": faces that fail as the name says.
+static void load_failing_cube(void *, cog_resource res, const char *id, cog_bytes, cog_bytes, bool) {
+    const cog_bytes png = COG_BYTES(rgba_png), oblong = COG_BYTES(grey_4x2_png);
+    cog_bytes faces[6] = {png, png, png, png, png, png};
+    if (strstr(id, "oblong"))
+        for (int i = 0; i < 6; i++) faces[i] = oblong;
+    if (strstr(id, "size")) faces[5] = ktx2_bytes(&bc7_of_1_mip);
+    if (strstr(id, "own")) faces[3] = (cog_bytes){"OWN42", 5};
+    gfx_api->texture_create_cubemap(res, faces, nullptr);
+}
+
 static void failing_whole(void) {
     // Nothing decodes, and those cog reads the headers of are told apart all the same.
     hold_images(true);
-    static const char *const told[] = {"array/size", "array/ktx2", "array/format", "array/mips"};
+    static const char *const told[] = {"array/size", "array/ktx2", "array/format", "array/mips",
+                                       "cube/oblong", "cube/size"};
     for (size_t i = 0; i < COUNT(told); i++) CHECK(step_until_settled(gfx_api->texture_get(told[i])));
-    const cog_gfx_texture decoded[] = {gfx_api->texture_get("array/text"), gfx_api->texture_get("array/own")};
+    const cog_gfx_texture decoded[] = {gfx_api->texture_get("array/text"), gfx_api->texture_get("array/own"),
+                                       gfx_api->texture_get("cube/own")};
     CHECK(platform_api->test_step());
     hold_images(false);
     for (size_t i = 0; i < COUNT(decoded); i++) {
@@ -206,12 +283,15 @@ static void failing_whole(void) {
         CHECK_EQ_UINT(0, gfx_api->texture_get_layers(decoded[i]));
     }
     // Each fails once, however many of its images do.
-    CHECK_EQ_INT(6, heard.count);
+    CHECK_EQ_INT(9, heard.count);
     CHECK_EQ_INT(1, heard_times("\"array/size\": texture: its image 2 is 4x2, not 4x4 as image 0"));
     CHECK_EQ_INT(1, heard_times("\"array/ktx2\": texture: its image 1 is 8x8, not 4x4 as image 0"));
     CHECK_EQ_INT(1, heard_times("\"array/format\": texture: its image 2 is BC1, not BC7 as image 0"));
     CHECK_EQ_INT(1, heard_times("\"array/mips\": texture: its image 2 is of 2 mips, not of 1 mips as image 0"));
     CHECK_EQ_INT(1, heard_times("\"array/text\": texture: its image 1: no registered decoder takes the file"));
+    CHECK_EQ_INT(1, heard_times("\"cube/oblong\": texture: its image 0 is 4x2, not square as a cube's faces are"));
+    CHECK_EQ_INT(1, heard_times("\"cube/size\": texture: its image 5 is 8x8, not 4x4 as image 0"));
+    CHECK_EQ_INT(1, heard_times("\"cube/own\": texture: its image 3 is 4x2, not square as a cube's faces are"));
     // Whichever decodes first is what the others are held to.
     CHECK_EQ_INT(1, heard_times("\"array/own\": texture: its image "));
     CHECK_EQ_INT(1, heard_times("2x2") + heard_times("4x4 as image 2"));
@@ -228,6 +308,7 @@ TEST_CHILD(fails_whole) {
     test_get_apis();
     core_api->on_log(hear, nullptr);
     core_api->loader_register("array/*", 0, load_failing, nullptr);
+    core_api->loader_register("cube/*", 0, load_failing_cube, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {8, 8}}, body_failing_whole, nullptr));
 }
 

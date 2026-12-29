@@ -206,7 +206,7 @@ cog_gfx_object *cog_gfx_image_texture_new(cog_gfx_texture_type type, bool linear
     };
     texture->decoding = texture->from_files = true;
     texture->images_left = count;
-    // Those of an array are all of one format, or fail.
+    // Those of one texture are all of one format, or fail.
     texture->format_pending = is_ktx2(files[0]);
     return texture;
 }
@@ -232,7 +232,7 @@ void cog_gfx_image_texture_decode(cog_gfx_object *texture, const cog_bytes *file
 
 cog_gfx_texture gfx_texture_create_image(cog_resource res, cog_bytes file, const cog_gfx_image_desc *desc) {
     static const char call[] = "gfx_api->texture_create_image";
-    if (!res.id || !cog_gfx_image_file_ok(file, call)) return (cog_gfx_texture){};
+    if (!res.id) return (cog_gfx_texture){};
     return cog_gfx_image_texture_create(res, COG_GFX_TEXTURE_2D, &file, 1, desc, call);
 }
 

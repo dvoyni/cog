@@ -733,7 +733,7 @@ bool cog_gfx_image_decoded(const cog_gfx_image_landing *landing, cog_gfx_format 
     cog_gfx_texture_shape *shape = &texture->texture;
     core_api->mutex_lock(&holding.lock);
     const bool is_first = texture->images_left == shape->layers;
-    bool taken = texture->decoding;
+    bool taken = texture->decoding && cog_gfx_image_is_fit(shape->type, landing->image->size, landing->layer, why);
     if (taken && is_first) {
         shape->size = landing->image->size;
         __atomic_store_n(&shape->format, format, __ATOMIC_RELAXED);
