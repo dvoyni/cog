@@ -166,9 +166,30 @@ image icons_make(icons *icons, int size);
 // image as a PNG, from allocate, its size in *png_size.
 uint8_t *png_encode(image image, size_t *png_size);
 
+// ---- PNGs, in png.c
+
+// An image's 8-bit numbers.
+typedef struct picture {
+    uint32_t width, depth, channels; // depth: its rows
+    uint8_t *samples;                // row by row, from allocate
+} picture;
+
+// The PNG png, of size bytes, INT32_MAX at most, as 8-bit RGBA, from allocate; NULL where it cannot be read, *problem
+// then saying why.
+uint8_t *png_decode_rgba(const uint8_t *png, size_t size, int *width, int *height, const char **problem);
+
+// pixels as a PNG, from allocate, its size in *png_size; NULL where they are too many for one.
+uint8_t *png_encode_picture(picture pixels, size_t *png_size);
+
 // The numbers of the 16-bit grey PNG at path, row by row, from allocate. Fails naming it where it cannot be read or is
 // no such PNG, an 8-bit one among them.
-uint16_t *png_read_grey_16(const char *path, uint32_t *width, uint32_t *height);
+uint16_t *png_read_grey_16(const char *path, uint32_t *width, uint32_t *depth);
+
+// The PNG at path as it stands, its alpha a number like any other. Each fails naming it where it cannot be read or is
+// another PNG than it reads: for weights an 8-bit RGB or RGBA one, 3 or 4 channels, and for colours one of up to 8 bits
+// of any kind, 1 to 4.
+picture png_read_weights(const char *path);
+picture png_read_colors(const char *path);
 
 // ---- bundles, in bundle.c
 
