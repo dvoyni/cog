@@ -124,6 +124,7 @@ static const cog_gfx_api api = {
     .wait_for_surface = cog_gfx_wait_for_surface,
     .texture_get_format = gfx_texture_get_format,
     .set_image_decode_memory = gfx_set_image_decode_memory,
+    .shader_create_variant = gfx_shader_create_variant,
 };
 
 // cog's gfx, in the place of whatever is there.

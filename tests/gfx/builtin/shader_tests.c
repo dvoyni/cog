@@ -2,7 +2,7 @@
 // ignored, in this process; then, each in a child stepping an offscreen cog_test_run, shaders compiled once their
 // sources are in, their bind group layouts, visible by kind and shared between shaders, cog: includes and includes
 // read from a game file system, variants from defines, loaders' shaders and their gets, errors at file and line, and
-// a shader destroyed while its includes load.
+// a shader destroyed while its includes load, and variants made of a shader's kept source, after a device loss too.
 
 #include "gfx/builtin/gfx.h"
 #include "gfx/served.h"
@@ -813,4 +813,108 @@ TEST(destroying_a_shader_whose_includes_load_closes_its_reads_compiles_nothing_a
     CHECK(strncmp(output, "ERROR: gfx_api->shader_get_state: ", 33) == 0);
     CHECK(strstr(output, "is stale"));
     CHECK_EQ_INT(1, lines_with(output, "ERROR"));
+}
+
+// ---- variants made of a shader that is there
+
+// Its include's flag picks the entry point, and N, 1 by default, is asserted to be what each variant is given.
+static const char flagged[] = "#include ./flags.wgsl\n"
+                              "#if TWO\n"
+                              "const_assert N == 2;\n"
+                              "#endif\n"
+                              "#if THREE\n"
+                              "const_assert N == 3;\n"
+                              "#endif\n";
+static const char flags[] = "#const N=1\n"
+                            "#if WIDE\n"
+                            "@fragment fn wide() -> @location(0) vec4f { return vec4f(1); }\n"
+                            "#else\n"
+                            "@fragment fn narrow() -> @location(0) vec4f { return vec4f(1); }\n"
+                            "#endif\n";
+
+static void load_flagged(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
+    gfx_api->shader_create(res, flagged, nullptr, 0);
+}
+
+static cog_gfx_shader create_variant(cog_gfx_shader shader, const char *const *defines, uint32_t count) {
+    return gfx_api->shader_create_variant(core_api->new_resource_id(), shader, defines, count);
+}
+
+static void making_variants_of_a_shader(void) {
+    serve(FILES({"shaders/flags.wgsl", flags}), false);
+    const char *const two[] = {"WIDE", "TWO", "N=2"};
+    const char *const three[] = {"N=3", "THREE"};
+
+    // An unmanaged shader, destroyed as soon as a variant is asked of it.
+    cog_gfx_shader own = gfx_api->shader_create(core_api->new_resource_id(), "#include shaders/flags.wgsl\n", nullptr, 0);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_shader(own));
+    cog_gfx_shader outliving = create_variant(own, two, 1);
+    gfx_api->shader_destroy(own);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_shader(outliving));
+    CHECK_EQ_STR("wide", first_entry(outliving));
+
+    cog_gfx_shader shader = gfx_api->shader_get("shaders/flagged.wgsl");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_id("shaders/flagged.wgsl"));
+    int reads = reads_of("shaders/flags.wgsl");
+    cog_gfx_shader wide = create_variant(shader, two, 3);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_shader(wide));
+    CHECK_EQ_STR("narrow", first_entry(shader));
+    CHECK_EQ_STR("wide", first_entry(wide));
+    CHECK_EQ_UINT(4, cog_gfx_shader_reflection(wide)->flag_count);
+    // A variant of a variant keeps the defines of its own but for N's new value, which TWO then refuses to compile.
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle_shader(create_variant(wide, three, 1)));
+    CHECK_EQ_INT(reads, reads_of("shaders/flags.wgsl"));
+
+    // The lost shader is not ready until its id has loaded again.
+    platform_api->test_lose_device();
+    while (gfx_api->shader_get_state(shader) == COG_RESOURCE_READY) platform_api->test_step();
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_shader(shader));
+    cog_gfx_shader again = create_variant(shader, three, 2);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_shader(again));
+    CHECK_EQ_STR("narrow", first_entry(again));
+}
+
+BODY(making_variants_of_a_shader)
+
+TEST_CHILD(makes_variants_of_a_shader) {
+    test_register_builtins();
+    test_get_apis();
+    core_api->loader_register("shaders/flagged.wgsl", 0, load_flagged, nullptr);
+    run_offscreen(body_making_variants_of_a_shader);
+}
+
+TEST(a_variant_is_made_of_a_shaders_kept_source_with_more_defines_and_no_read_and_after_a_device_loss_too) {
+    struct test_child child;
+    SPAWN(makes_variants_of_a_shader, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    const char *output = after_version(&child);
+    CHECK_EQ_INT(1, lines_with(output, AT_PLACE("shaders/flagged.wgsl:3", "")));
+    CHECK_EQ_INT(1, lines_with(output, "ERROR"));
+}
+
+static void refusing_variants(void) {
+    cog_gfx_shader plain = gfx_api->shader_create(core_api->new_resource_id(), "@fragment fn fs() {}\n", nullptr, 0);
+    CHECK_EQ_UINT(0, create_variant(plain, nullptr, 0).id);
+    CHECK_EQ_STR("gfx_api->shader_create_variant: shader is not ready", core_api->get_last_error());
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_shader(plain));
+    CHECK_EQ_UINT(0, create_variant(plain, nullptr, 0).id);
+    CHECK_EQ_STR("gfx_api->shader_create_variant: shader's source tests no flag, so it is not kept",
+                 core_api->get_last_error());
+    CHECK_EQ_UINT(0, create_variant((cog_gfx_shader){}, nullptr, 0).id);
+    CHECK_EQ_STR("gfx_api->shader_create_variant: shader is 0", core_api->get_last_error());
+}
+
+BODY(refusing_variants)
+
+TEST_CHILD(refuses_variants) {
+    test_register_builtins();
+    test_get_apis();
+    run_offscreen(body_refusing_variants);
+}
+
+TEST(a_variant_of_a_shader_not_ready_or_whose_source_tests_no_flag_is_0_and_sets_the_last_error) {
+    struct test_child child;
+    SPAWN(refuses_variants, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_INT(3, lines_with(after_version(&child), "ERROR"));
 }

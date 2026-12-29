@@ -810,6 +810,29 @@ TEST(a_diamond_is_spliced_once_and_its_flags_reach_the_root) {
     cog_wgsl_destroy(w);
 }
 
+// The flags stand in the order met, each once, a const's with a value: those of branches dropped and of includes too,
+// but no name in a comment, in WGSL alone or only defined.
+TEST(the_flags_are_the_names_ifs_test_and_consts_declare_in_every_source_each_once) {
+    cog_wgsl *w = PREPROCESS(FILES({"root.wgsl", "// #if LINE_COMMENT\n"
+                                                 "/*\n#if BLOCK_COMMENT\n#endif\n*/\n"
+                                                 "//#if A & (!B | C)\n"
+                                                 "//#if NESTED\nfn in_wgsl() {}\n//#endif\n"
+                                                 "//#elif OTHER\n"
+                                                 "//#endif\n"
+                                                 "#include ./lib.wgsl\n"
+                                                 "#if A | LAST\n#endif\n"},
+                                   {"lib.wgsl", "#define ONLY_DEFINED\n#const COUNT=4\n#if B | IN_LIB\n#endif\n"}));
+    static const cog_wgsl_flag want[] = {{"A"},     {"B"},           {"C"},      {"NESTED"},
+                                         {"OTHER"}, {"COUNT", true}, {"IN_LIB"}, {"LAST"}};
+    CHECK_EQ_STR(nullptr, w->error);
+    CHECK_EQ_UINT(sizeof want / sizeof *want, w->flag_count);
+    for (uint32_t i = 0; i < w->flag_count; i++) {
+        CHECK_EQ_STR(want[i].name, w->flags[i].name);
+        CHECK_EQ_INT(want[i].has_value, w->flags[i].has_value);
+    }
+    cog_wgsl_destroy(w);
+}
+
 // A source with CRLF lines preprocesses as one with LF lines, and one with no final newline gains one.
 TEST(crlf_and_a_missing_final_newline_preprocess_as_lf) {
     cog_wgsl *w = PREPROCESS(ONE("//#if A\r\nfn a() {}\r\n//#endif\r\nfn b() {}"));

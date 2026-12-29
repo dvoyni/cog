@@ -2,14 +2,16 @@
 // are checked and copied at its create, from any thread, and preprocessed in the background by cog_wgsl_read, which
 // reads its includes through the file space; then, on the main thread at step 2 of the first frame finding it
 // preprocessed and a device, reflected and compiled. Includes starting with cog: are the sources registered with
-// cog_gfx_embed_wgsl. Once compiled, a shader keeps only its reflection and its GPU objects. Its errors name the file
-// and line they point to, mapped back from the module's lines by the preprocessor's line map.
+// cog_gfx_embed_wgsl. Once compiled, a shader keeps its reflection and its GPU objects, and, where its reflection has
+// flags, its reading, whose sources its variants share. Its errors name the file and line they point to, mapped back
+// from the module's lines by the preprocessor's line map.
 //
 // A shader has two holds, each let go on the main thread: its queued work's, and its resource's, which its type's
 // destroy lets go by queueing the release after the work. So the work never runs on a freed shader, and GPU objects
 // are only ever released on the main thread. The reading is the work's: it is closed once the shader has compiled,
-// failed or been destroyed, closing the reads still pending. A compiled shader is listed for a device loss, which
-// releases its GPU objects and marks it lost: its id's reload, or the game's create, puts a new shader in its place.
+// failed or been destroyed, closing the reads still pending, and one kept as the shader goes. A compiled shader is
+// listed for a device loss, which releases its GPU objects and marks it lost: its id's reload, or the game's create,
+// puts a new shader in its place.
 
 #include "gfx/builtin/base/base.h"
 #include "platform/api.h"
@@ -23,7 +25,8 @@ typedef struct shader {
     uint64_t handle;
     uint32_t holds;            // the main thread's
     bool destroyed;            // set by its type's destroy, from any thread
-    cog_wgsl_reading *reading; // the work's, until it ends; NULL for a shader refused or dropped at its create
+    cog_wgsl_reading *reading; // the work's, until it ends, then kept only by a shader whose reflection has flags; NULL
+                               // for one refused or dropped at its create
     cog_wgsl_reflection *reflection;
     cog_gfx_shader_gpu *gpu;
     cog_gfx_made made; // listed while gpu is made
@@ -93,6 +96,7 @@ static void let_go(shader *s) {
     cog_gfx_made_remove(&s->made);
     cog_gfx_hooks.shader_release(s->gpu);
     cog_wgsl_reflection_destroy(s->reflection);
+    cog_wgsl_reading_close(s->reading);
     core_api->free(s);
 }
 
@@ -128,22 +132,41 @@ static bool release_gpu(void *object) {
     return true;
 }
 
+// Gives reflection the flags of w, which the preprocessed text no longer shows.
+static void copy_flags(cog_wgsl_reflection *reflection, const cog_wgsl *w) {
+    if (!w->flag_count) return;
+    cog_wgsl_flag *flags =
+        core_api->arena_alloc(reflection->arena, w->flag_count * sizeof *flags, alignof(cog_wgsl_flag));
+    for (uint32_t i = 0; i < w->flag_count; i++) {
+        size_t size = strlen(w->flags[i].name) + 1;
+        flags[i] = (cog_wgsl_flag){memcpy(core_api->arena_alloc(reflection->arena, size, 1), w->flags[i].name, size),
+                                   w->flags[i].has_value};
+    }
+    reflection->flags = flags;
+    reflection->flag_count = w->flag_count;
+}
+
 // Reflects s's preprocessed module w, false once s has failed in preprocessing or reflecting.
 static bool prepare(shader *s, const cog_wgsl *w) {
     if (w->error) {
         core_api->resource_failed(s->handle, s, "%s", w->error);
         return false;
     }
-    if (!s->reflection) s->reflection = cog_wgsl_reflect((cog_bytes){w->text, w->size});
+    if (!s->reflection) {
+        s->reflection = cog_wgsl_reflect((cog_bytes){w->text, w->size});
+        copy_flags(s->reflection, w);
+    }
     if (!s->reflection->error) return true;
     fail_at(s, w, s->reflection->error_line, 0, s->reflection->error);
     return false;
 }
 
-// The queued work: once s is preprocessed, reflects and compiles it; until then, while there is no device, and while
-// the device has yet to answer whether it compiled, it queues itself again for the next frame.
+// The queued work: once s is preprocessed, reflects and compiles it, keeping its sources if they test a flag; until
+// then, while there is no device, and while the device has yet to answer whether it compiled, it queues itself again
+// for the next frame.
 static void compile(void *data) {
     shader *s = *(shader **)data;
+    bool kept = false;
     if (!__atomic_load_n(&s->destroyed, __ATOMIC_ACQUIRE) && s->reading) {
         const cog_wgsl *w = cog_wgsl_reading_poll(s->reading);
         if (!w) {
@@ -157,14 +180,19 @@ static void compile(void *data) {
             case COG_GFX_ANSWER_AWAITED: platform_api->loop_queue(compile, &s, sizeof s); return;
             case COG_GFX_COMPILED:
                 cog_gfx_made_add(&s->made, s->handle, s, release_gpu);
+                kept = s->reflection->flag_count > 0;
                 core_api->resource_ready(s->handle, s);
                 break;
             case COG_GFX_COMPILE_FAILED: fail_at(s, w, refusal.line, refusal.column, refusal.why); break;
             }
         }
     }
-    cog_wgsl_reading_close(s->reading);
-    s->reading = nullptr;
+    if (kept) {
+        cog_wgsl_reading_drop_result(s->reading);
+    } else {
+        cog_wgsl_reading_close(s->reading);
+        s->reading = nullptr;
+    }
     let_go(s);
 }
 
@@ -186,24 +214,24 @@ static bool check_define(const char *call, uint32_t i, const char *define) {
     return true;
 }
 
-cog_gfx_shader gfx_shader_create(cog_resource res, const char *wgsl, const char *const *defines,
-                                 uint32_t define_count) {
-    static const char call[] = "gfx_api->shader_create";
-    if (!wgsl) {
-        core_api->fail_at_call(call, "wgsl is NULL");
-        return (cog_gfx_shader){};
-    }
+static bool check_defines(const char *call, const char *const *defines, uint32_t define_count) {
     if (define_count && !defines) {
         core_api->fail_at_call(call, "defines is NULL with a count of %u", define_count);
-        return (cog_gfx_shader){};
+        return false;
     }
     for (uint32_t i = 0; i < define_count; i++) {
         if (!defines[i]) {
             core_api->fail_at_call(call, "defines[%u] is NULL", i);
-            return (cog_gfx_shader){};
+            return false;
         }
-        if (!check_define(call, i, defines[i])) return (cog_gfx_shader){};
+        if (!check_define(call, i, defines[i])) return false;
     }
+    return true;
+}
+
+// Puts a shader into res and queues its work: of wgsl, or, where that is NULL, of base's sources.
+static cog_gfx_shader put_shader(const char *call, cog_resource res, const char *wgsl, cog_wgsl_reading *base,
+                                 const char *const *defines, uint32_t define_count) {
     shader *s = core_api->alloc_zero(sizeof *s);
     s->holds = 2;
     // Refused or dropped, s was destroyed, and the work only lets go of it. Destroyed after, the work closes the
@@ -211,10 +239,46 @@ cog_gfx_shader gfx_shader_create(cog_resource res, const char *wgsl, const char 
     uint64_t handle = core_api->resource_put(res, &cog_gfx_shader_resource, s, COG_RESOURCE_PENDING, call);
     s->handle = handle;
     if (handle && !__atomic_load_n(&s->destroyed, __ATOMIC_ACQUIRE))
-        s->reading = cog_wgsl_read(core_api->resource_id_of(handle), (cog_bytes){wgsl, strlen(wgsl)}, defines, define_count,
-                               find_embedded, nullptr);
+        s->reading = wgsl ? cog_wgsl_read(core_api->resource_id_of(handle), (cog_bytes){wgsl, strlen(wgsl)}, defines,
+                                          define_count, find_embedded, nullptr)
+                          : cog_wgsl_read_variant(base, defines, define_count);
     platform_api->loop_queue(compile, &s, sizeof s);
     return (cog_gfx_shader){handle};
+}
+
+cog_gfx_shader gfx_shader_create(cog_resource res, const char *wgsl, const char *const *defines,
+                                 uint32_t define_count) {
+    static const char call[] = "gfx_api->shader_create";
+    if (!wgsl) {
+        core_api->fail_at_call(call, "wgsl is NULL");
+        return (cog_gfx_shader){};
+    }
+    if (!check_defines(call, defines, define_count)) return (cog_gfx_shader){};
+    return put_shader(call, res, wgsl, nullptr, defines, define_count);
+}
+
+cog_gfx_shader gfx_shader_create_variant(cog_resource res, cog_gfx_shader shader, const char *const *defines,
+                                         uint32_t define_count) {
+    static const char call[] = "gfx_api->shader_create_variant";
+    if (!shader.id) {
+        core_api->fail_at_call(call, "shader is 0");
+        return (cog_gfx_shader){};
+    }
+    cog_resource_state state;
+    char why[COG_RESOURCE_WHY_SIZE];
+    struct shader *s = core_api->resource_object_why(shader.id, &cog_gfx_shader_resource, call, &state, why);
+    if (state != COG_RESOURCE_READY) {
+        // One stale, or that is no shader, has failed call already.
+        if (state == COG_RESOURCE_PENDING) core_api->fail_at_call(call, "shader is not ready");
+        else if (*why) core_api->fail_at_call(call, "%s", why);
+        return (cog_gfx_shader){};
+    }
+    if (!s->reflection->flag_count) {
+        core_api->fail_at_call(call, "shader's source tests no flag, so it is not kept");
+        return (cog_gfx_shader){};
+    }
+    if (!check_defines(call, defines, define_count)) return (cog_gfx_shader){};
+    return put_shader(call, res, nullptr, s->reading, defines, define_count);
 }
 
 cog_gfx_shader gfx_shader_get(const char *id) {
