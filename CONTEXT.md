@@ -180,6 +180,14 @@ _Avoid_: landscape, which is what several terrains side by side make, heightfiel
 A square part of a terrain, drawn at one level of detail, larger the further away it is. A game never sees one.
 _Avoid_: chunk, which is ecs's, tile, sector, piece
 
+**Grid step**:
+How far apart a terrain's heights stand, in metres: the side of one of its squares.
+_Avoid_: step alone, which is the loop's, spacing, resolution, scale
+
+**Hole**:
+Squares of a terrain left out, so that what is below shows, such as a cave's mesh.
+_Avoid_: cutout, gap, which is a fault between two patches
+
 **Neighbour**:
 A terrain beside another whose shared edge is drawn as one with it, in shape, light and paint.
 _Avoid_: tile, adjacent terrain
