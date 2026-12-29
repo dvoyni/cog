@@ -6,8 +6,8 @@
 // light and emission, what metals reflect of it, every type of light adding up and a light's layers leaving entities
 // outside them unlit by it, the textures, meshes without UV, tangents or normals, emission, occlusion and a normal's
 // tilt by their textures and strengths, a texture not set left unsampled and one set on a material already drawn,
-// textures whose image is missing, the default material, and a custom shader including cog:wgsl/lighting and
-// cog:wgsl/material.
+// textures whose image is missing, the default material, a custom shader including cog:wgsl/lighting and
+// cog:wgsl/material, and the same picture from one that skips no light out of range.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -779,25 +779,30 @@ TEST(an_entity_with_a_mesh_and_no_material_draws_white_and_lit_through_the_defau
 
 // ---- a custom shader including cog:wgsl/lighting and cog:wgsl/material
 
-// Lights its entity as the surface its material holds, as lit's does, with the normal its mesh gives.
-static const char custom_wgsl[] =
-    "#include cog:wgsl/lighting\n"
-    "#include cog:wgsl/material\n"
-    "@group(1) @binding(0) var<uniform> material: CogLitMaterial;\n"
-    "struct Out {\n"
-    "    @builtin(position) at: vec4f,\n"
-    "    @location(0) position: vec3f,\n"
-    "    @location(1) normal: vec3f,\n"
-    "    @location(2) @interpolate(flat) layers: u32,\n"
-    "}\n"
-    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f, @location(1) n: vec3f) -> Out {\n"
-    "    let world = cog_world(i) * vec4f(p, 1.0);\n"
-    "    return Out(scene.projection * scene.view * world, world.xyz, cog_normal_to_world(cog_world(i), n),\n"
-    "               cog_layers(i));\n"
-    "}\n"
-    "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
-    "    let surface = CogSurface(in.position, normalize(in.normal), material.base_color.rgb, material.metallic,\n"
+// A shader that places a mesh's vertices and makes, for each fragment, the surface its material holds, as lit does,
+// with the normal the mesh gives: what follows it returns the colour.
+#define SURFACE_WGSL \
+    "#include cog:wgsl/lighting\n" \
+    "#include cog:wgsl/material\n" \
+    "@group(1) @binding(0) var<uniform> material: CogLitMaterial;\n" \
+    "struct Out {\n" \
+    "    @builtin(position) at: vec4f,\n" \
+    "    @location(0) position: vec3f,\n" \
+    "    @location(1) normal: vec3f,\n" \
+    "    @location(2) @interpolate(flat) layers: u32,\n" \
+    "}\n" \
+    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f, @location(1) n: vec3f) -> Out {\n" \
+    "    let world = cog_world(i) * vec4f(p, 1.0);\n" \
+    "    return Out(scene.projection * scene.view * world, world.xyz, cog_normal_to_world(cog_world(i), n),\n" \
+    "               cog_layers(i));\n" \
+    "}\n" \
+    "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n" \
+    "    let surface = CogSurface(in.position, normalize(in.normal), material.base_color.rgb, material.metallic,\n" \
     "                             material.roughness, 1.0);\n"
+
+// Lights its entity as lit does.
+static const char custom_wgsl[] =
+    SURFACE_WGSL
     "    return vec4f(cog_lighting(surface, in.layers), 1.0);\n"
     "}\n";
 
@@ -843,5 +848,63 @@ TEST_CHILD(lights_custom) {
 TEST(a_custom_shader_including_cog_wgsl_lighting_and_material_gives_the_same_pixels_as_lit) {
     struct test_child child;
     SPAWN(lights_custom, &child);
+    check_child(&child);
+}
+
+// ---- point and spot lights out of range skipped, and not skipped
+
+// cog_lighting under no ambient light, but with every light worked out in full, those out of range too.
+static const char unskipped_wgsl[] =
+    SURFACE_WGSL
+    "    var color = vec3f(0.0);\n"
+    "    for (var i = 0u; i < scene.light_count; i++) {\n"
+    "        let arriving = cog_light_sample(lights[i], in.position);\n"
+    "        color += cog_brdf(surface, cog_view_direction(in.position), arriving.direction) * arriving.radiance;\n"
+    "    }\n"
+    "    return vec4f(color, 1.0);\n"
+    "}\n";
+
+static void compare_skipped_with_unskipped(void) {
+    make_scene(1, (cog_vec3){});
+    // A point and a spot light, each reaching a disc of a plane that covers the target, and so strong that they light
+    // it nearly up to their range.
+    add_light((cog_vec3){-160, 0, 40}, cog_quat_identity(),
+              &(cog_light){.type = COG_LIGHT_POINT, .color = {1, 0.8f, 0.6f}, .intensity = 100000, .range = 120,
+                           .layers = 1});
+    add_light((cog_vec3){160, 0, 40}, cog_quat_identity(),
+              &(cog_light){.type = COG_LIGHT_SPOT, .color = {0.6f, 0.8f, 1}, .intensity = 100000, .range = 120,
+                           .inner_angle = 1.3f, .outer_angle = 1.5f, .layers = 1});
+    const cog_vec3 base = {0.8f, 0.8f, 0.8f};
+    cog_gfx_shader unskipped = gfx_api->shader_create(core_api->new_resource_id(), unskipped_wgsl, nullptr, 0);
+    cog_material skipping_material = lit(base, (cog_vec3){}, 0, 0.5f),
+                 unskipped_material = lit_by(unskipped, base, (cog_vec3){}, 0, 0.5f);
+    cog_entity plane = square_of(0, 0, 640, 1, skipping_material);
+    CHECK(settle_lit());
+    static uint8_t skipped[target_width * target_height * 4], full[target_width * target_height * 4];
+    CHECK(read_whole_target(skipped));
+    put(scene_world, plane, scene_api->material_component(), &unskipped_material);
+    CHECK(settle_shader(unskipped));
+    CHECK(read_whole_target(full));
+    // Within 1, since a GPU's compiler may round the two shaders apart.
+    CHECK(has_same_pixels(skipped, full, 1));
+    // Each light shows just inside its range, 113 from its centre on the plane, and not past it.
+    for (int32_t side = -1; side <= 1; side += 2) {
+        CHECK(pixel_in(skipped, AT(side * 160 + 105, 0))[1] > 60);
+        CHECK_EQ_INT(0, pixel_in(skipped, AT(side * 160 + 116, 0))[1]);
+    }
+}
+
+BODY(compare_skipped_with_unskipped)
+
+TEST_CHILD(skips_out_of_range) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_compare_skipped_with_unskipped);
+}
+
+TEST(point_and_spot_lights_skipped_out_of_range_give_the_same_picture_as_every_light_worked_out_in_full) {
+    struct test_child child;
+    SPAWN(skips_out_of_range, &child);
     check_child(&child);
 }

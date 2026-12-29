@@ -416,20 +416,6 @@ TEST(a_second_loss_during_the_recovery_from_the_first_still_ends_with_every_enti
 
 #include "offscreen.h"
 
-// Whether after reads as before everywhere, failing the test at the first pixel that differs.
-static bool same_pixels(const uint8_t *before, const uint8_t *after) {
-    for (int32_t y = 0; y < target_height; y++)
-        for (int32_t x = 0; x < target_width; x++) {
-            const uint8_t *was = pixel_in(before, x, y), *is = pixel_in(after, x, y);
-            if (!memcmp(was, is, 4)) continue;
-            char message[128];
-            snprintf(message, sizeof message, "(%d, %d) reads (%u, %u, %u, %u), not (%u, %u, %u, %u) as before", x, y,
-                     is[0], is[1], is[2], is[3], was[0], was[1], was[2], was[3]);
-            return test_check(false, __FILE__, __LINE__, message);
-        }
-    return true;
-}
-
 static uint8_t before[target_width * target_height * 4], after[target_width * target_height * 4];
 
 static void reading_again(bool twice) {
@@ -449,7 +435,7 @@ static void reading_again(bool twice) {
     lose_and_recover(twice);
     // In the first frame once everything reads ready.
     CHECK(read_whole_target(after));
-    CHECK(same_pixels(before, after));
+    CHECK(has_same_pixels(after, before, 0));
     CHECK_EQ_STR("", core_api->get_last_error());
 }
 
