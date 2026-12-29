@@ -2457,6 +2457,10 @@ What a frame waits for before it reads its input, appended at the struct's end i
     // error.
     COG_THREADSAFE cog_gfx_texture (*texture_create_image_array)(cog_resource res, const cog_bytes *files,
         uint32_t file_count, const cog_gfx_image_desc *desc);
+    // A cube made of six image files, faces +X, -X, +Y, -Y, +Z, -Z, each square. As texture_create_image_array in all
+    // else, a face named by its number.
+    COG_THREADSAFE cog_gfx_texture (*texture_create_cubemap)(cog_resource res, const cog_bytes faces[6],
+        const cog_gfx_image_desc *desc);
     // A texture's array layers, 6 for a cube, or a 3D one's depth; 0 for 0, for a stale one and until an image has decoded.
     COG_THREADSAFE uint32_t (*texture_get_layers)(cog_gfx_texture texture);
     // Another shader of shader's source and includes, with defines beside those it was created with, one of the same

@@ -125,6 +125,7 @@ static const cog_gfx_api api = {
     .texture_get_format = gfx_texture_get_format,
     .set_image_decode_memory = gfx_set_image_decode_memory,
     .texture_create_image_array = gfx_texture_create_image_array,
+    .texture_create_cubemap = gfx_texture_create_cubemap,
     .texture_get_layers = gfx_texture_get_layers,
     .shader_create_variant = gfx_shader_create_variant,
 };

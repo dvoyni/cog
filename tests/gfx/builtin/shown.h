@@ -31,10 +31,12 @@ static const char shown_wgsl[] = "#const LEVEL=0\n"
                                  "#endif\n"
                                  "}\n";
 
-// What the render callback draws: shown's texture through its pipeline once given, over a clear of magenta.
+// What the render callback draws: shown's texture through its pipeline once given, over a clear of magenta. A shader
+// of a test's own may have a sampler at group 0, binding 1, the one given here.
 static struct {
     cog_gfx_pipeline pipeline;
     cog_gfx_texture texture;
+    cog_gfx_sampler sampler;
 } shown;
 
 static inline void render_shown(void *, cog_gfx_texture target) {
@@ -42,20 +44,17 @@ static inline void render_shown(void *, cog_gfx_texture target) {
     if (shown.pipeline.id) {
         gfx_api->set_pipeline(shown.pipeline);
         gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = shown.texture});
+        if (shown.sampler.id)
+            gfx_api->set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.sampler = shown.sampler});
         gfx_api->draw(0, 3, 0, 1);
     }
     gfx_api->pass_end();
     probe_read(target);
 }
 
-// Draws mip of layer of texture from now on, a layer of an array or of 2D texture's 0: false if the engine quits
-// before its pipeline is ready.
-static inline bool show(cog_gfx_texture texture, uint32_t mip, uint32_t layer, bool array) {
-    char level[24], at[24];
-    snprintf(level, sizeof level, "LEVEL=%u", mip);
-    snprintf(at, sizeof at, "LAYER=%u", layer);
-    const char *defines[] = {level, at, "ARRAY"};
-    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), shown_wgsl, defines, array ? 3 : 2);
+// Draws texture from now on through shader, whose vs covers the target: false if the engine quits before its pipeline
+// is ready.
+static inline bool show_through(cog_gfx_shader shader, cog_gfx_texture texture) {
     shown.texture = texture;
     shown.pipeline = gfx_api->pipeline_create(core_api->new_resource_id(), &(cog_gfx_pipeline_desc){
                                                                          .shader = shader,
@@ -66,6 +65,15 @@ static inline bool show(cog_gfx_texture texture, uint32_t mip, uint32_t layer, b
     while (gfx_api->pipeline_get_state(shown.pipeline) == COG_RESOURCE_PENDING)
         if (!platform_api->test_step()) return false;
     return gfx_api->pipeline_get_state(shown.pipeline) == COG_RESOURCE_READY;
+}
+
+// Draws mip of layer of texture from now on, a layer of an array or of 2D texture's 0: false as show_through is.
+static inline bool show(cog_gfx_texture texture, uint32_t mip, uint32_t layer, bool array) {
+    char level[24], at[24];
+    snprintf(level, sizeof level, "LEVEL=%u", mip);
+    snprintf(at, sizeof at, "LAYER=%u", layer);
+    const char *defines[] = {level, at, "ARRAY"};
+    return show_through(gfx_api->shader_create(core_api->new_resource_id(), shown_wgsl, defines, array ? 3 : 2), texture);
 }
 
 static inline bool step_until_settled(cog_gfx_texture texture) {
