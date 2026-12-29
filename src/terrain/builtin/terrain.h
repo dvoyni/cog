@@ -68,10 +68,9 @@ typedef struct terrain_resource {
     bool has_holes;         // a height of TERRAIN_HOLE_MARK is no height but a hole
     terrain_height_range *patch_ranges; // of every patch of every level, the finest first (patches.c); behind heights
     terrain_edges *edges; // written by scene_api->update alone
-    terrain_area_list changed; // since the last scene_api->update that followed them (changes.c)
-    // Followed since, and not yet in the GPU's copy, where there is one: a neighbour's too, whose heights count in the
-    // normals along the edge, so an area may lie past the terrain's own.
-    terrain_area_list undrawn;
+    // Where heights changed (changes.c): since the last scene_api->update; during one, what it follows, a neighbour's
+    // near the edge among it, whose areas may lie past the terrain's own; and that since, until the GPU's copy has it.
+    terrain_area_list changed, to_follow, undrawn;
     bool is_warned_of_hole; // atomically
     uint16_t heights[];   // (squares + 1)^2, as cog_terrain_desc has them
 } terrain_resource;
@@ -249,10 +248,13 @@ typedef struct terrain_standing {
 // as the others are, once.
 void terrain_find_neighbours(const terrain_standing *standing, uint32_t count);
 
-// Works out anew the normals kept along the edges of terrain, one of standing, that the heights in areas count in, and
-// those of its neighbours, for whose GPU's copies it notes the areas too.
-void terrain_follow_on_edges(terrain_resource *terrain, const terrain_area_list *areas,
-                             const terrain_standing *standing, uint32_t count);
+// Adds areas, where heights of changed did, to what it and each neighbour whose normals along the edges they count in
+// has to follow. changed is one of standing.
+void terrain_note_changes(const terrain_standing *changed, const terrain_area_list *areas,
+                          const terrain_standing *standing, uint32_t count);
+
+// Works out anew the normals kept along the edges of terrain, one of standing, near what it has to follow.
+void terrain_follow_on_edges(terrain_resource *terrain, const terrain_standing *standing, uint32_t count);
 
 // ---- changed while the game runs (changes.c)
 

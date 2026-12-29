@@ -2620,13 +2620,24 @@ if (are_ready) {
 
 `changed_ids` are the ids of the terrains that were written, `"levels/island/island_x0_z0.terrain.json"` and so on, and a hole is a height like any other here, `COG_TERRAIN_HOLE`. Where all of them have loaded before, as when a player goes back to an earlier save, the writes may follow the reloads at once, and are held.
 
-Timed on one thread of a Ryzen 9 7950X3D, a change of heights with all that follows it but the sending:
+The research's figures, on one thread of a Ryzen 9 7950X3D, for a change of heights with all that follows it but the sending:
 
 | Area | Native | WebAssembly, in Node | Sent to the GPU |
 |---|---|---|---|
 | 64 × 64 | 0.01 ms | 0.02 ms | 22 KB |
 | 256 × 256 | 0.1 | 0.3 | 350 KB |
 | 1024 × 1024 | 1.5 | 3.5 | 5.6 MB |
+
+As built, natively on the same machine, in a landscape of four terrains of 1024 squares, each time the middle one of 200 frames. The sending counts up to gfx's copy of the texels, with no device behind it:
+
+| Area | The write | `scene_api->update` | The draw | With holes, the draw |
+|---|---|---|---|---|
+| none | | 0.001 ms | 0.005 ms | 0.009 ms |
+| 65 × 65 | 0.009 ms | 0.007 | 0.03 | 0.08 |
+| the same over the corner of all four | 0.01 | 0.05 | 0.035 | 0.09 |
+| 256 × 256 | 0.13 | 0.07 | 0.35 | 1.0 |
+| 1025 × 1025 | 2.1 | 1.5 | 5.5 | 15 |
+| 20 of 9 × 9, apart | 0.01 | 0.01 | 0.05 | 0.15 |
 
 ### Asking it
 

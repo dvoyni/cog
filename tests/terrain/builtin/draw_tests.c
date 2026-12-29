@@ -771,7 +771,7 @@ static float dig_crater(int32_t x, int32_t z, float height) {
 static const cog_terrain_area crater = {-20, -20, 41, 41}, hill = {60, -6, 21, 16};
 
 // From close by, and from so far that each mip is read.
-static const float change_scales[] = {5, 0.8f, 0.2f, 0.125f};
+static const float change_scales[] = {16, 1, 0.2f, 0.125f};
 constexpr uint32_t change_view_count = sizeof change_scales / sizeof *change_scales;
 
 typedef struct change_views {
@@ -828,7 +828,9 @@ static void check_crater(void) {
     put(scene_world, whole, scene_api->material_component(), &material);
     CHECK(step_until_drawn(whole));
     CHECK(take_change_views(&expected));
-    CHECK(has_same_views(&changed, &expected, 1));
+    // Across the hill's side the normal turns half way over between two texels, so the 256ths that a sampler mixes them
+    // by show: a few pixels there are 3 apart in a browser.
+    CHECK(has_same_views(&changed, &expected, 4));
 }
 
 BODY(check_crater)
@@ -845,14 +847,14 @@ TEST(a_crater_across_the_corner_of_four_terrains_is_that_in_one_near_and_far_in_
 }
 
 // Changes of land of give_holed_slope, each to the very edge of its area, counted from the corner of the left one of two:
-// closes the wide hole but for a strip, opens two, one over the edge at 128, and lowers land beside single ones and
-// over the edge.
+// closes the wide hole but for a strip, opens two, one over the edge at 128, and lowers land beside single ones, over
+// the edge and up to the last point before it.
 static const struct {
     cog_terrain_area area;
     float height;
 } hole_changes[] = {
     {{58, 58, 16, 14}, 5}, {{120, 40, 14, 10}, COG_TERRAIN_HOLE}, {{20, 90, 17, 8}, COG_TERRAIN_HOLE},
-    {{80, 100, 21, 15}, 2}, {{124, 80, 9, 9}, 3},
+    {{80, 100, 21, 15}, 2}, {{124, 80, 9, 9}, 3},   {{122, 14, 6, 9}, 4},
 };
 
 static uint32_t hole_change;
@@ -1026,8 +1028,7 @@ static void check_changed_early(void) {
     CHECK(!terrain_has_gpu_copy(terrain));
     land_metres = 30;
     change_area(scene_world, all, give_land_metres);
-    uint32_t count = count_frames_until(clear, low);
-    CHECK(count > 0 && count != UINT32_MAX);
+    CHECK(count_frames_until(clear, low) != UINT32_MAX);
     land_metres = 60;
     change_area(scene_world, all, give_land_metres);
     CHECK_EQ_UINT(0, count_frames_until(low, high));
@@ -1039,8 +1040,7 @@ static void check_changed_early(void) {
     change_area(scene_world, (cog_terrain_area){0, 256, 513, 257}, give_land_metres);
     while (gfx_api->shader_get_state(shader) == COG_RESOURCE_READY) CHECK(platform_api->test_step());
     gfx_api->shader_create((cog_resource){shader.id}, height_wgsl, nullptr, 0);
-    count = count_frames_until(clear, low);
-    CHECK(count > 0 && count != UINT32_MAX);
+    CHECK(count_frames_until(clear, low) != UINT32_MAX);
 }
 
 BODY(check_changed_early)

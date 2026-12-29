@@ -163,18 +163,28 @@ void terrain_make_held_writes(terrain_held_writes *held, terrain_resource *terra
 // ---- what follows once a frame
 
 void terrain_follow_changes(const terrain_standing *standing, uint32_t count) {
+    // architecture.md, cog's metrics
+    static cog_kept_metric update_time = {"cog.terrain.update", COG_METRIC_SECONDS, false};
     for (uint32_t i = 0; i < count; i++) {
         terrain_resource *terrain = standing[i].terrain;
-        if (!terrain->changed.count) continue;
-        const terrain_area_list changed = terrain->changed;
-        terrain->changed.count = 0;
-        for (uint32_t at = 0; at < changed.count; at++) {
-            const terrain_patch_area patches = terrain_find_patches(terrain, changed.items[at]);
+        for (uint32_t at = 0; at < terrain->changed.count; at++) {
+            const terrain_patch_area patches = terrain_find_patches(terrain, terrain->changed.items[at]);
             terrain_measure_patches(terrain, patches);
             terrain_measure_coarser_patches(terrain, patches);
         }
-        terrain_follow_on_edges(terrain, &changed, standing, count);
+        if (terrain->changed.count) terrain_note_changes(&standing[i], &terrain->changed, standing, count);
+        terrain->changed.count = 0;
     }
+    // Once for each terrain, whose edges may be near what changed in several.
+    const double began = metric_begin_timing(&update_time);
+    for (uint32_t i = 0; i < count; i++) {
+        terrain_resource *terrain = standing[i].terrain;
+        terrain_follow_on_edges(terrain, standing, count);
+        for (uint32_t at = 0; terrain->gpu_copy && at < terrain->to_follow.count; at++)
+            terrain_add_area(&terrain->undrawn, terrain->to_follow.items[at]);
+        terrain->to_follow.count = 0;
+    }
+    metric_end_timing(&update_time, began);
 }
 
 // ---- the api's
