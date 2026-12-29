@@ -1,9 +1,9 @@
 // Terrains painted (architecture.md, Terrain, Grounds and splat maps), each test in a child stepping an offscreen
 // cog_test_run, read by pixels: each ground is drawn where get_points finds it, in the look of the entity's material,
 // repeated from the world's origin, one the set lacks as its last; the normal maps and the light are a mesh's; grounds
-// meet by their heights, and their repeats are hidden; land of several terrains is painted as one, near and far, of 4
-// grounds and of 8; and the colour picture takes the grounds' place far away, with no line on the land. And the splat
-// maps' mips, side by side to the bit, and the shader's textures counted.
+// meet by their heights, and their repeats are hidden; steep land is laid from the side; land of several terrains is
+// painted as one, near and far, of 4 grounds and of 8; and the colour picture takes the grounds' place far away, with
+// no line on the land. And the splat maps' mips, side by side to the bit, and the shader's textures counted.
 
 #include "gfx/png.h"
 #include "run.h"
@@ -346,6 +346,242 @@ TEST_CHILD(draws_heights_and_repeats) {
 TEST(grounds_meet_by_their_heights_and_hidden_repeats_mix_a_larger_pattern_into_each_map) {
     struct test_child child;
     SPAWN(draws_heights_and_repeats, &child);
+    check_child(&child);
+}
+
+// ---- steep land
+
+// A cone of 2 metres up for every 1 in, so steep towards every direction, on flat land, its middle where four terrains
+// meet. It stands off the world's origin, by no whole number of the pattern's repeats.
+constexpr float cone_radius = 11, cone_foot = 1, cone_repeat = 3, cone_pixels = 8;
+static const cog_vec3 cone_middle = {5, 0, -7};
+static cog_vec3 cone_corner; // of the terrain being made, from the middle
+
+static float get_cone_height(float x, float z) {
+    return 2 * fmaxf(cone_radius - hypotf(x, z), 0);
+}
+
+static uint16_t give_cone(uint32_t x, uint32_t z) {
+    return (uint16_t)(1000 * get_cone_height(cone_corner.x + (float)x, cone_corner.z + (float)z) + 0.5f);
+}
+
+static cog_vec3 get_cone_normal(cog_vec3 from_middle) {
+    const float distance = hypotf(from_middle.x, from_middle.z), length = sqrtf(5);
+    if (distance > cone_radius) return (cog_vec3){0, 1, 0};
+    return (cog_vec3){2 * from_middle.x / distance / length, 1 / length, 2 * from_middle.z / distance / length};
+}
+
+// What a picture shows at a point: whether it is in its left half and in its top one.
+struct seen { bool left, top; };
+
+// Puts what a picture metres large shows at world, laid from facing, into seen; false where a half ends too near to
+// tell. Whoever stands there and looks at the land has its right to their right, and its top up, or away on flat land.
+static bool see_picture(cog_vec3 world, cog_vec3 facing, float metres, struct seen *seen) {
+    const bool is_above = facing.y > 0;
+    const float right = is_above ? world.x : world.x * facing.z - world.z * facing.x;
+    const float down = is_above ? world.z : -world.y;
+    const float u = right / metres - floorf(right / metres), v = down / metres - floorf(down / metres);
+    const float margin = 0.25f / metres;
+    *seen = (struct seen){u < 0.5f, v < 0.5f};
+    return fabsf(u - 0.5f) > margin && fabsf(v - 0.5f) > margin && fminf(u, v) > margin && fmaxf(u, v) < 1 - margin;
+}
+
+// From which sides the land is laid where its normal is normal, and how much of each.
+static uint32_t find_sides(cog_vec3 normal, bool is_triplanar, cog_vec3 facings[3], float weights[3]) {
+    if (!is_triplanar) {
+        const float angle = roundf(atan2f(normal.x, normal.z) / (pi / 4)) * (pi / 4);
+        facings[0] = normal.y > 0.7071f ? (cog_vec3){0, 1, 0} : (cog_vec3){sinf(angle), 0, cosf(angle)};
+        weights[0] = 1;
+        return 1;
+    }
+    const float parts[3] = {normal.x, normal.y, normal.z};
+    float sum = 0, kept = 0;
+    for (uint32_t i = 0; i < 3; i++) sum += powf(parts[i], 4);
+    for (uint32_t i = 0; i < 3; i++) kept += weights[i] = fmaxf(powf(parts[i], 4) / sum - 0.05f, 0);
+    for (uint32_t i = 0; i < 3; i++) {
+        weights[i] /= kept;
+        const float toward = parts[i] < 0 ? -1 : 1;
+        facings[i] = (cog_vec3){i == 0 ? toward : 0, i == 1, i == 2 ? toward : 0};
+    }
+    return 3;
+}
+
+typedef struct steep_look {
+    const char *features[2];
+    uint32_t feature_count;
+    bool is_triplanar, has_repeats_hidden, has_heights;
+} steep_look;
+
+// The red and green that look's land has at world, from 0 to 1; false where a pattern turns too near to tell.
+static bool find_steep_color(const steep_look *look, cog_vec3 world, cog_vec3 normal, float color[2]) {
+    cog_vec3 facings[3];
+    float weights[3], left = 0, top = 0;
+    const uint32_t sides = find_sides(normal, look->is_triplanar, facings, weights);
+    const uint32_t reads = look->has_repeats_hidden ? 2 : 1;
+    for (uint32_t i = 0; i < sides * reads; i++) {
+        const float weight = weights[i / reads] / (float)reads;
+        if (weight == 0) continue;
+        struct seen seen;
+        const float metres = i % reads ? cone_repeat / 0.171f : cone_repeat;
+        if (!see_picture(world, facings[i / reads], metres, &seen)) return false;
+        left += seen.left ? weight : 0;
+        top += seen.top ? weight : 0;
+    }
+    // The first ground is as high as the picture's top is, and the second half as high.
+    const float share = 1 / (1 + exp2f(12 * (128 / 255.0f - top)));
+    color[0] = look->has_heights ? share : 0.25f + 0.75f * left;
+    color[1] = look->has_heights ? 1 - share : 0.25f + 0.75f * top;
+    return true;
+}
+
+static uint8_t encode_srgb(float linear) {
+    return (uint8_t)(255 * (linear <= 0.0031308f ? 12.92f * linear : 1.055f * powf(linear, 1 / 2.4f) - 0.055f) + 0.5f);
+}
+
+// Whether target shows the cone as look has it, wherever that can be told: close to the middle of each of the 8
+// directions, and on the flat land.
+static bool is_cone_laid(const uint8_t *target, const steep_look *look) {
+    uint32_t told = 0;
+    for (int32_t y = 0; y < target_height; y++)
+        for (int32_t x = 0; x < target_width; x++) {
+            const cog_vec3 from_middle = {((float)(x - target_width / 2) + 0.5f) / cone_pixels, 0,
+                                          ((float)(y - target_height / 2) + 0.5f) / cone_pixels};
+            const float distance = hypotf(from_middle.x, from_middle.z);
+            const float turns = atan2f(from_middle.x, from_middle.z) / (pi / 4);
+            if (fabsf(from_middle.x) > 15 || fabsf(distance - cone_radius) < 2 || distance < 4) continue;
+            const uint8_t *pixel = pixel_in(target, x, y);
+            // The pattern's smaller mip has no blue, and none of it is this small, where the direction turns too.
+            if (!look->has_heights && !test_check(pixel[0] == 255, __FILE__, __LINE__, "a smaller mip is read"))
+                return false;
+            if (distance < cone_radius && fabsf(turns - roundf(turns)) > 0.4f) continue;
+            const cog_vec3 world = {cone_middle.x + from_middle.x,
+                                    cone_foot + get_cone_height(from_middle.x, from_middle.z),
+                                    cone_middle.z + from_middle.z};
+            float color[2];
+            if (!find_steep_color(look, world, get_cone_normal(from_middle), color)) continue;
+            told++;
+            const uint8_t expected[] = {pixel[0], encode_srgb(color[1]), encode_srgb(color[0]), 255};
+            if (probe_near(pixel, expected, 6)) continue;
+            char message[128];
+            snprintf(message, sizeof message, "%d, %d has red %u and green %u, not %u and %u", x, y, pixel[2], pixel[1],
+                     expected[2], expected[1]);
+            return test_check(false, __FILE__, __LINE__, message);
+        }
+    return test_check(told > 1000, __FILE__, __LINE__, "enough of the cone can be told");
+}
+
+// A picture for both grounds whose left half is red and whose top one is green, more than the others, all of it blue,
+// and a smaller mip without blue.
+static cog_gfx_texture create_halves(void) {
+    static const uint8_t halves[2][2][4] = {{{255, 255, 255, 255}, {64, 255, 255, 255}},
+                                            {{255, 64, 255, 255}, {64, 64, 255, 255}}},
+                         smaller[4] = {160, 160, 0, 255};
+    const cog_gfx_texture texture = gfx_api->texture_create(
+        core_api->new_resource_id(),
+        &(cog_gfx_texture_desc){.type = COG_GFX_TEXTURE_2D_ARRAY, .format = COG_GFX_FORMAT_RGBA8, .size = {2, 2},
+                                .layers = 2, .mips = 2});
+    for (uint32_t i = 0; i < 2; i++) {
+        gfx_api->texture_update(texture, &(cog_gfx_texture_region){.layer = i}, COG_BYTES(halves));
+        gfx_api->texture_update(texture, &(cog_gfx_texture_region){.mip = 1, .layer = i}, COG_BYTES(smaller));
+    }
+    return texture;
+}
+
+static cog_material create_steep_look(const steep_look *look, cog_gfx_texture halves) {
+    static const uint8_t high_tops[2][2][4] = {{{255}, {}}, {{128}, {128}}};
+    cog_material_texture textures[2] = {{"base_color_texture", halves}};
+    if (look->has_heights) {
+        textures[0].texture = create_set(COG_BYTES(plain_colors), (cog_size){1, 1}, 3, false);
+        textures[1] = (cog_material_texture){"height_texture",
+                                             create_set(COG_BYTES(high_tops), (cog_size){1, 2}, 2, false)};
+    }
+    const cog_material material = scene_api->material_create(
+        core_api->new_resource_id(),
+        &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/terrain"), .textures = textures,
+                             .texture_count = look->has_heights ? 2 : 1, .features = look->features,
+                             .feature_count = look->feature_count});
+    const cog_gfx_sampler nearest = gfx_api->sampler_get("cog:samplers/nearest_repeat");
+    scene_api->material_set_binding(material, "material_sampler", (cog_gfx_bind){.sampler = nearest});
+    scene_api->material_set_var(material, "repeat_every", (const float[]){cone_repeat, cone_repeat}, 2);
+    return material;
+}
+
+// Whether target has the normals of the cone with a map on it that leans 0.6 to its picture's right, or to its top,
+// in the middle of each of the 8 directions.
+static bool has_turned_normals(const uint8_t *target, bool is_to_top) {
+    for (uint32_t i = 0; i < 8; i++) {
+        const float angle = (float)i * pi / 4;
+        const cog_vec3 facing = {sinf(angle), 0, cosf(angle)}, normal = get_cone_normal(facing);
+        const cog_vec3 right = {facing.z, 0, -facing.x}, top = cog_vec3_cross(normal, right);
+        const cog_vec3 expected = cog_vec3_add(cog_vec3_scale(is_to_top ? top : right, 0.6f),
+                                               cog_vec3_scale(normal, 0.8f));
+        const uint8_t *pixel = pixel_in(target, AT((int32_t)(56 * facing.x), (int32_t)(-56 * facing.z)));
+        if (!is_within(0.05f, expected, read_normal(pixel))) return false;
+    }
+    return true;
+}
+
+static void check_steep(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    scene_api->set_ambient_light(scene, (cog_vec3){1, 1, 1});
+    look_down_at((cog_vec3){cone_middle.x, 40, cone_middle.z}, cone_pixels);
+    static const steep_look looks[] = {
+        {},
+        {.features = {"HIDE_REPEATS"}, .feature_count = 1, .has_repeats_hidden = true, .has_heights = true},
+        {.features = {"TRIPLANAR"}, .feature_count = 1, .is_triplanar = true},
+        {.features = {"TRIPLANAR", "HIDE_REPEATS"}, .feature_count = 2, .is_triplanar = true,
+         .has_repeats_hidden = true, .has_heights = true},
+    };
+    const cog_gfx_texture halves = create_halves();
+    // As much of the first ground as of the second, everywhere.
+    static const uint8_t weights[2][2][4] = {{{100, 100}, {100, 100}}, {{100, 100}, {100, 100}}};
+    cog_material material = create_steep_look(&looks[0], halves);
+    cog_entity shown[4];
+    for (uint32_t i = 0; i < 4; i++) {
+        cone_corner = (cog_vec3){i & 1 ? 0 : -16, 0, i & 2 ? 0 : -16};
+        const cog_terrain terrain = create_terrain(
+            (cog_terrain_desc){.squares = 16, .grid_step = 1, .lowest = 0, .highest = 65.535f, .splat_points = 2,
+                               .splat_maps = {&weights[0][0][0]}}, give_cone);
+        shown[i] = show_at((cog_vec3){cone_middle.x + cone_corner.x, cone_foot, cone_middle.z + cone_corner.z},
+                           terrain, material);
+    }
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/terrain")));
+    for (uint32_t i = 0; i < 4; i++) CHECK(step_until_drawn(shown[i]));
+    static uint8_t target[target_width * target_height * 4];
+    for (uint32_t i = 0; i < sizeof looks / sizeof *looks; i++) {
+        if (i > 0) material = create_steep_look(&looks[i], halves);
+        for (uint32_t k = 0; k < 4; k++) put(scene_world, shown[k], scene_api->material_component(), &material);
+        CHECK(platform_api->test_step() && settle_variants());
+        CHECK(read_whole_target(target));
+        CHECK(is_cone_laid(target, &looks[i]));
+    }
+
+    static const uint8_t leaning[2][2][4] = {{{204, 128, 230, 255}, {204, 128, 230, 255}},
+                                            {{128, 204, 230, 255}, {128, 204, 230, 255}}};
+    const cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), normals_wgsl, nullptr, 0);
+    for (uint32_t i = 0; i < 2; i++) {
+        const cog_material_texture texture = {"normal_texture",
+                                              create_set(COG_BYTES(leaning[i]), (cog_size){1, 1}, 2, false)};
+        material = scene_api->material_create(
+            core_api->new_resource_id(),
+            &(cog_material_desc){.shader = shader, .textures = &texture, .texture_count = 1});
+        for (uint32_t k = 0; k < 4; k++) put(scene_world, shown[k], scene_api->material_component(), &material);
+        CHECK(settle_shader(shader) && platform_api->test_step() && settle_variants());
+        CHECK(read_whole_target(target));
+        CHECK(has_turned_normals(target, i == 1));
+    }
+}
+
+BODY(check_steep)
+
+TEST_CHILD(draws_steep_land) {
+    compose_drawn();
+    run_offscreen(body_check_steep);
+}
+
+TEST(steep_land_is_laid_from_the_nearest_of_8_sides_or_from_three_mixed_and_its_normals_and_heights_with_it) {
+    struct test_child child;
+    SPAWN(draws_steep_land, &child);
     check_child(&child);
 }
 
