@@ -179,11 +179,7 @@ static bool take_heights(void *payload, uint32_t) {
         end_file(file, why);
         return true;
     }
-    file->terrain = core_api->alloc(sizeof *file->terrain + size);
-    file->terrain->squares = squares;
-    file->terrain->grid_step = file->grid_step;
-    file->terrain->lowest = file->lowest;
-    file->terrain->highest = file->highest;
+    file->terrain = terrain_resource_make(squares, file->grid_step, file->lowest, file->highest);
     const uint32_t group_count = squares / rows_at_once + 1;
     file->uncopied_row_groups = group_count;
     core_api->job_release(core_api->job_run(copy_rows, file, group_count, COG_JOB_BACKGROUND));

@@ -11,17 +11,17 @@
 
 // ---- a world's terrains
 
-// A world's query of its terrains, made at the first question, which goes with the world.
-typedef struct world_query {
+// A world's queries of its terrains, made at the first question, which go with the world.
+typedef struct world_queries {
     cog_world world;
-    cog_query query;
-} world_query;
+    cog_query queries[TERRAIN_QUERY_COUNT];
+} world_queries;
 
 // Several threads may ask at once, and asking a world its chunks writes what the world and the query keep, so the
 // terrains are listed under this lock, which the queries are under too.
 static cog_mutex lock;
 static struct {
-    world_query *items;
+    world_queries *items;
     uint32_t count, capacity;
 } queries;
 
@@ -34,10 +34,10 @@ static bool is_world_there(cog_world world) {
     return false;
 }
 
-// The query of world's terrains, made in the place of a world's that is gone, if there is one. Under the lock.
-static cog_query get_query(cog_world world) {
+// The queries of world, made in the place of those of a world that is gone, if there is one. Under the lock.
+static const world_queries *get_queries(cog_world world) {
     for (uint32_t i = 0; i < queries.count; i++)
-        if (queries.items[i].world.id == world.id) return queries.items[i].query;
+        if (queries.items[i].world.id == world.id) return &queries.items[i];
     uint32_t place = 0;
     while (place < queries.count && is_world_there(queries.items[place].world)) place++;
     if (place == queries.capacity) {
@@ -45,10 +45,29 @@ static cog_query get_query(cog_world world) {
         queries.items = core_api->realloc(queries.items, queries.capacity * sizeof *queries.items);
     }
     if (place == queries.count) queries.count++;
-    const cog_term terms[] = {{terrain_component(), COG_TERM_READONLY},
-                              {scene_api->transform_component(), COG_TERM_READONLY}};
-    queries.items[place] = (world_query){world, ecs_api->query_create(world, terms, 2)};
-    return queries.items[place].query;
+    const cog_term terms[TERRAIN_TERM_COUNT] = {
+        [TERRAIN_SHOWN] = {terrain_component(), COG_TERM_READONLY},
+        [TERRAIN_TRANSFORM] = {scene_api->transform_component(), COG_TERM_READONLY},
+        [TERRAIN_LOCAL_BOUNDS] = {scene_api->local_bounds_component(), COG_TERM_READONLY | COG_TERM_OPTIONAL},
+        [TERRAIN_MATERIAL] = {scene_api->material_component(), COG_TERM_READONLY | COG_TERM_OPTIONAL},
+        [TERRAIN_GIVEN] = {terrain_given_component(), COG_TERM_READONLY | COG_TERM_OPTIONAL},
+    };
+    const cog_term left[] = {{terrain_given_component(), COG_TERM_READONLY}, {terrain_component(), COG_TERM_WITHOUT}};
+    queries.items[place] = (world_queries){
+        world,
+        {[TERRAIN_QUERY_SHOWN] = ecs_api->query_create(world, terms, TERRAIN_TERM_COUNT),
+         [TERRAIN_QUERY_LEFT] = ecs_api->query_create(world, left, 2)},
+    };
+    return &queries.items[place];
+}
+
+const cog_chunk *terrain_get_chunks(cog_world world, terrain_query query, uint32_t *count, const char *call) {
+    *count = 0;
+    if (!ecs_api->world_head(world, call)) return nullptr;
+    core_api->mutex_lock(&lock);
+    const cog_chunk *chunks = ecs_api->query_chunks(get_queries(world)->queries[query], count);
+    core_api->mutex_unlock(&lock);
+    return chunks;
 }
 
 const terrain_placed *terrain_list_placed(cog_world world, cog_arena *arena, uint32_t *count, const char *call) {
@@ -57,12 +76,12 @@ const terrain_placed *terrain_list_placed(cog_world world, cog_arena *arena, uin
     core_api->mutex_lock(&lock);
     if (ecs_api->world_head(world, call)) {
         uint32_t chunk_count, row_count = 0;
-        const cog_chunk *chunks = ecs_api->query_chunks(get_query(world), &chunk_count);
+        const cog_chunk *chunks = ecs_api->query_chunks(get_queries(world)->queries[TERRAIN_QUERY_SHOWN], &chunk_count);
         for (uint32_t i = 0; i < chunk_count; i++) row_count += chunks[i].count;
         if (row_count) placed = COG_ARENA_ALLOC_ARRAY(arena, terrain_placed, row_count);
         for (uint32_t i = 0; i < chunk_count; i++) {
             const cog_entity *ids = cog_chunk_ids(&chunks[i]);
-            const cog_terrain *terrains = cog_chunk_column(&chunks[i], 0);
+            const cog_terrain *terrains = cog_chunk_column(&chunks[i], TERRAIN_SHOWN);
             for (uint32_t row = 0; row < chunks[i].count; row++) {
                 const terrain_resource *terrain = terrain_read(terrains[row], call);
                 if (!terrain) continue;

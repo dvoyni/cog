@@ -1,0 +1,405 @@
+// Terrains drawn (architecture.md, Terrain), each test in a child stepping an offscreen cog_test_run, read by pixels:
+// the ground stands where get_points says, with no crack between two patches or two terrains, by a game's own shader;
+// cog's is lit, tinted, on its layers and hidden as a mesh is, all in one draw; a terrain is drawn once it is whole, as
+// it was while its file is loaded again, and after a device loss; and one made and destroyed leaves nothing. And on
+// headless, what an entity that shows a terrain is given, and what is taken back.
+
+#include "allocations.h"
+#include "gfx/ticking_platform.h"
+#include "run.h"
+#include "scene/builtin/offscreen.h"
+#include "terrain/builtin/terrain.h"
+#include "terrain/lands.h"
+#include "test.h"
+#include "text_files.h"
+
+#include "cog.h"
+
+#include <math.h>
+#include <string.h>
+
+constexpr float pi = 3.14159265f;
+constexpr uint32_t patches_drawn = 4; // of a terrain of 32 squares
+
+// Has the scene's camera look down at place, x to its right and z down.
+static void look_down_at(cog_vec3 place, float pixels_per_metre) {
+    *transform_of(scene_world, scene_camera) =
+        (cog_transform){place, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, -pi / 2), {1, 1, 1}};
+    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()))->height =
+        target_height / pixels_per_metre;
+}
+
+static const cog_color blue = {0, 0, 255, 255}; // what the camera clears to, and no land has
+
+static uint32_t count_clear(const uint8_t *target) {
+    const uint8_t clear[] = {SCREEN_BYTES(0, 0, 255)};
+    uint32_t count = 0;
+    for (int32_t i = 0; i < target_width * target_height; i++) count += probe_near(&target[i * 4], clear, 0);
+    return count;
+}
+
+static cog_entity show_at(cog_vec3 place, cog_terrain terrain) {
+    return show_terrain(scene_world, (cog_entity){}, place, terrain);
+}
+
+static bool step_until_drawn(cog_entity entity) {
+    while (!was_drawn(entity))
+        if (!platform_api->test_step()) return false;
+    return true;
+}
+
+// ---- where the ground stands
+
+// Its colour is the ground's height, in quarters of a metre above 0, in red and green, and no blue.
+static const char height_wgsl[] =
+    "#include cog:wgsl/terrain\n"
+    "struct Out { @builtin(position) position: vec4f, @location(0) height: f32 }\n"
+    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) corner: vec2f) -> Out {\n"
+    "    let at = cog_terrain_place(i, corner);\n"
+    "    return Out(scene.projection * scene.view * vec4f(at, 1.0), at.y);\n"
+    "}\n"
+    "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
+    "    let encoded = in.height * 4.0 / 255.0;\n" // which an sRGB target stores as it is
+    "    let level = select(encoded / 12.92, pow((encoded + 0.055) / 1.055, 2.4), encoded > 0.04045);\n"
+    "    return vec4f(level, level, 0.0, 1.0);\n"
+    "}\n";
+
+// Where the terrains side by side meet, in points of the grid, far from the world's origin: where their edges, each
+// counted from its own corner, would round apart.
+constexpr int32_t middle_x = 251 * 32, middle_z = -251 * 32;
+
+// Rugged ground, the same for each terrain of a world, by the point of the world's grid.
+static uint16_t get_rugged_height(int32_t x, int32_t z) {
+    uint32_t mixed = (uint32_t)x * 0x9e3779b1u ^ (uint32_t)z * 0x85ebca77u;
+    mixed ^= mixed >> 15;
+    mixed *= 0xc2b2ae3du;
+    return (uint16_t)(mixed >> 16);
+}
+
+static int32_t first_x, first_z; // the point of the grid at the corner of the terrain being made
+
+static uint16_t give_rugged_height(uint32_t x, uint32_t z) {
+    return get_rugged_height(first_x + (int32_t)x, first_z + (int32_t)z);
+}
+
+static void check_ground(void) {
+    constexpr float step = 0.3f, pixels_per_metre = 10, lowest = 2, highest = 60;
+    const cog_vec3 middle = {middle_x * step, 0, middle_z * step};
+    make_scene_clearing_to(blue);
+    look_down_at(middle, pixels_per_metre);
+    const cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), height_wgsl, nullptr, 0);
+    const cog_material material =
+        scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
+    cog_entity last;
+    for (int32_t i = 0; i < 4; i++) {
+        first_x = middle_x - (i & 1 ? 0 : 32), first_z = middle_z - (i & 2 ? 0 : 32);
+        const cog_terrain terrain = create_terrain(
+            (cog_terrain_desc){.squares = 32, .grid_step = step, .lowest = lowest, .highest = highest},
+            give_rugged_height);
+        // As a game counts it, whose 9.6 is not quite 32 times 0.3.
+        last = show_at((cog_vec3){(float)(first_x / 32) * 9.6f, 0, (float)(first_z / 32) * 9.6f}, terrain);
+        put(scene_world, last, scene_api->material_component(), &material);
+    }
+    CHECK(settle_shader(shader) && step_until_drawn(last));
+    static uint8_t target[target_width * target_height * 4];
+    CHECK(read_whole_target(target));
+
+    // Every pixel but those by the outer edge.
+    constexpr int32_t reach = (int32_t)(32 * step * pixels_per_metre) - 1;
+    static_assert(reach < target_height / 2 && reach < target_width / 2);
+    constexpr uint32_t count = 4 * reach * reach;
+    static cog_vec3 places[count];
+    static cog_terrain_point points[count];
+    for (uint32_t i = 0; i < count; i++)
+        places[i] = (cog_vec3){middle.x + ((float)((int32_t)i % (2 * reach) - reach) + 0.5f) / pixels_per_metre, 1000,
+                               middle.z + ((float)((int32_t)i / (2 * reach) - reach) + 0.5f) / pixels_per_metre};
+    terrain_api->get_points(scene_world, places, points, count);
+    uint32_t wrong = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        const uint8_t *pixel = pixel_in(target, target_width / 2 - reach + (int32_t)i % (2 * reach),
+                                        target_height / 2 - reach + (int32_t)i / (2 * reach));
+        // Within a metre: across a square the ground may rise 58 metres, 20 to a pixel, and a place this far out is
+        // known to a 4000th of a metre.
+        wrong += fabsf((float)pixel[1] / 4 - points[i].position.y) > 1;
+    }
+    CHECK_EQ_UINT(0, wrong);
+
+    // So near that a place rounded apart, a 4000th of a metre there, is a gap of 5 pixels: where four terrains meet,
+    // and where four patches of one do.
+    for (int32_t off = 0; off <= 16; off += 16) {
+        look_down_at((cog_vec3){(float)(middle_x + off) * step, 0, (float)(middle_z + off) * step}, 20'000);
+        CHECK(read_whole_target(target));
+        CHECK_EQ_UINT(0, count_clear(target));
+    }
+}
+
+BODY(check_ground)
+
+static void compose_drawn(void) {
+    test_register_builtins();
+    cog_terrain_builtin_register();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    scene_inspect(true);
+}
+
+TEST_CHILD(draws_the_ground) {
+    compose_drawn();
+    run_offscreen(body_check_ground);
+}
+
+TEST(the_ground_is_drawn_where_get_points_says_with_no_crack_between_patches_or_terrains) {
+    struct test_child child;
+    SPAWN(draws_the_ground, &child);
+    check_child(&child);
+}
+
+// ---- drawn as a mesh is
+
+// A roof, its ridge along z, at 45 degrees.
+static uint16_t raise_roof(uint32_t x, uint32_t) {
+    return (uint16_t)(1000 * (x < 16 ? x : 32 - x));
+}
+
+static cog_camera get_camera(void) {
+    return *(const cog_camera *)ecs_api->entity_read(scene_world, scene_camera, scene_api->camera_component());
+}
+
+static void check_as_mesh(void) {
+    make_scene_clearing_to(blue);
+    look_down_at((cog_vec3){}, 1);
+    // Two cameras side by side, the right one showing layer 2 too.
+    cog_camera camera = get_camera();
+    camera.viewport = (cog_rect){0, 0, 0.5f, 1};
+    put(scene_world, scene_camera, scene_api->camera_component(), &camera);
+    camera.viewport.x = 0.5f, camera.layers = 3, camera.order = 1;
+    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
+                (const void *const[]){transform_of(scene_world, scene_camera), &camera}, 2);
+    // From the right, down the ridge's right side.
+    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->light_component()},
+                (const void *const[]){&(cog_transform){{}, cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, pi / 2),
+                                                       {1, 1, 1}},
+                                      &(cog_light){.type = COG_LIGHT_DIRECTIONAL, .color = {1, 1, 1},
+                                                   .intensity = 3, .layers = 3}},
+                2);
+
+    // One terrain, on four entities.
+    const cog_terrain roof = create_terrain(
+        (cog_terrain_desc){.squares = 32, .grid_step = 1, .lowest = 0, .highest = 65.535f}, raise_roof);
+    const cog_entity plain = show_at((cog_vec3){-116, 0, 0}, roof), tinted = show_at((cog_vec3){-16, 0, 0}, roof),
+                     layered = show_at((cog_vec3){84, 0, 0}, roof), hidden = show_at((cog_vec3){-16, 0, 50}, roof);
+    put(scene_world, tinted, scene_api->tint_component(), &(cog_tint){{255, 0, 0, 255}});
+    put(scene_world, layered, scene_api->visibility_component(), &(cog_visibility){true, 2});
+    put(scene_world, hidden, scene_api->visibility_component(), &(cog_visibility){false, 1});
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/terrain")) && step_until_drawn(layered));
+
+    static uint8_t target[target_width * target_height * 4];
+    CHECK(read_whole_target(target));
+#define LEFT(x, z) pixel_in(target, 160 + (x), 100 + (z))
+#define RIGHT(x, z) pixel_in(target, 480 + (x), 100 + (z))
+    const uint8_t *lit = LEFT(-92, 16), *red = LEFT(8, 16);
+    CHECK(lit[0] > 100 && lit[0] == lit[1] && lit[1] == lit[2]); // the side that faces the light
+    CHECK(probe_near(LEFT(-108, 16), (const uint8_t[])BLACK, 0)); // and the other
+    CHECK(!probe_near(red, lit, 100) && red[1] < lit[1]);
+    const uint8_t clear[] = {SCREEN_BYTES(0, 0, 255)};
+    CHECK(probe_near(LEFT(108, 16), clear, 0) && probe_near(RIGHT(108, 16), lit, 0));
+    CHECK(probe_near(RIGHT(-92, 16), lit, 0) && probe_near(RIGHT(8, 16), red, 0));
+    CHECK(probe_near(LEFT(8, 66), clear, 0) && probe_near(RIGHT(8, 66), clear, 0));
+
+    const scene_inspected_pass *passes = passes_drawn(2);
+    CHECK(passes);
+    CHECK_EQ_UINT(1, passes[0].draw_count);
+    CHECK_EQ_UINT(2 * patches_drawn, passes[0].draws[0].instance_count);
+    CHECK_EQ_UINT(1, passes[1].draw_count);
+    CHECK_EQ_UINT(3 * patches_drawn, passes[1].draws[0].instance_count);
+    CHECK(was_drawn(plain) && !was_drawn(hidden));
+}
+
+BODY(check_as_mesh)
+
+TEST_CHILD(draws_as_meshes) {
+    compose_drawn();
+    run_offscreen(body_check_as_mesh);
+}
+
+TEST(a_terrain_is_lit_tinted_on_its_layers_and_hidden_as_a_mesh_is_and_all_who_show_it_are_one_draw) {
+    struct test_child child;
+    SPAWN(draws_as_meshes, &child);
+    check_child(&child);
+}
+
+// ---- once it is whole, gfx uploading one thing of what waits a step
+
+static uint16_t land_height;
+
+static uint16_t give_land_height(uint32_t, uint32_t) {
+    return land_height;
+}
+
+// Its heights' file, all of them land_height.
+static cog_bytes get_land_file(const char *path) {
+    static const char text[] = "{\"grid_step\": 1, \"lowest\": 0, \"highest\": 60, \"heights\": \"flat.r16\"}";
+    static uint16_t heights[513 * 513];
+    if (strcmp(path, "flat.terrain.json") == 0) return (cog_bytes){text, strlen(text)};
+    if (strcmp(path, "flat.r16") != 0) return (cog_bytes){};
+    for (uint32_t i = 0; i < 513 * 513; i++) heights[i] = land_height;
+    return (cog_bytes){heights, sizeof heights};
+}
+
+// Reads the target frame by frame, all of which the land covers, while it is of one colour, before, and gives how many
+// that were: UINT32_MAX where one is of neither before nor after alone.
+static uint32_t count_frames_until(const uint8_t before[4], const uint8_t after[4]) {
+    static uint8_t target[target_width * target_height * 4];
+    for (uint32_t count = 0;; count++) {
+        if (!read_whole_target(target)) return UINT32_MAX;
+        const uint8_t *expected = probe_near(target, before, 0) ? before : after;
+        for (int32_t i = 0; i < target_width * target_height; i++)
+            if (!probe_near(&target[i * 4], expected, 1)) return UINT32_MAX;
+        if (expected == after) return count;
+    }
+}
+
+static void check_whole(void) {
+    mount_file_bytes(get_land_file);
+    make_scene_clearing_to(blue);
+    look_down_at((cog_vec3){256, 0, 256}, 2);
+    land_height = UINT16_MAX;
+    const cog_entity land = show_at((cog_vec3){}, terrain_api->get("flat.terrain.json"));
+    const cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), height_wgsl, nullptr, 0);
+    const cog_material material =
+        scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
+    put(scene_world, land, scene_api->material_component(), &material);
+
+    const uint8_t clear[] = {SCREEN_BYTES(0, 0, 255)}, high[] = {SCREEN_BYTES(240, 240, 0)},
+                  low[] = {SCREEN_BYTES(120, 120, 0)};
+    uint32_t count = count_frames_until(clear, high);
+    CHECK(count > 0 && count != UINT32_MAX);
+
+    // Loaded again, it is drawn as it was until the new one is whole.
+    land_height = UINT16_MAX / 2;
+    core_api->resource_reload("flat.terrain.json");
+    count = count_frames_until(high, low);
+    CHECK(count > 0 && count != UINT32_MAX);
+
+    // The device is lost as the next one's upload is under way. The game's own shader goes with it, and is the game's
+    // to make again.
+    land_height = UINT16_MAX;
+    core_api->resource_reload("flat.terrain.json");
+    while (core_api->get_resource_state("flat.terrain.json") == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
+    for (int i = 0; i < 2; i++) CHECK(platform_api->test_step());
+    platform_api->test_lose_device();
+    while (gfx_api->shader_get_state(shader) == COG_RESOURCE_READY) CHECK(platform_api->test_step());
+    gfx_api->shader_create((cog_resource){shader.id}, height_wgsl, nullptr, 0);
+    count = count_frames_until(clear, high);
+    CHECK(count > 0 && count != UINT32_MAX);
+}
+
+BODY(check_whole)
+
+TEST_CHILD(draws_whole) {
+    test_register_builtins();
+    cog_api_register(COG_PLATFORM_API, construct_ticking_platform, nullptr);
+    cog_terrain_builtin_register();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_check_whole);
+}
+
+TEST(a_terrain_is_drawn_once_it_is_whole_as_it_was_while_it_loads_again_and_after_a_device_loss) {
+    struct test_child child;
+    SPAWN(draws_whole, &child);
+    check_child(&child);
+}
+
+// Makes a terrain, has it drawn, and destroys it with its entity.
+static void draw_and_destroy_one(void) {
+    const cog_terrain terrain = create_terrain(
+        (cog_terrain_desc){.squares = 32, .grid_step = 1, .lowest = 0, .highest = 60}, give_land_height);
+    const cog_entity entity = show_at((cog_vec3){}, terrain);
+    CHECK(step_until_drawn(entity));
+    destroy_entity(scene_world, entity);
+    terrain_api->destroy(terrain);
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
+}
+
+static void check_nothing_left(void) {
+    test_allocations_wait_for_workers();
+    make_scene_clearing_to(blue);
+    look_down_at((cog_vec3){}, 1);
+    // After one, what is kept for the next is there.
+    draw_and_destroy_one();
+    const int64_t blocks = test_allocations_count_live();
+    for (int i = 0; i < 4; i++) draw_and_destroy_one();
+    // A browser lets go of a frame's work some frames later.
+    while (test_allocations_count_live() > blocks) CHECK(platform_api->test_step());
+}
+
+BODY(check_nothing_left)
+
+TEST_CHILD(leaves_nothing) {
+    test_compose_counting_core();
+    cog_terrain_builtin_register();
+    test_get_apis();
+    platform_api->on_render(draw_scene, nullptr);
+    scene_inspect(true);
+    run_offscreen(body_check_nothing_left);
+}
+
+TEST(a_terrain_made_and_destroyed_leaves_nothing) {
+    struct test_child child;
+    SPAWN(leaves_nothing, &child);
+    check_child(&child);
+}
+
+// ---- what its entity is given
+
+static bool has_box(cog_entity entity, cog_box box) {
+    const cog_local_bounds *bounds =
+        ecs_api->entity_read(scene_world, entity, scene_api->local_bounds_component());
+    return bounds && memcmp(&bounds->box, &box, sizeof box) == 0;
+}
+
+TEST_CHILD(gives_components) {
+    compose();
+    make_scene_clearing_to((cog_color){});
+    const cog_material land = scene_api->material_get("cog:materials/terrain"),
+                       own = scene_api->material_get("cog:materials/default");
+    const cog_component material = scene_api->material_component(), shown = terrain_api->component();
+    cog_terrain_desc desc = {.squares = 32, .grid_step = 0.5f, .lowest = -3, .highest = 60};
+    const cog_terrain terrain = create_terrain(desc, give_land_height);
+    const cog_entity bare = show_at((cog_vec3){}, terrain), painted = show_at((cog_vec3){}, terrain);
+    put(scene_world, painted, material, &own);
+    scene_api->update(scene);
+    const cog_box box = {{0, -3, 0}, {16, 60, 16}};
+    CHECK(has_box(bare, box) && has_box(painted, box));
+    CHECK_EQ_UINT(land.id, material_of(scene_world, bare).id);
+    CHECK(is_material_derived(scene_world, bare));
+    CHECK_EQ_UINT(own.id, material_of(scene_world, painted).id);
+    CHECK(!is_material_derived(scene_world, painted));
+
+    // Another terrain in its place, and a material of the game's in terrain's.
+    desc.squares = 16;
+    const cog_terrain smaller = create_terrain(desc, give_land_height);
+    put(scene_world, bare, shown, &smaller);
+    put(scene_world, bare, material, &own);
+    scene_api->update(scene);
+    CHECK(has_box(bare, (cog_box){{0, -3, 0}, {8, 60, 8}}));
+    CHECK(!is_material_derived(scene_world, bare));
+
+    // Without the game's, terrain's again, and with the cog_terrain goes all that terrain gave.
+    put(scene_world, bare, material, nullptr);
+    scene_api->update(scene);
+    CHECK_EQ_UINT(land.id, material_of(scene_world, bare).id);
+    CHECK(is_material_derived(scene_world, bare));
+    put(scene_world, bare, shown, nullptr);
+    put(scene_world, painted, shown, nullptr);
+    scene_api->update(scene);
+    CHECK_EQ_UINT(0, material_of(scene_world, bare).id);
+    CHECK_EQ_UINT(own.id, material_of(scene_world, painted).id);
+    CHECK(!ecs_api->entity_read(scene_world, bare, scene_api->local_bounds_component()));
+    CHECK_EQ_STR("", logged);
+}
+
+TEST(who_shows_a_terrain_is_given_its_box_and_a_material_where_it_has_none_until_it_shows_none) {
+    CHECK_CHILD_PASSED(gives_components);
+}
