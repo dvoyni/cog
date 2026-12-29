@@ -193,12 +193,17 @@ TEST_CHILD(refuses_terrains) {
     compose();
     static const uint16_t heights[17 * 17];
 #define CREATE "terrain_api->create: "
-#define SIZES ": a terrain has 16, 32, 64, 128, 256, 512, 1024, 2048 or 4096 a side, and one height more"
+#define SIZES ": a terrain in patches of 16 has a power of two from 16 to 4096 a side, and one height more"
     check_refused(CREATE "squares is 17" SIZES, (cog_terrain_desc){17, 1, 0, 1, heights});
     check_refused(CREATE "squares is 8" SIZES, (cog_terrain_desc){8, 1, 0, 1, heights});
     check_refused(CREATE "squares is 8192" SIZES, (cog_terrain_desc){8192, 1, 0, 1, heights});
     check_refused(CREATE "grid_step is 0, not above 0", (cog_terrain_desc){16, 0, 0, 1, heights});
     check_refused(CREATE "highest is 5, not above lowest, 5", (cog_terrain_desc){16, 1, 5, 5, heights});
+    check_refused(CREATE "patch_squares is 128, not 16, 32 or 64",
+                  (cog_terrain_desc){128, 1, 0, 1, heights, .patch_squares = 128});
+    check_refused(CREATE "squares is 16: a terrain in patches of 32 has a power of two from 32 to 4096 a "
+                         "side, and one height more",
+                  (cog_terrain_desc){16, 1, 0, 1, heights, .patch_squares = 32});
     check_refused(CREATE "heights is NULL", (cog_terrain_desc){16, 1, 0, 1, nullptr});
 #undef SIZES
 #undef CREATE

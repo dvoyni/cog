@@ -43,11 +43,12 @@ cog_component terrain_given_component(void) {
 
 // ---- the resource
 
-terrain_resource *terrain_resource_make(uint32_t squares, float grid_step, float lowest, float highest) {
+terrain_resource *terrain_resource_make(uint32_t squares, uint32_t patch_squares, float grid_step, float lowest,
+                                        float highest) {
     const size_t side = squares + 1;
     terrain_resource *terrain = core_api->alloc(sizeof *terrain + side * side * sizeof *terrain->heights);
-    *terrain = (terrain_resource){.holder_count = 1, .squares = squares, .grid_step = grid_step, .lowest = lowest,
-                                  .highest = highest};
+    *terrain = (terrain_resource){.holder_count = 1, .squares = squares, .patch_squares = patch_squares,
+                                  .grid_step = grid_step, .lowest = lowest, .highest = highest};
     return terrain;
 }
 
@@ -186,11 +187,22 @@ void terrain_fail_load(terrain_load load, const char *why) {
 
 // ---- making one
 
-// Whether squares a side make a terrain, failing call with the sizes that do where they do not.
-static bool is_size_valid(uint32_t squares, const char *call) {
-    if (squares >= TERRAIN_MIN_SQUARES && squares <= TERRAIN_MAX_SQUARES && !(squares & (squares - 1))) return true;
-    core_api->fail_at_call(call, "squares is %" PRIu32 ": a terrain has 16, 32, 64, 128, 256, 512, 1024, 2048 or 4096 "
-                                 "a side, and one height more", squares);
+// What a patch of desc's terrain has.
+static uint32_t get_patch_squares(const cog_terrain_desc *desc) {
+    return desc->patch_squares ? desc->patch_squares : TERRAIN_DEFAULT_PATCH_SQUARES;
+}
+
+// Whether desc's squares make patches and a terrain, failing call with the sizes that do where they do not.
+static bool are_sizes_valid(const cog_terrain_desc *desc, const char *call) {
+    const uint32_t squares = desc->squares, patch_squares = get_patch_squares(desc);
+    if (!terrain_is_patch_size(patch_squares)) {
+        core_api->fail_at_call(call, "patch_squares is %" PRIu32 ", not 16, 32 or 64", patch_squares);
+        return false;
+    }
+    if (squares >= patch_squares && squares <= TERRAIN_MAX_SQUARES && !(squares & (squares - 1))) return true;
+    core_api->fail_at_call(call, "squares is %" PRIu32 ": a terrain in patches of %" PRIu32 " has a power of two from "
+                                 "%" PRIu32 " to %u a side, and one height more",
+                           squares, patch_squares, patch_squares, TERRAIN_MAX_SQUARES);
     return false;
 }
 
@@ -199,7 +211,7 @@ static bool is_desc_valid(const cog_terrain_desc *desc, const char *call) {
         core_api->fail_at_call(call, "desc is NULL");
         return false;
     }
-    if (!is_size_valid(desc->squares, call)) return false;
+    if (!are_sizes_valid(desc, call)) return false;
     if (!(desc->grid_step > 0) || !isfinite(desc->grid_step)) {
         core_api->fail_at_call(call, "grid_step is %g, not above 0", (double)desc->grid_step);
         return false;
@@ -221,8 +233,8 @@ cog_terrain terrain_create(cog_resource res, const cog_terrain_desc *desc) {
     if (!res.id || !is_desc_valid(desc, call)) return (cog_terrain){};
     terrain_embed();
     const size_t side = desc->squares + 1;
-    terrain_resource *terrain =
-        terrain_resource_make(desc->squares, desc->grid_step, desc->lowest, desc->highest);
+    terrain_resource *terrain = terrain_resource_make(desc->squares, get_patch_squares(desc), desc->grid_step,
+                                                      desc->lowest, desc->highest);
     memcpy(terrain->heights, desc->heights, side * side * sizeof *desc->heights);
     terrain_object *object = make_object(res, terrain);
     return (cog_terrain){core_api->resource_put(res, &terrain_type, object, COG_RESOURCE_READY, call)};

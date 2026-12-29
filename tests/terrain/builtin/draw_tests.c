@@ -1,8 +1,9 @@
 // Terrains drawn (architecture.md, Terrain), each test in a child stepping an offscreen cog_test_run, read by pixels:
 // the ground stands where get_points says, with no crack between two patches or two terrains, by a game's own shader;
-// cog's is lit, tinted, on its layers and hidden as a mesh is, all in one draw; a terrain is drawn once it is whole, as
-// it was while its file is loaded again, and after a device loss; and one made and destroyed leaves nothing. And on
-// headless, what an entity that shows a terrain is given, and what is taken back.
+// cog's is lit, tinted, on its layers and hidden as a mesh is, all in one draw; it is simpler with distance, with no
+// crack and the same picture whatever its patches are, and slides from level to level; a terrain is drawn once it is
+// whole, as it was while its file is loaded again, and after a device loss; and one made and destroyed leaves nothing.
+// And on headless, what an entity that shows a terrain is given, and what is taken back.
 
 #include "allocations.h"
 #include "gfx/ticking_platform.h"
@@ -64,6 +65,13 @@ static const char height_wgsl[] =
     "    return vec4f(level, level, 0.0, 1.0);\n"
     "}\n";
 
+// Makes *material, which draws so, and gives its shader.
+static cog_gfx_shader make_height_material(cog_material *material) {
+    const cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), height_wgsl, nullptr, 0);
+    *material = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
+    return shader;
+}
+
 // Where the terrains side by side meet, in points of the grid, far from the world's origin: where their edges, each
 // counted from its own corner, would round apart.
 constexpr int32_t middle_x = 251 * 32, middle_z = -251 * 32;
@@ -87,9 +95,9 @@ static void check_ground(void) {
     const cog_vec3 middle = {middle_x * step, 0, middle_z * step};
     make_scene_clearing_to(blue);
     look_down_at(middle, pixels_per_metre);
-    const cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), height_wgsl, nullptr, 0);
-    const cog_material material =
-        scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
+    scene_api->set_detail(100); // the finest squares at any distance
+    cog_material material;
+    const cog_gfx_shader shader = make_height_material(&material);
     cog_entity last;
     for (int32_t i = 0; i < 4; i++) {
         first_x = middle_x - (i & 1 ? 0 : 32), first_z = middle_z - (i & 2 ? 0 : 32);
@@ -168,6 +176,7 @@ static cog_camera get_camera(void) {
 static void check_as_mesh(void) {
     make_scene_clearing_to(blue);
     look_down_at((cog_vec3){}, 1);
+    scene_api->set_detail(100);
     // Two cameras side by side, the right one showing layer 2 too.
     cog_camera camera = get_camera();
     camera.viewport = (cog_rect){0, 0, 0.5f, 1};
@@ -228,6 +237,177 @@ TEST(a_terrain_is_lit_tinted_on_its_layers_and_hidden_as_a_mesh_is_and_all_who_s
     check_child(&child);
 }
 
+// ---- simpler with distance
+
+constexpr uint32_t wide_squares = 128; // of each of the four terrains below, side by side around the origin
+
+static uint16_t give_low_height(uint32_t x, uint32_t z) {
+    return give_rugged_height(x, z) / 66;
+}
+
+// Shows rugged ground up to 3 metres high, in four terrains whose patches have patch_squares. Their range reaches far
+// over it, so that the patches below a camera are chosen as if they were near, and their vertices, which are not, slide
+// over several levels.
+static void show_wide_land(const uint32_t patch_squares[4], cog_material material, cog_entity shown[4]) {
+    for (int32_t i = 0; i < 4; i++) {
+        first_x = i & 1 ? 0 : -(int32_t)wide_squares, first_z = i & 2 ? 0 : -(int32_t)wide_squares;
+        const cog_terrain terrain =
+            create_terrain((cog_terrain_desc){.squares = wide_squares, .grid_step = 1, .lowest = 0, .highest = 200,
+                                              .patch_squares = patch_squares[i]}, give_low_height);
+        shown[i] = show_at((cog_vec3){(float)first_x, 0, (float)first_z}, terrain);
+        put(scene_world, shown[i], scene_api->material_component(), &material);
+    }
+}
+
+// Steps until the wide land is all drawn, the camera high above it, where it sees all four terrains.
+static bool step_until_land_drawn(const cog_entity shown[4]) {
+    *transform_of(scene_world, scene_camera) =
+        (cog_transform){{0, 300, 0}, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, -pi / 2), {1, 1, 1}};
+    for (int i = 0; i < 4; i++)
+        if (!step_until_drawn(shown[i])) return false;
+    return true;
+}
+
+// The pixels of the clear colour with land above them. Seen by a level camera over the land there are none, since what
+// is above another in a picture is further away.
+static uint32_t count_sky_below_land(const uint8_t *target) {
+    const uint8_t clear[] = {SCREEN_BYTES(0, 0, 255)};
+    uint32_t count = 0;
+    for (int32_t x = 0; x < target_width; x++) {
+        bool is_land_above = false;
+        for (int32_t y = 0; y < target_height; y++) {
+            const bool is_sky = probe_near(pixel_in(target, x, y), clear, 0);
+            count += is_sky && is_land_above;
+            is_land_above |= !is_sky;
+        }
+    }
+    return count;
+}
+
+// Over the seams of the terrains, close to the ground and high above it.
+static const struct {
+    cog_vec3 place;
+    float turn, detail;
+} looks[] = {
+    {{11.3f, 5, 8.2f}, 0.4f, 1},    {{-37.6f, 5, 21.7f}, 2.1f, 0.3f}, {{70.1f, 12, -3.4f}, 1.5f, 0.3f},
+    {{4.7f, 30, 90.2f}, 0, 0.3f},   {{-90.5f, 45, -80.3f}, 4, 1},     {{100.4f, 90, 100.9f}, 0.8f, 1},
+    {{-15.2f, 60, 120.6f}, 0.1f, 0.3f},
+};
+constexpr uint32_t look_count = sizeof looks / sizeof *looks;
+
+static bool take_pictures(uint8_t pictures[look_count][target_width * target_height * 4]) {
+    for (uint32_t i = 0; i < look_count; i++) {
+        *transform_of(scene_world, scene_camera) = (cog_transform){
+            looks[i].place, cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, looks[i].turn), {1, 1, 1}};
+        scene_api->set_detail(looks[i].detail);
+        if (!read_whole_target(pictures[i])) return false;
+    }
+    return true;
+}
+
+static void check_no_crack(void) {
+    make_scene_clearing_to(blue);
+    put(scene_world, scene_camera, scene_api->camera_component(),
+        &(cog_camera){.fov_y = pi * 0.55f, .clear_color = blue});
+    cog_material material;
+    const cog_gfx_shader shader = make_height_material(&material);
+    cog_entity lands[2][4];
+    show_wide_land((const uint32_t[]){16, 64, 32, 16}, material, lands[0]);
+    CHECK(settle_shader(shader) && step_until_land_drawn(lands[0]));
+    static uint8_t mixed[look_count][target_width * target_height * 4], other[look_count][sizeof *mixed];
+    CHECK(take_pictures(mixed));
+    for (uint32_t i = 0; i < look_count; i++) CHECK_EQ_UINT(0, count_sky_below_land(mixed[i]));
+
+    // The same ground in other patches is the same picture, so that no one sees a patch take another level.
+    for (int i = 0; i < 4; i++) destroy_entity(scene_world, lands[0][i]);
+    show_wide_land((const uint32_t[]){64, 16, 16, 32}, material, lands[1]);
+    CHECK(step_until_land_drawn(lands[1]));
+    CHECK(take_pictures(other));
+    for (uint32_t i = 0; i < look_count; i++) CHECK(has_same_pixels(other[i], mixed[i], 0));
+}
+
+BODY(check_no_crack)
+
+TEST_CHILD(draws_with_no_crack) {
+    compose_drawn();
+    run_offscreen(body_check_no_crack);
+}
+
+TEST(land_simpler_with_distance_has_no_crack_and_looks_the_same_whatever_its_patches_are) {
+    struct test_child child;
+    SPAWN(draws_with_no_crack, &child);
+    check_child(&child);
+}
+
+// Whether pass drew each of the four terrains in one draw, all in patches of level.
+static bool has_level(const scene_inspected_pass *pass, uint32_t level) {
+    bool is_so = pass->draw_count == 4;
+    for (uint32_t i = 0; is_so && i < 4; i++)
+        is_so = pass->draws[i].instance_count == (wide_squares / 16) * (wide_squares / 16) >> 2 * level;
+    return is_so;
+}
+
+// has_level for each of the last frame's two views.
+static bool has_levels(uint32_t left, uint32_t right) {
+    const scene_inspected_pass *passes = passes_drawn(2);
+    return passes && has_level(&passes[0], left) && has_level(&passes[1], right);
+}
+
+// Draws the land into target with its measure scaled, as a zoom scales it, but with each place where it was: a square
+// covers pixels in the left view, and twice as many in the right one.
+static bool draw_zoomed(float pixels, uint8_t target[target_width * target_height * 4]) {
+    scene_api->set_detail(pixels / 3); // the left camera's own
+    return read_whole_target(target);
+}
+
+static uint32_t count_other_pixels(const uint8_t *target, const uint8_t *expected) {
+    uint32_t count = 0;
+    for (int32_t i = 0; i < target_width * target_height; i++)
+        count += !probe_near(&target[i * 4], &expected[i * 4], 1);
+    return count;
+}
+
+static void check_zoom(void) {
+    make_scene_clearing_to(blue);
+    look_down_at((cog_vec3){}, 3);
+    cog_camera camera = get_camera();
+    camera.viewport = (cog_rect){0, 0, 0.5f, 1};
+    put(scene_world, scene_camera, scene_api->camera_component(), &camera);
+    camera.viewport.x = 0.5f, camera.order = 1, camera.height /= 2;
+    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
+                (const void *const[]){transform_of(scene_world, scene_camera), &camera}, 2);
+    cog_material material;
+    const cog_gfx_shader shader = make_height_material(&material);
+    cog_entity shown[4];
+    show_wide_land((const uint32_t[4]){}, material, shown);
+    CHECK(settle_shader(shader) && step_until_land_drawn(shown));
+
+    // On the left a square of 2 metres, on the right one of 1, begins to slide where it covers 6 / 0.85 pixels, and has
+    // doubled at 6.
+    static uint8_t still[target_width * target_height * 4], beginning[sizeof still], ending[sizeof still],
+        doubled[sizeof still];
+    CHECK(draw_zoomed(3.6f, still) && has_levels(1, 0));
+    CHECK(draw_zoomed(3 / 0.8505f, beginning) && has_levels(1, 0));
+    CHECK(draw_zoomed(3 / 0.9995f, ending) && has_levels(1, 0));
+    CHECK(draw_zoomed(2.9f, doubled) && has_levels(2, 1));
+    CHECK_EQ_UINT(0, count_other_pixels(beginning, still));
+    CHECK(count_other_pixels(ending, beginning) > target_width * target_height / 4);
+    CHECK_EQ_UINT(0, count_other_pixels(doubled, ending));
+}
+
+BODY(check_zoom)
+
+TEST_CHILD(draws_zoomed) {
+    compose_drawn();
+    run_offscreen(body_check_zoom);
+}
+
+TEST(from_an_orthographic_camera_all_land_is_of_one_level_and_slides_to_the_next_as_it_zooms) {
+    struct test_child child;
+    SPAWN(draws_zoomed, &child);
+    check_child(&child);
+}
+
 // ---- once it is whole, gfx uploading one thing of what waits a step
 
 static uint16_t land_height;
@@ -265,9 +445,8 @@ static void check_whole(void) {
     look_down_at((cog_vec3){256, 0, 256}, 2);
     land_height = UINT16_MAX;
     const cog_entity land = show_at((cog_vec3){}, terrain_api->get("flat.terrain.json"));
-    const cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), height_wgsl, nullptr, 0);
-    const cog_material material =
-        scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
+    cog_material material;
+    const cog_gfx_shader shader = make_height_material(&material);
     put(scene_world, land, scene_api->material_component(), &material);
 
     const uint8_t clear[] = {SCREEN_BYTES(0, 0, 255)}, high[] = {SCREEN_BYTES(240, 240, 0)},

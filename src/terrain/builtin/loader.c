@@ -18,6 +18,7 @@
 // A file being loaded, freed as its load ends.
 typedef struct terrain_file {
     float grid_step, lowest, highest; // NAN until read
+    uint32_t patch_squares;
     char *heights_path;
     terrain_load load;
     cog_file heights;
@@ -51,6 +52,12 @@ static void read_lowest(cog_json *in, const char *, terrain_file *file) {
 static void read_highest(cog_json *in, const char *, terrain_file *file) {
     file->highest = cog_json_read_float(in);
     check_range(in, file);
+}
+
+static void read_patch_squares(cog_json *in, const char *, terrain_file *file) {
+    const uint64_t squares = cog_json_read_uint64(in);
+    if (!terrain_is_patch_size(squares)) cog_json_fail(in, "patch_squares is %" PRIu64 ", not 16, 32 or 64", squares);
+    file->patch_squares = (uint32_t)squares;
 }
 
 // Reads the value of key, a file named from id's folder, as a whole path, core_api->alloc's.
@@ -87,6 +94,7 @@ static const struct {
     {"lowest", read_lowest, true},
     {"highest", read_highest, true},
     {"heights", read_heights, true},
+    {"patch_squares", read_patch_squares, false},
 };
 constexpr uint32_t key_count = sizeof keys / sizeof *keys;
 
@@ -123,9 +131,10 @@ static bool read_keys(terrain_file *file, cog_resource res, const char *id, cog_
 
 // ---- its heights
 
-// The squares a side of a terrain whose heights are size bytes, 0 for a size that no terrain's are.
-static uint32_t find_squares(size_t size) {
-    for (uint32_t squares = TERRAIN_MIN_SQUARES; squares <= TERRAIN_MAX_SQUARES; squares *= 2)
+// The squares a side of a terrain in patches of patch_squares whose heights are size bytes, 0 for a size that no such
+// terrain's are.
+static uint32_t find_squares(size_t size, uint32_t patch_squares) {
+    for (uint32_t squares = patch_squares; squares <= TERRAIN_MAX_SQUARES; squares *= 2)
         if ((size_t)(squares + 1) * (squares + 1) * sizeof(uint16_t) == size) return squares;
     return 0;
 }
@@ -138,7 +147,7 @@ static void end_file(terrain_file *file, const char *why) {
     free_file(file);
 }
 
-constexpr uint32_t rows_at_once = TERRAIN_MIN_SQUARES; // 128 KB of the widest
+constexpr uint32_t rows_at_once = 16; // 128 KB of the widest
 
 // A job's item: copies a group of rows, as they are, every system of cog's being little-endian too. The last to end
 // ends the load.
@@ -172,14 +181,16 @@ static bool take_heights(void *payload, uint32_t) {
         return true;
     }
     const size_t size = fs_api->get_data(file->heights).size;
-    const uint32_t squares = find_squares(size);
+    const uint32_t squares = find_squares(size, file->patch_squares);
     if (!squares) {
-        snprintf(why, sizeof why, "its heights, \"%s\", are %zu bytes: a terrain has 17, 33, 65, 129, 257, 513, 1025, "
-                                  "2049 or 4097 heights a side, of 2 bytes each", file->heights_path, size);
+        snprintf(why, sizeof why, "its heights, \"%s\", are %zu bytes: a terrain in patches of %" PRIu32
+                                  " has 1 height more a side than a power of two from %" PRIu32 " to %u, of 2 bytes "
+                                  "each",
+                 file->heights_path, size, file->patch_squares, file->patch_squares, TERRAIN_MAX_SQUARES);
         end_file(file, why);
         return true;
     }
-    file->terrain = terrain_resource_make(squares, file->grid_step, file->lowest, file->highest);
+    file->terrain = terrain_resource_make(squares, file->patch_squares, file->grid_step, file->lowest, file->highest);
     const uint32_t group_count = squares / rows_at_once + 1;
     file->uncopied_row_groups = group_count;
     core_api->job_release(core_api->job_run(copy_rows, file, group_count, COG_JOB_BACKGROUND));
@@ -191,6 +202,7 @@ static bool take_heights(void *payload, uint32_t) {
 static void load_terrain_file(void *, cog_resource res, const char *id, cog_bytes bytes, cog_bytes, bool) {
     terrain_file *file = core_api->alloc_zero(sizeof *file);
     file->lowest = file->highest = NAN;
+    file->patch_squares = TERRAIN_DEFAULT_PATCH_SQUARES;
     if (read_keys(file, res, id, bytes)) file->load = terrain_begin_load(res);
     if (!file->load.object) {
         free_file(file);
