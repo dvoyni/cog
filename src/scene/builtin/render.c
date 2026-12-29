@@ -58,11 +58,11 @@
 // own, over what the pass's targets hold.
 //
 // A device loss takes scene's own GPU objects with it, which no id's reload makes again. The first prepare after it
-// makes the shader variants again and lets go of the scene's depth buffers, made again as each camera draws; the update
-// makes each glyph mesh that went again once its glyphs are back, its entities drawing nothing until then; the mirror
-// copies every chunk again into buffers made again, group 0's other buffers are made each frame anyway, the materials'
-// pipelines and the viewport clears' are made again as they are first drawn with, and debug's buffers and pipelines as
-// they are first drawn.
+// lets go of the shaders' variants, made again as they are first drawn with once their shaders are back, and of the
+// scene's depth buffers, made again as each camera draws; the update makes each glyph mesh that went again once its
+// glyphs are back, its entities drawing nothing until then; the mirror copies every chunk again into buffers made
+// again, group 0's other buffers are made each frame anyway, the materials' pipelines and the viewport clears' are made
+// again as they are first drawn with, and debug's buffers and pipelines as they are first drawn.
 
 #include "gfx/api.h"
 #include "platform/api.h"
@@ -796,8 +796,8 @@ static void prepare(cog_scene scene, scene_render *r, const char *call) {
     uint64_t frame = platform_api->loop_frames();
     if (r->frame == frame) return;
     if (!r->frame) r->draw_hook = cog_hook_get(COG_SCENE_DRAW_HOOK);
+    scene_variants_drop_stale();
     if (gfx_api->lost_since(&r->losses)) {
-        scene_shader_variants_renew();
         // None drew into in this frame, so all go.
         drop_depths(r, frame);
         r->joint_buffer_capacity = 0; // so the next joints' matrices take a buffer made again

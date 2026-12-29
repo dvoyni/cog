@@ -40,16 +40,23 @@ typedef struct cog_mesh_layout {
 //   0 position, 1 normal, 2 UV, 3 tangent, 4 color, 5 joints, 6 weights.
 // Joints, 4 a vertex, are UINT8X4 or UINT16X4, and their weights any of those formats of 4 components: unlit and lit
 // bend a mesh that has both, by the matrices a subscriber of COG_SCENE_DRAW_HOOK gives its entity.
-// Each set of them, and of the textures a material on unlit or lit sets, is a variant compiled in the background the
-// first time something with that set is drawn with the shader, so such a mesh draws a few frames after its material
-// reads READY, once its variant is ready, and is missing for a few after its material is first given a texture. A
-// texture not set costs nothing; one set from the start, "cog:textures/white" say, may be replaced with no such gap.
+// Any shader, cog's or a game's, is compiled once for each set of the flags it tests that what it draws has: a variant.
+// A flag counts where an #if tests it, or a #const gives it a default, in the shader or in what it includes, so a
+// shader that tests none is compiled once. From the mesh: HAS_NORMAL, HAS_UV, HAS_TANGENT, HAS_COLOR, HAS_JOINTS and
+// HAS_WEIGHTS, for an attribute it has at its location above, in a format read there. From the material: HAS_<NAME>
+// for each texture of group 1 that it sets, HAS_PAINT for "paint", and HAS_ALPHA_CUTOFF for an alpha_cutoff, whose
+// float's bits are in ALPHA_CUTOFF_BITS, a u32. Group 1's bindings stand outside every #if. A texture not set whose
+// flag is tested is white of its shape, or unlit's and lit's default; another not set is an error, and nothing is drawn.
+// Each variant is compiled in the background the first time something is drawn with it, so a mesh draws a few frames
+// after its material reads READY, once its variant is ready, and is missing for a few after its material is first given
+// a texture. A texture not set costs nothing; one set from the start, "cog:textures/white" say, may be replaced with no
+// such gap.
 typedef struct cog_material_desc {
     cog_gfx_shader  shader;
     cog_gfx_blend   blend;           // NONE = opaque; opaque draws front to back, the rest back to front
-    float           alpha_cutoff;    // 0 = none; below it a fragment is not drawn. For lit and unlit: with another
-                                     // shader the desc is refused, as such a shader discards by itself. Each value is
-                                     // compiled into variants of its own, so use few
+    float           alpha_cutoff;    // 0 = none; below it a fragment is not drawn. For a shader that tests
+                                     // HAS_ALPHA_CUTOFF, as lit and unlit do; with another it does nothing, which is
+                                     // warned of once. Each value is compiled into variants of its own, so use few
     cog_gfx_cull    cull;            // a mesh its world transform mirrors shows and hides the faces it would unmirrored
     cog_gfx_compare depth_compare;   // DEFAULT = LESS; ALWAYS = no depth test
     bool            no_depth_write;  // writing depth, a blended entity hides those drawn after it at its depth; sprites and text write none

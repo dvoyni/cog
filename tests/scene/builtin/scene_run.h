@@ -68,9 +68,9 @@ static inline cog_entity square(cog_entity parent, float x, float y, cog_materia
     return make_entity(components, values, material.id ? 4 : 3);
 }
 
-// Steps while a variant of a built-in shader a render asked for is pending.
+// Steps while a variant a render asked for is pending.
 static inline bool step_until_variants_ready(void) {
-    while (scene_shader_variants_pending())
+    while (scene_variants_pending())
         if (!platform_api->test_step()) return false;
     return true;
 }

@@ -28,10 +28,10 @@ static inline bool settle_answers(void) {
     return true;
 }
 
-// Steps while a variant of a built-in shader a render asked for is pending, so the next render draws through it. On
-// the web, whose device answers a pipeline some frames after a render makes it, it then steps once more, so a render
-// makes the pipelines it draws with, and on until their answers are read, so that a test counting renders from here
-// counts the same ones as natively.
+// Steps while a variant a render asked for is pending, so the next render draws through it. On the web, whose device
+// answers a pipeline some frames after a render makes it, it then steps once more, so a render makes the pipelines it
+// draws with, and on until their answers are read, so that a test counting renders from here counts the same ones as
+// natively.
 static inline bool settle_variants(void) {
     if (!step_until_variants_ready()) return false;
 #if defined(__wasm__)

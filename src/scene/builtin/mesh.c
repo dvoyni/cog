@@ -232,16 +232,12 @@ static uint32_t format_size(uint8_t format) {
     return formats[format].kind == PACKED ? 4 : (uint32_t)formats[format].count * formats[format].bytes;
 }
 
-bool scene_format_reads_as_float(uint8_t format) {
-    return format < sizeof formats / sizeof *formats && formats[format].count && formats[format].kind != UINT &&
-           formats[format].kind != SINT;
-}
-
-bool scene_layout_has_joints(const cog_mesh_layout *layout) {
-    uint8_t joints = layout->formats[5], weights = layout->formats[6];
-    // A format of fewer components would have a shader read 1 for the last weight.
-    return joints < sizeof formats / sizeof *formats && formats[joints].kind == UINT && formats[joints].count == 4 &&
-           scene_format_reads_as_float(weights) && formats[weights].count == 4;
+bool scene_layout_has_attribute(const cog_mesh_layout *layout, uint32_t location) {
+    uint8_t format = layout->formats[location];
+    if (format >= sizeof formats / sizeof *formats || !formats[format].count) return false;
+    // Joints and weights of fewer components would have a shader read 1 for the last weight.
+    if ((location == 5 || location == 6) && formats[format].count != 4) return false;
+    return location == 5 ? formats[format].kind == UINT : formats[format].kind != UINT && formats[format].kind != SINT;
 }
 
 constexpr size_t wrong_size = 160;

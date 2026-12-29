@@ -486,10 +486,11 @@ void cog_gfx_queue_write(const cog_gfx_write *write);
 // cog_gfx_queue_write taking write's data, from core_api->alloc, rather than copying it.
 void cog_gfx_queue_write_taking(const cog_gfx_write *write);
 
-// Embeds "cog:textures/white", "cog:textures/black", "cog:textures/normal", the four "cog:samplers/*" and
-// "cog:sprites/white" once, with core_api->resource_embed, each a 1×1 RGBA8 texture, a sampler or a white pixel's sprite in
-// an atlas of its own as api.md's Resources table gives it, created by a loader of its own into its id's handle:
-// embedded.c's, called by the texture, sampler and sprite gets, before they read an id.
+// Embeds "cog:textures/white", its other shapes, "cog:textures/white_array", "cog:textures/white_cube" and
+// "cog:textures/white_3d", "cog:textures/black", "cog:textures/normal", the six "cog:samplers/*" and "cog:sprites/white"
+// once, with core_api->resource_embed, each a 1×1 RGBA8 texture, a sampler or a white pixel's sprite in an atlas of its
+// own as api.md's Resources table gives it, created by a loader of its own into its id's handle: embedded.c's, called
+// by the texture, sampler and sprite gets, before they read an id.
 COG_THREADSAFE void cog_gfx_embed_defaults(void);
 
 // The types' destroy: releases object on the main thread at step 2 of the next frame, even from the render callback,

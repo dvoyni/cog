@@ -1310,7 +1310,7 @@ static float get_cover(const gltf_material *material) {
 
 // Makes a material's resource: its state, then its numbers. own is NULL for one on lit or unlit.
 static void create_material(cog_material handle, const gltf_material *material, const material_trait *own) {
-    // A cutoff of 0, as one below it, hides nothing, and is none to scene, which refuses one with the game's shader.
+    // A cutoff of 0, as one below it, hides nothing, and is none to scene. The game's shader gets none.
     const bool has_cutoff = !own && material->alpha_mode == GLTF_MASK && material->alpha_cutoff > 0;
     const float cover = get_cover(material);
     const bool is_blended = material->alpha_mode == GLTF_BLEND || cover < 1;
