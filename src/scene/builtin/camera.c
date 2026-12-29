@@ -135,6 +135,16 @@ cog_mat4 scene_camera_projection(const cog_camera *camera, float width, float he
                                 camera->far_plane ? camera->far_plane : default_far);
 }
 
+bool scene_camera_get_view(cog_world world, cog_entity entity, const cog_camera *camera, cog_rect viewport,
+                           cog_mat4 *view, cog_mat4 *projection, cog_vec3 *position) {
+    if (viewport.w <= 0 || viewport.h <= 0) return false;
+    cog_mat4 placed = scene_entity_world_transform(world, entity);
+    *view = cog_mat4_invert(placed);
+    *projection = scene_camera_projection(camera, viewport.w, viewport.h);
+    *position = (cog_vec3){placed.m[12], placed.m[13], placed.m[14]};
+    return true;
+}
+
 const cog_camera *scene_camera_of(cog_scene scene, cog_entity camera, const char *name, cog_world *world,
                                   const char *call) {
     if (!scene.id || !camera.index) return nullptr;

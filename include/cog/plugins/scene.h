@@ -60,7 +60,7 @@ typedef struct cog_material_desc {
 
 // Scene shader contract (WGSL):
 //   @group(0) @binding(0) var<uniform> scene: CogScene;           // view, projection, camera position, scene time,
-//                                                                 // ambient light, light count
+//                                                                 // ambient light, light count, measure of detail
 //   @group(0) @binding(1) var<storage> indices: array<u32>;       // each instance's slot in the mirror, a draw's
 //                                                                 // from its first instance_index, not from 0
 //   @group(0) @binding(2) var<storage> instances: array<T>;       // the mirror, by slot: the material's instance
@@ -99,7 +99,8 @@ typedef struct cog_material_desc {
 //   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_slot(instance), the instance's
 //   slot, read as instances[cog_slot(instance)], cog_world(instance), cog_layers(instance),
 //   cog_animations(instance) and cog_tint_get(instance), its cog_tint in linear RGB with its alpha, a vec4f, white
-//   for none, and three functions: cog_animation_time(animation), the seconds into an animation as
+//   for none, and four functions: cog_detail_pixels(place), how many pixels a metre covers at place, in the world, in
+//   the pass's view, as cog_scene_detail_get_pixels; cog_animation_time(animation), the seconds into an animation as
 //   scene_api->animation_get_time gives them, cog_animation_fade(playing), from 0 to 1, to mix from the previous
 //   animation to the current one by, and cog_clip(instance, position), which discards a fragment whose position
 //   in the entity's local space lies outside its cog_clip, called in the fragment stage after anything taking
@@ -330,6 +331,21 @@ COG_STATIC_ASSERT(sizeof(cog_text_data) == 64 && offsetof(cog_text_data, outline
                   offsetof(cog_text_data, outline_width) == 32 && offsetof(cog_text_data, rendering) == 40,
                   "cog_text_data's layout");
 
+// How large a thing stands on the screen in a view, by which what gets simpler with distance chooses its form.
+typedef struct cog_scene_detail {
+    cog_vec3 position;          // the view's place in the world
+    float    pixels;            // that a metre covers, one metre from there, or anywhere where is_orthographic, times
+                                // what scene_api->set_detail gave
+    bool     is_orthographic;   // it is the same at any distance
+} cog_scene_detail;
+
+// How many pixels a metre covers at place, in the world, in detail's view: detail's pixels over its
+// distance, or as they are where it is orthographic. Very large at the view's own place.
+static inline float cog_scene_detail_get_pixels(const cog_scene_detail *detail, cog_vec3 place) {
+    if (detail->is_orthographic) return detail->pixels;
+    return detail->pixels / fmaxf(cog_vec3_length(cog_vec3_sub(place, detail->position)), 1e-6f);
+}
+
 // A pass of a render pipeline, which scene_api->draw draws and scene_api->draw_debug draws the debug shapes of.
 typedef struct cog_scene_pass {
     const char     *name;              // entry points vs_<name> and fs_<name>
@@ -339,6 +355,8 @@ typedef struct cog_scene_pass {
     cog_gfx_pass    targets;           // color and depth attachments; a clear covers the whole target, not the viewport
     cog_gfx_bind    bindings[8];       // group 2, array index = @binding
     uint32_t        binding_count;     // at most 8
+    cog_scene_detail detail;   // pixels 0 = its own: its camera's, or by its matrices and its targets' size. A shadow's
+                               // view gives that of the camera it serves, by scene_api->camera_get_detail
 } cog_scene_pass;
 
 // Picking: nearest first; tests the ray against cog_bounds as the last scene_api->update left them, on the entities it
@@ -379,6 +397,8 @@ typedef struct cog_scene_draw_data {
     uint32_t         *first_joints;   // for each of entities, where its joints' matrices begin, by
                                       // scene_api->joint_matrices_add: 0 = none, the mesh drawn as it is. A
                                       // subscriber writes it, and what it wrote stands for the frame's later views too
+    cog_mat4         view, projection;   // the view's
+    cog_scene_detail detail;             // its measure
 } cog_scene_draw_data;
 
 COG_STATIC_ASSERT(sizeof(cog_joint_matrix) == 48, "cog_joint_matrix's layout");
@@ -573,6 +593,15 @@ typedef struct cog_scene_api {
     // subscriber's return. They go to the GPU once, however many views show the entity. Anywhere else, or for a count
     // of 0, it gives NULL, with 0 in *first, and sets the last error.
     cog_joint_matrix *(*joint_matrices_add)(cog_scene scene, uint32_t count, uint32_t *first);
+
+    // Scales the measure of detail in every view, from the next frame drawn: 1 by default, and at 0.5 everything counts
+    // as half as large, and so is drawn simpler sooner. One not above 0, or not finite, is refused, setting the last
+    // error.
+    COG_THREADSAFE void (*set_detail)(float detail);
+    // The measure of detail of camera's view, as it stands now, in a target of size pixels: its viewport's height
+    // counts. For the detail of a cog_scene_pass with matrices of its own. All zero for an entity without a camera,
+    // which sets the last error, and, silently, where its viewport there has no size.
+    cog_scene_detail (*camera_get_detail)(cog_scene scene, cog_entity camera, cog_size size);
 } cog_scene_api;
 
 #define COG_SCENE_API         "cog.scene"
