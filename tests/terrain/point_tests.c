@@ -15,7 +15,7 @@
 #include <string.h>
 
 static bool is_near(cog_vec3 expected, cog_vec3 actual) {
-    return cog_vec3_length(cog_vec3_sub(expected, actual)) < 1e-3f;
+    return is_within(1e-3f, expected, actual);
 }
 
 // 0 to 65535 stand for 0 to 65535 metres here, so a height is its number.

@@ -67,6 +67,10 @@ static inline cog_terrain_point get_point(cog_world world, float x, float z) {
     return point;
 }
 
+static inline bool is_within(float reach, cog_vec3 expected, cog_vec3 actual) {
+    return cog_vec3_length(cog_vec3_sub(expected, actual)) < reach;
+}
+
 // Whether point is all zero, as where there is no terrain.
 static inline bool is_nowhere(cog_terrain_point point) {
     static const cog_terrain_point nowhere;
