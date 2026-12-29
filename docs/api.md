@@ -1888,6 +1888,27 @@ typedef struct cog_wgsl_entry {
     uint32_t              input_count;
 } cog_wgsl_entry;
 
+// What a uniform's field holds.
+typedef enum cog_wgsl_scalar {
+    COG_WGSL_NO_SCALAR,   // a matrix, a struct, or an array of either or of arrays: not to be set by its name
+    COG_WGSL_SCALAR_F32, COG_WGSL_SCALAR_I32, COG_WGSL_SCALAR_U32
+} cog_wgsl_scalar;
+
+// A field of a uniform's struct, one that came by an #include too; or a uniform that is no struct, as one field of its
+// own name, at 0. A struct within a struct is one field, NO_SCALAR. Where cog cannot work out how a uniform lies, as
+// where an array's count is more than integers and consts under + - * /, each of its fields is NO_SCALAR, all else but
+// its slot and name 0.
+typedef struct cog_wgsl_field {
+    uint32_t        group, binding;   // its uniform's
+    const char     *name;
+    cog_wgsl_scalar scalar;
+    uint32_t        components;     // 1, or 2 to 4 for a vector; 0 = NO_SCALAR
+    uint32_t        offset;         // from the uniform's start, in bytes
+    uint32_t        count;          // an array's; 0 = no array
+    uint32_t        stride;         // bytes from one item of an array to the next; 0 = no array
+    uint32_t        uniform_size;   // the whole uniform's, in bytes
+} cog_wgsl_field;
+
 typedef struct cog_wgsl_reflection {
     const cog_wgsl_binding *bindings;   // the module-scope variables with @group and @binding, in the order declared
     uint32_t                binding_count;
@@ -1897,6 +1918,8 @@ typedef struct cog_wgsl_reflection {
     const char             *error;         // NULL, or the declaration it cannot read, and why
     uint32_t                error_line;    // the module's line of it, from 1
     cog_arena              *arena;         // holds all of it
+    const cog_wgsl_field   *fields;        // every uniform's, in the order declared
+    uint32_t                field_count;
 } cog_wgsl_reflection;
 
 // What the objects of gfx's sprite, atlas and font resources begin with, published for the inline readers after the
