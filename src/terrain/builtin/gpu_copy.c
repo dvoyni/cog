@@ -18,6 +18,7 @@ struct terrain_gpu_copy {
     cog_gfx_buffer uniform;   // its CogTerrain, made last
     cog_gfx_bind bindings[7]; // those, as cog:wgsl/terrain declares group 3
     uint64_t losses;          // the device losses taken as it was begun
+    uint32_t edge_versions[TERRAIN_SIDE_COUNT]; // of the edges whose normals it has, or is given by the bands
     uint32_t unmade_count;    // the bands not yet handed to gfx, and the uniform; atomically
 };
 
@@ -29,10 +30,11 @@ typedef struct terrain_uniform {
 } terrain_uniform;
 
 // The texels a side of the mip of level, of the heights and of the normals. One more than its squares are used, and the
-// last repeated past them: a mip has half the texels of the one above it, rounded down, so with one more for each patch
-// none is one short.
+// last repeated past them: a mip has half the texels of the one above it, rounded down, so with one more for every 16
+// squares none is one short.
 static uint32_t get_side(const terrain_resource *terrain, uint32_t level) {
-    return terrain_count_patches(terrain, level) * (terrain->patch_squares + 1);
+    constexpr uint32_t squares = TERRAIN_DEFAULT_PATCH_SQUARES;
+    return (terrain->squares / squares >> level) * (squares + 1);
 }
 
 constexpr uint32_t band_size = 256 * 1024; // what one item lays out at most, unless a row is larger
@@ -96,12 +98,14 @@ static cog_gfx_texture create_texture(const terrain_resource *terrain) {
     return gfx_api->texture_create(
         core_api->new_resource_id(),
         &(cog_gfx_texture_desc){
-            .format = COG_GFX_FORMAT_RG8, .size = {side, side}, .mips = terrain_count_levels(terrain)});
+            .format = COG_GFX_FORMAT_RG8, .size = {side, side}, .mips = terrain_count_mips(terrain)});
 }
 
 static void begin_copy(terrain_resource *terrain) {
     terrain_gpu_copy *copy = terrain->gpu_copy = core_api->alloc_zero(sizeof *copy);
     gfx_api->lost_since(&copy->losses);
+    for (terrain_side side = 0; side < TERRAIN_SIDE_COUNT; side++)
+        copy->edge_versions[side] = terrain_get_edge_version(terrain, side);
     copy->heights = create_texture(terrain);
     copy->normals = create_texture(terrain);
     copy->uniform = (cog_gfx_buffer){core_api->new_resource_id().id};
@@ -113,11 +117,34 @@ static void begin_copy(terrain_resource *terrain) {
     for (uint32_t i = 3; i < 6; i++) copy->bindings[i].texture = white;
     copy->bindings[6].sampler = gfx_api->sampler_get("cog:samplers/linear_clamp");
     uint32_t band_count = 0; // of both textures
-    for (uint32_t level = 0; level < terrain_count_levels(terrain); level++)
+    for (uint32_t level = 0; level < terrain_count_mips(terrain); level++)
         band_count += count_bands(terrain, level) * 2;
     copy->unmade_count = band_count + 1;
     terrain_resource_hold(terrain);
     core_api->job_release(core_api->job_run(make_band, terrain, band_count, COG_JOB_BACKGROUND));
+}
+
+// Has gfx write the normals along each edge of terrain that changed since its copy was given them, all of whose bands
+// have been handed over.
+static void update_edges(const terrain_resource *terrain) {
+    terrain_gpu_copy *copy = terrain->gpu_copy;
+    for (terrain_side side = 0; side < TERRAIN_SIDE_COUNT; side++) {
+        const uint32_t version = terrain_get_edge_version(terrain, side);
+        if (copy->edge_versions[side] == version) continue;
+        copy->edge_versions[side] = version;
+        const bool is_column = terrain_is_side_column(side);
+        uint8_t *texels = core_api->alloc((size_t)(terrain->squares + 1) * 2);
+        for (uint32_t mip = 0; mip < terrain_count_mips(terrain); mip++) {
+            const int32_t squares = (int32_t)(terrain->squares >> mip);
+            const int32_t across = terrain_is_side_greatest(side) ? squares : 0;
+            const cog_gfx_texture_region region = {
+                .mip = mip, .x = is_column ? across : 0, .y = is_column ? 0 : across,
+                .size = is_column ? (cog_size){1, squares + 1} : (cog_size){squares + 1, 1}};
+            terrain_lay_out_normals(terrain, &region, texels);
+            gfx_api->texture_update(copy->normals, &region, (cog_bytes){texels, (size_t)(squares + 1) * 2});
+        }
+        core_api->free(texels);
+    }
 }
 
 // Whether all of copy has landed. gfx tells a texture's state alone, so the buffer's is asked of core.
@@ -136,9 +163,13 @@ bool terrain_has_gpu_copy(const terrain_resource *terrain) {
 bool terrain_prepare_gpu_copy(terrain_resource *terrain) {
     terrain_gpu_copy *copy = terrain->gpu_copy;
     // One whose bands are still laid out is theirs until they end.
-    if (copy && !__atomic_load_n(&copy->unmade_count, __ATOMIC_ACQUIRE) && gfx_api->lost_since(&copy->losses)) {
-        terrain_free_gpu_copy(copy);
-        terrain->gpu_copy = nullptr;
+    if (copy && !__atomic_load_n(&copy->unmade_count, __ATOMIC_ACQUIRE)) {
+        if (gfx_api->lost_since(&copy->losses)) {
+            terrain_free_gpu_copy(copy);
+            terrain->gpu_copy = nullptr;
+        } else {
+            update_edges(terrain);
+        }
     }
     if (!terrain->gpu_copy) begin_copy(terrain);
     return terrain_has_gpu_copy(terrain);

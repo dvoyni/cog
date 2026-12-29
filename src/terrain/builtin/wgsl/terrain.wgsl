@@ -33,9 +33,7 @@ const COG_TERRAIN_SLIDE_START = 0.85;
 
 // The height at a point of the grid of level's squares, in metres above the entity.
 fn cog_terrain_height(point: vec2u, level: u32) -> f32 {
-    // Patches of more squares have fewer mips, and past the last one the same height is in that.
-    let mip = min(level, textureNumLevels(cog_terrain_heights) - 1u);
-    let bytes = round(textureLoad(cog_terrain_heights, point << vec2u(level - mip), mip).rg * 255.0);
+    let bytes = round(textureLoad(cog_terrain_heights, point, level).rg * 255.0);
     return mix(cog_terrain.lowest, cog_terrain.highest, (bytes.r * 256.0 + bytes.g) / 65535.0);
 }
 
@@ -62,7 +60,7 @@ fn cog_terrain_place(instance: u32, corner: vec2f) -> vec3f {
     var level = number >> 24u;
     var point = (vec2u(number, number >> 12u) & vec2u(0xfffu)) * cog_terrain.patch_squares + vec2u(corner);
     // The one with 16 squares a side of the terrain, whatever its patches have, so that neighbours slide alike.
-    let last_level = textureNumLevels(cog_terrain_heights) - 1u + firstTrailingBit(cog_terrain.patch_squares / 16u);
+    let last_level = textureNumLevels(cog_terrain_heights) - 1u;
     let first = cog_terrain_corner(instance);
     let foot = cog_world(instance)[3].y;
     var place = vec3f(0.0); // x and z in steps

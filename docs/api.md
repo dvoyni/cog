@@ -4701,7 +4701,9 @@ typedef struct cog_terrain_api {
 
     // What is asked is of a world's land, whichever terrains it is made of, as their entities stand at the call, before
     // any scene_api->update, shown or not and on any layers. It is the true ground, never the simpler one that is drawn
-    // far away, and needs no GPU. A terrain still loading is not there yet.
+    // far away, and needs no GPU. A terrain still loading is not there yet. The normals along an edge alone are as the
+    // last scene_api->update left them: a neighbour counts in them from the first that finds it, and stays once it has
+    // gone.
 
     // The ground under each of count places, or over it: a place's y is not read. points: count of them. From any
     // threads at once, while none makes another call on the world, writes it or changes a terrain.

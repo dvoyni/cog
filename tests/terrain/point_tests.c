@@ -1,7 +1,8 @@
-// Terrains made in code and refused, the ground asked for at any point, and terrains held by a prefab's file and a
-// world's save (architecture.md, Terrain), on headless. No plugin of the harness's own process has them, so each body
-// is a child's, which registers terrain, and but for the one that loads files, no loop runs.
+// Terrains made in code and refused, the ground asked for at any point and where terrains meet, and terrains held by a
+// prefab's file and a world's save (architecture.md, Terrain), on headless. No plugin of the harness's own process has
+// them, so each body is a child's, which registers terrain, and but for the one that loads files, no loop runs.
 
+#include "metrics.h"
 #include "terrain/lands.h"
 #include "test.h"
 #include "text_files.h"
@@ -183,6 +184,127 @@ TEST_CHILD(asks_from_threads) {
 
 TEST(several_threads_ask_at_once_and_get_what_one_does) {
     CHECK_CHILD_PASSED(asks_from_threads);
+}
+
+// ---- where terrains meet
+
+static uint32_t part_x, part_z; // where the terrain being made has its corner in a land of 32 squares
+static uint32_t part_unit;      // what its whole numbers count of the land's
+static uint32_t part_rise;      // how much higher it is than the land has it
+
+// Even, so that it is whole in twice the unit.
+static uint16_t give_land(uint32_t x, uint32_t z) {
+    return (uint16_t)(2 * ((x * 7919 + z * 104729 + x * z * 31) % 97) + 200);
+}
+
+static uint16_t give_part(uint32_t x, uint32_t z) {
+    return (uint16_t)((give_land(part_x + x, part_z + z) + part_rise) / part_unit);
+}
+
+// Shows a quarter of the land in world, x and z 0 or 1, with other heights for the same places in each: its whole
+// numbers count another unit, and its entity stands where that puts it right.
+static cog_entity show_part(cog_world world, uint32_t x, uint32_t z) {
+    part_x = x * 16, part_z = z * 16, part_unit = x + 1;
+    const float unit = 0.01f * (float)part_unit, lowest = z ? 5 : 0;
+    const cog_terrain part = create_terrain(
+        (cog_terrain_desc){.squares = 16, .grid_step = 1, .lowest = lowest,
+                           .highest = lowest + 65535 * unit}, give_part);
+    return show_terrain(world, (cog_entity){}, (cog_vec3){(float)part_x, -lowest, (float)part_z}, part);
+}
+
+// How many places on both sides of the lines the quarters meet in have another normal in world than in the whole land.
+static uint32_t count_other_normals(cog_world world, cog_world whole) {
+    uint32_t count = 0;
+    for (float along = 0.25f; along < 32; along += 0.5f)
+        for (int side = -1; side <= 1; side += 2) {
+            const float across = 16 + 0.02f * (float)side; // past where the terrain before the edge still answers
+            count += !is_near(get_point(whole, along, across).normal, get_point(world, along, across).normal);
+            count += !is_near(get_point(whole, across, along).normal, get_point(world, across, along).normal);
+        }
+    return count;
+}
+
+TEST_CHILD(asks_along_edges) {
+    test_register_headless();
+    cog_core_metrics_register();
+    register_stepped_clock();
+    cog_terrain_builtin_register();
+    test_get_apis();
+    core_api->on_log(keep_log, nullptr);
+    const cog_world world = ecs_api->world_create(), whole = ecs_api->world_create();
+    const cog_scene scene = scene_api->create(world);
+    show_terrain(whole, (cog_entity){}, (cog_vec3){}, create_terrain(
+        (cog_terrain_desc){.squares = 32, .grid_step = 1, .lowest = 0, .highest = 655.35f}, give_land));
+
+    // They come one after another, the last by moving to its place.
+    cog_entity parts[4];
+    for (uint32_t i = 0; i < 4; i++) parts[i] = show_part(world, i & 1, i >> 1);
+    const cog_vec3 place = {16, -5, 16};
+    move_to(world, parts[3], (cog_vec3){16, -5, 17});
+    scene_api->update(scene);
+    CHECK(count_other_normals(world, whole) > 32);
+    move_to(world, parts[3], place);
+    scene_api->update(scene);
+    CHECK_EQ_UINT(0, count_other_normals(world, whole));
+
+    // Nothing is looked for where nothing changed.
+    core_api->metrics_end_frame();
+    CHECK(find_metric("cog.terrain.update").value > 0);
+    scene_api->update(scene);
+    core_api->metrics_end_frame();
+    CHECK(find_metric("cog.terrain.update").value == 0);
+
+    // The edge stays as it was once a neighbour has gone, and as it was made where one of other heights has come.
+    const cog_vec3 near_part = {20, 0, 15.989f}, far_part = {20, 0, 16.011f};
+    const cog_vec3 before = get_point(world, near_part.x, near_part.z).normal;
+    destroy_entity(world, parts[3]);
+    scene_api->update(scene);
+    CHECK(is_near(before, get_point(world, near_part.x, near_part.z).normal));
+    part_rise = 100;
+    const cog_entity raised = show_part(world, 1, 1);
+    scene_api->update(scene);
+    const cog_vec3 normal = get_point(world, near_part.x, near_part.z).normal;
+    CHECK(!is_near(before, normal));
+    CHECK(cog_vec3_length(cog_vec3_sub(normal, get_point(world, far_part.x, far_part.z).normal)) < 0.05f);
+    CHECK(same_entity(raised, get_point(world, far_part.x, far_part.z).terrain));
+    CHECK_EQ_STR("", logged);
+}
+
+TEST(along_an_edge_the_normal_is_that_of_one_land_on_both_sides_from_when_a_neighbour_comes) {
+    CHECK_CHILD_PASSED(asks_along_edges);
+}
+
+TEST_CHILD(shows_unlike_terrains) {
+    compose();
+    const cog_world world = ecs_api->world_create();
+    const cog_scene scene = scene_api->create(world);
+    cog_terrain_desc desc = {.squares = 16, .grid_step = 1, METRES};
+    // The first is the one that differs, once there are two of the others.
+    desc.grid_step = 2;
+    show_terrain(world, (cog_entity){}, (cog_vec3){}, create_terrain(desc, give_land));
+    desc.grid_step = 1;
+    cog_entity shown = {};
+    for (int i = 0; i < 2; i++)
+        shown = show_terrain(world, (cog_entity){}, (cog_vec3){100.0f + 16.0f * (float)i, 0, 0},
+                             create_terrain(desc, give_land));
+    scene_api->update(scene);
+    CHECK(strstr(logged, " has 16 squares of 2 m a side, and the scene's others 16 of 1 m"));
+    CHECK(!strstr(logged, "scaled"));
+
+    logged[0] = 0;
+    put(world, shown, scene_api->transform_component(), &(cog_transform){{100, 0, 16}, {0, 1, 0, 0}, {1, 1, 1}});
+    scene_api->update(scene);
+    CHECK(strstr(logged, " is turned or scaled"));
+    CHECK(!strstr(logged, "squares"));
+    // Once, though they move on.
+    logged[0] = 0;
+    move_to(world, shown, (cog_vec3){200, 0, 0});
+    scene_api->update(scene);
+    CHECK_EQ_STR("", logged);
+}
+
+TEST(a_terrain_unlike_the_scene_s_others_or_turned_or_scaled_is_warned_of_once) {
+    CHECK_CHILD_PASSED(shows_unlike_terrains);
 }
 
 // ---- what is refused
