@@ -4345,6 +4345,15 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     // given joints' matrices in this view, nor one that shows a sprite or a text. NULL for a count of 0; and anywhere
     // else, or for a drawing that is wrong, NULL too, setting the last error.
     uint32_t *(*drawing_add)(cog_scene scene, const cog_scene_drawing *drawing);
+    // Sets one value that material's shader reads, by its name there: a uniform of group 1, or a field of a uniform
+    // struct there, "roughness" and not "material.roughness". values: count floats, copied, turned into whole numbers
+    // where the field is i32 or u32; an array is filled number by number, whatever its step, from its first, and what
+    // is beyond count stays. The rest of the struct stays too. What was never set is the default of cog's shader, or of
+    // a CogLitMaterial in a game's own, and else 0. Every entity with the material has it from the next frame drawn.
+    // Held while the material or its shader loads; then, or at once, a name the shader does not have or two structs
+    // have, a matrix, one in a uniform bound to a buffer, and a count that is more than it holds are each logged, and
+    // change nothing.
+    COG_THREADSAFE void (*material_set_var)(cog_material material, const char *name, const float *values, uint32_t count);
 } cog_scene_api;
 ```
 

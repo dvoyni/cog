@@ -167,26 +167,28 @@ static void load_shader(void *source, cog_resource res, const char *, cog_bytes,
     gfx_api->shader_create(res, source, nullptr, 0);
 }
 
-// What the built-in material shaders' group 1 defaults to (api.md, Resources).
-static const float white[4] = {1, 1, 1, 1};
+// What the built-in material shaders' group 1 textures and samplers default to (api.md, Resources).
 static const scene_default_binding unlit_defaults[] = {
-    {"material", {white, sizeof white}, nullptr, nullptr},
-    {"base_color_texture", {}, "cog:textures/white", nullptr},
-    {"material_sampler", {}, nullptr, "cog:samplers/linear_repeat"},
+    {"base_color_texture", "cog:textures/white", nullptr},
+    {"material_sampler", nullptr, "cog:samplers/linear_repeat"},
+};
+static const scene_default_binding lit_defaults[] = {
+    {"base_color_texture", "cog:textures/white", nullptr},
+    {"metallic_roughness_texture", "cog:textures/white", nullptr},
+    {"normal_texture", "cog:textures/normal", nullptr},
+    {"emissive_texture", "cog:textures/white", nullptr},
+    {"occlusion_texture", "cog:textures/white", nullptr},
+    {"material_sampler", nullptr, "cog:samplers/linear_repeat"},
 };
 
 // Lit's material: base_color white, emissive black, metallic 0, and roughness, normal_scale and occlusion_strength 1,
-// laid out as WGSL lays out its struct.
-static const float lit_material[12] = {1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1};
-static const scene_default_binding lit_defaults[] = {
-    {"material", {lit_material, sizeof lit_material}, nullptr, nullptr},
-    {"base_color_texture", {}, "cog:textures/white", nullptr},
-    {"metallic_roughness_texture", {}, "cog:textures/white", nullptr},
-    {"normal_texture", {}, "cog:textures/normal", nullptr},
-    {"emissive_texture", {}, "cog:textures/white", nullptr},
-    {"occlusion_texture", {}, "cog:textures/white", nullptr},
-    {"material_sampler", {}, nullptr, "cog:samplers/linear_repeat"},
-};
+// laid out as WGSL lays out its struct. Unlit's is the base_color it begins with.
+cog_bytes scene_struct_get_defaults(const char *type) {
+    static const float lit_material[12] = {1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1};
+    if (strcmp(type, "CogLitMaterial") == 0) return COG_BYTES(lit_material);
+    if (strcmp(type, "CogUnlitMaterial") == 0) return (cog_bytes){lit_material, 4 * sizeof *lit_material};
+    return (cog_bytes){};
+}
 
 // The number of items in array a.
 #define COUNT(a) (sizeof(a) / sizeof *(a))

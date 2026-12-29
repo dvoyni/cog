@@ -1649,7 +1649,8 @@ At the end of `cog_scene_api`:
     // is beyond count stays. The rest of the struct stays too. What was never set is the default of cog's shader, or of
     // a CogLitMaterial in a game's own, and else 0. Every entity with the material has it from the next frame drawn.
     // Held while the material or its shader loads; then, or at once, a name the shader does not have or two structs
-    // have, a matrix, and a count that is more than it holds are each logged, and change nothing.
+    // have, a matrix, one in a uniform bound to a buffer, and a count that is more than it holds are each logged, and
+    // change nothing.
     COG_THREADSAFE void (*material_set_var)(cog_material material, const char *name, const float *values, uint32_t count);
 ```
 
