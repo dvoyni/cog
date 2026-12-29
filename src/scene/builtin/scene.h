@@ -535,16 +535,13 @@ scene_lights *scene_get_lights(cog_scene scene, const char *call);
 // through gfx_api->embed_wgsl.
 COG_THREADSAFE void scene_embed(void);
 
-// A texture or a sampler of group 1 that a built-in shader's material takes while it sets none of that name: an embedded
-// one's id.
-typedef struct scene_default_binding {
-    const char *name;
-    const char *texture, *sampler;
-} scene_default_binding;
+// A texture of group 1 that a built-in shader's material takes while it sets none of that name: an embedded one's id.
+typedef struct scene_default_texture {
+    const char *name, *texture;
+} scene_default_texture;
 
-// shader's group 1 textures' and samplers' defaults (api.md, Resources), their count in *count: none for a shader not
-// built in.
-const scene_default_binding *scene_shader_defaults(cog_gfx_shader shader, uint32_t *count);
+// shader's group 1 textures' defaults (api.md, Resources), their count in *count: none for a shader not built in.
+const scene_default_texture *scene_shader_defaults(cog_gfx_shader shader, uint32_t *count);
 
 // What a uniform of the WGSL type named type holds while a material sets none of it: the bytes of a built-in shader's
 // struct, CogLitMaterial in a game's own shader too, and {} for any other type, whose uniforms are zeros.

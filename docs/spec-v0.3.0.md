@@ -1571,6 +1571,20 @@ typedef struct cog_material_var {
     uint32_t        var_count;       // before anything set by it or by material_set_binding, while the id loads too
 ```
 
+and four more with [scene: textures and samplers in a material's file](https://github.com/dvoyni/cog/issues/2358), for the same reason:
+
+```c
+// A texture and a sampler of a shader's, each by its name there, as scene_api->material_set_binding takes them.
+typedef struct cog_material_texture { const char *name; cog_gfx_texture texture; } cog_material_texture;
+typedef struct cog_material_sampler { const char *name; cog_gfx_sampler sampler; } cog_material_sampler;
+```
+```c
+    const cog_material_texture *textures;   // what its textures and its samplers start at, copied, as
+    uint32_t        texture_count;          // scene_api->material_set_binding sets them, before anything set by a call,
+    const cog_material_sampler *samplers;   // as the vars are. None may be 0
+    uint32_t        sampler_count;
+```
+
 The comment before the desc, on variants, says with the first of them what a flag is, by the table in [Materials](architecture.md#scene), in place of what it says of `unlit` and `lit` alone.
 
 `cog_local_bounds`' comment becomes, with [scene: an entity drawn several times in a view, each with a number of its own](https://github.com/dvoyni/cog/issues/2362):

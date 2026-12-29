@@ -3695,6 +3695,10 @@ typedef struct cog_material_var {
     uint32_t     count;   // of values
 } cog_material_var;
 
+// A texture and a sampler of a shader's, each by its name there, as scene_api->material_set_binding takes them.
+typedef struct cog_material_texture { const char *name; cog_gfx_texture texture; } cog_material_texture;
+typedef struct cog_material_sampler { const char *name; cog_gfx_sampler sampler; } cog_material_sampler;
+
 // Materials: a shader following the scene shader contract, its render state and its bindings.
 // Built-in shaders are shader resources with reserved ids: "cog:shaders/unlit", "cog:shaders/lit" (metallic-roughness), "cog:shaders/sprite",
 // "cog:shaders/text".
@@ -3709,7 +3713,7 @@ typedef struct cog_material_var {
 // for each texture of group 1 that it sets, HAS_PAINT for "paint", and HAS_ALPHA_CUTOFF for an alpha_cutoff, whose
 // float's bits are in ALPHA_CUTOFF_BITS, a u32, and its features. Group 1's bindings stand outside every #if. A texture
 // not set whose flag is tested is white of its shape, or unlit's and lit's default; another not set is an error, and
-// nothing is drawn.
+// nothing is drawn. A sampler not set is "cog:samplers/linear_repeat", but a sampler_comparison, which is an error too.
 // Each variant is compiled in the background the first time something is drawn with it, so a mesh draws a few frames
 // after its material reads READY, once its variant is ready, and is missing for a few after its material is first given
 // a texture. A texture not set costs nothing; one set from the start, "cog:textures/white" say, may be replaced with no
@@ -3731,6 +3735,10 @@ typedef struct cog_material_desc {
                                      // never tests is warned of once. Each set is compiled apart, so use few values
     const cog_material_var *vars;    // what the shader's vars start at, copied, as scene_api->material_set_var sets them,
     uint32_t        var_count;       // before anything set by it or by material_set_binding, while the id loads too
+    const cog_material_texture *textures;   // what its textures and its samplers start at, copied, as
+    uint32_t        texture_count;          // scene_api->material_set_binding sets them, before anything set by a call,
+    const cog_material_sampler *samplers;   // as the vars are. None may be 0
+    uint32_t        sampler_count;
 } cog_material_desc;
 
 // Scene shader contract (WGSL):
@@ -4325,7 +4333,7 @@ What cog's ui takes of scene, public so that a plugin over a scene's world takes
     cog_rect (*camera_viewport)(const cog_camera *camera, cog_size size);
     // The main thread's: material's desc as its create kept it, its depth_compare DEFAULT read as LESS: false for 0
     // silently, for a stale handle failing call, and for one whose id still loads. Its features are the material's own,
-    // and go with it, and its vars are none, since they are set by then.
+    // and go with it, and its vars, textures and samplers are none, since they are set by then.
     bool (*material_desc)(cog_material material, cog_material_desc *desc, const char *call);
 ```
 
@@ -4397,8 +4405,9 @@ const cog_scene_api *cog_scene_api_get(void);   // the registered scene at this 
 void cog_scene_builtin_register(void);
 
 // Registers the loader of materials' files with core, for "*.material.json": each a material, had by
-// scene_api->material_get. Its keys, all of which may be left out: "shader", "features", "vars", "blend", "cull",
-// "depth_compare", "depth_write", "alpha_cutoff" and "instance_component". See architecture.md, Scene, Materials.
+// scene_api->material_get, with what is its own under sub-ids, "gold.material.json#base_color_texture". Its keys, all of
+// which may be left out: "shader", "features", "textures", "samplers", "vars", "blend", "cull", "depth_compare",
+// "depth_write", "alpha_cutoff" and "instance_component". See architecture.md, Scene, Materials.
 // cog_plugin_register_builtins_3d calls it, and cog_plugin_register_builtins does not. It needs core registered before
 // it, and scene, gfx and ecs by the time a material loads. A material is PENDING until its shader has compiled, and so
 // until there is a device.

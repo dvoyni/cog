@@ -120,6 +120,25 @@ TEST(a_material_with_a_feature_that_is_no_name_or_name_and_value_is_0_and_sets_t
     CHECK(strstr(core_api->get_last_error(), "desc->features is NULL with a count of 1"));
 }
 
+TEST(a_material_with_a_texture_or_a_sampler_that_sets_nothing_is_0_and_sets_the_last_error) {
+    const cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");
+    const cog_material_desc wrong[] = {
+        {.shader = unlit, .texture_count = 1},
+        {.shader = unlit, .textures = &(cog_material_texture){.name = "base_color_texture"}, .texture_count = 1},
+        {.shader = unlit, .samplers = &(cog_material_sampler){.sampler = {1}}, .sampler_count = 1},
+    };
+    static const char *const errors[] = {
+        "scene_api->material_create: desc->textures is NULL with a count of 1",
+        "scene_api->material_create: desc->textures[0]: its handle is 0",
+        "scene_api->material_create: desc->samplers[0]: name is NULL",
+    };
+    for (int i = 0; i < 3; i++) {
+        EXPECT_ERROR(errors[i]);
+        CHECK_EQ_UINT(0, scene_api->material_create(core_api->new_resource_id(), &wrong[i]).id);
+        CHECK_EQ_STR(errors[i], core_api->get_last_error());
+    }
+}
+
 TEST(a_binding_with_a_null_name_or_a_bind_setting_none_or_several_members_does_nothing_and_sets_the_last_error) {
     EXPECT_ERROR("scene_api->material_set_binding: name is NULL");
     EXPECT_ERROR("scene_api->material_set_binding: bind sets none of buffer, texture, sampler and data");
