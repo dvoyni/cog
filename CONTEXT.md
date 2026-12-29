@@ -132,6 +132,10 @@ _Avoid_: downscale, density, DPI, @2x
 One pixel of a sprite's design size, which its 9-slice borders and its repeats count in.
 _Avoid_: point, unit, logical pixel
 
+**Detail**:
+How finely a game has everything drawn: at half, each thing counts as half as large on the screen, and so is drawn simpler sooner. One number for the whole game.
+_Avoid_: quality, LOD bias, level, which is one of the forms a thing is drawn in
+
 ## Worlds
 
 **Prefab**:
@@ -177,7 +181,7 @@ A square piece of land: its heights, its holes and which ground is where, kept a
 _Avoid_: landscape, which is what several terrains side by side make, heightfield, ground
 
 **Patch**:
-A square part of a terrain, drawn at one level of detail, larger the further away it is. A game never sees one.
+A square part of a terrain, drawn at one level of detail, larger the further away it is. A game says only how many squares one has.
 _Avoid_: chunk, which is ecs's, tile, sector, piece
 
 **Grid step**:
