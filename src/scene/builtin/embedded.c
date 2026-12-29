@@ -167,18 +167,16 @@ static void load_shader(void *source, cog_resource res, const char *, cog_bytes,
     gfx_api->shader_create(res, source, nullptr, 0);
 }
 
-// What the built-in material shaders' group 1 textures and samplers default to (api.md, Resources).
-static const scene_default_binding unlit_defaults[] = {
-    {"base_color_texture", "cog:textures/white", nullptr},
-    {"material_sampler", nullptr, "cog:samplers/linear_repeat"},
+// What the built-in material shaders' group 1 textures default to (api.md, Resources).
+static const scene_default_texture unlit_defaults[] = {
+    {"base_color_texture", "cog:textures/white"},
 };
-static const scene_default_binding lit_defaults[] = {
-    {"base_color_texture", "cog:textures/white", nullptr},
-    {"metallic_roughness_texture", "cog:textures/white", nullptr},
-    {"normal_texture", "cog:textures/normal", nullptr},
-    {"emissive_texture", "cog:textures/white", nullptr},
-    {"occlusion_texture", "cog:textures/white", nullptr},
-    {"material_sampler", nullptr, "cog:samplers/linear_repeat"},
+static const scene_default_texture lit_defaults[] = {
+    {"base_color_texture", "cog:textures/white"},
+    {"metallic_roughness_texture", "cog:textures/white"},
+    {"normal_texture", "cog:textures/normal"},
+    {"emissive_texture", "cog:textures/white"},
+    {"occlusion_texture", "cog:textures/white"},
 };
 
 // Lit's material: base_color white, emissive black, metallic 0, and roughness, normal_scale and occlusion_strength 1,
@@ -196,7 +194,7 @@ cog_bytes scene_struct_get_defaults(const char *type) {
 // The built-in shaders: each one's id, its source and its group 1 defaults.
 static struct built_in {
     const char *id, *source;
-    const scene_default_binding *defaults;
+    const scene_default_texture *defaults;
     uint32_t default_count;
 } built_in_shaders[] = {
     {"cog:shaders/unlit", unlit_wgsl, unlit_defaults, COUNT(unlit_defaults)},
@@ -221,7 +219,7 @@ static const struct built_in *built_in_of(cog_gfx_shader shader) {
     return nullptr;
 }
 
-const scene_default_binding *scene_shader_defaults(cog_gfx_shader shader, uint32_t *count) {
+const scene_default_texture *scene_shader_defaults(cog_gfx_shader shader, uint32_t *count) {
     const struct built_in *b = built_in_of(shader);
     *count = b ? b->default_count : 0;
     return b ? b->defaults : nullptr;
