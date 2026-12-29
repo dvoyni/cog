@@ -1,7 +1,8 @@
 // Terrains painted (architecture.md, Terrain, Grounds and splat maps), each test in a child stepping an offscreen
 // cog_test_run, read by pixels: each ground is drawn where get_points finds it, in the look of the entity's material,
-// repeated from the world's origin, one the set lacks as its last; the normal maps and the light are a mesh's; and land
-// of several terrains is painted as one, near and far. And the splat map's mips, side by side to the bit.
+// repeated from the world's origin, one the set lacks as its last; the normal maps and the light are a mesh's; grounds
+// meet by their heights, and their repeats are hidden; and land of several terrains is painted as one, near and far.
+// And the splat map's mips, side by side to the bit.
 
 #include "run.h"
 #include "scene/builtin/offscreen.h"
@@ -35,12 +36,18 @@ static cog_gfx_texture create_set(cog_bytes texels, cog_size size, uint32_t laye
                                 .layers = layers, .data = texels});
 }
 
-// A material of cog's shader over a set of base colours.
-static cog_material create_look(cog_gfx_texture base_colors) {
-    const cog_material_desc desc = {.shader = gfx_api->shader_get("cog:shaders/terrain"),
-                                    .textures = &(cog_material_texture){"base_color_texture", base_colors},
-                                    .texture_count = 1};
+// A material of cog's shader over a set of base colours and, where heights is not 0, one of heights, with feature on
+// where it is not NULL.
+static cog_material create_blended_look(cog_gfx_texture base_colors, cog_gfx_texture heights, const char *feature) {
+    const cog_material_texture textures[] = {{"base_color_texture", base_colors}, {"height_texture", heights}};
+    const cog_material_desc desc = {.shader = gfx_api->shader_get("cog:shaders/terrain"), .textures = textures,
+                                    .texture_count = heights.id ? 2 : 1, .features = &feature,
+                                    .feature_count = feature ? 1 : 0};
     return scene_api->material_create(core_api->new_resource_id(), &desc);
+}
+
+static cog_material create_look(cog_gfx_texture base_colors) {
+    return create_blended_look(base_colors, (cog_gfx_texture){}, nullptr);
 }
 
 // ---- which ground is where, and how it looks
@@ -252,6 +259,93 @@ TEST(a_grounds_colour_metal_roughness_and_occlusion_are_lit_as_a_meshs) {
     check_child(&child);
 }
 
+// ---- grounds that meet by their heights, and repeats hidden
+
+// Red, green and blue, each the same all over.
+static const uint8_t plain_colors[3][4] = {{255, 0, 0, 255}, {0, 255, 0, 255}, {0, 0, 255, 255}};
+
+// create_blended_look, its texels unmixed.
+static cog_material create_sharp_look(cog_gfx_texture base_colors, cog_gfx_texture heights, const char *feature) {
+    const cog_material look = create_blended_look(base_colors, heights, feature);
+    const cog_gfx_sampler nearest = gfx_api->sampler_get("cog:samplers/nearest_repeat");
+    scene_api->material_set_binding(look, "material_sampler", (cog_gfx_bind){.sampler = nearest});
+    return look;
+}
+
+// Has shown drawn in look from the next render on.
+static bool wear(cog_entity shown, cog_material look) {
+    put(scene_world, shown, scene_api->material_component(), &look);
+    return platform_api->test_step() && settle_variants();
+}
+
+// Whether target shows red and green, and no blue, at metre along x.
+static bool is_showing(const uint8_t *target, int32_t metre, uint8_t red, uint8_t green) {
+    return probe_near(pixel_in(target, AT(4 * metre, 0)), (const uint8_t[]){0, green, red, 255}, 3);
+}
+
+static void check_heights_and_repeats(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    scene_api->set_ambient_light(scene, (cog_vec3){1, 1, 1});
+    look_down_at((cog_vec3){0, 10, 0}, 4);
+    // Of the default 4 metres the first ground stands high in the first two and low in the others, the second halfway
+    // everywhere, and the third, of which there is none, high.
+    static const uint8_t halves[3][2][4] = {{{255, 0, 0, 255}, {0, 0, 0, 255}},
+                                            {{128, 0, 0, 255}, {128, 0, 0, 255}},
+                                            {{255, 0, 0, 255}, {255, 0, 0, 255}}},
+                         stripes[3][2][4] = {{{255, 0, 0, 255}, {0, 255, 0, 255}},
+                                             {{255, 0, 0, 255}, {0, 255, 0, 255}},
+                                             {{255, 0, 0, 255}, {0, 255, 0, 255}}};
+    const cog_gfx_texture colors = create_set(COG_BYTES(plain_colors), (cog_size){1, 1}, 3, true),
+                          heights = create_set(COG_BYTES(halves), (cog_size){2, 1}, 3, false);
+    // As much of the first ground as of the second, everywhere.
+    uint8_t weights[5][5][4];
+    for (uint32_t i = 0; i < 25; i++) memcpy(weights[i / 5][i % 5], (const uint8_t[]){100, 100, 0, 0}, 4);
+    const cog_entity land = show_at((cog_vec3){-32, 0, -32}, create_terrain(
+        (cog_terrain_desc){.squares = 64, .grid_step = 1, .lowest = 0, .highest = 1, .splat_points = 5,
+                           .splat_maps = {&weights[0][0][0]}}, give_level),
+        create_sharp_look(colors, heights, nullptr));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/terrain")) && step_until_drawn(land));
+    static uint8_t target[target_width * target_height * 4];
+    CHECK(read_whole_target(target));
+    // Half a height is 2 to the power of 6 times the weight, 64 parts of 65, and 2 of 3 where HEIGHT_BLEND is 2.
+    CHECK(is_showing(target, 1, 253, 33));
+    CHECK(is_showing(target, 3, 33, 253));
+    CHECK(is_showing(target, 5, 253, 33));
+    CHECK(wear(land, create_sharp_look(colors, heights, "HEIGHT_BLEND=2")));
+    CHECK(read_whole_target(target));
+    CHECK(is_showing(target, 1, 213, 156));
+    CHECK(is_showing(target, 3, 156, 213));
+
+    // The larger pattern turns at 11.7 metres: 1 is in the first half of both, 3 and 13 in that of one, 15 of neither.
+    CHECK(wear(land, create_sharp_look(create_set(COG_BYTES(stripes), (cog_size){2, 1}, 3, true),
+                                       (cog_gfx_texture){}, "HIDE_REPEATS")));
+    CHECK(read_whole_target(target));
+    CHECK(is_showing(target, 1, 255, 0));
+    CHECK(is_showing(target, 3, 188, 188));
+    CHECK(is_showing(target, 13, 188, 188));
+    CHECK(is_showing(target, 15, 0, 255));
+
+    // Heights are mixed as the colours are, so where only one pattern is high the grounds are even.
+    CHECK(wear(land, create_sharp_look(colors, heights, "HIDE_REPEATS")));
+    CHECK(read_whole_target(target));
+    CHECK(is_showing(target, 1, 253, 33));
+    CHECK(is_showing(target, 3, 188, 188));
+    CHECK(is_showing(target, 15, 33, 253));
+}
+
+BODY(check_heights_and_repeats)
+
+TEST_CHILD(draws_heights_and_repeats) {
+    compose_drawn();
+    run_offscreen(body_check_heights_and_repeats);
+}
+
+TEST(grounds_meet_by_their_heights_and_hidden_repeats_mix_a_larger_pattern_into_each_map) {
+    struct test_child child;
+    SPAWN(draws_heights_and_repeats, &child);
+    check_child(&child);
+}
+
 // ---- side by side, near and far
 
 constexpr uint32_t half_squares = 128; // of each of the four terrains below, side by side around the origin
@@ -286,6 +380,10 @@ static cog_terrain create_painted(uint32_t squares, uint32_t patch_squares, uint
     return terrain;
 }
 
+// Seen from close by, and from so far that each mip of the smaller ones is read, the last at 8 squares to a pixel.
+static const float pixels_per_metre[] = {8, 0.8f, 0.3f, 0.125f};
+constexpr uint32_t view_count = sizeof pixels_per_metre / sizeof *pixels_per_metre, look_count = 2;
+
 static const uint32_t orders[4][4] = {{0, 1, 2, 3}, {3, 2, 1, 0}, {2, 0, 3, 1}, {1, 3, 0, 2}};
 
 // Each ground's weight as a colour.
@@ -294,37 +392,59 @@ static cog_material get_weights_look(void) {
     return create_look(create_set(COG_BYTES(colors), (cog_size){1, 1}, 4, true));
 }
 
+// The same with a pattern that no terrain's side is a whole number of, a height map, and its repeats hidden.
+static cog_material get_patterned_look(void) {
+    static const uint8_t colors[4][2][4] = {{{0, 0, 0, 255}, {80, 80, 80, 255}},
+                                            {{255, 0, 0, 255}, {120, 60, 0, 255}},
+                                            {{0, 255, 0, 255}, {0, 120, 60, 255}},
+                                            {{0, 0, 255, 255}, {60, 0, 120, 255}}},
+                         heights[4][2][4] = {{{0}}, {{200}, {40}}, {{90}, {160}}, {{255}, {0}}};
+    const cog_material look = create_blended_look(create_set(COG_BYTES(colors), (cog_size){2, 1}, 4, true),
+                                                  create_set(COG_BYTES(heights), (cog_size){2, 1}, 4, false),
+                                                  "HIDE_REPEATS");
+    scene_api->material_set_var(look, "repeat_every", (const float[]){30, 30, 50, 70}, 4);
+    return look;
+}
+
+// Puts what each view of the land shows, in each look, into targets.
+static bool read_views(const cog_entity *shown, uint32_t count, const cog_material looks[look_count],
+                       uint8_t targets[look_count][view_count][target_width * target_height * 4]) {
+    for (uint32_t look = 0; look < look_count; look++) {
+        for (uint32_t i = 0; i < count; i++) put(scene_world, shown[i], scene_api->material_component(), &looks[look]);
+        if (!platform_api->test_step() || !settle_variants()) return false;
+        for (uint32_t i = 0; i < view_count; i++) {
+            look_down_at((cog_vec3){0, 10, 0}, pixels_per_metre[i]);
+            if (!read_whole_target(targets[look][i])) return false;
+        }
+    }
+    return true;
+}
+
 static void check_side_by_side(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     scene_api->set_ambient_light(scene, (cog_vec3){1, 1, 1});
-    const cog_material look = get_weights_look();
-    // From close by, and from so far that each mip of the smaller ones is read, the last at 8 squares to a pixel.
-    static const float pixels_per_metre[] = {8, 0.8f, 0.3f, 0.125f};
-    constexpr uint32_t view_count = sizeof pixels_per_metre / sizeof *pixels_per_metre;
-    static uint8_t whole[view_count][target_width * target_height * 4], target[sizeof *whole];
+    const cog_material looks[look_count] = {get_weights_look(), get_patterned_look()};
+    static uint8_t whole[look_count][view_count][target_width * target_height * 4],
+                   parts[look_count][view_count][sizeof **whole];
     const cog_vec3 corner = {-(float)half_squares, 0, -(float)half_squares};
     look_down_at((cog_vec3){0, 10, 0}, 0.5f);
-    const cog_entity one = show_at(corner, create_painted(2 * half_squares, 16, 0, 0, orders[0]), look);
+    const cog_entity one = show_at(corner, create_painted(2 * half_squares, 16, 0, 0, orders[0]), looks[0]);
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/terrain")) && step_until_drawn(one));
-    for (uint32_t i = 0; i < view_count; i++) {
-        look_down_at((cog_vec3){0, 10, 0}, pixels_per_metre[i]);
-        CHECK(read_whole_target(whole[i]));
-    }
+    CHECK(read_views(&one, 1, looks, whole));
     destroy_entity(scene_world, one);
     look_down_at((cog_vec3){0, 10, 0}, 0.5f);
     static const uint32_t patch_squares[] = {16, 64, 32, 16};
+    cog_entity shown[4];
     for (uint32_t i = 0; i < 4; i++) {
         const uint32_t x = i & 1 ? half_squares : 0, z = i & 2 ? half_squares : 0;
         const cog_terrain terrain =
             create_painted(half_squares, patch_squares[i], x / points_apart, z / points_apart, orders[i]);
-        const cog_entity part = show_at((cog_vec3){corner.x + (float)x, 0, corner.z + (float)z}, terrain, look);
-        CHECK(step_until_drawn(part));
+        shown[i] = show_at((cog_vec3){corner.x + (float)x, 0, corner.z + (float)z}, terrain, looks[0]);
+        CHECK(step_until_drawn(shown[i]));
     }
-    for (uint32_t i = 0; i < view_count; i++) {
-        look_down_at((cog_vec3){0, 10, 0}, pixels_per_metre[i]);
-        CHECK(read_whole_target(target));
-        CHECK(has_same_pixels(target, whole[i], 3));
-    }
+    CHECK(read_views(shown, 4, looks, parts));
+    for (uint32_t i = 0; i < look_count * view_count; i++)
+        CHECK(has_same_pixels(parts[i / view_count][i % view_count], whole[i / view_count][i % view_count], 3));
 }
 
 BODY(check_side_by_side)

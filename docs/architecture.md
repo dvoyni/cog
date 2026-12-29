@@ -2500,8 +2500,8 @@ Decided in [terrain: painting it, how many materials, how they are kept and how 
 | Feature | What it does | Left out |
 |---|---|---|
 | `OCCLUSION` | the red of `metallic_roughness_texture` darkens the ambient light, as Poly Haven packs it | no occlusion |
-| `HEIGHT_BLEND=<number>` | how sharply grounds meet where there is a `height_texture`: each weight is multiplied by 2 to the power of the height, 0 to 1, times this number | 12 |
-| `HIDE_REPEATS` | each ground is read a second time, its pattern laid larger, at 0.171 of its repeats, and the two mixed half and half, so it is not seen to repeat | read once |
+| `HEIGHT_BLEND=<number>` | how sharply grounds meet where there is a `height_texture`: each weight is multiplied by 2 to the power of the height, 0 to 1, times this number, and a ground left with a hundredth or less is not read further | 12 |
+| `HIDE_REPEATS` | each ground is read a second time, its pattern laid larger, at 0.171 of its repeats, and the two mixed half and half, so it is not seen to repeat. Every map is, the heights too, so that a stone and its height stay together | read once |
 | `TRIPLANAR` | steep points mix three projections (see Steep ground, below) | one projection |
 
 - **One colour picture of the whole land,** optional and the terrain's, takes the grounds' place far away, mixed in from 200 m on and alone from 300: repeats are hidden there, and it is cheaper. The two distances are fixed for now, constants in `cog:wgsl/terrain` that no feature, var or key changes, until one place for a game's quality holds every such value (see the Roadmap). The author gives it, and a terrain without one pays nothing.
@@ -2719,7 +2719,16 @@ The research's figures, on a landscape of 4 × 4 km at 1 m, at 1080p, GPU time o
 | Triplanar on steep points | 4.34 | +0.9 | 0.151 | +0.04 |
 
 - **The shape is cheap,** 0.5 to 0.8 ms in a pass of depth on the small Radeon. The grounds and the lights cost.
-- **On the small Radeon** `HIDE_REPEATS` adds 1 to 1.4 ms, and each more map of a ground 0.2 to 0.4 by estimate; anisotropic filtering 1.8 at 4 times and 2.2 at 8; the colour picture takes 3.5 down to 2.4 from the air.
+- **Grounds by height, and their repeats hidden,** measured on cog's own shader as it was built, over the same land and at the same size: `cog.gpu`, a whole frame of one colour pass with no depth pass before it, on the small Radeon, a colour and a normal map in BC7 and the heights in BC4:
+
+  | | From the air | Extra | From the ground | Extra |
+  |---|---|---|---|---|
+  | Neither | 3.95 ms | | 3.38 ms | |
+  | `HIDE_REPEATS` | 4.35 | +0.4 | 3.65 | +0.3 |
+  | A `height_texture` | 4.69 | +0.7 | 3.99 | +0.6 |
+  | Both | 5.30 | +1.3 | 4.42 | +1.0 |
+
+- **On the small Radeon** the research found 1 to 1.4 ms for hidden repeats in a shader of its own; each more map of a ground adds 0.2 to 0.4 by estimate; anisotropic filtering 1.8 at 4 times and 2.2 at 8; the colour picture takes 3.5 down to 2.4 from the air.
 - **A light that reaches no ground** costs next to nothing (see Lights, in Scene).
 - **What it is held to,** with a third map, at 1080p under one sun, on the small Radeon, for a whole frame: 6 ms with 4 grounds and 8 with 8, and in Chromium 7 and 9. terrain's own work in a frame is at most 0.1 ms on one thread, 0.3 on the web. `zig build bench-terrain` prints it, with what has no limit. The owner's Android phone has the last word on 60 frames a second.
 - **On the web** its weight has no limit, and is measured as it is built. A game that does not register it carries none of it, which `zig build check-plugins` checks. What a 2D game gains from what gfx and scene learned for it is held to 10 KB in gzip.
