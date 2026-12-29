@@ -1,6 +1,6 @@
 // A terrain's grounds (architecture.md, Terrain, Grounds and splat maps): its splat maps' weights as the CPU keeps
-// them, laid out for the GPU, mips and all, and asked at a place; and the warning of a ground that its material's set
-// lacks.
+// them, laid out for the GPU, mips and all, asked at a place, and changed at a point; and the warning of a ground that
+// its material's set lacks.
 
 #include "gfx/api.h"
 #include "scene/api.h"
@@ -126,14 +126,103 @@ uint32_t terrain_get_ground(const terrain_resource *terrain, float x, float z) {
     return terrain->grounds.numbers[strongest];
 }
 
+// ---- one ground, read and changed
+
+terrain_ground_channels terrain_find_channels(const terrain_resource *terrain, uint32_t ground) {
+    terrain_ground_channels channels = {};
+    const uint32_t *numbers = terrain->grounds.numbers;
+    for (uint32_t i = 0; i < terrain->grounds.count; i++) {
+        if (numbers[i] == ground) {
+            channels.own[channels.own_count++] = i;
+            continue;
+        }
+        uint32_t place = channels.other_count++;
+        for (; place && numbers[channels.others[place - 1]] > numbers[i]; place--)
+            channels.others[place] = channels.others[place - 1];
+        channels.others[place] = i;
+    }
+    return channels;
+}
+
+// Where the splat maps keep how much of channel there is at point.
+static uint8_t *find_weight(const terrain_resource *terrain, size_t point, uint32_t channel) {
+    return &terrain->splat_maps[channel / TERRAIN_SPLAT_GROUNDS]
+                               [point * TERRAIN_SPLAT_GROUNDS + channel % TERRAIN_SPLAT_GROUNDS];
+}
+
+static uint32_t add_weights(const terrain_resource *terrain, size_t point, const uint32_t *channels, uint32_t count) {
+    uint32_t sum = 0;
+    for (uint32_t i = 0; i < count; i++) sum += *find_weight(terrain, point, channels[i]);
+    return sum;
+}
+
+// What of 255 own is of own and others together, the nearest whole number. Where there is nothing at all the first
+// channel has it, as it is drawn.
+static uint8_t get_share(const terrain_ground_channels *channels, uint64_t own, uint64_t others) {
+    const uint64_t all = own + others;
+    if (!all) return channels->own[0] == 0 ? UINT8_MAX : 0;
+    return (uint8_t)((2 * UINT8_MAX * own + all) / (2 * all));
+}
+
+uint8_t terrain_get_weight(const terrain_resource *terrain, const terrain_ground_channels *channels, uint32_t x,
+                           uint32_t z) {
+    const uint32_t spacing = terrain->squares / terrain->splat_squares, side = terrain->splat_squares + 1;
+    const uint32_t column = get_lesser(x / spacing, terrain->splat_squares - 1);
+    const uint32_t row = get_lesser(z / spacing, terrain->splat_squares - 1);
+    const uint32_t across = x - column * spacing, along = z - row * spacing;
+    uint64_t own = 0, others = 0; // in whole numbers, so that at a point it is that point's alone
+    for (uint32_t i = 0; i < 4; i++) {
+        const uint64_t part = (uint64_t)(i & 1 ? across : spacing - across) * (i & 2 ? along : spacing - along);
+        if (!part) continue;
+        const size_t point = (size_t)(row + (i >> 1)) * side + column + (i & 1);
+        own += part * add_weights(terrain, point, channels->own, channels->own_count);
+        others += part * add_weights(terrain, point, channels->others, channels->other_count);
+    }
+    return get_share(channels, own, others);
+}
+
+// Whole, since background jobs may be laying out the GPU's first copy, as heights are written.
+static void store_weight(const terrain_resource *terrain, size_t point, uint32_t channel, uint32_t weight) {
+    __atomic_store_n(find_weight(terrain, point, channel), (uint8_t)weight, __ATOMIC_RELAXED);
+}
+
+bool terrain_change_weight(terrain_resource *terrain, const terrain_ground_channels *channels, uint32_t column,
+                           uint32_t row, uint8_t weight) {
+    const size_t point = (size_t)row * (terrain->splat_squares + 1) + column;
+    const uint32_t own = add_weights(terrain, point, channels->own, channels->own_count);
+    uint32_t others = add_weights(terrain, point, channels->others, channels->other_count);
+    const uint32_t before = get_share(channels, own, others);
+    if (weight == before) return false;
+    if (!others) {
+        if (before) return false; // it is alone, so it has the point whole
+        others = UINT8_MAX;       // nothing at all, which is the first channel's
+        store_weight(terrain, point, 0, others);
+    }
+    // They share out what is left as one line cut in their proportion, each cut brought to a whole number, so together
+    // they have it all. A cut goes up from another part of a whole each time the ground's weight is another, as spread
+    // out as may be: rounded to the nearest, a ground painted a little at a time would each time take from the
+    // strongest, until all were alike. Going back it is turned about, so that a step there and back changes nothing.
+    const uint32_t left = UINT8_MAX - weight;
+    uint32_t round_up = (weight > before ? weight : before) * 159 % 256; // of 256; 159 / 256 is near the golden ratio
+    if (weight < before) round_up = UINT8_MAX - round_up;
+    uint32_t sum = 0, shared = 0;
+    for (uint32_t i = 0; i < channels->other_count; i++) {
+        sum += *find_weight(terrain, point, channels->others[i]);
+        const uint32_t cut = (sum * left * 256 + round_up * others) / (256 * others);
+        store_weight(terrain, point, channels->others[i], cut - shared);
+        shared = cut;
+    }
+    for (uint32_t i = 0; i < channels->own_count; i++) store_weight(terrain, point, channels->own[i], i ? 0 : weight);
+    return true;
+}
+
 // ---- what the material's set lacks
 
 // Whether there is any of the ground of channel.
 static bool is_painted(const terrain_resource *terrain, uint32_t channel) {
-    const uint8_t *splat_map = terrain->splat_maps[channel / TERRAIN_SPLAT_GROUNDS];
     const size_t point_count = (size_t)(terrain->splat_squares + 1) * (terrain->splat_squares + 1);
     for (size_t i = 0; i < point_count; i++)
-        if (splat_map[i * TERRAIN_SPLAT_GROUNDS + channel % TERRAIN_SPLAT_GROUNDS]) return true;
+        if (*find_weight(terrain, i, channel)) return true;
     return false;
 }
 
@@ -144,6 +233,7 @@ void terrain_check_grounds(terrain_resource *terrain, cog_terrain handle, cog_ma
     const uint32_t set_size = gfx_api->texture_get_layers(map.texture);
     if (!set_size) return; // still loading
     terrain->checked_material = material;
+    terrain->checked_set_size = set_size;
     for (uint32_t i = 0; i < terrain->grounds.count; i++) {
         const uint32_t number = terrain->grounds.numbers[i];
         // A channel with nothing in it is most often one the file never had.

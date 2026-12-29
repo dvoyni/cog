@@ -12,6 +12,8 @@ static const cog_terrain_api api = {
     .raycast = terrain_raycast,
     .read_heights = terrain_read_heights,
     .write_heights = terrain_write_heights,
+    .read_ground = terrain_read_ground,
+    .write_ground = terrain_write_ground,
 };
 
 // cog's terrain, in the place of whatever is there.

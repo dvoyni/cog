@@ -103,6 +103,21 @@ static inline void fill_area(cog_world world, cog_terrain_area area, float heigh
     free(heights);
 }
 
+// How much there is of ground at the point x, z of world's grid.
+static inline uint8_t read_weight(cog_world world, int32_t x, int32_t z, uint32_t ground) {
+    uint8_t weight = 0;
+    terrain_api->read_ground(world, (cog_terrain_area){x, z, 1, 1}, ground, &weight);
+    return weight;
+}
+
+// Writes weight of ground at every point of area.
+static inline void paint_area(cog_world world, cog_terrain_area area, uint32_t ground, uint8_t weight) {
+    uint8_t *weights = malloc((size_t)area.width * area.depth);
+    memset(weights, weight, (size_t)area.width * area.depth);
+    terrain_api->write_ground(world, area, ground, weights);
+    free(weights);
+}
+
 // Whether point is all zero, as where there is no terrain.
 static inline bool is_nowhere(cog_terrain_point point) {
     static const cog_terrain_point nowhere;
