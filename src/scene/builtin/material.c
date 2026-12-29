@@ -65,6 +65,7 @@ typedef struct named {
     cog_gfx_bind bind;           // its data, if any, the material's own copy
     int64_t slot;                // its @binding in group 1, unresolved, or not_declared there
     const char *default_texture; // the embedded one drawn where bind's texture failed, NULL for none
+    bool is_default;             // nobody set it
 } named;
 
 typedef struct material material;
@@ -196,6 +197,7 @@ static void add_default(material *m, const cog_wgsl_binding *declared, cog_gfx_b
     if (!declared || declared->group != 1 || binding_named(m, declared->name) < m->binding_count) return;
     named n = copy_named(declared->name, bind);
     n.slot = declared->binding;
+    n.is_default = true;
     add_binding(m, n);
 }
 
@@ -222,6 +224,7 @@ static void add_uniform_default(material *m, const cog_wgsl_reflection *reflecti
     named n = copy_named(declared->name, (cog_gfx_bind){});
     n.bind.data = (cog_bytes){data, size};
     n.slot = declared->binding;
+    n.is_default = true;
     add_binding(m, n);
 }
 
@@ -281,6 +284,7 @@ static void replace_binding(material *m, named n) {
         core_api->free(n.name);
         core_api->free((void *)m->bindings[i].bind.data.ptr);
         m->bindings[i].bind = n.bind;
+        m->bindings[i].is_default = false;
     } else {
         add_binding(m, n);
     }
@@ -340,11 +344,13 @@ static void write_var(material *m, const named *var) {
     if (!f) return;
     const cog_wgsl_binding *declared = find_declared(reflection, f->binding);
     add_uniform_default(m, reflection, declared);
-    cog_bytes *data = &m->bindings[binding_named(m, declared->name)].bind.data;
+    named *n = &m->bindings[binding_named(m, declared->name)];
+    cog_bytes *data = &n->bind.data;
     if (!data->ptr) {
         fail(m, "its var \"%s\" is in \"%s\", which is bound to a buffer", var->name, declared->name);
         return;
     }
+    n->is_default = false;
     // Set shorter than the shader has it, the rest is zeros.
     if (data->size < f->uniform_size) {
         uint8_t *grown = core_api->realloc((void *)data->ptr, f->uniform_size);
@@ -632,11 +638,14 @@ void scene_material_set_binding(cog_material material, const char *name, cog_gfx
         scene_material_bind(material, name, bind, call);
 }
 
-cog_gfx_bind scene_material_binding(cog_material material, const char *name, const char *call) {
-    const struct material *m = core_api->resource_object(material.id, &material_type, call, nullptr, nullptr);
-    for (uint32_t i = 0; m && i < m->binding_count; i++)
-        if (strcmp(m->bindings[i].name, name) == 0) return m->bindings[i].bind;
-    return (cog_gfx_bind){};
+bool scene_material_get_binding(cog_material material, const char *name, cog_gfx_bind *bind) {
+    *bind = (cog_gfx_bind){};
+    const struct material *m = core_api->resource_object(material.id, &material_type,
+                                                         "scene_api->material_get_binding", nullptr, nullptr);
+    const uint32_t i = m ? binding_named(m, name) : 0;
+    if (!m || i == m->binding_count || m->bindings[i].is_default) return false;
+    *bind = m->bindings[i].bind;
+    return true;
 }
 
 // The instance components the materials made so far name, each once, in the order they were first named: what the

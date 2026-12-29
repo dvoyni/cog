@@ -29,6 +29,7 @@ void terrain_register_component(void);
 #define TERRAIN_DEFAULT_PATCH_SQUARES 16u   // a side
 #define TERRAIN_MAX_SQUARES 4096u   // a side
 #define TERRAIN_HOLE_MARK 65535u
+#define TERRAIN_SPLAT_GROUNDS 4u    // that a splat map has weights for
 
 // What the GPU has of a terrain (gpu_copy.c), and what is kept of its neighbours and of the normals along its edges
 // (normals.c).
@@ -61,6 +62,12 @@ typedef struct terrain_area_list {
     terrain_grid_area items[32];
 } terrain_area_list;
 
+// The grounds of a terrain's splat map: the number in the material's set of each channel that counts.
+typedef struct terrain_ground_list {
+    uint32_t numbers[TERRAIN_SPLAT_GROUNDS];
+    uint32_t count;
+} terrain_ground_list;
+
 // A terrain, whole. What its handle holds of it is let go of on the main thread, at step 2 of the frame after its
 // destroy, or after its file's next load took its place, so whoever reads it keeps it until the frame ends.
 typedef struct terrain_resource {
@@ -77,6 +84,13 @@ typedef struct terrain_resource {
     // near the edge among it, whose areas may lie past the terrain's own; and that since, until the GPU's copy has it.
     terrain_area_list changed_areas, areas_to_follow, undrawn_areas;
     bool is_warned_of_hole; // atomically
+    uint8_t *splat_map;     // (splat_squares + 1)^2 of a weight for each ground, core_api->alloc's; NULL for none
+    uint32_t splat_squares; // a side, between its points
+    terrain_ground_list grounds;
+    cog_material material;  // the one its file names; 0 = none
+    // The last material whose set was compared with grounds, and whether it lacked one: scene's draw's alone.
+    cog_material checked_material;
+    bool is_warned_of_ground;
     uint16_t heights[];   // (squares + 1)^2, as cog_terrain_desc has them
 } terrain_resource;
 
@@ -101,7 +115,7 @@ COG_THREADSAFE terrain_resource *terrain_read(cog_terrain terrain, const char *c
 // What is drawn of terrain, NULL for nothing, silently: what it holds once the GPU has a copy, which this begins where
 // it has none, and until then what was drawn before, where its file was loaded again. It is kept until the frame has
 // been drawn. The main thread's.
-const terrain_resource *terrain_read_drawn(cog_terrain terrain);
+terrain_resource *terrain_read_drawn(cog_terrain terrain);
 
 // A write of heights to one terrain.
 typedef struct terrain_write {
@@ -199,6 +213,32 @@ static inline bool terrain_find_land(const terrain_resource *terrain, uint32_t l
     return !terrain_is_hole_mark(terrain, height) || terrain_find_land_beside_mark(terrain, level, x, z);
 }
 
+// ---- grounds (grounds.c)
+
+// Whether a splat map of points a side fits a terrain of squares: 2^n + 1 of them, as many as its heights or fewer.
+bool terrain_is_splat_size(uint32_t squares, uint32_t points);
+
+// The grounds of count channels, TERRAIN_SPLAT_GROUNDS at most and 0 for all: numbers, or 0, 1, 2 and so on for NULL.
+terrain_ground_list terrain_make_grounds(const uint32_t *numbers, uint32_t count);
+
+// Has terrain, which no one else sees yet, keep weights, core_api->alloc's, points a side, as its splat map, the
+// channels that grounds leaves out at 0.
+void terrain_take_splat_map(terrain_resource *terrain, uint8_t *weights, uint32_t points, terrain_ground_list grounds);
+
+// Lays out the texels of region of the splat map's texture, a byte for each ground, the last point repeated past them.
+// A texel of a mip is the mean of the points around it, the nearer the more, up to the next texel on each side: made of
+// the points alone and not of the mip above it, so any region of it may be made alone. One on the terrain's edge is the
+// mean along the edge, and one on its corner the point there, so that two terrains side by side have the same.
+void terrain_lay_out_splat_map(const terrain_resource *terrain, const cog_gfx_texture_region *region, uint8_t *texels);
+
+// The number in the material's set of the ground there is most of at x, z, in grid steps from the corner, 0 to squares:
+// of two alike the first in grounds.
+uint32_t terrain_get_ground(const terrain_resource *terrain, float x, float z);
+
+// Warns, once for terrain, where it is painted with a ground that material's set does not have, by the layers of its
+// base_color_texture, once that has loaded. The main thread's.
+void terrain_check_grounds(terrain_resource *terrain, cog_terrain handle, cog_material material);
+
 // ---- normals (normals.c)
 
 // The unit normal at grid point x, z, squares at most each, no hole's mark: across the slope over the heights on both
@@ -293,9 +333,9 @@ void terrain_follow_changes(const terrain_standing *standing, uint32_t count);
 
 // ---- ids of cog's own (embedded.c)
 
-// Embeds "cog:wgsl/terrain", "cog:shaders/terrain", "cog:materials/terrain" and the patches' grids, at its first call.
-// Whatever may be the first of terrain's functions to run calls it. It gets nothing, since in a loader what is got is
-// waited for.
+// Embeds "cog:wgsl/terrain", "cog:wgsl/ground", "cog:shaders/terrain", "cog:materials/terrain" and the patches' grids,
+// at its first call. Whatever may be the first of terrain's functions to run calls it. It gets nothing, since in a
+// loader what is got is waited for.
 COG_THREADSAFE void terrain_embed(void);
 
 // The grid every patch of patch_squares a side is drawn from, its vertices the squares' corners, counted from its own
@@ -305,10 +345,16 @@ cog_material terrain_get_default_material(void);
 
 // ---- what the GPU has of a terrain (gpu_copy.c)
 
-// How many mips the GPU has of a terrain's heights and of its normals: at the last, 16 squares a side are all of it,
-// whatever its patches have, so that terrains side by side are as simple as one another far away.
+// How many mips the GPU has of a texture over squares a side, a power of two: at the last, 16 of them are all of it.
+static inline uint32_t terrain_count_mips_over(uint32_t squares) {
+    constexpr uint32_t least = TERRAIN_DEFAULT_PATCH_SQUARES;
+    return squares > least ? (uint32_t)__builtin_ctz(squares / least) + 1 : 1;
+}
+
+// How many it has of a terrain's heights and of its normals: by its squares, whatever its patches have, so that
+// terrains side by side are as simple as one another far away.
 static inline uint32_t terrain_count_mips(const terrain_resource *terrain) {
-    return (uint32_t)__builtin_ctz(terrain->squares / TERRAIN_DEFAULT_PATCH_SQUARES) + 1;
+    return terrain_count_mips_over(terrain->squares);
 }
 
 // Whether the GPU has all of its copy of terrain, true at once where it has. Where it has none it is begun, to be

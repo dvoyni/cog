@@ -287,13 +287,20 @@ static void fail_loaded_as_data(const char *call, const char *id) {
         core_fail_at_call(call, "%s: no loader is registered for it, so it was loaded as plain data", id);
         return;
     }
-    // Those of the loaders that cog_plugin_register_builtins leaves out.
-    static const char *const endings_3d[] = {".glb", ".gltf", ".material.json"};
-    const char *ending_3d = nullptr;
-    for (size_t i = 0; i < sizeof endings_3d / sizeof *endings_3d; i++)
-        if (ends_with(id, endings_3d[i])) ending_3d = endings_3d[i];
-    core_fail_at_call(call, "%s: no loader is registered for *%s, so it was loaded as plain data%s", id,
-                      ending_3d ? ending_3d : extension, ending_3d ? ": call cog_plugin_register_builtins_3d" : "");
+    // Those of the loaders that cog_plugin_register_builtins leaves out, and what registers each.
+    static const struct {
+        const char *ending, *hint;
+    } left_out[] = {
+        {".glb", ": call cog_plugin_register_builtins_3d"},
+        {".gltf", ": call cog_plugin_register_builtins_3d"},
+        {".material.json", ": call cog_plugin_register_builtins_3d"},
+        {".terrain.json", ": call cog_terrain_builtin_register"},
+    };
+    const char *hint = "";
+    for (size_t i = 0; i < sizeof left_out / sizeof *left_out; i++)
+        if (ends_with(id, left_out[i].ending)) extension = left_out[i].ending, hint = left_out[i].hint;
+    core_fail_at_call(call, "%s: no loader is registered for *%s, so it was loaded as plain data%s", id, extension,
+                      hint);
 }
 
 // Fails call for the get, use or destroy of type given handle, which holds a resource of held, the id's when id is

@@ -13,13 +13,14 @@
 extern "C" {
 #endif
 
-// Large land: square terrains of heights, side by side. All terrains of a scene are of one number of squares and one
-// grid step, and none is turned or scaled, by its own transform or by one above it: cog assumes it. See
-// architecture.md, Terrain.
+// Large land: square terrains of heights, side by side, painted with grounds. All terrains of a scene are of one number
+// of squares and one grid step, and none is turned or scaled, by its own transform or by one above it: cog assumes it.
+// See architecture.md, Terrain.
 
-// A terrain: its heights and its holes, a resource which any number of entities may show, and the component by which an
-// entity shows it, beside its cog_transform, whose place is the terrain's corner of least x and z. Described, so
-// prefabs, saves and an agent's tools hold its id, never its heights.
+// A terrain: its heights, its holes and its splat map, a resource which any number of entities may show, and the
+// component by which an entity shows it, beside its cog_transform, whose place is the terrain's corner of least x and
+// z. Its look is the entity's cog_material: scene_api->update gives one without it the terrain's own, or
+// "cog:materials/terrain". Described, so prefabs, saves and an agent's tools hold its id, never its heights.
 typedef struct cog_terrain { uint64_t id; } cog_terrain;
 
 // The height, in metres, that stands for a hole, and for where there is no terrain.
@@ -34,6 +35,11 @@ typedef struct cog_terrain_desc {
     const uint16_t  *heights;         // (squares + 1)^2, rows towards +Z, each towards +X, the first at the entity
     bool             holes;           // 65535 is a hole, taking out every square that touches it; else a height
     uint32_t         patch_squares;   // 16, 32 or 64; 0 = 16. Larger ones are fewer to choose and more triangles
+    uint32_t         splat_points;    // a side of the splat map: 2^n + 1, squares + 1 at most
+    const uint8_t   *splat_maps[2];   // splat_points^2 of 4 bytes, a weight for each of 4 grounds, rows as heights'.
+                                      // The first is NULL for none: the set's ground 0. The second is refused so far
+    const uint32_t  *grounds;         // the number in the material's set of each channel; NULL = 0, 1, 2 and so on
+    uint32_t         ground_count;    // how many channels count, 4 at most for each splat map; 0 = all
 } cog_terrain_desc;
 
 // A place on the ground. All zero where there is no terrain, a hole, or one still loading.
@@ -41,6 +47,7 @@ typedef struct cog_terrain_point {
     cog_entity terrain;    // the entity that shows it
     cog_vec3   position;   // in the world, on the triangle that is drawn from close by
     cog_vec3   normal;     // unit, smooth: mixed from the four heights' around, as the light has it
+    uint32_t   ground;     // the number in the material's set of the ground there is most of
 } cog_terrain_point;
 
 typedef struct cog_terrain_hit {

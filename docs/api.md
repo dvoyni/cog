@@ -536,7 +536,7 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:samplers/linear_clamp`, `cog:samplers/linear_repeat`, `cog:samplers/linear_mirror` | sampler | linear filtering and mips |
 | `cog:samplers/nearest_clamp`, `cog:samplers/nearest_repeat`, `cog:samplers/nearest_mirror` | sampler | nearest filtering, for pixel art |
 | `cog:shaders/unlit`, `cog:shaders/lit`, `cog:shaders/sprite`, `cog:shaders/text` | shader | built-in scene shaders; lit is metallic-roughness |
-| `cog:shaders/terrain` | shader | a terrain's, lit through `cog:wgsl/lighting`, with a pass named `depth` too, which has a fragment stage only where there are holes to cut; there once `cog_terrain_builtin_register` has been called, as terrain's others here are |
+| `cog:shaders/terrain` | shader | a terrain's, painted by its splat map with a material's set of grounds through `cog:wgsl/ground` and lit through `cog:wgsl/lighting`, with a pass named `depth` too, which has a fragment stage only where there are holes to cut; there once `cog_terrain_builtin_register` has been called, as terrain's others here are |
 | `cog:shaders/debug` | shader | debug lines and text, for `scene_api->draw_debug`; not a material shader |
 | `cog:shaders/clear` | shader | a camera's clear over a viewport that leaves part of its target out, for `scene_api->render_forward`; not a material shader |
 | `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogAnimation`, `CogAnimations`, `CogLight`, their bindings and the mirror's helpers |
@@ -545,7 +545,8 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:wgsl/skin` | WGSL source | `cog_skin`, the matrix an instance's joints bend a vertex by, and the joints' matrices' binding in group 0, the one `cog:wgsl/sprite` and `cog:wgsl/text` give theirs |
 | `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, the atlas in group 3, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
 | `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, the font's and the icons' atlases in group 3, and functions for SDF, bitmap and pixel glyphs and for icons |
-| `cog:wgsl/terrain` | WGSL source | `cog_terrain_place`, where a vertex of a terrain stands in the world, `cog_terrain_normal`, the land's smooth normal at a pixel, for the fragment stage in uniform control flow, `cog_terrain_cut_holes`, which discards a fragment in a hole, called after anything taking derivatives, and terrain's bindings in group 3; it includes `cog:wgsl/scene` |
+| `cog:wgsl/terrain` | WGSL source | `cog_terrain_place`, where a vertex of a terrain stands in the world, `cog_terrain_normal`, the land's smooth normal at a pixel, for the fragment stage in uniform control flow, `cog_terrain_splat`, a `CogSplat`, the numbers in the material's set of the grounds there and their weights, which add up to 1, called as `cog_terrain_normal` is, `cog_terrain_cut_holes`, which discards a fragment in a hole, called after anything taking derivatives, and terrain's bindings in group 3; it includes `cog:wgsl/scene` |
+| `cog:wgsl/ground` | WGSL source | `cog_ground_place`, how the grounds lie at a pixel, for the fragment stage in uniform control flow, `cog_ground_blend`, the blend of any `texture_2d_array<f32>` with a layer for each ground, `cog_ground_blend_normals`, the land's normal with an array of normal maps on it, and `repeat_every` and `material_sampler`, bindings 0 and 1 of group 1; it includes `cog:wgsl/terrain` and `cog:wgsl/lighting` |
 | `cog:sprites/white` | sprite | 1×1 white, in an atlas of its own, so a `cog_sprite` of it in a colour draws a rectangle of its size in that colour; ready from the first update |
 | `cog:materials/default` | material | `cog:shaders/lit`, white; used by an entity with a mesh and no material |
 | `cog:materials/terrain` | material | `cog:shaders/terrain`, white and rough; given to an entity with a `cog_terrain` and no material |
@@ -569,7 +570,9 @@ The built-in scene shaders read group 1 of their materials by these names. A bin
 
 `cog:wgsl/skin` includes `cog:wgsl/scene` and bends a mesh on a custom shader as `cog:shaders/lit` does, by one call: `let world = cog_world(instance) * cog_skin(instance, joints, weights);`, with the vertex's joints, a `vec4u` at location 5, and their weights, a `vec4f` at 6. The position, `cog_normal_to_world` and `cog_tangent_to_world` then take `world`. `cog_skin` divides the weights by their sum, and gives the matrix that moves nothing for weights that are all 0 and for an entity given no joints' matrices, so such a mesh stands as it is. A mesh without locations 5 and 6 gives zeros there, so one shader draws every mesh of a model, those with no joints too. A shader that does not call it draws every mesh so. A shader includes one of it, `cog:wgsl/sprite` and `cog:wgsl/text` at most, as they share a binding.
 
-Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own. Scene embeds its own, `cog:wgsl/scene`, `cog:wgsl/lighting`, `cog:wgsl/material`, `cog:wgsl/skin`, `cog:wgsl/sprite` and `cog:wgsl/text`, through `gfx_api->embed_wgsl` at its first call that may need them, `scene_api->create`, `scene_api->mesh_get`, `scene_api->material_create` or `scene_api->material_get`: a game's shader including them is created after one of those. terrain embeds `cog:wgsl/terrain` the same way, at the first `terrain_api->create`, `terrain_api->get` or `scene_api->update` once it is registered.
+`cog:shaders/terrain` reads these of its material, each an array with a ground's number as its layer, and each only where it is set: `base_color_texture`, white where it is not, `normal_texture`, and `metallic_roughness_texture`, rough and no metal where it is not, whose red darkens the ambient light under the feature `OCCLUSION`; `material_sampler`, as the shaders above; and `repeat_every`, a uniform of 256 numbers, how many metres of land one copy of each ground's textures covers, 4 where it is 0 or not set, which `scene_api->material_set_var` sets.
+
+Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own. Scene embeds its own, `cog:wgsl/scene`, `cog:wgsl/lighting`, `cog:wgsl/material`, `cog:wgsl/skin`, `cog:wgsl/sprite` and `cog:wgsl/text`, through `gfx_api->embed_wgsl` at its first call that may need them, `scene_api->create`, `scene_api->mesh_get`, `scene_api->material_create` or `scene_api->material_get`: a game's shader including them is created after one of those. terrain embeds `cog:wgsl/terrain` and `cog:wgsl/ground` the same way, at the first `terrain_api->create`, `terrain_api->get` or `scene_api->update` once it is registered.
 
 ### Metrics
 
@@ -4385,6 +4388,10 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     // have, a matrix, one in a uniform bound to a buffer, and a count that is more than it holds are each logged, and
     // change nothing.
     COG_THREADSAFE void (*material_set_var)(cog_material material, const char *name, const float *values, uint32_t count);
+    // material's binding of group 1 named name, as material_set_binding, material_set_var or its file set it, its data
+    // valid until the next change of the material. False, with *bind zeroed, where none is set, or not yet, as the
+    // material or its shader loads, silently, and for 0 or a stale material.
+    bool (*material_get_binding)(cog_material material, const char *name, cog_gfx_bind *bind);
 } cog_scene_api;
 ```
 
@@ -4687,13 +4694,14 @@ Large land. A terrain is a resource, a square of heights, and an entity with a `
 Outside the struct.
 
 ```c
-// Large land: square terrains of heights, side by side. All terrains of a scene are of one number of squares and one
-// grid step, and none is turned or scaled, by its own transform or by one above it: cog assumes it. See
-// architecture.md, Terrain.
+// Large land: square terrains of heights, side by side, painted with grounds. All terrains of a scene are of one number
+// of squares and one grid step, and none is turned or scaled, by its own transform or by one above it: cog assumes it.
+// See architecture.md, Terrain.
 
-// A terrain: its heights and its holes, a resource which any number of entities may show, and the component by which an
-// entity shows it, beside its cog_transform, whose place is the terrain's corner of least x and z. Described, so
-// prefabs, saves and an agent's tools hold its id, never its heights.
+// A terrain: its heights, its holes and its splat map, a resource which any number of entities may show, and the
+// component by which an entity shows it, beside its cog_transform, whose place is the terrain's corner of least x and
+// z. Its look is the entity's cog_material: scene_api->update gives one without it the terrain's own, or
+// "cog:materials/terrain". Described, so prefabs, saves and an agent's tools hold its id, never its heights.
 typedef struct cog_terrain { uint64_t id; } cog_terrain;
 
 // The height, in metres, that stands for a hole, and for where there is no terrain.
@@ -4708,6 +4716,11 @@ typedef struct cog_terrain_desc {
     const uint16_t  *heights;         // (squares + 1)^2, rows towards +Z, each towards +X, the first at the entity
     bool             holes;           // 65535 is a hole, taking out every square that touches it; else a height
     uint32_t         patch_squares;   // 16, 32 or 64; 0 = 16. Larger ones are fewer to choose and more triangles
+    uint32_t         splat_points;    // a side of the splat map: 2^n + 1, squares + 1 at most
+    const uint8_t   *splat_maps[2];   // splat_points^2 of 4 bytes, a weight for each of 4 grounds, rows as heights'.
+                                      // The first is NULL for none: the set's ground 0. The second is refused so far
+    const uint32_t  *grounds;         // the number in the material's set of each channel; NULL = 0, 1, 2 and so on
+    uint32_t         ground_count;    // how many channels count, 4 at most for each splat map; 0 = all
 } cog_terrain_desc;
 
 // A place on the ground. All zero where there is no terrain, a hole, or one still loading.
@@ -4715,6 +4728,7 @@ typedef struct cog_terrain_point {
     cog_entity terrain;    // the entity that shows it
     cog_vec3   position;   // in the world, on the triangle that is drawn from close by
     cog_vec3   normal;     // unit, smooth: mixed from the four heights' around, as the light has it
+    uint32_t   ground;     // the number in the material's set of the ground there is most of
 } cog_terrain_point;
 
 typedef struct cog_terrain_hit {
@@ -4768,19 +4782,22 @@ typedef struct cog_terrain_api {
 } cog_terrain_api;
 ```
 
-`terrain_api->create` copies all of its desc, and the terrain is READY as it returns. It refuses a number of squares that is no power of two from 16 to 4096, a `grid_step` that is not above 0, a `highest` that is not above `lowest`, a number that is not finite, and NULL heights: each gives 0 and sets the last error. A height `h` stands `lowest + (highest - lowest) * h / 65535` metres above the entity.
+`terrain_api->create` copies all of its desc, and the terrain is READY as it returns. It refuses a number of squares that is no power of two from 16 to 4096, a `grid_step` that is not above 0, a `highest` that is not above `lowest`, a number that is not finite, NULL heights, and, where there is a splat map, a `splat_points` that is no power of two and one more, or more than the heights a side, a second splat map, and a `ground_count` above 4, or above 0 with no splat map: each gives 0 and sets the last error. A height `h` stands `lowest + (highest - lowest) * h / 65535` metres above the entity.
 
 With `holes` a height of 65535 is no height but the mark of a hole, which takes out every square that touches it, so the least hole is 2 by 2 squares, and the highest height is 65534. Without `holes` 65535 is a height as any other, the highest peak.
+
+A splat map says how much there is of each of 4 grounds at each of its points, and the weights at a point count by their share of its sum. Points with no weight at all have the first channel's ground. A ground is a layer of the textures of the entity's `cog_material`, its set, most often one of `cog:shaders/terrain`, and `grounds` gives its number there. One the set does not have is drawn as its last, by the layers of the material's `base_color_texture`, which is warned of once, naming the terrain and the number. A channel past `ground_count` counts for nothing, whatever it holds. Without a splat map all of the land is the set's ground 0.
 
 `terrain_api->get` gives the terrain of a file, `*.terrain.json`, PENDING until it is whole:
 
 ```json
-{"grid_step": 1, "lowest": -20, "highest": 480, "heights": "hills.r16", "holes": true}
+{"grid_step": 1, "lowest": -20, "highest": 480, "heights": "hills.r16", "holes": true,
+ "splat_maps": ["hills_splat.png"], "grounds": [0, 3, 7, 12], "material": "materials/land.material.json"}
 ```
 
-All are needed but `holes`, `false` where it is left out, as in `cog_terrain_desc`. `heights` names a file in the terrain's own folder, or in one below it, ending in `.r16`: the heights as 16-bit numbers one after another, little-endian, with no header, rows as `cog_terrain_desc`'s. Its size gives the squares, and one that is no 17, 33, 65, 129, 257, 513, 1025, 2049 or 4097 heights a side fails the id, naming those. A key it does not know is logged as a warning with its line, and a wrong value fails the id with its line. `core_api->resource_reload` reads both files again, and the terrain is there as it was until they are read.
+`grid_step`, `lowest`, `highest` and `heights` are needed. `holes` left out is `false`, as in `cog_terrain_desc`. `heights` names a file in the terrain's own folder, or in one below it, ending in `.r16`: the heights as 16-bit numbers one after another, little-endian, with no header, rows as `cog_terrain_desc`'s. Its size gives the squares, and one that is no 17, 33, 65, 129, 257, 513, 1025, 2049 or 4097 heights a side fails the id, naming those. `splat_maps` lists one splat map, an 8-bit PNG, RGB or RGBA, named as `heights` is, whose red, green, blue and alpha are its channels' weights, alpha 0 where it has none, read to the byte. Its side is `splat_points`, and one that does not fit the heights fails the id, naming those that do. `grounds`, up to 4 numbers, is `cog_terrain_desc`'s, and needs `splat_maps`. `material` is a material's whole id, not one from the file's folder: `scene_api->update` gives it to an entity that shows the terrain and has no `cog_material`, and an entity's own takes its place. A key it does not know is logged as a warning with its line, and a wrong value fails the id with its line. `core_api->resource_reload` reads all of its files again, and the terrain is there as it was until they are read; an entity given the file's material then has the one the file names now.
 
-`terrain_api->get_points` fills all of `points`, whatever it finds. Each call goes over the world's terrains once, so many places are best asked for in one. A place in a hole is on no ground of that terrain, by the same squares as are drawn. A place belongs to a terrain up to a hundredth of a grid step past its edges, so none falls between two that stand side by side, and where two terrains stand over one place the first in the world's order gives the point. Every square is cut in two by the diagonal from its corner at (x + 1, z) to that at (x, z + 1), and the height is the triangle's. The normal is mixed from those at the square's four corners, each worked out from the heights on both sides of it: x and z are mixed, and y is what makes them a unit, as in the light. A terrain counts by its entity's place in the world, its ancestors' transforms among it, and never by a turn or a scale; an entity without a `cog_transform` shows none. A world of `{0}` gives points all zero silently, and a stale world, or an entity whose terrain was destroyed, does so and sets the last error. A NULL `points` does nothing and sets the last error, and NULL `places` gives points all zero and sets it.
+`terrain_api->get_points` fills all of `points`, whatever it finds. Each call goes over the world's terrains once, so many places are best asked for in one. A place in a hole is on no ground of that terrain, by the same squares as are drawn. A place belongs to a terrain up to a hundredth of a grid step past its edges, so none falls between two that stand side by side, and where two terrains stand over one place the first in the world's order gives the point. Every square is cut in two by the diagonal from its corner at (x + 1, z) to that at (x, z + 1), and the height is the triangle's. The normal is mixed from those at the square's four corners, each worked out from the heights on both sides of it: x and z are mixed, and y is what makes them a unit, as in the light. `ground` is the number of the ground with the greatest weight, the splat map's four points around mixed, as the terrain has it and whether the set has it or not. A terrain counts by its entity's place in the world, its ancestors' transforms among it, and never by a turn or a scale; an entity without a `cog_transform` shows none. A world of `{0}` gives points all zero silently, and a stale world, or an entity whose terrain was destroyed, does so and sets the last error. A NULL `points` does nothing and sets the last error, and NULL `places` gives points all zero and sets it.
 
 `terrain_api->raycast` gives in `point` what `terrain_api->get_points` gives there, by the same squares, holes and triangles, and in `distance` how many lengths of the ray's direction away it is, so metres where that is a unit. A ray that starts under the ground comes out of it without a hit, and may meet it from above further on. Of terrains whose ground it meets at one distance the first in the world's order is hit. A ray of no direction, or with a number that is not finite, meets nothing. A world of `{0}`, a stale one and an entity whose terrain was destroyed are as for `terrain_api->get_points`, and a NULL `hit` gives `false` and sets the last error.
 

@@ -122,7 +122,9 @@ static cog_resource_state settle(const char *id) {
 
 // Whether material's uniform named name holds expected, whole numbers to the bit and floats nearly.
 static bool has_floats(cog_material material, const char *name, const float *expected, uint32_t count) {
-    const cog_bytes data = scene_material_binding(material, name, "test").data;
+    cog_gfx_bind bind;
+    scene_api->material_get_binding(material, name, &bind);
+    const cog_bytes data = bind.data;
     bool is_same = data.size == count * sizeof *expected;
     for (uint32_t i = 0; is_same && i < count; i++) {
         const float *held = (const float *)data.ptr + i;

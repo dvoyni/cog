@@ -31,6 +31,7 @@ COG_THREADSAFE cog_material scene_material_create(cog_resource res, const cog_ma
 COG_THREADSAFE void scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind);
 COG_THREADSAFE void scene_material_set_var(cog_material material, const char *name, const float *values,
                                            uint32_t count);
+bool scene_material_get_binding(cog_material material, const char *name, cog_gfx_bind *bind);
 COG_THREADSAFE cog_material scene_material_get(const char *id);
 COG_THREADSAFE void scene_material_destroy(cog_material material);
 bool scene_camera_get_ray(cog_scene scene, cog_entity camera, cog_vec2 target_pixel, cog_ray *ray);
@@ -682,10 +683,6 @@ COG_THREADSAFE uint32_t scene_instance_components(cog_component *components, uin
 // not declare there logged then, once.
 COG_THREADSAFE void scene_material_bind(cog_material material, const char *name, cog_gfx_bind bind,
                                                const char *call);
-
-// For tests: the bind set as material's binding named name, applied so far; {} for none, for 0 silently, and for a
-// stale handle, failing call. The main thread's.
-cog_gfx_bind scene_material_binding(cog_material material, const char *name, const char *call);
 
 // The material scene keeps for drawing sprites or texts with shader, made the first time it is asked for and kept for
 // good: alpha blending, writing no depth, with no bindings nor instance component of its own, since render binds each

@@ -195,7 +195,9 @@ static cog_resource_state settle(const char *id) {
 }
 
 static cog_gfx_bind get_bind(cog_material material, const char *name) {
-    return scene_material_binding(material, name, "test");
+    cog_gfx_bind bind;
+    scene_api->material_get_binding(material, name, &bind);
+    return bind;
 }
 
 static void loading_textures(void) {

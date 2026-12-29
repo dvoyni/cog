@@ -66,6 +66,7 @@ void terrain_resource_release(terrain_resource *terrain) {
     if (!terrain || __atomic_sub_fetch(&terrain->holder_count, 1, __ATOMIC_ACQ_REL)) return;
     terrain_free_gpu_copy(terrain->gpu_copy);
     terrain_edges_free(terrain->edges);
+    core_api->free(terrain->splat_map);
     core_api->free(terrain);
 }
 
@@ -123,7 +124,7 @@ terrain_resource *terrain_read(cog_terrain terrain, const char *call) {
     return object ? __atomic_load_n(&object->terrain, __ATOMIC_ACQUIRE) : nullptr;
 }
 
-const terrain_resource *terrain_read_drawn(cog_terrain terrain) {
+terrain_resource *terrain_read_drawn(cog_terrain terrain) {
     terrain_object *object = core_api->resource_object(terrain.id, &terrain_type, nullptr, nullptr, nullptr);
     terrain_resource *held = object ? __atomic_load_n(&object->terrain, __ATOMIC_ACQUIRE) : nullptr;
     if (!held) return nullptr;
@@ -246,6 +247,25 @@ static bool are_sizes_valid(const cog_terrain_desc *desc, const char *call) {
     return false;
 }
 
+// Whether desc's splat map and its grounds are what a terrain may have, failing call otherwise.
+static bool are_grounds_valid(const cog_terrain_desc *desc, const char *call) {
+    if (desc->splat_maps[1]) {
+        core_api->fail_at_call(call, "splat_maps has 2, and a terrain has one, of 4 grounds, for now");
+        return false;
+    }
+    const uint32_t most = desc->splat_maps[0] ? TERRAIN_SPLAT_GROUNDS : 0;
+    if (desc->ground_count > most) {
+        core_api->fail_at_call(call, "ground_count is %" PRIu32 ", more than %" PRIu32 ": 4 for each splat map",
+                               desc->ground_count, most);
+        return false;
+    }
+    if (!most || terrain_is_splat_size(desc->squares, desc->splat_points)) return true;
+    core_api->fail_at_call(call, "splat_points is %" PRIu32 ": a splat map of a terrain of %" PRIu32 " squares has 1 "
+                                 "point more a side than a power of two from 1 to %" PRIu32,
+                           desc->splat_points, desc->squares, desc->squares);
+    return false;
+}
+
 static bool is_desc_valid(const cog_terrain_desc *desc, const char *call) {
     if (!desc) {
         core_api->fail_at_call(call, "desc is NULL");
@@ -265,7 +285,7 @@ static bool is_desc_valid(const cog_terrain_desc *desc, const char *call) {
         core_api->fail_at_call(call, "heights is NULL");
         return false;
     }
-    return true;
+    return are_grounds_valid(desc, call);
 }
 
 cog_terrain terrain_create(cog_resource res, const cog_terrain_desc *desc) {
@@ -276,6 +296,11 @@ cog_terrain terrain_create(cog_resource res, const cog_terrain_desc *desc) {
     terrain_resource *terrain = terrain_resource_make(desc->squares, get_patch_squares(desc), desc->grid_step,
                                                       desc->lowest, desc->highest, desc->holes);
     memcpy(terrain->heights, desc->heights, side * side * sizeof *desc->heights);
+    if (desc->splat_maps[0]) {
+        const size_t splat_size = (size_t)desc->splat_points * desc->splat_points * TERRAIN_SPLAT_GROUNDS;
+        terrain_take_splat_map(terrain, memcpy(core_api->alloc(splat_size), desc->splat_maps[0], splat_size),
+                               desc->splat_points, terrain_make_grounds(desc->grounds, desc->ground_count));
+    }
     const uint32_t patches = terrain_count_patches(terrain, 0);
     const terrain_patch_area all = {.end_x = patches, .end_z = patches};
     terrain_measure_patches(terrain, all);

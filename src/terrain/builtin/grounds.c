@@ -1,0 +1,148 @@
+// A terrain's grounds (architecture.md, Terrain, Grounds and splat maps): its splat map's weights as the CPU keeps
+// them, laid out for the GPU, mips and all, and asked at a place; and the warning of a ground that its material's set
+// lacks.
+
+#include "gfx/api.h"
+#include "scene/api.h"
+#include "terrain/builtin/terrain.h"
+#include "cog.h"
+#include "core/api.h"
+
+#include <inttypes.h>
+#include <string.h>
+
+bool terrain_is_splat_size(uint32_t squares, uint32_t points) {
+    return points >= 2 && points - 1 <= squares && !((points - 1) & (points - 2));
+}
+
+terrain_ground_list terrain_make_grounds(const uint32_t *numbers, uint32_t count) {
+    terrain_ground_list grounds = {.count = count ? count : TERRAIN_SPLAT_GROUNDS};
+    for (uint32_t i = 0; i < grounds.count; i++) grounds.numbers[i] = numbers ? numbers[i] : i;
+    return grounds;
+}
+
+void terrain_take_splat_map(terrain_resource *terrain, uint8_t *weights, uint32_t points, terrain_ground_list grounds) {
+    terrain->splat_map = weights;
+    terrain->splat_squares = points - 1;
+    terrain->grounds = grounds;
+    if (grounds.count == TERRAIN_SPLAT_GROUNDS) return;
+    for (size_t i = 0; i < (size_t)points * points; i++)
+        memset(&weights[i * TERRAIN_SPLAT_GROUNDS + grounds.count], 0, TERRAIN_SPLAT_GROUNDS - grounds.count);
+}
+
+static uint32_t get_lesser(uint32_t one, uint32_t other) {
+    return one < other ? one : other;
+}
+
+// ---- for the GPU
+
+// How many points to each side a texel of a mip whose texels stand spacing points apart is averaged over: up to the
+// next texel, and for one on the terrain's edge none across it.
+static uint32_t get_mean_reach(uint32_t texel, uint32_t last, uint32_t spacing) {
+    return texel == 0 || texel == last ? 0 : spacing - 1;
+}
+
+// How much the point at distance points from a texel's own counts in it.
+static float get_mean_weight(uint32_t distance, uint32_t reach) {
+    return reach ? (float)(reach + 1 - distance) : 1;
+}
+
+// What those of a texel with reach add up to.
+static float get_mean_total(uint32_t reach) {
+    return reach ? (float)(reach + 1) * (float)(reach + 1) : 1;
+}
+
+void terrain_lay_out_splat_map(const terrain_resource *terrain, const cog_gfx_texture_region *region,
+                               uint8_t *texels) {
+    const uint32_t spacing = 1u << region->mip, last = terrain->splat_squares >> region->mip;
+    const size_t row_size = (size_t)(terrain->splat_squares + 1) * TERRAIN_SPLAT_GROUNDS;
+    const uint32_t first_x = get_lesser(last, (uint32_t)region->x);
+    const uint32_t last_x = get_lesser(last, (uint32_t)(region->x + region->size.w - 1));
+    // The points its texels are averaged over along x.
+    const uint32_t begin = first_x * spacing - get_mean_reach(first_x, last, spacing);
+    const uint32_t end = last_x * spacing + get_mean_reach(last_x, last, spacing) + 1;
+    const size_t sum_count = (size_t)(end - begin) * TERRAIN_SPLAT_GROUNDS;
+    float *sums = core_api->alloc(sum_count * sizeof *sums); // of a row's texels, along z
+    for (int32_t row = region->y; row < region->y + region->size.h; row++) {
+        const uint32_t texel_z = get_lesser(last, (uint32_t)row), z = texel_z * spacing;
+        const uint32_t reach_z = get_mean_reach(texel_z, last, spacing);
+        memset(sums, 0, sum_count * sizeof *sums);
+        for (uint32_t at = z - reach_z; at <= z + reach_z; at++) {
+            const uint8_t *weights = &terrain->splat_map[at * row_size + (size_t)begin * TERRAIN_SPLAT_GROUNDS];
+            const float share = get_mean_weight(at < z ? z - at : at - z, reach_z);
+            for (size_t i = 0; i < sum_count; i++) sums[i] += share * weights[i];
+        }
+        for (int32_t column = region->x; column < region->x + region->size.w; column++) {
+            const uint32_t texel_x = get_lesser(last, (uint32_t)column), x = texel_x * spacing;
+            const uint32_t reach_x = get_mean_reach(texel_x, last, spacing);
+            float mean[TERRAIN_SPLAT_GROUNDS] = {};
+            for (uint32_t at = x - reach_x; at <= x + reach_x; at++) {
+                const float share = get_mean_weight(at < x ? x - at : at - x, reach_x);
+                for (uint32_t i = 0; i < TERRAIN_SPLAT_GROUNDS; i++)
+                    mean[i] += share * sums[(size_t)(at - begin) * TERRAIN_SPLAT_GROUNDS + i];
+            }
+            const float total = get_mean_total(reach_x) * get_mean_total(reach_z);
+            for (uint32_t i = 0; i < TERRAIN_SPLAT_GROUNDS; i++) *texels++ = (uint8_t)(mean[i] / total + 0.5f);
+        }
+    }
+    core_api->free(sums);
+}
+
+// ---- asked
+
+// The point before steps, counted in splat points, and how far past it steps is, 0 to 1.
+static uint32_t find_splat_point(const terrain_resource *terrain, float steps, float *across) {
+    const uint32_t point = get_lesser((uint32_t)steps, terrain->splat_squares - 1);
+    *across = steps - (float)point;
+    return point;
+}
+
+uint32_t terrain_get_ground(const terrain_resource *terrain, float x, float z) {
+    if (!terrain->splat_map) return 0;
+    const float points_per_square = (float)terrain->splat_squares / (float)terrain->squares;
+    float u, v;
+    const size_t side = terrain->splat_squares + 1;
+    const uint32_t column = find_splat_point(terrain, x * points_per_square, &u);
+    const uint32_t row = find_splat_point(terrain, z * points_per_square, &v);
+    const uint8_t *near = &terrain->splat_map[(row * side + column) * TERRAIN_SPLAT_GROUNDS];
+    const uint8_t *far = near + side * TERRAIN_SPLAT_GROUNDS;
+    uint32_t strongest = 0;
+    float most = 0;
+    for (uint32_t i = 0; i < TERRAIN_SPLAT_GROUNDS; i++) {
+        const float weight = cog_lerp(cog_lerp(near[i], near[i + TERRAIN_SPLAT_GROUNDS], u),
+                                      cog_lerp(far[i], far[i + TERRAIN_SPLAT_GROUNDS], u), v);
+        if (weight > most) most = weight, strongest = i;
+    }
+    return terrain->grounds.numbers[strongest];
+}
+
+// ---- what the material's set lacks
+
+// Whether there is any of the ground of channel.
+static bool is_painted(const terrain_resource *terrain, uint32_t channel) {
+    const size_t point_count = (size_t)(terrain->splat_squares + 1) * (terrain->splat_squares + 1);
+    for (size_t i = 0; i < point_count; i++)
+        if (terrain->splat_map[i * TERRAIN_SPLAT_GROUNDS + channel]) return true;
+    return false;
+}
+
+void terrain_check_grounds(terrain_resource *terrain, cog_terrain handle, cog_material material) {
+    if (!terrain->splat_map || terrain->is_warned_of_ground || terrain->checked_material.id == material.id) return;
+    cog_gfx_bind map;
+    if (!scene_api->material_get_binding(material, "base_color_texture", &map)) return;
+    const uint32_t set_size = gfx_api->texture_get_layers(map.texture);
+    if (!set_size) return; // still loading
+    terrain->checked_material = material;
+    for (uint32_t i = 0; i < terrain->grounds.count; i++) {
+        const uint32_t number = terrain->grounds.numbers[i];
+        // A channel with nothing in it is most often one the file never had.
+        if (number < set_size || !is_painted(terrain, i)) continue;
+        terrain->is_warned_of_ground = true;
+        char name[256];
+        terrain_write_name(handle, name, sizeof name);
+        core_api->log(COG_LOG_WARN, "%s is painted with ground %" PRIu32 ", and its material has %" PRIu32
+                                    ", counted from 0: the last of them is drawn in its place",
+                      name, number, set_size);
+        return;
+    }
+}

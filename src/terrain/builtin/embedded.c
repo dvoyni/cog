@@ -1,7 +1,7 @@
-// Terrain's embedded resources (api.md, Resources; architecture.md, Terrain): the WGSL source "cog:wgsl/terrain", the
-// shader "cog:shaders/terrain", the material "cog:materials/terrain", and the grids patches are drawn from, one for
-// each size of patch, meshes of terrain's own under ids, so that they come back by themselves after a device loss. The
-// WGSL is the files in src/terrain/builtin/wgsl/, which build.zig takes the comments out of.
+// Terrain's embedded resources (api.md, Resources; architecture.md, Terrain): the WGSL sources "cog:wgsl/terrain" and
+// "cog:wgsl/ground", the shader "cog:shaders/terrain", the material "cog:materials/terrain", and the grids patches are
+// drawn from, one for each size of patch, meshes of terrain's own under ids, so that they come back by themselves after
+// a device loss. The WGSL is the files in src/terrain/builtin/wgsl/, which build.zig takes the comments out of.
 
 #include "gfx/api.h"
 #include "scene/api.h"
@@ -11,6 +11,10 @@
 
 static const char terrain_wgsl[] = {
 #embed <terrain/builtin/wgsl/terrain.wgsl>
+    , 0};
+
+static const char ground_wgsl[] = {
+#embed <terrain/builtin/wgsl/ground.wgsl>
     , 0};
 
 static const char terrain_shader_wgsl[] = {
@@ -67,6 +71,7 @@ void terrain_embed(void) {
     core_api->mutex_lock(&embedding);
     if (!is_embedded) {
         gfx_api->embed_wgsl("cog:wgsl/terrain", terrain_wgsl);
+        gfx_api->embed_wgsl("cog:wgsl/ground", ground_wgsl);
         core_api->resource_embed(shader_id, load_shader, nullptr);
         core_api->resource_embed(material_id, load_material, nullptr);
         for (uint32_t i = 0; i < patch_grid_count; i++)
