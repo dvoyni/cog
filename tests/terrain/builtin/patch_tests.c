@@ -92,6 +92,46 @@ TEST(a_patch_has_the_least_and_the_greatest_height_of_its_points_at_every_level_
     CHECK_CHILD_PASSED(measures_patches);
 }
 
+// ---- what stands in for a hole's mark
+
+static uint32_t part_x; // where the terrain being made has its corner in the spires' land
+
+static uint16_t give_part(uint32_t x, uint32_t z) {
+    const uint32_t place = part_x + x;
+    const bool is_mark = (place >= 58 && place <= 70 && z >= 20 && z <= 45) || (place == 64 && z == 8);
+    return is_mark ? 65535 : give_spires(place, z);
+}
+
+TEST_CHILD(finds_land_on_an_edge) {
+    compose();
+    const terrain_resource *terrains[2];
+    for (uint32_t i = 0; i < 2; i++) {
+        part_x = i * small_squares;
+        terrains[i] = terrain_read(create_terrain((cog_terrain_desc){.squares = small_squares, .grid_step = 1,
+                                                                     .lowest = 0, .highest = 60, .holes = true},
+                                                  give_part), nullptr);
+    }
+    // Wherever land of the edge can be seen by a square of the level, it stands in on both sides.
+    uint32_t mark_count = 0;
+    for (uint32_t level = 0; level < 3; level++) {
+        for (uint32_t z = 0; z <= small_squares; z += 1u << level) {
+            uint32_t left_x = small_squares, left_z = z, right_x = 0, right_z = z;
+            const bool is_left = terrain_find_land(terrains[0], level, &left_x, &left_z);
+            const bool is_right = terrain_find_land(terrains[1], level, &right_x, &right_z);
+            const uint32_t reach = terrain_get_land_reach(level);
+            const bool is_near_land = z < 20 + reach || z + reach > 45;
+            mark_count += left_z != z;
+            if (is_near_land) CHECK(is_left && is_right && left_x == small_squares && !right_x && left_z == right_z);
+        }
+    }
+    CHECK(mark_count > 8);
+    CHECK_EQ_STR("", logged);
+}
+
+TEST(a_mark_on_the_edge_of_two_terrains_has_the_same_land_stand_in_for_it_on_both_sides) {
+    CHECK_CHILD_PASSED(finds_land_on_an_edge);
+}
+
 // ---- out of view
 
 static bool is_all_shown; // whether terrain is told of a view that shows everything, by the hook's subscriber below

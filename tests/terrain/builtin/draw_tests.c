@@ -3,9 +3,10 @@
 // near and far, by a game's own shader; its holes are cut where get_points finds none, whatever its level, in a depth
 // pass too, and the land beside them stands and faces as without; its light is lit's on a mesh of its shape; cog's is
 // lit, tinted, on its layers and hidden as a mesh is, all in one draw; it is simpler with distance, with no crack and
-// the same picture whatever its patches are, and slides from level to level; a terrain is drawn once it is whole, as it
-// was while its file is loaded again, and after a device loss; and one made and destroyed leaves nothing. And on
-// headless, what an entity that shows a terrain is given, and what is taken back.
+// the same picture whatever its patches are, and slides from level to level; land of several terrains has the light of
+// one; a terrain is drawn once it is whole, as it was while its file is loaded again, and after a device loss; and one
+// made and destroyed leaves nothing. And on headless, what an entity that shows a terrain is given, and what is taken
+// back.
 
 #include "allocations.h"
 #include "gfx/ticking_platform.h"
@@ -197,6 +198,12 @@ static uint16_t raise_hills(uint32_t x, uint32_t z) {
 // Those with a furrow two metres deep at each point that no level but the finest two has.
 static uint16_t raise_furrowed_hills(uint32_t x, uint32_t z) {
     return raise_hills(x, z) - (x % 4 == 1 || z % 4 == 1 ? 2048 : 0);
+}
+
+static uint32_t hills_x, hills_z; // where the terrain being made has its corner in them
+
+static uint16_t give_hills(uint32_t x, uint32_t z) {
+    return raise_furrowed_hills(hills_x + x, hills_z + z);
 }
 
 // How many of the pixels of a terrain of side pixels a side, whose corner is the world's origin and in the middle of
@@ -589,6 +596,61 @@ static bool take_pictures(uint8_t pictures[look_count][target_width * target_hei
     return true;
 }
 
+// Shows the furrowed hills around the world's origin, 256 squares a side: as one terrain, or as four whose patches
+// differ, the first of which is drawn before the others come.
+static bool show_hills(cog_material material, cog_gfx_shader shader, bool is_one, cog_entity shown[4]) {
+    const uint32_t patch_squares[] = {16, 64, 32, 16}, count = is_one ? 1 : 4;
+    for (uint32_t i = 0; i < count; i++) {
+        hills_x = i & 1 ? wide_squares : 0, hills_z = i & 2 ? wide_squares : 0;
+        const cog_terrain terrain = create_terrain(
+            (cog_terrain_desc){.squares = is_one ? 2 * wide_squares : wide_squares, .grid_step = 1, .lowest = 0,
+                               .highest = 64, .patch_squares = patch_squares[i]}, give_hills);
+        const cog_vec3 corner = {(float)hills_x - wide_squares, 0, (float)hills_z - wide_squares};
+        shown[i] = show_at(corner, terrain);
+        put(scene_world, shown[i], scene_api->material_component(), &material);
+        look_down_at((cog_vec3){0, 100, 0}, 0.5f);
+        if ((!i || i == count - 1) && !(settle_shader(shader) && step_until_drawn(shown[i]))) return false;
+    }
+    return true;
+}
+
+static void check_one_light(void) {
+    make_scene_clearing_to(blue);
+    cog_gfx_shader shader;
+    const cog_material material = create_material(normal_wgsl, &shader);
+    // From close by, and from so far that each mip the smaller ones have is read, the last alone at 8 squares to a
+    // pixel.
+    static const float pixels_per_metre[] = {16, 1, 0.4f, 0.2f, 0.125f};
+    constexpr uint32_t view_count = sizeof pixels_per_metre / sizeof *pixels_per_metre;
+    static uint8_t whole[view_count][target_width * target_height * 4], target[sizeof *whole];
+    cog_entity one[4], four[4];
+    CHECK(show_hills(material, shader, true, one));
+    for (uint32_t i = 0; i < view_count; i++) {
+        look_down_at((cog_vec3){0, 100, 0}, pixels_per_metre[i]);
+        CHECK(read_whole_target(whole[i]));
+    }
+    destroy_entity(scene_world, one[0]);
+    CHECK(show_hills(material, shader, false, four));
+    for (uint32_t i = 0; i < view_count; i++) {
+        look_down_at((cog_vec3){0, 100, 0}, pixels_per_metre[i]);
+        CHECK(read_whole_target(target));
+        CHECK(has_same_pixels(target, whole[i], 1));
+    }
+}
+
+BODY(check_one_light)
+
+TEST_CHILD(draws_one_light) {
+    compose_drawn();
+    run_offscreen(body_check_one_light);
+}
+
+TEST(land_of_four_terrains_has_the_light_of_one_near_and_far_whatever_their_patches_are) {
+    struct test_child child;
+    SPAWN(draws_one_light, &child);
+    check_child(&child);
+}
+
 static void check_no_crack(void) {
     make_scene_clearing_to(blue);
     put(scene_world, scene_camera, scene_api->camera_component(),
@@ -846,12 +908,12 @@ TEST_CHILD(gives_components) {
     CHECK(!is_material_derived(scene_world, painted));
 
     // Another terrain in its place, and a material of the game's in terrain's.
-    desc.squares = 16;
-    const cog_terrain smaller = create_terrain(desc, give_land_height);
-    put(scene_world, bare, shown, &smaller);
+    desc.highest = 8;
+    const cog_terrain lower = create_terrain(desc, give_land_height);
+    put(scene_world, bare, shown, &lower);
     put(scene_world, bare, material, &own);
     scene_api->update(scene);
-    CHECK(has_box(bare, (cog_box){{0, -3, 0}, {8, 60, 8}}));
+    CHECK(has_box(bare, (cog_box){{0, -3, 0}, {16, 8, 16}}));
     CHECK(!is_material_derived(scene_world, bare));
 
     // Without the game's, terrain's again, and with the cog_terrain goes all that terrain gave.
