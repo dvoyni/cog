@@ -682,7 +682,7 @@ static int run_calls(int argc, char **argv) {
           "    if (argc < 2) {\n",
           out);
     if (fs.api_count) fputs("    cog_plugin_register_builtins();\n", out);
-    // skeletal_anim's plugin, which the one above leaves out.
+    // mesh_anim's plugin, which the one above leaves out.
     if (contains(&fs.names, "cog_plugin_register_builtins_3d")) fputs("    cog_plugin_register_builtins_3d();\n", out);
     // terrain's, which they both do.
     if (contains(&fs.names, "cog_terrain_builtin_register")) fputs("    cog_terrain_builtin_register();\n", out);

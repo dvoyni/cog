@@ -1,6 +1,6 @@
 // The loader of glTF models, "*.gltf" and "*.glb" (architecture.md, Models), in an object file of its own, which
 // cog_gltf_loader_register alone brings in. It keeps the core registered as it registers itself, and gets ecs, scene
-// and gfx once a model loads, and skeletal_anim, without which it leaves out a file's skeletons, skins and clips.
+// and gfx once a model loads, and mesh_anim, without which it leaves out a file's skeletons, skins and clips.
 //
 // A file's structure is read and checked first (gltf.h), then its buffers are found and what meshopt packed in them is
 // unpacked, and then each thing in it is made into its sub-id's handle: its meshes, its materials and the images inside
@@ -26,11 +26,11 @@
 #include "gfx/api.h"
 #include "gltf/clips.h"
 #include "gltf/gltf.h"
+#include "mesh_anim/api.h"
 #include "platform/api.h"
 #include "scene/api.h"
 #include "scene/material_names.h"
 #include "scene/material_parts.h"
-#include "skeletal_anim/api.h"
 #include "cog/gltf.h"
 
 #include <float.h>
@@ -111,14 +111,14 @@ typedef struct model {
     uint32_t found_buffer_count; // the first of the file's buffers, whose bytes are found
     const char *path;            // of the one after them, while it is read from a file beside the model
     cog_entity *entities;        // each node's, by its index in the file; {0} for one that has none
-    gltf_skeletons skeletons;    // none without skeletal_anim
+    gltf_skeletons skeletons;    // none without mesh_anim
     const char **joint_names;    // by a node, for one that is a joint
     cog_mat4 *joint_matrices;    // by a node, for one that is a joint: from it to its character, at rest
     uint32_t *hidden_counts;     // by a node: how many are hidden of it and those above it
     bool *has_place;             // by a node: whether an entity stands where the file has it
     cog_entity *places;          // that entity, below which are those of the node's children
     cog_skeleton *skeleton_handles; // by a skeleton
-    gltf_clips clips;            // their motions NULL without skeletal_anim
+    gltf_clips clips;            // their motions NULL without mesh_anim
     model_skin *skins;           // the file's, in its order
     uint32_t *skinned_meshes;
     model_image *images;         // the file's, in its order
@@ -903,9 +903,9 @@ static void warn_of_apart_groups(const model *model) {
 static bool find_skeletons(model *model) {
     gltf_file *file = &model->file;
     if (!file->skin_count && !file->clip_count) return true;
-    if (!cog_skeletal_anim_api_get()) {
+    if (!cog_mesh_anim_api_get()) {
         if (file->skin_count)
-            core_api->log(COG_LOG_INFO, "\"%s\": " COG_SKELETAL_ANIM_API " is not registered, so its bones are plain "
+            core_api->log(COG_LOG_INFO, "\"%s\": " COG_MESH_ANIM_API " is not registered, so its bones are plain "
                                         "nodes and its skinned meshes stand as they were bound", model->id);
         return true;
     }
@@ -1043,8 +1043,8 @@ static cog_skeleton create_skeleton(model *model, uint32_t index) {
         joints[i] = (cog_joint){model->joint_names[node], parent == GLTF_NONE ? nullptr : model->joint_names[parent],
                                 get_joint_rest(model, skeleton, node)};
     }
-    const cog_skeleton made = skeletal_anim_api->skeleton_create(get_part_id(model, "skeleton", index),
-                                                                 &(cog_skeleton_desc){joints, skeleton->joint_count});
+    const cog_skeleton made = mesh_anim_api->skeleton_create(get_part_id(model, "skeleton", index),
+                                                             &(cog_skeleton_desc){joints, skeleton->joint_count});
     if (!made.id)
         core_api->resource_fail(model->res, "its skeleton %" PRIu32 ": %s", index, core_api->get_last_error());
     return made;
@@ -1060,8 +1060,8 @@ static cog_skin create_skin(model *model, uint32_t index, cog_skeleton skeleton)
                                      skin->inverse_binds[i],
                                      has_points(&skin->reaches[i]) ? skin->reaches[i] : (cog_box){}};
     }
-    return skeletal_anim_api->skin_create(get_part_id(model, "skin", index),
-                                          &(cog_skin_desc){skeleton, joints, nodes.count});
+    return mesh_anim_api->skin_create(get_part_id(model, "skin", index),
+                                      &(cog_skin_desc){skeleton, joints, nodes.count});
 }
 
 // Finds, for each skin, the first that is the same, into firsts, and adds how far its vertices are to that one's.
@@ -1559,7 +1559,7 @@ static void begin_loaded(loaded_components *loaded, cog_entity parent, cog_trans
     if (!shown.mesh.id) return;
     add_loaded(loaded, scene_api->mesh_component(), &loaded->shown.mesh);
     add_loaded(loaded, scene_api->material_component(), &loaded->shown.material);
-    if (shown.skin.id) add_loaded(loaded, skeletal_anim_api->skin_component(), &loaded->shown.skin);
+    if (shown.skin.id) add_loaded(loaded, mesh_anim_api->skin_component(), &loaded->shown.skin);
 }
 
 static void hide_loaded(loaded_components *loaded) {
@@ -1595,7 +1595,7 @@ static bool is_mesh_apart(const model *model, uint32_t index) {
 // ---- what hangs on joints
 //
 // All that the artist put on a bone, a mesh, a light, a camera or a component of its own, or below it, hangs on its
-// joint by one entity, named after that, which skeletal_anim keeps where the joint is.
+// joint by one entity, named after that, which mesh_anim keeps where the joint is.
 
 static bool has_component_property(const model *model, uint32_t index);
 
@@ -1609,7 +1609,7 @@ static bool has_hung_content(const model *model, uint32_t index) {
 // Has the entity that loaded is for follow the joint that the node at index is.
 static void hang_on_joint(const model *model, uint32_t index, loaded_components *loaded) {
     loaded->bind = (cog_joint_bind){core_api->string_keep(model->joint_names[index])};
-    add_loaded(loaded, skeletal_anim_api->joint_bind_component(), &loaded->bind);
+    add_loaded(loaded, mesh_anim_api->joint_bind_component(), &loaded->bind);
 }
 
 // The name of the node's entity: a bone's is its joint's, but for a skinned mesh's own. NULL for none.
@@ -1992,7 +1992,7 @@ static void record_skeletons(const model *model, cog_command_buffer buffer, cog_
     for (uint32_t i = 0; i < model->skeletons.count; i++) {
         const cog_entity character = get_character(model, i, root);
         const cog_skeleton skeleton = {get_part_id(model, "skeleton", i).id};
-        ecs_api->command_buffer_set_or_add(buffer, &character, 1, skeletal_anim_api->skeleton_component(), &skeleton);
+        ecs_api->command_buffer_set_or_add(buffer, &character, 1, mesh_anim_api->skeleton_component(), &skeleton);
     }
 }
 

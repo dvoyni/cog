@@ -16,7 +16,7 @@ static const cog_fs_api *fs_api;
 static const cog_gfx_api *gfx_api;
 static const cog_ecs_api *ecs_api;
 static const cog_scene_api *scene_api;
-static const cog_skeletal_anim_api *skeletal_anim_api;
+static const cog_mesh_anim_api *mesh_anim_api;
 
 static char *join_texts(const char *first, const char *second, const char *third) {
     size_t size = strlen(first) + strlen(second) + strlen(third) + 1;
@@ -345,7 +345,7 @@ static void open_model(const char *id) {
         world, (const cog_term[]){{scene_api->bounds_component(), COG_TERM_READONLY},
                                   {scene_api->world_transform_component(), COG_TERM_READONLY}}, 2);
     character_query = ecs_api->query_create(
-        world, (const cog_term[]){{skeletal_anim_api->skeleton_component(), COG_TERM_READONLY}}, 1);
+        world, (const cog_term[]){{mesh_anim_api->skeleton_component(), COG_TERM_READONLY}}, 1);
     shown_box = (cog_box){{FLT_MAX, FLT_MAX, FLT_MAX}, {-FLT_MAX, -FLT_MAX, -FLT_MAX}};
     cog_transform transform = make_transform((cog_vec3){0});
     transform.rotation = cog_quat_from_euler(cog_deg_to_rad(-40), cog_deg_to_rad(-20), 0);
@@ -390,9 +390,9 @@ static void play_clip(uint32_t index) {
     gfx_api->text_update(clip_words, words, nullptr);
     core_api->log(COG_LOG_INFO, "%s", words);
     if (!character_count) return;   // the file has no motion to ask for
-    cog_motion motion = skeletal_anim_api->motion_get(motion_ids[clip]);
+    cog_motion motion = mesh_anim_api->motion_get(motion_ids[clip]);
     for (uint32_t i = 0; i < character_count; i++)
-        skeletal_anim_api->motion_play(scene, characters[i], nullptr, motion, COG_MOTION_LOOP, 0);
+        mesh_anim_api->motion_play(scene, characters[i], nullptr, motion, COG_MOTION_LOOP, 0);
 }
 
 static void add_model_copy(void) {
@@ -504,7 +504,7 @@ uint32_t find_pages(const char *models_folder, cog_scene scene_of_level) {
     gfx_api = cog_gfx_api_get();
     ecs_api = cog_ecs_api_get();
     scene_api = cog_scene_api_get();
-    skeletal_anim_api = cog_skeletal_anim_api_get();
+    mesh_anim_api = cog_mesh_anim_api_get();
 
     level_scene = scene_of_level;
     folder = models_folder;

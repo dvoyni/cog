@@ -209,14 +209,14 @@ static void create_hero(void) {
 static void play(const char *name) {
     char id[64];
     snprintf(id, sizeof id, "hero.gltf#motion/%s", name);
-    CHECK(skeletal_anim_api->motion_play(scene, hero, nullptr, skeletal_anim_api->motion_get(id), COG_MOTION_HOLD, 0));
+    CHECK(mesh_anim_api->motion_play(scene, hero, nullptr, mesh_anim_api->motion_get(id), COG_MOTION_HOLD, 0));
     platform_api->test_step();
     scene_api->update(scene);
 }
 
 static cog_transform get_place(const char *joint) {
     cog_transform place;
-    if (!skeletal_anim_api->joint_get_transform(scene, hero, joint, COG_JOINT_SPACE_PARENT, &place))
+    if (!mesh_anim_api->joint_get_transform(scene, hero, joint, COG_JOINT_SPACE_PARENT, &place))
         place.position.x = NAN;
     return place;
 }
@@ -322,18 +322,18 @@ static void check_motions_alone(void) {
     file_text = clips_text;
     settle("hero.gltf");
     create_hero();
-    CHECK(skeletal_anim_api->motion_play(scene, hero, nullptr,
-                                         skeletal_anim_api->motion_get("library/moves.gltf#motion/Wave"),
-                                         COG_MOTION_HOLD, 0));
+    CHECK(mesh_anim_api->motion_play(scene, hero, nullptr,
+                                     mesh_anim_api->motion_get("library/moves.gltf#motion/Wave"),
+                                     COG_MOTION_HOLD, 0));
     platform_api->test_step();
     scene_api->update(scene);
     CHECK_EQ_FLOAT(1.5, get_place("hips").position.x, 1e-6);
 
     const cog_prefab prefab = ecs_api->prefab_get("library/moves.gltf");
     const cog_entity rig = create_copy(prefab);
-    const cog_skeleton *skeleton = ecs_api->entity_read(world, rig, skeletal_anim_api->skeleton_component());
+    const cog_skeleton *skeleton = ecs_api->entity_read(world, rig, mesh_anim_api->skeleton_component());
     CHECK(skeleton);
-    CHECK_EQ_UINT(skeletal_anim_api->skeleton_get("library/moves.gltf#skeleton/0").id, skeleton->id);
+    CHECK_EQ_UINT(mesh_anim_api->skeleton_get("library/moves.gltf#skeleton/0").id, skeleton->id);
     CHECK(!ecs_api->entity_read(world, rig, scene_api->mesh_component()));
     CHECK(!scene_api->node_get_first_child(world, rig).index);
 }
@@ -355,19 +355,19 @@ static void check_lacked(void) {
     file_text = clips_text;
     core_api->set_log_level(COG_LOG_ERROR);
     // Asked for before the file is there, twice, and once for one it has.
-    const cog_motion lacked = skeletal_anim_api->motion_get("hero.gltf#motion/Wlak");
-    skeletal_anim_api->motion_get("hero.gltf#motion/Wlak");
-    skeletal_anim_api->motion_get("hero.gltf#motion/Walk");
+    const cog_motion lacked = mesh_anim_api->motion_get("hero.gltf#motion/Wlak");
+    mesh_anim_api->motion_get("hero.gltf#motion/Wlak");
+    mesh_anim_api->motion_get("hero.gltf#motion/Walk");
     settle("hero.gltf");
     platform_api->test_step();
     platform_api->test_step();
     CHECK_EQ_STR(LACKED, logged);
     // And after.
-    skeletal_anim_api->motion_get("hero.gltf#motion/Wlak");
-    CHECK_EQ_STR("skeletal_anim_api->motion_get: " LACKED, core_api->get_last_error());
+    mesh_anim_api->motion_get("hero.gltf#motion/Wlak");
+    CHECK_EQ_STR("mesh_anim_api->motion_get: " LACKED, core_api->get_last_error());
     create_hero();
-    CHECK(!skeletal_anim_api->motion_play(scene, hero, nullptr, lacked, COG_MOTION_HOLD, 0));
-    CHECK_EQ_STR("skeletal_anim_api->motion_play: " LACKED, core_api->get_last_error());
+    CHECK(!mesh_anim_api->motion_play(scene, hero, nullptr, lacked, COG_MOTION_HOLD, 0));
+    CHECK_EQ_STR("mesh_anim_api->motion_play: " LACKED, core_api->get_last_error());
 }
 
 TEST_CHILD(asks_for_what_is_not_there) {
