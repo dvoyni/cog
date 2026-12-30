@@ -65,10 +65,15 @@ static cog_material create_look(cog_gfx_shader shader, const cog_material_textur
                              .feature_count = feature_count});
 }
 
-// Puts what the camera sees of land in look into target.
+// Puts what the camera sees of land in look into target. What a render asks for is waited for from ten times as far off:
+// there the land covers few pixels, and on the web a software GPU has every frame until then still to draw.
 static bool take_picture(cog_entity land, cog_material look, uint8_t target[target_width * target_height * 4]) {
     put(scene_world, land, scene_api->material_component(), &look);
-    return platform_api->test_step() && settle_variants() && read_whole_target(target);
+    const cog_vec3 place = transform_of(scene_world, scene_camera)->position;
+    transform_of(scene_world, scene_camera)->position = cog_vec3_scale(place, 10);
+    if (!platform_api->test_step() || !settle_variants()) return false;
+    transform_of(scene_world, scene_camera)->position = place;
+    return read_whole_target(target);
 }
 
 // What the guide's shader and cog's are asked, for the same picture.
