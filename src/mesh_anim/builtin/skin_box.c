@@ -2,9 +2,6 @@
 // its vertices in, made of poses along the motion at its first ask and kept, the rest pose's, how much longer the
 // joints make what morph targets do, the character's height, and how far a joint that is turned swings them. It knows
 // no scene and no character.
-//
-// A box is found by the objects it was made of, and goes just before any of them is freed. All of it is for the main
-// thread alone, on which a scene is updated and a resource freed.
 
 #include "mesh_anim/builtin/mesh_anim.h"
 #include "cog.h"
@@ -119,54 +116,7 @@ static mesh_anim_worn_box make_box(const mesh_anim_worn_skin *worn, const mesh_a
     return box;
 }
 
-// ---- the boxes kept
-
-enum { MADE_OF_COUNT = 5 };
-
-typedef struct kept_box {
-    // The skeleton, the skin and the motion, then the skeletons that the last two were made for where they are others:
-    // NULL for none, and all of them in a free slot.
-    const void *made_of[MADE_OF_COUNT];
-    mesh_anim_worn_box box;
-    float height; // the character's, with the rest pose's box alone
-} kept_box;
-
-static struct {
-    kept_box *slots;
-    uint32_t capacity; // a power of 2, or 0
-    uint32_t count;    // at most half of capacity
-} kept;
-
-// The slot of slots with the box made of made_of, or the free one it would take.
-static kept_box *find_slot(kept_box *slots, uint32_t capacity, const void *const made_of[MADE_OF_COUNT]) {
-    uint64_t mixed = 0;
-    for (int i = 0; i < MADE_OF_COUNT; i++) mixed = (mixed ^ (uintptr_t)made_of[i]) * 0x9e3779b97f4a7c15u;
-    uint32_t at = (uint32_t)(mixed >> 32) & (capacity - 1);
-    while (slots[at].made_of[0] && memcmp(slots[at].made_of, made_of, sizeof slots[at].made_of) != 0)
-        at = (at + 1) & (capacity - 1);
-    return &slots[at];
-}
-
-static bool is_made_of(const kept_box *box, const void *object) {
-    for (int i = 0; i < MADE_OF_COUNT; i++)
-        if (box->made_of[i] == object) return true;
-    return false;
-}
-
-// Moves the boxes into capacity slots, but for those made of gone, NULL for none.
-static void move_boxes(uint32_t capacity, const void *gone) {
-    kept_box *slots = core_api->alloc_zero(capacity * sizeof *slots);
-    kept.count = 0;
-    for (uint32_t i = 0; i < kept.capacity; i++) {
-        const kept_box *box = &kept.slots[i];
-        if (!box->made_of[0] || (gone && is_made_of(box, gone))) continue;
-        *find_slot(slots, capacity, box->made_of) = *box;
-        kept.count++;
-    }
-    core_api->free(kept.slots);
-    kept.slots = slots;
-    kept.capacity = capacity;
-}
+// ---- the boxes made
 
 // The longest side of the box of skeleton's joints at rest and of those of its vertices that box holds.
 static float measure_height(const mesh_anim_skeleton *skeleton, cog_box box) {
@@ -179,37 +129,28 @@ static float measure_height(const mesh_anim_skeleton *skeleton, cog_box box) {
 }
 
 // The box that mesh_anim_get_motion_box gives, valid until the next is asked for.
-static const kept_box *find_box(const mesh_anim_worn_skin *worn, const mesh_anim_motion *motion,
-                                const mesh_anim_match *match) {
-    if (2 * (kept.count + 1) > kept.capacity) move_boxes(kept.capacity ? 2 * kept.capacity : 64, nullptr);
-    const void *const made_of[MADE_OF_COUNT] = {worn->skeleton, worn->skin, motion,
-                                                worn->match ? worn->match->source : nullptr,
-                                                match ? match->source : nullptr};
-    kept_box *slot = find_slot(kept.slots, kept.capacity, made_of);
-    if (!slot->made_of[0]) {
-        slot->box = make_box(worn, motion, match);
-        if (!motion) slot->height = measure_height(worn->skeleton, slot->box.box);
-        memcpy(slot->made_of, made_of, sizeof slot->made_of);
-        kept.count++;
-    }
-    return slot;
+static const mesh_anim_kept_box *find_box(const mesh_anim_worn_skin *worn, const mesh_anim_motion *motion,
+                                          const mesh_anim_match *match) {
+    if (motion && mesh_anim_is_morphs_alone(motion)) motion = nullptr; // it leaves every joint at rest
+    // The skeletons that the skin and the motion were made for count where they are others.
+    const void *const made_of[mesh_anim_made_of_count] = {worn->skeleton, worn->skin, motion,
+                                                          worn->match ? worn->match->source : nullptr,
+                                                          match ? match->source : nullptr};
+    bool is_new;
+    mesh_anim_kept_box *kept = mesh_anim_keep_box(made_of, &is_new);
+    if (!is_new) return kept;
+    kept->worn = make_box(worn, motion, match);
+    if (!motion) kept->height = measure_height(worn->skeleton, kept->worn.box);
+    return kept;
 }
 
 mesh_anim_worn_box mesh_anim_get_motion_box(const mesh_anim_worn_skin *worn, const mesh_anim_motion *motion,
                                             const mesh_anim_match *match) {
-    return find_box(worn, motion, match)->box;
+    return find_box(worn, motion, match)->worn;
 }
 
 float mesh_anim_get_height(const mesh_anim_worn_skin *worn) {
     return find_box(worn, nullptr, nullptr)->height;
-}
-
-void mesh_anim_drop_boxes(const void *object) {
-    for (uint32_t i = 0; object && i < kept.capacity; i++) {
-        if (!is_made_of(&kept.slots[i], object)) continue;
-        move_boxes(kept.capacity, object);
-        return;
-    }
 }
 
 // ---- how far a turned joint swings

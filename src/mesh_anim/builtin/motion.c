@@ -75,6 +75,12 @@ typedef struct key_place {
     float way; // 0 at the last
 } key_place;
 
+// Where time stands from key on, the last of times at or before it or the first.
+static key_place get_key_place(const key_times *times, uint32_t key, float time) {
+    const float *at = &times->seconds[key];
+    return (key_place){key, key + 1 < times->count && time > at[0] ? (time - at[0]) / (at[1] - at[0]) : 0};
+}
+
 static key_place find_key(const key_times *times, float time) {
     uint32_t key = 0, end = times->count;
     while (end - key > 1) {
@@ -82,8 +88,7 @@ static key_place find_key(const key_times *times, float time) {
         if (times->seconds[middle] <= time) key = middle;
         else end = middle;
     }
-    const float *at = &times->seconds[key];
-    return (key_place){key, end < times->count && time > at[0] ? (time - at[0]) / (at[1] - at[0]) : 0};
+    return get_key_place(times, key, time);
 }
 
 static cog_quat unpack_turn(const packed_turn *turn) {
@@ -183,11 +188,74 @@ const char *mesh_anim_get_track_target(const mesh_anim_motion *motion, uint32_t 
     return motion->morph_tracks[track].target;
 }
 
+// The weight of a track of those keys where its key times stand at place.
+static float read_weight(const mesh_anim_motion *motion, const track_keys *keys, key_place place) {
+    const float *weight = &motion->weights[keys->first + place.key];
+    return place.way > 0 && !keys->is_stepped ? cog_lerp(weight[0], weight[1], place.way) : weight[0];
+}
+
 float mesh_anim_read_track_weight(const mesh_anim_motion *motion, uint32_t track, float time) {
     const track_keys *keys = &motion->morph_tracks[track].keys;
-    const key_place found = find_key(&motion->times[keys->times], time);
-    const float *weight = &motion->weights[keys->first + found.key];
-    return found.way > 0 && !keys->is_stepped ? cog_lerp(weight[0], weight[1], found.way) : weight[0];
+    return read_weight(motion, keys, find_key(&motion->times[keys->times], time));
+}
+
+// How far a walk through a motion's keys has come in some of its key times.
+typedef struct key_walk {
+    uint32_t times;
+    uint32_t passed_count;
+} key_walk;
+
+// Fills weights with those of count of motion's tracks of targets at time, from the keys that walks have passed on.
+static void read_weights(const mesh_anim_motion *motion, const uint32_t *tracks, uint32_t count,
+                         const key_walk *walks, uint32_t walk_count, float time, key_place *places, float *weights) {
+    for (uint32_t i = 0; i < walk_count; i++) {
+        const uint32_t passed_count = walks[i].passed_count;
+        places[walks[i].times] =
+            get_key_place(&motion->times[walks[i].times], passed_count ? passed_count - 1 : 0, time);
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        const track_keys *keys = &motion->morph_tracks[tracks[i]].keys;
+        weights[i] = read_weight(motion, keys, places[keys->times]);
+    }
+}
+
+void mesh_anim_visit_morph_keys(const mesh_anim_motion *motion, const uint32_t *tracks, uint32_t count,
+                                void (*visit)(void *payload, const float *weights), void *payload) {
+    cog_arena *arena = core_api->get_thread_arena();
+    const size_t mark = core_api->arena_mark(arena);
+    key_place *places = COG_ARENA_ALLOC_ARRAY(arena, key_place, motion->times_count);
+    float *weights = COG_ARENA_ALLOC_ARRAY(arena, float, count);
+    key_walk *walks = COG_ARENA_ALLOC_ARRAY(arena, key_walk, count);
+    uint32_t walk_count = 0;
+    bool is_any_stepped = false;
+    for (uint32_t i = 0; i < count; i++) {
+        const track_keys *keys = &motion->morph_tracks[tracks[i]].keys;
+        is_any_stepped |= keys->is_stepped;
+        uint32_t known = 0;
+        while (known < walk_count && walks[known].times != keys->times) known++;
+        if (known == walk_count) walks[walk_count++] = (key_walk){.times = keys->times};
+    }
+    for (;;) {
+        float next = INFINITY;
+        for (uint32_t i = 0; i < walk_count; i++) {
+            const key_times *times = &motion->times[walks[i].times];
+            if (walks[i].passed_count < times->count) next = fminf(next, times->seconds[walks[i].passed_count]);
+        }
+        if (next == INFINITY) break;
+        // Up to its next key a stepped track holds what it had, while the others have come to theirs.
+        if (is_any_stepped) {
+            read_weights(motion, tracks, count, walks, walk_count, next, places, weights);
+            visit(payload, weights);
+        }
+        for (uint32_t i = 0; i < walk_count; i++) {
+            const key_times *times = &motion->times[walks[i].times];
+            walks[i].passed_count +=
+                walks[i].passed_count < times->count && times->seconds[walks[i].passed_count] == next;
+        }
+        read_weights(motion, tracks, count, walks, walk_count, next, places, weights);
+        visit(payload, weights);
+    }
+    core_api->arena_reset_to(arena, mark);
 }
 
 // ---- making what it holds, once its skeleton is there

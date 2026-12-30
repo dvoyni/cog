@@ -1,6 +1,7 @@
 // What skeletal animation keeps in memory (architecture.md, Skeletal animation, Motions and When a pose is made), read
 // through its private header: a pose worked out once for a moment and let go of once its character is gone, no key of a
-// motion's that tells nothing, and skeletons matched, and motions' boxes, only while what they are of is there.
+// motion's that tells nothing, and skeletons matched, and motions' boxes and growths, only while what they are of is
+// there.
 
 #include "allocations.h"
 #include "mesh_anim/builtin/mesh_anim.h"
@@ -231,4 +232,42 @@ TEST_CHILD(lets_matches_go) {
 
 TEST(what_two_skeletons_matched_and_the_boxes_of_motions_took_goes_with_what_they_were_made_of) {
     CHECK_CHILD_PASSED(lets_matches_go);
+}
+
+// ---- what motions do to a mesh with morph targets
+
+static void check_growths_go(void) {
+    const cog_skeleton skeleton = create_skeleton(tall_joints, 1);
+    const cog_world world = ecs_api->world_create();
+    const cog_scene scene = scene_api->create(world);
+    const cog_entity hero = create_character(world, (cog_entity){}, still, skeleton);
+    const cog_motion_track track = {.kind = COG_MOTION_TRACK_MORPH, .key_count = 1, .times = (const float[]){0},
+                                    .values = (const float[]){1}, .target = "Hat"};
+    const cog_motion lift =
+        mesh_anim_api->motion_create(core_api->new_resource_id(), &(cog_motion_desc){skeleton, &track, 1});
+    CHECK(mesh_anim_api->motion_play(scene, hero, nullptr, lift, COG_MOTION_LOOP, 0));
+    const cog_component components[] = {scene_api->transform_component(), scene_api->node_component(),
+                                        scene_api->mesh_component()};
+    for (int i = 0; i < 4; i++) {
+        const cog_vec3 changes[3] = {{}, {}, {0, (float)i, 0}};
+        const cog_mesh mesh = create_morph_mesh(core_api->new_resource_id(),
+                                                &(cog_morph_target){.name = "Hat", .positions = COG_BYTES(changes)}, 1);
+        while (!scene_api->mesh_get_extra(mesh)) CHECK(platform_api->test_step());
+        const cog_entity hat =
+            entity_in(world, components, (const void *const[]){&still, &(cog_node){.parent = hero}, &mesh}, 3);
+        scene_api->update(scene);
+        CHECK_EQ_FLOAT((float)(50 + i), get_box_top(world, hat), 1e-3f);
+        scene_api->mesh_destroy(mesh);
+        destroy_entity(world, hat);
+        for (int step_count = 0; step_count < 2; step_count++) CHECK(platform_api->test_step());
+    }
+}
+
+TEST_CHILD(lets_growths_go) {
+    compose();
+    run_stepping(0.25f, check_growths_go);
+}
+
+TEST(what_a_motion_does_to_a_mesh_is_not_taken_for_that_of_one_that_is_gone) {
+    CHECK_CHILD_PASSED(lets_growths_go);
 }

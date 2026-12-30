@@ -69,15 +69,18 @@ uint32_t mesh_anim_list_showing(const mesh_anim_character *character,
     return mesh_anim_share_weights(showing, count);
 }
 
-double mesh_anim_get_steady_until(const mesh_anim_character *character) {
+mesh_anim_steady_until mesh_anim_get_steady_until(const mesh_anim_character *character) {
     const cog_motion_state *state =
         ecs_api->entity_read(character->world, character->entity, mesh_anim_components.motion_state);
-    double until = INFINITY;
+    mesh_anim_steady_until until = {INFINITY, INFINITY};
     for (uint32_t i = 0; state && i < COG_MOTION_MAX_PLAYING; i++) {
         const cog_motion_playing *playing = &state->motions[i];
-        if (!playing->motion.id || mesh_anim_is_same_body_part(playing->body_part, COG_BODY_PART_MORPHS)) continue;
-        until = fmin(until, mesh_anim_get_next_fade(state, playing, mesh_anim_read_motion(playing->motion),
-                                                    character->time));
+        if (!playing->motion.id) continue;
+        const double next =
+            mesh_anim_get_next_fade(state, playing, mesh_anim_read_motion(playing->motion), character->time);
+        until.on_all = fmin(until.on_all, next);
+        if (!mesh_anim_is_same_body_part(playing->body_part, COG_BODY_PART_MORPHS))
+            until.on_joints = fmin(until.on_joints, next);
     }
     return until;
 }
