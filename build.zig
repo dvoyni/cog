@@ -3788,8 +3788,9 @@ const WebBench = struct { name: []const u8, files: []const []const u8, runner_ar
 /// `zig build bench-prefabs`: prefabs' proof, and a world's save.
 const prefabs_bench: WebBench = .{ .name = "prefabs", .files = &.{ "bench.c", "saves.c" } };
 
-/// `zig build bench-characters`: skeletal animation's proof.
-const characters_bench: WebBench = .{ .name = "characters", .files = &.{ "bench.c", "models.c" } };
+/// `zig build bench-characters`: skeletal animation's proof, and the
+/// processor's part of morph targets'.
+const characters_bench: WebBench = .{ .name = "characters", .files = &.{ "bench.c", "models.c", "packing.c", "targets.c" } };
 
 /// `zig build bench-terrain`: terrain's proof, on the machine's GPU, in
 /// Chromium too, whose tests' run draws by the processor.

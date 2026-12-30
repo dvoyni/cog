@@ -2349,7 +2349,7 @@ Decided in [skeletal: poses worked out on the GPU or on the CPU](https://github.
 What decides whether a character is posed cannot come from its pose. Decided in [skeletal: the bounds of a skinned mesh, for culling and for picking](https://github.com/dvoyni/cog/issues/2293).
 
 - **A motion has a box,** made at its first play with a skin on a skeleton, from about 15 poses for each second of it, and kept until one of the three goes. So a motion of another file has one as any other, by its joints matched, and one never played costs nothing.
-- **A character's box** joins those of all that plays on it, those fading out among them, and its rest pose's where that shows, and is worked out again only when what plays or is turned changes, at each update while something fades. For a character that plays on, an update only looks whether it did, 16 µs for a thousand on a desktop, and a box that comes out as it was is not written.
+- **A character's box** joins those of all that plays on it, those fading out among them, and its rest pose's where that shows, and is worked out again only when what plays or is turned changes, at each update while something fades. For a character that plays on, an update only looks whether it did, 18 µs for a thousand on a desktop, and a box that comes out as it was is not written.
 - **Margins:** none for one motion; 15% of the character's height on each side while several play, the rest pose counting as one where it shows beside a motion, as in a fade to it or around a body part; and for a turned joint as far as the chain below it swings at that angle, by where the chain stands at rest. How far a turn in place of what plays takes the joint is not known without its pose, so it counts as half a turn. The height is the longest side of the box of the joints and the skin at rest, so a hat has its wearer's margin.
 - **One for each skin,** written as `cog_local_bounds` on each mesh with it, at `cog.scene.update` (see Transforms and visibility, in Scene), so culling, the order of drawing and picking follow it. The game does not write that component there. A mesh with a skin that no character's pose bends has none, and so its own mesh's box, as it stands in its bind pose: one taken off its character loses it.
 - **What is left:** measured on the free packs' characters, a body is out of its box by over 1% of its height in 0.3% of moments playing one motion, 0.35% with two mixed and 2% with the second from the spine up, where the box of the bind pose missed 76 to 100%. So a fingertip may vanish at the screen's edge while the whole of its box is off it.
@@ -2364,18 +2364,19 @@ What decides whether a character is posed cannot come from its pose. Decided in 
 |---|---|---|
 | in view, each playing one motion | 0.85 ms | 0.12 ms |
 | in view, everything at once: one motion fading into another, two more coming in from the chest up, the chest turned | 3.3 ms, 0.6 of it the boxes | 0.62 ms, 0.24 of it the boxes |
-| out of view, playing | 0.016 ms | under 0.005 ms |
+| out of view, playing | 0.018 ms | under 0.005 ms |
 | in view, standing still | 0.25 ms | 0.03 ms |
 
 | | Desktop | Web |
 |---|---|---|
 | 1000 in view, each playing one motion, with a sword in its hand | 1.1 ms | 1.5 ms |
-| 1000 windmills | 0.22 ms | 0.30 ms |
+| 1000 windmills | 0.22 ms | 0.32 ms |
 | 1000 shut chests, which write nothing | 0.12 to 0.14 ms | 0.16 ms |
-| a motion's first play, 1.4 s long, its box made | 0.018 ms | 0.075 ms |
+| a motion's first play, 1.4 s long, its box made | 0.021 ms | 0.10 ms |
 
 - **What it is held to,** on one thread: at most 1.5 ms for the thousand on the owner's desktop, each playing one motion, and 0.3 for the hundred on the web. It is within both. No phone has been measured.
 - **Everything at once** is the load of the research, [skeletal: what poses cost, worked out on the GPU or on the CPU, for a hundred characters on the web and a thousand on a desktop](https://github.com/dvoyni/cog/issues/2283), whose own program took 0.74 ms for the thousand and 0.10 for the hundred, with no entities and no boxes, from clips laid out at one rate for all joints. cog keeps a file's own keys (see Motions, above), and more than half of its time as it draws goes into reading them, a joint at a time. It has no limit, and [a crowd that mixes several motions at once, posed faster](https://github.com/dvoyni/cog/issues/2330) is to bring it down.
+- **Morph targets added** to a character without any, by runs of both by turns, 2 to 3 µs to the look at a thousand each update, and to a motion's first play 4 µs, and 25 on the web, most of it to measure how large the joints wear the skin, which a target's growth is multiplied by (see Boxes that grow, below). A thousand windmills take some 0.03 ms more on the web, and no more on the desktop. The rest is as it was, within what the runs of one differ by.
 - **Standing still in view** makes no pose. Its time is the joints' matrices of each skin, worked out from the kept pose for each frame's buffer.
 - **Across the workers,** as a desktop game runs, the thousand with one motion each take 0.41 ms, and with everything at once 1.3, the boxes staying on one thread.
 - **On the GPU** a character of 50 joints takes 2400 bytes for each different skin on it.
@@ -2507,7 +2508,7 @@ Decided in [morph: a mesh with targets made in code, and what the glTF loader ma
 
 ### What morph targets cost
 
-What the research measured, with no cog around it, and what each is held to, as what targets add to a frame. What cog's own takes is measured as it is built, by `zig build bench-faces` (`bench/faces/`) for the GPU and in rows of `zig build bench-characters` for the processor. The small Radeon is a desktop processor's own, and Chromium is on the same machine. No phone has been measured yet: the owner's has the last word.
+What the research measured, with no cog around it, and what each is held to, as what targets add to a frame. What cog's own takes on the GPU is measured as it is built, by `zig build bench-faces` (`bench/faces/`), and on the processor by rows of `zig build bench-characters`, below. The small Radeon is a desktop processor's own, and Chromium is on the same machine. No phone has been measured yet: the owner's has the last word.
 
 | | At most | The research |
 |---|---|---|
@@ -2516,6 +2517,25 @@ What the research measured, with no cog around it, and what each is held to, as 
 | GPU: 1000 of them, the GeForce | 0.5 ms | none that could be told |
 | processor: 10 faces, each playing a clip of 52 tracks, one thread of the desktop, and the web | 0.1 ms, 0.2 on the web | not measured |
 | processor: 1000 characters on the desktop, 100 on the web, 2 weights changed at each update, boxes among it | 0.6 ms, 0.15 on the web | not measured |
+
+**On the processor,** what targets add to `mesh_anim`'s time in a frame, its update, boxes among it, and its draw, the dispatch's preparation among it, on one thread of a Ryzen 9 7950X3D and in Chromium on the same: the least of 200 frames, the middle one of 6 runs, and of 5 on the web. Each character has 50 joints and a skin, and is timed with targets and without.
+
+| | Desktop | Web |
+|---|---|---|
+| 10 faces, each playing a clip of 52 tracks over its body's motion | 0.014 ms | 0.035 ms |
+| a crowd in view, each playing one motion, with 2 weights of its mesh's 20 targets changed at each update: 1000, 100 on the web | 0.34 ms, 0.16 of it the update | 0.065 ms, 0.03 of it the update |
+| the game's calls of `morph_set_weight` for them, beside it | 0.09 ms | 0.01 ms |
+| 1000 in view that stand still, with 2 weights on | 0.18 ms, all of it the draw | 0.32 ms, all of it the draw |
+
+| | Desktop | Web |
+|---|---|---|
+| the first play of a motion of 52 targets, 10 s long, on one face, all of `mesh_anim`'s time in that frame | 0.030 ms | 0.11 ms |
+| a face of 60 targets and 7056 vertices packed, one call of `morph_mesh_create` | 1.2 ms | 6.0 ms |
+| the longest frame while a model of that face loads, 10 MB | 1.3 ms | 6.2 ms |
+
+- **Both loads are within their limits,** the crowd with the game's calls too. With 2 targets on each mesh in place of 20 the crowd takes 0.29 ms on the desktop, and with 52, 0.39.
+- **One that stands still in view** has its weights worked out and its vertices moved in each frame, as any that a view shows. Its box is only looked at.
+- **A face packed as it loads** is one piece of the loader's work, which the background budget does not interrupt, so a frame of a game may be longer by the 4 ms of budget before it. The upload to a GPU is not in it.
 
 - **On the GPU's memory:** 16 bytes for each vertex moved in a frame, so 4.8 MB for 100 characters of 3000 vertices and 48 for 1000, beside the meshes' own data (see The form of a target, above).
 - **A mesh without targets pays nothing,** nor does a view without one. In a mesh with targets a vertex whose entity has none on reads a number more.
