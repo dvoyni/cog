@@ -7,6 +7,7 @@
 
 #include "mesh_anim/builtin/mesh_anim.h"
 #include "mesh_anim/characters.h"
+#include "mesh_anim/builtin/moving.h"
 #include "mesh_anim/builtin/packed_numbers.h"
 #include "scene/builtin/offscreen.h"
 #include "gfx_calls.h"
@@ -19,21 +20,8 @@
 #include <stdio.h>
 #include <string.h>
 
-// An entity that draws mesh, with the default material for {0}.
-static cog_entity put_shape(cog_transform place, cog_mesh mesh, cog_material material) {
-    return make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_component(),
-                                               scene_api->material_component()},
-                       (const void *const[]){&place, &mesh, &material}, material.id ? 3 : 2);
-}
-
 static bool set(cog_entity entity, const char *target, float weight) {
     return mesh_anim_api->morph_set_weight(scene, entity, target, weight);
-}
-
-static bool step_until_dispatch_ready(void) {
-    while (!mesh_anim_get_morph_pipeline().id)
-        if (!platform_api->test_step()) return false;
-    return true;
 }
 
 // ---- each vertex
@@ -142,13 +130,6 @@ static void check_sums(void) {
 }
 
 BODY(check_sums)
-
-// The builtins and mesh_anim's, with nothing drawn yet.
-static void compose_moving(void) {
-    test_register_builtins();
-    cog_plugin_register_builtins_3d();
-    test_get_apis();
-}
 
 TEST_CHILD(moves_every_vertex) {
     compose_moving();
