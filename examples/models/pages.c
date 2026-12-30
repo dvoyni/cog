@@ -364,7 +364,8 @@ static void close_model(void) {
     core_api->resources_unload((const char *const *)&model_ids[page - 1], 1);
 }
 
-// All in the model that moves by joints, in the thread's arena, since a play moves what the query's chunks hold.
+// All in the model that a clip can move, by joints or by morph targets, in the thread's arena, since a play moves what
+// the query's chunks hold.
 static cog_entity *find_characters(uint32_t *count) {
     uint32_t chunk_count;
     cog_chunk *chunks = ecs_api->query_chunks(character_query, &chunk_count);
