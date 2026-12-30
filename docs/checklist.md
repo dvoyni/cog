@@ -1846,6 +1846,21 @@ On a desktop host with the NDK, the Android SDK with its build-tools, a JDK and 
   4. Keep all that it printed, with the phone's model. The numbers of `4 grounds` and `8 grounds` go into [architecture.md, What terrain costs](architecture.md#what-terrain-costs), a column for the phone beside `Native` and `Chromium`, in the table under "What it gave".
   5. Where a row of `4 grounds` is over 16.7, terrain's build is not done yet: send all of the rows back, and what costs the most is seen to first. The rows below tell which it is: `a colour picture`, `HIDE_REPEATS`, `TRIPLANAR`, the lights and `terrain's own`, each beside `4 grounds` or the plain cliff.
 
+**Morph targets' speed**
+
+- [ ] The benchmark of morph targets, once: ten faces, and a crowd of 100. The owner runs it. It draws offscreen, so the screen shows nothing of it, and it leaves nothing on the phone but an empty folder, `/data/local/tmp/cog`.
+  1. Let the phone cool, close every app, unlock it and keep its screen on until the end.
+  2. Run it from the clone, in one command:
+
+     ```sh
+     zig build bench-faces -Dtarget=aarch64-linux-android -Dndk=<NDK>
+     ```
+
+     Its first line names the phone's GPU. The rows come a scene at a time, in about two minutes, the last of them those of `10 faces beside others`.
+  3. Look at two rows: `30 of 52 on` under `10 faces, no targets`, and `2 of 8 on` under `100 skinned bodies, no targets`. In each read the second number under `a whole frame`, the median. Where it is 16.7 or less the phone holds 60 frames a second. The `no targets` row over each is the same frame without them.
+  4. Keep all that it printed, with the phone's model. The whole frames of those four rows, and what the two add, go into [architecture.md, What morph targets cost](architecture.md#what-morph-targets-cost), under "On a slow phone". Those of a moto g06 replace the table's; another phone gets a table of its own beside it.
+  5. Where either row is over 16.7, the build of morph targets is not done yet: send all of the rows back, and the owner decides. The number beside the median, under `added`, is what the targets take of the frame: where `no targets` is over 16.7 too, the frame is too slow even without them.
+
 ## Steam
 
 On the owner's Windows box, Linux box and Mac, and a Steam Deck, or Big Picture on one of the three. It checks the storefront example, [`examples/storefront`](../examples/storefront/README.md), on Valve's test app, 480, Spacewar. Get it ready:
