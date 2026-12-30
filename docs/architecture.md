@@ -2465,13 +2465,13 @@ Decided in [morph: where the targets' data lives, its form, and how many a mesh 
 
 1. As a view is drawn, at `cog.scene.draw`, `mesh_anim` finds the meshes with targets among what it shows, those that no view before it had moved, works their weights out, and for each with one that is not 0 asks `scene_api->moved_vertices_add` for room, which it tells scene by `first_vertices`. Other subscribers ask for theirs, joints' matrices among them.
 2. Once all have asked, scene makes the buffer larger where it is too small, and writes to it what the CPU made: the joints' matrices, and a pair for each entity with moved vertices (see Morphing, in Scene). Those writes land before all of the frame's commands.
-3. At `cog.scene.move_vertices` `mesh_anim` dispatches: once for each different mesh, whatever the number of its entities, x going over its vertices, 64 to a group, and y over the entities, in more than one where they are over 65 535.
+3. At `cog.scene.move_vertices` `mesh_anim` dispatches: once for each different mesh, whatever the number of its entities, x going over its vertices, 64 to a group, and y over the entities, in more than one where they are over 65 535. A dispatch has no more groups than that along x either, so a mesh with targets has at most 4 194 240 vertices.
 4. The view's first pass begins.
 
 - **Places are given from one count,** in steps of 48 bytes, so matrices are counted in 48s from the buffer's start and vertices in 16s, and what the CPU and the GPU write never overlap. The first step is nobody's, so that 0 means none. What one view was given stands for the frame's later ones, which add after it.
 - **When it grows,** to twice its size and to 128 MiB at most, the views drawn before keep the buffer they had, and the new one is filled from the start: scene writes the frame's matrices and pairs again, and `is_new` tells `mesh_anim` to dispatch all it did for that scene in the frame again, in a view that asked for no vertices of its own too. It happens as a scene first fills up, and the size then stays.
 - **Several scenes** each have a buffer and a list of their own, and each view, a camera's, the other half of a split screen's or a light's, has its dispatches before its first pass.
-- **Past the limit** a mesh is drawn in its own shape, with one warning: 128 MiB is what WebGPU promises for one binding, and every device cog runs on gives it. 8 MiB of it are kept for joints' matrices, 174 000 of them, so 120 are left, some 7.8 million moved vertices in a frame. The crowd of 1000 takes 3 million.
+- **Past the limit** a mesh is drawn in its own shape, with one warning while the game runs, and a smaller one that still fits is moved: 128 MiB is what WebGPU promises for one binding, and every device cog runs on gives it. 8 MiB of it are kept for joints' matrices, 174 000 of them, so 120 are left, some 7.8 million moved vertices in a frame. The crowd of 1000 takes 3 million.
 - **What the dispatch reads** is 3 of the 8 storage buffers: the mesh's own one, with its vertices and its targets; one of the view's, with where each entity's vertices begin and the weights that are on; and scene's, which it writes.
 
 ### The form of a target
@@ -2482,7 +2482,7 @@ Decided in [morph: where the targets' data lives, its form, and how many a mesh 
 - **Always, with no option.** The most a position is off is 0.004 mm in a face, and a normal 1.3°, or 5° in the one model whose targets nearly cancel some normals. 17 faces take about 16 MB, of 166 in floats.
 - **No tangents are kept,** a file's or a game's: Blender writes a target's the wrong way round. `cog_morph` makes them from the normal.
 - **The mesh's own positions and normals are kept a second time,** 16 bytes a vertex in one format, for the dispatch to read, so that the mesh's vertex buffer stays exactly as it was given and the dispatch knows one format. A head of 7000 vertices takes 110 KB for it, beside 0.2 to 1.1 MB for its targets.
-- **At most 256 targets on a mesh,** where the largest real face has 175: a mesh made in code with more is refused, and a file's first 256 are kept, with a warning. All of a mesh's data is within 128 MiB.
+- **At most 256 targets on a mesh,** where the largest real face has 175: a mesh made in code with more is refused, and a file's first 256 are kept, with a warning. All of a mesh's data is within 128 MiB, and its vertices are 4 194 240 at most, what one dispatch reaches. One with more is refused, not moved in parts: a single target that moves them all takes the 128 MiB at 4.7 million.
 - **On the CPU** stay a mesh's names, its defaults and how far each target reaches, for the boxes, and nothing of its vertices.
 
 ### Boxes that grow
@@ -2503,7 +2503,7 @@ Decided in [morph: a mesh with targets made in code, and what the glTF loader ma
 
 - **`mesh_anim_api->morph_mesh_create`** takes what `scene_api->mesh_create` takes and a list of targets, each a name, how far it moves each position and each normal, in floats, and a default weight. The loader of models makes its meshes by it too. A target's normals are changes, as its positions are, and not the moved normals themselves.
 - **The mesh is drawn and destroyed as any other,** and after a lost device it is there again as any other is. It is READY once its targets are uploaded, before it is first drawn. `scene_api->mesh_update` refuses it, and says to make a new one.
-- **Refused,** with 0 and the last error, which names the target: positions or normals that are not one for each vertex, normals for a mesh that has none, two targets of one name, more than 256, and a number that is not finite. No target at all gives a plain mesh.
+- **Refused,** with 0 and the last error, which names the target: positions or normals that are not one for each vertex, normals for a mesh that has none, two targets of one name, more than 256, a number that is not finite, more than 4 194 240 vertices, and targets that take over 128 MiB together. No target at all gives a plain mesh.
 
 ### What morph targets cost
 

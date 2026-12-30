@@ -2,13 +2,15 @@
 // each test in a child stepping an offscreen cog_test_run: the moved vertices read back from the GPU beside the sum
 // worked out here, with all of a mesh's targets on; by pixels, through lit and in a pass of depth alone, after a lost
 // device too; and on headless which entities are moved and by how many dispatches, once a frame for two views, and all
-// of them again as their buffer grows.
+// of them again as their buffer grows, what the profiler counts of them, and what is left as it is once a frame has no
+// room for more.
 
 #include "mesh_anim/builtin/mesh_anim.h"
 #include "mesh_anim/characters.h"
 #include "mesh_anim/builtin/packed_numbers.h"
 #include "scene/builtin/offscreen.h"
 #include "gfx_calls.h"
+#include "metrics.h"
 #include "run.h"
 #include "test.h"
 
@@ -292,7 +294,7 @@ TEST(a_mesh_stands_where_the_sum_of_its_targets_puts_it_in_lit_and_in_a_pass_of_
 // ---- which are moved, and how often
 
 // Where each entity's moved vertices began in the frame's views, by its index.
-static uint32_t given[2][32];
+static uint32_t given[2][128];
 static uint32_t view_count;
 static uint32_t joint_count; // asked for in the second view, for nobody
 
@@ -334,6 +336,12 @@ static cog_resource_state get_held_state(cog_gfx_pipeline pipeline) {
         CHECK_EQ_INT(count, TEST_GFX_CALLS(dispatch) - before);                                                        \
     } while (0)
 
+// Checks what the profiler counted of the last frame.
+static void check_morphed(uint32_t meshes, uint32_t vertices) {
+    CHECK_EQ_FLOAT(meshes, find_metric("cog.mesh_anim.morphed_meshes").value, 0);
+    CHECK_EQ_FLOAT(vertices, find_metric("cog.mesh_anim.morphed_vertices").value, 0);
+}
+
 static void check_dispatches(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     static cog_vec3 all_up[1000], corners[1000];
@@ -366,6 +374,7 @@ static void check_dispatches(void) {
 
     // One for each mesh, by the first view.
     for (int frame = 0; frame < 2; frame++) CHECK_DISPATCHES(2);
+    check_morphed(3, 3 * 3);
     CHECK(given[0][first.index] && given[0][second.index] && given[0][third.index]);
     CHECK(given[0][first.index] != given[0][second.index] && given[0][first.index] != given[0][third.index]);
     CHECK_EQ_UINT(0, given[0][off.index]);
@@ -374,6 +383,7 @@ static void check_dispatches(void) {
     // The second view's buffer is a larger one, so what the first moved is moved into it too, once.
     CHECK(set(in_second, "Up", 1));
     CHECK_DISPATCHES(2 + 3);
+    check_morphed(4, 3 * 3 + 1000); // each once, though some were moved into both buffers
     CHECK(!given[0][in_second.index] && given[1][in_second.index]);
     CHECK_DISPATCHES(3);
     CHECK(set(in_second, "Up", 0));
@@ -383,22 +393,83 @@ static void check_dispatches(void) {
 
     for (int i = 0; i < 3; i++) CHECK(set((const cog_entity[]){first, second, third}[i], "Up", 0));
     CHECK_DISPATCHES(0);
+    check_morphed(0, 0);
 }
 
 BODY(check_dispatches)
 
-TEST_CHILD(dispatches_once) {
+static void compose_counting(void) {
     test_register_headless();
     cog_plugin_register_builtins_3d();
+    cog_core_metrics_register();
     cog_api_register(COG_GFX_API, test_gfx_calls_gfx, nullptr);
     test_get_apis();
-    test_gfx_calls_api.pipeline_get_state = get_held_state;
     cog_hook_subscribe(COG_SCENE_DRAW_HOOK, keep_given, nullptr);
+}
+
+TEST_CHILD(dispatches_once) {
+    compose_counting();
+    test_gfx_calls_api.pipeline_get_state = get_held_state;
     run_offscreen(body_check_dispatches);
 }
 
 TEST(what_a_view_shows_with_a_weight_on_is_moved_once_a_frame_by_a_dispatch_a_mesh_and_again_as_its_buffer_grows) {
     struct test_child child;
     SPAWN(dispatches_once, &child);
+    check_child(&child);
+}
+
+// ---- more than a frame takes
+
+static void check_limit(void) {
+    enum { SHAPE_COUNT = 80, SHAPE_VERTEX_COUNT = 100000, FITTING_COUNT = 78 }; // 120 MiB are 7 864 320 vertices
+    core_api->on_log(count_warnings, nullptr);
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    static cog_vec3 corners[SHAPE_VERTEX_COUNT];
+    static const cog_vec3 up[3] = {{0, 1, 0}};
+    const cog_mesh small = create_morph_mesh(core_api->new_resource_id(), &(cog_morph_target){"Up", COG_BYTES(up)}, 1);
+    corners[0].y = 1;
+    const cog_mesh large = mesh_anim_api->morph_mesh_create(
+        core_api->new_resource_id(), (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}, COG_BYTES(corners), (cog_bytes){},
+        &(cog_morph_target){"Up", COG_BYTES(corners)}, 1);
+    const cog_transform still = {{}, unturned, unscaled};
+    cog_entity shapes[SHAPE_COUNT];
+    for (int i = 0; i < SHAPE_COUNT; i++) {
+        shapes[i] = put_shape(still, large, (cog_material){});
+        CHECK(set(shapes[i], "Up", 1));
+    }
+    const cog_entity other = put_shape(still, small, (cog_material){});
+    CHECK(set(other, "Up", 1));
+    platform_api->on_render(render_two_views, nullptr);
+    CHECK(step_until_mesh_ready(small) && step_until_mesh_ready(large));
+    CHECK(step_until_shader_ready(gfx_api->shader_get("cog:shaders/lit")) && step_until_dispatch_ready());
+    scene_inspect(true);
+
+    for (int frame = 0; frame < 2; frame++) {
+        CHECK_DISPATCHES(2);
+        check_morphed(FITTING_COUNT + 1, FITTING_COUNT * SHAPE_VERTEX_COUNT + 3);
+        CHECK(given[0][other.index]);
+        for (int i = 0; i < SHAPE_COUNT; i++) CHECK(was_drawn(shapes[i]));
+        CHECK_EQ_INT(0, memcmp(given[0], given[1], sizeof given[0]));
+    }
+    CHECK_EQ_UINT(1, warning_count);
+    CHECK(strstr(logged, "is drawn in its mesh's own shape"));
+
+    // Those left find room once others need none.
+    for (int i = 0; i < SHAPE_COUNT - FITTING_COUNT; i++) CHECK(set(shapes[i], "Up", 0));
+    CHECK_DISPATCHES(2);
+    for (int i = 0; i < SHAPE_COUNT; i++) CHECK(!given[0][shapes[i].index] == (i < SHAPE_COUNT - FITTING_COUNT));
+}
+
+BODY(check_limit)
+
+TEST_CHILD(passes_the_limit) {
+    compose_counting();
+    run_offscreen(body_check_limit);
+}
+
+TEST(what_a_frame_has_no_room_to_move_is_drawn_in_its_own_shape_with_one_warning) {
+    struct test_child child;
+    SPAWN(passes_the_limit, &child);
     check_child(&child);
 }

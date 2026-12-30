@@ -49,15 +49,15 @@ static void refuse(void) {
     CHECK_EQ_STR("mesh_anim_api->morph_mesh_create: 257 targets, more than the 256 a mesh may have",
                  core_api->get_last_error());
     CHECK(make(with_normals, many, COG_MORPH_MAX_TARGETS).id);
-    // A mesh whose own vertices are too many already.
-    const size_t size = ((128u << 20) / 16 + 1) * 4;
-    void *vertices = core_api->alloc_zero(size);
+    const size_t size = (64 * 65535 + 1) * 4;
+    void *vertices = core_api->alloc(size); // refused before one is read
     CHECK_EQ_UINT(0, mesh_anim_api->morph_mesh_create(core_api->new_resource_id(),
                                                       (cog_mesh_layout){{COG_GFX_VERTEX_UNORM8X4}},
                                                       (cog_bytes){vertices, size}, (cog_bytes){}, many, 1)
                          .id);
     core_api->free(vertices);
-    CHECK_EQ_STR("mesh_anim_api->morph_mesh_create: the targets take over 128 MiB together",
+    CHECK_EQ_STR("mesh_anim_api->morph_mesh_create: 4194241 vertices, more than the 4194240 a mesh with "
+                 "targets may have",
                  core_api->get_last_error());
 }
 

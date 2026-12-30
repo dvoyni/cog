@@ -96,6 +96,7 @@ Then cog's own share of the update and the render:
 | `cog.ecs.entities` | Entities alive, in all worlds | Growing without end: something is made and never destroyed |
 | `cog.ecs.commands` | Entities made, destroyed or given a component or a value by command buffers | A value that changes each frame is written in place, in a query's chunks, not by a command |
 | `cog.mesh_anim.characters`, `cog.mesh_anim.joints` | Characters posed, and their joints | Only those in view that play are posed, and those you ask for a joint or hang a thing on, seen or not. Show fewer, or give those of a crowd fewer joints |
+| `cog.mesh_anim.morphed_meshes`, `cog.mesh_anim.morphed_vertices` | Meshes whose shape morph targets moved, and their vertices | The GPU moves them, so their time is in `cog.gpu`. Only those in view with a weight that is not 0 are moved: set to 0 what is too far to be seen, or give those of a crowd fewer vertices |
 | `cog.terrain.patches` | Terrains' patches drawn, summed over the views | Each is 512 triangles, more where the terrain's `patch_squares` is larger. Lower `scene_api->set_detail`, or show less far land |
 | `cog.ui.elements` | Elements laid out, summed over the frame's updates | A long list: make elements only for the rows in sight |
 | `cog.core.allocations` | Blocks asked of cog's allocator | Keep your buffers from frame to frame |

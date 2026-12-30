@@ -149,9 +149,15 @@ cog_mesh mesh_anim_morph_mesh_create(cog_resource res, cog_mesh_layout layout, c
                                COG_MORPH_MAX_TARGETS);
         return (cog_mesh){};
     }
+    const size_t vertex_count = vertices.size / laid.stride;
+    if (vertex_count > mesh_anim_most_morph_vertices) {
+        core_api->fail_at_call(create_call, "%zu vertices, more than the %" PRIu32 " a mesh with targets may have",
+                               vertex_count, mesh_anim_most_morph_vertices);
+        return (cog_mesh){};
+    }
     mesh_anim_morph_mesh *morphs =
         core_api->alloc(sizeof *morphs + target_count * (sizeof *morphs->targets + sizeof *morphs->names));
-    morphs->vertex_count = (uint32_t)(vertices.size / laid.stride);
+    morphs->vertex_count = (uint32_t)vertex_count;
     morphs->target_count = target_count;
     const cog_bytes packed = make_morphs(&layout, vertices, targets, morphs);
     if (!packed.size) {
