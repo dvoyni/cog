@@ -9,6 +9,7 @@
 // back.
 
 #include "allocations.h"
+#include "gfx/builtin/gfx.h"
 #include "gfx/ticking_platform.h"
 #include "run.h"
 #include "scene/builtin/offscreen.h"
@@ -984,6 +985,15 @@ TEST(a_change_is_drawn_whole_though_the_gpu_is_still_being_given_the_land_or_los
     check_child(&child);
 }
 
+// Natively alone, since a browser cannot be waited for: a frame begun while the GPU still reads the one before takes one
+// more block of gfx's for its uniforms, which gfx keeps, and which would count as left here.
+#if !defined(__wasm__)
+
+static void draw_after_the_gpu(void *, cog_gfx_texture target) {
+    cog_gfx_wait_for_gpu();
+    draw_scene(nullptr, target);
+}
+
 // Makes a terrain, has it drawn, and destroys it with its entity.
 static void draw_and_destroy_one(void) {
     const cog_terrain terrain = create_terrain(
@@ -1003,8 +1013,7 @@ static void check_nothing_left(void) {
     draw_and_destroy_one();
     const int64_t blocks = test_allocations_count_live();
     for (int i = 0; i < 4; i++) draw_and_destroy_one();
-    // A browser lets go of a frame's work some frames later.
-    while (test_allocations_count_live() > blocks) CHECK(platform_api->test_step());
+    CHECK_EQ_INT(blocks, test_allocations_count_live());
 }
 
 BODY(check_nothing_left)
@@ -1013,7 +1022,7 @@ TEST_CHILD(leaves_nothing) {
     test_compose_counting_core();
     cog_terrain_builtin_register();
     test_get_apis();
-    platform_api->on_render(draw_scene, nullptr);
+    platform_api->on_render(draw_after_the_gpu, nullptr);
     scene_inspect(true);
     run_offscreen(body_check_nothing_left);
 }
@@ -1023,6 +1032,8 @@ TEST(a_terrain_made_and_destroyed_leaves_nothing) {
     SPAWN(leaves_nothing, &child);
     check_child(&child);
 }
+
+#endif
 
 // ---- what its entity is given
 
