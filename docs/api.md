@@ -3032,7 +3032,8 @@ The loader of glTF models, `.glb` and `.gltf`. It is no api and no plugin: one p
 // "hero.glb#skin/0" and "hero.glb#motion/Walk", and with its lights, a cog_light each, their intensities times the
 // "light_scale" of its traits, 1/683 where they have none. cog_plugin_register_builtins_3d calls it.
 // It needs core registered before it, and ecs, scene and gfx by the time a model loads. Without mesh_anim a model's
-// bones are plain nodes. Images are read by the decoders the game registers. See architecture.md, Models.
+// bones are plain nodes, and its meshes have no morph targets. Images are read by the decoders the game registers. See
+// architecture.md, Models.
 void cog_gltf_loader_register(void);
 ```
 

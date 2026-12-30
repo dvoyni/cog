@@ -1,14 +1,15 @@
 // The loader of glTF models, "*.gltf" and "*.glb" (architecture.md, Models), in an object file of its own, which
 // cog_gltf_loader_register alone brings in. It keeps the core registered as it registers itself, and gets ecs, scene
-// and gfx once a model loads, and mesh_anim, without which it leaves out a file's skeletons, skins and clips.
+// and gfx once a model loads, and mesh_anim, without which it leaves out a file's skeletons, skins, clips and morph
+// targets.
 //
 // A file's structure is read and checked first (gltf.h), then its buffers are found and what meshopt packed in them is
-// unpacked, and then each thing in it is made into its sub-id's handle: its meshes, its materials and the images inside
-// it, its skeletons, its skins and its motions (clips.h), and into the file's own the prefab that names them, with its
-// lights and what the artist wrote on its nodes. The shaders of the materials that its traits name, and the materials'
-// files they name, are waited for before the unpacking, since what a shader declares says which textures are drawn, and
-// so where a mesh's UVs lie, and the images beside it before the materials, to be made and not decoded, but where a
-// shader of the game's own draws them.
+// unpacked, and then each thing in it is made into its sub-id's handle: its meshes with their morph targets
+// (targets.h), its materials and the images inside it, its skeletons, its skins and its motions (clips.h), and into the
+// file's own the prefab that names them, with its lights and what the artist wrote on its nodes. The shaders of the
+// materials that its traits name, and the materials' files they name, are waited for before the unpacking, since what a
+// shader declares says which textures are drawn, and so where a mesh's UVs lie, and the images beside it before the
+// materials, to be made and not decoded, but where a shader of the game's own draws them.
 //
 // Each packed view, each mesh, each image inside the file, the reading of each skin and each motion is a piece of the
 // work by itself, run in any order and at once. The skeletons are made before them, since the motions are on them, and
@@ -26,11 +27,13 @@
 #include "gfx/api.h"
 #include "gltf/clips.h"
 #include "gltf/gltf.h"
+#include "gltf/targets.h"
 #include "mesh_anim/api.h"
 #include "platform/api.h"
 #include "scene/api.h"
 #include "scene/material_names.h"
 #include "scene/material_parts.h"
+#include "scene/vertex_format.h"
 #include "cog/gltf.h"
 
 #include <float.h>
@@ -119,6 +122,7 @@ typedef struct model {
     cog_entity *places;          // that entity, below which are those of the node's children
     cog_skeleton *skeleton_handles; // by a skeleton
     gltf_clips clips;            // their motions NULL without mesh_anim
+    gltf_targets targets;        // their meshes NULL where the file has none, and without mesh_anim
     model_skin *skins;           // the file's, in its order
     uint32_t *skinned_meshes;
     model_image *images;         // the file's, in its order
@@ -646,10 +650,10 @@ static uint32_t share_out_tangents(const cog_vec4 *tangents, uint32_t *indices, 
 }
 
 // Makes the tangents of interleaved vertices with room for them, from the values the vertices have there. A vertex that
-// needs several is repeated at the end, and indices changed to match. False where they are then too many, or would take
-// too long, which fails the model.
+// needs several is repeated at the end, and indices changed to match; repeats' sources are the caller's to free. False
+// where they are then too many, or would take too long, which fails the model.
 static bool add_tangents(model *model, const char *place, const vertex_attributes *vertices, cog_bytes *made,
-                         cog_bytes indices) {
+                         cog_bytes indices, gltf_repeats *repeats) {
     const uint32_t count = vertices->vertex_count;
     const uint32_t corner_count = indices.ptr ? (uint32_t)(indices.size / sizeof(uint32_t)) : count / 3 * 3;
     if (!corner_count) return true;
@@ -684,9 +688,14 @@ static bool add_tangents(model *model, const char *place, const vertex_attribute
     if (is_right) {
         bytes = reserve_vertex_memory(model, made_count * vertices->stride, made->size);
         *made = (cog_bytes){bytes, made_count * vertices->stride};
+        if (made_count > count)
+            *repeats = (gltf_repeats){core_api->alloc((made_count - count) * sizeof(uint32_t)), made_count - count};
         for (uint32_t i = 0; i < made_count; i++) {
             uint8_t *vertex = bytes + i * vertices->stride;
-            if (i >= count) memcpy(vertex, bytes + uses[i].source * vertices->stride, vertices->stride);
+            if (i >= count) {
+                memcpy(vertex, bytes + uses[i].source * vertices->stride, vertices->stride);
+                repeats->sources[i - count] = uses[i].source;
+            }
             if (uses[i].corner != GLTF_NONE)
                 memcpy(vertex + vertices->at[TANGENT].offset, &tangents[uses[i].corner], sizeof *tangents);
         }
@@ -700,6 +709,23 @@ static void write_place(char *place, size_t size, uint32_t mesh, uint32_t index)
     snprintf(place, size, "meshes[%" PRIu32 "].primitives[%" PRIu32 "]", mesh, index);
 }
 
+// Makes the mesh of a primitive with morph targets. False where these are wrong, which fails the model.
+static bool create_morph_mesh(model *model, uint32_t mesh, uint32_t index, const char *place, gltf_repeats repeats,
+                              cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices) {
+    const scene_vertex_format *normal = scene_get_vertex_format(layout.formats[NORMAL]);
+    const bool has_normals = normal && scene_is_read_as_floats(normal);
+    uint32_t count;
+    cog_morph_target *targets = gltf_read_targets(&model->targets, mesh, index, place, has_normals, repeats, &count);
+    if (!targets) return false;
+    const cog_mesh made =
+        mesh_anim_api->morph_mesh_create((cog_resource){get_primitive_mesh(model, mesh, index).id}, layout, vertices,
+                                         indices, targets, count);
+    core_api->free(targets);
+    if (made.id) return true;
+    core_api->resource_fail(model->res, "%s: %s", place, core_api->get_last_error());
+    return false;
+}
+
 // Makes the mesh of one primitive of triangles. False where its data is wrong, which fails the model.
 static bool create_mesh(model *model, uint32_t mesh, uint32_t index) {
     const gltf_primitive *primitive = get_primitive(&model->file, mesh, index);
@@ -708,15 +734,19 @@ static bool create_mesh(model *model, uint32_t mesh, uint32_t index) {
     vertex_attributes attributes;
     cog_mesh_layout layout;
     cog_bytes vertices = {}, indices = {};
+    gltf_repeats repeats = {};
     bool is_right = make_indices(model, primitive, place, &indices) &&
                     gather_attributes(model, primitive, place, &attributes);
     if (is_right) {
         const bool has_tangents_to_make = reserve_tangents(model, primitive, &attributes);
         is_right = interleave_vertices(model, place, &attributes, &layout, &vertices) &&
-                   (!has_tangents_to_make || add_tangents(model, place, &attributes, &vertices, indices));
+                   (!has_tangents_to_make || add_tangents(model, place, &attributes, &vertices, indices, &repeats));
     }
-    if (is_right)
+    if (is_right && model->targets.meshes && primitive->targets.count)
+        is_right = create_morph_mesh(model, mesh, index, place, repeats, layout, vertices, indices);
+    else if (is_right)
         scene_api->mesh_create((cog_resource){get_primitive_mesh(model, mesh, index).id}, layout, vertices, indices);
+    core_api->free(repeats.sources);
     core_api->free((void *)indices.ptr);
     return is_right;
 }
@@ -729,6 +759,19 @@ static void warn_of_primitives(const model *model) {
             warn_of_primitive(model, get_primitive(&model->file, mesh, i), place);
         }
     }
+}
+
+// Finds what the file's morph targets are, where there are any.
+static void find_targets(model *model) {
+    if (!model->file.target_count) return;
+    if (!cog_mesh_anim_api_get()) {
+        core_api->log(COG_LOG_INFO, "\"%s\": " COG_MESH_ANIM_API " is not registered, so its meshes are made without "
+                                    "their morph targets", model->id);
+        return;
+    }
+    model->targets = (gltf_targets){.res = model->res, .id = model->id, .file = &model->file};
+    gltf_find_targets(&model->targets);
+    if (!model->has_motions_alone) gltf_note_targets(&model->targets);
 }
 
 // ---- skeletons and skins
@@ -2167,6 +2210,7 @@ static void create_parts(model *model) {
         warn_of_textures(model);
     }
     gltf_log_unread_clips(&model->file, model->id);
+    find_targets(model);
     if (!find_skeletons(model) || !create_skeletons(model)) return;
     if (model->has_motions_alone) leave_out_body(model);
     find_motions(model);
