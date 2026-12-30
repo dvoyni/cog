@@ -60,3 +60,22 @@ bool mesh_anim_play_morphs(cog_scene scene, const cog_world_head *world, cog_ent
     }
     return is_any_moved;
 }
+
+// Whether motion has a track for target, core_api->string_keep's as its own are.
+static bool is_target_moved(const mesh_anim_motion *motion, const char *target) {
+    for (uint32_t track = 0; track < mesh_anim_count_morph_tracks(motion); track++)
+        if (mesh_anim_get_track_target(motion, track) == target) return true;
+    return false;
+}
+
+bool mesh_anim_is_default_showing(const mesh_anim_showing *showing, uint32_t count, const char *target) {
+    for (uint32_t first = 0, end; first < count; first = end) {
+        end = first + mesh_anim_count_layer(&showing[first], count - first);
+        // As play_layer has it, rounding aside.
+        float share = 0;
+        for (uint32_t i = first; i < end; i++)
+            if (is_target_moved(showing[i].motion, target)) share += showing[i].weight;
+        if (share >= 1 - 1e-4f) return false;
+    }
+    return true;
+}

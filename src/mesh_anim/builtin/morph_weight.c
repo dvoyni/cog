@@ -41,10 +41,8 @@ static uint32_t find_place(const cog_morph_weights *held, const char *target) {
     return place;
 }
 
-uint32_t mesh_anim_work_out_morph_weights(cog_scene scene, const cog_world_head *world, cog_entity entity,
-                                          const mesh_anim_morph_mesh *morphs, float *weights) {
-    for (uint32_t i = 0; i < morphs->target_count; i++) weights[i] = morphs->targets[i].default_weight;
-    bool is_given[COG_MORPH_MAX_TARGETS] = {};
+uint32_t mesh_anim_read_given_weights(const cog_world_head *world, cog_entity entity,
+                                      const mesh_anim_morph_mesh *morphs, bool *is_given, float *weights) {
     uint32_t given_count = 0;
     cog_entity above = entity;
     for (const cog_morph_weights *held; (held = find_weights(world, &above));) {
@@ -57,6 +55,14 @@ uint32_t mesh_anim_work_out_morph_weights(cog_scene scene, const cog_world_head 
             given_count++;
         }
     }
+    return given_count;
+}
+
+uint32_t mesh_anim_work_out_morph_weights(cog_scene scene, const cog_world_head *world, cog_entity entity,
+                                          const mesh_anim_morph_mesh *morphs, float *weights) {
+    for (uint32_t i = 0; i < morphs->target_count; i++) weights[i] = morphs->targets[i].default_weight;
+    bool is_given[COG_MORPH_MAX_TARGETS] = {};
+    const uint32_t given_count = mesh_anim_read_given_weights(world, entity, morphs, is_given, weights);
     if (given_count < morphs->target_count) mesh_anim_play_morphs(scene, world, entity, morphs, is_given, weights);
     uint32_t on_count = 0;
     for (uint32_t i = 0; i < morphs->target_count; i++) on_count += weights[i] != 0;

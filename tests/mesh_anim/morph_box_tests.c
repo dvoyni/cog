@@ -228,6 +228,99 @@ TEST(a_characters_box_is_grown_alike_for_the_mesh_whose_targets_are_on_as_large_
     CHECK_CHILD_PASSED(grows_with_a_skin);
 }
 
+// ---- under motions
+
+static cog_motion create_motion(cog_skeleton skeleton, const cog_motion_track *tracks, uint32_t count) {
+    return mesh_anim_api->motion_create(core_api->new_resource_id(), &(cog_motion_desc){skeleton, tracks, count});
+}
+
+static bool is_shape_in_box(cog_entity mesh) {
+    float weights[TARGET_COUNT];
+    for (int i = 0; i < TARGET_COUNT; i++)
+        if (!mesh_anim_api->morph_get_weight(scene, mesh, target_names[i], &weights[i])) return false;
+    for (int vertex = 0; vertex < VERTEX_COUNT; vertex++)
+        if (!is_in_box(read_box(mesh), move_vertex(vertex, weights))) return false;
+    return true;
+}
+
+// Steps count times, in each of which the shapes of head and suit are in their boxes, head's being box and suit's the
+// mesh's own grown by distance on every side, and from the first on neither is written.
+static void check_steps(int count, cog_entity head, cog_box box, cog_entity suit, float distance) {
+    const cog_vec3 grown = {distance, distance, distance};
+    uint64_t head_version = 0, suit_version = 0;
+    for (int i = 0; i < count; i++) {
+        step();
+        CHECK(is_shape_in_box(head));
+        CHECK(is_shape_in_box(suit));
+        CHECK(is_box(head, box));
+        CHECK(is_box(suit, (cog_box){cog_vec3_sub(own_box.min, grown), cog_vec3_add(own_box.max, grown)}));
+        if (i) {
+            CHECK_EQ_UINT(head_version, get_version(head));
+            CHECK_EQ_UINT(suit_version, get_version(suit));
+        }
+        head_version = get_version(head);
+        suit_version = get_version(suit);
+    }
+}
+
+static void check_motions(void) {
+    create_scene();
+    const cog_skeleton skeleton = create_skeleton(&(cog_joint){"hips", nullptr, unmoved}, 1);
+    const cog_skin_joint joint = {"hips", cog_mat4_identity(), own_box};
+    const cog_skin skin =
+        mesh_anim_api->skin_create(core_api->new_resource_id(), &(cog_skin_desc){skeleton, &joint, 1});
+    const cog_mesh mesh = make_face(1);
+    const cog_entity hero = create_character(world, (cog_entity){}, unmoved, skeleton);
+    const cog_entity head = put_mesh(hero, mesh, (cog_skin){}), suit = put_mesh(hero, mesh, skin);
+    wait_for(mesh);
+
+    // At its largest as it begins, and just before the step in its middle: less than each target's own peak together.
+    // It moves Wide all the while, so that its default does not show.
+    static const float times[] = {0, 0.5f, 1};
+    const cog_motion_track tracks[] = {
+        {.kind = COG_MOTION_TRACK_MORPH, .key_count = 3, .times = times, .values = (const float[]){1, 0, 0},
+         .target = "Wide"},
+        {.kind = COG_MOTION_TRACK_MORPH, .key_count = 3, .times = times, .values = (const float[]){0, 0.5f, 0},
+         .target = "Tall"},
+        {.kind = COG_MOTION_TRACK_MORPH, .is_stepped = true, .key_count = 2, .times = times,
+         .values = (const float[]){-1, 0}, .target = "Deep"},
+    };
+    const cog_motion talk = create_motion(skeleton, tracks, 3);
+    CHECK(mesh_anim_api->motion_play(scene, hero, nullptr, talk, COG_MOTION_LOOP, 0));
+    check_steps(10, head, (cog_box){{-3, -1.125f, 0}, {2.5f, 3, 2}}, suit, 3.5f);
+
+    // Another fades in over it, and both are counted in full.
+    const cog_motion_track bent = {.kind = COG_MOTION_TRACK_MORPH, .key_count = 1, .times = times,
+                                   .values = (const float[]){-1}, .target = "Tall"};
+    CHECK(mesh_anim_api->motion_play(scene, hero, COG_BODY_PART_MORPHS, create_motion(skeleton, &bent, 1),
+                                     COG_MOTION_LOOP, 0.5f));
+    step(); // it shows from here on
+    check_steps(6, head, (cog_box){{-6, -5.125f, 0}, {2.5f, 3.25f, 2}}, suit, 8.5f);
+
+    // As the first fades out the default shows below it, and then with the other alone. A body that is given back to
+    // its rest pose has a margin meanwhile, 0.15 of its height.
+    CHECK(mesh_anim_api->motion_stop(scene, hero, nullptr, 0.5f));
+    step();
+    check_steps(2, head, (cog_box){{-8, -5.125f, 0}, {3, 3.25f, 3}}, suit, 10.5f + 0.3f);
+    step();
+    check_steps(2, head, (cog_box){{-6, -5, 0}, {1.5f, 1.25f, 1}}, suit, 7);
+
+    // The game's weights on top, one in place of the motion's and one of the default.
+    CHECK(mesh_anim_api->morph_set_weight(scene, hero, "Tall", 2));
+    CHECK(mesh_anim_api->morph_set_weight(scene, hero, "Wide", 0));
+    check_steps(2, head, (cog_box){{-4, -5.5f, 0}, {7, 9.25f, 0}}, suit, 15);
+    CHECK_EQ_STR("", logged);
+}
+
+TEST_CHILD(grows_by_motions) {
+    compose();
+    run_stepping(0.125f, check_motions);
+}
+
+TEST(a_box_holds_all_that_the_motions_that_show_do_at_any_moment_and_the_games_weights_and_stands_while_they_play) {
+    CHECK_CHILD_PASSED(grows_by_motions);
+}
+
 // ---- when it is worked out
 
 static void check_kept(void) {

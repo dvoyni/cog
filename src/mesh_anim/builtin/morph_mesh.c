@@ -23,6 +23,7 @@ static const char create_call[] = "mesh_anim_api->morph_mesh_create";
 // cog_mesh_extra's release.
 static void release_morphs(void *data) {
     mesh_anim_morph_mesh *morphs = data;
+    mesh_anim_drop_boxes(morphs);
     gfx_api->buffer_destroy(morphs->buffer);
     core_api->free(morphs);
     mesh_anim_tell_morph_mesh_changed();

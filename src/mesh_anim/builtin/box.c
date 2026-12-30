@@ -10,8 +10,9 @@
 // Beside it, in a component of this file's own, each mesh keeps when it was worked out and until when it stands, so
 // that one that stays as it is is passed over by a look at a few versions. What a character plays changes by the
 // versions of its components, by the clock while something fades, and by a resource made ready or destroyed; what the
-// targets do by the versions of the weights above the mesh, and with the mesh, which may get ready long after its
-// entity was made. The skin's box is kept there too, so a weight that changes does not have it worked out again.
+// targets do by the same, by the versions of the weights above the mesh, and with the mesh, which may get ready long
+// after its entity was made. The skin's box is kept there too, so a weight that changes does not have it worked out
+// again.
 //
 // A mesh with targets and no skin tells nothing of them by its entity's components, so those with none of this file's
 // are looked at where scene has not found their mesh ready yet or their mesh changed, and all of them once after such a
@@ -84,10 +85,10 @@ static mesh_anim_world_query *find_query(cog_world world, mesh_kind kind) {
 // ---- what a character's boxes are made of
 
 typedef struct moving_character {
-    mesh_anim_character character;
-    bool is_there; // whether its skeleton is
-    double until;  // the scene's time from which something else may show, though nothing is written
-    uint32_t showing_count; // on its joints alone
+    mesh_anim_character character; // its skeleton NULL while that is not there
+    mesh_anim_steady_until until;
+    uint32_t showing_count;  // none while its skeleton is not there
+    uint32_t on_joint_count; // the first of them, which play on its joints
     mesh_anim_showing showing[COG_MOTION_MAX_PLAYING];
     bool is_rest_showing;
     mesh_anim_turn_list turns;
@@ -100,17 +101,6 @@ static bool is_rest_showing(const mesh_anim_showing *showing, uint32_t count) {
     return weight < 1 - 1e-4f;
 }
 
-static void find_moving(cog_scene scene, cog_entity entity, moving_character *moving) {
-    moving->is_there = mesh_anim_find_character(scene, entity, call, &moving->character);
-    moving->character.entity = entity;
-    if (!moving->is_there) return;
-    moving->showing_count = mesh_anim_count_on_joints(
-        moving->showing, mesh_anim_list_showing(&moving->character, moving->showing));
-    moving->is_rest_showing = is_rest_showing(moving->showing, moving->showing_count);
-    moving->until = mesh_anim_get_steady_until(&moving->character);
-    mesh_anim_list_turns(&moving->character, &moving->turns);
-}
-
 static cog_box grow_alike(cog_box box, float margin) {
     const cog_vec3 grown = {margin, margin, margin};
     return (cog_box){cog_vec3_sub(box.min, grown), cog_vec3_add(box.max, grown)};
@@ -121,13 +111,13 @@ static mesh_anim_worn_box work_out_worn_box(const moving_character *moving, cons
     mesh_anim_worn_box all = mesh_anim_get_motion_box(worn, nullptr, nullptr);
     if (mesh_anim_is_empty_box(&all.box)) return all;
     if (!moving->is_rest_showing) all = (mesh_anim_worn_box){.box = mesh_anim_empty_box};
-    for (uint32_t i = 0; i < moving->showing_count; i++) {
+    for (uint32_t i = 0; i < moving->on_joint_count; i++) {
         const mesh_anim_worn_box of_motion =
             mesh_anim_get_motion_box(worn, moving->showing[i].motion, moving->showing[i].match);
         all = (mesh_anim_worn_box){mesh_anim_join_boxes(&all.box, &of_motion.box),
                                    fmaxf(all.stretch, of_motion.stretch)};
     }
-    const uint32_t pose_count = moving->showing_count + moving->is_rest_showing;
+    const uint32_t pose_count = moving->on_joint_count + moving->is_rest_showing;
     float margin = pose_count > 1 ? mixed_margin * mesh_anim_get_height(worn) : 0;
     for (uint32_t i = 0; i < moving->turns.count; i++)
         margin += mesh_anim_get_swing(worn, &moving->turns.turns[i]);
@@ -157,6 +147,22 @@ typedef struct box_update {
     const mesh_anim_morph_mesh *morphs;
     cog_command_buffer changes; // {0} until there is one
 } box_update;
+
+static void find_moving(const box_update *update, cog_entity entity, moving_character *moving) {
+    const cog_skeleton skeleton = mesh_anim_get_skeleton(cog_world_record(update->world, entity));
+    cog_resource_state state;
+    moving->character = (mesh_anim_character){
+        update->handle, entity, skeleton, mesh_anim_read_skeleton_state(skeleton, nullptr, &state, nullptr),
+        update->now.time};
+    moving->until = (mesh_anim_steady_until){INFINITY, INFINITY};
+    moving->showing_count = moving->on_joint_count = 0;
+    if (!moving->character.skeleton) return;
+    moving->showing_count = mesh_anim_list_showing(&moving->character, moving->showing);
+    moving->on_joint_count = mesh_anim_count_on_joints(moving->showing, moving->showing_count);
+    moving->is_rest_showing = is_rest_showing(moving->showing, moving->on_joint_count);
+    moving->until = mesh_anim_get_steady_until(&moving->character);
+    mesh_anim_list_turns(&moving->character, &moving->turns);
+}
 
 static uint64_t get_later(uint64_t a, uint64_t b) {
     return a > b ? a : b;
@@ -245,26 +251,20 @@ typedef enum wearing {
 // Finds how the last mesh's character wears skin.
 static wearing find_worn_skin(const moving_character *moving, cog_skin skin, mesh_anim_worn_skin *worn) {
     *worn = (mesh_anim_worn_skin){.skin = skin.id ? mesh_anim_read_skin(skin, call) : nullptr};
-    if (!moving->is_there || !worn->skin) return WEARING_LATER;
-    worn->skeleton = moving->character.skeleton;
+    // It says why the skeleton is not there.
+    worn->skeleton = mesh_anim_read_skeleton(moving->character.skeleton_id, call);
+    if (!worn->skeleton || !worn->skin) return WEARING_LATER;
     if (worn->skin->skeleton.id == moving->character.skeleton_id.id) return WEARING_FITS;
     worn->match = mesh_anim_match_skin(worn->skeleton, moving->character.skeleton_id, worn->skin->skeleton);
     return worn->match ? WEARING_FITS : WEARING_NONE;
 }
 
-// Works out state's worn and until for skin on character, {0} for none, leaving worn as it was for WEARING_LATER.
-static wearing update_worn(box_update *update, cog_skin skin, cog_entity character, mesh_anim_box_state *state) {
-    moving_character *moving = &update->moving;
+// Works out the box of skin on moving, NULL for no character, leaving it as it was for WEARING_LATER.
+static wearing update_worn(const moving_character *moving, cog_skin skin, mesh_anim_worn_box *box) {
     mesh_anim_worn_skin worn;
-    wearing found = WEARING_NONE;
-    if (character.index) {
-        if (!cog_entity_equal(character, moving->character.entity)) find_moving(update->scene, character, moving);
-        found = find_worn_skin(moving, skin, &worn);
-    }
-    if (found == WEARING_NONE) state->worn.box = mesh_anim_empty_box;
-    if (found != WEARING_FITS) return found;
-    state->worn = work_out_worn_box(moving, &worn);
-    state->until = moving->until;
+    const wearing found = moving ? find_worn_skin(moving, skin, &worn) : WEARING_NONE;
+    if (found == WEARING_NONE) box->box = mesh_anim_empty_box;
+    if (found == WEARING_FITS) *box = work_out_worn_box(moving, &worn);
     return found;
 }
 
@@ -274,20 +274,29 @@ static void update_mesh(box_update *update, const boxed_mesh *mesh, cog_entity c
     const mesh_anim_box_state *before = mesh->state;
     // A box that this file did not write stays, as a game gives a mesh whose vertices its own shader moves.
     const bool is_written = before && (before->has_targets || !mesh_anim_is_empty_box(&before->worn.box));
-    mesh_anim_box_state state = update->now;
-    state.until = is_pose_settled ? before->until : INFINITY;
-    state.worn = mesh->skin && before ? before->worn : (mesh_anim_worn_box){.box = mesh_anim_empty_box};
-    const bool is_unworn =
-        mesh->skin && !is_pose_settled && update_worn(update, *mesh->skin, character, &state) == WEARING_NONE;
     const mesh_anim_morph_mesh *morphs = read_morphs(update, mesh->mesh);
+    const bool is_worn_due = mesh->skin && !is_pose_settled;
+    const moving_character *moving = nullptr; // while the box needs none too
+    if (character.index && (is_worn_due || morphs)) {
+        if (!cog_entity_equal(character, update->moving.character.entity))
+            find_moving(update, character, &update->moving);
+        moving = &update->moving;
+    }
+    mesh_anim_box_state state = update->now;
     state.has_targets = morphs;
+    state.until = is_pose_settled ? before->until : INFINITY;
+    if (moving) state.until = morphs ? moving->until.on_all : moving->until.on_joints;
+    state.worn = mesh->skin && before ? before->worn : (mesh_anim_worn_box){.box = mesh_anim_empty_box};
+    const bool is_unworn = is_worn_due && update_worn(moving, *mesh->skin, &state.worn) == WEARING_NONE;
     mesh_anim_morph_growth growth = {};
-    const bool is_moved =
-        morphs && mesh_anim_work_out_morph_growth(update->scene, update->world, mesh->entity, morphs, &growth);
+    if (morphs)
+        growth = mesh_anim_work_out_morph_growth(update->world, mesh->entity, morphs,
+                                                 moving ? moving->showing : nullptr,
+                                                 moving ? moving->showing_count : 0);
     cog_box box = state.worn.box;
     if (!mesh_anim_is_empty_box(&box)) {
         box = grow_alike(box, growth.distance * state.worn.stretch);
-    } else if (is_moved || (morphs && mesh->held)) {
+    } else if (growth.is_any_on || (morphs && mesh->held)) {
         const cog_box own = scene_api->mesh_get_bounds(mesh->mesh);
         box = (cog_box){cog_vec3_add(own.min, growth.sides.min), cog_vec3_add(own.max, growth.sides.max)};
     }

@@ -258,6 +258,12 @@ uint32_t mesh_anim_count_morph_tracks(const mesh_anim_motion *motion);
 const char *mesh_anim_get_track_target(const mesh_anim_motion *motion, uint32_t track); // its name
 float mesh_anim_read_track_weight(const mesh_anim_motion *motion, uint32_t track, float time);
 
+// Calls visit with payload and the weights of count of those tracks, in their order in tracks, at each moment that one
+// of them has a key, and just before it too where one of them is stepped: between two of those each goes along a line.
+// weights is there until visit returns.
+void mesh_anim_visit_morph_keys(const mesh_anim_motion *motion, const uint32_t *tracks, uint32_t count,
+                                void (*visit)(void *payload, const float *weights), void *payload);
+
 // Whether motion moves morph targets and no joint, so that it fits any skeleton.
 bool mesh_anim_is_morphs_alone(const mesh_anim_motion *motion);
 
@@ -362,9 +368,14 @@ typedef struct mesh_anim_showing {
 uint32_t mesh_anim_list_showing(const mesh_anim_character *character,
                                 mesh_anim_showing showing[COG_MOTION_MAX_PLAYING]);
 
-// The scene's time from which other motions may show on the character's joints than now, or the rest pose show or no
-// longer, with nothing written: the character's time itself while one fades, and INFINITY for never.
-double mesh_anim_get_steady_until(const mesh_anim_character *character);
+// The scene's time from which other motions than now may show, or what is below them show or no longer, with nothing
+// written: the character's time itself while one fades, and INFINITY for never.
+typedef struct mesh_anim_steady_until {
+    double on_joints; // by those that play on joints, all but those on mesh_anim_morphs_part
+    double on_all;
+} mesh_anim_steady_until;
+
+mesh_anim_steady_until mesh_anim_get_steady_until(const mesh_anim_character *character);
 
 // The seconds into what playing, one of state's, goes through, its motion or its mix's cycle, at time on the scene's
 // clock: looped or held at its ends, or, where its length is below 0, not known, as it would be with no end.
@@ -574,9 +585,6 @@ typedef struct mesh_anim_worn_box {
 mesh_anim_worn_box mesh_anim_get_motion_box(const mesh_anim_worn_skin *worn, const mesh_anim_motion *motion,
                                             const mesh_anim_match *match);
 
-// Lets go of the boxes made of object, a skeleton, a skin or a motion, before it is freed. Nothing for NULL.
-void mesh_anim_drop_boxes(const void *object);
-
 // The box of nothing, which joined with another is that one.
 static constexpr cog_box mesh_anim_empty_box = {{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
 
@@ -672,6 +680,11 @@ uint32_t mesh_anim_find_morph_target(const mesh_anim_morph_mesh *morphs, const c
 uint32_t mesh_anim_work_out_morph_weights(cog_scene scene, const cog_world_head *world, cog_entity entity,
                                           const mesh_anim_morph_mesh *morphs, float *weights);
 
+// Fills those of weights, one for each of morphs' targets, that the game gives the mesh with them on entity, has
+// is_given, all false before, say which, and gives how many there are. Threads may call it as the one above.
+uint32_t mesh_anim_read_given_weights(const cog_world_head *world, cog_entity entity,
+                                      const mesh_anim_morph_mesh *morphs, bool *is_given, float *weights);
+
 // Which names of the cog_morph_weights beside it were looked for among the meshes, a bit for each of its places: set
 // where the name was found or warned of, and where there is none.
 typedef struct mesh_anim_checked_names {
@@ -694,18 +707,47 @@ void mesh_anim_check_morph_names(void *payload, void *data);
 bool mesh_anim_play_morphs(cog_scene scene, const cog_world_head *world, cog_entity entity,
                            const mesh_anim_morph_mesh *morphs, const bool *is_given, float *weights);
 
+// Whether the default of the target of that name, core_api->string_keep's, shows, wholly or in part, below count of
+// showing, as mesh_anim_list_showing gives them, where the game gives it no weight.
+bool mesh_anim_is_default_showing(const mesh_anim_showing *showing, uint32_t count, const char *target);
+
 // ---- boxes grown by morph targets (morph_box.c)
 
 // How far morph targets take the vertices of a mesh, in its space.
 typedef struct mesh_anim_morph_growth {
     cog_box sides;  // along each direction, min's 0 or below and max's 0 or above
     float distance; // and whichever way
+    bool is_any_on; // whether any weight it was made of is not 0
 } mesh_anim_morph_growth;
 
-// Fills growth for the mesh with morphs on entity, by the weights that mesh_anim_work_out_morph_weights gives. Whether
-// any is not 0.
-bool mesh_anim_work_out_morph_growth(cog_scene scene, const cog_world_head *world, cog_entity entity,
-                                     const mesh_anim_morph_mesh *morphs, mesh_anim_morph_growth *growth);
+// The growth of the mesh with morphs on entity while its character shows count of showing, as mesh_anim_list_showing
+// gives them: as far as the targets may take it until others show or the game's weights change.
+mesh_anim_morph_growth mesh_anim_work_out_morph_growth(const cog_world_head *world, cog_entity entity,
+                                                       const mesh_anim_morph_mesh *morphs,
+                                                       const mesh_anim_showing *showing, uint32_t count);
+
+// ---- boxes kept (kept_box.c)
+
+constexpr uint32_t mesh_anim_made_of_count = 5;
+
+// A box that is made once of some objects and kept while they are all there.
+typedef struct mesh_anim_kept_box {
+    const void *made_of[mesh_anim_made_of_count]; // NULL for none, but the first; all of them in a free slot
+    union {
+        struct { // skin_box.c's, of a skeleton, a skin and a motion
+            mesh_anim_worn_box worn;
+            float height; // the character's, where there is no motion
+        };
+        mesh_anim_morph_growth growth; // morph_box.c's, of a mesh_anim_morph_mesh and a motion
+    };
+} mesh_anim_kept_box;
+
+// The box kept of those objects, valid until the next is asked for. Where there was none, is_new, it is zeros but for
+// made_of, for the caller to fill.
+mesh_anim_kept_box *mesh_anim_keep_box(const void *const made_of[mesh_anim_made_of_count], bool *is_new);
+
+// Lets go of the boxes made of object before it is freed. Nothing for NULL.
+void mesh_anim_drop_boxes(const void *object);
 
 // ---- morph targets packed (morph_pack.c)
 
