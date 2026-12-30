@@ -23,10 +23,10 @@ LIBOPUS_TAR_SHA256=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f019457241
 MESHOPTIMIZER_REV=9e1f07b159d3cb777f1c67ed31fc11fd117986f4 # v1.3
 
 # One of the fork's non-Windows zips: the Windows ones have CRLF line ends.
-WGPU_RELEASE=v29.0.1.1-cog.4
+WGPU_RELEASE=v29.0.1.1-cog.5
 WGPU_ZIP=wgpu-macos-aarch64-release.zip
-WGPU_ZIP_SHA256=24b91107737cfdbab9ef7dcd599c9b6cf56ccfbe6f913819080f1aad2c6f8120
-WGPU_NATIVE_REV=cf995f6fe08fdb8c99e0d55d2b9af78d4f0cf3e7 # the release's commit, for the licences
+WGPU_ZIP_SHA256=21e456cb208f1a52887c52c6f3d8796d11819b71e479f1cc2a8ee125e3cdce68
+WGPU_NATIVE_REV=6ae1cdfe2cb4482c00ac758f1e609f21ec09a8a7 # the release's commit, for the licences
 WEBGPU_HEADERS_REV=673658bc2bd70ec39fc55ebe6bb0173cf6d0a603 # wgpu-native's ffi/webgpu-headers there
 
 LIBX11_REV=b8d5a7046a98a244ee8ca3c9c07fd617c800dde2 # libX11-1.8.14

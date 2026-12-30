@@ -198,7 +198,8 @@ static void check_normals(void) {
     put(scene_world, rugged, scene_api->material_component(), &material);
     look_down_at((cog_vec3){8, 10, 8}, 12);
     CHECK(settle_shader(shader) && step_until_drawn(rugged));
-    CHECK_EQ_UINT(0, count_other_normals(scene_world, 192, 12, 0.02f));
+    // A GPU may filter in steps of a 256th: arm64's lavapipe is up to 0.0225 off, and x86_64's 0.0145.
+    CHECK_EQ_UINT(0, count_other_normals(scene_world, 192, 12, 0.03f));
 
     // Furrowed hills, 4 squares to a pixel, show those of the hills alone, which lie in a world that is not drawn, and
     // not from half a mip's square beside, which would be 0.1 off.
