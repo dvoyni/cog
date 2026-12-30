@@ -58,7 +58,7 @@ typedef struct mesh_anim_component_ids {
     cog_component joint_turns;
     cog_component joint_bind;
     cog_component morph_weights;
-    cog_component box_state;     // box.c's own, a mesh_anim_box_state on each skinned mesh
+    cog_component box_state;     // box.c's own, a mesh_anim_box_state on each mesh whose box it writes
     cog_component checked_names; // morph_weight.c's own, a mesh_anim_checked_names beside each cog_morph_weights
 } mesh_anim_component_ids;
 
@@ -101,6 +101,9 @@ constexpr uint32_t mesh_anim_no_joint = UINT32_MAX;
 // call it, each with matrices of its own.
 void mesh_anim_work_out_matrices(const uint32_t *parents, uint32_t joint_count, const mesh_anim_places *places,
                                  mesh_anim_matrix *matrices);
+
+// The matrix that does what b does, then what a does.
+mesh_anim_matrix mesh_anim_multiply(const mesh_anim_matrix *a, const mesh_anim_matrix *b);
 
 // Works out what each of a mesh's count joints does to the vertices that follow it, by the matrix of the joint of the
 // character that joints gives it and by its own inverse bind matrix. It keeps nothing, as the one above.
@@ -524,8 +527,13 @@ cog_mat4 mesh_anim_get_joint_matrix(const mesh_anim_pose *pose, uint32_t joint);
 
 // ---- queries of worlds (world_query.c)
 
+typedef struct mesh_anim_world_query {
+    cog_world world;
+    cog_query query;       // the world's own, which goes with it
+    uint32_t seen_changes; // whoever asks for it keeps here a count last seen in that world: 0 at first
+} mesh_anim_world_query;
+
 // One query of each world it was asked for: zeroed, none yet.
-typedef struct mesh_anim_world_query mesh_anim_world_query;
 typedef struct mesh_anim_world_queries {
     mesh_anim_world_query *items;
     uint32_t count, capacity;
@@ -535,6 +543,10 @@ typedef struct mesh_anim_world_queries {
 // world's that is gone where there is one.
 cog_query mesh_anim_get_world_query(mesh_anim_world_queries *made, cog_world world, const cog_term *terms,
                                     uint32_t term_count);
+
+// The same with what is kept beside it, valid until the next is asked for among made.
+mesh_anim_world_query *mesh_anim_find_world_query(mesh_anim_world_queries *made, cog_world world,
+                                                  const cog_term *terms, uint32_t term_count);
 
 // ---- things hung on joints (bind.c)
 
@@ -551,13 +563,22 @@ typedef struct mesh_anim_worn_skin {
     const mesh_anim_match *match; // NULL where the skin was made for that skeleton
 } mesh_anim_worn_skin;
 
-// The box, in the character's space, of the vertices of worn's skin all through motion, as match has it play there, or
-// in the skeleton's rest pose for NULL: made at the first ask and kept. Empty for a skin that no vertex follows.
-cog_box mesh_anim_get_motion_box(const mesh_anim_worn_skin *worn, const mesh_anim_motion *motion,
-                                 const mesh_anim_match *match);
+// Where the vertices of a worn skin are, in the character's space.
+typedef struct mesh_anim_worn_box {
+    cog_box box;   // empty where there is none
+    float stretch; // a change of 1 in the mesh's space comes to no more than this
+} mesh_anim_worn_box;
+
+// The box of the vertices of worn's skin all through motion, as match has it play there, or in the skeleton's rest pose
+// for NULL: made at the first ask and kept. Empty for a skin that no vertex follows.
+mesh_anim_worn_box mesh_anim_get_motion_box(const mesh_anim_worn_skin *worn, const mesh_anim_motion *motion,
+                                            const mesh_anim_match *match);
 
 // Lets go of the boxes made of object, a skeleton, a skin or a motion, before it is freed. Nothing for NULL.
 void mesh_anim_drop_boxes(const void *object);
+
+// The box of nothing, which joined with another is that one.
+static constexpr cog_box mesh_anim_empty_box = {{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
 
 bool mesh_anim_is_empty_box(const cog_box *box);
 cog_box mesh_anim_join_boxes(const cog_box *a, const cog_box *b);
@@ -570,21 +591,26 @@ float mesh_anim_get_height(const mesh_anim_worn_skin *worn);
 // reach from the joint.
 float mesh_anim_get_swing(const mesh_anim_worn_skin *worn, const mesh_anim_shown_turn *turn);
 
-// ---- characters' boxes (box.c)
+// ---- boxes of what moves (box.c)
 
-// What a skinned mesh's box was worked out at, and until when it stands.
+// What the box of a mesh, one with a skin or with morph targets, was worked out at, and until when it stands.
 typedef struct mesh_anim_box_state {
     uint64_t version; // the world's
     double time, until; // on the scene's clock
-    uint32_t resource_changes;
+    uint32_t resource_changes, morph_mesh_changes; // how many had been told of
+    bool has_targets;        // the mesh
+    mesh_anim_worn_box worn; // the skin's before the targets grow it, empty where no character's pose bends the mesh
 } mesh_anim_box_state;
 
 // Tells that a skeleton, a skin or a motion was made ready or destroyed, so that what it takes part in is worked out
 // again. After the change.
 COG_THREADSAFE void mesh_anim_tell_resource_changed(void);
 
-// COG_SCENE_UPDATE_HOOK's subscriber: writes the cog_local_bounds of each entity of the scene with a cog_skin whose box
-// is not what it holds.
+// The same for a mesh with morph targets made or destroyed.
+COG_THREADSAFE void mesh_anim_tell_morph_mesh_changed(void);
+
+// COG_SCENE_UPDATE_HOOK's subscriber: writes the cog_local_bounds of each entity of the scene with a cog_skin, or with
+// a mesh that has morph targets, whose box is not what it holds.
 void mesh_anim_update_boxes(void *payload, void *data);
 
 // ---- skinned meshes drawn (draw.c)
@@ -667,6 +693,19 @@ void mesh_anim_check_morph_names(void *payload, void *data);
 // moves any. It needs of morphs its targets' names alone. Threads may call it as mesh_anim_work_out_morph_weights.
 bool mesh_anim_play_morphs(cog_scene scene, const cog_world_head *world, cog_entity entity,
                            const mesh_anim_morph_mesh *morphs, const bool *is_given, float *weights);
+
+// ---- boxes grown by morph targets (morph_box.c)
+
+// How far morph targets take the vertices of a mesh, in its space.
+typedef struct mesh_anim_morph_growth {
+    cog_box sides;  // along each direction, min's 0 or below and max's 0 or above
+    float distance; // and whichever way
+} mesh_anim_morph_growth;
+
+// Fills growth for the mesh with morphs on entity, by the weights that mesh_anim_work_out_morph_weights gives. Whether
+// any is not 0.
+bool mesh_anim_work_out_morph_growth(cog_scene scene, const cog_world_head *world, cog_entity entity,
+                                     const mesh_anim_morph_mesh *morphs, mesh_anim_morph_growth *growth);
 
 // ---- morph targets packed (morph_pack.c)
 

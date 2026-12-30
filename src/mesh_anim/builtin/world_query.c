@@ -6,16 +6,11 @@
 #include "cog.h"
 #include "core/api.h"
 
-struct mesh_anim_world_query {
-    cog_world world;
-    cog_query query; // the world's own, which goes with it
-};
-
-cog_query mesh_anim_get_world_query(mesh_anim_world_queries *made, cog_world world, const cog_term *terms,
-                                    uint32_t term_count) {
+mesh_anim_world_query *mesh_anim_find_world_query(mesh_anim_world_queries *made, cog_world world,
+                                                  const cog_term *terms, uint32_t term_count) {
     mesh_anim_world_query *place = nullptr;
     for (uint32_t i = 0; i < made->count; i++) {
-        if (made->items[i].world.id == world.id) return made->items[i].query;
+        if (made->items[i].world.id == world.id) return &made->items[i];
         if (!ecs_api->world_head(made->items[i].world, nullptr)) place = &made->items[i];
     }
     if (!place) {
@@ -26,5 +21,10 @@ cog_query mesh_anim_get_world_query(mesh_anim_world_queries *made, cog_world wor
         place = &made->items[made->count++];
     }
     *place = (mesh_anim_world_query){world, ecs_api->query_create(world, terms, term_count)};
-    return place->query;
+    return place;
+}
+
+cog_query mesh_anim_get_world_query(mesh_anim_world_queries *made, cog_world world, const cog_term *terms,
+                                    uint32_t term_count) {
+    return mesh_anim_find_world_query(made, world, terms, term_count)->query;
 }

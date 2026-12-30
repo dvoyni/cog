@@ -1672,15 +1672,15 @@ typedef struct cog_material_sampler { const char *name; cog_gfx_sampler sampler;
 
 The comment before the desc, on variants, says with the first of them what a flag is, by the table in [Materials](architecture.md#scene), in place of what it says of `unlit` and `lit` alone.
 
-`cog_local_bounds`' comment becomes, with [scene: an entity drawn several times in a view, each with a number of its own](https://github.com/dvoyni/cog/issues/2362):
+`cog_local_bounds`' comment becomes, with [scene: an entity drawn several times in a view, each with a number of its own](https://github.com/dvoyni/cog/issues/2362) and, for morph targets, [mesh_anim: a mesh's box grows with its weights](https://github.com/dvoyni/cog/issues/2407):
 
 ```c
 // A box in the entity's own space that takes the place of its mesh's bounds in working out cog_bounds, and so in
 // culling, in the order of drawing and in picking: for an entity whose vertices its shader moves, as a flag's. An
 // entity without it has its mesh's, and one with a mesh not ready has none. One with no mesh has its bounds by it, and
 // is among a view's entities, so that a subscriber of COG_SCENE_DRAW_HOOK can have it drawn; picking leaves it out. A
-// change counts at the next scene_api->update. On an entity with a cog_skin below a skeleton mesh_anim writes it,
-// and on one with a cog_terrain terrain does.
+// change counts at the next scene_api->update. On an entity with a cog_skin below a skeleton, and on one whose mesh has
+// morph targets, mesh_anim writes it, and on one with a cog_terrain terrain does.
 ```
 
 **Scene's measure of detail,** before `cog_scene_pass`, with [scene: detail, how large a thing stands on the screen, and one control for it](https://github.com/dvoyni/cog/issues/2361):

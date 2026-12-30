@@ -1,6 +1,7 @@
 // The boxes of a skin as a skeleton wears it (architecture.md, Skeletal animation, Boxes): the one that a motion keeps
-// its vertices in, made of poses along the motion at its first ask and kept, the rest pose's, the character's
-// height, and how far a joint that is turned swings them. It knows no scene and no character.
+// its vertices in, made of poses along the motion at its first ask and kept, the rest pose's, how much longer the
+// joints make what morph targets do, the character's height, and how far a joint that is turned swings them. It knows
+// no scene and no character.
 //
 // A box is found by the objects it was made of, and goes just before any of them is freed. All of it is for the main
 // thread alone, on which a scene is updated and a resource freed.
@@ -19,8 +20,6 @@ typedef mesh_anim_vector vector;
 constexpr float poses_a_second = 15;
 
 // ---- a box and what is put in it
-
-static constexpr cog_box empty_box = {{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
 
 bool mesh_anim_is_empty_box(const cog_box *box) {
     return !(box->min.x <= box->max.x);
@@ -63,25 +62,40 @@ static const mesh_anim_matrix *fit_to_skin(const mesh_anim_worn_skin *worn,
     return fitted;
 }
 
-// Puts in box the vertices of worn's skin where the skeleton's joints stand as matrices.
-static void add_pose(cog_box *box, const mesh_anim_worn_skin *worn, const mesh_anim_matrix *matrices,
+// How many times as long matrix makes a vector at the most: exact where the axes stay square to each other, and a
+// little more where they do not.
+static float measure_stretch(const mesh_anim_matrix *matrix) {
+    float longest = 0; // squared
+    for (int axis = 0; axis < 3; axis++) {
+        vector products = {}; // of where the axis goes by where each of the three does
+        for (int row = 0; row < 3; row++) products += matrix->rows[row] * matrix->rows[row][axis];
+        longest = fmaxf(longest, fabsf(products[0]) + fabsf(products[1]) + fabsf(products[2]));
+    }
+    return sqrtf(longest);
+}
+
+// Puts in worn_box the vertices of worn's skin where the skeleton's joints stand as matrices.
+static void add_pose(mesh_anim_worn_box *worn_box, const mesh_anim_worn_skin *worn, const mesh_anim_matrix *matrices,
                      cog_arena *arena) {
     const mesh_anim_skin *skin = worn->skin;
     const mesh_anim_matrix *fitted = fit_to_skin(worn, matrices, arena);
     for (uint32_t i = 0; i < skin->joint_count; i++) {
         if (!is_followed(&skin->reaches[i])) continue;
-        const cog_box moved = move_reach(&fitted[skin->joints[i]], &skin->reaches[i]);
-        *box = mesh_anim_join_boxes(box, &moved);
+        const mesh_anim_matrix *joint = &fitted[skin->joints[i]];
+        const mesh_anim_matrix from_mesh = mesh_anim_multiply(joint, &skin->inverse_binds[i]);
+        const cog_box moved = move_reach(joint, &skin->reaches[i]);
+        worn_box->box = mesh_anim_join_boxes(&worn_box->box, &moved);
+        worn_box->stretch = fmaxf(worn_box->stretch, measure_stretch(&from_mesh));
     }
 }
 
 // The box of worn's skin in all of motion, or in the rest pose for NULL.
-static cog_box make_box(const mesh_anim_worn_skin *worn, const mesh_anim_motion *motion,
-                        const mesh_anim_match *match) {
+static mesh_anim_worn_box make_box(const mesh_anim_worn_skin *worn, const mesh_anim_motion *motion,
+                                   const mesh_anim_match *match) {
     const mesh_anim_skeleton *skeleton = worn->skeleton;
     cog_arena *arena = core_api->get_thread_arena();
     const size_t mark = core_api->arena_mark(arena);
-    cog_box box = empty_box;
+    mesh_anim_worn_box box = {.box = mesh_anim_empty_box};
     if (!motion) {
         add_pose(&box, worn, skeleton->rest.matrices, arena);
         core_api->arena_reset_to(arena, mark);
@@ -113,7 +127,7 @@ typedef struct kept_box {
     // The skeleton, the skin and the motion, then the skeletons that the last two were made for where they are others:
     // NULL for none, and all of them in a free slot.
     const void *made_of[MADE_OF_COUNT];
-    cog_box box;
+    mesh_anim_worn_box box;
     float height; // the character's, with the rest pose's box alone
 } kept_box;
 
@@ -174,15 +188,15 @@ static const kept_box *find_box(const mesh_anim_worn_skin *worn, const mesh_anim
     kept_box *slot = find_slot(kept.slots, kept.capacity, made_of);
     if (!slot->made_of[0]) {
         slot->box = make_box(worn, motion, match);
-        if (!motion) slot->height = measure_height(worn->skeleton, slot->box);
+        if (!motion) slot->height = measure_height(worn->skeleton, slot->box.box);
         memcpy(slot->made_of, made_of, sizeof slot->made_of);
         kept.count++;
     }
     return slot;
 }
 
-cog_box mesh_anim_get_motion_box(const mesh_anim_worn_skin *worn, const mesh_anim_motion *motion,
-                                 const mesh_anim_match *match) {
+mesh_anim_worn_box mesh_anim_get_motion_box(const mesh_anim_worn_skin *worn, const mesh_anim_motion *motion,
+                                            const mesh_anim_match *match) {
     return find_box(worn, motion, match)->box;
 }
 
