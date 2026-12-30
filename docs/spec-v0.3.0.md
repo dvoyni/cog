@@ -2579,7 +2579,7 @@ For morph targets:
 
   The processor's limits are estimates, from what skeletons cost. They print too, with no limit set: the same faces with every weight at 0, and a scene of skinned meshes, sprites and texts beside moved ones, for the buffer they share; a thousand with targets that stand still; the first play of a motion that moves targets; and a face of 60 targets packed as it loads on the web, with the longest frame meanwhile. What is well over goes back to the owner. The numbers go into [What morph targets cost](architecture.md#what-morph-targets-cost).
 - **The owner's Android phone,** once, by `bench/faces/`. Where the ten faces or the crowd of 100 do not hold 60 frames a second it goes back to the owner with what costs the most, before the map's build counts as done.
-- **The weight on the web:** at most 1 KB in gzip over the whole map for a game with scene that does not make the 3D call, or it goes back to the owner, and no time in a frame that `zig build bench-sprites` can measure. What `mesh_anim` and the loader gain is measured part by part, with no limit.
+- **The weight on the web:** at most 2 KB in gzip over the whole map for a game with scene that does not make the 3D call, which the owner raised from 1 KB once the first parts were measured, or it goes back to the owner, and no time in a frame that `zig build bench-sprites` can measure. What `mesh_anim` and the loader gain is measured part by part, with no limit.
 - **By hand,** a section of the checklist, the example's steps with what should appear, for each system and browser, and the phone's item. They are the owner's to run.
 - **Zig** gets a short passage in its guide that sets a weight and plays a face.
 

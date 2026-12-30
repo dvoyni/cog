@@ -2517,7 +2517,7 @@ What the research measured, with no cog around it, and what each is held to, as 
 - **On the GPU's memory:** 16 bytes for each vertex moved in a frame, so 4.8 MB for 100 characters of 3000 vertices and 48 for 1000, beside the meshes' own data (see The form of a target, above).
 - **A mesh without targets pays nothing,** nor does a view without one. In a mesh with targets a vertex whose entity has none on reads a number more.
 - **While profiling is on,** two metrics tell how many meshes and vertices were moved in a frame (see cog's metrics, in Profiling). A motion's weights count in `cog.mesh_anim.pose`, and the dispatch in `cog.gpu`.
-- **On the web** a game with scene that does not make the 3D call gains at most 1 KB in gzip, what scene has of it. The rest is in `mesh_anim` and in the loader of models, with no limit, and in no game that registers neither.
+- **On the web** a game with scene that does not make the 3D call gains at most 2 KB in gzip, what scene has of it. The rest is in `mesh_anim` and in the loader of models, with no limit, and in no game that registers neither.
 
 ### What it leaves out
 
