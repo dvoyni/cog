@@ -118,9 +118,10 @@ typedef struct cog_material_desc {
 //                                                                 // by #include cog:wgsl/sprite; or, sharing it,
 //   @group(0) @binding(7) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text;
 //                                                                 // or, in place of both,
-//   @group(0) @binding(7) var<storage> joint_matrices: array<mat3x4f>; // the joints' matrices of the frame's
-//                                                                 // skinned meshes, declared by
-//                                                                 // #include cog:wgsl/skin, for its cog_skin
+//   @group(0) @binding(7) var<storage> moved: array<vec4u>;       // the joints' matrices and the moved vertices of
+//                                                                 // the frame's meshes, declared by
+//                                                                 // #include cog:wgsl/skin, for its cog_skin, and
+//                                                                 // by #include cog:wgsl/morph, for its cog_morph
 //   @group(1) ...                                                 // the material's bindings
 //   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
 //   @group(3) @binding(0) var cog_atlas: texture_2d_array<f32>;   // the batch's atlas, of its sprites or its texts'
@@ -423,9 +424,17 @@ typedef struct cog_scene_hit {
 
 // On the main thread, inside the render, once a frame for each view, a camera's or one with matrices of its own, its
 // entities chosen and its first pass not begun. A subscriber reads the world and does not change it, and may give the
-// entities joints' matrices, by first_joints, and have any of them drawn several times in the view, with textures,
-// buffers and flags of their own, by scene_api->drawing_add. data is a cog_scene_draw_data.
+// entities joints' matrices, by first_joints, and moved vertices, by first_vertices, and have any of them drawn several
+// times in the view, with textures, buffers and flags of their own, by scene_api->drawing_add. data is a
+// cog_scene_draw_data.
 #define COG_SCENE_DRAW_HOOK "cog.scene.draw"
+
+// On the main thread, inside the render, for each view after COG_SCENE_DRAW_HOOK, where its subscribers asked for moved
+// vertices, and before the view's first pass: a subscriber writes them, by a dispatch into the buffer given, or by
+// gfx_api->buffer_update. No other subscriber asks for more until the frame's next view, so the buffer is the one this
+// view draws from. It is called too where nobody asked in this view but its buffer is a new one, by is_new. data is a
+// cog_scene_move_vertices_data.
+#define COG_SCENE_MOVE_VERTICES_HOOK "cog.scene.move_vertices"
 
 typedef struct cog_scene_update_data {
     cog_scene scene;
@@ -437,6 +446,13 @@ typedef struct cog_joint_matrix {
     cog_vec4 rows[3];
 } cog_joint_matrix;
 
+// A vertex moved, as cog:wgsl/morph's cog_morph reads it: in its mesh's own space, before any joint bends it.
+typedef struct cog_moved_vertex {
+    cog_vec3 position;
+    uint32_t normal;   // of length 1, packed as cog:wgsl/packed_normal's cog_pack_normal packs it; 0x80008000 = none, the
+                       // mesh's own staying
+} cog_moved_vertex;
+
 typedef struct cog_scene_draw_data {
     cog_scene         scene;
     const cog_entity *entities;       // those the view shows after culling, each once, in no particular order
@@ -444,9 +460,20 @@ typedef struct cog_scene_draw_data {
     uint32_t         *first_joints;   // for each of entities, where its joints' matrices begin, by
                                       // scene_api->joint_matrices_add: 0 = none, the mesh drawn as it is. A
                                       // subscriber writes it, and what it wrote stands for the frame's later views too
+    uint32_t         *first_vertices;    // the same for where its moved vertices begin, by
+                                         // scene_api->moved_vertices_add: 0 = none, the mesh drawn in its own shape. For
+                                         // an entity whose mesh has the flag HAS_MORPH_TARGETS, one for each vertex of
+                                         // it, in the mesh's order
     cog_mat4         view, projection;   // the view's
     cog_scene_detail detail;             // its measure
 } cog_scene_draw_data;
+
+typedef struct cog_scene_move_vertices_data {
+    cog_scene      scene;
+    cog_gfx_buffer buffer;   // where they go, a cog_moved_vertex each, bound whole
+    bool           is_new;   // it is not the buffer of the frame's views before, which outgrew theirs: what was written
+                             // for those is to be written again, into this one, at the same places
+} cog_scene_move_vertices_data;
 
 // How an entity is drawn in one view, given by a subscriber of COG_SCENE_DRAW_HOOK. All that is pointed at is copied
 // as it is given.
@@ -462,6 +489,7 @@ typedef struct cog_scene_drawing {
 } cog_scene_drawing;
 
 COG_STATIC_ASSERT(sizeof(cog_joint_matrix) == 48, "cog_joint_matrix's layout");
+COG_STATIC_ASSERT(sizeof(cog_moved_vertex) == 16, "cog_moved_vertex's layout");
 
 typedef struct cog_scene_api {
     // Scenes
@@ -668,9 +696,9 @@ typedef struct cog_scene_api {
     // entity drawn as drawing says in this view alone, and gives room for drawing's count numbers, one for each
     // drawing, which the subscriber writes before its next call here or its return, and the shader reads by
     // cog:wgsl/scene's cog_number_get. A second for the same entity takes the place of the first. Not for an entity
-    // given joints' matrices in this view, nor one that shows a sprite or a text. With bindings, a shader that declares
-    // nothing in group 3 draws nothing, which is warned of once, naming the entity and the shader. NULL for a count of
-    // 0; and anywhere else, or for a drawing that is wrong, NULL too, setting the last error.
+    // given joints' matrices or moved vertices in this view, nor one that shows a sprite or a text. With bindings, a
+    // shader that declares nothing in group 3 draws nothing, which is warned of once, naming the entity and the shader.
+    // NULL for a count of 0; and anywhere else, or for a drawing that is wrong, NULL too, setting the last error.
     uint32_t *(*drawing_add)(cog_scene scene, const cog_scene_drawing *drawing);
     // Sets one value that material's shader reads, by its name there: a uniform of group 1, or a field of a uniform
     // struct there, "roughness" and not "material.roughness". values: count floats, copied, turned into whole numbers
@@ -693,6 +721,12 @@ typedef struct cog_scene_api {
     // known to live. NULL, silently, for a mesh made without, for one not READY and for 0; for a stale one NULL too,
     // setting the last error.
     COG_THREADSAFE const cog_mesh_extra *(*mesh_get_extra)(cog_mesh mesh);
+    // Called by a subscriber of COG_SCENE_DRAW_HOOK alone, on the thread it is called on, while it is called: room for
+    // count vertices, moved, in this frame's buffer, for cog_scene_draw_data's first_vertices, which gives where they
+    // begin, counted in cog_moved_vertex. Nothing is in them until a subscriber of COG_SCENE_MOVE_VERTICES_HOOK writes
+    // them, all of them. 0, silently, where the frame has no more room: the entity is then to be drawn in its mesh's
+    // own shape. Anywhere else, or for a count of 0, it gives 0 too, and sets the last error.
+    uint32_t (*moved_vertices_add)(cog_scene scene, uint32_t count);
 } cog_scene_api;
 
 #define COG_SCENE_API         "cog.scene"

@@ -1,12 +1,12 @@
 // Scene's embedded resources (api.md, Resources): the WGSL sources "cog:wgsl/scene", "cog:wgsl/lighting",
-// "cog:wgsl/material", "cog:wgsl/skin", "cog:wgsl/sprite" and "cog:wgsl/text", embedded through gfx_api->embed_wgsl by
-// scene's first call, so any shader created after it can include them; and the shaders "cog:shaders/unlit",
-// "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear" and "cog:shaders/debug", the
-// material "cog:materials/default", and the meshes "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and
-// "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids that core keeps loaded
-// for good. The WGSL is the files beside this one, in src/scene/builtin/wgsl/, which build.zig takes the comments out
-// of. Debug text draws through debug's variant made with TEXT, a shader of scene's own, which no id's reload makes
-// again.
+// "cog:wgsl/material", "cog:wgsl/moved", "cog:wgsl/packed_normal", "cog:wgsl/morph", "cog:wgsl/skin",
+// "cog:wgsl/sprite" and "cog:wgsl/text", embedded through gfx_api->embed_wgsl by scene's first call, so any shader
+// created after it can include them; and the shaders "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite",
+// "cog:shaders/text", "cog:shaders/clear" and "cog:shaders/debug", the material "cog:materials/default", and the meshes
+// "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call
+// that may need them, as embedded ids that core keeps loaded for good. The WGSL is the files beside this one, in
+// src/scene/builtin/wgsl/, which build.zig takes the comments out of. Debug text draws through debug's variant made
+// with TEXT, a shader of scene's own, which no id's reload makes again.
 
 #include "gfx/api.h"
 #include "scene/builtin/scene.h"
@@ -26,6 +26,18 @@ static const char lighting_wgsl[] = {
 
 static const char material_wgsl[] = {
 #embed <scene/builtin/wgsl/material.wgsl>
+    , 0};
+
+static const char moved_wgsl[] = {
+#embed <scene/builtin/wgsl/moved.wgsl>
+    , 0};
+
+static const char packed_normal_wgsl[] = {
+#embed <scene/builtin/wgsl/packed_normal.wgsl>
+    , 0};
+
+static const char morph_wgsl[] = {
+#embed <scene/builtin/wgsl/morph.wgsl>
     , 0};
 
 static const char skin_wgsl[] = {
@@ -256,6 +268,9 @@ void scene_embed(void) {
         gfx_api->embed_wgsl("cog:wgsl/scene", scene_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/lighting", lighting_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/material", material_wgsl);
+        gfx_api->embed_wgsl("cog:wgsl/moved", moved_wgsl);
+        gfx_api->embed_wgsl("cog:wgsl/packed_normal", packed_normal_wgsl);
+        gfx_api->embed_wgsl("cog:wgsl/morph", morph_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/skin", skin_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/sprite", sprite_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/text", text_wgsl);

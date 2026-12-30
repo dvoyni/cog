@@ -175,6 +175,11 @@ static inline void write_sprite_color(cog_world world, cog_entity entity, cog_co
     ((cog_sprite *)ecs_api->entity_write(world, entity, scene_api->sprite_component()))->color = color;
 }
 
+// Gives entity of scene_world a cog_draw_order of order.
+static inline void set_draw_order(cog_entity entity, int32_t order) {
+    put(scene_world, entity, scene_api->draw_order_component(), &(cog_draw_order){order});
+}
+
 // Writes entity's cog_transform, which it carries: at x, y, scaled by scale.
 static inline void write_transform(cog_world world, cog_entity entity, float x, float y, cog_vec3 scale) {
     *(cog_transform *)ecs_api->entity_write(world, entity, scene_api->transform_component()) =
