@@ -140,6 +140,8 @@ typedef struct gltf_mesh {
     bool has_joints;    // some primitive of triangles is bent
     gltf_run target_names; // of its extras, else of its first primitive's, among the file's target_names
     gltf_run weights;      // its targets', among the file's weights
+    uint32_t target_count; // the most that a primitive of its has, one of points or lines too
+    uint64_t target_name_size; // bytes of target_names
 } gltf_mesh;
 
 // Some of the file's nodes, one after another among its node_indices.
@@ -153,8 +155,8 @@ typedef struct gltf_skin {
     uint32_t inverse_binds; // an accessor of a matrix for each, or more; GLTF_NONE where they move nothing
 } gltf_skin;
 
-// How a channel's node gets from one key to the next: at once, in a line, or along the curve that the tangents at both
-// give, each key being its value between the one it comes in by and the one it leaves by.
+// How what a channel moves gets from one key to the next: at once, in a line, or along the curve that the tangents at
+// both give, each key being its value between the one it comes in by and the one it leaves by.
 typedef enum gltf_interpolation { GLTF_LINEAR, GLTF_STEP, GLTF_CUBIC } gltf_interpolation;
 
 typedef struct gltf_clip_sampler {
@@ -162,14 +164,18 @@ typedef struct gltf_clip_sampler {
     gltf_interpolation interpolation;
 } gltf_clip_sampler;
 
-// What of its node a channel moves.
-typedef enum gltf_channel_kind { GLTF_TURN, GLTF_MOVE, GLTF_SCALE } gltf_channel_kind;
+// What of its node a channel moves: where it stands, or the weights of its mesh's morph targets, a number for each of
+// them at each key.
+typedef enum gltf_channel_kind { GLTF_TURN, GLTF_MOVE, GLTF_SCALE, GLTF_WEIGHTS } gltf_channel_kind;
 
 typedef struct gltf_channel {
     uint32_t number; // among the clip's in the file
     uint32_t node;
     uint32_t sampler; // among the file's clip_samplers, with floats' times and as many values of its kind
     gltf_channel_kind kind;
+    // For GLTF_WEIGHTS alone, its node's; GLTF_NONE where that has none, or no targets, and then the values may be of
+    // any count.
+    uint32_t mesh;
 } gltf_channel;
 
 // An animation of the file's. Its channels are those that move a node, whose list is what the clip moves.
@@ -177,7 +183,7 @@ typedef struct gltf_clip {
     cog_json_string name; // ptr NULL for none
     uint32_t first_channel, channel_count; // among the file's channels
     uint32_t first_sampler, sampler_count; // among its clip_samplers
-    bool has_weights, has_pointers; // channels of morph targets and by KHR_animation_pointer, neither of which is kept
+    bool has_pointers; // channels by KHR_animation_pointer, which are not kept
 } gltf_clip;
 
 // An image, a file beside the model or bytes inside it (gltf_is_image_inside).
@@ -404,6 +410,15 @@ bool gltf_read_elements(const gltf_file *file, uint32_t index, gltf_element_arra
 // Reads the elements of the accessor at index, sparse ones too, as the floats that they stand for, into floats, which
 // has room for all their components. False as gltf_read_elements, and threads may call it as that.
 bool gltf_read_floats(const gltf_file *file, uint32_t index, float *floats, char *problem);
+
+// How many numbers a key of the channel has, a curve's without its tangents; 0 for weights of no targets.
+static inline uint32_t gltf_count_key_numbers(const gltf_file *file, const gltf_channel *channel) {
+    switch (channel->kind) {
+    case GLTF_TURN: return 4;
+    case GLTF_WEIGHTS: return channel->mesh == GLTF_NONE ? 0 : file->meshes[channel->mesh].target_count;
+    default: return 3;
+    }
+}
 
 // The bytes of one component.
 uint32_t gltf_get_component_size(gltf_component component);

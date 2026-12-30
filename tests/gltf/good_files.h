@@ -25,6 +25,10 @@ const char *get_moved_text(void);
 const char *get_clips_text(void);
 cog_bytes get_clips_data(void);
 
+// A character's with clips that move its morph targets, and its "data.bin" (clip_tests.c).
+const char *get_face_text(void);
+cog_bytes get_face_data(void);
+
 // One loaded for its motions alone, by its traits, beside the same "data.bin" (clip_tests.c).
 const char *get_library_text(void);
 const char *get_library_traits(void);

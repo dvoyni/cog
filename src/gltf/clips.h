@@ -1,11 +1,12 @@
 // What the loader of glTF models asks of clips.c: a motion of each of a file's clips (architecture.md, Models,
-// Skeletons, skins and clips).
+// Skeletons, skins and clips, and Morph targets of a file).
 
 #ifndef COG_GLTF_CLIPS_H
 #define COG_GLTF_CLIPS_H
 
 #include "cog.h"
 #include "gltf/gltf.h"
+#include "gltf/targets.h"
 
 // What a clip becomes.
 typedef struct gltf_clip_motion {
@@ -18,16 +19,22 @@ typedef struct gltf_clips {
     cog_resource res;
     const char *id;
     gltf_file *file;
-    bool *channel_moves; // by a channel of the file's, whether it has its node anywhere but at rest (gltf_find_moves)
+    // By a channel of the file's, whether it has its node anywhere but at rest, which one of weights has not
+    // (gltf_find_moves).
+    bool *channel_moves;
     // What gltf_find_moves needs none of:
     const gltf_skeletons *skeletons; // with none, no clip is a motion
     const char *const *joint_names;  // by a node, for one that is a joint
     const cog_skeleton *handles;     // the skeletons', each made before any motion
+    const gltf_mesh_targets *targets; // by a mesh; NULL where none has any
     gltf_clip_motion *motions;       // by a clip
     const uint32_t *character_skeletons; // by a node, the skeleton whose character it is; GLTF_NONE for none
+    // By a node, the skeleton whose character its mesh is part of: that of the skin that bends it, else the nearest at
+    // or above it; GLTF_NONE for none.
+    const uint32_t *target_skeletons;
 } gltf_clips;
 
-// Logs what of the file's clips cog does not read, over its structure alone.
+// Logs what of the file's clips cog does not read, whatever the game has, over its structure alone.
 void gltf_log_unread_clips(const gltf_file *file, const char *id);
 
 // Whether some clip moves what KHR_animation_pointer names, which gltf_log_unread_clips says.
@@ -43,7 +50,8 @@ bool gltf_unpack_model_view(cog_resource res, gltf_file *file, uint32_t index);
 bool gltf_find_moves(gltf_clips *clips);
 
 // Finds which clip becomes a motion, on which skeleton and by which name, into clips->motions, reading no
-// key, notes that their views are used, and logs what is left out.
+// key, notes that their views are used, and logs what is left out. Called while the file still has its meshes and
+// skins.
 void gltf_find_motions(gltf_clips *clips);
 
 // Makes the motion of the clip at index, one that becomes one, once the file's data is there. It changes nothing of

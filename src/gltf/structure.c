@@ -847,7 +847,7 @@ static void read_clip_sampler(gltf_file *file, cog_json *in) {
 
 // Reads the channel due, the clip's number-th, and keeps one that moves a node.
 static void read_channel(gltf_file *file, cog_json *in, gltf_clip *clip, uint32_t number) {
-    gltf_channel channel = {.number = number, .node = GLTF_NONE, .sampler = GLTF_NONE};
+    gltf_channel channel = {.number = number, .node = GLTF_NONE, .sampler = GLTF_NONE, .mesh = GLTF_NONE};
     cog_json_string name, path = {};
     cog_json_begin_object(in);
     while (cog_json_take_field(in, &name)) {
@@ -862,11 +862,11 @@ static void read_channel(gltf_file *file, cog_json *in, gltf_clip *clip, uint32_
         } else cog_json_skip(in);
     }
     if (!path.ptr) return;
-    if (cog_json_is_equal(path, "weights")) clip->has_weights = true;
     if (cog_json_is_equal(path, "pointer")) clip->has_pointers = true;
     if (cog_json_is_equal(path, "rotation")) channel.kind = GLTF_TURN;
     else if (cog_json_is_equal(path, "translation")) channel.kind = GLTF_MOVE;
     else if (cog_json_is_equal(path, "scale")) channel.kind = GLTF_SCALE;
+    else if (cog_json_is_equal(path, "weights")) channel.kind = GLTF_WEIGHTS;
     else return;
     if (channel.node == GLTF_NONE) return; // an extension's, which the specification has others pass over
     file->channels = make_room(file, file->channels, file->channel_count, sizeof *file->channels);
@@ -1128,10 +1128,15 @@ static void use_accessor_views(gltf_file *file, uint32_t index) {
 
 // Checks each mesh's primitives, and notes which views are used by those that a mesh of cog's is made of.
 static bool check_meshes(gltf_file *file) {
-    for (uint32_t i = 0; i < file->mesh_count; i++)
+    for (uint32_t i = 0; i < file->mesh_count; i++) {
+        const gltf_run names = file->meshes[i].target_names;
+        for (uint32_t at = 0; at < names.count; at++)
+            file->meshes[i].target_name_size += file->target_names[names.first + at].size;
         for (uint32_t at = 0; at < file->meshes[i].primitive_count; at++) {
             gltf_primitive *primitive = &file->primitives[file->meshes[i].first_primitive + at];
             if (!check_primitive(file, i, at, primitive)) return false;
+            if (primitive->targets.count > file->meshes[i].target_count)
+                file->meshes[i].target_count = primitive->targets.count;
             if (primitive->material != GLTF_NONE)
                 file->meshes[i].name_size += file->materials[primitive->material].name.size;
             if (!gltf_has_triangles(primitive)) continue;
@@ -1141,6 +1146,7 @@ static bool check_meshes(gltf_file *file) {
                 use_accessor_views(file, file->attributes[primitive->first_attribute + j].accessor);
             if (primitive->indices != GLTF_NONE) use_accessor_views(file, primitive->indices);
         }
+    }
     return true;
 }
 
@@ -1268,21 +1274,44 @@ static bool check_nodes(gltf_file *file) {
 }
 
 // Checks that a channel has times, and as many values of its kind, at place.
-static bool check_keys(gltf_file *file, const char *place, gltf_channel_kind kind, const gltf_clip_sampler *sampler) {
+static bool check_keys(gltf_file *file, const char *place, const gltf_channel *channel) {
+    const gltf_clip_sampler *sampler = &file->clip_samplers[channel->sampler];
     if (sampler->times >= file->accessor_count || sampler->values >= file->accessor_count)
         return fail(file, "%s: its sampler's %s names no accessor", place,
                     sampler->times >= file->accessor_count ? "input" : "output");
     const gltf_accessor *times = &file->accessors[sampler->times], *values = &file->accessors[sampler->values];
     if (times->component_count != 1 || times->component != GLTF_FLOAT)
         return fail(file, "%s: its times are no floats", place);
-    const uint32_t due = kind == GLTF_TURN ? 4 : 3;
+    const uint32_t due = channel->kind == GLTF_WEIGHTS ? 1 : channel->kind == GLTF_TURN ? 4 : 3;
     if (values->component_count != due || values->is_matrix ||
         (values->component != GLTF_FLOAT &&
          !(values->is_normalized && gltf_get_component_size(values->component) < sizeof(float))))
-        return fail(file, "%s: its values are no VEC%" PRIu32 " of floats, or of what stands for them", place, due);
-    if (values->count != times->count * (uint64_t)(sampler->interpolation == GLTF_CUBIC ? 3 : 1))
-        return fail(file, "%s has %" PRIu32 " times, and %" PRIu32 " values", place, times->count, values->count);
-    return true;
+        return fail(file, "%s: its values are no %s of floats, or of what stands for them", place,
+                    due == 1 ? "SCALAR" : due == 3 ? "VEC3" : "VEC4");
+    const uint32_t number_count = gltf_count_key_numbers(file, channel);
+    if (!number_count) return true;
+    const uint32_t per_key = number_count / due; // of the accessor's elements, divided by, or 64 bits might not hold it
+    if (values->count % per_key == 0 &&
+        values->count / per_key == times->count * (uint64_t)(sampler->interpolation == GLTF_CUBIC ? 3 : 1))
+        return true;
+    char targets[sizeof " for 4294967295 morph targets"] = "";
+    if (channel->kind == GLTF_WEIGHTS) snprintf(targets, sizeof targets, " for %" PRIu32 " morph targets", per_key);
+    return fail(file, "%s has %" PRIu32 " times, and %" PRIu32 " values%s", place, times->count, values->count,
+                targets);
+}
+
+// How many bytes a channel is read into, as floats, a curve's keys as those that they may become. Weights are counted
+// twice, since they are put in order by the target too, and with a track for each target and the names of them all,
+// which are compared.
+static uint64_t count_key_bytes(const gltf_file *file, const gltf_channel *channel) {
+    constexpr uint64_t track_size = 64;
+    const gltf_clip_sampler *sampler = &file->clip_samplers[channel->sampler];
+    const uint64_t key_count = (uint64_t)file->accessors[sampler->times].count *
+                               (sampler->interpolation == GLTF_CUBIC ? GLTF_MOST_CURVE_STEPS : 1);
+    const uint64_t number_count = gltf_count_key_numbers(file, channel);
+    if (channel->mesh == GLTF_NONE) return key_count * (1 + number_count) * sizeof(float);
+    return key_count * (1 + 2 * number_count) * sizeof(float) + number_count * track_size +
+           file->meshes[channel->mesh].target_name_size;
 }
 
 // Checks what each clip's channels name, and makes their samplers' numbers the file's. How much data they are read into
@@ -1298,11 +1327,11 @@ static bool check_clips(gltf_file *file) {
             if (channel->node >= file->node_count) return fail(file, "%s names no node", place);
             if (channel->sampler >= clip->sampler_count) return fail(file, "%s names no sampler", place);
             channel->sampler += clip->first_sampler;
-            const gltf_clip_sampler *sampler = &file->clip_samplers[channel->sampler];
-            if (!check_keys(file, place, channel->kind, sampler)) return false;
-            const uint32_t most_steps = sampler->interpolation == GLTF_CUBIC ? GLTF_MOST_CURVE_STEPS : 1;
-            const uint32_t float_count = channel->kind == GLTF_TURN ? 5 : 4; // its time's among them
-            size += (uint64_t)file->accessors[sampler->times].count * most_steps * float_count * sizeof(float);
+            const uint32_t mesh = file->nodes[channel->node].mesh;
+            if (channel->kind == GLTF_WEIGHTS && mesh != GLTF_NONE && file->meshes[mesh].target_count)
+                channel->mesh = mesh;
+            if (!check_keys(file, place, channel)) return false;
+            size += count_key_bytes(file, channel);
             if (size > GLTF_MOST_DATA)
                 return fail(file, "%s: the keys up to it are more than %u MB", place, GLTF_MOST_DATA >> 20);
         }
