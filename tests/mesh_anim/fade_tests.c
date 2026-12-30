@@ -119,9 +119,7 @@ static void check_fades(void) {
     CHECK(play(hero, pushes[1], COG_MOTION_HOLD, 1));
     CHECK_WEIGHTS(0, 1, 0, hero);
     // A motion that shows nothing, one of a skeleton with no joint of the hero's here, has the others fill in for it.
-    const cog_joint other = {"lid", nullptr, {{}, unturned, unscaled}};
-    const cog_motion foreign = mesh_anim_api->motion_create(
-        core_api->new_resource_id(), &(cog_motion_desc){.skeleton = create_skeleton(&other, 1)});
+    const cog_motion foreign = create_foreign_motion();
     CHECK(play(hero, foreign, COG_MOTION_HOLD, 1));
     step();
     CHECK_WEIGHTS(0, 1, 0, hero);

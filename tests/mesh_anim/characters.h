@@ -63,6 +63,15 @@ static inline cog_skeleton create_skeleton(const cog_joint *joints, uint32_t cou
     return mesh_anim_api->skeleton_create(core_api->new_resource_id(), &(cog_skeleton_desc){joints, count});
 }
 
+// A motion of a lid, on a skeleton that has no other joint, which no body's has.
+static inline cog_motion create_foreign_motion(void) {
+    const cog_joint lid = {"lid", nullptr, {{}, unturned, unscaled}};
+    const cog_motion_track track = {"lid", COG_MOTION_TRACK_MOVE, false, 1, (const float[]){0},
+                                    (const float[]){0, 0, 0}};
+    return mesh_anim_api->motion_create(core_api->new_resource_id(),
+                                        &(cog_motion_desc){create_skeleton(&lid, 1), &track, 1});
+}
+
 // A triangle about the origin, 100 wide and high, with morph targets that move nothing, into res.
 static inline cog_mesh create_morph_mesh(cog_resource res, const cog_morph_target *targets, uint32_t count) {
     static const cog_vec3 corners[3] = {{-50, -50, 0}, {50, -50, 0}, {0, 50, 0}};

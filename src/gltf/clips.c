@@ -1,6 +1,7 @@
 // A file's clips made into motions (clips.h; architecture.md, Models, Skeletons, skins and clips). Which nodes they
-// move from their rest is found first, since some of the skeletons are made of those; then which clip is a motion of
-// which skeleton, and by which name, in the file's order; and then each motion is made by itself, on any thread.
+// move from their rest is found first, since some of the skeletons are made of those, and then, of the meshes that are
+// below none, which have their morph targets moved, since those get one too; then which clip is a motion of which
+// skeleton, and by which name, in the file's order; and then each motion is made by itself, on any thread.
 //
 // A channel of a node that is no joint, or that is the root, is left out. One of weights is a track for each of its
 // mesh's morph targets that it takes from its default, whatever its node is.
@@ -99,6 +100,11 @@ static const uint32_t *find_target_skeletons(const gltf_clips *clips) {
     return found;
 }
 
+static void find_skeletons_of_nodes(gltf_clips *clips) {
+    clips->character_skeletons = find_character_skeletons(clips);
+    clips->target_skeletons = find_target_skeletons(clips);
+}
+
 // Chooses the skeleton that the clip at index moves most of, by its channels, without those that keep a joint at rest
 // where skips_rest, or, where it moves no joint, that of the character it moves. counts has a 0 for each skeleton, and
 // is left so.
@@ -129,15 +135,19 @@ static uint32_t choose_skeleton_by(const gltf_clips *clips, uint32_t index, bool
     return chosen == GLTF_NONE ? moved : chosen;
 }
 
-// The skeleton of the first mesh whose morph targets the clip at index moves, of those that have one; GLTF_NONE for
-// none.
+// The skeleton of the first mesh whose morph targets the clip at index moves, of those that have one, a mesh known to
+// leave their defaults before the others; GLTF_NONE for none.
 static uint32_t find_first_target_skeleton(const gltf_clips *clips, uint32_t index) {
-    for (uint32_t i = 0; i < clips->file->clips[index].channel_count; i++) {
+    const gltf_clip *clip = &clips->file->clips[index];
+    uint32_t first = GLTF_NONE;
+    for (uint32_t i = 0; i < clip->channel_count; i++) {
         const gltf_channel *channel = get_channel(clips, index, i);
-        if (channel->mesh != GLTF_NONE && clips->target_skeletons[channel->node] != GLTF_NONE)
-            return clips->target_skeletons[channel->node];
+        if (channel->mesh == GLTF_NONE) continue;
+        const uint32_t skeleton = clips->target_skeletons[channel->node];
+        if (clips->channel_moves[clip->first_channel + i]) return skeleton;
+        if (first == GLTF_NONE) first = skeleton;
     }
-    return GLTF_NONE;
+    return first;
 }
 
 static uint32_t choose_skeleton(const gltf_clips *clips, uint32_t index, uint32_t *counts) {
@@ -152,28 +162,14 @@ static void warn_of_moved_root(const gltf_clips *clips) {
     for (uint32_t i = 0; i < clips->file->clip_count; i++) {
         const gltf_clip *clip = &clips->file->clips[i];
         for (uint32_t at = clip->first_channel; at < clip->first_channel + clip->channel_count; at++) {
-            if (clips->file->channels[at].node != root || !clips->channel_moves[at]) continue;
+            const gltf_channel *channel = &clips->file->channels[at];
+            if (channel->node != root || channel->kind == GLTF_WEIGHTS || !clips->channel_moves[at]) continue;
             core_api->log(COG_LOG_WARN, "\"%s\": %s moves %s, the root, whose place is the game's, so that is left "
                                         "out: what is to move goes below an empty", clips->id, describe_clip(clips, i),
                           describe_node(clips, root));
             break;
         }
     }
-}
-
-// Tells of the clips that are no motion, though they move morph targets, since no skeleton stands above any of these.
-static void log_clips_of_no_skeleton(const gltf_clips *clips) {
-    uint32_t count = 0, first = 0;
-    for (uint32_t i = 0; i < clips->file->clip_count; i++) {
-        bool has_targets = false;
-        for (uint32_t at = 0; at < clips->file->clips[i].channel_count; at++)
-            has_targets |= get_channel(clips, i, at)->mesh != GLTF_NONE;
-        if (has_targets && clips->motions[i].skeleton == GLTF_NONE && !count++) first = i;
-    }
-    if (count)
-        core_api->log(COG_LOG_INFO, "\"%s\": %s moves morph targets of meshes that no skeleton stands above, the first "
-                                    "of %" PRIu32 " clips left out for it", clips->id, describe_clip(clips, first),
-                      count);
 }
 
 // ---- names
@@ -243,15 +239,13 @@ void gltf_find_motions(gltf_clips *clips) {
     clips->motions = allocate(clips, file->clip_count * sizeof *clips->motions);
     for (uint32_t i = 0; i < file->clip_count; i++) clips->motions[i] = (gltf_clip_motion){.skeleton = GLTF_NONE};
     if (clips->skeletons->count) {
-        clips->character_skeletons = find_character_skeletons(clips);
-        clips->target_skeletons = find_target_skeletons(clips);
+        find_skeletons_of_nodes(clips);
         const size_t counts_size = clips->skeletons->count * sizeof(uint32_t);
         uint32_t *counts = memset(allocate(clips, counts_size), 0, counts_size);
         for (uint32_t i = 0; i < file->clip_count; i++)
             clips->motions[i].skeleton = choose_skeleton(clips, i, counts);
     }
     warn_of_moved_root(clips);
-    log_clips_of_no_skeleton(clips);
     const char **names = allocate(clips, file->clip_count * sizeof *names);
     find_names(clips, names);
     for (uint32_t i = 0; i < file->clip_count; i++) {
@@ -415,11 +409,28 @@ static bool unpack_accessor(const gltf_clips *clips, uint32_t index) {
     return true;
 }
 
-// Reads whether the channel at index moves its node, which one of weights does not. One that cannot be played is taken
-// to, but for the root's, so that the clip's motion warns of it. False where its data is wrong, which fails the model.
+// Whether some key, of width numbers each, takes the target at index from its default.
+static bool is_target_moved(const cog_motion_track *keys, uint32_t width, uint32_t index, float weight) {
+    constexpr float tolerance = 1e-4f; // which shows on no mesh
+    for (uint32_t i = 0; i < keys->key_count; i++)
+        if (fabsf(keys->values[(size_t)i * width + index] - weight) > tolerance) return true;
+    return false;
+}
+
+// Whether the keys of a channel of weights take some target of its mesh from its default.
+static bool is_shaping(const gltf_clips *clips, const gltf_channel *channel, const cog_motion_track *keys) {
+    const gltf_mesh_targets *targets = &clips->targets[channel->mesh];
+    const uint32_t width = gltf_count_key_numbers(clips->file, channel);
+    for (uint32_t i = 0; i < targets->count; i++)
+        if (is_target_moved(keys, width, i, targets->weights[i])) return true;
+    return false;
+}
+
+// Reads whether the channel at index moves its node, or, for one of weights, its mesh. One that cannot be played is
+// taken to, but for the root's place, so that the clip's motion warns of it. False where its data is wrong, which fails
+// the model.
 static bool read_move(const gltf_clips *clips, uint32_t index) {
     const gltf_channel *channel = &clips->file->channels[index];
-    if (channel->kind == GLTF_WEIGHTS) return true;
     const gltf_clip_sampler *sampler = &clips->file->clip_samplers[channel->sampler];
     if (!unpack_accessor(clips, sampler->times) || !unpack_accessor(clips, sampler->values)) return false;
     cog_arena *arena = core_api->get_thread_arena();
@@ -427,11 +438,21 @@ static bool read_move(const gltf_clips *clips, uint32_t index) {
     cog_motion_track track = {};
     const char *problem;
     const bool is_right = read_keys(clips, channel, &track, &problem);
-    if (is_right)
-        clips->channel_moves[index] = problem ? channel->node != get_root(clips->file)
-                                              : is_moving(&track, &clips->file->nodes[channel->node]);
+    const bool is_weights = channel->kind == GLTF_WEIGHTS;
+    bool *moves = &clips->channel_moves[index];
+    if (is_right && problem) *moves = is_weights || channel->node != get_root(clips->file);
+    else if (is_right && is_weights) *moves = is_shaping(clips, channel, &track);
+    else if (is_right) *moves = is_moving(&track, &clips->file->nodes[channel->node]);
+    clips->is_unread[index] = false;
     core_api->arena_reset_to(arena, mark);
     return is_right;
+}
+
+// Reads the channels of skins' joints that are not read yet, for which joints a clip moves with what else it does.
+static bool read_unread_moves(const gltf_clips *clips) {
+    for (uint32_t i = 0; i < clips->file->channel_count; i++)
+        if (clips->is_unread[i] && !read_move(clips, i)) return false;
+    return true;
 }
 
 bool gltf_find_moves(gltf_clips *clips) {
@@ -443,18 +464,33 @@ bool gltf_find_moves(gltf_clips *clips) {
             is_skin_joint[file->node_indices[file->skins[i].joints.first + at]] = true;
     if (root != GLTF_NONE) is_skin_joint[root] = false;
     clips->channel_moves = allocate(clips, file->channel_count * sizeof *clips->channel_moves);
+    clips->is_unread = allocate(clips, file->channel_count * sizeof *clips->is_unread);
     bool has_moved_node = false;
     for (uint32_t i = 0; i < file->channel_count; i++) {
         const uint32_t node = file->channels[i].node;
-        clips->channel_moves[i] = file->channels[i].kind != GLTF_WEIGHTS;
-        if (is_skin_joint[node]) continue;
+        const bool is_weights = file->channels[i].kind == GLTF_WEIGHTS;
+        clips->channel_moves[i] = !is_weights;
+        clips->is_unread[i] = !is_weights && is_skin_joint[node];
+        if (is_weights || clips->is_unread[i]) continue;
         if (!read_move(clips, i)) return false;
         has_moved_node |= node != root && clips->channel_moves[i];
     }
-    // Which joints move with those nodes, a clip's channels for the others being there too.
-    for (uint32_t i = 0; has_moved_node && i < file->channel_count; i++)
-        if (is_skin_joint[file->channels[i].node] && !read_move(clips, i)) return false;
-    return true;
+    return !has_moved_node || read_unread_moves(clips);
+}
+
+bool gltf_find_shaped_meshes(gltf_clips *clips, bool *has_any) {
+    *has_any = false;
+    bool has_weights = false;
+    for (uint32_t i = 0; i < clips->file->channel_count; i++) has_weights |= clips->file->channels[i].mesh != GLTF_NONE;
+    if (!has_weights) return true;
+    find_skeletons_of_nodes(clips);
+    for (uint32_t i = 0; i < clips->file->channel_count; i++) {
+        const gltf_channel *channel = &clips->file->channels[i];
+        if (channel->mesh == GLTF_NONE || clips->target_skeletons[channel->node] != GLTF_NONE) continue;
+        if (!read_move(clips, i)) return false;
+        *has_any |= clips->channel_moves[i];
+    }
+    return !*has_any || read_unread_moves(clips);
 }
 
 // ---- making a motion
@@ -494,14 +530,6 @@ static void add_track(clip_reading *reading, const gltf_channel *channel, cog_mo
 static uint32_t count_most_tracks(const gltf_clips *clips, const gltf_channel *channel) {
     if (channel->kind != GLTF_WEIGHTS) return 1;
     return channel->mesh == GLTF_NONE ? 0 : clips->targets[channel->mesh].count;
-}
-
-// Whether some key, of width numbers each, takes the target at index from its default.
-static bool is_target_moved(const cog_motion_track *keys, uint32_t width, uint32_t index, float weight) {
-    constexpr float tolerance = 1e-4f; // which shows on no mesh
-    for (uint32_t i = 0; i < keys->key_count; i++)
-        if (fabsf(keys->values[(size_t)i * width + index] - weight) > tolerance) return true;
-    return false;
 }
 
 // Reads a channel of weights into a track for each target that it takes from its default, for a motion of that

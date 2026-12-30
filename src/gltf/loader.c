@@ -13,9 +13,10 @@
 //
 // Each packed view, each mesh, each image inside the file, the reading of each skin and each motion is a piece of the
 // work by itself, run in any order and at once. The skeletons are made before them, since the motions are on them, and
-// before those, the keys of clips that may move plain nodes are read, unpacked at once where they are packed. The last
-// view unpacked begins the others, and the last of those, or of the images beside the model, makes the rest. What the
-// file's structure alone tells is warned of before the pieces, so that the log keeps the file's order.
+// before those, the keys of clips that may move plain nodes, or the morph targets of meshes that no skeleton stands
+// above, are read, unpacked at once where they are packed. The last view unpacked begins the others, and the last of
+// those, or of the images beside the model, makes the rest. What the file's structure alone tells is warned of before
+// the pieces, so that the log keeps the file's order.
 //
 // A file loaded for its motions alone goes the same way, with the rest of it left out of the structure once its
 // skeletons and its motions are found (leave_out_body).
@@ -952,9 +953,16 @@ static bool find_skeletons(model *model) {
                                         "nodes and its skinned meshes stand as they were bound", model->id);
         return true;
     }
-    model->clips = (gltf_clips){.res = model->res, .id = model->id, .file = file};
+    model->clips = (gltf_clips){.res = model->res,
+                                .id = model->id,
+                                .file = file,
+                                .targets = model->targets.meshes,
+                                .skeletons = &model->skeletons};
     if (!gltf_find_moves(&model->clips)) return false;
     model->skeletons = gltf_find_skeletons(file, model->clips.channel_moves);
+    bool has_shaped_meshes;
+    if (!gltf_find_shaped_meshes(&model->clips, &has_shaped_meshes)) return false;
+    if (has_shaped_meshes) model->skeletons = gltf_find_skeletons(file, model->clips.channel_moves);
     warn_of_skins(model);
     warn_of_apart_groups(model);
     model->joint_names = allocate(model, file->node_count * sizeof *model->joint_names);
@@ -1152,10 +1160,8 @@ static void create_skins(model *model) {
 // Finds which of the file's clips become motions, on skeletons that are made.
 static void find_motions(model *model) {
     if (!model->clips.file) return;
-    model->clips.skeletons = &model->skeletons;
     model->clips.joint_names = model->joint_names;
     model->clips.handles = model->skeleton_handles;
-    model->clips.targets = model->targets.meshes;
     gltf_find_motions(&model->clips);
 }
 

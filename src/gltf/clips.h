@@ -19,19 +19,22 @@ typedef struct gltf_clips {
     cog_resource res;
     const char *id;
     gltf_file *file;
-    // By a channel of the file's, whether it has its node anywhere but at rest, which one of weights has not
-    // (gltf_find_moves).
+    // By a channel of the file's, whether it has its node anywhere but at rest (gltf_find_moves), or, for one of
+    // weights, its mesh, which is below no other skeleton (gltf_find_shaped_meshes).
     bool *channel_moves;
-    // What gltf_find_moves needs none of:
-    const gltf_skeletons *skeletons; // with none, no clip is a motion
-    const char *const *joint_names;  // by a node, for one that is a joint
-    const cog_skeleton *handles;     // the skeletons', each made before any motion
+    // By a channel, whether it is a skin's joint's and taken to have it from rest, its keys not read.
+    bool *is_unread;
     const gltf_mesh_targets *targets; // by a mesh; NULL where none has any
-    gltf_clip_motion *motions;       // by a clip
+    const gltf_skeletons *skeletons; // with none, no clip is a motion
+    // Of the skeletons as the two functions that find by them last had them:
     const uint32_t *character_skeletons; // by a node, the skeleton whose character it is; GLTF_NONE for none
     // By a node, the skeleton whose character its mesh is part of: that of the skin that bends it, else the nearest at
     // or above it; GLTF_NONE for none.
     const uint32_t *target_skeletons;
+    // What gltf_find_motions and gltf_create_motion alone need:
+    const char *const *joint_names;  // by a node, for one that is a joint
+    const cog_skeleton *handles;     // the skeletons', each made before any motion
+    gltf_clip_motion *motions;       // by a clip
 } gltf_clips;
 
 // Logs what of the file's clips cog does not read, whatever the game has, over its structure alone.
@@ -46,8 +49,15 @@ bool gltf_unpack_model_view(cog_resource res, gltf_file *file, uint32_t index);
 
 // Finds which channels move their nodes from where the file has them, into clips->channel_moves, which it makes, by
 // their keys, since exporters write channels for nodes that stand still too. Those of skins' joints are read only where
-// a clip moves another node, and otherwise taken to move them. False where the data is wrong, which fails the model.
+// a clip moves another node, and otherwise taken to move them, and those of weights are not read, and taken to move
+// nothing. False where the data is wrong, which fails the model.
 bool gltf_find_moves(gltf_clips *clips);
+
+// Finds, among clips->skeletons, those found by the channels gltf_find_moves has told of, the meshes that none stands
+// at or above and whose morph targets some channel takes from their defaults, tells so of that channel in
+// clips->channel_moves, and gives in *has_any whether there is one, for the skeletons to be found again. False where
+// the data is wrong, which fails the model.
+bool gltf_find_shaped_meshes(gltf_clips *clips, bool *has_any);
 
 // Finds which clip becomes a motion, on which skeleton and by which name, into clips->motions, reading no
 // key, notes that their views are used, and logs what is left out. Called while the file still has its meshes and

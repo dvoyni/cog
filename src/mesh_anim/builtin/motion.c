@@ -58,6 +58,7 @@ struct mesh_anim_motion {
     cog_skeleton skeleton;
     float length;
     uint32_t track_count, morph_track_count, times_count, resting_count;
+    bool is_of_joints; // it was given tracks of joints, whatever of them is left out
     const track *tracks;
     const morph_track *morph_tracks;
     const uint32_t *resting; // the joints of the turns left out
@@ -181,7 +182,7 @@ uint32_t mesh_anim_count_morph_tracks(const mesh_anim_motion *motion) {
 }
 
 bool mesh_anim_is_morphs_alone(const mesh_anim_motion *motion) {
-    return motion->morph_track_count && !motion->track_count && !motion->resting_count;
+    return !motion->is_of_joints;
 }
 
 const char *mesh_anim_get_track_target(const mesh_anim_motion *motion, uint32_t track) {
@@ -311,22 +312,49 @@ static bool is_at_rest(const cog_motion_track *given, const cog_transform *rest)
     return is_same_key(given->kind, given->values, stands);
 }
 
-// The one of count key times that given's keys stand at, added where none is.
-static uint32_t find_times(key_times *times, uint32_t *count, const cog_motion_track *given) {
-    for (uint32_t i = 1; i < *count; i++)
-        if (times[i].count == given->key_count &&
-            (times[i].seconds == given->times ||
-             memcmp(times[i].seconds, given->times, given->key_count * sizeof(float)) == 0))
-            return i;
-    times[*count] = (key_times){given->key_count, given->times};
-    return (*count)++;
+// A motion's key times while it is made, each found by its hash, since a file may have as many as it has tracks.
+typedef struct times_table {
+    key_times *items; // the first in no slot
+    uint32_t count;
+    uint32_t *slots; // which of items, 0 for a free one
+    size_t slot_count; // a power of 2, at least twice how many there may be
+} times_table;
+
+static bool has_times(const key_times *times, const cog_motion_track *given) {
+    return times->count == given->key_count &&
+           (times->seconds == given->times ||
+            memcmp(times->seconds, given->times, given->key_count * sizeof(float)) == 0);
+}
+
+// The slot that has the times that given's keys stand at, or the free one they would take.
+static uint32_t *find_slot(const times_table *table, const cog_motion_track *given) {
+    uint64_t hash = 0;
+    for (uint32_t i = 0; i < given->key_count; i++) {
+        uint32_t word;
+        memcpy(&word, &given->times[i], sizeof word);
+        hash = (hash ^ word) * 0x9e3779b97f4a7c15u;
+    }
+    size_t at = (size_t)(hash >> 32) & (table->slot_count - 1);
+    while (table->slots[at] && !has_times(&table->items[table->slots[at]], given))
+        at = (at + 1) & (table->slot_count - 1);
+    return &table->slots[at];
+}
+
+// The one of table's key times that given's keys stand at, added where none is.
+static uint32_t find_times(times_table *table, const cog_motion_track *given) {
+    // The one before's as a rule: a clip's targets have one array of them.
+    const key_times *last = &table->items[table->count - 1];
+    if (table->count > 1 && last->seconds == given->times && last->count == given->key_count) return table->count - 1;
+    uint32_t *slot = find_slot(table, given);
+    if (*slot) return *slot;
+    table->items[table->count] = (key_times){given->key_count, given->times};
+    return *slot = table->count++;
 }
 
 // Where given's keys go, after the *key_count that others of their form take, among which it counts them: its first
 // alone, at the first of times, where they are all one.
-static track_keys place_keys(const cog_motion_track *given, bool is_still, key_times *times, uint32_t *times_count,
-                             uint32_t *key_count) {
-    const track_keys keys = {.times = is_still ? 0 : find_times(times, times_count, given),
+static track_keys place_keys(const cog_motion_track *given, bool is_still, times_table *times, uint32_t *key_count) {
+    const track_keys keys = {.times = is_still ? 0 : find_times(times, given),
                              .first = *key_count,
                              .is_stepped = given->is_stepped};
     *key_count += is_still ? 1 : given->key_count;
@@ -357,7 +385,11 @@ static mesh_anim_motion *build_motion(const mesh_anim_skeleton *skeleton, const 
     uint32_t *resting = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, desc->track_count);
     key_times *times = COG_ARENA_ALLOC_ARRAY(arena, key_times, (size_t)desc->track_count + 1);
     times[0] = (key_times){1, &at_start};
-    uint32_t track_count = 0, times_count = 1, turn_count = 0, vector_count = 0, resting_count = 0;
+    times_table table = {.items = times, .count = 1, .slot_count = 2};
+    while (table.slot_count < 2 * (size_t)desc->track_count) table.slot_count *= 2;
+    table.slots = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, table.slot_count);
+    memset(table.slots, 0, table.slot_count * sizeof *table.slots);
+    uint32_t track_count = 0, turn_count = 0, vector_count = 0, resting_count = 0;
     uint32_t morph_track_count = 0, weight_count = 0;
     float first = INFINITY, last = -INFINITY;
     for (uint32_t i = 0; i < desc->track_count; i++) {
@@ -369,7 +401,7 @@ static mesh_anim_motion *build_motion(const mesh_anim_skeleton *skeleton, const 
             morph_sources[morph_track_count] = given;
             morph_tracks[morph_track_count++] =
                 (morph_track){core_api->string_keep(given->target),
-                              place_keys(given, is_still, times, &times_count, &weight_count)};
+                              place_keys(given, is_still, &table, &weight_count)};
             continue;
         }
         const uint32_t joint = mesh_anim_find_joint(skeleton, given->joint);
@@ -385,8 +417,9 @@ static mesh_anim_motion *build_motion(const mesh_anim_skeleton *skeleton, const 
         uint32_t *key_count = given->kind == COG_MOTION_TRACK_TURN ? &turn_count : &vector_count;
         sources[track_count] = given;
         tracks[track_count++] =
-            (track){joint, given->kind, place_keys(given, is_still, times, &times_count, key_count)};
+            (track){joint, given->kind, place_keys(given, is_still, &table, key_count)};
     }
+    const uint32_t times_count = table.count;
     size_t second_count = 0;
     for (uint32_t i = 0; i < times_count; i++) second_count += times[i].count;
 
@@ -427,6 +460,7 @@ static mesh_anim_motion *build_motion(const mesh_anim_skeleton *skeleton, const 
         .morph_track_count = morph_track_count,
         .times_count = times_count,
         .resting_count = resting_count,
+        .is_of_joints = morph_track_count < desc->track_count,
         .tracks = kept_tracks,
         .morph_tracks = kept_morph_tracks,
         .resting = kept_resting,

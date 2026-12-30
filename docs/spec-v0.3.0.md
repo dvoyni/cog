@@ -2219,6 +2219,8 @@ fn cog_morph(instance: u32, vertex: u32, shape: CogShape) -> CogShape
     uint32_t         joint_count;   // 0 = none: a character whose motions move morph targets alone
 ```
 
+`skeleton_create`'s comment says so too, and no longer that a desc with no joint is refused.
+
 The tracks of a motion:
 
 ```c

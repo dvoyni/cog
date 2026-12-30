@@ -214,8 +214,8 @@ static mesh_anim_skeleton *build_skeleton(const making *made) {
 cog_skeleton mesh_anim_skeleton_create(cog_resource res, const cog_skeleton_desc *desc) {
     static const char call[] = "mesh_anim_api->skeleton_create";
     if (!res.id) return (cog_skeleton){};
-    if (!desc || !desc->joints || !desc->joint_count) {
-        core_api->fail_at_call(call, "desc has no joint");
+    if (!desc || (desc->joint_count && !desc->joints)) {
+        core_api->fail_at_call(call, "%s", desc ? "desc->joints is NULL" : "desc is NULL");
         return (cog_skeleton){};
     }
     const uint32_t count = desc->joint_count;

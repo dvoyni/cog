@@ -264,7 +264,7 @@ float mesh_anim_read_track_weight(const mesh_anim_motion *motion, uint32_t track
 void mesh_anim_visit_morph_keys(const mesh_anim_motion *motion, const uint32_t *tracks, uint32_t count,
                                 void (*visit)(void *payload, const float *weights), void *payload);
 
-// Whether motion moves morph targets and no joint, so that it fits any skeleton.
+// Whether motion has no track of a joint, only morph targets' if any, so that it fits any skeleton.
 bool mesh_anim_is_morphs_alone(const mesh_anim_motion *motion);
 
 // ---- motions that a file does not have (asked.c)

@@ -1,8 +1,8 @@
 // Motions that move morph targets (architecture.md, Morph targets, Weights that a motion moves), on headless, each test
 // in a child stepping a loop by quarters of a second, which floats hold exactly: keys, on every mesh of a character
 // that has the target and under the game's weight; motions one over another, faded, mixed and given back; a face
-// played over a body, by COG_BODY_PART_MORPHS; and a motion of another skeleton. What is refused is in motion_tests.c. All of a
-// mesh's weights at once are in builtin/shown_weight_tests.c.
+// played over a body, by COG_BODY_PART_MORPHS; a motion of another skeleton; and a character with no joints. What is
+// refused is in motion_tests.c. All of a mesh's weights at once are in builtin/shown_weight_tests.c.
 
 #include "mesh_anim/characters.h"
 #include "test.h"
@@ -342,6 +342,40 @@ static void check_foreign(void) {
     CHECK(play(hero, nullptr, lifted, COG_MOTION_LOOP, 0));
     CHECK_WEIGHT(0, face, "Jaw");
     CHECK(strstr(logged, "have no joint of one name"));
+}
+
+// A character with no joints, a flag, below one with some.
+static void check_flag(void) {
+    const cog_entity hero = create_hero();
+    const cog_skeleton cloth = create_skeleton(nullptr, 0);
+    CHECK(cloth.id);
+    const cog_entity flag = create_character(world, hero, (cog_transform){{}, unturned, unscaled}, cloth);
+    const cog_entity mesh = put_mesh_below(flag, &(cog_morph_target){"Wave", .weight = 0.25f}, 1);
+    const cog_motion_track wave = {.kind = COG_MOTION_TRACK_MORPH, .key_count = 2, .times = second, .values = second,
+                                   .target = "Wave"};
+    CHECK(play(flag, nullptr, create_motion(cloth, &wave, 1), COG_MOTION_HOLD, 0.5f));
+    step();
+    CHECK_WEIGHT(0.5f * 0.25f + 0.5f * 0.25f, mesh, "Wave");
+    step();
+    CHECK_WEIGHT(0.5f, mesh, "Wave");
+    CHECK(mesh_anim_api->morph_set_weight(scene, hero, "Wave", 8));
+    CHECK_WEIGHT(0.5f, mesh, "Wave");
+    // One with no track fits a body, and one that moves joints alone does not fit the flag.
+    CHECK(play(hero, nullptr, create_motion(cloth, nullptr, 0), COG_MOTION_LOOP, 0));
+    CHECK_EQ_FLOAT(0, get_hips_x(hero), 0);
+    CHECK_EQ_STR("", logged);
+    CHECK(play(flag, nullptr, create_foreign_motion(), COG_MOTION_LOOP, 0));
+    CHECK_WEIGHT(0.25f, mesh, "Wave");
+    CHECK(strstr(logged, "have no joint of one name"));
+}
+
+TEST_CHILD(plays_a_flag) {
+    compose();
+    run_stepping(0.25f, check_flag);
+}
+
+TEST(a_character_with_no_joints_plays_what_moves_targets_and_ends_the_search_for_the_games_weights) {
+    CHECK_CHILD_PASSED(plays_a_flag);
 }
 
 TEST_CHILD(moves_targets_of_another) {
