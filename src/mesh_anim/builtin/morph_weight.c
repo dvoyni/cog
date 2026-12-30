@@ -58,12 +58,13 @@ uint32_t mesh_anim_read_given_weights(const cog_world_head *world, cog_entity en
     return given_count;
 }
 
-uint32_t mesh_anim_work_out_morph_weights(cog_scene scene, const cog_world_head *world, cog_entity entity,
-                                          const mesh_anim_morph_mesh *morphs, float *weights) {
+uint32_t mesh_anim_work_out_morph_weights(const cog_world_head *world, cog_entity entity,
+                                          const mesh_anim_morph_mesh *morphs, const mesh_anim_showing *showing,
+                                          uint32_t showing_count, float *weights) {
     for (uint32_t i = 0; i < morphs->target_count; i++) weights[i] = morphs->targets[i].default_weight;
     bool is_given[COG_MORPH_MAX_TARGETS] = {};
     const uint32_t given_count = mesh_anim_read_given_weights(world, entity, morphs, is_given, weights);
-    if (given_count < morphs->target_count) mesh_anim_play_morphs(scene, world, entity, morphs, is_given, weights);
+    if (given_count < morphs->target_count) mesh_anim_play_morphs(showing, showing_count, morphs, is_given, weights);
     uint32_t on_count = 0;
     for (uint32_t i = 0; i < morphs->target_count; i++) on_count += weights[i] != 0;
     return on_count;
@@ -191,7 +192,9 @@ bool mesh_anim_morph_get_weight(cog_scene scene, cog_entity entity, const char *
     // The motions as on a mesh of that target alone.
     const mesh_anim_named_target name = {target, 0};
     const mesh_anim_morph_mesh alone = {.target_count = 1, .names = &name};
-    return mesh_anim_play_morphs(scene, world, entity, &alone, &(bool){false}, weight) || has_default;
+    mesh_anim_showing showing[COG_MOTION_MAX_PLAYING];
+    const uint32_t count = mesh_anim_list_showing_above(scene, world, entity, showing);
+    return mesh_anim_play_morphs(showing, count, &alone, &(bool){false}, weight) || has_default;
 }
 
 uint32_t mesh_anim_morph_get_targets(cog_scene scene, cog_entity entity, const char **names, uint32_t capacity) {

@@ -48,7 +48,9 @@ void cog_mesh_anim_builtin_register(void) {
         cog_hook_subscribe(COG_SCENE_UPDATE_HOOK, mesh_anim_update_boxes, nullptr);
         cog_hook_subscribe(COG_SCENE_UPDATE_HOOK, mesh_anim_watch_morph_names, nullptr);
         cog_hook_subscribe(COG_SCENE_DRAW_HOOK, mesh_anim_give_joints, nullptr);
+        cog_hook_subscribe(COG_SCENE_DRAW_HOOK, mesh_anim_give_moved_vertices, nullptr);
         cog_hook_subscribe(COG_SCENE_DRAW_HOOK, mesh_anim_check_morph_names, nullptr);
+        cog_hook_subscribe(COG_SCENE_MOVE_VERTICES_HOOK, mesh_anim_move_vertices, nullptr);
     }
     mesh_anim_register_components();
 }

@@ -2448,7 +2448,7 @@ Decided in [morph: weights moved by a clip, with a skeleton or without, and what
 - **The game's weight stands in place of all of it,** target by target. There is no share and no adding. To let go without a jump a game clears the weight, asks `mesh_anim_api->morph_get_weight`, which then gives the motion's, and sets one on the way to it, each frame.
 - **A target that no mesh of the character has** is passed over and not logged: outfits and bodies differ, and a clip of speech often has more than its model.
 - **With no joints:** a skeleton may have none, `mesh_anim_api->skeleton_create` taking 0 of them, so that a flag or a lone head is a character, played by the same calls, at whose entity the search for the game's weights ends. A motion that moves targets alone fits any skeleton. Having no joint in common is an error only for one that moves joints.
-- **They are worked out with the character's pose,** once a frame, by the same worker, only for characters that a view shows.
+- **They are worked out as poses are,** once a frame, across the workers, only for what a view shows. What each character plays is listed before, once and on one thread, since that takes the resources' lock for every motion.
 
 ### How the vertices are moved
 

@@ -4,6 +4,7 @@
 
 #include "mesh_anim/builtin/mesh_anim.h"
 #include "mesh_anim/characters.h"
+#include "mesh_anim/builtin/packed_numbers.h"
 #include "scene/builtin/offscreen.h"
 #include "run.h"
 #include "test.h"
@@ -14,21 +15,6 @@
 #include <string.h>
 
 // ---- read back
-
-// A signed number of bits bits at shift of number, over the most it can be, as unpack2x16snorm and unpack4x8snorm have
-// it.
-static float read_snorm(uint32_t number, uint32_t shift, uint32_t bits) {
-    const int32_t value = (int32_t)(number << (32 - bits - shift)) >> (32 - bits);
-    return (float)value / (float)((1 << (bits - 1)) - 1);
-}
-
-static cog_vec3 unpack_normal(uint32_t number) {
-    float x = read_snorm(number, 0, 16), y = read_snorm(number, 16, 16);
-    const float z = 1 - fabsf(x) - fabsf(y), fold = fmaxf(-z, 0);
-    x += x >= 0 ? -fold : fold;
-    y += y >= 0 ? -fold : fold;
-    return cog_vec3_normalize((cog_vec3){x, y, z});
-}
 
 // What target of morphs, packed into numbers, does to a vertex. False for one it does not move.
 static bool read_record(const mesh_anim_morph_mesh *morphs, const uint32_t *numbers, uint32_t target,
@@ -66,11 +52,6 @@ typedef struct face {
 } face;
 
 static const cog_mesh_layout face_layout = {{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_SNORM16X4}};
-
-static cog_vec3 pick_vector(cog_rng *rng, float size) {
-    return (cog_vec3){(core_api->rng_float(rng) * 2 - 1) * size, (core_api->rng_float(rng) * 2 - 1) * size,
-                      (core_api->rng_float(rng) * 2 - 1) * size};
-}
 
 static void make_face(face *made) {
     cog_rng rng = core_api->rng_seed(3);
