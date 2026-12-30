@@ -1,6 +1,6 @@
 // Damaged models loaded (architecture.md, Models, What of a file is read): the files of loader_tests.c,
-// skeleton_tests.c and clip_tests.c, a few of their bytes, numbers, names and values changed at random, each of which loads or fails,
-// and neither ends the process nor reads past its files.
+// skeleton_tests.c, clip_tests.c and target_tests.c, a few of their bytes, numbers, names and values changed at random,
+// each of which loads or fails, and neither ends the process nor reads past its files.
 //
 // Each file is read twice. First its structure alone, by src/gltf/'s own calls, its files and what is unpacked of them
 // each placed against a page that may not be touched, so that one byte too far ends the process. Then by the loader, as
@@ -371,6 +371,14 @@ static void read_accessor(const gltf_file *file, uint32_t index) {
     if (elements.count) read_bytes((cog_bytes){elements.at + (elements.count - (size_t)1) * elements.stride, size});
 }
 
+// Reads what a target moves, as the loader does. One of more vertices than there is room for is left.
+static void read_moves(const gltf_file *file, uint32_t index) {
+    static float moves[4096][3];
+    char problem[GLTF_PROBLEM_SIZE];
+    if (index == GLTF_NONE || file->accessors[index].count > sizeof moves / sizeof *moves) return;
+    gltf_read_floats(file, index, moves[0], problem);
+}
+
 // Gives each buffer its bytes, exactly as many as the file says, at the end of a watched stretch. False where one has
 // none, or more than there is room for.
 static bool set_buffers(gltf_file *file) {
@@ -403,7 +411,10 @@ static bool unpack_views(gltf_file *file) {
     return true;
 }
 
-static bool note_clip_views(gltf_file *file) {
+// Notes the views of the targets and the clips, which a file's structure alone does not say are read.
+static bool note_views(gltf_file *file) {
+    for (uint32_t i = 0; i < file->primitive_count; i++)
+        gltf_note_target_views(file, &file->primitives[i], UINT32_MAX);
     for (uint32_t i = 0; i < file->clip_count; i++) gltf_note_clip_views(file, i);
     return true;
 }
@@ -415,13 +426,17 @@ static void read_structure(void) {
     uint8_t *bytes = take_guarded(damaged.model.size);
     memcpy(bytes, damaged.model.bytes, damaged.model.size);
     if (gltf_open(&file, (cog_bytes){bytes, damaged.model.size}, (gltf_memory){allocate_block, &blocks}) &&
-        note_clip_views(&file) && set_buffers(&file) && unpack_views(&file)) {
+        note_views(&file) && set_buffers(&file) && unpack_views(&file)) {
         for (uint32_t i = 0; i < file.primitive_count; i++) {
             const gltf_primitive *primitive = &file.primitives[i];
             if (!gltf_has_triangles(primitive)) continue;
             for (uint32_t j = 0; j < primitive->attribute_count; j++)
                 read_accessor(&file, file.attributes[primitive->first_attribute + j].accessor);
             if (primitive->indices != GLTF_NONE) read_accessor(&file, primitive->indices);
+        }
+        for (uint32_t i = 0; i < file.target_count; i++) {
+            read_moves(&file, file.targets[i].positions);
+            read_moves(&file, file.targets[i].normals);
         }
         for (uint32_t i = 0; i < file.skin_count; i++)
             if (file.skins[i].inverse_binds != GLTF_NONE) read_accessor(&file, file.skins[i].inverse_binds);

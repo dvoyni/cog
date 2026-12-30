@@ -2010,12 +2010,12 @@ What the loader makes of a mesh's targets. What is done with them is in [Morph t
 
 - **They are made through `mesh_anim_api`,** `morph_mesh_create`. In a game without that plugin a model loads without its targets, with one line in the log.
 - **Read in every form accessors come in:** floats, 8 and 16 bits, normalized or not, sparse, with no data, and packed by meshopt. A vertex that the loader repeats for its tangent has its targets repeated.
-- **Names** are the mesh's `extras.targetNames`, else its first primitive's, else numbers, `target/0`. Where the list is shorter than the targets the rest go by number, with a warning, and so does the second of one name.
+- **Names** are the mesh's `extras.targetNames`, else its first primitive's, else numbers, `target/0`. Where the list is shorter than the targets the rest go by number, with a warning, and so does the second of one name, and one named as another's number.
 - **Default weights** are those of the first node that has the mesh, else the mesh's own, else 0. Another node with others gets the first's, with a warning.
 - **A target that moves nothing in a primitive** keeps its name there and takes no memory. Of a face's targets most are empty in most of its primitives.
-- **UVs and colours that a target moves** are left out, with one line in the log, and its tangents silently.
+- **UVs and colours that a target moves,** and what else it moves but positions and normals, are left out, with one line in the log, and its tangents silently. So are its normals on a mesh that has none.
 - **More than 256 on a mesh:** the first 256 are kept, with a warning. **Primitives of one mesh with different numbers of targets,** which glTF forbids, each keep their own, with a warning.
-- **What fails the file:** a target whose number of vertices is not its mesh's, data past the end of a buffer, and targets past the limit of memory (see What of a file is read, above).
+- **What fails the file:** a target whose number of vertices is not its mesh's, data past the end of a buffer, a number that is not finite, and targets past the limit of memory (see What of a file is read, above).
 - **A mesh and all its targets are made in one piece** of the loader's work, as any mesh is, so it is never drawn without some. A face of many targets may hold a frame on the web, which `zig build bench-characters` measures.
 - **A clip's weights** are tracks of its motion, one for each target, by its name, on steps, lines and curves as joints' are.
   - One that stays at the default from end to end is left out, and one held at another value is kept with one key: in 16 of 20 real clips that move joints and weights together no target changes, and they would else hold a face still. So a clip that keeps a face neutral on purpose does nothing over another that moves it.

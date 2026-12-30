@@ -109,11 +109,23 @@ typedef enum gltf_mode {
     GLTF_TRIANGLE_FAN
 } gltf_mode;
 
+// Some of the items of one of the file's arrays, one after another.
+typedef struct gltf_run {
+    uint32_t first, count;
+} gltf_run;
+
+// A primitive's morph target: how far it moves each vertex, which are as many as the primitive's. What else of a vertex
+// the file has it move is not kept.
+typedef struct gltf_target {
+    uint32_t positions, normals; // accessors of a VEC3; GLTF_NONE for none
+} gltf_target;
+
 typedef struct gltf_primitive {
     uint32_t positions, indices; // accessors; indices GLTF_NONE for none
     uint32_t material;           // GLTF_NONE for none
     uint32_t joints, weights;    // accessors, by which it is bent; both GLTF_NONE unless a shader can read both
     uint32_t first_attribute, attribute_count; // among the file's attributes, POSITION too, all of as many elements
+    gltf_run targets;            // among the file's targets
     gltf_mode mode;
 } gltf_primitive;
 
@@ -126,6 +138,8 @@ typedef struct gltf_mesh {
     uint32_t first_primitive, primitive_count; // among the file's primitives
     uint64_t name_size; // bytes of the names of its primitives' materials, one after another
     bool has_joints;    // some primitive of triangles is bent
+    gltf_run target_names; // of its extras, else of its first primitive's, among the file's target_names
+    gltf_run weights;      // its targets', among the file's weights
 } gltf_mesh;
 
 // Some of the file's nodes, one after another among its node_indices.
@@ -258,6 +272,7 @@ typedef struct gltf_node {
     uint32_t mesh, skin, light, camera; // GLTF_NONE for none
     uint32_t parent;      // GLTF_NONE for a top node, one whose parent the scene leaves out among them
     gltf_node_list children;
+    gltf_run weights;     // its mesh's targets', among the file's weights; of none where it has the mesh's own
     cog_vec3 position;
     cog_quat rotation;
     cog_vec3 scale;
@@ -288,6 +303,10 @@ typedef struct gltf_file {
     gltf_attribute *attributes; // every primitive's, one primitive's after another's
     gltf_primitive *primitives; // every mesh's, one mesh's after another's
     gltf_mesh *meshes;
+    gltf_target *targets;          // every primitive's, one primitive's after another's
+    cog_json_string *target_names; // every mesh's and primitive's, in its targets' order; ptr NULL for what is no text
+    float *weights;                // every mesh's and node's, in its targets' order
+    cog_json_string unread_target_attribute; // the first that a target moves and cog does not; ptr NULL for none
     gltf_image *images;
     gltf_sampler *samplers;
     gltf_texture *textures;
@@ -304,8 +323,8 @@ typedef struct gltf_file {
     uint32_t *node_indices; // what every node's list and every scene's point into
     uint32_t buffer_count, view_count, accessor_count, attribute_count, primitive_count, mesh_count, image_count,
         sampler_count, texture_count, material_count, light_count, camera_count, skin_count, node_count,
-        clip_sampler_count, channel_count, clip_count, used_extension_count, required_extension_count, scene_count,
-        node_index_count;
+        target_count, target_name_count, weight_count, clip_sampler_count, channel_count, clip_count,
+        used_extension_count, required_extension_count, scene_count, node_index_count;
     uint32_t scene;      // the one the model is made of; GLTF_NONE where the file has none
     uint32_t *tree;      // the nodes the model is made of, in tree order: each before those below it
     uint32_t tree_count;
@@ -339,6 +358,10 @@ uint32_t gltf_get_slot_image(const gltf_file *file, const gltf_material *materia
 // Notes on each image the slots that the file's materials now use it in, and that its view is used, as gltf_open does:
 // for whoever has chosen their textures anew.
 void gltf_note_slots(gltf_file *file);
+
+// Notes that the views of what the first count of a primitive's targets move are used, or of all where they are fewer,
+// for whoever makes its mesh with them.
+void gltf_note_target_views(gltf_file *file, const gltf_primitive *primitive, uint32_t count);
 
 // Notes that the views of the clip at index are used, for whoever makes a motion of it.
 void gltf_note_clip_views(gltf_file *file, uint32_t index);
@@ -377,6 +400,10 @@ const char *gltf_make_path(const gltf_file *file, const char *id, cog_json_strin
 // wrong in problem, which has room for GLTF_PROBLEM_SIZE bytes. It changes nothing of file, so threads may each read an
 // accessor where the memory's alloc may be called from them.
 bool gltf_read_elements(const gltf_file *file, uint32_t index, gltf_element_array *elements, char *problem);
+
+// Reads the elements of the accessor at index, sparse ones too, as the floats that they stand for, into floats, which
+// has room for all their components. False as gltf_read_elements, and threads may call it as that.
+bool gltf_read_floats(const gltf_file *file, uint32_t index, float *floats, char *problem);
 
 // The bytes of one component.
 uint32_t gltf_get_component_size(gltf_component component);

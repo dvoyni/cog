@@ -269,10 +269,71 @@ static void read_attributes(gltf_file *file, cog_json *in, gltf_primitive *primi
     primitive->attribute_count = file->attribute_count - primitive->first_attribute;
 }
 
-static void read_primitive(gltf_file *file, cog_json *in) {
+// Reads the morph target due. Its tangents are passed over, and what else it moves is told of.
+static void read_target(gltf_file *file, cog_json *in) {
+    gltf_target target = {GLTF_NONE, GLTF_NONE};
+    cog_json_string name;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &name)) {
+        if (cog_json_is_equal(name, "POSITION")) target.positions = read_index(in);
+        else if (cog_json_is_equal(name, "NORMAL")) target.normals = read_index(in);
+        else {
+            if (!file->unread_target_attribute.ptr && !cog_json_is_equal(name, "TANGENT"))
+                file->unread_target_attribute = name;
+            cog_json_skip(in);
+        }
+    }
+    file->targets = make_room(file, file->targets, file->target_count, sizeof *file->targets);
+    file->targets[file->target_count++] = target;
+}
+
+// Reads the names of the targets in the extras due, which may be anything, as may what they hold.
+static gltf_run read_target_names(gltf_file *file, cog_json *in) {
+    gltf_run names = {};
+    if (cog_json_get_type(in) != COG_JSON_OBJECT) {
+        cog_json_skip(in);
+        return names;
+    }
+    cog_json_string field;
+    cog_json_begin_object(in);
+    while (cog_json_take_field(in, &field)) {
+        if (!cog_json_is_equal(field, "targetNames") || cog_json_get_type(in) != COG_JSON_ARRAY) {
+            cog_json_skip(in);
+            continue;
+        }
+        names.first = file->target_name_count;
+        cog_json_begin_array(in);
+        while (cog_json_take_item(in)) {
+            cog_json_string name = {};
+            if (cog_json_get_type(in) == COG_JSON_STRING) name = cog_json_read_string(in);
+            else cog_json_skip(in);
+            file->target_names =
+                make_room(file, file->target_names, file->target_name_count, sizeof *file->target_names);
+            file->target_names[file->target_name_count++] = name;
+        }
+        names.count = file->target_name_count - names.first;
+    }
+    return names;
+}
+
+// Reads the targets' weights due, a mesh's or a node's.
+static gltf_run read_weights(gltf_file *file, cog_json *in) {
+    gltf_run weights = {.first = file->weight_count};
+    cog_json_begin_array(in);
+    while (cog_json_take_item(in)) {
+        file->weights = make_room(file, file->weights, file->weight_count, sizeof *file->weights);
+        file->weights[file->weight_count++] = cog_json_read_float(in);
+    }
+    weights.count = file->weight_count - weights.first;
+    return weights;
+}
+
+// Reads the primitive due, and gives the targets' names in its extras.
+static gltf_run read_primitive(gltf_file *file, cog_json *in) {
     gltf_primitive primitive = {
         .positions = GLTF_NONE, .indices = GLTF_NONE, .material = GLTF_NONE, .joints = GLTF_NONE,
         .weights = GLTF_NONE, .mode = GLTF_TRIANGLES};
+    gltf_run target_names = {};
     cog_json_string name;
     cog_json_begin_object(in);
     while (cog_json_take_field(in, &name)) {
@@ -280,25 +341,37 @@ static void read_primitive(gltf_file *file, cog_json *in) {
         else if (cog_json_is_equal(name, "indices")) primitive.indices = read_index(in);
         else if (cog_json_is_equal(name, "material")) primitive.material = read_index(in);
         else if (cog_json_is_equal(name, "mode")) primitive.mode = (gltf_mode)read_index(in);
-        else cog_json_skip(in);
+        else if (cog_json_is_equal(name, "extras")) target_names = read_target_names(file, in);
+        else if (cog_json_is_equal(name, "targets")) {
+            primitive.targets.first = file->target_count;
+            cog_json_begin_array(in);
+            while (cog_json_take_item(in)) read_target(file, in);
+            primitive.targets.count = file->target_count - primitive.targets.first;
+        } else cog_json_skip(in);
     }
     file->primitives = make_room(file, file->primitives, file->primitive_count, sizeof *file->primitives);
     file->primitives[file->primitive_count++] = primitive;
+    return target_names;
 }
 
 static void read_mesh(gltf_file *file, cog_json *in) {
     gltf_mesh mesh = {.first_primitive = file->primitive_count};
+    gltf_run first_names = {}; // its first primitive's
     cog_json_string name;
     cog_json_begin_object(in);
     while (cog_json_take_field(in, &name)) {
-        if (!cog_json_is_equal(name, "primitives")) {
-            cog_json_skip(in);
-            continue;
-        }
-        cog_json_begin_array(in);
-        while (cog_json_take_item(in)) read_primitive(file, in);
+        if (cog_json_is_equal(name, "weights")) mesh.weights = read_weights(file, in);
+        else if (cog_json_is_equal(name, "extras")) mesh.target_names = read_target_names(file, in);
+        else if (cog_json_is_equal(name, "primitives")) {
+            cog_json_begin_array(in);
+            while (cog_json_take_item(in)) {
+                const gltf_run names = read_primitive(file, in);
+                if (file->primitive_count - mesh.first_primitive == 1) first_names = names;
+            }
+        } else cog_json_skip(in);
     }
     mesh.primitive_count = file->primitive_count - mesh.first_primitive;
+    if (!mesh.target_names.count) mesh.target_names = first_names;
     file->meshes = make_room(file, file->meshes, file->mesh_count, sizeof *file->meshes);
     file->meshes[file->mesh_count++] = mesh;
 }
@@ -716,6 +789,7 @@ static void read_node(gltf_file *file, cog_json *in) {
         else if (cog_json_is_equal(name, "skin")) node.skin = read_index(in);
         else if (cog_json_is_equal(name, "camera")) node.camera = read_index(in);
         else if (cog_json_is_equal(name, "children")) node.children = read_node_list(file, in);
+        else if (cog_json_is_equal(name, "weights")) node.weights = read_weights(file, in);
         else if (cog_json_is_equal(name, "translation")) read_all_floats(in, position, 3);
         else if (cog_json_is_equal(name, "rotation")) read_all_floats(in, rotation, 4);
         else if (cog_json_is_equal(name, "scale")) read_all_floats(in, scale, 3);
@@ -1001,6 +1075,28 @@ static bool check_attributes(gltf_file *file, const char *place, const gltf_prim
     return true;
 }
 
+// Checks that what a primitive's targets move is there, for each of its vertices.
+static bool check_targets(gltf_file *file, const char *place, const gltf_primitive *primitive) {
+    const uint32_t vertex_count = file->accessors[primitive->positions].count;
+    for (uint32_t i = 0; i < primitive->targets.count; i++) {
+        const gltf_target *target = &file->targets[primitive->targets.first + i];
+        const uint32_t moved[] = {target->positions, target->normals};
+        static const char *const names[] = {"POSITION", "NORMAL"};
+        for (uint32_t j = 0; j < 2; j++) {
+            if (moved[j] == GLTF_NONE) continue;
+            if (moved[j] >= file->accessor_count)
+                return fail(file, "%s.targets[%" PRIu32 "]: its %s names no accessor", place, i, names[j]);
+            const gltf_accessor *accessor = &file->accessors[moved[j]];
+            if (accessor->component_count != 3)
+                return fail(file, "%s.targets[%" PRIu32 "]: its %s is no VEC3", place, i, names[j]);
+            if (accessor->count != vertex_count)
+                return fail(file, "%s.targets[%" PRIu32 "]: its %s has %" PRIu32 " elements, and the primitive's "
+                                  "POSITION %" PRIu32, place, i, names[j], accessor->count, vertex_count);
+        }
+    }
+    return true;
+}
+
 static bool check_primitive(gltf_file *file, uint32_t mesh, uint32_t index, const gltf_primitive *primitive) {
     char place[64];
     snprintf(place, sizeof place, "meshes[%" PRIu32 "].primitives[%" PRIu32 "]", mesh, index);
@@ -1010,7 +1106,7 @@ static bool check_primitive(gltf_file *file, uint32_t mesh, uint32_t index, cons
     const gltf_accessor *positions = &file->accessors[primitive->positions];
     if (positions->component_count != 3) return fail(file, "%s: its POSITION is no VEC3", place);
     if (!positions->count) return fail(file, "%s: its POSITION has no data", place);
-    if (!check_attributes(file, place, primitive)) return false;
+    if (!check_attributes(file, place, primitive) || !check_targets(file, place, primitive)) return false;
     if (primitive->material != GLTF_NONE && primitive->material >= file->material_count)
         return fail(file, "%s names no material", place);
     if (primitive->indices == GLTF_NONE) return true;
@@ -1214,6 +1310,14 @@ static bool check_clips(gltf_file *file) {
     return true;
 }
 
+void gltf_note_target_views(gltf_file *file, const gltf_primitive *primitive, uint32_t count) {
+    for (uint32_t i = 0; i < primitive->targets.count && i < count; i++) {
+        const gltf_target *target = &file->targets[primitive->targets.first + i];
+        if (target->positions != GLTF_NONE) use_accessor_views(file, target->positions);
+        if (target->normals != GLTF_NONE) use_accessor_views(file, target->normals);
+    }
+}
+
 void gltf_note_clip_views(gltf_file *file, uint32_t index) {
     const gltf_clip *clip = &file->clips[index];
     for (uint32_t i = 0; i < clip->channel_count; i++) {
@@ -1358,40 +1462,75 @@ static const uint8_t *find_in_view(const gltf_file *file, uint32_t view, uint64_
     return (const uint8_t *)gltf_get_view_bytes(file, view).ptr + (size_t)offset;
 }
 
+// The number of the i-th element that a sparse accessor changes. GLTF_NONE with a problem for one past its last.
+static uint32_t read_changed_index(const gltf_file *file, uint32_t index, size_t i, char *problem) {
+    const gltf_accessor *accessor = &file->accessors[index];
+    const gltf_sparse *sparse = &accessor->sparse;
+    const uint8_t *indices = find_in_view(file, sparse->index_view, sparse->index_offset);
+    const uint32_t changed =
+        gltf_read_index(indices + i * gltf_get_component_size(sparse->index_component), sparse->index_component);
+    if (changed < accessor->count) return changed;
+    snprintf(problem, GLTF_PROBLEM_SIZE, "accessors[%" PRIu32 "].sparse changes element %" PRIu32 " of its %" PRIu32,
+             index, changed, accessor->count);
+    return GLTF_NONE;
+}
+
 // A sparse accessor's elements, base's but for those it changes, one right after another. at NULL with a problem where
 // it changes one past the last.
 static gltf_element_array copy_sparse_elements(const gltf_file *file, uint32_t index, gltf_element_array base,
                                                char *problem) {
     const gltf_accessor *accessor = &file->accessors[index];
     const gltf_sparse *sparse = &accessor->sparse;
-    const size_t size = get_element_size(accessor), index_size = gltf_get_component_size(sparse->index_component);
+    const size_t size = get_element_size(accessor);
     uint8_t *copy = allocate(file, (uint64_t)accessor->count * size);
     for (size_t i = 0; i < accessor->count; i++) memcpy(copy + i * size, base.at + i * base.stride, size);
-    const uint8_t *indices = find_in_view(file, sparse->index_view, sparse->index_offset);
     const uint8_t *values = find_in_view(file, sparse->value_view, sparse->value_offset);
     for (size_t i = 0; i < sparse->count; i++) {
-        const uint32_t changed = gltf_read_index(indices + i * index_size, sparse->index_component);
-        if (changed >= accessor->count) {
-            snprintf(problem, GLTF_PROBLEM_SIZE, "accessors[%" PRIu32 "].sparse changes element %" PRIu32 " of its %"
-                                                 PRIu32, index, changed, accessor->count);
-            return (gltf_element_array){};
-        }
+        const uint32_t changed = read_changed_index(file, index, i, problem);
+        if (changed == GLTF_NONE) return (gltf_element_array){};
         memcpy(copy + changed * size, values + i * size, size);
     }
     return (gltf_element_array){copy, size, accessor->count};
 }
 
-bool gltf_read_elements(const gltf_file *file, uint32_t index, gltf_element_array *elements, char *problem) {
+// An accessor's elements but for what a sparse one changes.
+static gltf_element_array find_elements(const gltf_file *file, const gltf_accessor *accessor) {
     static const uint8_t zeros[16 * sizeof(float)] = {}; // the largest element, a MAT4's
+    if (accessor->view == GLTF_NONE) return (gltf_element_array){zeros, 0, accessor->count};
+    const uint64_t stride = file->views[accessor->view].stride;
+    return (gltf_element_array){find_in_view(file, accessor->view, accessor->offset),
+                                stride ? (size_t)stride : get_element_size(accessor), accessor->count};
+}
+
+bool gltf_read_elements(const gltf_file *file, uint32_t index, gltf_element_array *elements, char *problem) {
     const gltf_accessor *accessor = &file->accessors[index];
-    *elements = (gltf_element_array){zeros, 0, accessor->count};
-    if (accessor->view != GLTF_NONE) {
-        const uint64_t stride = file->views[accessor->view].stride;
-        elements->at = find_in_view(file, accessor->view, accessor->offset);
-        elements->stride = stride ? (size_t)stride : get_element_size(accessor);
-    }
+    *elements = find_elements(file, accessor);
     if (accessor->sparse.count) *elements = copy_sparse_elements(file, index, *elements, problem);
     return elements->at;
+}
+
+// Writes an element of an accessor's, the one at at, as the floats that it stands for.
+static void write_floats(const gltf_accessor *accessor, const uint8_t *at, float *to) {
+    const size_t size = gltf_get_component_size(accessor->component);
+    for (uint32_t i = 0; i < accessor->component_count; i++)
+        to[i] = gltf_read_component(at + i * size, accessor->component, accessor->is_normalized);
+}
+
+bool gltf_read_floats(const gltf_file *file, uint32_t index, float *floats, char *problem) {
+    const gltf_accessor *accessor = &file->accessors[index];
+    const gltf_sparse *sparse = &accessor->sparse;
+    const size_t width = accessor->component_count;
+    const gltf_element_array from = find_elements(file, accessor);
+    if (accessor->view == GLTF_NONE) memset(floats, 0, from.count * width * sizeof *floats);
+    else for (size_t i = 0; i < from.count; i++) write_floats(accessor, from.at + i * from.stride, floats + i * width);
+    if (!sparse->count) return true;
+    const uint8_t *values = find_in_view(file, sparse->value_view, sparse->value_offset);
+    for (size_t i = 0; i < sparse->count; i++) {
+        const uint32_t changed = read_changed_index(file, index, i, problem);
+        if (changed == GLTF_NONE) return false;
+        write_floats(accessor, values + i * get_element_size(accessor), floats + changed * width);
+    }
+    return true;
 }
 
 // ---- texts and uris
