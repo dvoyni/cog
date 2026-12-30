@@ -1,4 +1,5 @@
-// cog/plugins/mesh_anim.h: skeletal animation's api: characters that move by the joints of their skeletons.
+// cog/plugins/mesh_anim.h: skeletal animation's api: characters that move by the joints of their skeletons, and meshes
+// with morph targets.
 // Transcribed from docs/api.md, mesh_anim; a change here changes api.md in the same commit.
 
 #ifndef COG_PUBLIC_MESH_ANIM_H
@@ -138,6 +139,16 @@ typedef struct cog_joint_bind {
     const char *joint;   // its name, as a COG_FIELD_STRING_REF: a literal, or core_api->string_keep's
 } cog_joint_bind;
 
+// A morph target of a mesh made by mesh_anim_api->morph_mesh_create: how far it moves each vertex at a weight of 1.
+typedef struct cog_morph_target {
+    const char *name;        // NULL = it goes by its number among the mesh's, "target/0"
+    cog_bytes   positions;   // a cog_vec3 for each vertex, how far it is moved; empty = none is
+    cog_bytes   normals;     // the same for its normal, a change and not the moved normal itself; empty = none
+    float       weight;      // what it shows where nothing says otherwise
+} cog_morph_target;
+
+#define COG_MORPH_MAX_TARGETS 256   // on one mesh
+
 typedef struct cog_mesh_anim_api {
     // mesh_anim's components' ids, there from cog_mesh_anim_builtin_register on, which registers and describes
     // them:
@@ -214,6 +225,16 @@ typedef struct cog_mesh_anim_api {
     // exactly as what plays has it. It writes cog_joint_turns at once, as the calls above their component. A joint past
     // COG_JOINT_MAX_TURNS gives false and sets the last error.
     bool (*joint_turn)(cog_scene scene, cog_entity character, const char *joint, cog_quat rotation, cog_joint_space space, cog_joint_turn_way way, float weight);
+
+    // Morph targets.
+
+    // A mesh with target_count targets, an ordinary cog_mesh, scene's, drawn and destroyed as any other, but that
+    // scene_api->mesh_update refuses it. layout, vertices and indices are scene_api->mesh_create's; all that is pointed
+    // at is copied. Each target keeps only the vertices it moves, a position's change to 16 bits of the largest in the
+    // mesh and a normal's to 8. No target gives a plain mesh. Refused, with 0 and the last error, which names the
+    // target: positions or normals that are not one for each vertex, normals for a mesh without, two targets of one
+    // name, more than COG_MORPH_MAX_TARGETS, a number that is not finite, and targets that take over 128 MiB together.
+    COG_THREADSAFE cog_mesh (*morph_mesh_create)(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_morph_target *targets, uint32_t target_count);
 } cog_mesh_anim_api;
 
 #define COG_MESH_ANIM_API         "cog.mesh_anim"

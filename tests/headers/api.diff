@@ -493,7 +493,8 @@
 +#endif // COG_PUBLIC_SCENE_H
 === cog/plugins/mesh_anim.h
 @@
-+// cog/plugins/mesh_anim.h: skeletal animation's api: characters that move by the joints of their skeletons.
++// cog/plugins/mesh_anim.h: skeletal animation's api: characters that move by the joints of their skeletons, and meshes
++// with morph targets.
 +// Transcribed from docs/api.md, mesh_anim; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_MESH_ANIM_H
 +#define COG_PUBLIC_MESH_ANIM_H
