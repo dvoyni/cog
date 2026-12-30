@@ -6,7 +6,7 @@
 
 #include "gltf/clips.h"
 #include "core/api.h"
-#include "skeletal_anim/api.h"
+#include "mesh_anim/api.h"
 
 #include <inttypes.h>
 #include <math.h>

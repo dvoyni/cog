@@ -30,7 +30,7 @@
 #include "scene/api.h"
 #include "scene/material_names.h"
 #include "scene/material_parts.h"
-#include "skeletal_anim/api.h"
+#include "mesh_anim/api.h"
 #include "cog/gltf.h"
 
 #include <float.h>
