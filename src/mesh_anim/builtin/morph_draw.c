@@ -19,6 +19,7 @@
 #include <string.h>
 
 constexpr uint32_t vertices_a_group = 64, most_groups = 65535, numbers_an_entity = 4;
+static_assert(mesh_anim_most_morph_vertices == vertices_a_group * most_groups);
 
 // ---- what a frame moves of a scene's
 
@@ -198,6 +199,16 @@ static void sort_by_mesh(morphed_view *view) {
     if (sorted < view->count) qsort(view->entities, view->count, sizeof *view->entities, compare_meshes);
 }
 
+// Warns, once, that the frame has no room for the moved vertices of entity.
+static void warn_of_no_room(cog_entity entity) {
+    static bool is_warned;
+    if (is_warned) return;
+    is_warned = true;
+    core_api->log(COG_LOG_WARN, "mesh_anim: morph targets move more vertices in a frame than there is room for, so "
+                                "entity %u is drawn in its mesh's own shape, as is all else that does not fit",
+                  entity.index);
+}
+
 // Asks for room for each of count entities of one mesh that has a weight on, and leaves in entities those given some,
 // whose number it gives. The others are drawn in their mesh's own shape.
 static uint32_t ask_for_vertices(const cog_scene_draw_data *draw, morphed_entity *entities, uint32_t count) {
@@ -206,7 +217,10 @@ static uint32_t ask_for_vertices(const cog_scene_draw_data *draw, morphed_entity
         morphed_entity *entity = &entities[i];
         if (!entity->weight_count) continue;
         entity->first_vertex = scene_api->moved_vertices_add(draw->scene, entity->morphs->vertex_count);
-        if (!entity->first_vertex) continue;
+        if (!entity->first_vertex) {
+            warn_of_no_room(draw->entities[entity->index]);
+            continue;
+        }
         draw->first_vertices[entity->index] = entity->first_vertex;
         entities[given_count++] = *entity;
     }
@@ -253,7 +267,9 @@ void mesh_anim_give_moved_vertices(void *, void *data) {
         for (uint32_t first = 0, end; first < view.count; first = end) {
             for (end = first + 1; end < view.count && view.entities[end].morphs == view.entities[first].morphs;) end++;
             const uint32_t given_count = ask_for_vertices(draw, &view.entities[first], end - first);
-            if (given_count) add_dispatch(moved, &view.entities[first], given_count);
+            if (!given_count) continue;
+            add_dispatch(moved, &view.entities[first], given_count);
+            mesh_anim_count_morphed(given_count, view.entities[first].morphs->vertex_count);
         }
         mesh_anim_end_posing(began);
     }

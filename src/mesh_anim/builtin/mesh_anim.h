@@ -527,6 +527,9 @@ void mesh_anim_split_characters(uint32_t count, void (*work_out)(void *payload, 
 // Counts a character of joint_count joints as posed in this frame.
 COG_THREADSAFE void mesh_anim_count_posed(uint32_t joint_count);
 
+// Counts count entities' meshes, of vertex_count vertices each, as moved by their morph targets in this frame.
+void mesh_anim_count_morphed(uint32_t count, uint32_t vertex_count);
+
 // The time that posing takes, from the first call, whose answer the second is given, to the second.
 COG_THREADSAFE double mesh_anim_begin_posing(void);
 COG_THREADSAFE void mesh_anim_end_posing(double began);
@@ -718,6 +721,9 @@ bool mesh_anim_play_morphs(const mesh_anim_showing *showing, uint32_t count, con
                            const bool *is_given, float *weights);
 
 // ---- meshes drawn in their moved shape (morph_draw.c)
+
+// The most vertices of a mesh with targets: a dispatch has at most 65535 groups along them, of 64 each.
+constexpr uint32_t mesh_anim_most_morph_vertices = 65535 * 64;
 
 // COG_SCENE_DRAW_HOOK's subscriber: asks scene for moved vertices for each entity the view shows whose mesh has a
 // target with a weight that is not 0 and that has none yet.

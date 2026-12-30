@@ -1,5 +1,6 @@
 // A crowd posed (architecture.md, Skeletal animation, When a pose is made): its characters split over the workers, and
-// how many were posed and how long it took, for the profiler (architecture.md, cog's metrics).
+// how many were posed and how long it took, with how many meshes their morph targets moved, for the profiler
+// (architecture.md, cog's metrics).
 
 #include "mesh_anim/builtin/mesh_anim.h"
 #include "cog.h"
@@ -42,10 +43,17 @@ void mesh_anim_split_characters(uint32_t count, void (*work_out)(void *payload, 
 static cog_kept_metric characters_posed = {"cog.mesh_anim.characters", COG_METRIC_COUNT, false};
 static cog_kept_metric joints_posed = {"cog.mesh_anim.joints", COG_METRIC_COUNT, false};
 static cog_kept_metric pose_time = {"cog.mesh_anim.pose", COG_METRIC_SECONDS, false};
+static cog_kept_metric meshes_morphed = {"cog.mesh_anim.morphed_meshes", COG_METRIC_COUNT, false};
+static cog_kept_metric vertices_morphed = {"cog.mesh_anim.morphed_vertices", COG_METRIC_COUNT, false};
 
 void mesh_anim_count_posed(uint32_t joint_count) {
     metric_count(&characters_posed, 1);
     metric_count(&joints_posed, joint_count);
+}
+
+void mesh_anim_count_morphed(uint32_t count, uint32_t vertex_count) {
+    metric_count(&meshes_morphed, count);
+    metric_count(&vertices_morphed, (double)count * vertex_count);
 }
 
 double mesh_anim_begin_posing(void) {

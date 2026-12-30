@@ -4742,7 +4742,8 @@ typedef struct cog_mesh_anim_api {
     // at is copied. Each target keeps only the vertices it moves, a position's change to 16 bits of the largest in the
     // mesh and a normal's to 8. No target gives a plain mesh. Refused, with 0 and the last error, which names the
     // target: positions or normals that are not one for each vertex, normals for a mesh without, two targets of one
-    // name, more than COG_MORPH_MAX_TARGETS, a number that is not finite, and targets that take over 128 MiB together.
+    // name, more than COG_MORPH_MAX_TARGETS, a number that is not finite, more than 4194240 vertices, and targets that
+    // take over 128 MiB together.
     COG_THREADSAFE cog_mesh (*morph_mesh_create)(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_morph_target *targets, uint32_t target_count);
 
     // Weights. Each gives false alone for scene 0 and for an entity not alive in its world. The first two write

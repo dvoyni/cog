@@ -154,6 +154,19 @@ TEST(a_normal_of_no_length_packs_to_none_and_each_axis_to_itself) {
     }
 }
 
+TEST(targets_whose_blocks_alone_pass_128_mib_are_not_packed) {
+    static union {
+        mesh_anim_morph_mesh mesh;
+        char room[sizeof(mesh_anim_morph_mesh) + COG_MORPH_MAX_TARGETS * sizeof(mesh_anim_morph_target)];
+    } kept;
+    kept.mesh.vertex_count = mesh_anim_most_morph_vertices;
+    kept.mesh.target_count = COG_MORPH_MAX_TARGETS;
+    mesh_anim_largest_change largest[COG_MORPH_MAX_TARGETS];
+    for (int i = 0; i < COG_MORPH_MAX_TARGETS; i++) largest[i] = (mesh_anim_largest_change){1, 0};
+    // It tells by those alone, before it reads a vertex or a target.
+    CHECK_EQ_UINT(0, mesh_anim_pack_targets(&face_layout, (cog_bytes){}, nullptr, largest, &kept.mesh).size);
+}
+
 // ---- on a mesh
 
 static const char loaded[] = "faces/square.mesh";
