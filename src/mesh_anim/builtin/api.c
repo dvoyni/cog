@@ -26,6 +26,7 @@ static const cog_mesh_anim_api api = {
     .motion_get_time = mesh_anim_motion_get_time,
     .joint_get_transform = mesh_anim_joint_get_transform,
     .joint_turn = mesh_anim_joint_turn,
+    .morph_mesh_create = mesh_anim_morph_mesh_create,
 };
 
 // cog's mesh_anim, in the place of whatever is there.

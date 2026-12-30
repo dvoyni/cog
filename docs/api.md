@@ -4447,7 +4447,7 @@ void cog_material_loader_register(void);
 
 The api's header, in `cog/plugins/mesh_anim.h`, which includes `cog/core.h`, `cog/math.h`, `cog/plugins/ecs.h` and `cog/plugins/scene.h`.
 
-Characters that move by their joints. A skeleton is a resource, joints with their names, parents and rest poses, and an entity with a `cog_skeleton` is a character: nothing else makes it one, and its joints are no entities. A skin is a resource too, which ties a mesh's vertices to those joints, and an entity with a `cog_skin` beside its `cog_mesh` is drawn as the character it stands below stands. A motion is a resource too, keys for the joints of a skeleton, and what a character plays is its `cog_motion_state`. The joints the game turns after it are its `cog_joint_turns`. A joint is named by its name in every call. mesh_anim is an api, `cog_mesh_anim_api`, got as `mesh_anim_api` from the registry by `cog_mesh_anim_api_get()`, its fields named in this section by that pointer, `mesh_anim_api->joint_get_transform`. A call's log lines name it by its field, as `mesh_anim_api->joint_get_transform: ...`. The calls on a character are the update's, as scene's are. `cog_plugin_register_builtins` leaves it out, and `cog_plugin_register_builtins_3d` registers it, so a static or web game that makes neither that call nor its own links none of it. See architecture.md, Skeletal animation.
+Characters that move by their joints. A skeleton is a resource, joints with their names, parents and rest poses, and an entity with a `cog_skeleton` is a character: nothing else makes it one, and its joints are no entities. A skin is a resource too, which ties a mesh's vertices to those joints, and an entity with a `cog_skin` beside its `cog_mesh` is drawn as the character it stands below stands. A motion is a resource too, keys for the joints of a skeleton, and what a character plays is its `cog_motion_state`. The joints the game turns after it are its `cog_joint_turns`. A joint is named by its name in every call. A mesh with morph targets is an ordinary `cog_mesh`, made here with other shapes of its own beside its vertices. mesh_anim is an api, `cog_mesh_anim_api`, got as `mesh_anim_api` from the registry by `cog_mesh_anim_api_get()`, its fields named in this section by that pointer, `mesh_anim_api->joint_get_transform`. A call's log lines name it by its field, as `mesh_anim_api->joint_get_transform: ...`. The calls on a character are the update's, as scene's are. `cog_plugin_register_builtins` leaves it out, and `cog_plugin_register_builtins_3d` registers it, so a static or web game that makes neither that call nor its own links none of it. See architecture.md, Skeletal animation and Morph targets.
 
 ### Its types and constants
 
@@ -4576,6 +4576,16 @@ typedef struct cog_joint_turns {
 typedef struct cog_joint_bind {
     const char *joint;   // its name, as a COG_FIELD_STRING_REF: a literal, or core_api->string_keep's
 } cog_joint_bind;
+
+// A morph target of a mesh made by mesh_anim_api->morph_mesh_create: how far it moves each vertex at a weight of 1.
+typedef struct cog_morph_target {
+    const char *name;        // NULL = it goes by its number among the mesh's, "target/0"
+    cog_bytes   positions;   // a cog_vec3 for each vertex, how far it is moved; empty = none is
+    cog_bytes   normals;     // the same for its normal, a change and not the moved normal itself; empty = none
+    float       weight;      // what it shows where nothing says otherwise
+} cog_morph_target;
+
+#define COG_MORPH_MAX_TARGETS 256   // on one mesh
 ```
 
 ### Its struct
@@ -4657,6 +4667,16 @@ typedef struct cog_mesh_anim_api {
     // exactly as what plays has it. It writes cog_joint_turns at once, as the calls above their component. A joint past
     // COG_JOINT_MAX_TURNS gives false and sets the last error.
     bool (*joint_turn)(cog_scene scene, cog_entity character, const char *joint, cog_quat rotation, cog_joint_space space, cog_joint_turn_way way, float weight);
+
+    // Morph targets.
+
+    // A mesh with target_count targets, an ordinary cog_mesh, scene's, drawn and destroyed as any other, but that
+    // scene_api->mesh_update refuses it. layout, vertices and indices are scene_api->mesh_create's; all that is pointed
+    // at is copied. Each target keeps only the vertices it moves, a position's change to 16 bits of the largest in the
+    // mesh and a normal's to 8. No target gives a plain mesh. Refused, with 0 and the last error, which names the
+    // target: positions or normals that are not one for each vertex, normals for a mesh without, two targets of one
+    // name, more than COG_MORPH_MAX_TARGETS, a number that is not finite, and targets that take over 128 MiB together.
+    COG_THREADSAFE cog_mesh (*morph_mesh_create)(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_morph_target *targets, uint32_t target_count);
 } cog_mesh_anim_api;
 ```
 

@@ -32,6 +32,7 @@
 #include "gfx/api.h"
 #include "platform/api.h"
 #include "scene/builtin/scene.h"
+#include "scene/vertex_format.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -284,73 +285,32 @@ static bool start_settling(mesh *m) {
 
 // ---- layouts and data
 
-// How a vertex format's components are stored.
-typedef enum component_kind { FLOAT, HALF, UNORM, SNORM, UINT, SINT, PACKED } component_kind;
-
-typedef struct format_info {
-    uint8_t count, kind, bytes; // components, their component_kind, and each one's bytes
-} format_info;
-
-static const format_info formats[] = {
-    [COG_GFX_VERTEX_FLOAT32] = {1, FLOAT, 4},   [COG_GFX_VERTEX_FLOAT32X2] = {2, FLOAT, 4},
-    [COG_GFX_VERTEX_FLOAT32X3] = {3, FLOAT, 4}, [COG_GFX_VERTEX_FLOAT32X4] = {4, FLOAT, 4},
-    [COG_GFX_VERTEX_FLOAT16X2] = {2, HALF, 2},  [COG_GFX_VERTEX_FLOAT16X4] = {4, HALF, 2},
-    [COG_GFX_VERTEX_UNORM8X2] = {2, UNORM, 1},  [COG_GFX_VERTEX_UNORM8X4] = {4, UNORM, 1},
-    [COG_GFX_VERTEX_SNORM8X2] = {2, SNORM, 1},  [COG_GFX_VERTEX_SNORM8X4] = {4, SNORM, 1},
-    [COG_GFX_VERTEX_UNORM16X2] = {2, UNORM, 2}, [COG_GFX_VERTEX_UNORM16X4] = {4, UNORM, 2},
-    [COG_GFX_VERTEX_SNORM16X2] = {2, SNORM, 2}, [COG_GFX_VERTEX_SNORM16X4] = {4, SNORM, 2},
-    [COG_GFX_VERTEX_UINT8X2] = {2, UINT, 1},    [COG_GFX_VERTEX_UINT8X4] = {4, UINT, 1},
-    [COG_GFX_VERTEX_SINT8X2] = {2, SINT, 1},    [COG_GFX_VERTEX_SINT8X4] = {4, SINT, 1},
-    [COG_GFX_VERTEX_UINT16X2] = {2, UINT, 2},   [COG_GFX_VERTEX_UINT16X4] = {4, UINT, 2},
-    [COG_GFX_VERTEX_SINT16X2] = {2, SINT, 2},   [COG_GFX_VERTEX_SINT16X4] = {4, SINT, 2},
-    [COG_GFX_VERTEX_UINT32] = {1, UINT, 4},     [COG_GFX_VERTEX_UINT32X2] = {2, UINT, 4},
-    [COG_GFX_VERTEX_UINT32X3] = {3, UINT, 4},   [COG_GFX_VERTEX_UINT32X4] = {4, UINT, 4},
-    [COG_GFX_VERTEX_SINT32] = {1, SINT, 4},     [COG_GFX_VERTEX_SINT32X2] = {2, SINT, 4},
-    [COG_GFX_VERTEX_SINT32X3] = {3, SINT, 4},   [COG_GFX_VERTEX_SINT32X4] = {4, SINT, 4},
-    [COG_GFX_VERTEX_UNORM10_10_10_2] = {4, PACKED, 1},
-};
-
-// A format's bytes, 0 for NONE and for a value no cog_gfx_vertex_format names.
-static uint32_t format_size(uint8_t format) {
-    if (format >= sizeof formats / sizeof *formats) return 0;
-    return formats[format].kind == PACKED ? 4 : (uint32_t)formats[format].count * formats[format].bytes;
-}
-
 bool scene_layout_has_attribute(const cog_mesh_layout *layout, uint32_t location) {
-    uint8_t format = layout->formats[location];
-    if (format >= sizeof formats / sizeof *formats || !formats[format].count) return false;
+    const scene_vertex_format *format = scene_get_vertex_format(layout->formats[location]);
+    if (!format) return false;
     // Joints and weights of fewer components would have a shader read 1 for the last weight.
-    if ((location == 5 || location == 6) && formats[format].count != 4) return false;
-    return location == 5 ? formats[format].kind == UINT : formats[format].kind != UINT && formats[format].kind != SINT;
+    if ((location == 5 || location == 6) && format->count != 4) return false;
+    return location == 5 ? format->kind == SCENE_COMPONENT_UINT : scene_is_read_as_floats(format);
 }
 
 constexpr size_t wrong_size = 160;
 
-// Fills shape's offsets and stride from its layout: attributes in location order, each aligned to its size up to 4
-// bytes, the stride rounded up to 4. False, with why in wrong, for no position or a format no cog_gfx_vertex_format
-// names.
+// Fills shape's offsets and stride from its layout. False, with why in wrong, for no position or a format no
+// cog_gfx_vertex_format names.
 static bool lay_out(scene_mesh *shape, char wrong[wrong_size]) {
     if (shape->layout.formats[0] == COG_GFX_VERTEX_NONE) {
         snprintf(wrong, wrong_size, "layout has no position at location 0");
         return false;
     }
-    uint32_t offset = 0, used = 0;
-    for (uint32_t location = 0; location < 16; location++) {
-        uint8_t format = shape->layout.formats[location];
-        if (format == COG_GFX_VERTEX_NONE) continue;
-        used++;
-        uint32_t size = format_size(format);
-        if (!size) {
-            snprintf(wrong, wrong_size, "layout.formats[%u] is %u, no cog_gfx_vertex_format", location, format);
-            return false;
-        }
-        uint32_t align = size < 4 ? size : 4;
-        offset = (offset + align - 1) / align * align;
-        shape->offsets[location] = offset;
-        offset += size;
+    const scene_vertex_layout laid = scene_lay_out_vertex(&shape->layout);
+    if (laid.wrong_location < 16) {
+        snprintf(wrong, wrong_size, "layout.formats[%u] is %u, no cog_gfx_vertex_format", laid.wrong_location,
+                 shape->layout.formats[laid.wrong_location]);
+        return false;
     }
-    shape->stride = (offset + 3) / 4 * 4;
-    shape->slots = used > 8 ? 2 : 1;
+    memcpy(shape->offsets, laid.offsets, sizeof laid.offsets);
+    shape->stride = laid.stride;
+    shape->slots = laid.attribute_count > 8 ? 2 : 1;
     return true;
 }
 
@@ -396,48 +356,6 @@ static bool fits(scene_mesh *drawn, cog_bytes vertices, cog_bytes indices, char 
 
 // ---- bounds
 
-// A half float's value.
-static float half_value(uint16_t h) {
-    uint32_t exponent = (h >> 10) & 0x1f, mantissa = h & 0x3ff;
-    float value = exponent == 0    ? ldexpf((float)mantissa, -24)
-                  : exponent == 31 ? (mantissa ? NAN : INFINITY)
-                                   : ldexpf((float)(mantissa | 0x400), (int)exponent - 25);
-    return h & 0x8000 ? -value : value;
-}
-
-// The unsigned and signed integers of bytes 1, 2 or 4 at p.
-static uint32_t unsigned_at(const unsigned char *p, uint32_t bytes) {
-    uint32_t value = 0;
-    memcpy(&value, p, bytes);
-    return value;
-}
-
-static int32_t signed_at(const unsigned char *p, uint32_t bytes) {
-    uint32_t shift = 32 - 8 * bytes;
-    return (int32_t)(unsigned_at(p, bytes) << shift) >> shift;
-}
-
-// Component c of an attribute of format f at p, as a shader reads it, integers as their values; 0 past its components.
-static float component(const format_info *f, const unsigned char *p, uint32_t c) {
-    if (c >= f->count) return 0;
-    if (f->kind == PACKED) {
-        uint32_t packed = unsigned_at(p, 4);
-        return c < 3 ? (float)((packed >> (10 * c)) & 0x3ff) / 1023.0f : (float)(packed >> 30) / 3.0f;
-    }
-    p += c * f->bytes;
-    float value;
-    uint32_t bits = 8 * f->bytes;
-    switch (f->kind) {
-    case FLOAT: memcpy(&value, p, 4); return value;
-    case HALF: return half_value((uint16_t)unsigned_at(p, 2));
-    case UNORM: return (float)unsigned_at(p, f->bytes) / (float)((1u << bits) - 1);
-    case SNORM: return fmaxf((float)signed_at(p, f->bytes) / (float)((1u << (bits - 1)) - 1), -1.0f);
-    case UINT: return (float)unsigned_at(p, f->bytes);
-    case SINT: return (float)signed_at(p, f->bytes);
-    }
-    return 0;
-}
-
 // Grows box around count positions of component_count floats, up to 3, the first at p and the others stride apart, a NaN
 // left out.
 static inline cog_box grow_around_floats(cog_box box, const unsigned char *p, uint32_t count, size_t stride,
@@ -458,19 +376,18 @@ static inline cog_box grow_around_floats(cog_box box, const unsigned char *p, ui
 // The box around the positions of vertices, laid out as drawn's, its components past the format's 0; empty for none
 // but NaNs.
 static cog_box bounds_of(const scene_mesh *drawn, cog_bytes vertices) {
-    const format_info *f = &formats[drawn->layout.formats[0]];
+    const scene_vertex_format *f = scene_get_vertex_format(drawn->layout.formats[0]);
     cog_box box = {{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
     const unsigned char *first = (const unsigned char *)vertices.ptr + drawn->offsets[0];
     const uint32_t count = drawn->vertex_count, stride = drawn->stride;
     // Floats, which most meshes have, by a loop of their own, many times faster than each component by its kind, and 3
     // of them by one made for 3.
-    if (f->kind == FLOAT) {
+    if (f->kind == SCENE_COMPONENT_FLOAT) {
         box = f->count < 3 ? grow_around_floats(box, first, count, stride, f->count)
                            : grow_around_floats(box, first, count, stride, 3);
     } else {
         for (uint32_t i = 0; i < count; i++) {
-            const unsigned char *p = first + (size_t)i * stride;
-            cog_vec3 v = {component(f, p, 0), component(f, p, 1), component(f, p, 2)};
+            const cog_vec3 v = scene_read_vec3(f, first + (size_t)i * stride);
             box.min = (cog_vec3){fminf(box.min.x, v.x), fminf(box.min.y, v.y), fminf(box.min.z, v.z)};
             box.max = (cog_vec3){fmaxf(box.max.x, v.x), fmaxf(box.max.y, v.y), fmaxf(box.max.z, v.z)};
         }
