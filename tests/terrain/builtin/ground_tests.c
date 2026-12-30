@@ -453,7 +453,9 @@ static bool is_cone_laid(const uint8_t *target, const steep_look *look) {
             if (!find_steep_color(look, world, get_cone_normal(from_middle), color)) continue;
             told++;
             const uint8_t expected[] = {pixel[0], encode_srgb(color[1]), encode_srgb(color[0]), 255};
-            if (probe_near(pixel, expected, 6)) continue;
+            // TRIPLANAR's weights are the normal's parts to the power of 4, which makes more of how coarsely a GPU
+            // filters it: arm64's lavapipe is up to 15 off, and x86_64's 6.
+            if (probe_near(pixel, expected, look->is_triplanar ? 20 : 6)) continue;
             char message[128];
             snprintf(message, sizeof message, "%d, %d has red %u and green %u, not %u and %u", x, y, pixel[2], pixel[1],
                      expected[2], expected[1]);
