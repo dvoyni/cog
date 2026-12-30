@@ -2206,7 +2206,7 @@ Decided in [gltf: Khronos' models compared by eye with their screenshots](https:
   | custom properties, with ecs's reading of a component from JSON | 1.1 |
   | what makes the prefab: its meshes, materials, images, tree and lights | 11.6 |
 
-  Those are of the loader before skeletons, skins and clips, which added 13.4 KB, to 42.3, and `mesh_anim`, which it needs to play them, is 29.2 more (see What skeletal animation costs, in Skeletal animation).
+  Those are of the loader before skeletons, skins and clips, which added 13.4 KB, to 42.3, and `mesh_anim`, which it needs to play them, is 29.2 more (see What skeletal animation costs, in Skeletal animation). Morph targets then added 4.8 to the loader and 13.3 to `mesh_anim` (see What morph targets cost, in Morph targets).
 
   0.8 of the unpacking is its SIMD, which every browser cog runs in has: vertices unpack about 3 times as fast with it, 129 600 of 12 bytes in 0.5 ms and not 1.9 in Node on a desktop, and indices the same.
 - **A game without the loader** pays for what `lit` learned with it, 1.4 KB in gzip: its emissive and occlusion textures 0.6, a material's alpha cutoff 0.4, `cog_tint` 0.3 and the sky and the ground that metals reflect 0.2.
@@ -2560,7 +2560,31 @@ What the research measured, with no cog around it, and what each is held to, as 
 - **On the GPU's memory:** 16 bytes for each vertex moved in a frame, so 4.8 MB for 100 characters of 3000 vertices and 48 for 1000, beside the meshes' own data (see The form of a target, above).
 - **A mesh without targets pays nothing,** nor does a view without one. In a mesh with targets a vertex whose entity has none on reads a number more.
 - **While profiling is on,** two metrics tell how many meshes and vertices were moved in a frame (see cog's metrics, in Profiling). A motion's weights count in `cog.mesh_anim.pose`, and the dispatch in `cog.gpu`.
-- **On the web** a game with scene that does not make the 3D call gains at most 2 KB in gzip, what scene has of it. The rest is in `mesh_anim` and in the loader of models, with no limit, and in no game that registers neither.
+
+**On the web it weighs,** in ReleaseSmall by `gzip -9`, against `main` before it, `0dd8a91a`, in the `minimal` example, which registers every builtin and decoder and was 351.8 KB. Each part is what the example grew by as that part was built:
+
+| Part | KB in gzip |
+|---|---|
+| in every game with scene, together, held to 2 | 1.8 |
+| `cog:wgsl/morph` and its use in `lit` and `unlit`, with room for moved vertices and the hook that has them written | 1.1 |
+| a mesh's flag and another module's data on it | 0.7 |
+| in a game that calls `cog_plugin_register_builtins_3d()`, beside those | 18.1 |
+| `mesh_anim`, together | 13.3 |
+| `mesh_anim`: the dispatch, its shader, its limit and its two metrics | 3.5 |
+| `mesh_anim`: a mesh made with targets, checked and packed | 3.1 |
+| `mesh_anim`: weights by name, and which of them a mesh takes | 2.9 |
+| `mesh_anim`: boxes that grow with the game's weights | 1.8 |
+| `mesh_anim`: boxes that hold what a motion does | 0.9 |
+| `mesh_anim`: tracks of targets in a motion, and `COG_BODY_PART_MORPHS` | 1.0 |
+| the loader of models, together | 4.8 |
+| the loader: a file's targets, their names and defaults | 3.2 |
+| the loader: a clip's weights | 1.2 |
+| the loader: clips of targets on a model with no skeleton | 0.4 |
+
+- Those are kilobytes of 1000 bytes. Unpacked they are 2.6 KB in every game with scene, 36.8 for `mesh_anim` and 12.9 for the loader. The last two have no limit. `cog.js` is as it was.
+- **Of the 2D games** the release game, `wickwalk`, grew by 1.8 KB too, `sprites` by 1.6, and `ui` and `debug`, the most of them, by 1.9.
+- **A static or web game that registers neither** carries nothing of `mesh_anim` or of the loader, which `zig build check-plugins` checks.
+- **Nothing a game without targets does is slower:** `bench-sprites` gives the same times before and after, within what the runs of one differ by.
 
 ### What it leaves out
 
