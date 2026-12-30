@@ -2016,7 +2016,7 @@ What the loader makes of a mesh's targets. What is done with them is in [Morph t
 - **UVs and colours that a target moves** are left out, with one line in the log, and its tangents silently.
 - **More than 256 on a mesh:** the first 256 are kept, with a warning. **Primitives of one mesh with different numbers of targets,** which glTF forbids, each keep their own, with a warning.
 - **What fails the file:** a target whose number of vertices is not its mesh's, data past the end of a buffer, and targets past the limit of memory (see What of a file is read, above).
-- **They are packed a target at a time,** each in a piece of its own, within the budget loading has, so that a face of 60 stops no frame on the web. The mesh is made once all are in, and is never drawn without some. A file unloaded meanwhile lets go of everything.
+- **A mesh and all its targets are made in one piece** of the loader's work, as any mesh is, so it is never drawn without some. A face of many targets may hold a frame on the web, which `zig build bench-characters` measures.
 - **A clip's weights** are tracks of its motion, one for each target, by its name, on steps, lines and curves as joints' are.
   - One that stays at the default from end to end is left out, and one held at another value is kept with one key: in 16 of 20 real clips that move joints and weights together no target changes, and they would else hold a face still. So a clip that keeps a face neutral on purpose does nothing over another that moves it.
   - A clip that moves one name in two ways on two meshes keeps the first, with a warning that names both.
@@ -2501,7 +2501,6 @@ Decided in [morph: a mesh with targets made in code, and what the glTF loader ma
 - **`mesh_anim_api->morph_mesh_create`** takes what `scene_api->mesh_create` takes and a list of targets, each a name, how far it moves each position and each normal, in floats, and a default weight. The loader of models makes its meshes by it too. A target's normals are changes, as its positions are, and not the moved normals themselves.
 - **The mesh is drawn and destroyed as any other,** and after a lost device it is there again as any other is. It is READY once its targets are uploaded, before it is first drawn. `scene_api->mesh_update` refuses it, and says to make a new one.
 - **Refused,** with 0 and the last error, which names the target: positions or normals that are not one for each vertex, normals for a mesh that has none, two targets of one name, more than 256, and a number that is not finite. No target at all gives a plain mesh.
-- **A target packed ahead:** a loader that has them one at a time packs each in a piece of its own, by `mesh_anim_api->morph_target_pack`, and gives the mesh what it gave in the floats' place. That is opaque, good for a mesh of as many vertices made in the same loading, whose memory it is in. A record there has its position in floats still, since the mesh's one range is known only once all targets are read, and its normal in 8 bits already, whose range is always the same: each number is so rounded once, and the mesh is bit for bit the one made of the floats.
 
 ### What morph targets cost
 

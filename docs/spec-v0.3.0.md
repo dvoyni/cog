@@ -395,11 +395,10 @@ Morph targets:
 184. As a shader author, I want my own shader to take a mesh's shape by one line, and to draw the parts of the model that have no targets too.
 185. As a game developer, I want to make a mesh with targets in code, so that what my game generates changes its shape as well.
 186. As an artist, I want to be told what in Blender's shape keys does not reach the game.
-187. As a player, I want the loading screen to go on moving while a face loads, on the web too.
-188. As a player, I want ten faces that speak at once, or a crowd each of a build of its own, on a weak GPU and in a browser.
-189. As a developer, I want the profiler to tell how many meshes and vertices were moved.
-190. As a plugin author, I want to give a mesh a flag for its shader and data of my own that goes with it, and to move the vertices of what a view shows, without scene knowing what they are.
-191. As a game developer of a 2D game, I want to carry none of it.
+187. As a player, I want ten faces that speak at once, or a crowd each of a build of its own, on a weak GPU and in a browser.
+188. As a developer, I want the profiler to tell how many meshes and vertices were moved.
+189. As a plugin author, I want to give a mesh a flag for its shader and data of my own that goes with it, and to move the vertices of what a view shows, without scene knowing what they are.
+190. As a game developer of a 2D game, I want to carry none of it.
 
 ## Implementation Decisions
 
@@ -622,7 +621,7 @@ For morph targets, each with the ticket that builds it. The first four are what 
 | The buffer never passes 128 MiB, the most that WebGPU promises for one binding, and which Vulkan and every browser give, so no device cog runs on has less, and gfx tells no limit. 8 MiB of it are kept for what the CPU writes, 174 000 joints' matrices, so moved vertices are refused past 120 MiB, some 7.8 million, and no crowd takes a character's joints away | [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402), [mesh_anim: more moved vertices than a frame takes, and what the profiler tells of them](https://github.com/dvoyni/cog/issues/2405) |
 | A mesh's own packed data passes no 128 MiB either: `morph_mesh_create` refuses more | [mesh_anim: a mesh with targets made in code](https://github.com/dvoyni/cog/issues/2401) |
 | `morph_get_weight` gives what a mesh at that entity would show: the game's nearest weight from the entity up, else what its character plays, else the default of the first mesh, in tree order, that takes its weights from the entity or through it. A mesh below with a weight of its own is asked on its own entity | [mesh_anim: a target's weight set by the game, by name, for all of a character's meshes](https://github.com/dvoyni/cog/issues/2403), [mesh_anim: a motion that moves targets, and the game's weight over it](https://github.com/dvoyni/cog/issues/2408) |
-| A target packed ahead, by `morph_target_pack`, keeps its positions' changes in floats, 16 bytes a vertex that it moves. Only the mesh's making brings them to the mesh's one range, so each is rounded once, as in a mesh made of raw floats, bit for bit | [gltf: a face's targets packed one at a time as it loads](https://github.com/dvoyni/cog/issues/2412) |
+| All of a mesh's targets are packed in the one call that makes it, and the loader makes a mesh with targets in one piece of its work, as it does any other. A face of 60 may so hold a frame on the web, which the owner accepts and `bench/characters/` measures; packing a target at a time within the loading budget, as the decision on files had it, is not built | [mesh_anim: a mesh with targets made in code](https://github.com/dvoyni/cog/issues/2401), [gltf: a file's targets, their names and their default weights](https://github.com/dvoyni/cog/issues/2411) |
 | `COG_BODY_PART_MORPHS` is a text, `"cog:morphs"`, so that a save and a prefab's file hold it where they hold a joint's name | [mesh_anim: a face played over a body, by `COG_BODY_PART_MORPHS`](https://github.com/dvoyni/cog/issues/2409) |
 
 Where new code goes, where two tickets built at once would choose apart. In `src/mesh_anim/builtin/`, but where a folder is named:
@@ -632,7 +631,7 @@ Where new code goes, where two tickets built at once would choose apart. In `src
 | a mesh's extra data and its flag | `src/scene/builtin/mesh.c`, `mesh_update`'s refusal among it, and `variants.c`, where a mesh's flags are counted | [scene: a mesh that tells its shader a flag and carries another module's data](https://github.com/dvoyni/cog/issues/2400), [mesh_anim: a mesh with targets made in code](https://github.com/dvoyni/cog/issues/2401) |
 | the buffer of joints' matrices and moved vertices: its places, what the CPU writes, its growth, the pairs and the third hook | `src/scene/builtin/moved.c`, which takes the joints' part out of `render.c` | [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402) |
 | the shaders' part | `src/scene/builtin/wgsl/moved.wgsl`, `packed_normal.wgsl` and `morph.wgsl` | [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402) |
-| the form of targets: one packed, all brought to one range, read back | `morph_pack.c` | [mesh_anim: a mesh with targets made in code](https://github.com/dvoyni/cog/issues/2401), [gltf: a face's targets packed one at a time as it loads](https://github.com/dvoyni/cog/issues/2412) |
+| the form of targets: packed, and read back | `morph_pack.c` | [mesh_anim: a mesh with targets made in code](https://github.com/dvoyni/cog/issues/2401) |
 | `morph_mesh_create`, what it refuses, a mesh's extra data and its buffer | `morph_mesh.c` | [mesh_anim: a mesh with targets made in code](https://github.com/dvoyni/cog/issues/2401) |
 | the component and the four calls, and which weight a mesh takes | `morph_weight.c`. One function there gives the weights a mesh shows, all of them; the dispatch and the boxes call it, and what plays is added inside it, so neither changes for motions | [mesh_anim: a target's weight set by the game, by name, for all of a character's meshes](https://github.com/dvoyni/cog/issues/2403), then [mesh_anim: a mesh drawn in its moved shape, by a dispatch once a frame](https://github.com/dvoyni/cog/issues/2404), [mesh_anim: a mesh's box grows with its weights](https://github.com/dvoyni/cog/issues/2407) and [mesh_anim: a motion that moves targets, and the game's weight over it](https://github.com/dvoyni/cog/issues/2408) beside one another |
 | what a view shows moved, the frame's list and the dispatch | `morph_draw.c`, its shader in `wgsl/morph_dispatch.wgsl` and `embedded.c`, as terrain's. The pose's worker, in `draw.c`, works the weights out | [mesh_anim: a mesh drawn in its moved shape, by a dispatch once a frame](https://github.com/dvoyni/cog/issues/2404) |
@@ -641,7 +640,7 @@ Where new code goes, where two tickets built at once would choose apart. In `src
 | a skin and targets on one mesh | `draw.c` alone; scene has all of it from [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402) | [mesh_anim: a skinned mesh moved by its targets, then bent by its joints](https://github.com/dvoyni/cog/issues/2406) |
 | boxes grown | `morph_box.c`, which `box.c` calls | [mesh_anim: a mesh's box grows with its weights](https://github.com/dvoyni/cog/issues/2407), [mesh_anim: the box of a character whose motion moves its targets](https://github.com/dvoyni/cog/issues/2410) |
 | a motion's tracks of targets | `motion.c`, for their keys, and `morph_play.c`, for what of all that plays shows on a target | [mesh_anim: a motion that moves targets, and the game's weight over it](https://github.com/dvoyni/cog/issues/2408), [mesh_anim: a face played over a body, by `COG_BODY_PART_MORPHS`](https://github.com/dvoyni/cog/issues/2409) |
-| a file's targets | `src/gltf/targets.c`, over what `structure.c` reads, names and defaults among it; the pieces they load in, in `loader.c` | [gltf: a file's targets, their names and their default weights](https://github.com/dvoyni/cog/issues/2411), [gltf: a face's targets packed one at a time as it loads](https://github.com/dvoyni/cog/issues/2412) |
+| a file's targets | `src/gltf/targets.c`, over what `structure.c` reads, names and defaults among it; `loader.c` makes the mesh, in its piece | [gltf: a file's targets, their names and their default weights](https://github.com/dvoyni/cog/issues/2411) |
 | a clip's weights, and a skeleton with no joints | `src/gltf/clips.c`; `src/gltf/skeletons.c`, and `skeleton.c` for the call | [gltf: a clip's weights as tracks of its motion](https://github.com/dvoyni/cog/issues/2413), [gltf: clips that move targets alone, on a model with no skeleton](https://github.com/dvoyni/cog/issues/2414) |
 | tests | `tests/mesh_anim/morph_mesh_tests.c`, `morph_weight_tests.c`, `morph_motion_tests.c` and `morph_box_tests.c`, and in its `builtin/` `morph_draw_tests.c` and `morph_skin_tests.c`; `tests/scene/builtin/mesh_extra_tests.c` and `morph_tests.c`; `tests/gltf/target_tests.c` | the ticket whose code each tests |
 | the example and the benchmark | `examples/faces/`, its script `art.py`; `bench/faces/` | [mesh_anim: the `faces` example, the checklist's items and Zig's passage](https://github.com/dvoyni/cog/issues/2416), [mesh_anim: `bench-faces`, what targets cost the GPU, natively, on the web and on Android](https://github.com/dvoyni/cog/issues/2419) |
@@ -2262,7 +2261,6 @@ typedef struct cog_morph_target {
     const char *name;        // NULL = it goes by its number among the mesh's, "target/0"
     cog_bytes   positions;   // a cog_vec3 for each vertex, how far it is moved; empty = none is
     cog_bytes   normals;     // the same for its normal, a change and not the moved normal itself; empty = none
-    cog_bytes   packed;      // what morph_target_pack gave, in the place of positions and normals, which are then empty
     float       weight;      // what it shows where nothing says otherwise
 } cog_morph_target;
 
@@ -2299,14 +2297,6 @@ In `cog_mesh_anim_api`, the id after `joint_bind_component`, the rest at its end
     // name, more than COG_MORPH_MAX_TARGETS, a number that is not finite, and targets that take over 128 MiB together.
     COG_THREADSAFE cog_mesh (*morph_mesh_create)(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_morph_target *targets, uint32_t target_count);
 
-    // For a loader that has a mesh's targets one at a time, each in a piece of its own (core_api->resource_run), and
-    // not all of them in floats at once: packs one, of a mesh of vertex_count vertices, for a cog_morph_target's packed.
-    // What it gives is opaque, and good only for a mesh of that many vertices made in the same loading: it is of
-    // loading's memory, core_api->resource_alloc's, so core frees it once that id's work has ended, and nobody else
-    // does. The mesh made of it is, bit for bit, the one made of the floats. Empty, with the last error, outside
-    // loading's loader, and for what morph_mesh_create refuses of one target.
-    COG_THREADSAFE cog_bytes (*morph_target_pack)(cog_resource loading, uint32_t vertex_count, cog_bytes positions, cog_bytes normals);
-
     // Weights. Each gives false alone for scene 0 and for an entity not alive in its world. The first two write
     // cog_morph_weights at once, adding it where the entity has none, as the calls that play motions do their component.
 
@@ -2332,11 +2322,10 @@ In `cog_mesh_anim_api`, the id after `joint_bind_component`, the rest at its end
 
 | Added by | What |
 |---|---|
-| [mesh_anim: a mesh with targets made in code](https://github.com/dvoyni/cog/issues/2401) | `cog_morph_target` with all but `packed`, `COG_MORPH_MAX_TARGETS`; `morph_mesh_create` |
+| [mesh_anim: a mesh with targets made in code](https://github.com/dvoyni/cog/issues/2401) | `cog_morph_target`, `COG_MORPH_MAX_TARGETS`; `morph_mesh_create` |
 | [mesh_anim: a target's weight set by the game, by name, for all of a character's meshes](https://github.com/dvoyni/cog/issues/2403) | `cog_morph_weight`, `COG_MORPH_MAX_WEIGHTS`, `cog_morph_weights`; `morph_weights_component`, `morph_set_weight`, `morph_clear_weight`, `morph_get_weight`, `morph_get_targets` |
 | [mesh_anim: a motion that moves targets, and the game's weight over it](https://github.com/dvoyni/cog/issues/2408) | `COG_MOTION_TRACK_MORPH`, `target` in `cog_motion_track` |
 | [mesh_anim: a face played over a body, by `COG_BODY_PART_MORPHS`](https://github.com/dvoyni/cog/issues/2409) | `COG_BODY_PART_MORPHS` |
-| [gltf: a face's targets packed one at a time as it loads](https://github.com/dvoyni/cog/issues/2412) | `packed` in `cog_morph_target`; `morph_target_pack` |
 | [gltf: clips that move targets alone, on a model with no skeleton](https://github.com/dvoyni/cog/issues/2414) | a `cog_skeleton_desc` of 0 joints |
 
 Each ticket puts its part where it stands above, in a struct's middle too, since 1.0.0 is not out.
@@ -2473,13 +2462,13 @@ For morph targets, on the map's branch, after terrain, whose variants and drawin
 4. **Once a target has a weight,** side by side: the picture, [mesh_anim: a mesh drawn in its moved shape, by a dispatch once a frame](https://github.com/dvoyni/cog/issues/2404), once scene draws moved vertices too; boxes, [mesh_anim: a mesh's box grows with its weights](https://github.com/dvoyni/cog/issues/2407); and motions, [mesh_anim: a motion that moves targets, and the game's weight over it](https://github.com/dvoyni/cog/issues/2408).
 5. **Once a mesh is drawn moved,** side by side: [mesh_anim: more moved vertices than a frame takes, and what the profiler tells of them](https://github.com/dvoyni/cog/issues/2405) and [mesh_anim: a skinned mesh moved by its targets, then bent by its joints](https://github.com/dvoyni/cog/issues/2406).
 6. **Once a motion moves targets:** [mesh_anim: a face played over a body, by `COG_BODY_PART_MORPHS`](https://github.com/dvoyni/cog/issues/2409); then [mesh_anim: the box of a character whose motion moves its targets](https://github.com/dvoyni/cog/issues/2410), once boxes grow too.
-7. **The loader:** once a mesh with targets is made in code, [gltf: a file's targets, their names and their default weights](https://github.com/dvoyni/cog/issues/2411); then side by side [gltf: a face's targets packed one at a time as it loads](https://github.com/dvoyni/cog/issues/2412) and, once motions move targets, [gltf: a clip's weights as tracks of its motion](https://github.com/dvoyni/cog/issues/2413); then [gltf: clips that move targets alone, on a model with no skeleton](https://github.com/dvoyni/cog/issues/2414).
+7. **The loader:** once a mesh with targets is made in code, [gltf: a file's targets, their names and their default weights](https://github.com/dvoyni/cog/issues/2411); then, once motions move targets, [gltf: a clip's weights as tracks of its motion](https://github.com/dvoyni/cog/issues/2413); then [gltf: clips that move targets alone, on a model with no skeleton](https://github.com/dvoyni/cog/issues/2414).
 8. **Shown and measured,** last:
    - [mesh_anim: the `faces` example, the checklist's items and Zig's passage](https://github.com/dvoyni/cog/issues/2416), once a skinned mesh is moved, boxes grow, a face plays over a body and clips are read;
    - [gltf: Khronos' samples with targets on `examples/models`' pages, compared by eye](https://github.com/dvoyni/cog/issues/2417), once a mesh is drawn moved and clips move targets alone;
-   - [gltf: the real files with targets gone through once, and a face compared with Blender](https://github.com/dvoyni/cog/issues/2418), once a skinned mesh is moved, motions' boxes, targets packed one at a time and clips of targets alone are there;
+   - [gltf: the real files with targets gone through once, and a face compared with Blender](https://github.com/dvoyni/cog/issues/2418), once a skinned mesh is moved, motions' boxes, a file's targets and clips of targets alone are there;
    - [mesh_anim: `bench-faces`, what targets cost the GPU, natively, on the web and on Android](https://github.com/dvoyni/cog/issues/2419), once the limit, the metrics and a skinned mesh are;
-   - [mesh_anim: what weights and boxes cost the processor, in `bench-characters`](https://github.com/dvoyni/cog/issues/2420), once motions' boxes and targets packed one at a time are;
+   - [mesh_anim: what weights and boxes cost the processor, in `bench-characters`](https://github.com/dvoyni/cog/issues/2420), once motions' boxes and a file's targets are;
    - [mesh_anim: what morph targets weigh on the web, and the owner's phone](https://github.com/dvoyni/cog/issues/2421), after all of those.
 
 ### The proof
