@@ -334,28 +334,33 @@ void mesh_anim_work_out_pose(mesh_anim_kept_pose *kept);
 
 // ---- what plays (playing.c)
 
+// COG_BODY_PART_MORPHS where a body part is a joint's number: above every joint's, as it plays over them all.
+constexpr uint32_t mesh_anim_morphs_part = mesh_anim_no_joint - 1;
+
 extern const cog_motion_state mesh_anim_default_motion_state;
 
 // A motion a character shows, where, and how far into it: what its pose follows from, with its skeleton.
 typedef struct mesh_anim_showing {
     uint64_t id; // the motion's, since another may come to stand at its address
     const mesh_anim_motion *motion;
-    const mesh_anim_match *match; // NULL where it was made for the character's own skeleton or moves no joint
+    const mesh_anim_match *match; // NULL where it was made for the character's own skeleton, moves no joint or plays on
+                                  // mesh_anim_morphs_part
     float time;
     float weight; // its share of its body part, above 0
-    uint32_t body_part; // the joint it plays on with all below, or mesh_anim_no_joint for the whole body
+    uint32_t body_part; // the joint it plays on with all below, mesh_anim_no_joint for the whole body, or
+                        // mesh_anim_morphs_part
 } mesh_anim_showing;
 
 // Fills showing with what the character's cog_motion_state comes to at its time, and gives how many: a motion of no
 // weight and one on a joint the skeleton has not are left out, and so is one that is not READY or fits the skeleton in
-// no joint, whose weight the others of its body part take. They come by their body parts, the whole body first and each
-// other after those it lies in. The weights of each part come to 1 or less, what plays below it, the rest pose at last,
-// showing by what is left.
+// no joint, whose weight the others of its body part take. They come by their body parts, the whole body first, each
+// other after those it lies in, and the character's morph targets last. The weights of each part come to 1 or less,
+// what plays below it, the rest pose at last, showing by what is left.
 uint32_t mesh_anim_list_showing(const mesh_anim_character *character,
                                 mesh_anim_showing showing[COG_MOTION_MAX_PLAYING]);
 
-// The scene's time from which other motions may show than now, or the rest pose show or no longer, with nothing
-// written: the character's time itself while one fades, and INFINITY for never.
+// The scene's time from which other motions may show on the character's joints than now, or the rest pose show or no
+// longer, with nothing written: the character's time itself while one fades, and INFINITY for never.
 double mesh_anim_get_steady_until(const mesh_anim_character *character);
 
 // The seconds into what playing, one of state's, goes through, its motion or its mix's cycle, at time on the scene's
@@ -392,12 +397,18 @@ static inline cog_motion_end mesh_anim_get_end(const cog_motion_playing *playing
 // Whether the two name one body part, NULL being the whole body.
 bool mesh_anim_is_same_body_part(const char *a, const char *b);
 
+// Finds the body part of that name, as mesh_anim_showing has it. False for a joint that skeleton has not.
+bool mesh_anim_find_body_part(const mesh_anim_skeleton *skeleton, const char *name, uint32_t *body_part);
+
 // Puts showing, in any order, in that of mesh_anim_list_showing, and makes the weights, each above 0, shares of the
 // body parts. One whose motion is NULL is left out, the others of its part taking its weight. Gives how many are left.
 uint32_t mesh_anim_share_weights(mesh_anim_showing *showing, uint32_t count);
 
 // How many of showing, count in that order, play on the first one's body part.
 uint32_t mesh_anim_count_layer(const mesh_anim_showing *showing, uint32_t count);
+
+// How many of showing, count in that order, play on joints: the first of them, all but those on the morph targets.
+uint32_t mesh_anim_count_on_joints(const mesh_anim_showing *showing, uint32_t count);
 
 // Puts body_part, a joint, and all below it where they stand in from, and leaves the others where they are in places,
 // both of joint_count joints, each below the joint that parents gives it.

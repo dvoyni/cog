@@ -52,7 +52,7 @@ typedef struct moving_character {
     mesh_anim_character character;
     bool is_there; // whether its skeleton is
     double until;  // the scene's time from which something else may show, though nothing is written
-    uint32_t showing_count;
+    uint32_t showing_count; // on its joints alone
     mesh_anim_showing showing[COG_MOTION_MAX_PLAYING];
     bool is_rest_showing;
     mesh_anim_turn_list turns;
@@ -69,7 +69,8 @@ static void find_moving(cog_scene scene, cog_entity entity, moving_character *mo
     moving->is_there = mesh_anim_find_character(scene, entity, call, &moving->character);
     moving->character.entity = entity;
     if (!moving->is_there) return;
-    moving->showing_count = mesh_anim_list_showing(&moving->character, moving->showing);
+    moving->showing_count = mesh_anim_count_on_joints(
+        moving->showing, mesh_anim_list_showing(&moving->character, moving->showing));
     moving->is_rest_showing = is_rest_showing(moving->showing, moving->showing_count);
     moving->until = mesh_anim_get_steady_until(&moving->character);
     mesh_anim_list_turns(&moving->character, &moving->turns);

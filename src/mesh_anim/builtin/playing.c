@@ -53,13 +53,10 @@ uint32_t mesh_anim_list_showing(const mesh_anim_character *character,
             weight *= (float)(playing->weight / mix.weight);
         }
         if (!(weight > 0)) continue;
-        uint32_t body_part = mesh_anim_no_joint;
-        if (playing->body_part) {
-            body_part = mesh_anim_find_joint(character->skeleton, playing->body_part);
-            if (body_part == mesh_anim_no_joint) continue;
-        }
+        uint32_t body_part;
+        if (!mesh_anim_find_body_part(character->skeleton, playing->body_part, &body_part)) continue;
         const mesh_anim_match *match = nullptr;
-        if (motion && !mesh_anim_is_morphs_alone(motion) &&
+        if (motion && body_part != mesh_anim_morphs_part && !mesh_anim_is_morphs_alone(motion) &&
             mesh_anim_get_motion_skeleton(motion).id != character->skeleton_id.id) {
             match = mesh_anim_match_motion(character->skeleton, character->skeleton_id,
                                            mesh_anim_get_motion_skeleton(motion));
@@ -78,7 +75,7 @@ double mesh_anim_get_steady_until(const mesh_anim_character *character) {
     double until = INFINITY;
     for (uint32_t i = 0; state && i < COG_MOTION_MAX_PLAYING; i++) {
         const cog_motion_playing *playing = &state->motions[i];
-        if (!playing->motion.id) continue;
+        if (!playing->motion.id || mesh_anim_is_same_body_part(playing->body_part, COG_BODY_PART_MORPHS)) continue;
         until = fmin(until, mesh_anim_get_next_fade(state, playing, mesh_anim_read_motion(playing->motion),
                                                     character->time));
     }
@@ -104,7 +101,8 @@ static bool find_player(cog_scene scene, cog_entity entity, const char *body_par
         cog_resource_state skeleton_state;
         const mesh_anim_skeleton *skeleton =
             mesh_anim_read_skeleton_state(held, nullptr, &skeleton_state, nullptr);
-        if (skeleton && mesh_anim_find_joint(skeleton, body_part) == mesh_anim_no_joint) {
+        uint32_t part;
+        if (skeleton && !mesh_anim_find_body_part(skeleton, body_part, &part)) {
             core_api->fail_at_call(call, "the skeleton of entity %u has no joint \"%s\"", entity.index, body_part);
             return false;
         }

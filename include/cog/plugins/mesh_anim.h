@@ -83,10 +83,15 @@ typedef enum cog_motion_end {
 #define COG_MOTION_MAX_PLAYING 8   // on one character, those on their way out among them
 #define COG_MOTION_MAX_MIXED   4   // in one mix
 
+// Given where a body part's name is: the character's morph targets, over all that plays elsewhere on it. Of a motion
+// played here only the targets show, never its joints. No joint is found by this name.
+#define COG_BODY_PART_MORPHS "cog:morphs"
+
 // One motion a character plays. Its times are seconds since cog_motion_state's spawned.
 typedef struct cog_motion_playing {
     cog_motion     motion;        // {0} = a free place
-    const char    *body_part;     // the name of the joint it plays on with all below; NULL = the whole body
+    const char    *body_part;     // the name of the joint it plays on with all below; NULL = the whole body;
+                                  // COG_BODY_PART_MORPHS = its morph targets alone
     cog_motion_end end;
     uint32_t       mix;           // those of one mix have one number, from 1; 0 = it plays alone
     float          weight;        // its share in its mix, beside the others' of that number
@@ -199,8 +204,9 @@ typedef struct cog_mesh_anim_api {
     // What a character plays. Each call takes the character's scene, whose clock it plays by, and writes its
     // cog_motion_state at once, the two that play adding it where the entity has none, which moves the entity's row as a
     // drain does, so a walk's pointers into its chunks are not valid after. body_part is a joint's name, for it and all
-    // below it, or NULL for the whole body; each has motions, fades and a speed of its own, and where two overlap the
-    // deeper joint's shows. The name is kept, as by core_api->string_keep. Each gives false, and sets the last error,
+    // below it, NULL for the whole body, or COG_BODY_PART_MORPHS for its morph targets alone; each has motions, fades
+    // and a speed of its own, and where two overlap the deeper joint's shows, and over them all what plays on
+    // COG_BODY_PART_MORPHS. The name is kept, as by core_api->string_keep. Each gives false, and sets the last error,
     // for an entity with no skeleton and for a joint the skeleton has not, and false alone for scene 0 or an entity not
     // alive in its world. While the skeleton still loads its joints are not known: a call goes by the name as given,
     // and one the skeleton turns out not to have shows nothing.
