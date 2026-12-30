@@ -136,6 +136,14 @@ _Avoid_: point, unit, logical pixel
 How finely a game has everything drawn: at half, each thing counts as half as large on the screen, and so is drawn simpler sooner. One number for the whole game.
 _Avoid_: quality, LOD bias, level, which is one of the forms a thing is drawn in
 
+**Level of detail**:
+One of the forms a thing is drawn in, the first the fullest and each next one simpler, chosen in each view by how large the thing stands there. An artist gives them, or cog makes them from the first. A level, where no level of a game could be meant.
+_Avoid_: LOD, proxy, detail, which is the game's one number, mip, which is a texture's
+
+**Card**:
+A flat mesh with a picture of a thing on it, which stands for the thing far away.
+_Avoid_: billboard, which turns to face the camera, impostor, sprite, which is an entity's own picture
+
 **Material**:
 How a surface looks: a shader with the images, vars and features given to it, and how it blends with what is behind. Many entities share one, and what changes in it changes on all of them.
 _Avoid_: look, skin, which is a mesh's bond to joints, shader, which is only the code
