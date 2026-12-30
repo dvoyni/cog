@@ -2507,7 +2507,7 @@ Decided in [morph: a mesh with targets made in code, and what the glTF loader ma
 
 ### What morph targets cost
 
-What the research measured, with no cog around it, and what each is held to, as what targets add to a frame. What cog's own takes on the GPU is measured as it is built, by `zig build bench-faces` (`bench/faces/`), and on the processor by rows of `zig build bench-characters`, both below. The small Radeon is a desktop processor's own, and Chromium is on the same machine. The owner's phone has the last word.
+What the research measured, with no cog around it, and what each is held to, as what targets add to a frame. What cog's own takes on the GPU is measured as it is built, by `zig build bench-faces` (`bench/faces/`), and on the processor by rows of `zig build bench-characters`, both below. The small Radeon is a desktop processor's own, and Chromium is on the same machine.
 
 | | At most | The research |
 |---|---|---|
@@ -2547,7 +2547,7 @@ What the research measured, with no cog around it, and what each is held to, as 
 | 1000 of them, at most 0.5 on the GeForce | 5.2 to 5.8 | not run | 0.23 |
 
 - **With every weight at 0** those add 0.02 ms for the faces and 0.07 for the 100 characters on the small Radeon, for the number each vertex reads. The buffer that joints' matrices, sprites, texts and moved vertices share costs nothing that can be told.
-- **On a slow phone,** a moto g06 with a Mali-G52 MC2, Android 15, neither load holds 60 frames a second at 1080p, and nor does either without targets. What its targets add is the third column:
+- **On a slow phone,** a moto g06 with a Mali-G52 MC2, Android 15, neither load holds 60 frames a second at 1080p, and nor does either without targets, which the owner accepted on 2026-12-30: targets are not what it lacks time for. Its screen may have been off, which can slow it. What its targets add is the third column:
 
   | A whole frame | No targets | Targets on | Added |
   |---|---|---|---|
