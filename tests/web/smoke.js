@@ -259,9 +259,10 @@ const exampleEnds = {
 
 // The examples that show little until their files are there, fetched in real time, so that 60 frames may end before:
 // the line each logs then. prefabs puts its turrets into the world, models its level, characters its figure and
-// chest, and terrain its island.
+// chest, faces its head, and terrain its island.
 const exampleStarts = {
   characters: "INFO: the characters are shown",
+  faces: "INFO: the face is shown",
   models: "INFO: the level is shown",
   prefabs: "INFO: the prefabs are loaded",
   terrain: "INFO: the island is shown",
