@@ -358,6 +358,13 @@ static void check_kept(void) {
     for (int i = 0; i < 10; i++) step();
     CHECK(is_spoiled(hero.mesh));
     CHECK_EQ_UINT(version, get_version(hero.mesh));
+    // Nor by the joints of what plays on its morph targets alone, or by its fade.
+    CHECK(play(hero, COG_BODY_PART_MORPHS, create_fall(skeleton), COG_MOTION_LOOP, 0.5f));
+    step();
+    CHECK_EQ_FLOAT(5, get_box(hero.mesh).max.y, 1e-4f);
+    spoil_box(hero.mesh);
+    step();
+    CHECK(is_spoiled(hero.mesh));
     // What plays, what is turned, and what it plays being gone.
     CHECK(play(hero, nullptr, leap, COG_MOTION_LOOP, 0));
     step();

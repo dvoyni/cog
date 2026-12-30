@@ -144,7 +144,7 @@ static void work_out_places(const mesh_anim_skeleton *skeleton, const mesh_anim_
 mesh_anim_kept_pose *mesh_anim_prepare_pose(const mesh_anim_character *character) {
     const mesh_anim_skeleton *skeleton = character->skeleton;
     mesh_anim_showing showing[COG_MOTION_MAX_PLAYING];
-    const uint32_t count = mesh_anim_list_showing(character, showing);
+    const uint32_t count = mesh_anim_count_on_joints(showing, mesh_anim_list_showing(character, showing));
     mesh_anim_turn_list turns;
     mesh_anim_list_turns(character, &turns);
     if (!count && !turns.count) return nullptr;

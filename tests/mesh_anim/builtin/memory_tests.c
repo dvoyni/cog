@@ -76,6 +76,12 @@ static void check_kept(void) {
     CHECK(mesh_anim_api->motion_play(scene, hero, nullptr, create_rise(tall), COG_MOTION_HOLD, 0));
     step(scene);
     CHECK_EQ_FLOAT(5.25f, get_height(scene, hero, "hat"), 1e-6f);
+    // What plays on its morph targets alone needs no pose.
+    CHECK(mesh_anim_api->motion_play(scene, hero, COG_BODY_PART_MORPHS, rise, COG_MOTION_LOOP, 0));
+    CHECK(mesh_anim_api->motion_stop(scene, hero, nullptr, 0));
+    mesh_anim_character character;
+    CHECK(mesh_anim_find_character(scene, hero, "test", &character));
+    CHECK(!mesh_anim_prepare_pose(&character));
 }
 
 TEST_CHILD(keeps_a_pose) {

@@ -1,8 +1,8 @@
 // Motions that move morph targets (architecture.md, Morph targets, Weights that a motion moves), on headless, each test
 // in a child stepping a loop by quarters of a second, which floats hold exactly: keys, on every mesh of a character
-// that has the target and under the game's weight; motions one over another, faded, mixed and given back; and a motion
-// of another skeleton. What is refused is in motion_tests.c. All of a mesh's weights at once are in
-// builtin/shown_weight_tests.c.
+// that has the target and under the game's weight; motions one over another, faded, mixed and given back; a face
+// played over a body, by COG_BODY_PART_MORPHS; and a motion of another skeleton. What is refused is in motion_tests.c. All of a
+// mesh's weights at once are in builtin/shown_weight_tests.c.
 
 #include "mesh_anim/characters.h"
 #include "test.h"
@@ -63,6 +63,13 @@ static float get(cog_entity entity, const char *target) {
     return mesh_anim_api->morph_get_weight(scene, entity, target, &weight) ? weight : NAN;
 }
 
+static float get_hips_x(cog_entity hero) {
+    cog_transform hips;
+    return mesh_anim_api->joint_get_transform(scene, hero, "hips", COG_JOINT_SPACE_CHARACTER, &hips)
+               ? hips.position.x
+               : NAN;
+}
+
 #define CHECK_WEIGHT(expected, entity, target) CHECK_EQ_FLOAT(expected, get(entity, target), 1e-5f)
 
 // ---- keys, and the game's weight over them
@@ -91,9 +98,7 @@ static void check_keys(void) {
     CHECK_WEIGHT(0, teeth, "Jaw");
     CHECK_WEIGHT(0.5f, hero, "Blink");
     CHECK_WEIGHT(0.125f, hero, "Frown");
-    cog_transform hips;
-    CHECK(mesh_anim_api->joint_get_transform(scene, hero, "hips", COG_JOINT_SPACE_CHARACTER, &hips));
-    CHECK_EQ_FLOAT(1, hips.position.x, 1e-5f);
+    CHECK_EQ_FLOAT(1, get_hips_x(hero), 1e-5f);
 
     // The game's, on one mesh and on them all, until it is let go.
     CHECK(mesh_anim_api->morph_set_weight(scene, teeth, "Jaw", 0));
@@ -195,6 +200,114 @@ TEST_CHILD(mixes_targets) {
 
 TEST(motions_of_a_mix_move_targets_in_step) {
     CHECK_CHILD_PASSED(mixes_targets);
+}
+
+// ---- a face over a body
+
+// Moves joint by x within a second, and Jaw from one weight to another.
+static cog_motion create_speech(cog_resource res, cog_skeleton skeleton, const char *joint, float x, float from,
+                                float to) {
+    const float places[] = {0, 0, 0, x, 0, 0}, weights[] = {from, to};
+    const cog_motion_track tracks[] = {{joint, COG_MOTION_TRACK_MOVE, false, 2, second, places},
+                                       {.kind = COG_MOTION_TRACK_MORPH, .key_count = 2, .times = second,
+                                        .values = weights, .target = "Jaw"}};
+    return mesh_anim_api->motion_create(res, &(cog_motion_desc){skeleton, tracks, 2});
+}
+
+static void check_face(void) {
+    const cog_entity hero = create_hero();
+    put_mesh_below(hero, &(cog_morph_target){"Jaw"}, 1);
+    const cog_skeleton lid = create_skeleton(&(cog_joint){"lid", nullptr, {{}, unturned, unscaled}}, 1);
+    const cog_motion walk = create_speech(core_api->new_resource_id(), body, "hips", 4, 0, 1);
+    const cog_motion talk = create_speech(core_api->new_resource_id(), body, "hips", 100, 4, 8);
+    const cog_motion shout = create_speech(core_api->new_resource_id(), lid, "lid", 100, 4, 8);
+    // Over the deepest joint's though it was played first, faded in and given back at its end.
+    CHECK(play(hero, COG_BODY_PART_MORPHS, talk, COG_MOTION_GIVE_BACK, 0.5f));
+    CHECK(play(hero, nullptr, walk, COG_MOTION_HOLD, 0));
+    CHECK(play(hero, "head", create_look("Jaw", 2), COG_MOTION_LOOP, 0));
+    CHECK_WEIGHT(2, hero, "Jaw");
+    step();
+    CHECK_WEIGHT(0.5f * 5 + 0.5f * 2, hero, "Jaw");
+    CHECK_EQ_FLOAT(1, get_hips_x(hero), 1e-5f);
+    step();
+    CHECK_WEIGHT(6, hero, "Jaw");
+    CHECK_EQ_FLOAT(2, get_hips_x(hero), 1e-5f);
+    step();
+    CHECK_WEIGHT(0.5f * 7 + 0.5f * 2, hero, "Jaw");
+    step();
+    CHECK_WEIGHT(2, hero, "Jaw");
+    CHECK_EQ_FLOAT(4, get_hips_x(hero), 1e-5f);
+
+    // One of a skeleton with none of its joints, at a speed of its own, and stopped over what the whole body's gives.
+    CHECK(play(hero, COG_BODY_PART_MORPHS, shout, COG_MOTION_LOOP, 0));
+    CHECK(mesh_anim_api->motion_set_speed(scene, hero, COG_BODY_PART_MORPHS, 0.5f));
+    CHECK(mesh_anim_api->motion_stop(scene, hero, "head", 0));
+    step();
+    CHECK_WEIGHT(4.5f, hero, "Jaw");
+    CHECK_EQ_FLOAT(0.125f, mesh_anim_api->motion_get_time(scene, hero, COG_BODY_PART_MORPHS), 0);
+    CHECK_EQ_FLOAT(1, mesh_anim_api->motion_get_time(scene, hero, nullptr), 0);
+    CHECK_EQ_FLOAT(4, get_hips_x(hero), 1e-5f);
+    CHECK(mesh_anim_api->motion_stop(scene, hero, COG_BODY_PART_MORPHS, 0.5f));
+    step();
+    CHECK_WEIGHT(0.5f * 5 + 0.5f * 1, hero, "Jaw");
+    CHECK_EQ_STR("", logged);
+
+    // 4 there and 4 on the whole body leave no place for a ninth.
+    const float shares[] = {1, 1, 1, 1};
+    CHECK(mesh_anim_api->motion_play_mix(scene, hero, nullptr, (const cog_motion[]){walk, walk, walk, walk}, shares, 4,
+                                         0));
+    CHECK(mesh_anim_api->motion_play_mix(scene, hero, COG_BODY_PART_MORPHS,
+                                         (const cog_motion[]){talk, talk, talk, talk}, shares, 4, 0));
+    CHECK(!play(hero, "head", walk, COG_MOTION_LOOP, 0));
+    CHECK(strstr(logged, "all 8 motions"));
+    CHECK_WEIGHT(4, hero, "Jaw");
+}
+
+TEST_CHILD(plays_a_face) {
+    compose();
+    run_stepping(0.25f, check_face);
+}
+
+TEST(a_face_plays_over_all_of_a_body_and_moves_none_of_its_joints) {
+    CHECK_CHILD_PASSED(plays_a_face);
+}
+
+// A save holds what has an id.
+static void load_speech(void *, cog_resource, const char *, cog_bytes, cog_bytes, bool) {
+    const cog_joint hips = {"hips", nullptr, {{}, unturned, unscaled}};
+    const cog_skeleton skeleton =
+        mesh_anim_api->skeleton_create(core_api->resource_id("a.speech#skeleton"), &(cog_skeleton_desc){&hips, 1});
+    create_speech(core_api->resource_id("a.speech#motion"), skeleton, "hips", 100, 4, 8);
+}
+
+static void check_saved_face(void) {
+    world = ecs_api->world_create();
+    scene = scene_api->create(world);
+    core_api->loader_register("*.speech", 0, load_speech, nullptr);
+    cog_entity hero = create_character(world, (cog_entity){}, (cog_transform){{}, unturned, unscaled},
+                                       mesh_anim_api->skeleton_get("a.speech#skeleton"));
+    const cog_motion talk = mesh_anim_api->motion_get("a.speech#motion");
+    while (core_api->get_resource_state("a.speech") == COG_RESOURCE_PENDING) step();
+    CHECK(play(hero, COG_BODY_PART_MORPHS, talk, COG_MOTION_LOOP, 0.5f));
+    step();
+    CHECK_WEIGHT(0.5f * 5, hero, "Jaw");
+    const cog_world saved = world;
+    world = ecs_api->world_create();
+    scene = scene_api->create(world);
+    hero = copy_by_save(world, saved);
+    CHECK_WEIGHT(0.5f * 5, hero, "Jaw");
+    step();
+    CHECK_WEIGHT(6, hero, "Jaw");
+    CHECK_EQ_FLOAT(0, get_hips_x(hero), 0);
+}
+
+TEST_CHILD(saves_a_face) {
+    compose();
+    run_stepping(0.25f, check_saved_face);
+}
+
+TEST(a_save_in_mid_speech_goes_on_talking) {
+    CHECK_CHILD_PASSED(saves_a_face);
 }
 
 // ---- of another file

@@ -1,6 +1,7 @@
 // Morph targets that motions move (architecture.md, Morph targets, Weights that a motion moves): what of all that a
 // character plays shows on each target of a mesh below it. The body parts are gone through from the lowest, as a pose
-// is made, but that a target a motion has no track for shows what is below, where a joint would stand at rest.
+// is made, COG_BODY_PART_MORPHS after all the joints', but that a target a motion has no track for shows what is below,
+// where a joint would stand at rest.
 //
 // It follows from what the character plays and from the scene's clock alone, and keeps nothing.
 

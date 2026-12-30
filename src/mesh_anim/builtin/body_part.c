@@ -1,6 +1,7 @@
 // Parts of the body (architecture.md, Skeletal animation, What plays): a joint and all below it, on which motions play
 // apart from the rest. What shows is put in the order of its parts, each of which shares out its own weights, and a
-// part's joints are put over the pose of what plays below it. It keeps nothing.
+// part's joints are put over the pose of what plays below it. The character's morph targets are one more part, which
+// has no joints and lies over them all. It keeps nothing.
 
 #include "mesh_anim/builtin/mesh_anim.h"
 #include "cog.h"
@@ -13,8 +14,16 @@ bool mesh_anim_is_same_body_part(const char *a, const char *b) {
     return a == b || (a && b && strcmp(a, b) == 0);
 }
 
+bool mesh_anim_find_body_part(const mesh_anim_skeleton *skeleton, const char *name, uint32_t *body_part) {
+    *body_part = mesh_anim_no_joint;
+    if (!name) return true;
+    if (strcmp(name, COG_BODY_PART_MORPHS) == 0) *body_part = mesh_anim_morphs_part;
+    else *body_part = mesh_anim_find_joint(skeleton, name);
+    return *body_part != mesh_anim_no_joint;
+}
+
 // Whether what plays on body part a lies below what plays on b: the whole body below all, and the others by their
-// joints, each of which comes after those above it.
+// joints, each of which comes after those above it, and mesh_anim_morphs_part after them all.
 static bool is_body_part_before(uint32_t a, uint32_t b) {
     return a != b && (a == mesh_anim_no_joint || (b != mesh_anim_no_joint && a < b));
 }
@@ -23,6 +32,11 @@ uint32_t mesh_anim_count_layer(const mesh_anim_showing *showing, uint32_t count)
     uint32_t layer_count = 0;
     while (layer_count < count && showing[layer_count].body_part == showing->body_part) layer_count++;
     return layer_count;
+}
+
+uint32_t mesh_anim_count_on_joints(const mesh_anim_showing *showing, uint32_t count) {
+    while (count && showing[count - 1].body_part == mesh_anim_morphs_part) count--;
+    return count;
 }
 
 uint32_t mesh_anim_share_weights(mesh_anim_showing *showing, uint32_t count) {
