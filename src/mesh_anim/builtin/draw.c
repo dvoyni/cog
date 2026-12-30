@@ -83,16 +83,6 @@ typedef struct shown_view {
     cog_joint_matrix *matrices; // of all the skins
 } shown_view;
 
-// The nearest entity with a skeleton at entity or above it, and its skeleton, {0} for none.
-static cog_entity find_character_above(const cog_world_head *world, cog_entity entity, cog_skeleton *skeleton) {
-    for (const cog_record *row; (row = cog_world_record(world, entity)); entity = mesh_anim_get_parent(row)) {
-        *skeleton = mesh_anim_get_skeleton(row);
-        if (skeleton->id) return entity;
-    }
-    *skeleton = (cog_skeleton){};
-    return (cog_entity){};
-}
-
 // Lists the meshes of draw that have a skin, no matrices yet and a character that the skin fits.
 static void list_meshes(const cog_scene_draw_data *draw, const cog_world_head *world, shown_view *view) {
     for (uint32_t i = 0; i < draw->entity_count; i++) {
@@ -102,7 +92,7 @@ static void list_meshes(const cog_scene_draw_data *draw, const cog_world_head *w
         const mesh_anim_skin *skin = held && held->id ? mesh_anim_read_skin(*held, call) : nullptr;
         if (!skin) continue;
         cog_skeleton skeleton;
-        const cog_entity character = find_character_above(world, entity, &skeleton);
+        const cog_entity character = mesh_anim_find_character_above(world, entity, &skeleton);
         const bool is_own = skeleton.id == skin->skeleton.id;
         const mesh_anim_match *match = nullptr;
         if (skeleton.id && !is_own) {

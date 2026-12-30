@@ -1,10 +1,11 @@
-// Motions (architecture.md, Skeletal animation, Motions): a resource holding keys for some joints of one skeleton, in
-// the CPU's memory alone, made from any thread, READY once its skeleton is.
+// Motions (architecture.md, Skeletal animation, Motions): a resource holding keys for some joints of one skeleton and
+// for some morph targets, in the CPU's memory alone, made from any thread, READY once its skeleton is.
 //
 // A motion keeps its keys as they were given, but for turns, which take 8 bytes each. A track that never changes is
 // left out where it is the rest pose, and kept as one key where it is not, and tracks whose keys stand at the same
 // times, as an exporter's do, share those times. The joints of the turns left out are kept, since on another skeleton,
-// whose rest pose may be another, they turn as here.
+// whose rest pose may be another, they turn as here. A target's track is never left out, since what the target shows by
+// itself is each mesh's.
 //
 // While its skeleton loads, a motion keeps a copy of its desc and asks again at each frame. It is freed on the main
 // thread, at step 2 of a frame after its destroy, so whoever reads it keeps it until the frame ends.
@@ -34,23 +35,36 @@ typedef struct key_times {
     const float *seconds;
 } key_times;
 
+// Which keys are a track's.
+typedef struct track_keys {
+    uint32_t times; // which of the motion's key times
+    uint32_t first; // in turns, in vectors or in weights, by what the track moves
+    bool is_stepped;
+} track_keys;
+
 typedef struct track {
     uint32_t joint;
-    uint32_t times;     // which of the motion's key times
-    uint32_t first_key; // in turns for a turn, in vectors for the others
-    uint8_t kind;       // a cog_motion_track_kind
-    bool is_stepped;
+    uint32_t kind; // a cog_motion_track_kind, not COG_MOTION_TRACK_MORPH
+    track_keys keys;
 } track;
+
+// The keys of a morph target's weight.
+typedef struct morph_track {
+    const char *target; // core_api->string_keep's
+    track_keys keys;
+} morph_track;
 
 struct mesh_anim_motion {
     cog_skeleton skeleton;
     float length;
-    uint32_t track_count, times_count, resting_count;
+    uint32_t track_count, morph_track_count, times_count, resting_count;
     const track *tracks;
+    const morph_track *morph_tracks;
     const uint32_t *resting; // the joints of the turns left out
     const key_times *times; // the first is one key's, for the tracks that never change
     const packed_turn *turns;
     const cog_vec3 *vectors;
+    const float *weights;
 };
 
 // ---- a motion read
@@ -120,8 +134,8 @@ static cog_vec3 fit_vector(const mesh_anim_proportion *proportion, cog_motion_tr
         const track *moved = &motion->tracks[i];
         const uint32_t joint = match ? match->joints[moved->joint] : moved->joint;
         if (match && joint == mesh_anim_no_joint) continue;
-        const uint32_t key = moved->first_key + found[moved->times].key;
-        const float way = moved->is_stepped ? 0 : found[moved->times].way;
+        const uint32_t key = moved->keys.first + found[moved->keys.times].key;
+        const float way = moved->keys.is_stepped ? 0 : found[moved->keys.times].way;
         if (moved->kind == COG_MOTION_TRACK_TURN) {
             const cog_quat from = unpack_turn(&motion->turns[key]);
             put_turn(places, joint, way > 0 ? cog_quat_slerp(from, unpack_turn(&motion->turns[key + 1]), way)
@@ -155,11 +169,32 @@ void mesh_anim_read_places(const mesh_anim_motion *motion, float time, const mes
     core_api->arena_reset_to(arena, mark);
 }
 
+// ---- a motion's morph targets read
+
+uint32_t mesh_anim_count_morph_tracks(const mesh_anim_motion *motion) {
+    return motion->morph_track_count;
+}
+
+bool mesh_anim_is_morphs_alone(const mesh_anim_motion *motion) {
+    return motion->morph_track_count && !motion->track_count && !motion->resting_count;
+}
+
+const char *mesh_anim_get_track_target(const mesh_anim_motion *motion, uint32_t track) {
+    return motion->morph_tracks[track].target;
+}
+
+float mesh_anim_read_track_weight(const mesh_anim_motion *motion, uint32_t track, float time) {
+    const track_keys *keys = &motion->morph_tracks[track].keys;
+    const key_place found = find_key(&motion->times[keys->times], time);
+    const float *weight = &motion->weights[keys->first + found.key];
+    return found.way > 0 && !keys->is_stepped ? cog_lerp(weight[0], weight[1], found.way) : weight[0];
+}
+
 // ---- making what it holds, once its skeleton is there
 
 // How many floats a key of kind has.
 static uint32_t count_floats(cog_motion_track_kind kind) {
-    return kind == COG_MOTION_TRACK_TURN ? 4 : 3;
+    return kind == COG_MOTION_TRACK_TURN ? 4 : kind == COG_MOTION_TRACK_MORPH ? 1 : 3;
 }
 
 static cog_quat read_turn(const float *values) {
@@ -178,10 +213,11 @@ static bool is_same_turn(cog_quat a, cog_quat b) {
            fabsf(a.z - sign * b.z) <= tolerance && fabsf(a.w - sign * b.w) <= tolerance;
 }
 
-// Whether two places or scales are one but for what an exporter's arithmetic loses, whatever unit they are in.
-static bool is_same_vector(const float *a, const float *b) {
+// Whether two places, scales or weights, of count floats, are one but for what an exporter's arithmetic loses, whatever
+// unit they are in.
+static bool is_same_vector(const float *a, const float *b, uint32_t count) {
     float largest = 0, difference = 0;
-    for (uint32_t i = 0; i < 3; i++) {
+    for (uint32_t i = 0; i < count; i++) {
         largest = fmaxf(largest, fmaxf(fabsf(a[i]), fabsf(b[i])));
         difference = fmaxf(difference, fabsf(a[i] - b[i]));
     }
@@ -189,7 +225,8 @@ static bool is_same_vector(const float *a, const float *b) {
 }
 
 static bool is_same_key(cog_motion_track_kind kind, const float *a, const float *b) {
-    return kind == COG_MOTION_TRACK_TURN ? is_same_turn(read_turn(a), read_turn(b)) : is_same_vector(a, b);
+    return kind == COG_MOTION_TRACK_TURN ? is_same_turn(read_turn(a), read_turn(b))
+                                         : is_same_vector(a, b, count_floats(kind));
 }
 
 static bool is_unchanging(const cog_motion_track *given) {
@@ -217,6 +254,17 @@ static uint32_t find_times(key_times *times, uint32_t *count, const cog_motion_t
     return (*count)++;
 }
 
+// Where given's keys go, after the *key_count that others of their form take, among which it counts them: its first
+// alone, at the first of times, where they are all one.
+static track_keys place_keys(const cog_motion_track *given, bool is_still, key_times *times, uint32_t *times_count,
+                             uint32_t *key_count) {
+    const track_keys keys = {.times = is_still ? 0 : find_times(times, times_count, given),
+                             .first = *key_count,
+                             .is_stepped = given->is_stepped};
+    *key_count += is_still ? 1 : given->key_count;
+    return keys;
+}
+
 static void pack_turns(packed_turn *to, const float *values, uint32_t count) {
     cog_quat before = {};
     for (uint32_t i = 0; i < count; i++, values += 4) {
@@ -236,21 +284,31 @@ static mesh_anim_motion *build_motion(const mesh_anim_skeleton *skeleton, const 
     cog_arena *arena = core_api->get_thread_arena();
     track *tracks = COG_ARENA_ALLOC_ARRAY(arena, track, desc->track_count);
     const cog_motion_track **sources = COG_ARENA_ALLOC_ARRAY(arena, const cog_motion_track *, desc->track_count);
+    morph_track *morph_tracks = COG_ARENA_ALLOC_ARRAY(arena, morph_track, desc->track_count);
+    const cog_motion_track **morph_sources = COG_ARENA_ALLOC_ARRAY(arena, const cog_motion_track *, desc->track_count);
     uint32_t *resting = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, desc->track_count);
     key_times *times = COG_ARENA_ALLOC_ARRAY(arena, key_times, (size_t)desc->track_count + 1);
     times[0] = (key_times){1, &at_start};
     uint32_t track_count = 0, times_count = 1, turn_count = 0, vector_count = 0, resting_count = 0;
+    uint32_t morph_track_count = 0, weight_count = 0;
     float first = INFINITY, last = -INFINITY;
     for (uint32_t i = 0; i < desc->track_count; i++) {
         const cog_motion_track *given = &desc->tracks[i];
+        first = fminf(first, given->times[0]);
+        last = fmaxf(last, given->times[given->key_count - 1]);
+        const bool is_still = is_unchanging(given);
+        if (given->kind == COG_MOTION_TRACK_MORPH) {
+            morph_sources[morph_track_count] = given;
+            morph_tracks[morph_track_count++] =
+                (morph_track){core_api->string_keep(given->target),
+                              place_keys(given, is_still, times, &times_count, &weight_count)};
+            continue;
+        }
         const uint32_t joint = mesh_anim_find_joint(skeleton, given->joint);
         if (joint == mesh_anim_no_joint) {
             *missing = given->joint;
             return nullptr;
         }
-        first = fminf(first, given->times[0]);
-        last = fmaxf(last, given->times[given->key_count - 1]);
-        const bool is_still = is_unchanging(given);
         const cog_transform rest = mesh_anim_get_place(skeleton->rest.places, joint);
         if (is_still && is_at_rest(given, &rest)) {
             if (given->kind == COG_MOTION_TRACK_TURN) resting[resting_count++] = joint;
@@ -258,33 +316,37 @@ static mesh_anim_motion *build_motion(const mesh_anim_skeleton *skeleton, const 
         }
         uint32_t *key_count = given->kind == COG_MOTION_TRACK_TURN ? &turn_count : &vector_count;
         sources[track_count] = given;
-        tracks[track_count++] = (track){.joint = joint,
-                                        .times = is_still ? 0 : find_times(times, &times_count, given),
-                                        .first_key = *key_count,
-                                        .kind = (uint8_t)given->kind,
-                                        .is_stepped = given->is_stepped};
-        *key_count += is_still ? 1 : given->key_count;
+        tracks[track_count++] =
+            (track){joint, given->kind, place_keys(given, is_still, times, &times_count, key_count)};
     }
     size_t second_count = 0;
     for (uint32_t i = 0; i < times_count; i++) second_count += times[i].count;
 
     mesh_anim_motion *motion =
-        core_api->alloc(sizeof *motion + times_count * sizeof *times + track_count * sizeof *tracks +
-                        vector_count * sizeof(cog_vec3) + second_count * sizeof(float) +
+        core_api->alloc(sizeof *motion + times_count * sizeof *times + morph_track_count * sizeof *morph_tracks +
+                        track_count * sizeof *tracks + vector_count * sizeof(cog_vec3) +
+                        (second_count + weight_count) * sizeof(float) +
                         resting_count * sizeof *resting + turn_count * sizeof(packed_turn));
     key_times *kept_times = (key_times *)(motion + 1);
-    track *kept_tracks = (track *)(kept_times + times_count);
+    morph_track *kept_morph_tracks = (morph_track *)(kept_times + times_count);
+    track *kept_tracks = (track *)(kept_morph_tracks + morph_track_count);
     cog_vec3 *vectors = (cog_vec3 *)(kept_tracks + track_count);
     float *seconds = (float *)(vectors + vector_count);
-    uint32_t *kept_resting = (uint32_t *)(seconds + second_count);
+    float *weights = seconds + second_count;
+    uint32_t *kept_resting = (uint32_t *)(weights + weight_count);
     packed_turn *turns = (packed_turn *)(kept_resting + resting_count);
     if (resting_count) memcpy(kept_resting, resting, resting_count * sizeof *resting);
     for (uint32_t i = 0; i < track_count; i++) {
-        const uint32_t key_count = times[tracks[i].times].count, first_key = tracks[i].first_key;
+        const uint32_t key_count = times[tracks[i].keys.times].count, first_key = tracks[i].keys.first;
         const float *values = sources[i]->values;
         kept_tracks[i] = tracks[i];
         if (tracks[i].kind == COG_MOTION_TRACK_TURN) pack_turns(&turns[first_key], values, key_count);
         else memcpy(&vectors[first_key], values, key_count * sizeof *vectors);
+    }
+    for (uint32_t i = 0; i < morph_track_count; i++) {
+        kept_morph_tracks[i] = morph_tracks[i];
+        memcpy(&weights[morph_tracks[i].keys.first], morph_sources[i]->values,
+               times[morph_tracks[i].keys.times].count * sizeof *weights);
     }
     for (uint32_t i = 0; i < times_count; i++) {
         kept_times[i] = (key_times){times[i].count, seconds};
@@ -294,13 +356,16 @@ static mesh_anim_motion *build_motion(const mesh_anim_skeleton *skeleton, const 
         .skeleton = desc->skeleton,
         .length = desc->track_count ? last - first : 0,
         .track_count = track_count,
+        .morph_track_count = morph_track_count,
         .times_count = times_count,
         .resting_count = resting_count,
         .tracks = kept_tracks,
+        .morph_tracks = kept_morph_tracks,
         .resting = kept_resting,
         .times = kept_times,
         .turns = turns,
         .vectors = vectors,
+        .weights = weights,
     };
     return motion;
 }
@@ -426,8 +491,14 @@ static void finish_queued(void *data) {
 
 // Why the track cannot be, NULL where it can.
 static const char *find_track_problem(const cog_motion_track *given) {
-    if (!given->joint || !*given->joint) return "names no joint";
-    if (given->kind > COG_MOTION_TRACK_SCALE) return "is of a kind that is no cog_motion_track_kind";
+    if (given->kind > COG_MOTION_TRACK_MORPH) return "is of a kind that is no cog_motion_track_kind";
+    if (given->kind == COG_MOTION_TRACK_MORPH) {
+        if (!given->target) return "names no morph target";
+        if (given->joint) return "is a morph target's and names a joint";
+    } else {
+        if (!given->joint || !*given->joint) return "names no joint";
+        if (given->target) return "is a joint's and names a morph target";
+    }
     if (!given->key_count || !given->times || !given->values) return "has no key";
     for (uint32_t i = 0; i < given->key_count; i++) {
         if (!isfinite(given->times[i])) return "has a time that is not a finite number";
@@ -439,10 +510,15 @@ static const char *find_track_problem(const cog_motion_track *given) {
     return nullptr;
 }
 
+// The name of what the track moves.
+static const char *get_moved_name(const cog_motion_track *given) {
+    return given->kind == COG_MOTION_TRACK_MORPH ? given->target : given->joint;
+}
+
 static int compare_tracks(const void *a, const void *b) {
     const cog_motion_track *left = *(const cog_motion_track *const *)a, *right = *(const cog_motion_track *const *)b;
-    const int by_joint = strcmp(left->joint, right->joint);
-    return by_joint ? by_joint : (int)left->kind - (int)right->kind;
+    const int by_name = strcmp(get_moved_name(left), get_moved_name(right));
+    return by_name ? by_name : (int)left->kind - (int)right->kind;
 }
 
 // Whether desc describes a motion, failing the call with why if not.
@@ -468,8 +544,10 @@ static bool check_desc(const cog_motion_desc *desc, const char *call) {
     if (is_right && desc->track_count) qsort(sorted, desc->track_count, sizeof *sorted, compare_tracks);
     for (uint32_t i = 1; i < desc->track_count && is_right; i++) {
         is_right = compare_tracks(&sorted[i - 1], &sorted[i]) != 0;
-        if (!is_right)
-            core_api->fail_at_call(call, "two tracks of one kind are for joint \"%s\"", sorted[i]->joint);
+        if (is_right) continue;
+        if (sorted[i]->kind == COG_MOTION_TRACK_MORPH)
+            core_api->fail_at_call(call, "two tracks are for morph target \"%s\"", sorted[i]->target);
+        else core_api->fail_at_call(call, "two tracks of one kind are for joint \"%s\"", sorted[i]->joint);
     }
     core_api->arena_reset_to(arena, mark);
     return is_right;
@@ -487,7 +565,7 @@ static cog_motion_desc *copy_desc(const cog_motion_desc *desc) {
     size_t size = sizeof *desc + desc->track_count * sizeof *desc->tracks;
     for (uint32_t i = 0; i < desc->track_count; i++) {
         const cog_motion_track *given = &desc->tracks[i];
-        size += given->key_count * (1 + count_floats(given->kind)) * sizeof(float) + strlen(given->joint) + 1;
+        size += given->key_count * (1 + count_floats(given->kind)) * sizeof(float) + strlen(get_moved_name(given)) + 1;
     }
     cog_motion_desc *copy = core_api->alloc(size);
     cog_motion_track *tracks = (cog_motion_track *)(copy + 1);
@@ -499,8 +577,11 @@ static cog_motion_desc *copy_desc(const cog_motion_desc *desc) {
         tracks[i].times = copy_bytes(&room, given->times, times_size);
         tracks[i].values = copy_bytes(&room, given->values, times_size * count_floats(given->kind));
     }
-    for (uint32_t i = 0; i < desc->track_count; i++)
-        tracks[i].joint = copy_bytes(&room, desc->tracks[i].joint, strlen(desc->tracks[i].joint) + 1);
+    for (uint32_t i = 0; i < desc->track_count; i++) {
+        const char *name = get_moved_name(&desc->tracks[i]);
+        const char **copied = tracks[i].kind == COG_MOTION_TRACK_MORPH ? &tracks[i].target : &tracks[i].joint;
+        *copied = copy_bytes(&room, name, strlen(name) + 1);
+    }
     *copy = (cog_motion_desc){desc->skeleton, tracks, desc->track_count};
     return copy;
 }

@@ -59,7 +59,8 @@ uint32_t mesh_anim_list_showing(const mesh_anim_character *character,
             if (body_part == mesh_anim_no_joint) continue;
         }
         const mesh_anim_match *match = nullptr;
-        if (motion && mesh_anim_get_motion_skeleton(motion).id != character->skeleton_id.id) {
+        if (motion && !mesh_anim_is_morphs_alone(motion) &&
+            mesh_anim_get_motion_skeleton(motion).id != character->skeleton_id.id) {
             match = mesh_anim_match_motion(character->skeleton, character->skeleton_id,
                                            mesh_anim_get_motion_skeleton(motion));
             if (!match) motion = nullptr;

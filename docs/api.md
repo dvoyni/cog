@@ -4484,20 +4484,24 @@ typedef struct cog_skin_desc {
     uint32_t              joint_count;   // at least 1
 } cog_skin_desc;
 
-// A motion: keys for some joints of a skeleton. It runs from the first key of all its tracks to the last, and one whose
-// keys are all at one time is a pose, 0 seconds long.
+// A motion: keys for some joints of a skeleton and for some morph targets. It runs from the first key of all its tracks
+// to the last, and one whose keys are all at one time is a pose, 0 seconds long.
 typedef enum cog_motion_track_kind {
-    COG_MOTION_TRACK_TURN, COG_MOTION_TRACK_MOVE, COG_MOTION_TRACK_SCALE
+    COG_MOTION_TRACK_TURN, COG_MOTION_TRACK_MOVE, COG_MOTION_TRACK_SCALE,   // a joint
+    COG_MOTION_TRACK_MORPH                                                  // a morph target's weight
 } cog_motion_track_kind;
 
 typedef struct cog_motion_track {
-    const char           *joint;        // of the skeleton's; one track of each kind for a joint
+    const char           *joint;        // of the skeleton's; one track of each kind for a joint; NULL for a target
     cog_motion_track_kind kind;
     bool                  is_stepped;   // each key holds until the next, in place of going over to it
     uint32_t              key_count;    // at least 1
     const float          *times;        // seconds, each later than the one before
-    const float          *values;       // for each key x, y, z, w of a rotation for a turn, x, y, z for the others, in the
-                                        // place of the joint's own rest values, in its parent's space
+    const float          *values;       // for each key x, y, z, w of a rotation for a turn, x, y, z for a move or a scale, in
+                                        // the place of the joint's own rest values, in its parent's space, and for a
+                                        // target one number, its weight, kept as given
+    const char           *target;       // for COG_MOTION_TRACK_MORPH, the morph target's name, on every mesh of the
+                                        // character that has it; one track for a target; else NULL
 } cog_motion_track;
 
 typedef struct cog_motion_desc {
@@ -4628,8 +4632,8 @@ typedef struct cog_mesh_anim_api {
     COG_THREADSAFE void (*skin_destroy)(cog_skin skin);
 
     // Motions, each PENDING until its skeleton is READY. A joint the skeleton has not fails it, naming the joint; two
-    // tracks of one kind for one joint, no key, times that do not rise or a number that is not finite give 0 and set
-    // the last error.
+    // tracks of one kind for one joint, or for one morph target, no key, times that do not rise or a number that is not
+    // finite give 0 and set the last error. A target that no mesh has is no error.
     COG_THREADSAFE cog_motion (*motion_create)(cog_resource res, const cog_motion_desc *desc);
     COG_THREADSAFE cog_motion (*motion_get)(const char *id);   // "hero.glb#motion/Walk"; loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*motion_destroy)(cog_motion motion);
@@ -4728,7 +4732,7 @@ A mesh with a `cog_skin` is placed by its own entity's transform, as any, and be
 
 `mesh_anim_api->joint_turn` keeps the joint's name, as by `core_api->string_keep`. Its rotation need not be unit, and one of all zeros turns nothing. In the character's space and the world's, `COG_JOINT_TURN_REPLACE` gives the joint the very rotation that `mesh_anim_api->joint_get_transform` then tells in that space, and only a skew, by uneven scales above it, has it come near. A NULL joint, a space or a way that is none of the enum's, a rotation that is not finite and a weight that is not a number give false, set the last error and change nothing. At weight 0 a joint that is not turned is let go too, true and nothing written. A `cog_joint_turns` given in a creation, an addition or a prefab is worth the same as one the call wrote, and a joint in it that the skeleton has not turns nothing. In a file a turn's `space` is `"parent"`, `"character"` or `"world"`, the first where it is left out, its `way` `"replace"` or `"add"`, the same, and its `weight` 0, so a file gives it.
 
-`mesh_anim_api->motion_create` copies all of its desc and takes the tracks in any order. A turn's rotations need not be unit, and one of all zeros turns nothing. With its skeleton READY the motion is READY, or FAILED, as the call returns; a skeleton that is 0, stale or another type's resource gives 0 and sets the last error, and one that fails later fails the motion. A motion made for another skeleton than the character's is matched by the joints' names and keeps the character's proportions; one that fits it in no joint, or whose skeleton is destroyed, shows nothing.
+`mesh_anim_api->motion_create` copies all of its desc and takes the tracks in any order. A joint's track that names a morph target too, and a target's that names a joint or no target, give 0 and set the last error. A turn's rotations need not be unit, and one of all zeros turns nothing. With its skeleton READY the motion is READY, or FAILED, as the call returns; a skeleton that is 0, stale or another type's resource gives 0 and sets the last error, and one that fails later fails the motion. A motion made for another skeleton than the character's is matched by the joints' names and keeps the character's proportions; one that fits it in no joint, or whose skeleton is destroyed, shows nothing, but for one that moves morph targets alone, which fits any skeleton. A target goes by its name on every mesh of the character, and one that no mesh has is passed over silently.
 
 `mesh_anim_api->motion_get` with a name its file does not have gives a motion that has failed. The error lists the motions the file has: it is logged once the file has loaded, and set as the last error too where the file has loaded before the call, and by a call that would play the motion.
 
@@ -4738,13 +4742,13 @@ A fade cut short by `mesh_anim_api->motion_play` has all that is on its way out 
 
 `mesh_anim_api->motion_play_mix` with a motion 0 among its own does nothing and gives false, silently. A mix is refused for the rest as one motion is, and for no motions or no weights. Its length is that of its motions by their weights, those of no length left out: a walk of 1 second and a run of 0.6 at equal weights go through their cycles in 0.8. While all the weight is on motions of no length it is the plain mean of the others, so a mix that stands still keeps going, and moves from there once it is given other weights. A motion still loading has no length yet, so as it joins the mix may jump to where it would have been. Every motion of a mix loops, whatever `end` a `cog_motion_state` given by a game or a file has for it. `mesh_anim_api->motion_set_weights` is of the mix that plays, never of one on its way out, which keeps its weights and its step as it fades.
 
-A body part's motions share out its weight among themselves alone, so one that shows nothing has the others of its part fill in for it, and with none the part shows what plays below. A joint that a part's motion does not move stands at rest within the part. `mesh_anim_api->motion_stop` with NULL stops what plays on the whole body, and leaves the parts as they are. With a joint the skeleton has not, `mesh_anim_api->motion_get_time` gives 0 and sets the last error. In a file `body_part` is a joint's name, and the whole body where it is left out.
+A body part's motions share out its weight among themselves alone, so one that shows nothing has the others of its part fill in for it, and with none the part shows what plays below. A joint that a part's motion does not move stands at rest within the part. A morph target that it has no track for shows what plays below, by that motion's share of the part, and the mesh's default at last. `mesh_anim_api->motion_stop` with NULL stops what plays on the whole body, and leaves the parts as they are. With a joint the skeleton has not, `mesh_anim_api->motion_get_time` gives 0 and sets the last error. In a file `body_part` is a joint's name, and the whole body where it is left out.
 
 An entity with a `cog_joint_bind` needs a `cog_node` and a `cog_transform`. Its character is the nearest entity with a skeleton above it, never itself, so a rider with a skeleton of its own may hang on its horse's joint. Entities between them that hang on no joint keep the places the game gave them, and the bound one is at its joint all the same. With no character above it, and while the character's skeleton still loads, its `cog_transform` is left as it is. Its `cog_transform` is stamped only where the place changed. A joint that is not there is warned of once for each skeleton and name, however many entities hang on it.
 
 `mesh_anim_api->morph_set_weight` works on any entity, one with no mesh or no skeleton, and one whose model still loads. A target's name, given in a call, is any string equal to it, case included. A NULL target, or a NULL weight in `mesh_anim_api->morph_get_weight`, gives false and sets the last error too. One that is refused changes nothing. A `cog_morph_weights` given in a creation, an addition or a prefab is worth the same as one the calls wrote; where it gives one name twice the first place counts.
 
-`mesh_anim_api->morph_get_weight` gives the weight a game set though no mesh has the target, or none yet. A mesh still loading has no default to tell. `mesh_anim_api->morph_get_targets` with NULL names and a capacity above 0 gives 0 and sets the last error.
+`mesh_anim_api->morph_get_weight` gives the weight a game set, or a motion that plays, though no mesh has the target, or none yet. A mesh still loading has no default to tell. `mesh_anim_api->morph_get_targets` with NULL names and a capacity above 0 gives 0 and sets the last error.
 
 A name with a weight on an entity is looked for among the targets of the meshes that take theirs from it or through it, once they are all READY and a view shows one of them. One that none has is warned of once for the entity, though it is let go and given again, and a mesh that has it may come later all the same. A name that a game writes through a pointer into a `cog_morph_weights` its entity had already is not looked for.
 

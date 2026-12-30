@@ -1,5 +1,6 @@
 // The weights of morph targets (architecture.md, Morph targets, Whose weight a mesh takes): those the game gives by
-// their names, kept in cog_morph_weights on any entity, and what of them a mesh shows.
+// their names, kept in cog_morph_weights on any entity, and what a mesh shows of them, of its character's motions,
+// which morph_play.c reads, and of its own defaults.
 //
 // A mesh looks its targets up as it is asked, from its own entity up to its character, so nothing is told to it as
 // weights, clothes or parents change.
@@ -40,19 +41,23 @@ static uint32_t find_place(const cog_morph_weights *held, const char *target) {
     return place;
 }
 
-uint32_t mesh_anim_work_out_morph_weights(cog_scene, const cog_world_head *world, cog_entity entity,
+uint32_t mesh_anim_work_out_morph_weights(cog_scene scene, const cog_world_head *world, cog_entity entity,
                                           const mesh_anim_morph_mesh *morphs, float *weights) {
     for (uint32_t i = 0; i < morphs->target_count; i++) weights[i] = morphs->targets[i].default_weight;
-    uint64_t is_given[COG_MORPH_MAX_TARGETS / 64] = {};
-    for (const cog_morph_weights *held; (held = find_weights(world, &entity));) {
+    bool is_given[COG_MORPH_MAX_TARGETS] = {};
+    uint32_t given_count = 0;
+    cog_entity above = entity;
+    for (const cog_morph_weights *held; (held = find_weights(world, &above));) {
         for (uint32_t place = 0; place < COG_MORPH_MAX_WEIGHTS; place++) {
             if (!held->weights[place].target) continue;
             const uint32_t target = mesh_anim_find_morph_target(morphs, held->weights[place].target);
-            if (target == mesh_anim_no_target || is_given[target / 64] >> target % 64 & 1) continue;
-            is_given[target / 64] |= 1ull << target % 64;
+            if (target == mesh_anim_no_target || is_given[target]) continue;
+            is_given[target] = true;
             weights[target] = held->weights[place].weight;
+            given_count++;
         }
     }
+    if (given_count < morphs->target_count) mesh_anim_play_morphs(scene, world, entity, morphs, is_given, weights);
     uint32_t on_count = 0;
     for (uint32_t i = 0; i < morphs->target_count; i++) on_count += weights[i] != 0;
     return on_count;
@@ -86,6 +91,19 @@ static cog_entity find_next_taker(const cog_world_head *world, cog_entity top, c
 static const mesh_anim_morph_mesh *read_mesh(const cog_world_head *world, cog_entity entity) {
     const cog_mesh *mesh = cog_record_value(cog_world_record(world, entity), scene_api->mesh_component());
     return mesh ? mesh_anim_read_morph_mesh(*mesh) : nullptr;
+}
+
+// Finds what target shows by itself on the first mesh with it that takes its weights from entity or through it. False,
+// *weight as it was, where none has it.
+static bool find_default_weight(const cog_world_head *world, cog_entity entity, const char *target, float *weight) {
+    for (cog_entity at = entity; at.index; at = find_next_taker(world, entity, at)) {
+        const mesh_anim_morph_mesh *morphs = read_mesh(world, at);
+        const uint32_t found = morphs ? mesh_anim_find_morph_target(morphs, target) : mesh_anim_no_target;
+        if (found == mesh_anim_no_target) continue;
+        *weight = morphs->targets[found].default_weight;
+        return true;
+    }
+    return false;
 }
 
 // ---- the calls
@@ -163,14 +181,11 @@ bool mesh_anim_morph_get_weight(cog_scene scene, cog_entity entity, const char *
         *weight = held->weights[place].weight;
         return true;
     }
-    for (cog_entity at = entity; at.index; at = find_next_taker(world, entity, at)) {
-        const mesh_anim_morph_mesh *morphs = read_mesh(world, at);
-        const uint32_t found = morphs ? mesh_anim_find_morph_target(morphs, target) : mesh_anim_no_target;
-        if (found == mesh_anim_no_target) continue;
-        *weight = morphs->targets[found].default_weight;
-        return true;
-    }
-    return false;
+    const bool has_default = find_default_weight(world, entity, target, weight);
+    // The motions as on a mesh of that target alone.
+    const mesh_anim_named_target name = {target, 0};
+    const mesh_anim_morph_mesh alone = {.target_count = 1, .names = &name};
+    return mesh_anim_play_morphs(scene, world, entity, &alone, &(bool){false}, weight) || has_default;
 }
 
 uint32_t mesh_anim_morph_get_targets(cog_scene scene, cog_entity entity, const char **names, uint32_t capacity) {
