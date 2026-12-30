@@ -39,11 +39,12 @@
 #include <stdio.h>
 #include <string.h>
 
-// A pipeline made for a pass, a mesh layout, mirrored or not, the formats of a pass's targets, the count of textures
-// its material set and the flags given with an entity's drawing.
+// A pipeline made for a pass, a mesh layout and its flag, mirrored or not, the formats of a pass's targets, the count of
+// textures its material set and the flags given with an entity's drawing.
 typedef struct variant {
     char *pass;
     cog_mesh_layout layout;
+    const char *mesh_flag; // NULL too where the shader does not test it, so that it makes no pipeline more
     bool mirrored;
     cog_gfx_targets targets;
     uint32_t texture_count;
@@ -821,15 +822,18 @@ static bool has_same_flags(scene_flag_names a, scene_flag_names b) {
 scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
                                             bool mirrored, scene_flag_names given, const cog_gfx_targets *targets,
                                             const char *call) {
+    const cog_core_api *core = core_api;
     cog_resource_state state;
-    struct material *m = core_api->resource_object(material.id, &material_type, call, &state, nullptr);
+    struct material *m = core->resource_object(material.id, &material_type, call, &state, nullptr);
     if (!m || state != COG_RESOURCE_READY) return (scene_mesh_pipeline){};
     take_waiting(m);
     // Those made before a device loss went with it.
     if (gfx_api->lost_since(&m->losses)) drop_pipelines(m);
+    const char *mesh_flag =
+        mesh->flag && scene_flag_is_tested(gfx_api->shader_reflection(m->desc.shader), mesh->flag) ? mesh->flag : nullptr;
     for (uint32_t i = 0; i < m->count; i++) {
         const variant *v = &m->variants[i];
-        if (v->mirrored == mirrored && v->texture_count == m->texture_count &&
+        if (v->mirrored == mirrored && v->mesh_flag == mesh_flag && v->texture_count == m->texture_count &&
             !memcmp(&v->targets, targets, sizeof v->targets) && strcmp(v->pass, pass) == 0 &&
             !memcmp(&v->layout, &mesh->layout, sizeof v->layout) && has_same_flags(v->given, given))
             return v->drawn_with;
@@ -843,18 +847,20 @@ scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *p
                                                                   .features = m->desc.features,
                                                                   .feature_count = m->desc.feature_count,
                                                                   .given = given,
+                                                                  .mesh_flag = mesh_flag,
                                                               });
     if (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) return (scene_mesh_pipeline){};
     if (m->count == m->capacity) {
         m->capacity = m->capacity ? m->capacity * 2 : 4;
-        m->variants = core_api->realloc(m->variants, m->capacity * sizeof *m->variants);
+        m->variants = core->realloc(m->variants, m->capacity * sizeof *m->variants);
     }
     size_t length = strlen(pass) + 1;
-    if (given.size) given.text = memcpy(core_api->alloc(given.size), given.text, given.size);
+    if (given.size) given.text = memcpy(core->alloc(given.size), given.text, given.size);
     variant *v = &m->variants[m->count++];
     *v = (variant){
-        .pass = memcpy(core_api->alloc(length), pass, length),
+        .pass = memcpy(core->alloc(length), pass, length),
         .layout = mesh->layout,
+        .mesh_flag = mesh_flag,
         .mirrored = mirrored,
         .targets = *targets,
         .texture_count = m->texture_count,

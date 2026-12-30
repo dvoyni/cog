@@ -84,6 +84,13 @@ static inline bool step_until_shader_ready(cog_gfx_shader shader) {
     return platform_api->test_step() && step_until_variants_ready();
 }
 
+// Steps until mesh is ready.
+static inline bool step_until_mesh_ready(cog_mesh mesh) {
+    while (!scene_mesh_ready(mesh, "test"))
+        if (!platform_api->test_step()) return false;
+    return true;
+}
+
 // Steps until sprite is ready, then step_until_shader_ready for cog:shaders/sprite, so a render draws it.
 static inline bool step_until_sprite_ready(cog_gfx_sprite sprite) {
     while (state_of(sprite.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING)

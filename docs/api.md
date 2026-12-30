@@ -3691,6 +3691,17 @@ typedef struct cog_mesh_layout {
 //   scene_api->mesh_create(res, (cog_mesh_layout){{ COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_SNORM16X4,
 //                COG_GFX_VERTEX_FLOAT32X2, COG_GFX_VERTEX_UNORM8X4 }}, vertices, indices);
 
+// What another module puts on a mesh it makes: a flag for its shader, and data of its own. scene knows the meaning of
+// neither. Two modules tell their data apart by release.
+typedef struct cog_mesh_extra {
+    const char *flag;   // the mesh counts as having it as its shader's variant is chosen, as the flags of its attributes:
+                        // "HAS_" and a name in capitals; copied; NULL = none
+    void       *data;   // the module's own
+    void      (*release)(void *data);   // called with data once, on the main thread, when the mesh no longer has it: it
+                        // was destroyed, unloaded, made again by a reload, refused, or lost with its device, whose
+                        // reload then brings the mesh, and its data, anew; or the game quits. NULL = nothing to let go of
+} cog_mesh_extra;
+
 // A value of a shader's, by its name there, as scene_api->material_set_var takes it.
 typedef struct cog_material_var {
     const char  *name;
@@ -4151,7 +4162,8 @@ typedef struct cog_scene_api {
     // vertices: one interleaved buffer, attributes in location order, each aligned to its size up to 4 bytes,
     // stride rounded up to 4. indices: uint32 triangle list, stored as 16-bit when they fit; empty = not indexed.
     COG_THREADSAFE cog_mesh (*mesh_create)(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices);
-    COG_THREADSAFE void (*mesh_update)(cog_mesh mesh, cog_bytes vertices, cog_bytes indices);   // same layout; sizes may change; drawn once uploaded
+    COG_THREADSAFE void (*mesh_update)(cog_mesh mesh, cog_bytes vertices, cog_bytes indices);   // same layout; sizes may change; drawn once uploaded;
+                                       // refused for a mesh made with an extra (mesh_create_with_extra)
     COG_THREADSAFE cog_box (*mesh_get_bounds)(cog_mesh mesh);   // from the positions
     COG_THREADSAFE cog_mesh (*mesh_get)(const char *id);   // loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*mesh_destroy)(cog_mesh mesh);
@@ -4392,6 +4404,14 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     // valid until the next change of the material. False, with *bind zeroed, where none is set, or not yet, as the
     // material or its shader loads, silently, and for 0 or a stale material.
     bool (*material_get_binding)(cog_material material, const char *name, cog_gfx_bind *bind);
+    // As mesh_create, for a module that gives the mesh a flag and data of its own, extra, copied; NULL = none, and then
+    // it is mesh_create. mesh_update refuses such a mesh, saying to make a new one. extra's release is called however
+    // this ends, for a mesh refused too, once a frame ends, with no update running, and never inside the call.
+    COG_THREADSAFE cog_mesh (*mesh_create_with_extra)(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_mesh_extra *extra);
+    // What the mesh was made with, valid until the frame ends, or on another thread than the main one while the mesh is
+    // known to live. NULL, silently, for a mesh made without, for one not READY and for 0; for a stale one NULL too,
+    // setting the last error.
+    COG_THREADSAFE const cog_mesh_extra *(*mesh_get_extra)(cog_mesh mesh);
 } cog_scene_api;
 ```
 
