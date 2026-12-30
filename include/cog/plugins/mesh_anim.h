@@ -1,8 +1,8 @@
-// cog/plugins/skeletal_anim.h: skeletal animation's api: characters that move by the joints of their skeletons.
-// Transcribed from docs/api.md, skeletal_anim; a change here changes api.md in the same commit.
+// cog/plugins/mesh_anim.h: skeletal animation's api: characters that move by the joints of their skeletons.
+// Transcribed from docs/api.md, mesh_anim; a change here changes api.md in the same commit.
 
-#ifndef COG_PUBLIC_SKELETAL_ANIM_H
-#define COG_PUBLIC_SKELETAL_ANIM_H
+#ifndef COG_PUBLIC_MESH_ANIM_H
+#define COG_PUBLIC_MESH_ANIM_H
 
 #include "../core.h"
 #include "../math.h"
@@ -125,12 +125,12 @@ typedef struct cog_joint_turn {
 } cog_joint_turn;
 
 // The joints of a character the game turns, on the entity with its cog_skeleton, written by
-// skeletal_anim_api->joint_turn.
+// mesh_anim_api->joint_turn.
 typedef struct cog_joint_turns {
     cog_joint_turn turns[COG_JOINT_MAX_TURNS];   // in no particular order
 } cog_joint_turns;
 
-// Has its entity follow a joint: skeletal_anim writes the entity's cog_transform, which it needs, in each
+// Has its entity follow a joint: mesh_anim writes the entity's cog_transform, which it needs, in each
 // scene_api->update, so the game does not. The entity is a child of the character, or stands below the entity of a
 // joint above its own, by a cog_joint_bind too. What it holds is its child, with a transform of its own. One that names
 // no joint of the character's stands at the character's place, with one warning.
@@ -138,8 +138,8 @@ typedef struct cog_joint_bind {
     const char *joint;   // its name, as a COG_FIELD_STRING_REF: a literal, or core_api->string_keep's
 } cog_joint_bind;
 
-typedef struct cog_skeletal_anim_api {
-    // skeletal_anim's components' ids, there from cog_skeletal_anim_builtin_register on, which registers and describes
+typedef struct cog_mesh_anim_api {
+    // mesh_anim's components' ids, there from cog_mesh_anim_builtin_register on, which registers and describes
     // them:
     cog_component (*skeleton_component)(void);       // holds a bare cog_skeleton
     cog_component (*skin_component)(void);           // holds a bare cog_skin
@@ -214,25 +214,25 @@ typedef struct cog_skeletal_anim_api {
     // exactly as what plays has it. It writes cog_joint_turns at once, as the calls above their component. A joint past
     // COG_JOINT_MAX_TURNS gives false and sets the last error.
     bool (*joint_turn)(cog_scene scene, cog_entity character, const char *joint, cog_quat rotation, cog_joint_space space, cog_joint_turn_way way, float weight);
-} cog_skeletal_anim_api;
+} cog_mesh_anim_api;
 
-#define COG_SKELETAL_ANIM_API         "cog.skeletal_anim"
-#define COG_SKELETAL_ANIM_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_MESH_ANIM_API         "cog.mesh_anim"
+#define COG_MESH_ANIM_API_VERSION COG_VERSION_NUM(1, 0, 0)
 
-static inline const cog_skeletal_anim_api *cog_skeletal_anim_api_get(void);   // the registered skeletal_anim at this header's version, or NULL
+static inline const cog_mesh_anim_api *cog_mesh_anim_api_get(void);   // the registered mesh_anim at this header's version, or NULL
 
 // Registers skeletal animation's plugin, which cog_plugin_register_builtins_3d does before the loader of models: cog's,
-// under COG_SKELETAL_ANIM_API, in the place of whatever is there. Requires core, platform, ecs and scene. It registers
+// under COG_MESH_ANIM_API, in the place of whatever is there. Requires core, platform, ecs and scene. It registers
 // its components with ecs and subscribes to scene's two hooks, so ecs's plugin comes before it, and a game's own
 // components after: without ecs, or with a component of one of their names, it ends the process with a fatal log.
-COG_API void cog_skeletal_anim_builtin_register(void);
+COG_API void cog_mesh_anim_builtin_register(void);
 
-static inline const cog_skeletal_anim_api *cog_skeletal_anim_api_get(void) {
-    return (const cog_skeletal_anim_api *)cog_api_get(COG_SKELETAL_ANIM_API, COG_SKELETAL_ANIM_API_VERSION);
+static inline const cog_mesh_anim_api *cog_mesh_anim_api_get(void) {
+    return (const cog_mesh_anim_api *)cog_api_get(COG_MESH_ANIM_API, COG_MESH_ANIM_API_VERSION);
 }
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif // COG_PUBLIC_SKELETAL_ANIM_H
+#endif // COG_PUBLIC_MESH_ANIM_H

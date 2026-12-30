@@ -43,14 +43,14 @@ static void sway(cog_entity hero, cog_skeleton skeleton, const char *const *name
         tracks[i] = (cog_motion_track){names[i], COG_MOTION_TRACK_TURN, false, 2, (const float[]){0, 1},
                                        (const float[]){0, 0, 0, 1, 0.70710678f, 0, 0, 0.70710678f}};
     const cog_motion motion =
-        skeletal_anim_api->motion_create(core_api->new_resource_id(), &(cog_motion_desc){skeleton, tracks, count});
-    CHECK(skeletal_anim_api->motion_play(scene, hero, nullptr, motion, COG_MOTION_HOLD, 0));
+        mesh_anim_api->motion_create(core_api->new_resource_id(), &(cog_motion_desc){skeleton, tracks, count});
+    CHECK(mesh_anim_api->motion_play(scene, hero, nullptr, motion, COG_MOTION_HOLD, 0));
 }
 
 // Not a number where there is no place, which is near nothing.
 static cog_transform get_place(cog_entity hero, const char *joint, cog_joint_space space) {
     cog_transform place;
-    if (!skeletal_anim_api->joint_get_transform(scene, hero, joint, space, &place))
+    if (!mesh_anim_api->joint_get_transform(scene, hero, joint, space, &place))
         place = (cog_transform){{NAN, NAN, NAN}, {NAN, NAN, NAN, NAN}, {NAN, NAN, NAN}};
     return place;
 }
@@ -66,7 +66,7 @@ static bool is_turned_to(cog_entity hero, const char *joint, cog_joint_space spa
 
 static bool turn(cog_entity hero, const char *joint, cog_quat rotation, cog_joint_space space, cog_joint_turn_way way,
                  float weight) {
-    return skeletal_anim_api->joint_turn(scene, hero, joint, rotation, space, way, weight);
+    return mesh_anim_api->joint_turn(scene, hero, joint, rotation, space, way, weight);
 }
 
 // ---- spaces, ways and weights
@@ -136,7 +136,7 @@ TEST(a_joint_is_turned_after_what_plays_from_the_root_down_and_is_its_motions_ag
 
 static cog_entity hang(cog_entity parent, const char *joint) {
     const cog_component components[] = {scene_api->transform_component(), scene_api->node_component(),
-                                        skeletal_anim_api->joint_bind_component()};
+                                        mesh_anim_api->joint_bind_component()};
     return entity_in(world, components,
                      (const void *const[]){&unmoved, &(cog_node){.parent = parent}, &(cog_joint_bind){joint}}, 3);
 }
@@ -168,7 +168,7 @@ static void check_hung(void) {
         }
         for (int at = HORSE; at < COUNT; at++) {
             scene_api->node_set_parent(world, riders[i][at], riders[i][at - 1]);
-            put(world, riders[i][at], skeletal_anim_api->joint_bind_component(), &on_head);
+            put(world, riders[i][at], mesh_anim_api->joint_bind_component(), &on_head);
         }
         CHECK(turn(riders[i][RIDER], "head", look, COG_JOINT_SPACE_WORLD, COG_JOINT_TURN_REPLACE, 1));
         CHECK(turn(riders[i][CART], "spine", quarter, COG_JOINT_SPACE_CHARACTER, COG_JOINT_TURN_ADD, 1));
@@ -214,7 +214,7 @@ TEST_CHILD(refuses_turns) {
         create_character(world, (cog_entity){}, unmoved, create_skeleton(joints, COG_JOINT_MAX_TURNS + 1));
     const cog_joint_space in_parent = COG_JOINT_SPACE_PARENT;
     const cog_joint_turn_way replace = COG_JOINT_TURN_REPLACE;
-#define TURN "skeletal_anim_api->joint_turn: "
+#define TURN "mesh_anim_api->joint_turn: "
     check_refused(TURN "the skeleton of entity 1 has no joint \"tail\"",
                   turn(hero, "tail", quarter, in_parent, replace, 1));
     check_refused(TURN "joint is NULL", turn(hero, nullptr, quarter, in_parent, replace, 1));
@@ -225,7 +225,7 @@ TEST_CHILD(refuses_turns) {
                   turn(hero, "0", (cog_quat){NAN, 0, 0, 1}, in_parent, replace, 1));
     check_refused(TURN "weight is not a number", turn(hero, "0", quarter, in_parent, replace, NAN));
     CHECK(turn(hero, "0", quarter, in_parent, replace, 0));
-    CHECK(!ecs_api->entity_read(world, hero, skeletal_anim_api->joint_turns_component()));
+    CHECK(!ecs_api->entity_read(world, hero, mesh_anim_api->joint_turns_component()));
 
     for (int i = 0; i < COG_JOINT_MAX_TURNS; i++) CHECK(turn(hero, names[i], quarter, in_parent, replace, 2));
     check_refused(TURN "8 joints of entity 1 are turned already, the most there may be",
@@ -250,7 +250,7 @@ TEST(eight_joints_are_turned_at_once_and_a_turn_that_is_refused_changes_nothing)
 
 // Every "*.bones" is the tall body.
 static void load_bones(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
-    skeletal_anim_api->skeleton_create(res, &(cog_skeleton_desc){tall_joints, 5});
+    mesh_anim_api->skeleton_create(res, &(cog_skeleton_desc){tall_joints, 5});
 }
 
 static void check_saved(void) {
@@ -258,7 +258,7 @@ static void check_saved(void) {
     core_api->loader_register("*.bones", 0, load_bones, nullptr);
     const cog_quat look = cog_quat_from_euler(0.3f, 0.8f, -0.4f);
     const cog_entity hero =
-        create_character(world, (cog_entity){}, unmoved, skeletal_anim_api->skeleton_get("hero.bones"));
+        create_character(world, (cog_entity){}, unmoved, mesh_anim_api->skeleton_get("hero.bones"));
     while (core_api->get_resource_state("hero.bones") == COG_RESOURCE_PENDING) step();
     CHECK(turn(hero, "head", look, COG_JOINT_SPACE_WORLD, COG_JOINT_TURN_REPLACE, 0.75f));
     CHECK(turn(hero, "spine", look, COG_JOINT_SPACE_CHARACTER, COG_JOINT_TURN_ADD, 1));

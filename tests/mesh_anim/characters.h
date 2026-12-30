@@ -52,20 +52,20 @@ static inline void run_stepping(float seconds, void (*body)(void)) {
 [[maybe_unused]] static const cog_vec3 unscaled = {1, 1, 1};
 
 static inline cog_skeleton create_skeleton(const cog_joint *joints, uint32_t count) {
-    return skeletal_anim_api->skeleton_create(core_api->new_resource_id(), &(cog_skeleton_desc){joints, count});
+    return mesh_anim_api->skeleton_create(core_api->new_resource_id(), &(cog_skeleton_desc){joints, count});
 }
 
 // A character of skeleton at a place in world, below parent.
 static inline cog_entity create_character(cog_world world, cog_entity parent, cog_transform place,
                                           cog_skeleton skeleton) {
     const cog_component components[] = {scene_api->transform_component(), scene_api->node_component(),
-                                        skeletal_anim_api->skeleton_component()};
+                                        mesh_anim_api->skeleton_component()};
     return entity_in(world, components, (const void *const[]){&place, &(cog_node){.parent = parent}, &skeleton}, 3);
 }
 
 // The one entity of in with a skeleton.
 static inline cog_entity find_only_hero(cog_world in) {
-    const cog_component skeleton = skeletal_anim_api->skeleton_component();
+    const cog_component skeleton = mesh_anim_api->skeleton_component();
     const cog_query query = ecs_api->query_create(in, &(cog_term){skeleton, COG_TERM_READONLY}, 1);
     uint32_t count;
     const cog_chunk *chunks = ecs_api->query_chunks(query, &count);

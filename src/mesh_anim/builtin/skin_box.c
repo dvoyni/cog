@@ -12,7 +12,7 @@
 #include <math.h>
 #include <string.h>
 
-typedef skeletal_anim_vector vector;
+typedef mesh_anim_vector vector;
 
 // So many poses are taken for each second of a motion: between them a body leaves the box by over 1% of its height in
 // 0.3% of moments, by the research (https://github.com/dvoyni/cog/issues/2293).
@@ -22,17 +22,17 @@ constexpr float poses_a_second = 15;
 
 static constexpr cog_box empty_box = {{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
 
-bool skeletal_anim_is_empty_box(const cog_box *box) {
+bool mesh_anim_is_empty_box(const cog_box *box) {
     return !(box->min.x <= box->max.x);
 }
 
-cog_box skeletal_anim_join_boxes(const cog_box *a, const cog_box *b) {
+cog_box mesh_anim_join_boxes(const cog_box *a, const cog_box *b) {
     return (cog_box){{fminf(a->min.x, b->min.x), fminf(a->min.y, b->min.y), fminf(a->min.z, b->min.z)},
                      {fmaxf(a->max.x, b->max.x), fmaxf(a->max.y, b->max.y), fmaxf(a->max.z, b->max.z)}};
 }
 
 // The box, in the space that matrix leads to, of a joint's reach.
-static cog_box move_reach(const skeletal_anim_matrix *matrix, const cog_box *reach) {
+static cog_box move_reach(const mesh_anim_matrix *matrix, const cog_box *reach) {
     const vector low = {reach->min.x, reach->min.y, reach->min.z, 1};
     const vector high = {reach->max.x, reach->max.y, reach->max.z, 1};
     float least[3], most[3];
@@ -53,32 +53,32 @@ static bool is_followed(const cog_box *reach) {
 
 // The matrices that worn's skin counts its joints into, where the skeleton's stand as matrices. arena's where the skin
 // is another skeleton's.
-static const skeletal_anim_matrix *fit_to_skin(const skeletal_anim_worn_skin *worn,
-                                               const skeletal_anim_matrix *matrices, cog_arena *arena) {
+static const mesh_anim_matrix *fit_to_skin(const mesh_anim_worn_skin *worn,
+                                           const mesh_anim_matrix *matrices, cog_arena *arena) {
     if (!worn->match) return matrices;
-    const skeletal_anim_skeleton *source = worn->match->source;
-    skeletal_anim_matrix *fitted = COG_ARENA_ALLOC_ARRAY(arena, skeletal_anim_matrix, source->joint_count);
-    skeletal_anim_fit_matrices(matrices, worn->match->joints, source->parents, source->rest.places,
-                               source->joint_count, fitted);
+    const mesh_anim_skeleton *source = worn->match->source;
+    mesh_anim_matrix *fitted = COG_ARENA_ALLOC_ARRAY(arena, mesh_anim_matrix, source->joint_count);
+    mesh_anim_fit_matrices(matrices, worn->match->joints, source->parents, source->rest.places,
+                           source->joint_count, fitted);
     return fitted;
 }
 
 // Puts in box the vertices of worn's skin where the skeleton's joints stand as matrices.
-static void add_pose(cog_box *box, const skeletal_anim_worn_skin *worn, const skeletal_anim_matrix *matrices,
+static void add_pose(cog_box *box, const mesh_anim_worn_skin *worn, const mesh_anim_matrix *matrices,
                      cog_arena *arena) {
-    const skeletal_anim_skin *skin = worn->skin;
-    const skeletal_anim_matrix *fitted = fit_to_skin(worn, matrices, arena);
+    const mesh_anim_skin *skin = worn->skin;
+    const mesh_anim_matrix *fitted = fit_to_skin(worn, matrices, arena);
     for (uint32_t i = 0; i < skin->joint_count; i++) {
         if (!is_followed(&skin->reaches[i])) continue;
         const cog_box moved = move_reach(&fitted[skin->joints[i]], &skin->reaches[i]);
-        *box = skeletal_anim_join_boxes(box, &moved);
+        *box = mesh_anim_join_boxes(box, &moved);
     }
 }
 
 // The box of worn's skin in all of motion, or in the rest pose for NULL.
-static cog_box make_box(const skeletal_anim_worn_skin *worn, const skeletal_anim_motion *motion,
-                        const skeletal_anim_match *match) {
-    const skeletal_anim_skeleton *skeleton = worn->skeleton;
+static cog_box make_box(const mesh_anim_worn_skin *worn, const mesh_anim_motion *motion,
+                        const mesh_anim_match *match) {
+    const mesh_anim_skeleton *skeleton = worn->skeleton;
     cog_arena *arena = core_api->get_thread_arena();
     const size_t mark = core_api->arena_mark(arena);
     cog_box box = empty_box;
@@ -88,16 +88,16 @@ static cog_box make_box(const skeletal_anim_worn_skin *worn, const skeletal_anim
         return box;
     }
     const uint32_t group_count = (skeleton->joint_count + 3) / 4;
-    skeletal_anim_places *places = COG_ARENA_ALLOC_ARRAY(arena, skeletal_anim_places, group_count);
-    skeletal_anim_matrix *matrices = COG_ARENA_ALLOC_ARRAY(arena, skeletal_anim_matrix, skeleton->joint_count);
+    mesh_anim_places *places = COG_ARENA_ALLOC_ARRAY(arena, mesh_anim_places, group_count);
+    mesh_anim_matrix *matrices = COG_ARENA_ALLOC_ARRAY(arena, mesh_anim_matrix, skeleton->joint_count);
     const size_t pose_mark = core_api->arena_mark(arena);
-    const float length = skeletal_anim_get_motion_length(motion);
+    const float length = mesh_anim_get_motion_length(motion);
     // The first pose and the last are the motion's own ends.
     const uint32_t step_count = (uint32_t)ceilf(length * poses_a_second);
     for (uint32_t i = 0; i <= step_count; i++) {
         memcpy(places, skeleton->rest.places, group_count * sizeof *places);
-        skeletal_anim_read_places(motion, i ? length * (float)i / (float)step_count : 0, match, places);
-        skeletal_anim_work_out_matrices(skeleton->parents, skeleton->joint_count, places, matrices);
+        mesh_anim_read_places(motion, i ? length * (float)i / (float)step_count : 0, match, places);
+        mesh_anim_work_out_matrices(skeleton->parents, skeleton->joint_count, places, matrices);
         add_pose(&box, worn, matrices, arena);
         core_api->arena_reset_to(arena, pose_mark);
     }
@@ -155,18 +155,18 @@ static void move_boxes(uint32_t capacity, const void *gone) {
 }
 
 // The longest side of the box of skeleton's joints at rest and of those of its vertices that box holds.
-static float measure_height(const skeletal_anim_skeleton *skeleton, cog_box box) {
+static float measure_height(const mesh_anim_skeleton *skeleton, cog_box box) {
     for (uint32_t i = 0; i < skeleton->joint_count; i++) {
         const vector *rows = skeleton->rest.matrices[i].rows;
         const cog_vec3 at = {rows[0][3], rows[1][3], rows[2][3]};
-        box = skeletal_anim_join_boxes(&box, &(cog_box){at, at});
+        box = mesh_anim_join_boxes(&box, &(cog_box){at, at});
     }
     return fmaxf(fmaxf(box.max.x - box.min.x, box.max.y - box.min.y), box.max.z - box.min.z);
 }
 
-// The box that skeletal_anim_get_motion_box gives, valid until the next is asked for.
-static const kept_box *find_box(const skeletal_anim_worn_skin *worn, const skeletal_anim_motion *motion,
-                                const skeletal_anim_match *match) {
+// The box that mesh_anim_get_motion_box gives, valid until the next is asked for.
+static const kept_box *find_box(const mesh_anim_worn_skin *worn, const mesh_anim_motion *motion,
+                                const mesh_anim_match *match) {
     if (2 * (kept.count + 1) > kept.capacity) move_boxes(kept.capacity ? 2 * kept.capacity : 64, nullptr);
     const void *const made_of[MADE_OF_COUNT] = {worn->skeleton, worn->skin, motion,
                                                 worn->match ? worn->match->source : nullptr,
@@ -181,16 +181,16 @@ static const kept_box *find_box(const skeletal_anim_worn_skin *worn, const skele
     return slot;
 }
 
-cog_box skeletal_anim_get_motion_box(const skeletal_anim_worn_skin *worn, const skeletal_anim_motion *motion,
-                                     const skeletal_anim_match *match) {
+cog_box mesh_anim_get_motion_box(const mesh_anim_worn_skin *worn, const mesh_anim_motion *motion,
+                                 const mesh_anim_match *match) {
     return find_box(worn, motion, match)->box;
 }
 
-float skeletal_anim_get_height(const skeletal_anim_worn_skin *worn) {
+float mesh_anim_get_height(const mesh_anim_worn_skin *worn) {
     return find_box(worn, nullptr, nullptr)->height;
 }
 
-void skeletal_anim_drop_boxes(const void *object) {
+void mesh_anim_drop_boxes(const void *object) {
     for (uint32_t i = 0; object && i < kept.capacity; i++) {
         if (!is_made_of(&kept.slots[i], object)) continue;
         move_boxes(kept.capacity, object);
@@ -200,28 +200,28 @@ void skeletal_anim_drop_boxes(const void *object) {
 
 // ---- how far a turned joint swings
 
-// The skeleton's joint that the skin's at index follows, by itself or by those above it, or skeletal_anim_no_joint.
-static uint32_t find_worn_joint(const skeletal_anim_worn_skin *worn, uint32_t index) {
+// The skeleton's joint that the skin's at index follows, by itself or by those above it, or mesh_anim_no_joint.
+static uint32_t find_worn_joint(const mesh_anim_worn_skin *worn, uint32_t index) {
     uint32_t joint = worn->skin->joints[index];
     if (!worn->match) return joint;
-    while (joint != skeletal_anim_no_joint && worn->match->joints[joint] == skeletal_anim_no_joint)
+    while (joint != mesh_anim_no_joint && worn->match->joints[joint] == mesh_anim_no_joint)
         joint = worn->match->source->parents[joint];
-    return joint == skeletal_anim_no_joint ? joint : worn->match->joints[joint];
+    return joint == mesh_anim_no_joint ? joint : worn->match->joints[joint];
 }
 
 // Whether joint is above, or hangs below it.
 static bool is_at_or_below(const uint32_t *parents, uint32_t joint, uint32_t above) {
     // Each joint comes after its parent.
-    while (joint != skeletal_anim_no_joint && joint > above) joint = parents[joint];
+    while (joint != mesh_anim_no_joint && joint > above) joint = parents[joint];
     return joint == above;
 }
 
-float skeletal_anim_get_swing(const skeletal_anim_worn_skin *worn, const skeletal_anim_shown_turn *turn) {
-    const skeletal_anim_skeleton *skeleton = worn->skeleton;
-    const skeletal_anim_skin *skin = worn->skin;
+float mesh_anim_get_swing(const mesh_anim_worn_skin *worn, const mesh_anim_shown_turn *turn) {
+    const mesh_anim_skeleton *skeleton = worn->skeleton;
+    const mesh_anim_skin *skin = worn->skin;
     cog_arena *arena = core_api->get_thread_arena();
     const size_t mark = core_api->arena_mark(arena);
-    const skeletal_anim_matrix *fitted = fit_to_skin(worn, skeleton->rest.matrices, arena);
+    const mesh_anim_matrix *fitted = fit_to_skin(worn, skeleton->rest.matrices, arena);
     const vector *rows = skeleton->rest.matrices[turn->joint].rows;
     const cog_vec3 centre = {rows[0][3], rows[1][3], rows[2][3]};
     float farthest = 0;

@@ -18,7 +18,7 @@ static char lines[4][512];
 static uint32_t line_count;
 
 static void keep_lines(void *, cog_log_level level, const char *message) {
-    if (level >= COG_LOG_INFO && strncmp(message, "skeletal_anim", 13) == 0 && line_count < 4)
+    if (level >= COG_LOG_INFO && strncmp(message, "mesh_anim", 9) == 0 && line_count < 4)
         snprintf(lines[line_count++], sizeof lines[0], "%s", message);
 }
 
@@ -31,12 +31,12 @@ static void create_scene(void) {
 // A character of skeleton that plays motion, {0} where it cannot.
 static cog_entity create_player(cog_skeleton skeleton, cog_motion motion) {
     const cog_entity made = create_character(world, (cog_entity){}, (cog_transform){{}, unturned, unscaled}, skeleton);
-    return skeletal_anim_api->motion_play(scene, made, nullptr, motion, COG_MOTION_HOLD, 0) ? made : (cog_entity){};
+    return mesh_anim_api->motion_play(scene, made, nullptr, motion, COG_MOTION_HOLD, 0) ? made : (cog_entity){};
 }
 
 static cog_transform get_place(cog_entity character, const char *joint, cog_joint_space space) {
     cog_transform place;
-    if (!skeletal_anim_api->joint_get_transform(scene, character, joint, space, &place)) place.position.x = NAN;
+    if (!mesh_anim_api->joint_get_transform(scene, character, joint, space, &place)) place.position.x = NAN;
     return place;
 }
 
@@ -72,8 +72,8 @@ static const cog_motion_track dance[] = {
 };
 
 static cog_motion create_dance(cog_skeleton skeleton) {
-    return skeletal_anim_api->motion_create(core_api->new_resource_id(),
-                                            &(cog_motion_desc){skeleton, dance, sizeof dance / sizeof *dance});
+    return mesh_anim_api->motion_create(core_api->new_resource_id(),
+                                        &(cog_motion_desc){skeleton, dance, sizeof dance / sizeof *dance});
 }
 
 // ---- other proportions
@@ -108,14 +108,14 @@ static void check_proportions(void) {
     CHECK_POSITION(2 - 4 * 1.5f, 14, hero, "hand");
     CHECK_POSITION(0, 3.5f + 3, hero, "hat");
     // On a part of the body, all above it at rest.
-    CHECK(skeletal_anim_api->motion_stop(scene, hero, nullptr, 0));
-    CHECK(skeletal_anim_api->motion_play(scene, hero, "forearm", create_dance(library), COG_MOTION_HOLD, 0));
+    CHECK(mesh_anim_api->motion_stop(scene, hero, nullptr, 0));
+    CHECK(mesh_anim_api->motion_play(scene, hero, "forearm", create_dance(library), COG_MOTION_HOLD, 0));
     CHECK_POSITION(0, 2, hero, "hips");
     CHECK_POSITION(2 + 3, 8 + 4, hero, "hand");
     CHECK_EQ_UINT(1, line_count);
     char expected[256];
     snprintf(expected, sizeof expected,
-             "skeletal_anim: 1 of the 6 joints of skeleton 0x%016llx are not in 0x%016llx, and stand at rest in the "
+             "mesh_anim: 1 of the 6 joints of skeleton 0x%016llx are not in 0x%016llx, and stand at rest in the "
              "motions made for that one", (unsigned long long)body.id, (unsigned long long)library.id);
     CHECK_EQ_STR(expected, lines[0]);
 }
@@ -161,12 +161,12 @@ static void check_same(void) {
         CHECK(memcmp(&expected, &given, sizeof given) == 0);
     }
     // Mixed, the two of the mix made for two skeletons.
-    const cog_motion still = skeletal_anim_api->motion_create(
+    const cog_motion still = mesh_anim_api->motion_create(
         core_api->new_resource_id(), &(cog_motion_desc){.skeleton = library, .tracks = &dance[4], .track_count = 1});
     const cog_motion own_mix[] = {motion, still}, other_mix[] = {create_dance(bodies[1]), still};
     const float weights[] = {3, 1};
-    CHECK(skeletal_anim_api->motion_play_mix(scene, own, nullptr, own_mix, weights, 2, 0));
-    CHECK(skeletal_anim_api->motion_play_mix(scene, crowd[0], nullptr, other_mix, weights, 2, 0));
+    CHECK(mesh_anim_api->motion_play_mix(scene, own, nullptr, own_mix, weights, 2, 0));
+    CHECK(mesh_anim_api->motion_play_mix(scene, crowd[0], nullptr, other_mix, weights, 2, 0));
     CHECK(platform_api->test_step());
     scene_api->update(scene);
     const cog_transform mixed = get_place(own, "hand", COG_JOINT_SPACE_CHARACTER);
@@ -198,13 +198,13 @@ static void check_unfit(void) {
     CHECK_EQ_UINT(1, line_count);
     char expected[256];
     snprintf(expected, sizeof expected,
-             "skeletal_anim: skeletons 0x%016llx and 0x%016llx have no joint of one name, so no motion or skin made "
+             "mesh_anim: skeletons 0x%016llx and 0x%016llx have no joint of one name, so no motion or skin made "
              "for the second fits the first", (unsigned long long)lid.id, (unsigned long long)library.id);
     CHECK_EQ_STR(expected, lines[0]);
     // With the skeleton it was made for gone, a motion fits no other.
     const cog_entity hero = create_player(body, motion);
     CHECK_POSITION(2 + 4.5f, 12, hero, "hand");
-    skeletal_anim_api->skeleton_destroy(library);
+    mesh_anim_api->skeleton_destroy(library);
     for (int i = 0; i < 2; i++) CHECK(platform_api->test_step());
     scene_api->update(scene);
     CHECK_POSITION(2 + 3 + 4, 8, hero, "hand");
@@ -225,21 +225,21 @@ TEST(a_motion_that_fits_a_body_in_no_joint_or_whose_skeleton_is_gone_leaves_it_a
 static void load_rig(void *joints, cog_resource, const char *id, cog_bytes, cog_bytes, bool) {
     char skeleton_id[256];
     snprintf(skeleton_id, sizeof skeleton_id, "%s#skeleton/12", id);
-    skeletal_anim_api->skeleton_create(core_api->resource_id(skeleton_id), &(cog_skeleton_desc){joints, 6});
+    mesh_anim_api->skeleton_create(core_api->resource_id(skeleton_id), &(cog_skeleton_desc){joints, 6});
 }
 
 static void check_long_ids(void) {
     create_scene();
     core_api->loader_register("*.dancer", 0, load_rig, (void *)dancer);
     core_api->loader_register("*.giant", 0, load_rig, (void *)giant);
-    const cog_skeleton library = skeletal_anim_api->skeleton_get(PACK "moves.dancer#skeleton/12");
-    const cog_skeleton body = skeletal_anim_api->skeleton_get(PACK "body.giant#skeleton/12");
+    const cog_skeleton library = mesh_anim_api->skeleton_get(PACK "moves.dancer#skeleton/12");
+    const cog_skeleton body = mesh_anim_api->skeleton_get(PACK "body.giant#skeleton/12");
     while (core_api->get_resource_state(PACK "moves.dancer") == COG_RESOURCE_PENDING ||
            core_api->get_resource_state(PACK "body.giant") == COG_RESOURCE_PENDING)
         CHECK(platform_api->test_step());
     CHECK_POSITION(0, 2, create_player(body, create_dance(library)), "hips");
     CHECK_EQ_UINT(1, line_count);
-    CHECK_EQ_STR("skeletal_anim: 1 of the 6 joints of skeleton \"" PACK "body.giant#skeleton/12\" are not in \"" PACK
+    CHECK_EQ_STR("mesh_anim: 1 of the 6 joints of skeleton \"" PACK "body.giant#skeleton/12\" are not in \"" PACK
                  "moves.dancer#skeleton/12\", and stand at rest in the motions made for that one", lines[0]);
 }
 

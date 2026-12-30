@@ -5,7 +5,7 @@
 
 #include <string.h>
 
-typedef skeletal_anim_vector vector;
+typedef mesh_anim_vector vector;
 typedef uint32_t bits __attribute__((vector_size(16)));
 
 // weight in each lane, below 0 where a and b are more than half a turn apart as they are written: q and -q are one
@@ -16,13 +16,13 @@ static vector get_signed_weight(const vector a[4], const vector b[4], float weig
     return (vector)((bits)weights | ((bits)dot & 0x80000000u));
 }
 
-void skeletal_anim_join_places(const skeletal_anim_places *const *given, const float *weights, uint32_t count,
-                               uint32_t joint_count, skeletal_anim_places *joined) {
+void mesh_anim_join_places(const mesh_anim_places *const *given, const float *weights, uint32_t count,
+                           uint32_t joint_count, mesh_anim_places *joined) {
     for (uint32_t i = 0; i < (joint_count + 3) / 4; i++) {
-        skeletal_anim_places sum;
+        mesh_anim_places sum;
         memset(&sum, 0, sizeof sum);
         for (uint32_t j = 0; j < count; j++) {
-            const skeletal_anim_places *group = &given[j][i];
+            const mesh_anim_places *group = &given[j][i];
             const vector turn_weight = get_signed_weight(sum.rotation, group->rotation, weights[j]);
             for (int k = 0; k < 4; k++) sum.rotation[k] += turn_weight * group->rotation[k];
             for (int k = 0; k < 3; k++) sum.position[k] += weights[j] * group->position[k];

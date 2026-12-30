@@ -11,7 +11,7 @@
 // - A click on the chest opens it, and shows gold; another shuts it, from wherever its lid is.
 // - The button, or C: a crowd of the same figure comes behind it, 100 on a phone and on the web and 1000 on a desktop,
 //   each at a pace of its own, and the camera steps back to show it. Again, and it is gone.
-// - Built with -Dprofiling, what a frame costs is at the top left, cog.skeletal_anim's three metrics among it.
+// - Built with -Dprofiling, what a frame costs is at the top left, cog.mesh_anim's three metrics among it.
 // - No error in the log.
 //
 // Closing the window, or Cmd-Q, ends it.
@@ -20,14 +20,14 @@
 
 #include <math.h>
 
-static const cog_core_api *core_api;                     // got right after the composition
-static const cog_platform_api *platform_api;             // got right after the composition
-static const cog_fs_api *fs_api;                         // got right after the composition
-static const cog_gfx_api *gfx_api;                       // got right after the composition
-static const cog_ecs_api *ecs_api;                       // got right after the composition
-static const cog_scene_api *scene_api;                   // got right after the composition
-static const cog_ui_api *ui_api;                         // got right after the composition
-static const cog_skeletal_anim_api *skeletal_anim_api;   // got right after the composition
+static const cog_core_api *core_api;             // got right after the composition
+static const cog_platform_api *platform_api;     // got right after the composition
+static const cog_fs_api *fs_api;                 // got right after the composition
+static const cog_gfx_api *gfx_api;               // got right after the composition
+static const cog_ecs_api *ecs_api;               // got right after the composition
+static const cog_scene_api *scene_api;           // got right after the composition
+static const cog_ui_api *ui_api;                 // got right after the composition
+static const cog_mesh_anim_api *mesh_anim_api;   // got right after the composition
 
 static constexpr cog_color WHITE = {255, 255, 255, 255}, YELLOW = {255, 214, 90, 255}, PANEL = {24, 30, 44, 220},
                            TRACK = {70, 82, 108, 255}, BUTTON = {60, 104, 168, 255};
@@ -66,7 +66,7 @@ static void work_out_weights(float at, float weights[GAIT_COUNT]) {
 static void play_gait(cog_entity character, float at) {
     float weights[GAIT_COUNT];
     work_out_weights(at, weights);
-    skeletal_anim_api->motion_play_mix(scene, character, nullptr, gaits, weights, GAIT_COUNT, 0);
+    mesh_anim_api->motion_play_mix(scene, character, nullptr, gaits, weights, GAIT_COUNT, 0);
 }
 
 // The mix goes on where it is in its cycle, so its feet do not jump.
@@ -74,7 +74,7 @@ static void set_pace(float at) {
     pace = cog_clamp(at, 0, 1);
     float weights[GAIT_COUNT];
     work_out_weights(pace, weights);
-    skeletal_anim_api->motion_set_weights(scene, figure, nullptr, weights, GAIT_COUNT);
+    mesh_anim_api->motion_set_weights(scene, figure, nullptr, weights, GAIT_COUNT);
 }
 
 // ---- the shot: a motion from the spine up, over what the legs do
@@ -83,16 +83,16 @@ static constexpr float SHOT_AT = 0.2f;   // seconds into the motion, as art.py h
 static bool is_bolt_due;
 
 static void shoot(void) {
-    skeletal_anim_api->motion_play(scene, figure, "spine", shoot_motion, COG_MOTION_GIVE_BACK, 0.08f);
+    mesh_anim_api->motion_play(scene, figure, "spine", shoot_motion, COG_MOTION_GIVE_BACK, 0.08f);
     is_bolt_due = true;
 }
 
 // Shows the bolt once the arm is up, from where the hand is then.
 static void update_shot(void) {
-    if (!is_bolt_due || skeletal_anim_api->motion_get_time(scene, figure, "spine") < SHOT_AT) return;
+    if (!is_bolt_due || mesh_anim_api->motion_get_time(scene, figure, "spine") < SHOT_AT) return;
     is_bolt_due = false;
     cog_transform hand;
-    if (!skeletal_anim_api->joint_get_transform(scene, figure, "hand.l", COG_JOINT_SPACE_WORLD, &hand)) return;
+    if (!mesh_anim_api->joint_get_transform(scene, figure, "hand.l", COG_JOINT_SPACE_WORLD, &hand)) return;
     const cog_vec3 muzzle = cog_vec3_add(hand.position, cog_quat_rotate(hand.rotation, (cog_vec3){0, -0.25f, 0.06f}));
     const cog_quat facing =
         ((const cog_transform *)ecs_api->entity_read(world, figure, scene_api->transform_component()))->rotation;
@@ -112,13 +112,13 @@ static void turn_head(void) {
     cog_ray ray;
     cog_transform head;
     if (!scene_api->camera_get_ray(scene, camera, pointer, &ray) || ray.direction.z >= 0 ||
-        !skeletal_anim_api->joint_get_transform(scene, figure, "head", COG_JOINT_SPACE_WORLD, &head))
+        !mesh_anim_api->joint_get_transform(scene, figure, "head", COG_JOINT_SPACE_WORLD, &head))
         return;
     const float distance = (head.position.z + PLANE_AHEAD - ray.origin.z) / ray.direction.z;
     const cog_vec3 aim =
         cog_vec3_sub(cog_vec3_add(ray.origin, cog_vec3_scale(ray.direction, distance)), head.position);
     const cog_quat look = cog_quat_from_euler(-atan2f(aim.y, hypotf(aim.x, aim.z)), atan2f(aim.x, aim.z), 0);
-    skeletal_anim_api->joint_turn(scene, figure, "head", look, COG_JOINT_SPACE_WORLD, COG_JOINT_TURN_REPLACE, 1);
+    mesh_anim_api->joint_turn(scene, figure, "head", look, COG_JOINT_SPACE_WORLD, COG_JOINT_TURN_REPLACE, 1);
 }
 
 // ---- the chest: a lid with no skin, played by the same calls
@@ -127,13 +127,13 @@ static bool is_chest_open;
 
 // Shut, its motion is held at its first key. A click sends it on or back from where it is, and it holds at either end.
 static void shut_chest(void) {
-    skeletal_anim_api->motion_play(scene, chest, nullptr, open_motion, COG_MOTION_HOLD, 0);
-    skeletal_anim_api->motion_set_speed(scene, chest, nullptr, 0);
+    mesh_anim_api->motion_play(scene, chest, nullptr, open_motion, COG_MOTION_HOLD, 0);
+    mesh_anim_api->motion_set_speed(scene, chest, nullptr, 0);
 }
 
 static void switch_chest(void) {
     is_chest_open = !is_chest_open;
-    skeletal_anim_api->motion_set_speed(scene, chest, nullptr, is_chest_open ? 1 : -1);
+    mesh_anim_api->motion_set_speed(scene, chest, nullptr, is_chest_open ? 1 : -1);
 }
 
 // Looks among all that the pointer's ray meets, since a figure's box is loose and may reach in front of the chest.
@@ -286,11 +286,11 @@ static void load_files(void) {
     chest_prefab = ecs_api->prefab_get("chest.glb");
     ecs_api->prefabs_load((const cog_prefab[]){figure_prefab, chest_prefab}, 2, true);
     // Motions are had by the names their clips have in the file.
-    gaits[STAND] = skeletal_anim_api->motion_get("figure.glb#motion/Stand");
-    gaits[WALK] = skeletal_anim_api->motion_get("figure.glb#motion/Walk");
-    gaits[RUN] = skeletal_anim_api->motion_get("figure.glb#motion/Run");
-    shoot_motion = skeletal_anim_api->motion_get("figure.glb#motion/Shoot");
-    open_motion = skeletal_anim_api->motion_get("chest.glb#motion/Open");
+    gaits[STAND] = mesh_anim_api->motion_get("figure.glb#motion/Stand");
+    gaits[WALK] = mesh_anim_api->motion_get("figure.glb#motion/Walk");
+    gaits[RUN] = mesh_anim_api->motion_get("figure.glb#motion/Run");
+    shoot_motion = mesh_anim_api->motion_get("figure.glb#motion/Shoot");
+    open_motion = mesh_anim_api->motion_get("chest.glb#motion/Open");
 }
 
 static bool has_loaded(void) {
@@ -377,7 +377,7 @@ int main(void) {
     ecs_api = cog_ecs_api_get();
     scene_api = cog_scene_api_get();
     ui_api = cog_ui_api_get();
-    skeletal_anim_api = cog_skeletal_anim_api_get();
+    mesh_anim_api = cog_mesh_anim_api_get();
 
     platform_api->set_window_title("cog: characters");
     platform_api->set_window_size((cog_size){1000, 600});

@@ -48,14 +48,14 @@ static cog_skin create_skin(cog_skeleton skeleton) {
     for (int i = 0; i < JOINT_COUNT; i++)
         joints[i] = (cog_skin_joint){body[i].name, cog_mat4_identity(),
                                      {{-reach, -reach, -reach}, {reach, reach, reach}}};
-    return skeletal_anim_api->skin_create(core_api->new_resource_id(), &(cog_skin_desc){skeleton, joints, JOINT_COUNT});
+    return mesh_anim_api->skin_create(core_api->new_resource_id(), &(cog_skin_desc){skeleton, joints, JOINT_COUNT});
 }
 
 static cog_entity create_mesh(cog_entity parent, cog_skin skin) {
     const cog_transform still = {{}, unturned, unscaled};
     const cog_mesh mesh = scene_api->mesh_get("cog:meshes/quad");
     const cog_component components[] = {scene_api->transform_component(), scene_api->node_component(),
-                                        scene_api->mesh_component(), skeletal_anim_api->skin_component()};
+                                        scene_api->mesh_component(), mesh_anim_api->skin_component()};
     return entity_in(world, components, (const void *const[]){&still, &(cog_node){.parent = parent}, &mesh, &skin}, 4);
 }
 
@@ -70,7 +70,7 @@ static dressed create_dressed(cog_skeleton skeleton, cog_skin skin) {
 }
 
 static cog_motion create_motion(cog_skeleton skeleton, const cog_motion_track *tracks, uint32_t count) {
-    return skeletal_anim_api->motion_create(core_api->new_resource_id(), &(cog_motion_desc){skeleton, tracks, count});
+    return mesh_anim_api->motion_create(core_api->new_resource_id(), &(cog_motion_desc){skeleton, tracks, count});
 }
 
 static const float second[] = {0, 1};
@@ -100,7 +100,7 @@ static cog_motion create_wave(cog_skeleton skeleton) {
 }
 
 static bool play(dressed hero, const char *body_part, cog_motion motion, cog_motion_end end, float fade) {
-    return skeletal_anim_api->motion_play(scene, hero.character, body_part, motion, end, fade);
+    return mesh_anim_api->motion_play(scene, hero.character, body_part, motion, end, fade);
 }
 
 // ---- its box
@@ -122,8 +122,8 @@ static bool is_body_in_box(dressed hero) {
     const cog_box box = get_box(hero.mesh);
     for (int i = 0; i < JOINT_COUNT; i++) {
         cog_transform place;
-        if (!skeletal_anim_api->joint_get_transform(scene, hero.character, body[i].name, COG_JOINT_SPACE_CHARACTER,
-                                                    &place))
+        if (!mesh_anim_api->joint_get_transform(scene, hero.character, body[i].name, COG_JOINT_SPACE_CHARACTER,
+                                                &place))
             return false;
         const cog_mat4 matrix = cog_mat4_trs(place.position, place.rotation, place.scale);
         for (int corner = 0; corner < 8; corner++) {
@@ -196,8 +196,8 @@ static void check_several(void) {
     const cog_motion leap = create_leap(skeleton), fall = create_fall(skeleton), wave = create_wave(skeleton);
 
     // A mix: 0.3 more on each side, of a body 2 high, than the two have together.
-    CHECK(skeletal_anim_api->motion_play_mix(scene, hero.character, nullptr, (const cog_motion[]){leap, wave},
-                                             (const float[]){1, 2}, 2, 0));
+    CHECK(mesh_anim_api->motion_play_mix(scene, hero.character, nullptr, (const cog_motion[]){leap, wave},
+                                         (const float[]){1, 2}, 2, 0));
     for (int i = 0; i < 10; i++) {
         step();
         CHECK(is_body_in_box(hero));
@@ -260,23 +260,23 @@ static void check_turned(void) {
     for (int i = 0; i < 6; i++) {
         const cog_joint_turn_way way = i % 2 ? COG_JOINT_TURN_REPLACE : COG_JOINT_TURN_ADD;
         const cog_quat turned = cog_quat_from_axis_angle(axes[i / 2], 2.5f);
-        CHECK(skeletal_anim_api->joint_turn(scene, hero.character, i < 3 ? "arm.l" : "spine", turned,
-                                            COG_JOINT_SPACE_WORLD, way, 1));
+        CHECK(mesh_anim_api->joint_turn(scene, hero.character, i < 3 ? "arm.l" : "spine", turned,
+                                        COG_JOINT_SPACE_WORLD, way, 1));
         step();
         CHECK(is_body_in_box(hero));
     }
     // The arm's vertices reach 0.8 along it, and 0.1 to each side. Turned by a sixth of a turn, whose chord is the
     // radius, and by half of that.
     const float farthest = sqrtf(0.8f * 0.8f + 0.01f + 0.01f);
-    CHECK(skeletal_anim_api->joint_turn(scene, hero.character, "spine", unturned, COG_JOINT_SPACE_PARENT,
-                                        COG_JOINT_TURN_ADD, 0));
+    CHECK(mesh_anim_api->joint_turn(scene, hero.character, "spine", unturned, COG_JOINT_SPACE_PARENT,
+                                    COG_JOINT_TURN_ADD, 0));
     const cog_quat sixth = cog_quat_from_axis_angle(axes[1], 1.04719755f);
-    CHECK(skeletal_anim_api->joint_turn(scene, hero.character, "arm.l", sixth, COG_JOINT_SPACE_PARENT,
-                                        COG_JOINT_TURN_ADD, 1));
+    CHECK(mesh_anim_api->joint_turn(scene, hero.character, "arm.l", sixth, COG_JOINT_SPACE_PARENT,
+                                    COG_JOINT_TURN_ADD, 1));
     step();
     CHECK_EQ_FLOAT(-0.1f - farthest, get_box(hero.mesh).min.z, 1e-4f);
-    CHECK(skeletal_anim_api->joint_turn(scene, hero.character, "arm.l", sixth, COG_JOINT_SPACE_PARENT,
-                                        COG_JOINT_TURN_ADD, 0.5f));
+    CHECK(mesh_anim_api->joint_turn(scene, hero.character, "arm.l", sixth, COG_JOINT_SPACE_PARENT,
+                                    COG_JOINT_TURN_ADD, 0.5f));
     step();
     CHECK_EQ_FLOAT(-0.1f - farthest * 2 * sinf(0.26179939f), get_box(hero.mesh).min.z, 1e-4f);
     CHECK_EQ_STR("", logged);
@@ -362,13 +362,13 @@ static void check_kept(void) {
     CHECK(play(hero, nullptr, leap, COG_MOTION_LOOP, 0));
     step();
     CHECK_EQ_FLOAT(5, get_box(hero.mesh).max.y, 1e-4f);
-    CHECK(skeletal_anim_api->joint_turn(scene, hero.character, "hips", unturned, COG_JOINT_SPACE_PARENT,
-                                        COG_JOINT_TURN_REPLACE, 1));
+    CHECK(mesh_anim_api->joint_turn(scene, hero.character, "hips", unturned, COG_JOINT_SPACE_PARENT,
+                                    COG_JOINT_TURN_REPLACE, 1));
     step();
     CHECK(get_box(hero.mesh).max.y > 5.5f);
-    CHECK(skeletal_anim_api->joint_turn(scene, hero.character, "hips", unturned, COG_JOINT_SPACE_PARENT,
-                                        COG_JOINT_TURN_REPLACE, 0));
-    skeletal_anim_api->motion_destroy(leap);
+    CHECK(mesh_anim_api->joint_turn(scene, hero.character, "hips", unturned, COG_JOINT_SPACE_PARENT,
+                                    COG_JOINT_TURN_REPLACE, 0));
+    mesh_anim_api->motion_destroy(leap);
     step();
     CHECK_BOX(-1, 0, -0.1f, 1, 2, 0.1f, hero.mesh);
 
@@ -399,7 +399,7 @@ static cog_skeleton loaded_for;
 
 static void load_leap(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
     const cog_motion_track track = {"hips", COG_MOTION_TRACK_MOVE, false, 1, second, (const float[]){0, 4, 0}};
-    skeletal_anim_api->motion_create(res, &(cog_motion_desc){loaded_for, &track, 1});
+    mesh_anim_api->motion_create(res, &(cog_motion_desc){loaded_for, &track, 1});
 }
 
 static const char *get_text(const char *path) {
@@ -412,7 +412,7 @@ static void check_loaded(void) {
     core_api->loader_register("*.motion", COG_LOADER_READ_FILE, load_leap, nullptr);
     loaded_for = create_skeleton(body, JOINT_COUNT);
     const dressed hero = create_dressed(loaded_for, create_skin(loaded_for));
-    CHECK(play(hero, nullptr, skeletal_anim_api->motion_get("high.motion"), COG_MOTION_HOLD, 0));
+    CHECK(play(hero, nullptr, mesh_anim_api->motion_get("high.motion"), COG_MOTION_HOLD, 0));
     scene_api->update(scene);
     CHECK_BOX(-1, 0, -0.1f, 1, 2, 0.1f, hero.mesh);
     while (core_api->get_resource_state("high.motion") == COG_RESOURCE_PENDING) step();

@@ -1827,7 +1827,7 @@ On a desktop host with the NDK, the Android SDK with its build-tools, a JDK and 
 
   2. Start it from the launcher, with the phone's display at 60 frames a second. From the second second on, lines of numbers stand at the top left.
   3. Press `Crowd`. 100 figures walk and run behind the first one, every one of them in view, with no hitch or stutter.
-  4. Watch for a minute. The first number after `frame`, its mean, stays at 16.7 ms, 60 frames a second. In the lines of `cog.skeletal_anim` `characters` is 101 or more.
+  4. Watch for a minute. The first number after `frame`, its mean, stays at 16.7 ms, 60 frames a second. In the lines of `cog.mesh_anim` `characters` is 101 or more.
   5. Write down the phone's model, both numbers after `pose`, the mean and the highest, and those after `characters` and `updates`.
 
 **Terrain's speed**

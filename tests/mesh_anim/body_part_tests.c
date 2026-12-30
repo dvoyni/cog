@@ -26,7 +26,7 @@ static cog_skeleton create_body(cog_resource res) {
     cog_joint made[JOINT_COUNT];
     for (int i = 0; i < JOINT_COUNT; i++)
         made[i] = (cog_joint){joints[i][0], joints[i][1], {{}, unturned, unscaled}};
-    return skeletal_anim_api->skeleton_create(res, &(cog_skeleton_desc){made, JOINT_COUNT});
+    return mesh_anim_api->skeleton_create(res, &(cog_skeleton_desc){made, JOINT_COUNT});
 }
 
 static void create_scene(void) {
@@ -49,7 +49,7 @@ static cog_motion create_stance(cog_resource res, float x, float seconds) {
     const float times[] = {0, seconds}, values[] = {x, 0, 0, x, 0, 0};
     for (int i = 0; i < JOINT_COUNT; i++)
         tracks[i] = (cog_motion_track){joints[i][0], COG_MOTION_TRACK_MOVE, false, seconds > 0 ? 2 : 1, times, values};
-    return skeletal_anim_api->motion_create(res, &(cog_motion_desc){body, tracks, JOINT_COUNT});
+    return mesh_anim_api->motion_create(res, &(cog_motion_desc){body, tracks, JOINT_COUNT});
 }
 
 static cog_motion make_stance(float x, float seconds) {
@@ -57,16 +57,16 @@ static cog_motion make_stance(float x, float seconds) {
 }
 
 static bool play(cog_entity hero, const char *body_part, cog_motion motion, cog_motion_end end, float fade_seconds) {
-    return skeletal_anim_api->motion_play(scene, hero, body_part, motion, end, fade_seconds);
+    return mesh_anim_api->motion_play(scene, hero, body_part, motion, end, fade_seconds);
 }
 
 static float get_time(cog_entity hero, const char *body_part) {
-    return skeletal_anim_api->motion_get_time(scene, hero, body_part);
+    return mesh_anim_api->motion_get_time(scene, hero, body_part);
 }
 
 static float get_x(cog_entity hero, const char *joint) {
     cog_transform place;
-    return skeletal_anim_api->joint_get_transform(scene, hero, joint, COG_JOINT_SPACE_PARENT, &place)
+    return mesh_anim_api->joint_get_transform(scene, hero, joint, COG_JOINT_SPACE_PARENT, &place)
                ? place.position.x
                : NAN;
 }
@@ -139,7 +139,7 @@ static void check_parts(void) {
     CHECK_BODY(1, 4, 8, 4, hero);
 
     // A speed, a fade and a stop are of one part.
-    CHECK(skeletal_anim_api->motion_set_speed(scene, hero, "spine", 2));
+    CHECK(mesh_anim_api->motion_set_speed(scene, hero, "spine", 2));
     CHECK(play(hero, "arm.r", make_stance(16, 10), COG_MOTION_LOOP, 0.5f));
     step();
     CHECK_EQ_FLOAT(0.25f, get_time(hero, nullptr), 0);
@@ -147,14 +147,14 @@ static void check_parts(void) {
     CHECK_EQ_FLOAT(0.25f, get_time(hero, "arm.r"), 0);
     CHECK_BODY(1, 4, 12, 4, hero);
     step();
-    CHECK(skeletal_anim_api->motion_stop(scene, hero, "spine", 0.5f));
-    CHECK(skeletal_anim_api->motion_stop(scene, hero, "arm.r", 0.5f));
-    CHECK(skeletal_anim_api->motion_stop(scene, hero, "head", 0));
+    CHECK(mesh_anim_api->motion_stop(scene, hero, "spine", 0.5f));
+    CHECK(mesh_anim_api->motion_stop(scene, hero, "arm.r", 0.5f));
+    CHECK(mesh_anim_api->motion_stop(scene, hero, "head", 0));
     step();
     CHECK_BODY(1, 2.5f, 9.25f, 2.5f, hero);
     // A motion that shows nothing, of a skeleton with no joint of the hero's, has the others of its own part alone fill
     // in for it.
-    const cog_motion foreign = skeletal_anim_api->motion_create(
+    const cog_motion foreign = mesh_anim_api->motion_create(
         core_api->new_resource_id(),
         &(cog_motion_desc){.skeleton = create_skeleton(&(cog_joint){"lid", nullptr, {{}, unturned, unscaled}}, 1)});
     CHECK(play(hero, "leg.l", foreign, COG_MOTION_LOOP, 0));
@@ -163,7 +163,7 @@ static void check_parts(void) {
     CHECK_EQ_FLOAT(0, get_time(hero, "arm.r"), 0);
     // The whole body leaves from below a part, which stays.
     CHECK(play(hero, "head", make_stance(6, 0), COG_MOTION_HOLD, 0));
-    CHECK(skeletal_anim_api->motion_stop(scene, hero, nullptr, 0));
+    CHECK(mesh_anim_api->motion_stop(scene, hero, nullptr, 0));
     CHECK_X(0, hero, "spine");
     CHECK_X(6, hero, "head");
 }
@@ -183,18 +183,18 @@ static void check_mixes(void) {
     body = create_body(core_api->new_resource_id());
     const cog_entity hero = create_hero(body);
     const cog_motion legs[] = {make_stance(1, 2), make_stance(3, 4)}, arms[] = {make_stance(4, 1), make_stance(8, 1)};
-    CHECK(skeletal_anim_api->motion_play_mix(scene, hero, nullptr, legs, (const float[]){1, 1}, 2, 0));
-    CHECK(skeletal_anim_api->motion_play_mix(scene, hero, "spine", arms, (const float[]){1, 3}, 2, 0.5f));
+    CHECK(mesh_anim_api->motion_play_mix(scene, hero, nullptr, legs, (const float[]){1, 1}, 2, 0));
+    CHECK(mesh_anim_api->motion_play_mix(scene, hero, "spine", arms, (const float[]){1, 3}, 2, 0.5f));
     step();
     CHECK_BODY(2, 4.5f, 4.5f, 4.5f, hero);
-    CHECK(skeletal_anim_api->motion_set_weights(scene, hero, "spine", (const float[]){1, 1}, 2));
-    CHECK(skeletal_anim_api->motion_set_speed(scene, hero, "spine", 2));
-    CHECK(!skeletal_anim_api->motion_set_weights(scene, hero, "arm.r", (const float[]){1, 1}, 2));
+    CHECK(mesh_anim_api->motion_set_weights(scene, hero, "spine", (const float[]){1, 1}, 2));
+    CHECK(mesh_anim_api->motion_set_speed(scene, hero, "spine", 2));
+    CHECK(!mesh_anim_api->motion_set_weights(scene, hero, "arm.r", (const float[]){1, 1}, 2));
     step();
     CHECK_BODY(2, 6, 6, 6, hero);
     CHECK_EQ_FLOAT(0.75f, get_time(hero, "spine"), 1e-5f);
     CHECK_EQ_FLOAT(0.5f / 3 * 2, get_time(hero, nullptr), 1e-5f);
-    CHECK(skeletal_anim_api->motion_stop(scene, hero, "spine", 0.5f));
+    CHECK(mesh_anim_api->motion_stop(scene, hero, "spine", 0.5f));
     step();
     CHECK_BODY(2, 4, 4, 4, hero);
     step();
@@ -217,19 +217,19 @@ static void check_full(void) {
     const cog_entity hero = create_hero(body);
     const cog_motion open = make_stance(1, 0);
     for (int i = 0; i < COG_MOTION_MAX_PLAYING; i++) CHECK(play(hero, joints[i][0], open, COG_MOTION_HOLD, 0));
-    const cog_component component = skeletal_anim_api->motion_state_component();
+    const cog_component component = mesh_anim_api->motion_state_component();
     const cog_motion_state before = *(const cog_motion_state *)ecs_api->entity_read(world, hero, component);
     CHECK_EQ_STR("", logged);
     CHECK(!play(hero, joints[8][0], open, COG_MOTION_HOLD, 1));
     char expected[128];
     snprintf(expected, sizeof expected,
-             "skeletal_anim_api->motion_play: all 8 motions of entity %u are playing to stay, so no other plays",
+             "mesh_anim_api->motion_play: all 8 motions of entity %u are playing to stay, so no other plays",
              hero.index);
     CHECK_EQ_STR(expected, logged);
-    CHECK(!skeletal_anim_api->motion_play_mix(scene, hero, nullptr, &open, &(float){1}, 1, 0));
+    CHECK(!mesh_anim_api->motion_play_mix(scene, hero, nullptr, &open, &(float){1}, 1, 0));
     CHECK(memcmp(&before, ecs_api->entity_read(world, hero, component), sizeof before) == 0);
     // One of them told to leave makes the room.
-    CHECK(skeletal_anim_api->motion_stop(scene, hero, joints[0][0], 1));
+    CHECK(mesh_anim_api->motion_stop(scene, hero, joints[0][0], 1));
     CHECK(play(hero, joints[8][0], open, COG_MOTION_HOLD, 0));
     CHECK_X(1, hero, joints[8][0]);
 }
@@ -253,9 +253,9 @@ static void load_stances(void *, cog_resource, const char *, cog_bytes, cog_byte
 static void check_names(void) {
     create_scene();
     core_api->loader_register("*.stance", 0, load_stances, nullptr);
-    cog_entity hero = create_hero(skeletal_anim_api->skeleton_get("a.stance#skeleton"));
-    const cog_motion one = skeletal_anim_api->motion_get("a.stance#1");
-    const cog_motion three = skeletal_anim_api->motion_get("a.stance#3");
+    cog_entity hero = create_hero(mesh_anim_api->skeleton_get("a.stance#skeleton"));
+    const cog_motion one = mesh_anim_api->motion_get("a.stance#1");
+    const cog_motion three = mesh_anim_api->motion_get("a.stance#3");
     // Before the joints are known the calls go by the names, which are kept.
     char name[] = "spine";
     CHECK(play(hero, name, three, COG_MOTION_HOLD, 0));
@@ -279,13 +279,13 @@ static void check_names(void) {
     char expected[96];
     snprintf(expected, sizeof expected, "motion_play: the skeleton of entity %u has no joint \"tail\"", hero.index);
     CHECK(!play(hero, "tail", one, COG_MOTION_HOLD, 0));
-    CHECK_EQ_STR(expected, core_api->get_last_error() + strlen("skeletal_anim_api->"));
-    CHECK(!skeletal_anim_api->motion_stop(scene, hero, "tail", 0));
-    CHECK(!skeletal_anim_api->motion_set_speed(scene, hero, "tail", 2));
+    CHECK_EQ_STR(expected, core_api->get_last_error() + strlen("mesh_anim_api->"));
+    CHECK(!mesh_anim_api->motion_stop(scene, hero, "tail", 0));
+    CHECK(!mesh_anim_api->motion_set_speed(scene, hero, "tail", 2));
     CHECK_EQ_FLOAT(0, get_time(hero, "tail"), 0);
-    CHECK(!skeletal_anim_api->motion_set_speed(scene, hero, "head", 2));
+    CHECK(!mesh_anim_api->motion_set_speed(scene, hero, "head", 2));
     snprintf(expected, sizeof expected, "motion_set_speed: nothing plays on \"head\" of entity %u", hero.index);
-    CHECK_EQ_STR(expected, core_api->get_last_error() + strlen("skeletal_anim_api->"));
+    CHECK_EQ_STR(expected, core_api->get_last_error() + strlen("mesh_anim_api->"));
     CHECK_BODY(1, 3, 3, 2, hero);
 }
 

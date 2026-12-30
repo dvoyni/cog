@@ -9,8 +9,8 @@
 // While its skeleton loads, a motion keeps a copy of its desc and asks again at each frame. It is freed on the main
 // thread, at step 2 of a frame after its destroy, so whoever reads it keeps it until the frame ends.
 
-#include "platform/api.h"
 #include "mesh_anim/builtin/mesh_anim.h"
+#include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -42,7 +42,7 @@ typedef struct track {
     bool is_stepped;
 } track;
 
-struct skeletal_anim_motion {
+struct mesh_anim_motion {
     cog_skeleton skeleton;
     float length;
     uint32_t track_count, times_count, resting_count;
@@ -78,16 +78,16 @@ static cog_quat unpack_turn(const packed_turn *turn) {
                       numbers[3] / turn_scale};
 }
 
-float skeletal_anim_get_motion_length(const skeletal_anim_motion *motion) {
+float mesh_anim_get_motion_length(const mesh_anim_motion *motion) {
     return motion->length;
 }
 
-cog_skeleton skeletal_anim_get_motion_skeleton(const skeletal_anim_motion *motion) {
+cog_skeleton mesh_anim_get_motion_skeleton(const mesh_anim_motion *motion) {
     return motion->skeleton;
 }
 
-static void put_turn(skeletal_anim_places *places, uint32_t joint, cog_quat turn) {
-    skeletal_anim_vector *rotation = places[joint / 4].rotation;
+static void put_turn(mesh_anim_places *places, uint32_t joint, cog_quat turn) {
+    mesh_anim_vector *rotation = places[joint / 4].rotation;
     const uint32_t lane = joint % 4;
     rotation[0][lane] = turn.x;
     rotation[1][lane] = turn.y;
@@ -96,17 +96,17 @@ static void put_turn(skeletal_anim_places *places, uint32_t joint, cog_quat turn
 }
 
 // Turns the joints that motion leaves at rest as they stand in the skeleton it was made for.
-static void put_resting_turns(const skeletal_anim_motion *motion, const skeletal_anim_match *match,
-                              skeletal_anim_places *places) {
+static void put_resting_turns(const mesh_anim_motion *motion, const mesh_anim_match *match,
+                              mesh_anim_places *places) {
     for (uint32_t i = 0; i < motion->resting_count; i++) {
         const uint32_t source = motion->resting[i], joint = match->joints[source];
-        if (joint == skeletal_anim_no_joint) continue;
-        put_turn(places, joint, skeletal_anim_get_place(match->source->rest.places, source).rotation);
+        if (joint == mesh_anim_no_joint) continue;
+        put_turn(places, joint, mesh_anim_get_place(match->source->rest.places, source).rotation);
     }
 }
 
 // A place or a scale that a motion gives a joint, as the one of a joint of those proportions.
-static cog_vec3 fit_vector(const skeletal_anim_proportion *proportion, cog_motion_track_kind kind, cog_vec3 given) {
+static cog_vec3 fit_vector(const mesh_anim_proportion *proportion, cog_motion_track_kind kind, cog_vec3 given) {
     if (kind == COG_MOTION_TRACK_SCALE)
         return (cog_vec3){given.x * proportion->scale.x, given.y * proportion->scale.y, given.z * proportion->scale.z};
     return cog_vec3_add(cog_vec3_scale(given, proportion->move), proportion->offset);
@@ -114,34 +114,34 @@ static cog_vec3 fit_vector(const skeletal_anim_proportion *proportion, cog_motio
 
 // Puts motion's tracks on places, each at its key among found, by its key times. It is compiled once for a motion on
 // its own skeleton, where match is NULL, and once for one on another, so that the first pays nothing for the second.
-[[gnu::always_inline]] static inline void put_tracks(const skeletal_anim_motion *motion, const key_place *found,
-                                                     const skeletal_anim_match *match, skeletal_anim_places *places) {
+[[gnu::always_inline]] static inline void put_tracks(const mesh_anim_motion *motion, const key_place *found,
+                                                     const mesh_anim_match *match, mesh_anim_places *places) {
     for (uint32_t i = 0; i < motion->track_count; i++) {
         const track *moved = &motion->tracks[i];
         const uint32_t joint = match ? match->joints[moved->joint] : moved->joint;
-        if (match && joint == skeletal_anim_no_joint) continue;
+        if (match && joint == mesh_anim_no_joint) continue;
         const uint32_t key = moved->first_key + found[moved->times].key;
         const float way = moved->is_stepped ? 0 : found[moved->times].way;
         if (moved->kind == COG_MOTION_TRACK_TURN) {
             const cog_quat from = unpack_turn(&motion->turns[key]);
             put_turn(places, joint, way > 0 ? cog_quat_slerp(from, unpack_turn(&motion->turns[key + 1]), way)
-                                            : skeletal_anim_make_unit(from));
+                                            : mesh_anim_make_unit(from));
             continue;
         }
         cog_vec3 vector = motion->vectors[key];
         if (way > 0) vector = cog_vec3_lerp(vector, motion->vectors[key + 1], way);
         if (match) vector = fit_vector(&match->proportions[moved->joint], moved->kind, vector);
-        skeletal_anim_places *group = &places[joint / 4];
+        mesh_anim_places *group = &places[joint / 4];
         const uint32_t lane = joint % 4;
-        skeletal_anim_vector *to = moved->kind == COG_MOTION_TRACK_MOVE ? group->position : group->scale;
+        mesh_anim_vector *to = moved->kind == COG_MOTION_TRACK_MOVE ? group->position : group->scale;
         to[0][lane] = vector.x;
         to[1][lane] = vector.y;
         to[2][lane] = vector.z;
     }
 }
 
-void skeletal_anim_read_places(const skeletal_anim_motion *motion, float time, const skeletal_anim_match *match,
-                               skeletal_anim_places *places) {
+void mesh_anim_read_places(const mesh_anim_motion *motion, float time, const mesh_anim_match *match,
+                           mesh_anim_places *places) {
     cog_arena *arena = core_api->get_thread_arena();
     const size_t mark = core_api->arena_mark(arena);
     key_place *found = COG_ARENA_ALLOC_ARRAY(arena, key_place, motion->times_count);
@@ -163,7 +163,7 @@ static uint32_t count_floats(cog_motion_track_kind kind) {
 }
 
 static cog_quat read_turn(const float *values) {
-    return skeletal_anim_make_unit((cog_quat){values[0], values[1], values[2], values[3]});
+    return mesh_anim_make_unit((cog_quat){values[0], values[1], values[2], values[3]});
 }
 
 static float get_dot(cog_quat a, cog_quat b) {
@@ -230,8 +230,8 @@ static void pack_turns(packed_turn *to, const float *values, uint32_t count) {
 
 // The motion that desc gives on skeleton, in one block with all it points to. NULL, with *missing its name, for a joint
 // the skeleton has not.
-static skeletal_anim_motion *build_motion(const skeletal_anim_skeleton *skeleton, const cog_motion_desc *desc,
-                                          const char **missing) {
+static mesh_anim_motion *build_motion(const mesh_anim_skeleton *skeleton, const cog_motion_desc *desc,
+                                      const char **missing) {
     static const float at_start = 0;
     cog_arena *arena = core_api->get_thread_arena();
     track *tracks = COG_ARENA_ALLOC_ARRAY(arena, track, desc->track_count);
@@ -243,15 +243,15 @@ static skeletal_anim_motion *build_motion(const skeletal_anim_skeleton *skeleton
     float first = INFINITY, last = -INFINITY;
     for (uint32_t i = 0; i < desc->track_count; i++) {
         const cog_motion_track *given = &desc->tracks[i];
-        const uint32_t joint = skeletal_anim_find_joint(skeleton, given->joint);
-        if (joint == skeletal_anim_no_joint) {
+        const uint32_t joint = mesh_anim_find_joint(skeleton, given->joint);
+        if (joint == mesh_anim_no_joint) {
             *missing = given->joint;
             return nullptr;
         }
         first = fminf(first, given->times[0]);
         last = fmaxf(last, given->times[given->key_count - 1]);
         const bool is_still = is_unchanging(given);
-        const cog_transform rest = skeletal_anim_get_place(skeleton->rest.places, joint);
+        const cog_transform rest = mesh_anim_get_place(skeleton->rest.places, joint);
         if (is_still && is_at_rest(given, &rest)) {
             if (given->kind == COG_MOTION_TRACK_TURN) resting[resting_count++] = joint;
             continue;
@@ -268,7 +268,7 @@ static skeletal_anim_motion *build_motion(const skeletal_anim_skeleton *skeleton
     size_t second_count = 0;
     for (uint32_t i = 0; i < times_count; i++) second_count += times[i].count;
 
-    skeletal_anim_motion *motion =
+    mesh_anim_motion *motion =
         core_api->alloc(sizeof *motion + times_count * sizeof *times + track_count * sizeof *tracks +
                         vector_count * sizeof(cog_vec3) + second_count * sizeof(float) +
                         resting_count * sizeof *resting + turn_count * sizeof(packed_turn));
@@ -290,7 +290,7 @@ static skeletal_anim_motion *build_motion(const skeletal_anim_skeleton *skeleton
         kept_times[i] = (key_times){times[i].count, seconds};
         for (uint32_t key = 0; key < times[i].count; key++) *seconds++ = i ? times[i].seconds[key] - first : 0;
     }
-    *motion = (skeletal_anim_motion){
+    *motion = (mesh_anim_motion){
         .skeleton = desc->skeleton,
         .length = desc->track_count ? last - first : 0,
         .track_count = track_count,
@@ -308,17 +308,17 @@ static skeletal_anim_motion *build_motion(const skeletal_anim_skeleton *skeleton
 // ---- the resource
 
 typedef struct motion_resource {
-    skeletal_anim_listed_motion listed;
+    mesh_anim_listed_motion listed;
     uint32_t holds; // atomically: the resource's, and its making's until that is over
     bool destroyed; // atomically
     uint64_t handle;
-    cog_motion_desc *waiting;   // a copy of its desc while its skeleton loads
-    skeletal_anim_motion *made; // once READY
+    cog_motion_desc *waiting; // a copy of its desc while its skeleton loads
+    mesh_anim_motion *made;   // once READY
 } motion_resource;
 
 static void free_queued(void *data) {
     motion_resource *resource = *(motion_resource **)data;
-    skeletal_anim_drop_boxes(resource->made);
+    mesh_anim_drop_boxes(resource->made);
     core_api->free(resource->waiting);
     core_api->free(resource->made);
     core_api->free(resource);
@@ -331,9 +331,9 @@ static void let_go(motion_resource *resource) {
 
 static void destroy(void *object) {
     motion_resource *resource = object;
-    skeletal_anim_unlist_motion(&resource->listed);
+    mesh_anim_unlist_motion(&resource->listed);
     __atomic_store_n(&resource->destroyed, true, __ATOMIC_RELEASE);
-    skeletal_anim_tell_resource_changed();
+    mesh_anim_tell_resource_changed();
     let_go(resource);
 }
 
@@ -343,40 +343,40 @@ static const cog_resource_type motion_type = {.name = "motion", .destroy = destr
 static void fail_call(const char *call, cog_motion motion, const char *why) {
     cog_arena *arena = core_api->get_thread_arena();
     const size_t mark = core_api->arena_mark(arena);
-    const char *missing = skeletal_anim_find_missing(motion);
+    const char *missing = mesh_anim_find_missing(motion);
     if (missing) why = missing;
     if (why) core_api->fail_at_call(call, "%s", why);
     core_api->arena_reset_to(arena, mark);
 }
 
-cog_motion skeletal_anim_motion_get(const char *id) {
-    static const char call[] = "skeletal_anim_api->motion_get";
+cog_motion mesh_anim_motion_get(const char *id) {
+    static const char call[] = "mesh_anim_api->motion_get";
     void *ready;
     const cog_motion motion = {core_api->resource_get(id, &motion_type, call, &ready).id};
     if (!motion.id || ready) return motion;
-    if (skeletal_anim_get_motion_state(motion) == COG_RESOURCE_PENDING) skeletal_anim_ask_for_motion(motion);
+    if (mesh_anim_get_motion_state(motion) == COG_RESOURCE_PENDING) mesh_anim_ask_for_motion(motion);
     else fail_call(call, motion, nullptr);
     return motion;
 }
 
-cog_resource_state skeletal_anim_get_motion_state(cog_motion motion) {
+cog_resource_state mesh_anim_get_motion_state(cog_motion motion) {
     cog_resource_state state;
     core_api->resource_object(motion.id, &motion_type, nullptr, &state, nullptr);
     return state;
 }
 
-void skeletal_anim_motion_destroy(cog_motion motion) {
-    core_api->resource_destroy(motion.id, &motion_type, "skeletal_anim_api->motion_destroy");
+void mesh_anim_motion_destroy(cog_motion motion) {
+    core_api->resource_destroy(motion.id, &motion_type, "mesh_anim_api->motion_destroy");
 }
 
-const skeletal_anim_motion *skeletal_anim_read_motion(cog_motion motion) {
+const mesh_anim_motion *mesh_anim_read_motion(cog_motion motion) {
     cog_resource_state state;
     const motion_resource *resource =
         core_api->resource_object(motion.id, &motion_type, nullptr, &state, nullptr);
     return state == COG_RESOURCE_READY ? resource->made : nullptr;
 }
 
-bool skeletal_anim_check_motion(cog_motion motion, const char *call) {
+bool mesh_anim_check_motion(cog_motion motion, const char *call) {
     char why[COG_RESOURCE_WHY_SIZE];
     cog_resource_state state;
     core_api->resource_object_why(motion.id, &motion_type, call, &state, why);
@@ -386,7 +386,7 @@ bool skeletal_anim_check_motion(cog_motion motion, const char *call) {
 }
 
 // Makes resource READY from desc on skeleton, or FAILED: with skeleton, which is then NULL, or for a joint it has not.
-static void finish(motion_resource *resource, const skeletal_anim_skeleton *skeleton, const cog_motion_desc *desc) {
+static void finish(motion_resource *resource, const mesh_anim_skeleton *skeleton, const cog_motion_desc *desc) {
     if (__atomic_load_n(&resource->destroyed, __ATOMIC_ACQUIRE)) return;
     if (!skeleton) {
         core_api->resource_failed(resource->handle, resource, "its skeleton failed");
@@ -402,7 +402,7 @@ static void finish(motion_resource *resource, const skeletal_anim_skeleton *skel
         return;
     }
     core_api->resource_ready(resource->handle, resource);
-    skeletal_anim_tell_resource_changed();
+    mesh_anim_tell_resource_changed();
 }
 
 // The queued making: tries again at the next frame while the skeleton loads, then lets go of its hold.
@@ -410,8 +410,8 @@ static void finish_queued(void *data) {
     motion_resource *resource = *(motion_resource **)data;
     char why[COG_RESOURCE_WHY_SIZE];
     cog_resource_state state;
-    const skeletal_anim_skeleton *skeleton =
-        skeletal_anim_read_skeleton_state(resource->waiting->skeleton, nullptr, &state, why);
+    const mesh_anim_skeleton *skeleton =
+        mesh_anim_read_skeleton_state(resource->waiting->skeleton, nullptr, &state, why);
     if (state == COG_RESOURCE_PENDING && !__atomic_load_n(&resource->destroyed, __ATOMIC_ACQUIRE)) {
         platform_api->loop_queue(finish_queued, &resource, sizeof resource);
         return;
@@ -505,20 +505,20 @@ static cog_motion_desc *copy_desc(const cog_motion_desc *desc) {
     return copy;
 }
 
-cog_motion skeletal_anim_motion_create(cog_resource res, const cog_motion_desc *desc) {
-    static const char call[] = "skeletal_anim_api->motion_create";
+cog_motion mesh_anim_motion_create(cog_resource res, const cog_motion_desc *desc) {
+    static const char call[] = "mesh_anim_api->motion_create";
     if (!res.id || !check_desc(desc, call)) return (cog_motion){};
     // why is empty for a FAILED skeleton only where the read failed call itself: a stale one or another type's.
     char why[COG_RESOURCE_WHY_SIZE];
     cog_resource_state state;
-    const skeletal_anim_skeleton *skeleton = skeletal_anim_read_skeleton_state(desc->skeleton, call, &state, why);
+    const mesh_anim_skeleton *skeleton = mesh_anim_read_skeleton_state(desc->skeleton, call, &state, why);
     if (state == COG_RESOURCE_FAILED && !why[0]) return (cog_motion){};
     const bool is_waiting = state == COG_RESOURCE_PENDING;
     motion_resource *resource = core_api->alloc_zero(sizeof *resource);
     resource->holds = 2;
     resource->handle = res.id;
     if (is_waiting) resource->waiting = copy_desc(desc);
-    skeletal_anim_list_motion(&resource->listed, res.id);
+    mesh_anim_list_motion(&resource->listed, res.id);
     // Refused or dropped, resource was destroyed, and its making only lets go of it.
     const uint64_t handle = core_api->resource_put(res, &motion_type, resource, COG_RESOURCE_PENDING, call);
     if (is_waiting) {

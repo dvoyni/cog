@@ -1,6 +1,6 @@
 # The characters example
 
-A figure of boxes that stands, walks, runs and shoots, with a sword in its hand, a chest that opens, and a crowd of a hundred or a thousand. All of it moves by joints, through `skeletal_anim_api`. `zig build run-characters`, from cog's root, runs it, and `main.c` opens with what to look for.
+A figure of boxes that stands, walks, runs and shoots, with a sword in its hand, a chest that opens, and a crowd of a hundred or a thousand. All of it moves by joints, through `mesh_anim_api`. `zig build run-characters`, from cog's root, runs it, and `main.c` opens with what to look for.
 
 What each part shows:
 
@@ -16,7 +16,7 @@ What each part shows:
 | a click on the chest, `switch_chest` | plain nodes that move, with no skin: the lid plays by the same calls. Its motion is played once and held, and its speed, 1 or -1, opens or shuts it from wherever it is. |
 | `is_chest_hit` | picking among characters: a figure's box is loose, so the chest is looked for among all that the ray meets. |
 | the button or C, `add_crowd` | many copies at once, each at a pace of its own: 100 on a phone and on the web, 1000 on a desktop. |
-| `GAME_PROFILING` | what a frame costs, at the top left, in a build with `-Dprofiling`: how many characters and joints were posed, and the time it took, are in `cog.skeletal_anim`'s lines. |
+| `GAME_PROFILING` | what a frame costs, at the top left, in a build with `-Dprofiling`: how many characters and joints were posed, and the time it took, are in `cog.mesh_anim`'s lines. |
 
 **The figure stays where it is.** Its motions are made in place, as a game's are: the game moves the character's entity, and no motion does. Its walk covers 1.03 metres a second and its run 2.46, which `art.py` prints, so a game that moved it so fast would see its feet stand still on the ground.
 

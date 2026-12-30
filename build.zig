@@ -2225,7 +2225,7 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     // The loader of models reads a component as a prefab's file writes it, and brings no more of that file's code.
     const models = PluginsProgram.add(b, o, static, checker, "models", "tests/build", &.{"models.c"});
     models.checkPrefabFileLoader();
-    models.checkSkeletalAnim();
+    models.checkMeshAnim();
     models.checkTerrain();
     models.checkMaterialLoader();
     step.dependOn(&models.check.step);
@@ -2353,7 +2353,7 @@ const PluginsProgram = struct {
     /// loader of models, that of materials' files with the reading of their keys, skeletal animation, the call that
     /// registers them, and terrain, which has a call of its own.
     fn check3d(p: PluginsProgram) void {
-        p.checkSkeletalAnim();
+        p.checkMeshAnim();
         p.checkTerrain();
         p.checkMaterialLoader();
         p.checkPart(.{ .file = "material_form.c" }, "the reading of a material's keys", "scene_material_form_read");
@@ -2363,8 +2363,8 @@ const PluginsProgram = struct {
     }
 
     /// Checks the program against skeletal animation, which the loader of models does without.
-    fn checkSkeletalAnim(p: PluginsProgram) void {
-        p.checkPart(.{ .dir = "mesh_anim" }, "skeletal animation's", "cog_skeletal_anim_builtin_register");
+    fn checkMeshAnim(p: PluginsProgram) void {
+        p.checkPart(.{ .dir = "mesh_anim" }, "skeletal animation's", "cog_mesh_anim_builtin_register");
     }
 
     /// Checks the program against the loader of materials' files, which the loader of models does without.

@@ -2,9 +2,9 @@
 // split over the workers it is given the very matrices that one thread works out, a few characters are not split, and
 // core's metrics count each character posed once a frame, for however many views and asks.
 
-#include "scene/builtin/scene_run.h"
 #include "mesh_anim/builtin/mesh_anim.h"
 #include "mesh_anim/characters.h"
+#include "scene/builtin/scene_run.h"
 #include "metrics.h"
 #include "run.h"
 #include "test.h"
@@ -37,10 +37,10 @@ static void create_resources(void) {
                                        (const float[]){0, 0, 0, 1, 0.6f, 0, 0, 0.8f}};
     }
     skeleton = create_skeleton(joints, JOINT_COUNT);
-    skin = skeletal_anim_api->skin_create(core_api->new_resource_id(),
-                                          &(cog_skin_desc){skeleton, skin_joints, JOINT_COUNT});
-    sway = skeletal_anim_api->motion_create(core_api->new_resource_id(),
-                                            &(cog_motion_desc){skeleton, tracks, JOINT_COUNT});
+    skin = mesh_anim_api->skin_create(core_api->new_resource_id(),
+                                      &(cog_skin_desc){skeleton, skin_joints, JOINT_COUNT});
+    sway = mesh_anim_api->motion_create(core_api->new_resource_id(),
+                                        &(cog_motion_desc){skeleton, tracks, JOINT_COUNT});
 }
 
 // A character at x with a mesh, start seconds into its motion, which has half faded in, with another half in on its arm
@@ -57,12 +57,12 @@ static dressed create_dressed(float x, float start) {
     dressed made;
     made.character = make_entity(
         (const cog_component[]){scene_api->transform_component(), scene_api->node_component(),
-                                skeletal_anim_api->skeleton_component(), skeletal_anim_api->motion_state_component(),
-                                skeletal_anim_api->joint_turns_component()},
+                                mesh_anim_api->skeleton_component(), mesh_anim_api->motion_state_component(),
+                                mesh_anim_api->joint_turns_component()},
         (const void *const[]){&place, &(cog_node){}, &skeleton, &state, &turns}, 5);
     const cog_mesh quad = scene_api->mesh_get("cog:meshes/quad");
     made.mesh = make_entity((const cog_component[]){scene_api->transform_component(), scene_api->node_component(),
-                                                    scene_api->mesh_component(), skeletal_anim_api->skin_component()},
+                                                    scene_api->mesh_component(), mesh_anim_api->skin_component()},
                             (const void *const[]){&still, &(cog_node){.parent = made.character}, &quad, &skin}, 4);
     return made;
 }
@@ -82,13 +82,13 @@ static void keep_given(void *, void *data) {
 
 // Whether the mesh was given what this thread alone makes of its character's pose, worked out anew, to the last bit.
 static bool has_exact_matrices(dressed drawn) {
-    skeletal_anim_get_kept_pose(scene_world, drawn.character, JOINT_COUNT)->skeleton = nullptr;
-    skeletal_anim_character character;
-    if (!skeletal_anim_find_character(scene, drawn.character, "test", &character)) return false;
-    const skeletal_anim_skin *worn = skeletal_anim_read_skin(skin, "test");
+    mesh_anim_get_kept_pose(scene_world, drawn.character, JOINT_COUNT)->skeleton = nullptr;
+    mesh_anim_character character;
+    if (!mesh_anim_find_character(scene, drawn.character, "test", &character)) return false;
+    const mesh_anim_skin *worn = mesh_anim_read_skin(skin, "test");
     cog_joint_matrix expected[JOINT_COUNT];
-    skeletal_anim_work_out_skin(skeletal_anim_get_pose(&character).matrices, worn->joints, worn->inverse_binds,
-                                JOINT_COUNT, expected);
+    mesh_anim_work_out_skin(mesh_anim_get_pose(&character).matrices, worn->joints, worn->inverse_binds,
+                            JOINT_COUNT, expected);
     return memcmp(expected, given[drawn.mesh.index], sizeof expected) == 0;
 }
 
@@ -118,7 +118,7 @@ static void render_two_views(void *, cog_gfx_texture target) {
     const cog_entity asked[] = {hero.character, hidden.character};
     for (int i = 0; i < 2; i++) {
         cog_transform place;
-        CHECK(skeletal_anim_api->joint_get_transform(scene, asked[i], "hand", COG_JOINT_SPACE_WORLD, &place));
+        CHECK(mesh_anim_api->joint_get_transform(scene, asked[i], "hand", COG_JOINT_SPACE_WORLD, &place));
     }
     scene_api->render_forward(scene, target);
     const cog_scene_pass pass = {
@@ -134,8 +134,8 @@ static void check_posed(uint32_t characters, uint32_t jobs) {
     const uint32_t jobs_before = __atomic_load_n(&jobs_run, __ATOMIC_RELAXED);
     CHECK(platform_api->test_step());
     CHECK_EQ_UINT(jobs, __atomic_load_n(&jobs_run, __ATOMIC_RELAXED) - jobs_before);
-    CHECK_EQ_FLOAT(characters, find_metric("cog.skeletal_anim.characters").value, 0);
-    CHECK_EQ_FLOAT(characters * JOINT_COUNT, find_metric("cog.skeletal_anim.joints").value, 0);
+    CHECK_EQ_FLOAT(characters, find_metric("cog.mesh_anim.characters").value, 0);
+    CHECK_EQ_FLOAT(characters * JOINT_COUNT, find_metric("cog.mesh_anim.joints").value, 0);
 }
 
 static void check_crowd(void) {
@@ -148,7 +148,7 @@ static void check_crowd(void) {
     platform_api->on_render(render_two_views, nullptr);
     CHECK(step_until_shader_ready(gfx_api->shader_get("cog:shaders/lit")));
     check_posed(2, 0);
-    CHECK(find_metric("cog.skeletal_anim.pose").value > 0);
+    CHECK(find_metric("cog.mesh_anim.pose").value > 0);
 
     for (int i = 0; i < CROWD_COUNT; i++)
         crowd[i] = create_dressed((float)(i * 6 - 300), (float)i * 0.029f);

@@ -25,8 +25,8 @@ static bool run_item(void *payload, uint32_t index) {
     return true;
 }
 
-void skeletal_anim_split_characters(uint32_t count, void (*work_out)(void *payload, uint32_t first, uint32_t end),
-                                    void *payload) {
+void mesh_anim_split_characters(uint32_t count, void (*work_out)(void *payload, uint32_t first, uint32_t end),
+                                void *payload) {
     if (count <= most_unsplit) {
         work_out(payload, 0, count);
         return;
@@ -39,19 +39,19 @@ void skeletal_anim_split_characters(uint32_t count, void (*work_out)(void *paylo
 
 // ---- metrics
 
-static cog_kept_metric characters_posed = {"cog.skeletal_anim.characters", COG_METRIC_COUNT, false};
-static cog_kept_metric joints_posed = {"cog.skeletal_anim.joints", COG_METRIC_COUNT, false};
-static cog_kept_metric pose_time = {"cog.skeletal_anim.pose", COG_METRIC_SECONDS, false};
+static cog_kept_metric characters_posed = {"cog.mesh_anim.characters", COG_METRIC_COUNT, false};
+static cog_kept_metric joints_posed = {"cog.mesh_anim.joints", COG_METRIC_COUNT, false};
+static cog_kept_metric pose_time = {"cog.mesh_anim.pose", COG_METRIC_SECONDS, false};
 
-void skeletal_anim_count_posed(uint32_t joint_count) {
+void mesh_anim_count_posed(uint32_t joint_count) {
     metric_count(&characters_posed, 1);
     metric_count(&joints_posed, joint_count);
 }
 
-double skeletal_anim_begin_posing(void) {
+double mesh_anim_begin_posing(void) {
     return metric_begin_timing(&pose_time);
 }
 
-void skeletal_anim_end_posing(double began) {
+void mesh_anim_end_posing(double began) {
     metric_end_timing(&pose_time, began);
 }

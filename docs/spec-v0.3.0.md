@@ -369,7 +369,7 @@ architecture.md holds every decision. The list below frames the build and says w
 - **The contract:**
   - [api.md](api.md) is the headers under `include/cog/`, a section each. Each ticket changes api.md, the headers and the stubs together, for the functions it adds, as AGENTS.md requires and `zig build check-headers` checks.
   - [architecture.md](architecture.md) is the behaviour each function's tests check.
-- **Modules:** two are added, `skeletal_anim`, with skeletal animation, and `terrain`, with terrain (both below); prefabs, saves, an agent's tools and glTF add none. Descriptions and prefabs are ecs's, and part of every game with ecs. The code of prefabs' files is ecs's too, each of its three functions in an object file of its own, and so is that of a world's save, with its two, and `cog_component_write_json`. An agent's tools over a world are in `src/ecs/mcp.c`, as each module's are in its own. JSON stays plain functions, `src/json/`.
+- **Modules:** two are added, `mesh_anim`, with skeletal animation, and `terrain`, with terrain (both below); prefabs, saves, an agent's tools and glTF add none. Descriptions and prefabs are ecs's, and part of every game with ecs. The code of prefabs' files is ecs's too, each of its three functions in an object file of its own, and so is that of a world's save, with its two, and `cog_component_write_json`. An agent's tools over a world are in `src/ecs/mcp.c`, as each module's are in its own. JSON stays plain functions, `src/json/`.
 - **ecs stays generic.** It names no scene, no tree, no component of another module's and no type of gfx's. The parent is a field a description marks, a resource any handle of core's, and a text in a file a form its field's row points at.
 - **Described components** are [Described components](architecture.md#described-components), from [ecs: a component's fields described, so an agent's tools can read and write a world and a game can save one](https://github.com/dvoyni/cog/issues/1995), on the research [ecs: how a component's fields can be described, from C, Zig and Go, and what each way costs](https://github.com/dvoyni/cog/issues/2143).
 - **Prefabs** are [Prefabs](architecture.md#prefabs), from:
@@ -397,7 +397,7 @@ architecture.md holds every decision. The list below frames the build and says w
 - **A large file** is in [Resources](architecture.md#resources), under Loaders, in [Jobs](architecture.md#jobs) and in [Graphics](architecture.md#graphics-gfx), from [gltf: a large file loaded without a hitch, on the web above all](https://github.com/dvoyni/cog/issues/2136), on the research [gltf: what loading a large file costs, and what cgltf, meshopt and Draco change](https://github.com/dvoyni/cog/issues/2130).
 - **What proves glTF** is from [gltf: what proves it, an example and its models, the tests' files, and what it weighs and takes to load](https://github.com/dvoyni/cog/issues/2198). It also changed the reader's decision twice: a file that requires a material extension cog has not loads with a warning, and `KHR_node_visibility` is read.
 
-- **Skeletal animation is a module,** `skeletal_anim`, with an api of its own, registered by the 3D call. scene names nothing of it: it is called through two hooks of scene's, and gives scene matrices and boxes in scene's own terms. The mechanism of hooks is the registry's, for any plugin.
+- **Skeletal animation is a module,** `mesh_anim`, with an api of its own, registered by the 3D call. scene names nothing of it: it is called through two hooks of scene's, and gives scene matrices and boxes in scene's own terms. The mechanism of hooks is the registry's, for any plugin.
 - **[Skeletal animation](architecture.md#skeletal-animation)** is from:
   - poses on the CPU, of those in view, and hooks: [skeletal: poses worked out on the GPU or on the CPU](https://github.com/dvoyni/cog/issues/2286), on the research [skeletal: what poses cost, worked out on the GPU or on the CPU, for a hundred characters on the web and a thousand on a desktop](https://github.com/dvoyni/cog/issues/2283);
   - the character, its skeleton and its skins: [skeletal: what a character is in a world, whether its bones are entities, and how its meshes share one pose](https://github.com/dvoyni/cog/issues/2287), on the research [skeletal: what skins and clips hold in the free packs and from Blender, and how small and how exact each form of a clip is](https://github.com/dvoyni/cog/issues/2284);
@@ -507,7 +507,7 @@ For skeletal animation, each with the ticket that builds it:
 | A joint the file gives no name, or one a joint before it has, is named by its node's number, `node/12`, the repeated name warned of; no file of the packs has one | [gltf: a file's skeletons and skins, its character standing in its rest pose](https://github.com/dvoyni/cog/issues/2318), [gltf: clips that move plain nodes, a chest's lid and a figure of rigid parts](https://github.com/dvoyni/cog/issues/2322) |
 | A node no clip moves that stands above a moved one, below the root, is a joint too, at rest, with its entity and a `cog_joint_bind`, so that what is below it stands where the file has it; one with no moved node below it stays the game's | [gltf: clips that move plain nodes, a chest's lid and a figure of rigid parts](https://github.com/dvoyni/cog/issues/2322) |
 | A pose is worked out again too when the character's own place changes, where a joint is turned in the world's space | [skeletal_anim: a joint turned by the game](https://github.com/dvoyni/cog/issues/2312) |
-| What `skeletal_anim` writes on a described component, a hung entity's place and a skinned mesh's box, is saved with the rest and written again at the first update, so it claims neither as derived | [skeletal_anim: a thing hung on a joint, by `cog_joint_bind`](https://github.com/dvoyni/cog/issues/2313), [skeletal_anim: a character's box follows what it plays](https://github.com/dvoyni/cog/issues/2316) |
+| What `mesh_anim` writes on a described component, a hung entity's place and a skinned mesh's box, is saved with the rest and written again at the first update, so it claims neither as derived | [skeletal_anim: a thing hung on a joint, by `cog_joint_bind`](https://github.com/dvoyni/cog/issues/2313), [skeletal_anim: a character's box follows what it plays](https://github.com/dvoyni/cog/issues/2316) |
 
 For terrain and what it brought, each with the ticket that builds it:
 
@@ -1078,7 +1078,7 @@ The first three tools come with that ticket and the last three with [mcp: an age
 
 **For Zig** nothing is new: a tool's object and strings, and the writer, come through the translated headers.
 
-**Skeletal animation.** Its versions: `cog.skeletal_anim` starts at 1.0.0 and stays there until v0.3.0 is out, however many tickets add to it. Scene's stays 2.0.0 and gfx's 7.0.0, which each moved to since v0.2.0. `cog/plugin.h` has no version.
+**Skeletal animation.** Its versions: `cog.mesh_anim` starts at 1.0.0 and stays there until v0.3.0 is out, however many tickets add to it. Scene's stays 2.0.0 and gfx's 7.0.0, which each moved to since v0.2.0. `cog/plugin.h` has no version.
 
 **Hooks,** plain exports of `cog/plugin.h`, after `cog_plugin_run_phase`, with [core: hooks between plugins, triggered by one and subscribed to by any](https://github.com/dvoyni/cog/issues/2302):
 
@@ -1112,7 +1112,7 @@ The comment of `cog_plugin_register_builtins_3d` becomes, with [skeletal_anim: a
 
 ```c
 // Registers what of cog's only a 3D game needs, after cog_plugin_register_builtins, or after the plugins of core, ecs
-// and scene: skeletal animation, cog_skeletal_anim_builtin_register, then the loader of glTF models,
+// and scene: skeletal animation, cog_mesh_anim_builtin_register, then the loader of glTF models,
 // cog_gltf_loader_register. No more than those calls, and those later 3D work adds.
 COG_API void cog_plugin_register_builtins_3d(void);
 ```
@@ -1131,7 +1131,7 @@ COG_API void cog_plugin_register_builtins_3d(void);
 // A box in the entity's own space that takes the place of its mesh's bounds in working out cog_bounds, and so in
 // culling, in the order of drawing and in picking: for an entity whose vertices its shader moves, as a flag's. An
 // entity without it has its mesh's, and one with no mesh, or a mesh not ready, has no bounds either way. A change
-// counts at the next scene_api->update. On an entity with a cog_skin below a skeleton, skeletal_anim writes it.
+// counts at the next scene_api->update. On an entity with a cog_skin below a skeleton, mesh_anim writes it.
 typedef struct cog_local_bounds {
     cog_box box;
 } cog_local_bounds;
@@ -1213,7 +1213,7 @@ fn cog_skin(instance: u32, joints: vec4u, weights: vec4f) -> mat4x4f
 
 And with [gfx, scene: a game's own shader draws the meshes of a model that have no joints](https://github.com/dvoyni/cog/issues/2306), where the contract says what a shader reads: a mesh without locations 5 and 6 gives a shader that reads them zeros, and any other location a mesh lacks is logged and the mesh not drawn.
 
-**`cog/plugins/skeletal_anim.h`,** whole, in the order it stands, included by `cog.h` after `scene.h`. The table after it says which ticket adds what:
+**`cog/plugins/mesh_anim.h`,** whole, in the order it stands, included by `cog.h` after `scene.h`. The table after it says which ticket adds what:
 
 ```c
 #include "../core.h"
@@ -1333,12 +1333,12 @@ typedef struct cog_joint_turn {
 } cog_joint_turn;
 
 // The joints of a character the game turns, on the entity with its cog_skeleton, written by
-// skeletal_anim_api->joint_turn.
+// mesh_anim_api->joint_turn.
 typedef struct cog_joint_turns {
     cog_joint_turn turns[COG_JOINT_MAX_TURNS];   // in no particular order
 } cog_joint_turns;
 
-// Has its entity follow a joint: skeletal_anim writes the entity's cog_transform, which it needs, in each
+// Has its entity follow a joint: mesh_anim writes the entity's cog_transform, which it needs, in each
 // scene_api->update, so the game does not. The entity is a child of the character, or stands below the entity of a
 // joint above its own, by a cog_joint_bind too. What it holds is its child, with a transform of its own. One that names
 // no joint of the character's stands at the character's place, with one warning.
@@ -1346,8 +1346,8 @@ typedef struct cog_joint_bind {
     const char *joint;   // its name, as a COG_FIELD_STRING_REF: a literal, or core_api->string_keep's
 } cog_joint_bind;
 
-typedef struct cog_skeletal_anim_api {
-    // skeletal_anim's components' ids, there from cog_skeletal_anim_builtin_register on, which registers and describes
+typedef struct cog_mesh_anim_api {
+    // mesh_anim's components' ids, there from cog_mesh_anim_builtin_register on, which registers and describes
     // them:
     cog_component (*skeleton_component)(void);       // holds a bare cog_skeleton
     cog_component (*skin_component)(void);           // holds a bare cog_skin
@@ -1422,27 +1422,27 @@ typedef struct cog_skeletal_anim_api {
     // exactly as what plays has it. It writes cog_joint_turns at once, as the calls above their component. A joint past
     // COG_JOINT_MAX_TURNS gives false and sets the last error.
     bool (*joint_turn)(cog_scene scene, cog_entity character, const char *joint, cog_quat rotation, cog_joint_space space, cog_joint_turn_way way, float weight);
-} cog_skeletal_anim_api;
+} cog_mesh_anim_api;
 
-#define COG_SKELETAL_ANIM_API         "cog.skeletal_anim"
-#define COG_SKELETAL_ANIM_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_MESH_ANIM_API         "cog.mesh_anim"
+#define COG_MESH_ANIM_API_VERSION COG_VERSION_NUM(1, 0, 0)
 
-static inline const cog_skeletal_anim_api *cog_skeletal_anim_api_get(void);   // the registered skeletal_anim at this header's version, or NULL
+static inline const cog_mesh_anim_api *cog_mesh_anim_api_get(void);   // the registered mesh_anim at this header's version, or NULL
 
 // Registers skeletal animation's plugin, which cog_plugin_register_builtins_3d does before the loader of models: cog's,
-// under COG_SKELETAL_ANIM_API, in the place of whatever is there. Requires core, platform, ecs and scene. It registers
+// under COG_MESH_ANIM_API, in the place of whatever is there. Requires core, platform, ecs and scene. It registers
 // its components with ecs and subscribes to scene's two hooks, so ecs's plugin comes before it, and a game's own components
 // after: without ecs, or with a component of one of their names, it ends the process with a fatal log.
-COG_API void cog_skeletal_anim_builtin_register(void);
+COG_API void cog_mesh_anim_builtin_register(void);
 
-static inline const cog_skeletal_anim_api *cog_skeletal_anim_api_get(void) {
-    return (const cog_skeletal_anim_api *)cog_api_get(COG_SKELETAL_ANIM_API, COG_SKELETAL_ANIM_API_VERSION);
+static inline const cog_mesh_anim_api *cog_mesh_anim_api_get(void) {
+    return (const cog_mesh_anim_api *)cog_api_get(COG_MESH_ANIM_API, COG_MESH_ANIM_API_VERSION);
 }
 ```
 
 | Added by | What |
 |---|---|
-| [skeletal_anim: a skeleton made in code, and where its joints are](https://github.com/dvoyni/cog/issues/2307) | `cog_skeleton`, `cog_joint`, `cog_skeleton_desc`, `cog_joint_space`; `skeleton_component`, `skeleton_create`, `skeleton_get`, `skeleton_destroy`, `joint_get_transform`; the api's name, version, getter and `cog_skeletal_anim_builtin_register` |
+| [skeletal_anim: a skeleton made in code, and where its joints are](https://github.com/dvoyni/cog/issues/2307) | `cog_skeleton`, `cog_joint`, `cog_skeleton_desc`, `cog_joint_space`; `skeleton_component`, `skeleton_create`, `skeleton_get`, `skeleton_destroy`, `joint_get_transform`; the api's name, version, getter and `cog_mesh_anim_builtin_register` |
 | [skeletal_anim: a motion made in code and played](https://github.com/dvoyni/cog/issues/2308) | `cog_motion`, `cog_motion_track_kind`, `cog_motion_track`, `cog_motion_desc`, `cog_motion_end` with `COG_MOTION_HOLD` and `COG_MOTION_LOOP`, `COG_MOTION_MAX_PLAYING`, `cog_motion_playing` with `motion`, `end`, `speed` and `start`, `cog_motion_state`; `motion_state_component`, `motion_create`, `motion_get`, `motion_destroy`, `motion_play`, `motion_set_speed`, `motion_stop`, `motion_get_time`, whose `body_part` is `NULL` alone and `fade_seconds` 0 alone, any other giving false with the last error, until the next tickets |
 | [skeletal_anim: motions faded from one to the next, and one that gives the body back](https://github.com/dvoyni/cog/issues/2309) | `COG_MOTION_GIVE_BACK`; `fade_start`, `fade_length` and `leaving` in `cog_motion_playing`; any `fade_seconds` |
 | [skeletal_anim: motions mixed by weights that keep step](https://github.com/dvoyni/cog/issues/2310) | `COG_MOTION_MAX_MIXED`; `mix` and `weight` in `cog_motion_playing`; `motion_play_mix`, `motion_set_weights` |
@@ -1461,9 +1461,9 @@ Each ticket puts its part where it stands above, in a struct's middle too, since
 
 | Metric | Unit | What it is |
 |---|---|---|
-| `cog.skeletal_anim.characters` | count | characters posed in the frame |
-| `cog.skeletal_anim.joints` | count | their joints |
-| `cog.skeletal_anim.pose` | seconds | the time it took |
+| `cog.mesh_anim.characters` | count | characters posed in the frame |
+| `cog.mesh_anim.joints` | count | their joints |
+| `cog.mesh_anim.pose` | seconds | the time it took |
 
 **For Zig** nothing is new.
 
@@ -1594,7 +1594,7 @@ The comment before the desc, on variants, says with the first of them what a fla
 // culling, in the order of drawing and in picking: for an entity whose vertices its shader moves, as a flag's. An
 // entity without it has its mesh's, and one with a mesh not ready has none. One with no mesh has its bounds by it, and
 // is among a view's entities, so that a subscriber of COG_SCENE_DRAW_HOOK can have it drawn; picking leaves it out. A
-// change counts at the next scene_api->update. On an entity with a cog_skin below a skeleton skeletal_anim writes it,
+// change counts at the next scene_api->update. On an entity with a cog_skin below a skeleton mesh_anim writes it,
 // and on one with a cog_terrain terrain does.
 ```
 
@@ -1713,7 +1713,7 @@ The comment of `cog_plugin_register_builtins_3d` becomes, with the first of them
 
 ```c
 // Registers what of cog's only a 3D game needs, after cog_plugin_register_builtins, or after the plugins of core, ecs
-// and scene: skeletal animation, cog_skeletal_anim_builtin_register, then the loader of materials' files,
+// and scene: skeletal animation, cog_mesh_anim_builtin_register, then the loader of materials' files,
 // cog_material_loader_register, then that of glTF models, cog_gltf_loader_register. No more than those calls, and
 // those later 3D work adds. A game with terrain calls cog_terrain_builtin_register too.
 COG_API void cog_plugin_register_builtins_3d(void);
@@ -1751,7 +1751,7 @@ The first with [scene: detail, how large a thing stands on the screen, and one c
 COG_API COG_THREADSAFE cog_decoder_answer cog_decoder_read_exact_png(cog_bytes file, cog_decoded_image *image);
 ```
 
-**`cog/plugins/terrain.h`,** which `cog.h` includes after `cog/plugins/skeletal_anim.h`, as it stands once all have landed; `api.md` has its section, terrain, after skeletal_anim's:
+**`cog/plugins/terrain.h`,** which `cog.h` includes after `cog/plugins/mesh_anim.h`, as it stands once all have landed; `api.md` has its section, terrain, after mesh_anim's:
 
 ```c
 #include "../plugin.h"
@@ -2107,7 +2107,7 @@ For skeletal animation:
   - a key or a button brings a crowd, 100 on phones and the web and 1000 on a desktop.
 - **Khronos' samples** that have clips, 28 of them, play on the pages of `examples/models`, one clip at a time, Space for the next, each compared once by eye with its picture.
 - **Real files,** once, by hand, none committed: the free packs' 156 files with skins and 62 with clips alone, loaded and played, each warning and each broken pose looked into; and a clip exported from Blender, its joints within 1 mm of where Blender has them.
-- **The benchmark,** `bench/characters/`, `zig build bench-characters`, run by hand outside the suite, natively and on the web with `-Dtarget=wasm32-wasi`. `skeletal_anim`'s time in a frame, on one thread:
+- **The benchmark,** `bench/characters/`, `zig build bench-characters`, run by hand outside the suite, natively and on the web with `-Dtarget=wasm32-wasi`. `mesh_anim`'s time in a frame, on one thread:
 
   | | At most |
   |---|---|
@@ -2183,11 +2183,11 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
 - **What is not tested** of the tools: any time, and an agent.
 
 - **The seams** for skeletal animation, highest first:
-  1. **The api, driven by `cog/test.h`,** in `tests/skeletal_anim/`, on headless, on skeletons and motions made in code: what is played, by joints' places; things hung, turns, other proportions, saves and boxes. Natively and on the web.
+  1. **The api, driven by `cog/test.h`,** in `tests/mesh_anim/`, on headless, on skeletons and motions made in code: what is played, by joints' places; things hung, turns, other proportions, saves and boxes. Natively and on the web.
   2. **`tests/gltf/`** for what the loader makes of skins, bones, clips and plain nodes, on small texts in the source; its fuzz program covers them too.
   3. **`tests/scene/`** for the two hooks, by a plugin of the test's own, for `cog_local_bounds`, and by pixels for a mesh bent by matrices the test gives. **`tests/core/`** for hooks alone. **`tests/gfx/`** for a buffer of one value for all vertices.
-  4. **A few that read pixels** in `tests/skeletal_anim/`: a character's mesh in its pose, and after a lost device.
-  5. **`zig build check-plugins`:** a program that does not make the 3D call holds none of `skeletal_anim`.
+  4. **A few that read pixels** in `tests/mesh_anim/`: a character's mesh in its pose, and after a lost device.
+  5. **`zig build check-plugins`:** a program that does not make the 3D call holds none of `mesh_anim`.
   6. **The `characters` example's smoke runs.**
 - **What is not tested** of it by the suite: Khronos' models, the packs, Blender's export, and any time.
 

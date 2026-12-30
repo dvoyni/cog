@@ -4,9 +4,9 @@
 // each view's meshes are given, each character and skin once a frame, no pose for a character out of view, a skin that
 // no skeleton above it fits, and armour made for another body.
 
-#include "scene/builtin/offscreen.h"
 #include "mesh_anim/builtin/mesh_anim.h"
 #include "mesh_anim/characters.h"
+#include "scene/builtin/offscreen.h"
 #include "run.h"
 #include "test.h"
 
@@ -25,7 +25,7 @@ static const cog_joint bones[] = {
 static cog_skin create_skin(cog_skeleton skeleton, float x, uint32_t joint_count) {
     cog_skin_joint joints[4] = {{"arm", cog_mat4_translate((cog_vec3){x, 0, 0}), {}}};
     for (uint32_t i = 1; i < joint_count; i++) joints[i] = (cog_skin_joint){"hips", cog_mat4_identity(), {}};
-    return skeletal_anim_api->skin_create(core_api->new_resource_id(), &(cog_skin_desc){skeleton, joints, joint_count});
+    return mesh_anim_api->skin_create(core_api->new_resource_id(), &(cog_skin_desc){skeleton, joints, joint_count});
 }
 
 static cog_material make_unlit(void) {
@@ -37,7 +37,7 @@ static cog_material make_unlit(void) {
 static cog_entity put_on(cog_entity parent, cog_mesh mesh, cog_material material, cog_skin skin, cog_color color) {
     const cog_component components[] = {scene_api->transform_component(), scene_api->node_component(),
                                         scene_api->mesh_component(), scene_api->material_component(),
-                                        scene_api->tint_component(), skeletal_anim_api->skin_component()};
+                                        scene_api->tint_component(), mesh_anim_api->skin_component()};
     return make_entity(components,
                        (const void *const[]){&(cog_transform){{}, unturned, unscaled}, &(cog_node){.parent = parent},
                                              &mesh, &material, &(cog_tint){color}, &skin},
@@ -53,8 +53,8 @@ static void raise_arm(cog_entity character, cog_skeleton skeleton) {
     const cog_motion_track track = {"arm", COG_MOTION_TRACK_MOVE, false, 1, (const float[]){0},
                                     (const float[]){0, 3, 0}};
     const cog_motion raised =
-        skeletal_anim_api->motion_create(core_api->new_resource_id(), &(cog_motion_desc){skeleton, &track, 1});
-    CHECK(skeletal_anim_api->motion_play(scene, character, nullptr, raised, COG_MOTION_HOLD, 0));
+        mesh_anim_api->motion_create(core_api->new_resource_id(), &(cog_motion_desc){skeleton, &track, 1});
+    CHECK(mesh_anim_api->motion_play(scene, character, nullptr, raised, COG_MOTION_HOLD, 0));
 }
 
 // ---- by pixels
@@ -109,9 +109,9 @@ static void check_pixels(void) {
     PROBE({AT(-140, 20), BLACK}, {AT(-200, 80), WHITE});
     // The pose an ask made, changed here to tell it from one that the draw would make.
     cog_transform arm;
-    CHECK(skeletal_anim_api->joint_get_transform(scene, left, "arm", COG_JOINT_SPACE_CHARACTER, &arm));
+    CHECK(mesh_anim_api->joint_get_transform(scene, left, "arm", COG_JOINT_SPACE_CHARACTER, &arm));
     CHECK_EQ_FLOAT(3, arm.position.y, 0);
-    skeletal_anim_get_kept_pose(scene_world, left, 2)->matrices[1].rows[1][3] = -4;
+    mesh_anim_get_kept_pose(scene_world, left, 2)->matrices[1].rows[1][3] = -4;
     PROBE({AT(-200, 80), BLACK}, {AT(-200, -60), WHITE});
 }
 
@@ -194,8 +194,8 @@ static void check_given(void) {
     CHECK(platform_api->test_step());
     CHECK_EQ_UINT(uploaded + 4 + 1 + 4, scene_uploaded_joint_matrices_get());
     CHECK_EQ_UINT(0, warning_count);
-    CHECK(skeletal_anim_get_kept_pose(scene_world, hero, 2)->skeleton);
-    CHECK(!skeletal_anim_get_kept_pose(scene_world, hidden, 2)->skeleton);
+    CHECK(mesh_anim_get_kept_pose(scene_world, hero, 2)->skeleton);
+    CHECK(!mesh_anim_get_kept_pose(scene_world, hidden, 2)->skeleton);
 
     // Off its character, then below one of whose joints it has none, once each.
     char expected[192];
@@ -203,7 +203,7 @@ static void check_given(void) {
     for (int i = 0; i < 2; i++) CHECK(platform_api->test_step());
     CHECK_EQ_UINT(0, first_given[hat.index]);
     CHECK_EQ_UINT(1, warning_count);
-    snprintf(expected, sizeof expected, "skeletal_anim: entity %u has a skin and no skeleton at or above it, so its "
+    snprintf(expected, sizeof expected, "mesh_anim: entity %u has a skin and no skeleton at or above it, so its "
                                         "mesh is drawn in its bind pose", hat.index);
     CHECK_EQ_STR(expected, logged);
     const cog_entity stranger = stand_at(0, other);
@@ -211,7 +211,7 @@ static void check_given(void) {
     for (int i = 0; i < 2; i++) CHECK(platform_api->test_step());
     CHECK_EQ_UINT(0, first_given[hat.index]);
     CHECK_EQ_UINT(3, warning_count); // the error for the two skeletons among them
-    snprintf(expected, sizeof expected, "skeletal_anim: the skin of entity %u does not fit the skeleton of entity %u, "
+    snprintf(expected, sizeof expected, "mesh_anim: the skin of entity %u does not fit the skeleton of entity %u, "
                                         "which it is below, so its mesh is drawn in its bind pose",
              hat.index, stranger.index);
     CHECK_EQ_STR(expected, logged);
@@ -259,7 +259,7 @@ static void keep_armour(void *, void *data) {
 static uint32_t line_count;
 
 static void keep_line(void *, cog_log_level, const char *message) {
-    if (strncmp(message, "skeletal_anim", 13) != 0) return;
+    if (strncmp(message, "mesh_anim", 9) != 0) return;
     line_count++;
     snprintf(logged, sizeof logged, "%s", message);
 }
@@ -278,7 +278,7 @@ static void check_armour(void) {
                                      {"arm", cog_mat4_translate((cog_vec3){-1, 0, 0}), {}},
                                      {"flag", cog_mat4_identity(), {}}};
     const cog_skin skin =
-        skeletal_anim_api->skin_create(core_api->new_resource_id(), &(cog_skin_desc){archer, joints, 3});
+        mesh_anim_api->skin_create(core_api->new_resource_id(), &(cog_skin_desc){archer, joints, 3});
     const cog_entity hero = stand_at(0, skeleton);
     armour = put_on(hero, scene_api->mesh_get("cog:meshes/quad"), make_unlit(), skin, (cog_color){255, 255, 255, 255});
     platform_api->on_render(render_scene, nullptr);

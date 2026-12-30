@@ -31,20 +31,20 @@ static cog_entity create_hero(cog_skeleton skeleton) {
 }
 
 static cog_motion create_motion(cog_skeleton skeleton, const cog_motion_track *tracks, uint32_t count) {
-    return skeletal_anim_api->motion_create(core_api->new_resource_id(), &(cog_motion_desc){skeleton, tracks, count});
+    return mesh_anim_api->motion_create(core_api->new_resource_id(), &(cog_motion_desc){skeleton, tracks, count});
 }
 
 static bool play(cog_entity hero, cog_motion motion, cog_motion_end end) {
-    return skeletal_anim_api->motion_play(scene, hero, nullptr, motion, end, 0);
+    return mesh_anim_api->motion_play(scene, hero, nullptr, motion, end, 0);
 }
 
 static float get_time(cog_entity hero) {
-    return skeletal_anim_api->motion_get_time(scene, hero, nullptr);
+    return mesh_anim_api->motion_get_time(scene, hero, nullptr);
 }
 
 static cog_vec3 get_position(cog_entity hero, const char *joint) {
     cog_transform place;
-    if (!skeletal_anim_api->joint_get_transform(scene, hero, joint, COG_JOINT_SPACE_CHARACTER, &place))
+    if (!mesh_anim_api->joint_get_transform(scene, hero, joint, COG_JOINT_SPACE_CHARACTER, &place))
         place.position.x = NAN;
     return place.position;
 }
@@ -100,9 +100,9 @@ static void check_looping(void) {
     step();
     CHECK_EQ_FLOAT(0.75f, get_time(hero), 1e-4f);
     CHECK_POSITION(1 + 1.4142136f, 3 + 1.4142136f, hero, "hand");
-    CHECK(skeletal_anim_api->motion_stop(scene, hero, nullptr, 0));
+    CHECK(mesh_anim_api->motion_stop(scene, hero, nullptr, 0));
     CHECK_POSITION(3, 1, hero, "hand");
-    CHECK(skeletal_anim_api->motion_stop(scene, hero, nullptr, 0));
+    CHECK(mesh_anim_api->motion_stop(scene, hero, nullptr, 0));
     CHECK_EQ_STR("", logged);
 }
 
@@ -133,11 +133,11 @@ static void check_holding(void) {
     CHECK_EQ_FLOAT(0.5f, get_time(hero), 0);
     CHECK_POSITION(0, 2, hero, "hips");
     // Back from its end, however long it was held there, then held on the way.
-    CHECK(skeletal_anim_api->motion_set_speed(scene, hero, nullptr, -0.5f));
+    CHECK(mesh_anim_api->motion_set_speed(scene, hero, nullptr, -0.5f));
     CHECK_POSITION(0, 2, hero, "hips");
     step();
     CHECK_EQ_FLOAT(0.375f, get_time(hero), 1e-6f);
-    CHECK(skeletal_anim_api->motion_set_speed(scene, hero, nullptr, 0));
+    CHECK(mesh_anim_api->motion_set_speed(scene, hero, nullptr, 0));
     step();
     CHECK_POSITION(0, 1.75f, hero, "hips");
     // The next starts at speed 1, and what the one before moved is at rest again.
@@ -214,9 +214,9 @@ static void load_dance(void *, cog_resource, const char *id, cog_bytes, cog_byte
     char sub_id[64];
     snprintf(sub_id, sizeof sub_id, "%s#skeleton", id);
     const cog_skeleton skeleton =
-        skeletal_anim_api->skeleton_create(core_api->resource_id(sub_id), &(cog_skeleton_desc){waving_joints, 3});
+        mesh_anim_api->skeleton_create(core_api->resource_id(sub_id), &(cog_skeleton_desc){waving_joints, 3});
     snprintf(sub_id, sizeof sub_id, "%s#wave", id);
-    skeletal_anim_api->motion_create(core_api->resource_id(sub_id), &(cog_motion_desc){skeleton, waving_tracks, 2});
+    mesh_anim_api->motion_create(core_api->resource_id(sub_id), &(cog_motion_desc){skeleton, waving_tracks, 2});
 }
 
 static const char *get_text(const char *path) {
@@ -249,7 +249,7 @@ static void check_files(void) {
     CHECK_EQ_FLOAT(0.2f, get_time(hero), 1e-4f);
 
     // Saved midway at another speed, and read into a scene whose clock is new.
-    CHECK(skeletal_anim_api->motion_set_speed(scene, hero, nullptr, 2));
+    CHECK(mesh_anim_api->motion_set_speed(scene, hero, nullptr, 2));
     step();
     const cog_world saved_world = world;
     const cog_scene saved_scene = scene;
@@ -262,7 +262,7 @@ static void check_files(void) {
     scene_api->update(saved_scene);
     scene_api->update(scene);
     CHECK_EQ_FLOAT(0.6f, get_time(hero), 1e-4f);
-    CHECK_EQ_FLOAT(skeletal_anim_api->motion_get_time(saved_scene, saved_hero, nullptr), get_time(hero), 1e-4f);
+    CHECK_EQ_FLOAT(mesh_anim_api->motion_get_time(saved_scene, saved_hero, nullptr), get_time(hero), 1e-4f);
     const cog_vec3 hand = get_position(hero, "hand");
     CHECK(hand.x > 1 && hand.y > 4); // past the top, with the hips up
     scene_api->destroy(saved_scene);
@@ -284,7 +284,7 @@ static void check_late(void) {
     create_scene();
     core_api->loader_register("*.dance", 0, load_dance, nullptr);
     // A skeleton still to load: a motion made in code for it is there, and is played, before either is.
-    const cog_skeleton skeleton = skeletal_anim_api->skeleton_get("late.dance#skeleton");
+    const cog_skeleton skeleton = mesh_anim_api->skeleton_get("late.dance#skeleton");
     const cog_entity hero = create_hero(skeleton);
     char joint[] = "hips";
     float times[] = {0, 100}, values[] = {0, 0, 0, 0, 100, 0};
@@ -307,7 +307,7 @@ static void check_late(void) {
     CHECK_EQ_STR(expected, logged);
     // Destroyed while it plays.
     logged[0] = '\0';
-    skeletal_anim_api->motion_destroy(rise);
+    mesh_anim_api->motion_destroy(rise);
     CHECK_POSITION(0, 1, hero, "hips");
     step();
     CHECK_EQ_STR("", logged);
@@ -335,7 +335,7 @@ TEST_CHILD(refuses_motions) {
     const cog_skeleton skeleton = create_skeleton(waving_joints, 3);
     const float rising[] = {0, 1}, still[] = {1, 1}, values[] = {0, 0, 0, 1, 0, 0, 0, 1}, wrong[] = {0, 0, INFINITY};
     const cog_motion_track turn = {"arm", COG_MOTION_TRACK_TURN, false, 2, rising, values};
-#define CREATE "skeletal_anim_api->motion_create: "
+#define CREATE "mesh_anim_api->motion_create: "
     check_refused(CREATE "desc->skeleton is 0", (cog_skeleton){}, &turn, 1);
     check_refused(CREATE "tracks[1] has no key", skeleton,
                   (const cog_motion_track[]){turn, {"hand", COG_MOTION_TRACK_TURN, false, 0, rising, values}}, 2);
@@ -354,21 +354,21 @@ TEST_CHILD(refuses_motions) {
     const cog_component transform = scene_api->transform_component();
     const cog_entity rock = entity_in(world, &transform, nullptr, 1);
     CHECK(play(hero, raised, COG_MOTION_HOLD));
-    CHECK(!skeletal_anim_api->motion_play(scene, hero, "tail", raised, COG_MOTION_HOLD, 0));
-    CHECK(!skeletal_anim_api->motion_play(scene, hero, nullptr, raised, COG_MOTION_HOLD, -0.5f));
-    CHECK(!skeletal_anim_api->motion_stop(scene, hero, nullptr, NAN));
-    CHECK(!skeletal_anim_api->motion_set_speed(scene, hero, nullptr, NAN));
+    CHECK(!mesh_anim_api->motion_play(scene, hero, "tail", raised, COG_MOTION_HOLD, 0));
+    CHECK(!mesh_anim_api->motion_play(scene, hero, nullptr, raised, COG_MOTION_HOLD, -0.5f));
+    CHECK(!mesh_anim_api->motion_stop(scene, hero, nullptr, NAN));
+    CHECK(!mesh_anim_api->motion_set_speed(scene, hero, nullptr, NAN));
     const cog_motion gone = create_motion(skeleton, nullptr, 0);
-    skeletal_anim_api->motion_destroy(gone);
+    mesh_anim_api->motion_destroy(gone);
     CHECK(!play(hero, gone, COG_MOTION_HOLD));
     CHECK_POSITION(0, 9, hero, "hips");
     CHECK(!play(rock, raised, COG_MOTION_HOLD));
     char expected[96];
-    snprintf(expected, sizeof expected, "skeletal_anim_api->motion_play: entity %u has no skeleton", rock.index);
+    snprintf(expected, sizeof expected, "mesh_anim_api->motion_play: entity %u has no skeleton", rock.index);
     CHECK_EQ_STR(expected, core_api->get_last_error());
-    CHECK(skeletal_anim_api->motion_stop(scene, hero, nullptr, 0));
-    CHECK(!skeletal_anim_api->motion_set_speed(scene, hero, nullptr, 2));
-    snprintf(expected, sizeof expected, "skeletal_anim_api->motion_set_speed: nothing plays on entity %u", hero.index);
+    CHECK(mesh_anim_api->motion_stop(scene, hero, nullptr, 0));
+    CHECK(!mesh_anim_api->motion_set_speed(scene, hero, nullptr, 2));
+    snprintf(expected, sizeof expected, "mesh_anim_api->motion_set_speed: nothing plays on entity %u", hero.index);
     CHECK_EQ_STR(expected, core_api->get_last_error());
 }
 

@@ -7,8 +7,8 @@
 // A skeleton is freed on the main thread, at step 2 of the frame after its destroy, so whoever reads it keeps it until
 // the frame ends.
 
-#include "platform/api.h"
 #include "mesh_anim/builtin/mesh_anim.h"
+#include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -17,43 +17,43 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef skeletal_anim_named_joint named_joint;
+typedef mesh_anim_named_joint named_joint;
 
 // ---- the resource
 
 static void free_queued(void *data) {
-    skeletal_anim_skeleton *skeleton = *(skeletal_anim_skeleton **)data;
-    skeletal_anim_drop_boxes(skeleton);
-    skeletal_anim_drop_matches(skeleton);
+    mesh_anim_skeleton *skeleton = *(mesh_anim_skeleton **)data;
+    mesh_anim_drop_boxes(skeleton);
+    mesh_anim_drop_matches(skeleton);
     core_api->free(skeleton);
 }
 
 static void destroy(void *object) {
-    skeletal_anim_tell_resource_changed();
+    mesh_anim_tell_resource_changed();
     platform_api->loop_queue(free_queued, &object, sizeof object);
 }
 
 static const cog_resource_type skeleton_type = {.name = "skeleton", .destroy = destroy};
 
-cog_skeleton skeletal_anim_skeleton_get(const char *id) {
-    return (cog_skeleton){core_api->resource_get(id, &skeleton_type, "skeletal_anim_api->skeleton_get", nullptr).id};
+cog_skeleton mesh_anim_skeleton_get(const char *id) {
+    return (cog_skeleton){core_api->resource_get(id, &skeleton_type, "mesh_anim_api->skeleton_get", nullptr).id};
 }
 
-void skeletal_anim_skeleton_destroy(cog_skeleton skeleton) {
-    core_api->resource_destroy(skeleton.id, &skeleton_type, "skeletal_anim_api->skeleton_destroy");
+void mesh_anim_skeleton_destroy(cog_skeleton skeleton) {
+    core_api->resource_destroy(skeleton.id, &skeleton_type, "mesh_anim_api->skeleton_destroy");
 }
 
-const skeletal_anim_skeleton *skeletal_anim_read_skeleton_state(cog_skeleton skeleton, const char *call,
-                                                                cog_resource_state *state,
-                                                                char why[COG_RESOURCE_WHY_SIZE]) {
-    const skeletal_anim_skeleton *object = core_api->resource_object_why(skeleton.id, &skeleton_type, call, state, why);
+const mesh_anim_skeleton *mesh_anim_read_skeleton_state(cog_skeleton skeleton, const char *call,
+                                                        cog_resource_state *state,
+                                                        char why[COG_RESOURCE_WHY_SIZE]) {
+    const mesh_anim_skeleton *object = core_api->resource_object_why(skeleton.id, &skeleton_type, call, state, why);
     return *state == COG_RESOURCE_READY ? object : nullptr;
 }
 
-const skeletal_anim_skeleton *skeletal_anim_read_skeleton(cog_skeleton skeleton, const char *call) {
+const mesh_anim_skeleton *mesh_anim_read_skeleton(cog_skeleton skeleton, const char *call) {
     char why[COG_RESOURCE_WHY_SIZE];
     cog_resource_state state;
-    const skeletal_anim_skeleton *object = skeletal_anim_read_skeleton_state(skeleton, call, &state, why);
+    const mesh_anim_skeleton *object = mesh_anim_read_skeleton_state(skeleton, call, &state, why);
     if (state == COG_RESOURCE_FAILED && why[0]) core_api->fail_at_call(call, "%s", why);
     return object;
 }
@@ -67,10 +67,10 @@ static int compare_names(const void *a, const void *b) {
 static uint32_t find_joint(const named_joint *names, uint32_t count, const char *name) {
     const named_joint key = {.name = name};
     const named_joint *found = bsearch(&key, names, count, sizeof *names, compare_names);
-    return found ? found->joint : skeletal_anim_no_joint;
+    return found ? found->joint : mesh_anim_no_joint;
 }
 
-uint32_t skeletal_anim_find_joint(const skeletal_anim_skeleton *skeleton, const char *name) {
+uint32_t mesh_anim_find_joint(const mesh_anim_skeleton *skeleton, const char *name) {
     return find_joint(skeleton->names, skeleton->joint_count, name);
 }
 
@@ -84,7 +84,7 @@ typedef struct making {
     named_joint *names; // by name, each with its place in the desc
     uint32_t *parents;
     uint32_t *order;     // the places in the desc in the skeleton's order
-    uint32_t *positions; // in the skeleton's order, skeletal_anim_no_joint until it has one
+    uint32_t *positions; // in the skeleton's order, mesh_anim_no_joint until it has one
 } making;
 
 // Fills names, failing the call for a joint with no name and for two of one name.
@@ -110,8 +110,8 @@ static bool sort_names(making *made) {
 static bool find_parents(making *made) {
     for (uint32_t i = 0; i < made->count; i++) {
         const cog_joint *joint = &made->joints[i];
-        made->parents[i] = joint->parent ? find_joint(made->names, made->count, joint->parent) : skeletal_anim_no_joint;
-        if (!joint->parent || made->parents[i] != skeletal_anim_no_joint) continue;
+        made->parents[i] = joint->parent ? find_joint(made->names, made->count, joint->parent) : mesh_anim_no_joint;
+        if (!joint->parent || made->parents[i] != mesh_anim_no_joint) continue;
         core_api->fail_at_call(made->call, "the parent of joint \"%s\", \"%s\", is no joint of the skeleton",
                                joint->name, joint->parent);
         return false;
@@ -140,12 +140,12 @@ static void fail_ring(const making *made, uint32_t first) {
 // Fills order and positions, each joint after its parent and otherwise as the desc has them, failing the call for a
 // ring of parents.
 static bool sort_joints(making *made, uint32_t *chain) {
-    for (uint32_t i = 0; i < made->count; i++) made->positions[i] = skeletal_anim_no_joint;
+    for (uint32_t i = 0; i < made->count; i++) made->positions[i] = mesh_anim_no_joint;
     uint32_t placed = 0;
     for (uint32_t i = 0; i < made->count; i++) {
         // The joint and those above it that have no position yet, which then get theirs from the top down.
         uint32_t length = 0, joint = i;
-        while (joint != skeletal_anim_no_joint && made->positions[joint] == skeletal_anim_no_joint) {
+        while (joint != mesh_anim_no_joint && made->positions[joint] == mesh_anim_no_joint) {
             if (length == made->count) { // more than there are, so it goes round, and has reached the ring
                 fail_ring(made, joint);
                 return false;
@@ -163,8 +163,8 @@ static bool sort_joints(making *made, uint32_t *chain) {
 }
 
 // Puts rest into the lane of a group, its rotation made 1 long, one of zeros turning nothing.
-static void put_place(skeletal_anim_places *group, uint32_t lane, const cog_transform *rest) {
-    const cog_quat rotation = skeletal_anim_make_unit(rest->rotation);
+static void put_place(mesh_anim_places *group, uint32_t lane, const cog_transform *rest) {
+    const cog_quat rotation = mesh_anim_make_unit(rest->rotation);
     group->rotation[0][lane] = rotation.x;
     group->rotation[1][lane] = rotation.y;
     group->rotation[2][lane] = rotation.z;
@@ -179,19 +179,19 @@ static void put_place(skeletal_anim_places *group, uint32_t lane, const cog_tran
 
 // The skeleton, in one block with all it points to: those of vectors first, which their alignment asks for, and the
 // characters of the names last.
-static skeletal_anim_skeleton *build_skeleton(const making *made) {
+static mesh_anim_skeleton *build_skeleton(const making *made) {
     const uint32_t count = made->count, groups = (count + 3) / 4;
     size_t text_size = 0;
     for (uint32_t i = 0; i < count; i++) text_size += strlen(made->joints[i].name) + 1;
     typedef struct block {
-        skeletal_anim_skeleton skeleton;
-        alignas(skeletal_anim_places) unsigned char data[];
+        mesh_anim_skeleton skeleton;
+        alignas(mesh_anim_places) unsigned char data[];
     } block;
-    block *whole = core_api->alloc(sizeof *whole + groups * sizeof(skeletal_anim_places) +
-                                   count * (sizeof(skeletal_anim_matrix) + sizeof(named_joint) + sizeof(uint32_t)) +
+    block *whole = core_api->alloc(sizeof *whole + groups * sizeof(mesh_anim_places) +
+                                   count * (sizeof(mesh_anim_matrix) + sizeof(named_joint) + sizeof(uint32_t)) +
                                    text_size);
-    skeletal_anim_places *places = (skeletal_anim_places *)whole->data;
-    skeletal_anim_matrix *matrices = (skeletal_anim_matrix *)(places + groups);
+    mesh_anim_places *places = (mesh_anim_places *)whole->data;
+    mesh_anim_matrix *matrices = (mesh_anim_matrix *)(places + groups);
     named_joint *names = (named_joint *)(matrices + count);
     uint32_t *parents = (uint32_t *)(names + count);
     char *text = (char *)(parents + count);
@@ -201,18 +201,18 @@ static skeletal_anim_skeleton *build_skeleton(const making *made) {
         put_place(&places[i / 4], i % 4, i < count ? &made->joints[made->order[i]].rest : &unmoved);
     for (uint32_t i = 0; i < count; i++) {
         const uint32_t parent = made->parents[made->order[i]];
-        parents[i] = parent == skeletal_anim_no_joint ? parent : made->positions[parent];
+        parents[i] = parent == mesh_anim_no_joint ? parent : made->positions[parent];
         const size_t size = strlen(made->names[i].name) + 1;
         names[i] = (named_joint){memcpy(text, made->names[i].name, size), made->positions[made->names[i].joint]};
         text += size;
     }
-    skeletal_anim_work_out_matrices(parents, count, places, matrices);
-    whole->skeleton = (skeletal_anim_skeleton){count, parents, names, {places, matrices}, nullptr};
+    mesh_anim_work_out_matrices(parents, count, places, matrices);
+    whole->skeleton = (mesh_anim_skeleton){count, parents, names, {places, matrices}, nullptr};
     return &whole->skeleton;
 }
 
-cog_skeleton skeletal_anim_skeleton_create(cog_resource res, const cog_skeleton_desc *desc) {
-    static const char call[] = "skeletal_anim_api->skeleton_create";
+cog_skeleton mesh_anim_skeleton_create(cog_resource res, const cog_skeleton_desc *desc) {
+    static const char call[] = "mesh_anim_api->skeleton_create";
     if (!res.id) return (cog_skeleton){};
     if (!desc || !desc->joints || !desc->joint_count) {
         core_api->fail_at_call(call, "desc has no joint");
@@ -234,7 +234,7 @@ cog_skeleton skeletal_anim_skeleton_create(cog_resource res, const cog_skeleton_
     cog_skeleton skeleton = {};
     if (sort_names(&made) && find_parents(&made) && sort_joints(&made, chain)) {
         skeleton.id = core_api->resource_put(res, &skeleton_type, build_skeleton(&made), COG_RESOURCE_READY, call);
-        skeletal_anim_tell_resource_changed();
+        mesh_anim_tell_resource_changed();
     }
     core_api->arena_reset_to(arena, mark);
     return skeleton;

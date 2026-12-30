@@ -179,7 +179,7 @@ static void outline_part(cog_world world, cog_entity entity, cog_component compo
 // Adds an entity of the last copy to outline, by its name or a ?, with its skeleton's number after a * and its
 // skin's after a ~, the joint it hangs on after an @, a ! where it is hidden, and those below it.
 static void outline_entity(cog_world world, cog_entity entity, char *outline, size_t size) {
-    const cog_skeletal_anim_api *api = cog_skeletal_anim_api_get();
+    const cog_mesh_anim_api *api = cog_mesh_anim_api_get();
     size_t used = strlen(outline);
     snprintf(outline + used, size - used, "%s", get_name(entity));
     outline_part(world, entity, api ? api->skeleton_component() : 0, '*', outline, size);
@@ -404,7 +404,7 @@ TEST(more_doors_than_play_at_once_below_one_root_are_warned_of) {
 
 // ---- how a character stands, and its skins
 
-static const cog_skeletal_anim_api *wrapped;
+static const cog_mesh_anim_api *wrapped;
 static uint32_t made_skin_count;
 static cog_skin_joint made_joints[2]; // of the last skin made, which has two
 static char made_names[16];
@@ -416,8 +416,8 @@ static cog_skin note_skin(cog_resource res, const cog_skin_desc *desc) {
     return wrapped->skin_create(res, desc);
 }
 
-static void *wrap_skeletal_anim(void *, const void *current, uint32_t *) {
-    static cog_skeletal_anim_api api;
+static void *wrap_mesh_anim(void *, const void *current, uint32_t *) {
+    static cog_mesh_anim_api api;
     wrapped = current;
     api = *wrapped;
     api.skin_create = note_skin;
@@ -455,15 +455,15 @@ static void check_character(void) {
     const cog_world world = ecs_api->world_create();
     const cog_scene scene = scene_api->create(world);
     const cog_entity hero = make_copy(world, prefab);
-    const cog_skeleton *skeleton = ecs_api->entity_read(world, hero, skeletal_anim_api->skeleton_component());
+    const cog_skeleton *skeleton = ecs_api->entity_read(world, hero, mesh_anim_api->skeleton_component());
     CHECK(skeleton);
-    CHECK_EQ_UINT(skeletal_anim_api->skeleton_get("hero.gltf#skeleton/0").id, skeleton->id);
+    CHECK_EQ_UINT(mesh_anim_api->skeleton_get("hero.gltf#skeleton/0").id, skeleton->id);
 
     // 1 along the armature's x, which is the character's y, then 2 along its y, all in meters.
     cog_transform place;
-    CHECK(skeletal_anim_api->joint_get_transform(scene, hero, "hand", COG_JOINT_SPACE_CHARACTER, &place));
+    CHECK(mesh_anim_api->joint_get_transform(scene, hero, "hand", COG_JOINT_SPACE_CHARACTER, &place));
     check_place((cog_vec3){-2, 1, 0}, 100, place);
-    CHECK(skeletal_anim_api->joint_get_transform(scene, hero, "hand", COG_JOINT_SPACE_WORLD, &place));
+    CHECK(mesh_anim_api->joint_get_transform(scene, hero, "hand", COG_JOINT_SPACE_WORLD, &place));
     check_place((cog_vec3){3, 1, 0}, 100, place);
     // What the hand holds is where it is, and the body, whatever its node says, where the character is.
     const cog_component transform = scene_api->transform_component();
@@ -471,9 +471,9 @@ static void check_character(void) {
     CHECK(hand.index);
     check_place((cog_vec3){-2, 1, 0}, 100, *(const cog_transform *)ecs_api->prefab_read(prefab, hand, transform));
     const cog_entity body = ecs_api->prefab_find(prefab, (cog_entity){}, "Body");
-    const cog_skin *skin = ecs_api->prefab_read(prefab, body, skeletal_anim_api->skin_component());
+    const cog_skin *skin = ecs_api->prefab_read(prefab, body, mesh_anim_api->skin_component());
     CHECK(skin);
-    CHECK_EQ_UINT(skeletal_anim_api->skin_get("hero.gltf#skin/0").id, skin->id);
+    CHECK_EQ_UINT(mesh_anim_api->skin_get("hero.gltf#skin/0").id, skin->id);
     const cog_transform *moved = ecs_api->prefab_read(prefab, body, transform);
     CHECK_EQ_FLOAT(0, moved->position.x, 0);
     CHECK_EQ_FLOAT(1, moved->scale.x, 0);
@@ -484,8 +484,8 @@ static void check_character(void) {
     CHECK(sword.index);
     scene_api->update(scene);
     check_origin((cog_vec3){3, 51, 0}, scene_api->entity_world_transform(world, sword));
-    CHECK(skeletal_anim_api->joint_turn(scene, hero, "hand", (cog_quat){0, 0, 0, 1}, COG_JOINT_SPACE_CHARACTER,
-                                        COG_JOINT_TURN_REPLACE, 1));
+    CHECK(mesh_anim_api->joint_turn(scene, hero, "hand", (cog_quat){0, 0, 0, 1}, COG_JOINT_SPACE_CHARACTER,
+                                    COG_JOINT_TURN_REPLACE, 1));
     scene_api->update(scene);
     check_origin((cog_vec3){53, 1, 0}, scene_api->entity_world_transform(world, sword));
 }
@@ -493,7 +493,7 @@ static void check_character(void) {
 TEST_CHILD(stands_at_rest) {
     test_register_headless();
     cog_plugin_register_builtins_3d();
-    cog_api_register(COG_SKELETAL_ANIM_API, wrap_skeletal_anim, nullptr);
+    cog_api_register(COG_MESH_ANIM_API, wrap_mesh_anim, nullptr);
     run(check_character);
 }
 
@@ -559,21 +559,21 @@ static void check_plain(void) {
     scene_api->create(world);
     char outline[128] = "";
     const cog_prefab prefab = load("hero.gltf", hero_text);
-    CHECK_EQ_STR("\"hero.gltf\": cog.skeletal_anim is not registered, so its bones are plain nodes and its skinned "
+    CHECK_EQ_STR("\"hero.gltf\": cog.mesh_anim is not registered, so its bones are plain nodes and its skinned "
                  "meshes stand as they were bound", logged);
     const cog_entity root = make_copy(world, prefab);
     outline_entity(world, root, outline, sizeof outline);
     CHECK_EQ_STR("Hero(Armature(hips(hand(Sword))) Body Hat(? ?))", outline);
 }
 
-TEST_CHILD(loads_without_skeletal_anim) {
+TEST_CHILD(loads_without_mesh_anim) {
     test_register_headless();
     cog_gltf_loader_register();
     run(check_plain);
 }
 
 TEST(a_character_stands_as_it_was_bound_in_a_game_without_skeletal_animation_and_the_log_says_so) {
-    CHECK_CHILD_PASSED(loads_without_skeletal_anim);
+    CHECK_CHILD_PASSED(loads_without_mesh_anim);
 }
 
 // ---- broken skins
@@ -593,7 +593,7 @@ static const struct {
      "meshes[0].primitives[0]: vertex 1 follows joint 1, past the 1 of skins[0]"},
     // Two joints that numbers cannot tell apart.
     {SKINNED(NODE("Body", BODY("0")) ", " NODE("node/2", "") ", {}", SKIN("1, 2")),
-     "its skeleton 0: skeletal_anim_api->skeleton_create: two joints are named \"node/2\""},
+     "its skeleton 0: mesh_anim_api->skeleton_create: two joints are named \"node/2\""},
 };
 
 static void check_broken(void) {

@@ -218,7 +218,7 @@ typedef struct cog_tint {
 // culling, in the order of drawing and in picking: for an entity whose vertices its shader moves, as a flag's. An
 // entity without it has its mesh's, and one with a mesh not ready has none. One with no mesh has its bounds by it, and
 // is among a view's entities, so that a subscriber of COG_SCENE_DRAW_HOOK can have it drawn; picking leaves it out. A
-// change counts at the next scene_api->update. On an entity with a cog_skin below a skeleton skeletal_anim writes it,
+// change counts at the next scene_api->update. On an entity with a cog_skin below a skeleton mesh_anim writes it,
 // and on one with a cog_terrain terrain does.
 typedef struct cog_local_bounds {
     cog_box box;

@@ -1,7 +1,7 @@
-// skeletal_anim's components (architecture.md, ECS, Components and Described components): registered with ecs and
+// mesh_anim's components (architecture.md, ECS, Components and Described components): registered with ecs and
 // described in its register function, in this order.
 //
-// They have a file of their own since it keeps the ecs there is as skeletal_anim is registered: the rest of it gets its
+// They have a file of their own since it keeps the ecs there is as mesh_anim is registered: the rest of it gets its
 // own at its first call, so an ecs a game composes after the builtins is the one that goes through.
 
 #include "ecs/api.h"
@@ -9,7 +9,7 @@
 #include "cog.h"
 #include "core/api.h"
 
-skeletal_anim_component_ids skeletal_anim_components;
+mesh_anim_component_ids mesh_anim_components;
 
 // cog_skeleton is a bare handle, whole a field named as its own is.
 typedef struct skeleton_handle {
@@ -61,42 +61,42 @@ static const struct {
     uint32_t size;
     cog_component_desc desc; // with no field, the component is not described
 } components[] = {
-    {&skeletal_anim_components.skeleton, "cog_skeleton", sizeof(cog_skeleton), {ROWS(skeleton_fields)}},
-    {&skeletal_anim_components.skin, "cog_skin", sizeof(cog_skin), {ROWS(skin_fields)}},
-    {&skeletal_anim_components.motion_state, "cog_motion_state", sizeof(cog_motion_state),
-     {ROWS(motion_state_fields), .default_value = &skeletal_anim_default_motion_state}},
-    {&skeletal_anim_components.joint_turns, "cog_joint_turns", sizeof(cog_joint_turns), {ROWS(joint_turns_fields)}},
-    {&skeletal_anim_components.joint_bind, "cog_joint_bind", sizeof(cog_joint_bind), {ROWS(joint_bind_fields)}},
-    {&skeletal_anim_components.box_state, "cog_skeletal_anim_box", sizeof(skeletal_anim_box_state), {}},
+    {&mesh_anim_components.skeleton, "cog_skeleton", sizeof(cog_skeleton), {ROWS(skeleton_fields)}},
+    {&mesh_anim_components.skin, "cog_skin", sizeof(cog_skin), {ROWS(skin_fields)}},
+    {&mesh_anim_components.motion_state, "cog_motion_state", sizeof(cog_motion_state),
+     {ROWS(motion_state_fields), .default_value = &mesh_anim_default_motion_state}},
+    {&mesh_anim_components.joint_turns, "cog_joint_turns", sizeof(cog_joint_turns), {ROWS(joint_turns_fields)}},
+    {&mesh_anim_components.joint_bind, "cog_joint_bind", sizeof(cog_joint_bind), {ROWS(joint_bind_fields)}},
+    {&mesh_anim_components.box_state, "cog_mesh_anim_box", sizeof(mesh_anim_box_state), {}},
 };
 
-void skeletal_anim_register_components(void) {
-    if (skeletal_anim_components.skeleton) return;
+void mesh_anim_register_components(void) {
+    if (mesh_anim_components.skeleton) return;
     for (size_t i = 0; i < sizeof components / sizeof *components; i++) {
         const cog_component_desc *desc = &components[i].desc;
         cog_component id = *components[i].id = ecs_api->component_register(components[i].name, components[i].size);
         if (!id || (desc->fields && !ecs_api->component_describe(id, desc)))
-            core_api->log(COG_LOG_FATAL, "cog_skeletal_anim_builtin_register: %s is not registered: a game registers "
+            core_api->log(COG_LOG_FATAL, "cog_mesh_anim_builtin_register: %s is not registered: a game registers "
                                          "its own components after its plugins", components[i].name);
     }
 }
 
-cog_component skeletal_anim_skeleton_component(void) {
-    return skeletal_anim_components.skeleton;
+cog_component mesh_anim_skeleton_component(void) {
+    return mesh_anim_components.skeleton;
 }
 
-cog_component skeletal_anim_skin_component(void) {
-    return skeletal_anim_components.skin;
+cog_component mesh_anim_skin_component(void) {
+    return mesh_anim_components.skin;
 }
 
-cog_component skeletal_anim_motion_state_component(void) {
-    return skeletal_anim_components.motion_state;
+cog_component mesh_anim_motion_state_component(void) {
+    return mesh_anim_components.motion_state;
 }
 
-cog_component skeletal_anim_joint_turns_component(void) {
-    return skeletal_anim_components.joint_turns;
+cog_component mesh_anim_joint_turns_component(void) {
+    return mesh_anim_components.joint_turns;
 }
 
-cog_component skeletal_anim_joint_bind_component(void) {
-    return skeletal_anim_components.joint_bind;
+cog_component mesh_anim_joint_bind_component(void) {
+    return mesh_anim_components.joint_bind;
 }

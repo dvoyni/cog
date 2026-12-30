@@ -16,7 +16,7 @@
 typedef struct slot {
     uint64_t world;
     cog_entity entity;
-    skeletal_anim_kept_pose *kept; // NULL = a free slot
+    mesh_anim_kept_pose *kept; // NULL = a free slot
 } slot;
 
 static struct {
@@ -66,21 +66,21 @@ static void make_room(void) {
 }
 
 // A pose with room for joint_count joints, worked out of nothing yet, in one block.
-static skeletal_anim_kept_pose *make_pose(uint32_t joint_count) {
+static mesh_anim_kept_pose *make_pose(uint32_t joint_count) {
     typedef struct block {
-        skeletal_anim_kept_pose kept;
-        alignas(skeletal_anim_places) unsigned char data[];
+        mesh_anim_kept_pose kept;
+        alignas(mesh_anim_places) unsigned char data[];
     } block;
     const uint32_t group_count = (joint_count + 3) / 4;
-    block *whole = core_api->alloc(sizeof *whole + group_count * sizeof(skeletal_anim_places) +
-                                   joint_count * sizeof(skeletal_anim_matrix));
-    skeletal_anim_places *places = (skeletal_anim_places *)whole->data;
-    whole->kept = (skeletal_anim_kept_pose){
-        .joint_count = joint_count, .places = places, .matrices = (skeletal_anim_matrix *)(places + group_count)};
+    block *whole = core_api->alloc(sizeof *whole + group_count * sizeof(mesh_anim_places) +
+                                   joint_count * sizeof(mesh_anim_matrix));
+    mesh_anim_places *places = (mesh_anim_places *)whole->data;
+    whole->kept = (mesh_anim_kept_pose){
+        .joint_count = joint_count, .places = places, .matrices = (mesh_anim_matrix *)(places + group_count)};
     return &whole->kept;
 }
 
-skeletal_anim_kept_pose *skeletal_anim_get_kept_pose(cog_world world, cog_entity entity, uint32_t joint_count) {
+mesh_anim_kept_pose *mesh_anim_get_kept_pose(cog_world world, cog_entity entity, uint32_t joint_count) {
     core_api->mutex_lock(&table.lock);
     if (2 * (table.count + 1) > table.capacity) make_room();
     slot *held = find_slot(table.slots, table.capacity, world.id, entity.index);
@@ -93,7 +93,7 @@ skeletal_anim_kept_pose *skeletal_anim_get_kept_pose(cog_world world, cog_entity
     }
     held->world = world.id;
     held->entity = entity;
-    skeletal_anim_kept_pose *kept = held->kept;
+    mesh_anim_kept_pose *kept = held->kept;
     core_api->mutex_unlock(&table.lock);
     return kept;
 }

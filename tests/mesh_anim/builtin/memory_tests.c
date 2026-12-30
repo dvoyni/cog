@@ -22,7 +22,7 @@ static const cog_transform still = {{}, {0, 0, 0, 1}, {1, 1, 1}};
 static cog_motion create_rise_to(cog_skeleton skeleton, float height) {
     const cog_motion_track track = {"hips", COG_MOTION_TRACK_MOVE, false, 2, (const float[]){0, 1},
                                     (const float[]){0, 1, 0, 0, height, 0}};
-    return skeletal_anim_api->motion_create(core_api->new_resource_id(), &(cog_motion_desc){skeleton, &track, 1});
+    return mesh_anim_api->motion_create(core_api->new_resource_id(), &(cog_motion_desc){skeleton, &track, 1});
 }
 
 // The hips rise by 1 a second for a second.
@@ -33,13 +33,13 @@ static cog_motion create_rise(cog_skeleton skeleton) {
 static float get_height(cog_scene scene, cog_entity hero, const char *joint) {
     cog_transform place;
     const bool is_there =
-        skeletal_anim_api->joint_get_transform(scene, hero, joint, COG_JOINT_SPACE_CHARACTER, &place);
+        mesh_anim_api->joint_get_transform(scene, hero, joint, COG_JOINT_SPACE_CHARACTER, &place);
     return is_there ? place.position.y : NAN;
 }
 
 // Spoils what is kept of hero's hips, which a pose worked out again does not show.
 static void spoil_pose(cog_world world, cog_entity hero, uint32_t joint_count) {
-    skeletal_anim_get_kept_pose(world, hero, joint_count)->matrices[0].rows[1][3] = -7;
+    mesh_anim_get_kept_pose(world, hero, joint_count)->matrices[0].rows[1][3] = -7;
 }
 
 static void step(cog_scene scene) {
@@ -53,7 +53,7 @@ static void check_kept(void) {
     const cog_skeleton skeleton = create_skeleton(tall_joints, 2);
     const cog_entity hero = create_character(world, (cog_entity){}, still, skeleton);
     const cog_motion rise = create_rise(skeleton);
-    CHECK(skeletal_anim_api->motion_play(scene, hero, nullptr, rise, COG_MOTION_HOLD, 0));
+    CHECK(mesh_anim_api->motion_play(scene, hero, nullptr, rise, COG_MOTION_HOLD, 0));
     CHECK_EQ_FLOAT(2, get_height(scene, hero, "spine"), 1e-6f);
     spoil_pose(world, hero, 2);
     CHECK_EQ_FLOAT(-7, get_height(scene, hero, "hips"), 0);
@@ -61,7 +61,7 @@ static void check_kept(void) {
     CHECK_EQ_FLOAT(1.25f, get_height(scene, hero, "hips"), 1e-6f);
     // At the same moment something else plays.
     spoil_pose(world, hero, 2);
-    CHECK(skeletal_anim_api->motion_play(scene, hero, nullptr, rise, COG_MOTION_HOLD, 0));
+    CHECK(mesh_anim_api->motion_play(scene, hero, nullptr, rise, COG_MOTION_HOLD, 0));
     CHECK_EQ_FLOAT(1, get_height(scene, hero, "hips"), 1e-6f);
     // At the motion's end the clock moves and the pose does not.
     for (int i = 0; i < 5; i++) step(scene);
@@ -71,9 +71,9 @@ static void check_kept(void) {
     CHECK_EQ_FLOAT(-7, get_height(scene, hero, "hips"), 0);
     // Another body, of more joints, on which the same motion plays.
     const cog_skeleton tall = create_skeleton(tall_joints, 5);
-    put(world, hero, skeletal_anim_api->skeleton_component(), &tall);
+    put(world, hero, mesh_anim_api->skeleton_component(), &tall);
     CHECK_EQ_FLOAT(6, get_height(scene, hero, "hat"), 1e-6f);
-    CHECK(skeletal_anim_api->motion_play(scene, hero, nullptr, create_rise(tall), COG_MOTION_HOLD, 0));
+    CHECK(mesh_anim_api->motion_play(scene, hero, nullptr, create_rise(tall), COG_MOTION_HOLD, 0));
     step(scene);
     CHECK_EQ_FLOAT(5.25f, get_height(scene, hero, "hat"), 1e-6f);
 }
@@ -108,8 +108,8 @@ TEST_CHILD(lets_poses_go) {
         for (int hero = 0; hero < HERO_COUNT; hero++) {
             // Each with a start of its own, and so a pose.
             cog_motion_state state = {.motions = {{.motion = rise, .speed = 1, .start = -(float)hero / HERO_COUNT}}};
-            const cog_component components[] = {skeletal_anim_api->skeleton_component(),
-                                                skeletal_anim_api->motion_state_component()};
+            const cog_component components[] = {mesh_anim_api->skeleton_component(),
+                                                mesh_anim_api->motion_state_component()};
             heroes[hero] = entity_in(world, components, (const void *const[]){&skeleton, &state}, 2);
             CHECK_EQ_FLOAT(5 + (float)hero / HERO_COUNT, get_height(scene, heroes[hero], "hat"), 1e-5f);
         }
@@ -144,14 +144,14 @@ TEST_CHILD(leaves_out_what_does_not_change) {
     create_rise(skeleton); // so that the thread has its arena
     test_allocations.largest = 0;
     const cog_motion_desc desc = {skeleton, tracks, 2};
-    const cog_motion motion = skeletal_anim_api->motion_create(core_api->new_resource_id(), &desc);
+    const cog_motion motion = mesh_anim_api->motion_create(core_api->new_resource_id(), &desc);
     CHECK(test_allocations.largest < 500);
     const cog_world world = ecs_api->world_create();
     const cog_scene scene = scene_api->create(world);
     const cog_entity hero = create_character(world, (cog_entity){}, still, skeleton);
-    CHECK(skeletal_anim_api->motion_play(scene, hero, nullptr, motion, COG_MOTION_LOOP, 0));
+    CHECK(mesh_anim_api->motion_play(scene, hero, nullptr, motion, COG_MOTION_LOOP, 0));
     CHECK_EQ_FLOAT(5, get_height(scene, hero, "spine"), 1e-6f);
-    CHECK_EQ_FLOAT(KEY_COUNT - 1, skeletal_anim_get_motion_length(skeletal_anim_read_motion(motion)), 0);
+    CHECK_EQ_FLOAT(KEY_COUNT - 1, mesh_anim_get_motion_length(mesh_anim_read_motion(motion)), 0);
 }
 
 TEST(a_track_that_never_changes_takes_one_key_at_most_and_counts_in_the_motions_length) {
@@ -169,9 +169,9 @@ typedef struct worn_mesh {
 static worn_mesh put_on_skin(cog_world world, cog_entity character, cog_skeleton skeleton) {
     const cog_skin_joint joint = {"hat", cog_mat4_identity(), {{-1, -1, -1}, {1, 1, 1}}};
     const cog_skin skin =
-        skeletal_anim_api->skin_create(core_api->new_resource_id(), &(cog_skin_desc){skeleton, &joint, 1});
+        mesh_anim_api->skin_create(core_api->new_resource_id(), &(cog_skin_desc){skeleton, &joint, 1});
     const cog_component components[] = {scene_api->transform_component(), scene_api->node_component(),
-                                        skeletal_anim_api->skin_component()};
+                                        mesh_anim_api->skin_component()};
     const void *const values[] = {&still, &(cog_node){.parent = character}, &skin};
     return (worn_mesh){entity_in(world, components, values, 3), skin};
 }
@@ -194,8 +194,8 @@ static void check_matches_go(void) {
         const cog_entity hero = create_character(world, (cog_entity){}, still, body);
         const cog_entity guest = create_character(world, (cog_entity){}, still, library);
         const cog_motion own = create_rise_to(body, (float)(2 + i));
-        CHECK(skeletal_anim_api->motion_play(scene, hero, nullptr, rise, COG_MOTION_HOLD, 0));
-        CHECK(skeletal_anim_api->motion_play(scene, guest, nullptr, own, COG_MOTION_HOLD, 0));
+        CHECK(mesh_anim_api->motion_play(scene, hero, nullptr, rise, COG_MOTION_HOLD, 0));
+        CHECK(mesh_anim_api->motion_play(scene, guest, nullptr, own, COG_MOTION_HOLD, 0));
         CHECK_EQ_FLOAT(5, get_height(scene, hero, "hat"), 0);
         CHECK_EQ_FLOAT(5, get_height(scene, guest, "hat"), 0);
         const worn_mesh of_hero = put_on_skin(world, hero, library), of_guest = put_on_skin(world, guest, body);
@@ -203,10 +203,10 @@ static void check_matches_go(void) {
         // Not the box of a motion that is gone, in whose memory this one may be.
         CHECK_EQ_FLOAT(7, get_box_top(world, of_hero.entity), 1e-5f);
         CHECK_EQ_FLOAT((float)(7 + i), get_box_top(world, of_guest.entity), 1e-5f);
-        skeletal_anim_api->skin_destroy(of_hero.skin);
-        skeletal_anim_api->skin_destroy(of_guest.skin);
-        skeletal_anim_api->motion_destroy(own);
-        skeletal_anim_api->skeleton_destroy(body);
+        mesh_anim_api->skin_destroy(of_hero.skin);
+        mesh_anim_api->skin_destroy(of_guest.skin);
+        mesh_anim_api->motion_destroy(own);
+        mesh_anim_api->skeleton_destroy(body);
         destroy_entity(world, hero);
         destroy_entity(world, guest);
         CHECK(platform_api->test_step());

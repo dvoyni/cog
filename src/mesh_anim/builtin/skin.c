@@ -5,8 +5,8 @@
 // while it loads, the skin asks again at each frame. It is freed on the main thread, at step 2 of a frame after its
 // destroy, so whoever reads it keeps it until the frame ends.
 
-#include "platform/api.h"
 #include "mesh_anim/builtin/mesh_anim.h"
+#include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -14,7 +14,7 @@
 #include <string.h>
 
 typedef struct skin_resource {
-    skeletal_anim_skin skin;
+    mesh_anim_skin skin;
     uint32_t *joints;  // skin's, filled once its skeleton is there
     const char *names; // of the joints, one after another, each with its end
     uint64_t handle;
@@ -24,7 +24,7 @@ typedef struct skin_resource {
 
 static void free_queued(void *data) {
     skin_resource *resource = *(skin_resource **)data;
-    skeletal_anim_drop_boxes(&resource->skin);
+    mesh_anim_drop_boxes(&resource->skin);
     core_api->free(resource);
 }
 
@@ -36,21 +36,21 @@ static void let_go(skin_resource *resource) {
 static void destroy(void *object) {
     skin_resource *resource = object;
     __atomic_store_n(&resource->destroyed, true, __ATOMIC_RELEASE);
-    skeletal_anim_tell_resource_changed();
+    mesh_anim_tell_resource_changed();
     let_go(resource);
 }
 
 static const cog_resource_type skin_type = {.name = "skin", .destroy = destroy};
 
-cog_skin skeletal_anim_skin_get(const char *id) {
-    return (cog_skin){core_api->resource_get(id, &skin_type, "skeletal_anim_api->skin_get", nullptr).id};
+cog_skin mesh_anim_skin_get(const char *id) {
+    return (cog_skin){core_api->resource_get(id, &skin_type, "mesh_anim_api->skin_get", nullptr).id};
 }
 
-void skeletal_anim_skin_destroy(cog_skin skin) {
-    core_api->resource_destroy(skin.id, &skin_type, "skeletal_anim_api->skin_destroy");
+void mesh_anim_skin_destroy(cog_skin skin) {
+    core_api->resource_destroy(skin.id, &skin_type, "mesh_anim_api->skin_destroy");
 }
 
-const skeletal_anim_skin *skeletal_anim_read_skin(cog_skin skin, const char *call) {
+const mesh_anim_skin *mesh_anim_read_skin(cog_skin skin, const char *call) {
     cog_resource_state state;
     const skin_resource *resource = core_api->resource_object(skin.id, &skin_type, call, &state, nullptr);
     return state == COG_RESOURCE_READY ? &resource->skin : nullptr;
@@ -59,7 +59,7 @@ const skeletal_anim_skin *skeletal_anim_read_skin(cog_skin skin, const char *cal
 // ---- making one
 
 // Makes resource READY on skeleton, or FAILED: with skeleton, which is then NULL, or for a joint it has not.
-static void finish(skin_resource *resource, const skeletal_anim_skeleton *skeleton) {
+static void finish(skin_resource *resource, const mesh_anim_skeleton *skeleton) {
     if (__atomic_load_n(&resource->destroyed, __ATOMIC_ACQUIRE)) return;
     if (!skeleton) {
         core_api->resource_failed(resource->handle, resource, "its skeleton failed");
@@ -67,13 +67,13 @@ static void finish(skin_resource *resource, const skeletal_anim_skeleton *skelet
     }
     const char *name = resource->names;
     for (uint32_t i = 0; i < resource->skin.joint_count; i++, name += strlen(name) + 1) {
-        resource->joints[i] = skeletal_anim_find_joint(skeleton, name);
-        if (resource->joints[i] != skeletal_anim_no_joint) continue;
+        resource->joints[i] = mesh_anim_find_joint(skeleton, name);
+        if (resource->joints[i] != mesh_anim_no_joint) continue;
         core_api->resource_failed(resource->handle, resource, "its skeleton has no joint \"%s\"", name);
         return;
     }
     core_api->resource_ready(resource->handle, resource);
-    skeletal_anim_tell_resource_changed();
+    mesh_anim_tell_resource_changed();
 }
 
 // The queued making: tries again at the next frame while the skeleton loads, then lets go of its hold.
@@ -81,8 +81,8 @@ static void finish_queued(void *data) {
     skin_resource *resource = *(skin_resource **)data;
     char why[COG_RESOURCE_WHY_SIZE];
     cog_resource_state state;
-    const skeletal_anim_skeleton *skeleton =
-        skeletal_anim_read_skeleton_state(resource->skin.skeleton, nullptr, &state, why);
+    const mesh_anim_skeleton *skeleton =
+        mesh_anim_read_skeleton_state(resource->skin.skeleton, nullptr, &state, why);
     if (state == COG_RESOURCE_PENDING && !__atomic_load_n(&resource->destroyed, __ATOMIC_ACQUIRE)) {
         platform_api->loop_queue(finish_queued, &resource, sizeof resource);
         return;
@@ -118,12 +118,12 @@ static skin_resource *copy_desc(const cog_skin_desc *desc) {
     for (uint32_t i = 0; i < count; i++) text_size += strlen(desc->joints[i].name) + 1;
     typedef struct block {
         skin_resource resource;
-        alignas(skeletal_anim_matrix) unsigned char data[];
+        alignas(mesh_anim_matrix) unsigned char data[];
     } block;
     block *whole = core_api->alloc(sizeof *whole +
-                                   count * (sizeof(skeletal_anim_matrix) + sizeof(cog_box) + sizeof(uint32_t)) +
+                                   count * (sizeof(mesh_anim_matrix) + sizeof(cog_box) + sizeof(uint32_t)) +
                                    text_size);
-    skeletal_anim_matrix *inverse_binds = (skeletal_anim_matrix *)whole->data;
+    mesh_anim_matrix *inverse_binds = (mesh_anim_matrix *)whole->data;
     cog_box *reaches = (cog_box *)(inverse_binds + count);
     uint32_t *joints = (uint32_t *)(reaches + count);
     char *names = (char *)(joints + count), *name = names;
@@ -142,13 +142,13 @@ static skin_resource *copy_desc(const cog_skin_desc *desc) {
     return &whole->resource;
 }
 
-cog_skin skeletal_anim_skin_create(cog_resource res, const cog_skin_desc *desc) {
-    static const char call[] = "skeletal_anim_api->skin_create";
+cog_skin mesh_anim_skin_create(cog_resource res, const cog_skin_desc *desc) {
+    static const char call[] = "mesh_anim_api->skin_create";
     if (!res.id || !check_desc(desc, call)) return (cog_skin){};
     // why is empty for a FAILED skeleton only where the read failed call itself: a stale one or another type's.
     char why[COG_RESOURCE_WHY_SIZE];
     cog_resource_state state;
-    const skeletal_anim_skeleton *skeleton = skeletal_anim_read_skeleton_state(desc->skeleton, call, &state, why);
+    const mesh_anim_skeleton *skeleton = mesh_anim_read_skeleton_state(desc->skeleton, call, &state, why);
     if (state == COG_RESOURCE_FAILED && !why[0]) return (cog_skin){};
     skin_resource *resource = copy_desc(desc);
     resource->handle = res.id;

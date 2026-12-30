@@ -23,7 +23,7 @@ static const cog_joint body[] = {
 // An entity below parent that hangs on joint, its transform one that no joint gives.
 static cog_entity hang(cog_world world, cog_entity parent, const char *joint) {
     const cog_component components[] = {scene_api->transform_component(), scene_api->node_component(),
-                                        skeletal_anim_api->joint_bind_component()};
+                                        mesh_anim_api->joint_bind_component()};
     const cog_transform elsewhere = {{9, 9, 9}, {0, 0, 0, 1}, {1, 1, 1}};
     return entity_in(world, components,
                      (const void *const[]){&elsewhere, &(cog_node){.parent = parent}, &(cog_joint_bind){joint}}, 3);
@@ -49,7 +49,7 @@ static bool is_drawn_at(cog_world world, cog_entity entity, cog_transform place,
 // Whether the last update put entity where joint of character is in the world.
 static bool is_at_joint(cog_scene scene, cog_entity entity, cog_entity character, const char *joint) {
     cog_transform place;
-    return skeletal_anim_api->joint_get_transform(scene, character, joint, COG_JOINT_SPACE_WORLD, &place) &&
+    return mesh_anim_api->joint_get_transform(scene, character, joint, COG_JOINT_SPACE_WORLD, &place) &&
            is_drawn_at(scene_api->get_world(scene, nullptr), entity, place, unmoved);
 }
 
@@ -71,7 +71,7 @@ TEST_CHILD(hangs_things) {
 
     scene_api->update(scene);
     cog_transform place;
-    CHECK(skeletal_anim_api->joint_get_transform(scene, hero, "hand", COG_JOINT_SPACE_WORLD, &place));
+    CHECK(mesh_anim_api->joint_get_transform(scene, hero, "hand", COG_JOINT_SPACE_WORLD, &place));
     CHECK(is_drawn_at(world, hand, place, unmoved));
     CHECK(is_drawn_at(world, sword, place, grip));
     CHECK(is_at_joint(scene, arm, hero, "arm"));
@@ -110,7 +110,7 @@ TEST_CHILD(stands_still) {
 
     const cog_joint longer[] = {body[0], body[1], {"hand", "arm", {{3, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}}}};
     const cog_skeleton other = create_skeleton(longer, 3);
-    put(world, hero, skeletal_anim_api->skeleton_component(), &other);
+    put(world, hero, mesh_anim_api->skeleton_component(), &other);
     scene_api->update(scene);
     CHECK(is_at_joint(scene, hand, hero, "hand"));
     CHECK(version < get_transform_version(world, hand));
@@ -138,7 +138,7 @@ TEST_CHILD(rides) {
             horses[i] = create_character(world, (cog_entity){}, field, horse_bones);
             scene_api->node_set_parent(world, riders[i], horses[i]);
         }
-        put(world, riders[i], skeletal_anim_api->joint_bind_component(), &on_back);
+        put(world, riders[i], mesh_anim_api->joint_bind_component(), &on_back);
     }
     scene_api->update(scene);
     for (int i = 0; i < 2; i++) {
@@ -176,7 +176,7 @@ TEST_CHILD(hangs_on_no_joint) {
     CHECK_EQ_FLOAT(9, transform_of(world, loose)->position.x, 0);
     CHECK_EQ_UINT(1, warning_count);
     char expected[160];
-    snprintf(expected, sizeof expected, "skeletal_anim: the skeleton of entity %u has no joint \"tail\", so entity %u, "
+    snprintf(expected, sizeof expected, "mesh_anim: the skeleton of entity %u has no joint \"tail\", so entity %u, "
                                         "bound to it, stands at the character's place", hero.index, tail.index);
     CHECK_EQ_STR(expected, logged);
 }
@@ -188,7 +188,7 @@ TEST(a_thing_hung_on_a_joint_that_is_not_there_stands_at_the_characters_place_wi
 // ---- in files
 
 static void load_bones(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
-    skeletal_anim_api->skeleton_create(res, &(cog_skeleton_desc){body, 3});
+    mesh_anim_api->skeleton_create(res, &(cog_skeleton_desc){body, 3});
 }
 
 static const char *get_text(const char *path) {

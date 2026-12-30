@@ -25,7 +25,7 @@ static cog_skeleton loose;
 static cog_skeleton create_body(cog_resource res) {
     cog_joint joints[JOINT_COUNT];
     for (int i = 0; i < JOINT_COUNT; i++) joints[i] = (cog_joint){names[i], nullptr, {{}, unturned, unscaled}};
-    return skeletal_anim_api->skeleton_create(res, &(cog_skeleton_desc){joints, JOINT_COUNT});
+    return mesh_anim_api->skeleton_create(res, &(cog_skeleton_desc){joints, JOINT_COUNT});
 }
 
 static void create_scene(void) {
@@ -47,25 +47,25 @@ static cog_entity create_hero(void) {
 static cog_motion create_slide(cog_resource res, int joint, float seconds) {
     const cog_motion_track track = {names[joint], COG_MOTION_TRACK_MOVE, false, seconds > 0 ? 2 : 1,
                                     (const float[]){0, seconds}, (const float[]){0, 1, 0, 1, 1, 0}};
-    return skeletal_anim_api->motion_create(res, &(cog_motion_desc){loose, &track, 1});
+    return mesh_anim_api->motion_create(res, &(cog_motion_desc){loose, &track, 1});
 }
 
 static bool play_mix(cog_entity hero, const cog_motion *motions, const float *weights, uint32_t count,
                      float fade_seconds) {
-    return skeletal_anim_api->motion_play_mix(scene, hero, nullptr, motions, weights, count, fade_seconds);
+    return mesh_anim_api->motion_play_mix(scene, hero, nullptr, motions, weights, count, fade_seconds);
 }
 
 static bool set_weights(cog_entity hero, float walk, float run, float stance) {
-    return skeletal_anim_api->motion_set_weights(scene, hero, nullptr, (const float[]){walk, run, stance}, 3);
+    return mesh_anim_api->motion_set_weights(scene, hero, nullptr, (const float[]){walk, run, stance}, 3);
 }
 
 static float get_time(cog_entity hero) {
-    return skeletal_anim_api->motion_get_time(scene, hero, nullptr);
+    return mesh_anim_api->motion_get_time(scene, hero, nullptr);
 }
 
 static cog_vec3 get_position(cog_entity hero, int joint) {
     cog_transform place;
-    if (!skeletal_anim_api->joint_get_transform(scene, hero, names[joint], COG_JOINT_SPACE_PARENT, &place))
+    if (!mesh_anim_api->joint_get_transform(scene, hero, names[joint], COG_JOINT_SPACE_PARENT, &place))
         place.position.x = place.position.y = NAN;
     return place.position;
 }
@@ -113,7 +113,7 @@ static void check_step(void) {
 
     // The speed is the whole mix's.
     CHECK(set_weights(hero, 1, 1, 0));
-    CHECK(skeletal_anim_api->motion_set_speed(scene, hero, nullptr, -0.5f));
+    CHECK(mesh_anim_api->motion_set_speed(scene, hero, nullptr, -0.5f));
     step();
     way = fmodf(way + 1 - 0.125f / 1.5f, 1);
     CHECK_MOTION(0.5f, way, hero, WALK);
@@ -140,7 +140,7 @@ static void check_room(void) {
     const cog_entity hero = create_hero();
     CHECK(play_mix(hero, slides, (const float[]){1, 1, 1, 1}, 4, 0));
     step();
-    CHECK(skeletal_anim_api->motion_play(scene, hero, nullptr, slides[4], COG_MOTION_LOOP, 1));
+    CHECK(mesh_anim_api->motion_play(scene, hero, nullptr, slides[4], COG_MOTION_LOOP, 1));
     step();
     const float way = 0.5f / 1.25f;
     CHECK_MOTION(0.75f / 4, way, hero, 0);
@@ -182,10 +182,10 @@ static void load_gaits(void *, cog_resource, const char *, cog_bytes, cog_bytes,
 static void check_save(void) {
     create_scene();
     core_api->loader_register("*.gait", 0, load_gaits, nullptr);
-    loose = skeletal_anim_api->skeleton_get("a.gait#skeleton");
+    loose = mesh_anim_api->skeleton_get("a.gait#skeleton");
     cog_entity hero = create_hero();
     cog_motion gaits[3];
-    for (int i = 0; i < 3; i++) gaits[i] = skeletal_anim_api->motion_get(gait_ids[i]);
+    for (int i = 0; i < 3; i++) gaits[i] = mesh_anim_api->motion_get(gait_ids[i]);
     // Played before any of it is there, it is where it would have been.
     CHECK(play_mix(hero, gaits, (const float[]){1, 1, 0}, 2, 0));
     CHECK_EQ_FLOAT(0, get_time(hero), 0);
@@ -195,7 +195,7 @@ static void check_save(void) {
     CHECK_MOTION(0.5f, way, hero, WALK);
     CHECK_MOTION(0.5f, way, hero, RUN);
 
-    CHECK(skeletal_anim_api->motion_play(scene, hero, nullptr, gaits[STANCE], COG_MOTION_HOLD, 1));
+    CHECK(mesh_anim_api->motion_play(scene, hero, nullptr, gaits[STANCE], COG_MOTION_HOLD, 1));
     step();
     const cog_world saved = world;
     world = ecs_api->world_create();
@@ -229,21 +229,21 @@ TEST_CHILD(refuses_mixes) {
     for (int i = 0; i < 5; i++) gaits[i] = create_slide(core_api->new_resource_id(), i, 1);
     const cog_entity hero = create_hero();
     const float weights[] = {1, 1, 1, 1, 1}, below[] = {2, -1};
-    CHECK(skeletal_anim_api->motion_play(scene, hero, nullptr, gaits[4], COG_MOTION_LOOP, 0));
+    CHECK(mesh_anim_api->motion_play(scene, hero, nullptr, gaits[4], COG_MOTION_LOOP, 0));
 #define CHECK_REFUSED(message, called)                                                                                 \
     do {                                                                                                               \
         CHECK(!(called));                                                                                              \
         CHECK_EQ_STR(message, core_api->get_last_error());                                                             \
     } while (0)
-    CHECK_REFUSED("skeletal_anim_api->motion_play_mix: count is 5, and a mix has 1 to 4 motions",
+    CHECK_REFUSED("mesh_anim_api->motion_play_mix: count is 5, and a mix has 1 to 4 motions",
                   play_mix(hero, gaits, weights, 5, 0));
-    CHECK_REFUSED("skeletal_anim_api->motion_play_mix: weights[1] is -1, not a finite number of 0 or more",
+    CHECK_REFUSED("mesh_anim_api->motion_play_mix: weights[1] is -1, not a finite number of 0 or more",
                   play_mix(hero, gaits, below, 2, 0));
-    CHECK_REFUSED("skeletal_anim_api->motion_play_mix: every weight is 0",
+    CHECK_REFUSED("mesh_anim_api->motion_play_mix: every weight is 0",
                   play_mix(hero, gaits, (const float[]){0, 0}, 2, 0));
     char expected[96];
     snprintf(expected, sizeof expected,
-             "skeletal_anim_api->motion_set_weights: no mix of 3 motions plays on entity %u", hero.index);
+             "mesh_anim_api->motion_set_weights: no mix of 3 motions plays on entity %u", hero.index);
     CHECK_REFUSED(expected, set_weights(hero, 1, 1, 1));
     CHECK_MOTION(1, 0, hero, 4);
     CHECK(play_mix(hero, gaits, weights, 2, 0));

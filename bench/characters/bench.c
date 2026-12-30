@@ -1,7 +1,7 @@
-// Skeletal animation's proof (spec-v0.3.0.md, The proof): skeletal_anim's time in a frame, for scenes of characters and
+// Skeletal animation's proof (spec-v0.3.0.md, The proof): mesh_anim's time in a frame, for scenes of characters and
 // of things that move by joints, on headless platform and gfx, so that no device is timed, and on one thread.
 //
-// All that skeletal_anim does in a frame it does as a subscriber of scene's two hooks, in the update and as a view is
+// All that mesh_anim does in a frame it does as a subscriber of scene's two hooks, in the update and as a view is
 // drawn, and subscribers are called in the order they subscribed. So the benchmark subscribes to both before and after
 // it, and what lies between is its time, with nothing of scene's or ecs's own in it.
 //
@@ -18,7 +18,7 @@ const cog_platform_api *platform_api;
 const cog_gfx_api *gfx_api;
 const cog_ecs_api *ecs_api;
 const cog_scene_api *scene_api;
-const cog_skeletal_anim_api *skeletal_anim_api;
+const cog_mesh_anim_api *mesh_anim_api;
 
 #ifdef __wasm__
 enum { CROWD_COUNT = 100 }; // the characters asked of the web and of a phone, against a desktop's
@@ -27,7 +27,7 @@ enum { CROWD_COUNT = 1000 };
 #endif
 enum { THING_COUNT = 1000, FRAME_COUNT = 200, WARM_UP_COUNT = 10 };
 
-// ---- skeletal_anim's time
+// ---- mesh_anim's time
 
 static double update_began, draw_began;       // seconds
 static double update_seconds, draw_seconds;   // of the frame
@@ -121,9 +121,9 @@ static void put_mesh(cog_command_buffer buffer, cog_entity *id, cog_entity paren
 
 static void put_characters(cog_command_buffer buffer, cog_entity *ids, uint32_t count, const scenario *filled) {
     const cog_component components[] = {scene_api->transform_component(), scene_api->node_component(),
-                                        skeletal_anim_api->skeleton_component(),
-                                        skeletal_anim_api->motion_state_component(),
-                                        skeletal_anim_api->joint_turns_component()};
+                                        mesh_anim_api->skeleton_component(),
+                                        mesh_anim_api->motion_state_component(),
+                                        mesh_anim_api->joint_turns_component()};
     const bool has_turns = filled->plays == PLAYING_EVERYTHING;
     const cog_joint_turns turns = {.turns = {{.joint = "chest", .rotation = {0.2f, 0, 0, 0.9797959f},
                                               .space = COG_JOINT_SPACE_CHARACTER, .way = COG_JOINT_TURN_ADD,
@@ -137,9 +137,9 @@ static void put_characters(cog_command_buffer buffer, cog_entity *ids, uint32_t 
         ecs_api->command_buffer_create_entities(
             buffer, 1, components, (const void *const[]){&place, &(cog_node){0}, &hero_skeleton, &state, &turns},
             has_turns ? 5 : 4, &character);
-        put_mesh(buffer, &ids[i], character, skeletal_anim_api->skin_component(), &hero_skin);
+        put_mesh(buffer, &ids[i], character, mesh_anim_api->skin_component(), &hero_skin);
         if (filled->holds_sword)
-            put_mesh(buffer, &held, character, skeletal_anim_api->joint_bind_component(), &hand);
+            put_mesh(buffer, &held, character, mesh_anim_api->joint_bind_component(), &hand);
     }
 }
 
@@ -147,8 +147,8 @@ static void put_characters(cog_command_buffer buffer, cog_entity *ids, uint32_t 
 // are the moving parts.
 static void put_things(cog_command_buffer buffer, cog_entity *ids, uint32_t count, const scenario *filled) {
     const cog_component components[] = {scene_api->transform_component(), scene_api->node_component(),
-                                        skeletal_anim_api->skeleton_component(),
-                                        skeletal_anim_api->motion_state_component()};
+                                        mesh_anim_api->skeleton_component(),
+                                        mesh_anim_api->motion_state_component()};
     const cog_joint_bind hinge = {"hinge"};
     for (uint32_t i = 0; i < count; i++) {
         const cog_transform place = get_place(i);
@@ -159,7 +159,7 @@ static void put_things(cog_command_buffer buffer, cog_entity *ids, uint32_t coun
         cog_entity root;
         ecs_api->command_buffer_create_entities(
             buffer, 1, components, (const void *const[]){&place, &(cog_node){0}, &hinge_skeleton, &state}, 4, &root);
-        put_mesh(buffer, &ids[i], root, skeletal_anim_api->joint_bind_component(), &hinge);
+        put_mesh(buffer, &ids[i], root, mesh_anim_api->joint_bind_component(), &hinge);
     }
 }
 
@@ -285,10 +285,10 @@ static void time_first_play(void) {
     const cog_entity character = node->parent;
     for (uint32_t i = 0; i < FRAME_COUNT; i++) {
         const cog_motion motion = create_hero_motion(HERO_MOTION_COUNT + (int)i);
-        skeletal_anim_api->motion_play(scene, character, NULL, motion, COG_MOTION_LOOP, 0);
+        mesh_anim_api->motion_play(scene, character, NULL, motion, COG_MOTION_LOOP, 0);
         run_frame();
         keep_frame(i);
-        skeletal_anim_api->motion_destroy(motion);
+        mesh_anim_api->motion_destroy(motion);
     }
     print_row(1, "a motion's first play");
     destroy_world(world);
@@ -314,7 +314,7 @@ int main(void) {
     cog_scene_builtin_register();
     cog_hook_subscribe(COG_SCENE_UPDATE_HOOK, begin_update, NULL);
     cog_hook_subscribe(COG_SCENE_DRAW_HOOK, begin_draw, NULL);
-    cog_skeletal_anim_builtin_register();
+    cog_mesh_anim_builtin_register();
     cog_hook_subscribe(COG_SCENE_UPDATE_HOOK, end_update, NULL);
     cog_hook_subscribe(COG_SCENE_DRAW_HOOK, end_draw, NULL);
     core_api = cog_core_api_get();
@@ -322,6 +322,6 @@ int main(void) {
     gfx_api = cog_gfx_api_get();
     ecs_api = cog_ecs_api_get();
     scene_api = cog_scene_api_get();
-    skeletal_anim_api = cog_skeletal_anim_api_get();
+    mesh_anim_api = cog_mesh_anim_api_get();
     return cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, run_scenarios, NULL);
 }

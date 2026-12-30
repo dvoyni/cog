@@ -11,8 +11,8 @@
 // stamped by nothing, and nothing is kept for it.
 
 #include "ecs/api.h"
-#include "scene/api.h"
 #include "mesh_anim/builtin/mesh_anim.h"
+#include "scene/api.h"
 #include "cog.h"
 #include "core/api.h"
 #include "core/matrix_split.h"
@@ -27,13 +27,13 @@ static const char call[] = "scene_api->update";
 enum { BOUND_JOINT, BOUND_TRANSFORM, BOUND_NODE, BOUND_TERM_COUNT };
 
 static cog_query get_query(cog_world world) {
-    static skeletal_anim_world_queries made;
+    static mesh_anim_world_queries made;
     const cog_term terms[BOUND_TERM_COUNT] = {
-        [BOUND_JOINT] = {skeletal_anim_components.joint_bind, COG_TERM_READONLY},
+        [BOUND_JOINT] = {mesh_anim_components.joint_bind, COG_TERM_READONLY},
         [BOUND_TRANSFORM] = {scene_api->transform_component(), COG_TERM_READONLY},
         [BOUND_NODE] = {scene_api->node_component(), COG_TERM_READONLY},
     };
-    return skeletal_anim_get_world_query(&made, world, terms, BOUND_TERM_COUNT);
+    return mesh_anim_get_world_query(&made, world, terms, BOUND_TERM_COUNT);
 }
 
 // ---- joints that are not there
@@ -58,7 +58,7 @@ static void warn_of_missing_joint(cog_skeleton skeleton, const char *name, cog_e
             core_api->realloc(warned_joints.items, warned_joints.capacity * sizeof *warned_joints.items);
     }
     warned_joints.items[warned_joints.count++] = (missing_joint){skeleton, name};
-    core_api->log(COG_LOG_WARN, "skeletal_anim: the skeleton of entity %u has no joint \"%s\", so entity %u, bound to "
+    core_api->log(COG_LOG_WARN, "mesh_anim: the skeleton of entity %u has no joint \"%s\", so entity %u, bound to "
                                 "it, stands at the character's place", character.index, name, entity.index);
 }
 
@@ -84,23 +84,23 @@ static bool find_ancestry(const cog_world_head *world, cog_entity parent, ancest
     const cog_component transform = scene_api->transform_component();
     *found = (ancestry){.between = cog_mat4_identity()};
     for (const cog_record *row = cog_world_record(world, parent); row;) {
-        found->skeleton = skeletal_anim_get_skeleton(row);
+        found->skeleton = mesh_anim_get_skeleton(row);
         if (found->skeleton.id) {
             found->character = parent;
             found->has_world_turn =
-                skeletal_anim_has_world_turn(cog_record_value(row, skeletal_anim_components.joint_turns));
+                mesh_anim_has_world_turn(cog_record_value(row, mesh_anim_components.joint_turns));
             return true;
         }
         const cog_transform *place = cog_record_value(row, transform);
         if (place && !found->bind) {
-            found->bind = cog_record_value(row, skeletal_anim_components.joint_bind);
+            found->bind = cog_record_value(row, mesh_anim_components.joint_bind);
             if (!found->bind) {
                 found->is_apart = true;
                 found->between =
                     cog_mat4_mul(cog_mat4_trs(place->position, place->rotation, place->scale), found->between);
             }
         }
-        parent = skeletal_anim_get_parent(row);
+        parent = mesh_anim_get_parent(row);
         row = cog_world_record(world, parent);
     }
     return false;
@@ -110,27 +110,27 @@ static bool find_ancestry(const cog_world_head *world, cog_entity parent, ancest
 // while the character's skeleton is not ready.
 static bool find_place(cog_scene scene, cog_entity entity, const ancestry *above, const cog_joint_bind *bind,
                        cog_transform *place) {
-    skeletal_anim_character character;
-    if (!skeletal_anim_find_character(scene, above->character, call, &character)) return false;
-    const skeletal_anim_skeleton *skeleton = character.skeleton;
+    mesh_anim_character character;
+    if (!mesh_anim_find_character(scene, above->character, call, &character)) return false;
+    const mesh_anim_skeleton *skeleton = character.skeleton;
     const char *name = get_name(bind);
-    const uint32_t joint = skeletal_anim_find_joint(skeleton, name);
-    if (joint == skeletal_anim_no_joint) warn_of_missing_joint(above->skeleton, name, above->character, entity);
+    const uint32_t joint = mesh_anim_find_joint(skeleton, name);
+    if (joint == mesh_anim_no_joint) warn_of_missing_joint(above->skeleton, name, above->character, entity);
     // The joint that parent is at, or hangs below, none being the character's own place.
     const uint32_t joint_above =
-        above->bind ? skeletal_anim_find_joint(skeleton, get_name(above->bind)) : skeletal_anim_no_joint;
+        above->bind ? mesh_anim_find_joint(skeleton, get_name(above->bind)) : mesh_anim_no_joint;
 
-    const skeletal_anim_pose pose = skeletal_anim_get_pose(&character);
-    if (joint != skeletal_anim_no_joint && !above->is_apart && skeleton->parents[joint] == joint_above) {
-        *place = skeletal_anim_get_place(pose.places, joint);
+    const mesh_anim_pose pose = mesh_anim_get_pose(&character);
+    if (joint != mesh_anim_no_joint && !above->is_apart && skeleton->parents[joint] == joint_above) {
+        *place = mesh_anim_get_place(pose.places, joint);
         return true;
     }
     cog_mat4 matrix =
-        joint == skeletal_anim_no_joint ? cog_mat4_identity() : skeletal_anim_get_joint_matrix(&pose, joint);
-    if (above->is_apart || joint_above != skeletal_anim_no_joint) {
+        joint == mesh_anim_no_joint ? cog_mat4_identity() : mesh_anim_get_joint_matrix(&pose, joint);
+    if (above->is_apart || joint_above != mesh_anim_no_joint) {
         cog_mat4 parent_matrix = above->between;
-        if (joint_above != skeletal_anim_no_joint)
-            parent_matrix = cog_mat4_mul(skeletal_anim_get_joint_matrix(&pose, joint_above), parent_matrix);
+        if (joint_above != mesh_anim_no_joint)
+            parent_matrix = cog_mat4_mul(mesh_anim_get_joint_matrix(&pose, joint_above), parent_matrix);
         matrix = cog_mat4_mul(cog_mat4_invert(parent_matrix), matrix);
     }
     const cog_matrix_parts parts = cog_matrix_split(matrix.m);
@@ -161,7 +161,7 @@ static bool find_bound(const cog_world_head *world, cog_entity entity, bound_ent
         const cog_record *row = cog_world_record(world, entity);
         const cog_node *links = cog_record_value(row, node);
         if (!links) return false;
-        *found = (bound_entity){entity, links->parent, cog_record_value(row, skeletal_anim_components.joint_bind),
+        *found = (bound_entity){entity, links->parent, cog_record_value(row, mesh_anim_components.joint_bind),
                                 cog_record_value(row, transform)};
         if (found->bind && found->transform) return true;
         entity = links->parent;
@@ -178,7 +178,7 @@ static void settle_place(cog_scene scene, cog_world handle, const cog_world_head
     if (find_ancestry(world, bound.parent, &above)) put_at_joint(scene, handle, &bound, &above);
 }
 
-void skeletal_anim_place_bound(void *, void *data) {
+void mesh_anim_place_bound(void *, void *data) {
     const cog_scene scene = ((const cog_scene_update_data *)data)->scene;
     const cog_world handle = scene_api->get_world(scene, call);
     if (!handle.id) return;

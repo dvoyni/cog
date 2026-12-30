@@ -16,7 +16,7 @@ static const cog_joint body[] = {
 };
 
 static cog_skin create_skin(cog_skeleton skeleton, const cog_skin_joint *joints, uint32_t count) {
-    return skeletal_anim_api->skin_create(core_api->new_resource_id(), &(cog_skin_desc){skeleton, joints, count});
+    return mesh_anim_api->skin_create(core_api->new_resource_id(), &(cog_skin_desc){skeleton, joints, count});
 }
 
 static void check_refused(const char *expected, cog_skeleton skeleton, const cog_skin_joint *joints, uint32_t count) {
@@ -26,12 +26,12 @@ static void check_refused(const char *expected, cog_skeleton skeleton, const cog
 
 TEST_CHILD(refuses_skins) {
     compose();
-#define CREATE "skeletal_anim_api->skin_create: "
+#define CREATE "mesh_anim_api->skin_create: "
     const cog_skeleton skeleton = create_skeleton(body, 2);
     check_refused(CREATE "desc->skeleton is 0", (cog_skeleton){}, (const cog_skin_joint[]){{"arm"}}, 1);
     check_refused(CREATE "desc has no joint", skeleton, nullptr, 0);
     check_refused(CREATE "joints[1] has no name", skeleton, (const cog_skin_joint[]){{"arm"}, {""}}, 2);
-    skeletal_anim_api->skeleton_destroy(skeleton);
+    mesh_anim_api->skeleton_destroy(skeleton);
     char expected[128];
     snprintf(expected, sizeof expected, CREATE "resource 0x%016llx is stale", (unsigned long long)skeleton.id);
     check_refused(expected, skeleton, (const cog_skin_joint[]){{"arm"}}, 1);
@@ -45,7 +45,7 @@ TEST(a_skin_of_no_skeleton_or_no_joint_is_refused_by_a_message_that_says_so) {
 // ---- by their ids
 
 static void load_bones(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
-    skeletal_anim_api->skeleton_create(res, &(cog_skeleton_desc){body, 2});
+    mesh_anim_api->skeleton_create(res, &(cog_skeleton_desc){body, 2});
 }
 
 // A game's own files of skins: each has the joint that the file's text names, of the skeleton in "hero.bones", which it
@@ -54,7 +54,7 @@ static void load_skin(void *, cog_resource res, const char *, cog_bytes file, co
     char name[16];
     snprintf(name, sizeof name, "%.*s", (int)file.size, (const char *)file.ptr);
     const cog_skin_joint joint = {name, cog_mat4_identity(), {}};
-    skeletal_anim_api->skin_create(res, &(cog_skin_desc){skeletal_anim_api->skeleton_get("hero.bones"), &joint, 1});
+    mesh_anim_api->skin_create(res, &(cog_skin_desc){mesh_anim_api->skeleton_get("hero.bones"), &joint, 1});
 }
 
 static const char *get_text(const char *path) {
@@ -71,14 +71,14 @@ static void check_loaded(void) {
     core_api->loader_register("*.skin", COG_LOADER_READ_FILE, load_skin, nullptr);
     const cog_prefab prefab = ecs_api->prefab_get("hero.prefab.json");
     while (ecs_api->prefab_get_state(prefab, false) == COG_RESOURCE_PENDING && platform_api->test_step()) {}
-    const cog_skin skin = skeletal_anim_api->skin_get("hero.skin");
-    const cog_skin *held = ecs_api->prefab_read(prefab, (cog_entity){}, skeletal_anim_api->skin_component());
+    const cog_skin skin = mesh_anim_api->skin_get("hero.skin");
+    const cog_skin *held = ecs_api->prefab_read(prefab, (cog_entity){}, mesh_anim_api->skin_component());
     CHECK(held && held->id == skin.id);
     while (core_api->get_resource_state("hero.skin") == COG_RESOURCE_PENDING && platform_api->test_step()) {}
     CHECK(core_api->get_resource_state("hero.skin") == COG_RESOURCE_READY);
     CHECK_EQ_STR("", logged);
 
-    CHECK(skeletal_anim_api->skin_get("cat.skin").id);
+    CHECK(mesh_anim_api->skin_get("cat.skin").id);
     while (core_api->get_resource_state("cat.skin") == COG_RESOURCE_PENDING && platform_api->test_step()) {}
     CHECK(core_api->get_resource_state("cat.skin") == COG_RESOURCE_FAILED);
     CHECK_EQ_STR("\"cat.skin\": skin: its skeleton has no joint \"tail\"", logged);

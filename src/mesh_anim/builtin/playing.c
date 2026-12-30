@@ -4,82 +4,82 @@
 // body_part.c's.
 
 #include "ecs/api.h"
-#include "scene/api.h"
 #include "mesh_anim/builtin/mesh_anim.h"
+#include "scene/api.h"
 #include "cog.h"
 #include "core/api.h"
 
 #include <float.h>
 #include <math.h>
 
-const cog_motion_state skeletal_anim_default_motion_state = {
+const cog_motion_state mesh_anim_default_motion_state = {
     .motions = {{.weight = 1, .speed = 1}, {.weight = 1, .speed = 1}, {.weight = 1, .speed = 1},
                 {.weight = 1, .speed = 1}, {.weight = 1, .speed = 1}, {.weight = 1, .speed = 1},
                 {.weight = 1, .speed = 1}, {.weight = 1, .speed = 1}},
 };
 static_assert(COG_MOTION_MAX_PLAYING == 8); // a weight and a speed for each, above
 
-double skeletal_anim_get_time_into(const cog_motion_state *state, const cog_motion_playing *playing, double length,
-                                   double time) {
+double mesh_anim_get_time_into(const cog_motion_state *state, const cog_motion_playing *playing, double length,
+                               double time) {
     const double into = (time - state->spawned) * playing->speed - playing->start;
     if (length < 0) return into;
     // What spawned and start lost as floats may put a loop that just began before its start, which is no end of it.
     const double lost = (fabs((double)state->spawned * playing->speed) + fabs((double)playing->start)) * FLT_EPSILON;
     if (!(into > 0) && into >= -lost) return 0;
-    if (skeletal_anim_get_end(playing) == COG_MOTION_LOOP) return length > 0 ? into - length * floor(into / length) : 0;
+    if (mesh_anim_get_end(playing) == COG_MOTION_LOOP) return length > 0 ? into - length * floor(into / length) : 0;
     return into > length ? length : into > 0 ? into : 0;
 }
 
 // The seconds into the motion of playing, one of state's and of mix where that is one, looped or held at its ends.
 static double get_time_into_motion(const cog_motion_state *state, const cog_motion_playing *playing,
-                                   const skeletal_anim_mix *mix, const skeletal_anim_motion *motion, double time) {
-    if (playing->mix) return skeletal_anim_get_time_in_step(state, playing, mix, motion, time);
-    return skeletal_anim_get_time_into(state, playing, skeletal_anim_get_motion_length(motion), time);
+                                   const mesh_anim_mix *mix, const mesh_anim_motion *motion, double time) {
+    if (playing->mix) return mesh_anim_get_time_in_step(state, playing, mix, motion, time);
+    return mesh_anim_get_time_into(state, playing, mesh_anim_get_motion_length(motion), time);
 }
 
-uint32_t skeletal_anim_list_showing(const skeletal_anim_character *character,
-                                    skeletal_anim_showing showing[COG_MOTION_MAX_PLAYING]) {
+uint32_t mesh_anim_list_showing(const mesh_anim_character *character,
+                                mesh_anim_showing showing[COG_MOTION_MAX_PLAYING]) {
     const cog_motion_state *state =
-        ecs_api->entity_read(character->world, character->entity, skeletal_anim_components.motion_state);
+        ecs_api->entity_read(character->world, character->entity, mesh_anim_components.motion_state);
     uint32_t count = 0;
-    skeletal_anim_mix mix = {}; // of the motion before, a mix's being beside one another as a rule
+    mesh_anim_mix mix = {}; // of the motion before, a mix's being beside one another as a rule
     for (uint32_t i = 0; state && i < COG_MOTION_MAX_PLAYING; i++) {
         const cog_motion_playing *playing = &state->motions[i];
         if (!playing->motion.id) continue;
-        const skeletal_anim_motion *motion = skeletal_anim_read_motion(playing->motion);
-        float weight = skeletal_anim_get_weight(state, playing, motion, character->time);
+        const mesh_anim_motion *motion = mesh_anim_read_motion(playing->motion);
+        float weight = mesh_anim_get_weight(state, playing, motion, character->time);
         if (playing->mix) {
-            if (mix.number != playing->mix) mix = skeletal_anim_get_mix(state, playing->mix);
+            if (mix.number != playing->mix) mix = mesh_anim_get_mix(state, playing->mix);
             weight *= (float)(playing->weight / mix.weight);
         }
         if (!(weight > 0)) continue;
-        uint32_t body_part = skeletal_anim_no_joint;
+        uint32_t body_part = mesh_anim_no_joint;
         if (playing->body_part) {
-            body_part = skeletal_anim_find_joint(character->skeleton, playing->body_part);
-            if (body_part == skeletal_anim_no_joint) continue;
+            body_part = mesh_anim_find_joint(character->skeleton, playing->body_part);
+            if (body_part == mesh_anim_no_joint) continue;
         }
-        const skeletal_anim_match *match = nullptr;
-        if (motion && skeletal_anim_get_motion_skeleton(motion).id != character->skeleton_id.id) {
-            match = skeletal_anim_match_motion(character->skeleton, character->skeleton_id,
-                                               skeletal_anim_get_motion_skeleton(motion));
+        const mesh_anim_match *match = nullptr;
+        if (motion && mesh_anim_get_motion_skeleton(motion).id != character->skeleton_id.id) {
+            match = mesh_anim_match_motion(character->skeleton, character->skeleton_id,
+                                           mesh_anim_get_motion_skeleton(motion));
             if (!match) motion = nullptr;
         }
         const double into = motion ? get_time_into_motion(state, playing, &mix, motion, character->time) : 0;
         showing[count++] =
-            (skeletal_anim_showing){playing->motion.id, motion, match, (float)into, weight, body_part};
+            (mesh_anim_showing){playing->motion.id, motion, match, (float)into, weight, body_part};
     }
-    return skeletal_anim_share_weights(showing, count);
+    return mesh_anim_share_weights(showing, count);
 }
 
-double skeletal_anim_get_steady_until(const skeletal_anim_character *character) {
+double mesh_anim_get_steady_until(const mesh_anim_character *character) {
     const cog_motion_state *state =
-        ecs_api->entity_read(character->world, character->entity, skeletal_anim_components.motion_state);
+        ecs_api->entity_read(character->world, character->entity, mesh_anim_components.motion_state);
     double until = INFINITY;
     for (uint32_t i = 0; state && i < COG_MOTION_MAX_PLAYING; i++) {
         const cog_motion_playing *playing = &state->motions[i];
         if (!playing->motion.id) continue;
-        until = fmin(until, skeletal_anim_get_next_fade(state, playing, skeletal_anim_read_motion(playing->motion),
-                                                        character->time));
+        until = fmin(until, mesh_anim_get_next_fade(state, playing, mesh_anim_read_motion(playing->motion),
+                                                    character->time));
     }
     return until;
 }
@@ -97,27 +97,27 @@ typedef struct player {
 
 static bool find_player(cog_scene scene, cog_entity entity, const char *body_part, const char *call, player *found) {
     *found = (player){.entity = entity, .body_part = body_part};
-    const cog_skeleton held = skeletal_anim_find_skeleton(scene, entity, call, &found->world);
+    const cog_skeleton held = mesh_anim_find_skeleton(scene, entity, call, &found->world);
     if (!held.id) return false;
     if (body_part) {
         cog_resource_state skeleton_state;
-        const skeletal_anim_skeleton *skeleton =
-            skeletal_anim_read_skeleton_state(held, nullptr, &skeleton_state, nullptr);
-        if (skeleton && skeletal_anim_find_joint(skeleton, body_part) == skeletal_anim_no_joint) {
+        const mesh_anim_skeleton *skeleton =
+            mesh_anim_read_skeleton_state(held, nullptr, &skeleton_state, nullptr);
+        if (skeleton && mesh_anim_find_joint(skeleton, body_part) == mesh_anim_no_joint) {
             core_api->fail_at_call(call, "the skeleton of entity %u has no joint \"%s\"", entity.index, body_part);
             return false;
         }
     }
-    const cog_motion_state *state = ecs_api->entity_read(found->world, entity, skeletal_anim_components.motion_state);
-    found->state = state ? *state : skeletal_anim_default_motion_state;
+    const cog_motion_state *state = ecs_api->entity_read(found->world, entity, mesh_anim_components.motion_state);
+    found->state = state ? *state : mesh_anim_default_motion_state;
     if (!state) found->state.spawned = (float)ecs_api->world_get_time(found->world); // as ecs fills it once added
     found->time = scene_api->get_time(scene);
     return true;
 }
 
 static void write_state(const player *found, const char *call) {
-    skeletal_anim_write_component(found->world, found->entity, skeletal_anim_components.motion_state, &found->state,
-                                  sizeof found->state, call);
+    mesh_anim_write_component(found->world, found->entity, mesh_anim_components.motion_state, &found->state,
+                              sizeof found->state, call);
 }
 
 // What plays now on found's body part, neither on its way out nor over. NULL for none.
@@ -125,17 +125,17 @@ static cog_motion_playing *find_playing(player *found) {
     for (uint32_t i = 0; i < COG_MOTION_MAX_PLAYING; i++) {
         cog_motion_playing *playing = &found->state.motions[i];
         if (playing->motion.id && playing->leaving == 0 &&
-            skeletal_anim_is_same_body_part(playing->body_part, found->body_part) &&
-            !skeletal_anim_is_over(&found->state, playing, skeletal_anim_read_motion(playing->motion), found->time))
+            mesh_anim_is_same_body_part(playing->body_part, found->body_part) &&
+            !mesh_anim_is_over(&found->state, playing, mesh_anim_read_motion(playing->motion), found->time))
             return playing;
     }
     return nullptr;
 }
 
-// Places for count motions more among found's, as skeletal_anim_find_places, warning in call's name where there is no
+// Places for count motions more among found's, as mesh_anim_find_places, warning in call's name where there is no
 // room.
 static bool make_places(player *found, uint32_t count, const char *call, cog_motion_playing *places[]) {
-    if (skeletal_anim_find_places(&found->state, found->time, count, places)) return true;
+    if (mesh_anim_find_places(&found->state, found->time, count, places)) return true;
     core_api->log(COG_LOG_WARN, "%s: all %d motions of entity %u are playing to stay, so no other plays", call,
                   COG_MOTION_MAX_PLAYING, found->entity.index);
     return false;
@@ -152,14 +152,14 @@ static bool check_fade(float fade_seconds, const char *call) {
 static bool start_motions(player *found, const cog_motion *motions, uint32_t count, cog_motion_end end,
                           float fade_seconds, const char *call, cog_motion_playing *places[]) {
     const bool is_any_left =
-        skeletal_anim_leave_motions(&found->state, found->body_part, found->time, fade_seconds, true);
+        mesh_anim_leave_motions(&found->state, found->body_part, found->time, fade_seconds, true);
     if (!make_places(found, count, call, places)) return false;
     const float now = (float)(found->time - found->state.spawned);
     // The whole body's from nothing is a cut: its fade is behind it, and its length is there for its end.
     const bool is_cut = !found->body_part && !is_any_left;
     const char *body_part = found->body_part ? core_api->string_keep(found->body_part) : nullptr;
     const float fade_start =
-        is_cut ? skeletal_anim_get_fade_start(&found->state, found->time, fade_seconds) : now;
+        is_cut ? mesh_anim_get_fade_start(&found->state, found->time, fade_seconds) : now;
     for (uint32_t i = 0; i < count; i++)
         *places[i] = (cog_motion_playing){
             .motion = motions[i],
@@ -174,12 +174,12 @@ static bool start_motions(player *found, const cog_motion *motions, uint32_t cou
     return true;
 }
 
-bool skeletal_anim_motion_play(cog_scene scene, cog_entity character, const char *body_part, cog_motion motion,
-                               cog_motion_end end, float fade_seconds) {
-    static const char call[] = "skeletal_anim_api->motion_play";
+bool mesh_anim_motion_play(cog_scene scene, cog_entity character, const char *body_part, cog_motion motion,
+                           cog_motion_end end, float fade_seconds) {
+    static const char call[] = "mesh_anim_api->motion_play";
     player found;
     if (!motion.id || !find_player(scene, character, body_part, call, &found) || !check_fade(fade_seconds, call) ||
-        !skeletal_anim_check_motion(motion, call))
+        !mesh_anim_check_motion(motion, call))
         return false;
     if (end > COG_MOTION_GIVE_BACK) {
         core_api->fail_at_call(call, "end is %u, no cog_motion_end", (unsigned)end);
@@ -220,10 +220,10 @@ static bool check_weights(const float *weights, uint32_t count, const char *call
     return is_any_above;
 }
 
-bool skeletal_anim_motion_play_mix(cog_scene scene, cog_entity character, const char *body_part,
-                                   const cog_motion *motions, const float *weights, uint32_t count,
-                                   float fade_seconds) {
-    static const char call[] = "skeletal_anim_api->motion_play_mix";
+bool mesh_anim_motion_play_mix(cog_scene scene, cog_entity character, const char *body_part,
+                               const cog_motion *motions, const float *weights, uint32_t count,
+                               float fade_seconds) {
+    static const char call[] = "mesh_anim_api->motion_play_mix";
     player found;
     if (!find_player(scene, character, body_part, call, &found) || !check_fade(fade_seconds, call) ||
         !check_weights(weights, count, call))
@@ -233,7 +233,7 @@ bool skeletal_anim_motion_play_mix(cog_scene scene, cog_entity character, const 
         return false;
     }
     for (uint32_t i = 0; i < count; i++)
-        if (!motions[i].id || !skeletal_anim_check_motion(motions[i], call)) return false;
+        if (!motions[i].id || !mesh_anim_check_motion(motions[i], call)) return false;
     cog_motion_playing *places[COG_MOTION_MAX_MIXED];
     if (!start_motions(&found, motions, count, COG_MOTION_LOOP, fade_seconds, call, places)) return false;
     uint32_t number = 1;
@@ -246,13 +246,13 @@ bool skeletal_anim_motion_play_mix(cog_scene scene, cog_entity character, const 
     return true;
 }
 
-bool skeletal_anim_motion_set_weights(cog_scene scene, cog_entity character, const char *body_part,
-                                      const float *weights, uint32_t count) {
-    static const char call[] = "skeletal_anim_api->motion_set_weights";
+bool mesh_anim_motion_set_weights(cog_scene scene, cog_entity character, const char *body_part,
+                                  const float *weights, uint32_t count) {
+    static const char call[] = "mesh_anim_api->motion_set_weights";
     player found;
     if (!find_player(scene, character, body_part, call, &found) || !check_weights(weights, count, call)) return false;
     const cog_motion_playing *playing = find_playing(&found);
-    const skeletal_anim_mix before = skeletal_anim_get_mix(&found.state, playing ? playing->mix : 0);
+    const mesh_anim_mix before = mesh_anim_get_mix(&found.state, playing ? playing->mix : 0);
     uint32_t mixed_count = 0;
     for (uint32_t i = 0; before.number && i < COG_MOTION_MAX_PLAYING; i++) {
         cog_motion_playing *mixed = &found.state.motions[i];
@@ -267,13 +267,13 @@ bool skeletal_anim_motion_set_weights(cog_scene scene, cog_entity character, con
         else core_api->fail_at_call(call, "no mix of %u motions plays on entity %u", count, character.index);
         return false;
     }
-    skeletal_anim_keep_step(&found.state, &before, found.time);
+    mesh_anim_keep_step(&found.state, &before, found.time);
     write_state(&found, call);
     return true;
 }
 
-bool skeletal_anim_motion_set_speed(cog_scene scene, cog_entity character, const char *body_part, float speed) {
-    static const char call[] = "skeletal_anim_api->motion_set_speed";
+bool mesh_anim_motion_set_speed(cog_scene scene, cog_entity character, const char *body_part, float speed) {
+    static const char call[] = "mesh_anim_api->motion_set_speed";
     player found;
     if (!find_player(scene, character, body_part, call, &found)) return false;
     if (!isfinite(speed)) {
@@ -290,28 +290,28 @@ bool skeletal_anim_motion_set_speed(cog_scene scene, cog_entity character, const
     for (uint32_t i = 0; i < COG_MOTION_MAX_PLAYING; i++) {
         cog_motion_playing *changed = &found.state.motions[i];
         if (changed == playing || (mix && changed->mix == mix))
-            skeletal_anim_change_speed(&found.state, changed, found.time, speed);
+            mesh_anim_change_speed(&found.state, changed, found.time, speed);
     }
     write_state(&found, call);
     return true;
 }
 
-bool skeletal_anim_motion_stop(cog_scene scene, cog_entity character, const char *body_part, float fade_seconds) {
-    static const char call[] = "skeletal_anim_api->motion_stop";
+bool mesh_anim_motion_stop(cog_scene scene, cog_entity character, const char *body_part, float fade_seconds) {
+    static const char call[] = "mesh_anim_api->motion_stop";
     player found;
     if (!find_player(scene, character, body_part, call, &found) || !check_fade(fade_seconds, call)) return false;
-    if (!ecs_api->entity_read(found.world, character, skeletal_anim_components.motion_state)) return true;
-    skeletal_anim_leave_motions(&found.state, body_part, found.time, fade_seconds, false);
+    if (!ecs_api->entity_read(found.world, character, mesh_anim_components.motion_state)) return true;
+    mesh_anim_leave_motions(&found.state, body_part, found.time, fade_seconds, false);
     write_state(&found, call);
     return true;
 }
 
-float skeletal_anim_motion_get_time(cog_scene scene, cog_entity character, const char *body_part) {
+float mesh_anim_motion_get_time(cog_scene scene, cog_entity character, const char *body_part) {
     player found;
-    if (!find_player(scene, character, body_part, "skeletal_anim_api->motion_get_time", &found)) return 0;
+    if (!find_player(scene, character, body_part, "mesh_anim_api->motion_get_time", &found)) return 0;
     const cog_motion_playing *playing = find_playing(&found);
-    const skeletal_anim_motion *motion = playing ? skeletal_anim_read_motion(playing->motion) : nullptr;
+    const mesh_anim_motion *motion = playing ? mesh_anim_read_motion(playing->motion) : nullptr;
     if (!motion) return 0;
-    const skeletal_anim_mix mix = skeletal_anim_get_mix(&found.state, playing->mix);
+    const mesh_anim_mix mix = mesh_anim_get_mix(&found.state, playing->mix);
     return (float)get_time_into_motion(&found.state, playing, &mix, motion, found.time);
 }

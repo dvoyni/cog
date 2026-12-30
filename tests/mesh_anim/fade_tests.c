@@ -24,7 +24,7 @@ static cog_skeleton loose;
 static cog_skeleton create_body(cog_resource res) {
     cog_joint joints[JOINT_COUNT];
     for (int i = 0; i < JOINT_COUNT; i++) joints[i] = (cog_joint){names[i], nullptr, {{}, unturned, unscaled}};
-    return skeletal_anim_api->skeleton_create(res, &(cog_skeleton_desc){joints, JOINT_COUNT});
+    return mesh_anim_api->skeleton_create(res, &(cog_skeleton_desc){joints, JOINT_COUNT});
 }
 
 static void create_scene(void) {
@@ -46,24 +46,24 @@ static cog_entity create_hero(cog_skeleton skeleton) {
 static cog_motion create_push(cog_resource res, int joint, float seconds) {
     const cog_motion_track track = {names[joint], COG_MOTION_TRACK_MOVE, false, seconds > 0 ? 2 : 1,
                                     (const float[]){0, seconds}, (const float[]){1, 0, 0, 1, 0, 0}};
-    return skeletal_anim_api->motion_create(res, &(cog_motion_desc){loose, &track, 1});
+    return mesh_anim_api->motion_create(res, &(cog_motion_desc){loose, &track, 1});
 }
 
 static bool play(cog_entity hero, cog_motion motion, cog_motion_end end, float fade_seconds) {
-    return skeletal_anim_api->motion_play(scene, hero, nullptr, motion, end, fade_seconds);
+    return mesh_anim_api->motion_play(scene, hero, nullptr, motion, end, fade_seconds);
 }
 
 static bool stop(cog_entity hero, float fade_seconds) {
-    return skeletal_anim_api->motion_stop(scene, hero, nullptr, fade_seconds);
+    return mesh_anim_api->motion_stop(scene, hero, nullptr, fade_seconds);
 }
 
 static float get_time(cog_entity hero) {
-    return skeletal_anim_api->motion_get_time(scene, hero, nullptr);
+    return mesh_anim_api->motion_get_time(scene, hero, nullptr);
 }
 
 static cog_transform get_place(cog_entity hero, int joint) {
     cog_transform place;
-    if (!skeletal_anim_api->joint_get_transform(scene, hero, names[joint], COG_JOINT_SPACE_PARENT, &place))
+    if (!mesh_anim_api->joint_get_transform(scene, hero, names[joint], COG_JOINT_SPACE_PARENT, &place))
         place.position.x = NAN;
     return place;
 }
@@ -102,7 +102,7 @@ static void check_fades(void) {
     CHECK(stop(hero, 1));
     CHECK_WEIGHTS(0, 0, 1, hero);
     CHECK_EQ_FLOAT(0, get_time(hero), 0);
-    CHECK(!skeletal_anim_api->motion_set_speed(scene, hero, nullptr, 2));
+    CHECK(!mesh_anim_api->motion_set_speed(scene, hero, nullptr, 2));
     step();
     CHECK(stop(hero, 1));
     step();
@@ -120,7 +120,7 @@ static void check_fades(void) {
     CHECK_WEIGHTS(0, 1, 0, hero);
     // A motion that shows nothing, one of a skeleton with no joint of the hero's here, has the others fill in for it.
     const cog_joint other = {"lid", nullptr, {{}, unturned, unscaled}};
-    const cog_motion foreign = skeletal_anim_api->motion_create(
+    const cog_motion foreign = mesh_anim_api->motion_create(
         core_api->new_resource_id(), &(cog_motion_desc){.skeleton = create_skeleton(&other, 1)});
     CHECK(play(hero, foreign, COG_MOTION_HOLD, 1));
     step();
@@ -147,7 +147,7 @@ static void check_turns(void) {
     for (int i = 0; i < 2; i++) {
         const float sign = i ? -1 : 1;
         const float turn[] = {0, 0, 0.5f, sign * 0.8660254f};
-        turns[i] = skeletal_anim_api->motion_create(
+        turns[i] = mesh_anim_api->motion_create(
             core_api->new_resource_id(),
             &(cog_motion_desc){arm, &(cog_motion_track){"0", COG_MOTION_TRACK_TURN, false, 1, &(float){0}, turn}, 1});
     }
@@ -156,7 +156,7 @@ static void check_turns(void) {
     CHECK(play(hero, turns[1], COG_MOTION_LOOP, 0.5f));
     step();
     cog_transform hand;
-    CHECK(skeletal_anim_api->joint_get_transform(scene, hero, "1", COG_JOINT_SPACE_CHARACTER, &hand));
+    CHECK(mesh_anim_api->joint_get_transform(scene, hero, "1", COG_JOINT_SPACE_CHARACTER, &hand));
     CHECK(is_same_place((cog_transform){{2, 0, 0}, unturned, unscaled}, hand));
 }
 
@@ -183,10 +183,10 @@ static void check_giving_back(void) {
     step();
     CHECK_WEIGHTS(0, 0.5f, 0, hero);
     // Faster or slower on its way out, and held there, it does not jump, and still ends with the motion.
-    CHECK(skeletal_anim_api->motion_set_speed(scene, hero, nullptr, 0));
+    CHECK(mesh_anim_api->motion_set_speed(scene, hero, nullptr, 0));
     step();
     CHECK_WEIGHTS(0, 0.5f, 0, hero);
-    CHECK(skeletal_anim_api->motion_set_speed(scene, hero, nullptr, 0.5f));
+    CHECK(mesh_anim_api->motion_set_speed(scene, hero, nullptr, 0.5f));
     CHECK_WEIGHTS(0, 0.5f, 0, hero);
     step();
     CHECK_WEIGHTS(0, 0.25f, 0, hero);
@@ -194,11 +194,11 @@ static void check_giving_back(void) {
     step();
     CHECK_WEIGHTS(0, 0, 0, hero);
     CHECK_EQ_FLOAT(0, get_time(hero), 0);
-    CHECK(!skeletal_anim_api->motion_set_speed(scene, hero, nullptr, 1));
+    CHECK(!mesh_anim_api->motion_set_speed(scene, hero, nullptr, 1));
 
     // From nothing it is there at once, and leaves over its fade all the same, on the scene's clock at any speed.
     CHECK(play(hero, hit, COG_MOTION_GIVE_BACK, 0.5f));
-    CHECK(skeletal_anim_api->motion_set_speed(scene, hero, nullptr, 2));
+    CHECK(mesh_anim_api->motion_set_speed(scene, hero, nullptr, 2));
     CHECK_WEIGHTS(0, 1, 0, hero);
     step();
     step();
@@ -238,7 +238,7 @@ static void check_many(void) {
     const cog_motion_track rise = {names[0], COG_MOTION_TRACK_MOVE, false, 2, (const float[]){0, 10},
                                    (const float[]){0, 0, 0, 10, 0, 0}};
     const cog_motion motion =
-        skeletal_anim_api->motion_create(core_api->new_resource_id(), &(cog_motion_desc){loose, &rise, 1});
+        mesh_anim_api->motion_create(core_api->new_resource_id(), &(cog_motion_desc){loose, &rise, 1});
     CHECK(play(hero, motion, COG_MOTION_LOOP, 0));
     for (int i = 0; i < 4; i++) step();
     CHECK(play(hero, motion, COG_MOTION_LOOP, 1));
@@ -267,10 +267,10 @@ static void load_pushes(void *, cog_resource, const char *, cog_bytes, cog_bytes
 static void check_save(void) {
     create_scene();
     core_api->loader_register("*.push", 0, load_pushes, nullptr);
-    cog_entity hero = create_hero(skeletal_anim_api->skeleton_get("a.push#skeleton"));
+    cog_entity hero = create_hero(mesh_anim_api->skeleton_get("a.push#skeleton"));
     while (core_api->get_resource_state("a.push") == COG_RESOURCE_PENDING) step();
     for (int i = 0; i < 3; i++) {
-        CHECK(play(hero, skeletal_anim_api->motion_get(push_ids[i]), COG_MOTION_HOLD, 1));
+        CHECK(play(hero, mesh_anim_api->motion_get(push_ids[i]), COG_MOTION_HOLD, 1));
         step();
     }
     CHECK_WEIGHTS(0.5625f, 0.1875f, 0.25f, hero);

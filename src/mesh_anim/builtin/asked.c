@@ -4,8 +4,8 @@
 // A get loads the file, so what it has is known only later. An id got before is kept until its file has loaded, looked
 // at once a frame, on the main thread. The motions made under ids are in a list, for the error to name them.
 
-#include "platform/api.h"
 #include "mesh_anim/builtin/mesh_anim.h"
+#include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -16,12 +16,12 @@
 
 static struct {
     cog_mutex lock;
-    skeletal_anim_listed_motion *listed; // the first
-    cog_motion *asked;                   // got while their files load, each once
+    mesh_anim_listed_motion *listed; // the first
+    cog_motion *asked;               // got while their files load, each once
     uint32_t asked_count, asked_capacity;
 } motions;
 
-void skeletal_anim_list_motion(skeletal_anim_listed_motion *listed, uint64_t handle) {
+void mesh_anim_list_motion(mesh_anim_listed_motion *listed, uint64_t handle) {
     listed->id = core_api->resource_id_of(handle);
     if (!listed->id) return;
     core_api->mutex_lock(&motions.lock);
@@ -32,7 +32,7 @@ void skeletal_anim_list_motion(skeletal_anim_listed_motion *listed, uint64_t han
     core_api->mutex_unlock(&motions.lock);
 }
 
-void skeletal_anim_unlist_motion(skeletal_anim_listed_motion *listed) {
+void mesh_anim_unlist_motion(mesh_anim_listed_motion *listed) {
     if (!listed->id) return;
     core_api->mutex_lock(&motions.lock);
     *listed->at = listed->next;
@@ -48,20 +48,20 @@ static int compare_ids(const void *a, const void *b) {
 static const char **list_ids(const char *file, size_t size, uint32_t *count) {
     core_api->mutex_lock(&motions.lock);
     uint32_t most = 0;
-    for (const skeletal_anim_listed_motion *at = motions.listed; at; at = at->next) most++;
+    for (const mesh_anim_listed_motion *at = motions.listed; at; at = at->next) most++;
     const char **ids = COG_ARENA_ALLOC_ARRAY(core_api->get_thread_arena(), const char *, most);
     *count = 0;
-    for (const skeletal_anim_listed_motion *at = motions.listed; at; at = at->next)
+    for (const mesh_anim_listed_motion *at = motions.listed; at; at = at->next)
         if (strncmp(at->id, file, size) == 0 && at->id[size] == '#') ids[(*count)++] = at->id;
     core_api->mutex_unlock(&motions.lock);
     if (*count) qsort(ids, *count, sizeof *ids, compare_ids);
     return ids;
 }
 
-const char *skeletal_anim_find_missing(cog_motion motion) {
+const char *mesh_anim_find_missing(cog_motion motion) {
     constexpr size_t size = 900; // a line of the log holds it, and what is before it
     const char *id = core_api->resource_id_of(motion.id);
-    if (!id || skeletal_anim_get_motion_state(motion) != COG_RESOURCE_FAILED ||
+    if (!id || mesh_anim_get_motion_state(motion) != COG_RESOURCE_FAILED ||
         core_api->get_resource_state(id) != COG_RESOURCE_READY)
         return nullptr;
     const int file_size = (int)strcspn(id, "#");
@@ -91,8 +91,8 @@ static void check_asked(void *) {
     for (uint32_t i = 0; i < motions.asked_count;) {
         const cog_motion motion = motions.asked[i];
         core_api->mutex_unlock(&motions.lock);
-        const bool is_loading = skeletal_anim_get_motion_state(motion) == COG_RESOURCE_PENDING;
-        const char *missing = is_loading ? nullptr : skeletal_anim_find_missing(motion);
+        const bool is_loading = mesh_anim_get_motion_state(motion) == COG_RESOURCE_PENDING;
+        const char *missing = is_loading ? nullptr : mesh_anim_find_missing(motion);
         if (missing) core_api->fail_later("%s", missing);
         core_api->mutex_lock(&motions.lock);
         // Any thread adds to the end alone, and this one alone takes off.
@@ -110,7 +110,7 @@ static void check_asked(void *) {
     if (!is_done) platform_api->loop_queue(check_asked, nullptr, 0);
 }
 
-void skeletal_anim_ask_for_motion(cog_motion motion) {
+void mesh_anim_ask_for_motion(cog_motion motion) {
     core_api->mutex_lock(&motions.lock);
     uint32_t i = 0;
     while (i < motions.asked_count && motions.asked[i].id != motion.id) i++;

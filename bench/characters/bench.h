@@ -11,7 +11,7 @@ extern const cog_platform_api *platform_api;
 extern const cog_gfx_api *gfx_api;
 extern const cog_ecs_api *ecs_api;
 extern const cog_scene_api *scene_api;
-extern const cog_skeletal_anim_api *skeletal_anim_api;
+extern const cog_mesh_anim_api *mesh_anim_api;
 
 enum { HERO_MOTION_COUNT = 16 };
 

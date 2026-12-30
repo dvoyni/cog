@@ -36,20 +36,20 @@ TEST_CHILD(asks_for_joints) {
     const cog_entity hero = create_character(world, cart, lying, skeleton);
 
     cog_transform place;
-    CHECK(skeletal_anim_api->joint_get_transform(scene, hero, "hand", COG_JOINT_SPACE_PARENT, &place));
+    CHECK(mesh_anim_api->joint_get_transform(scene, hero, "hand", COG_JOINT_SPACE_PARENT, &place));
     CHECK(is_same_place((cog_transform){{2, 0, 0}, unturned, unscaled}, place));
     // 2 out along the arm, which is twice as large and turned up from beside the hips.
-    CHECK(skeletal_anim_api->joint_get_transform(scene, hero, "hand", COG_JOINT_SPACE_CHARACTER, &place));
+    CHECK(mesh_anim_api->joint_get_transform(scene, hero, "hand", COG_JOINT_SPACE_CHARACTER, &place));
     CHECK(is_same_place((cog_transform){{1, 5, 0}, QUARTER_TURN, {2, 2, 2}}, place));
     CHECK(is_near(2, place.scale.x) && is_near(0.5f, place.rotation.z * place.rotation.z));
-    CHECK(skeletal_anim_api->joint_get_transform(scene, hero, "hips", COG_JOINT_SPACE_PARENT, &place));
+    CHECK(mesh_anim_api->joint_get_transform(scene, hero, "hips", COG_JOINT_SPACE_PARENT, &place));
     CHECK(is_same_place(joints[1].rest, place));
     // The character lies on its side on the cart.
-    CHECK(skeletal_anim_api->joint_get_transform(scene, hero, "hand", COG_JOINT_SPACE_WORLD, &place));
+    CHECK(mesh_anim_api->joint_get_transform(scene, hero, "hand", COG_JOINT_SPACE_WORLD, &place));
     CHECK(is_same_place((cog_transform){{5, 1, 5}, {0, 0, 1, 0}, {2, 2, 2}}, place));
     // By where the cart is now, with no update since.
     transform_of(world, cart)->position.x = 100;
-    CHECK(skeletal_anim_api->joint_get_transform(scene, hero, "hand", COG_JOINT_SPACE_WORLD, &place));
+    CHECK(mesh_anim_api->joint_get_transform(scene, hero, "hand", COG_JOINT_SPACE_WORLD, &place));
     CHECK(is_same_place((cog_transform){{105, 1, 5}, {0, 0, 1, 0}, {2, 2, 2}}, place));
     CHECK_EQ_STR("", logged);
 }
@@ -87,7 +87,7 @@ TEST_CHILD(asks_for_a_body) {
                                              create_skeleton(joints, JOINT_COUNT));
     for (int i = 0; i < JOINT_COUNT; i++) {
         cog_transform place;
-        CHECK(skeletal_anim_api->joint_get_transform(scene, hero, names[i], COG_JOINT_SPACE_CHARACTER, &place));
+        CHECK(mesh_anim_api->joint_get_transform(scene, hero, names[i], COG_JOINT_SPACE_CHARACTER, &place));
         const cog_mat4 matrix = cog_mat4_trs(place.position, place.rotation, place.scale);
         for (int j = 0; j < 16; j++) CHECK_EQ_FLOAT(expected[i].m[j], matrix.m[j], 1e-4f);
     }
@@ -106,7 +106,7 @@ static void check_refused(const char *expected, const cog_joint *joints, uint32_
 
 TEST_CHILD(refuses_skeletons) {
     compose();
-#define CREATE "skeletal_anim_api->skeleton_create: "
+#define CREATE "mesh_anim_api->skeleton_create: "
     check_refused(CREATE "desc has no joint", nullptr, 0);
     check_refused(CREATE "joints[1] has no name", (const cog_joint[]){{"hips"}, {""}}, 2);
     check_refused(CREATE "two joints are named \"arm\"", (const cog_joint[]){{"arm"}, {"hips"}, {"arm", "hips"}}, 3);
@@ -129,7 +129,7 @@ TEST(a_skeleton_whose_joints_make_no_tree_is_refused_by_a_message_that_names_the
 static void check_no_place(const char *expected, cog_scene scene, cog_entity entity, const char *joint) {
     cog_transform place = {.position = {1, 2, 3}};
     logged[0] = '\0';
-    CHECK(!skeletal_anim_api->joint_get_transform(scene, entity, joint, COG_JOINT_SPACE_WORLD, &place));
+    CHECK(!mesh_anim_api->joint_get_transform(scene, entity, joint, COG_JOINT_SPACE_WORLD, &place));
     CHECK(is_same_place((cog_transform){{}, unturned, unscaled}, place));
     CHECK_EQ_STR(expected, logged);
     if (*expected) CHECK_EQ_STR(expected, core_api->get_last_error());
@@ -145,14 +145,14 @@ TEST_CHILD(asks_for_no_joint) {
     const cog_component transform = scene_api->transform_component();
     const cog_entity rock = entity_in(world, &transform, (const void *const[]){&still}, 1);
     char expected[128];
-#define ASK "skeletal_anim_api->joint_get_transform: "
+#define ASK "mesh_anim_api->joint_get_transform: "
     snprintf(expected, sizeof expected, ASK "the skeleton of entity %u has no joint \"tail\"", hero.index);
     check_no_place(expected, scene, hero, "tail");
     snprintf(expected, sizeof expected, ASK "entity %u has no skeleton", rock.index);
     check_no_place(expected, scene, rock, "hips");
     check_no_place(ASK "joint is NULL", scene, hero, nullptr);
     check_no_place("", (cog_scene){}, hero, "hips");
-    skeletal_anim_api->skeleton_destroy(skeleton);
+    mesh_anim_api->skeleton_destroy(skeleton);
     snprintf(expected, sizeof expected, ASK "resource 0x%016llx is stale", (unsigned long long)skeleton.id);
     check_no_place(expected, scene, hero, "hips");
 #undef ASK
@@ -171,7 +171,7 @@ static void load_bones(void *, cog_resource res, const char *, cog_bytes file, c
     char name[16];
     snprintf(name, sizeof name, "%.*s", (int)file.size, (const char *)file.ptr);
     const cog_joint joint = {name, nullptr, {{0, 3, 0}, unturned, unscaled}};
-    skeletal_anim_api->skeleton_create(res, &(cog_skeleton_desc){&joint, 1});
+    mesh_anim_api->skeleton_create(res, &(cog_skeleton_desc){&joint, 1});
 }
 
 static const char *get_text(const char *path) {
@@ -187,14 +187,14 @@ static void check_loaded(void) {
     while (ecs_api->prefab_get_state(prefab, false) == COG_RESOURCE_PENDING && platform_api->test_step()) {}
     const cog_world world = ecs_api->world_create();
     const cog_scene scene = scene_api->create(world);
-    const cog_skeleton skeleton = skeletal_anim_api->skeleton_get("hero.bones");
+    const cog_skeleton skeleton = mesh_anim_api->skeleton_get("hero.bones");
     const cog_entity hero = create_character(world, (cog_entity){}, (cog_transform){{}, unturned, unscaled}, skeleton);
-    const cog_skeleton *held = ecs_api->prefab_read(prefab, (cog_entity){}, skeletal_anim_api->skeleton_component());
+    const cog_skeleton *held = ecs_api->prefab_read(prefab, (cog_entity){}, mesh_anim_api->skeleton_component());
     CHECK(held && held->id == skeleton.id);
 
     cog_transform place;
     // Until it is loaded there is nothing to tell, and no error.
-    while (!skeletal_anim_api->joint_get_transform(scene, hero, "head", COG_JOINT_SPACE_WORLD, &place) &&
+    while (!mesh_anim_api->joint_get_transform(scene, hero, "head", COG_JOINT_SPACE_WORLD, &place) &&
            core_api->get_resource_state("hero.bones") == COG_RESOURCE_PENDING && platform_api->test_step()) {}
     CHECK_EQ_STR("", logged);
     CHECK_EQ_FLOAT(3, place.position.y, 1e-6f);

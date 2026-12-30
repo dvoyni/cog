@@ -69,7 +69,7 @@ Then cog's own share of the update and the render:
 |---|---|---|
 | `cog.scene.update` | `scene_api->update` | Many entities that move or change each frame. Leave alone those that do not |
 | `cog.scene.draw` | `scene_api->render_forward`, which the default render calls | Many draws or many entities drawn |
-| `cog.skeletal_anim.pose` | Characters posed, a part of the update or the render | Many characters in view, or many joints: see their counts below |
+| `cog.mesh_anim.pose` | Characters posed, a part of the update or the render | Many characters in view, or many joints: see their counts below |
 | `cog.terrain.draw` | Terrains' patches chosen and those out of view left out, a part of the render | Many terrains in view, or many views of them. Patches of 32 or 64 squares are fewer to choose |
 | `cog.terrain.update` | Following what changed in terrains, and measuring one that is made or loaded, on whichever threads | Large areas changed in one frame: change smaller ones, or over several frames. While a terrain loads it is the load's, over several threads |
 | `cog.ui.update` | `ui_api->input` and `ui_api->update` | Many elements, or many texts that change |
@@ -95,7 +95,7 @@ Then cog's own share of the update and the render:
 | `cog.scene.drawn` | Entities drawn after culling, once for each camera | Hide what cannot be seen, and give a camera only the layers it needs |
 | `cog.ecs.entities` | Entities alive, in all worlds | Growing without end: something is made and never destroyed |
 | `cog.ecs.commands` | Entities made, destroyed or given a component or a value by command buffers | A value that changes each frame is written in place, in a query's chunks, not by a command |
-| `cog.skeletal_anim.characters`, `cog.skeletal_anim.joints` | Characters posed, and their joints | Only those in view that play are posed, and those you ask for a joint or hang a thing on, seen or not. Show fewer, or give those of a crowd fewer joints |
+| `cog.mesh_anim.characters`, `cog.mesh_anim.joints` | Characters posed, and their joints | Only those in view that play are posed, and those you ask for a joint or hang a thing on, seen or not. Show fewer, or give those of a crowd fewer joints |
 | `cog.terrain.patches` | Terrains' patches drawn, summed over the views | Each is 512 triangles, more where the terrain's `patch_squares` is larger. Lower `scene_api->set_detail`, or show less far land |
 | `cog.ui.elements` | Elements laid out, summed over the frame's updates | A long list: make elements only for the rows in sight |
 | `cog.core.allocations` | Blocks asked of cog's allocator | Keep your buffers from frame to frame |

@@ -473,9 +473,9 @@ bool gltf_create_motion(const gltf_clips *clips, uint32_t index) {
                       reading.left_out_count);
     if (is_right) {
         const gltf_clip_motion *motion = &clips->motions[index];
-        is_right = skeletal_anim_api->motion_create((cog_resource){motion->handle.id},
-                                                    &(cog_motion_desc){clips->handles[motion->skeleton], reading.tracks,
-                                                                       reading.track_count}).id;
+        is_right = mesh_anim_api->motion_create((cog_resource){motion->handle.id},
+                                                &(cog_motion_desc){clips->handles[motion->skeleton], reading.tracks,
+                                                                   reading.track_count}).id;
         if (!is_right)
             core_api->resource_fail(clips->res, "%s: %s", describe_clip(clips, index), core_api->get_last_error());
     }
