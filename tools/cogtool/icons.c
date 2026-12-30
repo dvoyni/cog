@@ -1,6 +1,5 @@
-// Icons from PNGs, for every platform cogtool bundles (architecture.md, Shipping: Icons), with stb_image, which
-// decodes the PNGs, stb_image_resize2, which scales them, and stb_image_write, which encodes the icons a platform
-// writes as PNGs. All three are compiled into cogtool alone, with internal linkage, in this file, where they are
+// Icons from PNGs, for every platform cogtool bundles (architecture.md, Shipping: Icons), read and written by png.c and
+// scaled with stb_image_resize2, which is compiled into cogtool alone, with internal linkage, in this file, where it is
 // called. cog's own icon, cog-icon.png beside this file, is embedded.
 
 #include "cogtool.h"
@@ -8,30 +7,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define STBI_MALLOC(size) allocate(size)
-#define STBI_REALLOC(block, size) reallocate((block), (size))
-#define STBI_FREE(block) free(block)
-#define STBI_ONLY_PNG
-#define STB_IMAGE_STATIC
-#define STB_IMAGE_IMPLEMENTATION
-
-#define STBIW_MALLOC(size) allocate(size)
-#define STBIW_REALLOC(block, size) reallocate((block), (size))
-#define STBIW_FREE(block) free(block)
-#define STB_IMAGE_WRITE_STATIC
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-
 #define STBIR_MALLOC(size, user_data) ((void)(user_data), allocate(size))
 #define STBIR_FREE(block, user_data) ((void)(user_data), free(block))
 #define STB_IMAGE_RESIZE_STATIC
 #define STB_IMAGE_RESIZE_IMPLEMENTATION
 
-// Each library's functions that cogtool does not call.
+// The library's functions that cogtool does not call.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-function"
-#include "stb_image.h"
 #include "stb_image_resize2.h"
-#include "stb_image_write.h"
 #pragma clang diagnostic pop
 
 const char cog_icon_name[] = "cog's own icon";
@@ -59,9 +43,10 @@ static void add(icons *icons, const char *name, const uint8_t *png, size_t size)
     static const uint8_t signature[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
     if (size < sizeof signature || memcmp(png, signature, sizeof signature) != 0) fail("--icon %s: not a PNG", name);
     if (size > INT32_MAX) fail("--icon %s: too large for a PNG of an icon", name);
-    int width, height, channels;
-    uint8_t *rgba = stbi_load_from_memory(png, (int)size, &width, &height, &channels, 4);
-    if (!rgba) fail("--icon %s: not a PNG it can read: %s", name, stbi_failure_reason());
+    int width, height;
+    const char *problem;
+    uint8_t *rgba = png_decode_rgba(png, size, &width, &height, &problem);
+    if (!rgba) fail("--icon %s: not a PNG it can read: %s", name, problem);
     if (width != height) fail("--icon %s: %dx%d px, not square", name, width, height);
     icons->sources = reallocate(icons->sources, (icons->count + 1) * sizeof *icons->sources);
     icons->sources[icons->count++] = (icon_source){name, {width, rgba}};
@@ -123,9 +108,7 @@ image icons_make(icons *icons, int size) {
 }
 
 uint8_t *png_encode(image image, size_t *png_size) {
-    int length;
-    uint8_t *png = stbi_write_png_to_mem(image.rgba, image.size * 4, image.size, image.size, 4, &length);
+    uint8_t *png = png_encode_picture((picture){(uint32_t)image.size, (uint32_t)image.size, 4, image.rgba}, png_size);
     if (!png) fail("cannot encode the %d px icon as a PNG", image.size);
-    *png_size = (size_t)length;
     return png;
 }

@@ -42,7 +42,9 @@ static void keeping_what_scene_holds(void) {
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->shader_get_state(unlit));
 
     CHECK_EQ_UINT(material.id, material_of(scene_world, entity).id);
-    CHECK_EQ_UINT(texture.id, scene_material_binding(material, "base_color_texture", "test").texture.id);
+    cog_gfx_bind bind;
+    CHECK(scene_api->material_get_binding(material, "base_color_texture", &bind));
+    CHECK_EQ_UINT(texture.id, bind.texture.id);
     CHECK(memcmp(ecs_api->entity_read(scene_world, entity, sized_component(16)), tint, sizeof tint) == 0);
 }
 
@@ -261,7 +263,7 @@ static bool pending(void) {
         if (embedded_get_state(embedded_ids[i].id, embedded_ids[i].type) == COG_RESOURCE_PENDING) return true;
     for (uint32_t i = 0; i < material_count; i++)
         if (is_material_pending(materials[i])) return true;
-    if (scene_shader_variants_pending()) return true;
+    if (scene_variants_pending()) return true;
     if (gfx_api->shader_get_state(scene_debug_text_shader()) == COG_RESOURCE_PENDING) return true;
     cog_gfx_text_glyph glyphs[8];
     uint32_t count = text_glyphs(glyphs);
@@ -333,7 +335,7 @@ static void lose_and_recover(bool twice) {
     // The new device comes the step after the loss's natively, some steps later on the web.
     if (twice) {
         // A frame of the recovery, which makes scene's shader variants again, compiled at a later frame's step 2.
-        while (!scene_shader_variants_pending()) CHECK(platform_api->test_step());
+        while (!scene_variants_pending()) CHECK(platform_api->test_step());
         platform_api->test_lose_device();
         CHECK(platform_api->test_step());
     }
@@ -416,20 +418,6 @@ TEST(a_second_loss_during_the_recovery_from_the_first_still_ends_with_every_enti
 
 #include "offscreen.h"
 
-// Whether after reads as before everywhere, failing the test at the first pixel that differs.
-static bool same_pixels(const uint8_t *before, const uint8_t *after) {
-    for (int32_t y = 0; y < target_height; y++)
-        for (int32_t x = 0; x < target_width; x++) {
-            const uint8_t *was = pixel_in(before, x, y), *is = pixel_in(after, x, y);
-            if (!memcmp(was, is, 4)) continue;
-            char message[128];
-            snprintf(message, sizeof message, "(%d, %d) reads (%u, %u, %u, %u), not (%u, %u, %u, %u) as before", x, y,
-                     is[0], is[1], is[2], is[3], was[0], was[1], was[2], was[3]);
-            return test_check(false, __FILE__, __LINE__, message);
-        }
-    return true;
-}
-
 static uint8_t before[target_width * target_height * 4], after[target_width * target_height * 4];
 
 static void reading_again(bool twice) {
@@ -449,7 +437,7 @@ static void reading_again(bool twice) {
     lose_and_recover(twice);
     // In the first frame once everything reads ready.
     CHECK(read_whole_target(after));
-    CHECK(same_pixels(before, after));
+    CHECK(has_same_pixels(after, before, 0));
     CHECK_EQ_STR("", core_api->get_last_error());
 }
 

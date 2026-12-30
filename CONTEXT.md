@@ -63,7 +63,7 @@ What is said of one file in an optional file beside it, such as that an image ho
 _Avoid_: meta, import settings, info, options
 
 **Loader**:
-What makes a file's resources when the game first asks for the file, chosen by the file's name. cog registers its own, most with their modules' plugins, the one of glTF models by a call of its own, and a game may register others or replace cog's. It is no plugin: it has no API.
+What makes a file's resources when the game first asks for the file, chosen by the file's name. cog registers its own, most with their modules' plugins, those of glTF models, of materials' files and of prefabs' files by a call of their own, and a game may register others or replace cog's. It is no plugin: it has no API.
 _Avoid_: importer, plugin, decoder, which reads one format's bytes and may be called by a loader
 
 ## Storefront
@@ -132,6 +132,30 @@ _Avoid_: downscale, density, DPI, @2x
 One pixel of a sprite's design size, which its 9-slice borders and its repeats count in.
 _Avoid_: point, unit, logical pixel
 
+**Detail**:
+How finely a game has everything drawn: at half, each thing counts as half as large on the screen, and so is drawn simpler sooner. One number for the whole game.
+_Avoid_: quality, LOD bias, level, which is one of the forms a thing is drawn in
+
+**Material**:
+How a surface looks: a shader with the images, vars and features given to it, and how it blends with what is behind. Many entities share one, and what changes in it changes on all of them.
+_Avoid_: look, skin, which is a mesh's bond to joints, shader, which is only the code
+
+**Drawing**:
+One of the times an entity is drawn in a view, told from its others by a number a plugin gives it. A mesh has one; a terrain has one for each patch.
+_Avoid_: instance, which is any entity's place in a draw, copy, which is a prefab's
+
+**Var**:
+A value a material gives its shader that is no image, such as a colour or how rough the surface is, known by its name in the shader.
+_Avoid_: parameter, property, number, uniform, constant
+
+**Feature**:
+Something a shader can do that a material turns on by name, off when left out, so that a material without it pays nothing.
+_Avoid_: option, keyword, flag, define
+
+**Variant**:
+A shader compiled for one set of what a mesh has, what a material gives and what is turned on.
+_Avoid_: permutation, version, specialization
+
 ## Worlds
 
 **Prefab**:
@@ -169,6 +193,44 @@ _Avoid_: birth, creation time, start, which is where in that time an animation b
 **Save**:
 A world's entities, or some of them with all below them, written as JSON with their described components. Loading one adds them to a world as new entities. The game keeps the text where it likes, most often among data of its own.
 _Avoid_: snapshot, dump, saved game, which is the game's whole file
+
+## Terrain
+
+**Terrain**:
+A square piece of land: its heights, its holes and which ground is where, kept as a resource, which an entity shows as it would a mesh, simpler with distance. A world may hold many, each independent; a cave is a hole in one, with a mesh in it.
+_Avoid_: landscape, which is what several terrains side by side make, heightfield, ground
+
+**Landscape**:
+Land of any size, made of terrains standing side by side as neighbours. An author has it whole in a tool, and it is cut into terrains before the game ships.
+_Avoid_: world, which is ecs's, map, level, large terrain
+
+**Ground**:
+One of the surfaces a terrain is painted with, such as grass or rock, known by its number in a set that many terrains share. A terrain has 8 at most.
+_Avoid_: layer, which is visibility's, ground material, splat, texture
+
+**Splat map**:
+A picture laid once over a terrain that says how much of each of up to 4 grounds there is at each point.
+_Avoid_: paint, weight map, mask, control map, blend map
+
+**Colour picture**:
+One picture of a whole terrain from above, optional, that takes its grounds' place far away.
+_Avoid_: far picture, base map, albedo map, satellite image
+
+**Patch**:
+A square part of a terrain, drawn at one level of detail, larger the further away it is. A game says only how many squares one has.
+_Avoid_: chunk, which is ecs's, tile, sector, piece
+
+**Grid step**:
+How far apart a terrain's heights stand, in metres: the side of one of its squares.
+_Avoid_: step alone, which is the loop's, spacing, resolution, scale
+
+**Hole**:
+Squares of a terrain left out, so that what is below shows, such as a cave's mesh.
+_Avoid_: cutout, gap, which is a fault between two patches
+
+**Neighbour**:
+A terrain standing exactly beside another of its size and grid step, whose heights count in the light along the edge they share.
+_Avoid_: tile, adjacent terrain
 
 ## Skeletons
 

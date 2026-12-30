@@ -109,6 +109,79 @@ bool png_of_size(const uint8_t *png, size_t size, uint32_t pixels) {
     return ok;
 }
 
+// ---- PNGs, written here, apart from cogtool's encoder
+
+static void put_be32(uint8_t *at, uint32_t value) {
+    at[0] = (uint8_t)(value >> 24), at[1] = (uint8_t)(value >> 16), at[2] = (uint8_t)(value >> 8), at[3] = (uint8_t)value;
+}
+
+static uint32_t crc32_of(const uint8_t *bytes, size_t size) {
+    uint32_t crc = 0xffffffff;
+    for (size_t i = 0; i < size; i++) {
+        crc ^= bytes[i];
+        for (int bit = 0; bit < 8; bit++) crc = crc & 1 ? (crc >> 1) ^ 0xedb88320 : crc >> 1;
+    }
+    return ~crc;
+}
+
+// Appends a chunk of type, holding size bytes of data, at *at, moving *at past it.
+static void put_chunk(uint8_t **at, const char *type, const uint8_t *data, size_t size) {
+    put_be32(*at, (uint32_t)size);
+    memcpy(*at + 4, type, 4);
+    if (size) memcpy(*at + 8, data, size);
+    put_be32(*at + 8 + size, crc32_of(*at + 4, 4 + size));
+    *at += 12 + size;
+}
+
+bool write_png(const char *path, int width, int height, int channels, int bits, const uint8_t *samples) {
+    size_t row_size = (size_t)width * (size_t)channels * (size_t)bits / 8;
+    size_t row = 1 + row_size, raw_size = row * (size_t)height;
+    size_t blocks = raw_size / 65535 + 1;
+    size_t zlib_size = 2 + raw_size + 5 * blocks + 4;
+    uint8_t *zlib = malloc(zlib_size), *png = malloc(8 + 25 + 12 + zlib_size + 12);
+    // The stream: its header, stored blocks of the rows, each led by filter 0, then the Adler-32 of the rows.
+    uint8_t *z = zlib;
+    *z++ = 0x78, *z++ = 0x01;
+    uint32_t a = 1, b = 0;
+    size_t done = 0;
+    for (size_t block = 0; block < blocks; block++) {
+        size_t length = raw_size - done < 65535 ? raw_size - done : 65535;
+        *z++ = block + 1 == blocks;
+        *z++ = (uint8_t)length, *z++ = (uint8_t)(length >> 8), *z++ = (uint8_t)~length, *z++ = (uint8_t)(~length >> 8);
+        for (size_t i = 0; i < length; i++, done++) {
+            size_t y = done / row, x = done % row;
+            uint8_t byte = x == 0 ? 0 : samples[y * row_size + x - 1];
+            *z++ = byte;
+            a = (a + byte) % 65521, b = (b + a) % 65521;
+        }
+    }
+    put_be32(z, b << 16 | a);
+    uint8_t *at = png;
+    memcpy(at, "\x89PNG\r\n\x1a\n", 8);
+    at += 8;
+    uint8_t header[13] = {0, 0, 0, 0, 0, 0, 0, 0, (uint8_t)bits, channels == 1 ? 0 : channels == 3 ? 2 : 6, 0, 0, 0};
+    put_be32(header, (uint32_t)width);
+    put_be32(header + 4, (uint32_t)height);
+    put_chunk(&at, "IHDR", header, sizeof header);
+    put_chunk(&at, "IDAT", zlib, zlib_size);
+    put_chunk(&at, "IEND", nullptr, 0);
+    bool ok = write_file(path, png, (size_t)(at - png));
+    free(zlib);
+    free(png);
+    return ok;
+}
+
+bool write_picture(const char *name, uint32_t width, uint32_t depth, uint32_t channels, uint32_t first,
+                   sample_fn get_sample) {
+    uint8_t *samples = malloc((size_t)width * depth * channels), *to = samples;
+    for (uint32_t z = 0; z < depth; z++)
+        for (uint32_t x = 0; x < width; x++)
+            for (uint32_t i = 0; i < channels; i++) *to++ = get_sample(first + i, x, z);
+    const bool is_written = write_png(in_scratch(name), (int)width, (int)depth, (int)channels, 8, samples);
+    free(samples);
+    return is_written;
+}
+
 // ---- Mach-O, PE and ELF
 
 static void put_le16(uint8_t *at, uint16_t value) {
@@ -419,6 +492,12 @@ const char *in_scratch(const char *name) {
         make_folder(path);
     }
     return path;
+}
+
+cog_bytes get_scratch_file(const char *path) {
+    size_t size;
+    const uint8_t *bytes = read_file(in_scratch(path), &size);
+    return bytes ? (cog_bytes){bytes, size} : (cog_bytes){};
 }
 
 const char *write_scratch(const char *name, const char *text) {

@@ -26,6 +26,7 @@ Each section opens with how to run it, then its items, each saying what to do an
 - [Prefabs](#prefabs)
 - [Models](#models)
 - [Characters](#characters)
+- [Terrain](#terrain)
 
 ## macOS
 
@@ -1492,6 +1493,7 @@ Each opens a test program's page, whose tests run by themselves; the console's l
 - [ ] Ogg Opus, decoded whole and streamed: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/decoder/harness.html?args=["ogg_opus"]`: the console ends with `test: 9 passed, 0 failed, 0 skipped`.
 - [ ] Ogg Vorbis, streamed: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/audio/harness.html?args=["with_no_gap"]`: the console ends with `test: 5 passed, 0 failed, 0 skipped`, the loops of Vorbis, Opus, MP3 and WAV streamed and of Opus decoded.
 - [ ] Ogg Vorbis, decoded whole: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/decoder/harness.html?args=["an_ogg_vorbis_reads_whole"]`: it may fail as it does in the Mac's Safari, which drops the first 128 frames, so that `CHECK_EQ_FLOAT(0, worst)` alone fails. A failed `CHECK_EQ_INT(COG_DECODER_DONE, ...)` would be new: the file refused.
+- [ ] A splat map read exactly where its fourth weight is 0: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/decoder/harness.html?args=["exact_png"]`, on the iPhone, then in the Mac's Safari, and tick it once both pass: the console ends with `test: 4 passed, 0 failed, 0 skipped`.
 - [ ] An ASTC image: open `https://<owner>.github.io/<pages repository>/cog-0.2.0/tests/gfx/harness.html?args=["astc"]`: the console ends with `test: 4 passed, 0 failed, 0 skipped`, none skipped for a GPU without the format.
 
 **Loading from a pack**
@@ -1828,6 +1830,21 @@ On a desktop host with the NDK, the Android SDK with its build-tools, a JDK and 
   4. Watch for a minute. The first number after `frame`, its mean, stays at 16.7 ms, 60 frames a second. In the lines of `cog.skeletal_anim` `characters` is 101 or more.
   5. Write down the phone's model, both numbers after `pose`, the mean and the highest, and those after `characters` and `updates`.
 
+**Terrain's speed**
+
+- [ ] The terrain benchmark, once, with 4 grounds and with 8: the first time a phone is measured. The owner runs it. It draws offscreen, so the screen shows nothing of it, and it leaves nothing on the phone.
+  1. Let the phone cool, close every app, unlock it and keep its screen on until the end.
+  2. Run it from the clone, in one command:
+
+     ```sh
+     zig build bench-terrain -Dtarget=aarch64-linux-android -Dndk=<NDK>
+     ```
+
+     Its first line names the phone's GPU. The rows come one by one, in a few minutes, the last of them `1000 level rays, 2 m up`.
+  3. Look at the two rows `4 grounds, from the air` and `4 grounds, from the ground`, and under `a whole frame` at the second number, the median. Both are 16.7 or less: the phone holds 60 frames a second. Then come the two of `8 grounds`, which have no limit.
+  4. Keep all that it printed, with the phone's model. The numbers of `4 grounds` and `8 grounds` go into [architecture.md, What terrain costs](architecture.md#what-terrain-costs), a column for the phone beside `Native` and `Chromium`, in the table under "What it gave".
+  5. Where a row of `4 grounds` is over 16.7, terrain's build is not done yet: send all of the rows back, and what costs the most is seen to first. The rows below tell which it is: `a colour picture`, `HIDE_REPEATS`, `TRIPLANAR`, the lights and `terrain's own`, each beside `4 grounds` or the plain cliff.
+
 ## Steam
 
 On the owner's Windows box, Linux box and Mac, and a Steam Deck, or Big Picture on one of the three. It checks the storefront example, [`examples/storefront`](../examples/storefront/README.md), on Valve's test app, 480, Spacewar. Get it ready:
@@ -1949,3 +1966,24 @@ On each system the sections above name, and in each browser. It checks the chara
 11. [ ] Draw the slider and click the ground: the figure in front alone answers. Press `Crowd` again: the crowd is gone and the camera is back.
 12. [ ] Press C, twice: the crowd comes and goes as by the button.
 13. [ ] The log has `the characters are shown` once, and no error and no warning.
+
+## Terrain
+
+On each system the sections above name, and in each browser. It checks the terrain example, [`examples/terrain`](../examples/terrain/README.md). Build and bundle it as each system's section says, with `terrain` among the names. On a phone a tap is the click, one finger drags, and the steps with a key or the right button are left out.
+
+1. [ ] Start the example. An island in a blue sea is seen from the air: a sandy beach, grass with some 300 pines, a grey mountain with a cliff at the back, brown paths that meet in the middle, a few burnt spots, and the grey stairs of a hole right of the middle. No line and no gap shows where the four terrains meet, in the middle of the island. At the left is a dark square, `Go`, and at the bottom the buttons `Walk`, `Paint`, `Winter`, `Triplanar` and `Hide repeats`, the last one orange, and a slider under `Detail`, its thumb in the middle.
+2. [ ] Drag over the land, to all sides. The view turns with the drag, and nothing is dug.
+3. [ ] Press on `Go` above its middle and hold, then move to its sides, then below its middle. The camera flies on where it looks, turns to that side, and flies back. It stops as the button or the finger goes up.
+4. [ ] Hold W, A, S and D, then each arrow. The camera flies forward, left, back and right, and never goes into the ground.
+5. [ ] Fly low over the island from one end to the other. The land ahead grows finer with no jump that catches the eye, no gap opens in it, and it does not flicker.
+6. [ ] Click the grass. A round crater is there at once, dark at its bottom, and the pines that stood there stand in it. Click its rim: it grows. Click where the paths meet: that crater has no gap and no step across it either.
+7. [ ] Hold the right button and move over the grass, quickly too. A brown path follows the pointer with no break. The view does not turn.
+8. [ ] Press `Paint`, which turns orange, and drag. A path follows as in step 7. Press it again: a drag looks around.
+9. [ ] Fly to the hole and look into it. Stairs go down between stone walls. The hole's edge lies on the ground's with no gap, and the grass around it is whole.
+10. [ ] Before the top of the stairs press `Walk`. The camera goes down to a person's height. Go on with W or `Go`: down the stairs, into a cave with crystals under a warm lamp, whose light stays in the cave. Turn around and go up the stairs again.
+11. [ ] On foot, walk over a hill, and into a crater and out of it. The eye follows the ground with no shaking. Walk to the beach and on: the sea stops you once it is a metre deep. Press `Walk` again: the camera flies.
+12. [ ] Press `Winter`. The grass is snow and the pines are white, and the paths, the craters and what was painted are where they were. Press it again: it is summer as before.
+13. [ ] Fly up to the cliff and press `Triplanar`. The land may be gone for a moment, the first time alone. Before, the rock's pattern breaks along upright lines where the cliff turns; now it has no line, and is a little softer.
+14. [ ] From the air, press `Hide repeats`, which turns blue. The land may be gone for a moment, the first time alone. The grass and the rock are now an even pattern that repeats; press it again, and no repeat catches the eye.
+15. [ ] Draw the slider to the left. The mountain and the far land grow simpler, with no gap. Draw it to the right: they are as fine as they get. No tree or stone changes.
+16. [ ] The log has `the island is shown` once, and no error and no warning.

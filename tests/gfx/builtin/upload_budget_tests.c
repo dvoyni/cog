@@ -13,6 +13,7 @@
 #include "gfx/compose.h"
 #include "gfx/images.h"
 #include "gfx/resources.h"
+#include "gfx/ticking_platform.h"
 #include "run.h"
 #include "test.h"
 
@@ -43,23 +44,6 @@ static bool is_ready(cog_gfx_texture texture) {
 }
 
 // ---- the budget, on both implementations
-
-static const cog_platform_api *wrapped_platform;
-static cog_platform_api ticking_platform;
-
-// The steps' clock, a second later each time it is read, so that every upload takes a second: gfx's alone, the
-// background items keeping to the steps' own.
-static double read_ticking_clock(void) {
-    static double ticks;
-    return wrapped_platform->clock() + ticks++;
-}
-
-static void *construct_ticking_platform(void *, const void *current, uint32_t *) {
-    wrapped_platform = current;
-    ticking_platform = *wrapped_platform;
-    ticking_platform.clock = read_ticking_clock;
-    return &ticking_platform;
-}
 
 static bool finish_item(void *, uint32_t) {
     return true;

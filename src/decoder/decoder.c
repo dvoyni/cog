@@ -204,29 +204,39 @@ static cog_decoder_answer end_broken(const cog_registered_image_decoder *registe
     return COG_DECODER_BROKEN;
 }
 
+cog_decoder_answer cog_decoder_read_image_by(const cog_registered_image_decoder *registered, cog_bytes file,
+                                             cog_decoded_image *image) {
+    // What it worked on is its own, so it cannot disown it now.
+    const bool is_working = image->decoder != nullptr;
+    image->decoder = registered;
+    image->why[0] = '\0'; // what a failed cog_decoder_take_pixels left is not the decoder's reason
+    cog_decoder_answer answer = registered->decoder.read(registered->decoder.payload, file, image);
+    if (answer == COG_DECODER_BROKEN || (is_working && answer == COG_DECODER_NOT_MINE)) return end_broken(registered, image);
+    if (answer == COG_DECODER_NOT_MINE) image->decoder = nullptr;
+    return answer;
+}
+
 cog_decoder_answer cog_decoder_read_image(cog_bytes file, cog_decoded_image *image) {
     if (!file.ptr || !file.size) return refuse_empty(image->why);
-    // One still working is asked again, and no other: what it worked on is its own, so it cannot disown it now.
-    const bool is_working = image->decoder != nullptr;
-    const cog_registered_image_decoder *registered = is_working ? image->decoder : first_image_decoder;
+    // One still working is asked again, and no other.
+    const cog_registered_image_decoder *registered = image->decoder ? image->decoder : first_image_decoder;
     for (; registered; registered = registered->next) {
-        image->decoder = registered;
-        image->why[0] = '\0'; // what a failed cog_decoder_take_pixels left is not the decoder's reason
-        cog_decoder_answer answer = registered->decoder.read(registered->decoder.payload, file, image);
-        if (answer == COG_DECODER_BROKEN || (is_working && answer == COG_DECODER_NOT_MINE))
-            return end_broken(registered, image);
+        cog_decoder_answer answer = cog_decoder_read_image_by(registered, file, image);
         if (answer != COG_DECODER_NOT_MINE) return answer;
     }
-    image->decoder = nullptr;
     return refuse_format(&image_formats[cog_decoder_find_image_format(file)], image->why);
 }
 
-uint64_t cog_decoder_count_image_bytes(cog_bytes file) {
-    for (const cog_registered_image_decoder *registered = *first_builtin; registered; registered = registered->next) {
-        const uint64_t bytes = registered->count_bytes(file);
-        if (bytes) return bytes;
+bool cog_decoder_read_image_header(cog_bytes file, cog_decoder_image_header *header) {
+    *header = (cog_decoder_image_header){.format = COG_GFX_FORMAT_RGBA8, .mip_count = 1};
+    const cog_registered_image_decoder *registered = *first_builtin;
+    while (registered && !registered->read_header(file, header)) registered = registered->next;
+    if (registered && !header->bytes) {
+        const uint64_t pixels = (uint64_t)(uint32_t)header->size.w * (uint32_t)header->size.h;
+        // So that a damaged file's never overflow a sum.
+        header->bytes = (pixels < UINT32_MAX ? pixels : UINT32_MAX) * 4;
     }
-    return 0;
+    return registered;
 }
 
 bool cog_decoder_take_pixels(cog_decoded_image *image) {

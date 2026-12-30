@@ -82,6 +82,11 @@ static const cog_scene_api api = {
     .tint_component = scene_tint_component,
     .local_bounds_component = scene_local_bounds_component,
     .joint_matrices_add = scene_joint_matrices_add,
+    .set_detail = scene_set_detail,
+    .camera_get_detail = scene_camera_get_detail,
+    .drawing_add = scene_drawing_add,
+    .material_set_var = scene_material_set_var,
+    .material_get_binding = scene_material_get_binding,
 };
 
 // cog's scene, in the place of whatever is there.

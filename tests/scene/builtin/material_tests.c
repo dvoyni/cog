@@ -90,16 +90,8 @@ TEST(a_material_naming_an_unregistered_or_empty_instance_component_is_0_and_sets
     CHECK(strstr(core_api->get_last_error(), "is not a registered component of some size"));
 }
 
-TEST(a_material_with_an_alpha_cutoff_on_a_custom_shader_or_one_below_0_or_not_finite_is_0_and_sets_the_last_error) {
-    EXPECT_ERROR("scene_api->material_create: desc->alpha_cutoff is for \"cog:shaders/lit\" and \"cog:shaders/unlit\" "
-                 "alone: another shader discards by itself");
+TEST(a_material_with_an_alpha_cutoff_below_0_or_not_finite_is_0_and_sets_the_last_error) {
     EXPECT_ERROR("scene_api->material_create: desc->alpha_cutoff is below 0 or not finite");
-    cog_gfx_shader custom = gfx_api->shader_create(core_api->new_resource_id(), "", nullptr, 0);
-    CHECK_EQ_UINT(0, scene_api->material_create(core_api->new_resource_id(),
-                                         &(cog_material_desc){.shader = custom, .alpha_cutoff = 0.5f})
-                         .id);
-    CHECK(strstr(core_api->get_last_error(), "another shader discards by itself"));
-    gfx_api->shader_destroy(custom);
     cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");
     const float wrong[] = {-0.5f, NAN, INFINITY};
     for (int i = 0; i < 3; i++) {
@@ -107,6 +99,43 @@ TEST(a_material_with_an_alpha_cutoff_on_a_custom_shader_or_one_below_0_or_not_fi
                                              &(cog_material_desc){.shader = unlit, .alpha_cutoff = wrong[i]})
                              .id);
         CHECK(strstr(core_api->get_last_error(), "desc->alpha_cutoff is below 0 or not finite"));
+    }
+}
+
+TEST(a_material_with_a_feature_that_is_no_name_or_name_and_value_is_0_and_sets_the_last_error) {
+    EXPECT_ERROR("scene_api->material_create: desc->features");
+    cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");
+    const char *const wrong[] = {nullptr, "", "=12", "GRAIN=", "GRAIN=1\n2"};
+    for (int i = 0; i < 5; i++) {
+        const char *const features[] = {"SCRATCHES", wrong[i]};
+        CHECK_EQ_UINT(0, scene_api->material_create(
+                             core_api->new_resource_id(),
+                             &(cog_material_desc){.shader = unlit, .features = features, .feature_count = 2})
+                             .id);
+        CHECK(strstr(core_api->get_last_error(), "desc->features[1] is no \"NAME\" or \"NAME=VALUE\""));
+    }
+    CHECK_EQ_UINT(0, scene_api->material_create(core_api->new_resource_id(),
+                                                &(cog_material_desc){.shader = unlit, .feature_count = 1})
+                         .id);
+    CHECK(strstr(core_api->get_last_error(), "desc->features is NULL with a count of 1"));
+}
+
+TEST(a_material_with_a_texture_or_a_sampler_that_sets_nothing_is_0_and_sets_the_last_error) {
+    const cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");
+    const cog_material_desc wrong[] = {
+        {.shader = unlit, .texture_count = 1},
+        {.shader = unlit, .textures = &(cog_material_texture){.name = "base_color_texture"}, .texture_count = 1},
+        {.shader = unlit, .samplers = &(cog_material_sampler){.sampler = {1}}, .sampler_count = 1},
+    };
+    static const char *const errors[] = {
+        "scene_api->material_create: desc->textures is NULL with a count of 1",
+        "scene_api->material_create: desc->textures[0]: its handle is 0",
+        "scene_api->material_create: desc->samplers[0]: name is NULL",
+    };
+    for (int i = 0; i < 3; i++) {
+        EXPECT_ERROR(errors[i]);
+        CHECK_EQ_UINT(0, scene_api->material_create(core_api->new_resource_id(), &wrong[i]).id);
+        CHECK_EQ_STR(errors[i], core_api->get_last_error());
     }
 }
 

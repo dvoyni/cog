@@ -3,6 +3,7 @@
 #ifndef COG_SCENE_H
 #define COG_SCENE_H
 
+#include "scene/linear_color.h"
 #include "ecs/api.h"
 #include "gfx/api.h"
 #include "cog.h"
@@ -28,6 +29,9 @@ COG_THREADSAFE cog_mesh scene_mesh_get(const char *id);
 COG_THREADSAFE void scene_mesh_destroy(cog_mesh mesh);
 COG_THREADSAFE cog_material scene_material_create(cog_resource res, const cog_material_desc *desc);
 COG_THREADSAFE void scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind);
+COG_THREADSAFE void scene_material_set_var(cog_material material, const char *name, const float *values,
+                                           uint32_t count);
+bool scene_material_get_binding(cog_material material, const char *name, cog_gfx_bind *bind);
 COG_THREADSAFE cog_material scene_material_get(const char *id);
 COG_THREADSAFE void scene_material_destroy(cog_material material);
 bool scene_camera_get_ray(cog_scene scene, cog_entity camera, cog_vec2 target_pixel, cog_ray *ray);
@@ -77,6 +81,9 @@ const cog_entity      *scene_get_cameras(cog_scene scene, uint32_t *count);
 const cog_entity      *scene_get_visible_lights(cog_scene scene, cog_entity camera, uint32_t *count);
 void scene_draw_debug(cog_scene scene, const cog_scene_pass *pass);
 cog_joint_matrix *scene_joint_matrices_add(cog_scene scene, uint32_t count, uint32_t *first);
+COG_THREADSAFE void scene_set_detail(float detail);
+cog_scene_detail scene_camera_get_detail(cog_scene scene, cog_entity camera, cog_size size);
+uint32_t *scene_drawing_add(cog_scene scene, const cog_scene_drawing *drawing);
 bool scene_raycast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hit);
 uint32_t scene_raycast_all(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hits, uint32_t max);
 COG_THREADSAFE void scene_debug_line(cog_scene scene, cog_vec3 from, cog_vec3 to, cog_color color, float seconds);
@@ -103,10 +110,10 @@ bool scene_is_component_derived(void *payload, cog_world world, cog_entity entit
 typedef struct scene_component_ids {
     cog_component transform, node, visibility, draw_order, mesh, material, camera, light, sprite, text, sound_emitter,
         animation_state, world_transform, bounds, sprite_data, text_data, clip, tint, local_bounds;
-    // Scene's own, which cog.h leaves out: on each entity carrying cog_transform and cog_mesh, so cog_world_transform
-    // once derived, its scene_gpu_entity, which scene_update derives after packing its animations; and on each
-    // entity drawing a sprite or a text, its scene_atlas, which scene_update derives with its cog_sprite_data or
-    // cog_text_data.
+    // Scene's own, which cog.h leaves out: on each entity carrying cog_transform and cog_mesh, or cog_local_bounds in
+    // its place, so cog_world_transform once derived, its scene_gpu_entity, which scene_update derives after packing
+    // its animations; and on each entity drawing a sprite or a text, its scene_atlas, which scene_update derives with
+    // its cog_sprite_data or cog_text_data.
     cog_component entity, atlas;
 } scene_component_ids;
 
@@ -195,7 +202,7 @@ void scene_derive(cog_scene scene, const char *call);
 typedef enum scene_query {
     SCENE_QUERY_CAMERAS, // cog_camera, read-only
     SCENE_QUERY_LIGHTS,  // cog_light and cog_world_transform, read-only
-    SCENE_QUERY_PICKS,   // cog_bounds and cog_world_transform, read-only, and cog_visibility where there is one
+    SCENE_QUERY_PICKS,   // cog_bounds, cog_world_transform and cog_mesh, read-only, and cog_visibility, optional
     SCENE_QUERY_COUNT,
 } scene_query;
 
@@ -287,6 +294,68 @@ typedef struct scene_render scene_render;
 scene_render *scene_render_make(cog_world world);
 void scene_render_free(scene_render *render);
 
+// Flags that choose a shader's variant: their names in one text, each with its ending zero, in strcmp's order, each
+// once, so that two lists of the same flags are the same bytes.
+typedef struct scene_flag_names {
+    const char *text; // NULL for none
+    size_t size;      // with the zeros
+} scene_flag_names;
+
+// Drawings (drawing.c): what a view's subscribers gave by scene_api->drawing_add, kept until the next view's, and what
+// they gave an entity with one, kept until the next prepare, since a view may be drawn in several passes.
+typedef struct scene_given {
+    const cog_gfx_bind *bindings; // group 3's, by @binding, their data copied
+    uint32_t binding_count;
+    scene_flag_names flags;
+} scene_given;
+
+typedef struct scene_drawing {
+    cog_mesh mesh;                 // 0 for the entity's own
+    uint32_t count, first_number;  // its numbers, among the view's
+    uint32_t node;                 // its entity, by its place among the prepared nodes in tree order
+    const scene_given *given;      // NULL for nothing
+} scene_drawing;
+
+typedef struct scene_drawing_list {
+    scene_drawing *items;
+    uint32_t count, capacity;
+    uint32_t *numbers;
+    uint32_t number_count, number_capacity;
+    uint32_t *by_slot; // by an entity's slot in the mirror: its drawing counted from 1, 0 for none; valid if count
+    uint32_t slot_count, slot_capacity;
+    cog_arena *given; // the frame's scene_givens and all they point at, NULL until one is given
+} scene_drawing_list;
+
+// Drops what was given with the last frame's drawings. Each prepare's.
+void scene_drawing_list_drop_given(scene_drawing_list *drawings);
+
+// Empties drawings for a view of the mirror's first slot_count slots.
+void scene_drawing_list_begin(scene_drawing_list *drawings, uint32_t slot_count);
+
+// What drawing gives its entity of its own, copied: NULL for nothing. Of its flags, those that the shader reflected
+// tests, since the others change nothing, or all of them for NULL.
+const scene_given *scene_drawing_list_keep_given(scene_drawing_list *drawings, const cog_scene_drawing *drawing,
+                                                 const cog_wgsl_reflection *reflection);
+
+// How the numbers a and b, such as two ids, sort: 0 for the same.
+static inline int scene_compare_numbers(uint64_t a, uint64_t b) {
+    return a < b ? -1 : a > b;
+}
+
+// How a and b, either NULL for nothing, sort: 0 where both give the same, data by its bytes.
+int scene_given_compare(const scene_given *a, const scene_given *b);
+
+// Has the entity at slot drawn as drawing says, all but its first_number, in place of what it was given before: room
+// for its numbers, until the next add, NULL for none.
+uint32_t *scene_drawing_list_add(scene_drawing_list *drawings, uint32_t slot, scene_drawing drawing);
+
+// The drawing of the entity at slot, which was given one.
+static inline const scene_drawing *scene_drawing_list_get(const scene_drawing_list *drawings, uint32_t slot) {
+    return &drawings->items[drawings->by_slot[slot] - 1];
+}
+
+void scene_drawing_list_free(scene_drawing_list *drawings);
+
 // The default render, the loop's when the game sets no render callback (architecture.md, Main loop): every live scene
 // through the forward pipeline into target, in the order they were created.
 void scene_render_default(cog_gfx_texture target);
@@ -340,6 +409,11 @@ const scene_inspected_pass *scene_inspection(uint32_t *count);
 // camera's projection over a viewport of width by height pixels: its defaults applied, and orthographic height 0 the
 // viewport's height, so one unit is one pixel.
 cog_mat4 scene_camera_projection(const cog_camera *camera, float width, float height);
+
+// The view and projection of camera on its entity of world through viewport, in pixels, and its place in the world:
+// false while the viewport has no size.
+bool scene_camera_get_view(cog_world world, cog_entity entity, const cog_camera *camera, cog_rect viewport,
+                           cog_mat4 *view, cog_mat4 *projection, cog_vec3 *position);
 
 // Sound (sound.c; api.md, scene; architecture.md, Scene, Threads and sound): the queries a scene keeps to move its
 // world's emitters, made with the scene and freed with it, and the listener, which at most one entity, in any scene, is
@@ -401,6 +475,12 @@ const cog_camera *scene_camera_of(cog_scene scene, cog_entity camera, const char
 // scene's cameras (render.c), NULL if scene cannot be used.
 scene_cameras *scene_get_camera_list(cog_scene scene, const char *call);
 
+// Detail (detail.c; architecture.md, Scene, Detail).
+
+// The measure of detail of the view of these matrices, at position, in a picture height pixels high.
+cog_scene_detail scene_detail_measure(const cog_mat4 *view, const cog_mat4 *projection, cog_vec3 position,
+                                      float height);
+
 // Lights (light.c; api.md, scene; architecture.md, Scene, Lights).
 
 // cog:wgsl/scene's CogLight, as WGSL lays it out: a light in world space, with its defaults applied.
@@ -456,49 +536,44 @@ scene_lights *scene_get_lights(cog_scene scene, const char *call);
 // through gfx_api->embed_wgsl.
 COG_THREADSAFE void scene_embed(void);
 
-// The built-in shaders (api.md, scene: the locations they read). "cog:shaders/unlit" and "cog:shaders/lit" draw a mesh
-// through their variant for the set of those locations the mesh has in a float, unorm or snorm format, joints in one
-// scene_layout_has_joints takes, and for the material's features, the textures it sets, and its alpha cutoff, from
-// defines naming them: HAS_UV for location 2 and HAS_COLOR for 4, HAS_NORMAL, HAS_TANGENT, HAS_JOINTS and HAS_WEIGHTS
-// for 1, 3, 5 and 6, HAS_BASE_COLOR_TEXTURE and the like for the textures, and HAS_ALPHA_CUTOFF for the cutoff, with
-// its float's bits in ALPHA_CUTOFF_BITS. Locations a shader does not read, or holding another format, are left out of
-// the set, and so are a texture the mesh lacks a location for, the UV and tangents where no texture takes them, and
-// joints without weights or weights without joints. A variant is made the first time it is asked for, shared by every
-// draw with its set and kept for good; the shader itself is the variant for the empty set. The main thread's.
+// A texture of group 1 that a built-in shader's material takes while it sets none of that name: an embedded one's id.
+typedef struct scene_default_texture {
+    const char *name, *texture;
+} scene_default_texture;
 
-// A group 1 binding a built-in shader's material takes while it sets none of that name: a uniform's bytes, or an
-// embedded texture's or sampler's id. A texture's has the define of the variants sampling it and the locations it takes
-// of a mesh, a bit each; it is the feature of its place among the defaults, a bit too.
-typedef struct scene_default_binding {
-    const char *name;
-    cog_bytes data;
-    const char *texture, *sampler;
-    const char *define;
-    uint16_t takes;
-} scene_default_binding;
+// shader's group 1 textures' defaults (api.md, Resources), their count in *count: none for a shader not built in.
+const scene_default_texture *scene_shader_defaults(cog_gfx_shader shader, uint32_t *count);
 
-// shader's group 1 defaults (api.md, Resources), their count in *count: none for a shader not built in.
-const scene_default_binding *scene_shader_defaults(cog_gfx_shader shader, uint32_t *count);
+// What a uniform of the WGSL type named type holds while a material sets none of it: the bytes of a built-in shader's
+// struct, CogLitMaterial in a game's own shader too, and {} for any other type, whose uniforms are zeros.
+cog_bytes scene_struct_get_defaults(const char *type);
 
-// The feature a material on shader has once it sets its binding named name: a texture's bit, 0 for any other name or
-// shader.
-uint32_t scene_shader_feature_get(cog_gfx_shader shader, const char *name);
+// Shaders' variants (architecture.md, Scene, Materials), for any shader whose source tests a flag: one for each set of
+// those flags that a mesh, a material drawn with it and what a subscriber gave its entity have between them.
 
-// Whether shader discards by a material's alpha_cutoff: unlit and lit alone.
-COG_THREADSAFE bool scene_shader_has_alpha_cutoff(cog_gfx_shader shader);
+// What a mesh and a material drawn have, and what was given with them, by which their shader's variant is chosen.
+typedef struct scene_variant_traits {
+    const cog_mesh_layout *layout; // HAS_NORMAL and the like for each location scene_layout_has_attribute gives
+    const char *const *textures;   // the names of those the material sets, HAS_ and the name in capitals each
+    uint32_t texture_count;
+    float alpha_cutoff;            // HAS_ALPHA_CUTOFF unless it is 0, its bits in ALPHA_CUTOFF_BITS
+    const char *const *features;   // the material's, "NAME" or "NAME=VALUE" each, the last of a name counting
+    uint32_t feature_count;
+    scene_flag_names given;        // by scene_api->drawing_add
+} scene_variant_traits;
 
-// shader's variant for a mesh of layout and a material of features and alpha_cutoff, 0 for none; shader itself for any
-// other shader.
-cog_gfx_shader scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout *layout, uint32_t features,
-                                    float alpha_cutoff);
+
+// shader's variant for what is drawn of traits, made the first time it is asked for, PENDING until it has compiled,
+// and shared by all that have the same of the flags shader tests: shader itself where they have none of them, and while
+// it is not ready. The main thread's.
+cog_gfx_shader scene_variant_get(cog_gfx_shader shader, const scene_variant_traits *traits);
+
+// Lets go of the variants of shaders that are not ready or were made again since, and of all once the device was lost,
+// debug's made with TEXT too, so that each is made again as it is next asked for. Each prepare's.
+void scene_variants_drop_stale(void);
 
 // Whether a variant made so far is still PENDING: for tests, which step until the variants a render asked for draw.
-bool scene_shader_variants_pending(void);
-
-// Once per device loss, at the first call after it: every variant made so far made again on the new device, each into
-// a handle of its own, the old one destroyed, and debug's variant made with TEXT destroyed, made again as it is next
-// asked for. Each prepare's, so they compile while the ids the loss lost reload.
-void scene_shader_variants_renew(void);
+bool scene_variants_pending(void);
 
 // Meshes (api.md, scene; architecture.md, Scene, Meshes): a resource holding one vertex buffer and, when indexed, one
 // index buffer, each part of it, made on the main thread; it turns READY once they are. An update makes new parts,
@@ -520,12 +595,9 @@ typedef struct scene_mesh {
     cog_gfx_index_format index_format;  // U16 where every index fits, else U32
 } scene_mesh;
 
-// Whether a shader reads format as floats: a float, half-float, unorm or snorm format, not an integer one or NONE.
-bool scene_format_reads_as_float(uint8_t format);
-
-// Whether layout has the 4 joints a vertex and their weights that bend a mesh: unsigned integers at location 5, and a
-// format read as floats at 6.
-bool scene_layout_has_joints(const cog_mesh_layout *layout);
+// Whether layout has at location what a shader reads there: 4 unsigned integers for the joints at 5, for the weights at
+// 6 a format of 4 components read as floats, which is a float, half-float, unorm or snorm one, and any such elsewhere.
+bool scene_layout_has_attribute(const cog_mesh_layout *layout, uint32_t location);
 
 // A ready mesh, NULL while it is not ready and for 0, silently, and for a stale handle, failing call. The main
 // thread's: it stays valid until the frame ends.
@@ -572,14 +644,23 @@ constexpr uint32_t scene_no_zeros = UINT32_MAX, scene_zeros_size = 16;
 
 // The pipeline that draws mesh with material, its render state, in the pass named pass into targets of those formats
 // and samples, made the first time it is asked for and kept with the material: one for each pass, mesh layout, mirrored
-// or not, targets and features of the material's, from the variant of its shader for mesh's layout and them. mirrored
-// is for entities whose world transforms mirror mesh, turning its triangles' winding around: their front faces are
-// clockwise. Its fragment entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only and
-// leaving any colour targets as they are. 0 while the material or that variant is not ready, for 0 silently and a stale
-// handle failing call, and where the material is skipped in the pass: the variant failed, or has no vs_<pass>,
-// silently, or it reads a location mesh does not have, but for 5 and 6, logged once. The render callback's.
+// or not, targets, count of the textures the material sets and flags given with the entity's drawing, from its shader's
+// variant for mesh, it and them. mirrored is for entities whose world transforms mirror mesh, turning its triangles'
+// winding around: their front faces are clockwise. Its fragment entry point is fs_<pass>, or none where the shader has
+// no fs_<pass>, drawing depth only and leaving any colour targets as they are. 0 while the material or that variant is
+// not ready, for 0 silently and a stale handle failing call, and where the material is skipped in the pass: the variant
+// failed, or has no vs_<pass>, silently, or it reads a location mesh does not have, but for 5 and 6, logged once. The
+// render callback's.
 scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
-                                            bool mirrored, const cog_gfx_targets *targets, const char *call);
+                                            bool mirrored, scene_flag_names given, const cog_gfx_targets *targets,
+                                            const char *call);
+
+// Whether material's shader declares anything in group 3, for what is given with entity's drawing: where it does not, a
+// warning naming both, once for the material. True while the shader is not ready. The render callback's.
+bool scene_material_check_group_3(cog_material material, cog_entity entity, const char *call);
+
+// What is wrong with bind, as what follows its name in a message, NULL where it sets exactly one of its members.
+const char *scene_find_bind_problem(const cog_gfx_bind *bind);
 
 // How many pipelines scene_material_pipeline has made so far, across every material: for tests, which see later
 // frames reuse them.
@@ -602,10 +683,6 @@ COG_THREADSAFE uint32_t scene_instance_components(cog_component *components, uin
 // not declare there logged then, once.
 COG_THREADSAFE void scene_material_bind(cog_material material, const char *name, cog_gfx_bind bind,
                                                const char *call);
-
-// For tests: the bind set as material's binding named name, applied so far; {} for none, for 0 silently, and for a
-// stale handle, failing call. The main thread's.
-cog_gfx_bind scene_material_binding(cog_material material, const char *name, const char *call);
 
 // The material scene keeps for drawing sprites or texts with shader, made the first time it is asked for and kept for
 // good: alpha blending, writing no depth, with no bindings nor instance component of its own, since render binds each
@@ -731,7 +808,7 @@ typedef enum scene_column {
 // The terms of the mirror's query, which its chunks give columns in.
 typedef enum scene_mirror_term {
     SCENE_MIRROR_WORLD,        // cog_world_transform
-    SCENE_MIRROR_MESH,         // cog_mesh
+    SCENE_MIRROR_MESH,         // cog_mesh, optional: one without it has cog_local_bounds
     SCENE_MIRROR_ENTITY,       // cog_scene_entity
     SCENE_MIRROR_MATERIAL,     // cog_material, optional
     SCENE_MIRROR_BOUNDS,       // cog_bounds, optional
@@ -842,7 +919,7 @@ uint32_t scene_waiting_take(scene_waiting *waiting);
 void scene_waiting_free(scene_waiting *waiting);
 
 // What an update adds to an entity carrying cog_transform (transform.c), in this order: with a mesh, the second too,
-// and with a mesh that is ready, the third.
+// and with a mesh that is ready, or none and a cog_local_bounds, the third.
 constexpr uint32_t SCENE_GAIN_COUNT = 3;
 static inline void scene_list_gained_components(cog_component gained[SCENE_GAIN_COUNT]) {
     gained[0] = scene_components.world_transform;
@@ -1040,12 +1117,6 @@ void scene_texts_sync(cog_scene scene, const char *call);
 // mesh built once per whole layout of its text and on no other frame.
 uint64_t scene_text_meshes_built(void);
 
-// An sRGB-encoded channel made linear, as colours reach shaders.
-static inline float scene_linear(uint8_t channel) {
-    float c = channel / 255.0f;
-    return c <= 0.04045f ? c / 12.92f : __builtin_powf((c + 0.055f) / 1.055f, 2.4f);
-}
-
 // Debug shapes (debug.c; api.md, scene; architecture.md, Scene, Debug drawing): lines and texts, kept by one lock from
 // any thread, each for its scene, and each scene's debug layers and what render made of its shapes for the frame.
 
@@ -1093,6 +1164,9 @@ void scene_debug_draw(const scene_debug *d, cog_mat4 view_projection, cog_rect a
 // "cog:shaders/debug"'s variant made with TEXT, which draws the texts, made by the first call: for tests, which step
 // until it is ready. The main thread's.
 cog_gfx_shader scene_debug_text_shader(void);
+
+// Lets go of it, lost with the device, so that it is made again as it is next asked for.
+void scene_debug_text_shader_drop(void);
 
 // How many times scene_debug_draw has drawn shapes so far, across every scene: for tests, which see a scene with
 // none draw none.

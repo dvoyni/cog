@@ -275,6 +275,11 @@ static bool is_loaded_as_data(const char *id, const cog_resource_type *held) {
     return held == &cog_data_type && cog_match_loader(id, &loader, nullptr, 0) && loader.fn == cog_data_load;
 }
 
+static bool ends_with(const char *text, const char *ending) {
+    size_t size = strlen(text), ending_size = strlen(ending);
+    return size >= ending_size && strcmp(text + size - ending_size, ending) == 0;
+}
+
 // Fails call for the use as another resource of id, a file no loader of its own is registered for.
 static void fail_loaded_as_data(const char *call, const char *id) {
     const char *extension = strrchr(id, '.');
@@ -282,9 +287,20 @@ static void fail_loaded_as_data(const char *call, const char *id) {
         core_fail_at_call(call, "%s: no loader is registered for it, so it was loaded as plain data", id);
         return;
     }
-    bool is_model = strcmp(extension, ".glb") == 0 || strcmp(extension, ".gltf") == 0;
+    // Those of the loaders that cog_plugin_register_builtins leaves out, and what registers each.
+    static const struct {
+        const char *ending, *hint;
+    } left_out[] = {
+        {".glb", ": call cog_plugin_register_builtins_3d"},
+        {".gltf", ": call cog_plugin_register_builtins_3d"},
+        {".material.json", ": call cog_plugin_register_builtins_3d"},
+        {".terrain.json", ": call cog_terrain_builtin_register"},
+    };
+    const char *hint = "";
+    for (size_t i = 0; i < sizeof left_out / sizeof *left_out; i++)
+        if (ends_with(id, left_out[i].ending)) extension = left_out[i].ending, hint = left_out[i].hint;
     core_fail_at_call(call, "%s: no loader is registered for *%s, so it was loaded as plain data%s", id, extension,
-                      is_model ? ": call cog_plugin_register_builtins_3d" : "");
+                      hint);
 }
 
 // Fails call for the get, use or destroy of type given handle, which holds a resource of held, the id's when id is

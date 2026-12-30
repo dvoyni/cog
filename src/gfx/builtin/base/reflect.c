@@ -1,12 +1,15 @@
 // WGSL reflection (architecture.md, Graphics, Shaders and pipelines): a module read at the level of its declarations,
-// as tokens, with no device. At module scope it reads attributes, then a var, fn or struct; every other declaration
-// is skipped to its ';', and a function's body to its closing brace, so nothing inside one is read. A vertex entry
-// point's struct parameters are resolved once the whole module is read, since WGSL declares in any order.
+// as tokens, with no device. At module scope it reads attributes, then a var, fn, struct, alias or const; every other
+// declaration is skipped to its ';', and a function's body to its closing brace, so nothing inside one is read. A
+// vertex entry point's struct parameters and the fields of uniforms are resolved once the whole module is read, since
+// WGSL declares in any order.
 
 #include "gfx/builtin/base/base.h"
 #include "core/api.h"
 
+#include <math.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,20 +29,40 @@ typedef struct token {
 typedef struct attributes {
     bool group, binding, location, builtin, vertex, fragment, compute;
     uint32_t group_value, binding_value, location_value;
+    const char *align, *size; // the module's, from the argument of @align and of @size on; NULL for none
 } attributes;
+
+typedef struct declaration declaration;
+
+// How a type lies in memory, by WGSL's rules.
+typedef struct layout {
+    uint32_t size, align; // in bytes; a size of 0 = not worked out, and of the rest only structure holds
+    cog_wgsl_scalar scalar;
+    uint32_t components, count, stride; // as cog_wgsl_field's, but for components, which NO_SCALAR may leave set
+    const declaration *structure;       // a struct's own, NULL for any other type
+} layout;
 
 // A struct member or a function parameter: its attributes, name and type.
 typedef struct field {
     attributes at;
-    const char *name, *type;
+    const char *name;
+    const char *text; // the module's, from its type on
+    layout layout;    // a member's, once its struct is laid out, or a uniform's
+    uint32_t offset;  // a member's, from its struct's start
     struct field *next;
 } field;
 
-typedef struct structure {
+// A module-scope struct, alias or const. The last two stay unread until a uniform's layout needs them.
+struct declaration {
     const char *name;
-    field *members;
-    struct structure *next;
-} structure;
+    field *members;   // a struct's
+    const char *text; // the module's, from an alias's type or a const's value on; NULL for a struct
+    bool is_const;
+    bool worked_out;  // or being worked out, so that one that holds itself ends
+    layout layout;    // a struct's or an alias's
+    double value;     // a const's, NAN for one that is not worked out
+    struct declaration *next;
+};
 
 // A list built in the arena, kept in order.
 typedef struct node {
@@ -58,9 +81,14 @@ typedef struct reader {
     token tok;
     cog_wgsl_reflection *out;
     cog_arena *arena;
-    list bindings, entries; // of cog_wgsl_binding and of parsed_entry
-    structure *structures;
+    list bindings, fields, entries; // of parsed_binding, of cog_wgsl_field and of parsed_entry
+    declaration *declarations;
 } reader;
+
+typedef struct parsed_binding {
+    cog_wgsl_binding binding;
+    const char *text; // the module's, from its type on
+} parsed_binding;
 
 // An entry point, with a vertex one's parameters until its inputs are resolved.
 typedef struct parsed_entry {
@@ -153,8 +181,12 @@ static void next(reader *r) {
     r->tok = (token){kind, start, (size_t)(r->p - start), r->line};
 }
 
+static bool is_text(const token *t, const char *text) {
+    return t->kind != TOKEN_END && strlen(text) == t->len && memcmp(t->ptr, text, t->len) == 0;
+}
+
 static bool is(const reader *r, const char *text) {
-    return r->tok.kind != TOKEN_END && strlen(text) == r->tok.len && memcmp(r->tok.ptr, text, r->tok.len) == 0;
+    return is_text(&r->tok, text);
 }
 
 // Takes the token if it is text.
@@ -231,6 +263,15 @@ static void skip_declaration(reader *r) {
 
 // ---- attributes
 
+// An integer literal's value, false for any other token and for one past 32 bits.
+static bool parse_integer(reader *r, const token *t, uint32_t *value) {
+    if (t->kind != TOKEN_NUMBER) return false;
+    char *end;
+    unsigned long long parsed = strtoull(copy_token(r, t), &end, 0);
+    *value = (uint32_t)parsed;
+    return (*end == '\0' || ((*end == 'u' || *end == 'i') && end[1] == '\0')) && parsed <= UINT32_MAX;
+}
+
 // An attribute's one argument, an integer literal, as @group, @binding and @location take it.
 static bool take_integer(reader *r, const char *attribute, uint32_t *value) {
     uint32_t line = r->tok.line;
@@ -239,10 +280,7 @@ static bool take_integer(reader *r, const char *attribute, uint32_t *value) {
         return false;
     }
     token t = r->tok;
-    char *end = nullptr;
-    unsigned long long parsed = t.kind == TOKEN_NUMBER ? strtoull(copy_token(r, &t), &end, 0) : 0;
-    bool literal = end && (*end == '\0' || ((*end == 'u' || *end == 'i') && end[1] == '\0')) && parsed <= UINT32_MAX;
-    if (!literal) {
+    if (!parse_integer(r, &t, value)) {
         fail(r, t.line, "@%s's argument is not an integer literal", attribute);
         return false;
     }
@@ -252,7 +290,6 @@ static bool take_integer(reader *r, const char *attribute, uint32_t *value) {
         fail(r, r->tok.line, "@%s takes one argument", attribute);
         return false;
     }
-    *value = (uint32_t)parsed;
     return true;
 }
 
@@ -265,17 +302,19 @@ static void read_attributes(reader *r, attributes *a) {
         }
         token name = r->tok;
         next(r);
-        if (name.len == 5 && memcmp(name.ptr, "group", 5) == 0) {
+        if (is_text(&name, "group")) {
             a->group = take_integer(r, "group", &a->group_value);
-        } else if (name.len == 7 && memcmp(name.ptr, "binding", 7) == 0) {
+        } else if (is_text(&name, "binding")) {
             a->binding = take_integer(r, "binding", &a->binding_value);
-        } else if (name.len == 8 && memcmp(name.ptr, "location", 8) == 0) {
+        } else if (is_text(&name, "location")) {
             a->location = take_integer(r, "location", &a->location_value);
         } else {
-            a->builtin |= name.len == 7 && memcmp(name.ptr, "builtin", 7) == 0;
-            a->vertex |= name.len == 6 && memcmp(name.ptr, "vertex", 6) == 0;
-            a->fragment |= name.len == 8 && memcmp(name.ptr, "fragment", 8) == 0;
-            a->compute |= name.len == 7 && memcmp(name.ptr, "compute", 7) == 0;
+            a->builtin |= is_text(&name, "builtin");
+            a->vertex |= is_text(&name, "vertex");
+            a->fragment |= is_text(&name, "fragment");
+            a->compute |= is_text(&name, "compute");
+            if (is_text(&name, "align")) a->align = r->p;
+            if (is_text(&name, "size")) a->size = r->p;
             if (is(r, "(")) skip_group(r);
         }
     }
@@ -420,17 +459,21 @@ static void read_var(reader *r, const attributes *a, uint32_t line) {
         if (!take(r, ">") && !failed(r)) fail(r, r->tok.line, "expected '>' after var's address space");
     }
     const char *name = failed(r) ? nullptr : take_name(r, "var");
-    const char *type = name && take(r, ":") ? take_type(r, ";=") : "";
+    bool typed = name && take(r, ":");
+    const char *text = r->tok.ptr;
+    const char *type = typed ? take_type(r, ";=") : "";
     skip_declaration(r);
     if (failed(r) || !a->group || !a->binding) return;
-    cog_wgsl_binding *b = core_api->arena_alloc_zero(r->arena, sizeof *b, alignof(cog_wgsl_binding));
+    parsed_binding *parsed = core_api->arena_alloc_zero(r->arena, sizeof *parsed, alignof(parsed_binding));
+    parsed->text = text;
+    cog_wgsl_binding *b = &parsed->binding;
     *b = (cog_wgsl_binding){.group = a->group_value, .binding = a->binding_value, .name = name, .type = type};
     if (!classify(space, access, type, b)) {
         fail(r, line, "%s: var%s%s%s%s%s: %s is not a binding gfx reflects", name, *space ? "<" : "", space,
              *access ? ", " : "", access, *space ? ">" : "", type);
         return;
     }
-    append(r, &r->bindings, b);
+    append(r, &r->bindings, parsed);
 }
 
 // A parameter or struct member list's fields, up to its closing token: attributes, then name: type.
@@ -449,7 +492,8 @@ static field *read_fields(reader *r, const char *close, const char *what) {
             fail(r, r->tok.line, "expected ':' after %s", f->name);
             break;
         }
-        f->type = take_type(r, close[0] == ')' ? ",)" : ",}");
+        f->text = r->tok.ptr;
+        pass_type(r, close[0] == ')' ? ",)" : ",}", nullptr);
         take(r, ",");
         *at = f;
         at = &f->next;
@@ -457,17 +501,28 @@ static field *read_fields(reader *r, const char *close, const char *what) {
     return first;
 }
 
-static void read_struct(reader *r) {
-    structure *s = core_api->arena_alloc_zero(r->arena, sizeof *s, alignof(structure));
-    s->name = take_name(r, "struct");
+// struct name { members }; alias name = type; or const name: type = value;
+static void read_declaration(reader *r) {
+    bool is_struct = is(r, "struct"), is_const = is(r, "const");
+    next(r);
+    declaration *d = core_api->arena_alloc_zero(r->arena, sizeof *d, alignof(declaration));
+    d->is_const = is_const;
+    d->name = take_name(r, is_struct ? "struct" : is_const ? "const" : "alias");
     if (failed(r)) return;
-    if (!take(r, "{")) {
-        fail(r, r->tok.line, "expected '{' after struct %s", s->name);
-        return;
+    if (is_struct) {
+        if (!take(r, "{")) {
+            fail(r, r->tok.line, "expected '{' after struct %s", d->name);
+            return;
+        }
+        d->members = read_fields(r, "}", "a struct member");
+    } else {
+        if (take(r, ":")) pass_type(r, ";=", nullptr);
+        d->text = r->p;
+        skip_declaration(r);
     }
-    s->members = read_fields(r, "}", "a struct member");
-    s->next = r->structures;
-    r->structures = s;
+    d->value = NAN;
+    d->next = r->declarations;
+    r->declarations = d;
 }
 
 // fn name(params) -> result { body }; an entry point when a is @vertex, @fragment or @compute.
@@ -492,50 +547,232 @@ static void read_fn(reader *r, const attributes *a) {
     append(r, &r->entries, e);
 }
 
-// ---- the result
+// ---- layouts
 
-static const structure *find_structure(const reader *r, const char *name) {
-    for (const structure *s = r->structures; s; s = s->next)
-        if (strcmp(s->name, name) == 0) return s;
+// The declaration the current token names, NULL for none.
+static declaration *find_declaration(const reader *r) {
+    for (declaration *d = r->declarations; d; d = d->next)
+        if (is(r, d->name)) return d;
     return nullptr;
 }
 
+// Moves r to text, a place in the module.
+static void go_to(reader *r, const char *text) {
+    r->p = text;
+    next(r);
+}
+
+static void work_out(reader *r, declaration *d);
+
+// Takes integers, consts and sums in parentheses joined by +, -, * and /: at level 0 any of them, at 1 those joined by
+// * and / alone, and at 2 a single one. NAN where it starts with any other; what follows is the caller's to check.
+static double take_sum(reader *r, int level) {
+    double value = NAN;
+    uint32_t literal;
+    token t = r->tok;
+    declaration *d = find_declaration(r);
+    next(r);
+    if (d) {
+        work_out(r, d);
+        value = d->value;
+    } else if (is_text(&t, "(")) {
+        value = take_sum(r, 0);
+        if (!take(r, ")")) return NAN;
+    } else if (parse_integer(r, &t, &literal)) {
+        value = literal;
+    }
+    while (level < 2) {
+        bool product = is(r, "*") || is(r, "/");
+        if (!product && (level == 1 || !(is(r, "+") || is(r, "-")))) break;
+        char symbol = *r->tok.ptr;
+        next(r);
+        double right = take_sum(r, product ? 2 : 1);
+        if (symbol == '*') value *= right;
+        else if (symbol == '/') value = trunc(value / right);
+        else value += symbol == '+' ? right : -right;
+    }
+    return value;
+}
+
+// Takes a count or a size, and a comma after it, through close: 0 for one that is not worked out, or past
+// cog_gfx_max_uniform_size, so that their sums and products stay within 32 bits.
+static uint32_t take_size(reader *r, const char *close) {
+    double value = take_sum(r, 0);
+    take(r, ",");
+    return take(r, close) && value > 0 && value <= cog_gfx_max_uniform_size ? (uint32_t)value : 0;
+}
+
+// value up to a multiple of step, a power of 2.
+static uint32_t round_up(uint32_t value, uint32_t step) {
+    return (value + step - 1) & ~(step - 1);
+}
+
+// The argument of an @align or a @size at text, or absent where text is NULL.
+static uint32_t read_size_argument(reader *r, const char *text, uint32_t absent) {
+    if (!text) return absent;
+    go_to(r, text);
+    return take_size(r, ")");
+}
+
+static void take_type_layout(reader *r, layout *out);
+
+// Lays a struct's members out one after another, each at a multiple of its alignment.
+static void lay_out(reader *r, declaration *s) {
+    s->layout.structure = s;
+    uint32_t end = 0, align = 1;
+    for (field *f = s->members; f; f = f->next) {
+        go_to(r, f->text);
+        take_type_layout(r, &f->layout);
+        uint32_t member_align = read_size_argument(r, f->at.align, f->layout.align);
+        uint32_t member_size = read_size_argument(r, f->at.size, f->layout.size);
+        if (!f->layout.size || !member_align || !member_size) return;
+        end = round_up(end, member_align);
+        f->offset = end;
+        end += member_size;
+        if (end > cog_gfx_max_uniform_size) return;
+        if (member_align > align) align = member_align;
+    }
+    s->layout.size = round_up(end, align);
+    s->layout.align = align;
+}
+
+// Takes a type into out, given zeroed: its size stays 0 for one that no uniform may hold, or that is not worked out.
+// Its numbers are of 4 bytes, since cog asks no device for f16.
+static void take_type_layout(reader *r, layout *out) {
+    token t = r->tok;
+    declaration *d = find_declaration(r);
+    next(r);
+    if (d) {
+        work_out(r, d);
+        *out = d->layout;
+        return;
+    }
+    if (is_text(&t, "array")) {
+        take(r, "<");
+        take_type_layout(r, out);
+        uint32_t count = take(r, ",") ? take_size(r, ">") : 0;
+        out->structure = nullptr;
+        if (!out->size) return;
+        out->stride = round_up(out->size, out->align);
+        if (out->count) out->scalar = COG_WGSL_NO_SCALAR;
+        out->size = count <= cog_gfx_max_uniform_size / out->stride ? count * out->stride : 0;
+        out->count = count;
+        return;
+    }
+
+    // f32 and its like, vec3f, vec3<f32>, mat4x3f or mat4x3<f32>.
+    size_t prefix = t.len < 4 ? 0 : memcmp(t.ptr, "vec", 3) == 0 ? 4 : memcmp(t.ptr, "mat", 3) == 0 ? 6 : 0;
+    if (t.len < prefix) return;
+    if (t.len == prefix) {
+        if (take(r, "<")) take_type_layout(r, out);
+        take(r, ",");
+        take(r, ">");
+    } else if (prefix ? t.len == prefix + 1 : t.len == 3 && memcmp(t.ptr + 1, "32", 2) == 0) {
+        static const char kinds[] = {
+            [COG_WGSL_SCALAR_F32] = 'f', [COG_WGSL_SCALAR_I32] = 'i', [COG_WGSL_SCALAR_U32] = 'u'};
+        out->scalar = COG_WGSL_SCALAR_U32;
+        while (out->scalar && kinds[out->scalar] != t.ptr[prefix]) out->scalar--;
+    }
+    uint32_t columns = prefix == 6 ? (uint32_t)(t.ptr[3] - '0') : 1;
+    uint32_t rows = prefix ? (uint32_t)(t.ptr[prefix - 1] - '0') : 1;
+    out->size = 0;
+    if (!out->scalar || rows - 1 > 3 || columns - 1 > 3) return;
+    out->components = rows;
+    out->align = rows == 3 ? 16 : rows * 4;
+    out->size = rows * 4;
+    if (prefix < 6) return;
+    out->scalar = COG_WGSL_NO_SCALAR;
+    out->size = columns * out->align;
+}
+
+// Works out d's value or layout, once.
+static void work_out(reader *r, declaration *d) {
+    if (d->worked_out) return;
+    d->worked_out = true;
+    const char *back = r->tok.ptr;
+    if (d->text) go_to(r, d->text);
+    if (d->is_const) {
+        double value = take_sum(r, 0);
+        if (is(r, ";")) d->value = value;
+    } else if (d->text) {
+        take_type_layout(r, &d->layout);
+    } else {
+        lay_out(r, d);
+    }
+    go_to(r, back);
+}
+
+// ---- the result
+
 // Adds f as an input when it has a @location; passes when given an array.
-static uint32_t add_input(const field *f, cog_wgsl_input *inputs, uint32_t count) {
+static uint32_t add_input(reader *r, const field *f, cog_wgsl_input *inputs, uint32_t count) {
     if (!f->at.location) return count;
-    if (inputs) inputs[count] = (cog_wgsl_input){.location = f->at.location_value, .name = f->name, .type = f->type};
+    if (inputs) {
+        go_to(r, f->text);
+        const char *type = take_type(r, ",)}");
+        inputs[count] = (cog_wgsl_input){.location = f->at.location_value, .name = f->name, .type = type};
+    }
     return count + 1;
 }
 
 // A vertex entry point's inputs into inputs, or their count when inputs is NULL.
-static uint32_t collect_inputs(const reader *r, const field *params, cog_wgsl_input *inputs) {
+static uint32_t collect_inputs(reader *r, const field *params, cog_wgsl_input *inputs) {
     uint32_t count = 0;
     for (const field *p = params; p; p = p->next) {
-        const structure *s = p->at.location || p->at.builtin ? nullptr : find_structure(r, p->type);
-        if (!s) count = add_input(p, inputs, count);
-        for (const field *m = s ? s->members : nullptr; m; m = m->next) count = add_input(m, inputs, count);
+        go_to(r, p->text);
+        const declaration *s = p->at.location || p->at.builtin ? nullptr : find_declaration(r);
+        if (!s) count = add_input(r, p, inputs, count);
+        for (const field *m = s ? s->members : nullptr; m; m = m->next) count = add_input(r, m, inputs, count);
     }
     return count;
 }
 
+// Adds the fields of the uniform b to r's. One whose size is not worked out gives names alone, none to be set.
+static void add_fields(reader *r, const parsed_binding *b) {
+    field uniform = {.name = b->binding.name};
+    go_to(r, b->text);
+    take_type_layout(r, &uniform.layout);
+    const declaration *s = uniform.layout.structure;
+    for (const field *f = s ? s->members : &uniform; f; f = f->next) {
+        cog_wgsl_field *out = core_api->arena_alloc_zero(r->arena, sizeof *out, alignof(cog_wgsl_field));
+        out->group = b->binding.group;
+        out->binding = b->binding.binding;
+        out->name = f->name;
+        append(r, &r->fields, out);
+        if (!uniform.layout.size) continue;
+        out->scalar = f->layout.scalar;
+        out->components = f->layout.scalar ? f->layout.components : 0;
+        out->offset = f->offset;
+        out->count = f->layout.count;
+        out->stride = f->layout.stride;
+        out->uniform_size = uniform.layout.size;
+    }
+}
+
+// l's items, the first size bytes of each, copied into an array.
+static void *copy_items(reader *r, const list *l, size_t size) {
+    char *items = core_api->arena_alloc_zero(r->arena, (l->count + 1) * size, alignof(max_align_t));
+    char *at = items;
+    for (node *n = l->first; n; n = n->next, at += size) memcpy(at, n->item, size);
+    return items;
+}
+
 static void finish(reader *r) {
     cog_wgsl_reflection *out = r->out;
-    cog_wgsl_binding *bindings =
-        core_api->arena_alloc_zero(r->arena, (r->bindings.count + 1) * sizeof *bindings, alignof(cog_wgsl_binding));
-    uint32_t i = 0;
-    for (node *n = r->bindings.first; n; n = n->next, i++) {
-        bindings[i] = *(cog_wgsl_binding *)n->item;
-        if (bindings[i].group + 1 > out->group_count) out->group_count = bindings[i].group + 1;
-    }
-    out->bindings = bindings;
+    out->bindings = copy_items(r, &r->bindings, sizeof *out->bindings);
     out->binding_count = r->bindings.count;
+    for (node *n = r->bindings.first; n; n = n->next) {
+        const parsed_binding *b = n->item;
+        if (b->binding.group + 1 > out->group_count) out->group_count = b->binding.group + 1;
+        if (b->binding.kind == COG_WGSL_UNIFORM) add_fields(r, b);
+    }
+    out->fields = copy_items(r, &r->fields, sizeof *out->fields);
+    out->field_count = r->fields.count;
 
-    cog_wgsl_entry *entries =
-        core_api->arena_alloc_zero(r->arena, (r->entries.count + 1) * sizeof *entries, alignof(cog_wgsl_entry));
-    i = 0;
+    cog_wgsl_entry *entries = copy_items(r, &r->entries, sizeof *entries);
+    uint32_t i = 0;
     for (node *n = r->entries.first; n; n = n->next, i++) {
         parsed_entry *e = n->item;
-        entries[i] = e->entry;
         uint32_t count = collect_inputs(r, e->params, nullptr);
         cog_wgsl_input *inputs = core_api->arena_alloc_zero(r->arena, (count + 1) * sizeof *inputs, alignof(cog_wgsl_input));
         collect_inputs(r, e->params, inputs);
@@ -560,7 +797,7 @@ cog_wgsl_reflection *cog_wgsl_reflect(cog_bytes text) {
         if (failed(&r)) break;
         if (take(&r, "var")) read_var(&r, &a, line);
         else if (take(&r, "fn")) read_fn(&r, &a);
-        else if (take(&r, "struct")) read_struct(&r);
+        else if (is(&r, "struct") || is(&r, "alias") || is(&r, "const")) read_declaration(&r);
         else skip_declaration(&r);
     }
     if (!failed(&r)) finish(&r);

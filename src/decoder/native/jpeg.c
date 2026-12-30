@@ -10,7 +10,7 @@ static cog_decoder_answer read_jpeg(void *, cog_bytes file, cog_decoded_image *i
 }
 
 static cog_registered_image_decoder jpeg_decoder = {.decoder = {.name = "JPEG", .read = read_jpeg},
-                                                   .count_bytes = cog_decoder_count_jpeg_bytes};
+                                                   .read_header = cog_decoder_read_jpeg_header};
 
 void cog_decoder_register_jpeg(void) {
     cog_decoder_register_builtin_image(&jpeg_decoder);

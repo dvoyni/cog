@@ -67,12 +67,12 @@ const sources = [_]Sources{
     // The decoders, no module, those that compile a vendored library in vendor_sources, and those over one of several
     // files in vendor_libraries.
     .{ .dir = "decoder", .files = &.{ "builtins.c", "decoder.c", "ktx2.c", "ogg.c" } },
-    .{ .dir = "decoder/web", .files = &.{ "decode.c", "headers.c", "image.c", "jpeg.c", "mp3.c", "opus.c", "png.c", "sound.c", "stream.c", "vorbis.c", "wav.c", "wav_stream.c", "webp.c" } },
+    .{ .dir = "decoder/web", .files = &.{ "decode.c", "exact_png.c", "headers.c", "image.c", "jpeg.c", "mp3.c", "opus.c", "png.c", "sound.c", "stream.c", "vorbis.c", "wav.c", "wav_stream.c", "webp.c" } },
     // The JSON reader and writer, no module either.
     .{ .dir = "json", .files = &.{ "double.c", "json.c", "writer.c" } },
     // The loader of glTF models, no module either.
     .{ .dir = "gltf", .files = &.{ "clips.c", "loader.c", "skeletons.c", "structure.c" } }, // and meshopt.c, in vendor_libraries
-    .{ .dir = "gfx/builtin/base", .files = &.{ "atlas.c", "buffer.c", "default_font.c", "draw.c", "embedded.c", "font.c", "image.c", "image_memory.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "plugin.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
+    .{ .dir = "gfx/builtin/base", .files = &.{ "atlas.c", "buffer.c", "default_font.c", "draw.c", "embedded.c", "font.c", "image.c", "image_array.c", "image_memory.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "plugin.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/builtin", .files = &.{ "api.c", "error_scopes.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c" } },
     .{ .dir = "gfx/builtin/native", .files = &.{ "device.c", "gpu_time.c" } },
     .{ .dir = "gfx/builtin/web", .files = &.{ "bitmap.c", "device.c", "webgpu.c" } },
@@ -99,9 +99,10 @@ const sources = [_]Sources{
     .{ .dir = "audio", .files = &.{"mcp.c"} },
     .{ .dir = "ecs/builtin", .files = &.{ "api.c", "command.c", "component.c", "component_json.c", "component_write_json.c", "entity_read_json.c", "entity_write_json.c", "prefab.c", "prefab_file.c", "prefab_load.c", "prefab_serialize.c", "query.c", "storage.c", "string.c", "world.c", "world_read_json.c", "world_write_json.c" } },
     .{ .dir = "ecs", .files = &.{ "mcp.c", "world_tree.c" } },
-    .{ .dir = "scene", .files = &.{"text_form.c"} },
-    .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "components.c", "debug.c", "embedded.c", "entity.c", "given.c", "glyphs.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "runs.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
+    .{ .dir = "scene", .files = &.{ "material_form.c", "material_loader.c", "material_parts.c", "text_form.c" } },
+    .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "components.c", "debug.c", "detail.c", "drawing.c", "embedded.c", "entity.c", "given.c", "glyphs.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "runs.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c", "variants.c" } },
     .{ .dir = "skeletal_anim/builtin", .files = &.{ "api.c", "asked.c", "bind.c", "body_part.c", "box.c", "character.c", "components.c", "crowd.c", "draw.c", "fade.c", "join.c", "joint.c", "kept_pose.c", "match.c", "mix.c", "motion.c", "playing.c", "pose.c", "skeleton.c", "skin.c", "skin_box.c", "turn.c", "world_query.c" } },
+    .{ .dir = "terrain/builtin", .files = &.{ "api.c", "changes.c", "embedded.c", "given.c", "gpu_copy.c", "grounds.c", "holes.c", "loader.c", "normals.c", "patches.c", "questions.c", "terrain.c" } },
     .{ .dir = "ui/builtin", .files = &.{ "api.c", "clip.c", "components.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
     .{ .dir = "ui", .files = &.{"mcp.c"} },
     .{ .dir = "tween/builtin", .files = &.{ "api.c", "easing.c", "marker.c", "override.c", "path.c", "sequence.c", "timeline.c" } },
@@ -123,6 +124,7 @@ const sources = [_]Sources{
 const wgsl_sources = [_]Sources{
     .{ .dir = "gfx/builtin/wgsl", .files = &.{"mips.wgsl"} },
     .{ .dir = "scene/builtin/wgsl", .files = &.{ "clear.wgsl", "debug.wgsl", "lighting.wgsl", "lit.wgsl", "material.wgsl", "scene.wgsl", "skin.wgsl", "sprite.wgsl", "sprite_shader.wgsl", "text.wgsl", "text_shader.wgsl", "unlit.wgsl" } },
+    .{ .dir = "terrain/builtin/wgsl", .files = &.{ "ground.wgsl", "terrain.wgsl", "terrain_shader.wgsl" } },
 };
 
 /// The systems whose libraries embed SDL_GameControllerDB (architecture.md, Input).
@@ -140,7 +142,7 @@ const vendor_sources = [_]Sources{
     // miniaudio's devices on iOS must compile as Objective-C (architecture.md, Platform code).
     .{ .dir = "audio/builtin/ios", .files = &.{"miniaudio.m"} },
     // The decoders, a library once for each format, so that a game links those it registers alone.
-    .{ .dir = "decoder/native", .files = &.{ "jpeg.c", "mp3.c", "png.c", "vorbis.c", "wav.c" } },
+    .{ .dir = "decoder/native", .files = &.{ "exact_png.c", "jpeg.c", "mp3.c", "png.c", "vorbis.c", "wav.c" } },
     .{ .dir = "gfx/builtin/base", .files = &.{"stb_truetype.c"} },
     .{ .dir = "gfx", .files = &.{"stb_image_write.c"}, .except = &.{.web} },
     // The Wayland protocols' code, under names of cog's own rather than internal, since the window's several files
@@ -328,13 +330,14 @@ const test_programs = [_]Sources{
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     // On the web, its disks read what is served beside its page.
     .{ .dir = "platform", .windowed = true, .web_files = "platform/served", .library = "platform/builtin/library/carried.c", .files = &.{ "implementation_tests.c", "locale_browser_tests.c", "registry_tests.c", "web_disk_tests.c", "builtin/android_activity_tests.c", "builtin/android_assets_tests.c", "builtin/android_gamepad_tests.c", "builtin/android_input_tests.c", "builtin/android_insets_tests.c", "builtin/android_lifecycle_tests.c", "builtin/android_log_tests.c", "builtin/android_text_tests.c", "builtin/cog_test_tests.c", "builtin/compose_tests.c", "builtin/cursor_tests.c", "builtin/device_tests.c", "builtin/dinput_tests.c", "builtin/disk_tests.c", "builtin/display_tests.c", "builtin/evdev_tests.c", "builtin/event_tests.c", "builtin/files_tests.c", "builtin/gamecontroller_tests.c", "builtin/gamepad_family_tests.c", "builtin/gamepad_mapping_tests.c", "builtin/gamepad_tests.c", "builtin/ibus_tests.c", "builtin/input_tests.c", "builtin/ios_keys_tests.c", "builtin/ios_touch_tests.c", "builtin/ios_window_tests.c", "builtin/keys_tests.c", "builtin/library_tests.c", "builtin/lifecycle_tests.c", "builtin/loop_tests.c", "builtin/mouse_tests.c", "builtin/pack_tests.c", "builtin/text_tests.c", "builtin/wayland_keys_tests.c", "builtin/wayland_mouse_tests.c", "builtin/wayland_tests.c", "builtin/web_audio_tests.c", "builtin/web_device_tests.c", "builtin/web_gamepad_tests.c", "builtin/web_keyboard_tests.c", "builtin/web_pointer_tests.c", "builtin/web_window_tests.c", "builtin/win32_keys_tests.c", "builtin/win32_mouse_tests.c", "builtin/win32_tests.c", "builtin/win32_window_tests.c", "builtin/window_tests.c", "builtin/x11_keys_tests.c", "builtin/x11_mouse_tests.c", "builtin/x11_tests.c", "builtin/xinput_tests.c", "headless/metrics_tests.c", "headless/run_tests.c", "headless/window_tests.c" } },
-    .{ .dir = "gfx", .windowed = true, .files = &.{ "design_size_tests.c", "implementation_tests.c", "builtin/atlas_loss_tests.c", "builtin/atlas_tests.c", "builtin/bindings_tests.c", "builtin/buffer_tests.c", "builtin/caret_tests.c", "builtin/compressed_tests.c", "builtin/compute_tests.c", "builtin/decoder_tests.c", "builtin/device_tests.c", "builtin/draw_tests.c", "builtin/font_run_tests.c", "builtin/font_tests.c", "builtin/frame_metrics_tests.c", "builtin/glyph_tests.c", "builtin/gpu_time_tests.c", "builtin/icon_tests.c", "builtin/image_memory_tests.c", "builtin/image_sdf_tests.c", "builtin/image_tests.c", "builtin/includes_tests.c", "builtin/indexed_tests.c", "builtin/ktx2_tests.c", "builtin/loaders_tests.c", "builtin/loss_tests.c", "builtin/metrics_tests.c", "builtin/pass_tests.c", "builtin/pipeline_tests.c", "builtin/prebaked_tests.c", "builtin/preprocessor_tests.c", "builtin/quit_tests.c", "builtin/readback_tests.c", "builtin/reflect_tests.c", "builtin/resources_tests.c", "builtin/sampler_tests.c", "builtin/screen_tests.c", "builtin/shader_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/texture_tests.c", "builtin/upload_budget_tests.c", "builtin/web_device_tests.c", "builtin/web_loss_tests.c", "headless/frames_tests.c", "headless/resources_tests.c" } },
-    .{ .dir = "decoder", .files = &.{ "header_tests.c", "image_tests.c", "ktx2_tests.c", "register_tests.c", "sound_register_tests.c", "sound_tests.c" } },
+    .{ .dir = "gfx", .windowed = true, .files = &.{ "design_size_tests.c", "implementation_tests.c", "builtin/atlas_loss_tests.c", "builtin/atlas_tests.c", "builtin/bindings_tests.c", "builtin/buffer_tests.c", "builtin/caret_tests.c", "builtin/compressed_tests.c", "builtin/compute_tests.c", "builtin/decoder_tests.c", "builtin/device_tests.c", "builtin/draw_tests.c", "builtin/font_run_tests.c", "builtin/font_tests.c", "builtin/frame_metrics_tests.c", "builtin/glyph_tests.c", "builtin/gpu_time_tests.c", "builtin/icon_tests.c", "builtin/image_array_tests.c", "builtin/image_memory_tests.c", "builtin/image_sdf_tests.c", "builtin/image_tests.c", "builtin/includes_tests.c", "builtin/indexed_tests.c", "builtin/ktx2_tests.c", "builtin/loaders_tests.c", "builtin/loss_tests.c", "builtin/metrics_tests.c", "builtin/pass_tests.c", "builtin/pipeline_tests.c", "builtin/prebaked_tests.c", "builtin/preprocessor_tests.c", "builtin/quit_tests.c", "builtin/readback_tests.c", "builtin/reflect_tests.c", "builtin/resources_tests.c", "builtin/sampler_tests.c", "builtin/screen_tests.c", "builtin/shader_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/texture_tests.c", "builtin/upload_budget_tests.c", "builtin/web_device_tests.c", "builtin/web_loss_tests.c", "headless/frames_tests.c", "headless/resources_tests.c" } },
+    .{ .dir = "decoder", .files = &.{ "exact_png_tests.c", "header_tests.c", "image_tests.c", "ktx2_tests.c", "register_tests.c", "sound_register_tests.c", "sound_tests.c" } },
     .{ .dir = "json", .files = &.{ "json_tests.c", "writer_tests.c" } },
     .{ .dir = "gltf", .files = &.{ "clip_tests.c", "fuzz_tests.c", "loader_tests.c", "skeleton_tests.c" } },
     .{ .dir = "ecs", .files = &.{ "component_write_tests.c", "description_tests.c", "layout_tests.c", "metrics_tests.c", "prefab_file_copy_tests.c", "prefab_file_tests.c", "prefab_load_tests.c", "prefab_part_tests.c", "prefab_resource_tests.c", "prefab_tests.c", "spawn_time_tests.c", "string_tests.c", "world_load_tests.c", "world_save_tests.c", "builtin/addition_tests.c", "builtin/change_tests.c", "builtin/command_tests.c", "builtin/command_thread_tests.c", "builtin/component_tests.c", "builtin/destroy_tests.c", "builtin/query_tests.c", "builtin/removal_tests.c", "builtin/stamp_tests.c", "builtin/storage_tests.c", "builtin/world_tests.c" } },
-    .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "prefab_file_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/design_size_tests.c", "builtin/draw_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/hook_tests.c", "builtin/icon_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/local_bounds_tests.c", "builtin/loss_tests.c", "builtin/material_tests.c", "builtin/mesh_tests.c", "builtin/metrics_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/prebaked_tests.c", "builtin/skin_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/tint_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/world_tests.c" } },
+    .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "prefab_file_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/design_size_tests.c", "builtin/detail_tests.c", "builtin/draw_tests.c", "builtin/drawing_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/hook_tests.c", "builtin/icon_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/local_bounds_tests.c", "builtin/loss_tests.c", "builtin/material_file_tests.c", "builtin/material_tests.c", "builtin/material_texture_tests.c", "builtin/mesh_tests.c", "builtin/metrics_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/prebaked_tests.c", "builtin/skin_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/tint_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/var_tests.c", "builtin/variant_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "skeletal_anim", .files = &.{ "bind_tests.c", "body_part_tests.c", "box_tests.c", "fade_tests.c", "match_tests.c", "mix_tests.c", "motion_tests.c", "skeleton_tests.c", "skin_tests.c", "turn_tests.c", "builtin/crowd_tests.c", "builtin/draw_tests.c", "builtin/memory_tests.c", "builtin/place_tests.c" } },
+    .{ .dir = "terrain", .files = &.{ "change_tests.c", "file_tests.c", "ground_tests.c", "point_tests.c", "ray_tests.c", "builtin/draw_tests.c", "builtin/ground_tests.c", "builtin/patch_tests.c", "builtin/shader_tests.c" } },
     .{ .dir = "ui", .shards = 3, .files = &.{ "component_tests.c", "example_tests.c", "metrics_tests.c", "prefab_file_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
@@ -353,7 +356,7 @@ const wickwalk_files = [_][]const u8{ "art.c", "controls.c", "game.c", "levels.c
 
 /// cogtool's test program, built only for a desktop host, with cogtool's own
 /// files but its main.
-const cogtool_tests: Sources = .{ .dir = "cogtool", .files = &.{ "android_tests.c", "bundle_tests.c", "cogtool_tests.c", "folder_tests.c", "ios_tests.c", "macos_tests.c", "scratch.c", "traits_tests.c", "web_tests.c" } };
+const cogtool_tests: Sources = .{ .dir = "cogtool", .files = &.{ "android_tests.c", "bundle_tests.c", "cogtool_tests.c", "drawn_landscape_tests.c", "folder_tests.c", "ios_tests.c", "landscape_tests.c", "macos_tests.c", "scratch.c", "traits_tests.c", "web_tests.c" } };
 
 /// The desktop hosts cogtool is built for (architecture.md, Targets).
 const tool_hosts = [_]std.Target.Query{
@@ -516,7 +519,7 @@ pub fn build(b: *std.Build) !void {
         const package_copy = copyPackage(b);
         addWebSteps(b, options, package_copy);
         addExamples(b, options, static, cogtool, mcp, profiling, package_copy);
-        addBench(b, options);
+        addBench(b, options, tests.android_folder);
         addPackageCheck(b, options, package_copy);
     } else |_| {}
     // Last, since it reaches every compile step the ones above made.
@@ -1929,7 +1932,7 @@ const module_headers = [_][]const u8{
     "cog/plugins/fs.h",         "cog/plugins/locale.h",  "cog/plugins/browser.h",      "cog/plugins/text_input.h",
     "cog/plugins/gfx.h",        "cog/plugins/audio.h",   "cog/decoder.h",              "cog/json.h",
     "cog/gltf.h",               "cog/plugins/ecs.h",     "cog/plugins/scene.h",        "cog/plugins/skeletal_anim.h",
-    "cog/plugins/ui.h",
+    "cog/plugins/terrain.h",    "cog/plugins/ui.h",
     "cog/plugins/tween.h",      "cog/plugins/storefront.h",
     "cog/plugins/network.h",    "cog/plugins/localization.h",
     "cog/plugins/mcp.h",        "cog/test.h",
@@ -2160,17 +2163,18 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// others', nor the JSON reader, which gfx's and audio's readers of traits
 /// call and nothing in it does, ecs among it. Nor does any of those hold the
 /// loader of prefabs' files, its reading of a component or what writes such a
-/// file, nor the loader of models, skeletal animation and the 3D call that
-/// registers both, nor the first two gfx's default font, which they do not
-/// register. One more, `tests/build/models.c`, registers the loader of models
-/// and holds neither the loader of prefabs' files nor what writes one, nor
-/// skeletal animation. The
+/// file, nor the loader of models, that of materials' files, skeletal animation
+/// and the 3D call that registers them, nor terrain, nor the first two gfx's default font, which
+/// they do not register. One more, `tests/build/models.c`, registers the loader
+/// of models and holds neither the loader of prefabs' files nor what writes
+/// one, nor that of materials' files, nor skeletal animation, nor terrain. None reads a PNG exactly, so none
+/// holds that code. The
 /// web's libcog.a holds no libwebp, libopus, stb_vorbis or
 /// miniaudio, so none of them may. On Windows neither imports winhttp.dll,
 /// network's client; ws2_32.dll, MCP's sockets, they may, since Rust's runtime
 /// does.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
-    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network, localization and MCP, platform's, gfx's, network's and audio's devices, a decoder, the JSON reader, the loader of models, skeletal animation, or gfx's default font");
+    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network, localization and MCP, platform's, gfx's, network's and audio's devices, a decoder, the exact reading of a PNG, the JSON reader, the loader of models, that of materials' files, skeletal animation, terrain, or gfx's default font");
     const checker = b.addExecutable(.{
         .name = "plugins-symbols",
         .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
@@ -2222,6 +2226,8 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     const models = PluginsProgram.add(b, o, static, checker, "models", "tests/build", &.{"models.c"});
     models.checkPrefabFileLoader();
     models.checkSkeletalAnim();
+    models.checkTerrain();
+    models.checkMaterialLoader();
     step.dependOn(&models.check.step);
     for (decoder_names, 0..) |name, i| {
         const part: SourcesPart = .{ .file = b.fmt("{s}.c", .{name}) };
@@ -2230,6 +2236,9 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
         for ([_]PluginsProgram{ no_audio, headless }) |program| program.checkPart(part, owner, marker);
         for (decoder_programs, 0..) |program, j| if (i != j) program.checkPart(part, owner, marker);
     }
+    // None reads a PNG exactly, which no register call brings: the first two hold none of its file's folder, below.
+    for ([_]PluginsProgram{ game, models } ++ decoder_programs) |program|
+        program.checkPart(.{ .file = "exact_png.c" }, "the exact reading of a PNG's", "cog_decoder_read_exact_png");
     // And what several decoders share.
     const decoders_dir = if (OsDir.web.builds(o.target.result)) "decoder/web" else "decoder/native";
     for ([_]PluginsProgram{ no_audio, headless }) |program| {
@@ -2341,9 +2350,14 @@ const PluginsProgram = struct {
     }
 
     /// Checks the program against what a 3D game alone needs, which cog_plugin_register_builtins does not register: the
-    /// loader of models, skeletal animation, and the call that registers both.
+    /// loader of models, that of materials' files with the reading of their keys, skeletal animation, the call that
+    /// registers them, and terrain, which has a call of its own.
     fn check3d(p: PluginsProgram) void {
         p.checkSkeletalAnim();
+        p.checkTerrain();
+        p.checkMaterialLoader();
+        p.checkPart(.{ .file = "material_form.c" }, "the reading of a material's keys", "scene_material_form_read");
+        p.checkPart(.{ .file = "material_parts.c" }, "the loading of what a material's keys name", "scene_material_form_load_parts");
         p.checkPart(.{ .dir = "gltf" }, "the loader of models'", "cog_gltf_loader_register");
         p.checkPart(.{ .file = "builtins_3d.c" }, "the 3D call's", "cog_plugin_register_builtins_3d");
     }
@@ -2351,6 +2365,16 @@ const PluginsProgram = struct {
     /// Checks the program against skeletal animation, which the loader of models does without.
     fn checkSkeletalAnim(p: PluginsProgram) void {
         p.checkPart(.{ .dir = "skeletal_anim" }, "skeletal animation's", "cog_skeletal_anim_builtin_register");
+    }
+
+    /// Checks the program against the loader of materials' files, which the loader of models does without.
+    fn checkMaterialLoader(p: PluginsProgram) void {
+        p.checkPart(.{ .file = "material_loader.c" }, "the loader of materials' files'", "cog_material_loader_register");
+    }
+
+    /// Checks the program against terrain, which no call but its own registers.
+    fn checkTerrain(p: PluginsProgram) void {
+        p.checkPart(.{ .dir = "terrain" }, "terrain's", "cog_terrain_builtin_register");
     }
 
     /// Has `step` check that the program, a Windows one, does not import `dll`.
@@ -2777,18 +2801,19 @@ fn cogtoolExe(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
 fn addCogtool(b: *std.Build, mod: *std.Build.Module, t: std.Target, with_main: bool) void {
     // The pack format's path rules, shared with platform's reader, the mark of
     // Steam's plugin (src/storefront/steam/mark.h), and the
-    // stb libraries its icons are made with (icons.c).
+    // stb libraries its icons and its PNGs are made with (icons.c, png.c).
     mod.addIncludePath(b.path("src"));
     mod.addIncludePath(b.path("include"));
     mod.addIncludePath(b.path("vendor/stb"));
     mod.addIncludePath(b.path("vendor/stb_image_resize2"));
     // Its commands, and the system's own file.
     const system = if (OsDir.windows.builds(t)) "windows.c" else "posix.c";
-    mod.addCSourceFiles(.{ .root = b.path("tools/cogtool"), .files = &.{ "android.c", "apple.c", "bundle.c", "cogtool.c", "folder.c", "ios.c", "macos.c", "traits.c", "web.c", system }, .flags = &cogtool_flags });
-    // What it reads a model and its images' traits with (traits.c), the loader's own, which its tests have from libcog.a.
+    mod.addCSourceFiles(.{ .root = b.path("tools/cogtool"), .files = &.{ "android.c", "apple.c", "bundle.c", "cogtool.c", "folder.c", "ios.c", "landscape.c", "macos.c", "traits.c", "web.c", system }, .flags = &cogtool_flags });
+    // What it reads a model, its images' traits (traits.c) and a landscape's file (landscape.c) with, the loader's own,
+    // which its tests have from libcog.a.
     if (with_main) mod.addCSourceFiles(.{ .root = b.path("src"), .files = &.{ "gltf/structure.c", "json/json.c" }, .flags = &c_flags });
     // Optimized in Debug too, where scaling cog's icon to an app's sizes would take each bundle a third of a second.
-    mod.addCSourceFile(.{ .file = b.path("tools/cogtool/icons.c"), .flags = &(cogtool_flags ++ .{"-O2"}) });
+    mod.addCSourceFiles(.{ .root = b.path("tools/cogtool"), .files = &.{ "icons.c", "png.c" }, .flags = &(cogtool_flags ++ .{"-O2"}) });
     if (with_main) mod.addCSourceFile(.{ .file = b.path("tools/cogtool/main.c"), .flags = &cogtool_flags });
     // CommandLineToArgvW, which gives the arguments in UTF-16.
     if (OsDir.windows.builds(t)) mod.linkSystemLibrary("shell32", .{ .use_pkg_config = .no });
@@ -3711,15 +3736,17 @@ fn addPackageBuild(b: *std.Build, folder: std.Build.LazyPath, what: []const u8, 
 
 /// The proofs' benchmarks (spec-v0.2.0.md, The proof), outside the suite,
 /// built for the host in ReleaseFast against this tree's libcog.a, which they
-/// share: `bench-sprites`, `bench-ui`, `bench-prefabs` and
-/// `bench-characters`, whose library is in single-thread mode, as what it
-/// measures is held to one thread. The last two run on the web too, in
-/// ReleaseSmall, as a game ships there.
-fn addBench(b: *std.Build, o: Options) void {
+/// share: `bench-sprites`, `bench-ui`, `bench-prefabs`, `bench-characters`,
+/// whose library is in single-thread mode, as what it measures is held to one
+/// thread, and `bench-terrain`. The last three run on the web too, in
+/// ReleaseSmall, as a game ships there, and `bench-terrain` on Android, from a
+/// folder under `android_folder`, `-Dandroid-test-folder`.
+fn addBench(b: *std.Build, o: Options, android_folder: []const u8) void {
     const sprites = b.step("bench-sprites", "Build the sprites benchmark for the host and run it, on the world and on v0.1.0, from C and Go");
     const ui = b.step("bench-ui", "Build the UI benchmark for the host and run it, from C and Go");
     const prefabs = b.step("bench-prefabs", "Build the prefabs benchmark for the host, or the web, and run it");
     const characters = b.step("bench-characters", "Build the characters benchmark for the host, or the web, and run it");
+    const terrain = b.step("bench-terrain", "Build the terrain benchmark for the host, the web or Android, and run it");
     const web = OsDir.web.builds(o.target.result);
     if (web) {
         var small = o;
@@ -3727,9 +3754,14 @@ fn addBench(b: *std.Build, o: Options) void {
         const libcog = staticLibcog(b, small, cogLibrary(b, small, .static));
         addWebBench(b, small, prefabs, prefabs_bench, libcog);
         addWebBench(b, small, characters, characters_bench, libcog);
+        addWebBench(b, small, terrain, terrain_bench, libcog);
     } else if (!o.target.query.isNative()) {
         prefabs.dependOn(&b.addFail("bench-prefabs runs on the host and on wasm32-wasi: leave out another -Dtarget").step);
         characters.dependOn(&b.addFail("bench-characters runs on the host and on wasm32-wasi: leave out another -Dtarget").step);
+        if (OsDir.android.builds(o.target.result))
+            addAndroidBench(b, o, terrain, terrain_bench, android_folder)
+        else
+            terrain.dependOn(&b.addFail("bench-terrain runs on the host, on wasm32-wasi and on Android: leave out another -Dtarget").step);
     }
     if (!o.target.query.isNative()) {
         sprites.dependOn(&b.addFail("bench-sprites runs on the host: leave out -Dtarget").step);
@@ -3742,13 +3774,15 @@ fn addBench(b: *std.Build, o: Options) void {
     addSpritesBench(b, fast, sprites, libcog);
     addUiBench(b, fast, ui, libcog);
     addWebBench(b, fast, prefabs, prefabs_bench, libcog);
+    addWebBench(b, fast, terrain, terrain_bench, libcog);
     var one_thread = fast;
     one_thread.single_thread = true;
     addWebBench(b, one_thread, characters, characters_bench, staticLibcog(b, one_thread, cogLibrary(b, one_thread, .static)));
 }
 
-/// A benchmark that runs on the web too: `bench/<name>/`, in C alone.
-const WebBench = struct { name: []const u8, files: []const []const u8 };
+/// A benchmark that runs on the web too: `bench/<name>/`, in C alone, with the
+/// arguments its run there gives `tests/web/runner.js`.
+const WebBench = struct { name: []const u8, files: []const []const u8, runner_args: []const []const u8 = &.{} };
 
 /// `zig build bench-prefabs`: prefabs' proof, and a world's save.
 const prefabs_bench: WebBench = .{ .name = "prefabs", .files = &.{ "bench.c", "saves.c" } };
@@ -3756,19 +3790,47 @@ const prefabs_bench: WebBench = .{ .name = "prefabs", .files = &.{ "bench.c", "s
 /// `zig build bench-characters`: skeletal animation's proof.
 const characters_bench: WebBench = .{ .name = "characters", .files = &.{ "bench.c", "models.c" } };
 
-/// Builds `bench` over `libcog`, on headless platform and gfx, and runs it.
-/// On the web it runs as a test program does, in `tests/web/runner.js`, its
-/// page isolated for the finer clock.
-fn addWebBench(b: *std.Build, o: Options, step: *std.Build.Step, bench: WebBench, libcog: std.Build.LazyPath) void {
+/// `zig build bench-terrain`: terrain's proof, on the machine's GPU, in
+/// Chromium too, whose tests' run draws by the processor.
+const terrain_bench: WebBench = .{
+    .name = "terrain",
+    .files = &.{ "bench.c", "grounds.c", "land.c" },
+    .runner_args = &.{ "--test-timeout=900", "--chromium-arg=--use-webgpu-adapter=default", "--chromium-arg=--ignore-gpu-blocklist" },
+};
+
+/// `bench`'s module over `libcog`, for any target.
+fn benchModule(b: *std.Build, o: Options, bench: WebBench, libcog: std.Build.LazyPath) *std.Build.Module {
     const web = OsDir.web.builds(o.target.result);
     const mod = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true, .stack_protector = if (web) false else null });
     mod.addIncludePath(b.path("include"));
+    mod.addIncludePath(b.path("vendor/stb"));
     mod.addCSourceFiles(.{ .root = b.path(b.fmt("bench/{s}", .{bench.name})), .files = bench.files, .flags = &example_flags });
     mod.addObjectFile(libcog);
     linkWgpuNeeds(mod, o.target.result);
-    const exe = b.addExecutable(.{ .name = bench.name, .root_module = mod });
+    return mod;
+}
+
+/// Builds `bench` for Android in ReleaseFast and runs it on the device adb
+/// sees, as a test program runs, from a folder of its own under `folder`.
+fn addAndroidBench(b: *std.Build, o: Options, step: *std.Build.Step, bench: WebBench, folder: []const u8) void {
+    var fast = o;
+    fast.optimize = .fast;
+    const libcog = staticLibcog(b, fast, cogLibrary(b, fast, .static));
+    const run = b.addRunArtifact(hostRunnerExe(b, "android"));
+    run.setName(b.fmt("run the {s} benchmark through adb", .{bench.name}));
+    run.addArg(folder);
+    run.addArtifactArg(targetExe(b, fast, bench.name, benchModule(b, fast, bench, libcog)));
+    run.stdio = .inherit;
+    step.dependOn(&run.step);
+}
+
+/// Builds `bench` over `libcog` and runs it. On the web it runs as a test
+/// program does, in `tests/web/runner.js`, its page isolated for the finer
+/// clock.
+fn addWebBench(b: *std.Build, o: Options, step: *std.Build.Step, bench: WebBench, libcog: std.Build.LazyPath) void {
+    const exe = b.addExecutable(.{ .name = bench.name, .root_module = benchModule(b, o, bench, libcog) });
     const run_name = b.fmt("run the {s} benchmark", .{bench.name});
-    if (!web) return runInTurn(b, step, &.{exe.getEmittedBin()}, run_name);
+    if (!OsDir.web.builds(o.target.result)) return runInTurn(b, step, &.{exe.getEmittedBin()}, run_name);
     exe.wasi_exec_model = .reactor;
     const folder = b.addWriteFiles();
     addHarnessFiles(b, folder, "", exe, getCogJs(b, o.optimize));
@@ -3776,6 +3838,7 @@ fn addWebBench(b: *std.Build, o: Options, step: *std.Build.Step, bench: WebBench
     run.setName(run_name);
     run.addFileArg(b.path("tests/web/runner.js"));
     run.addArgs(&.{ b.fmt("--name={s}", .{bench.name}), "--isolated" });
+    run.addArgs(bench.runner_args);
     run.addDirectoryArg(folder.getDirectory());
     run.stdio = .inherit;
     step.dependOn(&run.step);
@@ -4016,8 +4079,9 @@ fn exampleFolder(b: *std.Build, path: []const u8, compile: *std.Build.Step.Compi
 }
 
 /// Adds to `out`, in its folder `subfolder`, the files shipped from the folder
-/// `path`: its `files/` as they are, and its `data/` packed into `data.pack`
-/// by `packer`, the host's cogtool, with `resource_set`'s versions where given.
+/// `path`: its `files/` as they are, and its `data/`, with the land of its
+/// `landscape/` (`addLandscape`), packed into `data.pack` by `packer`, the
+/// host's cogtool, with `resource_set`'s versions where given.
 fn addShipped(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, subfolder: []const u8, resource_set: ?[]const u8, packer: *std.Build.Step.Compile) void {
     const io = b.graph.io;
     const files = b.fmt("{s}/files", .{path});
@@ -4026,8 +4090,32 @@ fn addShipped(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, s
     } else |_| {}
     const data = b.fmt("{s}/data", .{path});
     if (b.root.access(io, data, .{})) {
-        _ = out.addCopyFile(packData(b, b.path(data), resource_set, packer), b.pathJoin(&.{ subfolder, "data.pack" }));
+        const packed_files = b.addWriteFiles();
+        _ = packed_files.addCopyDirectory(b.path(data), "", .{});
+        addLandscape(b, packed_files, b.fmt("{s}/landscape", .{path}), packer);
+        _ = out.addCopyFile(packData(b, packed_files.getDirectory(), resource_set, packer), b.pathJoin(&.{ subfolder, "data.pack" }));
     } else |_| {}
+}
+
+/// Adds to `out` the terrains that `cogtool`, the host's, cuts from the
+/// landscape in the folder `path`, `<name>.landscape.json`, where there is
+/// one: in the folder `<name>`, which is what that file's `folder` says.
+fn addLandscape(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, cogtool: *std.Build.Step.Compile) void {
+    const io = b.graph.io;
+    const ending = ".landscape.json";
+    var dir = b.root.openDir(io, path, .{ .iterate = true }) catch return;
+    defer dir.close(io);
+    // A copy, whose path changes with what it holds (packData).
+    const land = b.addWriteFiles().addCopyDirectory(b.path(path), "", .{});
+    var it = dir.iterate();
+    while (it.next(io) catch |err| std.process.fatal("{s}: {t}", .{ path, err })) |entry| {
+        if (!std.mem.endsWith(u8, entry.name, ending)) continue;
+        const name = b.dupe(entry.name[0 .. entry.name.len - ending.len]);
+        const cut = b.addRunArtifact(cogtool);
+        cut.addArg("cut-landscape");
+        cut.addFileArg(land.path(b, b.fmt("{s}{s}", .{ name, ending })));
+        _ = out.addCopyDirectory(cut.addOutputDirectoryArg(name), name, .{});
+    }
 }
 
 /// The folder `data` packed into a `data.pack` by `packer`, the host's cogtool, with `resource_set`'s versions of its

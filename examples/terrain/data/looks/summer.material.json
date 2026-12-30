@@ -1,0 +1,45 @@
+{
+  "shader": "cog:shaders/terrain",
+  "features": [
+    "HIDE_REPEATS"
+  ],
+  "textures": {
+    "base_color_texture": [
+      "looks/grass.png",
+      "looks/rock.png",
+      "looks/sand.png",
+      "looks/gravel.png",
+      "looks/path.png",
+      "looks/burnt.png"
+    ],
+    "normal_texture": [
+      "looks/grass_normal.png",
+      "looks/rock_normal.png",
+      "looks/sand_normal.png",
+      "looks/gravel_normal.png",
+      "looks/path_normal.png",
+      "looks/burnt_normal.png"
+    ],
+    "height_texture": {
+      "images": [
+        "looks/grass_height.png",
+        "looks/rock_height.png",
+        "looks/sand_height.png",
+        "looks/gravel_height.png",
+        "looks/path_height.png",
+        "looks/burnt_height.png"
+      ],
+      "linear": true
+    }
+  },
+  "vars": {
+    "repeat_every": [
+      5,
+      11,
+      4,
+      4,
+      5,
+      4
+    ]
+  }
+}

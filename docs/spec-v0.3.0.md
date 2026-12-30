@@ -1,14 +1,15 @@
 # cog v0.3.0 spec
 
 What v0.3.0 builds, framed for implementation: 3D, so that a small 3D game can ship on cog, and what it stands on.
-- Behaviour is in [architecture.md](architecture.md). For prefabs and JSON that is [Described components](architecture.md#described-components), [Prefabs](architecture.md#prefabs) and [A prefab's file](architecture.md#a-prefabs-file) in its ECS, [JSON](architecture.md#json), and what [Resources](architecture.md#resources), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [The binding](architecture.md#the-binding) say of them. For glTF it is [Models](architecture.md#models), and what [Composition](architecture.md#composition), [Jobs](architecture.md#jobs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene) and [Resources](architecture.md#resources) say of it. For a world's save it is [A world's save](architecture.md#a-worlds-save) and, for what a module derived, the next sibling and the spawn time, [Described components](architecture.md#described-components). For an agent's tools over a world it is [cog's tools](architecture.md#cogs-tools), under A world, [Offering a tool](architecture.md#offering-a-tool) and, for one component read or written by itself, [A prefab's file](architecture.md#a-prefabs-file). For skeletal animation it is [Skeletal animation](architecture.md#skeletal-animation), and what [Hooks](architecture.md#hooks), [Scene](architecture.md#scene) and [Skeletons, skins and clips](architecture.md#skeletons-skins-and-clips), under Models, say of it.
-- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. The [API surface](#the-api-surface) below is what each map adds to it, and until a map's tickets land, what api.md will hold. That of prefabs and JSON, that of glTF, that of saves and that of an agent's tools over a world are built, and api.md has them; that of skeletal animation is not yet.
+- Behaviour is in [architecture.md](architecture.md). For prefabs and JSON that is [Described components](architecture.md#described-components), [Prefabs](architecture.md#prefabs) and [A prefab's file](architecture.md#a-prefabs-file) in its ECS, [JSON](architecture.md#json), and what [Resources](architecture.md#resources), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [The binding](architecture.md#the-binding) say of them. For glTF it is [Models](architecture.md#models), and what [Composition](architecture.md#composition), [Jobs](architecture.md#jobs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene) and [Resources](architecture.md#resources) say of it. For a world's save it is [A world's save](architecture.md#a-worlds-save) and, for what a module derived, the next sibling and the spawn time, [Described components](architecture.md#described-components). For an agent's tools over a world it is [cog's tools](architecture.md#cogs-tools), under A world, [Offering a tool](architecture.md#offering-a-tool) and, for one component read or written by itself, [A prefab's file](architecture.md#a-prefabs-file). For skeletal animation it is [Skeletal animation](architecture.md#skeletal-animation), and what [Hooks](architecture.md#hooks), [Scene](architecture.md#scene) and [Skeletons, skins and clips](architecture.md#skeletons-skins-and-clips), under Models, say of it. For terrain it is [Terrain](architecture.md#terrain), and what [Composition](architecture.md#composition), [Files](architecture.md#files), [Decoders](architecture.md#decoders), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene), [A shader of the game's own](architecture.md#a-shader-of-the-games-own) and [Resources](architecture.md#resources) say of it and of what it brought.
+- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. The [API surface](#the-api-surface) below is what each map adds to it, and until a map's tickets land, what api.md will hold. That of prefabs and JSON, that of glTF, that of saves, that of an agent's tools over a world and that of skeletal animation are built, and api.md has them, as it has terrain's.
 - v0.3.0 is made of maps, one a feature, as the [Roadmap](architecture.md#roadmap) lists them. Each map's docs ticket adds its part under every heading below, beside those there, and its stories go on from the last number. Here so far:
   - **prefabs and JSON,** every decision of the map [cog: prefabs, a set of entities kept as a value and put into a world as often as a game asks](https://github.com/dvoyni/cog/issues/2116) and of [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131).
   - **glTF models,** every decision of the map [cog: glTF models, a file's meshes, materials and nodes loaded and put into a world](https://github.com/dvoyni/cog/issues/2115).
   - **a world's save,** every decision of [ecs: a world saved and loaded](https://github.com/dvoyni/cog/issues/2150), which stands alone, under no map.
   - **an agent's tools over a world,** every decision of [mcp: an agent's tools over a world, its entities and components read and changed](https://github.com/dvoyni/cog/issues/2151), which stands alone too.
   - **skeletal animation,** every decision of the map [cog: skeletal animation, a model's skins and clips played, blended and asked for a joint's place](https://github.com/dvoyni/cog/issues/2117).
+  - **terrain,** every decision of the map [cog: terrain, a large landscape in seamless chunks, simpler with distance and painted with blended materials](https://github.com/dvoyni/cog/issues/2332), and what it brought for any game: materials' files and variants for every shader, texture arrays and cubemaps from files, scene's measure of detail, and an entity drawn several times.
 - This spec restates none of the behaviour. It adds:
   - the user stories;
   - the API surface api.md is built to;
@@ -57,6 +58,23 @@ cog cannot see inside a component: it is bytes. So nothing of cog's can write a 
 - A thousand characters, or a hundred on the web, must leave the frame to the game.
 - What a character plays belongs in a save and in a prefab's file, as the rest of it does.
 
+**Terrain.** A 3D game wants land: hills a player walks over and sees to the horizon, with grass that turns to rock.
+- As one mesh, 4 × 4 km with a height every metre is 33 million triangles. Cut into meshes by the game it needs levels, and where two levels meet the land cracks open, or jumps as the camera moves.
+- One texture stretched over it is a blur, and one repeated has no paths, no shores and no cliffs. No shader of cog's blends several.
+- The ground must be asked for: where a foot stands, which way a slope leans, what a shell hits, on a server without a GPU too. And it must change, where the shell went off.
+- The tools that make land write one large picture of heights, in 16 bits, which cog reads in 8, with no range in metres. Cut by hand into pieces, the edges differ.
+
+**What a material can say.** Each thing drawn in a way of its own needs code.
+- A material is made in code alone. A look an artist tries out, another shader, another roughness, is a build.
+- `lit` drops what a mesh and a material lack, by a table of its own. A game's own shader cannot: it pays for each texture, or is copied for each case.
+- One number of a shader's own is set by handing over its whole struct again.
+
+**Many images as one.** A shader that picks one of twelve grounds needs them in one texture array, and a sky needs a cube. gfx makes both from pixels, so a game decodes the images itself, all at once.
+
+**Simpler with distance.** Each thing that has a simpler form would choose it by a rule of its own, and a player's one setting for a weak machine would have to reach them all.
+
+**A plugin that draws.** What a plugin gives an entity as it is drawn is joints' matrices alone. One that has a thing drawn in many places, or with textures of its own, must leave scene and lose what scene does: culling, layers, tint, a second camera.
+
 ## Solution
 
 **Prefabs.** A game describes its components' fields once, in a table, as cog's own are. It then keeps any set of entities as a prefab, made by the commands that make living ones, in code, by a loader, or in a JSON file, and one command puts any number of copies into a world, each pointing at its own parts.
@@ -94,6 +112,26 @@ cog cannot see inside a component: it is bytes. So nothing of cog's can write a 
 - All follows from the scene's clock, so a paused scene stands, a save goes on in mid-stride, and a character nobody sees costs nothing.
 - A game's own shader bends a mesh by one more matrix in one line, and one shader serves the body and the sword.
 - It is a module of its own, which scene knows nothing of: a plugin may have hooks, moments in its work at which it calls whoever asked to be called. A 2D game carries none of it.
+
+**Terrain.** A game loads `island.prefab.json`, and a landscape stands there, lit and painted, to the horizon.
+- An author writes heights and splat maps with the tool they have, says in a small file how wide and how high the land is, and `cogtool` cuts it into terrains whose edges are the same to the bit.
+- Terrains stand side by side with no crack, no seam in the light and nothing for the game to call. Far away they are drawn simpler, and nothing jumps.
+- Each is painted with up to 8 grounds of a set as large as the author likes; stones stand above sand where they meet, and rock on a cliff is not stretched. Another material turns summer into winter.
+- A game asks for a thousand points of the ground at once, casts a ray, digs a crater across the edge of two terrains and paints a path, by calls that know no edge. All of it works with no GPU.
+- A game draws land by a shader of its own with two includes.
+- It is a module a game registers by itself. One without it carries none of it.
+
+**What a material can say.** `gold.material.json` names a shader, its features, its textures and its values, and `scene_api->material_get` gives it, as any other resource.
+- Every shader, a game's own too, is compiled for what it is used with, by the flags it tests itself.
+- One value is set by its name in the shader, from a file or from code.
+- A model's traits take the same keys, or name such a file.
+- A 2D game carries no reader of them.
+
+**Many images as one.** One call makes a texture array of several image files, and one a cube of six, decoded one by one within the limit all images share. An image that does not match the others is named by its number.
+
+**Simpler with distance.** scene tells how many pixels a metre covers at a place in a view, and one number scales that for the whole game.
+
+**A plugin that draws.** As a view is drawn a plugin may have an entity drawn any number of times, each with a number of its own, and give it textures, buffers and flags. All else is scene's, as for a mesh.
 
 ## User Stories
 
@@ -271,6 +309,59 @@ Skeletal animation:
 131. As a plugin author, I want to call others at a moment of my plugin's work, and to be called at another's, without either knowing the other.
 132. As a game developer of a 2D game, I want to carry none of it.
 
+Terrain:
+
+133. As a game developer, I want a landscape loaded by one call, so that a level's land is a file as its models are.
+134. As a game developer, I want to make a terrain from an array of my own code, so that my game generates its land.
+135. As a player, I want land to the horizon with no crack in it and nothing that jumps as I move.
+136. As a player, I want no line in the light or in the grass where two terrains meet.
+137. As a game developer, I want to make and destroy each terrain as any object, so that my game keeps only the land around the player.
+138. As a game developer, I want to ask for the ground at a thousand points at once, so that my trees stand on it.
+139. As a game developer, I want to know which ground a foot stands on, so that a step sounds right.
+140. As a game developer, I want to know where a ray meets the ground, so that a click and a shell land where they should.
+141. As a game developer, I want a server to answer the same as a player's machine, with no GPU.
+142. As a game developer, I want to dig a crater and to paint a path across the edge of two terrains by one call, and to see it in the same frame.
+143. As a game developer, I want to open a hole in the ground and put a cave's mesh in it.
+144. As a game developer, I want to keep a player's changes to the land in my own save.
+145. As an artist, I want to paint with grass, rock and sand that blend, with stones that stand above the sand.
+146. As an artist, I want rock on a cliff not stretched, with nothing to turn on.
+147. As an artist, I want a ground's pattern not to be seen to repeat, and one picture of my land for far away.
+148. As an artist, I want to give one large land to a tool, and have it cut into terrains that match, each with only the grounds it uses.
+149. As an artist, I want to change a whole landscape from summer to winter by one material.
+150. As a game developer, I want to draw land by a shader of my own, with levels, holes and grounds by an include.
+151. As a game developer, I want land of 4 × 4 km drawn on a weak GPU and in a browser with time left for the game.
+152. As a developer, I want the profiler to tell how many patches were drawn, and how long choosing them and following changes took.
+153. As a game developer of a game without terrain, I want to carry none of it.
+
+Materials' files, vars and variants:
+
+154. As an artist, I want a material in a file, its shader, its textures, its colours and its numbers, so that I try a look with no build.
+155. As a game developer, I want to change one value of a material by its name, so that a lamp glows brighter in one line.
+156. As a game developer, I want my own shader compiled without what a mesh or a material does not have, as cog's is, so that one source serves all.
+157. As a game developer, I want a shader's extras turned on by a material, so that those without them pay nothing.
+158. As a game developer, I want a cutoff to work in my own shader.
+159. As an artist, I want to say the same things of a model's materials in the file beside it, or to give the model a material of its own file.
+160. As a game developer, I want a mistake in such a file told with its line.
+
+Texture arrays and cubemaps from files:
+
+161. As a game developer, I want one texture array made of several image files, so that a shader picks one by its number.
+162. As a game developer, I want a cube made of six image files.
+163. As a game developer, I want to hear which image does not fit the others, by its number.
+
+Scene's measure of detail:
+
+164. As a player, I want one setting that has everything drawn simpler, so that my old machine keeps up.
+165. As a player, I want what I look at through a scope to be as fine as if I stood there.
+166. As a plugin author, I want scene to tell how large a thing stands on the screen in a view, so that my plugin chooses its form as cog's do.
+
+An entity drawn several times, and lights:
+
+167. As a plugin author, I want an entity drawn in many places in one draw, each told apart by a number, with all that scene does for it.
+168. As a plugin author, I want to give an entity textures of my own as it is drawn, and to choose its shader's variant.
+169. As a game developer, I want a lamp that does not reach a point to cost nothing there.
+170. As a game developer, I want numbers kept in a PNG read exactly, on the web too.
+
 ## Implementation Decisions
 
 architecture.md holds every decision. The list below frames the build and says where to read.
@@ -278,7 +369,7 @@ architecture.md holds every decision. The list below frames the build and says w
 - **The contract:**
   - [api.md](api.md) is the headers under `include/cog/`, a section each. Each ticket changes api.md, the headers and the stubs together, for the functions it adds, as AGENTS.md requires and `zig build check-headers` checks.
   - [architecture.md](architecture.md) is the behaviour each function's tests check.
-- **Modules:** one is added, `skeletal_anim`, with skeletal animation (below); prefabs, saves, an agent's tools and glTF add none. Descriptions and prefabs are ecs's, and part of every game with ecs. The code of prefabs' files is ecs's too, each of its three functions in an object file of its own, and so is that of a world's save, with its two, and `cog_component_write_json`. An agent's tools over a world are in `src/ecs/mcp.c`, as each module's are in its own. JSON stays plain functions, `src/json/`.
+- **Modules:** two are added, `skeletal_anim`, with skeletal animation, and `terrain`, with terrain (both below); prefabs, saves, an agent's tools and glTF add none. Descriptions and prefabs are ecs's, and part of every game with ecs. The code of prefabs' files is ecs's too, each of its three functions in an object file of its own, and so is that of a world's save, with its two, and `cog_component_write_json`. An agent's tools over a world are in `src/ecs/mcp.c`, as each module's are in its own. JSON stays plain functions, `src/json/`.
 - **ecs stays generic.** It names no scene, no tree, no component of another module's and no type of gfx's. The parent is a field a description marks, a resource any handle of core's, and a text in a file a form its field's row points at.
 - **Described components** are [Described components](architecture.md#described-components), from [ecs: a component's fields described, so an agent's tools can read and write a world and a game can save one](https://github.com/dvoyni/cog/issues/1995), on the research [ecs: how a component's fields can be described, from C, Zig and Go, and what each way costs](https://github.com/dvoyni/cog/issues/2143).
 - **Prefabs** are [Prefabs](architecture.md#prefabs), from:
@@ -317,6 +408,24 @@ architecture.md holds every decision. The list below frames the build and says w
   - boxes: [skeletal: the bounds of a skinned mesh, for culling and for picking](https://github.com/dvoyni/cog/issues/2293).
 - **Skinning** is in [Scene](architecture.md#scene), from [skeletal: skinning in lit, in unlit and in a game's own shader, and for a pass of depth alone](https://github.com/dvoyni/cog/issues/2292).
 - **What proves it** is from [skeletal: what proves it, an example and its models, the tests, its weight on the web, and Zig](https://github.com/dvoyni/cog/issues/2294).
+
+- **Terrain is a module,** `terrain`, with an api of its own, registered by a call of its own and by neither call that registers builtins. scene and gfx name nothing of it: what it needs of them is there for any plugin. It has no headless implementation and needs none.
+- **[Terrain](architecture.md#terrain)** is from:
+  - the entity, the resource and the module: [terrain: what a terrain is in a world, its entity, its resource, and which module draws it](https://github.com/dvoyni/cog/issues/2336), on the researches [terrain: what the terrain of other engines does, how each cuts, joins and paints it, and what level with them means](https://github.com/dvoyni/cog/issues/2333) and [terrain: what drawing and painting it costs in each way, on a weak GPU and in the browser](https://github.com/dvoyni/cog/issues/2335);
+  - heights, holes and files: [terrain: its heights, how exact and how large, its holes, and the files and code they come from](https://github.com/dvoyni/cog/issues/2337), on the research [terrain: what files hold heights, weights and ground materials, how exact each is, and what cog can read of them](https://github.com/dvoyni/cog/issues/2334);
+  - patches, levels and culling: [terrain: levels of detail, what chooses one, how two meet, and how a terrain is culled](https://github.com/dvoyni/cog/issues/2338);
+  - neighbours, and one size and one step for a scene, which narrows what the first said: [terrain: neighbours, terrains side by side with no crack and no seam in the light or the paint](https://github.com/dvoyni/cog/issues/2339);
+  - grounds and splat maps: [terrain: painting it, how many materials, how they are kept and how they blend](https://github.com/dvoyni/cog/issues/2340), whose ground's file became an ordinary material's;
+  - steep ground: [terrain: steep slopes, triplanar mapping, one projection or neither](https://github.com/dvoyni/cog/issues/2341);
+  - its shader: [terrain: its shader, cog's own and a game's, with lights, shadows, fog and decals](https://github.com/dvoyni/cog/issues/2342);
+  - changes: [terrain: changed while the game runs, its heights, holes and paint](https://github.com/dvoyni/cog/issues/2343), in metres and over a world's area, which takes the place of what the heights' ticket said of the form;
+  - points and rays: [terrain: what a game asks of it, a height, a normal, the ground's material and a ray's hit](https://github.com/dvoyni/cog/issues/2344).
+- **A landscape cut** is in [For artists](architecture.md#for-artists) and [Files](architecture.md#files), from [terrain: what cogtool does for a landscape, cutting a large one into terrains](https://github.com/dvoyni/cog/issues/2346).
+- **Materials' files, vars, features and variants for every shader** are in [Scene](architecture.md#scene), under Materials, and in [A shader of the game's own](architecture.md#a-shader-of-the-games-own), from [scene: a material's file, and variants for every shader](https://github.com/dvoyni/cog/issues/2348) and [terrain: its shader, cog's own and a game's, with lights, shadows, fog and decals](https://github.com/dvoyni/cog/issues/2342). The loader is no part of scene's plugin: a plain export, which the 3D call makes.
+- **Texture arrays and cubemaps from files** are in [Graphics](architecture.md#graphics-gfx), from [terrain: what gfx gains, a texture array made from several image files](https://github.com/dvoyni/cog/issues/2347).
+- **Scene's measure of detail, an entity drawn several times, and what a plugin gives it** are in [Scene](architecture.md#scene), under Detail and scene's hooks, from [terrain: levels of detail, what chooses one, how two meet, and how a terrain is culled](https://github.com/dvoyni/cog/issues/2338) and [terrain: its shader, cog's own and a game's, with lights, shadows, fog and decals](https://github.com/dvoyni/cog/issues/2342).
+- **A light out of range** is in [Scene](architecture.md#scene), under Lights, from [terrain: its shader, cog's own and a game's, with lights, shadows, fog and decals](https://github.com/dvoyni/cog/issues/2342).
+- **What proves it** is from [terrain: what proves it, an example, a benchmark, the tests, its weight on the web, and Zig](https://github.com/dvoyni/cog/issues/2345).
 
 Settled as the docs were written, where the decisions left them open, each with the ticket that built it. For prefabs:
 
@@ -399,6 +508,57 @@ For skeletal animation, each with the ticket that builds it:
 | A node no clip moves that stands above a moved one, below the root, is a joint too, at rest, with its entity and a `cog_joint_bind`, so that what is below it stands where the file has it; one with no moved node below it stays the game's | [gltf: clips that move plain nodes, a chest's lid and a figure of rigid parts](https://github.com/dvoyni/cog/issues/2322) |
 | A pose is worked out again too when the character's own place changes, where a joint is turned in the world's space | [skeletal_anim: a joint turned by the game](https://github.com/dvoyni/cog/issues/2312) |
 | What `skeletal_anim` writes on a described component, a hung entity's place and a skinned mesh's box, is saved with the rest and written again at the first update, so it claims neither as derived | [skeletal_anim: a thing hung on a joint, by `cog_joint_bind`](https://github.com/dvoyni/cog/issues/2313), [skeletal_anim: a character's box follows what it plays](https://github.com/dvoyni/cog/issues/2316) |
+
+For terrain and what it brought, each with the ticket that builds it:
+
+| What | Ticket |
+|---|---|
+| Every square is cut by the diagonal from its corner at (x + 1, z) to that at (x, z + 1), at each level by that level's squares | [terrain: a terrain made in code, and the ground asked for at any point](https://github.com/dvoyni/cog/issues/2365), [terrain: drawn in patches, all of them in full detail](https://github.com/dvoyni/cog/issues/2367), [terrain: simpler with distance, with no crack and no popping](https://github.com/dvoyni/cog/issues/2369) |
+| What a subscriber of `cog.scene.draw` has beside the entities: the view's matrices and its measure, as fields of `cog_scene_draw_data`, and `scene_api->drawing_add`, one `cog_scene_drawing` an entity, which gives room for the numbers | [scene: detail, how large a thing stands on the screen, and one control for it](https://github.com/dvoyni/cog/issues/2361), [scene: an entity drawn several times in a view, each with a number of its own](https://github.com/dvoyni/cog/issues/2362), [scene: textures, buffers and flags that a plugin gives an entity as it is drawn](https://github.com/dvoyni/cog/issues/2363) |
+| The key for the colour picture is `color_picture`, in a terrain's file and in a landscape's | [terrain: 8 grounds, and one colour picture for far away](https://github.com/dvoyni/cog/issues/2376), [cogtool: a landscape's splat maps and colour picture cut too](https://github.com/dvoyni/cog/issues/2382) |
+| The colour picture is mixed in from 200 m and alone from 300, constants of `cog:wgsl/terrain` with nothing to change them, until [cog: levels of detail, a mesh drawn simpler the smaller it stands on the screen](https://github.com/dvoyni/cog/issues/2123) or what follows it brings one place for a game's quality | [terrain: 8 grounds, and one colour picture for far away](https://github.com/dvoyni/cog/issues/2376) |
+| Its outermost pixels stand on the terrain's edges; it may have any size, and is a texture by its id, with an image's traits, in a landscape a PNG | [terrain: 8 grounds, and one colour picture for far away](https://github.com/dvoyni/cog/issues/2376), [cogtool: a landscape's splat maps and colour picture cut too](https://github.com/dvoyni/cog/issues/2382) |
+| A ground whose `repeat_every` is not given, or 0, has 4 m | [terrain: painted with up to 4 grounds by a splat map](https://github.com/dvoyni/cog/issues/2375) |
+| A terrain's heights, splat maps and colour picture are named from the folder of its file, and its material by its whole id | [terrain: a terrain's file, and its heights from .r16](https://github.com/dvoyni/cog/issues/2366), [terrain: painted with up to 4 grounds by a splat map](https://github.com/dvoyni/cog/issues/2375), [terrain: 8 grounds, and one colour picture for far away](https://github.com/dvoyni/cog/issues/2376) |
+| A landscape's file has `folder`, the folder its terrains are written to as the game names it, for the prefab's ids; left out, the game's root | [cogtool: a landscape's heights cut into terrains](https://github.com/dvoyni/cog/issues/2381) |
+| Its terrains' files are `island_x0_z0.terrain.json`, `island_x0_z0.r16`, `island_x0_z0_splat_0.png`, `island_x0_z0_splat_1.png` and `island_x0_z0_color.png`, the numbers counted in terrains from the land's corner | [cogtool: a landscape's heights cut into terrains](https://github.com/dvoyni/cog/issues/2381), [cogtool: a landscape's splat maps and colour picture cut too](https://github.com/dvoyni/cog/issues/2382) |
+| The names: `component`, `get_points`, `raycast`, `read_heights`, `write_heights`, `read_ground`, `write_ground`; `cog_terrain_desc`, `cog_terrain_point`, `cog_terrain_hit`, `cog_terrain_area`, `COG_TERRAIN_HOLE` | [terrain: a terrain made in code, and the ground asked for at any point](https://github.com/dvoyni/cog/issues/2365), [terrain: a ray against the ground](https://github.com/dvoyni/cog/issues/2373), [terrain: heights and holes changed while the game runs](https://github.com/dvoyni/cog/issues/2374), [terrain: grounds repainted while the game runs](https://github.com/dvoyni/cog/issues/2380) |
+| `cog_terrain` is both the resource and the component, as `cog_mesh` is, and an entity without a `cog_material` is given the terrain's at `cog.scene.update`, told to ecs as derived; where none is named it is `cog:materials/terrain` | [terrain: a terrain made in code, and the ground asked for at any point](https://github.com/dvoyni/cog/issues/2365), [terrain: drawn in patches, all of them in full detail](https://github.com/dvoyni/cog/issues/2367), [terrain: painted with up to 4 grounds by a splat map](https://github.com/dvoyni/cog/issues/2375) |
+| A terrain's entity has no `cog_mesh`: terrain writes its `cog_local_bounds`, and an entity with that alone is among a view's | [scene: an entity drawn several times in a view, each with a number of its own](https://github.com/dvoyni/cog/issues/2362), [terrain: drawn in patches, all of them in full detail](https://github.com/dvoyni/cog/issues/2367) |
+| A neighbour is one whose corner is within a hundredth of a grid step of where it would stand exactly beside; heights are compared in the world, so its range may differ | [terrain: neighbours, no line in the light where two terrains meet](https://github.com/dvoyni/cog/issues/2372) |
+| An area's points are those of the first terrain's step; a terrain whose corner is at no whole step counts at the nearest, and one of another step is passed over | [terrain: heights and holes changed while the game runs](https://github.com/dvoyni/cog/issues/2374), [terrain: grounds repainted while the game runs](https://github.com/dvoyni/cog/issues/2380) |
+| In a terrain with holes the highest height is 65534, so that a write never opens one by a height | [terrain: heights and holes changed while the game runs](https://github.com/dvoyni/cog/issues/2374) |
+| A ground written less than whole where a point has no other is whole there | [terrain: grounds repainted while the game runs](https://github.com/dvoyni/cog/issues/2380) |
+| Where two terrains stand over one place, the first in the world's order answers | [terrain: a terrain made in code, and the ground asked for at any point](https://github.com/dvoyni/cog/issues/2365), [terrain: a ray against the ground](https://github.com/dvoyni/cog/issues/2373) |
+| A splat map in RGB has a fourth weight of 0, so its map still takes four of `grounds` where a second follows it; `cog_decoder_read_exact_png` gives 0 for a channel the file lacks | [decoder: a PNG unpacked on the web without the browser's image decoder](https://github.com/dvoyni/cog/issues/2364), [terrain: painted with up to 4 grounds by a splat map](https://github.com/dvoyni/cog/issues/2375) |
+| The set's size, by which a number it lacks is warned of, is the layers of the material's `base_color_texture`, asked by `material_get_binding` and `texture_get_layers`; without one nothing is warned of, and the shader still holds each number to the array's last layer | [gfx: one texture array made from several image files](https://github.com/dvoyni/cog/issues/2350), [terrain: painted with up to 4 grounds by a splat map](https://github.com/dvoyni/cog/issues/2375) |
+| `HAS_HOLES`, `HAS_TWO_SPLAT_MAPS` and `HAS_COLOR_PICTURE` are the flags terrain gives; `OCCLUSION`, `HEIGHT_BLEND`, `HIDE_REPEATS` and `TRIPLANAR` are the features, `HEIGHT_BLEND` 12 left out | [terrain: holes](https://github.com/dvoyni/cog/issues/2371), [terrain: painted with up to 4 grounds by a splat map](https://github.com/dvoyni/cog/issues/2375), [terrain: 8 grounds, and one colour picture for far away](https://github.com/dvoyni/cog/issues/2376), [terrain: grounds blended by height, and their repeats hidden](https://github.com/dvoyni/cog/issues/2377), [terrain: rock on steep slopes not stretched](https://github.com/dvoyni/cog/issues/2378) |
+| A second read of a ground for `HIDE_REPEATS` is at 0.171 of its repeats, the two mixed half and half; a ground whose weight is 0.01 or less is not read; a triplanar projection weighs by the fourth power of the normal's part, less 0.05 | [terrain: painted with up to 4 grounds by a splat map](https://github.com/dvoyni/cog/issues/2375), [terrain: grounds blended by height, and their repeats hidden](https://github.com/dvoyni/cog/issues/2377), [terrain: rock on steep slopes not stretched](https://github.com/dvoyni/cog/issues/2378) |
+| A level's slide takes the last 15 % of its range, by the straight distance to the vertex at its height at the finest level, and once it stands on its even neighbour, to that one | [terrain: simpler with distance, with no crack and no popping](https://github.com/dvoyni/cog/issues/2369) |
+| A terrain stands at a whole grid step from the world's origin where it is within a hundredth of one, so that two side by side place their shared edge the same | [terrain: drawn in patches, all of them in full detail](https://github.com/dvoyni/cog/issues/2367) |
+| The heights' texture is one texel larger for every 16 squares along a side, the last row and column repeated | [terrain: drawn in patches, all of them in full detail](https://github.com/dvoyni/cog/issues/2367) |
+| The names: `shader_create_variant`, `texture_get_layers`, `cog_wgsl_field`, `cog_wgsl_flag`; `cog_scene_detail`, `camera_get_detail`, `drawing_add`, `cog_number_get`, `material_get_binding` | [gfx: one texture array made from several image files](https://github.com/dvoyni/cog/issues/2350), [gfx: a shader's reflection gives the fields of its uniform structs](https://github.com/dvoyni/cog/issues/2352), [gfx: which flags a shader's source tests, and its source kept for variants](https://github.com/dvoyni/cog/issues/2353), [scene: detail, how large a thing stands on the screen, and one control for it](https://github.com/dvoyni/cog/issues/2361), [scene: an entity drawn several times in a view, each with a number of its own](https://github.com/dvoyni/cog/issues/2362), [terrain: painted with up to 4 grounds by a splat map](https://github.com/dvoyni/cog/issues/2375) |
+| A flag of a mesh's or a material's is `HAS_` and the name in capitals; `lit` tests all that a texture needs itself, `HAS_NORMAL_TEXTURE`, `HAS_NORMAL`, `HAS_TANGENT` and `HAS_UV` for its normals | [scene: variants for every shader, in place of lit's and unlit's own table](https://github.com/dvoyni/cog/issues/2354) |
+| In a material's file ids are whole, as in a prefab's; `depth_write` is `true` left out, and the names of `blend`, `cull` and `depth_compare` are the enums' in small letters | [scene: a material's file, its shader, features, vars and state](https://github.com/dvoyni/cog/issues/2357), [scene: textures and samplers in a material's file](https://github.com/dvoyni/cog/issues/2358) |
+
+Where new code goes, where two tickets built at once would choose apart:
+
+| What | Where | Ticket |
+|---|---|---|
+| arrays and cubes of image files | `src/gfx/builtin/base/image_array.c`, both calls, with the headers' check; headless gfx calls it too | [gfx: one texture array made from several image files](https://github.com/dvoyni/cog/issues/2350), [gfx: a cubemap made from six image files](https://github.com/dvoyni/cog/issues/2351) |
+| a uniform's fields | `src/gfx/builtin/base/`, where the reflection is | [gfx: a shader's reflection gives the fields of its uniform structs](https://github.com/dvoyni/cog/issues/2352) |
+| a shader's flags | the same folder, where the preprocessor is | [gfx: which flags a shader's source tests, and its source kept for variants](https://github.com/dvoyni/cog/issues/2353) |
+| variants and features | `src/scene/builtin/variants.c`, which takes `lit`'s table out of `embedded.c` | [scene: variants for every shader, in place of lit's and unlit's own table](https://github.com/dvoyni/cog/issues/2354), [scene: a material's features, from code](https://github.com/dvoyni/cog/issues/2355) |
+| vars | `src/scene/builtin/`, where materials are | [scene: a material's vars, set from code by their names in the shader](https://github.com/dvoyni/cog/issues/2356) |
+| the reading of a material's keys, and the loader | `src/scene/material_form.c` with `material_form.h`, `src/scene/material_parts.c` with `material_parts.h`, the loading of what the keys name, and `src/scene/material_loader.c`, over apis alone; `src/gltf/` calls the first two; `src/scene/material_names.h`, a feature or a var found in a shader's reflection, which `src/scene/builtin/material.c` and `src/gltf/` share | [scene: a material's file, its shader, features, vars and state](https://github.com/dvoyni/cog/issues/2357), [scene: textures and samplers in a material's file](https://github.com/dvoyni/cog/issues/2358), [gltf: a material's keys in a model's traits, or the name of a material's file](https://github.com/dvoyni/cog/issues/2359) |
+| detail | `src/scene/builtin/detail.c` | [scene: detail, how large a thing stands on the screen, and one control for it](https://github.com/dvoyni/cog/issues/2361) |
+| drawings, their numbers, bindings and flags | `src/scene/builtin/drawing.c` | [scene: an entity drawn several times in a view, each with a number of its own](https://github.com/dvoyni/cog/issues/2362), [scene: textures, buffers and flags that a plugin gives an entity as it is drawn](https://github.com/dvoyni/cog/issues/2363) |
+| the exact PNG | `src/decoder/native/exact_png.c`, `src/decoder/web/exact_png.c` with `exact_png.js` beside it, and `src/decoder/exact_png.h`, what the two share | [decoder: a PNG unpacked on the web without the browser's image decoder](https://github.com/dvoyni/cog/issues/2364) |
+| terrain | `src/terrain/api.h`; in `src/terrain/builtin/` `terrain.h`, `api.c`, `embedded.c`, `terrain.c`, `loader.c`, `given.c`, `gpu_copy.c`, `grounds.c`, `patches.c`, `normals.c`, `holes.c`, `changes.c` and `questions.c`; in its `wgsl/` `terrain.wgsl`, the include, `ground.wgsl` and `terrain_shader.wgsl` | [terrain: a terrain made in code, and the ground asked for at any point](https://github.com/dvoyni/cog/issues/2365) to [terrain: grounds repainted while the game runs](https://github.com/dvoyni/cog/issues/2380) |
+| a ray's walk | `questions.c`, over the least and greatest heights that `patches.c` keeps | [terrain: patches out of view left out, and what the profiler tells of it](https://github.com/dvoyni/cog/issues/2370), [terrain: a ray against the ground](https://github.com/dvoyni/cog/issues/2373) |
+| `cut-landscape` | `tools/cogtool/landscape.c`, tests in `tests/cogtool/` | [cogtool: a landscape's heights cut into terrains](https://github.com/dvoyni/cog/issues/2381), [cogtool: a landscape's splat maps and colour picture cut too](https://github.com/dvoyni/cog/issues/2382) |
+| tests | `tests/terrain/`, a file a ticket, and `tests/terrain/builtin/` for what needs its private header | [terrain: a terrain made in code, and the ground asked for at any point](https://github.com/dvoyni/cog/issues/2365) on |
+| the example and the benchmark | `examples/terrain/`, its script `art.py`; `bench/terrain/` | [terrain: an example, a small island to walk, dig and paint](https://github.com/dvoyni/cog/issues/2383), [terrain: a benchmark of 4 × 4 km, natively, on the web and on Android](https://github.com/dvoyni/cog/issues/2384) |
 
 ### The API surface
 
@@ -1307,6 +1467,510 @@ Each ticket puts its part where it stands above, in a struct's middle too, since
 
 **For Zig** nothing is new.
 
+**Terrain, and what it brought.** Its versions: `cog.terrain` starts at 1.0.0 and stays there until v0.3.0 is out, however many tickets add to it. Scene's stays 2.0.0 and gfx's 7.0.0, which each moved to since v0.2.0. `cog/decoder.h` has no version.
+
+Each part below stands in its header in the order it has here, whichever ticket lands first: one that lands before another leaves no gap for it, and the later one puts its part where it stands below. That holds for what is appended to `cog_gfx_api` and `cog_scene_api` too, whose functions below follow those there today.
+
+**gfx,** after `cog_wgsl_entry` and before `cog_wgsl_reflection`:
+
+```c
+// What a uniform's field holds.
+typedef enum cog_wgsl_scalar {
+    COG_WGSL_NO_SCALAR,   // a matrix, a struct, or an array of either or of arrays: not to be set by its name
+    COG_WGSL_SCALAR_F32, COG_WGSL_SCALAR_I32, COG_WGSL_SCALAR_U32
+} cog_wgsl_scalar;
+
+// A field of a uniform's struct, one that came by an #include too; or a uniform that is no struct, as one field of its
+// own name, at 0. A struct within a struct is one field, NO_SCALAR. Where cog cannot work out how a uniform lies, as
+// where an array's count is more than integers and consts under + - * /, each of its fields is NO_SCALAR, all else but
+// its slot and name 0.
+typedef struct cog_wgsl_field {
+    uint32_t        group, binding;   // its uniform's
+    const char     *name;
+    cog_wgsl_scalar scalar;
+    uint32_t        components;     // 1, or 2 to 4 for a vector; 0 = NO_SCALAR
+    uint32_t        offset;         // from the uniform's start, in bytes
+    uint32_t        count;          // an array's; 0 = no array
+    uint32_t        stride;         // bytes from one item of an array to the next; 0 = no array
+    uint32_t        uniform_size;   // the whole uniform's, in bytes
+} cog_wgsl_field;
+
+// A name that a shader's source, or anything it includes, tests in an #if, or gives a default to by a #const.
+typedef struct cog_wgsl_flag {
+    const char *name;
+    bool        has_value;   // a #const's: given as "NAME=VALUE"
+} cog_wgsl_flag;
+```
+
+At the end of `cog_wgsl_reflection`, after `arena`:
+
+```c
+    const cog_wgsl_field *fields;   // every uniform's, in the order declared
+    uint32_t              field_count;
+    const cog_wgsl_flag  *flags;    // each once, in the order first met
+    uint32_t              flag_count;
+```
+
+At the end of `cog_gfx_api`:
+
+```c
+    // A 2D array made of image files, a layer for each in their order: 1 to 256, one giving an array of one layer. As
+    // texture_create_image in all else: the files are copied, desc's linear and no_mips hold for all of them, and it is
+    // PENDING, of size {0, 0}, until every layer is in, updates held meanwhile. All are of one size, one format and one
+    // number of mips, and nothing is resized or converted: PNG, JPEG and WebP mix, and a KTX2 goes only with its like.
+    // One that differs, or does not decode, fails the whole, logged with res's id and the image's number, from 0: "its
+    // image 3 is 512x512, not 1024x1024 as image 0". An empty file, no files or more than 256 return 0 and set the last
+    // error.
+    COG_THREADSAFE cog_gfx_texture (*texture_create_image_array)(cog_resource res, const cog_bytes *files,
+        uint32_t file_count, const cog_gfx_image_desc *desc);
+    // A cube made of six image files, faces +X, -X, +Y, -Y, +Z, -Z, each square. As texture_create_image_array in all
+    // else, a face named by its number.
+    COG_THREADSAFE cog_gfx_texture (*texture_create_cubemap)(cog_resource res, const cog_bytes faces[6],
+        const cog_gfx_image_desc *desc);
+    // A texture's array layers, 6 for a cube, or a 3D one's depth; 0 for 0, for a stale one and until an image has decoded.
+    COG_THREADSAFE uint32_t (*texture_get_layers)(cog_gfx_texture texture);
+    // Another shader of shader's source and includes, with defines beside those it was created with, one of the same
+    // name taking the place of the old. Only a shader whose reflection has flags keeps its source: of any other, and of
+    // one not ready, it returns 0 and sets the last error. defines are shader_create's. It outlives shader.
+    COG_THREADSAFE cog_gfx_shader (*shader_create_variant)(cog_resource res, cog_gfx_shader shader,
+        const char *const *defines, uint32_t define_count);
+```
+
+| Added by | What |
+|---|---|
+| [gfx: one texture array made from several image files](https://github.com/dvoyni/cog/issues/2350) | `texture_create_image_array`, `texture_get_layers` |
+| [gfx: a cubemap made from six image files](https://github.com/dvoyni/cog/issues/2351) | `texture_create_cubemap` |
+| [gfx: a shader's reflection gives the fields of its uniform structs](https://github.com/dvoyni/cog/issues/2352) | `cog_wgsl_scalar`, `cog_wgsl_field`; `fields` and `field_count` |
+| [gfx: which flags a shader's source tests, and its source kept for variants](https://github.com/dvoyni/cog/issues/2353) | `cog_wgsl_flag`; `flags` and `flag_count`; `shader_create_variant` |
+
+**Scene's `cog_material_desc`,** its `alpha_cutoff` with [scene: variants for every shader, in place of lit's and unlit's own table](https://github.com/dvoyni/cog/issues/2354), and two fields at its end with [scene: a material's features, from code](https://github.com/dvoyni/cog/issues/2355):
+
+```c
+    float           alpha_cutoff;    // 0 = none; below it a fragment is not drawn. For a shader that tests
+                                     // HAS_ALPHA_CUTOFF, as lit and unlit do; with another it does nothing, which is
+                                     // warned of once. Each value is compiled into variants of its own, so use few
+```
+```c
+    const char *const *features;     // flags the shader tests, "HIDE_REPEATS", or with a value for its #const,
+    uint32_t        feature_count;   // "HEIGHT_BLEND=12"; copied. Fixed once the material is made. One the shader
+                                     // never tests is warned of once. Each set is compiled apart, so use few values
+```
+
+and two more with [scene: a material's file, its shader, features, vars and state](https://github.com/dvoyni/cog/issues/2357), so that what a file gives stands below what code sets while it loads:
+
+```c
+// A value of a shader's, by its name there, as scene_api->material_set_var takes it.
+typedef struct cog_material_var {
+    const char  *name;
+    const float *values;
+    uint32_t     count;   // of values
+} cog_material_var;
+```
+```c
+    const cog_material_var *vars;    // what the shader's vars start at, copied, as scene_api->material_set_var sets them,
+    uint32_t        var_count;       // before anything set by it or by material_set_binding, while the id loads too
+```
+
+and four more with [scene: textures and samplers in a material's file](https://github.com/dvoyni/cog/issues/2358), for the same reason:
+
+```c
+// A texture and a sampler of a shader's, each by its name there, as scene_api->material_set_binding takes them.
+typedef struct cog_material_texture { const char *name; cog_gfx_texture texture; } cog_material_texture;
+typedef struct cog_material_sampler { const char *name; cog_gfx_sampler sampler; } cog_material_sampler;
+```
+```c
+    const cog_material_texture *textures;   // what its textures and its samplers start at, copied, as
+    uint32_t        texture_count;          // scene_api->material_set_binding sets them, before anything set by a call,
+    const cog_material_sampler *samplers;   // as the vars are. None may be 0
+    uint32_t        sampler_count;
+```
+
+The comment before the desc, on variants, says with the first of them what a flag is, by the table in [Materials](architecture.md#scene), in place of what it says of `unlit` and `lit` alone.
+
+`cog_local_bounds`' comment becomes, with [scene: an entity drawn several times in a view, each with a number of its own](https://github.com/dvoyni/cog/issues/2362):
+
+```c
+// A box in the entity's own space that takes the place of its mesh's bounds in working out cog_bounds, and so in
+// culling, in the order of drawing and in picking: for an entity whose vertices its shader moves, as a flag's. An
+// entity without it has its mesh's, and one with a mesh not ready has none. One with no mesh has its bounds by it, and
+// is among a view's entities, so that a subscriber of COG_SCENE_DRAW_HOOK can have it drawn; picking leaves it out. A
+// change counts at the next scene_api->update. On an entity with a cog_skin below a skeleton skeletal_anim writes it,
+// and on one with a cog_terrain terrain does.
+```
+
+**Scene's measure of detail,** before `cog_scene_pass`, with [scene: detail, how large a thing stands on the screen, and one control for it](https://github.com/dvoyni/cog/issues/2361):
+
+```c
+// How large a thing stands on the screen in a view, by which what gets simpler with distance chooses its form.
+typedef struct cog_scene_detail {
+    cog_vec3 position;          // the view's place in the world
+    float    pixels;            // that a metre covers, one metre from there, or anywhere where is_orthographic, times
+                                // what scene_api->set_detail gave
+    bool     is_orthographic;   // it is the same at any distance
+} cog_scene_detail;
+
+// How many pixels a metre covers at place, in the world, in detail's view: detail's pixels over its
+// distance, or as they are where it is orthographic. Very large at the view's own place.
+static inline float cog_scene_detail_get_pixels(const cog_scene_detail *detail, cog_vec3 place);
+```
+
+At the end of `cog_scene_pass`:
+
+```c
+    cog_scene_detail detail;   // pixels 0 = its own: its camera's, or by its matrices and its targets' size. A shadow's
+                               // view gives that of the camera it serves, by scene_api->camera_get_detail
+```
+
+At the end of `cog_scene_draw_data`:
+
+```c
+    cog_mat4         view, projection;   // the view's
+    cog_scene_detail detail;             // its measure
+```
+
+At the end of `cog_scene_api`:
+
+```c
+    // Scales the measure of detail in every view, from the next frame drawn: 1 by default, and at 0.5 everything counts
+    // as half as large, and so is drawn simpler sooner. One not above 0, or not finite, is refused, setting the last
+    // error.
+    COG_THREADSAFE void (*set_detail)(float detail);
+    // The measure of detail of camera's view, as it stands now, in a target of size pixels: its viewport's height
+    // counts. For the detail of a cog_scene_pass with matrices of its own. All zero for an entity without a camera,
+    // which sets the last error, and, silently, where its viewport there has no size.
+    cog_scene_detail (*camera_get_detail)(cog_scene scene, cog_entity camera, cog_size size);
+```
+
+**An entity drawn several times,** after `cog_scene_draw_data`, with [scene: an entity drawn several times in a view, each with a number of its own](https://github.com/dvoyni/cog/issues/2362), and its last four fields with [scene: textures, buffers and flags that a plugin gives an entity as it is drawn](https://github.com/dvoyni/cog/issues/2363):
+
+```c
+// How an entity is drawn in one view, given by a subscriber of COG_SCENE_DRAW_HOOK. All that is pointed at is copied
+// as it is given.
+typedef struct cog_scene_drawing {
+    uint32_t             entity;     // its place in cog_scene_draw_data's entities
+    cog_mesh             mesh;       // 0 = its cog_mesh
+    uint32_t             count;      // how many times, all in one draw; 0 = not in this view
+    const cog_gfx_bind  *bindings;   // group 3, array index = @binding; the subscriber keeps what they name until the
+                                     // frame has been drawn
+    uint32_t             binding_count;   // at most 8; 0 = none
+    const char *const   *flags;      // choose its shader's variant, beside the mesh's and the material's: "HAS_HOLES"
+    uint32_t             flag_count;
+} cog_scene_drawing;
+```
+
+At the end of `cog_scene_api`:
+
+```c
+    // Called by a subscriber of COG_SCENE_DRAW_HOOK alone, on the thread it is called on, while it is called: has an
+    // entity drawn as drawing says in this view alone, and gives room for drawing's count numbers, one for each
+    // drawing, which the subscriber writes before its next call here or its return, and the shader reads by
+    // cog:wgsl/scene's cog_number_get. A second for the same entity takes the place of the first. Not for an entity
+    // given joints' matrices in this view, nor one that shows a sprite or a text. With bindings, a shader that declares
+    // nothing in group 3 draws nothing, which is warned of once, naming the entity and the shader. NULL for a count of
+    // 0; and anywhere else, or for a drawing that is wrong, NULL too, setting the last error.
+    uint32_t *(*drawing_add)(cog_scene scene, const cog_scene_drawing *drawing);
+```
+
+**A material's vars,** at the end of `cog_scene_api`, with [scene: a material's vars, set from code by their names in the shader](https://github.com/dvoyni/cog/issues/2356):
+
+```c
+    // Sets one value that material's shader reads, by its name there: a uniform of group 1, or a field of a uniform
+    // struct there, "roughness" and not "material.roughness". values: count floats, copied, turned into whole numbers
+    // where the field is i32 or u32; an array is filled number by number, whatever its step, from its first, and what
+    // is beyond count stays. The rest of the struct stays too. What was never set is the default of cog's shader, or of
+    // a CogLitMaterial in a game's own, and else 0. Every entity with the material has it from the next frame drawn.
+    // Held while the material or its shader loads; then, or at once, a name the shader does not have or two structs
+    // have, a matrix, one in a uniform bound to a buffer, and a count that is more than it holds are each logged, and
+    // change nothing.
+    COG_THREADSAFE void (*material_set_var)(cog_material material, const char *name, const float *values, uint32_t count);
+```
+
+and, with [terrain: painted with up to 4 grounds by a splat map](https://github.com/dvoyni/cog/issues/2375):
+
+```c
+    // material's binding of group 1 named name, as material_set_binding, material_set_var or its file set it, its data
+    // valid until the next change of the material. False, with *bind zeroed, where none is set, or not yet, as the
+    // material or its shader loads, silently, and for 0 or a stale material.
+    bool (*material_get_binding)(cog_material material, const char *name, cog_gfx_bind *bind);
+```
+
+So `cog_scene_api` ends, after `joint_matrices_add`, with `set_detail`, `camera_get_detail`, `drawing_add`, `material_set_var` and `material_get_binding`, in this order.
+
+**A material's file,** a plain export of `cog/plugins/scene.h`, after `cog_scene_builtin_register`, with [scene: a material's file, its shader, features, vars and state](https://github.com/dvoyni/cog/issues/2357), its textures and samplers with [scene: textures and samplers in a material's file](https://github.com/dvoyni/cog/issues/2358):
+
+```c
+// Registers the loader of materials' files with core, for "*.material.json": each a material, had by
+// scene_api->material_get, with what is its own under sub-ids, "gold.material.json#base_color_texture". Its keys, all of
+// which may be left out: "shader", "features", "textures", "samplers", "vars", "blend", "cull", "depth_compare",
+// "depth_write", "alpha_cutoff" and "instance_component". See architecture.md, Scene, Materials.
+// cog_plugin_register_builtins_3d calls it, and cog_plugin_register_builtins does not. It needs core registered before
+// it, and scene, gfx and ecs by the time a material loads. A material is PENDING until its shader has compiled, and so
+// until there is a device.
+COG_API void cog_material_loader_register(void);
+```
+
+The comment of `cog_plugin_register_builtins_3d` becomes, with the first of them:
+
+```c
+// Registers what of cog's only a 3D game needs, after cog_plugin_register_builtins, or after the plugins of core, ecs
+// and scene: skeletal animation, cog_skeletal_anim_builtin_register, then the loader of materials' files,
+// cog_material_loader_register, then that of glTF models, cog_gltf_loader_register. No more than those calls, and
+// those later 3D work adds. A game with terrain calls cog_terrain_builtin_register too.
+COG_API void cog_plugin_register_builtins_3d(void);
+```
+
+**In WGSL,** what `cog:wgsl/scene` gains:
+
+```wgsl
+struct CogScene {
+    // ... after light_count:
+    detail: vec4f,   // the view's place, and in w its pixels a metre, times what set_detail gave: below 0 where it is
+                     // orthographic, and the same at any distance
+}
+
+// How many pixels a metre covers at place, in the world, as cog_scene_detail_get_pixels.
+fn cog_detail_pixels(place: vec3f) -> f32
+
+// The number a plugin gave this drawing of the entity, by scene_api->drawing_add.
+fn cog_number_get(instance: u32) -> u32
+```
+
+The first with [scene: detail, how large a thing stands on the screen, and one control for it](https://github.com/dvoyni/cog/issues/2361), the second with [scene: an entity drawn several times in a view, each with a number of its own](https://github.com/dvoyni/cog/issues/2362), which reads it where `cog_skin` reads where its joints' matrices begin, in the second half of `indices`. `cog_lighting` keeps its signature when it skips lights out of range, [scene: a light that does not reach a point costs nothing there](https://github.com/dvoyni/cog/issues/2360).
+
+**A model's traits,** with [gltf: a material's keys in a model's traits, or the name of a material's file](https://github.com/dvoyni/cog/issues/2359): under `materials`, for each name, the keys of a material's file, or a string, the id of one.
+
+**The decoders,** in `cog/decoder.h`, after `cog_decoder_release_image`, with [decoder: a PNG unpacked on the web without the browser's image decoder](https://github.com/dvoyni/cog/issues/2364):
+
+```c
+// Reads an 8-bit PNG, RGB or RGBA, to its exact bytes on every system, for numbers kept in a picture, such as a splat
+// map's weights: a browser's decoder, and so cog_decoder_read_image on the web, may have multiplied its first three
+// channels by the fourth. Needs no decoder registered. RGBA8, one mip, its data in the game's memory; a fourth channel
+// the file lacks reads 0. The answers, and what is valid until when and released, are cog_decoder_read_image's: on the
+// web it is WORKING until the browser has unpacked the file. NOT_MINE for what is no PNG. BROKEN, with why, for a
+// palette, a grey, a 16-bit or an interlaced one, and for one that is damaged.
+COG_API COG_THREADSAFE cog_decoder_answer cog_decoder_read_exact_png(cog_bytes file, cog_decoded_image *image);
+```
+
+**`cog/plugins/terrain.h`,** which `cog.h` includes after `cog/plugins/skeletal_anim.h`, as it stands once all have landed; `api.md` has its section, terrain, after skeletal_anim's:
+
+```c
+#include "../plugin.h"
+#include "../math.h"
+#include "../core.h"
+#include "gfx.h"
+#include "ecs.h"
+
+// Large land: square terrains of heights, side by side with no seam, simpler with distance, with holes and painted
+// grounds. All terrains of a scene are of one number of squares and one grid step, and none is turned or scaled, by its
+// own transform or by one above it: cog assumes it, and warns once of a terrain that is not so, naming what differs, and
+// draws it as it comes. See architecture.md, Terrain.
+
+// A terrain: its heights, its holes and its splat maps, a resource which any number of entities may show, and the
+// component by which an entity shows it, beside its cog_transform, whose place is the terrain's corner of least x and
+// z. Its look is the entity's cog_material: scene_api->update gives one without it the terrain's own, or
+// "cog:materials/terrain". Described, so prefabs, saves and an agent's tools hold its id, never its heights.
+typedef struct cog_terrain { uint64_t id; } cog_terrain;
+
+// The height, in metres, that stands for a hole, and for where there is no terrain.
+#define COG_TERRAIN_HOLE (-1.0e30f)
+
+// All that is pointed at is copied.
+typedef struct cog_terrain_desc {
+    uint32_t         squares;         // a side: a power of two, patch_squares to 4096
+    float            grid_step;       // metres from one height to the next; above 0
+    float            lowest;          // metres above the entity that 0 stands for, and 65535; for good
+    float            highest;         // above lowest
+    const uint16_t  *heights;         // (squares + 1)^2, rows towards +Z, each towards +X, the first at the entity
+    bool             holes;           // 65535 is a hole, taking out every square that touches it; else a height
+    uint32_t         patch_squares;   // 16, 32 or 64; 0 = 16. Larger ones are fewer to choose and more triangles
+    uint32_t         splat_points;    // a side of each splat map: 2^n + 1, squares + 1 at most
+    const uint8_t   *splat_maps[2];   // splat_points^2 of 4 bytes, a weight for each of 4 grounds, rows as heights';
+                                      // the second may be NULL, and the first where there are none: the set's ground 0
+    const uint32_t  *grounds;         // the number in the material's set of each channel, the first map's then the
+                                      // second's; NULL = 0, 1, 2 and so on
+    uint32_t         ground_count;    // how many channels count, 4 at most for each splat map; 0 = all
+    cog_gfx_texture  color_picture;   // the whole land from above, for far away, its outermost pixels on the terrain's
+                                      // edges; 0 = none. The game's to keep and destroy
+} cog_terrain_desc;
+
+// A place on the ground. All zero where there is no terrain, a hole, or one still loading.
+typedef struct cog_terrain_point {
+    cog_entity terrain;    // the entity that shows it
+    cog_vec3   position;   // in the world, on the triangle that is drawn from close by
+    cog_vec3   normal;     // unit, smooth: mixed from the four heights' around, as the light has it
+    uint32_t   ground;     // the number in the material's set of the ground there is most of
+} cog_terrain_point;
+
+typedef struct cog_terrain_hit {
+    cog_terrain_point point;
+    float             distance;   // along the ray
+} cog_terrain_hit;
+
+// A rectangle of a world's grid points, counted in grid steps from the world's origin.
+typedef struct cog_terrain_area {
+    int32_t  x, z;           // its least corner
+    uint32_t width, depth;   // points along x and along z
+} cog_terrain_area;
+
+typedef struct cog_terrain_api {
+    cog_component (*component)(void);   // holds a cog_terrain
+
+    // A size that is no 2^n squares, or fewer than a patch's, returns 0 and sets the last error, naming those that fit,
+    // as every other value the desc does not allow does.
+    COG_THREADSAFE cog_terrain (*create)(cog_resource res, const cog_terrain_desc *desc);
+    COG_THREADSAFE cog_terrain (*get)(const char *id);   // "levels/hills.terrain.json"; loads on first use; 0 if the id holds another type
+    COG_THREADSAFE void (*destroy)(cog_terrain terrain);
+
+    // What is asked and changed is a world's land, whichever terrains it is made of, as their entities stand at the
+    // call, before any scene_api->update, shown or not and on any layers. It is the true ground, never the simpler one
+    // that is drawn far away, and needs no GPU. A terrain still loading is not there yet.
+
+    // The ground under each of count places, or over it: a place's y is not read. points: count of them. From any
+    // threads at once, while none makes another call on the world, writes it or changes a terrain.
+    void (*get_points)(cog_world world, const cog_vec3 *places, cog_terrain_point *points, uint32_t count);
+    // The nearest place where ray meets the ground, from above alone and through holes; false, with *hit zeroed, for
+    // none. scene_api->raycast leaves terrains out: for the nearest of both, cast both and compare the distances. From
+    // threads as get_points.
+    bool (*raycast)(cog_world world, cog_ray ray, cog_terrain_hit *hit);
+
+    // Heights in metres, in the world, of area's points, width * depth of them, rows towards +Z, each towards +X. A
+    // read gives COG_TERRAIN_HOLE for a hole and where there is no terrain. A write changes every terrain under area,
+    // the row that two share in both, and is seen in the same frame; a read after it gives what it wrote. A height
+    // outside a terrain's lowest to highest is cut to them, and COG_TERRAIN_HOLE opens a hole, which a height closes, in
+    // a terrain made with holes: in another the point stays, which is warned of once. Where there is no terrain a write
+    // does nothing. A write to a terrain that loads again is held until it has. The changes live as long as the
+    // terrain does: a save holds none, and core_api->resource_reload brings its file's back. Best kept to about
+    // 256 x 256 points a frame.
+    void (*read_heights)(cog_world world, cog_terrain_area area, float *heights);
+    void (*write_heights)(cog_world world, cog_terrain_area area, const float *heights);
+    // How much of ground, a number in the material's set, there is at area's points, 0 to 255, laid out as heights. A
+    // write shares out what is left among the point's other grounds, in proportion, and where there are none ground has
+    // the point whole, whatever is written. Where a splat map has fewer points than there are heights only those on its
+    // points count, and a read between them mixes. A terrain that does not have ground reads 0, as where there is none,
+    // and is not painted, which is warned of once: list it in grounds from the start. All else is as for heights.
+    void (*read_ground)(cog_world world, cog_terrain_area area, uint32_t ground, uint8_t *weights);
+    void (*write_ground)(cog_world world, cog_terrain_area area, uint32_t ground, const uint8_t *weights);
+} cog_terrain_api;
+
+#define COG_TERRAIN_API         "cog.terrain"
+#define COG_TERRAIN_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+static inline const cog_terrain_api *cog_terrain_api_get(void);   // the registered terrain at this header's version, or NULL
+
+// Registers terrain's plugin, which neither cog_plugin_register_builtins nor cog_plugin_register_builtins_3d does:
+// cog's, under COG_TERRAIN_API, in the place of whatever is there, with the loader of "*.terrain.json". Requires core,
+// platform, gfx, ecs and scene, and for a file that names a material, cog_material_loader_register. It registers its
+// component with ecs and its loader with core, and subscribes to scene's two hooks, so their plugins come before it,
+// and a game's own components after: without them, or with a component of its name, it ends the process with a fatal
+// log.
+COG_API void cog_terrain_builtin_register(void);
+
+static inline const cog_terrain_api *cog_terrain_api_get(void) {
+    return (const cog_terrain_api *)cog_api_get(COG_TERRAIN_API, COG_TERRAIN_API_VERSION);
+}
+```
+
+| Added by | What |
+|---|---|
+| [terrain: a terrain made in code, and the ground asked for at any point](https://github.com/dvoyni/cog/issues/2365) | `cog_terrain`, `cog_terrain_desc` with `squares`, `grid_step`, `lowest`, `highest` and `heights`, `cog_terrain_point` with `terrain`, `position` and `normal`; `component`, `create`, `destroy`, `get_points`; the api's name, version, getter and `cog_terrain_builtin_register` |
+| [terrain: a terrain's file, and its heights from .r16](https://github.com/dvoyni/cog/issues/2366) | `get` |
+| [terrain: simpler with distance, with no crack and no popping](https://github.com/dvoyni/cog/issues/2369) | `patch_squares`; a patch is 16 squares until then |
+| [terrain: holes](https://github.com/dvoyni/cog/issues/2371) | `holes` |
+| [terrain: a ray against the ground](https://github.com/dvoyni/cog/issues/2373) | `cog_terrain_hit`; `raycast` |
+| [terrain: heights and holes changed while the game runs](https://github.com/dvoyni/cog/issues/2374) | `COG_TERRAIN_HOLE`, `cog_terrain_area`; `read_heights`, `write_heights` |
+| [terrain: painted with up to 4 grounds by a splat map](https://github.com/dvoyni/cog/issues/2375) | `splat_points`, `splat_maps`, whose second is refused until the next ticket, `grounds`, `ground_count`; `ground` in `cog_terrain_point` |
+| [terrain: 8 grounds, and one colour picture for far away](https://github.com/dvoyni/cog/issues/2376) | the second of `splat_maps`; `color_picture` |
+| [terrain: grounds repainted while the game runs](https://github.com/dvoyni/cog/issues/2380) | `read_ground`, `write_ground` |
+
+Each ticket puts its part where it stands above, in a struct's middle too, since 1.0.0 is not out.
+
+**A terrain's file,** its keys as [A terrain](architecture.md#a-terrain) has them:
+
+| Keys | With |
+|---|---|
+| `grid_step`, `lowest`, `highest`, `heights` | [terrain: a terrain's file, and its heights from .r16](https://github.com/dvoyni/cog/issues/2366) |
+| `patch_squares` | [terrain: simpler with distance, with no crack and no popping](https://github.com/dvoyni/cog/issues/2369) |
+| `holes` | [terrain: holes](https://github.com/dvoyni/cog/issues/2371) |
+| `splat_maps`, `grounds`, `material` | [terrain: painted with up to 4 grounds by a splat map](https://github.com/dvoyni/cog/issues/2375) |
+| `color_picture` | [terrain: 8 grounds, and one colour picture for far away](https://github.com/dvoyni/cog/issues/2376) |
+
+**A landscape's file,** `*.landscape.json`, which `cogtool cut-landscape` alone reads: those keys, `squares`, `folder` and any number of `splat_maps`, a `null` among `grounds` being a channel that holds none, as [For artists](architecture.md#for-artists) has them. `squares`, `folder` and the heights with [cogtool: a landscape's heights cut into terrains](https://github.com/dvoyni/cog/issues/2381), `splat_maps`, `grounds` and `color_picture` with [cogtool: a landscape's splat maps and colour picture cut too](https://github.com/dvoyni/cog/issues/2382).
+
+**terrain's ids:** `cog:shaders/terrain`, `cog:wgsl/terrain` and `cog:materials/terrain`, that shader with nothing set, with [terrain: drawn in patches, all of them in full detail](https://github.com/dvoyni/cog/issues/2367), and `cog:wgsl/ground` with [terrain: painted with up to 4 grounds by a splat map](https://github.com/dvoyni/cog/issues/2375). They are embedded as terrain's functions first run (api.md, Resources). The grid that every patch is drawn from is a mesh of cog's own beside them, for each size of patch, `cog:meshes/terrain_patch_16`.
+
+**In WGSL,** what `cog:wgsl/terrain` declares for a shader, which includes `cog:wgsl/scene`:
+
+```wgsl
+// Where the vertex stands in the world: its patch's, by the drawing's number, slid towards the next level, at its
+// height. corner is the shared grid's vertex, at location 0. The vertex stage's.
+fn cog_terrain_place(instance: u32, corner: vec2f) -> vec3f
+
+// The land's smooth normal at a place in the world, unit. The fragment stage's, in uniform control flow, since it takes
+// derivatives.
+fn cog_terrain_normal(instance: u32, world_position: vec3f) -> vec3f
+
+// Discards the fragment where world_position lies in a hole; nothing without HAS_HOLES. The fragment stage's, called
+// after anything taking derivatives.
+fn cog_terrain_cut_holes(instance: u32, world_position: vec3f)
+
+const COG_SPLAT_GROUNDS = 4u;   // 8u with HAS_TWO_SPLAT_MAPS
+
+// The grounds at a point: their numbers in the material's set, and how much of each there is, adding up to 1.
+struct CogSplat {
+    grounds: array<u32, COG_SPLAT_GROUNDS>,
+    weights: array<f32, COG_SPLAT_GROUNDS>,
+}
+fn cog_terrain_splat(instance: u32, world_position: vec3f) -> CogSplat
+
+// The colour picture there, linear, and in a how much of the grounds' place it takes, 0 near by and without one.
+fn cog_terrain_picture(instance: u32, world_position: vec3f) -> vec4f
+```
+
+and what `cog:wgsl/ground` does, which includes `cog:wgsl/terrain`:
+
+```wgsl
+@group(1) @binding(0) var<uniform> repeat_every: array<vec4f, 64>;   // metres of land for each ground, four to a vector
+@group(1) @binding(1) var material_sampler: sampler;
+
+// How the grounds are laid at a point: from above or from which side, how far each is turned, and its derivatives.
+struct CogGroundPlace { ... }   // its fields are cog's
+fn cog_ground_place(world_position: vec3f, normal: vec3f) -> CogGroundPlace   // the fragment stage's
+
+fn cog_ground_blend(map: texture_2d_array<f32>, splat: CogSplat, at: CogGroundPlace) -> vec4f
+fn cog_ground_blend_normals(map: texture_2d_array<f32>, splat: CogSplat, at: CogGroundPlace) -> vec3f   // in the world, unit
+// The splat with each weight times 2 to the power of its ground's height, map's red, times HEIGHT_BLEND, made to add up
+// to 1 again.
+fn cog_ground_weigh(map: texture_2d_array<f32>, splat: CogSplat, at: CogGroundPlace) -> CogSplat
+```
+
+| Added by | What |
+|---|---|
+| [terrain: drawn in patches, all of them in full detail](https://github.com/dvoyni/cog/issues/2367) | `cog_terrain_place` |
+| [terrain: smooth light, by normals worked out from the heights](https://github.com/dvoyni/cog/issues/2368) | `cog_terrain_normal` |
+| [terrain: holes](https://github.com/dvoyni/cog/issues/2371) | `cog_terrain_cut_holes` |
+| [terrain: painted with up to 4 grounds by a splat map](https://github.com/dvoyni/cog/issues/2375) | `COG_SPLAT_GROUNDS`, `CogSplat`, `cog_terrain_splat`; `cog:wgsl/ground` with `repeat_every`, `material_sampler`, `CogGroundPlace`, `cog_ground_place`, laid from above alone, `cog_ground_blend` and `cog_ground_blend_normals`; the feature `OCCLUSION` |
+| [terrain: 8 grounds, and one colour picture for far away](https://github.com/dvoyni/cog/issues/2376) | `cog_terrain_picture`; 8 grounds |
+| [terrain: grounds blended by height, and their repeats hidden](https://github.com/dvoyni/cog/issues/2377) | `cog_ground_weigh`; the features `HEIGHT_BLEND`, 12 left out, and `HIDE_REPEATS` |
+| [terrain: rock on steep slopes not stretched](https://github.com/dvoyni/cog/issues/2378) | `cog_ground_place` from the side; the feature `TRIPLANAR` |
+
+**What terrain gives scene for its own shader,** the bindings of group 3, which are cog's own and no shader but `cog:wgsl/terrain` reads by their numbers. All are declared outside every `#if`, and one a terrain has not is a texture of one texel:
+
+| `@binding` | What |
+|---|---|
+| 0 | a uniform: the terrain's range, step, sizes and the numbers of its grounds. Its place is its entity's, read by `cog_world`, so that two entities may show one terrain |
+| 1 | the heights, `RG8`, the high byte in red |
+| 2 | the normals |
+| 3 | the holes' mask, a texel a square |
+| 4 | the splat maps, a texture array |
+| 5 | the colour picture |
+| 6 | a sampler, linear and clamped |
+
+The flags it gives are `HAS_HOLES`, `HAS_TWO_SPLAT_MAPS` and `HAS_COLOR_PICTURE`. The number of a drawing is a patch: `x | z << 12 | level << 24`, x and z counted in patches of its level from the terrain's corner. `cog:shaders/terrain`'s own bindings of group 1 are, from 2, `base_color_texture`, `normal_texture`, `metallic_roughness_texture` and `height_texture`, in this order, each a `texture_2d_array<f32>`.
+
+**The metrics,** none of which stands, with [terrain: patches out of view left out, and what the profiler tells of it](https://github.com/dvoyni/cog/issues/2370): `cog.terrain.patches`, a count, the patches drawn in the frame; `cog.terrain.draw`, seconds, choosing and culling them; `cog.terrain.update`, seconds, following changes: normals, simpler levels, bounds and holes.
+
+**For Zig** nothing is new.
+
 ### Build order
 
 The tickets' blocking edges, each step once those it names are there. For prefabs and JSON, on the map's branch:
@@ -1373,6 +2037,26 @@ For skeletal animation, on the map's branch:
    - [skeletal_anim: the free packs gone through once, and a clip compared with Blender](https://github.com/dvoyni/cog/issues/2325), once boxes, another skeleton's motions, what hangs on a bone, `motions_only` and plain nodes are;
    - [skeletal_anim: `bench-characters`, and what skeletal animation weighs on the web](https://github.com/dvoyni/cog/issues/2326), once boxes, the crowd, what hangs on a bone, `motions_only` and plain nodes are.
 
+For terrain, on the map's branch:
+
+1. **The docs,** [terrain: the decisions in architecture.md, spec-v0.3.0.md and the Roadmap, done first](https://github.com/dvoyni/cog/issues/2349).
+2. **With the docs alone,** side by side:
+   - gfx: [gfx: one texture array made from several image files](https://github.com/dvoyni/cog/issues/2350), then [gfx: a cubemap made from six image files](https://github.com/dvoyni/cog/issues/2351); [gfx: a shader's reflection gives the fields of its uniform structs](https://github.com/dvoyni/cog/issues/2352); and [gfx: which flags a shader's source tests, and its source kept for variants](https://github.com/dvoyni/cog/issues/2353);
+   - scene: [scene: a light that does not reach a point costs nothing there](https://github.com/dvoyni/cog/issues/2360), [scene: detail, how large a thing stands on the screen, and one control for it](https://github.com/dvoyni/cog/issues/2361) and [scene: an entity drawn several times in a view, each with a number of its own](https://github.com/dvoyni/cog/issues/2362);
+   - the decoders: [decoder: a PNG unpacked on the web without the browser's image decoder](https://github.com/dvoyni/cog/issues/2364);
+   - terrain: [terrain: a terrain made in code, and the ground asked for at any point](https://github.com/dvoyni/cog/issues/2365).
+3. **Materials,** once a shader tells its flags and its fields: [scene: variants for every shader, in place of lit's and unlit's own table](https://github.com/dvoyni/cog/issues/2354), then [scene: a material's features, from code](https://github.com/dvoyni/cog/issues/2355); and [scene: a material's vars, set from code by their names in the shader](https://github.com/dvoyni/cog/issues/2356); then [scene: a material's file, its shader, features, vars and state](https://github.com/dvoyni/cog/issues/2357), once both are there; then [scene: textures and samplers in a material's file](https://github.com/dvoyni/cog/issues/2358), once there are cubemaps too; then [gltf: a material's keys in a model's traits, or the name of a material's file](https://github.com/dvoyni/cog/issues/2359).
+4. **Once there are variants and drawings:** [scene: textures, buffers and flags that a plugin gives an entity as it is drawn](https://github.com/dvoyni/cog/issues/2363). **Once there is a terrain:** [terrain: a terrain's file, and its heights from .r16](https://github.com/dvoyni/cog/issues/2366).
+5. **The picture,** once a plugin gives bindings and there is a terrain: [terrain: drawn in patches, all of them in full detail](https://github.com/dvoyni/cog/issues/2367); then side by side [terrain: smooth light, by normals worked out from the heights](https://github.com/dvoyni/cog/issues/2368) and [terrain: simpler with distance, with no crack and no popping](https://github.com/dvoyni/cog/issues/2369), the second once there is the measure of detail; then [terrain: patches out of view left out, and what the profiler tells of it](https://github.com/dvoyni/cog/issues/2370), once there are levels.
+6. **Once there are normals:** [terrain: neighbours, no line in the light where two terrains meet](https://github.com/dvoyni/cog/issues/2372); and [terrain: holes](https://github.com/dvoyni/cog/issues/2371), once there is a terrain's file too.
+7. **Once patches are culled and there are holes,** side by side: [terrain: a ray against the ground](https://github.com/dvoyni/cog/issues/2373); and [terrain: heights and holes changed while the game runs](https://github.com/dvoyni/cog/issues/2374), once there are neighbours too.
+8. **Grounds,** once there are a material's textures, the exact PNG, a terrain's file and normals: [terrain: painted with up to 4 grounds by a splat map](https://github.com/dvoyni/cog/issues/2375); then side by side [terrain: 8 grounds, and one colour picture for far away](https://github.com/dvoyni/cog/issues/2376) and [terrain: grounds blended by height, and their repeats hidden](https://github.com/dvoyni/cog/issues/2377); then [terrain: rock on steep slopes not stretched](https://github.com/dvoyni/cog/issues/2378), once grounds blend by height; [terrain: a shader of the game's own](https://github.com/dvoyni/cog/issues/2379), once both are there; and [terrain: grounds repainted while the game runs](https://github.com/dvoyni/cog/issues/2380), once heights change and there are 8 grounds.
+9. **`cogtool`,** once there are a terrain's file and holes: [cogtool: a landscape's heights cut into terrains](https://github.com/dvoyni/cog/issues/2381); then [cogtool: a landscape's splat maps and colour picture cut too](https://github.com/dvoyni/cog/issues/2382), once there are 8 grounds.
+10. **Shown and measured,** last:
+    - [terrain: an example, a small island to walk, dig and paint](https://github.com/dvoyni/cog/issues/2383), once rays, steep ground, repainting and `cut-landscape` whole are there;
+    - [terrain: a benchmark of 4 × 4 km, natively, on the web and on Android](https://github.com/dvoyni/cog/issues/2384), once lights out of range, rays, changes, 8 grounds and steep ground are;
+    - [terrain: checks by eye, its weight on the web, and the owner's phone](https://github.com/dvoyni/cog/issues/2385), once those two, a game's own shader and a model's keys are.
+
 ### The proof
 
 What proves each part, beside its tests. For prefabs:
@@ -1436,6 +2120,30 @@ For skeletal animation:
 - **By hand,** a section of the checklist, the example's steps with what should appear, for each system and browser. The Android phone's has the crowd of 100 with profiling on, to hold 60 frames a second, and the pose's time written down: no phone has been measured, and that item is the owner's to run.
 - **Zig** gets a short passage in its guide that plays a motion, and Pop stays as it is.
 
+For terrain:
+
+- **The example,** `examples/terrain`, an island of 512 × 512 m, 257 heights a side 2 m apart, cut into 2 × 2 terrains by `cogtool cut-landscape` as it is built, its heights, splat maps and six grounds written by a script beside it, some 300 KB, nothing downloaded; run with the others on every platform:
+  - it is walked or flown over, by touch too;
+  - a click digs a crater and another button paints a path, both across the edges;
+  - a hole leads into a cave made of a mesh, and trees and stones stand on the ground by `get_points`;
+  - summer turns to winter by another material, `TRIPLANAR` and `HIDE_REPEATS` are switched, and a slider sets the detail.
+- **The benchmark,** `bench/terrain/`, `zig build bench-terrain`, run by hand outside the suite, natively, on the web with `-Dtarget=wasm32-wasi` and on an Android device: 4 × 4 km with a height every metre, made in code, from the air and from the ground. At 1080p under one sun with three maps a ground:
+
+  | | At most |
+  |---|---|
+  | a whole frame with 4 grounds, on the small Radeon | 6 ms |
+  | the same with 8 | 8 ms |
+  | 4 and 8 grounds in Chromium on the same | 7 and 9 ms |
+  | terrain's own work in a frame, one thread | 0.1 ms, 0.3 on the web |
+
+  It prints too, with no limit set: 16 and 256 terrains in the place of one; `TRIPLANAR` and `HIDE_REPEATS`, each and both, on a cliff that fills the screen; 4 and 8 point lights; a change of 256 × 256 with its upload; 1000 points and 1000 rays; and 12 grounds loaded, from PNG and from KTX2. What is well over goes back to the owner. The numbers go into [What terrain costs](architecture.md#what-terrain-costs).
+- **The owner's Android phone,** once, with 4 grounds and with 8. Where 4 do not hold 60 frames a second it goes back to the owner with what costs the most, before the map's build counts as done.
+- **A real landscape,** once, by hand, none of it committed: an export from World Creator, cut and drawn with real rock and grass, looked at for seams, stretching, repeats and the lines where steep ground changes direction.
+- **The weight on the web,** terrain's own part by part in gzip, with no limit; and what a 2D game gains from what gfx and scene learned, 10 KB at most over the whole map, which the owner raised from 1 KB once the first parts were measured, or it goes back to the owner.
+- **What scene learned costs others nothing they would notice,** by `zig build bench-sprites` and `zig build bench-characters`, before and after.
+- **By hand,** a section of the checklist, the example's steps with what should appear, for each system and browser, and one for Safari alone, a splat map read exactly where its fourth weight is 0. They are the owner's to run.
+- **Zig** gets a short passage in its guide that makes a terrain, and Pop stays as it is. An agent gets no new tools, since ecs's show a terrain's entity.
+
 ## Testing Decisions
 
 As [Testing](architecture.md#testing), and AGENTS.md for which tests a change runs.
@@ -1482,6 +2190,14 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
   5. **`zig build check-plugins`:** a program that does not make the 3D call holds none of `skeletal_anim`.
   6. **The `characters` example's smoke runs.**
 - **What is not tested** of it by the suite: Khronos' models, the packs, Blender's export, and any time.
+
+- **The seams** for terrain and what it brought, highest first:
+  1. **The api, driven by `cog/test.h`,** in `tests/terrain/`, on headless, on terrains made in code and files that are small texts in the source: points, rays, changes, files. Natively and on the web.
+  2. **By pixels,** in `tests/terrain/`: no colour of the sky below the horizon, for cracks, with patches of 16 beside 64 and slides over more than one level; one land drawn as one terrain and as four, for seams, again with a crater and a path across the corner; and one picture for each thing that shows.
+  3. **`tests/scene/`** for variants, features, vars, materials' files, detail and lights out of range, and, by a plugin of the test's own, for an entity drawn several times and what it is given. **`tests/gfx/`** for arrays, cubes, fields and flags. **`tests/decoder/`** for a PNG's exact bytes. **`tests/gltf/`** for a material's keys in a model's traits. **`tests/cogtool/`** for `cut-landscape`.
+  4. **`zig build check-plugins`:** a program that registers no terrain holds none of it, one that does not make the 3D call holds no loader of materials' files, and one that does not read an exact PNG holds none of that.
+  5. **The `terrain` example's smoke runs.**
+- **What is not tested** of it by the suite: a shadow's view by its camera's measure, which the map of [shadows](https://github.com/dvoyni/cog/issues/2119) tests, Safari, a real landscape, and any time.
 
 ## Out of Scope
 
@@ -1530,10 +2246,28 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
   - 2D skeletons from tools such as Spine or DragonBones;
   - ordinary transforms animated from the game's update, which is tween's or the game's.
 
+- **For terrain,** as the map [cog: terrain, a large landscape in seamless chunks, simpler with distance and painted with blended materials](https://github.com/dvoyni/cog/issues/2332) rules out:
+  - land made of volumes, with caves and overhangs in itself, dug in any direction;
+  - streaming: a game makes and destroys terrains as it does any object, and loading a world by pieces is to come later for all objects at once;
+  - grass, trees and stones scattered over it, a map of their own; water and roads;
+  - an editor, brushes, and a generator of noise or erosion;
+  - physics, which is v0.4.0's;
+  - terrains of several sizes or steps in one scene, turned or scaled, and heights averaged where edges differ;
+  - more than 8 grounds on a terrain, splat maps compressed or made from slope and height, and triplanar mapping everywhere;
+  - heights from any file but `.r16` in a game, and a height's texture filtered on the GPU;
+  - changes kept in a world's save;
+  - a level chosen by the error of a patch, and many small terrains joined far away;
+  - a picture's distance, or any value of quality, set by a game, until there is one place for them all.
+- **For materials and textures,** as [scene: a material's file, and variants for every shader](https://github.com/dvoyni/cog/issues/2348) and [terrain: what gfx gains, a texture array made from several image files](https://github.com/dvoyni/cog/issues/2347) settled:
+  - matrices, structs within structs and storage buffers set from a material's file;
+  - a limit to how many variants there are;
+  - an image resized or converted to fit an array, one KTX2 that holds a whole array or cube, and an image file put into one layer of a texture that is there.
+
 ## Further Notes
 
-- **Prior art,** in the research: [how other engines make, copy, change and file theirs](https://github.com/dvoyni/cog/blob/research/prefabs-elsewhere/docs/research/prefabs-elsewhere.md), Unity's Entities, flecs, Godot, Defold and O3DE among them; [how a component's fields can be described](https://github.com/dvoyni/cog/blob/research/component-fields/docs/research/component-fields.md); [what copies cost](https://github.com/dvoyni/cog/blob/research/prefab-copies-cost/docs/research/prefab-copies-cost.md), whose sketch keeps a prefab's values packed; and [what scene's first update can cost](https://github.com/dvoyni/cog/blob/research/scene-first-update/docs/research/scene-first-update.md).
-- **The words** are in [CONTEXT.md](../CONTEXT.md): prefab, copy, part, described component, inspected field, kept string, spawn time, save, derived component; hook, skeleton, joint, skin, motion, body part, mix, character, joint bind, turn and pose.
-- **For glTF:** [what Blender's exporter and the free packs write](https://github.com/dvoyni/cog/blob/research/gltf-files/docs/research/gltf-files.md) and [what loading a large file costs](https://github.com/dvoyni/cog/blob/research/gltf-loading-cost/docs/research/gltf-loading-cost.md).
-- **For skeletal animation:** [how other engines hold a skeleton, play on part of a body and hang a thing on a joint](https://github.com/dvoyni/cog/blob/research/skeletal-elsewhere/docs/research/skeletal-elsewhere.md), [what skins and clips hold in the free packs and from Blender](https://github.com/dvoyni/cog/blob/research/skeletal-files/docs/research/skeletal-files.md) and [what poses cost on the GPU and on the CPU](https://github.com/dvoyni/cog/blob/research/skeletal-pose-cost/docs/research/skeletal-pose-cost.md).
+- **Prior art,** in the research: [how other engines make, copy, change and file theirs](https://github.com/dvoyni/cog/issues/2145), Unity's Entities, flecs, Godot, Defold and O3DE among them; [how a component's fields can be described](https://github.com/dvoyni/cog/issues/2143); [what copies cost](https://github.com/dvoyni/cog/issues/2144), whose sketch keeps a prefab's values packed; and [what scene's first update can cost](https://github.com/dvoyni/cog/issues/2152).
+- **The words** are in [CONTEXT.md](../CONTEXT.md): prefab, copy, part, described component, inspected field, kept string, spawn time, save, derived component; hook, skeleton, joint, skin, motion, body part, mix, character, joint bind, turn and pose; terrain, landscape, ground, splat map, patch, grid step, hole, neighbour, detail, material, var, feature and variant.
+- **For glTF:** [what Blender's exporter and the free packs write](https://github.com/dvoyni/cog/issues/2129) and [what loading a large file costs](https://github.com/dvoyni/cog/issues/2130).
+- **For skeletal animation:** [how other engines hold a skeleton, play on part of a body and hang a thing on a joint](https://github.com/dvoyni/cog/issues/2285), [what skins and clips hold in the free packs and from Blender](https://github.com/dvoyni/cog/issues/2284) and [what poses cost on the GPU and on the CPU](https://github.com/dvoyni/cog/issues/2283).
+- **For terrain,** the researches are [terrain: what the terrain of other engines does, how each cuts, joins and paints it, and what level with them means](https://github.com/dvoyni/cog/issues/2333), [terrain: what files hold heights, weights and ground materials, how exact each is, and what cog can read of them](https://github.com/dvoyni/cog/issues/2334) and [terrain: what drawing and painting it costs in each way, on a weak GPU and in the browser](https://github.com/dvoyni/cog/issues/2335).
 - **The prefabs map stays open** as the umbrella its tickets hang from, and its Decisions-so-far is the design.

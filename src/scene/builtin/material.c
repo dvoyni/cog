@@ -1,8 +1,9 @@
 // Materials (api.md, scene; architecture.md, Scene, Materials and Resources): a resource whose desc is checked and
 // copied at its create, from any thread, which turns READY with its shader, at step 2 of a frame or at once inside
 // the render callback, and FAILED with it. Drawing makes a pipeline for each pass, mesh layout, mirrored or not, set
-// of target formats and set of the textures it sets, from the variant of its shader for the layout, those textures and
-// its alpha cutoff, with the material's render state, in the render callback, and keeps it with the material until the
+// of target formats, set of the textures it sets and set of the flags a subscriber gave with an entity's drawing, from
+// the variant of its shader for the layout, those textures, those flags, and its alpha cutoff and features, both fixed
+// with its desc, with the material's render state, in the render callback, and keeps it with the material until the
 // material goes, or the device does: the first draw after a loss makes them again, on the new device, as at start,
 // while the material keeps its bindings.
 //
@@ -13,14 +14,22 @@
 //
 // Its group 1 bindings are kept by name, data copied, and set by name into each pass that draws it, each name resolved
 // against its shader's reflection once the shader is ready, where a name its group 1 does not declare is logged; a
-// built-in shader's names left unset then take their defaults. A built-in shader's texture that failed is drawn as its
-// name's default, looked at as each pass sets it, so one loaded again draws itself. A binding set on a material whose
-// id still loads is held until the id's create puts the material into its handle, then applied after it, in order, as
-// a texture's updates are.
+// built-in shader's names left unset then take their defaults, and any shader's sampler left unset the one that
+// repeats and its texture left unset whose flag it tests white of its shape. A built-in shader's texture that failed
+// is drawn as its name's default, looked at as each pass sets it, so one loaded again draws itself. A binding set on a
+// material whose id still loads is held until the id's create puts the material into its handle, then applied after
+// it, in order, as a texture's updates are.
+//
+// A var is a value within a uniform's data, found by its name in the reflection's fields and written into the
+// material's copy of that data, a uniform of its own as much as a struct's field. Each uniform nobody set has its
+// default for that, a built-in struct's values, else zeros, wherever cog knows how it lies. One set while the shader has
+// no reflection to give, as it compiles or the device was lost, waits with the material, and what is set after it waits
+// behind it.
 
 #include "gfx/api.h"
 #include "platform/api.h"
 #include "scene/builtin/scene.h"
+#include "scene/material_names.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -30,14 +39,15 @@
 #include <stdio.h>
 #include <string.h>
 
-// A pipeline made for a pass, a mesh layout, mirrored or not, the formats of a pass's targets and the features its
-// material had.
+// A pipeline made for a pass, a mesh layout, mirrored or not, the formats of a pass's targets, the count of textures
+// its material set and the flags given with an entity's drawing.
 typedef struct variant {
     char *pass;
     cog_mesh_layout layout;
     bool mirrored;
     cog_gfx_targets targets;
-    uint32_t features;
+    uint32_t texture_count;
+    scene_flag_names given; // its own copy
     scene_mesh_pipeline drawn_with; // its pipeline 0 where the material is skipped
 } variant;
 
@@ -55,10 +65,22 @@ typedef struct named {
     cog_gfx_bind bind;           // its data, if any, the material's own copy
     int64_t slot;                // its @binding in group 1, unresolved, or not_declared there
     const char *default_texture; // the embedded one drawn where bind's texture failed, NULL for none
+    bool is_default;             // nobody set it
 } named;
 
-typedef struct material {
-    cog_material_desc desc; // its depth_compare DEFAULT read as LESS
+typedef struct material material;
+
+// A binding or a var set, its name and data copied, held until applied on the main thread: on m, or, while m is NULL,
+// on the material a create puts into handle.
+typedef struct binding_set {
+    material *m;
+    uint64_t handle;
+    named set; // its slot unresolved
+    bool is_var; // set.name is a var's, and set.bind.data its floats
+} binding_set;
+
+struct material {
+    cog_material_desc desc; // its depth_compare DEFAULT read as LESS, its features a copy in one allocation
     uint64_t handle;
     uint32_t holds; // atomically; let go on the main thread
     bool destroyed; // set by its type's destroy, from any thread
@@ -68,8 +90,14 @@ typedef struct material {
     uint64_t losses; // the device losses taken when variants was last emptied
     named *bindings;
     uint32_t binding_count, binding_capacity;
-    uint32_t features; // what its shader's variant is chosen by beside a mesh's layout (scene.h): the textures it set
-} material;
+    const char **textures; // the names of the bindings it set to a texture, the bindings' own; one stays once in, so
+                           // their count tells a material's sets of them apart
+    uint32_t texture_count;
+    binding_set *waiting; // for the shader, in the order set: what the desc lists, or from the first var on; none has a
+                          // hold
+    uint32_t waiting_count, waiting_capacity;
+    bool warned_of_group_3; // that its shader declares none
+};
 
 // A binding of name to bind, unresolved, its name and bind's data copied.
 static named copy_named(const char *name, cog_gfx_bind bind) {
@@ -84,15 +112,25 @@ static void free_named(const named *n) {
     core_api->free((void *)n->bind.data.ptr);
 }
 
-static void let_go(material *m) {
-    if (__atomic_sub_fetch(&m->holds, 1, __ATOMIC_ACQ_REL)) return;
+static void drop_pipelines(material *m) {
     for (uint32_t i = 0; i < m->count; i++) {
         gfx_api->pipeline_destroy(m->variants[i].drawn_with.pipeline);
         core_api->free(m->variants[i].pass);
+        core_api->free((void *)m->variants[i].given.text);
     }
+    m->count = 0;
+}
+
+static void let_go(material *m) {
+    if (__atomic_sub_fetch(&m->holds, 1, __ATOMIC_ACQ_REL)) return;
+    drop_pipelines(m);
     core_api->free(m->variants);
     for (uint32_t i = 0; i < m->binding_count; i++) free_named(&m->bindings[i]);
     core_api->free(m->bindings);
+    for (uint32_t i = 0; i < m->waiting_count; i++) free_named(&m->waiting[i].set);
+    core_api->free(m->waiting);
+    core_api->free(m->textures);
+    core_api->free((void *)m->desc.features);
     core_api->free(m);
 }
 
@@ -108,18 +146,24 @@ static void destroy(void *object) {
 
 static const cog_resource_type material_type = {.name = "material", .destroy = destroy};
 
-// Fails later, for m, with why: its id's, or its handle's for an unmanaged one.
+// Writes what a message about m starts with: its id, or its handle for an unmanaged one.
+static void write_name(const material *m, char *out, size_t size) {
+    const char *id = core_api->resource_id_of(m->handle);
+    if (id)
+        snprintf(out, size, "\"%s\": material", id);
+    else
+        snprintf(out, size, "material 0x%016" PRIx64, m->handle);
+}
+
+// Fails later, for m, with why.
 [[gnu::format(printf, 2, 3)]] static void fail(const material *m, const char *fmt, ...) {
-    char why[256];
+    char name[256], why[256];
+    write_name(m, name, sizeof name);
     va_list args;
     va_start(args, fmt);
     vsnprintf(why, sizeof why, fmt, args);
     va_end(args);
-    const char *id = core_api->resource_id_of(m->handle);
-    if (id)
-        core_api->fail_later("\"%s\": material: %s", id, why);
-    else
-        core_api->fail_later("material 0x%016" PRIx64 ": %s", m->handle, why);
+    core_api->fail_later("%s: %s", name, why);
 }
 
 // Resolves n's @binding in group 1 of m's shader from its reflection, NULL until the shader is ready, only once,
@@ -147,26 +191,209 @@ static uint32_t binding_named(const material *m, const char *name) {
     return i;
 }
 
-// Gives m its built-in shader's group 1 defaults for the names the shader declares there and m has no binding of yet,
+// Binds what m's shader declares as declared to bind, its default, unless that is NULL or outside group 1, or m has a
+// binding of its name.
+static void add_default(material *m, const cog_wgsl_binding *declared, cog_gfx_bind bind) {
+    if (!declared || declared->group != 1 || binding_named(m, declared->name) < m->binding_count) return;
+    named n = copy_named(declared->name, bind);
+    n.slot = declared->binding;
+    n.is_default = true;
+    add_binding(m, n);
+}
+
+// gfx's embedded white texture of each shape.
+static const char *const white_textures[] = {
+    [COG_WGSL_2D] = "cog:textures/white",
+    [COG_WGSL_2D_ARRAY] = "cog:textures/white_array",
+    [COG_WGSL_CUBE] = "cog:textures/white_cube",
+    [COG_WGSL_3D] = "cog:textures/white_3d",
+};
+
+// Binds the uniform that m's shader declares as declared to its default, unless m has a binding of its name: the values
+// of a built-in shader's struct, else zeros. None where cog cannot work out how it lies.
+static void add_uniform_default(material *m, const cog_wgsl_reflection *reflection, const cog_wgsl_binding *declared) {
+    if (binding_named(m, declared->name) < m->binding_count) return;
+    uint32_t size = 0;
+    for (uint32_t i = 0; i < reflection->field_count && !size; i++)
+        if (reflection->fields[i].group == 1 && reflection->fields[i].binding == declared->binding)
+            size = reflection->fields[i].uniform_size;
+    if (!size) return;
+    cog_bytes values = scene_struct_get_defaults(declared->type);
+    void *data = core_api->alloc_zero(size);
+    if (values.size) memcpy(data, values.ptr, values.size < size ? values.size : size);
+    named n = copy_named(declared->name, (cog_gfx_bind){});
+    n.bind.data = (cog_bytes){data, size};
+    n.slot = declared->binding;
+    n.is_default = true;
+    add_binding(m, n);
+}
+
+// Gives m its built-in shader's group 1 defaults for the names m has no binding of yet, then each uniform's, the
+// sampler that repeats for each plain sampler, and white for each texture it has none of whose flag the shader tests,
 // so a binding set later replaces one.
 static void add_defaults(material *m, const cog_wgsl_reflection *reflection) {
     uint32_t count;
-    const scene_default_binding *defaults = scene_shader_defaults(m->desc.shader, &count);
-    for (uint32_t i = 0; i < count; i++) {
-        const scene_default_binding *d = &defaults[i];
-        const cog_wgsl_binding *declared = gfx_api->wgsl_find_binding(reflection, d->name);
-        if (!declared || declared->group != 1 || binding_named(m, d->name) < m->binding_count) continue;
-        cog_gfx_bind bind = d->texture   ? (cog_gfx_bind){.texture = gfx_api->texture_get(d->texture)}
-                            : d->sampler ? (cog_gfx_bind){.sampler = gfx_api->sampler_get(d->sampler)}
-                                         : (cog_gfx_bind){.data = d->data};
-        named n = copy_named(d->name, bind);
-        resolve(m, &n, reflection);
-        add_binding(m, n);
+    const scene_default_texture *defaults = scene_shader_defaults(m->desc.shader, &count);
+    for (uint32_t i = 0; i < count; i++)
+        add_default(m, gfx_api->wgsl_find_binding(reflection, defaults[i].name),
+                    (cog_gfx_bind){.texture = gfx_api->texture_get(defaults[i].texture)});
+    for (uint32_t i = 0; i < reflection->binding_count; i++) {
+        const cog_wgsl_binding *b = &reflection->bindings[i];
+        if (b->kind == COG_WGSL_TEXTURE && b->sample == COG_WGSL_F32 && !b->multisampled &&
+            scene_shader_tests(reflection, b->name))
+            add_default(m, b, (cog_gfx_bind){.texture = gfx_api->texture_get(white_textures[b->dimension])});
+        else if (b->kind == COG_WGSL_SAMPLER)
+            add_default(m, b, (cog_gfx_bind){.sampler = gfx_api->sampler_get("cog:samplers/linear_repeat")});
+        else if (b->kind == COG_WGSL_UNIFORM && b->group == 1)
+            add_uniform_default(m, reflection, b);
     }
 }
 
-// Turns m READY once its shader is, its bindings resolved and the built-in shaders' defaults added, or FAILED with
-// it: true once it has, false while the shader is pending.
+// Warns that m's feature does nothing, unless the shader reflected tests it.
+static void warn_of_untested(const material *m, const cog_wgsl_reflection *reflection, const char *feature) {
+    if (scene_shader_tests_feature(reflection, feature)) return;
+    char name[256];
+    write_name(m, name, sizeof name);
+    size_t length = strcspn(feature, "=");
+    core_api->log(COG_LOG_WARN, "%s: its shader %s %.*s, so its feature \"%s\" does nothing", name,
+                  feature[length] ? "has no #const" : "tests no", (int)length, feature, feature);
+}
+
+// Lists name among the textures m sets, once.
+static void list_texture(material *m, const char *name) {
+    for (uint32_t i = 0; i < m->texture_count; i++)
+        if (m->textures[i] == name) return;
+    m->textures = core_api->realloc(m->textures, (m->texture_count + 1) * sizeof *m->textures);
+    m->textures[m->texture_count++] = name;
+}
+
+// The embedded texture that is shader's default for name, NULL for a shader not built in, or for no texture's name.
+static const char *find_default_texture(cog_gfx_shader shader, const char *name) {
+    uint32_t count;
+    const scene_default_texture *defaults = scene_shader_defaults(shader, &count);
+    for (uint32_t i = 0; i < count; i++)
+        if (strcmp(defaults[i].name, name) == 0) return defaults[i].texture;
+    return nullptr;
+}
+
+// Sets n on m, replacing the binding of its name, and resolves a new name once m's shader is ready.
+static void replace_binding(material *m, named n) {
+    uint32_t i = binding_named(m, n.name);
+    if (i < m->binding_count) {
+        // Replaced: its name and resolved slot stay.
+        core_api->free(n.name);
+        core_api->free((void *)m->bindings[i].bind.data.ptr);
+        m->bindings[i].bind = n.bind;
+        m->bindings[i].is_default = false;
+    } else {
+        add_binding(m, n);
+    }
+    if (m->bindings[i].bind.texture.id) list_texture(m, m->bindings[i].name);
+    m->bindings[i].default_texture = find_default_texture(m->desc.shader, m->bindings[i].name);
+    resolve(m, &m->bindings[i], gfx_api->shader_reflection(m->desc.shader));
+}
+
+// The field of a group 1 uniform that the var name of m's shader is, NULL, failing for m, where there is none, there
+// are two, it holds no plain numbers, or it holds fewer than count.
+static const cog_wgsl_field *find_var(const material *m, const cog_wgsl_reflection *reflection, const char *name,
+                                      size_t count) {
+    bool is_repeated;
+    const cog_wgsl_field *found = scene_find_var(reflection, name, &is_repeated);
+    uint32_t held = found ? scene_count_var_numbers(found) : 0;
+    if (is_repeated)
+        fail(m, "its shader has more than one var \"%s\"", name);
+    else if (!found)
+        fail(m, "its shader has no var \"%s\"", name);
+    else if (found->scalar == COG_WGSL_NO_SCALAR)
+        fail(m, "its var \"%s\" is a matrix, a struct, or of a size cog cannot work out, and is not set by its name",
+             name);
+    else if (count > held)
+        fail(m, "its var \"%s\" holds %" PRIu32 " numbers, not %zu", name, held, count);
+    else
+        return found;
+    return nullptr;
+}
+
+// The 4 bytes of value as a scalar, made whole as WGSL's i32() and u32() do: towards 0, one out of range the nearest,
+// and 0 for one that is no number.
+static uint32_t make_scalar_bits(cog_wgsl_scalar scalar, float value) {
+    if (scalar == COG_WGSL_SCALAR_I32)
+        return (uint32_t)(value >= 0x1p31f ? INT32_MAX : value > -0x1p31f ? (int32_t)value : value < 0 ? INT32_MIN : 0);
+    if (scalar == COG_WGSL_SCALAR_U32) return value >= 0x1p32f ? UINT32_MAX : value > 0 ? (uint32_t)value : 0;
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    return bits;
+}
+
+// What a shader declares at binding in group 1, NULL for nothing.
+static const cog_wgsl_binding *find_declared(const cog_wgsl_reflection *reflection, uint32_t binding) {
+    for (uint32_t i = 0; i < reflection->binding_count; i++)
+        if (reflection->bindings[i].group == 1 && reflection->bindings[i].binding == binding)
+            return &reflection->bindings[i];
+    return nullptr;
+}
+
+// Writes var, a var set, into the data m has for its uniform, m's shader not pending. Nothing where the shader failed,
+// or does not have it so, or the uniform is bound to a buffer.
+static void write_var(material *m, const named *var) {
+    const cog_wgsl_reflection *reflection = gfx_api->shader_reflection(m->desc.shader);
+    if (!reflection) return;
+    const float *values = var->bind.data.ptr;
+    size_t count = var->bind.data.size / sizeof *values;
+    const cog_wgsl_field *f = find_var(m, reflection, var->name, count);
+    if (!f) return;
+    const cog_wgsl_binding *declared = find_declared(reflection, f->binding);
+    add_uniform_default(m, reflection, declared);
+    named *n = &m->bindings[binding_named(m, declared->name)];
+    cog_bytes *data = &n->bind.data;
+    if (!data->ptr) {
+        fail(m, "its var \"%s\" is in \"%s\", which is bound to a buffer", var->name, declared->name);
+        return;
+    }
+    n->is_default = false;
+    // Set shorter than the shader has it, the rest is zeros.
+    if (data->size < f->uniform_size) {
+        uint8_t *grown = core_api->realloc((void *)data->ptr, f->uniform_size);
+        memset(grown + data->size, 0, f->uniform_size - data->size);
+        *data = (cog_bytes){grown, f->uniform_size};
+    }
+    uint8_t *at = (uint8_t *)data->ptr + f->offset;
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t bits = make_scalar_bits(f->scalar, values[i]);
+        memcpy(at + i / f->components * f->stride + i % f->components * sizeof bits, &bits, sizeof bits);
+    }
+}
+
+// Sets on m what b holds, a var or a binding, taking its name and data.
+static void apply_set(material *m, const binding_set *b) {
+    if (b->is_var) {
+        write_var(m, &b->set);
+        free_named(&b->set);
+    } else {
+        replace_binding(m, b->set);
+    }
+}
+
+// Has b wait for m's shader, behind what waits already.
+static void add_waiting(material *m, const binding_set *b) {
+    if (m->waiting_count == m->waiting_capacity) {
+        m->waiting_capacity = m->waiting_capacity ? m->waiting_capacity * 2 : 4;
+        m->waiting = core_api->realloc(m->waiting, m->waiting_capacity * sizeof *m->waiting);
+    }
+    m->waiting[m->waiting_count++] = *b;
+}
+
+// Sets on m what waits for its shader, in order, unless the shader is still pending.
+static void take_waiting(material *m) {
+    if (!m->waiting_count || gfx_api->shader_get_state(m->desc.shader) == COG_RESOURCE_PENDING) return;
+    for (uint32_t i = 0; i < m->waiting_count; i++) apply_set(m, &m->waiting[i]);
+    core_api->free(m->waiting);
+    m->waiting = nullptr;
+    m->waiting_count = m->waiting_capacity = 0;
+}
+
+// Turns m READY once its shader is, its bindings resolved, its defaults added and what waited set, or FAILED with it:
+// true once it has, false while the shader is pending.
 static bool settle(material *m) {
     switch (gfx_api->shader_get_state(m->desc.shader)) {
     case COG_RESOURCE_PENDING: return false;
@@ -174,6 +401,14 @@ static bool settle(material *m) {
         const cog_wgsl_reflection *reflection = gfx_api->shader_reflection(m->desc.shader);
         for (uint32_t i = 0; i < m->binding_count; i++) resolve(m, &m->bindings[i], reflection);
         add_defaults(m, reflection);
+        take_waiting(m);
+        if (m->desc.alpha_cutoff != 0 && !scene_shader_tests(reflection, "alpha_cutoff")) {
+            char name[256];
+            write_name(m, name, sizeof name);
+            core_api->log(COG_LOG_WARN, "%s: its shader tests no HAS_ALPHA_CUTOFF, so its alpha_cutoff does nothing",
+                          name);
+        }
+        for (uint32_t i = 0; i < m->desc.feature_count; i++) warn_of_untested(m, reflection, m->desc.features[i]);
         core_api->resource_ready(m->handle, m);
         return true;
     }
@@ -192,6 +427,60 @@ static void settle_queued(void *data) {
     let_go(m);
 }
 
+// Why var sets nothing, NULL where it does.
+static const char *find_var_problem(const cog_material_var *var) {
+    return !var->name ? "name is NULL" : !var->values ? "values is NULL" : !var->count ? "count is 0" : nullptr;
+}
+
+// Why a texture or a sampler of a desc's lists sets nothing, NULL where it does.
+static const char *find_handle_problem(const char *name, uint64_t handle) {
+    return !name ? "name is NULL" : !handle ? "its handle is 0" : nullptr;
+}
+
+// Whether item index of desc's list has no problem, failing call with it otherwise.
+static bool check_item(const char *call, const char *list, uint32_t index, const char *problem) {
+    if (problem) core_api->fail_at_call(call, "desc->%s[%" PRIu32 "]: %s", list, index, problem);
+    return !problem;
+}
+
+// Whether desc's lists are there and each of their items sets something, failing call otherwise.
+static bool check_lists(const char *call, const cog_material_desc *desc) {
+    const struct {
+        const char *name;
+        const void *items;
+        uint32_t count;
+    } lists[] = {
+        {"features", desc->features, desc->feature_count},
+        {"vars", desc->vars, desc->var_count},
+        {"textures", desc->textures, desc->texture_count},
+        {"samplers", desc->samplers, desc->sampler_count},
+    };
+    for (uint32_t i = 0; i < sizeof lists / sizeof *lists; i++) {
+        if (lists[i].items || !lists[i].count) continue;
+        core_api->fail_at_call(call, "desc->%s is NULL with a count of %" PRIu32, lists[i].name, lists[i].count);
+        return false;
+    }
+    for (uint32_t i = 0; i < desc->var_count; i++)
+        if (!check_item(call, "vars", i, find_var_problem(&desc->vars[i]))) return false;
+    for (uint32_t i = 0; i < desc->texture_count; i++) {
+        const cog_material_texture *t = &desc->textures[i];
+        if (!check_item(call, "textures", i, find_handle_problem(t->name, t->texture.id))) return false;
+    }
+    for (uint32_t i = 0; i < desc->sampler_count; i++) {
+        const cog_material_sampler *s = &desc->samplers[i];
+        if (!check_item(call, "samplers", i, find_handle_problem(s->name, s->sampler.id))) return false;
+    }
+    return true;
+}
+
+// A var's setting, its name and values copied.
+static binding_set copy_var(const cog_material_var *var) {
+    return (binding_set){
+        .set = copy_named(var->name, (cog_gfx_bind){.data = {var->values, var->count * sizeof *var->values}}),
+        .is_var = true,
+    };
+}
+
 // Whether desc describes a material, failing call with why if not: a stale shader handle, or one holding another
 // type, fails call by itself. A shader that failed, or whose id is not loaded, is no reason: the material fails with it.
 static bool valid(const char *call, const cog_material_desc *desc) {
@@ -207,6 +496,12 @@ static bool valid(const char *call, const cog_material_desc *desc) {
         core_api->fail_at_call(call, "%s", wrong);
         return false;
     }
+    if (!check_lists(call, desc)) return false;
+    for (uint32_t i = 0; i < desc->feature_count; i++) {
+        if (desc->features[i] && scene_is_feature(desc->features[i])) continue;
+        core_api->fail_at_call(call, "desc->features[%" PRIu32 "] is no \"NAME\" or \"NAME=VALUE\"", i);
+        return false;
+    }
     uint32_t instance_size = 0;
     if (desc->instance_component) ecs_api->component_info(desc->instance_component, nullptr, &instance_size);
     if (desc->instance_component && !instance_size) {
@@ -218,58 +513,25 @@ static bool valid(const char *call, const cog_material_desc *desc) {
     cog_resource_state state;
     char why[COG_RESOURCE_WHY_SIZE];
     core_api->resource_object_why(desc->shader.id, gfx_resource_type_get(COG_GFX_RESOURCE_SHADER), call, &state, why);
-    if (state == COG_RESOURCE_FAILED && !why[0]) return false;
-    if (desc->alpha_cutoff != 0 && !scene_shader_has_alpha_cutoff(desc->shader)) {
-        core_api->fail_at_call(call, "desc->alpha_cutoff is for \"cog:shaders/lit\" and \"cog:shaders/unlit\" alone: "
-                                     "another shader discards by itself");
-        return false;
-    }
-    return true;
+    return state != COG_RESOURCE_FAILED || why[0];
 }
 
-// A binding set, its name and data copied, held until applied on the main thread: on m, or, while m is NULL, on the
-// material a create puts into handle.
-typedef struct binding_set {
-    material *m;
-    uint64_t handle;
-    named set; // its slot unresolved
-} binding_set;
-
-// The embedded texture that is shader's default for name, NULL for a shader not built in, or for no texture's name.
-static const char *find_default_texture(cog_gfx_shader shader, const char *name) {
-    uint32_t count;
-    const scene_default_binding *defaults = scene_shader_defaults(shader, &count);
-    for (uint32_t i = 0; i < count; i++)
-        if (strcmp(defaults[i].name, name) == 0) return defaults[i].texture;
-    return nullptr;
-}
-
-// Sets b->set on b->m, replacing the binding of its name, unless the material was destroyed first, and
-// resolves a new name once its shader is ready; then lets go of b->m's hold.
+// Sets b->set on b->m, a var or a binding, unless the material was destroyed first; then lets go of b->m's hold.
 static void set_binding(void *data) {
     binding_set *b = data;
     material *m = b->m;
-    if (__atomic_load_n(&m->destroyed, __ATOMIC_ACQUIRE)) {
+    take_waiting(m);
+    if (__atomic_load_n(&m->destroyed, __ATOMIC_ACQUIRE))
         free_named(&b->set);
-    } else {
-        m->features |= scene_shader_feature_get(m->desc.shader, b->set.name);
-        uint32_t i = binding_named(m, b->set.name);
-        if (i < m->binding_count) {
-            // Replaced: its name and resolved slot stay.
-            core_api->free(b->set.name);
-            core_api->free((void *)m->bindings[i].bind.data.ptr);
-            m->bindings[i].bind = b->set.bind;
-        } else {
-            add_binding(m, b->set);
-        }
-        m->bindings[i].default_texture = find_default_texture(m->desc.shader, m->bindings[i].name);
-        resolve(m, &m->bindings[i], gfx_api->shader_reflection(m->desc.shader));
-    }
+    else if (m->waiting_count || (b->is_var && gfx_api->shader_get_state(m->desc.shader) == COG_RESOURCE_PENDING))
+        add_waiting(m, b);
+    else
+        apply_set(m, b);
     let_go(m);
 }
 
-// Sets b on m, holding it until applied: at once inside the render callback, else queued for the main thread.
-static void apply(material *m, binding_set *b) {
+// Has b set on m, holding m until it is: at once inside the render callback, else queued for the main thread.
+static void queue_set(material *m, binding_set *b) {
     __atomic_add_fetch(&m->holds, 1, __ATOMIC_ACQ_REL);
     b->m = m;
     if (gfx_api->rendering())
@@ -278,8 +540,8 @@ static void apply(material *m, binding_set *b) {
         platform_api->loop_queue(set_binding, b, sizeof *b);
 }
 
-// The bindings set on materials whose ids still load, in the order they were set. The lock also covers a create's put
-// and its taking of them, so a binding either finds the material or is held and taken by its create.
+// The bindings and vars set on materials whose ids still load, in the order they were set. The lock also covers a
+// create's put and its taking of them, so one either finds the material or is held and taken by its create.
 static struct {
     cog_mutex lock;
     binding_set *items;
@@ -291,7 +553,7 @@ static void take_held(material *m) {
     uint32_t kept = 0;
     for (uint32_t i = 0; i < holding.count; i++) {
         if (holding.items[i].handle == m->handle)
-            apply(m, &holding.items[i]);
+            queue_set(m, &holding.items[i]);
         else
             holding.items[kept++] = holding.items[i];
     }
@@ -323,14 +585,14 @@ static void hold(binding_set *b) {
     holding.items[holding.count++] = *b;
 }
 
-void scene_material_bind(cog_material material, const char *name, cog_gfx_bind bind, const char *call) {
-    if (!material.id) return;
-    binding_set b = {.handle = material.id, .set = copy_named(name, bind)};
+// Sets b, a binding or a var, on material, taking its name and data, failing call for a stale one.
+static void set_by_name(cog_material material, binding_set b, const char *call) {
+    b.handle = material.id;
     cog_resource_state state;
     core_api->mutex_lock(&holding.lock);
     struct material *m = core_api->resource_object(material.id, &material_type, call, &state, nullptr);
     if (m)
-        apply(m, &b);
+        queue_set(m, &b);
     else if (state == COG_RESOURCE_PENDING)
         hold(&b);
     else
@@ -338,18 +600,29 @@ void scene_material_bind(cog_material material, const char *name, cog_gfx_bind b
     core_api->mutex_unlock(&holding.lock);
 }
 
-// Whether bind sets exactly one of its four members, data with bytes, failing call if not.
-static bool bind_valid(const char *call, cog_gfx_bind bind) {
-    bool data = bind.data.ptr || bind.data.size;
-    int set = (bind.buffer.id != 0) + (bind.texture.id != 0) + (bind.sampler.id != 0) + data;
-    const char *wrong = !set                ? "bind sets none of buffer, texture, sampler and data"
-                        : set > 1           ? "bind sets more than one of buffer, texture, sampler and data"
-                        : !data             ? nullptr
-                        : !bind.data.ptr    ? "bind.data.ptr is NULL with a size"
-                        : !bind.data.size   ? "bind.data.size is 0"
-                                            : nullptr;
-    if (wrong) core_api->fail_at_call(call, "%s", wrong);
-    return !wrong;
+void scene_material_bind(cog_material material, const char *name, cog_gfx_bind bind, const char *call) {
+    if (material.id) set_by_name(material, (binding_set){.set = copy_named(name, bind)}, call);
+}
+
+void scene_material_set_var(cog_material material, const char *name, const float *values, uint32_t count) {
+    static const char call[] = "scene_api->material_set_var";
+    const cog_material_var var = {name, values, count};
+    const char *wrong = find_var_problem(&var);
+    if (wrong)
+        core_api->fail_at_call(call, "%s", wrong);
+    else if (material.id)
+        set_by_name(material, copy_var(&var), call);
+}
+
+const char *scene_find_bind_problem(const cog_gfx_bind *bind) {
+    bool data = bind->data.ptr || bind->data.size;
+    int set = (bind->buffer.id != 0) + (bind->texture.id != 0) + (bind->sampler.id != 0) + data;
+    return !set               ? " sets none of buffer, texture, sampler and data"
+           : set > 1          ? " sets more than one of buffer, texture, sampler and data"
+           : !data            ? nullptr
+           : !bind->data.ptr  ? ".data.ptr is NULL with a size"
+           : !bind->data.size ? ".data.size is 0"
+                              : nullptr;
 }
 
 void scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind) {
@@ -358,14 +631,21 @@ void scene_material_set_binding(cog_material material, const char *name, cog_gfx
         core_api->fail_at_call(call, "name is NULL");
         return;
     }
-    if (bind_valid(call, bind)) scene_material_bind(material, name, bind, call);
+    const char *problem = scene_find_bind_problem(&bind);
+    if (problem)
+        core_api->fail_at_call(call, "bind%s", problem);
+    else
+        scene_material_bind(material, name, bind, call);
 }
 
-cog_gfx_bind scene_material_binding(cog_material material, const char *name, const char *call) {
-    const struct material *m = core_api->resource_object(material.id, &material_type, call, nullptr, nullptr);
-    for (uint32_t i = 0; m && i < m->binding_count; i++)
-        if (strcmp(m->bindings[i].name, name) == 0) return m->bindings[i].bind;
-    return (cog_gfx_bind){};
+bool scene_material_get_binding(cog_material material, const char *name, cog_gfx_bind *bind) {
+    *bind = (cog_gfx_bind){};
+    const struct material *m = core_api->resource_object(material.id, &material_type,
+                                                         "scene_api->material_get_binding", nullptr, nullptr);
+    const uint32_t i = m ? binding_named(m, name) : 0;
+    if (!m || i == m->binding_count || m->bindings[i].is_default) return false;
+    *bind = m->bindings[i].bind;
+    return true;
 }
 
 // The instance components the materials made so far name, each once, in the order they were first named: what the
@@ -401,12 +681,43 @@ uint32_t scene_instance_components(cog_component *components, uint32_t capacity)
     return count;
 }
 
+// A copy of features, its texts after its pointers in one allocation, NULL for none.
+static const char *const *copy_features(const char *const *features, uint32_t count) {
+    if (!count) return nullptr;
+    size_t size = count * sizeof *features;
+    for (uint32_t i = 0; i < count; i++) size += strlen(features[i]) + 1;
+    const char **copy = core_api->alloc(size);
+    char *text = (char *)(copy + count);
+    for (uint32_t i = 0; i < count; i++) {
+        size_t length = strlen(features[i]) + 1;
+        copy[i] = memcpy(text, features[i], length);
+        text += length;
+    }
+    return copy;
+}
+
 cog_material scene_material_make(cog_resource res, const cog_material_desc *desc, const char *call) {
     if (!res.id || !valid(call, desc)) return (cog_material){};
     name_component(desc->instance_component);
     material *m = core_api->alloc_zero(sizeof *m);
     m->desc = *desc;
+    m->desc.features = copy_features(desc->features, desc->feature_count);
     if (m->desc.depth_compare == COG_GFX_COMPARE_DEFAULT) m->desc.depth_compare = COG_GFX_COMPARE_LESS;
+    // They wait first of all, so what is set by a call goes over them.
+    for (uint32_t i = 0; i < desc->texture_count; i++)
+        add_waiting(m, &(binding_set){.set = copy_named(desc->textures[i].name,
+                                                        (cog_gfx_bind){.texture = desc->textures[i].texture})});
+    for (uint32_t i = 0; i < desc->sampler_count; i++)
+        add_waiting(m, &(binding_set){.set = copy_named(desc->samplers[i].name,
+                                                        (cog_gfx_bind){.sampler = desc->samplers[i].sampler})});
+    for (uint32_t i = 0; i < desc->var_count; i++) {
+        binding_set set = copy_var(&desc->vars[i]);
+        add_waiting(m, &set);
+    }
+    m->desc.vars = nullptr;
+    m->desc.textures = nullptr;
+    m->desc.samplers = nullptr;
+    m->desc.var_count = m->desc.texture_count = m->desc.sampler_count = 0;
     m->holds = 2;
     m->handle = res.id;
     // Refused or dropped, m was destroyed, and the settling only lets go of it. Once queued, m may be gone.
@@ -503,44 +814,71 @@ static scene_mesh_pipeline make_pipeline(const material *m, cog_gfx_shader shade
     return (scene_mesh_pipeline){gfx_api->pipeline_create(core_api->new_resource_id(), &desc), zeros_slot};
 }
 
+static bool has_same_flags(scene_flag_names a, scene_flag_names b) {
+    return a.size == b.size && (!a.size || !memcmp(a.text, b.text, a.size));
+}
+
 scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
-                                            bool mirrored, const cog_gfx_targets *targets, const char *call) {
+                                            bool mirrored, scene_flag_names given, const cog_gfx_targets *targets,
+                                            const char *call) {
     cog_resource_state state;
     struct material *m = core_api->resource_object(material.id, &material_type, call, &state, nullptr);
     if (!m || state != COG_RESOURCE_READY) return (scene_mesh_pipeline){};
+    take_waiting(m);
     // Those made before a device loss went with it.
-    if (gfx_api->lost_since(&m->losses)) {
-        for (uint32_t i = 0; i < m->count; i++) {
-            gfx_api->pipeline_destroy(m->variants[i].drawn_with.pipeline);
-            core_api->free(m->variants[i].pass);
-        }
-        m->count = 0;
-    }
+    if (gfx_api->lost_since(&m->losses)) drop_pipelines(m);
     for (uint32_t i = 0; i < m->count; i++) {
         const variant *v = &m->variants[i];
-        if (v->mirrored == mirrored && v->features == m->features &&
+        if (v->mirrored == mirrored && v->texture_count == m->texture_count &&
             !memcmp(&v->targets, targets, sizeof v->targets) && strcmp(v->pass, pass) == 0 &&
-            !memcmp(&v->layout, &mesh->layout, sizeof v->layout))
+            !memcmp(&v->layout, &mesh->layout, sizeof v->layout) && has_same_flags(v->given, given))
             return v->drawn_with;
     }
     // Asked for again at the next frame while the variant is pending.
-    cog_gfx_shader shader = scene_shader_variant(m->desc.shader, &mesh->layout, m->features, m->desc.alpha_cutoff);
+    cog_gfx_shader shader = scene_variant_get(m->desc.shader, &(scene_variant_traits){
+                                                                  .layout = &mesh->layout,
+                                                                  .textures = m->textures,
+                                                                  .texture_count = m->texture_count,
+                                                                  .alpha_cutoff = m->desc.alpha_cutoff,
+                                                                  .features = m->desc.features,
+                                                                  .feature_count = m->desc.feature_count,
+                                                                  .given = given,
+                                                              });
     if (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) return (scene_mesh_pipeline){};
     if (m->count == m->capacity) {
         m->capacity = m->capacity ? m->capacity * 2 : 4;
         m->variants = core_api->realloc(m->variants, m->capacity * sizeof *m->variants);
     }
     size_t length = strlen(pass) + 1;
+    if (given.size) given.text = memcpy(core_api->alloc(given.size), given.text, given.size);
     variant *v = &m->variants[m->count++];
     *v = (variant){
         .pass = memcpy(core_api->alloc(length), pass, length),
         .layout = mesh->layout,
         .mirrored = mirrored,
         .targets = *targets,
-        .features = m->features,
+        .texture_count = m->texture_count,
+        .given = given,
         .drawn_with = make_pipeline(m, shader, pass, mesh, mirrored, targets),
     };
     return v->drawn_with;
+}
+
+bool scene_material_check_group_3(cog_material material, cog_entity entity, const char *call) {
+    struct material *m = core_api->resource_object(material.id, &material_type, call, nullptr, nullptr);
+    const cog_wgsl_reflection *reflection = m ? gfx_api->shader_reflection(m->desc.shader) : nullptr;
+    if (!reflection) return true;
+    for (uint32_t i = 0; i < reflection->binding_count; i++)
+        if (reflection->bindings[i].group == 3) return true;
+    if (m->warned_of_group_3) return false;
+    m->warned_of_group_3 = true;
+    const char *id = core_api->resource_id_of(m->desc.shader.id);
+    char handle[32];
+    snprintf(handle, sizeof handle, "0x%016" PRIx64, m->desc.shader.id);
+    core_api->log(COG_LOG_WARN,
+                  "%s: entity %u is not drawn: it is given bindings, and its shader, %s, declares nothing in group 3",
+                  call, entity.index, id ? id : handle);
+    return false;
 }
 
 // The materials scene keeps, one per shader. The update asks for them, sprites' and text's, and render's prepare runs

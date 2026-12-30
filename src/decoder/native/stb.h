@@ -1,7 +1,7 @@
-// stb_image, compiled with internal linkage into each decoder that includes this, png.c and jpeg.c, once it has defined
-// STBI_ONLY_ its format, so that each links that format's code alone and a game with its own copy links without a clash
-// (architecture.md, Decoders and Libraries). It allocates through cog's allocator (architecture.md, Errors) and decodes
-// from memory only.
+// stb_image, compiled with internal linkage into each file that includes this, png.c, jpeg.c and exact_png.c, once it has
+// defined STBI_ONLY_ its format, so that each links that format's code alone and a game with its own copy links without a
+// clash (architecture.md, Decoders and Libraries). It allocates through cog's allocator (architecture.md, Errors) and
+// decodes from memory only.
 
 #pragma once
 
@@ -23,7 +23,7 @@
 
 // Reads file, whose first bytes are name's format's, whole, at once: grey in R, G and B, alpha opaque where the file has
 // none, 16-bit channels in 8.
-static cog_decoder_answer read_by_stb(cog_bytes file, const char *name, cog_decoded_image *image) {
+[[maybe_unused]] static cog_decoder_answer read_by_stb(cog_bytes file, const char *name, cog_decoded_image *image) {
     if (!cog_decoder_fits_int(file, name, image->why)) return COG_DECODER_BROKEN;
     int width, height;
     image->data = stbi_load_from_memory(file.ptr, (int)file.size, &width, &height, nullptr, 4);

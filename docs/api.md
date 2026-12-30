@@ -1,6 +1,6 @@
 # Cog API
 
-The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`. `include/cog/` itself holds what every plugin is built on and what is no api: the headers of core, the registry, the decoders, the JSON reader and writer, math and the tests. `include/cog/plugins/` holds the header of every api but core's. Each is transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, decoder, json, ecs, scene, skeletal_anim, ui, tween, storefront, network, localization, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`. `include/cog/` itself holds what every plugin is built on and what is no api: the headers of core, the registry, the decoders, the JSON reader and writer, math and the tests. `include/cog/plugins/` holds the header of every api but core's. Each is transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, decoder, json, ecs, scene, skeletal_anim, terrain, ui, tween, storefront, network, localization, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
 
@@ -111,8 +111,9 @@ COG_THREADSAFE const char *cog_plugin_get_files(uint32_t index);
 void cog_plugin_register_builtins(void);
 
 // Registers what of cog's only a 3D game needs, after cog_plugin_register_builtins, or after the plugins of core, ecs
-// and scene: skeletal animation, cog_skeletal_anim_builtin_register, then the loader of glTF models,
-// cog_gltf_loader_register. No more than those calls, and those later 3D work adds.
+// and scene: skeletal animation, cog_skeletal_anim_builtin_register, then the loader of materials' files,
+// cog_material_loader_register, then that of glTF models, cog_gltf_loader_register. No more than those calls, and
+// those later 3D work adds. A game with terrain calls cog_terrain_builtin_register too.
 void cog_plugin_register_builtins_3d(void);
 
 // Registers the tools for an agent of each of cog's modules the game registered, each as its cog_<module>_mcp_register
@@ -121,7 +122,7 @@ void cog_plugin_register_builtins_3d(void);
 void cog_plugin_register_builtin_mcp_tools(void);
 ```
 
-`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, right after gfx's its default font, by `cog_gfx_default_font_register`, and right after ecs's the loader of prefabs' files, by `cog_prefab_loader_register`. `cog_plugin_register_builtins_3d`, which that one leaves out, registers what a 3D game alone needs, by `cog_skeletal_anim_builtin_register` (see skeletal_anim) and then `cog_gltf_loader_register` (see gltf). gfx's, audio's and localization's register their loaders with core, as that one does, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor, lifetime or subscriber's function, a subscription once the loop has started, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, right after gfx's its default font, by `cog_gfx_default_font_register`, and right after ecs's the loader of prefabs' files, by `cog_prefab_loader_register`. `cog_plugin_register_builtins_3d`, which that one leaves out, registers what a 3D game alone needs, by `cog_skeletal_anim_builtin_register` (see skeletal_anim), then `cog_material_loader_register` (see scene) and then `cog_gltf_loader_register` (see gltf). gfx's, audio's and localization's register their loaders with core, as that one does, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor, lifetime or subscriber's function, a subscription once the loop has started, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
 
 ## core
 
@@ -531,9 +532,11 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 |---|---|---|
 | `cog:textures/white`, `cog:textures/black` | texture | 1×1, RGBA8 |
 | `cog:textures/normal` | texture | 1×1 flat normal (0.5, 0.5, 1), linear |
+| `cog:textures/white_array`, `cog:textures/white_cube`, `cog:textures/white_3d` | texture | white, RGBA8, 1×1: a 2D array of one layer, a cube and a 3D texture of one slice |
 | `cog:samplers/linear_clamp`, `cog:samplers/linear_repeat`, `cog:samplers/linear_mirror` | sampler | linear filtering and mips |
 | `cog:samplers/nearest_clamp`, `cog:samplers/nearest_repeat`, `cog:samplers/nearest_mirror` | sampler | nearest filtering, for pixel art |
 | `cog:shaders/unlit`, `cog:shaders/lit`, `cog:shaders/sprite`, `cog:shaders/text` | shader | built-in scene shaders; lit is metallic-roughness |
+| `cog:shaders/terrain` | shader | a terrain's, painted by its splat maps with a material's set of grounds, and far away by its colour picture where it has one, through `cog:wgsl/ground` and lit through `cog:wgsl/lighting`, with a pass named `depth` too, which has a fragment stage only where there are holes to cut; there, as terrain's others here are, once `terrain_api->create`, `terrain_api->get`, the loading of a terrain's file or, with terrain registered, `scene_api->update` has first run |
 | `cog:shaders/debug` | shader | debug lines and text, for `scene_api->draw_debug`; not a material shader |
 | `cog:shaders/clear` | shader | a camera's clear over a viewport that leaves part of its target out, for `scene_api->render_forward`; not a material shader |
 | `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogAnimation`, `CogAnimations`, `CogLight`, their bindings and the mirror's helpers |
@@ -542,8 +545,11 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:wgsl/skin` | WGSL source | `cog_skin`, the matrix an instance's joints bend a vertex by, and the joints' matrices' binding in group 0, the one `cog:wgsl/sprite` and `cog:wgsl/text` give theirs |
 | `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, the atlas in group 3, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
 | `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, the font's and the icons' atlases in group 3, and functions for SDF, bitmap and pixel glyphs and for icons |
+| `cog:wgsl/terrain` | WGSL source | `cog_terrain_place`, where a vertex of a terrain stands in the world, `cog_terrain_normal`, the land's smooth normal at a pixel, for the fragment stage in uniform control flow, `cog_terrain_splat`, a `CogSplat`, the numbers in the material's set of the grounds there and their weights, which add up to 1, `COG_SPLAT_GROUNDS` of each, 4, or 8 for a terrain with two splat maps, called as `cog_terrain_normal` is, `cog_terrain_picture`, its colour picture's colour, linear, and in `a` how much of the grounds' place it takes, 0 near by and without one, called so too, `cog_terrain_cut_holes`, which discards a fragment in a hole, called after anything taking derivatives, and terrain's bindings in group 3; it includes `cog:wgsl/scene` |
+| `cog:wgsl/ground` | WGSL source | `cog_ground_place`, how the grounds lie at a pixel, for the fragment stage in uniform control flow, `cog_ground_blend`, the blend of any `texture_2d_array<f32>` with a layer for each ground, `cog_ground_blend_normals`, the land's normal with an array of normal maps on it, `cog_ground_weigh`, a splat with its weights changed by the grounds' heights, and `repeat_every` and `material_sampler`, bindings 0 and 1 of group 1; the features `HEIGHT_BLEND`, 12 left out, `HIDE_REPEATS` and `TRIPLANAR` of a shader that includes it are read here; it includes `cog:wgsl/terrain` and `cog:wgsl/lighting` |
 | `cog:sprites/white` | sprite | 1×1 white, in an atlas of its own, so a `cog_sprite` of it in a colour draws a rectangle of its size in that colour; ready from the first update |
 | `cog:materials/default` | material | `cog:shaders/lit`, white; used by an entity with a mesh and no material |
+| `cog:materials/terrain` | material | `cog:shaders/terrain`, white and rough; given to an entity with a `cog_terrain` and no material |
 | `cog:meshes/quad` | mesh | 1×1 in the XY plane, centered, facing +Z |
 | `cog:meshes/plane` | mesh | 1×1 in the XZ plane, centered, facing +Y |
 | `cog:meshes/cube` | mesh | 1×1×1, centered |
@@ -564,7 +570,9 @@ The built-in scene shaders read group 1 of their materials by these names. A bin
 
 `cog:wgsl/skin` includes `cog:wgsl/scene` and bends a mesh on a custom shader as `cog:shaders/lit` does, by one call: `let world = cog_world(instance) * cog_skin(instance, joints, weights);`, with the vertex's joints, a `vec4u` at location 5, and their weights, a `vec4f` at 6. The position, `cog_normal_to_world` and `cog_tangent_to_world` then take `world`. `cog_skin` divides the weights by their sum, and gives the matrix that moves nothing for weights that are all 0 and for an entity given no joints' matrices, so such a mesh stands as it is. A mesh without locations 5 and 6 gives zeros there, so one shader draws every mesh of a model, those with no joints too. A shader that does not call it draws every mesh so. A shader includes one of it, `cog:wgsl/sprite` and `cog:wgsl/text` at most, as they share a binding.
 
-Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own. Scene embeds its own, `cog:wgsl/scene`, `cog:wgsl/lighting`, `cog:wgsl/material`, `cog:wgsl/skin`, `cog:wgsl/sprite` and `cog:wgsl/text`, through `gfx_api->embed_wgsl` at its first call that may need them, `scene_api->create`, `scene_api->mesh_get`, `scene_api->material_create` or `scene_api->material_get`: a game's shader including them is created after one of those.
+`cog:shaders/terrain` reads these of its material, each an array with a ground's number as its layer, and each only where it is set: `base_color_texture`, white where it is not, `normal_texture`, `metallic_roughness_texture`, rough and no metal where it is not, whose red darkens the ambient light under the feature `OCCLUSION`, and `height_texture`, whose red is how high a ground stands, by which grounds meet as sharply as the feature `HEIGHT_BLEND=<number>` says, 12 left out; under the feature `HIDE_REPEATS` each is read a second time, laid larger; ground steeper than 45° is laid from the side, from the nearest of 8 directions, or under the feature `TRIPLANAR` mixed from up to three sides; `material_sampler`, as the shaders above; and `repeat_every`, a uniform of 256 numbers, how many metres of land one copy of each ground's textures covers, 4 where it is 0 or not set, which `scene_api->material_set_var` sets.
+
+Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own. Scene embeds its own, `cog:wgsl/scene`, `cog:wgsl/lighting`, `cog:wgsl/material`, `cog:wgsl/skin`, `cog:wgsl/sprite` and `cog:wgsl/text`, through `gfx_api->embed_wgsl` at its first call that may need them, `scene_api->create`, `scene_api->mesh_get`, `scene_api->material_create` or `scene_api->material_get`: a game's shader including them is created after one of those. terrain embeds `cog:wgsl/terrain` and `cog:wgsl/ground` the same way, and `cog:shaders/terrain` with them, at the first `terrain_api->create`, `terrain_api->get`, terrain's file loaded or `scene_api->update` once it is registered: a material's file on that shader is had after a terrain, not before.
 
 ### Metrics
 
@@ -1888,6 +1896,33 @@ typedef struct cog_wgsl_entry {
     uint32_t              input_count;
 } cog_wgsl_entry;
 
+// What a uniform's field holds.
+typedef enum cog_wgsl_scalar {
+    COG_WGSL_NO_SCALAR,   // a matrix, a struct, or an array of either or of arrays: not to be set by its name
+    COG_WGSL_SCALAR_F32, COG_WGSL_SCALAR_I32, COG_WGSL_SCALAR_U32
+} cog_wgsl_scalar;
+
+// A field of a uniform's struct, one that came by an #include too; or a uniform that is no struct, as one field of its
+// own name, at 0. A struct within a struct is one field, NO_SCALAR. Where cog cannot work out how a uniform lies, as
+// where an array's count is more than integers and consts under + - * /, each of its fields is NO_SCALAR, all else but
+// its slot and name 0.
+typedef struct cog_wgsl_field {
+    uint32_t        group, binding;   // its uniform's
+    const char     *name;
+    cog_wgsl_scalar scalar;
+    uint32_t        components;     // 1, or 2 to 4 for a vector; 0 = NO_SCALAR
+    uint32_t        offset;         // from the uniform's start, in bytes
+    uint32_t        count;          // an array's; 0 = no array
+    uint32_t        stride;         // bytes from one item of an array to the next; 0 = no array
+    uint32_t        uniform_size;   // the whole uniform's, in bytes
+} cog_wgsl_field;
+
+// A name that a shader's source, or anything it includes, tests in an #if, or gives a default to by a #const.
+typedef struct cog_wgsl_flag {
+    const char *name;
+    bool        has_value;   // a #const's: given as "NAME=VALUE"
+} cog_wgsl_flag;
+
 typedef struct cog_wgsl_reflection {
     const cog_wgsl_binding *bindings;   // the module-scope variables with @group and @binding, in the order declared
     uint32_t                binding_count;
@@ -1897,6 +1932,10 @@ typedef struct cog_wgsl_reflection {
     const char             *error;         // NULL, or the declaration it cannot read, and why
     uint32_t                error_line;    // the module's line of it, from 1
     cog_arena              *arena;         // holds all of it
+    const cog_wgsl_field   *fields;        // every uniform's, in the order declared
+    uint32_t                field_count;
+    const cog_wgsl_flag    *flags;         // each once, in the order first met
+    uint32_t                flag_count;
 } cog_wgsl_reflection;
 
 // What the objects of gfx's sprite, atlas and font resources begin with, published for the inline readers after the
@@ -2204,8 +2243,9 @@ A shader's bind group layouts hold every binding it declares. An `f32` texture b
 
 ```c
     // Shaders.
-    // wgsl: copied until compiled; the shader keeps only its reflection. Relative includes resolve against the handle's
-    // id, the part before '#' for a sub-id, or the file system's root for an unmanaged shader.
+    // wgsl: copied until compiled; the shader keeps only its reflection, and its source where that has flags. Relative
+    // includes resolve against the handle's id, the part before '#' for a sub-id, or the file system's root for an
+    // unmanaged shader.
     // defines: "NAME" (a flag) or "NAME=VALUE" (overrides a #const); WGSL text, not interpreted: "16" and "16u" differ.
     // An empty name or value, or a newline, fails the call. Preprocessing and compile errors are logged with file and
     // line, and the shader fails.
@@ -2284,7 +2324,7 @@ Copies texture pixels or buffer contents back to the CPU, for screenshots, picki
 
 ### What other plugins reach
 
-What cog's scene and ui take of gfx, public so that a renderer in scene's place takes the same (architecture.md, Plugins: No privileged reaches): gfx's resource types, which a plugin checks a handle against and gets its object with through core's `resource_object`; a mesh's buffers, made as parts of it; a texture's readiness and size, and the render callback's target's; whether rendering is under way; the pass's targets, which a pipeline set in it must match; device loss, asked by a count of one's own and listed for as a callback registration; a shader's reflection, with its bindings found by name; embedding WGSL sources for shaders to include; and a text's whole layout, held and dropped, with whether its glyphs are still pending. Per entity and per glyph nothing here is called: a sprite's placement, an atlas's texture and filter and a font's raster parameters are read inline from the object core gives, a text layout's glyphs from its published struct, and UTF-8 is stepped inline (see Its name, version and getter). The objects of gfx's sprite, atlas and font resources begin with `cog_gfx_sprite_head`, `cog_gfx_atlas_head` and `cog_gfx_font_face`; a sprite's placement is set once, its flag stored last, so it reads with no lock.
+What cog's scene and ui take of gfx, public so that a renderer in scene's place takes the same (architecture.md, Plugins: No privileged reaches): gfx's resource types, which a plugin checks a handle against and gets its object with through core's `resource_object`; a mesh's buffers, made as parts of it; a texture's readiness and size, and the render callback's target's; whether rendering is under way; the pass's targets, which a pipeline set in it must match; device loss, asked by a count of one's own and listed for as a callback registration; a shader's reflection, with its bindings found by name, and its variants, made of the source it keeps where that tests a flag; embedding WGSL sources for shaders to include; and a text's whole layout, held and dropped, with whether its glyphs are still pending. Per entity and per glyph nothing here is called: a sprite's placement, an atlas's texture and filter and a font's raster parameters are read inline from the object core gives, a text layout's glyphs from its published struct, and UTF-8 is stepped inline (see Its name, version and getter). The objects of gfx's sprite, atlas and font resources begin with `cog_gfx_sprite_head`, `cog_gfx_atlas_head` and `cog_gfx_font_face`; a sprite's placement is set once, its flag stored last, so it reads with no lock.
 
 ```c
     // What other plugins reach of gfx, as cog's scene and ui do, so a renderer in scene's place does the same.
@@ -2414,6 +2454,27 @@ What a frame waits for before it reads its input, appended at the struct's end i
     // start to the upload: 128 MB until set. The rest wait their turn, in order. At least one always decodes, however
     // large, so 0 is one at a time. At any time: what is decoding goes on, and the next follow it.
     COG_THREADSAFE void (*set_image_decode_memory)(size_t bytes);
+
+    // A 2D array made of image files, a layer for each in their order: 1 to 256, one giving an array of one layer. As
+    // texture_create_image in all else: the files are copied, desc's linear and no_mips hold for all of them, and it is
+    // PENDING, of size {0, 0}, until every layer is in, updates held meanwhile. All are of one size, one format and one
+    // number of mips, and nothing is resized or converted: PNG, JPEG and WebP mix, and a KTX2 goes only with its like.
+    // One that differs, or does not decode, fails the whole, logged with res's id and the image's number, from 0: "its
+    // image 3 is 512x512, not 1024x1024 as image 0". An empty file, no files or more than 256 return 0 and set the last
+    // error.
+    COG_THREADSAFE cog_gfx_texture (*texture_create_image_array)(cog_resource res, const cog_bytes *files,
+        uint32_t file_count, const cog_gfx_image_desc *desc);
+    // A cube made of six image files, faces +X, -X, +Y, -Y, +Z, -Z, each square. As texture_create_image_array in all
+    // else, a face named by its number.
+    COG_THREADSAFE cog_gfx_texture (*texture_create_cubemap)(cog_resource res, const cog_bytes faces[6],
+        const cog_gfx_image_desc *desc);
+    // A texture's array layers, 6 for a cube, or a 3D one's depth; 0 for 0, for a stale one and until an image has decoded.
+    COG_THREADSAFE uint32_t (*texture_get_layers)(cog_gfx_texture texture);
+    // Another shader of shader's source and includes, with defines beside those it was created with, one of the same
+    // name taking the place of the old. Only a shader whose reflection has flags keeps its source: of any other, and of
+    // one not ready, it returns 0 and sets the last error. defines are shader_create's. It outlives shader.
+    COG_THREADSAFE cog_gfx_shader (*shader_create_variant)(cog_resource res, cog_gfx_shader shader,
+        const char *const *defines, uint32_t define_count);
 } cog_gfx_api;
 ```
 
@@ -2765,6 +2826,14 @@ COG_THREADSAFE bool cog_decoder_take_pixels(cog_decoded_image *image);
 // Lets go of what a read gave, once, or gives up one still WORKING, and zeroes image. data goes with it: to keep it, set
 // the field NULL first, and free it with core_api->free. An image all zero is left so.
 COG_THREADSAFE void cog_decoder_release_image(cog_decoded_image *image);
+
+// Reads an 8-bit PNG, RGB or RGBA, to its exact bytes on every system, for numbers kept in a picture, such as a splat
+// map's weights: a browser's decoder, and so cog_decoder_read_image on the web, may have multiplied its first three
+// channels by the fourth. Needs no decoder registered. RGBA8, one mip, its data in the game's memory; a fourth channel
+// the file lacks reads 0. The answers, and what is valid until when and released, are cog_decoder_read_image's: on the
+// web it is WORKING until the browser has unpacked the file. NOT_MINE for what is no PNG. BROKEN, with why, for a
+// palette, a grey, a 16-bit or an interlaced one, and for one that is damaged.
+COG_THREADSAFE cog_decoder_answer cog_decoder_read_exact_png(cog_bytes file, cog_decoded_image *image);
 
 // Reads a whole sound through the first decoder that takes it, as cog_decoder_read_image reads an image: the same
 // answers, and what the caller releases after each. A file that ends short of the length it told has the frame_count
@@ -3622,6 +3691,17 @@ typedef struct cog_mesh_layout {
 //   scene_api->mesh_create(res, (cog_mesh_layout){{ COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_SNORM16X4,
 //                COG_GFX_VERTEX_FLOAT32X2, COG_GFX_VERTEX_UNORM8X4 }}, vertices, indices);
 
+// A value of a shader's, by its name there, as scene_api->material_set_var takes it.
+typedef struct cog_material_var {
+    const char  *name;
+    const float *values;
+    uint32_t     count;   // of values
+} cog_material_var;
+
+// A texture and a sampler of a shader's, each by its name there, as scene_api->material_set_binding takes them.
+typedef struct cog_material_texture { const char *name; cog_gfx_texture texture; } cog_material_texture;
+typedef struct cog_material_sampler { const char *name; cog_gfx_sampler sampler; } cog_material_sampler;
+
 // Materials: a shader following the scene shader contract, its render state and its bindings.
 // Built-in shaders are shader resources with reserved ids: "cog:shaders/unlit", "cog:shaders/lit" (metallic-roughness), "cog:shaders/sprite",
 // "cog:shaders/text".
@@ -3629,29 +3709,47 @@ typedef struct cog_mesh_layout {
 //   0 position, 1 normal, 2 UV, 3 tangent, 4 color, 5 joints, 6 weights.
 // Joints, 4 a vertex, are UINT8X4 or UINT16X4, and their weights any of those formats of 4 components: unlit and lit
 // bend a mesh that has both, by the matrices a subscriber of COG_SCENE_DRAW_HOOK gives its entity.
-// Each set of them, and of the textures a material on unlit or lit sets, is a variant compiled in the background the
-// first time something with that set is drawn with the shader, so such a mesh draws a few frames after its material
-// reads READY, once its variant is ready, and is missing for a few after its material is first given a texture. A
-// texture not set costs nothing; one set from the start, "cog:textures/white" say, may be replaced with no such gap.
+// Any shader, cog's or a game's, is compiled once for each set of the flags it tests that what it draws has: a variant.
+// A flag counts where an #if tests it, or a #const gives it a default, in the shader or in what it includes, so a
+// shader that tests none is compiled once. From the mesh: HAS_NORMAL, HAS_UV, HAS_TANGENT, HAS_COLOR, HAS_JOINTS and
+// HAS_WEIGHTS, for an attribute it has at its location above, in a format read there. From the material: HAS_<NAME>
+// for each texture of group 1 that it sets, HAS_PAINT for "paint", and HAS_ALPHA_CUTOFF for an alpha_cutoff, whose
+// float's bits are in ALPHA_CUTOFF_BITS, a u32, and its features. Group 1's bindings stand outside every #if. A texture
+// not set whose flag is tested is white of its shape, or unlit's and lit's default; another not set is an error, and
+// nothing is drawn. A sampler not set is "cog:samplers/linear_repeat", but a sampler_comparison, which is an error too.
+// Each variant is compiled in the background the first time something is drawn with it, so a mesh draws a few frames
+// after its material reads READY, once its variant is ready, and is missing for a few after its material is first given
+// a texture. A texture not set costs nothing; one set from the start, "cog:textures/white" say, may be replaced with no
+// such gap.
 typedef struct cog_material_desc {
     cog_gfx_shader  shader;
     cog_gfx_blend   blend;           // NONE = opaque; opaque draws front to back, the rest back to front
-    float           alpha_cutoff;    // 0 = none; below it a fragment is not drawn. For lit and unlit: with another
-                                     // shader the desc is refused, as such a shader discards by itself. Each value is
-                                     // compiled into variants of its own, so use few
+    float           alpha_cutoff;    // 0 = none; below it a fragment is not drawn. For a shader that tests
+                                     // HAS_ALPHA_CUTOFF, as lit and unlit do; with another it does nothing, which is
+                                     // warned of once. Each value is compiled into variants of its own, so use few
     cog_gfx_cull    cull;            // a mesh its world transform mirrors shows and hides the faces it would unmirrored
     cog_gfx_compare depth_compare;   // DEFAULT = LESS; ALWAYS = no depth test
     bool            no_depth_write;  // writing depth, a blended entity hides those drawn after it at its depth; sprites and text write none
     cog_component   instance_component;   // its bytes on each entity drawn are its instance data, zeros for one lacking
                                           // it; laid out as the shader's instance struct; 0 = none; one not
                                           // registered, or of size 0, refuses the desc
+    const char *const *features;     // flags the shader tests, "HIDE_REPEATS", or with a value for its #const,
+    uint32_t        feature_count;   // "HEIGHT_BLEND=12"; copied. Fixed once the material is made. One the shader
+                                     // never tests is warned of once. Each set is compiled apart, so use few values
+    const cog_material_var *vars;    // what the shader's vars start at, copied, as scene_api->material_set_var sets them,
+    uint32_t        var_count;       // before anything set by it or by material_set_binding, while the id loads too
+    const cog_material_texture *textures;   // what its textures and its samplers start at, copied, as
+    uint32_t        texture_count;          // scene_api->material_set_binding sets them, before anything set by a call,
+    const cog_material_sampler *samplers;   // as the vars are. None may be 0
+    uint32_t        sampler_count;
 } cog_material_desc;
 
 // Scene shader contract (WGSL):
 //   @group(0) @binding(0) var<uniform> scene: CogScene;           // view, projection, camera position, scene time,
-//                                                                 // ambient light, light count
+//                                                                 // ambient light, light count, measure of detail
 //   @group(0) @binding(1) var<storage> indices: array<u32>;       // each instance's slot in the mirror, a draw's
-//                                                                 // from its first instance_index, not from 0
+//                                                                 // from its first instance_index, not from 0;
+//                                                                 // cog's own numbers may follow them
 //   @group(0) @binding(2) var<storage> instances: array<T>;       // the mirror, by slot: the material's instance
 //                                                                 // component; declared by the shader, with its
 //                                                                 // own T, of the component's size
@@ -3679,6 +3777,9 @@ typedef struct cog_material_desc {
 //   @group(3) @binding(3) var cog_icon_atlas_sampler: sampler;    // sprite's where they have none; declared by
 //                                                                 // cog:wgsl/text alone, whose cog_text_sample(text,
 //                                                                 // uv, page) gives a letter's or an icon's colour
+//   @group(3) ...                                                 // or, for neither a sprite nor a text, what a
+//                                                                 // subscriber of COG_SCENE_DRAW_HOOK gives with the
+//                                                                 // entity's drawing; declared outside every #if
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
 //   without vs_<name> is skipped in that pass. A mesh without locations 5 and 6, the joints and the weights, gives a
 //   shader that reads them, as a vec4u and a vec4f, zeros, so cog_skin leaves it as it is; one lacking any other
@@ -3688,11 +3789,13 @@ typedef struct cog_material_desc {
 //   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_slot(instance), the instance's
 //   slot, read as instances[cog_slot(instance)], cog_world(instance), cog_layers(instance),
 //   cog_animations(instance) and cog_tint_get(instance), its cog_tint in linear RGB with its alpha, a vec4f, white
-//   for none, and three functions: cog_animation_time(animation), the seconds into an animation as
-//   scene_api->animation_get_time gives them, cog_animation_fade(playing), from 0 to 1, to mix from the previous
-//   animation to the current one by, and cog_clip(instance, position), which discards a fragment whose position
-//   in the entity's local space lies outside its cog_clip, called in the fragment stage after anything taking
-//   derivatives. The built-in sprite and text shaders clip, and cog:wgsl/sprite's cog_sprite_sample does.
+//   for none, cog_number_get(instance), the number a subscriber of COG_SCENE_DRAW_HOOK gave this drawing of the
+//   entity by scene_api->drawing_add, and four functions: cog_detail_pixels(place), how many pixels a metre covers at
+//   place, in the world, in the pass's view, as cog_scene_detail_get_pixels; cog_animation_time(animation), the seconds
+//   into an animation as scene_api->animation_get_time gives them, cog_animation_fade(playing), from 0 to 1, to mix
+//   from the previous animation to the current one by, and cog_clip(instance, position), which discards a fragment
+//   whose position in the entity's local space lies outside its cog_clip, called in the fragment stage after anything
+//   taking derivatives. The built-in sprite and text shaders clip, and cog:wgsl/sprite's cog_sprite_sample does.
 
 // Cameras: entities carrying cog_camera. The camera entity's world transform places it; it looks down its -Z axis, +Y up.
 // A zero-filled cog_camera is a perspective camera that clears to black. Aspect comes from the viewport's pixel size.
@@ -3771,8 +3874,10 @@ typedef struct cog_tint {
 
 // A box in the entity's own space that takes the place of its mesh's bounds in working out cog_bounds, and so in
 // culling, in the order of drawing and in picking: for an entity whose vertices its shader moves, as a flag's. An
-// entity without it has its mesh's, and one with no mesh, or a mesh not ready, has no bounds either way. A change
-// counts at the next scene_api->update. On an entity with a cog_skin below a skeleton, skeletal_anim writes it.
+// entity without it has its mesh's, and one with a mesh not ready has none. One with no mesh has its bounds by it, and
+// is among a view's entities, so that a subscriber of COG_SCENE_DRAW_HOOK can have it drawn; picking leaves it out. A
+// change counts at the next scene_api->update. On an entity with a cog_skin below a skeleton skeletal_anim writes it,
+// and on one with a cog_terrain terrain does.
 typedef struct cog_local_bounds {
     cog_box box;
 } cog_local_bounds;
@@ -3849,8 +3954,8 @@ typedef struct cog_node {
 } cog_node;
 
 // Derived by scene_api->update below what changed, which the game reads but never writes: cog_world_transform on each
-// entity carrying cog_transform, and cog_bounds on each of those whose mesh is ready. Each is stamped only where its
-// value changed.
+// entity carrying cog_transform, and cog_bounds on each of those whose mesh is ready, or that has no mesh and a
+// cog_local_bounds. Each is stamped only where its value changed.
 typedef struct cog_world_transform {
     cog_mat4 matrix;
     bool     shown;   // visible, and every node above it visible
@@ -3919,6 +4024,18 @@ COG_STATIC_ASSERT(sizeof(cog_text_data) == 64 && offsetof(cog_text_data, outline
                   offsetof(cog_text_data, outline_width) == 32 && offsetof(cog_text_data, rendering) == 40,
                   "cog_text_data's layout");
 
+// How large a thing stands on the screen in a view, by which what gets simpler with distance chooses its form.
+typedef struct cog_scene_detail {
+    cog_vec3 position;          // the view's place in the world
+    float    pixels;            // that a metre covers, one metre from there, or anywhere where is_orthographic, times
+                                // what scene_api->set_detail gave
+    bool     is_orthographic;   // it is the same at any distance
+} cog_scene_detail;
+
+// How many pixels a metre covers at place, in the world, in detail's view: detail's pixels over its
+// distance, or as they are where it is orthographic. Very large at the view's own place.
+static inline float cog_scene_detail_get_pixels(const cog_scene_detail *detail, cog_vec3 place);
+
 // A pass of a render pipeline, which scene_api->draw draws and scene_api->draw_debug draws the debug shapes of.
 typedef struct cog_scene_pass {
     const char     *name;              // entry points vs_<name> and fs_<name>
@@ -3928,12 +4045,14 @@ typedef struct cog_scene_pass {
     cog_gfx_pass    targets;           // color and depth attachments; a clear covers the whole target, not the viewport
     cog_gfx_bind    bindings[8];       // group 2, array index = @binding
     uint32_t        binding_count;     // at most 8
+    cog_scene_detail detail;   // pixels 0 = its own: its camera's, or by its matrices and its targets' size. A shadow's
+                               // view gives that of the camera it serves, by scene_api->camera_get_detail
 } cog_scene_pass;
 
 // Picking: nearest first; tests the ray against cog_bounds as the last scene_api->update left them, on the entities it
 // derived shown whose layers share a bit with layers, one without cog_visibility on layer 1: an entity moved since is
 // hit where it was. Bounds only, not triangles. The ray never enters bounds holding its origin, so they are not hit,
-// and a mesh not ready at the last update gave no bounds.
+// a mesh not ready at the last update gave no bounds, and an entity with no mesh is left out.
 typedef struct cog_scene_hit {
     cog_entity entity;
     float      distance;   // along the ray
@@ -3954,7 +4073,8 @@ scene calls whoever subscribed at two moments of its work, by `cog_hook_subscrib
 
 // On the main thread, inside the render, once a frame for each view, a camera's or one with matrices of its own, its
 // entities chosen and its first pass not begun. A subscriber reads the world and does not change it, and may give the
-// entities joints' matrices. data is a cog_scene_draw_data.
+// entities joints' matrices, by first_joints, and have any of them drawn several times in the view, with textures,
+// buffers and flags of their own, by scene_api->drawing_add. data is a cog_scene_draw_data.
 #define COG_SCENE_DRAW_HOOK "cog.scene.draw"
 
 typedef struct cog_scene_update_data {
@@ -3974,7 +4094,22 @@ typedef struct cog_scene_draw_data {
     uint32_t         *first_joints;   // for each of entities, where its joints' matrices begin, by
                                       // scene_api->joint_matrices_add: 0 = none, the mesh drawn as it is. A
                                       // subscriber writes it, and what it wrote stands for the frame's later views too
+    cog_mat4         view, projection;   // the view's
+    cog_scene_detail detail;             // its measure
 } cog_scene_draw_data;
+
+// How an entity is drawn in one view, given by a subscriber of COG_SCENE_DRAW_HOOK. All that is pointed at is copied
+// as it is given.
+typedef struct cog_scene_drawing {
+    uint32_t             entity;     // its place in cog_scene_draw_data's entities
+    cog_mesh             mesh;       // 0 = its cog_mesh
+    uint32_t             count;      // how many times, all in one draw; 0 = not in this view
+    const cog_gfx_bind  *bindings;   // group 3, array index = @binding; the subscriber keeps what they name until the
+                                     // frame has been drawn
+    uint32_t             binding_count;   // at most 8; 0 = none
+    const char *const   *flags;      // choose its shader's variant, beside the mesh's and the material's: "HAS_HOLES"
+    uint32_t             flag_count;
+} cog_scene_drawing;
 
 COG_STATIC_ASSERT(sizeof(cog_joint_matrix) == 48, "cog_joint_matrix's layout");
 ```
@@ -4200,7 +4335,8 @@ What cog's ui takes of scene, public so that a plugin over a scene's world takes
     // target for all zero. Its width or height may be 0.
     cog_rect (*camera_viewport)(const cog_camera *camera, cog_size size);
     // The main thread's: material's desc as its create kept it, its depth_compare DEFAULT read as LESS: false for 0
-    // silently, for a stale handle failing call, and for one whose id still loads.
+    // silently, for a stale handle failing call, and for one whose id still loads. Its features are the material's own,
+    // and go with it, and its vars, textures and samplers are none, since they are set by then.
     bool (*material_desc)(cog_material material, cog_material_desc *desc, const char *call);
 ```
 
@@ -4226,6 +4362,36 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     // subscriber's return. They go to the GPU once, however many views show the entity. Anywhere else, or for a count
     // of 0, it gives NULL, with 0 in *first, and sets the last error.
     cog_joint_matrix *(*joint_matrices_add)(cog_scene scene, uint32_t count, uint32_t *first);
+
+    // Scales the measure of detail in every view, from the next frame drawn: 1 by default, and at 0.5 everything counts
+    // as half as large, and so is drawn simpler sooner. One not above 0, or not finite, is refused, setting the last
+    // error.
+    COG_THREADSAFE void (*set_detail)(float detail);
+    // The measure of detail of camera's view, as it stands now, in a target of size pixels: its viewport's height
+    // counts. For the detail of a cog_scene_pass with matrices of its own. All zero for an entity without a camera,
+    // which sets the last error, and, silently, where its viewport there has no size.
+    cog_scene_detail (*camera_get_detail)(cog_scene scene, cog_entity camera, cog_size size);
+    // Called by a subscriber of COG_SCENE_DRAW_HOOK alone, on the thread it is called on, while it is called: has an
+    // entity drawn as drawing says in this view alone, and gives room for drawing's count numbers, one for each
+    // drawing, which the subscriber writes before its next call here or its return, and the shader reads by
+    // cog:wgsl/scene's cog_number_get. A second for the same entity takes the place of the first. Not for an entity
+    // given joints' matrices in this view, nor one that shows a sprite or a text. With bindings, a shader that declares
+    // nothing in group 3 draws nothing, which is warned of once, naming the entity and the shader. NULL for a count of
+    // 0; and anywhere else, or for a drawing that is wrong, NULL too, setting the last error.
+    uint32_t *(*drawing_add)(cog_scene scene, const cog_scene_drawing *drawing);
+    // Sets one value that material's shader reads, by its name there: a uniform of group 1, or a field of a uniform
+    // struct there, "roughness" and not "material.roughness". values: count floats, copied, turned into whole numbers
+    // where the field is i32 or u32; an array is filled number by number, whatever its step, from its first, and what
+    // is beyond count stays. The rest of the struct stays too. What was never set is the default of cog's shader, or of
+    // a CogLitMaterial in a game's own, and else 0. Every entity with the material has it from the next frame drawn.
+    // Held while the material or its shader loads; then, or at once, a name the shader does not have or two structs
+    // have, a matrix, one in a uniform bound to a buffer, and a count that is more than it holds are each logged, and
+    // change nothing.
+    COG_THREADSAFE void (*material_set_var)(cog_material material, const char *name, const float *values, uint32_t count);
+    // material's binding of group 1 named name, as material_set_binding, material_set_var or its file set it, its data
+    // valid until the next change of the material. False, with *bind zeroed, where none is set, or not yet, as the
+    // material or its shader loads, silently, and for 0 or a stale material.
+    bool (*material_get_binding)(cog_material material, const char *name, cog_gfx_bind *bind);
 } cog_scene_api;
 ```
 
@@ -4244,6 +4410,15 @@ const cog_scene_api *cog_scene_api_get(void);   // the registered scene at this 
 // ecs, so ecs's plugin comes before it, and a game's own components after: without ecs, or with a component of one of
 // their names, it ends the process with a fatal log.
 void cog_scene_builtin_register(void);
+
+// Registers the loader of materials' files with core, for "*.material.json": each a material, had by
+// scene_api->material_get, with what is its own under sub-ids, "gold.material.json#base_color_texture". Its keys, all of
+// which may be left out: "shader", "features", "textures", "samplers", "vars", "blend", "cull", "depth_compare",
+// "depth_write", "alpha_cutoff" and "instance_component". See architecture.md, Scene, Materials.
+// cog_plugin_register_builtins_3d calls it, and cog_plugin_register_builtins does not. It needs core registered before
+// it, and scene, gfx and ecs by the time a material loads. A material is PENDING until its shader has compiled, and so
+// until there is a device.
+void cog_material_loader_register(void);
 ```
 
 **Requires:** core, ecs, gfx, platform, audio. **Uses if present:** none.
@@ -4507,6 +4682,162 @@ void cog_skeletal_anim_builtin_register(void);
 ```
 
 **Requires:** core, platform, ecs, scene. **Uses if present:** none.
+
+## terrain
+
+The api's header, in `cog/plugins/terrain.h`, which includes `cog/plugin.h`, `cog/math.h`, `cog/core.h`, `cog/plugins/gfx.h` and `cog/plugins/ecs.h`.
+
+Large land. A terrain is a resource, a square of heights, and an entity with a `cog_terrain` beside its `cog_transform` shows it. Land wider than one terrain is several, side by side. The game asks where the ground is, at any number of places at once, and where a ray meets it. terrain is an api, `cog_terrain_api`, got as `terrain_api` from the registry by `cog_terrain_api_get()`, its fields named in this section by that pointer, `terrain_api->get_points`. A call's log lines name it by its field, as `terrain_api->get_points: ...`. A game registers it by a call of its own, `cog_terrain_builtin_register`, which neither `cog_plugin_register_builtins` nor `cog_plugin_register_builtins_3d` makes, so a static or web game that does not call it links none of it. See architecture.md, Terrain.
+
+### Its types
+
+Outside the struct.
+
+```c
+// Large land: square terrains of heights, side by side with no seam, simpler with distance, with holes and painted
+// grounds. All terrains of a scene are of one number of squares and one grid step, and none is turned or scaled, by its
+// own transform or by one above it: cog assumes it, and warns once of a terrain that is not so, naming what differs, and
+// draws it as it comes. See architecture.md, Terrain.
+
+// A terrain: its heights, its holes and its splat maps, a resource which any number of entities may show, and the
+// component by which an entity shows it, beside its cog_transform, whose place is the terrain's corner of least x and
+// z. Its look is the entity's cog_material: scene_api->update gives one without it the terrain's own, or
+// "cog:materials/terrain". Described, so prefabs, saves and an agent's tools hold its id, never its heights.
+typedef struct cog_terrain { uint64_t id; } cog_terrain;
+
+// The height, in metres, that stands for a hole, and for where there is no terrain.
+#define COG_TERRAIN_HOLE (-1.0e30f)
+
+// All that is pointed at is copied.
+typedef struct cog_terrain_desc {
+    uint32_t         squares;         // a side: a power of two, patch_squares to 4096
+    float            grid_step;       // metres from one height to the next; above 0
+    float            lowest;          // metres above the entity that 0 stands for, and 65535; for good
+    float            highest;         // above lowest
+    const uint16_t  *heights;         // (squares + 1)^2, rows towards +Z, each towards +X, the first at the entity
+    bool             holes;           // 65535 is a hole, taking out every square that touches it; else a height
+    uint32_t         patch_squares;   // 16, 32 or 64; 0 = 16. Larger ones are fewer to choose and more triangles
+    uint32_t         splat_points;    // a side of each splat map: 2^n + 1, squares + 1 at most
+    const uint8_t   *splat_maps[2];   // splat_points^2 of 4 bytes, a weight for each of 4 grounds, rows as heights';
+                                      // the second may be NULL, and the first where there are none: the set's ground 0
+    const uint32_t  *grounds;         // the number in the material's set of each channel, the first map's then the
+                                      // second's; NULL = 0, 1, 2 and so on
+    uint32_t         ground_count;    // how many channels count, 4 at most for each splat map; 0 = all
+    cog_gfx_texture  color_picture;   // the whole land from above, for far away, its outermost pixels on the terrain's
+                                      // edges; 0 = none. The game's to keep and destroy
+} cog_terrain_desc;
+
+// A place on the ground. All zero where there is no terrain, a hole, or one still loading.
+typedef struct cog_terrain_point {
+    cog_entity terrain;    // the entity that shows it
+    cog_vec3   position;   // in the world, on the triangle that is drawn from close by
+    cog_vec3   normal;     // unit, smooth: mixed from the four heights' around, as the light has it
+    uint32_t   ground;     // the number in the material's set of the ground there is most of
+} cog_terrain_point;
+
+typedef struct cog_terrain_hit {
+    cog_terrain_point point;
+    float             distance;   // along the ray
+} cog_terrain_hit;
+
+// A rectangle of a world's grid points, counted in grid steps from the world's origin.
+typedef struct cog_terrain_area {
+    int32_t  x, z;           // its least corner
+    uint32_t width, depth;   // points along x and along z
+} cog_terrain_area;
+```
+
+### The api
+
+```c
+typedef struct cog_terrain_api {
+    cog_component (*component)(void);   // holds a cog_terrain
+
+    // A size that is no 2^n squares, or fewer than a patch's, returns 0 and sets the last error, naming those that fit,
+    // as every other value the desc does not allow does.
+    COG_THREADSAFE cog_terrain (*create)(cog_resource res, const cog_terrain_desc *desc);
+    COG_THREADSAFE cog_terrain (*get)(const char *id);   // "levels/hills.terrain.json"; loads on first use; 0 if the id holds another type
+    COG_THREADSAFE void (*destroy)(cog_terrain terrain);
+
+    // What is asked and changed is a world's land, whichever terrains it is made of, as their entities stand at the
+    // call, before any scene_api->update, shown or not and on any layers. It is the true ground, never the simpler one
+    // that is drawn far away, and needs no GPU. A terrain still loading is not there yet. The normals along an edge
+    // alone are as the last scene_api->update left them: a neighbour counts in them from the first that finds it, and
+    // stays once it has gone.
+
+    // The ground under each of count places, or over it: a place's y is not read. points: count of them. From any
+    // threads at once, while none makes another call on the world, writes it or changes a terrain.
+    void (*get_points)(cog_world world, const cog_vec3 *places, cog_terrain_point *points, uint32_t count);
+    // The nearest place where ray meets the ground, from above alone and through holes; false, with *hit zeroed, for
+    // none. scene_api->raycast leaves terrains out: for the nearest of both, cast both and compare the distances. From
+    // threads as get_points.
+    bool (*raycast)(cog_world world, cog_ray ray, cog_terrain_hit *hit);
+
+    // Heights in metres, in the world, of area's points, width * depth of them, rows towards +Z, each towards +X. A
+    // read gives COG_TERRAIN_HOLE for a hole and where there is no terrain. A write changes every terrain under area,
+    // the row that two share in both, and is seen in the same frame; a read after it gives what it wrote. A height
+    // outside a terrain's lowest to highest is cut to them, and COG_TERRAIN_HOLE opens a hole, which a height closes, in
+    // a terrain made with holes: in another the point stays, which is warned of once. Where there is no terrain a write
+    // does nothing. A write to a terrain that loads again is held until it has. The changes live as long as the
+    // terrain does: a save holds none, and core_api->resource_reload brings its file's back. Best kept to about
+    // 256 x 256 points a frame.
+    void (*read_heights)(cog_world world, cog_terrain_area area, float *heights);
+    void (*write_heights)(cog_world world, cog_terrain_area area, const float *heights);
+    // How much of ground, a number in the material's set, there is at area's points, 0 to 255, laid out as heights. A
+    // write shares out what is left among the point's other grounds, in proportion, and where there are none ground has
+    // the point whole, whatever is written. Where a splat map has fewer points than there are heights only those on its
+    // points count, and a read between them mixes. A terrain that does not have ground reads 0, as where there is none,
+    // and is not painted, which is warned of once: list it in grounds from the start. All else is as for heights.
+    void (*read_ground)(cog_world world, cog_terrain_area area, uint32_t ground, uint8_t *weights);
+    void (*write_ground)(cog_world world, cog_terrain_area area, uint32_t ground, const uint8_t *weights);
+} cog_terrain_api;
+```
+
+`terrain_api->create` copies all of its desc, and the terrain is READY as it returns. It refuses a number of squares that is no power of two from 16 to 4096, a `grid_step` that is not above 0, a `highest` that is not above `lowest`, a number that is not finite, NULL heights, and, where there is a splat map, a `splat_points` that is no power of two and one more, or more than the heights a side, a second splat map without a first, a `ground_count` above 4 for each splat map, and a `color_picture` that is stale or no texture: each gives 0 and sets the last error. A height `h` stands `lowest + (highest - lowest) * h / 65535` metres above the entity.
+
+With `holes` a height of 65535 is no height but the mark of a hole, which takes out every square that touches it, so the least hole is 2 by 2 squares, and the highest height is 65534. Without `holes` 65535 is a height as any other, the highest peak.
+
+A splat map says how much there is of each of 4 grounds at each of its points, a second one of 4 more, and the weights at a point count by their share of the sum of both. Points with no weight at all have the first channel's ground. A ground is a layer of the textures of the entity's `cog_material`, its set, most often one of `cog:shaders/terrain`, and `grounds` gives its number there. One the set does not have is drawn as its last, by the layers of the material's `base_color_texture`, which is warned of once, naming the terrain and the number. A channel past `ground_count` counts for nothing, whatever it holds. Without a splat map all of the land is the set's ground 0.
+
+`color_picture`, a 2D texture of any size, takes the grounds' place far away: mixed in from 200 metres from the camera and alone from 300. Its first pixel is the land's corner of least x and z, its rows run towards +Z and each towards +X, and the middles of its outermost pixels stand on the terrain's edges, so terrains side by side have those in common. The terrain holds no more than its handle: it is drawn once the picture has loaded, and where that failed, or was destroyed, the grounds are drawn far away too.
+
+`terrain_api->get` gives the terrain of a file, `*.terrain.json`, PENDING until it is whole:
+
+```json
+{"grid_step": 1, "lowest": -20, "highest": 480, "heights": "hills.r16", "holes": true,
+ "splat_maps": ["hills_splat.png"], "grounds": [0, 3, 7, 12], "material": "materials/land.material.json",
+ "color_picture": "hills_color.png"}
+```
+
+`grid_step`, `lowest`, `highest` and `heights` are needed. `holes` left out is `false`, as in `cog_terrain_desc`. `heights` names a file in the terrain's own folder, or in one below it, ending in `.r16`: the heights as 16-bit numbers one after another, little-endian, with no header, rows as `cog_terrain_desc`'s. Its size gives the squares, and one that is no 17, 33, 65, 129, 257, 513, 1025, 2049 or 4097 heights a side fails the id, naming those. `splat_maps` lists one or two splat maps, each an 8-bit PNG, RGB or RGBA, named as `heights` is, whose red, green, blue and alpha are its channels' weights, alpha 0 where it has none, read to the byte. Its side is `splat_points`, and one that does not fit the heights fails the id, naming those that do, as a second of another size than the first does, and a third. `grounds`, up to 4 numbers for each splat map, is `cog_terrain_desc`'s, and needs `splat_maps`. `material` is a material's whole id, not one from the file's folder: `scene_api->update` gives it to an entity that shows the terrain and has no `cog_material`, and an entity's own takes its place. `color_picture` is an image, named as `heights` is, got by `gfx_api->texture_get` once the other files are read: a texture by its id, with an image's traits. A key it does not know is logged as a warning with its line, and a wrong value fails the id with its line. `core_api->resource_reload` reads all of its files again, and the terrain is there as it was until they are read; an entity given the file's material then has the one the file names now.
+
+`terrain_api->get_points` fills all of `points`, whatever it finds. Each call goes over the world's terrains once, so many places are best asked for in one. A place in a hole is on no ground of that terrain, by the same squares as are drawn. A place belongs to a terrain up to a hundredth of a grid step past its edges, so none falls between two that stand side by side, and where two terrains stand over one place the first in the world's order gives the point. Every square is cut in two by the diagonal from its corner at (x + 1, z) to that at (x, z + 1), and the height is the triangle's. The normal is mixed from those at the square's four corners, each worked out from the heights on both sides of it: x and z are mixed, and y is what makes them a unit, as in the light. `ground` is the number of the ground with the greatest weight, the splat maps' four points around mixed, as the terrain has it and whether the set has it or not. A terrain counts by its entity's place in the world, its ancestors' transforms among it, and never by a turn or a scale; an entity without a `cog_transform` shows none. A world of `{0}` gives points all zero silently, and a stale world, or an entity whose terrain was destroyed, does so and sets the last error. A NULL `points` does nothing and sets the last error, and NULL `places` gives points all zero and sets it.
+
+`terrain_api->raycast` gives in `point` what `terrain_api->get_points` gives there, by the same squares, holes and triangles, and in `distance` how many lengths of the ray's direction away it is, so metres where that is a unit. A ray that starts under the ground comes out of it without a hit, and may meet it from above further on. Of terrains whose ground it meets at one distance the first in the world's order is hit. A ray of no direction, or with a number that is not finite, meets nothing. A world of `{0}`, a stale one and an entity whose terrain was destroyed are as for `terrain_api->get_points`, and a NULL `hit` gives `false` and sets the last error.
+
+`terrain_api->read_heights` and `terrain_api->write_heights` count an area's points by the grid step of the world's first terrain. A terrain whose corner is at no whole step counts at the nearest, and one of another step is passed over. Where two terrains stand over one point the first in the world's order that has land there is read, and both are written. A height is kept as the terrain's nearest whole number, so a read gives it to within half of one, 4 mm over a range of 500 metres; in a terrain with holes the highest is 65534. A write counts by the entity's own height, so of two entities that show one terrain at two heights the second in the world's order says how high the land is. A terrain still loading for the first time is not there, so a write to it does nothing: wait until its id is READY. One that loads again reads as it was until it has loaded, and then has the file's heights with the writes held over them, in the order they came; unloaded meanwhile, or failed, it drops them. One that a loader of the game's own makes by `terrain_api->create` is kept as its id loads again, as any resource still alive is, so its changes stay. `get_points` has a write's heights at once, and its normals but along an edge that two terrains share, whose follow with the next `scene_api->update`. A world of `{0}` reads all holes and writes nothing, silently, and a stale one does so and sets the last error, as NULL `heights` does. Neither may be called beside another call on the world or on a world that shows the same terrain.
+
+`terrain_api->read_ground` and `terrain_api->write_ground` take the same areas, find the same terrains and are held by the same reload, in one order with the heights' writes. `ground` is a number in the material's set, whichever channel of a terrain holds it; one that a terrain's `grounds` list more than once is one ground, which a write puts into the first of its channels. A weight read is the ground's share of all there is at the point, out of 255, as it is drawn: a point with no weight at all has the first channel's ground whole, and a terrain without a splat map ground 0, whole everywhere. A read after a write gives the number written, but where the point had no other ground: there it is 255, and to take a ground away the game paints another. A weight written where a read gives that already changes nothing. The others keep their proportion to a whole number, also where a ground is painted a little at a time; a ground of which so little is left that it comes to 0 is gone from the point. Where a splat map's points stand 2, 4 or more grid steps apart, counted from the terrain's corner, what is written between them is passed over, and what is read there is mixed from the points around. In a hole the grounds are as on land. Where two terrains stand over one point the first in the world's order that has the ground is read. A write of anything but 0 to a terrain that does not have the ground is warned of, once for that terrain. `get_points` has a write at once.
+
+### Its name, version, getter and register function
+
+`cog_terrain_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+
+```c
+#define COG_TERRAIN_API         "cog.terrain"
+#define COG_TERRAIN_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_terrain_api *cog_terrain_api_get(void);   // the registered terrain at this header's version, or NULL
+
+// Registers terrain's plugin, which neither cog_plugin_register_builtins nor cog_plugin_register_builtins_3d does:
+// cog's, under COG_TERRAIN_API, in the place of whatever is there, with the loader of "*.terrain.json". Requires core,
+// platform, gfx, ecs and scene, and for a file that names a material, cog_material_loader_register. It registers its
+// component with ecs and its loader with core, so their plugins come before it, and a game's own components after:
+// without them, or with a component of its name, it ends the process with a fatal log.
+void cog_terrain_builtin_register(void);
+```
+
+**Requires:** core, platform, gfx, ecs, scene. **Uses if present:** none.
 
 ## ui
 

@@ -54,10 +54,11 @@ static void start_waiting(void) {
 }
 
 void cog_gfx_image_decode_later(uint64_t *claimed, cog_bytes file, cog_job_fn item, void *payload) {
-    const uint64_t told = cog_decoder_count_image_bytes(file);
+    cog_decoder_image_header header;
+    const bool is_told = cog_decoder_read_image_header(file, &header);
     waiting_image *image = core_api->alloc(sizeof *image);
     *image = (waiting_image){
-        .bytes = told ? told : untold_bytes, .claimed = claimed, .item = item, .payload = payload};
+        .bytes = is_told ? header.bytes : untold_bytes, .claimed = claimed, .item = item, .payload = payload};
     core_api->mutex_lock(&memory.lock);
     if (memory.first) memory.last->next = image;
     else memory.first = image;
