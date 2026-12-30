@@ -27,6 +27,9 @@ COG_THREADSAFE void scene_mesh_update(cog_mesh mesh, cog_bytes vertices, cog_byt
 COG_THREADSAFE cog_box scene_mesh_get_bounds(cog_mesh mesh);
 COG_THREADSAFE cog_mesh scene_mesh_get(const char *id);
 COG_THREADSAFE void scene_mesh_destroy(cog_mesh mesh);
+COG_THREADSAFE cog_mesh scene_mesh_create_with_extra(cog_resource res, cog_mesh_layout layout, cog_bytes vertices,
+                                                     cog_bytes indices, const cog_mesh_extra *extra);
+COG_THREADSAFE const cog_mesh_extra *scene_mesh_get_extra(cog_mesh mesh);
 COG_THREADSAFE cog_material scene_material_create(cog_resource res, const cog_material_desc *desc);
 COG_THREADSAFE void scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind);
 COG_THREADSAFE void scene_material_set_var(cog_material material, const char *name, const float *values,
@@ -301,6 +304,9 @@ typedef struct scene_flag_names {
     size_t size;      // with the zeros
 } scene_flag_names;
 
+// Whether the shader reflected, or any for NULL, tests flag.
+bool scene_flag_is_tested(const cog_wgsl_reflection *reflection, const char *flag);
+
 // Drawings (drawing.c): what a view's subscribers gave by scene_api->drawing_add, kept until the next view's, and what
 // they gave an entity with one, kept until the next prepare, since a view may be drawn in several passes.
 typedef struct scene_given {
@@ -560,6 +566,7 @@ typedef struct scene_variant_traits {
     const char *const *features;   // the material's, "NAME" or "NAME=VALUE" each, the last of a name counting
     uint32_t feature_count;
     scene_flag_names given;        // by scene_api->drawing_add
+    const char *mesh_flag;         // by who made the mesh, NULL for none
 } scene_variant_traits;
 
 
@@ -579,6 +586,11 @@ bool scene_variants_pending(void);
 // index buffer, each part of it, made on the main thread; it turns READY once they are. An update makes new parts,
 // drawn in its place once they are made. A device loss loses a mesh drawn, so its id reloads it.
 
+// scene's between_updates and shutdown: the first releases what other modules put on meshes that no longer have it, the
+// second that and what they put on every other mesh.
+void scene_mesh_extras_release_let_go(void *payload, uint64_t updates);
+void scene_mesh_extras_release_every(void *payload);
+
 // The mesh resource type, for tests, which mark a mesh lost as the device's loss would.
 extern const cog_resource_type scene_mesh_resource;
 
@@ -586,6 +598,7 @@ extern const cog_resource_type scene_mesh_resource;
 // the rest through a second layout, in vertex buffer slot 1, over the same buffer.
 typedef struct scene_mesh {
     cog_mesh_layout layout;
+    const char *flag; // given by scene_api->mesh_create_with_extra, one pointer for equal ones; NULL for none
     uint32_t offsets[16]; // each location's, implied by the layout
     uint32_t stride;
     uint32_t slots; // the vertex buffer slots a pipeline reading every location takes: 2 past 8 locations, else 1

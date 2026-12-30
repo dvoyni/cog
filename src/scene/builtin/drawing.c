@@ -25,8 +25,7 @@ void scene_drawing_list_drop_given(scene_drawing_list *drawings) {
     if (drawings->given) core_api->arena_reset(drawings->given);
 }
 
-// Whether the shader reflected, or any for NULL, tests flag.
-static bool is_tested(const cog_wgsl_reflection *reflection, const char *flag) {
+bool scene_flag_is_tested(const cog_wgsl_reflection *reflection, const char *flag) {
     if (!reflection) return true;
     for (uint32_t i = 0; i < reflection->flag_count; i++)
         if (!reflection->flags[i].has_value && strcmp(reflection->flags[i].name, flag) == 0) return true;
@@ -50,7 +49,7 @@ static scene_flag_names copy_flags(cog_arena *arena, const cog_scene_drawing *dr
         }
         if (!next) return (scene_flag_names){text, size};
         last = next;
-        if (!is_tested(reflection, next)) continue;
+        if (!scene_flag_is_tested(reflection, next)) continue;
         const size_t length = strlen(next) + 1;
         memcpy(text + size, next, length);
         size += length;

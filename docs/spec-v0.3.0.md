@@ -617,7 +617,7 @@ For morph targets, each with the ticket that builds it. The first four are what 
 | **One buffer takes the CPU's matrices and the dispatch's vertices:** places in it are given from one count, so no two overlap; the CPU's go up by queue writes, which land before every command of the frame, and the dispatch comes after them, before the view's first pass. That it may be made larger while a view's subscribers are still asking is why the dispatch has a hook of its own, `cog.scene.move_vertices`, once all have asked | [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402), [mesh_anim: a mesh drawn in its moved shape, by a dispatch once a frame](https://github.com/dvoyni/cog/issues/2404) |
 | **One dispatch for each mesh, for all its entities that a view adds,** x its vertices by 64 and y its entities, with 3 storage buffers of the 8: the mesh's one, which holds its own vertices, its targets' masks and its records; one of the frame's, with where each entity's vertices begin and its weights that are not 0; and scene's | [mesh_anim: a mesh drawn in its moved shape, by a dispatch once a frame](https://github.com/dvoyni/cog/issues/2404) |
 | The names: `cog_mesh_extra`, `mesh_create_with_extra`, `mesh_get_extra`; `cog_moved_vertex`, `moved_vertices_add`, `COG_SCENE_MOVE_VERTICES_HOOK`, `cog_scene_move_vertices_data`, `first_vertices`; `morph_weights_component`; the field `target` of a `cog_motion_track` | [scene: a mesh that tells its shader a flag and carries another module's data](https://github.com/dvoyni/cog/issues/2400), [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402), [mesh_anim: a target's weight set by the game, by name, for all of a character's meshes](https://github.com/dvoyni/cog/issues/2403), [mesh_anim: a motion that moves targets, and the game's weight over it](https://github.com/dvoyni/cog/issues/2408) |
-| A mesh's extra data is let go of by one call of its module's, on the main thread, whichever way it goes: the mesh destroyed, unloaded, made again by a reload, refused, or lost with its device. So a module needs to be told nothing else after a lost device: the mesh made again brings its data again | [scene: a mesh that tells its shader a flag and carries another module's data](https://github.com/dvoyni/cog/issues/2400) |
+| A mesh's extra data is let go of by one call of its module's, on the main thread, whichever way it goes: the mesh destroyed, unloaded, made again by a reload, refused, or lost with its device, and as the game quits. It comes between a frame's updates and the next's, so what `mesh_get_extra` gave is good until the frame ends. So a module needs to be told nothing else after a lost device: the mesh made again brings its data again | [scene: a mesh that tells its shader a flag and carries another module's data](https://github.com/dvoyni/cog/issues/2400) |
 | The buffer never passes 128 MiB, the most that WebGPU promises for one binding, and which Vulkan and every browser give, so no device cog runs on has less, and gfx tells no limit. 8 MiB of it are kept for what the CPU writes, 174 000 joints' matrices, so moved vertices are refused past 120 MiB, some 7.8 million, and no crowd takes a character's joints away | [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402), [mesh_anim: more moved vertices than a frame takes, and what the profiler tells of them](https://github.com/dvoyni/cog/issues/2405) |
 | A mesh's own packed data passes no 128 MiB either: `morph_mesh_create` refuses more | [mesh_anim: a mesh with targets made in code](https://github.com/dvoyni/cog/issues/2401) |
 | `morph_get_weight` gives what a mesh at that entity would show: the game's nearest weight from the entity up, else what its character plays, else the default of the first mesh, in tree order, that takes its weights from the entity or through it. A mesh below with a weight of its own is asked on its own entity | [mesh_anim: a target's weight set by the game, by name, for all of a character's meshes](https://github.com/dvoyni/cog/issues/2403), [mesh_anim: a motion that moves targets, and the game's weight over it](https://github.com/dvoyni/cog/issues/2408) |
@@ -628,7 +628,7 @@ Where new code goes, where two tickets built at once would choose apart. In `src
 
 | What | Where | Ticket |
 |---|---|---|
-| a mesh's extra data and its flag | `src/scene/builtin/mesh.c`, `mesh_update`'s refusal among it, and `variants.c`, where a mesh's flags are counted | [scene: a mesh that tells its shader a flag and carries another module's data](https://github.com/dvoyni/cog/issues/2400), [mesh_anim: a mesh with targets made in code](https://github.com/dvoyni/cog/issues/2401) |
+| a mesh's extra data and its flag | `src/scene/builtin/mesh.c`, `mesh_update`'s refusal among it, and `variants.c`, where a mesh's flags are counted | [scene: a mesh that tells its shader a flag and carries another module's data](https://github.com/dvoyni/cog/issues/2400) |
 | the buffer of joints' matrices and moved vertices: its places, what the CPU writes, its growth, the pairs and the third hook | `src/scene/builtin/moved.c`, which takes the joints' part out of `render.c` | [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402) |
 | the shaders' part | `src/scene/builtin/wgsl/moved.wgsl`, `packed_normal.wgsl` and `morph.wgsl` | [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402) |
 | the form of targets: packed, and read back | `morph_pack.c` | [mesh_anim: a mesh with targets made in code](https://github.com/dvoyni/cog/issues/2401) |
@@ -2069,7 +2069,7 @@ typedef struct cog_mesh_extra {
     void       *data;   // the module's own
     void      (*release)(void *data);   // called with data once, on the main thread, when the mesh no longer has it: it
                         // was destroyed, unloaded, made again by a reload, refused, or lost with its device, whose
-                        // reload then brings the mesh, and its data, anew. NULL = nothing to let go of
+                        // reload then brings the mesh, and its data, anew; or the game quits. NULL = nothing to let go of
 } cog_mesh_extra;
 ```
 
@@ -2078,7 +2078,7 @@ typedef struct cog_mesh_extra {
 ```c
     // As mesh_create, for a module that gives the mesh a flag and data of its own, extra, copied; NULL = none, and then
     // it is mesh_create. mesh_update refuses such a mesh, saying to make a new one. extra's release is called however
-    // this ends, for a mesh refused too, at the next frame, and never inside the call.
+    // this ends, for a mesh refused too, once a frame ends, with no update running, and never inside the call.
     COG_THREADSAFE cog_mesh (*mesh_create_with_extra)(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_mesh_extra *extra);
     // What the mesh was made with, valid until the frame ends, or on another thread than the main one while the mesh is
     // known to live. NULL, silently, for a mesh made without, for one not READY and for 0; for a stale one NULL too,
@@ -2093,7 +2093,7 @@ typedef struct cog_mesh_extra {
     uint32_t (*moved_vertices_add)(cog_scene scene, uint32_t count);
 ```
 
-`mesh_update`'s comment gains `refused for a mesh made with an extra (mesh_create_with_extra)`, with [mesh_anim: a mesh with targets made in code](https://github.com/dvoyni/cog/issues/2401), and `drawing_add`'s, with [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402), that it is not for an entity given moved vertices in this view either.
+`mesh_update`'s comment gains `refused for a mesh made with an extra (mesh_create_with_extra)`, with [scene: a mesh that tells its shader a flag and carries another module's data](https://github.com/dvoyni/cog/issues/2400), and `drawing_add`'s, with [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402), that it is not for an entity given moved vertices in this view either.
 
 **Moved vertices, and the hook that writes them,** in `cog/plugins/scene.h`, with [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402). The hook's name stands after `COG_SCENE_DRAW_HOOK`, `cog_moved_vertex` after `cog_joint_matrix`, and the last struct after `cog_scene_draw_data`, which gains `first_vertices` right after `first_joints`:
 

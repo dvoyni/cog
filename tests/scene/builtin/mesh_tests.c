@@ -98,13 +98,6 @@ static cog_material settled_material(const char *source) {
     return material;
 }
 
-// Steps until mesh is ready to draw: false if the engine quits first.
-static bool step_until_ready(cog_mesh mesh) {
-    while (!scene_mesh_ready(mesh, "test"))
-        if (!platform_api->test_step()) return false;
-    return true;
-}
-
 // The bytes a BGRA sRGB target holds for a linear colour: sRGB-encoded R, G and B, and alpha as it is, each within
 // tolerance.
 static probe_point colour_at(int32_t x, int32_t y, cog_vec4 c, uint8_t tolerance) {
@@ -170,7 +163,7 @@ static void drawing_mixed_formats(void) {
     pick(mesh, material, -200, 0, 100, 0);
     pick(mesh, material, 0, 0, 100, 1);
     pick(mesh, material, 200, 0, 100, 2);
-    CHECK(step_until_ready(mesh));
+    CHECK(step_until_mesh_ready(mesh));
     PROBE(colour_at(AT(-200, 0), (cog_vec4){0.2f, 0.4f, 0.6f, 0.8f}, 1),
           colour_at(AT(0, 0), (cog_vec4){0, 0.5f, 16384 / 32767.0f * 0.5f + 0.5f, 1}, 1),
           colour_at(AT(200, 0), (cog_vec4){0.25f, 0.75f, 0, 1}, 1), {AT(100, 0), BLACK});
@@ -303,7 +296,7 @@ static void drawing_every_location(void) {
     cog_material material = settled_material(every_wgsl);
     for (uint32_t location = 1; location < 16; location++)
         pick(mesh, material, -320 + 40.0f * (float)location, 0, 30, location);
-    CHECK(step_until_ready(mesh));
+    CHECK(step_until_mesh_ready(mesh));
     CHECK_EQ_UINT(every_stride, scene_mesh_ready(mesh, "test")->stride);
     probe_point points[15];
     for (uint32_t location = 1; location < 16; location++)
@@ -370,7 +363,7 @@ static void drawing_index_sizes(void) {
     pick(wide, unlit, 0, 0, 100, 0);
     pick(none, unlit, 200, 0, 100, 0);
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")));
-    CHECK(step_until_ready(narrow) && step_until_ready(wide) && step_until_ready(none));
+    CHECK(step_until_mesh_ready(narrow) && step_until_mesh_ready(wide) && step_until_mesh_ready(none));
     // The highest index 65535 fits 16 bits, 65536 does not.
     CHECK_EQ_INT(COG_GFX_INDEX_U16, scene_mesh_ready(narrow, "test")->index_format);
     CHECK_EQ_INT(COG_GFX_INDEX_U32, scene_mesh_ready(wide, "test")->index_format);
@@ -418,7 +411,7 @@ static void bounding(void) {
     };
     // Empty until ready.
     check_box(scene_api->mesh_get_bounds(meshes[0]), (cog_vec3){}, (cog_vec3){}, 0);
-    for (int i = 0; i < 5; i++) CHECK(step_until_ready(meshes[i]));
+    for (int i = 0; i < 5; i++) CHECK(step_until_mesh_ready(meshes[i]));
     check_box(scene_api->mesh_get_bounds(meshes[0]), (cog_vec3){-1, -5, -7}, (cog_vec3){4, 2, 6}, 0);
     check_box(scene_api->mesh_get_bounds(meshes[1]), (cog_vec3){-0.5f, -1, -3}, (cog_vec3){1.5f, 2, 0.25f}, 0);
     // -32768 reads -1, as -32767 does.
@@ -465,7 +458,7 @@ static void updating(void) {
     updated = scene_api->mesh_create(core_api->new_resource_id(), position_only, COG_BYTES(vertices), COG_BYTES(indices));
     cog_entity entity = pick(updated, unlit, 0, 0, 100, 0);
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")));
-    CHECK(step_until_ready(updated));
+    CHECK(step_until_mesh_ready(updated));
     PROBE({AT(-200, 0), WHITE}, {AT(0, 0), BLUE}, {AT(200, 0), BLUE});
     check_box(scene_api->mesh_get_bounds(updated), (cog_vec3){-2.5f, -0.5f, 0}, (cog_vec3){-1.5f, 0.5f, 0}, 0);
     CHECK_EQ_INT(COG_GFX_INDEX_U16, scene_mesh_ready(updated, "test")->index_format);
@@ -662,7 +655,7 @@ static void showing_built_ins(void) {
     };
     for (int i = 0; i < 4; i++) {
         cog_mesh mesh = scene_api->mesh_get(sizes[i].id);
-        CHECK(step_until_ready(mesh));
+        CHECK(step_until_mesh_ready(mesh));
         check_box(scene_api->mesh_get_bounds(mesh), sizes[i].bounds.min, sizes[i].bounds.max, 1e-6f);
         CHECK(memcmp(&layout, &scene_mesh_ready(mesh, "test")->layout, sizeof layout) == 0);
     }

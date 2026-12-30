@@ -87,6 +87,8 @@ static const cog_scene_api api = {
     .drawing_add = scene_drawing_add,
     .material_set_var = scene_material_set_var,
     .material_get_binding = scene_material_get_binding,
+    .mesh_create_with_extra = scene_mesh_create_with_extra,
+    .mesh_get_extra = scene_mesh_get_extra,
 };
 
 // cog's scene, in the place of whatever is there.
@@ -98,4 +100,7 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
 void cog_scene_builtin_register(void) {
     scene_register_components();
     cog_api_register(COG_SCENE_API, construct_api, nullptr);
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.between_updates = scene_mesh_extras_release_let_go,
+                                                        .shutdown = scene_mesh_extras_release_every},
+                                 nullptr);
 }
