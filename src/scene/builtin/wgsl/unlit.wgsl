@@ -2,16 +2,18 @@
 // the color pass (api.md, scene and Resources; architecture.md, Scene, Materials). It reads the position at location 0,
 // and, as scene makes a variant for the attributes a mesh has, the UV at 2 under HAS_UV, the colour at 4 under
 // HAS_COLOR, and the joints at 5 and their weights at 6, which bend the mesh by cog:wgsl/skin, under HAS_JOINTS and
-// HAS_WEIGHTS. Without colour the mesh draws as if white. It samples the texture only under HAS_BASE_COLOR_TEXTURE, the
-// variants for the materials that set it, where HAS_UV is there too. Under HAS_ALPHA_CUTOFF, the variants for the
-// materials that have one, it discards what is below the alpha whose bits ALPHA_CUTOFF_BITS holds. Group 1 is declared
-// the same in every variant, so they share its layout and a material's bindings.
+// HAS_WEIGHTS, after cog:wgsl/morph has moved it by its morph targets, under HAS_MORPH_TARGETS. Without colour the mesh
+// draws as if white. It samples the texture only under HAS_BASE_COLOR_TEXTURE, the variants for the materials that set
+// it, where HAS_UV is there too. Under HAS_ALPHA_CUTOFF, the variants for the materials that have one, it discards what
+// is below the alpha whose bits ALPHA_CUTOFF_BITS holds. Group 1 is declared the same in every variant, so they share
+// its layout and a material's bindings.
 
 #include cog:wgsl/scene
+#include cog:wgsl/morph
 #include cog:wgsl/skin
 
 // Read by no entry point, and declared as other scene shaders declare it, so group 0's layout is one that those
-// declaring cog:wgsl/skin's binding too share.
+// declaring cog:wgsl/moved's binding too share.
 @group(0) @binding(2) var<storage> instances: array<vec4f>;
 
 struct CogUnlitMaterial {
@@ -26,6 +28,7 @@ struct CogUnlitMaterial {
 
 struct Vertex {
     @builtin(instance_index) instance: u32,
+    @builtin(vertex_index) vertex: u32,
     @location(0) position: vec3f,
 //#if HAS_UV & HAS_BASE_COLOR_TEXTURE
     @location(2) uv: vec2f,
@@ -45,20 +48,22 @@ struct Fragment {
     @location(1) color: vec4f,
 }
 
-// The matrix that places in in the world: its entity's world transform, after what its joints do. Each pass's vertex
-// entry point places its vertices by it. instance is in.instance, which on D3D12 counts from the draw's first instance
-// only where an entry point itself reads it (architecture.md, gfx).
-fn make_vertex_world(in: Vertex, instance: u32) -> mat4x4f {
+// Where in stands in the world, after what its morph targets do, then its joints and its entity's world transform. Each
+// pass's vertex entry point places its vertices by it. instance and
+// vertex are in.instance and in.vertex, which on D3D12 count from the draw's first instance only where an entry point
+// itself reads them (architecture.md, gfx).
+fn place_vertex(in: Vertex, instance: u32, vertex: u32) -> vec4f {
+    let shape = cog_morph(instance, vertex, CogShape(in.position, vec3f(0.0), vec4f(0.0)));
+    var world = cog_world(instance);
 //#if HAS_JOINTS & HAS_WEIGHTS
-    return cog_world(instance) * cog_skin(instance, in.joints, in.weights);
-//#else
-    return cog_world(instance);
+    world *= cog_skin(instance, in.joints, in.weights);
 //#endif
+    return world * vec4f(shape.position, 1.0);
 }
 
 @vertex fn vs_color(in: Vertex) -> Fragment {
     var out: Fragment;
-    out.position = scene.projection * scene.view * make_vertex_world(in, in.instance) * vec4f(in.position, 1.0);
+    out.position = scene.projection * scene.view * place_vertex(in, in.instance, in.vertex);
     out.uv = vec2f(0.0);
     out.color = vec4f(1.0);
 //#if HAS_UV & HAS_BASE_COLOR_TEXTURE

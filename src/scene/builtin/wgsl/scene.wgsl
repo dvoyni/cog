@@ -65,8 +65,8 @@ struct CogLight {
 
 @group(0) @binding(0) var<uniform> scene: CogScene;
 // The view's draws', one after another: each instance's slot in the mirror; then, in a view showing an entity given
-// joints' matrices or drawn by number, as many again: where each instance's matrices begin, which cog:wgsl/skin reads,
-// or its number.
+// joints' matrices or moved vertices, or drawn by number, as many again: what leads to each instance's own, which
+// cog:wgsl/moved reads, or its number.
 @group(0) @binding(1) var<storage> indices: array<u32>;
 @group(0) @binding(3) var<storage> lights: array<CogLight>;
 @group(0) @binding(4) var<storage> animation_data: array<u32>;

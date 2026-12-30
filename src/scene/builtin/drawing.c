@@ -122,12 +122,8 @@ static scene_drawing *find_or_add(scene_drawing_list *drawings, uint32_t slot) {
 // Room for count numbers more, giving where they begin.
 static uint32_t take_numbers(scene_drawing_list *drawings, uint32_t count) {
     uint32_t first = drawings->number_count, end = first + count;
-    if (end > drawings->number_capacity) {
-        uint32_t doubled = drawings->number_capacity * 2;
-        drawings->number_capacity = end > doubled ? end : doubled;
-        drawings->numbers =
-            core_api->realloc(drawings->numbers, drawings->number_capacity * sizeof *drawings->numbers);
-    }
+    drawings->numbers =
+        scene_make_room(drawings->numbers, &drawings->number_capacity, end, sizeof *drawings->numbers);
     drawings->number_count = end;
     return first;
 }

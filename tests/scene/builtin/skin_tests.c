@@ -247,13 +247,6 @@ TEST(one_shader_and_material_draw_a_bent_mesh_and_one_with_no_joints_and_one_lac
 
 // ---- lit's normals
 
-// Checks that the pixels at x, above and below 0, are lit, and alike within 1.
-static void check_twins(const uint8_t *target, int32_t x) {
-    const uint8_t *above = pixel_in(target, AT(x, 50)), *below = pixel_in(target, AT(x, -50));
-    CHECK(below[0] > 20);
-    CHECK(probe_near(above, below, 1));
-}
-
 static void lighting(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     const cog_quat down = cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, cog_deg_to_rad(-40));
@@ -299,10 +292,6 @@ TEST(a_bent_meshs_normals_are_right_under_uneven_scale_and_with_corners_scaled_t
 }
 
 // ---- bent meshes, a sprite and a text in one view
-
-static void set_draw_order(cog_entity entity, int32_t order) {
-    put(scene_world, entity, scene_api->draw_order_component(), &(cog_draw_order){order});
-}
 
 static void mixing(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});

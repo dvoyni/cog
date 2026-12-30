@@ -91,6 +91,13 @@ static inline const uint8_t *pixel_in(const uint8_t *target, int32_t x, int32_t 
 // The target pixel of world position x, y.
 #define AT(x, y) target_width / 2 + (x), target_height / 2 - (y)
 
+// Checks that the pixels at x, above and below 0, are lit, and alike within 1.
+[[maybe_unused]] static void check_twins(const uint8_t *target, int32_t x) {
+    const uint8_t *above = pixel_in(target, AT(x, 50)), *below = pixel_in(target, AT(x, -50));
+    CHECK(below[0] > 20 && below[0] < 250);
+    CHECK(probe_near(above, below, 1));
+}
+
 // Colours as the target reads them, in BGRA order.
 #define WHITE {255, 255, 255, 255}
 #define BLACK {0, 0, 0, 255}

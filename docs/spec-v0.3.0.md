@@ -2101,7 +2101,8 @@ typedef struct cog_mesh_extra {
 // On the main thread, inside the render, for each view after COG_SCENE_DRAW_HOOK, where its subscribers asked for moved
 // vertices, and before the view's first pass: a subscriber writes them, by a dispatch into the buffer given, or by
 // gfx_api->buffer_update. No other subscriber asks for more until the frame's next view, so the buffer is the one this
-// view draws from. data is a cog_scene_move_vertices_data.
+// view draws from. It is called too where nobody asked in this view but its buffer is a new one, by is_new. data is a
+// cog_scene_move_vertices_data.
 #define COG_SCENE_MOVE_VERTICES_HOOK "cog.scene.move_vertices"
 
 // A vertex moved, as cog:wgsl/morph's cog_morph reads it: in its mesh's own space, before any joint bends it.

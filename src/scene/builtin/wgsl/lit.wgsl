@@ -2,21 +2,23 @@
 // Resources; architecture.md, Scene, Materials and Lights), through cog:wgsl/lighting. It reads the position at
 // location 0, and, as scene makes a variant for the attributes a mesh has, the normal at 1 under HAS_NORMAL, the UV at
 // 2 under HAS_UV, the tangent at 3 under HAS_TANGENT where a normal texture takes it, the colour at 4 under HAS_COLOR,
-// and the joints at 5 and their weights at 6, which bend the mesh by cog:wgsl/skin, under HAS_JOINTS and HAS_WEIGHTS.
-// Without normals it shades each triangle flat, as glTF has it; without colour the mesh draws as if white. The entity's
-// cog_tint multiplies the base colour. It samples a texture only in the variants for the materials that set it, on a
-// mesh with what sampling it takes: under HAS_BASE_COLOR_TEXTURE, HAS_METALLIC_ROUGHNESS_TEXTURE, HAS_EMISSIVE_TEXTURE
-// and HAS_OCCLUSION_TEXTURE where HAS_UV is there too, and under HAS_NORMAL_TEXTURE where HAS_NORMAL and HAS_TANGENT
-// are. A back face, drawn where the material culls none, is shaded by its own side. Under HAS_ALPHA_CUTOFF, the
-// variants for the materials that have one, it discards what is below the alpha whose bits ALPHA_CUTOFF_BITS holds.
-// Group 1 is declared the same in every variant, so they share its layout and a material's bindings.
+// and the joints at 5 and their weights at 6, which bend the mesh by cog:wgsl/skin, under HAS_JOINTS and HAS_WEIGHTS,
+// after cog:wgsl/morph has moved it by its morph targets, under HAS_MORPH_TARGETS. Without normals it shades each
+// triangle flat, as glTF has it; without colour the mesh draws as if white. The entity's cog_tint multiplies the base
+// colour. It samples a texture only in the variants for the materials that set it, on a mesh with what sampling it
+// takes: under HAS_BASE_COLOR_TEXTURE, HAS_METALLIC_ROUGHNESS_TEXTURE, HAS_EMISSIVE_TEXTURE and HAS_OCCLUSION_TEXTURE
+// where HAS_UV is there too, and under HAS_NORMAL_TEXTURE where HAS_NORMAL and HAS_TANGENT are. A back face, drawn
+// where the material culls none, is shaded by its own side. Under HAS_ALPHA_CUTOFF, the variants for the materials that
+// have one, it discards what is below the alpha whose bits ALPHA_CUTOFF_BITS holds. Group 1 is declared the same in
+// every variant, so they share its layout and a material's bindings.
 
 #include cog:wgsl/lighting
 #include cog:wgsl/material
+#include cog:wgsl/morph
 #include cog:wgsl/skin
 
 // Read by no entry point, and declared as other scene shaders declare it, so group 0's layout is one that those
-// declaring cog:wgsl/skin's binding too share.
+// declaring cog:wgsl/moved's binding too share.
 @group(0) @binding(2) var<storage> instances: array<vec4f>;
 
 @group(1) @binding(0) var<uniform> material: CogLitMaterial;
@@ -31,6 +33,7 @@
 
 struct Vertex {
     @builtin(instance_index) instance: u32,
+    @builtin(vertex_index) vertex: u32,
     @location(0) position: vec3f,
 //#if HAS_NORMAL
     @location(1) normal: vec3f,
@@ -60,36 +63,50 @@ struct Fragment {
     @location(5) @interpolate(flat) layers: u32,
 }
 
-// The matrix that places in in the world: its entity's world transform, after what its joints do. Each pass's vertex
-// entry point places its vertices by it. instance is in.instance, which on D3D12 counts from the draw's first instance
-// only where an entry point itself reads it (architecture.md, gfx).
-fn make_vertex_world(in: Vertex, instance: u32) -> mat4x4f {
-//#if HAS_JOINTS & HAS_WEIGHTS
-    return cog_world(instance) * cog_skin(instance, in.joints, in.weights);
-//#else
-    return cog_world(instance);
+// Where in stands: its shape after what its morph targets do, and the matrix that places it in the world, its entity's
+// world transform, after what its joints do. Each pass's vertex entry point places its vertices by it. instance and
+// vertex are in.instance and in.vertex, which on D3D12 count from the draw's first instance only where an entry point
+// itself reads them (architecture.md, gfx).
+struct PlacedVertex {
+    shape: CogShape,
+    world: mat4x4f,
+    position: vec4f, // in the world
+}
+
+fn place_vertex(in: Vertex, instance: u32, vertex: u32) -> PlacedVertex {
+    var shape = CogShape(in.position, vec3f(0.0), vec4f(0.0));
+//#if HAS_NORMAL
+    shape.normal = in.normal;
 //#endif
+//#if HAS_TANGENT & HAS_NORMAL_TEXTURE
+    shape.tangent = in.tangent;
+//#endif
+    shape = cog_morph(instance, vertex, shape);
+    var world = cog_world(instance);
+//#if HAS_JOINTS & HAS_WEIGHTS
+    world *= cog_skin(instance, in.joints, in.weights);
+//#endif
+    return PlacedVertex(shape, world, world * vec4f(shape.position, 1.0));
 }
 
 @vertex fn vs_color(in: Vertex) -> Fragment {
-    let world = make_vertex_world(in, in.instance);
-    let position = world * vec4f(in.position, 1.0);
+    let placed = place_vertex(in, in.instance, in.vertex);
     var out: Fragment;
-    out.position = scene.projection * scene.view * position;
-    out.world_position = position.xyz;
+    out.position = scene.projection * scene.view * placed.position;
+    out.world_position = placed.position.xyz;
     out.normal = vec3f(0.0, 0.0, 1.0);
     out.uv = vec2f(0.0);
     out.tangent = vec4f(1.0, 0.0, 0.0, 1.0);
     out.color = vec4f(1.0);
     out.layers = cog_layers(in.instance);
 //#if HAS_NORMAL
-    out.normal = cog_normal_to_world(world, in.normal);
+    out.normal = cog_normal_to_world(placed.world, placed.shape.normal);
 //#endif
 //#if HAS_UV
     out.uv = in.uv;
 //#endif
 //#if HAS_TANGENT & HAS_NORMAL_TEXTURE
-    out.tangent = cog_tangent_to_world(world, in.tangent);
+    out.tangent = cog_tangent_to_world(placed.world, placed.shape.tangent);
 //#endif
 //#if HAS_COLOR
     out.color = in.color;

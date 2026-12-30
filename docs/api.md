@@ -542,7 +542,10 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogAnimation`, `CogAnimations`, `CogLight`, their bindings and the mirror's helpers |
 | `cog:wgsl/lighting` | WGSL source | the metallic-roughness lighting functions of `cog:shaders/lit` |
 | `cog:wgsl/material` | WGSL source | `CogLitMaterial`, the struct of `cog:shaders/lit`'s `material` |
-| `cog:wgsl/skin` | WGSL source | `cog_skin`, the matrix an instance's joints bend a vertex by, and the joints' matrices' binding in group 0, the one `cog:wgsl/sprite` and `cog:wgsl/text` give theirs |
+| `cog:wgsl/moved` | WGSL source | the binding in group 0 of what moves meshes' vertices, joints' matrices and moved vertices, the one `cog:wgsl/sprite` and `cog:wgsl/text` give theirs; included by the two below, and by no shader itself |
+| `cog:wgsl/morph` | WGSL source | `cog_morph`, a vertex's position, normal and tangent, a `CogShape`, as its entity's morph targets have it; it includes `cog:wgsl/moved` and `cog:wgsl/packed_normal` |
+| `cog:wgsl/skin` | WGSL source | `cog_skin`, the matrix an instance's joints bend a vertex by; it includes `cog:wgsl/moved` |
+| `cog:wgsl/packed_normal` | WGSL source | `cog_pack_normal` and `cog_unpack_normal`, a normal in 4 bytes, as a `cog_moved_vertex` has it, and `cog_no_normal`; with no binding, for a compute shader that writes moved vertices too |
 | `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, the atlas in group 3, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
 | `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, the font's and the icons' atlases in group 3, and functions for SDF, bitmap and pixel glyphs and for icons |
 | `cog:wgsl/terrain` | WGSL source | `cog_terrain_place`, where a vertex of a terrain stands in the world, `cog_terrain_normal`, the land's smooth normal at a pixel, for the fragment stage in uniform control flow, `cog_terrain_splat`, a `CogSplat`, the numbers in the material's set of the grounds there and their weights, which add up to 1, `COG_SPLAT_GROUNDS` of each, 4, or 8 for a terrain with two splat maps, called as `cog_terrain_normal` is, `cog_terrain_picture`, its colour picture's colour, linear, and in `a` how much of the grounds' place it takes, 0 near by and without one, called so too, `cog_terrain_cut_holes`, which discards a fragment in a hole, called after anything taking derivatives, and terrain's bindings in group 3; it includes `cog:wgsl/scene` |
@@ -570,9 +573,11 @@ The built-in scene shaders read group 1 of their materials by these names. A bin
 
 `cog:wgsl/skin` includes `cog:wgsl/scene` and bends a mesh on a custom shader as `cog:shaders/lit` does, by one call: `let world = cog_world(instance) * cog_skin(instance, joints, weights);`, with the vertex's joints, a `vec4u` at location 5, and their weights, a `vec4f` at 6. The position, `cog_normal_to_world` and `cog_tangent_to_world` then take `world`. `cog_skin` divides the weights by their sum, and gives the matrix that moves nothing for weights that are all 0 and for an entity given no joints' matrices, so such a mesh stands as it is. A mesh without locations 5 and 6 gives zeros there, so one shader draws every mesh of a model, those with no joints too. A shader that does not call it draws every mesh so. A shader includes one of it, `cog:wgsl/sprite` and `cog:wgsl/text` at most, as they share a binding.
 
+`cog:wgsl/morph` includes `cog:wgsl/scene` and draws a mesh in the shape its morph targets give it, as `cog:shaders/lit` does, by one call before `cog_skin`: `let shape = cog_morph(instance, vertex, CogShape(position, normal, tangent));`, with the entry point's own `@builtin(instance_index)` and `@builtin(vertex_index)`. `shape.position`, `shape.normal` and `shape.tangent`, its `w` the sign it had, then stand for the vertex's own; a shader that needs less gives zeros for the rest. A mesh without targets, whose flag `HAS_MORPH_TARGETS` it tests itself, and an entity given no moved vertices come back as they are, so one shader draws every mesh of a model. A shader that does not call it draws every mesh in its own shape. It stands beside `cog:wgsl/skin`, and with `cog:wgsl/sprite` or `cog:wgsl/text` no more than that does.
+
 `cog:shaders/terrain` reads these of its material, each an array with a ground's number as its layer, and each only where it is set: `base_color_texture`, white where it is not, `normal_texture`, `metallic_roughness_texture`, rough and no metal where it is not, whose red darkens the ambient light under the feature `OCCLUSION`, and `height_texture`, whose red is how high a ground stands, by which grounds meet as sharply as the feature `HEIGHT_BLEND=<number>` says, 12 left out; under the feature `HIDE_REPEATS` each is read a second time, laid larger; ground steeper than 45° is laid from the side, from the nearest of 8 directions, or under the feature `TRIPLANAR` mixed from up to three sides; `material_sampler`, as the shaders above; and `repeat_every`, a uniform of 256 numbers, how many metres of land one copy of each ground's textures covers, 4 where it is 0 or not set, which `scene_api->material_set_var` sets.
 
-Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own. Scene embeds its own, `cog:wgsl/scene`, `cog:wgsl/lighting`, `cog:wgsl/material`, `cog:wgsl/skin`, `cog:wgsl/sprite` and `cog:wgsl/text`, through `gfx_api->embed_wgsl` at its first call that may need them, `scene_api->create`, `scene_api->mesh_get`, `scene_api->material_create` or `scene_api->material_get`: a game's shader including them is created after one of those. terrain embeds `cog:wgsl/terrain` and `cog:wgsl/ground` the same way, and `cog:shaders/terrain` with them, at the first `terrain_api->create`, `terrain_api->get`, terrain's file loaded or `scene_api->update` once it is registered: a material's file on that shader is had after a terrain, not before.
+Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own. Scene embeds its own, `cog:wgsl/scene`, `cog:wgsl/lighting`, `cog:wgsl/material`, `cog:wgsl/moved`, `cog:wgsl/packed_normal`, `cog:wgsl/morph`, `cog:wgsl/skin`, `cog:wgsl/sprite` and `cog:wgsl/text`, through `gfx_api->embed_wgsl` at its first call that may need them, `scene_api->create`, `scene_api->mesh_get`, `scene_api->material_create` or `scene_api->material_get`: a game's shader including them is created after one of those. terrain embeds `cog:wgsl/terrain` and `cog:wgsl/ground` the same way, and `cog:shaders/terrain` with them, at the first `terrain_api->create`, `terrain_api->get`, terrain's file loaded or `scene_api->update` once it is registered: a material's file on that shader is had after a terrain, not before.
 
 ### Metrics
 
@@ -3776,9 +3781,10 @@ typedef struct cog_material_desc {
 //                                                                 // by #include cog:wgsl/sprite; or, sharing it,
 //   @group(0) @binding(7) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text;
 //                                                                 // or, in place of both,
-//   @group(0) @binding(7) var<storage> joint_matrices: array<mat3x4f>; // the joints' matrices of the frame's
-//                                                                 // skinned meshes, declared by
-//                                                                 // #include cog:wgsl/skin, for its cog_skin
+//   @group(0) @binding(7) var<storage> moved: array<vec4u>;       // the joints' matrices and the moved vertices of
+//                                                                 // the frame's meshes, declared by
+//                                                                 // #include cog:wgsl/skin, for its cog_skin, and
+//                                                                 // by #include cog:wgsl/morph, for its cog_morph
 //   @group(1) ...                                                 // the material's bindings
 //   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
 //   @group(3) @binding(0) var cog_atlas: texture_2d_array<f32>;   // the batch's atlas, of its sprites or its texts'
@@ -4084,9 +4090,17 @@ scene calls whoever subscribed at two moments of its work, by `cog_hook_subscrib
 
 // On the main thread, inside the render, once a frame for each view, a camera's or one with matrices of its own, its
 // entities chosen and its first pass not begun. A subscriber reads the world and does not change it, and may give the
-// entities joints' matrices, by first_joints, and have any of them drawn several times in the view, with textures,
-// buffers and flags of their own, by scene_api->drawing_add. data is a cog_scene_draw_data.
+// entities joints' matrices, by first_joints, and moved vertices, by first_vertices, and have any of them drawn several
+// times in the view, with textures, buffers and flags of their own, by scene_api->drawing_add. data is a
+// cog_scene_draw_data.
 #define COG_SCENE_DRAW_HOOK "cog.scene.draw"
+
+// On the main thread, inside the render, for each view after COG_SCENE_DRAW_HOOK, where its subscribers asked for moved
+// vertices, and before the view's first pass: a subscriber writes them, by a dispatch into the buffer given, or by
+// gfx_api->buffer_update. No other subscriber asks for more until the frame's next view, so the buffer is the one this
+// view draws from. It is called too where nobody asked in this view but its buffer is a new one, by is_new. data is a
+// cog_scene_move_vertices_data.
+#define COG_SCENE_MOVE_VERTICES_HOOK "cog.scene.move_vertices"
 
 typedef struct cog_scene_update_data {
     cog_scene scene;
@@ -4098,6 +4112,13 @@ typedef struct cog_joint_matrix {
     cog_vec4 rows[3];
 } cog_joint_matrix;
 
+// A vertex moved, as cog:wgsl/morph's cog_morph reads it: in its mesh's own space, before any joint bends it.
+typedef struct cog_moved_vertex {
+    cog_vec3 position;
+    uint32_t normal;   // of length 1, packed as cog:wgsl/packed_normal's cog_pack_normal packs it; 0x80008000 = none, the
+                       // mesh's own staying
+} cog_moved_vertex;
+
 typedef struct cog_scene_draw_data {
     cog_scene         scene;
     const cog_entity *entities;       // those the view shows after culling, each once, in no particular order
@@ -4105,9 +4126,20 @@ typedef struct cog_scene_draw_data {
     uint32_t         *first_joints;   // for each of entities, where its joints' matrices begin, by
                                       // scene_api->joint_matrices_add: 0 = none, the mesh drawn as it is. A
                                       // subscriber writes it, and what it wrote stands for the frame's later views too
+    uint32_t         *first_vertices;    // the same for where its moved vertices begin, by
+                                         // scene_api->moved_vertices_add: 0 = none, the mesh drawn in its own shape. For
+                                         // an entity whose mesh has the flag HAS_MORPH_TARGETS, one for each vertex of
+                                         // it, in the mesh's order
     cog_mat4         view, projection;   // the view's
     cog_scene_detail detail;             // its measure
 } cog_scene_draw_data;
+
+typedef struct cog_scene_move_vertices_data {
+    cog_scene      scene;
+    cog_gfx_buffer buffer;   // where they go, a cog_moved_vertex each, bound whole
+    bool           is_new;   // it is not the buffer of the frame's views before, which outgrew theirs: what was written
+                             // for those is to be written again, into this one, at the same places
+} cog_scene_move_vertices_data;
 
 // How an entity is drawn in one view, given by a subscriber of COG_SCENE_DRAW_HOOK. All that is pointed at is copied
 // as it is given.
@@ -4123,6 +4155,7 @@ typedef struct cog_scene_drawing {
 } cog_scene_drawing;
 
 COG_STATIC_ASSERT(sizeof(cog_joint_matrix) == 48, "cog_joint_matrix's layout");
+COG_STATIC_ASSERT(sizeof(cog_moved_vertex) == 16, "cog_moved_vertex's layout");
 ```
 
 ### Scenes
@@ -4387,9 +4420,9 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     // entity drawn as drawing says in this view alone, and gives room for drawing's count numbers, one for each
     // drawing, which the subscriber writes before its next call here or its return, and the shader reads by
     // cog:wgsl/scene's cog_number_get. A second for the same entity takes the place of the first. Not for an entity
-    // given joints' matrices in this view, nor one that shows a sprite or a text. With bindings, a shader that declares
-    // nothing in group 3 draws nothing, which is warned of once, naming the entity and the shader. NULL for a count of
-    // 0; and anywhere else, or for a drawing that is wrong, NULL too, setting the last error.
+    // given joints' matrices or moved vertices in this view, nor one that shows a sprite or a text. With bindings, a
+    // shader that declares nothing in group 3 draws nothing, which is warned of once, naming the entity and the shader.
+    // NULL for a count of 0; and anywhere else, or for a drawing that is wrong, NULL too, setting the last error.
     uint32_t *(*drawing_add)(cog_scene scene, const cog_scene_drawing *drawing);
     // Sets one value that material's shader reads, by its name there: a uniform of group 1, or a field of a uniform
     // struct there, "roughness" and not "material.roughness". values: count floats, copied, turned into whole numbers
@@ -4412,6 +4445,12 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     // known to live. NULL, silently, for a mesh made without, for one not READY and for 0; for a stale one NULL too,
     // setting the last error.
     COG_THREADSAFE const cog_mesh_extra *(*mesh_get_extra)(cog_mesh mesh);
+    // Called by a subscriber of COG_SCENE_DRAW_HOOK alone, on the thread it is called on, while it is called: room for
+    // count vertices, moved, in this frame's buffer, for cog_scene_draw_data's first_vertices, which gives where they
+    // begin, counted in cog_moved_vertex. Nothing is in them until a subscriber of COG_SCENE_MOVE_VERTICES_HOOK writes
+    // them, all of them. 0, silently, where the frame has no more room: the entity is then to be drawn in its mesh's
+    // own shape. Anywhere else, or for a count of 0, it gives 0 too, and sets the last error.
+    uint32_t (*moved_vertices_add)(cog_scene scene, uint32_t count);
 } cog_scene_api;
 ```
 

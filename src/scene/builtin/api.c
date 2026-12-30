@@ -89,6 +89,7 @@ static const cog_scene_api api = {
     .material_get_binding = scene_material_get_binding,
     .mesh_create_with_extra = scene_mesh_create_with_extra,
     .mesh_get_extra = scene_mesh_get_extra,
+    .moved_vertices_add = scene_moved_vertices_add,
 };
 
 // cog's scene, in the place of whatever is there.
