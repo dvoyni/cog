@@ -18,6 +18,15 @@ cog_entity mesh_anim_get_parent(const cog_record *row) {
     return links ? links->parent : (cog_entity){};
 }
 
+cog_entity mesh_anim_find_character_above(const cog_world_head *world, cog_entity entity, cog_skeleton *skeleton) {
+    for (const cog_record *row; (row = cog_world_record(world, entity)); entity = mesh_anim_get_parent(row)) {
+        *skeleton = mesh_anim_get_skeleton(row);
+        if (skeleton->id) return entity;
+    }
+    *skeleton = (cog_skeleton){};
+    return (cog_entity){};
+}
+
 cog_world mesh_anim_find_world(cog_scene scene, cog_entity entity, const char *call) {
     const cog_world world = scene_api->get_world(scene, call);
     return world.id && ecs_api->entity_is_alive(world, entity) ? world : (cog_world){};

@@ -1,6 +1,6 @@
 // The weights a mesh with morph targets shows (architecture.md, Morph targets, Whose weight a mesh takes), all of them
-// at once, as what draws it and what bounds it ask for them; and the one warning for a name that no mesh has, on
-// headless, once a character's meshes are there and drawn.
+// at once, as what draws it and what bounds it ask for them, a motion's among them; and the one warning for a name that
+// no mesh has, on headless, once a character's meshes are there and drawn.
 
 #include "mesh_anim/builtin/mesh_anim.h"
 #include "mesh_anim/characters.h"
@@ -75,6 +75,53 @@ TEST_CHILD(works_weights_out) {
 
 TEST(a_mesh_shows_the_nearest_weight_of_each_target_or_its_own_and_tells_how_many_are_on) {
     CHECK_CHILD_PASSED(works_weights_out);
+}
+
+// ---- moved by a motion
+
+static void check_moved(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    enum { COUNT = 200 };
+    static char names[COUNT][8];
+    static cog_morph_target targets[COUNT];
+    static cog_motion_track tracks[COUNT];
+    static const float now[] = {0};
+    static float values[COUNT];
+    for (int i = 0; i < COUNT; i++) {
+        snprintf(names[i], sizeof names[i], "%d", i * 37 % COUNT);
+        targets[i] = (cog_morph_target){.name = names[i], .weight = 0.5f};
+        values[i] = (float)i;
+        tracks[COUNT - 1 - i] = (cog_motion_track){.kind = COG_MOTION_TRACK_MORPH, .key_count = 1, .times = now,
+                                                   .values = &values[i], .target = names[i]};
+    }
+    const cog_mesh mesh = create_morph_mesh(core_api->new_resource_id(), targets, COUNT);
+    CHECK(step_until_mesh_ready(mesh));
+    const cog_transform unmoved = {{}, unturned, unscaled};
+    const cog_skeleton skeleton = create_skeleton(&(cog_joint){"hips", nullptr, unmoved}, 1);
+    const cog_entity hero = create_character(scene_world, (cog_entity){}, unmoved, skeleton);
+    const cog_entity face = put_at(hero, 0, mesh);
+    // All but the first two, one of which the game gives a weight, as it does another.
+    const cog_motion motion = mesh_anim_api->motion_create(core_api->new_resource_id(),
+                                                           &(cog_motion_desc){skeleton, tracks, COUNT - 2});
+    CHECK(mesh_anim_api->motion_play(scene, hero, nullptr, motion, COG_MOTION_HOLD, 0));
+    CHECK(set(hero, names[1], 0));
+    CHECK(set(face, names[150], -1));
+    float weights[COUNT];
+    CHECK_EQ_UINT(COUNT - 1, mesh_anim_work_out_morph_weights(scene, ecs_api->world_head(scene_world, "test"), face,
+                                                              mesh_anim_read_morph_mesh(mesh), weights));
+    for (int i = 0; i < COUNT; i++)
+        CHECK_EQ_FLOAT(i == 0 ? 0.5f : i == 1 ? 0 : i == 150 ? -1 : (float)i, weights[i], 0);
+}
+
+BODY(check_moved)
+
+TEST_CHILD(works_motions_out) {
+    compose();
+    run_offscreen(body_check_moved);
+}
+
+TEST(a_mesh_shows_what_a_motion_gives_each_target_that_the_game_does_not) {
+    CHECK_CHILD_PASSED(works_motions_out);
 }
 
 // ---- a name that no mesh has

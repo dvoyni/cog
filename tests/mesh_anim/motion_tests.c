@@ -345,6 +345,16 @@ TEST_CHILD(refuses_motions) {
                   &(cog_motion_track){"arm", COG_MOTION_TRACK_MOVE, false, 1, rising, wrong}, 1);
     check_refused(CREATE "two tracks of one kind are for joint \"arm\"", skeleton,
                   (const cog_motion_track[]){turn, {"arm", COG_MOTION_TRACK_MOVE, false, 1, rising, values}, turn}, 3);
+    // A morph target's, for one alone and with no joint.
+    cog_motion_track jaw = {nullptr, COG_MOTION_TRACK_MORPH, false, 2, rising, values, "Jaw"};
+    check_refused(CREATE "two tracks are for morph target \"Jaw\"", skeleton,
+                  (const cog_motion_track[]){jaw, turn, jaw}, 3);
+    jaw.joint = "arm";
+    check_refused(CREATE "tracks[0] is a morph target's and names a joint", skeleton, &jaw, 1);
+    jaw.kind = COG_MOTION_TRACK_MOVE;
+    check_refused(CREATE "tracks[0] is a joint's and names a morph target", skeleton, &jaw, 1);
+    check_refused(CREATE "tracks[0] names no morph target", skeleton,
+                  &(cog_motion_track){nullptr, COG_MOTION_TRACK_MORPH, false, 2, rising, values}, 1);
 #undef CREATE
 
     // What a refused play leaves is what played.

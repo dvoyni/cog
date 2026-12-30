@@ -46,20 +46,24 @@ typedef struct cog_skin_desc {
     uint32_t              joint_count;   // at least 1
 } cog_skin_desc;
 
-// A motion: keys for some joints of a skeleton. It runs from the first key of all its tracks to the last, and one whose
-// keys are all at one time is a pose, 0 seconds long.
+// A motion: keys for some joints of a skeleton and for some morph targets. It runs from the first key of all its tracks
+// to the last, and one whose keys are all at one time is a pose, 0 seconds long.
 typedef enum cog_motion_track_kind {
-    COG_MOTION_TRACK_TURN, COG_MOTION_TRACK_MOVE, COG_MOTION_TRACK_SCALE
+    COG_MOTION_TRACK_TURN, COG_MOTION_TRACK_MOVE, COG_MOTION_TRACK_SCALE,   // a joint
+    COG_MOTION_TRACK_MORPH                                                  // a morph target's weight
 } cog_motion_track_kind;
 
 typedef struct cog_motion_track {
-    const char           *joint;        // of the skeleton's; one track of each kind for a joint
+    const char           *joint;        // of the skeleton's; one track of each kind for a joint; NULL for a target
     cog_motion_track_kind kind;
     bool                  is_stepped;   // each key holds until the next, in place of going over to it
     uint32_t              key_count;    // at least 1
     const float          *times;        // seconds, each later than the one before
-    const float          *values;       // for each key x, y, z, w of a rotation for a turn, x, y, z for the others, in the
-                                        // place of the joint's own rest values, in its parent's space
+    const float          *values;       // for each key x, y, z, w of a rotation for a turn, x, y, z for a move or a scale, in
+                                        // the place of the joint's own rest values, in its parent's space, and for a
+                                        // target one number, its weight, kept as given
+    const char           *target;       // for COG_MOTION_TRACK_MORPH, the morph target's name, on every mesh of the
+                                        // character that has it; one track for a target; else NULL
 } cog_motion_track;
 
 typedef struct cog_motion_desc {
@@ -186,8 +190,8 @@ typedef struct cog_mesh_anim_api {
     COG_THREADSAFE void (*skin_destroy)(cog_skin skin);
 
     // Motions, each PENDING until its skeleton is READY. A joint the skeleton has not fails it, naming the joint; two
-    // tracks of one kind for one joint, no key, times that do not rise or a number that is not finite give 0 and set
-    // the last error.
+    // tracks of one kind for one joint, or for one morph target, no key, times that do not rise or a number that is not
+    // finite give 0 and set the last error. A target that no mesh has is no error.
     COG_THREADSAFE cog_motion (*motion_create)(cog_resource res, const cog_motion_desc *desc);
     COG_THREADSAFE cog_motion (*motion_get)(const char *id);   // "hero.glb#motion/Walk"; loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*motion_destroy)(cog_motion motion);

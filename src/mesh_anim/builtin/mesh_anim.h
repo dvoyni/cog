@@ -250,6 +250,14 @@ cog_skeleton mesh_anim_get_motion_skeleton(const mesh_anim_motion *motion);
 void mesh_anim_read_places(const mesh_anim_motion *motion, float time, const mesh_anim_match *match,
                            mesh_anim_places *places);
 
+// Its tracks of morph targets, each of another. One is told by its number among them.
+uint32_t mesh_anim_count_morph_tracks(const mesh_anim_motion *motion);
+const char *mesh_anim_get_track_target(const mesh_anim_motion *motion, uint32_t track); // its name
+float mesh_anim_read_track_weight(const mesh_anim_motion *motion, uint32_t track, float time);
+
+// Whether motion moves morph targets and no joint, so that it fits any skeleton.
+bool mesh_anim_is_morphs_alone(const mesh_anim_motion *motion);
+
 // ---- motions that a file does not have (asked.c)
 
 // A motion made under an id, as its resource holds it.
@@ -276,6 +284,9 @@ cog_skeleton mesh_anim_get_skeleton(const cog_record *row);
 
 // The parent in the tree of the entity that row is, {0} for none.
 cog_entity mesh_anim_get_parent(const cog_record *row);
+
+// The nearest entity with a skeleton at entity or above it, and its skeleton, {0} for none.
+cog_entity mesh_anim_find_character_above(const cog_world_head *world, cog_entity entity, cog_skeleton *skeleton);
 
 // What a call on a character works with.
 typedef struct mesh_anim_character {
@@ -329,7 +340,7 @@ extern const cog_motion_state mesh_anim_default_motion_state;
 typedef struct mesh_anim_showing {
     uint64_t id; // the motion's, since another may come to stand at its address
     const mesh_anim_motion *motion;
-    const mesh_anim_match *match; // NULL where it was made for the character's own skeleton
+    const mesh_anim_match *match; // NULL where it was made for the character's own skeleton or moves no joint
     float time;
     float weight; // its share of its body part, above 0
     uint32_t body_part; // the joint it plays on with all below, or mesh_anim_no_joint for the whole body
@@ -617,8 +628,10 @@ uint32_t mesh_anim_find_morph_target(const mesh_anim_morph_mesh *morphs, const c
 // ---- weights of morph targets (morph_weight.c)
 
 // Fills weights, one for each of morphs' targets, with what the mesh with them on entity, of world, scene's, shows as
-// the scene's clock stands: the weight the game gives it, or else its default. Gives how many are not 0. It reads the
-// world alone, whose tree is settled, so threads may call it at once, for one entity too.
+// the scene's clock stands: the weight the game gives it, or else what its character's motions do, or else its default.
+// Gives how many are not 0. It needs no pose, and gives the same before and after one is made. It writes nothing to the
+// world, whose tree is settled and to which nothing was written since ecs_api->world_head gave it, so threads may call
+// it at once, for one entity too.
 uint32_t mesh_anim_work_out_morph_weights(cog_scene scene, const cog_world_head *world, cog_entity entity,
                                           const mesh_anim_morph_mesh *morphs, float *weights);
 
@@ -635,6 +648,14 @@ void mesh_anim_watch_morph_names(void *payload, void *data);
 // COG_SCENE_DRAW_HOOK's subscriber: warns of each name that the game gives a weight and that no mesh of the entity's
 // has, once they are all READY and the view shows one.
 void mesh_anim_check_morph_names(void *payload, void *data);
+
+// ---- morph targets that motions move (morph_play.c)
+
+// Has the motions that the character at or above entity plays move weights, one for each of morphs' targets, from the
+// default that each holds, but for those that is_given has: those the game gives. False where none of the motions
+// moves any. It needs of morphs its targets' names alone. Threads may call it as mesh_anim_work_out_morph_weights.
+bool mesh_anim_play_morphs(cog_scene scene, const cog_world_head *world, cog_entity entity,
+                           const mesh_anim_morph_mesh *morphs, const bool *is_given, float *weights);
 
 // ---- morph targets packed (morph_pack.c)
 
