@@ -286,6 +286,10 @@ _Avoid_: rest pose, which may be another, joint bind, which makes an entity foll
 Another shape of a mesh, held as how far each of its vertices is moved, as a smile of a face or a fatter body. A mesh may show several at once, each by its weight.
 _Avoid_: blend shape, shape key, morph alone, shape, variant, which is a shader's
 
+**Moved vertex**:
+A vertex of a mesh as its entity's morph targets have it in the frame, before any joint bends it, which the shader draws in the place of the mesh's own.
+_Avoid_: morphed vertex, delta, which is what a target holds, skinned vertex, which a joint has bent
+
 **Weight**:
 How much of something shows where several are put together: of a morph target, 0 being none of it and 1 all; of a motion in a mix; of a turn over what plays; of a joint over a vertex.
 _Avoid_: strength, amount, influence, factor
