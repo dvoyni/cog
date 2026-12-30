@@ -107,7 +107,7 @@ static void check_refused(const char *expected, const cog_joint *joints, uint32_
 TEST_CHILD(refuses_skeletons) {
     compose();
 #define CREATE "mesh_anim_api->skeleton_create: "
-    check_refused(CREATE "desc has no joint", nullptr, 0);
+    check_refused(CREATE "desc->joints is NULL", nullptr, 1);
     check_refused(CREATE "joints[1] has no name", (const cog_joint[]){{"hips"}, {""}}, 2);
     check_refused(CREATE "two joints are named \"arm\"", (const cog_joint[]){{"arm"}, {"hips"}, {"arm", "hips"}}, 3);
     check_refused(CREATE "the parent of joint \"arm\", \"chest\", is no joint of the skeleton",

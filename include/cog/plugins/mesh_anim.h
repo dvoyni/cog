@@ -29,7 +29,7 @@ typedef struct cog_joint {
 
 typedef struct cog_skeleton_desc {
     const cog_joint *joints;        // copied, their names too
-    uint32_t         joint_count;   // at least 1
+    uint32_t         joint_count;   // 0 = none: a character whose motions move morph targets alone
 } cog_skeleton_desc;
 
 // A skin: what a mesh's joints, its shader location 5, count into.
@@ -183,8 +183,8 @@ typedef struct cog_mesh_anim_api {
     cog_component (*joint_bind_component)(void);     // holds a cog_joint_bind
     cog_component (*morph_weights_component)(void);   // holds a cog_morph_weights
 
-    // Skeletons. A desc with no joint, a joint with no name, two of one name, a parent that is no joint of it or a ring
-    // of parents gives 0 and sets the last error, which names them. READY at once.
+    // Skeletons. One may have no joints. A joint with no name, two of one name, a parent that is no joint of it or a
+    // ring of parents gives 0 and sets the last error, which names them. READY at once.
     COG_THREADSAFE cog_skeleton (*skeleton_create)(cog_resource res, const cog_skeleton_desc *desc);
     COG_THREADSAFE cog_skeleton (*skeleton_get)(const char *id);   // "hero.glb#skeleton/0"; loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*skeleton_destroy)(cog_skeleton skeleton);

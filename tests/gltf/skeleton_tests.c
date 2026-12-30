@@ -38,9 +38,10 @@ static_assert(sizeof data == 260);
 #define BENT(positions) "{\"attributes\": {\"POSITION\": " positions ", \"JOINTS_0\": 2, \"WEIGHTS_0\": 3}}"
 
 // Meshes 0 and 1 are bent, the second by two primitives, and 2 is not.
-#define MODEL(joint_count, matrix_count, fields)                                                                       \
+#define MODEL_WITH(more_meshes, joint_count, matrix_count, fields)                                                     \
     "{\"asset\": {\"version\": \"2.0\"}, \"meshes\": [{\"primitives\": [" BENT("0") "]}, "                             \
-    "{\"primitives\": [" BENT("0") ", " BENT("1") "]}, {\"primitives\": [{\"attributes\": {\"POSITION\": 0}}]}], "     \
+    "{\"primitives\": [" BENT("0") ", " BENT("1") "]}, {\"primitives\": [{\"attributes\": {\"POSITION\": 0}}]}"        \
+    more_meshes "], "                                                                                                  \
     "\"accessors\": [{\"bufferView\": 0, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\"}, "                 \
     "{\"bufferView\": 0, \"byteOffset\": 36, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\"}, "             \
     "{\"bufferView\": 0, \"byteOffset\": 248, \"componentType\": 5121, \"count\": " joint_count                        \
@@ -50,19 +51,29 @@ static_assert(sizeof data == 260);
     ", \"type\": \"MAT4\"}, {\"bufferView\": 0, \"byteOffset\": 8, \"componentType\": 5126, \"count\": 2, "            \
     "\"type\": \"SCALAR\"}, "                                                                                          \
     "{\"bufferView\": 0, \"byteOffset\": 12, \"componentType\": 5126, \"count\": 2, \"type\": \"VEC3\"}, "             \
-    "{\"componentType\": 5126, \"count\": 2, \"type\": \"VEC3\"}], "                                                   \
+    "{\"componentType\": 5126, \"count\": 2, \"type\": \"VEC3\"}, "                                                    \
+    "{\"componentType\": 5126, \"count\": 2, \"type\": \"SCALAR\"}], "                                                 \
     "\"bufferViews\": [{\"buffer\": 0, \"byteLength\": 260}], "                                                        \
     "\"buffers\": [{\"byteLength\": 260, \"uri\": \"data.bin\"}], " fields "}"
+#define MODEL(joint_count, matrix_count, fields) MODEL_WITH("", joint_count, matrix_count, fields)
 #define SKINNED(nodes, skins) MODEL("3", "2", "\"nodes\": [" nodes "], \"skins\": [" skins "]")
 
-// With clips, whose samplers' times are the first positions' numbers 0 and 2, and their values two of those, or zeros.
-#define ANIMATED(nodes, skins, clips) MODEL("3", "2", "\"nodes\": [" nodes "], " skins "\"animations\": [" clips "]")
+// With clips, whose samplers' times are the first positions' numbers 0 and 2, and their values two of those, or zeros,
+// or for weights those numbers, or zeros. Mesh 3 has a morph target.
+#define ANIMATED(nodes, skins, clips)                                                                                  \
+    MODEL_WITH(", {\"primitives\": [{\"attributes\": {\"POSITION\": 0}, \"targets\": [{}]}]}", "3", "2",               \
+               "\"nodes\": [" nodes "], " skins "\"animations\": [" clips "]")
 #define CLIP(channels)                                                                                                 \
-    "{\"samplers\": [{\"input\": 5, \"output\": 6}, {\"input\": 5, \"output\": 7}], \"channels\": [" channels "]}"
+    "{\"samplers\": [{\"input\": 5, \"output\": 6}, {\"input\": 5, \"output\": 7}, "                                   \
+    "{\"input\": 5, \"output\": 5}, {\"input\": 5, \"output\": 8}], \"channels\": [" channels "]}"
 #define CHANNEL(sampler, node)                                                                                         \
     "{\"sampler\": " sampler ", \"target\": {\"node\": " node ", \"path\": \"translation\"}}"
 #define MOVE(node) CHANNEL("0", node)
 #define KEEP(node) CHANNEL("1", node)
+#define WEIGH(sampler, node)                                                                                           \
+    "{\"sampler\": " sampler ", \"target\": {\"node\": " node ", \"path\": \"weights\"}}"
+#define SHAPE(node) WEIGH("2", node)
+#define KEEP_SHAPE(node) WEIGH("3", node)
 
 #define NODE(name, fields) "{\"name\": \"" name "\"" fields "}"
 #define CHILDREN(list) ", \"children\": [" list "]"
@@ -139,7 +150,7 @@ static void run(void (*checks)(void)) {
 // The names of the trees' nodes, since a world's entities have none.
 static const char *const names[] = {
     "ArmA", "ArmB", "Armature", "Badge", "Body", "BodyA", "BodyB", "Clothes", "Door", "Empty",
-    "Fan", "Hair", "Hat", "Hero", "Horse", "HorseBody", "Level", "Lost", "Plain", "Rider",
+    "Fan", "Flag", "Hair", "Hat", "Hero", "Horse", "HorseBody", "Level", "Lost", "Plain", "Rider",
     "RiderBody", "Shed", "Sword", "Top", "arm", "hair", "hand", "head", "hips", "node/1", "saddle"};
 #define NAME_COUNT (sizeof names / sizeof *names)
 static cog_entity named_entities[NAME_COUNT]; // the last copy's, by the index of their name; {0} for none
@@ -368,6 +379,58 @@ TEST(a_node_that_a_clip_moves_is_a_joint_that_keeps_its_entity_below_the_lowest_
     CHECK_CHILD_PASSED(loads_moved_trees);
 }
 
+// ---- meshes whose morph targets clips move
+
+#define FLAG ", \"mesh\": 3"
+
+static const tree shaped_trees[] = {
+    // Alone in its file it is its own character, and below another node that is, no joint being there.
+    {ANIMATED(NODE("Flag", FLAG), "", CLIP(SHAPE("0"))), "Flag*0", ""},
+    {ANIMATED(NODE("Level", CHILDREN("1")) ", " NODE("Flag", FLAG), "", CLIP(SHAPE("1"))), "Level*0(Flag)", ""},
+    {ANIMATED(NODE("Flag", FLAG) ", " NODE("Hat", ""), "", CLIP(SHAPE("0"))), "?*0(Flag Hat)", ""},
+    // Below an empty of its own each has its own, and one for both where a clip moves both, or none where it keeps them.
+#define TWO_FLAGS                                                                                                      \
+    NODE("Level", CHILDREN("1, 3")) ", " NODE("Shed", CHILDREN("2")) ", " NODE("Flag", FLAG) ", "                      \
+    NODE("Empty", CHILDREN("4")) ", " NODE("Fan", FLAG)
+    {ANIMATED(TWO_FLAGS, "", CLIP(SHAPE("2")) ", " CLIP(SHAPE("4") ", " KEEP_SHAPE("2"))),
+     "Level(Shed*0(Flag) Empty*1(Fan))", ""},
+    {ANIMATED(TWO_FLAGS, "", CLIP(SHAPE("2") ", " SHAPE("4"))), "Level*0(Shed(Flag) Empty(Fan))", ""},
+    {ANIMATED(TWO_FLAGS, "", CLIP(KEEP_SHAPE("2") ", " KEEP_SHAPE("4"))), "Level(Shed(Flag) Empty(Fan))", ""},
+    // With a node that a clip moves too, of which alone the way up is of joints, whether the root is a flag or not.
+    {ANIMATED(TWO_FLAGS, "", CLIP(SHAPE("2") ", " MOVE("4"))), "Level*0(Shed(Flag) Empty@Empty(Fan@Fan))", ""},
+    {ANIMATED(NODE("Flag", FLAG CHILDREN("1")) ", " NODE("Shed", CHILDREN("2")) ", " NODE("Door", ""), "",
+              CLIP(SHAPE("0") ", " MOVE("2"))),
+     "Flag*0(Shed@Shed(Door@Door))", ""},
+    // One that a skeleton is at or above uses that.
+    {ANIMATED(NODE("Level", CHILDREN("1")) ", " NODE("Flag", FLAG CHILDREN("2")) ", " NODE("Door", CHILDREN("3")) ", "
+              NODE("Fan", FLAG), "", CLIP(MOVE("2")) ", " CLIP(SHAPE("1") ", " SHAPE("3"))),
+     "Level(Flag*0(Door@Door(Fan)))", ""},
+    // Beside a skin's skeleton: of that where a clip moves both, and of one further up where none does.
+#define HERO_AND_FLAG                                                                                                  \
+    NODE("Level", CHILDREN("1, 4")) ", " NODE("Hero", CHILDREN("2, 3")) ", " NODE("hips", "") ", "                     \
+    NODE("Body", BODY("0")) ", " NODE("Flag", FLAG)
+    {ANIMATED(HERO_AND_FLAG, TWO_JOINTS, CLIP(MOVE("2") ", " SHAPE("4"))), "Level*0(Hero@Hero Flag Body~0)", ""},
+    {ANIMATED(HERO_AND_FLAG, TWO_JOINTS, CLIP(KEEP("2") ", " SHAPE("4"))), "Level*1(Hero*0(Body~0) Flag)", ""},
+};
+
+const char *get_shaped_text(void) {
+    return ANIMATED(HERO_AND_FLAG, TWO_JOINTS, CLIP(MOVE("2") ", " SHAPE("4")));
+}
+
+static void check_shaped_trees(void) {
+    check_all("shaped", shaped_trees, sizeof shaped_trees / sizeof *shaped_trees);
+}
+
+TEST_CHILD(loads_shaped_trees) {
+    test_register_headless();
+    cog_plugin_register_builtins_3d();
+    run(check_shaped_trees);
+}
+
+TEST(a_mesh_below_no_skeleton_whose_targets_a_clip_moves_gets_one_as_a_moved_node_does_but_is_no_joint) {
+    CHECK_CHILD_PASSED(loads_shaped_trees);
+}
+
 // A level of door_count doors, each with a clip of its own.
 static const char *write_doors(uint32_t door_count, char *text, size_t size) {
     char nodes[1024] = "", clips[2048] = "", children[128] = "";
@@ -585,7 +648,7 @@ static const struct {
 } broken_files[] = {
     {ONE_BODY("{\"joints\": [1, 2]}"), "skins[0]: its joint 1 is no node"},
     {ONE_BODY(""), "nodes[0] names no skin"},
-    {ONE_BODY("{\"joints\": [1], \"inverseBindMatrices\": 8}"), "skins[0]: its inverseBindMatrices name no accessor"},
+    {ONE_BODY("{\"joints\": [1], \"inverseBindMatrices\": 9}"), "skins[0]: its inverseBindMatrices name no accessor"},
     {ONE_BODY("{\"joints\": [1], \"inverseBindMatrices\": 3}"),
      "skins[0]: its inverseBindMatrices are no MAT4 of floats"},
     {ONE_BODY(SKIN("1, 0, 1")), "skins[0] has 3 joints, and 2 inverseBindMatrices"},

@@ -401,10 +401,24 @@ cog_bytes get_face_data(void) {
     return (cog_bytes){&face, sizeof face};
 }
 
-// face/hero.gltf, and face/moves.gltf, which is loaded for its motions alone.
+// The head of FACE alone in its file, with no skeleton, which one clip moves and another keeps as it is.
+static const char lone_text[] =
+    "{\"asset\": {\"version\": \"2.0\"}, \"nodes\": [{\"mesh\": 0}], \"meshes\": ["
+    "{\"primitives\": [{\"attributes\": {\"POSITION\": 3}, \"targets\": [{}, {}, {}]}], "
+    "\"weights\": [0.25, 0, 0.5], \"extras\": {\"targetNames\": [\"Smile\", \"Jaw\", \"Blink\"]}}], "
+    "\"animations\": ["
+    CLIP(NAME("Talk"), WEIGHTS("0", "0"), SAMPLER("0", "1", "LINEAR")) ", "
+    CLIP(NAME("Still"), WEIGHTS("0", "0"), SAMPLER("4", "2", "LINEAR"))
+    "], \"accessors\": [" NUMBERS("0", "2", "5126", "") ", " NUMBERS("8", "6", "5126", "") ", "
+    NUMBERS("8", "3", "5126", "") ", {\"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\"}, "
+    NUMBERS("0", "1", "5126", "") "], "
+    "\"bufferViews\": [{\"buffer\": 0, \"byteLength\": 136}], "
+    "\"buffers\": [{\"byteLength\": 136, \"uri\": \"data.bin\"}]}";
+
+// face/hero.gltf, face/moves.gltf, which is loaded for its motions alone, and face/lone.gltf.
 static cog_bytes get_face_file(const char *path) {
     if (strstr(path, "data.bin")) return get_face_data();
-    const char *text = !strstr(path, ".traits") ? face_text
+    const char *text = !strstr(path, ".traits") ? strstr(path, "lone") ? lone_text : face_text
                        : strstr(path, "moves")  ? "{\"motions_only\": true}"
                                                 : nullptr;
     return text ? (cog_bytes){text, strlen(text)} : (cog_bytes){};
@@ -461,6 +475,42 @@ TEST_CHILD(plays_a_files_weights) {
 
 TEST(a_files_clips_move_its_morph_targets_by_name_without_those_that_stay_at_their_default) {
     CHECK_CHILD_PASSED(plays_a_files_weights);
+}
+
+static void check_lone_head(void) {
+    settle("face/lone.gltf");
+    settle("face/hero.gltf");
+    CHECK(!strstr(logged, "lone"));
+    world = ecs_api->world_create();
+    scene = scene_api->create(world);
+    hero = create_copy(ecs_api->prefab_get("face/lone.gltf"));
+    play_face("face/lone.gltf#motion/Talk");
+    CHECK_EQ_FLOAT(1.5, get_weight("Jaw"), 1e-6);
+    play_face("face/hero.gltf#motion/Snap");
+    CHECK_EQ_FLOAT(0.2, get_weight("Jaw"), 1e-6);
+    // The search for the game's weights ends at it, though it stands below a character of joints.
+    const cog_entity body = create_copy(ecs_api->prefab_get("face/hero.gltf"));
+    scene_api->node_set_parent(world, hero, body);
+    CHECK(mesh_anim_api->morph_set_weight(scene, body, "Jaw", 8));
+    CHECK_EQ_FLOAT(0.2, get_weight("Jaw"), 1e-6);
+    CHECK(mesh_anim_api->morph_set_weight(scene, hero, "Jaw", 4));
+    CHECK_EQ_FLOAT(4, get_weight("Jaw"), 0);
+    // What moves nothing fits any character too, and shows each mesh's own.
+    *logged = '\0';
+    hero = body;
+    CHECK(mesh_anim_api->morph_clear_weight(scene, hero, nullptr));
+    play_face("face/lone.gltf#motion/Still");
+    CHECK_EQ_FLOAT(0, get_weight("Jaw"), 0);
+    CHECK_EQ_FLOAT(0, get_place("hips").position.x, 0);
+    CHECK_EQ_STR("", logged);
+}
+
+TEST_CHILD(plays_a_lone_head) {
+    run(check_lone_head);
+}
+
+TEST(a_head_with_no_skeleton_in_its_file_is_a_character_that_plays_its_clips_and_anothers) {
+    CHECK_CHILD_PASSED(plays_a_lone_head);
 }
 
 // ---- a name the file has not

@@ -21,6 +21,9 @@ cog_bytes get_skinned_data(void);
 // A character's beside a node, with a clip that moves both, and the same "data.bin" (skeleton_tests.c).
 const char *get_moved_text(void);
 
+// A character's beside a mesh whose morph target its clip moves too, and the same "data.bin" (skeleton_tests.c).
+const char *get_shaped_text(void);
+
 // A character's with clips, and its "data.bin" (clip_tests.c).
 const char *get_clips_text(void);
 cog_bytes get_clips_data(void);
