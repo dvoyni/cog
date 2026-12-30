@@ -1863,7 +1863,7 @@ The reader is cog's own, over the JSON reader. Decided in [gltf: how much of glT
   - attributes of unequal counts;
   - a skin whose joint is no node, or which has fewer matrices than joints, and a vertex that follows a joint past its skin's last;
   - a morph target whose vertices are not as many as its mesh's;
-  - a clip's channel that names no node or no sampler, one whose sampler names no accessor, times that are no floats, values that are not of what it moves, or not as many as its times;
+  - a clip's channel that names no node or no sampler, one whose sampler names no accessor, times that are no floats, values that are not of what it moves, or not as many as its times, for weights one for each target of its mesh at each;
   - nodes that go round, or one with two parents;
   - a glTF version cog does not read, 1.0 among them.
 - **A damaged or crafted file fails and is never read outside its memory:** every offset, count and index is checked before it is used, in 64 bits, since `size_t` has 32 on the web. That is more than cog promises of its decoders, through which a model's images still go (see Data, in Errors).
@@ -1874,7 +1874,7 @@ The reader is cog's own, over the JSON reader. Decided in [gltf: how much of glT
   | 1 048 576 entities, a node's own and one for each primitive of a mesh of several, and 1 GB of their materials' names | a few nodes that name one mesh of many primitives multiply: 2000 of each, in 120 KB, are 4 million entities and 1.9 GB |
   | 1 GB of vertices and indices in all its meshes, and 256 MB in one | many primitives name one accessor, which may have no data and be zeros by its count alone: 40 of them, in 1.5 KB, are 10 GB |
   | 1 GB in all its views packed by meshopt, unpacked, and 256 MB in one | a run of equal bytes packs to almost nothing |
-  | 1 GB of keys in all its clips, a curve's counted as the 32 that each may become | many channels name one sampler, and each reads its keys |
+  | 1 GB of keys in all its clips, a curve's counted as the 32 that each may become, a morph target's weight as two, and its track as 64 bytes and its name's | many channels name one sampler, and each reads its keys |
   | for its tangents, the squares of the triangles at each vertex add up to 2³⁰, about 32 000 triangles at one vertex | meshoptimizer compares each with each: 65 000 at one take 2 s, and time grows by the square; different points that its table puts in one place count as one vertex, since it compares those too |
   | 134 217 728 vertices read to tell how far its skins reach, a mesh's once for each skin it has | many skins name one mesh, and each reads it whole |
   | 1 GB of morph targets in all its meshes, each counted as the 24 bytes a vertex that its positions and normals are in floats | targets name accessors that have no data and are zeros by their count alone |
@@ -2018,8 +2018,9 @@ What the loader makes of a mesh's targets. What is done with them is in [Morph t
 - **What fails the file:** a target whose number of vertices is not its mesh's, data past the end of a buffer, a number that is not finite, and targets past the limit of memory (see What of a file is read, above).
 - **A mesh and all its targets are made in one piece** of the loader's work, as any mesh is, so it is never drawn without some. A face of many targets may hold a frame on the web, which `zig build bench-characters` measures.
 - **A clip's weights** are tracks of its motion, one for each target, by its name, on steps, lines and curves as joints' are.
-  - One that stays at the default from end to end is left out, and one held at another value is kept with one key: in 16 of 20 real clips that move joints and weights together no target changes, and they would else hold a face still. So a clip that keeps a face neutral on purpose does nothing over another that moves it.
-  - A clip that moves one name in two ways on two meshes keeps the first, with a warning that names both.
+  - One that stays at the default from end to end is left out, and one held at another value is kept with one key: in 16 of 20 real clips that move joints and weights together no target changes, and they would else hold a face still. So a clip that keeps a face neutral on purpose does nothing over another that moves it. A weight within 0.0001 of the default is at it, and what is left out does not count for the motion's length.
+  - A clip that moves one name in two ways on two meshes keeps the first, with a warning that names both. A target that stays at its default on one of them is moved in the other's way alone, and nothing is said.
+  - A clip that moves targets and no joint is a motion of the skeleton that the first of their meshes is below. Weights that a clip moves on a mesh of another character than its motion's, or on a node that has no targets, are left out as a channel that cannot be played is, with that warning.
 - **A model whose clips move targets of meshes that no skeleton stands above** gets a skeleton for them, with no joints where nothing else moves, on the lowest node above those that clips move together, as for doors and windmills, and on the mesh's own entity where that is the file's root. A mesh below a skeleton uses that one. Flags side by side in a level's file so share a character and its 8 motions, and each below an empty, or in a file of its own, has its own.
 - **`motions_only`** reads the names and the default weights, which tracks need, and no target.
 - **Nothing in the model's traits** is about them: the heaviest real face takes 3 to 5 MB, and an artist leaves a target out of the export.

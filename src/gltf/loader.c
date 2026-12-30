@@ -18,7 +18,7 @@
 // file's structure alone tells is warned of before the pieces, so that the log keeps the file's order.
 //
 // A file loaded for its motions alone goes the same way, with the rest of it left out of the structure once its
-// skeletons are found (leave_out_body).
+// skeletons and its motions are found (leave_out_body).
 
 #include "core/api.h"
 #include "core/matrix_split.h"
@@ -1155,6 +1155,7 @@ static void find_motions(model *model) {
     model->clips.skeletons = &model->skeletons;
     model->clips.joint_names = model->joint_names;
     model->clips.handles = model->skeleton_handles;
+    model->clips.targets = model->targets.meshes;
     gltf_find_motions(&model->clips);
 }
 
@@ -2188,8 +2189,8 @@ static uint32_t find_images(model *model, const char **paths) {
     return path_count;
 }
 
-// Leaves out all of the file but its nodes' places, its skeletons and its clips: its meshes once the skeletons are
-// found, since a character is above those too.
+// Leaves out all of the file but its nodes' places, its skeletons and its clips: its meshes once the skeletons and the
+// motions are found, since a character is above those too, and a clip of their targets is by them on its skeleton.
 static void leave_out_body(model *model) {
     gltf_file *file = &model->file;
     file->mesh_count = file->primitive_count = file->material_count = file->image_count = file->skin_count = 0;
@@ -2212,8 +2213,8 @@ static void create_parts(model *model) {
     gltf_log_unread_clips(&model->file, model->id);
     find_targets(model);
     if (!find_skeletons(model) || !create_skeletons(model)) return;
-    if (model->has_motions_alone) leave_out_body(model);
     find_motions(model);
+    if (model->has_motions_alone) leave_out_body(model);
     const uint32_t image_count = model->file.image_count;
     model->images = allocate(model, image_count * sizeof *model->images);
     const char **paths = allocate(model, image_count * sizeof *paths);
