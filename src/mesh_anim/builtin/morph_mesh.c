@@ -25,6 +25,7 @@ static void release_morphs(void *data) {
     mesh_anim_morph_mesh *morphs = data;
     gfx_api->buffer_destroy(morphs->buffer);
     core_api->free(morphs);
+    mesh_anim_tell_morph_mesh_changed();
 }
 
 const mesh_anim_morph_mesh *mesh_anim_read_morph_mesh(cog_mesh mesh) {
@@ -159,7 +160,9 @@ cog_mesh mesh_anim_morph_mesh_create(cog_resource res, cog_mesh_layout layout, c
     sort_names(morphs, (mesh_anim_named_target *)&morphs->targets[target_count]);
     morphs->buffer = gfx_api->buffer_create_part(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, packed);
     core_api->free((void *)packed.ptr);
-    return scene_api->mesh_create_with_extra(
+    const cog_mesh mesh = scene_api->mesh_create_with_extra(
         res, layout, vertices, indices,
         &(cog_mesh_extra){.flag = "HAS_MORPH_TARGETS", .data = morphs, .release = release_morphs});
+    mesh_anim_tell_morph_mesh_changed();
+    return mesh;
 }

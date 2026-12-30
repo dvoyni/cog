@@ -13,7 +13,7 @@ typedef mesh_anim_vector vector;
 #define PICK(a, b, ...) __builtin_shufflevector(a, b, __VA_ARGS__)
 
 // a after b: what b gives moved on by a.
-static mesh_anim_matrix multiply(const mesh_anim_matrix *a, const mesh_anim_matrix *b) {
+mesh_anim_matrix mesh_anim_multiply(const mesh_anim_matrix *a, const mesh_anim_matrix *b) {
     static const vector last_row = {0, 0, 0, 1};
     mesh_anim_matrix product;
     for (int i = 0; i < 3; i++) {
@@ -56,7 +56,7 @@ void mesh_anim_work_out_matrices(const uint32_t *parents, uint32_t joint_count, 
         for (uint32_t lane = 0; lane < 4 && first + lane < joint_count; lane++) {
             const uint32_t joint = first + lane, parent = parents[joint];
             matrices[joint] = parent == mesh_anim_no_joint ? in_parents[lane]
-                                                           : multiply(&matrices[parent], &in_parents[lane]);
+                                                           : mesh_anim_multiply(&matrices[parent], &in_parents[lane]);
         }
     }
 }
@@ -71,7 +71,7 @@ void mesh_anim_fit_matrices(const mesh_anim_matrix *matrices, const uint32_t *jo
         mesh_anim_matrix in_parents[4];
         make_matrices(&rest[i / 4], in_parents);
         const mesh_anim_matrix *in_parent = &in_parents[i % 4];
-        fitted[i] = parents[i] == mesh_anim_no_joint ? *in_parent : multiply(&fitted[parents[i]], in_parent);
+        fitted[i] = parents[i] == mesh_anim_no_joint ? *in_parent : mesh_anim_multiply(&fitted[parents[i]], in_parent);
     }
 }
 
@@ -80,7 +80,7 @@ void mesh_anim_work_out_skin(const mesh_anim_matrix *matrices, const uint32_t *j
                              cog_joint_matrix *joint_matrices) {
     static_assert(sizeof(mesh_anim_matrix) == sizeof *joint_matrices, "both are the 3 rows of a matrix");
     for (uint32_t i = 0; i < count; i++) {
-        const mesh_anim_matrix product = multiply(&matrices[joints[i]], &inverse_binds[i]);
+        const mesh_anim_matrix product = mesh_anim_multiply(&matrices[joints[i]], &inverse_binds[i]);
         memcpy(&joint_matrices[i], &product, sizeof product);
     }
 }
