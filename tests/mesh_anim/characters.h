@@ -63,7 +63,13 @@ static inline cog_skeleton create_skeleton(const cog_joint *joints, uint32_t cou
     return mesh_anim_api->skeleton_create(core_api->new_resource_id(), &(cog_skeleton_desc){joints, count});
 }
 
-// A triangle about the origin, 100 wide and high, with morph targets that move nothing, into res.
+// Each of its numbers from -size to size.
+static inline cog_vec3 pick_vector(cog_rng *rng, float size) {
+    return (cog_vec3){(core_api->rng_float(rng) * 2 - 1) * size, (core_api->rng_float(rng) * 2 - 1) * size,
+                      (core_api->rng_float(rng) * 2 - 1) * size};
+}
+
+// A triangle about the origin, 100 wide and high, with those morph targets, into res.
 static inline cog_mesh create_morph_mesh(cog_resource res, const cog_morph_target *targets, uint32_t count) {
     static const cog_vec3 corners[3] = {{-50, -50, 0}, {50, -50, 0}, {0, 50, 0}};
     return mesh_anim_api->morph_mesh_create(res, (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}, COG_BYTES(corners),

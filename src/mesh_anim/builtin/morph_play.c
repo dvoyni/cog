@@ -11,12 +11,9 @@
 
 #include <string.h>
 
-// Fills showing with what the character at or above entity shows, and gives how many, 0 where there is none, or while
-// its skeleton is not there.
-static uint32_t list_showing_above(cog_scene scene, const cog_world_head *world, cog_entity entity,
-                                   mesh_anim_showing showing[COG_MOTION_MAX_PLAYING]) {
-    mesh_anim_character character = {};
-    character.entity = mesh_anim_find_character_above(world, entity, &character.skeleton_id);
+uint32_t mesh_anim_list_showing_on(cog_scene scene, const cog_world_head *world, cog_entity entity,
+                                   cog_skeleton skeleton, mesh_anim_showing showing[COG_MOTION_MAX_PLAYING]) {
+    mesh_anim_character character = {.entity = entity, .skeleton_id = skeleton};
     if (!cog_record_value(cog_world_record(world, character.entity), mesh_anim_components.motion_state)) return 0;
     cog_resource_state state;
     character.skeleton = mesh_anim_read_skeleton_state(character.skeleton_id, nullptr, &state, nullptr);
@@ -24,6 +21,13 @@ static uint32_t list_showing_above(cog_scene scene, const cog_world_head *world,
     character.world = scene_api->get_world(scene, nullptr);
     character.time = scene_api->get_time(scene);
     return mesh_anim_list_showing(&character, showing);
+}
+
+uint32_t mesh_anim_list_showing_above(cog_scene scene, const cog_world_head *world, cog_entity entity,
+                                      mesh_anim_showing showing[COG_MOTION_MAX_PLAYING]) {
+    cog_skeleton skeleton;
+    const cog_entity character = mesh_anim_find_character_above(world, entity, &skeleton);
+    return mesh_anim_list_showing_on(scene, world, character, skeleton, showing);
 }
 
 // Moves weights by count of showing, all on one body part. False where they move none.
@@ -44,15 +48,14 @@ static bool play_layer(const mesh_anim_showing *showing, uint32_t count, const m
             is_any_moved = true;
         }
     }
+    if (!is_any_moved) return false;
     for (uint32_t i = 0; i < morphs->target_count; i++)
         weights[i] = sums[i] + (1 - shares[i]) * weights[i];
-    return is_any_moved;
+    return true;
 }
 
-bool mesh_anim_play_morphs(cog_scene scene, const cog_world_head *world, cog_entity entity,
-                           const mesh_anim_morph_mesh *morphs, const bool *is_given, float *weights) {
-    mesh_anim_showing showing[COG_MOTION_MAX_PLAYING];
-    const uint32_t count = list_showing_above(scene, world, entity, showing);
+bool mesh_anim_play_morphs(const mesh_anim_showing *showing, uint32_t count, const mesh_anim_morph_mesh *morphs,
+                           const bool *is_given, float *weights) {
     bool is_any_moved = false;
     for (uint32_t first = 0, layer_count; first < count; first += layer_count) {
         layer_count = mesh_anim_count_layer(&showing[first], count - first);

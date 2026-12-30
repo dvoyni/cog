@@ -672,13 +672,14 @@ uint32_t mesh_anim_find_morph_target(const mesh_anim_morph_mesh *morphs, const c
 
 // ---- weights of morph targets (morph_weight.c)
 
-// Fills weights, one for each of morphs' targets, with what the mesh with them on entity, of world, scene's, shows as
-// the scene's clock stands: the weight the game gives it, or else what its character's motions do, or else its default.
-// Gives how many are not 0. It needs no pose, and gives the same before and after one is made. It writes nothing to the
-// world, whose tree is settled and to which nothing was written since ecs_api->world_head gave it, so threads may call
-// it at once, for one entity too.
-uint32_t mesh_anim_work_out_morph_weights(cog_scene scene, const cog_world_head *world, cog_entity entity,
-                                          const mesh_anim_morph_mesh *morphs, float *weights);
+// Fills weights, one for each of morphs' targets, with what the mesh with them on entity shows: the weight the game
+// gives it, or else what its character's motions do, showing being what mesh_anim_list_showing_above gives for entity,
+// or else its default. Gives how many are not 0. It needs no pose, and takes no lock, where listing takes one for each
+// motion. It writes nothing to the world, whose tree is settled and to which nothing was written since
+// ecs_api->world_head gave it, so threads may call it at once, for one entity too.
+uint32_t mesh_anim_work_out_morph_weights(const cog_world_head *world, cog_entity entity,
+                                          const mesh_anim_morph_mesh *morphs, const mesh_anim_showing *showing,
+                                          uint32_t showing_count, float *weights);
 
 // Fills those of weights, one for each of morphs' targets, that the game gives the mesh with them on entity, has
 // is_given, all false before, say which, and gives how many there are. Threads may call it as the one above.
@@ -701,11 +702,37 @@ void mesh_anim_check_morph_names(void *payload, void *data);
 
 // ---- morph targets that motions move (morph_play.c)
 
-// Has the motions that the character at or above entity plays move weights, one for each of morphs' targets, from the
-// default that each holds, but for those that is_given has: those the game gives. False where none of the motions
-// moves any. It needs of morphs its targets' names alone. Threads may call it as mesh_anim_work_out_morph_weights.
-bool mesh_anim_play_morphs(cog_scene scene, const cog_world_head *world, cog_entity entity,
-                           const mesh_anim_morph_mesh *morphs, const bool *is_given, float *weights);
+// Fills showing with what the character at or above entity, of world, scene's, shows, as mesh_anim_list_showing does,
+// and gives how many, 0 where there is none, or while its skeleton is not there.
+uint32_t mesh_anim_list_showing_above(cog_scene scene, const cog_world_head *world, cog_entity entity,
+                                      mesh_anim_showing showing[COG_MOTION_MAX_PLAYING]);
+
+// The same for the character that entity is, found already, with its skeleton.
+uint32_t mesh_anim_list_showing_on(cog_scene scene, const cog_world_head *world, cog_entity entity,
+                                   cog_skeleton skeleton, mesh_anim_showing showing[COG_MOTION_MAX_PLAYING]);
+
+// Has count of showing move weights, one for each of morphs' targets, from the default that each holds, but for those
+// that is_given has: those the game gives. False where none of the motions moves any. It needs of morphs its targets'
+// names alone, and takes no lock.
+bool mesh_anim_play_morphs(const mesh_anim_showing *showing, uint32_t count, const mesh_anim_morph_mesh *morphs,
+                           const bool *is_given, float *weights);
+
+// ---- meshes drawn in their moved shape (morph_draw.c)
+
+// COG_SCENE_DRAW_HOOK's subscriber: asks scene for moved vertices for each entity the view shows whose mesh has a
+// target with a weight that is not 0 and that has none yet.
+void mesh_anim_give_moved_vertices(void *payload, void *data);
+
+// COG_SCENE_MOVE_VERTICES_HOOK's subscriber: dispatches what writes them.
+void mesh_anim_move_vertices(void *payload, void *data);
+
+// ---- the dispatch's shader (embedded.c)
+
+// Has the dispatch's pipeline compiled in the background, at its first call.
+COG_THREADSAFE void mesh_anim_embed_morph_dispatch(void);
+
+// The dispatch's pipeline once it is READY, else {0}, as before the first mesh with targets.
+cog_gfx_pipeline mesh_anim_get_morph_pipeline(void);
 
 // Whether the default of the target of that name, core_api->string_keep's, shows, wholly or in part, below count of
 // showing, as mesh_anim_list_showing gives them, where the game gives it no weight.

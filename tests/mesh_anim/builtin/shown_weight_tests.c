@@ -29,6 +29,13 @@ static bool set(cog_entity entity, const char *target, float weight) {
 
 // ---- all of a mesh's
 
+static uint32_t work_out_weights(cog_entity entity, cog_mesh mesh, float *weights) {
+    const cog_world_head *world = ecs_api->world_head(scene_world, "test");
+    mesh_anim_showing showing[COG_MOTION_MAX_PLAYING];
+    const uint32_t count = mesh_anim_list_showing_above(scene, world, entity, showing);
+    return mesh_anim_work_out_morph_weights(world, entity, mesh_anim_read_morph_mesh(mesh), showing, count, weights);
+}
+
 static void check_worked_out(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     enum { COUNT = 200 };
@@ -42,11 +49,9 @@ static void check_worked_out(void) {
     targets[8].weight = 0.5f;
     const cog_mesh mesh = create_morph_mesh(core_api->new_resource_id(), targets, COUNT);
     CHECK(step_until_mesh_ready(mesh));
-    const mesh_anim_morph_mesh *morphs = mesh_anim_read_morph_mesh(mesh);
     const cog_entity hero = put_at((cog_entity){}, 0, (cog_mesh){}), face = put_at(hero, 0, mesh);
-    const cog_world_head *head = ecs_api->world_head(scene_world, "test");
     float weights[COUNT];
-    CHECK_EQ_UINT(2, mesh_anim_work_out_morph_weights(scene, head, face, morphs, weights));
+    CHECK_EQ_UINT(2, work_out_weights(face, mesh, weights));
 
     CHECK(set(hero, names[8], 0));
     CHECK(set(hero, names[3], 2));
@@ -57,7 +62,7 @@ static void check_worked_out(void) {
     memcpy(own_name, names[150], sizeof own_name);
     const cog_morph_weights own = {{[63] = {own_name, -1}}};
     put(scene_world, face, mesh_anim_api->morph_weights_component(), &own);
-    CHECK_EQ_UINT(3, mesh_anim_work_out_morph_weights(scene, head, face, morphs, weights));
+    CHECK_EQ_UINT(3, work_out_weights(face, mesh, weights));
     for (int i = 0; i < COUNT; i++) {
         CHECK_EQ_FLOAT(i == 3 ? 2 : i == 7 ? 0.5f : i == 150 ? -1 : 0, weights[i], 0);
         float asked;
@@ -107,8 +112,7 @@ static void check_moved(void) {
     CHECK(set(hero, names[1], 0));
     CHECK(set(face, names[150], -1));
     float weights[COUNT];
-    CHECK_EQ_UINT(COUNT - 1, mesh_anim_work_out_morph_weights(scene, ecs_api->world_head(scene_world, "test"), face,
-                                                              mesh_anim_read_morph_mesh(mesh), weights));
+    CHECK_EQ_UINT(COUNT - 1, work_out_weights(face, mesh, weights));
     for (int i = 0; i < COUNT; i++)
         CHECK_EQ_FLOAT(i == 0 ? 0.5f : i == 1 ? 0 : i == 150 ? -1 : (float)i, weights[i], 0);
 }

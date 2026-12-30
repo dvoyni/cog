@@ -539,6 +539,7 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:shaders/terrain` | shader | a terrain's, painted by its splat maps with a material's set of grounds, and far away by its colour picture where it has one, through `cog:wgsl/ground` and lit through `cog:wgsl/lighting`, with a pass named `depth` too, which has a fragment stage only where there are holes to cut; there, as terrain's others here are, once `terrain_api->create`, `terrain_api->get`, the loading of a terrain's file or, with terrain registered, `scene_api->update` has first run |
 | `cog:shaders/debug` | shader | debug lines and text, for `scene_api->draw_debug`; not a material shader |
 | `cog:shaders/clear` | shader | a camera's clear over a viewport that leaves part of its target out, for `scene_api->render_forward`; not a material shader |
+| `cog:shaders/morph_dispatch`, `cog:pipelines/morph_dispatch` | shader, pipeline | the compute dispatch that moves vertices by morph targets, there once the first mesh with targets is made; not a material shader |
 | `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogAnimation`, `CogAnimations`, `CogLight`, their bindings and the mirror's helpers |
 | `cog:wgsl/lighting` | WGSL source | the metallic-roughness lighting functions of `cog:shaders/lit` |
 | `cog:wgsl/material` | WGSL source | `CogLitMaterial`, the struct of `cog:shaders/lit`'s `material` |

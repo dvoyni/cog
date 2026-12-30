@@ -158,6 +158,7 @@ cog_mesh mesh_anim_morph_mesh_create(cog_resource res, cog_mesh_layout layout, c
         core_api->free(morphs);
         return (cog_mesh){};
     }
+    mesh_anim_embed_morph_dispatch();
     sort_names(morphs, (mesh_anim_named_target *)&morphs->targets[target_count]);
     morphs->buffer = gfx_api->buffer_create_part(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, packed);
     core_api->free((void *)packed.ptr);
