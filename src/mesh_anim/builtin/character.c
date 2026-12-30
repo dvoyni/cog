@@ -18,9 +18,14 @@ cog_entity mesh_anim_get_parent(const cog_record *row) {
     return links ? links->parent : (cog_entity){};
 }
 
+cog_world mesh_anim_find_world(cog_scene scene, cog_entity entity, const char *call) {
+    const cog_world world = scene_api->get_world(scene, call);
+    return world.id && ecs_api->entity_is_alive(world, entity) ? world : (cog_world){};
+}
+
 cog_skeleton mesh_anim_find_skeleton(cog_scene scene, cog_entity entity, const char *call, cog_world *world) {
-    *world = scene_api->get_world(scene, call);
-    if (!world->id || !ecs_api->entity_is_alive(*world, entity)) return (cog_skeleton){};
+    *world = mesh_anim_find_world(scene, entity, call);
+    if (!world->id) return (cog_skeleton){};
     const cog_skeleton *held = ecs_api->entity_read(*world, entity, mesh_anim_components.skeleton);
     if (held && held->id) return *held;
     core_api->fail_at_call(call, "entity %u has no skeleton", entity.index);

@@ -16,6 +16,7 @@ cog_component mesh_anim_skin_component(void);
 cog_component mesh_anim_motion_state_component(void);
 cog_component mesh_anim_joint_turns_component(void);
 cog_component mesh_anim_joint_bind_component(void);
+cog_component mesh_anim_morph_weights_component(void);
 COG_THREADSAFE cog_skeleton mesh_anim_skeleton_create(cog_resource res, const cog_skeleton_desc *desc);
 COG_THREADSAFE cog_skeleton mesh_anim_skeleton_get(const char *id);
 COG_THREADSAFE void mesh_anim_skeleton_destroy(cog_skeleton skeleton);
@@ -42,6 +43,10 @@ bool mesh_anim_joint_turn(cog_scene scene, cog_entity character, const char *joi
 COG_THREADSAFE cog_mesh mesh_anim_morph_mesh_create(cog_resource res, cog_mesh_layout layout, cog_bytes vertices,
                                                     cog_bytes indices, const cog_morph_target *targets,
                                                     uint32_t target_count);
+bool mesh_anim_morph_set_weight(cog_scene scene, cog_entity entity, const char *target, float weight);
+bool mesh_anim_morph_clear_weight(cog_scene scene, cog_entity entity, const char *target);
+bool mesh_anim_morph_get_weight(cog_scene scene, cog_entity entity, const char *target, float *weight);
+uint32_t mesh_anim_morph_get_targets(cog_scene scene, cog_entity entity, const char **names, uint32_t capacity);
 
 // ---- components (components.c)
 
@@ -52,7 +57,9 @@ typedef struct mesh_anim_component_ids {
     cog_component motion_state;
     cog_component joint_turns;
     cog_component joint_bind;
-    cog_component box_state; // box.c's own, a mesh_anim_box_state on each skinned mesh
+    cog_component morph_weights;
+    cog_component box_state;     // box.c's own, a mesh_anim_box_state on each skinned mesh
+    cog_component checked_names; // morph_weight.c's own, a mesh_anim_checked_names beside each cog_morph_weights
 } mesh_anim_component_ids;
 
 extern mesh_anim_component_ids mesh_anim_components;
@@ -278,6 +285,9 @@ typedef struct mesh_anim_character {
     const mesh_anim_skeleton *skeleton;
     double time; // its scene's clock
 } mesh_anim_character;
+
+// scene's world where entity is alive in it. {0}, silently, where it is not and for scene 0.
+cog_world mesh_anim_find_world(cog_scene scene, cog_entity entity, const char *call);
 
 // The skeleton that entity holds, there or still loading, and scene's world. {0}, failing call, for one with none, and
 // silently for scene 0 and an entity not alive in that world.
@@ -575,6 +585,11 @@ typedef struct mesh_anim_morph_target {
     float distance; // and whichever way
 } mesh_anim_morph_target;
 
+typedef struct mesh_anim_named_target {
+    const char *name;
+    uint32_t target;
+} mesh_anim_named_target;
+
 // What mesh_anim puts on a mesh with targets. It never changes. The buffer holds 32-bit numbers in three runs, as the
 // dispatch's shader reads them: each vertex of the mesh's own, 4 of them, its position in floats and its normal packed;
 // for each target that moves any vertex a block for each 32 vertices, 2 of them, a bit for each vertex it moves and
@@ -585,6 +600,7 @@ typedef struct mesh_anim_morph_mesh {
     float range;           // what a position's change of 1 in a record stands for
     uint32_t first_record; // where the records begin, in numbers
     uint32_t target_count; // at least 1
+    const mesh_anim_named_target *names; // of each target, by their names
     mesh_anim_morph_target targets[];
 } mesh_anim_morph_mesh;
 
@@ -592,6 +608,33 @@ typedef struct mesh_anim_morph_mesh {
 // while the mesh is known to live. NULL, silently, for any other mesh, for one not READY and for 0; for a stale one
 // NULL too, setting the last error.
 COG_THREADSAFE const mesh_anim_morph_mesh *mesh_anim_read_morph_mesh(cog_mesh mesh);
+
+constexpr uint32_t mesh_anim_no_target = UINT32_MAX;
+
+// The target of that name, any string equal to it, or mesh_anim_no_target.
+uint32_t mesh_anim_find_morph_target(const mesh_anim_morph_mesh *morphs, const char *name);
+
+// ---- weights of morph targets (morph_weight.c)
+
+// Fills weights, one for each of morphs' targets, with what the mesh with them on entity, of world, scene's, shows as
+// the scene's clock stands: the weight the game gives it, or else its default. Gives how many are not 0. It reads the
+// world alone, whose tree is settled, so threads may call it at once, for one entity too.
+uint32_t mesh_anim_work_out_morph_weights(cog_scene scene, const cog_world_head *world, cog_entity entity,
+                                          const mesh_anim_morph_mesh *morphs, float *weights);
+
+// Which names of the cog_morph_weights beside it were looked for among the meshes, a bit for each of its places: set
+// where the name was found or warned of, and where there is none.
+typedef struct mesh_anim_checked_names {
+    uint64_t places;
+} mesh_anim_checked_names;
+
+// COG_SCENE_UPDATE_HOOK's subscriber: gives each cog_morph_weights of the scene that is new its
+// mesh_anim_checked_names.
+void mesh_anim_watch_morph_names(void *payload, void *data);
+
+// COG_SCENE_DRAW_HOOK's subscriber: warns of each name that the game gives a weight and that no mesh of the entity's
+// has, once they are all READY and the view shows one.
+void mesh_anim_check_morph_names(void *payload, void *data);
 
 // ---- morph targets packed (morph_pack.c)
 

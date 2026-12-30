@@ -154,13 +154,6 @@ TEST(a_rider_on_a_horses_joint_and_its_sword_are_right_in_one_update_whichever_w
     CHECK_CHILD_PASSED(rides);
 }
 
-static uint32_t warning_count;
-
-static void count_warnings(void *, cog_log_level level, const char *message) {
-    warning_count += level >= COG_LOG_WARN;
-    keep_log(nullptr, level, message);
-}
-
 TEST_CHILD(hangs_on_no_joint) {
     compose();
     core_api->on_log(count_warnings, nullptr);

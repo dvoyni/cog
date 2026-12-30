@@ -4586,6 +4586,21 @@ typedef struct cog_morph_target {
 } cog_morph_target;
 
 #define COG_MORPH_MAX_TARGETS 256   // on one mesh
+#define COG_MORPH_MAX_WEIGHTS 64    // on one entity
+
+typedef struct cog_morph_weight {
+    const char *target;   // its name, as a COG_FIELD_STRING_REF: a literal, or core_api->string_keep's; NULL = a free
+                          // place
+    float       weight;   // kept as given, below 0 and above 1 too
+} cog_morph_weight;
+
+// The weights the game gives morph targets by their names, on a character's entity, on a mesh's or on any between,
+// written by mesh_anim_api->morph_set_weight and morph_clear_weight, or by the game itself. For each of its targets a
+// mesh takes the first given for that name on its own entity or going up from it, as far as the nearest entity with a
+// cog_skeleton, or the top of the tree where there is none.
+typedef struct cog_morph_weights {
+    cog_morph_weight weights[COG_MORPH_MAX_WEIGHTS];   // in no particular order
+} cog_morph_weights;
 ```
 
 ### Its struct
@@ -4599,6 +4614,7 @@ typedef struct cog_mesh_anim_api {
     cog_component (*motion_state_component)(void);   // holds a cog_motion_state
     cog_component (*joint_turns_component)(void);    // holds a cog_joint_turns
     cog_component (*joint_bind_component)(void);     // holds a cog_joint_bind
+    cog_component (*morph_weights_component)(void);   // holds a cog_morph_weights
 
     // Skeletons. A desc with no joint, a joint with no name, two of one name, a parent that is no joint of it or a ring
     // of parents gives 0 and sets the last error, which names them. READY at once.
@@ -4677,6 +4693,28 @@ typedef struct cog_mesh_anim_api {
     // target: positions or normals that are not one for each vertex, normals for a mesh without, two targets of one
     // name, more than COG_MORPH_MAX_TARGETS, a number that is not finite, and targets that take over 128 MiB together.
     COG_THREADSAFE cog_mesh (*morph_mesh_create)(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_morph_target *targets, uint32_t target_count);
+
+    // Weights. Each gives false alone for scene 0 and for an entity not alive in its world. The first two write
+    // cog_morph_weights at once, adding it where the entity has none, as the calls that play motions do their component.
+
+    // Gives target, by its name, weight, on entity and for the meshes below it (cog_morph_weights), over whatever
+    // motion moves it, until it is given another or let go. At 0 the target is off. A name no mesh has is kept: once the
+    // meshes are ready and drawn, one warning names it and the entity. The name is kept, as by core_api->string_keep.
+    // False, with the last error, for a weight that is not finite, for no name, and for one name more than
+    // COG_MORPH_MAX_WEIGHTS.
+    bool (*morph_set_weight)(cog_scene scene, cog_entity entity, const char *target, float weight);
+    // Lets go of what entity itself was given for target, or for all with NULL: a weight above it, a motion, or the mesh's
+    // default shows again. True where there was none.
+    bool (*morph_clear_weight)(cog_scene scene, cog_entity entity, const char *target);
+    // What target shows at entity as the scene's clock stands, whoever set it, in view or not: the game's nearest
+    // weight, else what the character's motions give, else the default of the first mesh, in tree order, that takes its
+    // weights from entity or through it. False, with 0 in *weight, where none of the three gives it.
+    bool (*morph_get_weight)(cog_scene scene, cog_entity entity, const char *target, float *weight);
+    // The names of the targets of the meshes that take their weights from entity or through it, each once, in the
+    // meshes' tree order and each mesh's own: up to capacity of them into names, valid until the game exits. Gives how
+    // many there are, so a capacity of 0, with NULL, asks. A mesh still loading has none. 0 for scene 0 and for an entity
+    // not alive in its world.
+    uint32_t (*morph_get_targets)(cog_scene scene, cog_entity entity, const char **names, uint32_t capacity);
 } cog_mesh_anim_api;
 ```
 
@@ -4703,6 +4741,12 @@ A fade cut short by `mesh_anim_api->motion_play` has all that is on its way out 
 A body part's motions share out its weight among themselves alone, so one that shows nothing has the others of its part fill in for it, and with none the part shows what plays below. A joint that a part's motion does not move stands at rest within the part. `mesh_anim_api->motion_stop` with NULL stops what plays on the whole body, and leaves the parts as they are. With a joint the skeleton has not, `mesh_anim_api->motion_get_time` gives 0 and sets the last error. In a file `body_part` is a joint's name, and the whole body where it is left out.
 
 An entity with a `cog_joint_bind` needs a `cog_node` and a `cog_transform`. Its character is the nearest entity with a skeleton above it, never itself, so a rider with a skeleton of its own may hang on its horse's joint. Entities between them that hang on no joint keep the places the game gave them, and the bound one is at its joint all the same. With no character above it, and while the character's skeleton still loads, its `cog_transform` is left as it is. Its `cog_transform` is stamped only where the place changed. A joint that is not there is warned of once for each skeleton and name, however many entities hang on it.
+
+`mesh_anim_api->morph_set_weight` works on any entity, one with no mesh or no skeleton, and one whose model still loads. A target's name, given in a call, is any string equal to it, case included. A NULL target, or a NULL weight in `mesh_anim_api->morph_get_weight`, gives false and sets the last error too. One that is refused changes nothing. A `cog_morph_weights` given in a creation, an addition or a prefab is worth the same as one the calls wrote; where it gives one name twice the first place counts.
+
+`mesh_anim_api->morph_get_weight` gives the weight a game set though no mesh has the target, or none yet. A mesh still loading has no default to tell. `mesh_anim_api->morph_get_targets` with NULL names and a capacity above 0 gives 0 and sets the last error.
+
+A name with a weight on an entity is looked for among the targets of the meshes that take theirs from it or through it, once they are all READY and a view shows one of them. One that none has is warned of once for the entity, though it is let go and given again, and a mesh that has it may come later all the same. A name that a game writes through a pointer into a `cog_morph_weights` its entity had already is not looked for.
 
 ### Its name, version and getter
 
