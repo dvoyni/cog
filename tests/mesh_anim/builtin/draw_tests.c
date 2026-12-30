@@ -143,13 +143,6 @@ static void keep_given(void *, void *data) {
         if (draw->entities[i].index < 64) first_given[draw->entities[i].index] = draw->first_joints[i];
 }
 
-static uint32_t warning_count;
-
-static void count_warnings(void *, cog_log_level level, const char *message) {
-    warning_count += level >= COG_LOG_WARN;
-    keep_log(nullptr, level, message);
-}
-
 // The camera's view, then one twice as wide.
 static void render_two_views(void *, cog_gfx_texture target) {
     scene_api->update(scene);

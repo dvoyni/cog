@@ -19,6 +19,14 @@ static inline void keep_log(void *, cog_log_level level, const char *message) {
     if (level >= COG_LOG_WARN) snprintf(logged, sizeof logged, "%s", message);
 }
 
+[[maybe_unused]] static uint32_t warning_count;
+
+// keep_log, which counts them too.
+static inline void count_warnings(void *, cog_log_level level, const char *message) {
+    warning_count += level >= COG_LOG_WARN;
+    keep_log(nullptr, level, message);
+}
+
 // Composes the child's engine, whose errors are kept in logged.
 static inline void compose(void) {
     test_register_headless();
@@ -53,6 +61,13 @@ static inline void run_stepping(float seconds, void (*body)(void)) {
 
 static inline cog_skeleton create_skeleton(const cog_joint *joints, uint32_t count) {
     return mesh_anim_api->skeleton_create(core_api->new_resource_id(), &(cog_skeleton_desc){joints, count});
+}
+
+// A triangle about the origin, 100 wide and high, with morph targets that move nothing, into res.
+static inline cog_mesh create_morph_mesh(cog_resource res, const cog_morph_target *targets, uint32_t count) {
+    static const cog_vec3 corners[3] = {{-50, -50, 0}, {50, -50, 0}, {0, 50, 0}};
+    return mesh_anim_api->morph_mesh_create(res, (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}, COG_BYTES(corners),
+                                            (cog_bytes){}, targets, count);
 }
 
 // A character of skeleton at a place in world, below parent.

@@ -9,6 +9,7 @@ static const cog_mesh_anim_api api = {
     .motion_state_component = mesh_anim_motion_state_component,
     .joint_turns_component = mesh_anim_joint_turns_component,
     .joint_bind_component = mesh_anim_joint_bind_component,
+    .morph_weights_component = mesh_anim_morph_weights_component,
     .skeleton_create = mesh_anim_skeleton_create,
     .skeleton_get = mesh_anim_skeleton_get,
     .skeleton_destroy = mesh_anim_skeleton_destroy,
@@ -27,6 +28,10 @@ static const cog_mesh_anim_api api = {
     .joint_get_transform = mesh_anim_joint_get_transform,
     .joint_turn = mesh_anim_joint_turn,
     .morph_mesh_create = mesh_anim_morph_mesh_create,
+    .morph_set_weight = mesh_anim_morph_set_weight,
+    .morph_clear_weight = mesh_anim_morph_clear_weight,
+    .morph_get_weight = mesh_anim_morph_get_weight,
+    .morph_get_targets = mesh_anim_morph_get_targets,
 };
 
 // cog's mesh_anim, in the place of whatever is there.
@@ -41,7 +46,9 @@ void cog_mesh_anim_builtin_register(void) {
     if (!mesh_anim_components.skeleton) {
         cog_hook_subscribe(COG_SCENE_UPDATE_HOOK, mesh_anim_place_bound, nullptr);
         cog_hook_subscribe(COG_SCENE_UPDATE_HOOK, mesh_anim_update_boxes, nullptr);
+        cog_hook_subscribe(COG_SCENE_UPDATE_HOOK, mesh_anim_watch_morph_names, nullptr);
         cog_hook_subscribe(COG_SCENE_DRAW_HOOK, mesh_anim_give_joints, nullptr);
+        cog_hook_subscribe(COG_SCENE_DRAW_HOOK, mesh_anim_check_morph_names, nullptr);
     }
     mesh_anim_register_components();
 }

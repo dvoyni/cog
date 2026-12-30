@@ -15,6 +15,8 @@
 #include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 static const char create_call[] = "mesh_anim_api->morph_mesh_create";
 
@@ -28,6 +30,32 @@ static void release_morphs(void *data) {
 const mesh_anim_morph_mesh *mesh_anim_read_morph_mesh(cog_mesh mesh) {
     const cog_mesh_extra *extra = scene_api->mesh_get_extra(mesh);
     return extra && extra->release == release_morphs ? extra->data : nullptr;
+}
+
+// ---- targets by their names
+
+static int compare_names(const void *a, const void *b) {
+    return strcmp(((const mesh_anim_named_target *)a)->name, ((const mesh_anim_named_target *)b)->name);
+}
+
+// Fills names, one for each of morphs' targets, which have theirs.
+static void sort_names(mesh_anim_morph_mesh *morphs, mesh_anim_named_target *names) {
+    for (uint32_t i = 0; i < morphs->target_count; i++)
+        names[i] = (mesh_anim_named_target){morphs->targets[i].name, i};
+    qsort(names, morphs->target_count, sizeof *names, compare_names);
+    morphs->names = names;
+}
+
+uint32_t mesh_anim_find_morph_target(const mesh_anim_morph_mesh *morphs, const char *name) {
+    uint32_t first = 0, end = morphs->target_count;
+    while (first < end) {
+        const uint32_t middle = (first + end) / 2;
+        const int order = strcmp(name, morphs->names[middle].name);
+        if (!order) return morphs->names[middle].target;
+        if (order < 0) end = middle;
+        else first = middle + 1;
+    }
+    return mesh_anim_no_target;
 }
 
 // ---- what is refused
@@ -119,7 +147,8 @@ cog_mesh mesh_anim_morph_mesh_create(cog_resource res, cog_mesh_layout layout, c
                                COG_MORPH_MAX_TARGETS);
         return (cog_mesh){};
     }
-    mesh_anim_morph_mesh *morphs = core_api->alloc(sizeof *morphs + target_count * sizeof *morphs->targets);
+    mesh_anim_morph_mesh *morphs =
+        core_api->alloc(sizeof *morphs + target_count * (sizeof *morphs->targets + sizeof *morphs->names));
     morphs->vertex_count = (uint32_t)(vertices.size / laid.stride);
     morphs->target_count = target_count;
     const cog_bytes packed = make_morphs(&layout, vertices, targets, morphs);
@@ -127,6 +156,7 @@ cog_mesh mesh_anim_morph_mesh_create(cog_resource res, cog_mesh_layout layout, c
         core_api->free(morphs);
         return (cog_mesh){};
     }
+    sort_names(morphs, (mesh_anim_named_target *)&morphs->targets[target_count]);
     morphs->buffer = gfx_api->buffer_create_part(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, packed);
     core_api->free((void *)packed.ptr);
     return scene_api->mesh_create_with_extra(

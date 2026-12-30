@@ -53,6 +53,13 @@ static const cog_field joint_turns_fields[] = {COG_FIELD_STRUCT(cog_joint_turns,
 
 static const cog_field joint_bind_fields[] = {COG_FIELD_STRING_REF(cog_joint_bind, joint)};
 
+static const cog_field morph_weight_fields[] = {
+    COG_FIELD_STRING_REF(cog_morph_weight, target),
+    COG_FIELD_FLOAT(cog_morph_weight, weight),
+};
+static const cog_field morph_weights_fields[] = {
+    COG_FIELD_STRUCT(cog_morph_weights, weights, cog_morph_weight, morph_weight_fields)};
+
 #define ROWS(table) table, sizeof table / sizeof *table
 
 static const struct {
@@ -67,7 +74,10 @@ static const struct {
      {ROWS(motion_state_fields), .default_value = &mesh_anim_default_motion_state}},
     {&mesh_anim_components.joint_turns, "cog_joint_turns", sizeof(cog_joint_turns), {ROWS(joint_turns_fields)}},
     {&mesh_anim_components.joint_bind, "cog_joint_bind", sizeof(cog_joint_bind), {ROWS(joint_bind_fields)}},
+    {&mesh_anim_components.morph_weights, "cog_morph_weights", sizeof(cog_morph_weights),
+     {ROWS(morph_weights_fields)}},
     {&mesh_anim_components.box_state, "cog_mesh_anim_box", sizeof(mesh_anim_box_state), {}},
+    {&mesh_anim_components.checked_names, "cog_mesh_anim_checked_names", sizeof(mesh_anim_checked_names), {}},
 };
 
 void mesh_anim_register_components(void) {
@@ -99,4 +109,8 @@ cog_component mesh_anim_joint_turns_component(void) {
 
 cog_component mesh_anim_joint_bind_component(void) {
     return mesh_anim_components.joint_bind;
+}
+
+cog_component mesh_anim_morph_weights_component(void) {
+    return mesh_anim_components.morph_weights;
 }
