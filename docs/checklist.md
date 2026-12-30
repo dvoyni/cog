@@ -26,6 +26,7 @@ Each section opens with how to run it, then its items, each saying what to do an
 - [Prefabs](#prefabs)
 - [Models](#models)
 - [Characters](#characters)
+- [Faces](#faces)
 - [Terrain](#terrain)
 
 ## macOS
@@ -1827,7 +1828,7 @@ On a desktop host with the NDK, the Android SDK with its build-tools, a JDK and 
 
   2. Start it from the launcher, with the phone's display at 60 frames a second. From the second second on, lines of numbers stand at the top left.
   3. Press `Crowd`. 100 figures walk and run behind the first one, every one of them in view, with no hitch or stutter.
-  4. Watch for a minute. The first number after `frame`, its mean, stays at 16.7 ms, 60 frames a second. In the lines of `cog.skeletal_anim` `characters` is 101 or more.
+  4. Watch for a minute. The first number after `frame`, its mean, stays at 16.7 ms, 60 frames a second. In the lines of `cog.mesh_anim` `characters` is 101 or more.
   5. Write down the phone's model, both numbers after `pose`, the mean and the highest, and those after `characters` and `updates`.
 
 **Terrain's speed**
@@ -1966,6 +1967,23 @@ On each system the sections above name, and in each browser. It checks the chara
 11. [ ] Draw the slider and click the ground: the figure in front alone answers. Press `Crowd` again: the crowd is gone and the camera is back.
 12. [ ] Press C, twice: the crowd comes and goes as by the button.
 13. [ ] The log has `the characters are shown` once, and no error and no warning.
+
+## Faces
+
+On each system the sections above name, and in each browser. It checks the faces example, [`examples/faces`](../examples/faces/README.md). Build and bundle it as each system's section says, with `faces` among the names. On a phone a finger draws the sliders and a tap is the click.
+
+1. [ ] Start the example. A head in a red and cream knitted hat with a ball on it, brown hair, blue-green eyes and a blue sweater, stands in the middle, before a grey-blue ground. It talks with no sound: its lips open, round and widen, its cheeks fill and its brows rise and fall. It smiles at the end of what it says, and begins anew after some 5 seconds, with no jump. At the right an orange flag with a blue cog waves on a pole.
+2. [ ] Watch it for ten seconds. Its neck nods and turns a little all the while, and it blinks now and then, whatever its mouth does. The hat, the brows and the teeth go with the head, and no eye shows through a lid. Nothing flickers.
+3. [ ] Look at the sliders at the left, `Smile`, `JawOpen`, `Blink` and `Size`, each with a grey thumb and a dark button, `Let go`. The thumb of `JawOpen` moves as the mouth opens and shuts, and that of `Blink` jumps to the right at each blink. That of `Size` stays in the middle.
+4. [ ] Press `Talk`, which turns dark. The mouth closes in a moment, with no jump, and stays shut. The head nods and blinks on.
+5. [ ] Draw `Smile` slowly to the right and back. The thumb is yellow and its `Let go` blue. The corners of the mouth rise, the cheeks fill and the lower lids lift, evenly with the slider.
+6. [ ] Draw `JawOpen` to the right. The mouth opens wide, and the lower teeth and the tongue go down with the jaw; the upper teeth stay. No tooth comes through the skin on the way.
+7. [ ] Draw `Blink` slowly to the right. Both eyes close to a line, and no eye comes through its lid on the way. In the middle they stay half shut, and the head no longer blinks by itself.
+8. [ ] Draw `Size` to the left, then to the right. The head grows thin, then round. The hat, the brows and the ears fit it all the way, with no gap.
+9. [ ] With `JawOpen` at its right end press `Talk`. The mouth stays wide open, while the lips and the brows talk on. Press `Let go` beside `JawOpen`: in about a third of a second, with no jump, the jaw talks too, and the thumb is grey and moves by itself.
+10. [ ] Press each other `Let go`. The smile goes, the head blinks again, and `Size` goes back to the middle. Pressed once more, a dark one does nothing.
+11. [ ] Look at the flag. Waves run along it away from the pole, light and shade with them, its edges and its cog bend with the cloth, and it stays on the pole. It never stops and never jumps.
+12. [ ] The log has `the face is shown` once, and no error and no warning.
 
 ## Terrain
 

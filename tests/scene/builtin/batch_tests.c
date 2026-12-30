@@ -812,11 +812,6 @@ TEST(two_sprites_at_one_z_draw_in_tree_order_and_reordering_their_nodes_swaps_th
 
 // ---- cog_draw_order: before depth and the tree for blended entities
 
-// Gives entity a cog_draw_order of order.
-static void draw_order(cog_entity entity, int32_t order) {
-    put(scene_world, entity, scene_api->draw_order_component(), &(cog_draw_order){order});
-}
-
 static void ordering_sprites(void) {
     make_scene_clearing_to((cog_color){255, 0, 255, 255});
     cog_gfx_atlas atlas = make_atlas();
@@ -831,11 +826,11 @@ static void ordering_sprites(void) {
     cog_material material = material_of(scene_world, a);
     CHECK_DRAWS({material, 2, {a, b}});
     // A higher order puts the earlier in the tree on top.
-    draw_order(a, 1);
+    set_draw_order(a, 1);
     PROBE({AT(-25, 0), RED}, {AT(0, 0), RED}, {AT(25, 0), GREEN});
     CHECK_DRAWS({material, 2, {b, a}});
     // Equal orders leave it to the tree again.
-    draw_order(b, 1);
+    set_draw_order(b, 1);
     PROBE({AT(0, 0), GREEN});
     CHECK_DRAWS({material, 2, {a, b}});
     // Then to depth before the tree: the nearer, the higher z, on top.
@@ -843,7 +838,7 @@ static void ordering_sprites(void) {
     PROBE({AT(0, 0), RED});
     CHECK_DRAWS({material, 2, {b, a}});
     // An order below the other's puts it under, whatever its depth.
-    draw_order(a, -1);
+    set_draw_order(a, -1);
     PROBE({AT(0, 0), GREEN});
     CHECK_DRAWS({material, 2, {a, b}});
 }

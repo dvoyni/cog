@@ -38,9 +38,10 @@ static_assert(sizeof data == 260);
 #define BENT(positions) "{\"attributes\": {\"POSITION\": " positions ", \"JOINTS_0\": 2, \"WEIGHTS_0\": 3}}"
 
 // Meshes 0 and 1 are bent, the second by two primitives, and 2 is not.
-#define MODEL(joint_count, matrix_count, fields)                                                                       \
+#define MODEL_WITH(more_meshes, joint_count, matrix_count, fields)                                                     \
     "{\"asset\": {\"version\": \"2.0\"}, \"meshes\": [{\"primitives\": [" BENT("0") "]}, "                             \
-    "{\"primitives\": [" BENT("0") ", " BENT("1") "]}, {\"primitives\": [{\"attributes\": {\"POSITION\": 0}}]}], "     \
+    "{\"primitives\": [" BENT("0") ", " BENT("1") "]}, {\"primitives\": [{\"attributes\": {\"POSITION\": 0}}]}"        \
+    more_meshes "], "                                                                                                  \
     "\"accessors\": [{\"bufferView\": 0, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\"}, "                 \
     "{\"bufferView\": 0, \"byteOffset\": 36, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\"}, "             \
     "{\"bufferView\": 0, \"byteOffset\": 248, \"componentType\": 5121, \"count\": " joint_count                        \
@@ -50,19 +51,29 @@ static_assert(sizeof data == 260);
     ", \"type\": \"MAT4\"}, {\"bufferView\": 0, \"byteOffset\": 8, \"componentType\": 5126, \"count\": 2, "            \
     "\"type\": \"SCALAR\"}, "                                                                                          \
     "{\"bufferView\": 0, \"byteOffset\": 12, \"componentType\": 5126, \"count\": 2, \"type\": \"VEC3\"}, "             \
-    "{\"componentType\": 5126, \"count\": 2, \"type\": \"VEC3\"}], "                                                   \
+    "{\"componentType\": 5126, \"count\": 2, \"type\": \"VEC3\"}, "                                                    \
+    "{\"componentType\": 5126, \"count\": 2, \"type\": \"SCALAR\"}], "                                                 \
     "\"bufferViews\": [{\"buffer\": 0, \"byteLength\": 260}], "                                                        \
     "\"buffers\": [{\"byteLength\": 260, \"uri\": \"data.bin\"}], " fields "}"
+#define MODEL(joint_count, matrix_count, fields) MODEL_WITH("", joint_count, matrix_count, fields)
 #define SKINNED(nodes, skins) MODEL("3", "2", "\"nodes\": [" nodes "], \"skins\": [" skins "]")
 
-// With clips, whose samplers' times are the first positions' numbers 0 and 2, and their values two of those, or zeros.
-#define ANIMATED(nodes, skins, clips) MODEL("3", "2", "\"nodes\": [" nodes "], " skins "\"animations\": [" clips "]")
+// With clips, whose samplers' times are the first positions' numbers 0 and 2, and their values two of those, or zeros,
+// or for weights those numbers, or zeros. Mesh 3 has a morph target.
+#define ANIMATED(nodes, skins, clips)                                                                                  \
+    MODEL_WITH(", {\"primitives\": [{\"attributes\": {\"POSITION\": 0}, \"targets\": [{}]}]}", "3", "2",               \
+               "\"nodes\": [" nodes "], " skins "\"animations\": [" clips "]")
 #define CLIP(channels)                                                                                                 \
-    "{\"samplers\": [{\"input\": 5, \"output\": 6}, {\"input\": 5, \"output\": 7}], \"channels\": [" channels "]}"
+    "{\"samplers\": [{\"input\": 5, \"output\": 6}, {\"input\": 5, \"output\": 7}, "                                   \
+    "{\"input\": 5, \"output\": 5}, {\"input\": 5, \"output\": 8}], \"channels\": [" channels "]}"
 #define CHANNEL(sampler, node)                                                                                         \
     "{\"sampler\": " sampler ", \"target\": {\"node\": " node ", \"path\": \"translation\"}}"
 #define MOVE(node) CHANNEL("0", node)
 #define KEEP(node) CHANNEL("1", node)
+#define WEIGH(sampler, node)                                                                                           \
+    "{\"sampler\": " sampler ", \"target\": {\"node\": " node ", \"path\": \"weights\"}}"
+#define SHAPE(node) WEIGH("2", node)
+#define KEEP_SHAPE(node) WEIGH("3", node)
 
 #define NODE(name, fields) "{\"name\": \"" name "\"" fields "}"
 #define CHILDREN(list) ", \"children\": [" list "]"
@@ -139,7 +150,7 @@ static void run(void (*checks)(void)) {
 // The names of the trees' nodes, since a world's entities have none.
 static const char *const names[] = {
     "ArmA", "ArmB", "Armature", "Badge", "Body", "BodyA", "BodyB", "Clothes", "Door", "Empty",
-    "Fan", "Hair", "Hat", "Hero", "Horse", "HorseBody", "Level", "Lost", "Plain", "Rider",
+    "Fan", "Flag", "Hair", "Hat", "Hero", "Horse", "HorseBody", "Level", "Lost", "Plain", "Rider",
     "RiderBody", "Shed", "Sword", "Top", "arm", "hair", "hand", "head", "hips", "node/1", "saddle"};
 #define NAME_COUNT (sizeof names / sizeof *names)
 static cog_entity named_entities[NAME_COUNT]; // the last copy's, by the index of their name; {0} for none
@@ -179,7 +190,7 @@ static void outline_part(cog_world world, cog_entity entity, cog_component compo
 // Adds an entity of the last copy to outline, by its name or a ?, with its skeleton's number after a * and its
 // skin's after a ~, the joint it hangs on after an @, a ! where it is hidden, and those below it.
 static void outline_entity(cog_world world, cog_entity entity, char *outline, size_t size) {
-    const cog_skeletal_anim_api *api = cog_skeletal_anim_api_get();
+    const cog_mesh_anim_api *api = cog_mesh_anim_api_get();
     size_t used = strlen(outline);
     snprintf(outline + used, size - used, "%s", get_name(entity));
     outline_part(world, entity, api ? api->skeleton_component() : 0, '*', outline, size);
@@ -368,6 +379,58 @@ TEST(a_node_that_a_clip_moves_is_a_joint_that_keeps_its_entity_below_the_lowest_
     CHECK_CHILD_PASSED(loads_moved_trees);
 }
 
+// ---- meshes whose morph targets clips move
+
+#define FLAG ", \"mesh\": 3"
+
+static const tree shaped_trees[] = {
+    // Alone in its file it is its own character, and below another node that is, no joint being there.
+    {ANIMATED(NODE("Flag", FLAG), "", CLIP(SHAPE("0"))), "Flag*0", ""},
+    {ANIMATED(NODE("Level", CHILDREN("1")) ", " NODE("Flag", FLAG), "", CLIP(SHAPE("1"))), "Level*0(Flag)", ""},
+    {ANIMATED(NODE("Flag", FLAG) ", " NODE("Hat", ""), "", CLIP(SHAPE("0"))), "?*0(Flag Hat)", ""},
+    // Below an empty of its own each has its own, and one for both where a clip moves both, or none where it keeps them.
+#define TWO_FLAGS                                                                                                      \
+    NODE("Level", CHILDREN("1, 3")) ", " NODE("Shed", CHILDREN("2")) ", " NODE("Flag", FLAG) ", "                      \
+    NODE("Empty", CHILDREN("4")) ", " NODE("Fan", FLAG)
+    {ANIMATED(TWO_FLAGS, "", CLIP(SHAPE("2")) ", " CLIP(SHAPE("4") ", " KEEP_SHAPE("2"))),
+     "Level(Shed*0(Flag) Empty*1(Fan))", ""},
+    {ANIMATED(TWO_FLAGS, "", CLIP(SHAPE("2") ", " SHAPE("4"))), "Level*0(Shed(Flag) Empty(Fan))", ""},
+    {ANIMATED(TWO_FLAGS, "", CLIP(KEEP_SHAPE("2") ", " KEEP_SHAPE("4"))), "Level(Shed(Flag) Empty(Fan))", ""},
+    // With a node that a clip moves too, of which alone the way up is of joints, whether the root is a flag or not.
+    {ANIMATED(TWO_FLAGS, "", CLIP(SHAPE("2") ", " MOVE("4"))), "Level*0(Shed(Flag) Empty@Empty(Fan@Fan))", ""},
+    {ANIMATED(NODE("Flag", FLAG CHILDREN("1")) ", " NODE("Shed", CHILDREN("2")) ", " NODE("Door", ""), "",
+              CLIP(SHAPE("0") ", " MOVE("2"))),
+     "Flag*0(Shed@Shed(Door@Door))", ""},
+    // One that a skeleton is at or above uses that.
+    {ANIMATED(NODE("Level", CHILDREN("1")) ", " NODE("Flag", FLAG CHILDREN("2")) ", " NODE("Door", CHILDREN("3")) ", "
+              NODE("Fan", FLAG), "", CLIP(MOVE("2")) ", " CLIP(SHAPE("1") ", " SHAPE("3"))),
+     "Level(Flag*0(Door@Door(Fan)))", ""},
+    // Beside a skin's skeleton: of that where a clip moves both, and of one further up where none does.
+#define HERO_AND_FLAG                                                                                                  \
+    NODE("Level", CHILDREN("1, 4")) ", " NODE("Hero", CHILDREN("2, 3")) ", " NODE("hips", "") ", "                     \
+    NODE("Body", BODY("0")) ", " NODE("Flag", FLAG)
+    {ANIMATED(HERO_AND_FLAG, TWO_JOINTS, CLIP(MOVE("2") ", " SHAPE("4"))), "Level*0(Hero@Hero Flag Body~0)", ""},
+    {ANIMATED(HERO_AND_FLAG, TWO_JOINTS, CLIP(KEEP("2") ", " SHAPE("4"))), "Level*1(Hero*0(Body~0) Flag)", ""},
+};
+
+const char *get_shaped_text(void) {
+    return ANIMATED(HERO_AND_FLAG, TWO_JOINTS, CLIP(MOVE("2") ", " SHAPE("4")));
+}
+
+static void check_shaped_trees(void) {
+    check_all("shaped", shaped_trees, sizeof shaped_trees / sizeof *shaped_trees);
+}
+
+TEST_CHILD(loads_shaped_trees) {
+    test_register_headless();
+    cog_plugin_register_builtins_3d();
+    run(check_shaped_trees);
+}
+
+TEST(a_mesh_below_no_skeleton_whose_targets_a_clip_moves_gets_one_as_a_moved_node_does_but_is_no_joint) {
+    CHECK_CHILD_PASSED(loads_shaped_trees);
+}
+
 // A level of door_count doors, each with a clip of its own.
 static const char *write_doors(uint32_t door_count, char *text, size_t size) {
     char nodes[1024] = "", clips[2048] = "", children[128] = "";
@@ -404,7 +467,7 @@ TEST(more_doors_than_play_at_once_below_one_root_are_warned_of) {
 
 // ---- how a character stands, and its skins
 
-static const cog_skeletal_anim_api *wrapped;
+static const cog_mesh_anim_api *wrapped;
 static uint32_t made_skin_count;
 static cog_skin_joint made_joints[2]; // of the last skin made, which has two
 static char made_names[16];
@@ -416,8 +479,8 @@ static cog_skin note_skin(cog_resource res, const cog_skin_desc *desc) {
     return wrapped->skin_create(res, desc);
 }
 
-static void *wrap_skeletal_anim(void *, const void *current, uint32_t *) {
-    static cog_skeletal_anim_api api;
+static void *wrap_mesh_anim(void *, const void *current, uint32_t *) {
+    static cog_mesh_anim_api api;
     wrapped = current;
     api = *wrapped;
     api.skin_create = note_skin;
@@ -455,15 +518,15 @@ static void check_character(void) {
     const cog_world world = ecs_api->world_create();
     const cog_scene scene = scene_api->create(world);
     const cog_entity hero = make_copy(world, prefab);
-    const cog_skeleton *skeleton = ecs_api->entity_read(world, hero, skeletal_anim_api->skeleton_component());
+    const cog_skeleton *skeleton = ecs_api->entity_read(world, hero, mesh_anim_api->skeleton_component());
     CHECK(skeleton);
-    CHECK_EQ_UINT(skeletal_anim_api->skeleton_get("hero.gltf#skeleton/0").id, skeleton->id);
+    CHECK_EQ_UINT(mesh_anim_api->skeleton_get("hero.gltf#skeleton/0").id, skeleton->id);
 
     // 1 along the armature's x, which is the character's y, then 2 along its y, all in meters.
     cog_transform place;
-    CHECK(skeletal_anim_api->joint_get_transform(scene, hero, "hand", COG_JOINT_SPACE_CHARACTER, &place));
+    CHECK(mesh_anim_api->joint_get_transform(scene, hero, "hand", COG_JOINT_SPACE_CHARACTER, &place));
     check_place((cog_vec3){-2, 1, 0}, 100, place);
-    CHECK(skeletal_anim_api->joint_get_transform(scene, hero, "hand", COG_JOINT_SPACE_WORLD, &place));
+    CHECK(mesh_anim_api->joint_get_transform(scene, hero, "hand", COG_JOINT_SPACE_WORLD, &place));
     check_place((cog_vec3){3, 1, 0}, 100, place);
     // What the hand holds is where it is, and the body, whatever its node says, where the character is.
     const cog_component transform = scene_api->transform_component();
@@ -471,9 +534,9 @@ static void check_character(void) {
     CHECK(hand.index);
     check_place((cog_vec3){-2, 1, 0}, 100, *(const cog_transform *)ecs_api->prefab_read(prefab, hand, transform));
     const cog_entity body = ecs_api->prefab_find(prefab, (cog_entity){}, "Body");
-    const cog_skin *skin = ecs_api->prefab_read(prefab, body, skeletal_anim_api->skin_component());
+    const cog_skin *skin = ecs_api->prefab_read(prefab, body, mesh_anim_api->skin_component());
     CHECK(skin);
-    CHECK_EQ_UINT(skeletal_anim_api->skin_get("hero.gltf#skin/0").id, skin->id);
+    CHECK_EQ_UINT(mesh_anim_api->skin_get("hero.gltf#skin/0").id, skin->id);
     const cog_transform *moved = ecs_api->prefab_read(prefab, body, transform);
     CHECK_EQ_FLOAT(0, moved->position.x, 0);
     CHECK_EQ_FLOAT(1, moved->scale.x, 0);
@@ -484,8 +547,8 @@ static void check_character(void) {
     CHECK(sword.index);
     scene_api->update(scene);
     check_origin((cog_vec3){3, 51, 0}, scene_api->entity_world_transform(world, sword));
-    CHECK(skeletal_anim_api->joint_turn(scene, hero, "hand", (cog_quat){0, 0, 0, 1}, COG_JOINT_SPACE_CHARACTER,
-                                        COG_JOINT_TURN_REPLACE, 1));
+    CHECK(mesh_anim_api->joint_turn(scene, hero, "hand", (cog_quat){0, 0, 0, 1}, COG_JOINT_SPACE_CHARACTER,
+                                    COG_JOINT_TURN_REPLACE, 1));
     scene_api->update(scene);
     check_origin((cog_vec3){53, 1, 0}, scene_api->entity_world_transform(world, sword));
 }
@@ -493,7 +556,7 @@ static void check_character(void) {
 TEST_CHILD(stands_at_rest) {
     test_register_headless();
     cog_plugin_register_builtins_3d();
-    cog_api_register(COG_SKELETAL_ANIM_API, wrap_skeletal_anim, nullptr);
+    cog_api_register(COG_MESH_ANIM_API, wrap_mesh_anim, nullptr);
     run(check_character);
 }
 
@@ -559,21 +622,21 @@ static void check_plain(void) {
     scene_api->create(world);
     char outline[128] = "";
     const cog_prefab prefab = load("hero.gltf", hero_text);
-    CHECK_EQ_STR("\"hero.gltf\": cog.skeletal_anim is not registered, so its bones are plain nodes and its skinned "
+    CHECK_EQ_STR("\"hero.gltf\": cog.mesh_anim is not registered, so its bones are plain nodes and its skinned "
                  "meshes stand as they were bound", logged);
     const cog_entity root = make_copy(world, prefab);
     outline_entity(world, root, outline, sizeof outline);
     CHECK_EQ_STR("Hero(Armature(hips(hand(Sword))) Body Hat(? ?))", outline);
 }
 
-TEST_CHILD(loads_without_skeletal_anim) {
+TEST_CHILD(loads_without_mesh_anim) {
     test_register_headless();
     cog_gltf_loader_register();
     run(check_plain);
 }
 
 TEST(a_character_stands_as_it_was_bound_in_a_game_without_skeletal_animation_and_the_log_says_so) {
-    CHECK_CHILD_PASSED(loads_without_skeletal_anim);
+    CHECK_CHILD_PASSED(loads_without_mesh_anim);
 }
 
 // ---- broken skins
@@ -585,7 +648,7 @@ static const struct {
 } broken_files[] = {
     {ONE_BODY("{\"joints\": [1, 2]}"), "skins[0]: its joint 1 is no node"},
     {ONE_BODY(""), "nodes[0] names no skin"},
-    {ONE_BODY("{\"joints\": [1], \"inverseBindMatrices\": 8}"), "skins[0]: its inverseBindMatrices name no accessor"},
+    {ONE_BODY("{\"joints\": [1], \"inverseBindMatrices\": 9}"), "skins[0]: its inverseBindMatrices name no accessor"},
     {ONE_BODY("{\"joints\": [1], \"inverseBindMatrices\": 3}"),
      "skins[0]: its inverseBindMatrices are no MAT4 of floats"},
     {ONE_BODY(SKIN("1, 0, 1")), "skins[0] has 3 joints, and 2 inverseBindMatrices"},
@@ -593,7 +656,7 @@ static const struct {
      "meshes[0].primitives[0]: vertex 1 follows joint 1, past the 1 of skins[0]"},
     // Two joints that numbers cannot tell apart.
     {SKINNED(NODE("Body", BODY("0")) ", " NODE("node/2", "") ", {}", SKIN("1, 2")),
-     "its skeleton 0: skeletal_anim_api->skeleton_create: two joints are named \"node/2\""},
+     "its skeleton 0: mesh_anim_api->skeleton_create: two joints are named \"node/2\""},
 };
 
 static void check_broken(void) {

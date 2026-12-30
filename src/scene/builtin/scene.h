@@ -27,6 +27,9 @@ COG_THREADSAFE void scene_mesh_update(cog_mesh mesh, cog_bytes vertices, cog_byt
 COG_THREADSAFE cog_box scene_mesh_get_bounds(cog_mesh mesh);
 COG_THREADSAFE cog_mesh scene_mesh_get(const char *id);
 COG_THREADSAFE void scene_mesh_destroy(cog_mesh mesh);
+COG_THREADSAFE cog_mesh scene_mesh_create_with_extra(cog_resource res, cog_mesh_layout layout, cog_bytes vertices,
+                                                     cog_bytes indices, const cog_mesh_extra *extra);
+COG_THREADSAFE const cog_mesh_extra *scene_mesh_get_extra(cog_mesh mesh);
 COG_THREADSAFE cog_material scene_material_create(cog_resource res, const cog_material_desc *desc);
 COG_THREADSAFE void scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind);
 COG_THREADSAFE void scene_material_set_var(cog_material material, const char *name, const float *values,
@@ -81,6 +84,7 @@ const cog_entity      *scene_get_cameras(cog_scene scene, uint32_t *count);
 const cog_entity      *scene_get_visible_lights(cog_scene scene, cog_entity camera, uint32_t *count);
 void scene_draw_debug(cog_scene scene, const cog_scene_pass *pass);
 cog_joint_matrix *scene_joint_matrices_add(cog_scene scene, uint32_t count, uint32_t *first);
+uint32_t scene_moved_vertices_add(cog_scene scene, uint32_t count);
 COG_THREADSAFE void scene_set_detail(float detail);
 cog_scene_detail scene_camera_get_detail(cog_scene scene, cog_entity camera, cog_size size);
 uint32_t *scene_drawing_add(cog_scene scene, const cog_scene_drawing *drawing);
@@ -301,6 +305,9 @@ typedef struct scene_flag_names {
     size_t size;      // with the zeros
 } scene_flag_names;
 
+// Whether the shader reflected, or any for NULL, tests flag.
+bool scene_flag_is_tested(const cog_wgsl_reflection *reflection, const char *flag);
+
 // Drawings (drawing.c): what a view's subscribers gave by scene_api->drawing_add, kept until the next view's, and what
 // they gave an entity with one, kept until the next prepare, since a view may be drawn in several passes.
 typedef struct scene_given {
@@ -345,6 +352,9 @@ static inline int scene_compare_numbers(uint64_t a, uint64_t b) {
 // How a and b, either NULL for nothing, sort: 0 where both give the same, data by its bytes.
 int scene_given_compare(const scene_given *a, const scene_given *b);
 
+// items, of size bytes each, with room for count: moved, and *capacity at least doubled, where that is less.
+void *scene_make_room(void *items, uint32_t *capacity, uint32_t count, size_t size);
+
 // Has the entity at slot drawn as drawing says, all but its first_number, in place of what it was given before: room
 // for its numbers, until the next add, NULL for none.
 uint32_t *scene_drawing_list_add(scene_drawing_list *drawings, uint32_t slot, scene_drawing drawing);
@@ -355,6 +365,56 @@ static inline const scene_drawing *scene_drawing_list_get(const scene_drawing_li
 }
 
 void scene_drawing_list_free(scene_drawing_list *drawings);
+
+// What moves the vertices of a frame's meshes (moved.c): what a subscriber of COG_SCENE_DRAW_HOOK gave entities,
+// joints' matrices and moved vertices, in one buffer.
+
+// Where an entity's joints' matrices begin in the buffer, counted in matrices, 0 for none, and its moved vertices,
+// counted in vertices: what the number of an instance with moved vertices leads cog:wgsl/moved to.
+typedef struct scene_moved_pair {
+    uint32_t first_joint, first_vertex;
+} scene_moved_pair;
+
+// Steps of the buffer from place on that hold what the CPU wrote from first on, up to the next run's.
+typedef struct scene_moved_run {
+    uint32_t place, first;
+} scene_moved_run;
+
+typedef struct scene_moved {
+    scene_moved_pair *given;   // each entity's in the frame, by its slot in the mirror; NULL where the hook has no
+                               // subscribers
+    uint32_t step_count;       // given a place in the frame, the first, nobody's, among them
+    cog_joint_matrix *written; // what the CPU writes in the frame, matrices and pairs, a step each
+    uint32_t written_count, written_capacity;
+    scene_moved_run *runs;
+    uint32_t run_count, run_capacity, uploaded_run; // those before uploaded_run have gone up
+    bool is_asked;     // room for vertices was, since the last upload
+    bool has_vertices; // so it was before that, in the frame
+    cog_gfx_buffer buffer;
+    uint32_t buffer_capacity; // in steps; 0 has it made again
+    cog_hook hook;            // COG_SCENE_MOVE_VERTICES_HOOK
+} scene_moved;
+
+// Lets the last frame's go: each prepare's.
+void scene_moved_begin_frame(scene_moved *moved);
+
+void scene_moved_free(scene_moved *moved);
+
+// The number of an instance given pair, vertices among it, which leads cog:wgsl/moved to a copy of pair in the buffer,
+// so before the upload. That of one given no vertices is its first_joint alone.
+uint32_t scene_moved_add_pair(scene_moved *moved, scene_moved_pair pair);
+
+// Uploads what was written since the last upload and has the vertices asked for since written, scene's: once for each
+// view, its numbers added and its first pass not begun.
+void scene_moved_upload(cog_scene scene, scene_moved *moved);
+
+// scene's, for call to add count to: NULL, failing call, but while a subscriber of COG_SCENE_DRAW_HOOK is called for
+// it, and for a count of 0.
+scene_moved *scene_get_moved_for_count(cog_scene scene, uint32_t count, const char *call);
+
+// How many joints' matrices and pairs have gone to the GPU so far, across every scene: for tests, which see those a
+// frame's views share go once.
+uint64_t scene_uploaded_joint_matrices_get(void);
 
 // The default render, the loop's when the game sets no render callback (architecture.md, Main loop): every live scene
 // through the forward pipeline into target, in the order they were created.
@@ -368,10 +428,6 @@ scene_render *scene_get_render(cog_scene scene, const char *call);
 // do each once.
 uint64_t scene_frames_prepared(void);
 uint64_t scene_group_0_uploads(void);
-
-// How many joints' matrices have gone to the GPU so far, across every scene: for tests, which see those a frame's
-// views share go once.
-uint64_t scene_uploaded_joint_matrices_get(void);
 
 // The inspection hook (spec-v0.1.0.md, Testing Decisions): what each scene_draw of the last frame that drew
 // anything gave gfx. Kept only while scene_inspect is on, so it costs nothing unread. For tests; the main thread's,
@@ -532,8 +588,8 @@ scene_lights *scene_get_lights(cog_scene scene, const char *call);
 // "cog:shaders/text", "cog:shaders/clear", "cog:shaders/debug", "cog:materials/default" and the meshes
 // "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call
 // that may need them: a scene's create, a mesh's get, or a material's create or get, which first embeds
-// "cog:wgsl/scene", "cog:wgsl/lighting", "cog:wgsl/material", "cog:wgsl/skin", "cog:wgsl/sprite" and "cog:wgsl/text"
-// through gfx_api->embed_wgsl.
+// "cog:wgsl/scene", "cog:wgsl/lighting", "cog:wgsl/material", "cog:wgsl/moved", "cog:wgsl/packed_normal",
+// "cog:wgsl/morph", "cog:wgsl/skin", "cog:wgsl/sprite" and "cog:wgsl/text" through gfx_api->embed_wgsl.
 COG_THREADSAFE void scene_embed(void);
 
 // A texture of group 1 that a built-in shader's material takes while it sets none of that name: an embedded one's id.
@@ -560,6 +616,7 @@ typedef struct scene_variant_traits {
     const char *const *features;   // the material's, "NAME" or "NAME=VALUE" each, the last of a name counting
     uint32_t feature_count;
     scene_flag_names given;        // by scene_api->drawing_add
+    const char *mesh_flag;         // by who made the mesh, NULL for none
 } scene_variant_traits;
 
 
@@ -579,6 +636,11 @@ bool scene_variants_pending(void);
 // index buffer, each part of it, made on the main thread; it turns READY once they are. An update makes new parts,
 // drawn in its place once they are made. A device loss loses a mesh drawn, so its id reloads it.
 
+// scene's between_updates and shutdown: the first releases what other modules put on meshes that no longer have it, the
+// second that and what they put on every other mesh.
+void scene_mesh_extras_release_let_go(void *payload, uint64_t updates);
+void scene_mesh_extras_release_every(void *payload);
+
 // The mesh resource type, for tests, which mark a mesh lost as the device's loss would.
 extern const cog_resource_type scene_mesh_resource;
 
@@ -586,6 +648,7 @@ extern const cog_resource_type scene_mesh_resource;
 // the rest through a second layout, in vertex buffer slot 1, over the same buffer.
 typedef struct scene_mesh {
     cog_mesh_layout layout;
+    const char *flag; // given by scene_api->mesh_create_with_extra, one pointer for equal ones; NULL for none
     uint32_t offsets[16]; // each location's, implied by the layout
     uint32_t stride;
     uint32_t slots; // the vertex buffer slots a pipeline reading every location takes: 2 past 8 locations, else 1

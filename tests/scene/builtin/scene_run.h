@@ -84,6 +84,13 @@ static inline bool step_until_shader_ready(cog_gfx_shader shader) {
     return platform_api->test_step() && step_until_variants_ready();
 }
 
+// Steps until mesh is ready.
+static inline bool step_until_mesh_ready(cog_mesh mesh) {
+    while (!scene_mesh_ready(mesh, "test"))
+        if (!platform_api->test_step()) return false;
+    return true;
+}
+
 // Steps until sprite is ready, then step_until_shader_ready for cog:shaders/sprite, so a render draws it.
 static inline bool step_until_sprite_ready(cog_gfx_sprite sprite) {
     while (state_of(sprite.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING)
@@ -166,6 +173,11 @@ static inline void write_sprite(cog_world world, cog_entity entity, cog_gfx_spri
 
 static inline void write_sprite_color(cog_world world, cog_entity entity, cog_color color) {
     ((cog_sprite *)ecs_api->entity_write(world, entity, scene_api->sprite_component()))->color = color;
+}
+
+// Gives entity of scene_world a cog_draw_order of order.
+static inline void set_draw_order(cog_entity entity, int32_t order) {
+    put(scene_world, entity, scene_api->draw_order_component(), &(cog_draw_order){order});
 }
 
 // Writes entity's cog_transform, which it carries: at x, y, scaled by scale.

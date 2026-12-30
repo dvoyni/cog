@@ -62,14 +62,14 @@ static void create_hero(void) {
     add_arm(".r", chest, -1);
     add_leg(".l", hips, 1);
     add_leg(".r", hips, -1);
-    hero_skeleton = skeletal_anim_api->skeleton_create(core_api->new_resource_id(),
-                                                       &(cog_skeleton_desc){joints, (uint32_t)joint_count});
+    hero_skeleton = mesh_anim_api->skeleton_create(core_api->new_resource_id(),
+                                                   &(cog_skeleton_desc){joints, (uint32_t)joint_count});
     cog_skin_joint skin_joints[JOINT_COUNT];
     for (int i = 0; i < joint_count; i++)
         skin_joints[i] = (cog_skin_joint){names[i], cog_mat4_invert(places[i]),
                                           {{-0.08f, -0.08f, -0.08f}, {0.08f, 0.08f, 0.08f}}};
-    hero_skin = skeletal_anim_api->skin_create(core_api->new_resource_id(),
-                                               &(cog_skin_desc){hero_skeleton, skin_joints, (uint32_t)joint_count});
+    hero_skin = mesh_anim_api->skin_create(core_api->new_resource_id(),
+                                           &(cog_skin_desc){hero_skeleton, skin_joints, (uint32_t)joint_count});
 }
 
 cog_motion create_hero_motion(int seed) {
@@ -92,21 +92,21 @@ cog_motion create_hero_motion(int seed) {
                                        .times = times, .values = turns[i][0]};
     tracks[joint_count] = (cog_motion_track){.joint = "hips", .kind = COG_MOTION_TRACK_MOVE, .key_count = KEY_COUNT,
                                              .times = times, .values = moves[0]};
-    return skeletal_anim_api->motion_create(core_api->new_resource_id(),
-                                            &(cog_motion_desc){hero_skeleton, tracks, (uint32_t)joint_count + 1});
+    return mesh_anim_api->motion_create(core_api->new_resource_id(),
+                                        &(cog_motion_desc){hero_skeleton, tracks, (uint32_t)joint_count + 1});
 }
 
 // ---- the things
 
 static void create_hinge(void) {
     const cog_joint joint = {.name = "hinge", .rest = {{0, 0.5f, 0}, {0, 0, 0, 1}, {1, 1, 1}}};
-    hinge_skeleton = skeletal_anim_api->skeleton_create(core_api->new_resource_id(), &(cog_skeleton_desc){&joint, 1});
+    hinge_skeleton = mesh_anim_api->skeleton_create(core_api->new_resource_id(), &(cog_skeleton_desc){&joint, 1});
     const float times[] = {0, 0.333f, 0.667f, 1};
     const float turns[] = {0, 0, 0, 1, 0, 0, 0.8660254f, 0.5f, 0, 0, 0.8660254f, -0.5f, 0, 0, 0, -1}; // a whole turn
     const cog_motion_track track = {.joint = "hinge", .kind = COG_MOTION_TRACK_TURN, .key_count = 4, .times = times,
                                     .values = turns};
-    hinge_motion = skeletal_anim_api->motion_create(core_api->new_resource_id(),
-                                                    &(cog_motion_desc){hinge_skeleton, &track, 1});
+    hinge_motion = mesh_anim_api->motion_create(core_api->new_resource_id(),
+                                                &(cog_motion_desc){hinge_skeleton, &track, 1});
 }
 
 typedef struct vertex {

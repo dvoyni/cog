@@ -24,10 +24,15 @@
 // A placed mesh, a text's glyph mesh, is another kind: READY from its create, it draws a part of buffers its owner
 // keeps, where the owner last placed it, and has no parts, versions or updates of its own. A device loss takes nothing
 // of it: its owner places it again.
+//
+// What another module put on a mesh, its extra, is kept apart from the mesh, since who asked for it reads it until the
+// frame ends. The mesh lets go of it as it is destroyed or lost, on any thread, and it is released between a frame's
+// updates and the next's, or at the shutdown, which releases those of the meshes still there too.
 
 #include "gfx/api.h"
 #include "platform/api.h"
 #include "scene/builtin/scene.h"
+#include "scene/vertex_format.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -42,6 +47,13 @@ typedef struct version {
     cog_box bounds;
 } version;
 
+// What a module put on a mesh, from the call that makes the mesh until it is released.
+typedef struct kept_extra {
+    cog_mesh_extra extra;
+    struct kept_extra *next;
+    bool is_let_go; // no mesh has it any more
+} kept_extra;
+
 typedef struct mesh {
     uint64_t handle;
     scene_mesh shape; // its layout, offsets and stride, as its create laid them out
@@ -54,12 +66,81 @@ typedef struct mesh {
     bool destroyed; // set by its type's destroy, from any thread
     bool lost;      // its parts went with the device
     bool placed;    // it draws a part of buffers its owner keeps, and has no versions
+    kept_extra *extra; // atomic; NULL for none, and once the mesh is destroyed or lost
     // Written under the lock on the main thread, and read there.
     scene_mesh drawn;     // what is drawn: no vertices until the create's version is
     cog_gfx_made made;    // listed from its create, on the main thread, until it is lost or freed
 } mesh;
 
 static cog_mutex lock;
+
+// ---- extras
+
+// Every extra not released yet, under the lock, and whether any of them has been let go of.
+static kept_extra *extras;
+static bool has_let_go;
+
+// The flags given so far, each once and never freed, as modules give a few, so that equal ones are one pointer. Under
+// the lock.
+typedef struct flag_name {
+    struct flag_name *next;
+    char text[];
+} flag_name;
+
+static const char *keep_flag(const char *flag) {
+    static flag_name *first;
+    for (const flag_name *name = first; name; name = name->next)
+        if (strcmp(name->text, flag) == 0) return name->text;
+    const size_t size = strlen(flag) + 1;
+    flag_name *name = core_api->alloc(sizeof *name + size);
+    name->next = first;
+    first = name;
+    return memcpy(name->text, flag, size);
+}
+
+static kept_extra *keep_extra(const cog_mesh_extra *extra) {
+    const cog_core_api *core = core_api;
+    kept_extra *kept = core->alloc(sizeof *kept);
+    core->mutex_lock(&lock);
+    *kept = (kept_extra){.extra = *extra, .next = extras};
+    if (extra->flag) kept->extra.flag = keep_flag(extra->flag);
+    extras = kept;
+    core->mutex_unlock(&lock);
+    return kept;
+}
+
+// Has *extra, NULL for none, released on the main thread once the frame ends, leaving none there.
+static void let_go_of_extra(kept_extra **extra) {
+    kept_extra *kept = __atomic_exchange_n(extra, nullptr, __ATOMIC_ACQ_REL);
+    if (!kept) return;
+    __atomic_store_n(&kept->is_let_go, true, __ATOMIC_RELEASE);
+    __atomic_store_n(&has_let_go, true, __ATOMIC_RELEASE);
+}
+
+// Releases the extras let go of, or every one, each off the list first and outside the lock, so that a release may
+// make meshes and destroy them. Of every one, the memory stays, since meshes still name it. The main thread's.
+static void release_extras(bool every) {
+    const cog_core_api *core = core_api;
+    for (;;) {
+        core->mutex_lock(&lock);
+        kept_extra **at = &extras;
+        while (*at && !every && !__atomic_load_n(&(*at)->is_let_go, __ATOMIC_ACQUIRE)) at = &(*at)->next;
+        kept_extra *kept = *at;
+        if (kept) *at = kept->next;
+        core->mutex_unlock(&lock);
+        if (!kept) return;
+        if (kept->extra.release) kept->extra.release(kept->extra.data);
+        if (!every) core->free(kept);
+    }
+}
+
+void scene_mesh_extras_release_let_go(void *, uint64_t) {
+    if (__atomic_exchange_n(&has_let_go, false, __ATOMIC_ACQ_REL)) release_extras(false);
+}
+
+void scene_mesh_extras_release_every(void *) {
+    release_extras(true);
+}
 
 static void destroy_parts(const scene_mesh *drawn) {
     core_api->resource_destroy(drawn->vertices.id, gfx_resource_type_get(COG_GFX_RESOURCE_BUFFER),
@@ -92,20 +173,24 @@ static void let_go_queued(void *data) {
 static void destroy(void *object) {
     mesh *m = object;
     __atomic_store_n(&m->destroyed, true, __ATOMIC_RELEASE);
+    let_go_of_extra(&m->extra);
     scene_bounds_changed();
     platform_api->loop_queue(let_go_queued, &m, sizeof m);
 }
 
 const cog_resource_type scene_mesh_resource = {.name = "mesh", .destroy = destroy};
 
-// A device loss's release: m's parts went with the device, so m is lost, and the versions not drawn yet go.
+// A device loss's release: m's parts went with the device, so m is lost, and the versions not drawn yet go, with its
+// extra.
 static bool lose(void *object) {
+    const cog_core_api *core = core_api;
     mesh *m = object;
-    core_api->mutex_lock(&lock);
+    let_go_of_extra(&m->extra);
+    core->mutex_lock(&lock);
     m->lost = true;
     for (uint32_t i = 0; i < m->count; i++) destroy_parts(&m->versions[i].drawn);
     m->count = 0;
-    core_api->mutex_unlock(&lock);
+    core->mutex_unlock(&lock);
     return true;
 }
 
@@ -200,73 +285,32 @@ static bool start_settling(mesh *m) {
 
 // ---- layouts and data
 
-// How a vertex format's components are stored.
-typedef enum component_kind { FLOAT, HALF, UNORM, SNORM, UINT, SINT, PACKED } component_kind;
-
-typedef struct format_info {
-    uint8_t count, kind, bytes; // components, their component_kind, and each one's bytes
-} format_info;
-
-static const format_info formats[] = {
-    [COG_GFX_VERTEX_FLOAT32] = {1, FLOAT, 4},   [COG_GFX_VERTEX_FLOAT32X2] = {2, FLOAT, 4},
-    [COG_GFX_VERTEX_FLOAT32X3] = {3, FLOAT, 4}, [COG_GFX_VERTEX_FLOAT32X4] = {4, FLOAT, 4},
-    [COG_GFX_VERTEX_FLOAT16X2] = {2, HALF, 2},  [COG_GFX_VERTEX_FLOAT16X4] = {4, HALF, 2},
-    [COG_GFX_VERTEX_UNORM8X2] = {2, UNORM, 1},  [COG_GFX_VERTEX_UNORM8X4] = {4, UNORM, 1},
-    [COG_GFX_VERTEX_SNORM8X2] = {2, SNORM, 1},  [COG_GFX_VERTEX_SNORM8X4] = {4, SNORM, 1},
-    [COG_GFX_VERTEX_UNORM16X2] = {2, UNORM, 2}, [COG_GFX_VERTEX_UNORM16X4] = {4, UNORM, 2},
-    [COG_GFX_VERTEX_SNORM16X2] = {2, SNORM, 2}, [COG_GFX_VERTEX_SNORM16X4] = {4, SNORM, 2},
-    [COG_GFX_VERTEX_UINT8X2] = {2, UINT, 1},    [COG_GFX_VERTEX_UINT8X4] = {4, UINT, 1},
-    [COG_GFX_VERTEX_SINT8X2] = {2, SINT, 1},    [COG_GFX_VERTEX_SINT8X4] = {4, SINT, 1},
-    [COG_GFX_VERTEX_UINT16X2] = {2, UINT, 2},   [COG_GFX_VERTEX_UINT16X4] = {4, UINT, 2},
-    [COG_GFX_VERTEX_SINT16X2] = {2, SINT, 2},   [COG_GFX_VERTEX_SINT16X4] = {4, SINT, 2},
-    [COG_GFX_VERTEX_UINT32] = {1, UINT, 4},     [COG_GFX_VERTEX_UINT32X2] = {2, UINT, 4},
-    [COG_GFX_VERTEX_UINT32X3] = {3, UINT, 4},   [COG_GFX_VERTEX_UINT32X4] = {4, UINT, 4},
-    [COG_GFX_VERTEX_SINT32] = {1, SINT, 4},     [COG_GFX_VERTEX_SINT32X2] = {2, SINT, 4},
-    [COG_GFX_VERTEX_SINT32X3] = {3, SINT, 4},   [COG_GFX_VERTEX_SINT32X4] = {4, SINT, 4},
-    [COG_GFX_VERTEX_UNORM10_10_10_2] = {4, PACKED, 1},
-};
-
-// A format's bytes, 0 for NONE and for a value no cog_gfx_vertex_format names.
-static uint32_t format_size(uint8_t format) {
-    if (format >= sizeof formats / sizeof *formats) return 0;
-    return formats[format].kind == PACKED ? 4 : (uint32_t)formats[format].count * formats[format].bytes;
-}
-
 bool scene_layout_has_attribute(const cog_mesh_layout *layout, uint32_t location) {
-    uint8_t format = layout->formats[location];
-    if (format >= sizeof formats / sizeof *formats || !formats[format].count) return false;
+    const scene_vertex_format *format = scene_get_vertex_format(layout->formats[location]);
+    if (!format) return false;
     // Joints and weights of fewer components would have a shader read 1 for the last weight.
-    if ((location == 5 || location == 6) && formats[format].count != 4) return false;
-    return location == 5 ? formats[format].kind == UINT : formats[format].kind != UINT && formats[format].kind != SINT;
+    if ((location == 5 || location == 6) && format->count != 4) return false;
+    return location == 5 ? format->kind == SCENE_COMPONENT_UINT : scene_is_read_as_floats(format);
 }
 
 constexpr size_t wrong_size = 160;
 
-// Fills shape's offsets and stride from its layout: attributes in location order, each aligned to its size up to 4
-// bytes, the stride rounded up to 4. False, with why in wrong, for no position or a format no cog_gfx_vertex_format
-// names.
+// Fills shape's offsets and stride from its layout. False, with why in wrong, for no position or a format no
+// cog_gfx_vertex_format names.
 static bool lay_out(scene_mesh *shape, char wrong[wrong_size]) {
     if (shape->layout.formats[0] == COG_GFX_VERTEX_NONE) {
         snprintf(wrong, wrong_size, "layout has no position at location 0");
         return false;
     }
-    uint32_t offset = 0, used = 0;
-    for (uint32_t location = 0; location < 16; location++) {
-        uint8_t format = shape->layout.formats[location];
-        if (format == COG_GFX_VERTEX_NONE) continue;
-        used++;
-        uint32_t size = format_size(format);
-        if (!size) {
-            snprintf(wrong, wrong_size, "layout.formats[%u] is %u, no cog_gfx_vertex_format", location, format);
-            return false;
-        }
-        uint32_t align = size < 4 ? size : 4;
-        offset = (offset + align - 1) / align * align;
-        shape->offsets[location] = offset;
-        offset += size;
+    const scene_vertex_layout laid = scene_lay_out_vertex(&shape->layout);
+    if (laid.wrong_location < 16) {
+        snprintf(wrong, wrong_size, "layout.formats[%u] is %u, no cog_gfx_vertex_format", laid.wrong_location,
+                 shape->layout.formats[laid.wrong_location]);
+        return false;
     }
-    shape->stride = (offset + 3) / 4 * 4;
-    shape->slots = used > 8 ? 2 : 1;
+    memcpy(shape->offsets, laid.offsets, sizeof laid.offsets);
+    shape->stride = laid.stride;
+    shape->slots = laid.attribute_count > 8 ? 2 : 1;
     return true;
 }
 
@@ -312,48 +356,6 @@ static bool fits(scene_mesh *drawn, cog_bytes vertices, cog_bytes indices, char 
 
 // ---- bounds
 
-// A half float's value.
-static float half_value(uint16_t h) {
-    uint32_t exponent = (h >> 10) & 0x1f, mantissa = h & 0x3ff;
-    float value = exponent == 0    ? ldexpf((float)mantissa, -24)
-                  : exponent == 31 ? (mantissa ? NAN : INFINITY)
-                                   : ldexpf((float)(mantissa | 0x400), (int)exponent - 25);
-    return h & 0x8000 ? -value : value;
-}
-
-// The unsigned and signed integers of bytes 1, 2 or 4 at p.
-static uint32_t unsigned_at(const unsigned char *p, uint32_t bytes) {
-    uint32_t value = 0;
-    memcpy(&value, p, bytes);
-    return value;
-}
-
-static int32_t signed_at(const unsigned char *p, uint32_t bytes) {
-    uint32_t shift = 32 - 8 * bytes;
-    return (int32_t)(unsigned_at(p, bytes) << shift) >> shift;
-}
-
-// Component c of an attribute of format f at p, as a shader reads it, integers as their values; 0 past its components.
-static float component(const format_info *f, const unsigned char *p, uint32_t c) {
-    if (c >= f->count) return 0;
-    if (f->kind == PACKED) {
-        uint32_t packed = unsigned_at(p, 4);
-        return c < 3 ? (float)((packed >> (10 * c)) & 0x3ff) / 1023.0f : (float)(packed >> 30) / 3.0f;
-    }
-    p += c * f->bytes;
-    float value;
-    uint32_t bits = 8 * f->bytes;
-    switch (f->kind) {
-    case FLOAT: memcpy(&value, p, 4); return value;
-    case HALF: return half_value((uint16_t)unsigned_at(p, 2));
-    case UNORM: return (float)unsigned_at(p, f->bytes) / (float)((1u << bits) - 1);
-    case SNORM: return fmaxf((float)signed_at(p, f->bytes) / (float)((1u << (bits - 1)) - 1), -1.0f);
-    case UINT: return (float)unsigned_at(p, f->bytes);
-    case SINT: return (float)signed_at(p, f->bytes);
-    }
-    return 0;
-}
-
 // Grows box around count positions of component_count floats, up to 3, the first at p and the others stride apart, a NaN
 // left out.
 static inline cog_box grow_around_floats(cog_box box, const unsigned char *p, uint32_t count, size_t stride,
@@ -374,19 +376,18 @@ static inline cog_box grow_around_floats(cog_box box, const unsigned char *p, ui
 // The box around the positions of vertices, laid out as drawn's, its components past the format's 0; empty for none
 // but NaNs.
 static cog_box bounds_of(const scene_mesh *drawn, cog_bytes vertices) {
-    const format_info *f = &formats[drawn->layout.formats[0]];
+    const scene_vertex_format *f = scene_get_vertex_format(drawn->layout.formats[0]);
     cog_box box = {{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
     const unsigned char *first = (const unsigned char *)vertices.ptr + drawn->offsets[0];
     const uint32_t count = drawn->vertex_count, stride = drawn->stride;
     // Floats, which most meshes have, by a loop of their own, many times faster than each component by its kind, and 3
     // of them by one made for 3.
-    if (f->kind == FLOAT) {
+    if (f->kind == SCENE_COMPONENT_FLOAT) {
         box = f->count < 3 ? grow_around_floats(box, first, count, stride, f->count)
                            : grow_around_floats(box, first, count, stride, 3);
     } else {
         for (uint32_t i = 0; i < count; i++) {
-            const unsigned char *p = first + (size_t)i * stride;
-            cog_vec3 v = {component(f, p, 0), component(f, p, 1), component(f, p, 2)};
+            const cog_vec3 v = scene_read_vec3(f, first + (size_t)i * stride);
             box.min = (cog_vec3){fminf(box.min.x, v.x), fminf(box.min.y, v.y), fminf(box.min.z, v.z)};
             box.max = (cog_vec3){fmaxf(box.max.x, v.x), fmaxf(box.max.y, v.y), fmaxf(box.max.z, v.z)};
         }
@@ -422,6 +423,19 @@ static void add_version(mesh *m, scene_mesh drawn, cog_bytes vertices, cog_bytes
         m->versions = core_api->realloc(m->versions, m->capacity * sizeof *m->versions);
     }
     m->versions[m->count++] = v;
+}
+
+// Whether m takes an update of vertices and indices, data_valid: false, with why in wrong, if not, and *drawn as fits
+// sets it if so.
+static bool takes_update(const mesh *m, scene_mesh *drawn, cog_bytes vertices, cog_bytes indices,
+                         char wrong[wrong_size]) {
+    const char *why = m->placed ? "a text's mesh is scene's to lay out"
+                      : __atomic_load_n(&m->extra, __ATOMIC_ACQUIRE)
+                          ? "made with an extra, it takes no update: make a new one"
+                          : nullptr;
+    if (why) snprintf(wrong, wrong_size, "%s", why);
+    *drawn = m->shape;
+    return !why && fits(drawn, vertices, indices, wrong);
 }
 
 // ---- updates held for a create
@@ -502,9 +516,9 @@ static mesh *take_held(uint64_t handle) {
         }
         cog_bytes vertices = {h->vertices, h->vertices_size}, indices = {h->indices, h->indices_size};
         if (m && state != COG_RESOURCE_FAILED) {
-            scene_mesh drawn = m->shape;
+            scene_mesh drawn;
             char wrong[wrong_size];
-            if (fits(&drawn, vertices, indices, wrong)) {
+            if (takes_update(m, &drawn, vertices, indices, wrong)) {
                 add_version(m, drawn, vertices, indices);
                 settling = start_settling(m) || settling;
             } else {
@@ -519,20 +533,29 @@ static mesh *take_held(uint64_t handle) {
 
 // ---- the calls
 
-cog_mesh scene_mesh_create(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices) {
-    static const char call[] = "scene_api->mesh_create";
-    if (!res.id) return (cog_mesh){};
-    scene_mesh shape = {.layout = layout};
+cog_mesh scene_mesh_create_with_extra(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices,
+                                      const cog_mesh_extra *extra) {
+    const cog_core_api *core = core_api;
+    const char *call = extra ? "scene_api->mesh_create_with_extra" : "scene_api->mesh_create";
+    kept_extra *own_extra = extra ? keep_extra(extra) : nullptr;
+    scene_mesh shape = {.layout = layout, .flag = extra ? own_extra->extra.flag : nullptr};
     char wrong[wrong_size];
     bool valid = lay_out(&shape, wrong) && data_valid(vertices, indices, wrong);
+    if (shape.flag && strncmp(shape.flag, "HAS_", 4) != 0) {
+        static const char not_a_flag[] = "extra->flag begins with no HAS_";
+        valid = false;
+        memcpy(wrong, not_a_flag, sizeof not_a_flag);
+    }
     scene_mesh drawn = shape;
-    if (!valid || !fits(&drawn, vertices, indices, wrong)) {
-        core_api->fail_at_call(call, "%s", wrong);
+    if (!res.id || !valid || !fits(&drawn, vertices, indices, wrong)) {
+        if (res.id) core->fail_at_call(call, "%s", wrong);
+        let_go_of_extra(&own_extra);
         return (cog_mesh){};
     }
-    mesh *m = core_api->alloc_zero(sizeof *m);
+    mesh *m = core->alloc_zero(sizeof *m);
     m->handle = res.id;
     m->shape = shape;
+    m->extra = own_extra;
     m->holds = 2;
     m->settling = true;
     // Listed before its parts are made, at once inside the render callback, else queued ahead of their building.
@@ -542,45 +565,57 @@ cog_mesh scene_mesh_create(cog_resource res, cog_mesh_layout layout, cog_bytes v
         platform_api->loop_queue(list_queued, &m, sizeof m);
     add_version(m, drawn, vertices, indices);
     // Refused or dropped, m was destroyed, and the settling only lets go of it. Once queued, m may be gone.
-    core_api->mutex_lock(&lock);
-    uint64_t handle = core_api->resource_put(res, &scene_mesh_resource, m, COG_RESOURCE_PENDING, call);
+    core->mutex_lock(&lock);
+    uint64_t handle = core->resource_put(res, &scene_mesh_resource, m, COG_RESOURCE_PENDING, call);
     mesh *kept = take_held(res.id);
-    core_api->mutex_unlock(&lock);
+    core->mutex_unlock(&lock);
     queue_settling(m);
     // A reload's create into a live mesh keeps it, and the updates held for it go to it.
     if (kept) queue_settling(kept);
     return (cog_mesh){handle};
 }
 
+cog_mesh scene_mesh_create(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices) {
+    return scene_mesh_create_with_extra(res, layout, vertices, indices, nullptr);
+}
+
+const cog_mesh_extra *scene_mesh_get_extra(cog_mesh mesh) {
+    cog_resource_state state;
+    // Without the lock, as whoever asks knows that the mesh lives.
+    struct mesh *m =
+        core_api->resource_object(mesh.id, &scene_mesh_resource, "scene_api->mesh_get_extra", &state, nullptr);
+    const kept_extra *kept =
+        m && state == COG_RESOURCE_READY ? __atomic_load_n(&m->extra, __ATOMIC_ACQUIRE) : nullptr;
+    return kept ? &kept->extra : nullptr;
+}
+
 void scene_mesh_update(cog_mesh mesh, cog_bytes vertices, cog_bytes indices) {
+    const cog_core_api *core = core_api;
     static const char call[] = "scene_api->mesh_update";
     char wrong[wrong_size];
     if (!mesh.id) return;
     if (!data_valid(vertices, indices, wrong)) {
-        core_api->fail_at_call(call, "%s", wrong);
+        core->fail_at_call(call, "%s", wrong);
         return;
     }
     bool settling = false;
-    core_api->mutex_lock(&lock);
+    core->mutex_lock(&lock);
     cog_resource_state state;
     bool reloading;
-    struct mesh *m = core_api->resource_object(mesh.id, &scene_mesh_resource, call, &state, &reloading);
-    scene_mesh drawn = m ? m->shape : (scene_mesh){};
+    struct mesh *m = core->resource_object(mesh.id, &scene_mesh_resource, call, &state, &reloading);
+    scene_mesh drawn;
     // A failed mesh takes no update. One reloading is checked against what it was: its reload is expected to make it
     // again alike.
-    bool failed = m && state == COG_RESOURCE_FAILED, misfit = m && !failed && !fits(&drawn, vertices, indices, wrong);
-    if (m && m->placed) {
-        misfit = true;
-        snprintf(wrong, wrong_size, "a text's mesh is scene's to lay out");
-    }
+    bool failed = m && state == COG_RESOURCE_FAILED;
+    bool misfit = m && !failed && !takes_update(m, &drawn, vertices, indices, wrong);
     if (!failed && !misfit && waits(m, state, reloading)) {
         hold(mesh.id, vertices, indices);
     } else if (!failed && !misfit && m && !m->lost) {
         add_version(m, drawn, vertices, indices);
         settling = start_settling(m);
     }
-    core_api->mutex_unlock(&lock);
-    if (misfit) core_api->fail_at_call(call, "%s", wrong);
+    core->mutex_unlock(&lock);
+    if (misfit) core->fail_at_call(call, "%s", wrong);
     if (settling) queue_settling(m);
 }
 

@@ -207,14 +207,14 @@ For many copies at once call `ecs.command_buffer_instantiate_prefab`. Pop's disc
 
 ## Playing a motion
 
-The clips of a glTF model are motions, had by the names an artist gave them. A game asks for `skeletal_anim` once the 3D plugins are registered, in `start`:
+The clips of a glTF model are motions, had by the names an artist gave them. A game asks for `mesh_anim` once the 3D plugins are registered, in `start`:
 
 ```zig
 c.cog_plugin_register_builtins_3d(); // after c.cog_plugin_register_builtins()
 ...
-skeletal_anim = cog.getApi("skeletal_anim"); // *const cog.Api(c.cog_skeletal_anim_api)
+mesh_anim = cog.getApi("mesh_anim"); // *const cog.Api(c.cog_mesh_anim_api)
 hero_prefab = ecs.prefab_get("hero.glb"); // starts loading it, its motions too
-walk = skeletal_anim.motion_get("hero.glb#motion/Walk");
+walk = mesh_anim.motion_get("hero.glb#motion/Walk");
 ```
 
 The root of a copy is the character as a rule, and plays once the copy is in the world:
@@ -226,10 +226,34 @@ const hero = cog.instantiatePrefab(ecs, buffer, hero_prefab, .{
 }) orelse return ecs.command_buffer_discard(buffer); // not loaded yet
 ecs.world_submit(game.world, buffer);
 _ = ecs.world_drain_buffers(game.world);
-_ = skeletal_anim.motion_play(game.scene, hero, null, walk, c.COG_MOTION_LOOP, 0.2); // faded in over 0.2 s
+_ = mesh_anim.motion_play(game.scene, hero, null, walk, c.COG_MOTION_LOOP, 0.2); // faded in over 0.2 s
 ```
 
 `null` is the whole body, and a joint's name, such as `"spine"`, that joint with all below it. Mixes, turned heads and things held in a hand are in [Skeletal animation](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#skeletal-animation), and the [`characters` example](../../examples/characters/main.c), in C, shows each once.
+
+## Moving a face
+
+A model's morph targets, Blender's shape keys, are had by their names too. A weight is set once, on the character, and its head, its teeth and all else it wears that has the target follow:
+
+```zig
+_ = mesh_anim.morph_set_weight(game.scene, hero, "Smile", 0.7); // 0 is none of it, 1 all
+```
+
+A clip that moves a face plays over what the body does, on a part of its own:
+
+```zig
+talk = mesh_anim.motion_get("hero.glb#motion/Talk"); // in start, beside walk
+...
+_ = mesh_anim.motion_play(game.scene, hero, c.COG_BODY_PART_MORPHS, talk, c.COG_MOTION_LOOP, 0.2);
+```
+
+The game's weight stands in place of the clip's, target by target, until it is let go:
+
+```zig
+_ = mesh_anim.morph_clear_weight(game.scene, hero, "Smile"); // or null, for all that hero was given
+```
+
+Meshes with targets made in code, and a shader of the game's own that draws them, are in [Morph targets](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#morph-targets), and the [`faces` example](../../examples/faces/main.c), in C, shows each once.
 
 ## Making a terrain
 

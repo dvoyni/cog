@@ -1,4 +1,4 @@
-// The files that loader_tests.c, skeleton_tests.c and clip_tests.c load, for fuzz_tests.c to damage.
+// The files that loader_tests.c, skeleton_tests.c, clip_tests.c and target_tests.c load, for fuzz_tests.c to damage.
 
 #pragma once
 
@@ -21,13 +21,26 @@ cog_bytes get_skinned_data(void);
 // A character's beside a node, with a clip that moves both, and the same "data.bin" (skeleton_tests.c).
 const char *get_moved_text(void);
 
+// A character's beside a mesh whose morph target its clip moves too, and the same "data.bin" (skeleton_tests.c).
+const char *get_shaped_text(void);
+
 // A character's with clips, and its "data.bin" (clip_tests.c).
 const char *get_clips_text(void);
 cog_bytes get_clips_data(void);
 
+// A character's with clips that move its morph targets, and its "data.bin" (clip_tests.c).
+const char *get_face_text(void);
+cog_bytes get_face_data(void);
+
 // One loaded for its motions alone, by its traits, beside the same "data.bin" (clip_tests.c).
 const char *get_library_text(void);
 const char *get_library_traits(void);
+
+// One whose mesh has morph targets in every form that accessors come in, one whose meshes' have names and weights that
+// do not all fit, and their "data.bin" (target_tests.c).
+const char *get_targets_text(void);
+const char *get_target_names_text(void);
+cog_bytes get_targets_data(void);
 
 // Registers and describes the components of a game's that they name, in cog_test_run's body.
 void describe_good_components(void);

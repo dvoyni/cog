@@ -109,11 +109,23 @@ typedef enum gltf_mode {
     GLTF_TRIANGLE_FAN
 } gltf_mode;
 
+// Some of the items of one of the file's arrays, one after another.
+typedef struct gltf_run {
+    uint32_t first, count;
+} gltf_run;
+
+// A primitive's morph target: how far it moves each vertex, which are as many as the primitive's. What else of a vertex
+// the file has it move is not kept.
+typedef struct gltf_target {
+    uint32_t positions, normals; // accessors of a VEC3; GLTF_NONE for none
+} gltf_target;
+
 typedef struct gltf_primitive {
     uint32_t positions, indices; // accessors; indices GLTF_NONE for none
     uint32_t material;           // GLTF_NONE for none
     uint32_t joints, weights;    // accessors, by which it is bent; both GLTF_NONE unless a shader can read both
     uint32_t first_attribute, attribute_count; // among the file's attributes, POSITION too, all of as many elements
+    gltf_run targets;            // among the file's targets
     gltf_mode mode;
 } gltf_primitive;
 
@@ -126,6 +138,10 @@ typedef struct gltf_mesh {
     uint32_t first_primitive, primitive_count; // among the file's primitives
     uint64_t name_size; // bytes of the names of its primitives' materials, one after another
     bool has_joints;    // some primitive of triangles is bent
+    gltf_run target_names; // of its extras, else of its first primitive's, among the file's target_names
+    gltf_run weights;      // its targets', among the file's weights
+    uint32_t target_count; // the most that a primitive of its has, one of points or lines too
+    uint64_t target_name_size; // bytes of target_names
 } gltf_mesh;
 
 // Some of the file's nodes, one after another among its node_indices.
@@ -139,8 +155,8 @@ typedef struct gltf_skin {
     uint32_t inverse_binds; // an accessor of a matrix for each, or more; GLTF_NONE where they move nothing
 } gltf_skin;
 
-// How a channel's node gets from one key to the next: at once, in a line, or along the curve that the tangents at both
-// give, each key being its value between the one it comes in by and the one it leaves by.
+// How what a channel moves gets from one key to the next: at once, in a line, or along the curve that the tangents at
+// both give, each key being its value between the one it comes in by and the one it leaves by.
 typedef enum gltf_interpolation { GLTF_LINEAR, GLTF_STEP, GLTF_CUBIC } gltf_interpolation;
 
 typedef struct gltf_clip_sampler {
@@ -148,14 +164,18 @@ typedef struct gltf_clip_sampler {
     gltf_interpolation interpolation;
 } gltf_clip_sampler;
 
-// What of its node a channel moves.
-typedef enum gltf_channel_kind { GLTF_TURN, GLTF_MOVE, GLTF_SCALE } gltf_channel_kind;
+// What of its node a channel moves: where it stands, or the weights of its mesh's morph targets, a number for each of
+// them at each key.
+typedef enum gltf_channel_kind { GLTF_TURN, GLTF_MOVE, GLTF_SCALE, GLTF_WEIGHTS } gltf_channel_kind;
 
 typedef struct gltf_channel {
     uint32_t number; // among the clip's in the file
     uint32_t node;
     uint32_t sampler; // among the file's clip_samplers, with floats' times and as many values of its kind
     gltf_channel_kind kind;
+    // For GLTF_WEIGHTS alone, its node's; GLTF_NONE where that has none, or no targets, and then the values may be of
+    // any count.
+    uint32_t mesh;
 } gltf_channel;
 
 // An animation of the file's. Its channels are those that move a node, whose list is what the clip moves.
@@ -163,7 +183,7 @@ typedef struct gltf_clip {
     cog_json_string name; // ptr NULL for none
     uint32_t first_channel, channel_count; // among the file's channels
     uint32_t first_sampler, sampler_count; // among its clip_samplers
-    bool has_weights, has_pointers; // channels of morph targets and by KHR_animation_pointer, neither of which is kept
+    bool has_pointers; // channels by KHR_animation_pointer, which are not kept
 } gltf_clip;
 
 // An image, a file beside the model or bytes inside it (gltf_is_image_inside).
@@ -258,6 +278,7 @@ typedef struct gltf_node {
     uint32_t mesh, skin, light, camera; // GLTF_NONE for none
     uint32_t parent;      // GLTF_NONE for a top node, one whose parent the scene leaves out among them
     gltf_node_list children;
+    gltf_run weights;     // its mesh's targets', among the file's weights; of none where it has the mesh's own
     cog_vec3 position;
     cog_quat rotation;
     cog_vec3 scale;
@@ -288,6 +309,10 @@ typedef struct gltf_file {
     gltf_attribute *attributes; // every primitive's, one primitive's after another's
     gltf_primitive *primitives; // every mesh's, one mesh's after another's
     gltf_mesh *meshes;
+    gltf_target *targets;          // every primitive's, one primitive's after another's
+    cog_json_string *target_names; // every mesh's and primitive's, in its targets' order; ptr NULL for what is no text
+    float *weights;                // every mesh's and node's, in its targets' order
+    cog_json_string unread_target_attribute; // the first that a target moves and cog does not; ptr NULL for none
     gltf_image *images;
     gltf_sampler *samplers;
     gltf_texture *textures;
@@ -304,8 +329,8 @@ typedef struct gltf_file {
     uint32_t *node_indices; // what every node's list and every scene's point into
     uint32_t buffer_count, view_count, accessor_count, attribute_count, primitive_count, mesh_count, image_count,
         sampler_count, texture_count, material_count, light_count, camera_count, skin_count, node_count,
-        clip_sampler_count, channel_count, clip_count, used_extension_count, required_extension_count, scene_count,
-        node_index_count;
+        target_count, target_name_count, weight_count, clip_sampler_count, channel_count, clip_count,
+        used_extension_count, required_extension_count, scene_count, node_index_count;
     uint32_t scene;      // the one the model is made of; GLTF_NONE where the file has none
     uint32_t *tree;      // the nodes the model is made of, in tree order: each before those below it
     uint32_t tree_count;
@@ -339,6 +364,10 @@ uint32_t gltf_get_slot_image(const gltf_file *file, const gltf_material *materia
 // Notes on each image the slots that the file's materials now use it in, and that its view is used, as gltf_open does:
 // for whoever has chosen their textures anew.
 void gltf_note_slots(gltf_file *file);
+
+// Notes that the views of what the first count of a primitive's targets move are used, or of all where they are fewer,
+// for whoever makes its mesh with them.
+void gltf_note_target_views(gltf_file *file, const gltf_primitive *primitive, uint32_t count);
 
 // Notes that the views of the clip at index are used, for whoever makes a motion of it.
 void gltf_note_clip_views(gltf_file *file, uint32_t index);
@@ -377,6 +406,19 @@ const char *gltf_make_path(const gltf_file *file, const char *id, cog_json_strin
 // wrong in problem, which has room for GLTF_PROBLEM_SIZE bytes. It changes nothing of file, so threads may each read an
 // accessor where the memory's alloc may be called from them.
 bool gltf_read_elements(const gltf_file *file, uint32_t index, gltf_element_array *elements, char *problem);
+
+// Reads the elements of the accessor at index, sparse ones too, as the floats that they stand for, into floats, which
+// has room for all their components. False as gltf_read_elements, and threads may call it as that.
+bool gltf_read_floats(const gltf_file *file, uint32_t index, float *floats, char *problem);
+
+// How many numbers a key of the channel has, a curve's without its tangents; 0 for weights of no targets.
+static inline uint32_t gltf_count_key_numbers(const gltf_file *file, const gltf_channel *channel) {
+    switch (channel->kind) {
+    case GLTF_TURN: return 4;
+    case GLTF_WEIGHTS: return channel->mesh == GLTF_NONE ? 0 : file->meshes[channel->mesh].target_count;
+    default: return 3;
+    }
+}
 
 // The bytes of one component.
 uint32_t gltf_get_component_size(gltf_component component);
@@ -421,17 +463,18 @@ static inline float gltf_read_component(const uint8_t *at, gltf_component compon
 // ---- skeletons.c, for the loader alone
 
 // Joints that move together, and the node whose entity is their character: the lowest above all of them and all the
-// meshes skinned to them, but where that would be another skin's skeleton's too, or stand above it.
+// meshes skinned to them, but where that would be another skin's skeleton's too, or stand above it. One of meshes whose
+// morph targets alone are moved has no joints.
 typedef struct gltf_skeleton {
     uint32_t character; // GLTF_NONE for the root that the loader adds above several top nodes
     uint32_t first_joint, joint_count; // among gltf_skeletons' joints
-    uint32_t apart_count; // how many groups of joints that clips move it has with no clip that moves two of them
+    uint32_t apart_count; // how many groups of nodes that clips move it has with no clip that moves two of them
 } gltf_skeleton;
 
 // The skeletons of the nodes the model is made of, in the order of the first skin of each, then those of nodes that
-// clips move alone. Each node is one's joint at
-// most, those between a joint and the character joints too, and so a character is no other's joint. It is its own
-// skeleton's alone where it is the file's one top node and a skin names it.
+// clips move alone, or whose morph targets they do. Each node is one's joint at most, those between a joint and the
+// character joints too, and so a character is no other's joint. It is its own skeleton's alone where it is the file's
+// one top node and a skin names it.
 typedef struct gltf_skeletons {
     gltf_skeleton *items;
     uint32_t count;
@@ -443,7 +486,8 @@ typedef struct gltf_skeletons {
 } gltf_skeletons;
 
 // Finds the skeletons of a file that gltf_open has read, in the file's memory: those of its skins, and of the nodes
-// that its clips move, by whether each of its channels has its node anywhere but at rest.
+// that its clips move, by whether each of its channels has its node anywhere but at rest. One of weights that does is
+// of a mesh that is below none of the skeletons found with every such channel told not to, and that mesh gets one.
 gltf_skeletons gltf_find_skeletons(const gltf_file *file, const bool *channel_moves);
 
 // ---- meshopt.c, for the loader alone

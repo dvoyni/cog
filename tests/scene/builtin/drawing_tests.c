@@ -106,10 +106,6 @@ static void set_tint(cog_entity entity, cog_color color) {
     put(scene_world, entity, scene_api->tint_component(), &(cog_tint){color});
 }
 
-static void set_order(cog_entity entity, int32_t order) {
-    put(scene_world, entity, scene_api->draw_order_component(), &(cog_draw_order){order});
-}
-
 static void render_views(void *, cog_gfx_texture target) {
     view_count = 0;
     render_scene(nullptr, target);
@@ -182,11 +178,11 @@ static void drawing(void) {
     cog_entity under = draw_at(quad, -100, -80, blended), over = draw_at(quad, 100, -80, blended),
                between = draw_at(quad, 0, -80, numbered_blended);
     set_tint(under, red);
-    set_order(under, 1);
+    set_draw_order(under, 1);
     set_tint(between, green);
-    set_order(between, 2);
+    set_draw_order(between, 2);
     set_tint(over, blue);
-    set_order(over, 3);
+    set_draw_order(over, 3);
     give((given){between, 0, 2, {NUMBER(-100), NUMBER(100)}});
 
     CHECK(settle_shader(shader) && settle_shader(unlit) && settle_shader(gfx_api->shader_get("cog:shaders/sprite")));
@@ -323,7 +319,7 @@ static void owning_bindings(void) {
                                   draw_at(quad, 20, -40, blended),
                                   texts[1],
                                   sprite_entity(scene_world, white, (cog_vec2){20, 20}, 100, -40)};
-    for (int32_t i = 0; i < 6; i++) set_order(ordered[i], i + 1);
+    for (int32_t i = 0; i < 6; i++) set_draw_order(ordered[i], i + 1);
     own((owning){ordered[1], red, nothing, whole});
     own((owning){ordered[3], blue, nothing, whole});
 
@@ -411,7 +407,10 @@ static void refuse(const cog_scene_draw_data *draw) {
     CHECK(!scene_api->drawing_add(scene, &(cog_scene_drawing){place, stale, 1}));
     CHECK(strstr(core_api->get_last_error(), "scene_api->drawing_add: "));
     CHECK(scene_api->joint_matrices_add(scene, 1, &draw->first_joints[bent_place]));
-    check_refused(&(cog_scene_drawing){bent_place, {}, 1}, "its entity has joints' matrices in this view");
+    check_refused(&(cog_scene_drawing){bent_place, {}, 1}, "its entity has joints' matrices or moved vertices");
+    draw->first_joints[bent_place] = 0;
+    draw->first_vertices[bent_place] = scene_api->moved_vertices_add(scene, 4);
+    check_refused(&(cog_scene_drawing){bent_place, {}, 1}, "its entity has joints' matrices or moved vertices");
 }
 
 static void draw_boxed(void *, void *data) {

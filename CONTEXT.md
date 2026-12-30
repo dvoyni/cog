@@ -235,7 +235,7 @@ _Avoid_: tile, adjacent terrain
 ## Skeletons
 
 **Skeleton**:
-The joints a character moves by, their names, how they hang from one another, and how they stand at rest.
+The joints a character moves by, their names, how they hang from one another, and how they stand at rest. It may have none, for a character that only changes its shape.
 _Avoid_: rig, armature, which is Blender's object
 
 **Joint**:
@@ -247,11 +247,11 @@ What ties a mesh's vertices to the joints of a skeleton, so that the mesh follow
 _Avoid_: rigging, weights, texture
 
 **Motion**:
-How joints move over a length of time: a walk, a nod, a chest's lid opening. It is made for one skeleton and plays on any whose joints have the same names.
+How joints move, and how much of each morph target shows, over a length of time: a walk, a smile, a chest's lid opening. It is made for one skeleton and plays on any whose joints have the same names.
 _Avoid_: clip, which cuts drawing, animation, which is data a shader reads, action, which is Blender's
 
 **Body part**:
-A joint of a character and all below it, on which motions play apart from the rest of its body.
+A joint of a character and all below it, on which motions play apart from the rest of its body. Its morph targets are one more, whatever joints they lie at.
 _Avoid_: part alone, which is a prefab's, layer, mask
 
 **Mix**:
@@ -281,6 +281,18 @@ _Avoid_: bind pose, which may be another, T-pose, default pose
 **Bind pose**:
 How a skeleton stood when a mesh was tied to it by its skin, and so how the mesh's own vertices stand.
 _Avoid_: rest pose, which may be another, joint bind, which makes an entity follow a joint
+
+**Morph target**:
+Another shape of a mesh, held as how far each of its vertices is moved, as a smile of a face or a fatter body. A mesh may show several at once, each by its weight.
+_Avoid_: blend shape, shape key, morph alone, shape, variant, which is a shader's
+
+**Moved vertex**:
+A vertex of a mesh as its entity's morph targets have it in the frame, before any joint bends it, which the shader draws in the place of the mesh's own.
+_Avoid_: morphed vertex, delta, which is what a target holds, skinned vertex, which a joint has bent
+
+**Weight**:
+How much of something shows where several are put together: of a morph target, 0 being none of it and 1 all; of a motion in a mix; of a turn over what plays; of a joint over a vertex.
+_Avoid_: strength, amount, influence, factor
 
 ## Decoders
 

@@ -1,8 +1,8 @@
 # cog v0.3.0 spec
 
 What v0.3.0 builds, framed for implementation: 3D, so that a small 3D game can ship on cog, and what it stands on.
-- Behaviour is in [architecture.md](architecture.md). For prefabs and JSON that is [Described components](architecture.md#described-components), [Prefabs](architecture.md#prefabs) and [A prefab's file](architecture.md#a-prefabs-file) in its ECS, [JSON](architecture.md#json), and what [Resources](architecture.md#resources), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [The binding](architecture.md#the-binding) say of them. For glTF it is [Models](architecture.md#models), and what [Composition](architecture.md#composition), [Jobs](architecture.md#jobs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene) and [Resources](architecture.md#resources) say of it. For a world's save it is [A world's save](architecture.md#a-worlds-save) and, for what a module derived, the next sibling and the spawn time, [Described components](architecture.md#described-components). For an agent's tools over a world it is [cog's tools](architecture.md#cogs-tools), under A world, [Offering a tool](architecture.md#offering-a-tool) and, for one component read or written by itself, [A prefab's file](architecture.md#a-prefabs-file). For skeletal animation it is [Skeletal animation](architecture.md#skeletal-animation), and what [Hooks](architecture.md#hooks), [Scene](architecture.md#scene) and [Skeletons, skins and clips](architecture.md#skeletons-skins-and-clips), under Models, say of it. For terrain it is [Terrain](architecture.md#terrain), and what [Composition](architecture.md#composition), [Files](architecture.md#files), [Decoders](architecture.md#decoders), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene), [A shader of the game's own](architecture.md#a-shader-of-the-games-own) and [Resources](architecture.md#resources) say of it and of what it brought.
-- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. The [API surface](#the-api-surface) below is what each map adds to it, and until a map's tickets land, what api.md will hold. That of prefabs and JSON, that of glTF, that of saves, that of an agent's tools over a world and that of skeletal animation are built, and api.md has them, as it has terrain's.
+- Behaviour is in [architecture.md](architecture.md). For prefabs and JSON that is [Described components](architecture.md#described-components), [Prefabs](architecture.md#prefabs) and [A prefab's file](architecture.md#a-prefabs-file) in its ECS, [JSON](architecture.md#json), and what [Resources](architecture.md#resources), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [The binding](architecture.md#the-binding) say of them. For glTF it is [Models](architecture.md#models), and what [Composition](architecture.md#composition), [Jobs](architecture.md#jobs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene) and [Resources](architecture.md#resources) say of it. For a world's save it is [A world's save](architecture.md#a-worlds-save) and, for what a module derived, the next sibling and the spawn time, [Described components](architecture.md#described-components). For an agent's tools over a world it is [cog's tools](architecture.md#cogs-tools), under A world, [Offering a tool](architecture.md#offering-a-tool) and, for one component read or written by itself, [A prefab's file](architecture.md#a-prefabs-file). For skeletal animation it is [Skeletal animation](architecture.md#skeletal-animation), and what [Hooks](architecture.md#hooks), [Scene](architecture.md#scene) and [Skeletons, skins and clips](architecture.md#skeletons-skins-and-clips), under Models, say of it. For terrain it is [Terrain](architecture.md#terrain), and what [Composition](architecture.md#composition), [Files](architecture.md#files), [Decoders](architecture.md#decoders), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene), [A shader of the game's own](architecture.md#a-shader-of-the-games-own) and [Resources](architecture.md#resources) say of it and of what it brought. For morph targets it is [Morph targets](architecture.md#morph-targets), and what [Scene](architecture.md#scene), under Morphing, and [Models](architecture.md#models) say of them.
+- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. The [API surface](#the-api-surface) below is what each map adds to it, and until a map's tickets land, what api.md will hold. That of prefabs and JSON, that of glTF, that of saves, that of an agent's tools over a world and that of skeletal animation are built, and api.md has them, as it has those of terrain and of morph targets.
 - v0.3.0 is made of maps, one a feature, as the [Roadmap](architecture.md#roadmap) lists them. Each map's docs ticket adds its part under every heading below, beside those there, and its stories go on from the last number. Here so far:
   - **prefabs and JSON,** every decision of the map [cog: prefabs, a set of entities kept as a value and put into a world as often as a game asks](https://github.com/dvoyni/cog/issues/2116) and of [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131).
   - **glTF models,** every decision of the map [cog: glTF models, a file's meshes, materials and nodes loaded and put into a world](https://github.com/dvoyni/cog/issues/2115).
@@ -10,6 +10,7 @@ What v0.3.0 builds, framed for implementation: 3D, so that a small 3D game can s
   - **an agent's tools over a world,** every decision of [mcp: an agent's tools over a world, its entities and components read and changed](https://github.com/dvoyni/cog/issues/2151), which stands alone too.
   - **skeletal animation,** every decision of the map [cog: skeletal animation, a model's skins and clips played, blended and asked for a joint's place](https://github.com/dvoyni/cog/issues/2117).
   - **terrain,** every decision of the map [cog: terrain, a large landscape in seamless chunks, simpler with distance and painted with blended materials](https://github.com/dvoyni/cog/issues/2332), and what it brought for any game: materials' files and variants for every shader, texture arrays and cubemaps from files, scene's measure of detail, and an entity drawn several times.
+  - **morph targets,** every decision of the map [cog: morph targets, a mesh's shape moved between the ones its model holds](https://github.com/dvoyni/cog/issues/2118).
 - This spec restates none of the behaviour. It adds:
   - the user stories;
   - the API surface api.md is built to;
@@ -75,6 +76,12 @@ cog cannot see inside a component: it is bytes. So nothing of cog's can write a 
 
 **A plugin that draws.** What a plugin gives an entity as it is drawn is joints' matrices alone. One that has a thing drawn in many places, or with textures of its own, must leave scene and lose what scene does: culling, layers, tint, a second camera.
 
+**Morph targets.** A face smiles, blinks and speaks, a body is fat or thin, a flag waves. Artists make such shapes in Blender, as shape keys, and a model's file holds them, each as how far it moves every vertex. cog leaves them out.
+- A model with a face stands with the one it was exported with, and a clip that talks moves nothing.
+- A face is several meshes, a head, teeth, brows, each with a list of its own, tied together by names alone. A game would set one smile on each of them, by a number that changes with every export.
+- A face has 43 to 175 shapes, with 25 to 40 on at once as it speaks. Each vertex added up in the shader, in every pass, is what a weak GPU has no time for, and 17 faces take 166 MB as their files hold them.
+- A shape grows past its mesh's box, and is cut off at the picture's edge.
+
 ## Solution
 
 **Prefabs.** A game describes its components' fields once, in a table, as cog's own are. It then keeps any set of entities as a prefab, made by the commands that make living ones, in code, by a loader, or in a JSON file, and one command puts any number of copies into a world, each pointing at its own parts.
@@ -132,6 +139,14 @@ cog cannot see inside a component: it is bytes. So nothing of cog's can write a 
 **Simpler with distance.** scene tells how many pixels a metre covers at a place in a view, and one number scales that for the whole game.
 
 **A plugin that draws.** As a view is drawn a plugin may have an entity drawn any number of times, each with a number of its own, and give it textures, buffers and flags. All else is scene's, as for a mesh.
+
+**Morph targets.** `mesh_anim_api->morph_set_weight(scene, hero, "Smile", 0.7f)`, once, and the head, the teeth and the brows smile.
+- A target is had by the name the artist gave it, on every mesh of the character that has one of that name, clothes put on later among them. One mesh may differ from the rest.
+- A clip moves targets as it moves joints, by the same calls, with the same fades and mixes, and a face talks over a body that walks. The game's own weight stands in place of a clip's, target by target, until it is let go.
+- The GPU moves the vertices once a frame, only those of what is seen, and any number of targets at once. A mesh keeps only what each target moves.
+- A shape bends with its joints after, stays within its box, and draws in `lit`, in `unlit` and in a game's own shader, by one line.
+- A mesh made in code has targets by the call the loader of models makes.
+- A game that does not make the 3D call pays next to nothing for it.
 
 ## User Stories
 
@@ -362,6 +377,29 @@ An entity drawn several times, and lights:
 169. As a game developer, I want a lamp that does not reach a point to cost nothing there.
 170. As a game developer, I want numbers kept in a PNG read exactly, on the web too.
 
+Morph targets:
+
+171. As a game developer, I want to set a smile once, by its name, on the character, so that its head, its teeth and its brows follow.
+172. As a game developer, I want clothes put on later to take the body's shape, so that a fat hero does not show through a coat.
+173. As a game developer, I want one mesh to differ from its character, so that one piece of clothing is wide and the rest is not.
+174. As a game developer, I want to let a target go, and not only set it to 0, so that the clip that moves it shows again.
+175. As a game developer, I want a list of the targets that a character's meshes have, so that my character creator makes its sliders from it.
+176. As a game developer, I want weights below 0 and above 1 kept, so that one target serves a pair of opposites.
+177. As an artist, I want the speech I animated in Blender played by its name, on another file's character too.
+178. As a game developer, I want a face played over a body that walks, with a fade of its own, so that a character talks as it goes.
+179. As a game developer, I want a blink to leave the mouth talking.
+180. As a game developer, I want my own weight to win over a clip's, so that a character smiles whatever it plays.
+181. As a game developer, I want a flag or a lone head to play its clip by the calls a character does.
+182. As a player, I want a face not to vanish at the screen's edge, and a click on it not to miss.
+183. As a player, I want a save to bring back the face I made and the expression it had.
+184. As a shader author, I want my own shader to take a mesh's shape by one line, and to draw the parts of the model that have no targets too.
+185. As a game developer, I want to make a mesh with targets in code, so that what my game generates changes its shape as well.
+186. As an artist, I want to be told what in Blender's shape keys does not reach the game.
+187. As a player, I want ten faces that speak at once, or a crowd each of a build of its own, on a weak GPU and in a browser.
+188. As a developer, I want the profiler to tell how many meshes and vertices were moved.
+189. As a plugin author, I want to give a mesh a flag for its shader and data of my own that goes with it, and to move the vertices of what a view shows, without scene knowing what they are.
+190. As a game developer of a 2D game, I want to carry none of it.
+
 ## Implementation Decisions
 
 architecture.md holds every decision. The list below frames the build and says where to read.
@@ -369,7 +407,7 @@ architecture.md holds every decision. The list below frames the build and says w
 - **The contract:**
   - [api.md](api.md) is the headers under `include/cog/`, a section each. Each ticket changes api.md, the headers and the stubs together, for the functions it adds, as AGENTS.md requires and `zig build check-headers` checks.
   - [architecture.md](architecture.md) is the behaviour each function's tests check.
-- **Modules:** two are added, `skeletal_anim`, with skeletal animation, and `terrain`, with terrain (both below); prefabs, saves, an agent's tools and glTF add none. Descriptions and prefabs are ecs's, and part of every game with ecs. The code of prefabs' files is ecs's too, each of its three functions in an object file of its own, and so is that of a world's save, with its two, and `cog_component_write_json`. An agent's tools over a world are in `src/ecs/mcp.c`, as each module's are in its own. JSON stays plain functions, `src/json/`.
+- **Modules:** two are added, `mesh_anim`, with skeletal animation, and `terrain`, with terrain (both below); prefabs, saves, an agent's tools, glTF and morph targets add none. Descriptions and prefabs are ecs's, and part of every game with ecs. The code of prefabs' files is ecs's too, each of its three functions in an object file of its own, and so is that of a world's save, with its two, and `cog_component_write_json`. An agent's tools over a world are in `src/ecs/mcp.c`, as each module's are in its own. JSON stays plain functions, `src/json/`.
 - **ecs stays generic.** It names no scene, no tree, no component of another module's and no type of gfx's. The parent is a field a description marks, a resource any handle of core's, and a text in a file a form its field's row points at.
 - **Described components** are [Described components](architecture.md#described-components), from [ecs: a component's fields described, so an agent's tools can read and write a world and a game can save one](https://github.com/dvoyni/cog/issues/1995), on the research [ecs: how a component's fields can be described, from C, Zig and Go, and what each way costs](https://github.com/dvoyni/cog/issues/2143).
 - **Prefabs** are [Prefabs](architecture.md#prefabs), from:
@@ -397,7 +435,7 @@ architecture.md holds every decision. The list below frames the build and says w
 - **A large file** is in [Resources](architecture.md#resources), under Loaders, in [Jobs](architecture.md#jobs) and in [Graphics](architecture.md#graphics-gfx), from [gltf: a large file loaded without a hitch, on the web above all](https://github.com/dvoyni/cog/issues/2136), on the research [gltf: what loading a large file costs, and what cgltf, meshopt and Draco change](https://github.com/dvoyni/cog/issues/2130).
 - **What proves glTF** is from [gltf: what proves it, an example and its models, the tests' files, and what it weighs and takes to load](https://github.com/dvoyni/cog/issues/2198). It also changed the reader's decision twice: a file that requires a material extension cog has not loads with a warning, and `KHR_node_visibility` is read.
 
-- **Skeletal animation is a module,** `skeletal_anim`, with an api of its own, registered by the 3D call. scene names nothing of it: it is called through two hooks of scene's, and gives scene matrices and boxes in scene's own terms. The mechanism of hooks is the registry's, for any plugin.
+- **Skeletal animation is a module,** `mesh_anim`, with an api of its own, registered by the 3D call. scene names nothing of it: it is called through two hooks of scene's, and gives scene matrices and boxes in scene's own terms. The mechanism of hooks is the registry's, for any plugin.
 - **[Skeletal animation](architecture.md#skeletal-animation)** is from:
   - poses on the CPU, of those in view, and hooks: [skeletal: poses worked out on the GPU or on the CPU](https://github.com/dvoyni/cog/issues/2286), on the research [skeletal: what poses cost, worked out on the GPU or on the CPU, for a hundred characters on the web and a thousand on a desktop](https://github.com/dvoyni/cog/issues/2283);
   - the character, its skeleton and its skins: [skeletal: what a character is in a world, whether its bones are entities, and how its meshes share one pose](https://github.com/dvoyni/cog/issues/2287), on the research [skeletal: what skins and clips hold in the free packs and from Blender, and how small and how exact each form of a clip is](https://github.com/dvoyni/cog/issues/2284);
@@ -426,6 +464,16 @@ architecture.md holds every decision. The list below frames the build and says w
 - **Scene's measure of detail, an entity drawn several times, and what a plugin gives it** are in [Scene](architecture.md#scene), under Detail and scene's hooks, from [terrain: levels of detail, what chooses one, how two meet, and how a terrain is culled](https://github.com/dvoyni/cog/issues/2338) and [terrain: its shader, cog's own and a game's, with lights, shadows, fog and decals](https://github.com/dvoyni/cog/issues/2342).
 - **A light out of range** is in [Scene](architecture.md#scene), under Lights, from [terrain: its shader, cog's own and a game's, with lights, shadows, fog and decals](https://github.com/dvoyni/cog/issues/2342).
 - **What proves it** is from [terrain: what proves it, an example, a benchmark, the tests, its weight on the web, and Zig](https://github.com/dvoyni/cog/issues/2345).
+
+- **Morph targets add no module.** `mesh_anim`, which was `skeletal_anim` until [mesh_anim: `skeletal_anim` renamed](https://github.com/dvoyni/cog/issues/2398), moves a mesh by them as it does by joints: what packs them, plays them, weighs them and makes the dispatch is there. scene learns three things, each for any plugin: a mesh's flag and another module's data on it, room for vertices that a compute pass moves, with the moment to move them, and an include that reads them.
+- **[Morph targets](architecture.md#morph-targets)** is from:
+  - where the targets are, their form and their limits: [morph: where the targets' data lives, its form, and how many a mesh may have and show at once](https://github.com/dvoyni/cog/issues/2389), on the researches [morph: what each way of moving vertices costs, on a weak GPU and in the browser](https://github.com/dvoyni/cog/issues/2386), [morph: what targets files hold, what Blender writes, and how small and how exact each form of them is](https://github.com/dvoyni/cog/issues/2387) and [morph: how other engines store, weigh and name targets, and what their users complain of](https://github.com/dvoyni/cog/issues/2388);
+  - the game's weights, and the module's name: [morph: a target's weight set by the game, by name, for all of a character's meshes](https://github.com/dvoyni/cog/issues/2390);
+  - weights moved by a motion: [morph: weights moved by a clip, with a skeleton or without, and what the game's own do over them](https://github.com/dvoyni/cog/issues/2391);
+  - boxes: [morph: the box of a mesh whose shape moves, for culling and for picking](https://github.com/dvoyni/cog/issues/2394).
+- **The shaders' part** is in [Scene](architecture.md#scene), under Morphing, from [morph: in lit, in unlit and in a game's own shader, before the skin, and in a pass of depth alone](https://github.com/dvoyni/cog/issues/2392).
+- **A mesh made in code, and a file's targets,** are in [A mesh with targets made in code](architecture.md#a-mesh-with-targets-made-in-code) and in Models' [Morph targets of a file](architecture.md#morph-targets-of-a-file), from [morph: a mesh with targets made in code, and what the glTF loader makes of a file's](https://github.com/dvoyni/cog/issues/2393).
+- **What proves it** is from [morph: what proves it, an example, the tests, its weight on the web and its time](https://github.com/dvoyni/cog/issues/2395).
 
 Settled as the docs were written, where the decisions left them open, each with the ticket that built it. For prefabs:
 
@@ -507,7 +555,7 @@ For skeletal animation, each with the ticket that builds it:
 | A joint the file gives no name, or one a joint before it has, is named by its node's number, `node/12`, the repeated name warned of; no file of the packs has one | [gltf: a file's skeletons and skins, its character standing in its rest pose](https://github.com/dvoyni/cog/issues/2318), [gltf: clips that move plain nodes, a chest's lid and a figure of rigid parts](https://github.com/dvoyni/cog/issues/2322) |
 | A node no clip moves that stands above a moved one, below the root, is a joint too, at rest, with its entity and a `cog_joint_bind`, so that what is below it stands where the file has it; one with no moved node below it stays the game's | [gltf: clips that move plain nodes, a chest's lid and a figure of rigid parts](https://github.com/dvoyni/cog/issues/2322) |
 | A pose is worked out again too when the character's own place changes, where a joint is turned in the world's space | [skeletal_anim: a joint turned by the game](https://github.com/dvoyni/cog/issues/2312) |
-| What `skeletal_anim` writes on a described component, a hung entity's place and a skinned mesh's box, is saved with the rest and written again at the first update, so it claims neither as derived | [skeletal_anim: a thing hung on a joint, by `cog_joint_bind`](https://github.com/dvoyni/cog/issues/2313), [skeletal_anim: a character's box follows what it plays](https://github.com/dvoyni/cog/issues/2316) |
+| What `mesh_anim` writes on a described component, a hung entity's place and a skinned mesh's box, is saved with the rest and written again at the first update, so it claims neither as derived | [skeletal_anim: a thing hung on a joint, by `cog_joint_bind`](https://github.com/dvoyni/cog/issues/2313), [skeletal_anim: a character's box follows what it plays](https://github.com/dvoyni/cog/issues/2316) |
 
 For terrain and what it brought, each with the ticket that builds it:
 
@@ -559,6 +607,43 @@ Where new code goes, where two tickets built at once would choose apart:
 | `cut-landscape` | `tools/cogtool/landscape.c`, tests in `tests/cogtool/` | [cogtool: a landscape's heights cut into terrains](https://github.com/dvoyni/cog/issues/2381), [cogtool: a landscape's splat maps and colour picture cut too](https://github.com/dvoyni/cog/issues/2382) |
 | tests | `tests/terrain/`, a file a ticket, and `tests/terrain/builtin/` for what needs its private header | [terrain: a terrain made in code, and the ground asked for at any point](https://github.com/dvoyni/cog/issues/2365) on |
 | the example and the benchmark | `examples/terrain/`, its script `art.py`; `bench/terrain/` | [terrain: an example, a small island to walk, dig and paint](https://github.com/dvoyni/cog/issues/2383), [terrain: a benchmark of 4 × 4 km, natively, on the web and on Android](https://github.com/dvoyni/cog/issues/2384) |
+
+For morph targets, each with the ticket that builds it. The first four are what the decisions left to these docs, and [How the vertices are moved](architecture.md#how-the-vertices-are-moved) and Morphing, in [Scene](architecture.md#scene), have them whole. The binding, the instance's number and the dispatch, as they are written here, were tried in one small program on three GPUs, a GeForce, the small Radeon and lavapipe, with an entity that has neither, one of each and one with both, and each came out right:
+
+| What | Ticket |
+|---|---|
+| **Binding 7 of group 0 is declared once,** by an include that `cog:wgsl/skin` and `cog:wgsl/morph` both include, `cog:wgsl/moved`, as `array<vec4u>`, since WGSL allows an entry point one variable a binding. Floats are had from it by `bitcast`, exactly. It is `vec4u` and not `vec4f` because of the packed normal: read as a float its bits may be a NaN or a number too small to be kept, which WGSL lets a GPU change, and read as a whole number they are as they were written | [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402) |
+| **An instance is told where both begin by the one number it has already,** after the view's indices. With its highest bit 0 that number is where its joints' matrices begin, as before. With the bit 1 the rest leads to a pair in binding 7's buffer, which has both. A view that shows neither has no such numbers, as before, and one with joints alone is as it was | [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402) |
+| **One buffer takes the CPU's matrices and the dispatch's vertices:** places in it are given from one count, so no two overlap; the CPU's go up by queue writes, which land before every command of the frame, and the dispatch comes after them, before the view's first pass. That it may be made larger while a view's subscribers are still asking is why the dispatch has a hook of its own, `cog.scene.move_vertices`, once all have asked | [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402), [mesh_anim: a mesh drawn in its moved shape, by a dispatch once a frame](https://github.com/dvoyni/cog/issues/2404) |
+| **One dispatch for each mesh, for all its entities that a view adds,** x its vertices by 64 and y its entities, with 3 storage buffers of the 8: the mesh's one, which holds its own vertices, its targets' masks and its records; one of the frame's, with where each entity's vertices begin and its weights that are not 0; and scene's | [mesh_anim: a mesh drawn in its moved shape, by a dispatch once a frame](https://github.com/dvoyni/cog/issues/2404) |
+| The names: `cog_mesh_extra`, `mesh_create_with_extra`, `mesh_get_extra`; `cog_moved_vertex`, `moved_vertices_add`, `COG_SCENE_MOVE_VERTICES_HOOK`, `cog_scene_move_vertices_data`, `first_vertices`; `morph_weights_component`; the field `target` of a `cog_motion_track` | [scene: a mesh that tells its shader a flag and carries another module's data](https://github.com/dvoyni/cog/issues/2400), [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402), [mesh_anim: a target's weight set by the game, by name, for all of a character's meshes](https://github.com/dvoyni/cog/issues/2403), [mesh_anim: a motion that moves targets, and the game's weight over it](https://github.com/dvoyni/cog/issues/2408) |
+| A mesh's extra data is let go of by one call of its module's, on the main thread, whichever way it goes: the mesh destroyed, unloaded, made again by a reload, refused, or lost with its device, and as the game quits. It comes between a frame's updates and the next's, so what `mesh_get_extra` gave is good until the frame ends. So a module needs to be told nothing else after a lost device: the mesh made again brings its data again | [scene: a mesh that tells its shader a flag and carries another module's data](https://github.com/dvoyni/cog/issues/2400) |
+| The buffer never passes 128 MiB, the most that WebGPU promises for one binding, and which Vulkan and every browser give, so no device cog runs on has less, and gfx tells no limit. 8 MiB of it are kept for what the CPU writes, 174 000 joints' matrices, so moved vertices are refused past 120 MiB, some 7.8 million, and no crowd takes a character's joints away | [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402), [mesh_anim: more moved vertices than a frame takes, and what the profiler tells of them](https://github.com/dvoyni/cog/issues/2405) |
+| A mesh's own packed data passes no 128 MiB either: `morph_mesh_create` refuses more, and more than 4 194 240 vertices, 64 for each of the 65 535 groups that WebGPU lets a dispatch have along x | [mesh_anim: a mesh with targets made in code](https://github.com/dvoyni/cog/issues/2401), [mesh_anim: more moved vertices than a frame takes, and what the profiler tells of them](https://github.com/dvoyni/cog/issues/2405) |
+| `morph_get_weight` gives what a mesh at that entity would show: the game's nearest weight from the entity up, else what its character plays, else the default of the first mesh, in tree order, that takes its weights from the entity or through it. A mesh below with a weight of its own is asked on its own entity | [mesh_anim: a target's weight set by the game, by name, for all of a character's meshes](https://github.com/dvoyni/cog/issues/2403), [mesh_anim: a motion that moves targets, and the game's weight over it](https://github.com/dvoyni/cog/issues/2408) |
+| All of a mesh's targets are packed in the one call that makes it, and the loader makes a mesh with targets in one piece of its work, as it does any other. A face of 60 may so hold a frame on the web, which the owner accepts and `bench/characters/` measures; packing a target at a time within the loading budget, as the decision on files had it, is not built | [mesh_anim: a mesh with targets made in code](https://github.com/dvoyni/cog/issues/2401), [gltf: a file's targets, their names and their default weights](https://github.com/dvoyni/cog/issues/2411) |
+| `COG_BODY_PART_MORPHS` is a text, `"cog:morphs"`, so that a save and a prefab's file hold it where they hold a joint's name | [mesh_anim: a face played over a body, by `COG_BODY_PART_MORPHS`](https://github.com/dvoyni/cog/issues/2409) |
+
+Where new code goes, where two tickets built at once would choose apart. In `src/mesh_anim/builtin/`, but where a folder is named:
+
+| What | Where | Ticket |
+|---|---|---|
+| a mesh's extra data and its flag | `src/scene/builtin/mesh.c`, `mesh_update`'s refusal among it, and `variants.c`, where a mesh's flags are counted | [scene: a mesh that tells its shader a flag and carries another module's data](https://github.com/dvoyni/cog/issues/2400) |
+| the buffer of joints' matrices and moved vertices: its places, what the CPU writes, its growth, the pairs and the third hook | `src/scene/builtin/moved.c`, which takes the joints' part out of `render.c` | [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402) |
+| the shaders' part | `src/scene/builtin/wgsl/moved.wgsl`, `packed_normal.wgsl` and `morph.wgsl` | [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402) |
+| the form of targets, packed | `morph_pack.c`, over `src/scene/vertex_format.h`, which reads the mesh's own vertices in any format | [mesh_anim: a mesh with targets made in code](https://github.com/dvoyni/cog/issues/2401) |
+| `morph_mesh_create`, what it refuses, a mesh's extra data and its buffer | `morph_mesh.c` | [mesh_anim: a mesh with targets made in code](https://github.com/dvoyni/cog/issues/2401) |
+| the component and the four calls, which weight a mesh takes, and the warning for a name that no mesh has | `morph_weight.c`. One function there, `mesh_anim_work_out_morph_weights`, gives the weights a mesh shows, all of them; the dispatch calls it, with what plays, listed before | [mesh_anim: a target's weight set by the game, by name, for all of a character's meshes](https://github.com/dvoyni/cog/issues/2403), then [mesh_anim: a mesh drawn in its moved shape, by a dispatch once a frame](https://github.com/dvoyni/cog/issues/2404), [mesh_anim: a mesh's box grows with its weights](https://github.com/dvoyni/cog/issues/2407) and [mesh_anim: a motion that moves targets, and the game's weight over it](https://github.com/dvoyni/cog/issues/2408) beside one another |
+| what a view shows moved, the frame's list and the dispatch | `morph_draw.c`, its shader in `wgsl/morph_dispatch.wgsl` and `embedded.c`, as terrain's. It works the weights out too, split over the workers by `crowd.c` as poses are | [mesh_anim: a mesh drawn in its moved shape, by a dispatch once a frame](https://github.com/dvoyni/cog/issues/2404) |
+| the warning past the limit | `morph_draw.c` | [mesh_anim: more moved vertices than a frame takes, and what the profiler tells of them](https://github.com/dvoyni/cog/issues/2405) |
+| the two metrics | `crowd.c`, beside `mesh_anim`'s others | [mesh_anim: more moved vertices than a frame takes, and what the profiler tells of them](https://github.com/dvoyni/cog/issues/2405) |
+| a skin and targets on one mesh | no code of its own: `draw.c` and `morph_draw.c` each give what is theirs, in either order; scene has the rest from [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402) | [mesh_anim: a skinned mesh moved by its targets, then bent by its joints](https://github.com/dvoyni/cog/issues/2406) |
+| boxes grown | `morph_box.c`, which `box.c` calls, and `kept_box.c`, which keeps what a motion does to a mesh beside the boxes of skins | [mesh_anim: a mesh's box grows with its weights](https://github.com/dvoyni/cog/issues/2407), [mesh_anim: the box of a character whose motion moves its targets](https://github.com/dvoyni/cog/issues/2410) |
+| a motion's tracks of targets | `motion.c`, for their keys, and `morph_play.c`, for what of all that plays shows on a target | [mesh_anim: a motion that moves targets, and the game's weight over it](https://github.com/dvoyni/cog/issues/2408), [mesh_anim: a face played over a body, by `COG_BODY_PART_MORPHS`](https://github.com/dvoyni/cog/issues/2409) |
+| a file's targets | `src/gltf/targets.c`, over what `structure.c` reads, names and defaults among it; `loader.c` makes the mesh, in its piece | [gltf: a file's targets, their names and their default weights](https://github.com/dvoyni/cog/issues/2411) |
+| a clip's weights, and a skeleton with no joints | `src/gltf/clips.c`; `src/gltf/skeletons.c`, and `skeleton.c` for the call | [gltf: a clip's weights as tracks of its motion](https://github.com/dvoyni/cog/issues/2413), [gltf: clips that move targets alone, on a model with no skeleton](https://github.com/dvoyni/cog/issues/2414) |
+| tests | `tests/mesh_anim/morph_mesh_tests.c`, `morph_weight_tests.c`, `morph_motion_tests.c` and `morph_box_tests.c`, and in its `builtin/` `morph_pack_tests.c`, `shown_weight_tests.c`, `morph_draw_tests.c` and `morph_skin_tests.c`; `tests/scene/builtin/mesh_extra_tests.c` and `morph_tests.c`; `tests/gltf/target_tests.c` | the ticket whose code each tests |
+| the example and the benchmark | `examples/faces/`, its script `art.py`; `bench/faces/` | [mesh_anim: the `faces` example, the checklist's items and Zig's passage](https://github.com/dvoyni/cog/issues/2416), [mesh_anim: `bench-faces`, what targets cost the GPU, natively, on the web and on Android](https://github.com/dvoyni/cog/issues/2419) |
 
 ### The API surface
 
@@ -1078,7 +1163,7 @@ The first three tools come with that ticket and the last three with [mcp: an age
 
 **For Zig** nothing is new: a tool's object and strings, and the writer, come through the translated headers.
 
-**Skeletal animation.** Its versions: `cog.skeletal_anim` starts at 1.0.0 and stays there until v0.3.0 is out, however many tickets add to it. Scene's stays 2.0.0 and gfx's 7.0.0, which each moved to since v0.2.0. `cog/plugin.h` has no version.
+**Skeletal animation.** Its versions: `cog.mesh_anim` starts at 1.0.0 and stays there until v0.3.0 is out, however many tickets add to it. Scene's stays 2.0.0 and gfx's 7.0.0, which each moved to since v0.2.0. `cog/plugin.h` has no version.
 
 **Hooks,** plain exports of `cog/plugin.h`, after `cog_plugin_run_phase`, with [core: hooks between plugins, triggered by one and subscribed to by any](https://github.com/dvoyni/cog/issues/2302):
 
@@ -1112,7 +1197,7 @@ The comment of `cog_plugin_register_builtins_3d` becomes, with [skeletal_anim: a
 
 ```c
 // Registers what of cog's only a 3D game needs, after cog_plugin_register_builtins, or after the plugins of core, ecs
-// and scene: skeletal animation, cog_skeletal_anim_builtin_register, then the loader of glTF models,
+// and scene: skeletal animation, cog_mesh_anim_builtin_register, then the loader of glTF models,
 // cog_gltf_loader_register. No more than those calls, and those later 3D work adds.
 COG_API void cog_plugin_register_builtins_3d(void);
 ```
@@ -1131,7 +1216,7 @@ COG_API void cog_plugin_register_builtins_3d(void);
 // A box in the entity's own space that takes the place of its mesh's bounds in working out cog_bounds, and so in
 // culling, in the order of drawing and in picking: for an entity whose vertices its shader moves, as a flag's. An
 // entity without it has its mesh's, and one with no mesh, or a mesh not ready, has no bounds either way. A change
-// counts at the next scene_api->update. On an entity with a cog_skin below a skeleton, skeletal_anim writes it.
+// counts at the next scene_api->update. On an entity with a cog_skin below a skeleton, mesh_anim writes it.
 typedef struct cog_local_bounds {
     cog_box box;
 } cog_local_bounds;
@@ -1213,7 +1298,7 @@ fn cog_skin(instance: u32, joints: vec4u, weights: vec4f) -> mat4x4f
 
 And with [gfx, scene: a game's own shader draws the meshes of a model that have no joints](https://github.com/dvoyni/cog/issues/2306), where the contract says what a shader reads: a mesh without locations 5 and 6 gives a shader that reads them zeros, and any other location a mesh lacks is logged and the mesh not drawn.
 
-**`cog/plugins/skeletal_anim.h`,** whole, in the order it stands, included by `cog.h` after `scene.h`. The table after it says which ticket adds what:
+**`cog/plugins/mesh_anim.h`,** whole, in the order it stands, included by `cog.h` after `scene.h`. The table after it says which ticket adds what:
 
 ```c
 #include "../core.h"
@@ -1333,12 +1418,12 @@ typedef struct cog_joint_turn {
 } cog_joint_turn;
 
 // The joints of a character the game turns, on the entity with its cog_skeleton, written by
-// skeletal_anim_api->joint_turn.
+// mesh_anim_api->joint_turn.
 typedef struct cog_joint_turns {
     cog_joint_turn turns[COG_JOINT_MAX_TURNS];   // in no particular order
 } cog_joint_turns;
 
-// Has its entity follow a joint: skeletal_anim writes the entity's cog_transform, which it needs, in each
+// Has its entity follow a joint: mesh_anim writes the entity's cog_transform, which it needs, in each
 // scene_api->update, so the game does not. The entity is a child of the character, or stands below the entity of a
 // joint above its own, by a cog_joint_bind too. What it holds is its child, with a transform of its own. One that names
 // no joint of the character's stands at the character's place, with one warning.
@@ -1346,8 +1431,8 @@ typedef struct cog_joint_bind {
     const char *joint;   // its name, as a COG_FIELD_STRING_REF: a literal, or core_api->string_keep's
 } cog_joint_bind;
 
-typedef struct cog_skeletal_anim_api {
-    // skeletal_anim's components' ids, there from cog_skeletal_anim_builtin_register on, which registers and describes
+typedef struct cog_mesh_anim_api {
+    // mesh_anim's components' ids, there from cog_mesh_anim_builtin_register on, which registers and describes
     // them:
     cog_component (*skeleton_component)(void);       // holds a bare cog_skeleton
     cog_component (*skin_component)(void);           // holds a bare cog_skin
@@ -1422,27 +1507,27 @@ typedef struct cog_skeletal_anim_api {
     // exactly as what plays has it. It writes cog_joint_turns at once, as the calls above their component. A joint past
     // COG_JOINT_MAX_TURNS gives false and sets the last error.
     bool (*joint_turn)(cog_scene scene, cog_entity character, const char *joint, cog_quat rotation, cog_joint_space space, cog_joint_turn_way way, float weight);
-} cog_skeletal_anim_api;
+} cog_mesh_anim_api;
 
-#define COG_SKELETAL_ANIM_API         "cog.skeletal_anim"
-#define COG_SKELETAL_ANIM_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_MESH_ANIM_API         "cog.mesh_anim"
+#define COG_MESH_ANIM_API_VERSION COG_VERSION_NUM(1, 0, 0)
 
-static inline const cog_skeletal_anim_api *cog_skeletal_anim_api_get(void);   // the registered skeletal_anim at this header's version, or NULL
+static inline const cog_mesh_anim_api *cog_mesh_anim_api_get(void);   // the registered mesh_anim at this header's version, or NULL
 
 // Registers skeletal animation's plugin, which cog_plugin_register_builtins_3d does before the loader of models: cog's,
-// under COG_SKELETAL_ANIM_API, in the place of whatever is there. Requires core, platform, ecs and scene. It registers
+// under COG_MESH_ANIM_API, in the place of whatever is there. Requires core, platform, ecs and scene. It registers
 // its components with ecs and subscribes to scene's two hooks, so ecs's plugin comes before it, and a game's own components
 // after: without ecs, or with a component of one of their names, it ends the process with a fatal log.
-COG_API void cog_skeletal_anim_builtin_register(void);
+COG_API void cog_mesh_anim_builtin_register(void);
 
-static inline const cog_skeletal_anim_api *cog_skeletal_anim_api_get(void) {
-    return (const cog_skeletal_anim_api *)cog_api_get(COG_SKELETAL_ANIM_API, COG_SKELETAL_ANIM_API_VERSION);
+static inline const cog_mesh_anim_api *cog_mesh_anim_api_get(void) {
+    return (const cog_mesh_anim_api *)cog_api_get(COG_MESH_ANIM_API, COG_MESH_ANIM_API_VERSION);
 }
 ```
 
 | Added by | What |
 |---|---|
-| [skeletal_anim: a skeleton made in code, and where its joints are](https://github.com/dvoyni/cog/issues/2307) | `cog_skeleton`, `cog_joint`, `cog_skeleton_desc`, `cog_joint_space`; `skeleton_component`, `skeleton_create`, `skeleton_get`, `skeleton_destroy`, `joint_get_transform`; the api's name, version, getter and `cog_skeletal_anim_builtin_register` |
+| [skeletal_anim: a skeleton made in code, and where its joints are](https://github.com/dvoyni/cog/issues/2307) | `cog_skeleton`, `cog_joint`, `cog_skeleton_desc`, `cog_joint_space`; `skeleton_component`, `skeleton_create`, `skeleton_get`, `skeleton_destroy`, `joint_get_transform`; the api's name, version, getter and `cog_mesh_anim_builtin_register` |
 | [skeletal_anim: a motion made in code and played](https://github.com/dvoyni/cog/issues/2308) | `cog_motion`, `cog_motion_track_kind`, `cog_motion_track`, `cog_motion_desc`, `cog_motion_end` with `COG_MOTION_HOLD` and `COG_MOTION_LOOP`, `COG_MOTION_MAX_PLAYING`, `cog_motion_playing` with `motion`, `end`, `speed` and `start`, `cog_motion_state`; `motion_state_component`, `motion_create`, `motion_get`, `motion_destroy`, `motion_play`, `motion_set_speed`, `motion_stop`, `motion_get_time`, whose `body_part` is `NULL` alone and `fade_seconds` 0 alone, any other giving false with the last error, until the next tickets |
 | [skeletal_anim: motions faded from one to the next, and one that gives the body back](https://github.com/dvoyni/cog/issues/2309) | `COG_MOTION_GIVE_BACK`; `fade_start`, `fade_length` and `leaving` in `cog_motion_playing`; any `fade_seconds` |
 | [skeletal_anim: motions mixed by weights that keep step](https://github.com/dvoyni/cog/issues/2310) | `COG_MOTION_MAX_MIXED`; `mix` and `weight` in `cog_motion_playing`; `motion_play_mix`, `motion_set_weights` |
@@ -1461,9 +1546,9 @@ Each ticket puts its part where it stands above, in a struct's middle too, since
 
 | Metric | Unit | What it is |
 |---|---|---|
-| `cog.skeletal_anim.characters` | count | characters posed in the frame |
-| `cog.skeletal_anim.joints` | count | their joints |
-| `cog.skeletal_anim.pose` | seconds | the time it took |
+| `cog.mesh_anim.characters` | count | characters posed in the frame |
+| `cog.mesh_anim.joints` | count | their joints |
+| `cog.mesh_anim.pose` | seconds | the time it took |
 
 **For Zig** nothing is new.
 
@@ -1587,15 +1672,15 @@ typedef struct cog_material_sampler { const char *name; cog_gfx_sampler sampler;
 
 The comment before the desc, on variants, says with the first of them what a flag is, by the table in [Materials](architecture.md#scene), in place of what it says of `unlit` and `lit` alone.
 
-`cog_local_bounds`' comment becomes, with [scene: an entity drawn several times in a view, each with a number of its own](https://github.com/dvoyni/cog/issues/2362):
+`cog_local_bounds`' comment becomes, with [scene: an entity drawn several times in a view, each with a number of its own](https://github.com/dvoyni/cog/issues/2362) and, for morph targets, [mesh_anim: a mesh's box grows with its weights](https://github.com/dvoyni/cog/issues/2407):
 
 ```c
 // A box in the entity's own space that takes the place of its mesh's bounds in working out cog_bounds, and so in
 // culling, in the order of drawing and in picking: for an entity whose vertices its shader moves, as a flag's. An
 // entity without it has its mesh's, and one with a mesh not ready has none. One with no mesh has its bounds by it, and
 // is among a view's entities, so that a subscriber of COG_SCENE_DRAW_HOOK can have it drawn; picking leaves it out. A
-// change counts at the next scene_api->update. On an entity with a cog_skin below a skeleton skeletal_anim writes it,
-// and on one with a cog_terrain terrain does.
+// change counts at the next scene_api->update. On an entity with a cog_skin below a skeleton, and on one whose mesh has
+// morph targets, mesh_anim writes it, and on one with a cog_terrain terrain does.
 ```
 
 **Scene's measure of detail,** before `cog_scene_pass`, with [scene: detail, how large a thing stands on the screen, and one control for it](https://github.com/dvoyni/cog/issues/2361):
@@ -1713,7 +1798,7 @@ The comment of `cog_plugin_register_builtins_3d` becomes, with the first of them
 
 ```c
 // Registers what of cog's only a 3D game needs, after cog_plugin_register_builtins, or after the plugins of core, ecs
-// and scene: skeletal animation, cog_skeletal_anim_builtin_register, then the loader of materials' files,
+// and scene: skeletal animation, cog_mesh_anim_builtin_register, then the loader of materials' files,
 // cog_material_loader_register, then that of glTF models, cog_gltf_loader_register. No more than those calls, and
 // those later 3D work adds. A game with terrain calls cog_terrain_builtin_register too.
 COG_API void cog_plugin_register_builtins_3d(void);
@@ -1751,7 +1836,7 @@ The first with [scene: detail, how large a thing stands on the screen, and one c
 COG_API COG_THREADSAFE cog_decoder_answer cog_decoder_read_exact_png(cog_bytes file, cog_decoded_image *image);
 ```
 
-**`cog/plugins/terrain.h`,** which `cog.h` includes after `cog/plugins/skeletal_anim.h`, as it stands once all have landed; `api.md` has its section, terrain, after skeletal_anim's:
+**`cog/plugins/terrain.h`,** which `cog.h` includes after `cog/plugins/mesh_anim.h`, as it stands once all have landed; `api.md` has its section, terrain, after mesh_anim's:
 
 ```c
 #include "../plugin.h"
@@ -1971,6 +2056,322 @@ The flags it gives are `HAS_HOLES`, `HAS_TWO_SPLAT_MAPS` and `HAS_COLOR_PICTURE`
 
 **For Zig** nothing is new.
 
+**Morph targets.** Its versions: `cog.mesh_anim` starts at 1.0.0 and stays there until v0.3.0 is out, as for skeletal animation. Scene's stays 2.0.0 and gfx's 7.0.0, which each moved to since v0.2.0; gfx gains nothing. Each part below stands in its header in the order it has here, whichever ticket lands first.
+
+**A mesh's flag and another module's data on it,** in `cog/plugins/scene.h` after `cog_mesh_layout` and the example below it, with [scene: a mesh that tells its shader a flag and carries another module's data](https://github.com/dvoyni/cog/issues/2400):
+
+```c
+// What another module puts on a mesh it makes: a flag for its shader, and data of its own. scene knows the meaning of
+// neither. Two modules tell their data apart by release.
+typedef struct cog_mesh_extra {
+    const char *flag;   // the mesh counts as having it as its shader's variant is chosen, as the flags of its attributes:
+                        // "HAS_" and a name in capitals; copied; NULL = none
+    void       *data;   // the module's own
+    void      (*release)(void *data);   // called with data once, on the main thread, when the mesh no longer has it: it
+                        // was destroyed, unloaded, made again by a reload, refused, or lost with its device, whose
+                        // reload then brings the mesh, and its data, anew; or the game quits. NULL = nothing to let go of
+} cog_mesh_extra;
+```
+
+**Appended to `cog_scene_api`,** after `material_get_binding`, in this order, the first two with [scene: a mesh that tells its shader a flag and carries another module's data](https://github.com/dvoyni/cog/issues/2400) and the third with [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402):
+
+```c
+    // As mesh_create, for a module that gives the mesh a flag and data of its own, extra, copied; NULL = none, and then
+    // it is mesh_create. mesh_update refuses such a mesh, saying to make a new one. extra's release is called however
+    // this ends, for a mesh refused too, once a frame ends, with no update running, and never inside the call.
+    COG_THREADSAFE cog_mesh (*mesh_create_with_extra)(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_mesh_extra *extra);
+    // What the mesh was made with, valid until the frame ends, or on another thread than the main one while the mesh is
+    // known to live. NULL, silently, for a mesh made without, for one not READY and for 0; for a stale one NULL too,
+    // setting the last error.
+    COG_THREADSAFE const cog_mesh_extra *(*mesh_get_extra)(cog_mesh mesh);
+
+    // Called by a subscriber of COG_SCENE_DRAW_HOOK alone, on the thread it is called on, while it is called: room for
+    // count vertices, moved, in this frame's buffer, for cog_scene_draw_data's first_vertices, which gives where they
+    // begin, counted in cog_moved_vertex. Nothing is in them until a subscriber of COG_SCENE_MOVE_VERTICES_HOOK writes
+    // them, all of them. 0, silently, where the frame has no more room: the entity is then to be drawn in its mesh's
+    // own shape. Anywhere else, or for a count of 0, it gives 0 too, and sets the last error.
+    uint32_t (*moved_vertices_add)(cog_scene scene, uint32_t count);
+```
+
+`mesh_update`'s comment gains `refused for a mesh made with an extra (mesh_create_with_extra)`, with [scene: a mesh that tells its shader a flag and carries another module's data](https://github.com/dvoyni/cog/issues/2400), and `drawing_add`'s, with [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402), that it is not for an entity given moved vertices in this view either.
+
+**Moved vertices, and the hook that writes them,** in `cog/plugins/scene.h`, with [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402). The hook's name stands after `COG_SCENE_DRAW_HOOK`, `cog_moved_vertex` after `cog_joint_matrix`, and the last struct after `cog_scene_draw_data`, which gains `first_vertices` right after `first_joints`:
+
+```c
+// On the main thread, inside the render, for each view after COG_SCENE_DRAW_HOOK, where its subscribers asked for moved
+// vertices, and before the view's first pass: a subscriber writes them, by a dispatch into the buffer given, or by
+// gfx_api->buffer_update. No other subscriber asks for more until the frame's next view, so the buffer is the one this
+// view draws from. It is called too where nobody asked in this view but its buffer is a new one, by is_new. data is a
+// cog_scene_move_vertices_data.
+#define COG_SCENE_MOVE_VERTICES_HOOK "cog.scene.move_vertices"
+
+// A vertex moved, as cog:wgsl/morph's cog_morph reads it: in its mesh's own space, before any joint bends it.
+typedef struct cog_moved_vertex {
+    cog_vec3 position;
+    uint32_t normal;   // of length 1, packed as cog:wgsl/packed_normal's cog_pack_normal packs it; 0x80008000 = none, the
+                       // mesh's own staying
+} cog_moved_vertex;
+
+typedef struct cog_scene_draw_data {
+    cog_scene         scene;
+    const cog_entity *entities;       // those the view shows after culling, each once, in no particular order
+    uint32_t          entity_count;
+    uint32_t         *first_joints;   // for each of entities, where its joints' matrices begin, by
+                                      // scene_api->joint_matrices_add: 0 = none, the mesh drawn as it is. A
+                                      // subscriber writes it, and what it wrote stands for the frame's later views too
+    uint32_t         *first_vertices;    // the same for where its moved vertices begin, by
+                                         // scene_api->moved_vertices_add: 0 = none, the mesh drawn in its own shape. For
+                                         // an entity whose mesh has the flag HAS_MORPH_TARGETS, one for each vertex of
+                                         // it, in the mesh's order
+    cog_mat4         view, projection;   // the view's
+    cog_scene_detail detail;             // its measure
+} cog_scene_draw_data;
+
+typedef struct cog_scene_move_vertices_data {
+    cog_scene      scene;
+    cog_gfx_buffer buffer;   // where they go, a cog_moved_vertex each, bound whole
+    bool           is_new;   // it is not the buffer of the frame's views before, which outgrew theirs: what was written
+                             // for those is to be written again, into this one, at the same places
+} cog_scene_move_vertices_data;
+
+COG_STATIC_ASSERT(sizeof(cog_moved_vertex) == 16, "cog_moved_vertex's layout");
+```
+
+**`cog:wgsl/moved`,** an include of scene's, with [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402), which `cog:wgsl/skin` and `cog:wgsl/morph` include and no shader needs to by itself. It takes the place of `joint_matrices` in `cog:wgsl/skin`:
+
+```wgsl
+#include cog:wgsl/scene
+
+// What moves the vertices of the frame's meshes, in the binding that cog:wgsl/sprite and cog:wgsl/text give theirs:
+// joints' matrices, three of these each, a cog_joint_matrix's rows, and moved vertices, one each, a cog_moved_vertex.
+// They are whole numbers since a packed normal read as a float may be changed; what is a float is had by bitcast. The
+// first three are nobody's. Where the view shows no entity given any there are four, never read.
+@group(0) @binding(7) var<storage> moved: array<vec4u>;
+
+// Where what moves the draw's instance begins, 0 for none: x its joints' matrices, counted in matrices, y its moved
+// vertices, counted in vertices.
+fn cog_moved_get_first(instance: u32) -> vec2u {
+    if arrayLength(&moved) <= 4u { return vec2u(0u); }
+    // After the indices of the view's instances, in their order, a number each.
+    let number = indices[arrayLength(&indices) / 2u + instance];
+    if (number & 0x80000000u) == 0u { return vec2u(number, 0u); }
+    return moved[number & 0x7fffffffu].xy;
+}
+```
+
+`cog_skin` keeps its signature and what it gives. It takes `cog_moved_get_first(instance).x` for where its matrices begin, and matrix `i` is `moved[3 * i]` to `moved[3 * i + 2]`, each `bitcast<vec4f>`.
+
+**`cog:wgsl/packed_normal`,** an include with no binding, since a compute shader that writes moved vertices includes it too, with [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402):
+
+```wgsl
+// A normal in 4 bytes, by its place on an octahedron, two numbers of 16 bits, within 0.01 degrees.
+const cog_no_normal = 0x80008000u;   // which no normal packs to
+
+// normal: of any length but 0.
+fn cog_pack_normal(normal: vec3f) -> u32 {
+    let n = normal / (abs(normal.x) + abs(normal.y) + abs(normal.z));
+    let folded = (1.0 - abs(n.yx)) * select(vec2f(-1.0), vec2f(1.0), n.xy >= vec2f(0.0));
+    return pack2x16snorm(select(folded, n.xy, n.z >= 0.0));
+}
+
+// Of length 1. Not for cog_no_normal.
+fn cog_unpack_normal(bits: u32) -> vec3f {
+    let p = unpack2x16snorm(bits);
+    let z = 1.0 - abs(p.x) - abs(p.y);
+    let fold = max(-z, 0.0);
+    return normalize(vec3f(p + select(vec2f(fold), vec2f(-fold), p >= vec2f(0.0)), z));
+}
+```
+
+**`cog:wgsl/morph`,** an include of scene's, with [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402):
+
+```wgsl
+#include cog:wgsl/moved
+#include cog:wgsl/packed_normal
+
+// A vertex's shape in its mesh's own space, as its attributes give it. A shader that needs less gives zeros for the rest.
+struct CogShape {
+    position: vec3f,
+    normal: vec3f,
+    tangent: vec4f,   // w its sign
+}
+
+// The vertex as the instance's morph targets have it, before cog_skin bends it: its position and its normal moved, the
+// tangent made square to that normal, its sign kept. shape itself for a mesh with no targets, for an entity whose
+// weights are all 0, and for a normal of a mesh that has none. instance and vertex are @builtin(instance_index) and
+// @builtin(vertex_index), read by the entry point itself, as D3D12 needs. It tests HAS_MORPH_TARGETS itself.
+//   let shape = cog_morph(in.instance, in.vertex, CogShape(in.position, in.normal, in.tangent));
+fn cog_morph(instance: u32, vertex: u32, shape: CogShape) -> CogShape
+```
+
+`HAS_MORPH_TARGETS` is the flag of a mesh that `morph_mesh_create` made with targets. The scene shader contract in `scene.h` says of binding 7, in place of its lines for `joint_matrices`:
+
+```c
+//   @group(0) @binding(7) var<storage> moved: array<vec4u>;       // the joints' matrices and the moved vertices of
+//                                                                 // the frame's meshes, declared by
+//                                                                 // #include cog:wgsl/skin, for its cog_skin, and
+//                                                                 // by #include cog:wgsl/morph, for its cog_morph
+```
+
+**`cog/plugins/mesh_anim.h`.** The table after the parts says which ticket adds what. `cog_skeleton_desc`'s `joint_count` may be 0:
+
+```c
+    uint32_t         joint_count;   // 0 = none: a character whose motions move morph targets alone
+```
+
+`skeleton_create`'s comment says so too, and no longer that a desc with no joint is refused.
+
+The tracks of a motion:
+
+```c
+typedef enum cog_motion_track_kind {
+    COG_MOTION_TRACK_TURN, COG_MOTION_TRACK_MOVE, COG_MOTION_TRACK_SCALE,   // a joint
+    COG_MOTION_TRACK_MORPH                                                  // a morph target's weight
+} cog_motion_track_kind;
+
+typedef struct cog_motion_track {
+    const char           *joint;        // of the skeleton's; one track of each kind for a joint; NULL for a target
+    cog_motion_track_kind kind;
+    bool                  is_stepped;   // each key holds until the next, in place of going over to it
+    uint32_t              key_count;    // at least 1
+    const float          *times;        // seconds, each later than the one before
+    const float          *values;       // for each key x, y, z, w of a rotation for a turn, x, y, z for a move or a scale, in
+                                        // the place of the joint's own rest values, in its parent's space, and for a
+                                        // target one number, its weight, kept as given
+    const char           *target;       // for COG_MOTION_TRACK_MORPH, the morph target's name, on every mesh of the
+                                        // character that has it; one track for a target; else NULL
+} cog_motion_track;
+```
+
+What plays, beside `COG_MOTION_MAX_MIXED`, and in `cog_motion_playing`:
+
+```c
+// Given where a body part's name is: the character's morph targets, over all that plays elsewhere on it. Of a motion
+// played here only the targets show, never its joints. No joint is found by this name.
+#define COG_BODY_PART_MORPHS "cog:morphs"
+
+    const char    *body_part;     // the name of the joint it plays on with all below; NULL = the whole body;
+                                  // COG_BODY_PART_MORPHS = its morph targets alone
+```
+
+The comments of the calls that take a `body_part` say so too. `motion_create`'s refuses two tracks for one target, a track of a target with no `target`, and one of a joint with no `joint`; a motion with no track of a joint fits any skeleton, and one with some that has no joint in common with the character's is an error as before.
+
+A mesh's targets and an entity's weights, after `cog_joint_bind`:
+
+```c
+// A morph target of a mesh made by mesh_anim_api->morph_mesh_create: how far it moves each vertex at a weight of 1.
+typedef struct cog_morph_target {
+    const char *name;        // NULL = it goes by its number among the mesh's, "target/0"
+    cog_bytes   positions;   // a cog_vec3 for each vertex, how far it is moved; empty = none is
+    cog_bytes   normals;     // the same for its normal, a change and not the moved normal itself; empty = none
+    float       weight;      // what it shows where nothing says otherwise
+} cog_morph_target;
+
+#define COG_MORPH_MAX_TARGETS 256   // on one mesh
+#define COG_MORPH_MAX_WEIGHTS 64    // on one entity
+
+typedef struct cog_morph_weight {
+    const char *target;   // its name, as a COG_FIELD_STRING_REF: a literal, or core_api->string_keep's; NULL = a free
+                          // place
+    float       weight;   // kept as given, below 0 and above 1 too
+} cog_morph_weight;
+
+// The weights the game gives morph targets by their names, on a character's entity, on a mesh's or on any between,
+// written by mesh_anim_api->morph_set_weight and morph_clear_weight, or by the game itself. For each of its targets a
+// mesh takes the first given for that name on its own entity or going up from it, as far as the nearest entity with a
+// cog_skeleton, or the top of the tree where there is none.
+typedef struct cog_morph_weights {
+    cog_morph_weight weights[COG_MORPH_MAX_WEIGHTS];   // in no particular order
+} cog_morph_weights;
+```
+
+In `cog_mesh_anim_api`, the id after `joint_bind_component`, the rest at its end, after `joint_turn`:
+
+```c
+    cog_component (*morph_weights_component)(void);   // holds a cog_morph_weights
+
+    // Morph targets.
+
+    // A mesh with target_count targets, an ordinary cog_mesh, scene's, drawn and destroyed as any other, but that
+    // scene_api->mesh_update refuses it. layout, vertices and indices are scene_api->mesh_create's; all that is pointed
+    // at is copied. Each target keeps only the vertices it moves, a position's change to 16 bits of the largest in the
+    // mesh and a normal's to 8. No target gives a plain mesh. Refused, with 0 and the last error, which names the
+    // target: positions or normals that are not one for each vertex, normals for a mesh without, two targets of one
+    // name, more than COG_MORPH_MAX_TARGETS, a number that is not finite, more than 4194240 vertices, and targets that
+    // take over 128 MiB together.
+    COG_THREADSAFE cog_mesh (*morph_mesh_create)(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_morph_target *targets, uint32_t target_count);
+
+    // Weights. Each gives false alone for scene 0 and for an entity not alive in its world. The first two write
+    // cog_morph_weights at once, adding it where the entity has none, as the calls that play motions do their component.
+
+    // Gives target, by its name, weight, on entity and for the meshes below it (cog_morph_weights), over whatever
+    // motion moves it, until it is given another or let go. At 0 the target is off. A name no mesh has is kept: once the
+    // meshes are ready and drawn, one warning names it and the entity. The name is kept, as by core_api->string_keep.
+    // False, with the last error, for a weight that is not finite, for no name, and for one name more than
+    // COG_MORPH_MAX_WEIGHTS.
+    bool (*morph_set_weight)(cog_scene scene, cog_entity entity, const char *target, float weight);
+    // Lets go of what entity itself was given for target, or for all with NULL: a weight above it, a motion, or the mesh's
+    // default shows again. True where there was none.
+    bool (*morph_clear_weight)(cog_scene scene, cog_entity entity, const char *target);
+    // What target shows at entity as the scene's clock stands, whoever set it, in view or not: the game's nearest
+    // weight, else what the character's motions give, else the default of the first mesh, in tree order, that takes its
+    // weights from entity or through it. False, with 0 in *weight, where none of the three gives it.
+    bool (*morph_get_weight)(cog_scene scene, cog_entity entity, const char *target, float *weight);
+    // The names of the targets of the meshes that take their weights from entity or through it, each once, in the
+    // meshes' tree order and each mesh's own: up to capacity of them into names, valid until the game exits. Gives how
+    // many there are, so a capacity of 0, with NULL, asks. A mesh still loading has none. 0 for scene 0 and for an entity
+    // not alive in its world.
+    uint32_t (*morph_get_targets)(cog_scene scene, cog_entity entity, const char **names, uint32_t capacity);
+```
+
+| Added by | What |
+|---|---|
+| [mesh_anim: a mesh with targets made in code](https://github.com/dvoyni/cog/issues/2401) | `cog_morph_target`, `COG_MORPH_MAX_TARGETS`; `morph_mesh_create` |
+| [mesh_anim: a target's weight set by the game, by name, for all of a character's meshes](https://github.com/dvoyni/cog/issues/2403) | `cog_morph_weight`, `COG_MORPH_MAX_WEIGHTS`, `cog_morph_weights`; `morph_weights_component`, `morph_set_weight`, `morph_clear_weight`, `morph_get_weight`, `morph_get_targets` |
+| [mesh_anim: a motion that moves targets, and the game's weight over it](https://github.com/dvoyni/cog/issues/2408) | `COG_MOTION_TRACK_MORPH`, `target` in `cog_motion_track` |
+| [mesh_anim: a face played over a body, by `COG_BODY_PART_MORPHS`](https://github.com/dvoyni/cog/issues/2409) | `COG_BODY_PART_MORPHS` |
+| [gltf: clips that move targets alone, on a model with no skeleton](https://github.com/dvoyni/cog/issues/2414) | a `cog_skeleton_desc` of 0 joints |
+
+Each ticket puts its part where it stands above, in a struct's middle too, since 1.0.0 is not out.
+
+**The dispatch's shader,** `src/mesh_anim/builtin/wgsl/morph_dispatch.wgsl`, is no game's to include, with [mesh_anim: a mesh drawn in its moved shape, by a dispatch once a frame](https://github.com/dvoyni/cog/issues/2404). Its bindings:
+
+```wgsl
+#include cog:wgsl/packed_normal
+
+struct Mesh {
+    vertex_count: u32,
+    range: f32,            // what a position's change of 1 stands for
+    first_block: u32,      // in targets, where the targets' blocks begin, after the mesh's own vertices
+    first_record: u32,     // in targets, where the records begin
+    first_entity: u32,     // in jobs, the dispatch's first
+}
+
+@group(0) @binding(0) var<uniform> mesh: Mesh;
+// The mesh's one buffer, in three runs: its own vertices, a cog_moved_vertex each; for each target that moves any, a
+// block for each 32 vertices, two numbers, a bit for each vertex it moves and which record is the first of theirs; and
+// the records. A target that moves none has no block, and is in no list of jobs.
+@group(0) @binding(1) var<storage> targets: array<u32>;
+// The view's: four numbers an entity, where its vertices begin in moved, where its weights begin here, how many they are
+// and 0; then for each weight that is not 0 two, which block is the target's first, and the weight's bits.
+@group(0) @binding(2) var<storage> jobs: array<u32>;
+@group(0) @binding(3) var<storage, read_write> moved: array<vec4u>;
+
+@compute @workgroup_size(64)
+fn cs_main(@builtin(global_invocation_id) id: vec3u)   // x the vertex, y the entity
+```
+
+A record is three numbers: x and y of the position's change, `unpack2x16snorm` of the first; its z, the low half of the second; and the normal's change, its x and y the two high bytes of the second and its z the lowest of the third, by `unpack4x8snorm`, times 2. The rest of the third is 0. Which record is a vertex's: the block's first, and as many more as bits below the vertex's are set.
+
+**The metrics,** none of which stands, with [mesh_anim: more moved vertices than a frame takes, and what the profiler tells of them](https://github.com/dvoyni/cog/issues/2405):
+
+| Metric | Unit | What it is |
+|---|---|---|
+| `cog.mesh_anim.morphed_meshes` | count | meshes the dispatch moved in the frame, each entity's counted |
+| `cog.mesh_anim.morphed_vertices` | count | their vertices |
+
+**For Zig** nothing is new, and an agent gets no new tool.
+
 ### Build order
 
 The tickets' blocking edges, each step once those it names are there. For prefabs and JSON, on the map's branch:
@@ -2057,6 +2458,23 @@ For terrain, on the map's branch:
     - [terrain: a benchmark of 4 × 4 km, natively, on the web and on Android](https://github.com/dvoyni/cog/issues/2384), once lights out of range, rays, changes, 8 grounds and steep ground are;
     - [terrain: checks by eye, its weight on the web, and the owner's phone](https://github.com/dvoyni/cog/issues/2385), once those two, a game's own shader and a model's keys are.
 
+For morph targets, on the map's branch, after terrain, whose variants and drawings it stands beside:
+
+1. **The rename,** [mesh_anim: `skeletal_anim` renamed](https://github.com/dvoyni/cog/issues/2398), then **the docs,** [morph: the decisions in architecture.md, spec-v0.3.0.md and the Roadmap](https://github.com/dvoyni/cog/issues/2399).
+2. **scene's mesh,** [scene: a mesh that tells its shader a flag and carries another module's data](https://github.com/dvoyni/cog/issues/2400); then side by side [mesh_anim: a mesh with targets made in code](https://github.com/dvoyni/cog/issues/2401) and scene's moved vertices, [scene: `cog_morph`, a mesh drawn from vertices already moved, in lit, in unlit and in a game's own shader](https://github.com/dvoyni/cog/issues/2402).
+3. **Weights,** [mesh_anim: a target's weight set by the game, by name, for all of a character's meshes](https://github.com/dvoyni/cog/issues/2403), once a mesh has targets.
+4. **Once a target has a weight,** side by side: the picture, [mesh_anim: a mesh drawn in its moved shape, by a dispatch once a frame](https://github.com/dvoyni/cog/issues/2404), once scene draws moved vertices too; boxes, [mesh_anim: a mesh's box grows with its weights](https://github.com/dvoyni/cog/issues/2407); and motions, [mesh_anim: a motion that moves targets, and the game's weight over it](https://github.com/dvoyni/cog/issues/2408).
+5. **Once a mesh is drawn moved,** side by side: [mesh_anim: more moved vertices than a frame takes, and what the profiler tells of them](https://github.com/dvoyni/cog/issues/2405) and [mesh_anim: a skinned mesh moved by its targets, then bent by its joints](https://github.com/dvoyni/cog/issues/2406).
+6. **Once a motion moves targets:** [mesh_anim: a face played over a body, by `COG_BODY_PART_MORPHS`](https://github.com/dvoyni/cog/issues/2409); then [mesh_anim: the box of a character whose motion moves its targets](https://github.com/dvoyni/cog/issues/2410), once boxes grow too.
+7. **The loader:** once a mesh with targets is made in code, [gltf: a file's targets, their names and their default weights](https://github.com/dvoyni/cog/issues/2411); then, once motions move targets, [gltf: a clip's weights as tracks of its motion](https://github.com/dvoyni/cog/issues/2413); then [gltf: clips that move targets alone, on a model with no skeleton](https://github.com/dvoyni/cog/issues/2414).
+8. **Shown and measured,** last:
+   - [mesh_anim: the `faces` example, the checklist's items and Zig's passage](https://github.com/dvoyni/cog/issues/2416), once a skinned mesh is moved, boxes grow, a face plays over a body and clips are read;
+   - [gltf: Khronos' samples with targets on `examples/models`' pages, compared by eye](https://github.com/dvoyni/cog/issues/2417), once a mesh is drawn moved and clips move targets alone;
+   - [gltf: the real files with targets gone through once, and a face compared with Blender](https://github.com/dvoyni/cog/issues/2418), once a skinned mesh is moved, motions' boxes, a file's targets and clips of targets alone are there;
+   - [mesh_anim: `bench-faces`, what targets cost the GPU, natively, on the web and on Android](https://github.com/dvoyni/cog/issues/2419), once the limit, the metrics and a skinned mesh are;
+   - [mesh_anim: what weights and boxes cost the processor, in `bench-characters`](https://github.com/dvoyni/cog/issues/2420), once motions' boxes and a file's targets are;
+   - [mesh_anim: what morph targets weigh on the web, and the owner's phone](https://github.com/dvoyni/cog/issues/2421), after all of those.
+
 ### The proof
 
 What proves each part, beside its tests. For prefabs:
@@ -2107,7 +2525,7 @@ For skeletal animation:
   - a key or a button brings a crowd, 100 on phones and the web and 1000 on a desktop.
 - **Khronos' samples** that have clips, 28 of them, play on the pages of `examples/models`, one clip at a time, Space for the next, each compared once by eye with its picture.
 - **Real files,** once, by hand, none committed: the free packs' 156 files with skins and 62 with clips alone, loaded and played, each warning and each broken pose looked into; and a clip exported from Blender, its joints within 1 mm of where Blender has them.
-- **The benchmark,** `bench/characters/`, `zig build bench-characters`, run by hand outside the suite, natively and on the web with `-Dtarget=wasm32-wasi`. `skeletal_anim`'s time in a frame, on one thread:
+- **The benchmark,** `bench/characters/`, `zig build bench-characters`, run by hand outside the suite, natively and on the web with `-Dtarget=wasm32-wasi`. `mesh_anim`'s time in a frame, on one thread:
 
   | | At most |
   |---|---|
@@ -2143,6 +2561,31 @@ For terrain:
 - **What scene learned costs others nothing they would notice,** by `zig build bench-sprites` and `zig build bench-characters`, before and after.
 - **By hand,** a section of the checklist, the example's steps with what should appear, for each system and browser, and one for Safari alone, a splat map read exactly where its fourth weight is 0. They are the owner's to run.
 - **Zig** gets a short passage in its guide that makes a terrain, and Pop stays as it is. An agent gets no new tools, since ecs's show a terrain's entity.
+
+For morph targets:
+
+- **The example,** `examples/faces`, its model written by a script beside it, nothing downloaded: a rounded head on a joint at the neck, with teeth, brows and a hat as meshes of their own, and about ten targets; run with the others on every platform:
+  - sliders for `Smile`, `JawOpen`, `Blink` and `Size`, each set once, on the character: the teeth follow the jaw, and the hat follows `Size`;
+  - a clip, `Talk`, on `COG_BODY_PART_MORPHS`, over a nod of the neck;
+  - a slider moved while it talks takes that target over, and a button lets it go again;
+  - a flag beside it, made in code by `morph_mesh_create`, on a shader of the game's own that calls `cog_morph`.
+- **Khronos' samples** with targets, AnimatedMorphCube, MorphPrimitivesTest, MorphStressTest and SimpleMorph, on the pages of `examples/models`, each compared once by eye with its picture.
+- **Real files,** once, by hand, none committed: each that the research gathered, its targets turned on and its clips played, each warning and each broken shape looked into; and a face out of the owner's Blender, its moved vertices within 0.1 mm of Blender's own.
+- **The benchmarks,** run by hand outside the suite. The GPU's time is `bench/faces/`'s, `zig build bench-faces`, natively, on the web with `-Dtarget=wasm32-wasi` and on an Android device; the processor's is in new rows of `bench/characters/`, on one thread, with no device. What targets **add** to a frame:
+
+  | | At most |
+  |---|---|
+  | GPU: 10 faces of about 7000 vertices, 30 of 52 targets on, on the small Radeon, natively and in Chromium | 0.6 ms |
+  | GPU: 100 skinned characters of 3000 vertices, 2 targets on, on the same | 1.2 ms |
+  | GPU: 1000 of those, on the GeForce | 0.5 ms |
+  | processor: 10 faces, each playing a clip of 52 tracks, on the owner's desktop, and in Chromium on the same | 0.1 ms, 0.2 on the web |
+  | processor: 1000 characters on the desktop and 100 on the web, 2 weights of each changed at every update, boxes among it | 0.6 ms, 0.15 on the web |
+
+  The processor's limits are estimates, from what skeletons cost. They print too, with no limit set: the same faces with every weight at 0, and a scene of skinned meshes, sprites and texts beside moved ones, for the buffer they share; a thousand with targets that stand still; the first play of a motion that moves targets; and a face of 60 targets packed as it loads on the web, with the longest frame meanwhile. What is well over goes back to the owner. The processor's part is within both its limits. The numbers go into [What morph targets cost](architecture.md#what-morph-targets-cost).
+- **The owner's Android phone,** once, by `bench/faces/`. Where the ten faces or the crowd of 100 do not hold 60 frames a second it goes back to the owner with what costs the most, before the map's build counts as done. A moto g06 holds neither, with targets or without, and the owner accepted that on 2026-12-30.
+- **The weight on the web:** at most 2 KB in gzip over the whole map for a game with scene that does not make the 3D call, which the owner raised from 1 KB once the first parts were measured, or it goes back to the owner, and no time in a frame that `zig build bench-sprites` can measure. What `mesh_anim` and the loader gain is measured part by part, with no limit. It is within the limit, and `bench-sprites` tells no difference. The parts are in [What morph targets cost](architecture.md#what-morph-targets-cost).
+- **By hand,** a section of the checklist, the example's steps with what should appear, for each system and browser. They are the owner's to run.
+- **Zig** gets a short passage in its guide that sets a weight and plays a face.
 
 ## Testing Decisions
 
@@ -2183,11 +2626,11 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
 - **What is not tested** of the tools: any time, and an agent.
 
 - **The seams** for skeletal animation, highest first:
-  1. **The api, driven by `cog/test.h`,** in `tests/skeletal_anim/`, on headless, on skeletons and motions made in code: what is played, by joints' places; things hung, turns, other proportions, saves and boxes. Natively and on the web.
+  1. **The api, driven by `cog/test.h`,** in `tests/mesh_anim/`, on headless, on skeletons and motions made in code: what is played, by joints' places; things hung, turns, other proportions, saves and boxes. Natively and on the web.
   2. **`tests/gltf/`** for what the loader makes of skins, bones, clips and plain nodes, on small texts in the source; its fuzz program covers them too.
   3. **`tests/scene/`** for the two hooks, by a plugin of the test's own, for `cog_local_bounds`, and by pixels for a mesh bent by matrices the test gives. **`tests/core/`** for hooks alone. **`tests/gfx/`** for a buffer of one value for all vertices.
-  4. **A few that read pixels** in `tests/skeletal_anim/`: a character's mesh in its pose, and after a lost device.
-  5. **`zig build check-plugins`:** a program that does not make the 3D call holds none of `skeletal_anim`.
+  4. **A few that read pixels** in `tests/mesh_anim/`: a character's mesh in its pose, and after a lost device.
+  5. **`zig build check-plugins`:** a program that does not make the 3D call holds none of `mesh_anim`.
   6. **The `characters` example's smoke runs.**
 - **What is not tested** of it by the suite: Khronos' models, the packs, Blender's export, and any time.
 
@@ -2198,6 +2641,16 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
   4. **`zig build check-plugins`:** a program that registers no terrain holds none of it, one that does not make the 3D call holds no loader of materials' files, and one that does not read an exact PNG holds none of that.
   5. **The `terrain` example's smoke runs.**
 - **What is not tested** of it by the suite: a shadow's view by its camera's measure, which the map of [shadows](https://github.com/dvoyni/cog/issues/2119) tests, Safari, a real landscape, and any time.
+
+- **The seams** for morph targets, highest first:
+  1. **The api, driven by `cog/test.h`,** in `tests/mesh_anim/`, on headless, on meshes made in code: which weight a mesh takes, with clothes put on later, a rider and its horse, letting go and a save; what plays over what, a face over a walk and a blink over speech; boxes; and each refusal. Natively and on the web.
+  2. **`tests/gltf/`** for what the loader makes of a file's targets, their names, their defaults and the clips that move them, on small texts in the source, odd ones among them; its fuzz program damages them too.
+  3. **`tests/scene/`** for a mesh's flag and another module's data, let go of in each way, and, by pixels, for vertices the test itself writes at `cog.scene.move_vertices`: a game's own shader on a mesh with targets and on one without, a draw where some instances have moved vertices and some none, one whose first instance is not 0, and a moved mesh, a skinned one, a sprite and a text in one view.
+  4. **A few that read pixels** in `tests/mesh_anim/`: a mesh where the sum of its targets puts it, in `lit` and in a pass of depth alone; one with a skin too; a target that cancels a normal; and all after a lost device.
+  5. **`mesh_anim`'s private header:** that a target read back is off by no more than its form allows.
+  6. **`zig build check-plugins`:** a program that does not make the 3D call holds none of it.
+  7. **The `faces` example's smoke runs.**
+- **What is not tested** of it by the suite: Khronos' models, real faces, Blender's export, and any time.
 
 ## Out of Scope
 
@@ -2262,12 +2715,21 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
   - matrices, structs within structs and storage buffers set from a material's file;
   - a limit to how many variants there are;
   - an image resized or converted to fit an array, one KTX2 that holds a whole array or cube, and an image file put into one layer of a texture that is there.
+- **For morph targets,** as the map [cog: morph targets, a mesh's shape moved between the ones its model holds](https://github.com/dvoyni/cog/issues/2118) rules out:
+  - cloth and other simulation of vertices;
+  - targets that move UVs or colours, which a file's log tells of;
+  - targets driven by a joint's angle, such as an elbow that bulges, lip sync from a sound, and face capture: a game's code over the same weights;
+  - a target's vertices changed while the game runs;
+  - whole animations baked into vertices, for crowds or cloth;
+  - sprites and UI bent out of shape;
+  - the order of a file's triangles, which makes a GPU repeat work on every model: [gltf: a file's triangles put in an order that a GPU repeats less work for](https://github.com/dvoyni/cog/issues/2396).
 
 ## Further Notes
 
 - **Prior art,** in the research: [how other engines make, copy, change and file theirs](https://github.com/dvoyni/cog/issues/2145), Unity's Entities, flecs, Godot, Defold and O3DE among them; [how a component's fields can be described](https://github.com/dvoyni/cog/issues/2143); [what copies cost](https://github.com/dvoyni/cog/issues/2144), whose sketch keeps a prefab's values packed; and [what scene's first update can cost](https://github.com/dvoyni/cog/issues/2152).
-- **The words** are in [CONTEXT.md](../CONTEXT.md): prefab, copy, part, described component, inspected field, kept string, spawn time, save, derived component; hook, skeleton, joint, skin, motion, body part, mix, character, joint bind, turn and pose; terrain, landscape, ground, splat map, patch, grid step, hole, neighbour, detail, material, var, feature and variant.
+- **The words** are in [CONTEXT.md](../CONTEXT.md): prefab, copy, part, described component, inspected field, kept string, spawn time, save, derived component; hook, skeleton, joint, skin, motion, body part, mix, character, joint bind, turn and pose; terrain, landscape, ground, splat map, patch, grid step, hole, neighbour, detail, material, var, feature and variant; morph target, weight and moved vertex.
 - **For glTF:** [what Blender's exporter and the free packs write](https://github.com/dvoyni/cog/issues/2129) and [what loading a large file costs](https://github.com/dvoyni/cog/issues/2130).
 - **For skeletal animation:** [how other engines hold a skeleton, play on part of a body and hang a thing on a joint](https://github.com/dvoyni/cog/issues/2285), [what skins and clips hold in the free packs and from Blender](https://github.com/dvoyni/cog/issues/2284) and [what poses cost on the GPU and on the CPU](https://github.com/dvoyni/cog/issues/2283).
 - **For terrain,** the researches are [terrain: what the terrain of other engines does, how each cuts, joins and paints it, and what level with them means](https://github.com/dvoyni/cog/issues/2333), [terrain: what files hold heights, weights and ground materials, how exact each is, and what cog can read of them](https://github.com/dvoyni/cog/issues/2334) and [terrain: what drawing and painting it costs in each way, on a weak GPU and in the browser](https://github.com/dvoyni/cog/issues/2335).
+- **For morph targets:** [morph: how other engines store, weigh and name targets, and what their users complain of](https://github.com/dvoyni/cog/issues/2388), [morph: what targets files hold, what Blender writes, and how small and how exact each form of them is](https://github.com/dvoyni/cog/issues/2387) and [morph: what each way of moving vertices costs, on a weak GPU and in the browser](https://github.com/dvoyni/cog/issues/2386).
 - **The prefabs map stays open** as the umbrella its tickets hang from, and its Decisions-so-far is the design.

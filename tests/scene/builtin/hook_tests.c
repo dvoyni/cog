@@ -2,7 +2,7 @@
 // scene's hooks): what a subscriber of COG_SCENE_UPDATE_HOOK writes counting in that same update, whose clock has
 // moved; and COG_SCENE_DRAW_HOOK's called once a frame for each view, a camera's or a pass's own, with what the view
 // shows after culling, the joints' matrices it gives an entity standing for the frame's later views, and
-// scene_api->joint_matrices_add refused outside it.
+// scene_api->joint_matrices_add and scene_api->moved_vertices_add refused outside it, the latter past its room too.
 
 #include "cog.h"
 #include "run.h"
@@ -103,6 +103,12 @@ static void give_joints(void *, void *data) {
         CHECK(!scene_api->joint_matrices_add(scene, 0, &others));
         CHECK_EQ_UINT(0, others);
         draw->first_joints[i] = drawn_views.first_joint_given;
+        // Vertices, 3 in a matrix's room, after them, and none, silently, past the 120 MiB they may reach.
+        const uint32_t end = drawn_views.first_joint_given + 5;
+        CHECK_EQ_UINT(end * 3, scene_api->moved_vertices_add(scene, 4));
+        CHECK_EQ_UINT(0, scene_api->moved_vertices_add(scene, 120 * 1024 * 1024 / 16));
+        CHECK_EQ_UINT(0, scene_api->moved_vertices_add(scene, UINT32_MAX));
+        CHECK_EQ_UINT((end + 2) * 3, scene_api->moved_vertices_add(scene, 1));
     }
 }
 
@@ -144,6 +150,9 @@ static void giving_joints(void) {
     CHECK_EQ_UINT(0, first);
     CHECK_EQ_STR("scene_api->joint_matrices_add: called outside a subscriber of COG_SCENE_DRAW_HOOK for this scene",
                  core_api->get_last_error());
+    CHECK_EQ_UINT(0, scene_api->moved_vertices_add(scene, 1));
+    CHECK_EQ_STR("scene_api->moved_vertices_add: called outside a subscriber of COG_SCENE_DRAW_HOOK for this scene",
+                 core_api->get_last_error());
 }
 
 BODY(giving_joints)
@@ -161,5 +170,6 @@ TEST(the_draws_hook_is_called_once_for_each_view_with_what_it_shows_and_the_join
     CHECK_EQ_INT(0, child.exit_code);
     // Nothing logged but what was refused.
     for (char *line = strtok(after_version(&child), "\n"); line; line = strtok(nullptr, "\n"))
-        CHECK(strstr(line, "ERROR: scene_api->joint_matrices_add: "));
+        CHECK(strstr(line, "ERROR: scene_api->joint_matrices_add: ") ||
+              strstr(line, "ERROR: scene_api->moved_vertices_add: called outside"));
 }
