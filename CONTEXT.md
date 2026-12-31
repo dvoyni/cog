@@ -137,7 +137,7 @@ How finely a game has everything drawn: at half, each thing counts as half as la
 _Avoid_: quality, LOD bias, level, which is one of the forms a thing is drawn in
 
 **Level of detail**:
-One of the forms an entity is drawn in, the first the fullest and each next one simpler, chosen in each view by how large the entity stands there, for each part of a model by itself. An artist gives them, or cog makes them from the first. A level, where no level of a game could be meant.
+One of the forms an entity is drawn in, the first the fullest and each next one simpler, chosen in each view by how large the entity stands there, for each part of a model by itself. An artist gives them, and then all parts change at one distance, or cog makes them from the first. A level, where no level of a game could be meant.
 _Avoid_: LOD, which is for names in code alone, proxy, detail, which is the game's one number, mip, which is a texture's
 
 **Smallest size**:
