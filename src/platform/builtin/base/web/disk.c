@@ -7,8 +7,8 @@
 //
 // A missing file answers not found; any other failure fails, logged with the path and why, but the HTTP disk's list,
 // which fails at once unlogged, since HTTP cannot list: the file space logs it where no other mount lists the
-// directory. A read's bytes are copied into the game's memory and held by its request until the file space releases
-// them.
+// directory. A read's bytes are copied into the game's memory and handed to the file space, which frees them once they
+// are released.
 
 #include "platform/builtin/base/base.h"
 #include "cog.h"
@@ -23,18 +23,9 @@ static const char *const operation_names[] = {
     [operation_write] = "write", [operation_remove] = "remove",
 };
 
-// A read's bytes, held until the file space releases them.
-typedef struct held_read {
-    uint64_t request;
-    void *bytes;
-} held_read;
-
 typedef struct web_disk {
     char *database; // the app's IndexedDB database; NULL for the HTTP disk
     char *root;     // the root without a trailing slash: a URL relative to the page's, or the keys' first names
-    cog_mutex lock; // guards the reads held
-    held_read *held_reads;
-    uint32_t held_count, held_capacity;
 } web_disk;
 
 // One operation, handed to cog.js until it answers.
@@ -118,17 +109,9 @@ static void end_task(disk_task *task, cog_fs_result result) {
     return core_api->alloc(size);
 }
 
-// A read done: its bytes, from cog_web_disk_alloc, held until released; NULL when empty.
+// A read done: its bytes, from cog_web_disk_alloc, the file space's from here; NULL when empty.
 [[clang::export_name("cog_web_disk_read")]] void cog_web_disk_read(disk_task *task, void *bytes, size_t size) {
-    web_disk *disk = task->disk;
-    core_api->mutex_lock(&disk->lock);
-    if (disk->held_count == disk->held_capacity) {
-        disk->held_capacity = disk->held_capacity ? disk->held_capacity * 2 : 16;
-        disk->held_reads = core_api->realloc(disk->held_reads, disk->held_capacity * sizeof *disk->held_reads);
-    }
-    disk->held_reads[disk->held_count++] = (held_read){task->request.id, bytes};
-    core_api->mutex_unlock(&disk->lock);
-    platform_fs_complete_read(task->request, COG_FS_OK, (cog_bytes){bytes, size});
+    cog_fs_complete_read_owned(task->request, (cog_bytes){bytes, size});
     free_task(task);
 }
 
@@ -220,31 +203,15 @@ static void disk_remove(void *payload, cog_fs_request request, const char *path)
     start_operation(payload, request, operation_remove, path, (cog_bytes){});
 }
 
-static void disk_release(void *payload, cog_fs_request request) {
-    web_disk *disk = payload;
-    void *bytes = nullptr;
-    core_api->mutex_lock(&disk->lock);
-    for (uint32_t i = 0; i < disk->held_count; i++) {
-        if (disk->held_reads[i].request != request.id) continue;
-        bytes = disk->held_reads[i].bytes;
-        disk->held_reads[i] = disk->held_reads[--disk->held_count];
-        break;
-    }
-    core_api->mutex_unlock(&disk->lock);
-    core_api->free(bytes);
-}
-
-// The file space calls it once every read's bytes are released, so none is held.
 static void disk_destroy(void *payload) {
     web_disk *disk = payload;
-    core_api->free(disk->held_reads);
     core_api->free(disk->database);
     core_api->free(disk->root);
     core_api->free(disk);
 }
 
 static const cog_fs_writer disk_writer = {
-    {disk_read, disk_stat, disk_list, disk_release, disk_destroy},
+    {disk_read, disk_stat, disk_list, nullptr, disk_destroy},
     disk_write,
     disk_remove,
 };

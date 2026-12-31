@@ -36,6 +36,7 @@ typedef struct file_system {
     // A read-write file system's; NULL for a read-only one.
     void (*write)(void *payload, cog_fs_request request, const char *path, cog_bytes data);
     void (*remove)(void *payload, cog_fs_request request, const char *path);
+    cog_fs_locate_fn locate; // a native disk's, which a pack's own read asks in read's place; NULL for any other
     void *payload;
     bool pack;      // a pack file system's, which a pack's own read skips
     uint32_t held;  // requests not yet completed, and reads' data not yet released
@@ -58,7 +59,7 @@ typedef struct file {
     cog_file_state state;
     bool abandoned; // closed while pending, its handle retired: its completion frees it
     // A pack's own read's: called once it settles. Such a read skips pack file systems.
-    void (*settled)(void *payload, cog_file file);
+    cog_pack_settled_fn settled;
     void *settled_payload;
     uint64_t id;
     // The mount asked last: the next is the first after it. asked holds its data once a read is ready.
@@ -67,6 +68,7 @@ typedef struct file {
     uint64_t asked_order;
     uint64_t request; // the request asked, which a ready read's data is released by
     cog_bytes data;   // a ready read's; a write's copy, until its file system completes it
+    bool owns_data;   // a ready read's data is the file's own to free, not its file system's to release
     cog_fs_entry info;
     // A list's: what its mounts gave until it settles, then the merged entries.
     listed_entry *listed;
@@ -206,7 +208,8 @@ static void finish(file_system *fs) {
 static void discard(file *f) {
     if (f->operation == operation_read && f->state == COG_FILE_READY) {
         file_system *fs = f->asked;
-        if (fs->reader.release) fs->reader.release(fs->payload, (cog_fs_request){f->request});
+        if (f->owns_data) core_api->free((void *)f->data.ptr);
+        else if (fs->reader.release) fs->reader.release(fs->payload, (cog_fs_request){f->request});
         core_api->mutex_lock(&space.lock);
         bool finished = let_go(fs);
         core_api->mutex_unlock(&space.lock);
@@ -343,7 +346,7 @@ static void ask_next(file *f) {
         if (!list) f->state = COG_FILE_NOT_FOUND;
         core_api->mutex_unlock(&space.lock);
         if (list) settle_list(f);
-        else if (f->settled) f->settled(f->settled_payload, (cog_file){f->id});
+        else if (f->settled) f->settled(f->settled_payload, (cog_file){f->id}, false);
         return;
     }
     f->asked = fs;
@@ -352,16 +355,17 @@ static void ask_next(file *f) {
     f->request = core_api->handle_make(&requests, f);
     fs->held++;
     cog_fs_request request = {f->request};
-    void (*fn)(void *, cog_fs_request, const char *) = f->operation == operation_read   ? fs->reader.read
-                                                      : f->operation == operation_stat ? fs->reader.stat
-                                                                                       : fs->reader.list;
+    void (*fn)(void *, cog_fs_request, const char *) = f->settled && fs->locate         ? fs->locate
+                                                       : f->operation == operation_read ? fs->reader.read
+                                                       : f->operation == operation_stat ? fs->reader.stat
+                                                                                        : fs->reader.list;
     void *payload = fs->payload;
     core_api->mutex_unlock(&space.lock);
     fn(payload, request, path);
 }
 
 // Starts a read, a stat or a list of path's first length bytes, a pack's own read when settled is given.
-static cog_file start(operation operation, const char *path, size_t length, void (*settled)(void *, cog_file),
+static cog_file start(operation operation, const char *path, size_t length, cog_pack_settled_fn settled,
                       void *payload) {
     mount_default();
     file *f = core_api->alloc_zero(sizeof *f);
@@ -386,7 +390,7 @@ bool platform_fs_check_path(const char *call, const char *path) {
     return path_ok(call, path);
 }
 
-cog_file cog_file_read_pack(const char *path, void (*settled)(void *payload, cog_file file), void *payload) {
+cog_file cog_file_read_pack(const char *path, cog_pack_settled_fn settled, void *payload) {
     if (!path_ok(__func__, path)) return (cog_file){};
     return start(operation_read, path, strlen(path), settled, payload);
 }
@@ -486,6 +490,7 @@ void cog_file_wait_for_writes(void) {
 typedef struct answer {
     cog_fs_result result;
     cog_bytes data;              // a read's
+    bool owned;                  // data is the file's to free
     cog_fs_entry info;           // a stat's
     const cog_fs_entry *entries; // a list's, checked
     uint32_t entry_count;
@@ -535,12 +540,13 @@ static void complete(const char *call, uint32_t expected, cog_fs_request request
     } else if (a.result == COG_FS_OK) {
         f->state = COG_FILE_READY;
         f->data = a.data;
+        f->owns_data = a.owned;
         f->info = (cog_fs_entry){.is_directory = a.info.is_directory, .size = a.info.size};
     } else if (changes) {
         f->state = COG_FILE_NOT_FOUND;
     }
     bool abandoned = f->abandoned;
-    bool settled = f->settled != nullptr;
+    bool settled = f->settled != nullptr, located = fs->locate != nullptr;
     core_api->mutex_unlock(&space.lock);
 #ifndef COG_SINGLE_THREAD
     if (writes_done) cog_wake_all(&space.writes_in_flight);
@@ -554,11 +560,15 @@ static void complete(const char *call, uint32_t expected, cog_fs_request request
     if (finished) finish(fs);
     if (asks_next) ask_next(f);
     else if (abandoned) discard(f);
-    else if (settled) f->settled(f->settled_payload, (cog_file){f->id});
+    else if (settled) f->settled(f->settled_payload, (cog_file){f->id}, located);
 }
 
 void platform_fs_complete_read(cog_fs_request request, cog_fs_result result, cog_bytes data) {
     complete("fs_api->complete_read", 1u << operation_read, request, (answer){.result = result, .data = data});
+}
+
+void cog_fs_complete_read_owned(cog_fs_request request, cog_bytes data) {
+    complete(__func__, 1u << operation_read, request, (answer){.result = COG_FS_OK, .data = data, .owned = true});
 }
 
 void platform_fs_complete_stat(cog_fs_request request, cog_fs_result result, cog_fs_entry info) {
@@ -674,8 +684,7 @@ static file_system *create(const char *call, const char *noun, const cog_fs_read
 }
 
 cog_fs platform_fs_create(const cog_fs_reader *reader, void *payload) {
-    file_system *fs = create("fs_api->create", "reader", reader, nullptr, payload);
-    return (cog_fs){fs ? core_api->handle_make(&file_systems, fs) : 0};
+    return cog_fs_create_disk_reader(reader, nullptr, payload);
 }
 
 cog_fs cog_fs_create_pack_reader(const cog_fs_reader *reader, void *payload) {
@@ -685,9 +694,22 @@ cog_fs cog_fs_create_pack_reader(const cog_fs_reader *reader, void *payload) {
     return (cog_fs){core_api->handle_make(&file_systems, fs)};
 }
 
+cog_fs cog_fs_create_disk_reader(const cog_fs_reader *reader, cog_fs_locate_fn locate, void *payload) {
+    file_system *fs = create("fs_api->create", "reader", reader, nullptr, payload);
+    if (!fs) return (cog_fs){};
+    fs->locate = locate;
+    return (cog_fs){core_api->handle_make(&file_systems, fs)};
+}
+
 cog_fs_rw platform_fs_rw_create(const cog_fs_writer *writer, void *payload) {
+    return cog_fs_rw_create_disk_writer(writer, nullptr, payload);
+}
+
+cog_fs_rw cog_fs_rw_create_disk_writer(const cog_fs_writer *writer, cog_fs_locate_fn locate, void *payload) {
     file_system *fs = create("fs_api->rw_create", "writer", writer ? &writer->reader : nullptr, writer, payload);
-    return (cog_fs_rw){fs ? core_api->handle_make(&rw_file_systems, fs) : 0};
+    if (!fs) return (cog_fs_rw){};
+    fs->locate = locate;
+    return (cog_fs_rw){core_api->handle_make(&rw_file_systems, fs)};
 }
 
 static void destroy(const char *call, cog_handles *handles, uint64_t id) {

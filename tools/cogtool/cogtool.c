@@ -9,7 +9,7 @@
 // partial pack.
 
 #include "cogtool.h"
-#include "platform/builtin/base/pack_path.h"
+#include "platform/builtin/base/pack_format.h"
 
 #include <stdarg.h>
 #include <stdlib.h>
@@ -290,11 +290,11 @@ int pack_command(const char *folder, const char *out_path, const char *set) {
     version_counts counts = {};
     found_file *files = find_files_to_ship(folder, set, false, &count, &counts);
 
-    // The table, then each file's data at the next boundary: all within 32-bit offsets.
-    uint64_t table = 4;
-    for (size_t i = 0; i < count; i++) table += 12 + strlen(files[i].path);
+    // The header and the table, then each file's data at the next boundary: all within 32-bit offsets.
+    uint64_t table_size = 0;
+    for (size_t i = 0; i < count; i++) table_size += cog_pack_file_numbers_size + strlen(files[i].path);
     uint64_t *offsets = allocate(count * sizeof *offsets);
-    uint64_t at = table;
+    uint64_t at = cog_pack_header_size + table_size;
     for (size_t i = 0; i < count; i++) {
         at = (at + alignment - 1) / alignment * alignment;
         offsets[i] = at;
@@ -311,6 +311,8 @@ int pack_command(const char *folder, const char *out_path, const char *set) {
     FILE *out = partial_file = system_open(temporary, "wb");
     if (!out) fail("%s: cannot write it: %s", temporary, system_error());
 
+    put_bytes(out, temporary, cog_pack_mark, sizeof cog_pack_mark);
+    put_u32(out, temporary, table_size);
     put_u32(out, temporary, count);
     for (size_t i = 0; i < count; i++) {
         size_t length = strlen(files[i].path);
@@ -320,7 +322,7 @@ int pack_command(const char *folder, const char *out_path, const char *set) {
         put_u32(out, temporary, files[i].size);
     }
     static const uint8_t zeros[alignment];
-    at = table;
+    at = cog_pack_header_size + table_size;
     for (size_t i = 0; i < count; i++) {
         // Padding is written even before an empty file, so every offset lies within the pack.
         put_bytes(out, temporary, zeros, (size_t)(offsets[i] - at));
@@ -338,50 +340,30 @@ int pack_command(const char *folder, const char *out_path, const char *set) {
 
 // ---- list
 
-// Reads size bytes of the table of the pack at path, failing where the pack ends first.
-static void take(FILE *in, const char *path, void *bytes, size_t size, uint32_t file) {
-    if (fread(bytes, 1, size, in) == size) return;
-    if (ferror(in)) fail("%s: cannot read it: %s", path, system_error());
-    fail("%s: not a pack: its table is cut off at file %u", path, file);
+// Reads size bytes of the pack at path, from where in stands, failing where the pack ends first.
+static void take(FILE *in, const char *path, void *bytes, size_t size) {
+    if (fread(bytes, 1, size, in) != size)
+        fail("%s: cannot read it: %s", path, ferror(in) ? system_error() : "it was cut short while it was read");
 }
 
-// A file of a pack's table.
-typedef struct listed {
-    char *path;
-    uint32_t length, size;
-} listed;
-
-// Reads the pack's table alone, checks it as cog's reader does each file, then prints each path and its size,
-// tab-separated, one per line.
+// Reads the pack's header and table alone, checks them as cog's reader does each file, then prints each path and its
+// size, tab-separated, one per line.
 int list_command(const char *path) {
     FILE *in = system_open(path, "rb");
     uint64_t size;
     if (!in || !system_size(in, &size)) fail("%s: cannot read it: %s", path, system_error());
-    if (size < 4) fail("%s: not a pack: it is %u bytes, too short for its file count", path, (unsigned)size);
-    uint8_t numbers[8];
-    take(in, path, numbers, 4, 0);
-    uint32_t count = read_le32(numbers);
-    listed *files = nullptr;
-    size_t capacity = 0;
-    for (uint32_t i = 0; i < count; i++) {
-        take(in, path, numbers, 4, i);
-        uint32_t length = read_le32(numbers);
-        if (length > size) fail("%s: not a pack: its table is cut off at file %u", path, i);
-        char *name = allocate(length);
-        take(in, path, name, length, i);
-        take(in, path, numbers, 8, i);
-        uint32_t offset = read_le32(numbers), data_size = read_le32(numbers + 4);
-        const char *problem = cog_pack_path_problem(name, length);
-        int shown = cog_pack_path_shown(length);
-        if (problem) fail("%s: not a pack: file %u's path \"%.*s\" %s", path, i, shown, name, problem);
-        if ((uint64_t)offset + data_size > size)
-            fail("%s: not a pack: \"%.*s\"'s %u bytes at %u run past its %llu", path, shown, name, data_size, offset,
-                 (unsigned long long)size);
-        files = grow(files, &capacity, i, sizeof *files);
-        files[i] = (listed){name, length, data_size};
-    }
+    uint8_t start[cog_pack_header_size];
+    cog_pack_header header;
+    char reason[cog_pack_reason_size];
+    if (size >= sizeof start) take(in, path, start, sizeof start);
+    if (!cog_pack_read_header(start, size, &header, reason)) fail("%s: not a pack: %s", path, reason);
+    uint8_t *table = allocate(header.table_size);
+    take(in, path, table, header.table_size);
     fclose(in);
-    for (uint32_t i = 0; i < count; i++) printf("%.*s\t%u\n", (int)files[i].length, files[i].path, files[i].size);
+    cog_pack_file *files = allocate(header.file_count * sizeof *files);
+    if (!cog_pack_read_files(table, header, size, files, reason)) fail("%s: not a pack: %s", path, reason);
+    for (uint32_t i = 0; i < header.file_count; i++)
+        printf("%.*s\t%u\n", (int)files[i].path_length, files[i].path, files[i].size);
     return 0;
 }
 

@@ -1,51 +1,15 @@
 // Packs: the format's reader through platform's private header; memory packs, and pack file systems loading on first
-// use over a game file system, through cog.h.
+// use over a game file system, which holds them whole, through cog.h. Those on a disk are pack_disk_tests.c's.
 
 #include "test.h"
 
 #include "cog.h"
 #include "core/builtin/core.h"
+#include "platform/builtin/packs.h"
 #include "platform/builtin/platform.h"
 
 #include <stdio.h>
 #include <string.h>
-
-// ---- writing packs, as cogtool would, unaligned
-
-typedef struct item {
-    const char *path;
-    const char *data;
-} item;
-
-static uint8_t *put_u32(uint8_t *at, uint32_t value) {
-    at[0] = (uint8_t)value;
-    at[1] = (uint8_t)(value >> 8);
-    at[2] = (uint8_t)(value >> 16);
-    at[3] = (uint8_t)(value >> 24);
-    return at + 4;
-}
-
-// Writes a pack of items into out, in their order, and gives its size.
-static size_t write_pack(uint8_t *out, const item *items, uint32_t count) {
-    size_t table = 4;
-    for (uint32_t i = 0; i < count; i++) table += 12 + strlen(items[i].path);
-    uint8_t *at = put_u32(out, count);
-    uint32_t offset = (uint32_t)table;
-    for (uint32_t i = 0; i < count; i++) {
-        size_t length = strlen(items[i].path);
-        at = put_u32(at, (uint32_t)length);
-        memcpy(at, items[i].path, length);
-        at = put_u32(put_u32(at + length, offset), (uint32_t)strlen(items[i].data));
-        offset += (uint32_t)strlen(items[i].data);
-    }
-    for (uint32_t i = 0; i < count; i++) {
-        memcpy(out + table, items[i].data, strlen(items[i].data));
-        table += strlen(items[i].data);
-    }
-    return table;
-}
-
-#define WRITE_PACK(out, items) write_pack((out), (items), sizeof(items) / sizeof *(items))
 
 // Nested paths, out of order.
 static const item nested[] = {
@@ -68,7 +32,7 @@ TEST(pack_read_gives_files_sorted_by_path_pointing_into_the_pack) {
     size_t size = WRITE_PACK(bytes, nested);
     cog_pack_toc toc;
     char reason[cog_pack_reason_size];
-    CHECK(cog_pack_read((cog_bytes){bytes, size}, &toc, reason));
+    CHECK(cog_pack_read((cog_bytes){bytes, size}, size, &toc, reason));
     CHECK_EQ_UINT(6, toc.count);
     const char *sorted[] = {"a.txt", "levels.txt", "levels/1.txt", "levels/2.txt", "levels/boss/3.txt",
                             "levels/boss/4.txt"};
@@ -76,18 +40,18 @@ TEST(pack_read_gives_files_sorted_by_path_pointing_into_the_pack) {
         CHECK_EQ_UINT(strlen(sorted[i]), toc.files[i].path_length);
         CHECK(memcmp(sorted[i], toc.files[i].path, toc.files[i].path_length) == 0);
         CHECK((const uint8_t *)toc.files[i].path > bytes && (const uint8_t *)toc.files[i].path < bytes + size);
-        CHECK((const uint8_t *)toc.files[i].data.ptr >= bytes &&
-              (const uint8_t *)toc.files[i].data.ptr + toc.files[i].data.size <= bytes + size);
+        CHECK((size_t)toc.files[i].offset + toc.files[i].size <= size);
     }
-    CHECK(bytes_are(toc.files[1].data, "list of levels"));
+    CHECK(bytes_are((cog_bytes){bytes + toc.files[1].offset, toc.files[1].size}, "list of levels"));
     core_api->free(toc.files);
 }
 
 TEST(pack_read_of_an_empty_pack_has_no_files) {
-    uint8_t bytes[4] = {};
+    uint8_t bytes[cog_pack_header_size];
+    size_t size = write_pack(bytes, nullptr, 0);
     cog_pack_toc toc;
     char reason[cog_pack_reason_size];
-    CHECK(cog_pack_read((cog_bytes){bytes, 4}, &toc, reason));
+    CHECK(cog_pack_read((cog_bytes){bytes, size}, size, &toc, reason));
     CHECK_EQ_UINT(0, toc.count);
     core_api->free(toc.files);
 }
@@ -96,7 +60,7 @@ TEST(pack_read_of_an_empty_pack_has_no_files) {
 static bool refused(const uint8_t *bytes, size_t size, const char *text) {
     cog_pack_toc toc = {.count = 99};
     char reason[cog_pack_reason_size] = "";
-    bool ok = cog_pack_read((cog_bytes){bytes, size}, &toc, reason);
+    bool ok = cog_pack_read((cog_bytes){bytes, size}, size, &toc, reason);
     if (!ok && strstr(reason, text) && toc.files == nullptr && toc.count == 0) return true;
     printf("    read %s, reason \"%s\", not \"%s\"\n", ok ? "succeeded" : "failed", reason, text);
     if (ok) core_api->free(toc.files);
@@ -112,14 +76,33 @@ static bool path_refused(const char *path, const char *text) {
 TEST(pack_read_refuses_truncated_packs) {
     static uint8_t bytes[512];
     size_t size = WRITE_PACK(bytes, nested);
-    CHECK(refused(bytes, 3, "too short"));
-    CHECK(refused(bytes, 0, "too short"));
-    // A count bigger than the table could hold, and a table cut short in a path and in a file's numbers.
-    put_u32(bytes, 1000);
-    CHECK(refused(bytes, size, "cut off"));
-    put_u32(bytes, 1);
-    CHECK(refused(bytes, 4 + 4 + 12 + 2, "cut off at file 0"));
-    CHECK(refused(bytes, 4 + 4 + 12 + 4 + 2, "cut off at file 0"));
+    CHECK(refused(bytes, 11, "too short for a pack"));
+    CHECK(refused(bytes, 0, "too short for a pack"));
+    // The table longer than the pack, and the count more than the table could hold.
+    uint32_t table_size = cog_pack_read_u32(bytes + 4);
+    CHECK(refused(bytes, cog_pack_header_size + table_size - 1, "is cut off at"));
+    put_u32(bytes + 8, 1000);
+    CHECK(refused(bytes, size, "too short for 1000 files"));
+    // The table ending in the first file's path and in its numbers, though the pack goes on.
+    put_u32(bytes + 8, 1);
+    put_u32(bytes + 4, 4 + 8);
+    CHECK(refused(bytes, size, "cut off at file 0"));
+    put_u32(bytes + 4, 4 + 12 + 4 + 2);
+    CHECK(refused(bytes, size, "cut off at file 0"));
+}
+
+TEST(pack_read_refuses_a_table_longer_than_its_files_take) {
+    static uint8_t bytes[512];
+    size_t size = WRITE_PACK(bytes, nested);
+    put_u32(bytes + 4, cog_pack_read_u32(bytes + 4) + 3);
+    CHECK(refused(bytes, size, "3 bytes longer than its 6 files take"));
+}
+
+TEST(pack_read_refuses_what_has_no_mark_an_older_pack_too) {
+    // An older cogtool's: its number of files, then the table.
+    static const uint8_t older[] = {1, 0, 0, 0, 1, 0, 0, 0, 'a', 17, 0, 0, 0, 1, 0, 0, 0, 'x'};
+    CHECK(refused(older, sizeof older, "an older cogtool's, to be packed again"));
+    CHECK(refused((const uint8_t *)"some other file", 15, "it is no pack"));
 }
 
 TEST(pack_read_refuses_data_past_the_pack_end) {
@@ -129,7 +112,7 @@ TEST(pack_read_refuses_data_past_the_pack_end) {
     // Its data ends at the pack's end: one byte less cuts it.
     CHECK(refused(bytes, size - 1, "run past"));
     // An offset past the end, and a size that wraps 32 bits from its offset.
-    size_t numbers = 4 + 4 + strlen("a.txt");
+    size_t numbers = cog_pack_header_size + 4 + strlen("a.txt");
     put_u32(bytes + numbers, (uint32_t)size + 1);
     CHECK(refused(bytes, size, "run past"));
     put_u32(bytes + numbers, 10);
@@ -215,11 +198,11 @@ static const char *list_text(const char *path) {
 static const void *data_in(const uint8_t *bytes, size_t size, const char *path) {
     cog_pack_toc toc;
     char reason[cog_pack_reason_size];
-    if (!cog_pack_read((cog_bytes){bytes, size}, &toc, reason)) return nullptr;
+    if (!cog_pack_read((cog_bytes){bytes, size}, size, &toc, reason)) return nullptr;
     const void *at = nullptr;
     for (uint32_t i = 0; i < toc.count; i++)
         if (toc.files[i].path_length == strlen(path) && memcmp(toc.files[i].path, path, strlen(path)) == 0)
-            at = toc.files[i].data.ptr;
+            at = bytes + toc.files[i].offset;
     core_api->free(toc.files);
     return at;
 }
@@ -256,9 +239,9 @@ TEST(a_memory_pack_reads_pointers_into_the_pack_stats_and_lists_its_nested_paths
 }
 
 TEST(an_empty_memory_pack_lists_its_root_empty_and_has_nothing_else) {
-    static uint8_t bytes[4] = {};
+    static uint8_t bytes[cog_pack_header_size];
     begin();
-    packs[0] = fs_api->create_memory((cog_bytes){bytes, 4});
+    packs[0] = fs_api->create_memory((cog_bytes){bytes, write_pack(bytes, nullptr, 0)});
     fs_api->mount_read_only(packs[0], "empty", 0);
     CHECK_EQ_STR("", list_text("empty"));
     CHECK_EQ_STR("dir", stat_text("empty"));
@@ -452,20 +435,6 @@ TEST(a_pack_file_system_at_the_root_loads_on_the_first_operation_and_operations_
     CHECK_EQ_STR(" assets.pack assets.pack", game.asked);
 }
 
-// Counts the messages logged that hold the text it is given, keeping the last.
-typedef struct counted {
-    const char *text;
-    int count;
-    char last[256];
-} counted;
-
-static void count_messages(void *payload, cog_log_level, const char *message) {
-    counted *c = payload;
-    if (!strstr(message, c->text)) return;
-    c->count++;
-    snprintf(c->last, sizeof c->last, "%s", message);
-}
-
 // Every operation under a pack that fails to load fails, no mount beneath it asked, with the reason logged once.
 static void fails_every_operation(const char *reason) {
     counted c = {"\"assets.pack\": the pack failed to load", 0, ""};
@@ -509,7 +478,7 @@ TEST(a_pack_whose_file_is_malformed_fails_every_operation_under_it_logged_once) 
     game_holds("assets.pack", bytes, size - 1);
     game_holds("on-the-game-fs.txt", other, sizeof other - 1);
     fails_every_operation(
-        "\"assets.pack\": the pack failed to load: \"levels.txt\"'s 14 bytes at 170 run past the pack's 183");
+        "\"assets.pack\": the pack failed to load: \"levels.txt\"'s 14 bytes at 178 run past the pack's 191");
     // The failed load let go of the pack's bytes at once.
     CHECK_EQ_INT(1, releases(&game));
 }
@@ -539,7 +508,7 @@ TEST(two_pack_file_systems_at_the_root_each_load_from_the_mount_beneath_without_
     CHECK_EQ_INT(COG_FILE_READY, fs_api->poll(f));
     CHECK(bytes_are(fs_api->get_data(f), "in b"));
     fs_api->close(f);
-    CHECK(reads_at("a.txt", a + 4 + 12 + 5, "in a"));
+    CHECK(reads_at("a.txt", data_in(a, a_size, "a.txt"), "in a"));
 }
 
 TEST(destroying_a_pack_file_system_frees_its_pack_once_its_reads_are_released) {

@@ -1307,7 +1307,12 @@ typedef struct cog_fs_api {
     // Read-only file systems. Destroying one unmounts it; it is freed once no request is pending.
     COG_THREADSAFE cog_fs (*create_disk)(const char *root);   // native: a folder; web: HTTP from a base URL, fetching each read; cannot list
     COG_THREADSAFE cog_fs (*create_memory)(cog_bytes pack);   // a pack file in memory; must stay valid until destroyed; 0 if malformed
-    COG_THREADSAFE cog_fs (*create_pack)(const char *path);   // a pack read through the file space on its first operation, past every pack file system, then held in memory
+    // A pack file, found through the file space on the first operation, past every pack file system, when its table is read.
+    // Natively, a pack on a disk of cog's is never in memory whole: each read takes its file from the disk, a copy held until
+    // closed, and fails once the pack is changed, replaced or removed. On the web, and in a game's own file system, the pack
+    // is held in memory until destroyed. To hold one in memory everywhere, read it with read and give create_memory its bytes,
+    // and close that read once the file system is destroyed.
+    COG_THREADSAFE cog_fs (*create_pack)(const char *path);
     COG_THREADSAFE cog_fs (*create)(const cog_fs_reader *reader, void *payload);   // the struct is copied
     COG_THREADSAFE void (*destroy)(cog_fs fs);
 
