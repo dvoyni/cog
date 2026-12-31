@@ -10,8 +10,11 @@
 // The registered folders' res, the files the game and its plugins carry (architecture.md, Files a plugin carries), are
 // a disk too, whose operations look each path up in every folder.
 //
-// A read's bytes are held by its request until the file space releases them. A write goes to a hidden file beside its
+// A read's bytes are the file space's, which frees them once they are released. A write goes to a hidden file beside its
 // target, renamed over it once written, so a save is never left half written.
+//
+// A pack file system's own read asks where its pack is, not for its bytes: the disk finds the file as for a read and
+// gives its full path, by which pack.c reads parts of it itself.
 
 #include "platform/builtin/base/base.h"
 #include "cog.h"
@@ -20,26 +23,24 @@
 #include <stdio.h>
 #include <string.h>
 
-typedef enum operation { operation_read, operation_stat, operation_list, operation_write, operation_remove } operation;
+typedef enum operation {
+    operation_read,
+    operation_locate, // a pack's own read, which its messages call it
+    operation_stat,
+    operation_list,
+    operation_write,
+    operation_remove,
+} operation;
 
 static const char *const operation_names[] = {
-    [operation_read] = "read",    [operation_stat] = "stat",     [operation_list] = "list",
-    [operation_write] = "write", [operation_remove] = "remove",
+    [operation_read] = "read", [operation_locate] = "read", [operation_stat] = "stat",
+    [operation_list] = "list", [operation_write] = "write", [operation_remove] = "remove",
 };
-
-// A read's bytes, held until the file space releases them.
-typedef struct held_read {
-    uint64_t request;
-    void *bytes;
-} held_read;
 
 typedef struct disk {
     char *folder;   // the system's folder, then the app's and the root, without a trailing slash; NULL for the
                     // registered folders' disk, which looks them up
     size_t checked; // where in folder the names the game gave start: those the case check covers
-    cog_mutex lock; // guards the reads held
-    held_read *held;
-    uint32_t held_count, held_capacity;
 } disk;
 
 // One operation, run as a background job item.
@@ -69,7 +70,8 @@ char *cog_disk_join(const char *folder, const char *name) {
 // Completes request, operation's, with result and nothing more.
 static void complete(cog_fs_request request, operation operation, cog_fs_result result) {
     switch (operation) {
-    case operation_read: platform_fs_complete_read(request, result, (cog_bytes){}); break;
+    case operation_read:
+    case operation_locate: platform_fs_complete_read(request, result, (cog_bytes){}); break;
     case operation_stat: platform_fs_complete_stat(request, result, (cog_fs_entry){}); break;
     case operation_list: platform_fs_complete_list(request, result, nullptr, 0); break;
     case operation_write:
@@ -89,7 +91,21 @@ static void fail(cog_fs_request request, operation operation, const char *full, 
     complete(request, operation, COG_FS_ERROR);
 }
 
-static void read_file(disk *d, cog_fs_request request, const char *full) {
+cog_fs_result cog_disk_read_file(const char *full, void **bytes, size_t *size, char reason[cog_disk_reason_size]) {
+    cog_disk_file file;
+    cog_disk_stamp stamp;
+    cog_fs_result result = cog_disk_open_file(full, &file, &stamp, reason);
+    if (result != COG_FS_OK) return result;
+    size_t wanted = (size_t)stamp.size;
+    void *read_bytes = wanted > 0 ? core_api->alloc(wanted) : nullptr;
+    result = cog_disk_read_open_file(file, 0, read_bytes, wanted, size, reason);
+    cog_disk_close_file(file);
+    if (result == COG_FS_OK) *bytes = read_bytes;
+    else core_api->free(read_bytes);
+    return result;
+}
+
+static void read_file(cog_fs_request request, const char *full) {
     void *bytes = nullptr;
     size_t size = 0;
     char reason[cog_disk_reason_size];
@@ -98,14 +114,12 @@ static void read_file(disk *d, cog_fs_request request, const char *full) {
         fail(request, operation_read, full, result, reason);
         return;
     }
-    core_api->mutex_lock(&d->lock);
-    if (d->held_count == d->held_capacity) {
-        d->held_capacity = d->held_capacity ? d->held_capacity * 2 : 16;
-        d->held = core_api->realloc(d->held, d->held_capacity * sizeof *d->held);
-    }
-    d->held[d->held_count++] = (held_read){request.id, bytes};
-    core_api->mutex_unlock(&d->lock);
-    platform_fs_complete_read(request, COG_FS_OK, (cog_bytes){bytes, size});
+    cog_fs_complete_read_owned(request, (cog_bytes){bytes, size});
+}
+
+// Completes a pack's own read with full, from core_api->alloc, which the file space takes.
+static void complete_located(cog_fs_request request, char *full) {
+    cog_fs_complete_read_owned(request, (cog_bytes){full, strlen(full)});
 }
 
 static void stat_file(cog_fs_request request, const char *full) {
@@ -240,8 +254,11 @@ static void run_registered(const task *t) {
     cog_fs_entry info = {};
     cog_fs_result result = find_registered(t, &found, &info);
     if (result != COG_FS_OK) complete(t->request, t->operation, result);
-    else if (t->operation == operation_read) read_file(t->disk, t->request, found);
-    else platform_fs_complete_stat(t->request, COG_FS_OK, info);
+    else if (t->operation == operation_read) read_file(t->request, found);
+    else if (t->operation == operation_locate) {
+        complete_located(t->request, found);
+        return;
+    } else platform_fs_complete_stat(t->request, COG_FS_OK, info);
     core_api->free(found);
 }
 
@@ -267,7 +284,18 @@ static bool run(void *payload, uint32_t) {
         complete(t.request, t.operation, write ? COG_FS_ERROR : COG_FS_NOT_FOUND);
     } else {
         switch (t.operation) {
-        case operation_read: read_file(t.disk, t.request, full); break;
+        case operation_read: read_file(t.request, full); break;
+        case operation_locate: {
+            cog_fs_entry info;
+            char reason[cog_disk_reason_size];
+            cog_fs_result result = cog_disk_stat_file(full, &info, reason);
+            if (result == COG_FS_OK) {
+                complete_located(t.request, full);
+                return true;
+            }
+            fail(t.request, operation_locate, full, result, reason);
+            break;
+        }
         case operation_stat: stat_file(t.request, full); break;
         case operation_list: list_folder(t.request, full); break;
         case operation_write: write_file(t.request, full, t.data); break;
@@ -294,6 +322,10 @@ static void disk_read(void *payload, cog_fs_request request, const char *path) {
     start(payload, request, operation_read, path, (cog_bytes){});
 }
 
+static void disk_locate(void *payload, cog_fs_request request, const char *path) {
+    start(payload, request, operation_locate, path, (cog_bytes){});
+}
+
 static void disk_stat(void *payload, cog_fs_request request, const char *path) {
     start(payload, request, operation_stat, path, (cog_bytes){});
 }
@@ -310,30 +342,14 @@ static void disk_remove(void *payload, cog_fs_request request, const char *path)
     start(payload, request, operation_remove, path, (cog_bytes){});
 }
 
-static void disk_release(void *payload, cog_fs_request request) {
-    disk *d = payload;
-    void *bytes = nullptr;
-    core_api->mutex_lock(&d->lock);
-    for (uint32_t i = 0; i < d->held_count; i++) {
-        if (d->held[i].request != request.id) continue;
-        bytes = d->held[i].bytes;
-        d->held[i] = d->held[--d->held_count];
-        break;
-    }
-    core_api->mutex_unlock(&d->lock);
-    core_api->free(bytes);
-}
-
-// The file space calls it once every read's bytes are released, so none is held.
 static void disk_destroy(void *payload) {
     disk *d = payload;
-    core_api->free(d->held);
     core_api->free(d->folder);
     core_api->free(d);
 }
 
 static const cog_fs_writer disk_writer = {
-    {disk_read, disk_stat, disk_list, disk_release, disk_destroy},
+    {disk_read, disk_stat, disk_list, nullptr, disk_destroy},
     disk_write,
     disk_remove,
 };
@@ -377,11 +393,11 @@ cog_fs platform_fs_create_disk(const char *root) {
     char *base = cog_disk_files_folder("fs_api->create_disk");
     if (!base) return (cog_fs){};
     disk *d = new_disk(base, nullptr, root);
-    return platform_fs_create(&disk_writer.reader, d);
+    return cog_fs_create_disk_reader(&disk_writer.reader, disk_locate, d);
 }
 
 cog_fs cog_fs_create_registered(void) {
-    return platform_fs_create(&disk_writer.reader, core_api->alloc_zero(sizeof(disk)));
+    return cog_fs_create_disk_reader(&disk_writer.reader, disk_locate, core_api->alloc_zero(sizeof(disk)));
 }
 
 cog_fs_rw platform_fs_rw_create_disk(const char *app_name, const char *root) {
@@ -392,5 +408,5 @@ cog_fs_rw platform_fs_rw_create_disk(const char *app_name, const char *root) {
     char *base = cog_disk_user_folder("fs_api->rw_create_disk");
     if (!base) return (cog_fs_rw){};
     disk *d = new_disk(base, app_name, root);
-    return platform_fs_rw_create(&disk_writer, d);
+    return cog_fs_rw_create_disk_writer(&disk_writer, disk_locate, d);
 }

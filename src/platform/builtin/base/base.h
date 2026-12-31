@@ -7,6 +7,7 @@
 #define COG_PLATFORM_BASE_H
 
 #include "cog.h"
+#include "platform/builtin/base/pack_format.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -515,11 +516,24 @@ const char *platform_fs_get_path_problem(const char *path);
 // skip it.
 cog_fs cog_fs_create_pack_reader(const cog_fs_reader *reader, void *payload);
 
+// A native disk's file systems, as platform_fs_create and platform_fs_rw_create make them, whose files a pack can reach
+// by their paths on the disk: a pack file system's own read asks locate in read's place, which completes it as read
+// does, its data the file's full path, NUL-terminated, and not the file's bytes.
+typedef void (*cog_fs_locate_fn)(void *payload, cog_fs_request request, const char *path);
+cog_fs cog_fs_create_disk_reader(const cog_fs_reader *reader, cog_fs_locate_fn locate, void *payload);
+cog_fs_rw cog_fs_rw_create_disk_writer(const cog_fs_writer *writer, cog_fs_locate_fn locate, void *payload);
+
 // A pack file system's own read of its pack: fs_api->read past every pack file system, so packs never wait
-// on each other, that calls settled once it is ready, not found or failed. settled runs without the file space's lock,
-// on the thread that settled it, which may be inside this call; it may close the file. 0 for a path
+// on each other, that calls settled once it is ready, not found or failed. A ready one's data is the pack's bytes, or
+// where located its full path on a native disk. settled runs without the file space's lock, on the thread that settled
+// it, which may be inside this call, but a background job item's where located; it may close the file. 0 for a path
 // fs_api->read refuses.
-cog_file cog_file_read_pack(const char *path, void (*settled)(void *payload, cog_file file), void *payload);
+typedef void (*cog_pack_settled_fn)(void *payload, cog_file file, bool located);
+cog_file cog_file_read_pack(const char *path, cog_pack_settled_fn settled, void *payload);
+
+// Completes request, a read, with data, from core_api->alloc or empty, which the file space frees where it would release
+// it: a file system's whose reads each hand over bytes of their own, and whose release is never asked for them.
+void cog_fs_complete_read_owned(cog_fs_request request, cog_bytes data);
 
 // ---- Disks (architecture.md, Files: Disk roots)
 
@@ -553,7 +567,29 @@ char *cog_disk_user_folder(const char *call);
 constexpr size_t cog_disk_reason_size = 256;
 
 // The file's bytes into *bytes, from core_api->alloc and NULL when empty, and their count into *size. A folder fails.
+// native/disk.c's, over the calls below.
 cog_fs_result cog_disk_read_file(const char *full, void **bytes, size_t *size, char reason[cog_disk_reason_size]);
+
+// What tells a file that was changed or replaced from the one it was: its size, and its time of modification in the
+// system's own units.
+typedef struct cog_disk_stamp {
+    uint64_t size, modified;
+} cog_disk_stamp;
+
+// A file open for reading: a descriptor, or Windows' handle.
+typedef struct cog_disk_file {
+    intptr_t handle;
+} cog_disk_file;
+
+// Opens the file into *file, which cog_disk_close_file closes, with its stamp in *stamp. A folder fails.
+cog_fs_result cog_disk_open_file(const char *full, cog_disk_file *file, cog_disk_stamp *stamp,
+                                 char reason[cog_disk_reason_size]);
+
+// size bytes of file from offset into bytes, and into *got how many it had, fewer where it ends first.
+cog_fs_result cog_disk_read_open_file(cog_disk_file file, uint64_t offset, void *bytes, size_t size, size_t *got,
+                                      char reason[cog_disk_reason_size]);
+
+void cog_disk_close_file(cog_disk_file file);
 
 cog_fs_result cog_disk_stat_file(const char *full, cog_fs_entry *info, char reason[cog_disk_reason_size]);
 
@@ -741,30 +777,21 @@ uint32_t cog_web_disk_writes_in_browser(void);
 
 // ---- Packs (architecture.md, Files: Pack files)
 
-// The pack format's reader, for memory packs and pack file systems, and for cogtool's writer to be checked against.
-// Every number is 32-bit unsigned, little-endian: the file count; per file its path's length, the UTF-8 path with no
-// terminator, its data's offset from the pack's start and its size; then the data.
+// The pack format's reader, pack_format.h's format, for memory packs and pack file systems, and for cogtool's writer to
+// be checked against.
 
-// One file of a pack: pointers into the pack's bytes.
-typedef struct cog_pack_file {
-    const char *path; // path_length bytes, not terminated
-    uint32_t path_length;
-    cog_bytes data;
-} cog_pack_file;
-
-// A pack's table of contents, sorted by path bytes.
+// A pack's table of contents// A pack's table of contents, sorted by path bytes.
 typedef struct cog_pack_toc {
     cog_pack_file *files; // from core_api->alloc; core_api->free frees it
     uint32_t count;
 } cog_pack_toc;
 
-// The longest reason cog_pack_read gives, terminator included.
-constexpr size_t cog_pack_reason_size = 160;
-
-// Reads pack's table of contents into *toc. False when the pack is malformed, with *toc empty and the reason in reason:
-// truncated; an offset or size past its end; a path empty, starting or ending with "/", with an empty component, "..",
-// or a NUL byte; a path twice; or a path that is a file and a directory both.
-bool cog_pack_read(cog_bytes pack, cog_pack_toc *toc, char reason[cog_pack_reason_size]);
+// Reads into *toc the table of contents of a pack of pack_size bytes from start, its first bytes, which hold its header
+// and its table whole where the pack does, and which *toc points into. False when the pack is malformed, with *toc
+// empty and the reason in reason: no pack's header; truncated; a table longer than its files take; an offset or size
+// past its end; a path empty, starting or ending with "/", with an empty component, "..", or a NUL byte; a path twice;
+// or a path that is a file and a directory both.
+bool cog_pack_read(cog_bytes start, uint64_t pack_size, cog_pack_toc *toc, char reason[cog_pack_reason_size]);
 
 // ---- The api (architecture.md, Plugins): the functions an implementation puts in platform's api from base, each named
 // platform_ and its field, in the struct's order, but for those above: the queue, the loop's time and frames, the

@@ -29,7 +29,7 @@
 // ---- the fixture
 
 // The fixture's pack's FNV-1a hash, the same on every system.
-constexpr uint64_t fixture_hash = 0x900ec6c974098f11;
+constexpr uint64_t fixture_hash = 0xf82e967931c996ee;
 
 static uint64_t fnv1a(const uint8_t *bytes, size_t size) {
     uint64_t hash = 0xcbf29ce484222325;
@@ -147,19 +147,19 @@ SCRATCH_TEST(every_data_offset_is_a_multiple_of_16_padded_with_zeros) {
     CHECK(pack);
     cog_pack_toc toc;
     char reason[cog_pack_reason_size];
-    CHECK(cog_pack_read((cog_bytes){pack, size}, &toc, reason));
+    CHECK(cog_pack_read((cog_bytes){pack, size}, size, &toc, reason));
     CHECK_EQ_UINT(packed_count, toc.count);
     // The data follows the table in the paths' order, each file's at the next boundary and the gaps zeros.
-    size_t at = 4;
+    size_t at = cog_pack_header_size;
     for (uint32_t i = 0; i < toc.count; i++) at += 12 + toc.files[i].path_length;
     for (uint32_t i = 0; i < toc.count; i++) {
         CHECK_EQ_UINT(strlen(packed[i].path), toc.files[i].path_length);
         CHECK(memcmp(packed[i].path, toc.files[i].path, toc.files[i].path_length) == 0);
-        size_t offset = (size_t)((const uint8_t *)toc.files[i].data.ptr - pack);
+        size_t offset = toc.files[i].offset;
         CHECK_EQ_UINT(0, offset % 16);
         CHECK_EQ_UINT((at + 15) / 16 * 16, offset);
         for (; at < offset; at++) CHECK_EQ_UINT(0, pack[at]);
-        at = offset + toc.files[i].data.size;
+        at = offset + toc.files[i].size;
     }
     CHECK_EQ_UINT(at, size);
     core_api->free(toc.files);
@@ -255,7 +255,7 @@ static const char *folder_of_sets(void) {
 #define CHECK_SAME_PACK(a, b) CHECK(same_file(in_scratch(a), in_scratch(b)))
 
 // The pack's hash, the same on every system, of folder_of_sets packed for web.
-constexpr uint64_t web_set_hash = 0x2a2c5a92b9f0534e;
+constexpr uint64_t web_set_hash = 0x44069bb48e77da30;
 
 SCRATCH_TEST(a_set_ships_its_versions_under_the_originals_names_as_a_plain_folder_of_them_packs) {
     const char *folder = folder_of_sets();
@@ -515,17 +515,24 @@ SCRATCH_TEST(packing_past_4_gb_fails_in_one_line_writing_no_pack) {
 
 SCRATCH_TEST(listing_a_malformed_pack_fails_in_one_line) {
     const char *out = in_scratch("bad.pack");
-    // Too short for its count; a count of 2 with one file's table; a file whose data runs past the end.
-    const uint8_t short_pack[] = {1, 0};
-    const uint8_t cut_table[] = {2, 0, 0, 0, 1, 0, 0, 0, 'a', 16, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 'b'};
-    const uint8_t past_end[] = {1, 0, 0, 0, 1, 0, 0, 0, 'a', 17, 0, 0, 0, 1, 0, 0, 0};
+    // Too short for its header; an older cogtool's, with no mark; a table that ends in its second file's path, and one
+    // that goes on past its one file; a file whose data runs past the end.
+    const uint8_t short_pack[] = {'c', 'o', 'g', 'p', 1, 0};
+    const uint8_t older_pack[] = {1, 0, 0, 0, 1, 0, 0, 0, 'a', 17, 0, 0, 0, 0, 0, 0, 0};
+    const uint8_t cut_table[] = {'c', 'o', 'g', 'p', 26, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 'a', 12, 0, 0, 0,
+                                 0,   0,   0,   0,   2,  0, 0, 0, 'b', 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    const uint8_t long_table[] = {'c', 'o', 'g', 'p', 15, 0, 0, 0, 1, 0, 0, 0, 1, 0,
+                                  0,   0,   'a', 12,  0,  0, 0, 0, 0, 0, 0, 0, 0};
+    const uint8_t past_end[] = {'c', 'o', 'g', 'p', 13, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 'a', 25, 0, 0, 0, 1, 0, 0, 0};
     const struct {
         const uint8_t *bytes;
         size_t size;
         const char *says;
     } packs[] = {
         {short_pack, sizeof short_pack, "too short"},
-        {cut_table, sizeof cut_table, "cut off"},
+        {older_pack, sizeof older_pack, "to be packed again"},
+        {cut_table, sizeof cut_table, "cut off at file 1"},
+        {long_table, sizeof long_table, "2 bytes longer than its 1 files take"},
         {past_end, sizeof past_end, "run past"},
     };
     for (size_t i = 0; i < sizeof packs / sizeof *packs; i++) {
