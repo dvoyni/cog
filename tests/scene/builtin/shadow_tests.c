@@ -2,7 +2,8 @@
 // headless, by what the inspection hook and a subscriber of the test's own saw: when a map is drawn and bound, of which
 // light, of what, at which level of detail, and from how far before the picture. By pixels, a picture with shadows
 // against the same with the sun hidden and with a sun that casts none: no stripes under a low sun, a thing's shadow from
-// its foot on, one from far outside the picture, a wall of one side, what is blended, and a layer the camera leaves out.
+// its foot on, one from far outside the picture, a wall of one side, what is blended, and a layer the camera leaves
+// out; and its edge, hard, by more samples and by as many read one by one, and from a map of 16 bits.
 
 #include "cog.h"
 #include "offscreen.h"
@@ -68,14 +69,6 @@ static void check_map_along(cog_vec3 direction) {
     CHECK_EQ_FLOAT(direction.x, -map->view.m[2], 1e-5f);
     CHECK_EQ_FLOAT(direction.y, -map->view.m[6], 1e-5f);
     CHECK_EQ_FLOAT(direction.z, -map->view.m[10], 1e-5f);
-}
-
-// Its mesh where pass draws entity, 0 where it does not.
-static uint64_t find_drawn_mesh(const scene_inspected_pass *pass, cog_entity entity) {
-    for (uint32_t d = 0; d < pass->draw_count; d++)
-        for (uint32_t i = 0; i < pass->draws[d].instance_count; i++)
-            if (same_entity(pass->draws[d].entities[i], entity)) return pass->draws[d].mesh.id;
-    return 0;
 }
 
 static void drawing_maps(void) {
@@ -234,9 +227,9 @@ static void check_shadow(cog_vec3 position, bool is_shadowed) {
     CHECK(test_check(probe_near(is, is_shadowed ? without : with, 2), __FILE__, __LINE__, message));
 }
 
-// Checks that from one place in shadow to another to the right of it that is lit, the light comes back by even steps, a
-// few of the map's texels wide.
-static void check_edge(cog_vec3 from, cog_vec3 to) {
+// Checks that from one place in shadow to another to the right of it that is lit, the light comes back evenly, by
+// steps of at most step, of some 70, over at least least and at most most pixels.
+static void check_edge(cog_vec3 from, cog_vec3 to, int32_t step, int32_t least, int32_t most) {
     cog_vec2 start, end;
     CHECK(scene_api->camera_get_target_pixel(scene, scene_camera, from, &start) &&
           scene_api->camera_get_target_pixel(scene, scene_camera, to, &end));
@@ -244,10 +237,20 @@ static void check_edge(cog_vec3 from, cog_vec3 to) {
     int32_t between = 0;
     for (int32_t x = (int32_t)start.x; x < (int32_t)end.x; x++) {
         const int32_t is = pixel_in(shown, x, y)[0], next = pixel_in(shown, x + 1, y)[0];
-        CHECK(next >= is && next <= is + 16); // of some 70
+        CHECK(next >= is && next <= is + step);
         between += next > is;
     }
-    CHECK(between >= 6);
+    char message[64];
+    snprintf(message, sizeof message, "an edge %d pixels wide, not %d to %d", between, least, most);
+    CHECK(test_check(between >= least && between <= most, __FILE__, __LINE__, message));
+}
+
+// Reads the picture with the sun's edge of samples a side, spacing texels apart.
+static bool read_with_edge(uint32_t samples, float spacing) {
+    cog_shadow_settings settings = scene_api->get_shadow_settings();
+    settings.sun_edge = (cog_shadow_edge){samples, spacing};
+    scene_api->set_shadow_settings(&settings);
+    return read_whole_target(shown);
 }
 
 static void casting(void) {
@@ -296,11 +299,31 @@ static void casting(void) {
     check_shadow((cog_vec3){5, 0, -22.5f}, true);
 
     // Across the map's rows, and with the sun behind the camera and texels five times as large, across its columns.
-    check_edge((cog_vec3){4.2f, 0, -6}, (cog_vec3){4.8f, 0, -6});
+    const cog_vec3 shadowed = {3.8f, 0, -6}, lit = {5.2f, 0, -6};
+    check_edge(shadowed, lit, 16, 6, 12);
 
-    // They are back after a device loss.
+    // By other samples than the 3 by 3 that are gathered: as good as those, more of them, and one.
     static picture before;
     memcpy(before, shown, sizeof before);
+    CHECK(read_with_edge(3, 1.0001f));
+    CHECK(has_same_pixels(shown, before, 2));
+    CHECK(read_with_edge(5, 1.5f));
+    check_edge(shadowed, lit, 12, 16, 30);
+    CHECK(read_with_edge(1, 1));
+    check_edge(shadowed, lit, 99, 1, 4);
+
+    // In 16 bits, and back.
+    cog_shadow_settings settings = scene_api->get_shadow_settings();
+    settings.sun_edge = (cog_shadow_edge){3, 1};
+    settings.depth_bits = 16;
+    scene_api->set_shadow_settings(&settings);
+    CHECK(platform_api->test_step() && settle_lit() && read_whole_target(shown));
+    // By their coarser steps a texel at an edge may fall on its other side, a ninth of the sun's 76.
+    CHECK(has_same_pixels(shown, before, 9));
+    settings.depth_bits = 32;
+    scene_api->set_shadow_settings(&settings);
+
+    // They are back after a device loss.
     platform_api->test_lose_device();
     while (gfx_api->shader_get_state(gfx_api->shader_get("cog:shaders/lit")) == COG_RESOURCE_READY)
         CHECK(platform_api->test_step());
@@ -310,7 +333,7 @@ static void casting(void) {
     transform_of(scene_world, low_sun)->rotation = cog_quat_from_euler(-.35f, 0, 0);
     put(scene_world, scene_camera, scene_api->camera_component(), &(cog_camera){.fov_y = .35f, .far_plane = 200});
     CHECK(read_whole_target(shown));
-    check_edge((cog_vec3){-2.5f, 0, -16}, (cog_vec3){-1.5f, 0, -16});
+    check_edge((cog_vec3){-2.5f, 0, -16}, (cog_vec3){-1.5f, 0, -16}, 16, 6, 99);
 }
 
 BODY(casting)

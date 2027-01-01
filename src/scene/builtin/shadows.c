@@ -8,6 +8,7 @@
 #include "scene/builtin/shadows.h"
 #include "cog.h"
 #include "core/api.h"
+#include "platform/api.h"
 
 #include <math.h>
 #include <string.h>
@@ -35,6 +36,8 @@ static_assert(sizeof(gpu_shadows) == 80 * 80 + 64 * 16 + 48, "cog:wgsl/shadows's
 
 // What every game's cameras share. The main thread's.
 static struct {
+    cog_shadow_settings settings; // the frame's, whatever is set while it is drawn
+    uint64_t settings_frame;      // that it was read in, 0 for none
     gpu_shadows values;
     cog_scene sun_scene; // that the sun's maps were last drawn of
     cog_gfx_sampler sampler;
@@ -74,8 +77,8 @@ typedef struct seen_camera {
     cog_mat4 view_projection;
 } seen_camera;
 
-// Reads entity's camera, which draws into a target of size: false for one that no sun casts for, an orthographic one,
-// and while its viewport has no size.
+// Reads entity's camera, which draws into a target of size: false for one that no sun casts for, an orthographic one
+// or one that sees nothing as near as shadows reach, and while its viewport has no size.
 static bool read_camera(cog_scene scene, cog_entity entity, cog_size size, seen_camera *seen) {
     static const char call[] = "scene_draw_shadows";
     cog_world world;
@@ -90,7 +93,8 @@ static bool read_camera(cog_scene scene, cog_entity entity, cog_size size, seen_
     const float wide = 1 / projection.m[0], high = 1 / projection.m[5];
     // The planes are in the view's units, which a scaled camera's are no metres.
     const float scale = cog_vec3_length((cog_vec3){view.m[2], view.m[6], view.m[10]});
-    const float to = fminf(scene_get_shadow_settings()->camera.distance, planes.y / scale);
+    const float to = fminf(shadows.settings.camera.distance, planes.y / scale), from = planes.x / scale;
+    if (to <= from) return false;
     *seen = (seen_camera){
         .scene = scene,
         .entity = entity,
@@ -98,7 +102,9 @@ static bool read_camera(cog_scene scene, cog_entity entity, cog_size size, seen_
         .layers = camera->layers ? camera->layers : 1,
         .slice = {.position = position,
                   .direction = cog_vec3_normalize((cog_vec3){-view.m[2], -view.m[6], -view.m[10]}),
-                  .from = fminf(planes.x / scale, to),
+                  .side = cog_vec3_scale((cog_vec3){view.m[0], view.m[4], view.m[8]}, wide / scale),
+                  .up = cog_vec3_scale((cog_vec3){view.m[1], view.m[5], view.m[9]}, high / scale),
+                  .from = from,
                   .to = to,
                   .spread = wide * wide + high * high},
         .scale = scale,
@@ -151,69 +157,79 @@ static uint32_t find_place(const scene_lights *lights, const seen_camera *camera
     return place;
 }
 
-// Draws the map of sun for camera, and puts it into the buffer's maps at 0: false where nothing casts into it.
-static bool draw_sun_map(const seen_camera *camera, const scene_light *sun) {
+// Draws the map of sun for camera, and puts it into the buffer's maps at 0: the sun's maps, 0 where nothing casts into
+// it.
+static cog_gfx_texture draw_sun_map(const seen_camera *camera, const scene_light *sun) {
     // From clip space, v downwards.
     static const cog_mat4 to_uv = {{.5f, 0, 0, 0, 0, -.5f, 0, 0, 0, 0, 1, 0, .5f, .5f, 0, 1}};
-    const scene_shadow_settings *settings = scene_get_shadow_settings();
-    const scene_shadow_edge edge = settings->sun_edge;
+    const cog_shadow_settings *settings = &shadows.settings;
+    const cog_shadow_edge edge = settings->sun_edge;
     const float reach = (float)(edge.samples - 1) / 2 * edge.spacing + 1;
     // A point of the picture is moved by so much along its normal, and read so far round. And one for the whole texels.
-    const float border = reach * (1 + settings->normal_bias) + 1;
+    const float border = reach * (1 + fabsf(settings->normal_bias)) + 1;
     const scene_sun_view fitted = scene_fit_sun_view(&camera->slice, sun->direction, settings->sun_size, border);
+    const cog_gfx_texture maps = scene_get_sun_maps(settings->sun_size, settings->depth_bits);
     cog_scene_pass pass = {
         .name = "depth",
         .view = fitted.view,
         .projection = fitted.projection,
         .layers = sun->layers,
-        .targets.depth = {.texture = scene_get_sun_maps(settings->sun_size), .clear = {1}},
+        .targets.depth = {.texture = maps, .clear = {1}},
         .detail = scene_camera_get_detail(camera->scene, camera->entity, camera->size),
         .shows_both_faces = true,
         .depth_bias = settings->constant_bias,
         .depth_bias_slope = settings->slope_bias,
     };
     shadows.sun_scene = camera->scene;
-    if (!scene_draw_casters(camera->scene, &pass)) return false;
+    const float caster_distance = settings->camera.caster_distance;
+    if (!scene_draw_casters(camera->scene, &pass, caster_distance ? fitted.toward + caster_distance : INFINITY))
+        return (cog_gfx_texture){};
     shadows.values.maps[0] = (gpu_shadow_map){
         .from_world = cog_mat4_mul(to_uv, cog_mat4_mul(pass.projection, pass.view)),
         .texel = fitted.texel,
     };
-    return true;
+    return maps;
 }
 
-// Draws the map of the sun that casts for the camera entity, and says in the buffer which light it is: false where none
-// casts a shadow.
-static bool draw_sun(cog_scene scene, cog_entity entity, cog_size size) {
+// Draws the map of the sun that casts for the camera entity, and says in the buffer which light it is: the sun's maps,
+// 0 where none casts a shadow.
+static cog_gfx_texture draw_sun(cog_scene scene, cog_entity entity, cog_size size) {
     scene_lights *lights = scene_get_lights(scene, "scene_draw_shadows");
     put_asking_first(lights);
     seen_camera camera;
     uint32_t sun;
-    if (!read_camera(scene, entity, size, &camera) || !find_brightest_sun(lights, camera.layers, &sun)) return false;
+    if (!read_camera(scene, entity, size, &camera) || !find_brightest_sun(lights, camera.layers, &sun))
+        return (cog_gfx_texture){};
     const uint32_t place = find_place(lights, &camera, sun);
     gpu_shadows *values = &shadows.values;
-    if (place >= sizeof values->lights / sizeof *values->lights || !draw_sun_map(&camera, &lights->lights[sun]))
-        return false;
+    if (place >= sizeof values->lights / sizeof *values->lights) return (cog_gfx_texture){};
+    const cog_gfx_texture maps = draw_sun_map(&camera, &lights->lights[sun]);
+    if (!maps.id) return maps;
     // Its first map's place and 1 more, 1, and as strong as can be.
     values->lights[place] = 1 | 0xffffu << 16;
-    const scene_shadow_settings *settings = scene_get_shadow_settings();
+    const cog_shadow_settings *settings = &shadows.settings;
     for (int i = 0; i < 4; i++) values->cascade_ends[i] = camera.slice.to * camera.scale;
     values->cascade_count = 1;
     values->distance_fade = settings->camera.distance_fade;
     values->normal_bias = settings->normal_bias;
     values->sun_edge[0] = (float)settings->sun_edge.samples;
     values->sun_edge[1] = settings->sun_edge.spacing;
-    return true;
+    return maps;
 }
 
 // Draws the maps that camera's picture reads, and has pass, its colour pass, read them.
 static void draw_shadows(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass) {
+    const uint64_t frame = platform_api->loop_frames();
+    if (shadows.settings_frame != frame) {
+        shadows.settings = scene_load_shadow_settings();
+        shadows.settings_frame = frame;
+    }
     make_shared();
     memset(shadows.values.lights, 0, sizeof shadows.values.lights);
-    const bool has_sun = draw_sun(scene, camera, size);
+    const cog_gfx_texture sun_maps = draw_sun(scene, camera, size);
     for (uint32_t i = pass->binding_count; i < 4; i++) pass->bindings[i] = (cog_gfx_bind){};
     pass->bindings[4] = (cog_gfx_bind){.data = COG_BYTES(shadows.values)};
-    pass->bindings[5] = (cog_gfx_bind){
-        .texture = has_sun ? scene_get_sun_maps(scene_get_shadow_settings()->sun_size) : shadows.empty};
+    pass->bindings[5] = (cog_gfx_bind){.texture = sun_maps.id ? sun_maps : shadows.empty};
     pass->bindings[6] = (cog_gfx_bind){.texture = shadows.empty};
     pass->bindings[7] = (cog_gfx_bind){.sampler = shadows.sampler};
     pass->binding_count = 8;
@@ -232,5 +248,12 @@ static void release(void) {
 }
 
 void cog_shadows_register(void) {
-    scene_fill_shadow_hooks(&(scene_shadow_hooks){shadows_wgsl, draw_shadows, forget_scene, release});
+    scene_fill_shadow_hooks(&(scene_shadow_hooks){
+        .wgsl = shadows_wgsl,
+        .set_settings = scene_store_shadow_settings,
+        .get_settings = scene_load_shadow_settings,
+        .draw = draw_shadows,
+        .forget_scene = forget_scene,
+        .release = release,
+    });
 }

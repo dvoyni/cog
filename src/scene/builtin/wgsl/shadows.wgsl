@@ -31,11 +31,28 @@ struct CogShadows {
 @group(2) @binding(6) var cog_spot_maps: texture_depth_2d_array;
 @group(2) @binding(7) var cog_shadow_sampler: sampler_comparison;
 
-// How much of a sun reaches uv of its map at layer, at depth: 3 by 3 samples a texel apart, each a blend of 4 texels.
-// Side by side they take 4 by 4 texels, of which the outer ones count by where the middle sample lies among its own 4,
-// and the inner ones whole. They are compared by 4 gathers and blended here, so that a device whose sampler blends
-// nothing it compares gives the same.
+// How much of a sun reaches uv of its map at layer, at depth, by its edge's samples, each a blend of 4 texels.
 fn cog_read_sun_map(uv: vec2f, layer: u32, depth: f32) -> f32 {
+    let samples = cog_shadows.sun_edge.x;
+    let spacing = cog_shadows.sun_edge.y;
+    if samples == 3.0 && spacing == 1.0 { return cog_read_sun_map_by_gathers(uv, layer, depth); }
+    let apart = spacing / vec2f(textureDimensions(cog_sun_maps));
+    let first = uv - apart * (samples - 1.0) * 0.5;
+    let count = u32(samples);
+    var lit = 0.0;
+    for (var y = 0u; y < count; y++) {
+        for (var x = 0u; x < count; x++) {
+            let place = first + apart * vec2f(f32(x), f32(y));
+            lit += textureSampleCompareLevel(cog_sun_maps, cog_shadow_sampler, place, layer, depth);
+        }
+    }
+    return lit / f32(count * count);
+}
+
+// The same for 3 by 3 samples a texel apart. Side by side they take 4 by 4 texels, of which the outer ones count by
+// where the middle sample lies among its own 4, and the inner ones whole. They are compared by 4 gathers and blended here, so
+// that a device whose sampler blends nothing it compares gives the same.
+fn cog_read_sun_map_by_gathers(uv: vec2f, layer: u32, depth: f32) -> f32 {
     let size = vec2f(textureDimensions(cog_sun_maps));
     let place = uv * size - 0.5;
     let first = floor(place);

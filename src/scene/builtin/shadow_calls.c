@@ -34,6 +34,18 @@ void scene_check_shadows_registered(void) {
                                 "cog_plugin_register_builtins_3d or cog_shadows_register in main()");
 }
 
+void scene_set_shadow_settings(const cog_shadow_settings *settings) {
+    if (hooks.set_settings)
+        hooks.set_settings(settings);
+    else
+        core_api->fail_at_call("scene_api->set_shadow_settings",
+                               "no shadows are registered: call cog_shadows_register in main()");
+}
+
+cog_shadow_settings scene_get_shadow_settings(void) {
+    return hooks.get_settings ? hooks.get_settings() : (cog_shadow_settings){};
+}
+
 void scene_draw_shadows(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass) {
     const scene_lights *lights = scene_get_lights(scene, "scene_draw_shadows");
     if (lights && lights->has_asked_for_shadows && hooks.draw) hooks.draw(scene, camera, size, pass);

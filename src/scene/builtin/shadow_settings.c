@@ -1,15 +1,97 @@
-// The settings of shadows (architecture.md, Scene, Shadows).
+// The settings of shadows (architecture.md, Scene, Shadows): their defaults, the ranges of what a game may set, and
+// what it has set, whole, from any thread.
 
 #include "scene/builtin/shadows.h"
+#include "cog.h"
+#include "core/api.h"
 
-static const scene_shadow_settings settings = {
+#include <float.h>
+#include <stddef.h>
+
+static cog_shadow_settings settings = {
     .camera = {.distance = 500, .distance_fade = .1f},
     .sun_edge = {.samples = 3, .spacing = 1},
     .sun_size = 2048,
+    .depth_bits = 32,
     .normal_bias = 1,
     .slope_bias = 1,
 };
+static cog_mutex lock; // of settings
 
-const scene_shadow_settings *scene_get_shadow_settings(void) {
-    return &settings;
+// From least to most, as told ends a refusal.
+typedef struct number_range {
+    const char *name;
+    size_t offset;
+    float least, most;
+    const char *told;
+} number_range;
+
+typedef struct count_range {
+    const char *name;
+    size_t offset;
+    uint32_t least, most;
+} count_range;
+
+#define FIELD(field) #field, offsetof(cog_shadow_settings, field)
+#define FROM_TO(least, most) least, most, " from " #least " to " #most
+#define FROM_0 0, FLT_MAX, " of 0 or more"
+#define WITH_NO_LIMIT -FLT_MAX, FLT_MAX, ""
+
+static const number_range number_ranges[] = {
+    {FIELD(camera.distance), FROM_0},
+    {FIELD(camera.distance_fade), FROM_TO(0, 1)},
+    {FIELD(camera.caster_distance), FROM_0},
+    {FIELD(sun_edge.spacing), FROM_TO(0, 16)},
+    {FIELD(normal_bias), WITH_NO_LIMIT},
+    {FIELD(slope_bias), WITH_NO_LIMIT},
+    {FIELD(constant_bias), FROM_TO(-16777216, 16777216)},
+};
+
+static const count_range count_ranges[] = {
+    {FIELD(sun_edge.samples), 1, 9},
+    {FIELD(sun_size), 1, 8192},
+};
+
+// Whether each field of given is in its range: otherwise false, with the last error.
+static bool is_in_range(const cog_shadow_settings *given) {
+    static const char call[] = "scene_api->set_shadow_settings";
+    for (size_t i = 0; i < sizeof number_ranges / sizeof *number_ranges; i++) {
+        const number_range *range = &number_ranges[i];
+        const float value = *(const float *)((const char *)given + range->offset);
+        if (value >= range->least && value <= range->most) continue;
+        core_api->fail_at_call(call, "settings->%s is %g, not a finite number%s", range->name, (double)value,
+                               range->told);
+        return false;
+    }
+    for (size_t i = 0; i < sizeof count_ranges / sizeof *count_ranges; i++) {
+        const count_range *range = &count_ranges[i];
+        const uint32_t value = *(const uint32_t *)((const char *)given + range->offset);
+        if (value >= range->least && value <= range->most) continue;
+        core_api->fail_at_call(call, "settings->%s is %u, not from %u to %u", range->name, value, range->least,
+                               range->most);
+        return false;
+    }
+    if (given->depth_bits == 16 || given->depth_bits == 32) return true;
+    core_api->fail_at_call(call, "settings->depth_bits is %u, not 16 or 32", given->depth_bits);
+    return false;
+}
+
+void scene_store_shadow_settings(const cog_shadow_settings *given) {
+    if (!given) {
+        core_api->fail_at_call("scene_api->set_shadow_settings", "settings is NULL");
+        return;
+    }
+    // Once, so that what is checked is what is kept.
+    const cog_shadow_settings checked = *given;
+    if (!is_in_range(&checked)) return;
+    core_api->mutex_lock(&lock);
+    settings = checked;
+    core_api->mutex_unlock(&lock);
+}
+
+cog_shadow_settings scene_load_shadow_settings(void) {
+    core_api->mutex_lock(&lock);
+    const cog_shadow_settings loaded = settings;
+    core_api->mutex_unlock(&lock);
+    return loaded;
 }
