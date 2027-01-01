@@ -134,6 +134,11 @@ static inline bool gltf_has_triangles(const gltf_primitive *primitive) {
     return primitive->mode >= GLTF_TRIANGLES;
 }
 
+// How many whole triangles a primitive that has them is made of by corner_count indices, or vertices where it has none.
+static inline uint32_t gltf_count_triangles(const gltf_primitive *primitive, uint32_t corner_count) {
+    return primitive->mode == GLTF_TRIANGLES ? corner_count / 3 : corner_count < 3 ? 0 : corner_count - 2;
+}
+
 typedef struct gltf_mesh {
     uint32_t first_primitive, primitive_count; // among the file's primitives
     uint64_t name_size; // bytes of the names of its primitives' materials, one after another

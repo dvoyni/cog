@@ -5,6 +5,7 @@
 #define COG_GLTF_TARGETS_H
 
 #include "cog.h"
+#include "gltf/artist_levels.h"
 #include "gltf/gltf.h"
 
 // What a mesh's targets are, in all of its primitives alike.
@@ -37,10 +38,12 @@ void gltf_find_targets(gltf_targets *targets);
 void gltf_note_targets(gltf_targets *targets);
 
 // Reads the targets of a mesh's primitive at index, one that has some, once the file's data is there, for its vertices
-// and then for repeats, without their normals where the mesh has none. Gives them, count long, for the caller to free
-// with core_api->free, valid for as long as the file's data is. NULL where that is wrong, or the file's targets are too
-// many, which fails the model, naming place. Threads may each read a primitive's.
+// and then for repeats, without their normals where the mesh has none, moved as its vertices are by placing, NULL for
+// as they are. Gives them, count long, for the caller to free with core_api->free, valid for as long as the file's data
+// is. NULL where that is wrong, or the file's targets are too many, which fails the model, naming place. Threads may
+// each read a primitive's.
 cog_morph_target *gltf_read_targets(gltf_targets *targets, uint32_t mesh, uint32_t index, const char *place,
-                                    bool has_normals, gltf_repeats repeats, uint32_t *count);
+                                    bool has_normals, const gltf_placing *placing, gltf_repeats repeats,
+                                    uint32_t *count);
 
 #endif // COG_GLTF_TARGETS_H

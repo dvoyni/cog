@@ -2768,7 +2768,7 @@ void describe_good_components(void) {
 }
 
 uint32_t get_good_files(const good_file **files) {
-    static good_file good[23];
+    static good_file good[24];
     const cog_bytes packed = make_packed_file(2, true);
     const good_file made[] = {
         {packed},
@@ -2794,6 +2794,7 @@ uint32_t get_good_files(const good_file **files) {
         {get_text_bytes(get_library_text()), get_clips_data(), get_text_bytes(get_library_traits())},
         {get_text_bytes(get_targets_text()), get_targets_data()},
         {get_text_bytes(get_target_names_text()), get_targets_data()},
+        {get_text_bytes(get_levels_text()), get_levels_data()},
     };
     static_assert(sizeof made <= sizeof good);
     memcpy(good, made, sizeof made);

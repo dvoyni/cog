@@ -3,16 +3,12 @@
 // makes for each entity and view, is by scene.h's inline functions.
 
 #include "scene/builtin/scene.h"
+#include "scene/level_pixels.h"
 #include "cog.h"
 #include "core/api.h"
 
-#include <math.h>
-
 float scene_find_level_pixels(float given, float pixels_before, uint32_t triangles_before) {
-    if (given > 0) return given;
-    // A thing covers about a third of the square of its size, and half its triangles face away: at this size each of
-    // them covers about 8 pixels.
-    return fminf(3.5f * sqrtf((float)triangles_before), pixels_before / 2);
+    return given > 0 ? given : scene_work_out_level_pixels(pixels_before, triangles_before);
 }
 
 // The game's, read and written atomically, from any thread.

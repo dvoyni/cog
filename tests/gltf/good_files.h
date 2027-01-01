@@ -1,4 +1,5 @@
-// The files that loader_tests.c, skeleton_tests.c, clip_tests.c and target_tests.c load, for fuzz_tests.c to damage.
+// The files that loader_tests.c, skeleton_tests.c, clip_tests.c, target_tests.c and artist_level_tests.c load, for
+// fuzz_tests.c to damage.
 
 #pragma once
 
@@ -41,6 +42,10 @@ const char *get_library_traits(void);
 const char *get_targets_text(void);
 const char *get_target_names_text(void);
 cog_bytes get_targets_data(void);
+
+// One with an artist's levels of detail, and its "data.bin" (artist_level_tests.c).
+const char *get_levels_text(void);
+cog_bytes get_levels_data(void);
 
 // Registers and describes the components of a game's that they name, in cog_test_run's body.
 void describe_good_components(void);
