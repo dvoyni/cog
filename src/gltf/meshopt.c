@@ -1,5 +1,5 @@
-// What the loader of glTF models does with meshoptimizer, which build.zig compiles under names of cog's own
-// (meshopt_config.h; architecture.md, Models): the one file that calls it.
+// What the loader of glTF models, and what makes simpler levels of a mesh, do with meshoptimizer, which build.zig
+// compiles under names of cog's own (meshopt_config.h; architecture.md, Models): the one file that calls it.
 
 #include "gltf/meshopt_config.h"
 #include "src/meshoptimizer.h"
@@ -81,4 +81,34 @@ void gltf_make_tangents(cog_vec4 *tangents, const uint32_t *indices, size_t corn
                              stride, points->uv, stride, meshopt_TangentCompatible);
     // The bitangent points up the image, and MikkTSpace takes V to, while glTF's points down it.
     for (size_t i = 0; i < corner_count; i++) tangents[i].w = -tangents[i].w;
+}
+
+void gltf_join_equal_vertices(uint32_t *indices, size_t index_count, const void *vertices, size_t vertex_count,
+                              size_t stride) {
+    meshopt_generateShadowIndexBuffer(indices, indices, index_count, vertices, vertex_count, stride, stride);
+}
+
+void gltf_find_first_at_place(uint32_t *firsts, const cog_vec3 *positions, size_t vertex_count) {
+    meshopt_generatePositionRemap(firsts, &positions->x, vertex_count, sizeof *positions);
+}
+
+static_assert(GLTF_KEEPS_SEAM == meshopt_SimplifyVertex_Protect);
+
+size_t gltf_simplify(uint32_t *indices, size_t index_count, const gltf_simplified *mesh, float error) {
+    // Hard edges may move and no fold is merged: without the first a flat-shaded mesh keeps all its triangles, and
+    // without the second the first loses whole walls.
+    constexpr unsigned int options = meshopt_SimplifyPermissive | meshopt_SimplifyPreserveFolds |
+                                     meshopt_SimplifyErrorClamped | meshopt_SimplifyErrorAbsolute;
+    return meshopt_simplifyWithAttributes(indices, indices, index_count, &mesh->positions->x, mesh->vertex_count,
+                                          sizeof *mesh->positions, mesh->attributes,
+                                          mesh->attribute_count * sizeof *mesh->attributes, mesh->weights,
+                                          mesh->attribute_count, mesh->locks, 0, error, options, nullptr);
+}
+
+void gltf_order_triangles(uint32_t *indices, size_t index_count, size_t vertex_count) {
+    meshopt_optimizeVertexCache(indices, indices, index_count, vertex_count);
+}
+
+size_t gltf_order_vertices(uint32_t *places, const uint32_t *indices, size_t index_count, size_t vertex_count) {
+    return meshopt_optimizeVertexFetchRemap(places, indices, index_count, vertex_count);
 }

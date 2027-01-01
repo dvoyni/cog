@@ -490,7 +490,7 @@ typedef struct gltf_skeletons {
 // of a mesh that is below none of the skeletons found with every such channel told not to, and that mesh gets one.
 gltf_skeletons gltf_find_skeletons(const gltf_file *file, const bool *channel_moves);
 
-// ---- meshopt.c, for the loader alone
+// ---- meshopt.c, for the loader and mesh_levels.c alone
 
 // Unpacks the packed view at index, its buffer having its bytes, into its size bytes at unpacked, aligned to 4. False
 // where its data is damaged. It keeps and changes nothing else, so threads may each unpack a view of one file.
@@ -511,5 +511,36 @@ uint64_t gltf_count_tangent_pairs(const uint32_t *indices, size_t corner_count, 
 // point for each corner.
 void gltf_make_tangents(cog_vec4 *tangents, const uint32_t *indices, size_t corner_count,
                         const gltf_surface_point *points, size_t point_count);
+
+// Has indices name, of the vertices equal in every byte of stride, at most 256, the first alone. index_count is a
+// multiple of 3, here and below.
+void gltf_join_equal_vertices(uint32_t *indices, size_t index_count, const void *vertices, size_t vertex_count,
+                              size_t stride);
+
+// Sets for each vertex the first that stands where it does.
+void gltf_find_first_at_place(uint32_t *firsts, const cog_vec3 *positions, size_t vertex_count);
+
+// A mesh to simplify, by what counts of each vertex: its place, and the attributes weighed beside it.
+typedef struct gltf_simplified {
+    const cog_vec3 *positions;
+    const float *attributes; // attribute_count a vertex
+    const float *weights;    // one an attribute, against the mesh's size as 1; 0 = not weighed
+    const uint8_t *locks;    // a vertex's: GLTF_KEEPS_SEAM, or 0
+    uint32_t attribute_count;
+    size_t vertex_count;
+} gltf_simplified;
+
+#define GLTF_KEEPS_SEAM 2 // it keeps the seam between it and the others where it stands
+
+// Takes triangles out of indices, as many as leave the surface within error of where it was, in the units of positions,
+// and gives how many indices are left. No vertex is moved.
+size_t gltf_simplify(uint32_t *indices, size_t index_count, const gltf_simplified *mesh, float error);
+
+// Puts triangles in an order that has a GPU work out few vertices twice.
+void gltf_order_triangles(uint32_t *indices, size_t index_count, size_t vertex_count);
+
+// Sets for each vertex its place in the order in which indices first name them, UINT32_MAX for one they do not, and
+// gives how many they name.
+size_t gltf_order_vertices(uint32_t *places, const uint32_t *indices, size_t index_count, size_t vertex_count);
 
 #endif // COG_GLTF_H

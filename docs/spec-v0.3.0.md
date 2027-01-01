@@ -2612,7 +2612,7 @@ typedef struct cog_scene_draw_data {
 // up to 5 simpler ones, off by 0.5, 1, 2, 5 and 10 % of its box's diagonal, each taking over where that is a pixel. They
 // share its buffers and go with the list. A mesh of under 100 triangles, or one that loses over a fifth of its area as it
 // is simplified, as leaves and hair do, has fewer, or none, and the list is then of the mesh alone. It is worked out in
-// the call, about 0.6 ms for 1000 triangles natively. Each level's triangles are in an order of cog's, so a mesh whose
+// the call, about 1 ms for 1000 triangles natively. Each level's triangles are in an order of cog's, so a mesh whose
 // own order shows, a blended one, is better given levels of the game's. Refused as mesh_create is; scene_api->mesh_update
 // refuses its meshes. Needs scene and gfx registered. A static or web game that does not call it, and registers no loader
 // of models, carries nothing of what makes them.
