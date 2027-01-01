@@ -23,6 +23,15 @@ typedef struct scene_view_slice {
     float spread;                 // the tangents of half its width and of half its height, each squared, added
 } scene_view_slice;
 
+// Whether shadows gives its cascades' ends, and not a share to find them by.
+bool scene_has_cascade_ends(const cog_camera_shadows *shadows);
+
+// Cuts seen into the cascades of shadows, the nearest first, the last ending where seen does, and counts them: a
+// cascade of which seen has nothing is passed over, so they may be fewer than are asked for, and none for a seen of no
+// length. Each begins where the one before it begins to go over into it.
+uint32_t scene_cut_cascades(const scene_view_slice *seen, const cog_camera_shadows *shadows,
+                            scene_view_slice cascades[4]);
+
 // What a directional light sees of it, by the light's axes, its middle at the slice's sphere's.
 typedef struct scene_sun_view {
     cog_mat4 view;
@@ -39,9 +48,9 @@ scene_sun_view scene_fit_sun_view(const scene_view_slice *slice, cog_vec3 direct
 
 // The textures of maps (shadow_maps.c), the main thread's.
 
-// The sun's maps, of size texels a side and depth_bits, 16 or 32, each, made by the first call, and again for others
-// and after a device loss. The render callback's.
-cog_gfx_texture scene_get_sun_maps(uint32_t size, uint32_t depth_bits);
+// The sun's maps, count layers of size texels a side and depth_bits, 16 or 32, each, made by the first call, and again
+// for others and after a device loss. The render callback's.
+cog_gfx_texture scene_get_sun_maps(uint32_t count, uint32_t size, uint32_t depth_bits);
 
 // Lets go of them, until they are next asked for.
 void scene_release_sun_maps(void);

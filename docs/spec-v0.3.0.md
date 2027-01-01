@@ -2979,7 +2979,7 @@ COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 
                   "the shadows' settings' layouts");
 ```
 
-"Finite" goes without saying for each `float`. What the whole-game call refuses is what lies outside these ranges, a `cascade_ends` that is not all 0 and does not rise below `distance`, and a `level_choice` that is none; with `cascades` 0 it looks at none of the camera's other numbers of the sun. `constant_bias` is limited to what a depth of 32 bits has steps, since gfx makes a whole number of it, and the other biases by nothing but that. A component's `cascade_ends` that does not rise counts as the end before it, and that cascade is then empty and passed over.
+"Finite" goes without saying for each `float`. What the whole-game call refuses is what lies outside these ranges, a `cascade_ends` that, of each cascade but the last, is not all 0 and does not rise below a `distance` above 0, and a `level_choice` that is none; with `cascades` 0 it looks at none of the camera's other numbers of the sun. `constant_bias` is limited to what a depth of 32 bits has steps, since gfx makes a whole number of it, and the other biases by nothing but that. A component's `cascade_ends` that does not rise counts as the end before it, and that cascade is then empty and passed over.
 
 **A pass,** at the end of `cog_scene_pass`:
 

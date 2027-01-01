@@ -4158,11 +4158,20 @@ typedef struct cog_shadow_edge {
 
 // Which shadows a camera shows, a part of cog_shadow_settings.
 typedef struct cog_camera_shadows {
-    float distance;          // metres from the camera to where the sun's shadows end, cut by its far plane, 0 or more:
-                             // 500 by default, 0 = the sun casts none
-    float distance_fade;     // the last share of that over which the shadows end, 0 to 1; 0.1 by default
-    float caster_distance;   // metres toward the sun from what is seen within which things cast, 0 or more: 0 = all,
-                             // the default
+    uint32_t cascades;          // the parts the sun's shadow is split into by distance, 0 to 4, each with a map: 4 by
+                                // default, 0 = the sun casts none, and nothing else here is looked at
+    float    distance;          // metres from the camera to where the sun's shadows end, cut by its far plane, 0 or
+                                // more: 500 by default, 0 = the sun casts none
+    float    cascade_split;     // where each cascade ends, as a share of where the next does, above 0 and below 1: a
+                                // third by default, so 18, 55, 166 and 500 m
+    float    cascade_ends[3];   // the ends themselves, in metres and rising, in place of the share: of each cascade but
+                                // the last, which ends at distance, and below that. Those past it are not looked at. All
+                                // 0 = by the share, the default
+    float    cascade_blend;     // the last share of a cascade over which it goes over into the next, 0 to 1; 0.1 by
+                                // default
+    float    distance_fade;     // the last share of the last cascade over which the shadows end, 0 to 1; 0.1 by default
+    float    caster_distance;   // metres toward the sun from what is seen within which things cast, 0 or more: 0 = all,
+                                // the default
 } cog_camera_shadows;
 
 // The whole game's shadows, for every scene and pipeline. What a new game has is beside each field. Every number means
@@ -4170,7 +4179,7 @@ typedef struct cog_camera_shadows {
 typedef struct cog_shadow_settings {
     cog_camera_shadows camera;
     cog_shadow_edge    sun_edge;
-    uint32_t           sun_size;        // texels a side of the sun's map, 1 to 8192; 2048
+    uint32_t           sun_size;        // texels a side of a cascade's map, 1 to 8192; 2048
     uint32_t           depth_bits;      // of a texel, 32 or 16; 32. 16 takes half the memory, and is no faster
     float              normal_bias;     // how far along its normal a point is moved before it is looked up, in texels,
                                         // times how far the edge's samples reach, the less the more it faces the
@@ -4183,7 +4192,7 @@ typedef struct cog_shadow_settings {
                                         // measure of cog_smallest_size, casts nothing, 0 or more; 0
 } cog_shadow_settings;
 
-COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 12 && sizeof(cog_shadow_settings) == 48,
+COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 36 && sizeof(cog_shadow_settings) == 72,
                   "the shadows' settings' layouts");
 
 // Picking: nearest first; tests the ray against cog_bounds as the last scene_api->update left them, on the entities it

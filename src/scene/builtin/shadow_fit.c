@@ -1,6 +1,7 @@
-// Where a shadow map lies (architecture.md, Scene, Shadows), by arithmetic alone. The sun's holds a sphere round the part
-// of the view it is for, which is as large whatever way the camera looks, and moves by whole texels: a texel then covers
-// the same part of the world in every frame, and an edge does not crawl as the camera moves.
+// Where a shadow map lies (architecture.md, Scene, Shadows), by arithmetic alone. What a camera sees is cut by distance
+// into cascades, each with a map of the sun's. That holds a sphere round its cascade, which is as large whatever way the
+// camera looks, and moves by whole texels: a texel then covers the same part of the world in every frame, and an edge
+// does not crawl as the camera moves.
 //
 // Those texels are counted from a place near the camera. Counted from the world's origin, a sun that turns would sweep
 // them over things far from there by many texels a frame.
@@ -16,6 +17,33 @@ constexpr float anchor_spacing = 1024;
 
 static float find_anchor(float position) {
     return roundf(position / anchor_spacing) * anchor_spacing;
+}
+
+bool scene_has_cascade_ends(const cog_camera_shadows *shadows) {
+    for (uint32_t i = 0; i + 1 < shadows->cascades; i++)
+        if (shadows->cascade_ends[i]) return true;
+    return false;
+}
+
+uint32_t scene_cut_cascades(const scene_view_slice *seen, const cog_camera_shadows *shadows,
+                            scene_view_slice cascades[4]) {
+    float ends[4];
+    const bool has_ends = scene_has_cascade_ends(shadows);
+    for (uint32_t i = shadows->cascades; i-- > 0;)
+        ends[i] = i + 1 == shadows->cascades ? seen->to
+                  : has_ends                 ? fminf(shadows->cascade_ends[i], seen->to)
+                                             : ends[i + 1] * shadows->cascade_split;
+    uint32_t count = 0;
+    float start = 0, from = seen->from;
+    for (uint32_t i = 0; i < shadows->cascades; i++) {
+        if (ends[i] <= fmaxf(start, seen->from)) continue;
+        cascades[count] = *seen;
+        cascades[count].from = from;
+        cascades[count++].to = ends[i];
+        from = fmaxf(seen->from, ends[i] - shadows->cascade_blend * (ends[i] - start));
+        start = ends[i];
+    }
+    return count;
 }
 
 scene_sun_view scene_fit_sun_view(const scene_view_slice *slice, cog_vec3 direction, uint32_t size, float border) {

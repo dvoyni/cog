@@ -71,6 +71,39 @@ fn cog_read_sun_map_by_gathers(uv: vec2f, layer: u32, depth: f32) -> f32 {
     let bottom = vec4f(share.y, share.y, 1.0, 1.0);
     return (dot(a, left * top) + dot(b, right * top) + dot(c, left * bottom) + dot(d, right * bottom)) / 9.0;
 }
+
+// How much of a sun reaches position by its map at layer, seen along direction, where normal is the surface's.
+fn cog_read_cascade(layer: u32, position: vec3f, normal: vec3f, direction: vec3f) -> f32 {
+    let map = cog_shadows.maps[layer];
+    // Moved along the normal, by as far as a sample may reach, and less where the surface faces the light.
+    let reach = (cog_shadows.sun_edge.x - 1.0) * 0.5 * cog_shadows.sun_edge.y + 1.0;
+    let facing = dot(normal, direction);
+    let shift = cog_shadows.normal_bias * map.texel * reach * sqrt(saturate(1.0 - facing * facing));
+    let place = (map.from_world * vec4f(position + normal * shift, 1.0)).xyz;
+    if any(place.xy != saturate(place.xy)) { return 1.0; }
+    return cog_read_sun_map(place.xy, layer, min(place.z, 1.0));
+}
+
+// The same by all its cascades, its first map at first: by the one that position is in by its depth in the view, which
+// over its last part goes over into the next, and the last one into the light.
+fn cog_read_cascades(first: u32, position: vec3f, normal: vec3f, direction: vec3f) -> f32 {
+    let ends = cog_shadows.cascade_ends;
+    let distance = -(scene.view * vec4f(position, 1.0)).z;
+    if distance >= ends.w { return 1.0; }
+    var cascade = 0u;
+    var start = 0.0;
+    while distance >= ends[cascade] {
+        start = ends[cascade];
+        cascade++;
+    }
+    let is_last = cascade + 1u == cog_shadows.cascade_count;
+    let blend = select(cog_shadows.cascade_blend, cog_shadows.distance_fade, is_last);
+    let share = saturate((ends[cascade] - distance) / max((ends[cascade] - start) * blend, 1e-6));
+    let lit = cog_read_cascade(first + cascade, position, normal, direction);
+    var beyond = 1.0;
+    if share < 1.0 && !is_last { beyond = cog_read_cascade(first + cascade + 1u, position, normal, direction); }
+    return mix(beyond, lit, share);
+}
 //#endif
 
 // How much of the light at place light in lights reaches position, from 0, in shadow, to 1, lit. normal: the surface's,
@@ -81,19 +114,8 @@ fn cog_shadow(light: u32, position: vec3f, normal: vec3f) -> f32 {
     if light >= 256u { return 1.0; }
     let entry = cog_shadows.lights[light / 4u][light % 4u];
     if entry == 0u { return 1.0; }
-    let layer = (entry & 0xffffu) - 1u;
-    let end = cog_shadows.cascade_ends.x;
-    let distance = -(scene.view * vec4f(position, 1.0)).z;
-    if distance >= end { return 1.0; }
-    // Moved along the normal, by as far as a sample may reach, and less where the surface faces the light.
-    let reach = (cog_shadows.sun_edge.x - 1.0) * 0.5 * cog_shadows.sun_edge.y + 1.0;
-    let facing = dot(normal, lights[light].direction);
-    let shift = cog_shadows.normal_bias * cog_shadows.maps[layer].texel * reach * sqrt(saturate(1.0 - facing * facing));
-    let place = (cog_shadows.maps[layer].from_world * vec4f(position + normal * shift, 1.0)).xyz;
-    if any(place.xy != saturate(place.xy)) { return 1.0; }
-    let lit = cog_read_sun_map(place.xy, layer, min(place.z, 1.0));
-    let fade = saturate((end - distance) / max(end * cog_shadows.distance_fade, 1e-6));
-    return mix(1.0, lit, fade * f32(entry >> 16u) / 65535.0);
+    let lit = cog_read_cascades((entry & 0xffffu) - 1u, position, normal, lights[light].direction);
+    return mix(1.0, lit, f32(entry >> 16u) / 65535.0);
 //#else
     return 1.0;
 //#endif
