@@ -18,6 +18,9 @@
 // those, or of the images beside the model, makes the rest. What the file's structure alone tells is warned of before
 // the pieces, so that the log keeps the file's order.
 //
+// The levels of detail that an artist made (artist_levels.h) are taken out of the file's tree before all of that. Each
+// is a mesh made in the full one's space, and the lists of them are made with the prefab.
+//
 // A file loaded for its motions alone goes the same way, with the rest of it left out of the structure once its
 // skeletons and its motions are found (leave_out_body).
 
@@ -26,6 +29,7 @@
 #include "core/traits.h"
 #include "ecs/api.h"
 #include "gfx/api.h"
+#include "gltf/artist_levels.h"
 #include "gltf/clips.h"
 #include "gltf/gltf.h"
 #include "gltf/targets.h"
@@ -79,13 +83,16 @@ struct trait_material {
     bool has_normal_map;      // the traits give one
 };
 
-typedef enum model_part_kind { PRIMITIVE_PART, IMAGE_PART, SKIN_PART, CLIP_PART } model_part_kind;
+typedef enum model_part_kind { PRIMITIVE_PART, LEVEL_PART, IMAGE_PART, SKIN_PART, CLIP_PART } model_part_kind;
 
-// A primitive, an image inside the file, a skin or a clip, which a piece of the work makes or reads.
+// A primitive, a level's in its place, an image inside the file, a skin or a clip, which a piece of the work makes or
+// reads.
 typedef struct model_part {
     model_part_kind kind;
     uint32_t index; // among the file's images, skins or clips, or the mesh's primitives
-    uint32_t mesh;  // the primitive's
+    uint32_t mesh;  // the primitive's, and for a level the full one
+    uint32_t level; // from 1
+    cog_box box;    // of the vertices made, for a primitive of a mesh with levels and for a level's
 } model_part;
 
 // What is read of a skin of the file's, by a piece of the work, but for the two first and the last.
@@ -112,6 +119,7 @@ typedef struct model {
     float light_scale; // what the intensities of the file's lights are multiplied by, by its traits
     bool has_motions_alone; // by its traits: beside its skeletons, nothing else of the file is made
     gltf_file file;
+    gltf_artist_levels levels;
     uint32_t found_buffer_count; // the first of the file's buffers, whose bytes are found
     const char *path;            // of the one after them, while it is read from a file beside the model
     cog_entity *entities;        // each node's, by its index in the file; {0} for one that has none
@@ -232,17 +240,58 @@ static cog_resource get_part_id(const model *model, const char *kind, uint32_t i
     return core_api->resource_id(id);
 }
 
+// ---- boxes
+
+static void add_to_box(cog_box *box, cog_vec3 point) {
+    if (point.x < box->min.x) box->min.x = point.x;
+    if (point.y < box->min.y) box->min.y = point.y;
+    if (point.z < box->min.z) box->min.z = point.z;
+    if (point.x > box->max.x) box->max.x = point.x;
+    if (point.y > box->max.y) box->max.y = point.y;
+    if (point.z > box->max.z) box->max.z = point.z;
+}
+
+// What no point is added to: the box of the points added to it is theirs alone.
+static const cog_box empty_box = {{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
+
+static bool has_points(const cog_box *box) {
+    return box->min.x <= box->max.x && box->min.y <= box->max.y && box->min.z <= box->max.z;
+}
+
+static void add_box_to_box(cog_box *box, cog_box other) {
+    add_to_box(box, other.min);
+    add_to_box(box, other.max);
+}
+
 // ---- meshes
 
 static const gltf_primitive *get_primitive(const gltf_file *file, uint32_t mesh, uint32_t index) {
     return &file->primitives[file->meshes[mesh].first_primitive + index];
 }
 
+// The handle of what the model has of that kind for a mesh's primitive, "hero.glb#mesh/3/0".
+static cog_resource get_part_of_mesh_id(const model *model, const char *kind, uint32_t mesh, uint32_t primitive) {
+    const size_t size = strlen(kind) + sizeof "/4294967295";
+    char *of_mesh = core_api->arena_alloc(core_api->get_thread_arena(), size, 1);
+    snprintf(of_mesh, size, "%s/%" PRIu32, kind, mesh);
+    return get_part_id(model, of_mesh, primitive);
+}
+
 // The handle of a primitive's mesh, "hero.glb#mesh/3/0".
 static cog_mesh get_primitive_mesh(const model *model, uint32_t mesh, uint32_t primitive) {
-    const size_t size = strlen(model->id) + sizeof "#mesh/4294967295/4294967295";
+    return (cog_mesh){get_part_of_mesh_id(model, "mesh", mesh, primitive).id};
+}
+
+// The handle of a primitive's list of levels, "hero.glb#mesh_lods/3/0".
+static cog_mesh_lods get_primitive_lods(const model *model, uint32_t mesh, uint32_t primitive) {
+    return (cog_mesh_lods){get_part_of_mesh_id(model, "mesh_lods", mesh, primitive).id};
+}
+
+// The handle of the mesh of one of those levels, from 1, "hero.glb#mesh_lods/3/0/1".
+static cog_mesh get_level_mesh(const model *model, uint32_t mesh, uint32_t primitive, uint32_t level) {
+    const size_t size = strlen(model->id) + sizeof "#mesh_lods/4294967295/4294967295/4294967295";
     char *id = core_api->arena_alloc(core_api->get_thread_arena(), size, 1);
-    snprintf(id, size, "%s#mesh/%" PRIu32 "/%" PRIu32, model->id, mesh, primitive);
+    snprintf(id, size, "%s#mesh_lods/%" PRIu32 "/%" PRIu32 "/%" PRIu32, model->id, mesh, primitive, level);
     return (cog_mesh){core_api->resource_id(id).id};
 }
 
@@ -380,32 +429,84 @@ static bool is_moved(const gltf_coordinates *coordinates) {
            coordinates->scale[0] != 1 || coordinates->scale[1] != 1;
 }
 
+// Room in the model's memory for an attribute's elements made into width floats each, which it then has; NULL where
+// they are too many, which fails the model.
+static float *make_float_room(model *model, const char *place, vertex_attribute *attribute, uint32_t width) {
+    const uint32_t count = attribute->elements.count;
+    const size_t stride = width * sizeof(float);
+    if (count > GLTF_LARGEST_BUFFER / stride) {
+        core_api->resource_fail(model->res, "%s: its vertices are more than a buffer holds", place);
+        return nullptr;
+    }
+    float *made = allocate(model, count * stride);
+    *attribute = (vertex_attribute){.elements = {(const uint8_t *)made, stride, count},
+                                    .component = GLTF_FLOAT,
+                                    .component_count = width,
+                                    .format = width == 2   ? COG_GFX_VERTEX_FLOAT32X2
+                                              : width == 3 ? COG_GFX_VERTEX_FLOAT32X3
+                                                           : COG_GFX_VERTEX_FLOAT32X4,
+                                    .format_count = width};
+    return made;
+}
+
+// Reads the first count components of an attribute at at, as a shader reads them, 0 for those it lacks.
+static void read_floats_at(const uint8_t *at, const vertex_attribute *attribute, gltf_component component,
+                           float *values, uint32_t count) {
+    const size_t size = gltf_get_component_size(component);
+    for (uint32_t i = 0; i < count; i++)
+        values[i] = i < attribute->component_count
+                        ? gltf_read_component(at + i * size, component, attribute->is_normalized)
+                        : 0;
+}
+
+// The same of the element at index as the file has it.
+static void read_element(const vertex_attribute *attribute, size_t index, float *values, uint32_t count) {
+    read_floats_at(attribute->elements.at + index * attribute->elements.stride, attribute, attribute->component, values,
+                   count);
+}
+
 // Moves UVs as KHR_texture_transform says, into floats of their own, since those of whole numbers may not hold what
 // comes out. False where they are too many, which fails the model.
 static bool move_uvs(model *model, const char *place, const gltf_coordinates *coordinates, vertex_attribute *uvs) {
-    const gltf_element_array from = uvs->elements;
-    if (from.count > GLTF_LARGEST_BUFFER / sizeof(float[2])) {
-        core_api->resource_fail(model->res, "%s: its vertices are more than a buffer holds", place);
-        return false;
-    }
+    const vertex_attribute from = *uvs;
+    float *moved = make_float_room(model, place, uvs, 2);
+    if (!moved) return false;
     // Scaled, then turned counter-clockwise on the image, whose v points down, then offset. The extension's GLSL turns
     // the other way, against its own words and example, and against Blender and Khronos' renderer.
     const float cosine = cosf(coordinates->rotation), sine = sinf(coordinates->rotation);
-    const size_t component_size = gltf_get_component_size(uvs->component);
-    float (*moved)[2] = allocate(model, from.count * sizeof *moved);
-    for (size_t i = 0; i < from.count; i++) {
-        float scaled[2] = {};
-        for (uint32_t c = 0; c < 2 && c < uvs->component_count; c++)
-            scaled[c] = coordinates->scale[c] * gltf_read_component(from.at + i * from.stride + c * component_size,
-                                                                    uvs->component, uvs->is_normalized);
-        moved[i][0] = cosine * scaled[0] + sine * scaled[1] + coordinates->offset[0];
-        moved[i][1] = cosine * scaled[1] - sine * scaled[0] + coordinates->offset[1];
+    for (size_t i = 0; i < from.elements.count; i++, moved += 2) {
+        float scaled[2];
+        read_element(&from, i, scaled, 2);
+        for (uint32_t c = 0; c < 2; c++) scaled[c] *= coordinates->scale[c];
+        moved[0] = cosine * scaled[0] + sine * scaled[1] + coordinates->offset[0];
+        moved[1] = cosine * scaled[1] - sine * scaled[0] + coordinates->offset[1];
     }
-    *uvs = (vertex_attribute){.elements = {(const uint8_t *)moved, sizeof *moved, from.count},
-                              .component = GLTF_FLOAT,
-                              .component_count = 2,
-                              .format = COG_GFX_VERTEX_FLOAT32X2,
-                              .format_count = 2};
+    return true;
+}
+
+// Moves a level's vertices to where they stand in its full mesh's space, into floats of their own. False where they are
+// too many, which fails the model.
+static bool place_vertices(model *model, const char *place, const gltf_placing *placing, vertex_attributes *vertices) {
+    static const uint32_t moved_locations[] = {POSITION, NORMAL, TANGENT};
+    for (uint32_t i = 0; i < sizeof moved_locations / sizeof *moved_locations; i++) {
+        const uint32_t location = moved_locations[i], width = location == TANGENT ? 4 : 3;
+        vertex_attribute *attribute = &vertices->at[location];
+        if (!attribute->format) continue;
+        const vertex_attribute from = *attribute;
+        float *moved = make_float_room(model, place, attribute, width);
+        if (!moved) return false;
+        for (size_t at = 0; at < from.elements.count; at++, moved += width) {
+            float values[4];
+            read_element(&from, at, values, width);
+            cog_vec3 vector = {values[0], values[1], values[2]};
+            if (location == POSITION) vector = cog_mat4_transform_point(placing->positions, vector);
+            else
+                vector = cog_vec3_normalize(cog_mat4_transform_direction(
+                    location == NORMAL ? placing->normals : placing->positions, vector));
+            memcpy(moved, &vector, sizeof vector);
+            if (width == 4) moved[3] = placing->is_mirrored ? -values[3] : values[3]; // which side the bitangent is on
+        }
+    }
     return true;
 }
 
@@ -542,11 +643,13 @@ static uint32_t get_corner_place(gltf_mode mode, uint32_t corner) {
     }
 }
 
-// The indices of a primitive's whole triangles, as a list, into indices, for the caller to free, ptr NULL for none.
-// False where one is past the vertices, no triangle is whole, or they are too many, which fails the model.
-static bool make_indices(model *model, const gltf_primitive *primitive, const char *place, cog_bytes *indices) {
+// The indices of a primitive's whole triangles, as a list, each turned over where is_mirrored, into indices, for the
+// caller to free, ptr NULL for none. False where one is past the vertices, no triangle is whole, or they are too many,
+// which fails the model.
+static bool make_indices(model *model, const gltf_primitive *primitive, const char *place, bool is_mirrored,
+                         cog_bytes *indices) {
     const bool is_indexed = primitive->indices != GLTF_NONE, is_list = primitive->mode == GLTF_TRIANGLES;
-    if (!is_indexed && is_list) return true;
+    if (!is_indexed && is_list && !is_mirrored) return true;
     const uint32_t vertex_count = model->file.accessors[primitive->positions].count;
     gltf_component component = GLTF_UINT32;
     gltf_element_array elements = {.count = vertex_count};
@@ -554,7 +657,7 @@ static bool make_indices(model *model, const gltf_primitive *primitive, const ch
         component = model->file.accessors[primitive->indices].component;
         if (!read_elements(model, primitive->indices, &elements)) return false;
     }
-    const uint32_t triangle_count = is_list ? elements.count / 3 : elements.count < 3 ? 0 : elements.count - 2;
+    const uint32_t triangle_count = gltf_count_triangles(primitive, elements.count);
     if (!triangle_count || triangle_count > GLTF_LARGEST_BUFFER / (3 * sizeof(uint32_t))) {
         core_api->resource_fail(model->res, "%s: its %s", place,
                                 triangle_count ? "triangles are more than a buffer holds"
@@ -567,7 +670,8 @@ static bool make_indices(model *model, const gltf_primitive *primitive, const ch
     uint32_t *made = core_api->alloc(count * sizeof *made);
     *indices = (cog_bytes){made, count * sizeof *made};
     for (uint32_t i = 0; i < count; i++) {
-        const uint32_t at = get_corner_place(primitive->mode, i);
+        const uint32_t corner = is_mirrored ? i / 3 * 3 + 2 - i % 3 : i;
+        const uint32_t at = get_corner_place(primitive->mode, corner);
         made[i] = is_indexed ? gltf_read_index(elements.at + at * elements.stride, component) : at;
         if (made[i] < vertex_count) continue;
         core_api->resource_fail(model->res, "%s: index %" PRIu32 " is %" PRIu32 ", past its %" PRIu32 " vertices",
@@ -604,14 +708,10 @@ static bool reserve_tangents(const model *model, const gltf_primitive *primitive
     return true;
 }
 
-// Reads the first count components of an interleaved vertex's attribute, as a shader reads them, 0 for those it lacks.
+// The same of an interleaved vertex.
 static void read_floats(const uint8_t *vertex, const vertex_attribute *attribute, float *values, uint32_t count) {
-    const uint8_t *at = vertex + attribute->offset;
-    if (attribute->component_count < count) count = attribute->component_count;
-    const gltf_component component = attribute->is_made_float ? GLTF_FLOAT : attribute->component;
-    const size_t size = gltf_get_component_size(component);
-    for (uint32_t i = 0; i < count; i++)
-        values[i] = gltf_read_component(at + i * size, component, attribute->is_normalized);
+    read_floats_at(vertex + attribute->offset, attribute, attribute->is_made_float ? GLTF_FLOAT : attribute->component,
+                   values, count);
 }
 
 // What a vertex, the file's or one added, has a tangent from.
@@ -706,29 +806,43 @@ static bool add_tangents(model *model, const char *place, const vertex_attribute
     return is_right;
 }
 
+static cog_box measure_vertices(const vertex_attributes *vertices, cog_bytes made) {
+    cog_box box = empty_box;
+    const uint8_t *bytes = made.ptr;
+    for (size_t at = 0; at < made.size; at += vertices->stride) {
+        float position[3];
+        read_floats(bytes + at, &vertices->at[POSITION], position, 3);
+        add_to_box(&box, (cog_vec3){position[0], position[1], position[2]});
+    }
+    return box;
+}
+
 static void write_place(char *place, size_t size, uint32_t mesh, uint32_t index) {
     snprintf(place, size, "meshes[%" PRIu32 "].primitives[%" PRIu32 "]", mesh, index);
 }
 
-// Makes the mesh of a primitive with morph targets. False where these are wrong, which fails the model.
-static bool create_morph_mesh(model *model, uint32_t mesh, uint32_t index, const char *place, gltf_repeats repeats,
-                              cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices) {
+// Makes the mesh of a primitive with morph targets into handle. False where these are wrong, which fails the model.
+static bool create_morph_mesh(model *model, cog_mesh handle, uint32_t mesh, uint32_t index, const char *place,
+                              const gltf_placing *placing, gltf_repeats repeats, cog_mesh_layout layout,
+                              cog_bytes vertices, cog_bytes indices) {
     const scene_vertex_format *normal = scene_get_vertex_format(layout.formats[NORMAL]);
     const bool has_normals = normal && scene_is_read_as_floats(normal);
     uint32_t count;
-    cog_morph_target *targets = gltf_read_targets(&model->targets, mesh, index, place, has_normals, repeats, &count);
+    cog_morph_target *targets =
+        gltf_read_targets(&model->targets, mesh, index, place, has_normals, placing, repeats, &count);
     if (!targets) return false;
     const cog_mesh made =
-        mesh_anim_api->morph_mesh_create((cog_resource){get_primitive_mesh(model, mesh, index).id}, layout, vertices,
-                                         indices, targets, count);
+        mesh_anim_api->morph_mesh_create((cog_resource){handle.id}, layout, vertices, indices, targets, count);
     core_api->free(targets);
     if (made.id) return true;
     core_api->resource_fail(model->res, "%s: %s", place, core_api->get_last_error());
     return false;
 }
 
-// Makes the mesh of one primitive of triangles. False where its data is wrong, which fails the model.
-static bool create_mesh(model *model, uint32_t mesh, uint32_t index) {
+// Makes the mesh of one primitive of triangles into handle, moved by placing, NULL for as it is, and measures it into
+// box, NULL for none. False where its data is wrong, which fails the model.
+static bool create_mesh(model *model, cog_mesh handle, uint32_t mesh, uint32_t index, const gltf_placing *placing,
+                        cog_box *box) {
     const gltf_primitive *primitive = get_primitive(&model->file, mesh, index);
     char place[64];
     write_place(place, sizeof place, mesh, index);
@@ -736,20 +850,35 @@ static bool create_mesh(model *model, uint32_t mesh, uint32_t index) {
     cog_mesh_layout layout;
     cog_bytes vertices = {}, indices = {};
     gltf_repeats repeats = {};
-    bool is_right = make_indices(model, primitive, place, &indices) &&
-                    gather_attributes(model, primitive, place, &attributes);
+    bool is_right = make_indices(model, primitive, place, placing && placing->is_mirrored, &indices) &&
+                    gather_attributes(model, primitive, place, &attributes) &&
+                    (!placing || place_vertices(model, place, placing, &attributes));
     if (is_right) {
         const bool has_tangents_to_make = reserve_tangents(model, primitive, &attributes);
         is_right = interleave_vertices(model, place, &attributes, &layout, &vertices) &&
                    (!has_tangents_to_make || add_tangents(model, place, &attributes, &vertices, indices, &repeats));
     }
+    if (is_right && box) *box = measure_vertices(&attributes, vertices);
     if (is_right && model->targets.meshes && primitive->targets.count)
-        is_right = create_morph_mesh(model, mesh, index, place, repeats, layout, vertices, indices);
+        is_right = create_morph_mesh(model, handle, mesh, index, place, placing, repeats, layout, vertices, indices);
     else if (is_right)
-        scene_api->mesh_create((cog_resource){get_primitive_mesh(model, mesh, index).id}, layout, vertices, indices);
+        scene_api->mesh_create((cog_resource){handle.id}, layout, vertices, indices);
     core_api->free(repeats.sources);
     core_api->free((void *)indices.ptr);
     return is_right;
+}
+
+static bool create_primitive_mesh(model *model, model_part *part) {
+    const bool has_levels = gltf_get_levels(&model->levels, part->mesh).count;
+    return create_mesh(model, get_primitive_mesh(model, part->mesh, part->index), part->mesh, part->index, nullptr,
+                       has_levels ? &part->box : nullptr);
+}
+
+// Makes the mesh that a level has in the place of the full mesh's primitive.
+static bool create_level_mesh(model *model, model_part *part) {
+    const gltf_artist_level *level = gltf_get_level(&model->levels, part->mesh, part->level);
+    return create_mesh(model, get_level_mesh(model, part->mesh, part->index, part->level), level->mesh,
+                       level->parts[part->index], level->placing, &part->box);
 }
 
 static void warn_of_primitives(const model *model) {
@@ -986,22 +1115,6 @@ static bool read_inverse_binds(model *model, const gltf_skin *skin, cog_mat4 *ma
     return true;
 }
 
-static void add_to_box(cog_box *box, cog_vec3 point) {
-    if (point.x < box->min.x) box->min.x = point.x;
-    if (point.y < box->min.y) box->min.y = point.y;
-    if (point.z < box->min.z) box->min.z = point.z;
-    if (point.x > box->max.x) box->max.x = point.x;
-    if (point.y > box->max.y) box->max.y = point.y;
-    if (point.z > box->max.z) box->max.z = point.z;
-}
-
-// What no point is added to: the box of the points added to it is theirs alone.
-static const cog_box empty_box = {{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
-
-static bool has_points(const cog_box *box) {
-    return box->min.x <= box->max.x && box->min.y <= box->max.y && box->min.z <= box->max.z;
-}
-
 // Adds a primitive's vertices to the boxes of the joints that they follow. False where its data is wrong, or one
 // follows a joint past the skin's last, which fails the model.
 static bool measure_primitive(model *model, uint32_t skin_index, uint32_t mesh, uint32_t index) {
@@ -1130,8 +1243,7 @@ static void find_same_skins(model *model, uint32_t *firsts) {
         for (uint32_t j = 0; first != i && j < model->file.skins[i].joints.count; j++) {
             const cog_box *reach = &model->skins[i].reaches[j];
             if (!has_points(reach)) continue;
-            add_to_box(&model->skins[first].reaches[j], reach->min);
-            add_to_box(&model->skins[first].reaches[j], reach->max);
+            add_box_to_box(&model->skins[first].reaches[j], *reach);
         }
     }
 }
@@ -1163,6 +1275,62 @@ static void find_motions(model *model) {
     model->clips.joint_names = model->joint_names;
     model->clips.handles = model->skeleton_handles;
     gltf_find_motions(&model->clips);
+}
+
+// ---- lists of levels
+
+// Whether two boxes touch, or are apart by no more than rounding.
+static bool is_touching(const cog_box *full, const cog_box *box) {
+    const cog_vec3 diagonal = cog_vec3_sub(full->max, full->min);
+    const float margin = 1e-3f * cog_vec3_length(diagonal);
+    return box->min.x <= full->max.x + margin && box->max.x >= full->min.x - margin &&
+           box->min.y <= full->max.y + margin && box->max.y >= full->min.y - margin &&
+           box->min.z <= full->max.z + margin && box->max.z >= full->min.z - margin;
+}
+
+// Warns of each of a mesh's levels that stands beside it, by the boxes of all their parts, the full one's first.
+static void warn_of_levels_beside(const model *model, uint32_t mesh, const cog_box *boxes) {
+    for (uint32_t i = 1; i <= gltf_get_levels(&model->levels, mesh).count; i++) {
+        if (!has_points(&boxes[0]) || !has_points(&boxes[i]) || is_touching(&boxes[0], &boxes[i])) continue;
+        const gltf_artist_level *level = gltf_get_level(&model->levels, mesh, i);
+        const cog_json_string name = model->file.nodes[level->node].name;
+        core_api->log(COG_LOG_WARN, "\"%s\": nodes[%" PRIu32 "] \"%.*s\" stands beside nodes[%" PRIu32 "], whose level "
+                                    "of detail it is, and is drawn there: lay it over that", model->id, level->node,
+                      get_shown_size(name), name.ptr, level->full_node);
+    }
+}
+
+// Makes the list of levels of the primitive at index of the mesh.
+static void create_primitive_lods(const model *model, uint32_t mesh, uint32_t index) {
+    const uint32_t level_count = gltf_get_levels(&model->levels, mesh).count;
+    cog_mesh_lod lods[COG_MESH_MAX_LODS] = {{.mesh = get_primitive_mesh(model, mesh, index)}};
+    for (uint32_t i = 1; i <= level_count; i++) {
+        const gltf_artist_level *level = gltf_get_level(&model->levels, mesh, i);
+        lods[i].pixels = level->pixels;
+        if (level->parts[index] != GLTF_NONE) lods[i].mesh = get_level_mesh(model, mesh, index, i);
+    }
+    scene_api->mesh_lods_create((cog_resource){get_primitive_lods(model, mesh, index).id}, lods, level_count + 1);
+}
+
+// Makes the lists of levels, once their meshes are. The parts of a mesh and of its levels stand one after another.
+static void create_mesh_lods(const model *model) {
+    for (uint32_t at = 0; at < model->part_count;) {
+        const model_part *part = &model->parts[at];
+        const uint32_t mesh = part->mesh;
+        if (part->kind != PRIMITIVE_PART || !gltf_get_levels(&model->levels, mesh).count) {
+            at++;
+            continue;
+        }
+        cog_box boxes[COG_MESH_MAX_LODS];
+        for (uint32_t i = 0; i < COG_MESH_MAX_LODS; i++) boxes[i] = empty_box;
+        for (; at < model->part_count; at++) {
+            part = &model->parts[at];
+            if ((part->kind != PRIMITIVE_PART && part->kind != LEVEL_PART) || part->mesh != mesh) break;
+            add_box_to_box(&boxes[part->level], part->box);
+            if (part->kind == PRIMITIVE_PART) create_primitive_lods(model, mesh, part->index);
+        }
+        warn_of_levels_beside(model, mesh, boxes);
+    }
 }
 
 // ---- images
@@ -1567,9 +1735,14 @@ static void warn_of_textures(const model *model) {
 // What an entity shows of a mesh: one primitive. No mesh for one of points or lines, and no skin for one not bent.
 typedef struct shown_primitive {
     cog_mesh mesh;
+    cog_mesh_lods lods; // for one with levels, which then has no mesh
     cog_material material;
     cog_skin skin;
 } shown_primitive;
+
+static bool is_shown(const shown_primitive *shown) {
+    return shown->mesh.id || shown->lods.id;
+}
 
 // What is shown of the mesh of the node at node_index by its primitive at index.
 static shown_primitive get_shown(const model *model, uint32_t node_index, uint32_t index) {
@@ -1577,9 +1750,11 @@ static shown_primitive get_shown(const model *model, uint32_t node_index, uint32
     const gltf_primitive *primitive = get_primitive(&model->file, node->mesh, index);
     if (!gltf_has_triangles(primitive)) return (shown_primitive){};
     const bool is_bent = get_mesh_skeleton(model, node_index) != GLTF_NONE && primitive->joints != GLTF_NONE;
-    return (shown_primitive){get_primitive_mesh(model, node->mesh, index),
-                             get_drawn_material(model, primitive->material),
-                             is_bent ? model->skins[node->skin].handle : (cog_skin){}};
+    const bool has_levels = gltf_get_levels(&model->levels, node->mesh).count;
+    return (shown_primitive){.mesh = has_levels ? (cog_mesh){} : get_primitive_mesh(model, node->mesh, index),
+                             .lods = has_levels ? get_primitive_lods(model, node->mesh, index) : (cog_mesh_lods){},
+                             .material = get_drawn_material(model, primitive->material),
+                             .skin = is_bent ? model->skins[node->skin].handle : (cog_skin){}};
 }
 
 // What the loader gives one entity: its components and, by the same index, where their values are, among those below.
@@ -1606,8 +1781,9 @@ static void begin_loaded(loaded_components *loaded, cog_entity parent, cog_trans
     *loaded = (loaded_components){.node = {.parent = parent}, .transform = transform, .shown = shown};
     add_loaded(loaded, scene_api->node_component(), &loaded->node);
     add_loaded(loaded, scene_api->transform_component(), &loaded->transform);
-    if (!shown.mesh.id) return;
-    add_loaded(loaded, scene_api->mesh_component(), &loaded->shown.mesh);
+    if (!is_shown(&shown)) return;
+    if (shown.lods.id) add_loaded(loaded, scene_api->mesh_lods_component(), &loaded->shown.lods);
+    else add_loaded(loaded, scene_api->mesh_component(), &loaded->shown.mesh);
     add_loaded(loaded, scene_api->material_component(), &loaded->shown.material);
     if (shown.skin.id) add_loaded(loaded, mesh_anim_api->skin_component(), &loaded->shown.skin);
 }
@@ -1811,7 +1987,7 @@ static void record_primitives(const model *model, cog_command_buffer buffer, uin
     if (mesh == GLTF_NONE || file->meshes[mesh].primitive_count < 2) return;
     for (uint32_t i = 0; i < file->meshes[mesh].primitive_count; i++) {
         const shown_primitive shown = get_shown(model, index, i);
-        if (!shown.mesh.id) continue;
+        if (!is_shown(&shown)) continue;
         const uint32_t material = get_primitive(file, mesh, i)->material;
         const char *name = material == GLTF_NONE ? nullptr : gltf_copy_text(file, file->materials[material].name);
         loaded_components loaded;
@@ -2106,6 +2282,7 @@ static void end_part(model *model) {
     for (uint32_t i = 0; i < model->file.image_count; i++)
         if (model->images[i].path) check_image_file(model, i);
     create_skins(model);
+    create_mesh_lods(model);
     create_materials(model);
     create_prefab(model);
 }
@@ -2113,13 +2290,14 @@ static void end_part(model *model) {
 // The piece of the work of the part at index. One that fails the model never ends, so nothing more is made of it.
 static void create_part(void *payload, cog_resource, uint32_t index) {
     model *model = payload;
-    const model_part part = model->parts[index];
+    model_part *part = &model->parts[index];
     bool is_right = false;
-    switch (part.kind) {
-    case PRIMITIVE_PART: is_right = create_mesh(model, part.mesh, part.index); break;
-    case IMAGE_PART: is_right = create_image(model, part.index); break;
-    case SKIN_PART: is_right = read_skin(model, part.index); break;
-    case CLIP_PART: is_right = gltf_create_motion(&model->clips, part.index); break;
+    switch (part->kind) {
+    case PRIMITIVE_PART: is_right = create_primitive_mesh(model, part); break;
+    case LEVEL_PART: is_right = create_level_mesh(model, part); break;
+    case IMAGE_PART: is_right = create_image(model, part->index); break;
+    case SKIN_PART: is_right = read_skin(model, part->index); break;
+    case CLIP_PART: is_right = gltf_create_motion(&model->clips, part->index); break;
     }
     if (is_right) end_part(model);
 }
@@ -2148,19 +2326,31 @@ static void add_part(model *model, model_part part) {
     model->parts[model->part_count++] = part;
 }
 
+// Lists the primitives of the mesh at index, and those that its levels have in their place.
+static void list_mesh_parts(model *model, uint32_t mesh) {
+    if (model->levels.is_left_out && model->levels.is_left_out[mesh]) return;
+    const gltf_run levels = gltf_get_levels(&model->levels, mesh);
+    for (uint32_t i = 0; i < model->file.meshes[mesh].primitive_count; i++) {
+        if (!gltf_has_triangles(get_primitive(&model->file, mesh, i))) continue;
+        add_part(model, (model_part){PRIMITIVE_PART, i, mesh});
+        for (uint32_t level = 1; level <= levels.count; level++)
+            if (gltf_get_level(&model->levels, mesh, level)->parts[i] != GLTF_NONE)
+                add_part(model, (model_part){LEVEL_PART, i, mesh, level});
+    }
+}
+
 // Lists the images inside the file, which the system decodes while the meshes are made, then the primitives, the skins
 // and the clips.
 static void list_parts(model *model) {
     const gltf_file *file = &model->file;
-    const size_t most_parts = (size_t)file->image_count + file->primitive_count + file->skin_count + file->clip_count;
+    size_t most_parts = (size_t)file->image_count + file->primitive_count + file->skin_count + file->clip_count;
+    for (uint32_t mesh = 0; mesh < file->mesh_count; mesh++)
+        most_parts += (size_t)gltf_get_levels(&model->levels, mesh).count * file->meshes[mesh].primitive_count;
     model->parts = allocate(model, most_parts * sizeof *model->parts);
     for (uint32_t i = 0; i < file->image_count; i++)
         if (file->images[i].slots && gltf_is_image_inside(&file->images[i]))
             add_part(model, (model_part){IMAGE_PART, i});
-    for (uint32_t mesh = 0; mesh < file->mesh_count; mesh++)
-        for (uint32_t i = 0; i < file->meshes[mesh].primitive_count; i++)
-            if (gltf_has_triangles(get_primitive(file, mesh, i)))
-                add_part(model, (model_part){PRIMITIVE_PART, i, mesh});
+    for (uint32_t mesh = 0; mesh < file->mesh_count; mesh++) list_mesh_parts(model, mesh);
     for (uint32_t i = 0; model->skeletons.count && i < file->skin_count; i++)
         if (model->skeletons.skin_skeletons[i] != GLTF_NONE) add_part(model, (model_part){SKIN_PART, i});
     for (uint32_t i = 0; model->clips.motions && i < file->clip_count; i++)
@@ -2216,6 +2406,7 @@ static void create_parts(model *model) {
         log_unread_extensions(model);
         warn_of_textures(model);
     }
+    model->levels = gltf_find_artist_levels(&model->file, model->res, model->id, model->has_motions_alone);
     gltf_log_unread_clips(&model->file, model->id);
     find_targets(model);
     if (!find_skeletons(model) || !create_skeletons(model)) return;

@@ -169,6 +169,7 @@ void gltf_note_targets(gltf_targets *targets) {
 // The reading of a primitive's targets.
 typedef struct target_reading {
     const gltf_targets *targets;
+    bool is_placed; // moved as the vertices are
     gltf_repeats repeats;
     cog_vec3 *next; // room for those that are made, one accessor's after another's
 } target_reading;
@@ -185,14 +186,15 @@ static bool is_made(const target_reading *with, uint32_t index) {
     if (!has_changes(with, index)) return false;
     const gltf_file *file = with->targets->file;
     const gltf_accessor *accessor = &file->accessors[index];
-    if (with->repeats.count || accessor->sparse.count || accessor->component != GLTF_FLOAT) return true;
+    if (with->is_placed || with->repeats.count || accessor->sparse.count || accessor->component != GLTF_FLOAT)
+        return true;
     const uint64_t stride = file->views[accessor->view].stride;
     return stride && stride != sizeof(cog_vec3);
 }
 
-// Reads the changes of the accessor at index into changes, none where it has none. False where its data is wrong, which
-// fails the model.
-static bool read_changes(target_reading *with, uint32_t index, cog_bytes *changes) {
+// Reads the changes of the accessor at index into changes, none where it has none, moved as directions are by turning,
+// NULL for as they are. False where its data is wrong, which fails the model.
+static bool read_changes(target_reading *with, uint32_t index, const cog_mat4 *turning, cog_bytes *changes) {
     if (!has_changes(with, index)) return true;
     const gltf_file *file = with->targets->file;
     const size_t own_count = file->accessors[index].count;
@@ -208,6 +210,7 @@ static bool read_changes(target_reading *with, uint32_t index, cog_bytes *change
         core_api->resource_fail(with->targets->res, "%s", problem);
         return false;
     }
+    for (size_t i = 0; turning && i < own_count; i++) made[i] = cog_mat4_transform_direction(*turning, made[i]);
     for (size_t i = 0; i < with->repeats.count; i++) made[own_count + i] = made[with->repeats.sources[i]];
     *changes = (cog_bytes){made, (own_count + with->repeats.count) * sizeof *made};
     with->next += own_count + with->repeats.count;
@@ -224,7 +227,8 @@ static bool count_bytes(gltf_targets *targets, const char *place, uint64_t size)
 }
 
 cog_morph_target *gltf_read_targets(gltf_targets *targets, uint32_t mesh, uint32_t index, const char *place,
-                                    bool has_normals, gltf_repeats repeats, uint32_t *count) {
+                                    bool has_normals, const gltf_placing *placing, gltf_repeats repeats,
+                                    uint32_t *count) {
     const gltf_file *file = targets->file;
     const gltf_primitive *primitive = get_primitive(file, mesh, index);
     const gltf_target *from = &file->targets[primitive->targets.first];
@@ -233,7 +237,7 @@ cog_morph_target *gltf_read_targets(gltf_targets *targets, uint32_t mesh, uint32
     const uint64_t vertex_count = (uint64_t)file->accessors[primitive->positions].count + repeats.count;
     if (!count_bytes(targets, place, *count * vertex_count * 2 * sizeof(cog_vec3))) return nullptr;
 
-    target_reading reading = {targets, repeats, nullptr};
+    target_reading reading = {targets, placing != nullptr, repeats, nullptr};
     size_t made_count = 0;
     for (uint32_t i = 0; i < *count; i++)
         made_count += (size_t)is_made(&reading, from[i].positions) +
@@ -241,10 +245,12 @@ cog_morph_target *gltf_read_targets(gltf_targets *targets, uint32_t mesh, uint32
     cog_morph_target *read =
         core_api->alloc(*count * sizeof *read + made_count * (size_t)vertex_count * sizeof(cog_vec3));
     reading.next = (cog_vec3 *)(read + *count);
+    const cog_mat4 *turning = placing ? &placing->positions : nullptr;
+    const cog_mat4 *normal_turning = placing ? &placing->normals : nullptr;
     for (uint32_t i = 0; i < *count; i++) {
         read[i] = (cog_morph_target){.name = shared->names[i], .weight = shared->weights[i]};
-        if (read_changes(&reading, from[i].positions, &read[i].positions) &&
-            (!has_normals || read_changes(&reading, from[i].normals, &read[i].normals)))
+        if (read_changes(&reading, from[i].positions, turning, &read[i].positions) &&
+            (!has_normals || read_changes(&reading, from[i].normals, normal_turning, &read[i].normals)))
             continue;
         core_api->free(read);
         return nullptr;

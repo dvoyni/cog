@@ -2,13 +2,9 @@
 // once a frame. The choice by it, which its culling makes for each entity and view, is scene.h's, inline.
 
 #include "scene/builtin/scene.h"
+#include "scene/level_pixels.h"
 #include "cog.h"
 
-#include <math.h>
-
 float scene_find_level_pixels(float given, float pixels_before, uint32_t triangles_before) {
-    if (given > 0) return given;
-    // A thing covers about a third of the square of its size, and half its triangles face away: at this size each of
-    // them covers about 8 pixels.
-    return fminf(3.5f * sqrtf((float)triangles_before), pixels_before / 2);
+    return given > 0 ? given : scene_work_out_level_pixels(pixels_before, triangles_before);
 }
