@@ -736,8 +736,9 @@ bool mesh_anim_play_morphs(const mesh_anim_showing *showing, uint32_t count, con
 // The most vertices of a mesh with targets: a dispatch has at most 65535 groups along them, of 64 each.
 constexpr uint32_t mesh_anim_most_morph_vertices = 65535 * 64;
 
-// COG_SCENE_DRAW_HOOK's subscriber: asks scene for moved vertices for each entity the view shows that has none yet and
-// whose mesh's targets, by their weights, take a vertex a pixel far there or more, or change normals alone.
+// COG_SCENE_DRAW_HOOK's subscriber: gives each row of the view's the vertices moved in an earlier one for its entity
+// and mesh, or else asks scene for room for them, where its mesh's targets, by their weights, take a vertex a pixel far
+// there or more, or change normals alone.
 void mesh_anim_give_moved_vertices(void *payload, void *data);
 
 // COG_SCENE_MOVE_VERTICES_HOOK's subscriber: dispatches what writes them.

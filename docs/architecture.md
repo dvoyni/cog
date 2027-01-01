@@ -2615,7 +2615,7 @@ Decided in [morph: a target's weight set by the game, by name, for all of a char
 - **Weights are kept as given,** below 0 and above 1 too: artists use -1 to 1 for a pair of opposites, and a real file goes to 1.92. Only a number that is not finite is refused.
 - **64 names on one entity,** 1 KB where the component is and nothing elsewhere. A motion uses none of these places, and a face capture's 52 fit. One more gives false and sets the last error. A save writes all 64, some 1.7 KB of JSON for each such entity.
 - **`mesh_anim_api->morph_get_weight`** gives what shows, whoever set it, in view or not, at the scene's clock as it stands: at the entity it is asked of, so a mesh with a weight of its own is asked on its own. **`mesh_anim_api->morph_get_targets`** gives the names of the meshes that take their weights from an entity or through it, for a character creator's sliders.
-- **A name no mesh has** is kept, and the call gives true, since the clothes that have it may come later, or the model may still load. Once the character is drawn with all its meshes ready and none has it, one warning names both. Which names were looked for is kept in a component of `mesh_anim`'s own beside the weights, so each is looked for once and a crowd whose weights change pays nothing for it.
+- **A name no mesh has** is kept, and the call gives true, since the clothes that have it may come later, or the model may still load. Once the character is drawn with all its meshes ready and none has it, one warning names both. A mesh with levels of detail is asked by its full mesh, so a name that only a simpler level has is warned of too, though it follows its weight. Which names were looked for is kept in a component of `mesh_anim`'s own beside the weights, so each is looked for once and a crowd whose weights change pays nothing for it.
 - **A fade is the game's own,** by tween or by hand.
 - **Saves, prefabs' files, an agent's tools and an artist's custom property** hold the component, since it is described.
 - **Weights are read as a view is drawn,** and only for what it shows, so one set after `scene_api->update` shows in that same frame.
@@ -4355,7 +4355,7 @@ The modules':
 | `cog.mesh_anim.characters` | count | no | Characters posed, at the draw or for an ask in the update, each once for a moment of its clock however many views show it; one whose pose is kept, or that plays nothing, none |
 | `cog.mesh_anim.joints` | count | no | Their joints |
 | `cog.mesh_anim.pose` | seconds | no | The time posing them took, inside the update or the render, with the matrices of the skins drawn and the weights of morph targets; on the thread that asks or draws, not the workers' times added up |
-| `cog.mesh_anim.morphed_meshes` | count | no | Meshes whose vertices the dispatch moved by their morph targets, each entity's counted, once however many views show it |
+| `cog.mesh_anim.morphed_meshes` | count | no | Meshes whose vertices the dispatch moved by their morph targets, each entity's counted, and each of its levels of detail that is shown, once however many views show it |
 | `cog.mesh_anim.morphed_vertices` | count | no | Their vertices |
 | `cog.terrain.patches` | count | no | Terrains' patches drawn, summed over the views |
 | `cog.terrain.draw` | seconds | no | Choosing and culling them, inside the render |

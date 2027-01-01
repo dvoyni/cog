@@ -497,8 +497,9 @@ typedef struct cog_scene_draw_data {
                                       // what it wrote stands for the entity in the frame's later views too
     uint32_t         *first_vertices;    // the same for where its moved vertices begin, by
                                          // scene_api->moved_vertices_add: 0 = none, the mesh drawn in its own shape. For
-                                         // an entity whose mesh has the flag HAS_MORPH_TARGETS, one for each vertex of
-                                         // it, in the mesh's order
+                                         // a mesh that has the flag HAS_MORPH_TARGETS, one for each vertex of it, in the
+                                         // mesh's order. They are of this row's mesh, so 0 as each view begins; a place
+                                         // given in an earlier view of the frame is still good
     cog_mat4         view, projection;   // the view's
     cog_scene_detail detail;             // its measure
 } cog_scene_draw_data;
