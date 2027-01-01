@@ -491,12 +491,13 @@
 +}
 +#endif
 +#endif // COG_PUBLIC_SCENE_H
-=== cog/plugins/skeletal_anim.h
+=== cog/plugins/mesh_anim.h
 @@
-+// cog/plugins/skeletal_anim.h: skeletal animation's api: characters that move by the joints of their skeletons.
-+// Transcribed from docs/api.md, skeletal_anim; a change here changes api.md in the same commit.
-+#ifndef COG_PUBLIC_SKELETAL_ANIM_H
-+#define COG_PUBLIC_SKELETAL_ANIM_H
++// cog/plugins/mesh_anim.h: skeletal animation's api: characters that move by the joints of their skeletons, and meshes
++// with morph targets.
++// Transcribed from docs/api.md, mesh_anim; a change here changes api.md in the same commit.
++#ifndef COG_PUBLIC_MESH_ANIM_H
++#define COG_PUBLIC_MESH_ANIM_H
 +#include "../core.h"
 +#include "../math.h"
 +#include "ecs.h"
@@ -508,7 +509,7 @@
 +#ifdef __cplusplus
 +}
 +#endif
-+#endif // COG_PUBLIC_SKELETAL_ANIM_H
++#endif // COG_PUBLIC_MESH_ANIM_H
 === cog/plugins/terrain.h
 @@
 +// cog/plugins/terrain.h: terrain's api: large land, made of square terrains of heights. Transcribed from docs/api.md,

@@ -1,23 +1,25 @@
 // The loader of glTF models, "*.gltf" and "*.glb" (architecture.md, Models), in an object file of its own, which
 // cog_gltf_loader_register alone brings in. It keeps the core registered as it registers itself, and gets ecs, scene
-// and gfx once a model loads, and skeletal_anim, without which it leaves out a file's skeletons, skins and clips.
+// and gfx once a model loads, and mesh_anim, without which it leaves out a file's skeletons, skins, clips and morph
+// targets.
 //
 // A file's structure is read and checked first (gltf.h), then its buffers are found and what meshopt packed in them is
-// unpacked, and then each thing in it is made into its sub-id's handle: its meshes, its materials and the images inside
-// it, its skeletons, its skins and its motions (clips.h), and into the file's own the prefab that names them, with its
-// lights and what the artist wrote on its nodes. The shaders of the materials that its traits name, and the materials'
-// files they name, are waited for before the unpacking, since what a shader declares says which textures are drawn, and
-// so where a mesh's UVs lie, and the images beside it before the materials, to be made and not decoded, but where a
-// shader of the game's own draws them.
+// unpacked, and then each thing in it is made into its sub-id's handle: its meshes with their morph targets
+// (targets.h), its materials and the images inside it, its skeletons, its skins and its motions (clips.h), and into the
+// file's own the prefab that names them, with its lights and what the artist wrote on its nodes. The shaders of the
+// materials that its traits name, and the materials' files they name, are waited for before the unpacking, since what a
+// shader declares says which textures are drawn, and so where a mesh's UVs lie, and the images beside it before the
+// materials, to be made and not decoded, but where a shader of the game's own draws them.
 //
 // Each packed view, each mesh, each image inside the file, the reading of each skin and each motion is a piece of the
 // work by itself, run in any order and at once. The skeletons are made before them, since the motions are on them, and
-// before those, the keys of clips that may move plain nodes are read, unpacked at once where they are packed. The last
-// view unpacked begins the others, and the last of those, or of the images beside the model, makes the rest. What the
-// file's structure alone tells is warned of before the pieces, so that the log keeps the file's order.
+// before those, the keys of clips that may move plain nodes, or the morph targets of meshes that no skeleton stands
+// above, are read, unpacked at once where they are packed. The last view unpacked begins the others, and the last of
+// those, or of the images beside the model, makes the rest. What the file's structure alone tells is warned of before
+// the pieces, so that the log keeps the file's order.
 //
 // A file loaded for its motions alone goes the same way, with the rest of it left out of the structure once its
-// skeletons are found (leave_out_body).
+// skeletons and its motions are found (leave_out_body).
 
 #include "core/api.h"
 #include "core/matrix_split.h"
@@ -26,11 +28,13 @@
 #include "gfx/api.h"
 #include "gltf/clips.h"
 #include "gltf/gltf.h"
+#include "gltf/targets.h"
+#include "mesh_anim/api.h"
 #include "platform/api.h"
 #include "scene/api.h"
 #include "scene/material_names.h"
 #include "scene/material_parts.h"
-#include "skeletal_anim/api.h"
+#include "scene/vertex_format.h"
 #include "cog/gltf.h"
 
 #include <float.h>
@@ -111,14 +115,15 @@ typedef struct model {
     uint32_t found_buffer_count; // the first of the file's buffers, whose bytes are found
     const char *path;            // of the one after them, while it is read from a file beside the model
     cog_entity *entities;        // each node's, by its index in the file; {0} for one that has none
-    gltf_skeletons skeletons;    // none without skeletal_anim
+    gltf_skeletons skeletons;    // none without mesh_anim
     const char **joint_names;    // by a node, for one that is a joint
     cog_mat4 *joint_matrices;    // by a node, for one that is a joint: from it to its character, at rest
     uint32_t *hidden_counts;     // by a node: how many are hidden of it and those above it
     bool *has_place;             // by a node: whether an entity stands where the file has it
     cog_entity *places;          // that entity, below which are those of the node's children
     cog_skeleton *skeleton_handles; // by a skeleton
-    gltf_clips clips;            // their motions NULL without skeletal_anim
+    gltf_clips clips;            // their motions NULL without mesh_anim
+    gltf_targets targets;        // their meshes NULL where the file has none, and without mesh_anim
     model_skin *skins;           // the file's, in its order
     uint32_t *skinned_meshes;
     model_image *images;         // the file's, in its order
@@ -646,10 +651,10 @@ static uint32_t share_out_tangents(const cog_vec4 *tangents, uint32_t *indices, 
 }
 
 // Makes the tangents of interleaved vertices with room for them, from the values the vertices have there. A vertex that
-// needs several is repeated at the end, and indices changed to match. False where they are then too many, or would take
-// too long, which fails the model.
+// needs several is repeated at the end, and indices changed to match; repeats' sources are the caller's to free. False
+// where they are then too many, or would take too long, which fails the model.
 static bool add_tangents(model *model, const char *place, const vertex_attributes *vertices, cog_bytes *made,
-                         cog_bytes indices) {
+                         cog_bytes indices, gltf_repeats *repeats) {
     const uint32_t count = vertices->vertex_count;
     const uint32_t corner_count = indices.ptr ? (uint32_t)(indices.size / sizeof(uint32_t)) : count / 3 * 3;
     if (!corner_count) return true;
@@ -684,9 +689,14 @@ static bool add_tangents(model *model, const char *place, const vertex_attribute
     if (is_right) {
         bytes = reserve_vertex_memory(model, made_count * vertices->stride, made->size);
         *made = (cog_bytes){bytes, made_count * vertices->stride};
+        if (made_count > count)
+            *repeats = (gltf_repeats){core_api->alloc((made_count - count) * sizeof(uint32_t)), made_count - count};
         for (uint32_t i = 0; i < made_count; i++) {
             uint8_t *vertex = bytes + i * vertices->stride;
-            if (i >= count) memcpy(vertex, bytes + uses[i].source * vertices->stride, vertices->stride);
+            if (i >= count) {
+                memcpy(vertex, bytes + uses[i].source * vertices->stride, vertices->stride);
+                repeats->sources[i - count] = uses[i].source;
+            }
             if (uses[i].corner != GLTF_NONE)
                 memcpy(vertex + vertices->at[TANGENT].offset, &tangents[uses[i].corner], sizeof *tangents);
         }
@@ -700,6 +710,23 @@ static void write_place(char *place, size_t size, uint32_t mesh, uint32_t index)
     snprintf(place, size, "meshes[%" PRIu32 "].primitives[%" PRIu32 "]", mesh, index);
 }
 
+// Makes the mesh of a primitive with morph targets. False where these are wrong, which fails the model.
+static bool create_morph_mesh(model *model, uint32_t mesh, uint32_t index, const char *place, gltf_repeats repeats,
+                              cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices) {
+    const scene_vertex_format *normal = scene_get_vertex_format(layout.formats[NORMAL]);
+    const bool has_normals = normal && scene_is_read_as_floats(normal);
+    uint32_t count;
+    cog_morph_target *targets = gltf_read_targets(&model->targets, mesh, index, place, has_normals, repeats, &count);
+    if (!targets) return false;
+    const cog_mesh made =
+        mesh_anim_api->morph_mesh_create((cog_resource){get_primitive_mesh(model, mesh, index).id}, layout, vertices,
+                                         indices, targets, count);
+    core_api->free(targets);
+    if (made.id) return true;
+    core_api->resource_fail(model->res, "%s: %s", place, core_api->get_last_error());
+    return false;
+}
+
 // Makes the mesh of one primitive of triangles. False where its data is wrong, which fails the model.
 static bool create_mesh(model *model, uint32_t mesh, uint32_t index) {
     const gltf_primitive *primitive = get_primitive(&model->file, mesh, index);
@@ -708,15 +735,19 @@ static bool create_mesh(model *model, uint32_t mesh, uint32_t index) {
     vertex_attributes attributes;
     cog_mesh_layout layout;
     cog_bytes vertices = {}, indices = {};
+    gltf_repeats repeats = {};
     bool is_right = make_indices(model, primitive, place, &indices) &&
                     gather_attributes(model, primitive, place, &attributes);
     if (is_right) {
         const bool has_tangents_to_make = reserve_tangents(model, primitive, &attributes);
         is_right = interleave_vertices(model, place, &attributes, &layout, &vertices) &&
-                   (!has_tangents_to_make || add_tangents(model, place, &attributes, &vertices, indices));
+                   (!has_tangents_to_make || add_tangents(model, place, &attributes, &vertices, indices, &repeats));
     }
-    if (is_right)
+    if (is_right && model->targets.meshes && primitive->targets.count)
+        is_right = create_morph_mesh(model, mesh, index, place, repeats, layout, vertices, indices);
+    else if (is_right)
         scene_api->mesh_create((cog_resource){get_primitive_mesh(model, mesh, index).id}, layout, vertices, indices);
+    core_api->free(repeats.sources);
     core_api->free((void *)indices.ptr);
     return is_right;
 }
@@ -729,6 +760,19 @@ static void warn_of_primitives(const model *model) {
             warn_of_primitive(model, get_primitive(&model->file, mesh, i), place);
         }
     }
+}
+
+// Finds what the file's morph targets are, where there are any.
+static void find_targets(model *model) {
+    if (!model->file.target_count) return;
+    if (!cog_mesh_anim_api_get()) {
+        core_api->log(COG_LOG_INFO, "\"%s\": " COG_MESH_ANIM_API " is not registered, so its meshes are made without "
+                                    "their morph targets", model->id);
+        return;
+    }
+    model->targets = (gltf_targets){.res = model->res, .id = model->id, .file = &model->file};
+    gltf_find_targets(&model->targets);
+    if (!model->has_motions_alone) gltf_note_targets(&model->targets);
 }
 
 // ---- skeletons and skins
@@ -903,15 +947,22 @@ static void warn_of_apart_groups(const model *model) {
 static bool find_skeletons(model *model) {
     gltf_file *file = &model->file;
     if (!file->skin_count && !file->clip_count) return true;
-    if (!cog_skeletal_anim_api_get()) {
+    if (!cog_mesh_anim_api_get()) {
         if (file->skin_count)
-            core_api->log(COG_LOG_INFO, "\"%s\": " COG_SKELETAL_ANIM_API " is not registered, so its bones are plain "
+            core_api->log(COG_LOG_INFO, "\"%s\": " COG_MESH_ANIM_API " is not registered, so its bones are plain "
                                         "nodes and its skinned meshes stand as they were bound", model->id);
         return true;
     }
-    model->clips = (gltf_clips){.res = model->res, .id = model->id, .file = file};
+    model->clips = (gltf_clips){.res = model->res,
+                                .id = model->id,
+                                .file = file,
+                                .targets = model->targets.meshes,
+                                .skeletons = &model->skeletons};
     if (!gltf_find_moves(&model->clips)) return false;
     model->skeletons = gltf_find_skeletons(file, model->clips.channel_moves);
+    bool has_shaped_meshes;
+    if (!gltf_find_shaped_meshes(&model->clips, &has_shaped_meshes)) return false;
+    if (has_shaped_meshes) model->skeletons = gltf_find_skeletons(file, model->clips.channel_moves);
     warn_of_skins(model);
     warn_of_apart_groups(model);
     model->joint_names = allocate(model, file->node_count * sizeof *model->joint_names);
@@ -1043,8 +1094,8 @@ static cog_skeleton create_skeleton(model *model, uint32_t index) {
         joints[i] = (cog_joint){model->joint_names[node], parent == GLTF_NONE ? nullptr : model->joint_names[parent],
                                 get_joint_rest(model, skeleton, node)};
     }
-    const cog_skeleton made = skeletal_anim_api->skeleton_create(get_part_id(model, "skeleton", index),
-                                                                 &(cog_skeleton_desc){joints, skeleton->joint_count});
+    const cog_skeleton made = mesh_anim_api->skeleton_create(get_part_id(model, "skeleton", index),
+                                                             &(cog_skeleton_desc){joints, skeleton->joint_count});
     if (!made.id)
         core_api->resource_fail(model->res, "its skeleton %" PRIu32 ": %s", index, core_api->get_last_error());
     return made;
@@ -1060,8 +1111,8 @@ static cog_skin create_skin(model *model, uint32_t index, cog_skeleton skeleton)
                                      skin->inverse_binds[i],
                                      has_points(&skin->reaches[i]) ? skin->reaches[i] : (cog_box){}};
     }
-    return skeletal_anim_api->skin_create(get_part_id(model, "skin", index),
-                                          &(cog_skin_desc){skeleton, joints, nodes.count});
+    return mesh_anim_api->skin_create(get_part_id(model, "skin", index),
+                                      &(cog_skin_desc){skeleton, joints, nodes.count});
 }
 
 // Finds, for each skin, the first that is the same, into firsts, and adds how far its vertices are to that one's.
@@ -1109,7 +1160,6 @@ static void create_skins(model *model) {
 // Finds which of the file's clips become motions, on skeletons that are made.
 static void find_motions(model *model) {
     if (!model->clips.file) return;
-    model->clips.skeletons = &model->skeletons;
     model->clips.joint_names = model->joint_names;
     model->clips.handles = model->skeleton_handles;
     gltf_find_motions(&model->clips);
@@ -1559,7 +1609,7 @@ static void begin_loaded(loaded_components *loaded, cog_entity parent, cog_trans
     if (!shown.mesh.id) return;
     add_loaded(loaded, scene_api->mesh_component(), &loaded->shown.mesh);
     add_loaded(loaded, scene_api->material_component(), &loaded->shown.material);
-    if (shown.skin.id) add_loaded(loaded, skeletal_anim_api->skin_component(), &loaded->shown.skin);
+    if (shown.skin.id) add_loaded(loaded, mesh_anim_api->skin_component(), &loaded->shown.skin);
 }
 
 static void hide_loaded(loaded_components *loaded) {
@@ -1595,7 +1645,7 @@ static bool is_mesh_apart(const model *model, uint32_t index) {
 // ---- what hangs on joints
 //
 // All that the artist put on a bone, a mesh, a light, a camera or a component of its own, or below it, hangs on its
-// joint by one entity, named after that, which skeletal_anim keeps where the joint is.
+// joint by one entity, named after that, which mesh_anim keeps where the joint is.
 
 static bool has_component_property(const model *model, uint32_t index);
 
@@ -1609,7 +1659,7 @@ static bool has_hung_content(const model *model, uint32_t index) {
 // Has the entity that loaded is for follow the joint that the node at index is.
 static void hang_on_joint(const model *model, uint32_t index, loaded_components *loaded) {
     loaded->bind = (cog_joint_bind){core_api->string_keep(model->joint_names[index])};
-    add_loaded(loaded, skeletal_anim_api->joint_bind_component(), &loaded->bind);
+    add_loaded(loaded, mesh_anim_api->joint_bind_component(), &loaded->bind);
 }
 
 // The name of the node's entity: a bone's is its joint's, but for a skinned mesh's own. NULL for none.
@@ -1992,7 +2042,7 @@ static void record_skeletons(const model *model, cog_command_buffer buffer, cog_
     for (uint32_t i = 0; i < model->skeletons.count; i++) {
         const cog_entity character = get_character(model, i, root);
         const cog_skeleton skeleton = {get_part_id(model, "skeleton", i).id};
-        ecs_api->command_buffer_set_or_add(buffer, &character, 1, skeletal_anim_api->skeleton_component(), &skeleton);
+        ecs_api->command_buffer_set_or_add(buffer, &character, 1, mesh_anim_api->skeleton_component(), &skeleton);
     }
 }
 
@@ -2145,8 +2195,8 @@ static uint32_t find_images(model *model, const char **paths) {
     return path_count;
 }
 
-// Leaves out all of the file but its nodes' places, its skeletons and its clips: its meshes once the skeletons are
-// found, since a character is above those too.
+// Leaves out all of the file but its nodes' places, its skeletons and its clips: its meshes once the skeletons and the
+// motions are found, since a character is above those too, and a clip of their targets is by them on its skeleton.
 static void leave_out_body(model *model) {
     gltf_file *file = &model->file;
     file->mesh_count = file->primitive_count = file->material_count = file->image_count = file->skin_count = 0;
@@ -2167,9 +2217,10 @@ static void create_parts(model *model) {
         warn_of_textures(model);
     }
     gltf_log_unread_clips(&model->file, model->id);
+    find_targets(model);
     if (!find_skeletons(model) || !create_skeletons(model)) return;
-    if (model->has_motions_alone) leave_out_body(model);
     find_motions(model);
+    if (model->has_motions_alone) leave_out_body(model);
     const uint32_t image_count = model->file.image_count;
     model->images = allocate(model, image_count * sizeof *model->images);
     const char **paths = allocate(model, image_count * sizeof *paths);

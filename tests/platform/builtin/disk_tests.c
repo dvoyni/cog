@@ -17,7 +17,9 @@
 #include "core/builtin/core.h"
 #include "core/threads.h"
 #include "platform/builtin/folders.h"
+#include "platform/builtin/packs.h"
 #include "platform/builtin/platform.h"
+#include "platform/builtin/settling.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -187,35 +189,6 @@ static cog_fs keep(cog_fs fs) {
 static cog_fs_rw keep_rw(cog_fs_rw fs) {
     made_rw[made_rw_count++] = fs;
     return fs;
-}
-
-// Runs frames' background steps, which the workers do where there are some, until f is no longer pending, however long
-// that takes, and gives its state.
-static cog_file_state settle(cog_file f) {
-    while (true) {
-        cog_file_state state = fs_api->poll(f);
-        if (state != COG_FILE_PENDING) return state;
-        cog_job_run_background(nullptr);
-        sleep_ms(1);
-    }
-}
-
-// Whether a ready read of f holds text, closing it.
-static bool reads(cog_file f, const char *text) {
-    bool same = false;
-    if (settle(f) == COG_FILE_READY) {
-        cog_bytes data = fs_api->get_data(f);
-        same = data.size == strlen(text) && memcmp(data.ptr, text, data.size) == 0;
-    }
-    fs_api->close(f);
-    return same;
-}
-
-// f's state once settled, f closed.
-static cog_file_state settled(cog_file f) {
-    cog_file_state state = settle(f);
-    fs_api->close(f);
-    return state;
 }
 
 // The entry named name in a ready list, or NULL.
@@ -496,6 +469,28 @@ TEST(a_read_write_disk_makes_its_folders_on_the_first_write_then_reads_lists_sta
     CHECK(!exists(file));
     CHECK_EQ_INT(COG_FILE_NOT_FOUND, settled(fs_api->read("saves/slot1.bin")));
     CHECK_EQ_INT(COG_FILE_NOT_FOUND, settled(fs_api->remove("saves/slot1.bin")));
+#endif
+}
+
+TEST(a_pack_written_to_the_user_data_folder_is_read_file_by_file_and_fails_its_reads_once_written_over) {
+    NEEDS_FOLDERS();
+#if HAS_DISKS
+    begin();
+    use_home();
+    EXPECT_ERROR("\"assets.pack\": the pack was changed, replaced or removed");
+    EXPECT_ERROR("\"dlc/a.txt\": a file system failed to read it");
+    fs_api->mount_read_write(keep_rw(fs_api->rw_create_disk(unique_app(), "")), "", 0);
+    uint8_t bytes[256];
+    item first[] = {{"a.txt", "alpha"}}, second[] = {{"a.txt", "another"}};
+    CHECK_EQ_INT(COG_FILE_READY, settled(fs_api->write("assets.pack", (cog_bytes){bytes, WRITE_PACK(bytes, first)})));
+    cog_fs pack = keep(fs_api->create_pack("assets.pack"));
+    fs_api->mount_read_only(pack, "dlc", 0);
+    CHECK(reads(fs_api->read("dlc/a.txt"), "alpha"));
+    CHECK_EQ_INT(COG_FILE_READY, settled(fs_api->write("assets.pack", (cog_bytes){bytes, WRITE_PACK(bytes, second)})));
+    CHECK_EQ_INT(COG_FILE_FAILED, settled(fs_api->read("dlc/a.txt")));
+    // Made again, it is the new pack.
+    fs_api->mount_read_only(keep(fs_api->create_pack("assets.pack")), "dlc", 1);
+    CHECK(reads(fs_api->read("dlc/a.txt"), "another"));
 #endif
 }
 
@@ -889,6 +884,20 @@ TEST_CHILD(reads_a_part_that_fails) {
 #endif
 }
 
+// A pack among them, mounted over them, reads its files from the disk.
+TEST_CHILD(reads_a_pack_in_a_folder) {
+    start_in_a_project();
+    uint8_t bytes[256];
+    item items[] = {{"levels/1.txt", "one"}};
+    put_bytes(project, "files/all/res/assets.pack", bytes, WRITE_PACK(bytes, items));
+    cog_plugin_register_files("files");
+    fs_api->mount_read_only(fs_api->create_pack("assets.pack"), "", 1);
+    CHECK(reads(fs_api->read("levels/1.txt"), "one"));
+    // Read from there, not from memory.
+    remove_tree("files/all/res/assets.pack");
+    CHECK_EQ_INT(COG_FILE_FAILED, settled(fs_api->read("levels/1.txt")));
+}
+
 TEST_CHILD(registers_folders_late) {
     start_in_a_project();
     put_file(project, "files/all/res/late.txt", "late");
@@ -965,6 +974,16 @@ TEST(a_part_the_system_fails_on_fails_a_read_logged_and_is_left_out_of_a_list_th
     NEEDS_FOLDERS();
 #if HAS_DISKS
     CHECK_PROJECT_PASSED(reads_a_part_that_fails);
+#endif
+}
+
+TEST(a_pack_in_a_registered_folder_is_read_file_by_file) {
+    NEEDS_FOLDERS();
+#if HAS_DISKS
+    struct test_child child;
+    SPAWN(reads_a_pack_in_a_folder, &child);
+    if (child.exit_code != 0) printf("%s", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
 #endif
 }
 

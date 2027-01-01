@@ -10,8 +10,9 @@
 
 // The calls the wrapper saw since the child composed it, counted atomically, since loaders run on workers.
 static struct test_gfx_calls {
-    int64_t texture_create_image, shader_create, font_create, buffer_create, pass_begin, draws, text_get_offset_at,
-        buffer_create_part, pass_targets, open_offscreen, acquire_offscreen, present_offscreen, lose_device;
+    int64_t texture_create_image, shader_create, font_create, buffer_create, pass_begin, draws, dispatch,
+        text_get_offset_at, buffer_create_part, pass_targets, open_offscreen, acquire_offscreen,
+        present_offscreen, lose_device;
 } test_gfx_calls;
 
 static const cog_gfx_api *test_gfx_calls_wrapped;
@@ -57,6 +58,11 @@ static void test_gfx_calls_draw_indexed(uint32_t first_index, uint32_t index_cou
                                         uint32_t instance_count) {
     TEST_GFX_CALLS_COUNT(draws);
     test_gfx_calls_wrapped->draw_indexed(first_index, index_count, first_instance, instance_count);
+}
+
+static void test_gfx_calls_dispatch(uint32_t x, uint32_t y, uint32_t z) {
+    TEST_GFX_CALLS_COUNT(dispatch);
+    test_gfx_calls_wrapped->dispatch(x, y, z);
 }
 
 static uint32_t test_gfx_calls_text_get_offset_at(cog_gfx_text text, cog_vec2 point) {
@@ -106,6 +112,7 @@ static void *test_gfx_calls_gfx(void *, const void *current, uint32_t *out_versi
     test_gfx_calls_api.pass_begin = test_gfx_calls_pass_begin;
     test_gfx_calls_api.draw = test_gfx_calls_draw;
     test_gfx_calls_api.draw_indexed = test_gfx_calls_draw_indexed;
+    test_gfx_calls_api.dispatch = test_gfx_calls_dispatch;
     test_gfx_calls_api.text_get_offset_at = test_gfx_calls_text_get_offset_at;
     test_gfx_calls_api.buffer_create_part = test_gfx_calls_buffer_create_part;
     test_gfx_calls_api.pass_targets = test_gfx_calls_pass_targets;

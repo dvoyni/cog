@@ -52,29 +52,39 @@ char *cog_disk_home_folder(const char *call, const char *under) {
     return folder;
 }
 
-cog_fs_result cog_disk_read_file(const char *full, void **bytes, size_t *size, char reason[cog_disk_reason_size]) {
+cog_fs_result cog_disk_open_file(const char *full, cog_disk_file *file, cog_disk_stamp *stamp,
+                                 char reason[cog_disk_reason_size]) {
     int fd = open(full, O_RDONLY | O_CLOEXEC);
     struct stat info;
     int error = fd < 0 || fstat(fd, &info) != 0 ? errno : S_ISDIR(info.st_mode) ? EISDIR : 0;
-    size_t wanted = error ? 0 : (size_t)info.st_size, got = 0;
-    char *read_bytes = wanted > 0 ? core_api->alloc(wanted) : nullptr;
-    while (got < wanted) {
-        ssize_t n = read(fd, read_bytes + got, wanted - got);
-        if (n > 0) got += (size_t)n;
-        else if (n == 0) break; // shorter than it was
-        else if (errno != EINTR) {
-            error = errno;
-            break;
-        }
-    }
-    if (fd >= 0) close(fd);
     if (error) {
-        core_api->free(read_bytes);
+        if (fd >= 0) close(fd);
         return result_of_error(error, reason);
     }
-    *bytes = read_bytes;
-    *size = got;
+#if defined(__APPLE__)
+    struct timespec modified = info.st_mtimespec;
+#else
+    struct timespec modified = info.st_mtim;
+#endif
+    *file = (cog_disk_file){fd};
+    *stamp = (cog_disk_stamp){(uint64_t)info.st_size,
+                              (uint64_t)modified.tv_sec * 1000000000 + (uint64_t)modified.tv_nsec};
     return COG_FS_OK;
+}
+
+cog_fs_result cog_disk_read_open_file(cog_disk_file file, uint64_t offset, void *bytes, size_t size, size_t *got,
+                                      char reason[cog_disk_reason_size]) {
+    for (*got = 0; *got < size;) {
+        ssize_t n = pread((int)file.handle, (char *)bytes + *got, size - *got, (off_t)(offset + *got));
+        if (n > 0) *got += (size_t)n;
+        else if (n == 0) break;
+        else if (errno != EINTR) return result_of_error(errno, reason);
+    }
+    return COG_FS_OK;
+}
+
+void cog_disk_close_file(cog_disk_file file) {
+    close((int)file.handle);
 }
 
 cog_fs_result cog_disk_stat_file(const char *full, cog_fs_entry *info, char reason[cog_disk_reason_size]) {

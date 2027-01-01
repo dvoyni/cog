@@ -5,7 +5,8 @@
 // right after it, so that a stretch of places is all below one of them. Where the loader adds a root, that is place 0.
 //
 // The skins' skeletons are found first, and then what clips move is joined to them by the same way up the tree, so a
-// file whose clips move nothing else has the first alone.
+// file whose clips move nothing else has the first alone. A mesh whose morph targets a clip moves, and that is below no
+// skeleton, is joined to them as a moved node is, but is no joint, nor is a node that is on the way to it alone.
 //
 // It walks the tree a set number of times, however the nodes hang and however many skins there are.
 
@@ -24,13 +25,16 @@ typedef struct tree_place {
     // of; GLTF_NONE for none.
     uint32_t group;
     uint32_t found_count; // places of its group's joint_count that are at it or below it, seen on the way up
-    bool is_joint;     // whatever stands at it or below it: a skin names it, or a clip moves it
+    bool is_member;    // of its group, whatever stands below it: a skin names it, or a clip moves it or its mesh
     bool is_bone;      // of a skin's skeleton
     bool is_character; // of a skin's skeleton, before what clips move is joined to it
     bool is_moved;     // some clip moves it from its rest
+    bool is_shaped;    // some clip moves its mesh's morph targets, and it is below no other skeleton
+    bool has_joint;    // it is a bone or moved, or one of its group below it is
 } tree_place;
 
-// Skins and nodes that clips move whose joints are of one skeleton, by the first of them, the skins before the nodes.
+// Skins, and nodes that clips move or whose morph targets they do, that are of one skeleton, by the first of them, the
+// skins before the nodes.
 typedef struct joint_group {
     uint32_t leader; // one nearer to the group's first, whose own it is itself
     bool is_left_out; // a skin with no joint, or with one outside the tree, so it is in no group
@@ -48,7 +52,7 @@ typedef struct finding {
     tree_place *places;
     uint32_t place_count;
     uint32_t *node_places; // GLTF_NONE for a node outside the tree
-    joint_group *groups;   // a skin's, by its number, then those of the nodes that clips move
+    joint_group *groups;   // a skin's, by its number, then those of the nodes that clips move or shape
     uint32_t group_count;
 } finding;
 
@@ -141,11 +145,11 @@ static void group_skins(finding *with) {
         if (with->groups[skin].is_left_out) continue;
         for (uint32_t i = 0; i < joints.count; i++) {
             tree_place *place = &with->places[with->node_places[file->node_indices[joints.first + i]]];
-            if (place->is_joint) {
+            if (place->is_member) {
                 join_groups(with, place->group, skin);
                 continue;
             }
-            place->is_joint = true;
+            place->is_member = true;
             place->group = skin;
             with->groups[find_group(with, skin)].joint_count++;
         }
@@ -160,12 +164,12 @@ static void find_joints(finding *with) {
         tree_place *place = &with->places[i - 1];
         if (place->group == GLTF_NONE) continue;
         const uint32_t group = place->group = find_group(with, place->group);
-        place->found_count += (uint32_t)place->is_joint + (uint32_t)place->is_character;
+        place->found_count += (uint32_t)place->is_member + (uint32_t)place->is_character;
         const bool is_above_all = place->found_count == with->groups[group].joint_count;
-        if (i == 1 || (is_above_all && !place->is_joint)) {
+        if (i == 1 || (is_above_all && !place->is_member)) {
             with->groups[group].joints_top = i - 1;
             // The top node itself may be a joint too, and then stands where its character does.
-            if (!place->is_joint) place->group = GLTF_NONE;
+            if (!place->is_member) place->group = GLTF_NONE;
             continue;
         }
         tree_place *parent = &with->places[place->parent];
@@ -239,15 +243,27 @@ static void find_skinned_meshes(finding *with, gltf_skeletons *skeletons) {
 
 // ---- what clips move
 
-// Notes the places of the nodes that clips move from their rest, and gives how many of them are no bones. The root is
-// not among them, nor a skinned mesh with nothing below it, whose own place moves nothing.
+// Whether some clip moves it, or its mesh's morph targets where those give it a skeleton.
+static bool is_moved_by_clip(const tree_place *place) {
+    return place->is_moved || place->is_shaped;
+}
+
+// Notes the places of the nodes that clips move from their rest, or whose morph targets they do, and gives how many of
+// them are no bones. The root is not among those moved, nor a skinned mesh with nothing below it, whose own place
+// moves nothing.
 static uint32_t find_moved_places(finding *with, const bool *channel_moves) {
     const gltf_file *file = with->file;
     uint32_t count = 0;
     for (uint32_t i = 0; i < file->channel_count; i++) {
         const uint32_t at = channel_moves[i] ? with->node_places[file->channels[i].node] : GLTF_NONE;
-        if (at == GLTF_NONE || at == 0) continue;
+        if (at == GLTF_NONE) continue;
         tree_place *place = &with->places[at];
+        if (file->channels[i].kind == GLTF_WEIGHTS) {
+            count += !place->is_shaped;
+            place->is_shaped = true;
+            continue;
+        }
+        if (at == 0) continue;
         if (place->is_moved || (place->end == at + 1 && find_skin(with, at) != GLTF_NONE)) continue;
         place->is_moved = true;
         count += !place->is_bone;
@@ -255,8 +271,8 @@ static uint32_t find_moved_places(finding *with, const bool *channel_moves) {
     return count;
 }
 
-// Gives each moved node that is no bone a group of its own, after the skins', and has those count all their bones, and
-// their character, which they are then never below.
+// Gives each node that a clip moves, or whose morph targets it does, and that is no bone, a group of its own, after the
+// skins', and has those count all their bones, and their character, which they are then never below.
 static void begin_moved_groups(finding *with, uint32_t moved_count) {
     const uint32_t skin_count = with->file->skin_count;
     joint_group *groups = allocate_items(with->file, skin_count + (size_t)moved_count, sizeof *groups);
@@ -271,13 +287,14 @@ static void begin_moved_groups(finding *with, uint32_t moved_count) {
     }
     for (uint32_t i = 0; i < with->place_count; i++) {
         tree_place *place = &with->places[i];
-        if (!place->is_bone && place->is_moved) {
+        place->has_joint = place->is_bone || place->is_moved;
+        if (!place->is_bone && is_moved_by_clip(place)) {
             place->group = with->group_count++;
             groups[place->group].leader = place->group;
         }
-        place->is_joint = place->group != GLTF_NONE;
+        place->is_member = place->group != GLTF_NONE;
         place->found_count = 0;
-        if (place->is_joint) groups[place->group].joint_count++;
+        if (place->is_member) groups[place->group].joint_count++;
     }
 }
 
@@ -293,10 +310,10 @@ static void join_nested_nodes(finding *with) {
     }
 }
 
-// The group of the node that a channel moves; GLTF_NONE where it moves none.
+// The group of the node that a channel moves, or whose morph targets; GLTF_NONE where it moves none.
 static uint32_t find_moved_group(finding *with, const bool *channel_moves, uint32_t channel) {
     const uint32_t at = with->node_places[with->file->channels[channel].node];
-    if (!channel_moves[channel] || at == GLTF_NONE || !with->places[at].is_moved) return GLTF_NONE;
+    if (!channel_moves[channel] || at == GLTF_NONE || !is_moved_by_clip(&with->places[at])) return GLTF_NONE;
     return find_group(with, with->places[at].group);
 }
 
@@ -321,6 +338,17 @@ static void join_nodes_of_clips(finding *with, const bool *channel_moves) {
     }
 }
 
+// Takes out of the groups the nodes with no joint at or below them: the meshes whose morph targets alone are moved, and
+// the ways up from them.
+static void leave_out_ways_to_meshes(finding *with) {
+    for (uint32_t i = with->place_count; i > 1; i--) {
+        tree_place *place = &with->places[i - 1], *parent = &with->places[place->parent];
+        if (!place->has_joint) place->group = GLTF_NONE;
+        else if (place->group != GLTF_NONE && parent->group == place->group) parent->has_joint = true;
+    }
+    if (!with->places[0].is_bone) with->places[0].group = GLTF_NONE; // where its mesh is one of those
+}
+
 // Finds the groups again, of the skins' skeletons and of the nodes that clips move, and their characters: a node on the
 // way up from a moved one is a joint, and groups that meet there, or below one entity, are one.
 static void join_moved_nodes(finding *with, const bool *channel_moves) {
@@ -330,8 +358,10 @@ static void join_moved_nodes(finding *with, const bool *channel_moves) {
     join_nested_nodes(with);
     join_nodes_of_clips(with, channel_moves);
     for (uint32_t i = 0; i < with->place_count; i++)
-        if (with->places[i].is_moved) with->groups[find_group(with, with->places[i].group)].is_apart = true;
+        if (is_moved_by_clip(&with->places[i]))
+            with->groups[find_group(with, with->places[i].group)].is_apart = true;
     find_joints(with);
+    leave_out_ways_to_meshes(with);
     for (uint32_t i = 0; i < with->group_count; i++) {
         joint_group *group = &with->groups[i];
         group->character = group->joints_top;

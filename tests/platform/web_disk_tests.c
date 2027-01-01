@@ -328,8 +328,8 @@ TEST(on_the_web_two_roots_in_one_apps_database_keep_files_of_the_same_name_apart
 
 // A pack of one file, "c.txt" holding "pack!".
 static const uint8_t one_file_pack[] = {
-    1,   0,   0,   0,                                         // one file
-    5,   0,   0,   0,   'c', '.', 't', 'x', 't', 21, 0, 0, 0, // "c.txt" at 21
+    'c', 'o', 'g', 'p', 17,  0,   0,   0,   1,   0,  0, 0, // the mark, a table of 17 bytes, one file
+    5,   0,   0,   0,   'c', '.', 't', 'x', 't', 29, 0, 0, 0, // "c.txt" at 29
     5,   0,   0,   0,   'p', 'a', 'c', 'k', '!',              // of 5 bytes, then its data
 };
 

@@ -162,46 +162,54 @@ bool cog_disk_same_case(char *full, size_t from) {
 
 // ---- the system calls
 
-cog_fs_result cog_disk_read_file(const char *full, void **bytes, size_t *size, char reason[cog_disk_reason_size]) {
+cog_fs_result cog_disk_open_file(const char *full, cog_disk_file *file, cog_disk_stamp *stamp,
+                                 char reason[cog_disk_reason_size]) {
     wchar_t *wide = cog_windows_widen_path(full, reason);
     if (!wide) return COG_FS_ERROR;
     // Backup semantics opens a folder too, so that it fails as one.
-    HANDLE file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                              OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    HANDLE handle = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
     DWORD error = GetLastError();
     core_api->free(wide);
-    if (file == INVALID_HANDLE_VALUE) return result_of_error(error, reason);
+    if (handle == INVALID_HANDLE_VALUE) return result_of_error(error, reason);
     BY_HANDLE_FILE_INFORMATION info;
-    if (!GetFileInformationByHandle(file, &info)) {
+    if (!GetFileInformationByHandle(handle, &info)) {
         cog_fs_result result = result_of_error(GetLastError(), reason);
-        CloseHandle(file);
+        CloseHandle(handle);
         return result;
     }
     if (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-        CloseHandle(file);
+        CloseHandle(handle);
         snprintf(reason, cog_disk_reason_size, "it is a folder");
         return COG_FS_ERROR;
     }
-    size_t wanted = (size_t)info.nFileSizeHigh << 32 | info.nFileSizeLow, got = 0;
-    char *read_bytes = wanted > 0 ? core_api->alloc(wanted) : nullptr;
-    error = 0;
-    while (got < wanted) {
-        DWORD chunk = wanted - got > 1u << 30 ? 1u << 30 : (DWORD)(wanted - got), n = 0;
-        if (!ReadFile(file, read_bytes + got, chunk, &n, nullptr)) {
-            error = GetLastError();
-            break;
-        }
-        if (n == 0) break; // shorter than it was
-        got += n;
-    }
-    CloseHandle(file);
-    if (error) {
-        core_api->free(read_bytes);
-        return result_of_error(error, reason);
-    }
-    *bytes = read_bytes;
-    *size = got;
+    *file = (cog_disk_file){(intptr_t)handle};
+    *stamp = (cog_disk_stamp){
+        (uint64_t)info.nFileSizeHigh << 32 | info.nFileSizeLow,
+        (uint64_t)info.ftLastWriteTime.dwHighDateTime << 32 | info.ftLastWriteTime.dwLowDateTime,
+    };
     return COG_FS_OK;
+}
+
+cog_fs_result cog_disk_read_open_file(cog_disk_file file, uint64_t offset, void *bytes, size_t size, size_t *got,
+                                      char reason[cog_disk_reason_size]) {
+    for (*got = 0; *got < size;) {
+        uint64_t at = offset + *got;
+        OVERLAPPED from = {.Offset = (DWORD)at, .OffsetHigh = (DWORD)(at >> 32)};
+        DWORD chunk = size - *got > 1u << 30 ? 1u << 30 : (DWORD)(size - *got), n = 0;
+        if (!ReadFile((HANDLE)file.handle, (char *)bytes + *got, chunk, &n, &from)) {
+            DWORD error = GetLastError();
+            if (error == ERROR_HANDLE_EOF) break;
+            return result_of_error(error, reason);
+        }
+        if (n == 0) break;
+        *got += n;
+    }
+    return COG_FS_OK;
+}
+
+void cog_disk_close_file(cog_disk_file file) {
+    CloseHandle((HANDLE)file.handle);
 }
 
 cog_fs_result cog_disk_stat_file(const char *full, cog_fs_entry *info, char reason[cog_disk_reason_size]) {

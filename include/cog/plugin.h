@@ -111,7 +111,7 @@ COG_API COG_THREADSAFE const char *cog_plugin_get_files(uint32_t index);
 COG_API void cog_plugin_register_builtins(void);
 
 // Registers what of cog's only a 3D game needs, after cog_plugin_register_builtins, or after the plugins of core, ecs
-// and scene: skeletal animation, cog_skeletal_anim_builtin_register, then the loader of materials' files,
+// and scene: skeletal animation, cog_mesh_anim_builtin_register, then the loader of materials' files,
 // cog_material_loader_register, then that of glTF models, cog_gltf_loader_register. No more than those calls, and
 // those later 3D work adds. A game with terrain calls cog_terrain_builtin_register too.
 COG_API void cog_plugin_register_builtins_3d(void);

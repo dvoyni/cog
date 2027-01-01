@@ -19,7 +19,7 @@
 #include "cog/gltf.h"
 #include "cog/plugins/ecs.h"
 #include "cog/plugins/scene.h"
-#include "cog/plugins/skeletal_anim.h"
+#include "cog/plugins/mesh_anim.h"
 #include "cog/plugins/terrain.h"
 #include "cog/plugins/ui.h"
 #include "cog/plugins/tween.h"

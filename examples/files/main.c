@@ -1,7 +1,7 @@
 // The files and packs example: it opens no window, walks cog's one file space, logs what it finds and quits.
 //
 // - Three read-only mounts at the root: the disk where the files ship, which cog mounts at priority 0 by itself;
-//   data.pack, the example's data/ folder packed at build time, at priority 10, loaded on first use from the disk
+//   data.pack, the example's data/ folder packed at build time, at priority 10, read file by file from the disk
 //   beneath it; and the loose patch/ folder at priority 20, overriding one packed file.
 // - The root listed from all three merged, the patched file and a packed one read, their exact sizes from stats, and
 //   a missing optional file told apart from a failure.
@@ -196,7 +196,7 @@ int main(void) {
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
     fs_api = cog_fs_api_get();
-    // data.pack, over the disk; it loads on its first operation, read from the disk beneath it.
+    // data.pack, over the disk; found on the disk beneath it at its first operation, and read file by file.
     fs_api->mount_read_only(fs_api->create_pack("data.pack"), "", 10);
     // patch/, beside the executable, over the pack.
     fs_api->mount_read_only(fs_api->create_disk("patch"), "", 20);

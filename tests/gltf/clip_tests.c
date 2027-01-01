@@ -1,6 +1,6 @@
 // The clips of models (architecture.md, Models, Skeletons, skins and clips): which of a file's become motions, by which
-// names, what is left out of them and what is said of it, and where their joints stand. Each body is a child's, on
-// headless.
+// names, what is left out of them and what is said of it, where their joints stand and what their morph targets weigh.
+// Each body is a child's, on headless.
 
 #include "gltf/good_files.h"
 #include "run.h"
@@ -11,6 +11,7 @@
 #include "cog/test.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -79,7 +80,7 @@ static const char clips_text[] = MODEL(
     CLIP("", CHANNEL("0", "1", "translation"), SAMPLER(TIMES, MOVES, "STEP")) ", "
     CLIP(NAME("Walk"), CHANNEL("0", "2", "translation"), SAMPLER(TWO_TIMES, CURVE, "CUBICSPLINE")) ", "
     CLIP(NAME("Turn"), CHANNEL("0", "2", "rotation"), SAMPLER(TWO_TIMES, TURNS, "LINEAR")) ", "
-    CLIP(NAME("Glow"), CHANNEL("0", "3", "translation") ", " CHANNEL("0", "1", "weights") ", " POINTER, LINE) ", "
+    CLIP(NAME("Glow"), CHANNEL("0", "3", "translation") ", " POINTER, LINE) ", "
     CLIP(NAME("Bent"),
          CHANNEL("1", "1", "translation") ", " CHANNEL("0", "2", "translation") ", " CHANNEL("0", "2", "translation")
          ", " CHANNEL("2", "2", "scale"),
@@ -138,7 +139,10 @@ static cog_bytes get_library_file(const char *path) {
     return text ? (cog_bytes){text, strlen(text)} : (cog_bytes){};
 }
 
+static cog_bytes get_face_file(const char *path);
+
 static cog_bytes get_file(const char *path) {
+    if (strncmp(path, "face/", 5) == 0) return get_face_file(path);
     if (strncmp(path, "library/", 8) == 0) return get_library_file(path);
     if (strstr(path, "data.bin")) return get_clips_data();
     return strstr(path, ".traits") ? (cog_bytes){} : (cog_bytes){file_text, strlen(file_text)};
@@ -209,14 +213,14 @@ static void create_hero(void) {
 static void play(const char *name) {
     char id[64];
     snprintf(id, sizeof id, "hero.gltf#motion/%s", name);
-    CHECK(skeletal_anim_api->motion_play(scene, hero, nullptr, skeletal_anim_api->motion_get(id), COG_MOTION_HOLD, 0));
+    CHECK(mesh_anim_api->motion_play(scene, hero, nullptr, mesh_anim_api->motion_get(id), COG_MOTION_HOLD, 0));
     platform_api->test_step();
     scene_api->update(scene);
 }
 
 static cog_transform get_place(const char *joint) {
     cog_transform place;
-    if (!skeletal_anim_api->joint_get_transform(scene, hero, joint, COG_JOINT_SPACE_PARENT, &place))
+    if (!mesh_anim_api->joint_get_transform(scene, hero, joint, COG_JOINT_SPACE_PARENT, &place))
         place.position.x = NAN;
     return place;
 }
@@ -225,8 +229,7 @@ static void check_motions(void) {
     file_text = clips_text;
     settle("hero.gltf");
     CHECK_EQ_STR(
-        "\"hero.gltf\": its clips move morph targets and what KHR_animation_pointer names, which cog does not read, "
-        "left out\n"
+        "\"hero.gltf\": its clips move what KHR_animation_pointer names, which cog does not read, left out\n"
         "\"hero.gltf\": animations[0] \"Walk\" moves nodes[0] \"Hero\", the root, whose place is the game's, so that "
         "is left out: what is to move goes below an empty\n"
         "\"hero.gltf\": animations[2] \"Walk\": a clip before it has that name too, so this one is "
@@ -322,18 +325,18 @@ static void check_motions_alone(void) {
     file_text = clips_text;
     settle("hero.gltf");
     create_hero();
-    CHECK(skeletal_anim_api->motion_play(scene, hero, nullptr,
-                                         skeletal_anim_api->motion_get("library/moves.gltf#motion/Wave"),
-                                         COG_MOTION_HOLD, 0));
+    CHECK(mesh_anim_api->motion_play(scene, hero, nullptr,
+                                     mesh_anim_api->motion_get("library/moves.gltf#motion/Wave"),
+                                     COG_MOTION_HOLD, 0));
     platform_api->test_step();
     scene_api->update(scene);
     CHECK_EQ_FLOAT(1.5, get_place("hips").position.x, 1e-6);
 
     const cog_prefab prefab = ecs_api->prefab_get("library/moves.gltf");
     const cog_entity rig = create_copy(prefab);
-    const cog_skeleton *skeleton = ecs_api->entity_read(world, rig, skeletal_anim_api->skeleton_component());
+    const cog_skeleton *skeleton = ecs_api->entity_read(world, rig, mesh_anim_api->skeleton_component());
     CHECK(skeleton);
-    CHECK_EQ_UINT(skeletal_anim_api->skeleton_get("library/moves.gltf#skeleton/0").id, skeleton->id);
+    CHECK_EQ_UINT(mesh_anim_api->skeleton_get("library/moves.gltf#skeleton/0").id, skeleton->id);
     CHECK(!ecs_api->entity_read(world, rig, scene_api->mesh_component()));
     CHECK(!scene_api->node_get_first_child(world, rig).index);
 }
@@ -346,6 +349,170 @@ TEST(a_file_loaded_for_its_motions_alone_reads_nothing_of_its_body_and_plays_on_
     CHECK_CHILD_PASSED(loads_motions_alone);
 }
 
+// ---- clips that move morph targets
+
+static const struct {
+    float times[2];
+    float head[2][3], teeth[2][3], jaw_curve[2][3][3]; // a number for each of a mesh's targets
+    uint8_t steps[2][3];
+} face = {
+    .times = {0, 1},
+    .head = {{0.25f, 0, 0.5f}, {0.25f, 3, 0.5f}}, // the first stays at its default
+    .teeth = {{0, 0, 0.5f}, {0, 1, 0.5f}},
+    .jaw_curve = {{{0}, {0.25f}, {0, 2, 0}}, {{0}, {0.25f, 1, 0}, {0}}},
+    .steps = {{0, 51, 0}, {0, 255, 0}},
+};
+static_assert(offsetof(typeof(face), steps) == 128 && sizeof face == 136);
+
+#define NUMBERS(at, count, type, more)                                                                                 \
+    "{\"bufferView\": 0, \"byteOffset\": " at ", \"componentType\": " type ", \"count\": " count                       \
+    ", \"type\": \"SCALAR\"" more "}"
+
+// A character of a joint, with a head and its teeth, each of three targets, two of which have the same names, and a
+// flag that has none.
+#define FACE(clips)                                                                                                    \
+    "{\"asset\": {\"version\": \"2.0\"}, \"nodes\": [{\"children\": [1, 2, 3, 4]}, {\"name\": \"hips\"}, " \
+    "{\"name\": \"Head\", \"mesh\": 0, \"weights\": [0.25, 0, 0]}, {\"name\": \"Teeth\", \"mesh\": 1}, {}], "          \
+    "\"skins\": [{\"joints\": [1]}], \"meshes\": ["                                                                    \
+    "{\"primitives\": [{\"attributes\": {\"POSITION\": 5}, \"targets\": [{}, {}, {}]}], "                            \
+    "\"extras\": {\"targetNames\": [\"Smile\", \"Jaw\", \"Blink\"]}}, "                                                \
+    "{\"primitives\": [{\"attributes\": {\"POSITION\": 5}, \"targets\": [{}, {}, {}]}], "                            \
+    "\"extras\": {\"targetNames\": [\"Tongue\", \"Jaw\", \"Blink\"]}}], \"animations\": [" clips "], "                 \
+    "\"accessors\": [" NUMBERS("0", "2", "5126", "") ", " NUMBERS("8", "6", "5126", "") ", "                           \
+    NUMBERS("32", "6", "5126", "") ", " NUMBERS("56", "18", "5126", "") ", "                                           \
+    NUMBERS("128", "6", "5121", ", \"normalized\": true")                                                              \
+    ", {\"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\"}], "                                                 \
+    "\"bufferViews\": [{\"buffer\": 0, \"byteLength\": 136}], "                                                        \
+    "\"buffers\": [{\"byteLength\": 136, \"uri\": \"data.bin\"}]}"
+
+#define WEIGHTS(sampler, node) CHANNEL(sampler, node, "weights")
+
+static const char face_text[] = FACE(
+    CLIP(NAME("Talk"), WEIGHTS("0", "2") ", " WEIGHTS("1", "3") ", " WEIGHTS("0", "4"),
+         SAMPLER("0", "1", "LINEAR") ", " SAMPLER("0", "2", "LINEAR")) ", "
+    CLIP(NAME("Snap"), WEIGHTS("0", "2") ", " WEIGHTS("0", "3"), SAMPLER("0", "4", "STEP")) ", "
+    CLIP(NAME("Yawn"), WEIGHTS("0", "2"), SAMPLER("0", "3", "CUBICSPLINE")));
+
+const char *get_face_text(void) {
+    return face_text;
+}
+
+cog_bytes get_face_data(void) {
+    return (cog_bytes){&face, sizeof face};
+}
+
+// The head of FACE alone in its file, with no skeleton, which one clip moves and another keeps as it is.
+static const char lone_text[] =
+    "{\"asset\": {\"version\": \"2.0\"}, \"nodes\": [{\"mesh\": 0}], \"meshes\": ["
+    "{\"primitives\": [{\"attributes\": {\"POSITION\": 3}, \"targets\": [{}, {}, {}]}], "
+    "\"weights\": [0.25, 0, 0.5], \"extras\": {\"targetNames\": [\"Smile\", \"Jaw\", \"Blink\"]}}], "
+    "\"animations\": ["
+    CLIP(NAME("Talk"), WEIGHTS("0", "0"), SAMPLER("0", "1", "LINEAR")) ", "
+    CLIP(NAME("Still"), WEIGHTS("0", "0"), SAMPLER("4", "2", "LINEAR"))
+    "], \"accessors\": [" NUMBERS("0", "2", "5126", "") ", " NUMBERS("8", "6", "5126", "") ", "
+    NUMBERS("8", "3", "5126", "") ", {\"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\"}, "
+    NUMBERS("0", "1", "5126", "") "], "
+    "\"bufferViews\": [{\"buffer\": 0, \"byteLength\": 136}], "
+    "\"buffers\": [{\"byteLength\": 136, \"uri\": \"data.bin\"}]}";
+
+// face/hero.gltf, face/moves.gltf, which is loaded for its motions alone, and face/lone.gltf.
+static cog_bytes get_face_file(const char *path) {
+    if (strstr(path, "data.bin")) return get_face_data();
+    const char *text = !strstr(path, ".traits") ? strstr(path, "lone") ? lone_text : face_text
+                       : strstr(path, "moves")  ? "{\"motions_only\": true}"
+                                                : nullptr;
+    return text ? (cog_bytes){text, strlen(text)} : (cog_bytes){};
+}
+
+// Plays the motion of that id on the hero's whole body from its start, and half a second of it.
+static void play_face(const char *id) {
+    CHECK(mesh_anim_api->motion_play(scene, hero, nullptr, mesh_anim_api->motion_get(id), COG_MOTION_HOLD, 0));
+    platform_api->test_step();
+    scene_api->update(scene);
+}
+
+static float get_weight(const char *target) {
+    float weight;
+    return mesh_anim_api->morph_get_weight(scene, hero, target, &weight) ? weight : NAN;
+}
+
+static void check_face(void) {
+    settle("face/hero.gltf");
+    CHECK_EQ_STR("\"face/hero.gltf\": animations[0] \"Talk\" moves morph target \"Jaw\" in one way on nodes[2] "
+                 "\"Head\" and in another on nodes[3] \"Teeth\", the first of 1 such, each of which goes the first way "
+                 "on both\n"
+                 "\"face/hero.gltf\": animations[0] \"Talk\": channels[2] moves the morph targets of a node that has "
+                 "none, the first of 1 left out",
+                 logged);
+    settle("face/moves.gltf");
+    world = ecs_api->world_create();
+    scene = scene_api->create(world);
+    hero = create_copy(ecs_api->prefab_get("face/hero.gltf"));
+    static const char *const talks[] = {"face/hero.gltf#motion/Talk", "face/moves.gltf#motion/Talk"};
+    for (uint32_t i = 0; i < 2; i++) {
+        play_face(talks[i]);
+        CHECK_EQ_FLOAT(1.5, get_weight("Jaw"), 1e-6);
+        CHECK_EQ_FLOAT(0.5, get_weight("Blink"), 1e-6);
+        CHECK_EQ_FLOAT(0.25, get_weight("Smile"), 0);
+        play_face("face/hero.gltf#motion/Snap");
+        CHECK_EQ_FLOAT(0.2, get_weight("Jaw"), 1e-6);
+        CHECK_EQ_FLOAT(0, get_weight("Smile"), 1e-6); // held apart from its default
+        CHECK_EQ_FLOAT(0, get_weight("Blink"), 0);
+    }
+    play_face("face/hero.gltf#motion/Yawn"); // a curve, which a line would have at 0.5
+    CHECK_EQ_FLOAT(0.75, get_weight("Jaw"), 1e-6);
+    // Over one that holds what it leaves at its default, on a part of the body, it shows what is below.
+    play_face("face/hero.gltf#motion/Snap");
+    CHECK(mesh_anim_api->motion_play(scene, hero, "hips", mesh_anim_api->motion_get(talks[0]), COG_MOTION_HOLD, 0));
+    platform_api->test_step();
+    CHECK_EQ_FLOAT(0, get_weight("Smile"), 1e-6);
+    CHECK_EQ_FLOAT(0.5, get_weight("Blink"), 1e-6);
+}
+
+TEST_CHILD(plays_a_files_weights) {
+    run(check_face);
+}
+
+TEST(a_files_clips_move_its_morph_targets_by_name_without_those_that_stay_at_their_default) {
+    CHECK_CHILD_PASSED(plays_a_files_weights);
+}
+
+static void check_lone_head(void) {
+    settle("face/lone.gltf");
+    settle("face/hero.gltf");
+    CHECK(!strstr(logged, "lone"));
+    world = ecs_api->world_create();
+    scene = scene_api->create(world);
+    hero = create_copy(ecs_api->prefab_get("face/lone.gltf"));
+    play_face("face/lone.gltf#motion/Talk");
+    CHECK_EQ_FLOAT(1.5, get_weight("Jaw"), 1e-6);
+    play_face("face/hero.gltf#motion/Snap");
+    CHECK_EQ_FLOAT(0.2, get_weight("Jaw"), 1e-6);
+    // The search for the game's weights ends at it, though it stands below a character of joints.
+    const cog_entity body = create_copy(ecs_api->prefab_get("face/hero.gltf"));
+    scene_api->node_set_parent(world, hero, body);
+    CHECK(mesh_anim_api->morph_set_weight(scene, body, "Jaw", 8));
+    CHECK_EQ_FLOAT(0.2, get_weight("Jaw"), 1e-6);
+    CHECK(mesh_anim_api->morph_set_weight(scene, hero, "Jaw", 4));
+    CHECK_EQ_FLOAT(4, get_weight("Jaw"), 0);
+    // What moves nothing fits any character too, and shows each mesh's own.
+    *logged = '\0';
+    hero = body;
+    CHECK(mesh_anim_api->morph_clear_weight(scene, hero, nullptr));
+    play_face("face/lone.gltf#motion/Still");
+    CHECK_EQ_FLOAT(0, get_weight("Jaw"), 0);
+    CHECK_EQ_FLOAT(0, get_place("hips").position.x, 0);
+    CHECK_EQ_STR("", logged);
+}
+
+TEST_CHILD(plays_a_lone_head) {
+    run(check_lone_head);
+}
+
+TEST(a_head_with_no_skeleton_in_its_file_is_a_character_that_plays_its_clips_and_anothers) {
+    CHECK_CHILD_PASSED(plays_a_lone_head);
+}
+
 // ---- a name the file has not
 
 #define LACKED "\"hero.gltf#motion/Wlak\" holds no motion: \"hero.gltf\" has #motion/1, #motion/2, #motion/Bent, "     \
@@ -355,19 +522,19 @@ static void check_lacked(void) {
     file_text = clips_text;
     core_api->set_log_level(COG_LOG_ERROR);
     // Asked for before the file is there, twice, and once for one it has.
-    const cog_motion lacked = skeletal_anim_api->motion_get("hero.gltf#motion/Wlak");
-    skeletal_anim_api->motion_get("hero.gltf#motion/Wlak");
-    skeletal_anim_api->motion_get("hero.gltf#motion/Walk");
+    const cog_motion lacked = mesh_anim_api->motion_get("hero.gltf#motion/Wlak");
+    mesh_anim_api->motion_get("hero.gltf#motion/Wlak");
+    mesh_anim_api->motion_get("hero.gltf#motion/Walk");
     settle("hero.gltf");
     platform_api->test_step();
     platform_api->test_step();
     CHECK_EQ_STR(LACKED, logged);
     // And after.
-    skeletal_anim_api->motion_get("hero.gltf#motion/Wlak");
-    CHECK_EQ_STR("skeletal_anim_api->motion_get: " LACKED, core_api->get_last_error());
+    mesh_anim_api->motion_get("hero.gltf#motion/Wlak");
+    CHECK_EQ_STR("mesh_anim_api->motion_get: " LACKED, core_api->get_last_error());
     create_hero();
-    CHECK(!skeletal_anim_api->motion_play(scene, hero, nullptr, lacked, COG_MOTION_HOLD, 0));
-    CHECK_EQ_STR("skeletal_anim_api->motion_play: " LACKED, core_api->get_last_error());
+    CHECK(!mesh_anim_api->motion_play(scene, hero, nullptr, lacked, COG_MOTION_HOLD, 0));
+    CHECK_EQ_STR("mesh_anim_api->motion_play: " LACKED, core_api->get_last_error());
 }
 
 TEST_CHILD(asks_for_what_is_not_there) {
@@ -391,6 +558,10 @@ static const struct {
     {MODEL(CLIP("", CHANNEL("0", "1", "rotation"), LINE)),
      ": its values are no VEC4 of floats, or of what stands for them"},
     {MODEL(CLIP("", CHANNEL("0", "1", "scale"), SAMPLER(TWO_TIMES, MOVES, "LINEAR"))), " has 2 times, and 3 values"},
+    {FACE(CLIP("", WEIGHTS("0", "2"), SAMPLER("0", "5", "LINEAR"))),
+     ": its values are no SCALAR of floats, or of what stands for them"},
+    {FACE(CLIP("", WEIGHTS("0", "2"), SAMPLER("0", "1", "CUBICSPLINE"))),
+     " has 2 times, and 6 values for 3 morph targets"},
 };
 
 static void check_broken_files(void) {

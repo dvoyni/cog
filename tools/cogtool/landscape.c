@@ -5,7 +5,7 @@
 
 #include "cogtool.h"
 #include "cog/json.h"
-#include "platform/builtin/base/pack_path.h"
+#include "platform/builtin/base/pack_format.h"
 
 #include <inttypes.h>
 #include <stdlib.h>
