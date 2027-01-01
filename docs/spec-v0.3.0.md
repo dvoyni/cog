@@ -3034,11 +3034,18 @@ and `bindings` says `group 2, array index = @binding: 0 to 3 are the pipeline's 
     COG_THREADSAFE void (*set_shadow_settings)(const cog_shadow_settings *settings);
     COG_THREADSAFE cog_shadow_settings (*get_shadow_settings)(void);   // what was last set, or the defaults; all zeros where no shadows are registered
     // For a pipeline of the game's own, as scene_api->render_forward calls it: draws the maps that camera's picture reads, a
-    // pass for each that has changed, and makes pass, its colour pass, read them, by is_shadowed and bindings 4 to 7.
-    // size: pass's target's. Called in the render, outside any pass, once for each camera, and that camera's pass is drawn
-    // before it is called for the next, since cameras share the maps. In a scene that never had a light that asks, and where
-    // no shadows are registered, pass is left as it is. Refused, with the last error and pass as it is, for an entity
-    // without a camera, for a pass that has one of those bindings set, and inside a pass.
+    // pass for each that has changed, and makes pass, its colour pass, read them, by is_shadowed and bindings 4 to 7. Before
+    // the call pass has its camera, which is camera, its targets' textures, whose size is size, and its detail and its
+    // level_choice where it gives them, since what it shows is found first: a light that lights nothing in it has no map.
+    // And it has its own bindings, 0 to 3, which the maps' passes get too, for the shaders that declare them: a
+    // spot light's map is drawn once in a frame, with those of one of the cameras that see it, so all of a scene's give the
+    // same ones.
+    // Called in the render, outside any pass, once for each camera, and that camera's pass is drawn before it is called for
+    // the next, by scene_api->render_forward too, since cameras share the maps. In a scene that never had a light that
+    // asks pass is left as it is, and where no shadows are registered the call does nothing. Refused, with the last error
+    // and pass as it is, for an entity without a camera, for a pass of another camera or of matrices of its own, for one
+    // that has one of those bindings set, as one given them before has, for another size than its targets', and inside a
+    // pass.
     void (*draw_shadows)(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass);
 ```
 
@@ -3129,7 +3136,7 @@ typedef struct scene_shadow_hooks {
     const char *wgsl;                                         // what cog:wgsl/shadows is
     void (*set_settings)(const cog_shadow_settings *settings);
     cog_shadow_settings (*get_settings)(void);
-    void (*draw)(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass); // once what draw_shadows refuses is refused
+    void (*draw)(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass); // draw_shadows, what it refuses among it, so that a game without shadows carries none of that
     void (*forget_scene)(cog_scene scene);                    // as it is destroyed
     void (*release)(void);                                    // at scene's shutdown
 } scene_shadow_hooks;

@@ -575,7 +575,7 @@ The built-in scene shaders read group 1 of their materials by these names. A bin
 - A custom sprite shader reads an instance's `CogSprite` with `cog:wgsl/sprite`'s `cog_sprite(instance)`, places its quad with `cog_sprite_position(instance, position)` and samples its atlas with `cog_sprite_sample(instance, uv)`, which reads `cog_atlas` and `cog_atlas_sampler` itself, with no binding of the material's; both slice and wrap the sprite as the built-in shader does, and show a flipbook's current frame while its entity plays one; `cog_sprite_sample` also clips it by its entity's `cog_clip`. `cog_sprite_sample` takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`. A shader reading the sprite's UV itself, through `cog_sprite_uv(sprite, uv)` or `cog_sprite_pixel(sprite, uv)`, first takes `cog_sprite_frame(instance)`, the sprite its entity shows. `cog_sprite_pixel` gives the point of the sprite in its design pixels, and `cog_sprite_design_size(sprite)` how many it has, so a shader counting in them draws alike whatever size its image is packed at. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
 - A custom text shader includes `cog:wgsl/text` after `cog:wgsl/scene`, reads an instance's `CogText` with its `cog_text(instance)`, and takes each fragment's colour from `cog_text_sample(text, uv, page)`, which samples the font's atlas or the icons', a letter's colour in `text`'s colour and outline and an icon's its own at `text`'s alpha, so a shader that changes `text.color` first, such as a gradient, leaves icons their colours. It takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`. The glyph mesh holds each corner's position at location 0, its UV at location 2 and its page, a `u32`, at location 7, whose top bit, `COG_TEXT_ICON`, says it is a page of the icons' atlas; the shader passes the UV and the page, flat, on to the fragment stage as they are. One that samples `cog_atlas` itself, whose red channel holds the letters, and gives it to `cog_text_color(text, sample)` draws a text without icons right, and icons wrongly. It clips by passing the position on to the fragment stage and calling `cog:wgsl/scene`'s `cog_clip(instance, position.xy)` after `cog_text_sample`, as a custom mesh shader clips with its own vertex positions. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
 
-`cog:wgsl/lighting` includes `cog:wgsl/scene` and gives a custom shader `cog:shaders/lit`'s lighting: `CogSurface`, a point's world position, unit world normal, linear base colour, metallic, roughness and occlusion, how much of the ambient light reaches it, 1 where nothing darkens it; `cog_lighting(surface, layers)`, the light it sends toward the pass's viewer, the ambient light times its base colour and its occlusion, which a metal reflects as a sky, a horizon and a ground (architecture.md, Scene), plus each visible light sharing a bit with `layers`, an entity's, emission left to the shader; and the pieces lit is made of: `cog_handedness(world)`, `cog_normal_to_world(world, normal)`, `cog_tangent_to_world(world, tangent)`, `cog_flat_normal(position)`, `cog_normal_from_map(normal, tangent, texel, scale)`, which takes a normal texture's RG and works out its Z, `cog_view_direction(position)`, `cog_light_sample(light, position)` and `cog_brdf(surface, view, to_light)`. It brings `cog:wgsl/shadows` too, whose `cog_shadow(light, position, normal)` gives how much of the light at place `light` in `lights` reaches a point, from 0, in shadow, to 1, lit: 1 for a light that casts none, and in any pass without shadows. What `cog:wgsl/shadows` declares in group 2, at bindings 4 to 7, is cog's own, and only under the flag `IS_SHADOWED`, which scene sets in a pass that has them. With no ambient light, the default, a metal that no light's highlight falls on is near black.
+`cog:wgsl/lighting` includes `cog:wgsl/scene` and gives a custom shader `cog:shaders/lit`'s lighting: `CogSurface`, a point's world position, unit world normal, linear base colour, metallic, roughness and occlusion, how much of the ambient light reaches it, 1 where nothing darkens it; `cog_lighting(surface, layers)`, the light it sends toward the pass's viewer, the ambient light times its base colour and its occlusion, which a metal reflects as a sky, a horizon and a ground (architecture.md, Scene), plus each visible light sharing a bit with `layers`, an entity's, emission left to the shader; and the pieces lit is made of: `cog_handedness(world)`, `cog_normal_to_world(world, normal)`, `cog_tangent_to_world(world, tangent)`, `cog_flat_normal(position)`, `cog_normal_from_map(normal, tangent, texel, scale)`, which takes a normal texture's RG and works out its Z, `cog_view_direction(position)`, `cog_light_sample(light, position)` and `cog_brdf(surface, view, to_light)`. It brings `cog:wgsl/shadows` too, whose `cog_shadow(light, position, normal)` gives how much of the light at place `light` in `lights` reaches a point, from 0, in shadow, to 1, lit, `normal` being the surface's there, of length 1, in the world: with the cascades, the soft edge, the bias and the fades in it, so a shader does nothing about them. It gives 1 for a light that casts none, past where a light's shadows reach, in any pass without shadows and in a game that registers none, so one shader serves every pipeline. It says nothing of the light's range, its cone or its layers, nor whether the surface faces it, which `cog_light_sample`, `layers` and the normal do. It is called in the fragment stage alone, and may stand in a loop or a branch. A whole shader over it is in architecture.md, Scene, Shadows. What `cog:wgsl/shadows` declares in group 2, at bindings 4 to 7, is cog's own, and only under the flag `IS_SHADOWED`, which scene sets in a pass that `scene_api->draw_shadows` has given them. With no ambient light, the default, a metal that no light's highlight falls on is near black.
 
 `cog:wgsl/skin` includes `cog:wgsl/scene` and bends a mesh on a custom shader as `cog:shaders/lit` does, by one call: `let world = cog_world(instance) * cog_skin(instance, joints, weights);`, with the vertex's joints, a `vec4u` at location 5, and their weights, a `vec4f` at 6. The position, `cog_normal_to_world` and `cog_tangent_to_world` then take `world`. `cog_skin` divides the weights by their sum, and gives the matrix that moves nothing for weights that are all 0 and for an entity given no joints' matrices, so such a mesh stands as it is. A mesh without locations 5 and 6 gives zeros there, so one shader draws every mesh of a model, those with no joints too. A shader that does not call it draws every mesh so. A shader includes one of it, `cog:wgsl/sprite` and `cog:wgsl/text` at most, as they share a binding.
 
@@ -4136,14 +4136,15 @@ typedef struct cog_scene_pass {
     uint32_t        layers;            // used when camera is {0}; 0 = default 1
     cog_gfx_pass    targets;           // color and depth attachments; a clear covers the whole target, not the viewport
     cog_gfx_bind    bindings[8];       // group 2, array index = @binding: 0 to 3 are the pipeline's own, and 4 to 7
-                                       // what scene's shadows fill. A place with nothing in it is passed over
+                                       // scene_api->draw_shadows's in a pass given to it. A place with nothing in it is
+                                       // passed over
     uint32_t        binding_count;     // at most 8
     cog_scene_detail detail;   // pixels 0 = its own: its camera's, or by its matrices and its targets' size. A shadow's
                                // view gives that of the camera it serves, by scene_api->camera_get_detail
     cog_scene_level_choice level_choice;   // what is too small for the camera is left out by all three, and by the last
                                            // two goes at once
     bool  is_shadowed;        // materials draw by the variants that read shadows, IS_SHADOWED, from bindings 4 to 7.
-                              // Scene sets it as it fills them; a game does not
+                              // scene_api->draw_shadows sets it as it fills them; a game does not
     bool  shows_both_faces;   // both faces of everything are drawn, whatever a material's cull says
     float depth_bias;         // cog_gfx_pipeline_desc's two, for everything drawn: 0 = none. Finite, and not
                               // to be changed at every frame, since each material keeps a pipeline for each
@@ -4474,8 +4475,8 @@ typedef struct cog_scene_api {
     // Render pipelines: main thread, inside the render callback. A pipeline is a function that draws passes.
     // Built-in pipelines; a game's own pipeline is its own function made of the calls below.
     void (*render_forward)(cog_scene scene, cog_gfx_texture target);
-    // Forward pipeline: one "color" pass per camera, in order. Of group 2 it has bindings 4 to 7, scene's shadows', once
-    // a light of the scene's has asked for shadows and cog_shadows_register was called, and else nothing.
+    // Forward pipeline: one "color" pass per camera, in order, each after its shadows, by scene_api->draw_shadows. Of
+    // group 2 it has what that call fills, bindings 4 to 7, and else nothing.
 
     // Culls, sorts and batches the visible entities, then draws them in one gfx pass, each material through its pipeline for
     // the pass's name, the mesh's layout and the targets' formats, made once. A NULL pass or name, more than 8 bindings or
@@ -4663,6 +4664,19 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     // they are not for changing at every frame. While those compile, things cast no shadow.
     COG_THREADSAFE void (*set_shadow_settings)(const cog_shadow_settings *settings);
     COG_THREADSAFE cog_shadow_settings (*get_shadow_settings)(void);   // what was last set, or the defaults; all zeros where no shadows are registered
+    // For a pipeline of the game's own, as scene_api->render_forward calls it: draws the maps that camera's picture reads, a
+    // pass for each, and makes pass, its colour pass, read them, by is_shadowed and bindings 4 to 7. Before the call pass has
+    // its camera, which is camera, its targets' textures, whose size is size, and its detail and its level_choice where it
+    // gives them, since what it shows is found first: a light that lights nothing in it has no map. And it has its own
+    // bindings, 0 to 3, which the maps' passes get too, for the shaders that declare them: a spot light's map is drawn once
+    // in a frame, with those of one of the cameras that see it, so all of a scene's give the same ones.
+    // Called in the render, outside any pass, once for each camera, and that camera's pass is drawn before it is called for
+    // the next, by scene_api->render_forward too, since cameras share the maps. In a scene that never had a light that
+    // asks pass is left as it is, and where no shadows are registered the call does nothing. Refused, with the last error
+    // and pass as it is, for an entity without a camera, for a pass of another camera or of matrices of its own, for one
+    // that has one of those bindings set, as one given them before has, for another size than its targets', and inside a
+    // pass.
+    void (*draw_shadows)(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass);
 } cog_scene_api;
 ```
 

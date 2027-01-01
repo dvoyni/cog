@@ -82,6 +82,7 @@ cog_component scene_no_shadow_component(void);
 cog_component scene_camera_shadows_component(void);
 COG_THREADSAFE void scene_set_shadow_settings(const cog_shadow_settings *settings);
 COG_THREADSAFE cog_shadow_settings scene_get_shadow_settings(void);
+void scene_draw_shadows(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass);
 void scene_node_set_parent(cog_world world, cog_entity node, cog_entity parent);
 void scene_node_set_parent_after(cog_world world, cog_entity node, cog_entity parent, cog_entity after);
 void scene_node_destroy_subtree(cog_world world, cog_command_buffer buffer, cog_entity node);
@@ -656,8 +657,7 @@ typedef struct scene_shadow_hooks {
     // scene_api's two, each refusal but that of a game without shadows the first's. From any thread.
     void (*set_settings)(const cog_shadow_settings *settings);
     cog_shadow_settings (*get_settings)(void);
-    // What scene_draw_shadows does in a scene with a light that has asked. What pass's bindings point at stays as it is
-    // until the next call.
+    // scene_api->draw_shadows, what it refuses among it. What pass's bindings point at stays as it is until the next call.
     void (*draw)(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass);
     void (*forget_scene)(cog_scene scene); // as it is destroyed
     void (*release)(void);                 // at scene's shutdown
@@ -672,11 +672,9 @@ const char *scene_get_shadows_wgsl(void);
 // Logs, once, what to call, as a light first asks for shadows where none are registered.
 void scene_check_shadows_registered(void);
 
-// Called in the render, outside any pass, before pass, camera's colour pass, is drawn into targets of size: draws the
-// shadow maps it reads, and has it read them, by is_shadowed and bindings 4 to 7. Leaves pass as it is where no light of
-// scene's has asked for shadows, and where none are registered. Cameras share what is bound, so each one's pass is drawn
-// before this is called for the next.
-void scene_draw_shadows(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass);
+// The size of what targets draw into, {0, 0} where they name no texture: false while it is not known, its texture not
+// ready or stale.
+bool scene_get_targets_size(const cog_gfx_pass *targets, cog_size *size);
 
 // The hooks' other two, where they are filled.
 void scene_forget_shadows(cog_scene scene);

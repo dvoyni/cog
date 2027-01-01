@@ -107,6 +107,7 @@ static const cog_scene_api api = {
     .camera_shadows_component = scene_camera_shadows_component,
     .set_shadow_settings = scene_set_shadow_settings,
     .get_shadow_settings = scene_get_shadow_settings,
+    .draw_shadows = scene_draw_shadows,
 };
 
 // cog's scene, in the place of whatever is there.

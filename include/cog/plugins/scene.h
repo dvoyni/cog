@@ -453,14 +453,15 @@ typedef struct cog_scene_pass {
     uint32_t        layers;            // used when camera is {0}; 0 = default 1
     cog_gfx_pass    targets;           // color and depth attachments; a clear covers the whole target, not the viewport
     cog_gfx_bind    bindings[8];       // group 2, array index = @binding: 0 to 3 are the pipeline's own, and 4 to 7
-                                       // what scene's shadows fill. A place with nothing in it is passed over
+                                       // scene_api->draw_shadows's in a pass given to it. A place with nothing in it is
+                                       // passed over
     uint32_t        binding_count;     // at most 8
     cog_scene_detail detail;   // pixels 0 = its own: its camera's, or by its matrices and its targets' size. A shadow's
                                // view gives that of the camera it serves, by scene_api->camera_get_detail
     cog_scene_level_choice level_choice;   // what is too small for the camera is left out by all three, and by the last
                                            // two goes at once
     bool  is_shadowed;        // materials draw by the variants that read shadows, IS_SHADOWED, from bindings 4 to 7.
-                              // Scene sets it as it fills them; a game does not
+                              // scene_api->draw_shadows sets it as it fills them; a game does not
     bool  shows_both_faces;   // both faces of everything are drawn, whatever a material's cull says
     float depth_bias;         // cog_gfx_pipeline_desc's two, for everything drawn: 0 = none. Finite, and not
                               // to be changed at every frame, since each material keeps a pipeline for each
@@ -747,8 +748,8 @@ typedef struct cog_scene_api {
     // Render pipelines: main thread, inside the render callback. A pipeline is a function that draws passes.
     // Built-in pipelines; a game's own pipeline is its own function made of the calls below.
     void (*render_forward)(cog_scene scene, cog_gfx_texture target);
-    // Forward pipeline: one "color" pass per camera, in order. Of group 2 it has bindings 4 to 7, scene's shadows', once
-    // a light of the scene's has asked for shadows and cog_shadows_register was called, and else nothing.
+    // Forward pipeline: one "color" pass per camera, in order, each after its shadows, by scene_api->draw_shadows. Of
+    // group 2 it has what that call fills, bindings 4 to 7, and else nothing.
 
     // Culls, sorts and batches the visible entities, then draws them in one gfx pass, each material through its pipeline for
     // the pass's name, the mesh's layout and the targets' formats, made once. A NULL pass or name, more than 8 bindings or
@@ -916,6 +917,19 @@ typedef struct cog_scene_api {
     // they are not for changing at every frame. While those compile, things cast no shadow.
     COG_THREADSAFE void (*set_shadow_settings)(const cog_shadow_settings *settings);
     COG_THREADSAFE cog_shadow_settings (*get_shadow_settings)(void);   // what was last set, or the defaults; all zeros where no shadows are registered
+    // For a pipeline of the game's own, as scene_api->render_forward calls it: draws the maps that camera's picture reads, a
+    // pass for each, and makes pass, its colour pass, read them, by is_shadowed and bindings 4 to 7. Before the call pass has
+    // its camera, which is camera, its targets' textures, whose size is size, and its detail and its level_choice where it
+    // gives them, since what it shows is found first: a light that lights nothing in it has no map. And it has its own
+    // bindings, 0 to 3, which the maps' passes get too, for the shaders that declare them: a spot light's map is drawn once
+    // in a frame, with those of one of the cameras that see it, so all of a scene's give the same ones.
+    // Called in the render, outside any pass, once for each camera, and that camera's pass is drawn before it is called for
+    // the next, by scene_api->render_forward too, since cameras share the maps. In a scene that never had a light that
+    // asks pass is left as it is, and where no shadows are registered the call does nothing. Refused, with the last error
+    // and pass as it is, for an entity without a camera, for a pass of another camera or of matrices of its own, for one
+    // that has one of those bindings set, as one given them before has, for another size than its targets', and inside a
+    // pass.
+    void (*draw_shadows)(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass);
 } cog_scene_api;
 
 #define COG_SCENE_API         "cog.scene"

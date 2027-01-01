@@ -55,13 +55,15 @@ static bool add_light(cog_scene scene, cog_entity entity, const scene_light *lig
     return true;
 }
 
-// Draws the maps of drawn's lights from first on, or of all of them where the array had to be made anew.
-static void draw_maps(const cog_shadow_settings *settings, uint32_t first) {
+// Draws the maps of drawn's lights from first on, or of all of them where the array had to be made anew, for picture, the
+// pass of the camera that is next: what an earlier one's bindings point at may be gone.
+static void draw_maps(const cog_shadow_settings *settings, const cog_scene_pass *picture, uint32_t first) {
     const cog_gfx_texture maps = scene_get_spot_maps(settings->spot_size, settings->depth_bits, drawn.count);
     if (maps.id != drawn.maps.id) first = 0;
     drawn.maps = maps;
     for (uint32_t i = first; i < drawn.count; i++) {
         drawn.lights[i].pass.targets.depth.texture = maps;
+        scene_give_own_bindings(&drawn.lights[i].pass, picture);
         scene_draw(drawn.lights[i].scene, &drawn.lights[i].pass);
     }
 }
@@ -112,13 +114,13 @@ cog_gfx_texture scene_draw_spot_maps(cog_scene scene, cog_entity camera_entity, 
         const uint32_t layer = find_layer(entity);
         if (layer == drawn.count &&
             (layer == most_spots || !scene_shows_receiver(scene, pass, light) ||
-             !add_light(scene, entity, light, scene_camera_get_detail(scene, camera_entity, size), settings, values)))
+             !add_light(scene, entity, light, scene_get_picture_detail(scene, pass, size), settings, values)))
             continue;
         // Its map's place and 1 more, and as strong as can be.
         values->lights[places[i]] = (first_spot_map + layer + 1) | 0xffffu << 16;
         is_read = true;
     }
-    if (is_read) draw_maps(settings, drawn_count);
+    if (is_read) draw_maps(settings, pass, drawn_count);
     core_api->arena_reset_to(arena, start);
     values->spot_edge[0] = (float)settings->spot_edge.samples;
     values->spot_edge[1] = settings->spot_edge.spacing;
