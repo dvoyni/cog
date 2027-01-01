@@ -336,6 +336,28 @@ _ = cog.createEntity(ecs, buffer, .{
 
 `c.cog_mesh_lods_make` takes one mesh and makes the simpler ones itself. An artist's levels, cards that turn to the camera and a shader of the game's own that fades are in [Levels of detail](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#levels-of-detail), and the [`lods` example](../../examples/lods/main.c), in C, shows an artist's levels, such cards and cog's own.
 
+## Shadows
+
+Shadows need nothing of their own in Zig. They come with `c.cog_plugin_register_builtins_3d()`, and a light says that it casts:
+
+```zig
+_ = cog.createEntity(ecs, buffer, .{
+    .{ scene.transform_component(), transform },
+    .{ scene.light_component(), c.cog_light{ .type = c.COG_LIGHT_DIRECTIONAL, .intensity = 3, .cast_shadows = true } },
+});
+```
+
+A game that minds their cost or their look changes the settings, beginning from those it reads, since a struct filled from nothing is not the defaults:
+
+```zig
+var shadows = scene.get_shadow_settings();
+shadows.camera.distance = 150; // metres; 500 by default
+shadows.sun_edge.samples = 1; // a hard edge; 3 by default
+scene.set_shadow_settings(&shadows);
+```
+
+What casts, each setting and a shader of the game's own that asks for a shadow are in [Shadows](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#shadows), and the [`shadows` example](../../examples/shadows/main.c), in C, has the settings to try.
+
 ## Saving
 
 A world is saved by two of cog's own calls, which need no helper in Zig. `cog_world_write_json` writes its entities, with every component described, into JSON beside data of your own, and you write the file:
