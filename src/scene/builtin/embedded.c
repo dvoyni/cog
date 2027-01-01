@@ -1,13 +1,13 @@
 // Scene's embedded resources (api.md, Resources): the WGSL sources "cog:wgsl/scene", "cog:wgsl/lighting",
-// "cog:wgsl/material", "cog:wgsl/moved", "cog:wgsl/packed_normal", "cog:wgsl/morph", "cog:wgsl/skin",
-// "cog:wgsl/face_camera", "cog:wgsl/fade", "cog:wgsl/sprite" and "cog:wgsl/text", embedded through gfx_api->embed_wgsl
-// by scene's first call, so any shader created after it can include them; and the shaders "cog:shaders/unlit",
-// "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear" and "cog:shaders/debug", the
-// material "cog:materials/default", and the meshes "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and
-// "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids that core keeps loaded
-// for good. The WGSL is the files beside this one, in src/scene/builtin/wgsl/, which build.zig takes the comments out
-// of. Debug text draws through debug's variant made with TEXT, a shader of scene's own, which no id's reload makes
-// again.
+// "cog:wgsl/shadows", "cog:wgsl/material", "cog:wgsl/moved", "cog:wgsl/packed_normal", "cog:wgsl/morph",
+// "cog:wgsl/skin", "cog:wgsl/face_camera", "cog:wgsl/fade", "cog:wgsl/sprite" and "cog:wgsl/text", embedded through
+// gfx_api->embed_wgsl by scene's first call, so any shader created after it can include them; and the shaders
+// "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear" and
+// "cog:shaders/debug", the material "cog:materials/default", and the meshes "cog:meshes/quad", "cog:meshes/plane",
+// "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids
+// that core keeps loaded for good. The WGSL is the files beside this one, in src/scene/builtin/wgsl/, which build.zig
+// takes the comments out of. Debug text draws through debug's variant made with TEXT, a shader of scene's own, which no
+// id's reload makes again.
 
 #include "gfx/api.h"
 #include "scene/builtin/scene.h"
@@ -276,6 +276,7 @@ void scene_embed(void) {
         // shader including them is created after scene's first call.
         gfx_api->embed_wgsl("cog:wgsl/scene", scene_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/lighting", lighting_wgsl);
+        gfx_api->embed_wgsl("cog:wgsl/shadows", scene_get_shadows_wgsl());
         gfx_api->embed_wgsl("cog:wgsl/material", material_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/moved", moved_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/packed_normal", packed_normal_wgsl);

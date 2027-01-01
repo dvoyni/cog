@@ -594,12 +594,14 @@ typedef struct scene_lights {
     uint32_t camera_count, camera_capacity;
     cog_entity *visible;
     uint32_t visible_capacity;
+    bool has_asked_for_shadows; // once a directional or a spot light with cast_shadows was collected, shown or not
 } scene_lights;
 
 void scene_lights_free(scene_lights *lights);
 
 // Collects the lights query, the scene's lights query, hands out into lights, from the world transforms the update
-// derived, but for those it derived not shown, the cameras' visible lights kept before dropped.
+// derived, but for those it derived not shown, the cameras' visible lights kept before dropped. Notes the first that
+// asks for shadows, those not shown among them.
 void scene_lights_collect(scene_lights *lights, cog_query query);
 
 // The indices of the lights a view of view_projection sees, into indices, with room for all of lights', and their
@@ -613,13 +615,36 @@ void scene_lights_keep_visible(scene_lights *lights, cog_entity camera, cog_mat4
 // scene's lights (render.c), NULL if scene cannot be used.
 scene_lights *scene_get_lights(cog_scene scene, const char *call);
 
+// Shadows (shadow_calls.c): what cog_shadows_register, in shadows.c, gives scene, which names nothing of theirs.
+typedef struct scene_shadow_hooks {
+    const char *wgsl; // cog:wgsl/shadows
+    // What scene_draw_shadows does in a scene with a light that has asked. What pass's bindings point at stays as it is
+    // until the next call.
+    void (*draw)(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass);
+} scene_shadow_hooks;
+
+// Fills them, for cog_shadows_register, before scene embeds its WGSL: later it ends the process with a fatal log.
+void scene_fill_shadow_hooks(const scene_shadow_hooks *filled);
+
+// The text of cog:wgsl/shadows, the hooks' or, without them, one by which everything is lit. From any thread.
+const char *scene_get_shadows_wgsl(void);
+
+// Logs, once, what to call, as a light first asks for shadows where none are registered.
+void scene_check_shadows_registered(void);
+
+// Called in the render, outside any pass, before pass, camera's colour pass, is drawn into targets of size: draws the
+// shadow maps it reads, and has it read them, by is_shadowed and bindings 4 to 7. Leaves pass as it is where no light of
+// scene's has asked for shadows, and where none are registered. Cameras share what is bound, so each one's pass is drawn
+// before this is called for the next.
+void scene_draw_shadows(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass);
+
 // Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite",
 // "cog:shaders/text", "cog:shaders/clear", "cog:shaders/debug", "cog:materials/default" and the meshes
 // "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call
 // that may need them: a scene's create, a mesh's get, or a material's create or get, which first embeds
-// "cog:wgsl/scene", "cog:wgsl/lighting", "cog:wgsl/material", "cog:wgsl/moved", "cog:wgsl/packed_normal",
-// "cog:wgsl/morph", "cog:wgsl/skin", "cog:wgsl/face_camera", "cog:wgsl/fade", "cog:wgsl/sprite" and "cog:wgsl/text"
-// through gfx_api->embed_wgsl.
+// "cog:wgsl/scene", "cog:wgsl/lighting", "cog:wgsl/shadows", "cog:wgsl/material", "cog:wgsl/moved",
+// "cog:wgsl/packed_normal", "cog:wgsl/morph", "cog:wgsl/skin", "cog:wgsl/face_camera", "cog:wgsl/fade",
+// "cog:wgsl/sprite" and "cog:wgsl/text" through gfx_api->embed_wgsl.
 COG_THREADSAFE void scene_embed(void);
 
 // A texture of group 1 that a built-in shader's material takes while it sets none of that name: an embedded one's id.
@@ -648,10 +673,14 @@ typedef struct scene_variant_traits {
     scene_flag_names given;        // by scene_api->drawing_add
     const char *mesh_flag;         // by who made the mesh, NULL for none
     bool is_fading;                // IS_FADING
+    bool is_shadowed;              // IS_SHADOWED
 } scene_variant_traits;
 
 // The flag of the variant for the two levels of what fades, by which cog:wgsl/fade drops pixels.
 constexpr char scene_fading_flag[] = "IS_FADING";
+
+// The flag of the variant that reads shadows, in a pass with is_shadowed, which cog:wgsl/shadows tests.
+constexpr char scene_shadowed_flag[] = "IS_SHADOWED";
 
 // shader's variant for what is drawn of traits, made the first time it is asked for, PENDING until it has compiled,
 // and shared by all that have the same of the flags shader tests: shader itself where they have none of them, and while
@@ -758,13 +787,16 @@ bool scene_is_depth_pass(const cog_scene_pass *pass);
 // bias, mesh layout, mirrored or not, fading or not, targets, count of the textures the material sets and flags given
 // with the entity's drawing, from its shader's variant for mesh, it and them. is_fading is for a level of what fades:
 // until the one for it is ready, and for good where that failed, the one that does not fade is given in its place.
-// mirrored is for entities whose world transforms mirror mesh, turning its triangles' winding around: their front faces
-// are clockwise. Its fragment entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only
-// and leaving any colour targets as they are. In the pass "depth" those of "color" stand in for the ones the shader
-// lacks, the fragment one only where the material has a cutoff or is_fading. 0 while the material or that variant is
-// not ready, for 0 silently and a stale handle failing call, and where the material is skipped in the pass: the variant
-// failed, or has no vs_<pass>, or the pass is "depth" and the material is blended or writes no depth, silently, or it
-// reads a location mesh does not have, but for 5 and 6, logged once. The render callback's.
+// Where pass reads shadows and the shader tests IS_SHADOWED, it is for a variant with them: until one of its own is
+// ready, the one without shadows is given in its place where it was asked for before, and else nothing is, and only
+// once that failed, which is logged once for the material, is the one without asked for. mirrored is for entities whose
+// world transforms mirror mesh, turning its triangles' winding around: their front faces are clockwise. Its fragment
+// entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only and leaving any colour
+// targets as they are. In the pass "depth" those of "color" stand in for the ones the shader lacks, the fragment one
+// only where the material has a cutoff or is_fading. 0 while the material or that variant is not ready, for 0 silently
+// and a stale handle failing call, and where the material is skipped in the pass: the variant failed, or has no
+// vs_<pass>, or the pass is "depth" and the material is blended or writes no depth, silently, or it reads a location
+// mesh does not have, but for 5 and 6, logged once. The render callback's.
 scene_mesh_pipeline scene_material_pipeline(cog_material material, const cog_scene_pass *pass,
                                             const scene_mesh *mesh, bool mirrored, bool is_fading,
                                             scene_flag_names given, const cog_gfx_targets *targets, const char *call);

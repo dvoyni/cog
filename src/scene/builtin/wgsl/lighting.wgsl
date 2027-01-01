@@ -3,9 +3,10 @@
 // specification's (Appendix B), the range falloff and spot cone KHR_lights_punctual's, each light scaled by its colour
 // times its intensity, and the scene's ambient light a flat term, its colour times the base colour, darkened by
 // occlusion, in whose place a metal reflects a sky, a horizon and a ground, until a scene has an environment. It
-// includes cog:wgsl/scene, whose scene and lights it reads.
+// includes cog:wgsl/scene, whose scene and lights it reads, and cog:wgsl/shadows, for its cog_shadow.
 
 #include cog:wgsl/scene
+#include cog:wgsl/shadows
 
 const COG_PI: f32 = 3.14159265358979;
 
