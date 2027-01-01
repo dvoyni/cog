@@ -1,8 +1,8 @@
 // The simpler levels that cog makes of a mesh (gltf/mesh_levels.h; architecture.md, Models, Levels in a file, and those
 // cog makes): which a round, textured mesh gets, how far off they are, its buffers and their order; its seams, a shut
-// mouth's among them; what gets none, and quickly; what is weighed beside the shape; and a straight arm's, bent by its
-// joints. Then, in a child on headless, the list that cog_mesh_lods_make gives of them, by what a view draws at each
-// size, one of the mesh alone, one refused, and its meshes gone with it.
+// mouth's among them; what gets none, and quickly; what is weighed beside the shape; a straight arm's, bent by its
+// joints, and a flat sheet's, waved by its targets. Then, in a child on headless, the list that cog_mesh_lods_make
+// gives of them, by what a view draws at each size, one of the mesh alone, one refused, and its meshes gone with it.
 
 #include "gltf/mesh_levels.h"
 #include "cog.h"
@@ -349,6 +349,22 @@ static float measure_to_triangle(cog_vec3 p, const cog_vec3 corners[3]) {
     return is_over ? fabsf(cog_vec3_dot(cog_vec3_sub(p, corners[0]), normal)) / area : nearest;
 }
 
+// How far the farthest of the mesh's own vertices is from a level's triangles, in pixels at the level's size. places
+// has the mesh's own, then those that its levels share.
+static float measure_farthest(const gltf_mesh_levels *levels, uint32_t level, const cog_vec3 *places, float diagonal) {
+    const uint32_t *triangles = (const uint32_t *)levels->indices.ptr + levels->parts[level].first_index;
+    float farthest = 0;
+    for (uint32_t i = 0; i < vertex_count; i++) {
+        float nearest = INFINITY;
+        for (uint32_t k = 0; k < levels->parts[level].index_count; k += 3) {
+            const cog_vec3 corners[3] = {places[triangles[k]], places[triangles[k + 1]], places[triangles[k + 2]]};
+            nearest = fminf(nearest, measure_to_triangle(places[i], corners));
+        }
+        farthest = fmaxf(farthest, nearest);
+    }
+    return farthest * levels->pixels[level] / diagonal;
+}
+
 TEST(a_straight_arms_levels_bend_at_its_elbow_as_far_off_as_their_sizes_say) {
     // A tube along x from -6 to 6, its rings needless while it is straight. It follows joint 1 on the left, 3 on the
     // right and both around the middle.
@@ -372,20 +388,32 @@ TEST(a_straight_arms_levels_bend_at_its_elbow_as_far_off_as_their_sizes_say) {
     CHECK(shared_count <= sizeof shared / sizeof *shared);
     for (uint32_t i = 0; i < shared_count; i++) shared[i] = bend(&((const arm_vertex *)levels.vertices.ptr)[i], bent);
     const float diagonal = sqrtf(12 * 12 + 2 * 2 + 2 * 2);
-    for (uint32_t level = 1; level < levels.count; level++) {
-        const uint32_t *triangles = (const uint32_t *)levels.indices.ptr + levels.parts[level].first_index;
-        float farthest = 0;
-        for (uint32_t i = 0; i < vertex_count; i++) {
-            const cog_vec3 place = bend(&arm[i], bent);
-            float nearest = INFINITY;
-            for (uint32_t k = 0; k < levels.parts[level].index_count; k += 3) {
-                const cog_vec3 corners[3] = {shared[triangles[k]], shared[triangles[k + 1]], shared[triangles[k + 2]]};
-                nearest = fminf(nearest, measure_to_triangle(place, corners));
-            }
-            farthest = fmaxf(farthest, nearest);
-        }
-        CHECK(farthest * levels.pixels[level] / diagonal < 2); // pixels, at its size
+    for (uint32_t level = 1; level < levels.count; level++)
+        CHECK(measure_farthest(&levels, level, shared, diagonal) < 2); // pixels
+    gltf_mesh_levels_free(&levels);
+}
+
+TEST(a_flat_sheets_levels_keep_the_waves_of_its_targets_even_of_two_that_undo_each_other) {
+    enum { SIDE = 24 };
+    make_grid(SIDE, SIDE);
+    static cog_vec3 raised[(SIDE + 1) * (SIDE + 1)], lowered[(SIDE + 1) * (SIDE + 1)];
+    for (uint32_t i = 0; i < vertex_count; i++) {
+        raised[i] = (cog_vec3){0, 0, 2 * sinf(vertices[i].position.x * (4 * pi / SIDE))};
+        lowered[i] = cog_vec3_scale(raised[i], -1);
     }
+    const cog_morph_target targets[] = {{.positions = COG_BYTES(raised)}, {.positions = COG_BYTES(lowered)}};
+    gltf_mesh_levels levels;
+    CHECK(gltf_mesh_levels_make(full_layout, (cog_bytes){vertices, vertex_count * sizeof *vertices},
+                                (cog_bytes){indices, index_count * sizeof *indices}, targets, 2, false, &levels));
+    static cog_vec3 waved[2 * sizeof raised / sizeof *raised]; // the sheet's vertices, then its levels', raised
+    const uint32_t shared_count = (uint32_t)(levels.vertices.size / sizeof *vertices);
+    CHECK(shared_count <= sizeof waved / sizeof *waved);
+    for (uint32_t i = 0; i < shared_count; i++) {
+        const uint32_t source = i < vertex_count ? i : levels.sources[i - vertex_count];
+        waved[i] = cog_vec3_add(vertices[source].position, raised[source]);
+    }
+    for (uint32_t level = 1; level < levels.count; level++)
+        CHECK(measure_farthest(&levels, level, waved, SIDE * sqrtf(2)) < 2); // pixels
     gltf_mesh_levels_free(&levels);
 }
 
