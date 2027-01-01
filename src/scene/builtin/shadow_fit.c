@@ -38,5 +38,11 @@ scene_sun_view scene_fit_sun_view(const scene_view_slice *slice, cog_vec3 direct
     view.m[12] = -(origin.x + roundf(middle.x / texel) * texel);
     view.m[13] = -(origin.y + roundf(middle.y / texel) * texel);
     view.m[14] = -(origin.z + roundf(middle.z / texel) * texel);
-    return (scene_sun_view){view, cog_mat4_ortho(-half, half, -half, half, 0, half), texel};
+    // The slice is nearest to the light at a corner of one of its ends, which are as wide as they are far.
+    const cog_vec3 to_light = cog_vec3_scale(direction, -1);
+    const float slant = cog_vec3_dot(slice->direction, to_light) + fabsf(cog_vec3_dot(slice->side, to_light)) +
+                        fabsf(cog_vec3_dot(slice->up, to_light));
+    const float toward = cog_mat4_transform_point(view, slice->position).z +
+                         fmaxf(slice->from * slant, slice->to * slant);
+    return (scene_sun_view){view, cog_mat4_ortho(-half, half, -half, half, 0, half), texel, toward};
 }

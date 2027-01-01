@@ -2085,7 +2085,7 @@ scene_api->set_shadow_settings(&shadows);
 | `spot_fade_time` | 0.25 | seconds; 0 = at once |
 | `spot_near` | 0.01 | the share of a light's range nearer than which nothing casts |
 | `spot_widest_angle` | 80° | the widest half-angle a map covers, in radians, as `cog_light`'s angles are |
-| `normal_bias`, `slope_bias`, `constant_bias` | 1, 1, 0 | |
+| `normal_bias`, `slope_bias`, `constant_bias` | 1, 1, 0 | the last in whole steps, 2^24 either way at most |
 | `level_choice` | `COG_SCENE_LEVEL_FADING` | which level of detail casts (see Levels of detail, above) |
 | `smallest_size` | 0 | pixels in the camera's picture under which a thing that is drawn casts nothing |
 | `unused_time` | 5 | seconds a texture that no light uses is kept |
@@ -2107,7 +2107,7 @@ and a camera's, `cog_camera_shadows`, a part of it, and a component on a camera'
 - **A number means what it says, 0 too,** but in `cascade_ends`, `caster_distance` and `smallest_size`, where it is "not given" or "no limit". So a struct filled from nothing is not the defaults, and a game begins from what it reads.
 - **What makes no sense is refused whole,** with the last error, and changes nothing. So is any call where no shadows are registered, where the settings read as zeros.
 - **A component is never refused:** a number out of its range counts as the nearest in it. One of all zeros is a camera with no shadows, as a minimap's. It is described, and a field that a prefab's file leaves out has the default of the table, not the game's.
-- **A change counts from the next frame drawn, and no frame is without its shadows.** Most are numbers in a buffer. Sizes and `most_spots` make the texture again and draw it in the same frame, and `depth_bits`, `slope_bias` and `constant_bias` compile pipelines again, the old values holding until those are ready.
+- **A change counts from the next frame drawn, and no frame is without its shadows.** Most are numbers in a buffer. Sizes and `most_spots` make the texture again and draw it in the same frame, and `depth_bits`, `slope_bias` and `constant_bias` compile pipelines again, the old values holding until those are ready. That last is not built yet: while they compile, things cast no shadow.
 - **No light has a setting of its own,** and the game's have no file and no tool for an agent.
 - **Each camera's maps are drawn right before its picture,** so a split screen takes the memory of one camera. A camera that shows nothing which a casting light lights draws none, as ui's.
 

@@ -1,6 +1,7 @@
 // Where a shadow map lies (architecture.md, Scene, Shadows), by numbers, with no GPU: that the sun's holds all of the
-// view it is for, wherever the camera looks, and that its texels stand still in the world as the camera moves and turns,
-// far from the world's origin too, and there hardly move while the sun turns a little.
+// view it is for, wherever the camera looks, and tells how near to the sun that comes, and that its texels stand still
+// in the world as the camera moves and turns, far from the world's origin too, and there hardly move while the sun
+// turns a little.
 
 #include "scene/builtin/shadows.h"
 #include "cog.h"
@@ -14,8 +15,11 @@ constexpr float border = 5;
 // A camera of 60 degrees by 16 to 9, its slice from .1 m to to.
 static scene_view_slice make_slice(cog_vec3 position, float pitch, float yaw, float to) {
     const float high = tanf(3.14159265f / 6), wide = high * 16 / 9;
+    const cog_quat rotation = cog_quat_from_euler(pitch, yaw, 0);
     return (scene_view_slice){.position = position,
-                              .direction = cog_quat_rotate(cog_quat_from_euler(pitch, yaw, 0), (cog_vec3){0, 0, -1}),
+                              .direction = cog_quat_rotate(rotation, (cog_vec3){0, 0, -1}),
+                              .side = cog_quat_rotate(rotation, (cog_vec3){wide, 0, 0}),
+                              .up = cog_quat_rotate(rotation, (cog_vec3){0, high, 0}),
                               .from = .1f, .to = to, .spread = high * high + wide * wide};
 }
 
@@ -41,10 +45,13 @@ TEST(the_suns_map_holds_all_of_a_slice_with_its_border_whichever_way_the_camera_
             CHECK_EQ_FLOAT(2 * 589.f / side, sun.texel, .005f);
             const cog_mat4 clip_from_world = cog_mat4_mul(sun.projection, sun.view);
             const float edge = 1 - 2 * (border - .51f) / side;
+            float nearest = -INFINITY; // to the sun, of the slice's corners
             for (int corner = 0; corner < 8; corner++) {
                 const cog_vec3 at = cog_mat4_transform_point(clip_from_world, get_corner(&slice, corner));
                 CHECK(fabsf(at.x) <= edge && fabsf(at.y) <= edge && at.z <= 1);
+                nearest = fmaxf(nearest, cog_mat4_transform_point(sun.view, get_corner(&slice, corner)).z);
             }
+            CHECK_EQ_FLOAT(nearest, sun.toward, .01f);
         }
 }
 

@@ -467,6 +467,39 @@ typedef struct cog_scene_pass {
     float depth_bias_slope;
 } cog_scene_pass;
 
+// How a shadow's edge is read: samples by samples of the map round the point, spacing apart, each blending 4 texels.
+typedef struct cog_shadow_edge {
+    uint32_t samples;   // a side, 1 to 9: 1 is a hard edge; 3 by default
+    float    spacing;   // texels between two, 0 to 16; 1 by default. 3 samples 1 apart cost the least but for 1
+} cog_shadow_edge;
+
+// Which shadows a camera shows, a part of cog_shadow_settings.
+typedef struct cog_camera_shadows {
+    float distance;          // metres from the camera to where the sun's shadows end, cut by its far plane, 0 or more:
+                             // 500 by default, 0 = the sun casts none
+    float distance_fade;     // the last share of that over which the shadows end, 0 to 1; 0.1 by default
+    float caster_distance;   // metres toward the sun from what is seen within which things cast, 0 or more: 0 = all,
+                             // the default
+} cog_camera_shadows;
+
+// The whole game's shadows, for every scene and pipeline. What a new game has is beside each field. Every number means
+// what it says, 0 among them, but where 0 is said to be something else, and each float is finite.
+typedef struct cog_shadow_settings {
+    cog_camera_shadows camera;
+    cog_shadow_edge    sun_edge;
+    uint32_t           sun_size;        // texels a side of the sun's map, 1 to 8192; 2048
+    uint32_t           depth_bits;      // of a texel, 32 or 16; 32. 16 takes half the memory, and is no faster
+    float              normal_bias;     // how far along its normal a point is moved before it is looked up, in texels,
+                                        // times how far the edge's samples reach, the less the more it faces the
+                                        // light; 1
+    float              slope_bias;      // how much deeper a map's triangles are drawn, by their slope to the light, and
+    float              constant_bias;   // by a constant, in whole steps, 2^24 either way at most: cog_scene_pass's
+                                        // depth_bias_slope and depth_bias; 1, 0
+} cog_shadow_settings;
+
+COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 12 && sizeof(cog_shadow_settings) == 40,
+                  "the shadows' settings' layouts");
+
 // Picking: nearest first; tests the ray against cog_bounds as the last scene_api->update left them, on the entities it
 // derived shown whose layers share a bit with layers, one without cog_visibility on layer 1: an entity moved since is
 // hit where it was. Bounds only, not triangles. The ray never enters bounds holding its origin, so they are not hit,
@@ -846,6 +879,13 @@ typedef struct cog_scene_api {
     // material is blended or writes no depth. The first such light a scene has, hidden or not, has every shader that
     // receives compiled once more: a lamp to be lit later is placed as the level loads, its entity hidden.
     cog_component (*no_shadow_component)(void);   // no data: its entity casts nothing. Not those below it. It still receives
+    // Every field counts from the next frame drawn. Refused whole, with the last error and nothing changed, for a field
+    // outside its range, for NULL, and where no shadows are registered. A struct filled from nothing is not the
+    // defaults: begin from get_shadow_settings.
+    // Each depth_bits, slope_bias and constant_bias that is new has each material make a pipeline, which it keeps, so
+    // they are not for changing at every frame. While those compile, things cast no shadow.
+    COG_THREADSAFE void (*set_shadow_settings)(const cog_shadow_settings *settings);
+    COG_THREADSAFE cog_shadow_settings (*get_shadow_settings)(void);   // what was last set, or the defaults; all zeros where no shadows are registered
 } cog_scene_api;
 
 #define COG_SCENE_API         "cog.scene"

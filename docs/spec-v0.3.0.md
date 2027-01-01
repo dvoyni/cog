@@ -2928,7 +2928,7 @@ The full mesh's targets and its simpler levels' are packed by one call and into 
 // How a shadow's edge is read: samples by samples of the map round the point, spacing apart, each blending 4 texels.
 typedef struct cog_shadow_edge {
     uint32_t samples;   // a side, 1 to 9: 1 is a hard edge; 3 by default
-    float    spacing;   // texels between two, 0 to 16; 1 by default. 3 samples 1 apart are read at the least cost
+    float    spacing;   // texels between two, 0 to 16; 1 by default. 3 samples 1 apart cost the least but for 1
 } cog_shadow_edge;
 
 // Which shadows a camera shows: the whole game's, in cog_shadow_settings, and, as a component on a camera's entity, its
@@ -2938,8 +2938,8 @@ typedef struct cog_shadow_edge {
 typedef struct cog_camera_shadows {
     uint32_t cascades;          // the parts a sun's shadow is split into by distance, 0 to 4, each with a map: 4 by
                                 // default, 0 = no sun casts. An orthographic camera has one map for any number above 0
-    float    distance;          // metres from the camera to where the sun's shadows end, cut by its far plane: 500 by
-                                // default. An orthographic camera's do not end
+    float    distance;          // metres from the camera to where the sun's shadows end, cut by its far plane, 0 or more:
+                                // 500 by default, 0 = the sun casts none. An orthographic camera's do not end
     float    cascade_split;     // where each cascade ends, as a share of where the next does, above 0 and below 1: a third
                                 // by default, so 18, 55, 166 and 500 m
     float    cascade_ends[3];   // the ends themselves, in metres and rising, in place of the share: of each cascade but the
@@ -2967,7 +2967,8 @@ typedef struct cog_shadow_settings {
     float    normal_bias;              // how far along its normal a point is moved before it is looked up, in texels, times
                                        // how far the edge's samples reach, the less the more it faces the light; 1
     float    slope_bias;               // how much deeper a map's triangles are drawn, by their slope to the light, and by a
-    float    constant_bias;            // constant, in whole steps: cog_scene_pass's depth_bias_slope and depth_bias; 1, 0
+    float    constant_bias;            // constant, in whole steps, 2^24 either way at most: cog_scene_pass's depth_bias_slope and
+                                       // depth_bias; 1, 0
     cog_scene_level_choice level_choice;   // the level of detail that casts; COG_SCENE_LEVEL_FADING
     float    smallest_size;            // a thing that stands under so many pixels in the camera's picture casts nothing; 0
     float    unused_time;              // seconds the sun's maps, or the spot lights', are kept once no light uses them; 5
@@ -2978,7 +2979,7 @@ COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 
                   "the shadows' settings' layouts");
 ```
 
-"Finite" goes without saying for each `float`. What the whole-game call refuses is what lies outside these ranges, a `cascade_ends` that is not all 0 and does not rise below `distance`, and a `level_choice` that is none; with `cascades` 0 it looks at none of the camera's other numbers of the sun. The biases have no limit but that. A component's `cascade_ends` that does not rise counts as the end before it, and that cascade is then empty and passed over.
+"Finite" goes without saying for each `float`. What the whole-game call refuses is what lies outside these ranges, a `cascade_ends` that is not all 0 and does not rise below `distance`, and a `level_choice` that is none; with `cascades` 0 it looks at none of the camera's other numbers of the sun. `constant_bias` is limited to what a depth of 32 bits has steps, since gfx makes a whole number of it, and the other biases by nothing but that. A component's `cascade_ends` that does not rise counts as the end before it, and that cascade is then empty and passed over.
 
 **A pass,** at the end of `cog_scene_pass`:
 
@@ -3125,7 +3126,7 @@ fn cog_shadow(light: u32, position: vec3f, normal: vec3f) -> f32
 // none is.
 typedef struct scene_shadow_hooks {
     const char *wgsl;                                         // what cog:wgsl/shadows is
-    bool (*set_settings)(const cog_shadow_settings *settings);
+    void (*set_settings)(const cog_shadow_settings *settings);
     cog_shadow_settings (*get_settings)(void);
     void (*draw)(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass); // once what draw_shadows refuses is refused
     void (*forget_scene)(cog_scene scene);                    // as it is destroyed

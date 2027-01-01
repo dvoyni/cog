@@ -52,9 +52,10 @@
 // once for each time. Its numbers stand where the others' do, and its draw binds nothing that moves vertices, so that
 // a shader bending its mesh by joints leaves it as it is.
 //
-// A sun's view, drawn for a shadow map, is culled with no near plane, so that what stands between the sun and the picture
-// is kept however far off. What has a cog_no_shadow is then left out, and its near plane put right before the nearest
-// of what casts, before the hook's subscribers are told of it (shadows.c has it drawn).
+// A sun's view, drawn for a shadow map, is culled with its near plane as far toward the sun as things cast, or none, so
+// that what stands between the sun and the picture is kept however far off. What has a cog_no_shadow is then left out,
+// and that plane put right before the nearest of what casts, before the hook's subscribers are told of it (shadows.c
+// has it drawn).
 //
 // A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
 // material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
@@ -2067,7 +2068,7 @@ static float find_nearest_caster(const scene_render *r, const cog_mat4 *view, co
     return nearest + view->m[14];
 }
 
-bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass) {
+bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass, float reach) {
     static const char call[] = "scene_draw_casters";
     scene_render *r = scene_get_render(scene, call);
     view v;
@@ -2075,8 +2076,11 @@ bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass) {
     if (!r || !view_of(scene, pass, call, &v, &viewport)) return false;
     prepare(scene, r, call);
     scene_frustum frustum = scene_frustum_of(cog_mat4_mul(v.projection, v.view));
-    // No near plane, in whose place are zeros, as in those past the six.
-    frustum.x[4] = frustum.y[4] = frustum.z[4] = frustum.offset[4] = 0;
+    // Its near plane moved to reach, where nothing is outside one infinitely far.
+    frustum.x[4] = -v.view.m[2];
+    frustum.y[4] = -v.view.m[6];
+    frustum.z[4] = -v.view.m[10];
+    frustum.offset[4] = reach - v.view.m[14];
     cog_arena *arena = core_api->get_thread_arena();
     const size_t start = core_api->arena_mark(arena);
     layout *l = add_layout(r, &v, frustum);

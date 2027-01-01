@@ -79,6 +79,8 @@ cog_component scene_smallest_size_component(void);
 COG_THREADSAFE void scene_set_smallest_size(float pixels);
 COG_THREADSAFE void scene_set_detail_fade(float part);
 cog_component scene_no_shadow_component(void);
+COG_THREADSAFE void scene_set_shadow_settings(const cog_shadow_settings *settings);
+COG_THREADSAFE cog_shadow_settings scene_get_shadow_settings(void);
 void scene_node_set_parent(cog_world world, cog_entity node, cog_entity parent);
 void scene_node_set_parent_after(cog_world world, cog_entity node, cog_entity parent, cog_entity after);
 void scene_node_destroy_subtree(cog_world world, cog_command_buffer buffer, cog_entity node);
@@ -622,6 +624,9 @@ scene_lights *scene_get_lights(cog_scene scene, const char *call);
 // Shadows (shadow_calls.c): what cog_shadows_register, in shadows.c, gives scene, which names nothing of theirs.
 typedef struct scene_shadow_hooks {
     const char *wgsl; // cog:wgsl/shadows
+    // scene_api's two, each refusal but that of a game without shadows the first's. From any thread.
+    void (*set_settings)(const cog_shadow_settings *settings);
+    cog_shadow_settings (*get_settings)(void);
     // What scene_draw_shadows does in a scene with a light that has asked. What pass's bindings point at stays as it is
     // until the next call.
     void (*draw)(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass);
@@ -650,10 +655,11 @@ void scene_release_shadows(void);
 
 // Draws what casts a shadow in pass, a pass named "depth" of a directional light's view (render.c): all that such a
 // pass draws but what has a cog_no_shadow, of which COG_SCENE_DRAW_HOOK's subscribers are not told. Its projection is
-// orthographic, its near plane at 0. However far before that a thing stands, it is drawn: pass is given the projection
-// with its near plane right before the nearest thing that casts, before COG_SCENE_DRAW_HOOK's subscribers read it. False
-// where nothing casts, pass left as it was and nothing drawn. For shadows alone, in the render, outside any pass.
-bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass);
+// orthographic, its near plane at 0. A thing that stands up to reach before that, in metres, INFINITY for however far,
+// wholly or in part, is drawn: pass is given the projection with its near plane right before the nearest thing that
+// casts, before COG_SCENE_DRAW_HOOK's subscribers read it. False where nothing casts, pass left as it was and nothing
+// drawn. For shadows alone, in the render, outside any pass.
+bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass, float reach);
 
 // Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite",
 // "cog:shaders/text", "cog:shaders/clear", "cog:shaders/debug", "cog:materials/default" and the meshes

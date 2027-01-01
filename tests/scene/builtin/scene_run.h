@@ -237,6 +237,14 @@ static inline const scene_inspected_pass *passes_drawn(uint32_t count) {
     return test_check(drawn == count, __FILE__, __LINE__, message) ? passes : nullptr;
 }
 
+// Its mesh where pass draws entity, 0 where it does not.
+static inline uint64_t find_drawn_mesh(const scene_inspected_pass *pass, cog_entity entity) {
+    for (uint32_t d = 0; d < pass->draw_count; d++)
+        for (uint32_t i = 0; i < pass->draws[d].instance_count; i++)
+            if (same_entity(pass->draws[d].entities[i], entity)) return pass->draws[d].mesh.id;
+    return 0;
+}
+
 // Whether entity was drawn by the last frame, as the inspection hook saw it.
 [[maybe_unused]] static bool was_drawn(cog_entity entity) {
     uint32_t count;
