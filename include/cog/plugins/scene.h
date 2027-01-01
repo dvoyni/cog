@@ -61,7 +61,8 @@ typedef struct cog_material_sampler { const char *name; cog_gfx_sampler sampler;
 // They read vertex attributes at these locations, any float, unorm or snorm format, and adapt to the ones a mesh has:
 //   0 position, 1 normal, 2 UV, 3 tangent, 4 color, 5 joints, 6 weights.
 // Joints, 4 a vertex, are UINT8X4 or UINT16X4, and their weights any of those formats of 4 components: unlit and lit
-// bend a mesh that has both, by the matrices a subscriber of COG_SCENE_DRAW_HOOK gives its entity.
+// bend a mesh that has both, by the matrices a subscriber of COG_SCENE_DRAW_HOOK gives its entity. Under the feature
+// FACE_CAMERA both turn a card, a flat mesh with normals, to the camera, about the world's upright axis alone.
 // Any shader, cog's or a game's, is compiled once for each set of the flags it tests that what it draws has: a variant.
 // A flag counts where an #if tests it, or a #const gives it a default, in the shader or in what it includes, so a
 // shader that tests none is compiled once. From the mesh: HAS_NORMAL, HAS_UV, HAS_TANGENT, HAS_COLOR, HAS_JOINTS and
@@ -150,6 +151,8 @@ typedef struct cog_material_desc {
 //   from the previous animation to the current one by, and cog_clip(instance, position), which discards a fragment
 //   whose position in the entity's local space lies outside its cog_clip, called in the fragment stage after anything
 //   taking derivatives. The built-in sprite and text shaders clip, and cog:wgsl/sprite's cog_sprite_sample does.
+//   #include cog:wgsl/face_camera gives cog_face_camera(world, normal), which turns an entity's world transform so that
+//   its card faces the camera, as lit and unlit do under FACE_CAMERA.
 
 // Cameras: entities carrying cog_camera. The camera entity's world transform places it; it looks down its -Z axis, +Y up.
 // A zero-filled cog_camera is a perspective camera that clears to black. Aspect comes from the viewport's pixel size.
@@ -384,6 +387,7 @@ typedef struct cog_scene_detail {
     float    pixels;            // that a metre covers, one metre from there, or anywhere where is_orthographic, times
                                 // what scene_api->set_detail gave
     bool     is_orthographic;   // it is the same at any distance
+    cog_vec3 direction;         // the way the view looks, of length 1: what a card turns against where is_orthographic
 } cog_scene_detail;
 
 // How many pixels a metre covers at place, in the world, in detail's view: detail's pixels over its

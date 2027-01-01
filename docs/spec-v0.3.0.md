@@ -2635,9 +2635,9 @@ COG_API COG_THREADSAFE cog_mesh_lods cog_mesh_lods_make(cog_resource res, cog_me
 **`cog:wgsl/scene`**: `CogScene`'s `detail` holds more, with [scene: a card turned to the camera, by `FACE_CAMERA`](https://github.com/dvoyni/cog/issues/2461):
 
 ```wgsl
-    detail: vec4f,       // the view's place, and in w its pixels a metre, times what scene_api->set_detail gave. Where it is
-                         // orthographic w is below 0, and the same at any distance, and in place of the place is the
-                         // way it looks, of length 1. In a light's view all is its camera's
+    detail: vec4f,       // the view's place, and in w its pixels a metre, times what scene_api->set_detail gave. Where
+                         // it is orthographic w is below 0, and the same at any distance, and in place of the place is
+                         // the way it looks, of length 1. In a light's view all is its camera's
 ```
 
 and there is one way to a slot, which every helper goes through, with [scene: one level fades into the next, in lit and in unlit](https://github.com/dvoyni/cog/issues/2456):
