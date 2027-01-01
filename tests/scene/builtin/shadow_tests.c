@@ -1177,15 +1177,15 @@ static void sharing_maps(void) {
     put(scene_world, other, own, nullptr);
     check_read_cascades(step_to_picture(other, &map_count), 1, (const float[]){100, 100, 100, 100});
 
-    // With another number in the game's settings the maps are made anew, by what is asked for now.
+    // They are as many as were last asked for once the others have gone unused for a while.
     CHECK_EQ_UINT(4, gfx_api->texture_get_layers(passes_drawn(4)[3].bindings[5].texture));
-    settings.camera.cascades = 2;
+    settings.unused_time = 0;
     scene_api->set_shadow_settings(&settings);
+    CHECK(platform_api->test_step());
     picture = step_to_picture(other, &map_count);
     CHECK(picture);
-    CHECK_EQ_UINT(2, gfx_api->texture_get_layers(picture->bindings[5].texture));
-    settings.camera.cascades = 1;
-    scene_api->set_shadow_settings(&settings);
+    CHECK_EQ_UINT(1, map_count);
+    CHECK_EQ_UINT(1, gfx_api->texture_get_layers(picture->bindings[5].texture));
 
     // It sees one thing that the sun does not light, one that it does and that reads no shadows, and behind it stands
     // one that it lights and that does.

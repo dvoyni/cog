@@ -511,8 +511,10 @@ typedef struct cog_shadow_settings {
     uint32_t           most_spots;      // spot lights that cast at once, those largest on the screen, 0 to 64; 8. More do
                                         // for spot_fade_time after it was lowered
     float              spot_takeover;   // how many times larger another has to be to take a light's map, 1 or more; 1.25
-    float              spot_fade_time;  // seconds over which a spot light's shadow that is lost or gained fades, 0 or
-                                        // more: 0 = at once; 0.25. One that is gained waits for the one lost
+    float              spot_fade_time;  // seconds over which the shadow of a spot light in view that is lost or gained
+                                        // fades, 0 or more: 0 = at once; 0.25. One that is gained waits for the one
+                                        // lost. A light that comes into view has its own whole, where a place was to
+                                        // spare in the frame before
     float              spot_near;       // the share of a spot light's range nearer than which nothing casts in it, above 0
                                         // and below 1; 0.01
     float              spot_widest_angle; // the widest half-angle a map covers, radians, above 0 and below a quarter
@@ -526,9 +528,12 @@ typedef struct cog_shadow_settings {
     cog_scene_level_choice level_choice;   // the level of detail that casts; COG_SCENE_LEVEL_FADING
     float              smallest_size;   // a thing that stands under so many pixels in the camera's picture, by the
                                         // measure of cog_smallest_size, casts nothing, 0 or more; 0
+    float              unused_time;     // seconds, by platform_api->loop_time, that the suns' maps, or the spot lights',
+                                        // are kept once no light uses them, or not as many, 0 or more: 0 = let go of at
+                                        // once; 5
 } cog_shadow_settings;
 
-COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 44 && sizeof(cog_shadow_settings) == 112,
+COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 44 && sizeof(cog_shadow_settings) == 116,
                   "the shadows' settings' layouts");
 
 // Picking: nearest first; tests the ray against cog_bounds as the last scene_api->update left them, on the entities it
@@ -920,7 +925,7 @@ typedef struct cog_scene_api {
     // outside its range, for NULL, and where no shadows are registered. A struct filled from nothing is not the
     // defaults: begin from get_shadow_settings.
     // Each depth_bits, slope_bias and constant_bias that is new has each material make a pipeline, which it keeps, so
-    // they are not for changing at every frame. While those compile, things cast no shadow.
+    // they are not for changing at every frame. While those compile, maps are drawn by the old ones.
     COG_THREADSAFE void (*set_shadow_settings)(const cog_shadow_settings *settings);
     COG_THREADSAFE cog_shadow_settings (*get_shadow_settings)(void);   // what was last set, or the defaults; all zeros where no shadows are registered
     // For a pipeline of the game's own, as scene_api->render_forward calls it: draws the maps that camera's picture reads, a

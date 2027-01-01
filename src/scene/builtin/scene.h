@@ -690,8 +690,10 @@ void scene_release_shadows(void);
 // pass.
 bool scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, const scene_frustum *swept, float smallest_size);
 
-// The same, and draws it.
-bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass, const scene_frustum *swept, float smallest_size);
+// Asks for the pipelines that scene_draw would draw pass with, one of depth alone that it has just drawn, into a target
+// of depth's format and by pass's bias: false while one that no other stands in for is still compiled. One that failed is
+// not waited for.
+bool scene_make_pipelines(cog_scene scene, const cog_scene_pass *pass, cog_gfx_format depth);
 
 // Whether the view of pass shows a thing that light lights, by its layers and its range, and that reads shadows, its
 // shader testing IS_SHADOWED. That view is laid out for it, as scene_draw of pass then finds it in the frame, so asking

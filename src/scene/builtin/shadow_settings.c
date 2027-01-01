@@ -23,6 +23,7 @@ static cog_shadow_settings settings = {
     .spot_widest_angle = 1.3962634f, // 80 degrees
     .normal_bias = 1,
     .slope_bias = 1,
+    .unused_time = 5,
 };
 static cog_mutex lock; // of settings
 
@@ -69,6 +70,7 @@ static const number_range number_ranges[] = {
     {FIELD(slope_bias), WITH_NO_LIMIT},
     {FIELD(constant_bias), FROM_TO(-16777216, 16777216)},
     {FIELD(smallest_size), FROM_0},
+    {FIELD(unused_time), FROM_0},
 };
 
 static const count_range count_ranges[] = {

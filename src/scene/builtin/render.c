@@ -2208,11 +2208,27 @@ bool scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, const scene_fr
     return is_drawn;
 }
 
-bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass, const scene_frustum *swept, float smallest_size) {
-    if (!scene_lay_out_casters(scene, pass, swept, smallest_size)) return false;
-    // By the layout just made, which is that of its view now.
-    scene_draw(scene, pass);
-    return true;
+bool scene_make_pipelines(cog_scene scene, const cog_scene_pass *pass, cog_gfx_format depth) {
+    static const char call[] = "scene_make_pipelines";
+    scene_render *r = scene_get_render(scene, call);
+    view v;
+    cog_rect viewport;
+    if (!r || !view_of(scene, pass, call, &v, &viewport)) return true;
+    cog_arena *arena = core_api->get_thread_arena();
+    const size_t start = core_api->arena_mark(arena);
+    const layout *l = layout_of(scene, r, &v, arena);
+    const cog_gfx_targets targets = {.depth = depth, .samples = 1};
+    bool is_ready = true;
+    for (uint32_t i = 0; i < l->batch_count; i++) {
+        const look *p = &r->looks[l->batches[i].look];
+        if (is_sprite_or_text(p)) continue;
+        const cog_gfx_pipeline made =
+            scene_material_pipeline(p->material, pass, p->drawn, p->mirrored, l->batches[i].is_fading,
+                                    p->given ? p->given->flags : (scene_flag_names){}, &targets, call).pipeline;
+        is_ready &= !made.id || gfx_api->pipeline_get_state(made) != COG_RESOURCE_PENDING;
+    }
+    core_api->arena_reset_to(arena, start);
+    return is_ready;
 }
 
 void scene_draw_debug(cog_scene scene, const cog_scene_pass *pass) {

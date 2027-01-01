@@ -24,10 +24,9 @@ constexpr float no_end = 1e30f;
 
 // What every game's cameras share. The main thread's.
 static struct {
-    cog_shadow_settings settings; // the frame's, whatever is set while it is drawn
+    cog_shadow_settings settings; // the frame's, whatever is set while it is drawn, and by scene_hold_map_traits
     uint64_t settings_frame;      // that it was read in, 0 for none
     gpu_shadows values;
-    cog_scene sun_scene; // that the sun's maps were last drawn of
     cog_gfx_sampler sampler;
     cog_gfx_texture empty; // one layer of 1 by 1, as far as can be, so all is lit: bound for each array with no map
     uint64_t losses;       // the device losses taken when they were last made
@@ -178,8 +177,8 @@ static bool draw_cascade(const seen_camera *camera, const cog_scene_pass *pictur
     // What darkens its edge may stand beside it by the border, and by a corner of the samples that much across.
     const scene_frustum swept = scene_sweep_slice(cascade, sun->direction, caster_distance,
                                                  1.4143f * border * fitted.texel);
-    if (!scene_draw_casters(camera->scene, &pass, &swept, settings->smallest_size))
-        return false;
+    if (!scene_lay_out_casters(camera->scene, &pass, &swept, settings->smallest_size)) return false;
+    scene_draw_map(camera->scene, &pass);
     shadows.values.maps[place] = scene_make_gpu_shadow_map(&pass.view, &pass.projection, fitted.texel);
     return true;
 }
@@ -223,8 +222,7 @@ static cog_gfx_texture draw_suns(cog_scene scene, cog_entity entity, cog_size si
     if (!sun_count) return (cog_gfx_texture){};
     const bool is_orthographic = camera.slice.is_orthographic;
     const uint32_t layers = is_orthographic ? 1 : shown->cascades;
-    const cog_gfx_texture maps = scene_get_sun_maps(settings->sun_size, settings->depth_bits, sun_count * layers);
-    shadows.sun_scene = scene;
+    const cog_gfx_texture maps = scene_get_maps(SCENE_SUN_MAPS, settings, sun_count * layers);
     gpu_shadows *values = &shadows.values;
     bool is_any_drawn = false;
     for (uint32_t i = 0; i < sun_count; i++) {
@@ -302,11 +300,8 @@ static void draw_shadows(cog_scene scene, cog_entity camera, cog_size size, cog_
         return;
     const uint64_t frame = platform_api->loop_frames();
     if (shadows.settings_frame != frame) {
-        const cog_camera_shadows before = shadows.settings.camera;
         shadows.settings = scene_load_shadow_settings();
-        // They only grow, for the camera with the most cascades of all its suns, so this is how they get fewer.
-        if (shadows.settings.camera.cascades * shadows.settings.camera.suns != before.cascades * before.suns)
-            scene_release_sun_maps();
+        scene_hold_map_traits(&shadows.settings);
         shadows.settings_frame = frame;
     }
     make_shared();
@@ -326,14 +321,8 @@ static void draw_shadows(cog_scene scene, cog_entity camera, cog_size size, cog_
     pass->is_shadowed = true;
 }
 
-static void forget_scene(cog_scene scene) {
-    if (shadows.sun_scene.id == scene.id) scene_release_sun_maps();
-    scene_forget_spot_maps(scene);
-}
-
 static void release(void) {
-    scene_release_sun_maps();
-    scene_release_spot_maps();
+    scene_release_maps();
     scene_free_spot_picks();
     gfx_api->texture_destroy(shadows.empty);
     gfx_api->sampler_destroy(shadows.sampler);
@@ -346,7 +335,8 @@ void cog_shadows_register(void) {
         .set_settings = scene_store_shadow_settings,
         .get_settings = scene_load_shadow_settings,
         .draw = draw_shadows,
-        .forget_scene = forget_scene,
+        .forget_scene = scene_forget_spot_picks,
         .release = release,
     });
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.between_updates = scene_release_unused_maps}, nullptr);
 }
