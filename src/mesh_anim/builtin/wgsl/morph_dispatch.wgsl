@@ -5,17 +5,18 @@
 #include cog:wgsl/packed_normal
 
 struct Mesh {
+    first_vertex: u32, // its own first in targets, which a mesh and its levels of detail may share
     vertex_count: u32,
     range: f32,        // what a position's change of 1 stands for
-    first_block: u32,  // in targets, where the targets' blocks begin, after the mesh's own vertices
+    first_block: u32,  // in targets, where the targets' blocks begin, after all vertices
     first_record: u32, // in targets, where the records begin
     first_entity: u32, // in jobs, the dispatch's first
 }
 
 @group(0) @binding(0) var<uniform> mesh: Mesh;
-// The mesh's one buffer, in three runs: its own vertices, a cog_moved_vertex each; for each target that moves any, a
-// block for each 32 vertices, two numbers, a bit for each vertex it moves and which record is the first of theirs; and
-// the records, three numbers each. A target that moves none has no block, and is in no list of jobs.
+// The mesh's one buffer, in three runs: vertices, a cog_moved_vertex each; for each target that moves any, a block for
+// each 32 vertices, counted from the mesh's first, two numbers, a bit for each vertex it moves and which record is the
+// first of theirs; and the records, three numbers each. A target that moves none has no block, and is in no list of jobs.
 @group(0) @binding(1) var<storage> targets: array<u32>;
 // The scene's: four numbers an entity, where its vertices begin in moved, where its weights begin here, how many they
 // are and 0; then for each weight that is not 0 two, which block is the target's first, and the weight's bits.
@@ -46,7 +47,7 @@ fn cs_main(@builtin(global_invocation_id) id: vec3u) { // x the vertex, y the en
         position += weight * vec3f(unpack2x16snorm(targets[record]), unpack2x16snorm(second).x);
         normal += weight * vec3f(unpack4x8snorm(second).zw, unpack4x8snorm(targets[record + 2u]).x);
     }
-    let own = vertex * 4u;
+    let own = (mesh.first_vertex + vertex) * 4u;
     let own_position = bitcast<vec3f>(vec3u(targets[own], targets[own + 1u], targets[own + 2u]));
     var normal_bits = targets[own + 3u];
     if normal_bits != cog_no_normal {

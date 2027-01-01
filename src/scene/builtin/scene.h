@@ -389,10 +389,11 @@ void scene_drawing_list_free(scene_drawing_list *drawings);
 // joints' matrices and moved vertices, in one buffer.
 
 // Where an entity's joints' matrices begin in the buffer, counted in matrices, 0 for none, and its moved vertices,
-// counted in vertices: what the number of an instance with moved vertices leads cog:wgsl/moved to.
-typedef struct scene_moved_pair {
-    uint32_t first_joint, first_vertex;
-} scene_moved_pair;
+// counted in vertices, and the first vertex of its mesh in the mesh's own buffer: what the number of an instance with
+// moved vertices leads cog:wgsl/moved to.
+typedef struct scene_moved_places {
+    uint32_t first_joint, first_vertex, first_of_mesh;
+} scene_moved_places;
 
 // Steps of the buffer from place on that hold what the CPU wrote from first on, up to the next run's.
 typedef struct scene_moved_run {
@@ -408,7 +409,7 @@ typedef struct scene_moved_entity {
 typedef struct scene_moved {
     scene_moved_entity *given; // each entity's, by its slot in the mirror; NULL where the hook has no subscribers
     uint32_t step_count;       // given a place in the frame, the first, nobody's, among them
-    cog_joint_matrix *written; // what the CPU writes in the frame, matrices and pairs, a step each
+    cog_joint_matrix *written; // what the CPU writes in the frame, matrices and places, a step each
     uint32_t written_count, written_capacity;
     scene_moved_run *runs;
     uint32_t run_count, run_capacity, uploaded_run; // those before uploaded_run have gone up
@@ -424,9 +425,9 @@ void scene_moved_begin_frame(scene_moved *moved);
 
 void scene_moved_free(scene_moved *moved);
 
-// The number of an instance given pair, vertices among it, which leads cog:wgsl/moved to a copy of pair in the buffer,
-// so before the upload. That of one given no vertices is its first_joint alone.
-uint32_t scene_moved_add_pair(scene_moved *moved, scene_moved_pair pair);
+// The number of an instance given places, moved vertices' among them, which leads cog:wgsl/moved to a copy of them in
+// the buffer, so before the upload. That of one given no vertices is its first_joint alone.
+uint32_t scene_moved_add_places(scene_moved *moved, scene_moved_places places);
 
 // Uploads what was written since the last upload and has the vertices asked for since written, scene's: once for each
 // view, its numbers added and its first pass not begun.
@@ -436,7 +437,7 @@ void scene_moved_upload(cog_scene scene, scene_moved *moved);
 // it, and for a count of 0.
 scene_moved *scene_get_moved_for_count(cog_scene scene, uint32_t count, const char *call);
 
-// How many joints' matrices and pairs have gone to the GPU so far, across every scene: for tests, which see those a
+// How many joints' matrices and places have gone to the GPU so far, across every scene: for tests, which see those a
 // frame's views share go once.
 uint64_t scene_uploaded_joint_matrices_get(void);
 
@@ -685,7 +686,7 @@ typedef struct scene_mesh {
     uint32_t stride;
     uint32_t slots; // the vertex buffer slots a pipeline reading every location takes: 2 past 8 locations, else 1
     uint32_t vertex_count, index_count; // index_count 0: not indexed
-    uint32_t first_index; // of a part of buffers shared with others, 0 of its own
+    uint32_t first_vertex, first_index; // of a part of buffers shared with others, 0 of its own
     cog_gfx_buffer vertices, indices;   // indices 0: not indexed
     cog_gfx_index_format index_format;  // U16 where every index fits, else U32
 } scene_mesh;

@@ -51,6 +51,7 @@ void cog_mesh_anim_builtin_register(void) {
         cog_hook_subscribe(COG_SCENE_DRAW_HOOK, mesh_anim_give_moved_vertices, nullptr);
         cog_hook_subscribe(COG_SCENE_DRAW_HOOK, mesh_anim_check_morph_names, nullptr);
         cog_hook_subscribe(COG_SCENE_MOVE_VERTICES_HOOK, mesh_anim_move_vertices, nullptr);
+        mesh_anim_fill_morph_hooks((mesh_anim_morph_hooks){mesh_anim_embed_morph_dispatch, mesh_anim_drop_boxes});
     }
     mesh_anim_register_components();
 }

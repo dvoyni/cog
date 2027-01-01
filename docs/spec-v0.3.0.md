@@ -2699,8 +2699,9 @@ fn cog_face_camera(world: mat4x4f, normal: vec3f) -> mat4x4f
 ```c
 // cog_mesh_lods_make for a mesh with targets: its first level is what mesh_anim_api->morph_mesh_create would make of the
 // same arguments, and each simpler one has the same targets, by their names, over its own vertices. Refused as that one
-// is. Needs scene, gfx and mesh_anim registered. A static or web game that does not call it, and registers no loader of
-// models, carries nothing of what makes levels.
+// is. Needs scene, gfx and mesh_anim registered, and with a mesh_anim of the game's in the place of cog's gives a list of
+// the mesh alone. A static or web game that does not call it, and registers no loader of models, carries nothing of what
+// makes levels.
 COG_API COG_THREADSAFE cog_mesh_lods cog_morph_mesh_lods_make(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_morph_target *targets, uint32_t target_count);
 ```
 
@@ -2761,38 +2762,52 @@ The plain functions make the second. The loader gives each mesh its own id and m
 **And** `src/mesh_anim/morph_extras.h`, with [mesh_anim: simpler levels for meshes with targets](https://github.com/dvoyni/cog/issues/2469). It has `mesh_anim_morph_mesh`, what a mesh's extra holds, and its parts too, as `mesh_anim.h` has them now:
 
 ```c
-// What this file reaches of mesh_anim's builtin. cog_mesh_anim_builtin_register fills them as it subscribes to scene's
-// hooks; NULL where no game called it.
+// What mesh_anim's builtin does for the meshes whose targets are packed here.
 typedef struct mesh_anim_morph_hooks {
-    void (*embed_dispatch)(void);              // the shader and the pipeline that move vertices, once
-    void (*drop_boxes)(const void *morphs);    // those kept of a mesh_anim_morph_mesh, just before it is freed
+    void (*embed_dispatch)(void);           // the shader that moves them, as some are about to be made, on any thread
+    void (*drop_boxes)(const void *morphs); // those made of a mesh_anim_morph_mesh, as it goes, on the main thread
 } mesh_anim_morph_hooks;
 
-extern mesh_anim_morph_hooks mesh_anim_hooks;
+// The builtin's register function's, before any mesh is made.
+void mesh_anim_fill_morph_hooks(mesh_anim_morph_hooks filled);
 
-// Whether the hooks are filled, so that what is packed here is moved as it is drawn.
+// Whether cog's own mesh_anim is there to move what is packed here. That COG_MESH_ANIM_API is registered does not tell
+// it, since a game may register one of its own alone. Without it nothing is packed.
 COG_THREADSAFE bool mesh_anim_is_moving_vertices(void);
 
-// Packs target_count targets, as mesh_anim_api->morph_mesh_create takes them, for all of vertices once, and gives in
-// extras, for each of count meshes, what scene is to make it with: mesh i has the first vertex_counts[i] of the
-// vertices. A target that moves none of those is left out of it, and a mesh that keeps none gets an extra of zeros.
-// Each extra holds the packed data until its release is called, once, by the mesh's end or by the caller where no mesh
-// was made with it. False, failing call, the name of the game's call, for what morph_mesh_create refuses, and then
-// extras is not written. The hooks are filled.
-COG_THREADSAFE bool mesh_anim_make_morph_extras(const char *call, cog_mesh_layout layout, cog_bytes vertices, const cog_morph_target *targets, uint32_t target_count, const uint32_t *vertex_counts, uint32_t count, cog_mesh_extra *extras);
-
-// Who makes meshes with extras calls it once they are made, so that the boxes of entities with them are worked out
-// again. An extra's release does so itself.
+// Who makes meshes with extras calls it once they are made, so that the boxes of entities that hold them are looked at
+// again. What goes tells it itself.
 COG_THREADSAFE void mesh_anim_tell_morph_mesh_changed(void);
 
-// How many times that was called, for the builtin's boxes.
+// How many times that was told.
 COG_THREADSAFE uint32_t mesh_anim_count_morph_mesh_changes(void);
 
-// What is on mesh, or NULL, as the builtin's own of that name is now.
+// The vertices that targets are packed for.
+typedef struct mesh_anim_morph_vertices {
+    const cog_mesh_layout *layout;
+    cog_bytes bytes;         // a mesh's own, then copies of some of them, which its levels of detail share
+    uint32_t own_count;      // for each of which a target has a cog_vec3
+    uint32_t copied_count;   // 0 for a mesh without levels
+    const uint32_t *sources; // which of its own each copy is of
+} mesh_anim_morph_vertices;
+
+// Makes what each of count meshes has for the targets, in extras, for scene to let go of as any cog_mesh_extra. The
+// first is the mesh itself, with all its own vertices, and each other a level of detail of it, with the first
+// vertex_counts[i] of the copies. A target that moves none of a level's vertices keeps its name there and takes
+// nothing. False, with nothing to let go of, failing call, or silently for NULL, for targets that morph_mesh_create
+// refuses, or that take over 128 MiB with the levels'.
+COG_THREADSAFE bool mesh_anim_make_morph_extras(const char *call, const mesh_anim_morph_vertices *vertices,
+                                                const cog_morph_target *targets, uint32_t target_count,
+                                                const uint32_t *vertex_counts, uint32_t count,
+                                                cog_mesh_extra *extras);
+
+// What mesh_anim_make_morph_extras made for mesh, valid until the frame ends, or on another thread than the main one
+// while the mesh is known to live. NULL, silently, for any other mesh, for one not READY and for 0; for a stale one
+// NULL too, setting the last error.
 COG_THREADSAFE const mesh_anim_morph_mesh *mesh_anim_read_morph_mesh(cog_mesh mesh);
 ```
 
-The full mesh's targets are packed by one call, over its own vertices, and its simpler levels' by another, over the copy they share, in which the simplest level's vertices come first.
+The full mesh's targets and its simpler levels' are packed by one call and into one buffer, over the full mesh's own vertices and over the copy its levels share, in which the simplest level's vertices come first. So the levels share their targets' data too, and each reads as much of it as it has vertices. A level none of whose vertices any target moves has the targets' names alone.
 
 **The metric,** which does not stand, with [gfx: `cog.gfx.triangles`, how many were drawn](https://github.com/dvoyni/cog/issues/2462):
 

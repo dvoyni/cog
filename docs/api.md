@@ -4937,6 +4937,13 @@ const cog_mesh_anim_api *cog_mesh_anim_api_get(void);   // the registered mesh_a
 // its components with ecs and subscribes to scene's two hooks, so ecs's plugin comes before it, and a game's own
 // components after: without ecs, or with a component of one of their names, it ends the process with a fatal log.
 void cog_mesh_anim_builtin_register(void);
+
+// cog_mesh_lods_make for a mesh with targets: its first level is what mesh_anim_api->morph_mesh_create would make of the
+// same arguments, and each simpler one has the same targets, by their names, over its own vertices. Refused as that one
+// is. Needs scene, gfx and mesh_anim registered, and with a mesh_anim of the game's in the place of cog's gives a list of
+// the mesh alone. A static or web game that does not call it, and registers no loader of models, carries nothing of what
+// makes levels.
+COG_THREADSAFE cog_mesh_lods cog_morph_mesh_lods_make(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_morph_target *targets, uint32_t target_count);
 ```
 
 **Requires:** core, platform, ecs, scene. **Uses if present:** none.

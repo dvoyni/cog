@@ -1,7 +1,8 @@
 // The simpler levels of detail that cog makes of a model's meshes as it loads (architecture.md, Models, Levels in a
 // file, and those cog makes): which get them, where they are turned on and off, what the prefab and a save hold, a lost
-// device, a blended mesh's order, the sizes of what a skin draws larger, and the line in the log for a mesh that cannot
-// be made simpler. How a mesh's levels are made is in mesh_lods_tests.c. Each body is a child's, on headless.
+// device, meshes with morph targets, moved by cog's mesh_anim or by none of it, a blended mesh's order, the sizes of what
+// a skin draws larger, and the line in the log for a mesh that cannot be made simpler. How a mesh's levels are made is in
+// mesh_lods_tests.c. Each body is a child's, on headless.
 
 #include "gltf/good_files.h"
 #include "run.h"
@@ -73,12 +74,15 @@ static void make_data(void) {
 #define BALLS(material) "{\"attributes\": {\"POSITION\": 0}, \"indices\": 1, \"material\": " material "}"
 #define FEW "{\"attributes\": {\"POSITION\": 0}, \"indices\": 2}"
 #define BENT "{\"attributes\": {\"POSITION\": 0, \"JOINTS_0\": 3, \"WEIGHTS_0\": 4}, \"indices\": 1}"
-#define SHAPED "{\"attributes\": {\"POSITION\": 0}, \"indices\": 1, \"targets\": [{\"POSITION\": 5}]}"
+#define SHAPED "{\"attributes\": {\"POSITION\": 0}, \"indices\": 1, \"targets\": [{\"POSITION\": 0}]}"
+#define BOTH                                                                                                           \
+    "{\"attributes\": {\"POSITION\": 0, \"JOINTS_0\": 3, \"WEIGHTS_0\": 4}, \"indices\": 1, "                            \
+    "\"targets\": [{\"POSITION\": 0}]}"
 #define LEAFY "{\"attributes\": {\"POSITION\": 6}}"
 #define NODE(name, mesh) "{\"name\": \"" name "\", \"mesh\": " #mesh "}"
 
 static const char hero_text[] =
-    FILE_OF(MESH(BALLS("0") ", " FEW ", " BENT) ", " MESH(BALLS("0")) ", " MESH(SHAPED),
+    FILE_OF(MESH(BALLS("0") ", " FEW ", " BENT) ", " MESH(BALLS("0")) ", " MESH(SHAPED ", " BOTH),
             NODE("Hero", 0) ", " NODE("Ball", 1) ", " NODE("Face", 2));
 
 const char *get_made_levels_text(void) {
@@ -182,14 +186,19 @@ static int run_body(void *checks) {
     return 0;
 }
 
-static void run(void (*checks)(void)) {
-    test_register_headless();
-    cog_plugin_register_builtins_3d();
+// Runs checks in this child's engine, composed already but for what the tests read of gfx.
+static void run_registered(void (*checks)(void)) {
     cog_api_register(COG_GFX_API, wrap_gfx, nullptr);
     cog_api_register(COG_SCENE_API, wrap_scene, nullptr);
     test_get_apis();
     core_api->set_log_level(COG_LOG_WARN); // without cog's start line
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.no_audio = true}, run_body, (void *)checks));
+}
+
+static void run(void (*checks)(void)) {
+    test_register_headless();
+    cog_plugin_register_builtins_3d();
+    run_registered(checks);
 }
 
 #define CHECK_CHILD_PASSED(name)                                                                                       \
@@ -210,16 +219,23 @@ static void check_choice(void) {
     CHECK(count_levels("hero.gltf#mesh_lods/1/0") >= 3);
     CHECK_EQ_STR("", logged);
     CHECK(count_levels("hero.gltf#mesh_lods/0/2") >= 3); // joints or not
-    // One of 99 triangles and one with morph targets have their mesh alone.
-    static const char *const plain[] = {"0/1", "2/0"};
+    // One of 99 triangles has its mesh alone.
+    CHECK_EQ_UINT(0, count_levels("hero.gltf#mesh_lods/0/1"));
+    CHECK(scene_api->mesh_get_bounds(scene_api->mesh_get("hero.gltf#mesh/0/1")).max.x > 0);
+    // Those with morph targets have them at every level.
+    static const char *const shaped[] = {"2/0", "2/1"};
     for (uint32_t i = 0; i < 2; i++) {
-        char id[32];
-        snprintf(id, sizeof id, "hero.gltf#mesh_lods/%s", plain[i]);
-        CHECK_EQ_UINT(0, count_levels(id));
-        snprintf(id, sizeof id, "hero.gltf#mesh/%s", plain[i]);
-        CHECK(scene_api->mesh_get_bounds(scene_api->mesh_get(id)).max.x > 0);
+        char id[40];
+        snprintf(id, sizeof id, "hero.gltf#mesh_lods/%s", shaped[i]);
+        const uint32_t count = count_levels(id);
+        CHECK(count >= 3);
+        for (uint32_t level = 1; level < count; level++) {
+            snprintf(id, sizeof id, "hero.gltf#mesh_lods/%s/%u", shaped[i], level);
+            const cog_mesh_extra *extra = scene_api->mesh_get_extra(scene_api->mesh_get(id));
+            CHECK(extra);
+            CHECK_EQ_STR("HAS_MORPH_TARGETS", extra->flag);
+        }
     }
-    CHECK_EQ_STR("mesh/2/0", get_shown(hero, "Face"));
 
     // A save names the list, and not the mesh that scene puts beside it.
     const cog_world world = ecs_api->world_create();
@@ -254,6 +270,8 @@ static void check_choice(void) {
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("hero.gltf"));
     CHECK_EQ_STR("mesh_lods/1/0", get_shown(hero, "Ball"));
     CHECK(count_levels("hero.gltf#mesh_lods/1/0") >= 3);
+    CHECK(count_levels("hero.gltf#mesh_lods/2/0") >= 3);
+    CHECK(scene_api->mesh_get_extra(scene_api->mesh_get("hero.gltf#mesh_lods/2/0/1")));
 }
 
 TEST_CHILD(chooses_meshes) {
@@ -262,6 +280,45 @@ TEST_CHILD(chooses_meshes) {
 
 TEST(each_mesh_of_100_triangles_gets_levels_unless_the_game_or_its_traits_say_no_and_keeps_them) {
     CHECK_CHILD_PASSED(chooses_meshes);
+}
+
+// ---- a mesh_anim of the game's own
+
+static cog_mesh create_unmoved(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices,
+                               const cog_morph_target *, uint32_t) {
+    return scene_api->mesh_create(res, layout, vertices, indices);
+}
+
+static void *make_own_mesh_anim(void *, const void *, uint32_t *version) {
+    static cog_mesh_anim_api api = {.morph_mesh_create = create_unmoved};
+    *version = COG_MESH_ANIM_API_VERSION;
+    return &api;
+}
+
+static void check_own_mesh_anim(void) {
+    static char text[] = FILE_OF(MESH(SHAPED) ", " MESH(BALLS("0")), NODE("Face", 0) ", " NODE("Ball", 1));
+    memset(strstr(text, "\"skins\""), ' ', strlen("\"skins\": [{\"joints\": [0]}],")); // it can make none
+    const cog_prefab face = load("face.gltf", text, nullptr);
+    CHECK_EQ_STR("mesh/0/0", get_shown(face, "Face"));
+    CHECK_EQ_STR("mesh_lods/1/0", get_shown(face, "Ball"));
+    const cog_morph_target target = {.positions = {data.positions, sizeof data.positions}};
+    uint32_t indices[sizeof data.indices / sizeof(uint16_t)];
+    for (size_t i = 0; i < sizeof indices / sizeof *indices; i++) indices[i] = (&data.indices[0][0][0][0])[i];
+    const cog_mesh_lods alone =
+        cog_morph_mesh_lods_make(core_api->new_resource_id(), (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}},
+                                 COG_BYTES(data.positions), COG_BYTES(indices), &target, 1);
+    CHECK_EQ_UINT(1, scene_api->mesh_lods_get_count(alone));
+}
+
+TEST_CHILD(has_own_mesh_anim) {
+    test_register_headless();
+    cog_api_register(COG_MESH_ANIM_API, make_own_mesh_anim, nullptr);
+    cog_gltf_loader_register();
+    run_registered(check_own_mesh_anim);
+}
+
+TEST(a_mesh_with_targets_gets_no_levels_where_a_mesh_anim_of_the_games_would_have_to_move_them) {
+    CHECK_CHILD_PASSED(has_own_mesh_anim);
 }
 
 static void check_artists_choice(void) {

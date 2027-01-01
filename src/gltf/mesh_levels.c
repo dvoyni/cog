@@ -27,10 +27,11 @@ enum {
 
 enum { FIRST_JOINT_ATTRIBUTE = 6, ATTRIBUTE_COUNT = 9 }; // the normal's three, the colour's, then its joints' middle
 
-// A mesh as it is simplified. Its arrays are its own but for vertices.
+// A mesh as it is simplified. Its arrays are its own but for vertices and targets.
 typedef struct source_mesh {
     const unsigned char *vertices;
-    uint32_t vertex_count, index_count;
+    const cog_morph_target *targets;
+    uint32_t vertex_count, index_count, target_count;
     scene_vertex_layout laid;
     uint32_t *indices; // one for each vertex where the mesh is not indexed
     cog_vec3 *positions;
@@ -64,6 +65,40 @@ static bool read_indices(source_mesh *mesh, const cog_mesh_layout *layout, cog_b
     for (uint32_t i = 0; i < mesh->index_count; i++)
         if (mesh->indices[i] >= mesh->vertex_count) return false;
     return true;
+}
+
+static bool has_change_of_each(cog_bytes changes, uint32_t vertex_count) {
+    return !changes.size || (changes.ptr && changes.size == vertex_count * sizeof(cog_vec3));
+}
+
+static bool are_targets_whole(const source_mesh *mesh) {
+    if (mesh->target_count && !mesh->targets) return false;
+    for (uint32_t i = 0; i < mesh->target_count; i++)
+        if (!has_change_of_each(mesh->targets[i].positions, mesh->vertex_count) ||
+            !has_change_of_each(mesh->targets[i].normals, mesh->vertex_count))
+            return false;
+    return true;
+}
+
+static bool is_change_equal(cog_bytes changes, uint32_t a, uint32_t b) {
+    const cog_vec3 *all = changes.ptr;
+    return !changes.size || memcmp(&all[a], &all[b], sizeof *all) == 0;
+}
+
+// Whether every target takes the vertices at a and b as far.
+static bool is_taken_alike(const source_mesh *mesh, uint32_t a, uint32_t b) {
+    if (a == b) return true;
+    for (uint32_t i = 0; i < mesh->target_count; i++)
+        if (!is_change_equal(mesh->targets[i].positions, a, b)) return false;
+    return true;
+}
+
+// The same, and turns their normals as far.
+static bool is_moved_alike(const source_mesh *mesh, uint32_t a, uint32_t b) {
+    if (a == b) return true;
+    for (uint32_t i = 0; i < mesh->target_count; i++)
+        if (!is_change_equal(mesh->targets[i].normals, a, b)) return false;
+    return is_taken_alike(mesh, a, b);
 }
 
 // Reads the positions, and gives the diagonal of their box: INFINITY where one of them is not finite.
@@ -186,18 +221,35 @@ static void read_joints(source_mesh *mesh, const cog_mesh_layout *layout) {
     core_api->free(joints);
 }
 
-// Locks the seams between UVs, whose sides would take each other's part of the image.
+// Locks the seams between UVs, whose sides would take each other's part of the image, and those that targets open, as
+// a shut mouth's.
 static void lock_seams(source_mesh *mesh, const cog_mesh_layout *layout) {
     mesh->locks = core_api->alloc_zero(mesh->vertex_count * sizeof *mesh->locks);
     const scene_vertex_format *uv = scene_get_vertex_format(layout->formats[UV_LOCATION]);
-    if (!uv) return;
-    const size_t stride = mesh->laid.stride, size = (size_t)uv->count * uv->bytes;
+    if (!uv && !mesh->target_count) return;
+    const size_t stride = mesh->laid.stride, size = uv ? (size_t)uv->count * uv->bytes : 0;
     const unsigned char *uvs = mesh->vertices + mesh->laid.offsets[UV_LOCATION];
     uint32_t *firsts = core_api->alloc(mesh->vertex_count * sizeof *firsts);
     gltf_find_first_at_place(firsts, mesh->positions, mesh->vertex_count);
     for (uint32_t i = 0; i < mesh->vertex_count; i++)
-        if (memcmp(uvs + i * stride, uvs + firsts[i] * stride, size) != 0) mesh->locks[i] = GLTF_KEEPS_SEAM;
+        if (memcmp(uvs + i * stride, uvs + firsts[i] * stride, size) != 0 || !is_taken_alike(mesh, i, firsts[i]))
+            mesh->locks[i] = GLTF_KEEPS_SEAM;
     core_api->free(firsts);
+}
+
+// Has the triangles name one of those vertices that are equal in every byte, but for those that targets move apart.
+static void join_equal_vertices(source_mesh *mesh) {
+    if (!mesh->target_count) {
+        gltf_join_equal_vertices(mesh->indices, mesh->index_count, mesh->vertices, mesh->vertex_count,
+                                 mesh->laid.stride);
+        return;
+    }
+    uint32_t *joined = core_api->alloc(mesh->index_count * sizeof *joined);
+    memcpy(joined, mesh->indices, mesh->index_count * sizeof *joined);
+    gltf_join_equal_vertices(joined, mesh->index_count, mesh->vertices, mesh->vertex_count, mesh->laid.stride);
+    for (uint32_t i = 0; i < mesh->index_count; i++)
+        if (is_moved_alike(mesh, mesh->indices[i], joined[i])) mesh->indices[i] = joined[i];
+    core_api->free(joined);
 }
 
 // Twice the area of triangles.
@@ -267,9 +319,12 @@ static bool pack(gltf_mesh_levels *levels, const source_mesh *mesh, cog_bytes fu
     unsigned char *vertices = core_api->alloc(vertices_size);
     levels->vertices = (cog_bytes){vertices, vertices_size};
     memcpy(vertices, mesh->vertices, vertex_count * stride);
-    for (uint32_t i = 0; i < vertex_count; i++)
-        if (places[i] != UINT32_MAX)
-            memcpy(vertices + (vertex_count + places[i]) * stride, mesh->vertices + i * stride, stride);
+    levels->sources = core_api->alloc(copied_count * sizeof *levels->sources);
+    for (uint32_t i = 0; i < vertex_count; i++) {
+        if (places[i] == UINT32_MAX) continue;
+        memcpy(vertices + (vertex_count + places[i]) * stride, mesh->vertices + i * stride, stride);
+        levels->sources[places[i]] = i;
+    }
 
     uint32_t *indices = core_api->alloc(indices_size);
     levels->indices = (cog_bytes){indices, indices_size};
@@ -290,20 +345,20 @@ static bool pack(gltf_mesh_levels *levels, const source_mesh *mesh, cog_bytes fu
     return true;
 }
 
-bool gltf_mesh_levels_make(cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, bool has_visible_order,
+bool gltf_mesh_levels_make(cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices,
+                           const cog_morph_target *targets, uint32_t target_count, bool has_visible_order,
                            gltf_mesh_levels *levels) {
     *levels = (gltf_mesh_levels){};
-    source_mesh mesh = {};
+    source_mesh mesh = {.targets = targets, .target_count = target_count};
     kept_indices kept = {};
-    if (read_indices(&mesh, &layout, vertices, indices)) {
+    if (read_indices(&mesh, &layout, vertices, indices) && are_targets_whole(&mesh)) {
         const float diagonal = read_positions(&mesh, &layout);
         if (diagonal > 0 && isfinite(diagonal) &&
             gltf_is_quick_to_simplify(mesh.indices, mesh.index_count, mesh.positions, mesh.vertex_count)) {
             read_attributes(&mesh, &layout);
             read_joints(&mesh, &layout);
             lock_seams(&mesh, &layout);
-            gltf_join_equal_vertices(mesh.indices, mesh.index_count, mesh.vertices, mesh.vertex_count,
-                                     mesh.laid.stride);
+            join_equal_vertices(&mesh);
             levels->parts[0] = (scene_shared_mesh){.vertex_count = mesh.vertex_count, .index_count = mesh.index_count};
             levels->count = 1;
             kept = simplify(&mesh, diagonal, has_visible_order, levels);
@@ -321,4 +376,5 @@ bool gltf_mesh_levels_make(cog_mesh_layout layout, cog_bytes vertices, cog_bytes
 void gltf_mesh_levels_free(gltf_mesh_levels *levels) {
     core_api->free((void *)levels->vertices.ptr);
     core_api->free((void *)levels->indices.ptr);
+    core_api->free(levels->sources);
 }

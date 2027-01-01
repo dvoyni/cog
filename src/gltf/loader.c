@@ -37,6 +37,7 @@
 #include "gltf/mesh_levels.h"
 #include "gltf/targets.h"
 #include "mesh_anim/api.h"
+#include "mesh_anim/morph_extras.h"
 #include "platform/api.h"
 #include "scene/api.h"
 #include "scene/material_names.h"
@@ -840,24 +841,6 @@ static void write_place(char *place, size_t size, uint32_t mesh, uint32_t index)
     snprintf(place, size, "meshes[%" PRIu32 "].primitives[%" PRIu32 "]", mesh, index);
 }
 
-// Makes the mesh of a primitive with morph targets into handle. False where these are wrong, which fails the model.
-static bool create_morph_mesh(model *model, cog_mesh handle, uint32_t mesh, uint32_t index, const char *place,
-                              const gltf_placing *placing, gltf_repeats repeats, cog_mesh_layout layout,
-                              cog_bytes vertices, cog_bytes indices) {
-    const scene_vertex_format *normal = scene_get_vertex_format(layout.formats[NORMAL]);
-    const bool has_normals = normal && scene_is_read_as_floats(normal);
-    uint32_t count;
-    cog_morph_target *targets =
-        gltf_read_targets(&model->targets, mesh, index, place, has_normals, placing, repeats, &count);
-    if (!targets) return false;
-    const cog_mesh made =
-        mesh_anim_api->morph_mesh_create((cog_resource){handle.id}, layout, vertices, indices, targets, count);
-    core_api->free(targets);
-    if (made.id) return true;
-    core_api->resource_fail(model->res, "%s: %s", place, core_api->get_last_error());
-    return false;
-}
-
 // How much of a material covers what is behind it, 1 for all. Glass, which lets light through by its transmission, is
 // drawn by plain blending, and the clearest covers this little, so that its colour and its highlights still show.
 static float get_cover(const gltf_material *material) {
@@ -884,28 +867,37 @@ static bool has_visible_order(const model *model, uint32_t index) {
            (index != GLTF_NONE && is_blended(&model->file.materials[index]));
 }
 
-// Whether cog makes levels of the mesh of a primitive that has none of the artist's. What has targets gets none yet.
+static bool has_targets(const model *model, const gltf_primitive *primitive) {
+    return model->targets.meshes && primitive->targets.count;
+}
+
+// Whether cog makes levels of the mesh of a primitive that has none of the artist's. What has targets gets none where
+// cog's own mesh_anim is not there to move them.
 static bool has_levels_to_make(const model *model, uint32_t mesh, uint32_t index) {
     const gltf_primitive *primitive = get_primitive(&model->file, mesh, index);
-    if (model->targets.meshes && primitive->targets.count) return false;
+    if (has_targets(model, primitive) && !mesh_anim_is_moving_vertices()) return false;
     // The game may have turned them on or off since, and its entities hold what was made then.
     if (model->is_reloaded) return scene_api->mesh_lods_get_count(get_primitive_lods(model, mesh, index)) > 0;
     return model->is_making_levels;
 }
 
-// Makes the mesh of a primitive into handle, with its simpler levels, or alone where it gets none.
-static void create_mesh_with_levels(model *model, cog_mesh handle, uint32_t mesh, uint32_t index,
-                                    cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices) {
+// Makes the mesh of a primitive, with target_count targets, into handle, with its simpler levels. False where it gets
+// none, and is not made.
+static bool create_mesh_with_levels(model *model, cog_mesh handle, uint32_t mesh, uint32_t index,
+                                    cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices,
+                                    const cog_morph_target *targets, uint32_t target_count) {
     constexpr uint32_t least_large = 1000; // triangles, from which one drawn in full far away is worth a word
     const gltf_primitive *primitive = get_primitive(&model->file, mesh, index);
     made_levels *made = &model->made_levels[primitive - model->file.primitives];
     gltf_mesh_levels levels;
-    const bool has_levels =
-        gltf_mesh_levels_make(layout, vertices, indices, has_visible_order(model, primitive->material), &levels);
+    const bool has_levels = gltf_mesh_levels_make(layout, vertices, indices, targets, target_count,
+                                                  has_visible_order(model, primitive->material), &levels);
     made->has_lost_area = levels.has_lost_area && levels.parts[levels.count - 1].index_count / 3 >= least_large;
-    if (!has_levels) {
-        scene_api->mesh_create((cog_resource){handle.id}, layout, vertices, indices);
-        return;
+    if (!has_levels) return false;
+    cog_mesh_extra extras[GLTF_MESH_MAX_LEVELS];
+    if (target_count && !gltf_mesh_levels_add_targets(&levels, &layout, targets, target_count, extras)) {
+        gltf_mesh_levels_free(&levels);
+        return false;
     }
     levels.parts[0].res.id = handle.id;
     for (uint32_t i = 1; i < levels.count; i++) levels.parts[i].res.id = get_level_mesh(model, mesh, index, i).id;
@@ -913,9 +905,32 @@ static void create_mesh_with_levels(model *model, cog_mesh handle, uint32_t mesh
     const bool is_made =
         scene_mesh_create_shared(layout, levels.vertices, levels.indices, levels.parts, levels.count, meshes);
     gltf_mesh_levels_free(&levels);
-    if (!is_made) return;
+    if (target_count) mesh_anim_tell_morph_mesh_changed();
+    if (!is_made) return true; // with them or without, its handle takes no mesh
     made->count = levels.count;
     memcpy(made->pixels, levels.pixels, sizeof made->pixels);
+    return true;
+}
+
+// Makes the mesh of a primitive with morph targets into handle, with the simpler levels that cog makes of it where
+// with_levels. False where these are wrong, which fails the model.
+static bool create_morph_mesh(model *model, cog_mesh handle, uint32_t mesh, uint32_t index, const char *place,
+                              const gltf_placing *placing, gltf_repeats repeats, cog_mesh_layout layout,
+                              cog_bytes vertices, cog_bytes indices, bool with_levels) {
+    const scene_vertex_format *normal = scene_get_vertex_format(layout.formats[NORMAL]);
+    const bool has_normals = normal && scene_is_read_as_floats(normal);
+    uint32_t count;
+    cog_morph_target *targets =
+        gltf_read_targets(&model->targets, mesh, index, place, has_normals, placing, repeats, &count);
+    if (!targets) return false;
+    const bool is_made =
+        (with_levels &&
+         create_mesh_with_levels(model, handle, mesh, index, layout, vertices, indices, targets, count)) ||
+        mesh_anim_api->morph_mesh_create((cog_resource){handle.id}, layout, vertices, indices, targets, count).id;
+    core_api->free(targets);
+    if (is_made) return true;
+    core_api->resource_fail(model->res, "%s: %s", place, core_api->get_last_error());
+    return false;
 }
 
 // Makes the mesh of one primitive of triangles into handle, moved by placing, NULL for as it is, and measures it into
@@ -939,11 +954,11 @@ static bool create_mesh(model *model, cog_mesh handle, uint32_t mesh, uint32_t i
                    (!has_tangents_to_make || add_tangents(model, place, &attributes, &vertices, indices, &repeats));
     }
     if (is_right && box) *box = measure_vertices(&attributes, vertices);
-    if (is_right && model->targets.meshes && primitive->targets.count)
-        is_right = create_morph_mesh(model, handle, mesh, index, place, placing, repeats, layout, vertices, indices);
-    else if (is_right && with_levels)
-        create_mesh_with_levels(model, handle, mesh, index, layout, vertices, indices);
-    else if (is_right)
+    if (is_right && has_targets(model, primitive))
+        is_right = create_morph_mesh(model, handle, mesh, index, place, placing, repeats, layout, vertices, indices,
+                                     with_levels);
+    else if (is_right && (!with_levels || !create_mesh_with_levels(model, handle, mesh, index, layout, vertices,
+                                                                   indices, nullptr, 0)))
         scene_api->mesh_create((cog_resource){handle.id}, layout, vertices, indices);
     core_api->free(repeats.sources);
     core_api->free((void *)indices.ptr);

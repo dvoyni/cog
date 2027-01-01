@@ -35,14 +35,10 @@ constexpr float mixed_margin = 0.15f;
 
 // ---- resources that change
 
-static uint32_t resource_changes, morph_mesh_changes; // atomics
+static uint32_t resource_changes; // atomic
 
 void mesh_anim_tell_resource_changed(void) {
     __atomic_add_fetch(&resource_changes, 1, __ATOMIC_RELEASE);
-}
-
-void mesh_anim_tell_morph_mesh_changed(void) {
-    __atomic_add_fetch(&morph_mesh_changes, 1, __ATOMIC_RELEASE);
 }
 
 // ---- the meshes of a world
@@ -367,7 +363,7 @@ void mesh_anim_update_boxes(void *, void *data) {
                          .now = {.version = cog_world_version(world),
                                  .time = scene_api->get_time(scene),
                                  .resource_changes = __atomic_load_n(&resource_changes, __ATOMIC_ACQUIRE),
-                                 .morph_mesh_changes = __atomic_load_n(&morph_mesh_changes, __ATOMIC_ACQUIRE)}};
+                                 .morph_mesh_changes = mesh_anim_count_morph_mesh_changes()}};
     update_kind(&update, KIND_SKINNED);
     update_kind(&update, KIND_MORPHED);
     uint32_t *seen_changes = &find_query(handle, KIND_UNKNOWN)->seen_changes;
