@@ -137,7 +137,9 @@ typedef struct cog_material_desc {
 //                                                                 // #include cog:wgsl/skin, for its cog_skin, and
 //                                                                 // by #include cog:wgsl/morph, for its cog_morph
 //   @group(1) ...                                                 // the material's bindings
-//   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
+//   @group(2) ...                                                 // the render pipeline's bindings, 0 to 3 its own; 4
+//                                                                 // to 7 are scene's shadows', declared by
+//                                                                 // #include cog:wgsl/lighting under IS_SHADOWED
 //   @group(3) @binding(0) var cog_atlas: texture_2d_array<f32>;   // the batch's atlas, of its sprites or its texts'
 //   @group(3) @binding(1) var cog_atlas_sampler: sampler;         // font, set by scene for each batch; declared by
 //                                                                 // cog:wgsl/sprite and by cog:wgsl/text
@@ -191,7 +193,9 @@ typedef struct cog_camera {
 
 // Lights: entities carrying cog_light. The world transform scene_api->update derives places it, so its entity needs
 // cog_transform; directional and spot lights shine down its -Z axis.
-// A light only describes itself; how it is shaded and whether it casts shadows is up to the render pipeline.
+// A light only describes itself; how it is shaded and whether it casts shadows is up to the render pipeline. The first
+// that asks for shadows in a scene has every shader that reads them compiled once more, whether its entity is shown or
+// not.
 // Its intensity is as Blender counts a light's strength: watts per square metre for a directional light, so that 1 lights
 // a white surface facing it to 1/pi of full white, and watts per steradian for a point or a spot, a lamp of W watts
 // being W / 4 pi.
@@ -206,7 +210,8 @@ typedef struct cog_light {
     float    range;           // point, spot: no light beyond this distance; 0 = default 10
     float    inner_angle;     // spot: full light inside this half-angle, radians; 0 = default 30 degrees
     float    outer_angle;     // spot: no light outside this half-angle; 0 = default 45 degrees
-    bool     cast_shadows;    // a request; pipelines without shadows ignore it
+    bool     cast_shadows;    // a request, which a directional or a spot light makes and a point light's is ignored;
+                              // pipelines without shadows ignore it
     uint32_t layers;          // lights entities whose layers share a bit; 0 = default 1
 } cog_light;
 
@@ -440,12 +445,15 @@ typedef struct cog_scene_pass {
     cog_mat4        view, projection;  // used when camera is {0}, e.g. a light's shadow view
     uint32_t        layers;            // used when camera is {0}; 0 = default 1
     cog_gfx_pass    targets;           // color and depth attachments; a clear covers the whole target, not the viewport
-    cog_gfx_bind    bindings[8];       // group 2, array index = @binding
+    cog_gfx_bind    bindings[8];       // group 2, array index = @binding: 0 to 3 are the pipeline's own, and 4 to 7
+                                       // what scene's shadows fill. A place with nothing in it is passed over
     uint32_t        binding_count;     // at most 8
     cog_scene_detail detail;   // pixels 0 = its own: its camera's, or by its matrices and its targets' size. A shadow's
                                // view gives that of the camera it serves, by scene_api->camera_get_detail
     cog_scene_level_choice level_choice;   // what is too small for the camera is left out by all three, and by the last
                                            // two goes at once
+    bool            is_shadowed;       // materials draw by the variants that read shadows, IS_SHADOWED, from bindings 4
+                                       // to 7. Scene sets it as it fills them; a game does not
 } cog_scene_pass;
 
 // Picking: nearest first; tests the ray against cog_bounds as the last scene_api->update left them, on the entities it
@@ -666,7 +674,8 @@ typedef struct cog_scene_api {
     // Render pipelines: main thread, inside the render callback. A pipeline is a function that draws passes.
     // Built-in pipelines; a game's own pipeline is its own function made of the calls below.
     void (*render_forward)(cog_scene scene, cog_gfx_texture target);
-    // Forward pipeline: one "color" pass per camera, in order; no group 2. Shadows come later (see the roadmap).
+    // Forward pipeline: one "color" pass per camera, in order. Of group 2 it has bindings 4 to 7, scene's shadows', once
+    // a light of the scene's has asked for shadows and cog_shadows_register was called, and else nothing.
 
     // Culls, sorts and batches the visible entities, then draws them in one gfx pass, each material through its pipeline for
     // the pass's name, the mesh's layout and the targets' formats, made once. A NULL pass or name, more than 8 bindings or
@@ -840,6 +849,12 @@ COG_API void cog_scene_builtin_register(void);
 // it, and scene, gfx and ecs by the time a material loads. A material is PENDING until its shader has compiled, and so
 // until there is a device.
 COG_API void cog_material_loader_register(void);
+
+// Registers shadows with scene, after cog_scene_builtin_register and before any other call of scene's: after one that
+// makes or gets a scene, a mesh or a material, it ends the process with a fatal log. cog_plugin_register_builtins_3d
+// calls it, and cog_plugin_register_builtins does not: a static or web game that calls neither carries nothing of them,
+// its lights cast none, and the first that asks is logged, once, with what to call.
+COG_API void cog_shadows_register(void);
 
 // A list whose first level is the mesh scene_api->mesh_create would make of the same arguments, and the rest made from
 // it: up to 5 simpler ones, off by 0.5, 1, 2, 5 and 10 % of its box's diagonal, each taking over where that is a pixel.

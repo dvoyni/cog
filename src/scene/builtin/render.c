@@ -1983,7 +1983,7 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     for (uint32_t i = 0; drawn && i < l->batch_count; i++) {
         const look *p = &r->looks[l->batches[i].look];
         pipelines[i] = scene_material_pipeline(p->material, pass->name, p->drawn, p->mirrored,
-                                               l->batches[i].is_fading,
+                                               l->batches[i].is_fading, pass->is_shadowed,
                                                p->given ? p->given->flags : (scene_flag_names){}, &targets, call);
         if (pipelines[i].pipeline.id && pipelines[i].zeros_slot != scene_no_zeros && !r->zeros.id)
             r->zeros = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX,
@@ -2085,6 +2085,8 @@ void scene_render_forward(cog_scene scene, cog_gfx_texture target) {
                                            scene_linear(clear.b), clear.a / 255.0f}},
             .targets.depth = {.texture = depth, .keep = camera->keep_depth && !first, .clear = {1}},
         };
+        // A stale target is logged by the pass.
+        scene_draw_shadows(scene, entity, texture_size(drawn, 0, nullptr), &pass);
         // The first camera into a target clears the whole of its depth, the last frame's.
         draw(scene, &pass, first ? clears_color : clears_color | clears_depth, true);
     }

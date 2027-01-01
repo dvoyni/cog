@@ -2990,7 +2990,7 @@ COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 
     float depth_bias_slope;
 ```
 
-and `bindings` says `group 2, array index = @binding: 0 to 3 are the pipeline's own, and 4 to 7 scene_api->draw_shadows's in a pass given to it. A place with nothing in it is passed over`, which scene's `draw` then does where it hands all of them to `gfx_api->set_group` today. The comment on `name` tells of `depth`:
+and `bindings` says `group 2, array index = @binding: 0 to 3 are the pipeline's own, and 4 to 7 scene_api->draw_shadows's in a pass given to it. A place with nothing in it is passed over`, as `gfx_api->set_group`, to which scene's `draw` hands all of them, does with one. The comment on `name` tells of `depth`:
 
 ```c
     const char     *name;   // entry points vs_<name> and fs_<name>; a material whose shader lacks the first is skipped.
@@ -3134,7 +3134,7 @@ typedef struct scene_shadow_hooks {
 void scene_fill_shadow_hooks(const scene_shadow_hooks *hooks);
 ```
 
-`set_settings` and `get_settings` come with [scene: `cog_shadow_settings`, a game's shadows set and read](https://github.com/dvoyni/cog/issues/2499). Called after scene has embedded its shaders, `cog_shadows_register` ends the process with a fatal log, since shaders without their shadows would be there already.
+`set_settings` and `get_settings` come with [scene: `cog_shadow_settings`, a game's shadows set and read](https://github.com/dvoyni/cog/issues/2499), and `forget_scene` and `release` with the first ticket whose maps need them, [scene: the sun casts shadows, by one map](https://github.com/dvoyni/cog/issues/2498). Called after scene has embedded its shaders, `cog_shadows_register` ends the process with a fatal log, since shaders without their shadows would be there already.
 
 **The metrics,** neither of which stands, with [scene: a shadow map kept while nothing in it changes](https://github.com/dvoyni/cog/issues/2512):
 

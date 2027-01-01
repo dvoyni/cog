@@ -241,6 +241,12 @@ static struct {
     cog_gfx_pipeline got[6];
 } asked;
 
+static cog_gfx_pipeline get_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
+                                     const cog_gfx_targets *targets) {
+    return scene_material_pipeline(material, pass, mesh, false, false, false, (scene_flag_names){}, targets, "test")
+        .pipeline;
+}
+
 // Renders through the forward pipeline, then asks pipelines of the first material for each pass, layout and targets,
 // and one of the second.
 static void render_asking(void *, cog_gfx_texture target) {
@@ -253,13 +259,12 @@ static void render_asking(void *, cog_gfx_texture target) {
     cog_gfx_format screen = gfx_api->get_screen_format();
     const cog_gfx_targets forward = {{screen}, COG_GFX_FORMAT_DEPTH32F, 1}, no_depth = {{screen}, 0, 1},
                           half = {{COG_GFX_FORMAT_RGBA16F}, COG_GFX_FORMAT_DEPTH32F, 1};
-    const scene_flag_names no_flags = {};
-    asked.got[0] = scene_material_pipeline(asked.first, "color", quad, false, false, no_flags, &forward, "test").pipeline;
-    asked.got[1] = scene_material_pipeline(asked.first, "color", quad, false, false, no_flags, &no_depth, "test").pipeline;
-    asked.got[2] = scene_material_pipeline(asked.first, "color", quad, false, false, no_flags, &half, "test").pipeline;
-    asked.got[3] = scene_material_pipeline(asked.first, "other", quad, false, false, no_flags, &forward, "test").pipeline;
-    asked.got[4] = scene_material_pipeline(asked.first, "color", mesh, false, false, no_flags, &forward, "test").pipeline;
-    asked.got[5] = scene_material_pipeline(asked.second, "color", quad, false, false, no_flags, &forward, "test").pipeline;
+    asked.got[0] = get_pipeline(asked.first, "color", quad, &forward);
+    asked.got[1] = get_pipeline(asked.first, "color", quad, &no_depth);
+    asked.got[2] = get_pipeline(asked.first, "color", quad, &half);
+    asked.got[3] = get_pipeline(asked.first, "other", quad, &forward);
+    asked.got[4] = get_pipeline(asked.first, "color", mesh, &forward);
+    asked.got[5] = get_pipeline(asked.second, "color", quad, &forward);
 }
 
 // A shader's source, given by "late/*.shader" once a held read lands.
