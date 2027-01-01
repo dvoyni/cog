@@ -48,11 +48,14 @@ TEST_CHILD(takes_and_refuses_settings) {
     test_get_apis();
     const cog_shadow_settings defaults = scene_api->get_shadow_settings();
     // All at the least of their ranges, and then at the most.
-    check_taken((cog_shadow_settings){.sun_edge = {.samples = 1}, .sun_size = 1, .depth_bits = 16,
+    check_taken((cog_shadow_settings){.sun_edge = {.samples = 1}, .spot_edge = {.samples = 1}, .sun_size = 1,
+                                      .spot_size = 1, .depth_bits = 16, .spot_near = 1e-6f, .spot_widest_angle = 1e-6f,
                                       .normal_bias = -3, .slope_bias = -2, .constant_bias = -1});
-    check_taken((cog_shadow_settings){.camera = {1e9f, 1, 1e9f}, .sun_edge = {9, 16}, .sun_size = 8192,
-                                      .depth_bits = 32, .normal_bias = 50, .slope_bias = 50, .constant_bias = 0x1p24f,
-                                      .level_choice = COG_SCENE_LEVEL_SIMPLEST, .smallest_size = 1e9f});
+    check_taken((cog_shadow_settings){.camera = {1e9f, 1, 1e9f}, .sun_edge = {9, 16}, .spot_edge = {9, 16},
+                                      .sun_size = 8192, .spot_size = 8192, .depth_bits = 32, .spot_near = .999f,
+                                      .spot_widest_angle = 1.57f, .normal_bias = 50, .slope_bias = 50,
+                                      .constant_bias = 0x1p24f, .level_choice = COG_SCENE_LEVEL_SIMPLEST,
+                                      .smallest_size = 1e9f});
     check_taken(defaults);
 
     CHECK_FIELD_REFUSED(camera.distance, -1, "-1, not a finite number of 0 or more");
@@ -65,6 +68,13 @@ TEST_CHILD(takes_and_refuses_settings) {
     CHECK_FIELD_REFUSED(sun_edge.spacing, 17, "17, not a finite number from 0 to 16");
     CHECK_FIELD_REFUSED(sun_size, 0, "0, not from 1 to 8192");
     CHECK_FIELD_REFUSED(sun_size, 8193, "8193, not from 1 to 8192");
+    CHECK_FIELD_REFUSED(spot_edge.samples, 0, "0, not from 1 to 9");
+    CHECK_FIELD_REFUSED(spot_edge.spacing, 17, "17, not a finite number from 0 to 16");
+    CHECK_FIELD_REFUSED(spot_size, 8193, "8193, not from 1 to 8192");
+    CHECK_FIELD_REFUSED(spot_near, 0, "0, not a finite number above 0 and below 1");
+    CHECK_FIELD_REFUSED(spot_near, 1, "1, not a finite number above 0 and below 1");
+    CHECK_FIELD_REFUSED(spot_widest_angle, 0, "0, not a finite number above 0 and below 1.5707963");
+    CHECK_FIELD_REFUSED(spot_widest_angle, 1.5707964f, "1.5708, not a finite number above 0 and below 1.5707963");
     CHECK_FIELD_REFUSED(depth_bits, 24, "24, not 16 or 32");
     CHECK_FIELD_REFUSED(normal_bias, INFINITY, "inf, not a finite number");
     CHECK_FIELD_REFUSED(slope_bias, INFINITY, "inf, not a finite number");
@@ -100,8 +110,10 @@ TEST(without_shadows_registered_the_settings_read_as_zeros_and_none_are_taken) {
 // ---- from another thread
 
 // Two settings with no number alike, for which every mix of them is neither.
-static const cog_shadow_settings low = {{1, .1f, 1}, {1, 1}, 1, 16, 1, 1, 1, COG_SCENE_LEVEL_SWITCHING, 1},
-                                 high = {{2, .2f, 2}, {2, 2}, 2, 32, 2, 2, 2, COG_SCENE_LEVEL_SIMPLEST, 2};
+static const cog_shadow_settings low = {{1, .1f, 1}, {1, 1}, {1, 1}, 1, 1, 16, .1f, .1f, 1, 1, 1,
+                                        COG_SCENE_LEVEL_SWITCHING, 1},
+                                 high = {{2, .2f, 2}, {2, 2}, {2, 2}, 2, 2, 32, .2f, .2f, 2, 2, 2,
+                                         COG_SCENE_LEVEL_SIMPLEST, 2};
 
 static uint32_t torn_count; // atomically
 

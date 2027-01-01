@@ -161,8 +161,11 @@ static void drawing_maps(void) {
     // One that asks casts though 256 others were there before it.
     write_light(dim)->cast_shadows = write_light(bright)->cast_shadows = false;
     for (uint32_t i = 0; i < 256; i++) add_sun(down, (cog_light){});
-    add_sun(across, (cog_light){.cast_shadows = true});
+    const cog_entity last = add_sun(across, (cog_light){.cast_shadows = true});
     CHECK(platform_api->test_step());
+    // Before anything is drawn, so that a view drawn before its shadows has the same order.
+    uint32_t light_count;
+    CHECK(same_entity(scene_api->get_visible_lights(scene, scene_camera, &light_count)[0], last));
     passes = passes_drawn(4);
     CHECK(passes);
     CHECK_EQ_FLOAT(1, -passes[0].view.m[2], 1e-5f);

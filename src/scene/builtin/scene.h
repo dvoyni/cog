@@ -591,7 +591,7 @@ static_assert(sizeof(scene_light) == 64);
 // A scene's lights as its update collected them, and each camera's visible ones, kept until its next update with its
 // rendering state, from the scene's create to its destroy.
 typedef struct scene_lights {
-    scene_light *lights;     // in the order the lights query hands them out, but where shadows put first those that ask
+    scene_light *lights;     // those that ask for shadows first, since shadows.c tells of a view's first ones alone
     cog_entity *entities;    // each light's entity
     uint32_t count, capacity;
     // Each camera's visible lights' entities: cameras[i]'s are the visible_counts[i] from visible + i * count.
@@ -653,13 +653,17 @@ void scene_draw_shadows(cog_scene scene, cog_entity camera, cog_size size, cog_s
 void scene_forget_shadows(cog_scene scene);
 void scene_release_shadows(void);
 
-// Draws what casts a shadow in pass, a pass named "depth" of a directional light's view (render.c): all that such a
-// pass draws but what has a cog_no_shadow, or stands under smallest_size pixels large by pass's detail, 0 for none, of
-// which COG_SCENE_DRAW_HOOK's subscribers are not told. Its projection is orthographic, its near plane at 0. A thing
-// that stands up to reach before that, in metres, INFINITY for however far, wholly or in part, is drawn: pass is given
-// the projection with its near plane right before the nearest thing that casts, before COG_SCENE_DRAW_HOOK's
-// subscribers read it. False where nothing casts, pass left as it was and nothing drawn. For shadows alone, in the
-// render, outside any pass.
+// Lays out what casts a shadow for pass, a pass named "depth" of a light's view (render.c), by which scene_draw then draws
+// it, in any texture: all that such a pass draws but what has a cog_no_shadow, or stands under smallest_size pixels large
+// by pass's detail, which is set, 0 for none, of which COG_SCENE_DRAW_HOOK's subscribers are not told. A directional
+// light's projection is orthographic, its near plane at 0. A thing that stands up to reach before that, in metres,
+// INFINITY for however far, wholly or in part, is drawn: pass is given the projection with its near plane right before
+// the nearest thing that casts, before COG_SCENE_DRAW_HOOK's subscribers read it. A spot light's is a perspective one,
+// which stays as it is, with no reach. False where nothing casts, pass left as it was. For shadows alone, in the render,
+// outside any pass.
+bool scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, float reach, float smallest_size);
+
+// The same, and draws it.
 bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass, float reach, float smallest_size);
 
 // Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite",

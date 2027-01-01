@@ -55,7 +55,8 @@
 // A sun's view, drawn for a shadow map, is culled with its near plane as far toward the sun as things cast, or none, so
 // that what stands between the sun and the picture is kept however far off. What has a cog_no_shadow, or stands under
 // the shadows' smallest size in the camera's picture, is then left out, and that plane put right before the nearest of
-// what casts, before the hook's subscribers are told of it (shadows.c has it drawn).
+// what casts, before the hook's subscribers are told of it (shadows.c has it drawn). A spot light's
+// keeps its near plane, as any view's (shadow_spots.c).
 //
 // A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
 // material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
@@ -2074,19 +2075,22 @@ static float find_nearest_caster(const scene_render *r, const cog_mat4 *view, co
     return nearest + view->m[14];
 }
 
-bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass, float reach, float smallest_size) {
-    static const char call[] = "scene_draw_casters";
+bool scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, float reach, float smallest_size) {
+    static const char call[] = "scene_lay_out_casters";
     scene_render *r = scene_get_render(scene, call);
     view v;
     cog_rect viewport;
     if (!r || !view_of(scene, pass, call, &v, &viewport)) return false;
     prepare(scene, r, call);
     scene_frustum frustum = scene_frustum_of(cog_mat4_mul(v.projection, v.view));
-    // Its near plane moved to reach, where nothing is outside one infinitely far.
-    frustum.x[4] = -v.view.m[2];
-    frustum.y[4] = -v.view.m[6];
-    frustum.z[4] = -v.view.m[10];
-    frustum.offset[4] = reach - v.view.m[14];
+    const bool is_sun = pass->projection.m[15] != 0; // orthographic
+    if (is_sun) {
+        // Its near plane moved to reach, where nothing is outside one infinitely far.
+        frustum.x[4] = -v.view.m[2];
+        frustum.y[4] = -v.view.m[6];
+        frustum.z[4] = -v.view.m[10];
+        frustum.offset[4] = reach - v.view.m[14];
+    }
     cog_arena *arena = core_api->get_thread_arena();
     const size_t start = core_api->arena_mark(arena);
     layout *l = add_layout(r, &v, frustum);
@@ -2094,19 +2098,26 @@ bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass, float reach, floa
     const float nearest = find_nearest_caster(r, &v.view, arena, call);
     const bool is_drawn = nearest > -INFINITY;
     if (is_drawn) {
-        // A thousandth nearer, for what rounding takes.
-        const float far = -1 / pass->projection.m[10], near = -nearest - .001f * fmaxf(far, far + nearest);
-        pass->projection.m[10] = 1 / (near - far);
-        pass->projection.m[14] = near / (near - far);
-        l->v.projection = pass->projection;
+        if (is_sun) {
+            // A thousandth nearer, for what rounding takes.
+            const float far = -1 / pass->projection.m[10], near = -nearest - .001f * fmaxf(far, far + nearest);
+            pass->projection.m[10] = 1 / (near - far);
+            pass->projection.m[14] = near / (near - far);
+            l->v.projection = pass->projection;
+        }
         finish_layout(scene, r, l, arena);
     } else {
         r->layout_count--;
     }
     core_api->arena_reset_to(arena, start);
-    // By the layout just made, which is that of its view now.
-    if (is_drawn) scene_draw(scene, pass);
     return is_drawn;
+}
+
+bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass, float reach, float smallest_size) {
+    if (!scene_lay_out_casters(scene, pass, reach, smallest_size)) return false;
+    // By the layout just made, which is that of its view now.
+    scene_draw(scene, pass);
+    return true;
 }
 
 void scene_draw_debug(cog_scene scene, const cog_scene_pass *pass) {

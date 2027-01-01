@@ -1,7 +1,8 @@
 // Shadows, linked only where cog_shadows_register is called (api.md, scene; architecture.md, Scene, Shadows): which
 // light casts for a camera, its map drawn, and what the camera's colour pass reads it by, group 2's bindings 4 to 7, for
 // each camera before its pass. The brightest sun that a perspective camera sees casts, by one map as far as shadows
-// reach. Where none does the map bound is empty, and all is lit.
+// reach, and so do the spot lights that it sees (shadow_spots.c). Where none does the map bound is empty, and all is
+// lit.
 
 #include "gfx/api.h"
 #include "scene/builtin/scene.h"
@@ -16,23 +17,6 @@
 static const char shadows_wgsl[] = {
 #embed <scene/builtin/wgsl/shadows.wgsl>
     , 0};
-
-// cog:wgsl/shadows's CogShadowMap and CogShadows, as WGSL lays them out.
-typedef struct gpu_shadow_map {
-    cog_mat4 from_world;
-    float texel, padding[3];
-} gpu_shadow_map;
-
-typedef struct gpu_shadows {
-    gpu_shadow_map maps[80];
-    uint32_t lights[256];
-    float cascade_ends[4];
-    uint32_t cascade_count;
-    float cascade_blend, distance_fade, normal_bias;
-    float sun_edge[2], spot_edge[2];
-} gpu_shadows;
-
-static_assert(sizeof(gpu_shadows) == 80 * 80 + 64 * 16 + 48, "cog:wgsl/shadows's CogShadows");
 
 // What every game's cameras share. The main thread's.
 static struct {
@@ -113,21 +97,6 @@ static bool read_camera(cog_scene scene, cog_entity entity, cog_size size, seen_
     return true;
 }
 
-// Puts the lights that ask, but for points', before all others, where they are more than the buffer tells of.
-static void put_asking_first(scene_lights *lights) {
-    if (lights->count <= sizeof shadows.values.lights / sizeof *shadows.values.lights) return;
-    uint32_t asking_count = 0;
-    for (uint32_t i = 0; i < lights->count; i++) {
-        const scene_light light = lights->lights[i];
-        if (!light.cast_shadows || light.kind == COG_LIGHT_POINT) continue;
-        const cog_entity entity = lights->entities[i];
-        lights->lights[i] = lights->lights[asking_count];
-        lights->entities[i] = lights->entities[asking_count];
-        lights->lights[asking_count] = light;
-        lights->entities[asking_count++] = entity;
-    }
-}
-
 // The brightest directional light of lights that asks and shares one of layers, of two alike the one whose entity has
 // the lower index, by its place in lights: false for none.
 static bool find_brightest_sun(const scene_lights *lights, uint32_t layers, uint32_t *found) {
@@ -160,13 +129,9 @@ static uint32_t find_place(const scene_lights *lights, const seen_camera *camera
 // Draws the map of sun for camera, and puts it into the buffer's maps at 0: the sun's maps, 0 where nothing casts into
 // it.
 static cog_gfx_texture draw_sun_map(const seen_camera *camera, const scene_light *sun) {
-    // From clip space, v downwards.
-    static const cog_mat4 to_uv = {{.5f, 0, 0, 0, 0, -.5f, 0, 0, 0, 0, 1, 0, .5f, .5f, 0, 1}};
     const cog_shadow_settings *settings = &shadows.settings;
-    const cog_shadow_edge edge = settings->sun_edge;
-    const float reach = (float)(edge.samples - 1) / 2 * edge.spacing + 1;
-    // A point of the picture is moved by so much along its normal, and read so far round. And one for the whole texels.
-    const float border = reach * (1 + fabsf(settings->normal_bias)) + 1;
+    // One more for the whole texels.
+    const float border = scene_find_map_border(settings->sun_edge, settings->normal_bias) + 1;
     const scene_sun_view fitted = scene_fit_sun_view(&camera->slice, sun->direction, settings->sun_size, border);
     const cog_gfx_texture maps = scene_get_sun_maps(settings->sun_size, settings->depth_bits);
     cog_scene_pass pass = {
@@ -186,18 +151,14 @@ static cog_gfx_texture draw_sun_map(const seen_camera *camera, const scene_light
     if (!scene_draw_casters(camera->scene, &pass, caster_distance ? fitted.toward + caster_distance : INFINITY,
                             settings->smallest_size))
         return (cog_gfx_texture){};
-    shadows.values.maps[0] = (gpu_shadow_map){
-        .from_world = cog_mat4_mul(to_uv, cog_mat4_mul(pass.projection, pass.view)),
-        .texel = fitted.texel,
-    };
+    shadows.values.maps[0] = scene_make_gpu_shadow_map(&pass.view, &pass.projection, fitted.texel);
     return maps;
 }
 
 // Draws the map of the sun that casts for the camera entity, and says in the buffer which light it is: the sun's maps,
 // 0 where none casts a shadow.
 static cog_gfx_texture draw_sun(cog_scene scene, cog_entity entity, cog_size size) {
-    scene_lights *lights = scene_get_lights(scene, "scene_draw_shadows");
-    put_asking_first(lights);
+    const scene_lights *lights = scene_get_lights(scene, "scene_draw_shadows");
     seen_camera camera;
     uint32_t sun;
     if (!read_camera(scene, entity, size, &camera) || !find_brightest_sun(lights, camera.layers, &sun))
@@ -213,7 +174,6 @@ static cog_gfx_texture draw_sun(cog_scene scene, cog_entity entity, cog_size siz
     for (int i = 0; i < 4; i++) values->cascade_ends[i] = camera.slice.to * camera.scale;
     values->cascade_count = 1;
     values->distance_fade = settings->camera.distance_fade;
-    values->normal_bias = settings->normal_bias;
     values->sun_edge[0] = (float)settings->sun_edge.samples;
     values->sun_edge[1] = settings->sun_edge.spacing;
     return maps;
@@ -228,11 +188,13 @@ static void draw_shadows(cog_scene scene, cog_entity camera, cog_size size, cog_
     }
     make_shared();
     memset(shadows.values.lights, 0, sizeof shadows.values.lights);
+    shadows.values.normal_bias = shadows.settings.normal_bias;
     const cog_gfx_texture sun_maps = draw_sun(scene, camera, size);
+    const cog_gfx_texture spot_maps = scene_draw_spot_maps(scene, camera, size, &shadows.settings, &shadows.values);
     for (uint32_t i = pass->binding_count; i < 4; i++) pass->bindings[i] = (cog_gfx_bind){};
     pass->bindings[4] = (cog_gfx_bind){.data = COG_BYTES(shadows.values)};
     pass->bindings[5] = (cog_gfx_bind){.texture = sun_maps.id ? sun_maps : shadows.empty};
-    pass->bindings[6] = (cog_gfx_bind){.texture = shadows.empty};
+    pass->bindings[6] = (cog_gfx_bind){.texture = spot_maps.id ? spot_maps : shadows.empty};
     pass->bindings[7] = (cog_gfx_bind){.sampler = shadows.sampler};
     pass->binding_count = 8;
     pass->is_shadowed = true;
@@ -240,10 +202,12 @@ static void draw_shadows(cog_scene scene, cog_entity camera, cog_size size, cog_
 
 static void forget_scene(cog_scene scene) {
     if (shadows.sun_scene.id == scene.id) scene_release_sun_maps();
+    scene_forget_spot_maps(scene);
 }
 
 static void release(void) {
     scene_release_sun_maps();
+    scene_release_spot_maps();
     gfx_api->texture_destroy(shadows.empty);
     gfx_api->sampler_destroy(shadows.sampler);
     shadows.empty = (cog_gfx_texture){};
