@@ -145,8 +145,8 @@ How many pixels large an entity with a mesh has to stand in a view to be drawn t
 _Avoid_: cull size, draw distance, which would be in metres, detail, which scales it
 
 **Card**:
-A flat mesh with a picture of a thing on it, which stands for the thing far away.
-_Avoid_: billboard, which turns to face the camera, impostor, sprite, which is an entity's own picture
+A flat mesh with a picture of a thing on it, which stands for the thing far away. It stands as the artist placed it, or turns to face the camera.
+_Avoid_: billboard, impostor, sprite, which is an entity's own picture
 
 **Material**:
 How a surface looks: a shader with the images, vars and features given to it, and how it blends with what is behind. Many entities share one, and what changes in it changes on all of them.
