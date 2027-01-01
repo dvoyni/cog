@@ -24,7 +24,7 @@
 // the entities in its layers whose world bounds reach its frustum and that do not stand under their smallest size in it,
 // the rest culled, many culled on several threads at once, each that has levels of detail by the one for how large it
 // stands in the view, and where that one is still coming by the one before too, each with its share of the pixels, or
-// where levels switch at once by a margin the one its camera chose in the last frame (levels.c), a light's view by the
+// where it comes at once by a margin from the one its camera chose in the last frame (levels.c), a light's view by the
 // measure and the choice of the camera it serves, or by the simplest where its pass asks for it, ordered opaque first,
 // front to back, then the others by cog_draw_order, then back to front, those at one order and depth in tree order.
 // Each has a number that says so, and they are ordered by its bytes, comparing none, neighbours of one number and look
@@ -120,6 +120,7 @@ typedef struct look {
     cog_component instance; // its material's instance component, 0 for none
     scene_atlas atlas;      // what a sprite or text draws from, bound in group 3; zeros for none
     bool mirrored;          // its entities' world transforms mirror it, a sprite's or text's never counted
+    scene_fade_state fade;  // its material's, NONE where nothing fades
     bool numbered;          // its entities are drawn by scene_api->drawing_add, each instance with a number
     const scene_given *given; // what was given with their drawings, of the same content, bound in group 3; NULL for
                               // nothing, as with an atlas
@@ -148,8 +149,8 @@ typedef struct prepared {
     uint32_t look;
     int32_t draw_order; // its cog_draw_order's, 0 without one
     uint32_t levels : 31; // those of its list of levels, by their place among the prepare's plus 1, 0 for none
-    uint32_t is_level_kept : 1; // for the next frame: where levels switch at once, one that has a list, or a
-                                // smallest size that was set
+    uint32_t is_level_kept : 1; // for the next frame: where it switches at once, one that has a list, or a smallest
+                                // size that was set
     float size_squared; // the diagonal of its full mesh's own box times its largest scale in the world, squared
     float over_smallest_squared; // find_over_smallest_squared's
     cog_box bounds;
@@ -440,6 +441,7 @@ typedef struct found_look {
     scene_atlas atlas;
     scene_entity_lods lods;
     bool mirrored;
+    bool is_switching; // it goes or comes, or one of its levels comes, at once
     uint32_t place;
     uint32_t levels;
     float diagonal_squared; // its look's
@@ -473,9 +475,10 @@ static inline float get_diagonal_squared(cog_box box) {
     return cog_vec3_dot(diagonal, diagonal);
 }
 
-// Looks mesh, 0 for none, and material up, unless found last looked them up: false while either is not ready, a stale
-// one failing call.
-static bool look_up(found_looks *found, cog_mesh mesh, cog_material material, const char *call) {
+// Looks mesh, 0 for none, and material up for g, unless found last looked them up: false while either is not ready, a
+// stale one failing the call.
+static bool look_up(const gathering *g, found_looks *found, cog_mesh mesh, cog_material material) {
+    const char *call = g->call;
     look *l = &found->looked_up;
     if (mesh.id != l->mesh.id) {
         l->mesh = mesh;
@@ -486,9 +489,10 @@ static bool look_up(found_looks *found, cog_mesh mesh, cog_material material, co
     if (material.id != l->material.id) {
         l->material = material;
         cog_material_desc desc;
-        found->usable = scene_material_ready(material, &l->instance, call) &&
+        found->usable = scene_material_ready(material, &l->instance, &l->fade, call) &&
                         scene_material_desc(material, &desc, call);
         l->blended = found->usable && desc.blend != COG_GFX_BLEND_NONE;
+        if (!g->fade) l->fade = SCENE_FADE_NONE;
     }
     return found->usable;
 }
@@ -557,7 +561,7 @@ static uint32_t find_place(const gathering *g, found_looks *found, const look *w
     scene_render *r = g->render;
     reserve_table_entry(r);
     uint32_t *entry = find_table_entry(r, wanted);
-    if (!*entry && look_up(found, wanted->mesh, wanted->material, g->call)) {
+    if (!*entry && look_up(g, found, wanted->mesh, wanted->material)) {
         found->looked_up.atlas = wanted->atlas;
         found->looked_up.mirrored = wanted->mirrored;
         *entry = add_look(r, &found->looked_up) + 1;
@@ -581,7 +585,7 @@ static uint32_t find_levels(const gathering *g, found_looks *found, uint32_t pla
     scene_levels levels = {.lods = lods,
                            .next = wanted.first_levels,
                            .count = list->count,
-                           .items[0] = {.look = place}};
+                           .items[0] = {.look = place, .fade = wanted.fade}};
     const scene_mesh *drawn = wanted.drawn; // the last level's that has one ready
     float pixels = INFINITY;                // the last level's
     for (uint32_t i = 1; i < list->count; i++) {
@@ -589,13 +593,18 @@ static uint32_t find_levels(const gathering *g, found_looks *found, uint32_t pla
         const uint32_t triangles = (drawn->index_count ? drawn->index_count : drawn->vertex_count) / 3;
         scene_level *level = &levels.items[i];
         pixels = scene_find_level_pixels(lod->pixels, pixels, triangles);
-        *level = (scene_level){.pixels_squared = pixels * pixels, .look = scene_no_look};
+        *level = (scene_level){.pixels_squared = pixels * pixels, .look = scene_no_look, .fade = SCENE_FADE_READY};
         if (!lod->mesh.id) continue;
         wanted.mesh = lod->mesh;
         if (materials) wanted.material = materials->items[i].id ? materials->items[i] : g->unnamed;
         level->look = find_place(g, found, &wanted);
-        if (level->look == scene_no_look) level->look = levels.items[i - 1].look;
-        else drawn = r->looks[level->look].drawn;
+        if (level->look == scene_no_look) {
+            level->look = level[-1].look;
+            level->fade = level[-1].fade;
+        } else {
+            drawn = r->looks[level->look].drawn;
+            level->fade = r->looks[level->look].fade;
+        }
         levels.simplest = i;
     }
     scene_find_level_fades(&levels, g->fade);
@@ -619,8 +628,11 @@ static inline const found_look *find_look(gathering *g, found_looks *found, cog_
     item->place = find_place(g, found, &(look){.mesh = mesh, .material = material, .atlas = *atlas,
                                                .mirrored = mirrored});
     if (item->place != scene_no_look) {
-        item->diagonal_squared = g->render->looks[item->place].diagonal_squared;
+        const look *shown = &g->render->looks[item->place];
+        item->diagonal_squared = shown->diagonal_squared;
+        item->is_switching = shown->fade == SCENE_FADE_NONE;
         if (lods.meshes.id) item->levels = find_levels(g, found, item->place, lods);
+        if (item->levels) item->is_switching |= g->render->levels[item->levels - 1].is_switching;
     }
     core_api->mutex_unlock(&g->looks);
     return item;
@@ -712,7 +724,7 @@ static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared
         .layers = own->layers,
         .look = shown->place,
         .levels = shown->levels,
-        .is_level_kept = !g->fade && (shown->levels || (c->is_smallest_set && smallest > 0)),
+        .is_level_kept = shown->is_switching && (shown->levels || (c->is_smallest_set && smallest > 0)),
         .size_squared = shown->diagonal_squared * scale_squared,
         .over_smallest_squared = find_over_smallest_squared(smallest, diagonal_squared, scale_squared),
         .draw_order = c->draw_orders ? c->draw_orders[row].order : 0,
@@ -1146,35 +1158,37 @@ typedef struct cull_work {
 constexpr uint32_t nodes_an_item = 4096;
 
 // What a node is drawn with: one look, or, where it fades and has a share, that of the level it leaves, then that of
-// the one it comes to, and how far that one has come.
+// the one it comes to, each with its share.
 typedef struct chosen_looks {
     uint32_t look, second;
-    uint8_t share;
+    uint8_t share, second_share;
 } chosen_looks;
 
 // The looks of p, which has levels or whose level is kept, in work's view, in which a metre covers a pixel where
-// pixels_squared and distance_squared are the same: where levels are kept, by the margin from the one its camera kept in
-// the last frame, and kept for the next, whatever the view's pass asks for in its place. Its look scene_no_look, and
+// pixels_squared and distance_squared are the same: where its level is kept, by the margin from the one its camera kept
+// in the last frame, and kept for the next, whatever the view's pass asks for in its place. Its look scene_no_look, and
 // why in *visibility, where it is too small or its level has no mesh.
 static chosen_looks choose_looks(const cull_work *work, const prepared *p, float pixels_squared, float distance_squared,
                                  node_visibility *visibility) {
-    const uint32_t kept_level = work->last ? scene_get_kept_level(work->last, p->entity) : 0;
-    const float simpler_squared = kept_level ? distance_squared * scene_margin_squared : distance_squared;
+    const uint32_t kept_level = work->last && p->is_level_kept ? scene_get_kept_level(work->last, p->entity) : 0;
     *visibility = CULLED;
-    if (p->over_smallest_squared * pixels_squared < simpler_squared)
+    if (p->over_smallest_squared * pixels_squared < distance_squared * (kept_level ? scene_margin_squared : 1))
         return (chosen_looks){scene_no_look};
     chosen_looks chosen = {p->look};
     uint32_t level = 0;
     if (p->levels) {
         const scene_levels *levels = &work->render->levels[p->levels - 1];
         const float size_squared = p->size_squared * pixels_squared;
-        level = scene_choose_level(levels, size_squared, distance_squared, simpler_squared, kept_level);
+        level = scene_choose_level(levels, size_squared, distance_squared, kept_level);
         const cog_scene_level_choice choice = work->v->level_choice;
         const scene_level *coming = &levels->items[choice == COG_SCENE_LEVEL_SIMPLEST ? levels->simplest : level];
         chosen.look = coming->look;
-        if (choice == COG_SCENE_LEVEL_FADING && scene_is_fading(coming, size_squared, distance_squared))
+        if (choice == COG_SCENE_LEVEL_FADING && scene_is_fading(coming, size_squared, distance_squared)) {
+            const uint8_t share = scene_get_share(coming, size_squared, distance_squared);
             chosen = (chosen_looks){coming->look_before, coming->look,
-                                    scene_get_share(coming, size_squared, distance_squared)};
+                                    scene_share_going | (coming->is_whole ? 0 : share),
+                                    coming->is_whole ? scene_largest_share : share};
+        }
     }
     if (work->kept) work->kept[p->entity.index] = (uint8_t)(level + 1);
     *visibility = UNSEEN;
@@ -1227,10 +1241,10 @@ static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
         uint32_t depth = depth_key(-cog_mat4_transform_point(work->v->view, c).z);
         *seen = see_node(r, place, p->draw_order, depth);
         if (!chosen.share) continue;
-        seen->share = chosen.share | scene_share_going;
+        seen->share = chosen.share;
         seen_node *second = seen + r->count;
         *second = see_node(r, chosen.second, p->draw_order, depth);
-        second->share = chosen.share;
+        second->share = chosen.second_share;
         second_count++;
     }
     __atomic_fetch_add(&work->second_count, second_count, __ATOMIC_RELAXED);

@@ -62,8 +62,13 @@ void scene_find_level_fades(scene_levels *levels, float part) {
         uint32_t before = i - 1;
         while (before && levels->items[before].pixels_squared <= level->pixels_squared) before--;
         level->look_before = levels->items[before].look;
+        const scene_fade_state fade = level->fade, fade_before = levels->items[before].fade;
+        const bool is_switching = fade == SCENE_FADE_NONE || fade_before == SCENE_FADE_NONE;
+        level->is_whole = fade == SCENE_FADE_AWAITED || fade_before == SCENE_FADE_AWAITED;
+        levels->is_switching |= is_switching;
+        level->kept_squared = level->pixels_squared * (is_switching ? scene_margin_squared : 1);
         // One stood in for by the level before, or with no mesh beside it, is drawn alone from the start.
-        const bool is_alone = level->look == level->look_before || level->look == scene_no_look ||
+        const bool is_alone = is_switching || level->look == level->look_before || level->look == scene_no_look ||
                               level->look_before == scene_no_look;
         const float kept = is_alone ? 1 : 1 - part;
         level->end_squared = fmaxf(level->pixels_squared * kept * kept, next_squared);

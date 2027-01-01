@@ -2,7 +2,8 @@
 // Scene, Levels of detail), in a child stepping an offscreen cog_test_run: through lit, unlit and a shader of the
 // game's own, opaque and blended, with one of them moved by a joint, at three places of the zone, with multisampling
 // and without: each pixel is one level's, whole, none is neither's or both's, and the simpler one has its share; and so
-// with each level drawn by number by a subscriber, each as often and where its own numbers say, or not at all.
+// with each level drawn by number by a subscriber, each as often and where its own numbers say, or not at all. Until
+// the variant for it is ready both are drawn whole.
 
 #include "cog.h"
 #include "metrics.h"
@@ -91,22 +92,27 @@ static cog_material make_material(cog_gfx_shader shader, cog_gfx_blend blend, co
 // Where each of the three stands, and how far its simpler level has come.
 static const float places[3] = {-210, 0, 210}, comes[3] = {.25f, .5f, .9f};
 
-// A tilted square 120 pixels wide, its edges through pixels: in red, and in green where it has come so far.
-static cog_entity make_fading(int place, cog_gfx_shader shader, cog_gfx_blend blend, const char *color_var,
-                              cog_component instance) {
+// A tilted square 120 pixels wide, its edges through pixels, of the first of colored, and of the second where it has
+// come so far, x further right.
+static cog_entity make_fading_between(int place, float x, const cog_material colored[2]) {
     const float diagonal = 120 * 1.41421356f;
     const cog_mesh square = scene_api->mesh_get("cog:meshes/quad");
     const cog_mesh_lod levels[] = {{square}, {square, diagonal / (1 - .2f * comes[place])}};
     const cog_mesh_lods meshes = scene_api->mesh_lods_create(core_api->new_resource_id(), levels, 2);
-    const cog_material colored[] = {make_material(shader, blend, color_var, false, instance),
-                                    make_material(shader, blend, color_var, true, instance)};
     const cog_material_lods materials = scene_api->material_lods_create(core_api->new_resource_id(), colored, 2);
-    // The one moved by a joint ends about its place.
-    const float x = places[place] + (instance ? -60 : 0) + .3f;
-    const cog_transform transform = {{x, .4f, 0}, cog_quat_from_euler(0, 0, .3f), {120, 120, 1}};
+    const cog_transform transform = {{places[place] + x + .3f, .4f, 0}, cog_quat_from_euler(0, 0, .3f), {120, 120, 1}};
     return make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_lods_component(),
                                                scene_api->material_lods_component()},
                        (const void *const[]){&transform, &meshes, &materials}, 3);
+}
+
+// The same from red to green.
+static cog_entity make_fading(int place, cog_gfx_shader shader, cog_gfx_blend blend, const char *color_var,
+                              cog_component instance) {
+    const cog_material colored[] = {make_material(shader, blend, color_var, false, instance),
+                                    make_material(shader, blend, color_var, true, instance)};
+    // The one moved by a joint ends about its place.
+    return make_fading_between(place, instance ? -60 : 0, colored);
 }
 
 // Checks that each pixel of fading is green as in whole, or as much red in its place, and how many are green.
@@ -165,6 +171,101 @@ TEST_CHILD(fades_between_levels) {
 TEST(each_pixel_is_one_levels_while_it_fades_into_the_next_by_its_share_in_every_shader_and_multisampled) {
     struct test_child child;
     SPAWN(fades_between_levels, &child);
+    check_child(&child);
+}
+
+// ---- before its variant is ready
+
+static cog_entity make_white_fading(int place, cog_material from, cog_material to, cog_component color) {
+    const cog_entity entity = make_fading_between(place, 0, (const cog_material[]){from, to});
+    put(scene_world, entity, color, (float[4]){1, 1, 1, 1});
+    return entity;
+}
+
+// Counts the pixels that whole has green and drawn has green, red and both.
+static void count_drawn(const uint8_t *drawn, const uint8_t *whole, uint32_t counts[4]) {
+    memset(counts, 0, 4 * sizeof *counts);
+    for (int32_t i = 0; i < target_width * target_height * 4; i += 4) {
+        if (whole[i + 1] != 255) continue;
+        const bool is_green = drawn[i + 1] == 255, is_red = drawn[i + 2] == 255;
+        counts[0]++;
+        counts[1] += is_green;
+        counts[2] += is_red;
+        counts[3] += is_green && is_red;
+    }
+}
+
+static void fading_first(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    depth = make_target(COG_GFX_FORMAT_DEPTH32F, 1);
+    const cog_component color = sized_component(16);
+    cog_gfx_shader shaders[3];
+    cog_material greens[3];
+    for (int i = 0; i < 3; i++) {
+        shaders[i] = gfx_api->shader_create(core_api->new_resource_id(), own_wgsl, nullptr, 0);
+        greens[i] = make_material(shaders[i], COG_GFX_BLEND_ADD, "", true, color);
+    }
+    const cog_material red = make_material(shaders[0], COG_GFX_BLEND_ADD, "", false, color);
+    static uint8_t whole[target_width * target_height * 4], picture[target_width * target_height * 4];
+    uint32_t counts[4];
+    scene_api->set_detail_fade(0);
+    cog_entity entity = make_white_fading(1, red, greens[0], color);
+    CHECK(settle_shader(shaders[0]) && settle_shader(shaders[1]) && settle_shader(shaders[2]));
+    CHECK(read_whole_target(whole));
+    destroy_entity(scene_world, entity);
+
+    // Red's is ready by another's fade, and green's not.
+    scene_api->set_detail_fade(.2f);
+    make_white_fading(0, red, red, color);
+    CHECK(platform_api->test_step() && settle_variants());
+    entity = make_white_fading(1, red, greens[0], color);
+    CHECK(read_whole_target(picture));
+    count_drawn(picture, whole, counts);
+    CHECK(counts[0] > 120 * 120 * 9 / 10);
+    CHECK_EQ_UINT(counts[0], counts[3]);
+    CHECK(settle_variants());
+    // And by its share beside another whose green fades for the first time, into what is not ready.
+    make_white_fading(2, greens[0], greens[1], color);
+    CHECK(read_whole_target(picture));
+    count_drawn(picture, whole, counts);
+    CHECK_EQ_UINT(counts[0], counts[1] + counts[2]);
+    CHECK_EQ_UINT(0, counts[3]);
+    destroy_entity(scene_world, entity);
+
+    // The other way round: green's is ready, and that of a red drawn before only whole is not.
+    const cog_material late = make_material(shaders[0], COG_GFX_BLEND_ADD, "", false, color);
+    scene_api->set_detail_fade(0);
+    entity = make_white_fading(1, late, late, color);
+    CHECK(read_whole_target(picture));
+    destroy_entity(scene_world, entity);
+    scene_api->set_detail_fade(.2f);
+    entity = make_white_fading(1, late, greens[0], color);
+    CHECK(read_whole_target(picture));
+    count_drawn(picture, whole, counts);
+    CHECK_EQ_UINT(counts[0], counts[2]);
+    // Its largest share is 127 of 128.
+    CHECK(counts[1] > counts[0] * 98 / 100);
+    destroy_entity(scene_world, entity);
+
+    // One never drawn with at all, so nothing of it is ready.
+    make_white_fading(1, red, greens[2], color);
+    CHECK(read_whole_target(picture));
+    count_drawn(picture, whole, counts);
+    CHECK_EQ_UINT(counts[0], counts[2]);
+}
+
+BODY(fading_first)
+
+TEST_CHILD(fades_first) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_into, nullptr);
+    run_offscreen(body_fading_first);
+}
+
+TEST(both_levels_are_drawn_whole_until_the_variant_that_fades_is_ready_for_each) {
+    struct test_child child;
+    SPAWN(fades_first, &child);
     check_child(&child);
 }
 

@@ -316,7 +316,8 @@ static bool is_grid_pending(void) {
     for (size_t i = 0; i < sizeof grid_ids / sizeof *grid_ids; i++)
         if (embedded_get_state(grid_ids[i].id, grid_ids[i].type) == COG_RESOURCE_PENDING) return true;
     cog_component instance;
-    return !scene_material_ready(grid_material, &instance, "test");
+    scene_fade_state fade;
+    return !scene_material_ready(grid_material, &instance, &fade, "test");
 }
 
 static void losing_the_device(void) {
