@@ -6,6 +6,8 @@
 // Those texels are counted from a place near the camera. Counted from the world's origin, a sun that turns would sweep
 // them over things far from there by many texels a frame.
 //
+// What is drawn into it is less than it covers: only what stands in the cascade or toward the sun from it.
+//
 // A spot light's holds its cone, and stands as the light does.
 
 #include "scene/builtin/shadows.h"
@@ -78,8 +80,8 @@ scene_sun_view scene_fit_sun_view(const scene_view_slice *slice, cog_vec3 direct
     const float wider = slice->is_orthographic ? 0 : slice->spread;
     const float along = fminf((slice->from + slice->to) / 2 * (1 + wider), slice->to);
     const float beyond = slice->to - along;
-    // How many times side and up it is wide at its ends.
-    const float from_width = slice->is_orthographic ? 1 : slice->from, to_width = slice->is_orthographic ? 1 : slice->to;
+    // How many times side and up it is wide at its end.
+    const float to_width = slice->is_orthographic ? 1 : slice->to;
     const float least_radius = sqrtf(beyond * beyond + to_width * to_width * slice->spread);
     const float radius = slice->is_orthographic ? round_up_coarsely(least_radius) : least_radius;
     const float texel = 2 * radius / find_inner_size(size, border);
@@ -95,13 +97,53 @@ scene_sun_view scene_fit_sun_view(const scene_view_slice *slice, cog_vec3 direct
     view.m[12] = -(origin.x + roundf(middle.x / texel) * texel);
     view.m[13] = -(origin.y + roundf(middle.y / texel) * texel);
     view.m[14] = -(origin.z + roundf(middle.z / texel) * texel);
-    // The slice is nearest to the light at a corner of one of its ends.
-    const cog_vec3 to_light = cog_vec3_scale(direction, -1);
-    const float slant = cog_vec3_dot(slice->direction, to_light);
-    const float aside = fabsf(cog_vec3_dot(slice->side, to_light)) + fabsf(cog_vec3_dot(slice->up, to_light));
-    const float toward = cog_mat4_transform_point(view, slice->position).z +
-                         fmaxf(slice->from * slant + from_width * aside, slice->to * slant + to_width * aside);
-    return (scene_sun_view){view, cog_mat4_ortho(-half, half, -half, half, 0, half), texel, toward};
+    return (scene_sun_view){view, cog_mat4_ortho(-half, half, -half, half, 0, half), texel};
+}
+
+static void add_plane(scene_frustum *swept, cog_vec3 normal, float offset) {
+    const uint32_t i = swept->count++;
+    const float length = cog_vec3_length(normal);
+    swept->x[i] = normal.x / length;
+    swept->y[i] = normal.y / length;
+    swept->z[i] = normal.z / length;
+    swept->offset[i] = offset / length;
+}
+
+scene_frustum scene_sweep_slice(const scene_view_slice *slice, cog_vec3 direction, float distance, float margin) {
+    // Its six sides, opposite ones side by side, their normals inwards: the ends, then left and right, below and above.
+    const cog_vec3 along = slice->direction, back = cog_vec3_scale(along, -1);
+    // Those of a perspective view meet at the camera, and lean along it by as much as it widens.
+    const bool is_straight = slice->is_orthographic;
+    const cog_vec3 across = cog_vec3_scale(along, is_straight ? 0 : cog_vec3_dot(slice->side, slice->side)),
+                   upright = cog_vec3_scale(along, is_straight ? 0 : cog_vec3_dot(slice->up, slice->up));
+    const float wide = is_straight ? cog_vec3_length(slice->side) : 0,
+                high = is_straight ? cog_vec3_length(slice->up) : 0;
+    const cog_vec3 normals[6] = {along,
+                                 back,
+                                 cog_vec3_normalize(cog_vec3_add(across, slice->side)),
+                                 cog_vec3_normalize(cog_vec3_sub(across, slice->side)),
+                                 cog_vec3_normalize(cog_vec3_add(upright, slice->up)),
+                                 cog_vec3_normalize(cog_vec3_sub(upright, slice->up))};
+    const float insides[6] = {-slice->from, slice->to, wide, wide, high, high}; // how far within each the camera is
+    scene_frustum swept = {};
+    float offsets[6], facings[6]; // below 0 for one that faces the light, through which the slice is swept out
+    for (uint32_t i = 0; i < 6; i++) {
+        offsets[i] = insides[i] + margin - cog_vec3_dot(normals[i], slice->position);
+        // One along the light but for rounding stays, and is wrong by a millimetre for each kilometre.
+        const float facing = -cog_vec3_dot(normals[i], direction);
+        facings[i] = facing > -1e-6f ? fmaxf(facing, 0) : facing;
+        if (facings[i] >= 0) add_plane(&swept, normals[i], offsets[i]);
+        else if (distance) add_plane(&swept, normals[i], offsets[i] - facings[i] * distance);
+    }
+    // Where a side it is swept out through meets one that stays, a plane through their edge goes along the light: the
+    // sum of the two in which each undoes how much the other faces it.
+    for (uint32_t i = 0; i < 6; i++)
+        for (uint32_t j = 0; j < 6; j++)
+            if (facings[i] < 0 && facings[j] >= 0 && i / 2 != j / 2)
+                add_plane(&swept,
+                          cog_vec3_add(cog_vec3_scale(normals[i], facings[j]), cog_vec3_scale(normals[j], -facings[i])),
+                          offsets[i] * facings[j] - offsets[j] * facings[i]);
+    return swept;
 }
 
 scene_spot_view scene_fit_spot_view(const scene_light *light, float near, float widest, uint32_t size, float border) {

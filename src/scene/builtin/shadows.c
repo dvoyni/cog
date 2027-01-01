@@ -177,8 +177,10 @@ static bool draw_cascade(const seen_camera *camera, const scene_light *sun, cons
     };
     // By a matrix of zeros every point is lit, whatever the layer holds.
     shadows.values.maps[place] = (gpu_shadow_map){};
-    if (!scene_draw_casters(camera->scene, &pass, caster_distance ? fitted.toward + caster_distance : INFINITY,
-                            settings->smallest_size))
+    // What darkens its edge may stand beside it by the border, and by a corner of the samples that much across.
+    const scene_frustum swept = scene_sweep_slice(cascade, sun->direction, caster_distance,
+                                                 1.4143f * border * fitted.texel);
+    if (!scene_draw_casters(camera->scene, &pass, &swept, settings->smallest_size))
         return false;
     shadows.values.maps[place] = scene_make_gpu_shadow_map(&pass.view, &pass.projection, fitted.texel);
     return true;

@@ -70,7 +70,6 @@ typedef struct scene_sun_view {
     cog_mat4 projection; // as deep as the map is wide from the middle on, its near plane in the middle, to be put where
                          // what casts begins
     float texel;         // metres
-    float toward;        // metres from its middle toward the light to the nearest of the slice to it
 } scene_sun_view;
 
 // The view of a light shining along direction, of length 1, into a map of size texels a side that holds a sphere round
@@ -78,6 +77,10 @@ typedef struct scene_sun_view {
 // size and apart by whole texels, so that an edge in them stands still. An orthographic one's size takes coarse steps,
 // so its maps are so too while from and to change by less.
 scene_sun_view scene_fit_sun_view(const scene_view_slice *slice, cog_vec3 direction, uint32_t size, float border);
+
+// The planes of slice, each of its sides put margin metres out, swept toward a light that shines along direction, of
+// length 1: of all from which something can darken a part of it. By distance metres, or 0 for however far.
+scene_frustum scene_sweep_slice(const scene_view_slice *slice, cog_vec3 direction, float distance, float margin);
 
 // What a spot light sees.
 typedef struct scene_spot_view {
