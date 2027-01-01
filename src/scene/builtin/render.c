@@ -452,10 +452,11 @@ typedef struct found_look {
 } found_look;
 
 // The looks one thread's share of a gather found, each at its hash's place, the last to land there: so entities whose
-// looks alternate, as a game's sprites of several atlases do, take the locks a lookup takes once each, not every time
-// two neighbours differ. last is the last entity's, as neighbours mostly share theirs.
+// looks alternate, as a game's sprites of several atlases or its many kinds of mesh do, take the locks a lookup takes
+// once each, not every time two neighbours differ. last is the last entity's, as neighbours mostly share theirs.
+constexpr uint32_t found_look_bits = 7;
 typedef struct found_looks {
-    found_look items[32];
+    found_look items[1u << found_look_bits];
     const found_look *last;
     look looked_up; // the last mesh and material looked up, drawn NULL while the mesh is not ready
     bool usable;    // whether that material is
@@ -623,7 +624,7 @@ static inline const found_look *find_look(gathering *g, found_looks *found, cog_
     static const scene_atlas none;
     if (!atlas) atlas = &none;
     if (found->last && is_look_of(found->last, mesh, material, atlas, lods, mirrored)) return found->last;
-    found_look *item = &found->items[hash_look(mesh, material, atlas->texture, mirrored) >> 59];
+    found_look *item = &found->items[hash_look(mesh, material, atlas->texture, mirrored) >> (64 - found_look_bits)];
     found->last = item;
     if (is_look_of(item, mesh, material, atlas, lods, mirrored)) return item;
     *item = (found_look){mesh, material, *atlas, lods, mirrored};
@@ -1089,9 +1090,19 @@ static void order_entries(entry_list *list, entry **spare) {
     list->sorted = true;
 }
 
+#ifdef COG_SCENE_SORT_CHOICE
+// For bench/lods/ alone, whose library has it: opaque draws by their looks, and so by material and mesh together,
+// instead.
+extern bool scene_is_sorted_by_mesh;
+bool scene_is_sorted_by_mesh;
+#endif
+
 // Opaque draws, front to back by their nearest nodes, those at one depth in tree order.
 static int by_batch_order(const void *a_, const void *b_) {
     const batch *a = a_, *b = b_;
+#ifdef COG_SCENE_SORT_CHOICE
+    if (scene_is_sorted_by_mesh && a->look != b->look) return a->look < b->look ? -1 : 1;
+#endif
     if (a->depth != b->depth) return a->depth < b->depth ? -1 : 1;
     return a->tree < b->tree ? -1 : a->tree > b->tree;
 }

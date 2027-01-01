@@ -532,6 +532,8 @@ const Options = struct {
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.Optimize,
     single_thread: bool,
+    /// Whether scene can sort opaque things by mesh instead, by a variable: for `bench-lods` alone, never a game.
+    sort_choice: bool = false,
     /// Whether the release libraries keep their function names, and with them their debug info.
     keep_function_names: bool = false,
     /// Android's NDK; null on every other target.
@@ -1203,6 +1205,7 @@ fn cogPartLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, part
     // Linux's window code compiles against the vendored X11 headers and loads the libraries at run time.
     if (OsDir.linux.builds(t)) for (linux_include_dirs) |dir| mod.addIncludePath(b.path(dir));
     if (o.single_thread) mod.addCMacro("COG_SINGLE_THREAD", "1");
+    if (o.sort_choice) mod.addCMacro("COG_SCENE_SORT_CHOICE", "1");
     // cog.h's COG_API exports what it marks while cog's dynamic library builds.
     if (linkage == .dynamic) mod.addCMacro("COG_EXPORTS", "1");
     for (sources ++ vendor_sources) |s| {
@@ -3746,9 +3749,9 @@ fn addPackageBuild(b: *std.Build, folder: std.Build.LazyPath, what: []const u8, 
 /// built for the host in ReleaseFast against this tree's libcog.a, which they
 /// share: `bench-sprites`, `bench-ui`, `bench-prefabs`, `bench-characters`,
 /// whose library is in single-thread mode, as what it measures is held to one
-/// thread, `bench-faces` and `bench-terrain`. The last four run on the web too,
-/// in ReleaseSmall, as a game ships there, and the last two on Android, from a
-/// folder under `android_folder`, `-Dandroid-test-folder`.
+/// thread, `bench-faces`, `bench-terrain` and `bench-lods`. The last five run on
+/// the web too, in ReleaseSmall, as a game ships there, and the last three on
+/// Android, from a folder under `android_folder`, `-Dandroid-test-folder`.
 fn addBench(b: *std.Build, o: Options, android_folder: []const u8) void {
     const sprites = b.step("bench-sprites", "Build the sprites benchmark for the host and run it, on the world and on v0.1.0, from C and Go");
     const ui = b.step("bench-ui", "Build the UI benchmark for the host and run it, from C and Go");
@@ -3756,6 +3759,11 @@ fn addBench(b: *std.Build, o: Options, android_folder: []const u8) void {
     const characters = b.step("bench-characters", "Build the characters benchmark for the host, or the web, and run it");
     const faces = b.step("bench-faces", "Build the faces benchmark for the host, the web or Android, and run it");
     const terrain = b.step("bench-terrain", "Build the terrain benchmark for the host, the web or Android, and run it");
+    const lods = b.step("bench-lods", "Build the levels of detail benchmark for the host, the web or Android, and run it");
+    const lods_part_names = b.option([]const u8, "lods-parts", "The parts bench-lods runs alone, apart by commas: props, crowd, order, copies, search, first-fade, loading, choosing") orelse "";
+    var lods_parts: std.ArrayList([]const u8) = .empty;
+    var each_part = std.mem.tokenizeScalar(u8, lods_part_names, ',');
+    while (each_part.next()) |part| lods_parts.append(b.allocator, part) catch @panic("OOM");
     const web = OsDir.web.builds(o.target.result);
     if (web) {
         var small = o;
@@ -3765,14 +3773,19 @@ fn addBench(b: *std.Build, o: Options, android_folder: []const u8) void {
         addWebBench(b, small, characters, characters_bench, libcog);
         addWebBench(b, small, faces, faces_bench, libcog);
         addWebBench(b, small, terrain, terrain_bench, libcog);
+        addLodsBench(b, small, lods, lods_parts.items, android_folder);
     } else if (!o.target.query.isNative()) {
         prefabs.dependOn(&b.addFail("bench-prefabs runs on the host and on wasm32-wasi: leave out another -Dtarget").step);
         characters.dependOn(&b.addFail("bench-characters runs on the host and on wasm32-wasi: leave out another -Dtarget").step);
         if (OsDir.android.builds(o.target.result)) {
             addAndroidBenches(b, o, &.{ .{ .step = faces, .bench = faces_bench }, .{ .step = terrain, .bench = terrain_bench } }, android_folder);
+            var fast = o;
+            fast.optimize = .fast;
+            addLodsBench(b, fast, lods, lods_parts.items, android_folder);
         } else {
             faces.dependOn(&b.addFail("bench-faces runs on the host, on wasm32-wasi and on Android: leave out another -Dtarget").step);
             terrain.dependOn(&b.addFail("bench-terrain runs on the host, on wasm32-wasi and on Android: leave out another -Dtarget").step);
+            lods.dependOn(&b.addFail("bench-lods runs on the host, on wasm32-wasi and on Android: leave out another -Dtarget").step);
         }
     }
     if (!o.target.query.isNative()) {
@@ -3788,14 +3801,16 @@ fn addBench(b: *std.Build, o: Options, android_folder: []const u8) void {
     addWebBench(b, fast, prefabs, prefabs_bench, libcog);
     addWebBench(b, fast, faces, faces_bench, libcog);
     addWebBench(b, fast, terrain, terrain_bench, libcog);
+    addLodsBench(b, fast, lods, lods_parts.items, android_folder);
     var one_thread = fast;
     one_thread.single_thread = true;
     addWebBench(b, one_thread, characters, characters_bench, staticLibcog(b, one_thread, cogLibrary(b, one_thread, .static)));
 }
 
 /// A benchmark that runs on the web too: `bench/<name>/`, in C alone, with the
-/// arguments its run there gives `tests/web/runner.js`.
-const WebBench = struct { name: []const u8, files: []const []const u8, runner_args: []const []const u8 = &.{} };
+/// arguments its run there gives `tests/web/runner.js`, and whether it reads
+/// cog's private headers and its WGSL.
+const WebBench = struct { name: []const u8, files: []const []const u8, runner_args: []const []const u8 = &.{}, is_reading_src: bool = false };
 
 /// `zig build bench-prefabs`: prefabs' proof, and a world's save.
 const prefabs_bench: WebBench = .{ .name = "prefabs", .files = &.{ "bench.c", "saves.c" } };
@@ -3818,54 +3833,107 @@ const terrain_bench: WebBench = .{
     .runner_args = &(.{"--test-timeout=900"} ++ machine_gpu_args),
 };
 
+/// `zig build bench-lods`: levels of detail's proof, on the machine's GPU.
+const lods_bench: WebBench = .{
+    .name = "lods",
+    .files = &.{ "bench.c", "internals.c", "loading.c", "models.c", "stage.c" },
+    .runner_args = &(.{"--test-timeout=900"} ++ machine_gpu_args),
+    .is_reading_src = true,
+};
+
+/// Has `step` run `lods_bench` with `parts` its arguments, over a library of
+/// its own, which can sort opaque things by mesh. Where there are threads it is
+/// two programs, one after the other, the second with cog in single-thread
+/// mode, since what choosing levels takes is held to one thread.
+fn addLodsBench(b: *std.Build, o: Options, step: *std.Build.Step, parts: []const []const u8, android_folder: []const u8) void {
+    var last: ?*std.Build.Step = null;
+    for ([_]bool{ false, true }) |is_on_one_thread| {
+        var own = o;
+        own.sort_choice = true;
+        own.single_thread = o.single_thread or is_on_one_thread;
+        const exe = benchProgram(b, own, lods_bench, staticLibcog(b, own, cogLibrary(b, own, .static)));
+        const run = if (OsDir.web.builds(o.target.result))
+            runWebBench(b, own, lods_bench, exe)
+        else if (OsDir.android.builds(o.target.result))
+            runAndroidBench(b, lods_bench, exe, android_folder)
+        else host: {
+            const own_run = std.Build.Step.Run.create(b, "run the lods benchmark");
+            own_run.addFileArg(exe.getEmittedBin());
+            break :host own_run;
+        };
+        run.stdio = .inherit;
+        run.addArgs(parts);
+        if (last) |before| run.step.dependOn(before);
+        last = &run.step;
+        if (o.single_thread) break;
+    }
+    step.dependOn(last.?);
+}
+
 /// `bench`'s module over `libcog`, for any target.
 fn benchModule(b: *std.Build, o: Options, bench: WebBench, libcog: std.Build.LazyPath) *std.Build.Module {
     const web = OsDir.web.builds(o.target.result);
     const mod = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true, .stack_protector = if (web) false else null });
     mod.addIncludePath(b.path("include"));
     mod.addIncludePath(b.path("vendor/stb"));
+    if (bench.is_reading_src) {
+        mod.addIncludePath(b.path("src"));
+        mod.addEmbedPath(stripWgslSources(b));
+        if (o.single_thread or web) mod.addCMacro("COG_SINGLE_THREAD", "1");
+    }
     mod.addCSourceFiles(.{ .root = b.path(b.fmt("bench/{s}", .{bench.name})), .files = bench.files, .flags = &example_flags });
     mod.addObjectFile(libcog);
     linkWgpuNeeds(mod, o.target.result);
     return mod;
 }
 
-/// Builds each benchmark for Android in ReleaseFast and has its step run it on
-/// the device adb sees, as a test program runs, from a folder of its own under
-/// `folder`.
+/// Builds each benchmark for Android in ReleaseFast and has its step run it
+/// there, from a folder of its own under `folder`.
 fn addAndroidBenches(b: *std.Build, o: Options, benches: []const struct { step: *std.Build.Step, bench: WebBench }, folder: []const u8) void {
     var fast = o;
     fast.optimize = .fast;
     const libcog = staticLibcog(b, fast, cogLibrary(b, fast, .static));
-    const runner = hostRunnerExe(b, "android");
-    for (benches) |each| {
-        const run = b.addRunArtifact(runner);
-        run.setName(b.fmt("run the {s} benchmark through adb", .{each.bench.name}));
-        run.addArg(folder);
-        run.addArtifactArg(targetExe(b, fast, each.bench.name, benchModule(b, fast, each.bench, libcog)));
-        run.stdio = .inherit;
-        each.step.dependOn(&run.step);
-    }
+    for (benches) |each| each.step.dependOn(&runAndroidBench(b, each.bench, benchProgram(b, fast, each.bench, libcog), folder).step);
 }
 
-/// Builds `bench` over `libcog` and runs it. On the web it runs as a test
-/// program does, in `tests/web/runner.js`, its page isolated for the finer
-/// clock.
+/// `bench`'s program over `libcog`.
+fn benchProgram(b: *std.Build, o: Options, bench: WebBench, libcog: std.Build.LazyPath) *std.Build.Step.Compile {
+    const mod = benchModule(b, o, bench, libcog);
+    if (o.target.result.abi.isAndroid()) return targetExe(b, o, bench.name, mod);
+    return b.addExecutable(.{ .name = bench.name, .root_module = mod });
+}
+
+/// Runs `exe`, `bench`'s, on the device adb sees.
+fn runAndroidBench(b: *std.Build, bench: WebBench, exe: *std.Build.Step.Compile, folder: []const u8) *std.Build.Step.Run {
+    const run = b.addRunArtifact(hostRunnerExe(b, "android"));
+    run.setName(b.fmt("run the {s} benchmark through adb", .{bench.name}));
+    run.addArg(folder);
+    run.addArtifactArg(exe);
+    run.stdio = .inherit;
+    return run;
+}
+
+/// Builds `bench` over `libcog` and runs it.
 fn addWebBench(b: *std.Build, o: Options, step: *std.Build.Step, bench: WebBench, libcog: std.Build.LazyPath) void {
-    const exe = b.addExecutable(.{ .name = bench.name, .root_module = benchModule(b, o, bench, libcog) });
-    const run_name = b.fmt("run the {s} benchmark", .{bench.name});
-    if (!OsDir.web.builds(o.target.result)) return runInTurn(b, step, &.{exe.getEmittedBin()}, run_name);
+    const exe = benchProgram(b, o, bench, libcog);
+    if (!OsDir.web.builds(o.target.result)) return runInTurn(b, step, &.{exe.getEmittedBin()}, b.fmt("run the {s} benchmark", .{bench.name}));
+    step.dependOn(&runWebBench(b, o, bench, exe).step);
+}
+
+/// Runs `exe`, `bench`'s, as a test program runs on the web, in
+/// `tests/web/runner.js`, its page isolated for the finer clock.
+fn runWebBench(b: *std.Build, o: Options, bench: WebBench, exe: *std.Build.Step.Compile) *std.Build.Step.Run {
     exe.wasi_exec_model = .reactor;
     const folder = b.addWriteFiles();
     addHarnessFiles(b, folder, "", exe, getCogJs(b, o.optimize));
     const run = b.addSystemCommand(&.{"node"});
-    run.setName(run_name);
+    run.setName(b.fmt("run the {s} benchmark", .{bench.name}));
     run.addFileArg(b.path("tests/web/runner.js"));
     run.addArgs(&.{ b.fmt("--name={s}", .{bench.name}), "--isolated" });
     run.addArgs(bench.runner_args);
     run.addDirectoryArg(folder.getDirectory());
     run.stdio = .inherit;
-    step.dependOn(&run.step);
+    return run;
 }
 
 /// `zig build bench-sprites`: v0.2.0's proof. `bench/sprites/` from C and
