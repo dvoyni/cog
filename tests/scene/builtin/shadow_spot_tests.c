@@ -28,10 +28,6 @@ static cog_entity add_mesh(const char *mesh_id, cog_vec3 position, cog_vec3 scal
                        (const void *const[]){&transform, &mesh}, 2);
 }
 
-static cog_light *write_light(cog_entity light) {
-    return ecs_api->entity_write(scene_world, light, scene_api->light_component());
-}
-
 static cog_quat look_down(void) {
     return cog_quat_from_euler(-1.57079633f, 0, 0);
 }
@@ -54,6 +50,7 @@ static uint32_t count_layers(uint32_t index) {
 }
 
 static void drawing_maps(void) {
+    redraw_every_map();
     make_scene_clearing_to((cog_color){0, 0, 0, 255}); // seen by an orthographic camera of 640 by 200 m
     scene_inspect(true);
     put(scene_world, scene_camera, scene_api->camera_component(),
@@ -202,6 +199,7 @@ static bool step_frames(int count) {
 // Three lamps like each other at -20, 0 and 20 m, each over a box, of which two may cast. A shadow fades over a quarter
 // of a second, 15 frames.
 static void picking(void) {
+    redraw_every_map();
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     scene_inspect(true);
     cog_shadow_settings settings = scene_api->get_shadow_settings();
@@ -352,6 +350,7 @@ TEST(of_more_lamps_than_may_cast_the_largest_do_and_each_until_another_is_far_la
 
 // Two hundred suns that ask, and as many that may cast, by no cascades, beside a lamp.
 static void leaving_suns_out(void) {
+    redraw_every_map();
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     scene_inspect(true);
     cog_shadow_settings settings = scene_api->get_shadow_settings();

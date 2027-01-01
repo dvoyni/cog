@@ -318,6 +318,7 @@ static void write_changes(terrain_resource *terrain) {
     update_edges(terrain);
     if (!terrain->undrawn_areas.count && !terrain->undrawn_paint.count) return;
     const double began = metric_begin_timing(&update_time);
+    terrain->drawn_change_count += terrain->undrawn_areas.count > 0;
     for (uint32_t i = 0; i < terrain->undrawn_areas.count; i++) write_change(terrain, terrain->undrawn_areas.items[i]);
     for (uint32_t i = 0; i < terrain->undrawn_paint.count; i++)
         write_paint_change(terrain, terrain->undrawn_paint.items[i]);

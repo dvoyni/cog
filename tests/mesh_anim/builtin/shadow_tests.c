@@ -1,9 +1,11 @@
 // The shadows of what mesh_anim moves (architecture.md, Scene, Shadows), in a child stepping an offscreen cog_test_run:
 // by pixels, the shadows alone of a skinned mesh in its character's pose and of one with a morph target on, neither of
-// which the camera itself shows, against those of meshes placed and made so by hand.
+// which the camera itself shows, against those of meshes placed and made so by hand. And on headless, by the count of
+// maps drawn, that a map is drawn again while what is in it moves and kept while it does not.
 
 #include "mesh_anim/characters.h"
 #include "mesh_anim/builtin/moving.h"
+#include "scene/builtin/kept_maps.h"
 #include "scene/builtin/offscreen.h"
 #include "run.h"
 #include "test.h"
@@ -98,5 +100,79 @@ TEST_CHILD(casts_moved) {
 TEST(a_shadow_has_its_characters_pose_and_its_meshs_shape_where_the_camera_does_not_show_them) {
     struct test_child child;
     SPAWN(casts_moved, &child);
+    check_child(&child);
+}
+
+// ---- which maps are kept
+
+// A character at x whose figure its hips hold and a lamp over it, in whose map it is alone, above a floor.
+static cog_entity put_lit_character(float x, cog_skeleton skeleton, cog_mesh mesh, cog_entity *figure) {
+    const cog_skin_joint bound = {"hips", cog_mat4_identity(), {{0, 0, 0}, {1, 2, 0}}};
+    const cog_skin skin =
+        mesh_anim_api->skin_create(core_api->new_resource_id(), &(cog_skin_desc){skeleton, &bound, 1});
+    const cog_entity character =
+        create_character(scene_world, (cog_entity){}, (cog_transform){{x, 0, -20}, unturned, unscaled}, skeleton);
+    *figure = put_shape((cog_transform){{}, unturned, unscaled}, mesh, (cog_material){});
+    put(scene_world, *figure, scene_api->node_component(), &(cog_node){.parent = character});
+    put(scene_world, *figure, mesh_anim_api->skin_component(), &skin);
+    put_shape((cog_transform){{x, -1, -20}, unturned, unscaled}, scene_api->mesh_get("cog:meshes/cube"),
+              (cog_material){});
+    const cog_transform above = {{x, 5, -20}, cog_quat_from_euler(-1.57079633f, 0, 0), unscaled};
+    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->light_component()},
+                (const void *const[]){&above, &(cog_light){.type = COG_LIGHT_SPOT, .range = 8, .outer_angle = .6f,
+                                                           .cast_shadows = true, .layers = 1 | cast_alone}}, 2);
+    return character;
+}
+
+static void keep_maps(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    put(scene_world, scene_camera, scene_api->camera_component(), &(cog_camera){.fov_y = .8f, .far_plane = 50});
+    const cog_joint bone = {"hips", nullptr, {{}, {0, 0, 0, 1}, {1, 1, 1}}};
+    const cog_skeleton skeleton = create_skeleton(&bone, 1);
+    const cog_mesh mesh = make_figure(0);
+    cog_entity figures[2], characters[2];
+    for (int i = 0; i < 2; i++) characters[i] = put_lit_character(i ? 6 : -6, skeleton, mesh, &figures[i]);
+    const cog_gfx_shader lit = gfx_api->shader_get("cog:shaders/lit");
+    CHECK(step_until_shader_ready(lit) && step_until_dispatch_ready() && step_until_shader_ready(lit));
+    CHECK(platform_api->test_step() && platform_api->test_step());
+    CHECK_MAPS("nothing", 0, 2);
+
+    // One that plays, after one that stands still, both posed for one view.
+    const cog_motion_track sways = {"hips", COG_MOTION_TRACK_MOVE, false, 2, (const float[]){0, 1},
+                                    (const float[]){0, 0, 0, 1, 0, 0}};
+    const cog_motion swaying =
+        mesh_anim_api->motion_create(core_api->new_resource_id(), &(cog_motion_desc){skeleton, &sways, 1});
+    CHECK(mesh_anim_api->motion_play(scene, characters[1], nullptr, swaying, COG_MOTION_LOOP, 0));
+    CHECK(platform_api->test_step());
+    for (int i = 0; i < 3; i++) CHECK_MAPS("a motion that plays", 1, 1);
+    CHECK(mesh_anim_api->motion_set_speed(scene, characters[1], nullptr, 0));
+    CHECK(platform_api->test_step() && platform_api->test_step());
+    CHECK_MAPS("the motion held", 0, 2);
+
+    // And a face, here a side.
+    CHECK_DRAWN_AGAIN(1, 2, CHECK(mesh_anim_api->morph_set_weight(scene, figures[0], "Wide", .5f));
+                      CHECK(platform_api->test_step() && step_until_variants_ready());
+                      CHECK(platform_api->test_step() && platform_api->test_step());
+                      CHECK(mesh_anim_api->morph_set_weight(scene, figures[0], "Wide", .6f)));
+    // And one that the camera does not show, so that the map alone has it moved.
+    put(scene_world, figures[0], scene_api->visibility_component(), &(cog_visibility){true, cast_alone});
+    CHECK(platform_api->test_step() && platform_api->test_step());
+    CHECK_DRAWN_AGAIN(1, 2, CHECK(mesh_anim_api->morph_set_weight(scene, figures[0], "Wide", .7f)));
+}
+
+BODY(keep_maps)
+
+TEST_CHILD(keeps_maps) {
+    test_register_headless();
+    cog_plugin_register_builtins_3d();
+    cog_core_metrics_register();
+    test_get_apis();
+    platform_api->on_render(draw_scene, nullptr);
+    run_offscreen(body_keep_maps);
+}
+
+TEST(a_shadows_map_is_drawn_again_while_a_character_or_a_face_in_it_moves_and_kept_while_they_do_not) {
+    struct test_child child;
+    SPAWN(keeps_maps, &child);
     check_child(&child);
 }

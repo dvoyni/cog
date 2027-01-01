@@ -150,9 +150,10 @@ static uint32_t find_brightest_suns(const scene_lights *lights, const seen_camer
     return count;
 }
 
-// Draws the map of sun for cascade, a part of what camera sees, whose picture the pass picture draws, of what casts up to
-// caster_distance before it, 0 for however far, into the layer of maps at place, and puts it into the buffer's maps
-// there. Where nothing casts into it none is drawn, what is put there has all lit, and it is false.
+// Draws the map of sun, unless it is there already, for cascade, a part of what camera sees, whose picture the pass
+// picture draws, of what casts up to caster_distance before it, 0 for however far, into the layer of maps at place, and
+// puts it into the buffer's maps there. Where nothing casts into it none is drawn, what is put there has all lit, and
+// it is false.
 static bool draw_cascade(const seen_camera *camera, const cog_scene_pass *picture, const scene_light *sun,
                          const scene_view_slice *cascade, float caster_distance, cog_gfx_texture maps, uint32_t place) {
     const cog_shadow_settings *settings = &shadows.settings;
@@ -177,8 +178,13 @@ static bool draw_cascade(const seen_camera *camera, const cog_scene_pass *pictur
     // What darkens its edge may stand beside it by the border, and by a corner of the samples that much across.
     const scene_frustum swept = scene_sweep_slice(cascade, sun->direction, caster_distance,
                                                  1.4143f * border * fitted.texel);
-    if (!scene_lay_out_casters(camera->scene, &pass, &swept, settings->smallest_size)) return false;
-    scene_draw_map(camera->scene, &pass);
+    uint64_t number;
+    const scene_map_content content = scene_lay_out_map(camera->scene, &pass, &swept, settings, place, &number);
+    if (content == SCENE_MAP_EMPTY) return false;
+    if (content == SCENE_MAP_KEPT)
+        scene_count_kept_map();
+    else
+        scene_draw_map(camera->scene, &pass, place, number);
     shadows.values.maps[place] = scene_make_gpu_shadow_map(&pass.view, &pass.projection, fitted.texel);
     return true;
 }
@@ -222,7 +228,7 @@ static cog_gfx_texture draw_suns(cog_scene scene, cog_entity entity, cog_size si
     if (!sun_count) return (cog_gfx_texture){};
     const bool is_orthographic = camera.slice.is_orthographic;
     const uint32_t layers = is_orthographic ? 1 : shown->cascades;
-    const cog_gfx_texture maps = scene_get_maps(SCENE_SUN_MAPS, settings, sun_count * layers);
+    const cog_gfx_texture maps = scene_get_maps(SCENE_SUN_MAPS, settings, sun_count * layers, sun_count * layers);
     gpu_shadows *values = &shadows.values;
     bool is_any_drawn = false;
     for (uint32_t i = 0; i < sun_count; i++) {

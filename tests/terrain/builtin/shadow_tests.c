@@ -3,9 +3,10 @@
 // bright as with no shadows where none does, from a sun at every choice of levels, under an orthographic camera, from a
 // lamp and after a change; by a shader of the game's own too; and none where shadows do not reach. Then a roof of four
 // terrains with no light through it but by a hole that is cut and closed. And slopes that face the sun on land of
-// kilometres, with maps of 16 bits.
+// kilometres, with maps of 16 bits. And on headless, by the count of maps drawn, which changes of land a map shows.
 
 #include "run.h"
+#include "scene/builtin/kept_maps.h"
 #include "scene/builtin/offscreen.h"
 #include "terrain/builtin/looks.h"
 #include "terrain/lands.h"
@@ -182,6 +183,7 @@ static uint32_t count_drawn(uint32_t index) {
 }
 
 static void check_hills(void) {
+    redraw_every_map();
     make_lit_scene(20);
     const cog_camera wide = {.fov_y = .6f, .far_plane = 300};
     const cog_transform above = {{0, 45, 80}, cog_quat_from_euler(-.5f, 0, 0), {1, 1, 1}};
@@ -347,6 +349,7 @@ static uint16_t raise_slope(uint32_t x, uint32_t) {
 }
 
 static void check_wide(void) {
+    redraw_every_map();
     make_lit_scene(40);
     set_camera((cog_transform){{-3, 16, 0}, cog_quat_from_euler(.2f, -pi / 2, 0), {1, 1, 1}},
                (cog_camera){.fov_y = .9f, .far_plane = 2000});
@@ -378,5 +381,88 @@ TEST_CHILD(casts_wide) {
 TEST(a_slope_that_faces_the_sun_on_land_of_kilometres_has_no_stripes_to_be_seen_by_maps_of_16_bits) {
     struct test_child child;
     SPAWN(casts_wide, &child);
+    check_child(&child);
+}
+
+// ---- which maps are kept
+
+static uint16_t lay_flat(uint32_t, uint32_t) {
+    return 32768;
+}
+
+// Shows land of 64 m from x on, in patches of so many squares, and waits until the lamp's map has it.
+static void show_kept_land(float x, uint32_t patch_squares, cog_entity *land) {
+    static const uint8_t weights[65 * 65 * 4] = {255};
+    static const uint32_t grounds[] = {0, 1};
+    *land = show_terrain(
+        scene_world, (cog_entity){}, (cog_vec3){x, 0, -32},
+        create_terrain((cog_terrain_desc){.squares = 64, .grid_step = 1, .lowest = -8, .highest = 8,
+                                          .patch_squares = patch_squares, .splat_maps = {weights},
+                                          .splat_points = 65, .grounds = grounds, .ground_count = 2}, lay_flat));
+    CHECK(step_until_shader_ready(gfx_api->shader_get("cog:shaders/terrain")) && step_until_drawn(*land));
+    CHECK(platform_api->test_step() && step_until_variants_ready() && platform_api->test_step());
+    CHECK(platform_api->test_step());
+    CHECK_MAPS("land", 0, 1);
+}
+
+// From 46 to 54 m the land's points slide to the next level, in every one of these frames.
+static void check_sliding(void) {
+    for (int i = 0; i < 4; i++) {
+        transform_of(scene_world, scene_camera)->position.y = 48 + (float)i;
+        CHECK_MAPS("the camera where land slides", 1, 0);
+    }
+}
+
+static void check_kept(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    set_camera((cog_transform){{0, 40, 0}, cog_quat_from_euler(-pi / 2, 0, 0), {1, 1, 1}},
+               (cog_camera){.fov_y = .6f, .far_plane = 100});
+    add_light((cog_transform){{0, 20, 0}, cog_quat_from_euler(-pi / 2, 0, 0), {1, 1, 1}},
+              (cog_light){.type = COG_LIGHT_SPOT, .range = 30, .outer_angle = .5f, .cast_shadows = true});
+    cog_entity land, beside;
+    show_kept_land(-32, 16, &land);
+    CHECK_DRAWN_AGAIN(1, 1, write_height(scene_world, 0, 0, 3));
+    paint_area(scene_world, (cog_terrain_area){-4, -4, 8, 8}, 1, 255);
+    CHECK_MAPS("paint", 0, 1);
+    // Far nearer all of them stand on their own.
+    transform_of(scene_world, scene_camera)->position.y = 30;
+    CHECK(platform_api->test_step());
+    transform_of(scene_world, scene_camera)->position.y = 29;
+    CHECK_MAPS("the camera, far nearer than any level ends", 0, 1);
+    check_sliding();
+
+    // Two side by side and made one after the other, both changed at once by each edit where they meet.
+    destroy_entity(scene_world, land);
+    transform_of(scene_world, scene_camera)->position = (cog_vec3){32, 20, 0};
+    transform_of(scene_world, light)->position.x = 32;
+    show_kept_land(-32, 16, &land);
+    show_kept_land(32, 16, &beside);
+    for (int i = 1; i <= 4; i++) CHECK_DRAWN_AGAIN(1, 1, write_height(scene_world, 32, 0, (float)i));
+
+    // A patch as large as its land, which has no larger one to go over to, slides all the same.
+    destroy_entity(scene_world, land);
+    destroy_entity(scene_world, beside);
+    transform_of(scene_world, scene_camera)->position.x = 0;
+    transform_of(scene_world, light)->position.x = 0;
+    show_kept_land(-32, 64, &land);
+    check_sliding();
+}
+
+BODY(check_kept)
+
+TEST_CHILD(keeps_maps) {
+    test_register_headless();
+    cog_shadows_register();
+    cog_terrain_builtin_register();
+    cog_core_metrics_register();
+    test_get_apis();
+    platform_api->on_render(draw_scene, nullptr);
+    scene_inspect(true);
+    run_offscreen(body_check_kept);
+}
+
+TEST(a_shadows_map_is_drawn_again_as_its_land_is_raised_or_slides_between_levels_and_not_as_it_is_painted) {
+    struct test_child child;
+    SPAWN(keeps_maps, &child);
     check_child(&child);
 }

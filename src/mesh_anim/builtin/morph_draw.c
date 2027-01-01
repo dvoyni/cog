@@ -13,6 +13,7 @@
 #include "mesh_anim/builtin/mesh_anim.h"
 #include "platform/api.h"
 #include "scene/api.h"
+#include "scene/content_number.h"
 #include "scene/nearest_point.h"
 #include "cog.h"
 #include "core/api.h"
@@ -35,6 +36,7 @@ typedef struct morph_dispatch {
 typedef struct found_mesh {
     cog_mesh mesh;
     uint32_t first_vertex; // where its moved vertices begin, or 0 for none
+    uint64_t version;      // theirs, by cog_scene_draw_data
     // As a morphed_mesh's, where no view was close enough to have it moved, or 0: a later view has nothing to work out.
     float reach;
     uint32_t next; // the next of the entity's, by its place among the scene's counted from 1, or 0
@@ -113,6 +115,7 @@ typedef struct morphed_mesh {
     const mesh_anim_morph_mesh *morphs;
     shown_weight *weights; // with room for each target's
     uint32_t weight_count, first_vertex;
+    uint64_t version; // a number made of the weights that are on
     float reach; // how far in the world its targets take a vertex at the most, endless where one changes normals alone
     const mesh_anim_showing *showing; // what its character shows
     uint32_t showing_count;
@@ -162,6 +165,7 @@ static void list_morphed(morphed_view *view, cog_arena *arena) {
         if (place) {
             const found_mesh *found = &moved->found_meshes[place - 1];
             draw->first_vertices[i] = found->first_vertex;
+            draw->versions[i] = found->version;
             if (!found->reach || is_under_pixel(draw, cog_world_record(view->world, entity), found->reach)) continue;
         }
         if (is_repeated(draw, i)) continue;
@@ -232,6 +236,7 @@ static void work_out_weights(void *payload, uint32_t first, uint32_t end) {
         const mesh_anim_matrix to_world = mesh_anim_make_matrix(&stands->matrix);
         mesh->reach = reach * mesh_anim_get_worn_stretch(row) * mesh_anim_measure_stretch(&to_world);
         if (is_under_pixel(view->draw, row, mesh->reach)) mesh->weight_count = 0;
+        mesh->version = scene_mix_bytes(1, mesh->weights, mesh->weight_count * sizeof *mesh->weights);
     }
 }
 
@@ -296,9 +301,14 @@ static uint32_t ask_for_vertices(const cog_scene_draw_data *draw, moved_scene *m
             continue;
         }
         moved->found_meshes[mesh->found - 1].first_vertex = mesh->first_vertex;
+        moved->found_meshes[mesh->found - 1].version = mesh->version;
         draw->first_vertices[mesh->index] = mesh->first_vertex;
+        draw->versions[mesh->index] = mesh->version;
         const uint32_t next = mesh->index + 1;
-        if (next < draw->entity_count && is_repeated(draw, next)) draw->first_vertices[next] = mesh->first_vertex;
+        if (next < draw->entity_count && is_repeated(draw, next)) {
+            draw->first_vertices[next] = mesh->first_vertex;
+            draw->versions[next] = mesh->version;
+        }
         meshes[given_count++] = *mesh;
     }
     return given_count;

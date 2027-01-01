@@ -531,9 +531,12 @@ typedef struct cog_shadow_settings {
     float              unused_time;     // seconds, by platform_api->loop_time, that the suns' maps, or the spot lights',
                                         // are kept once no light uses them, or not as many, 0 or more: 0 = let go of at
                                         // once; 5
+    bool               always_redraw;   // every map is drawn in every frame, and none kept while nothing that it shows
+                                        // changes, for what cog cannot tell of: a mesh's buffer or a cutout's texture
+                                        // that a game writes through gfx_api; false
 } cog_shadow_settings;
 
-COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 44 && sizeof(cog_shadow_settings) == 116,
+COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 44 && sizeof(cog_shadow_settings) == 120,
                   "the shadows' settings' layouts");
 
 // Picking: nearest first; tests the ray against cog_bounds as the last scene_api->update left them, on the entities it
@@ -607,6 +610,11 @@ typedef struct cog_scene_draw_data {
                                        // The six of its matrices, but for a light's view of scene_api->draw_shadows, which
                                        // shows only what can darken the picture
     uint32_t            plane_count;   // 16 at most
+    uint64_t           *versions;      // for each row, a number that is another once what the subscriber writes to the GPU
+                                       // for it alone is, its moved vertices or a buffer its drawing binds: by it a
+                                       // shadow's map is kept while nothing in it changes. 0 as each view begins: where
+                                       // it stays so, the row's shadow is what it was until something else in the map
+                                       // changes. Joints' matrices, and what a drawing is given, cog compares itself
 } cog_scene_draw_data;
 
 typedef struct cog_scene_move_vertices_data {
@@ -928,12 +936,13 @@ typedef struct cog_scene_api {
     // they are not for changing at every frame. While those compile, maps are drawn by the old ones.
     COG_THREADSAFE void (*set_shadow_settings)(const cog_shadow_settings *settings);
     COG_THREADSAFE cog_shadow_settings (*get_shadow_settings)(void);   // what was last set, or the defaults; all zeros where no shadows are registered
-    // For a pipeline of the game's own, as scene_api->render_forward calls it: draws the maps that camera's picture reads, a
-    // pass for each, and makes pass, its colour pass, read them, by is_shadowed and bindings 4 to 7. Before the call pass has
-    // its camera, which is camera, its targets' textures, whose size is size, and its detail and its level_choice where it
-    // gives them, since what it shows is found first: a light that lights nothing in it has no map. And it has its own
-    // bindings, 0 to 3, which the maps' passes get too, for the shaders that declare them: a spot light's map is drawn once
-    // in a frame, with those of one of the cameras that see it, so all of a scene's give the same ones.
+    // For a pipeline of the game's own, as scene_api->render_forward calls it: draws the maps that camera's picture
+    // reads, a pass for each that shows another than it holds, and makes pass, its colour pass, read them, by
+    // is_shadowed and bindings 4 to 7. Before the call pass has its camera, which is camera, its targets' textures,
+    // whose size is size, and its detail and its level_choice where it gives them, since what it shows is found first:
+    // a light that lights nothing in it has no map. And it has its own bindings, 0 to 3, which the maps' passes get
+    // too, for the shaders that declare them: a spot light's map is drawn once in a frame, with those of one of the
+    // cameras that see it, so all of a scene's give the same ones.
     // Called in the render, outside any pass, once for each camera, and that camera's pass is drawn before it is called for
     // the next, by scene_api->render_forward too, since cameras share the maps. In a scene that never had a light that
     // asks pass is left as it is, and where no shadows are registered the call does nothing. Refused, with the last error

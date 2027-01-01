@@ -31,10 +31,6 @@ static cog_entity add_sun(cog_quat rotation, cog_light light) {
                        (const void *const[]){&transform, &light, &(cog_visibility){true, 1}}, 3);
 }
 
-static cog_light *write_light(cog_entity light) {
-    return ecs_api->entity_write(scene_world, light, scene_api->light_component());
-}
-
 static cog_entity add_mesh(const char *mesh_id, cog_vec3 position, cog_quat rotation, cog_vec3 scale,
                            cog_material material, uint32_t layers) {
     const cog_transform transform = {position, rotation, scale};
@@ -231,6 +227,7 @@ static const read_shadows *check_cascades(uint32_t map_count, uint32_t count, co
 }
 
 static void drawing_cascades(void) {
+    redraw_every_map();
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     scene_inspect(true);
     cog_shadow_settings settings = scene_api->get_shadow_settings();
@@ -340,6 +337,7 @@ static const scene_inspected_pass *check_suns(uint32_t count, const cog_entity s
 }
 
 static void drawing_suns(void) {
+    redraw_every_map();
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     scene_inspect(true);
     set_suns(2, 2);
@@ -430,6 +428,7 @@ static bool is_within_told(int view, cog_vec3 place) {
 }
 
 static void sweeping(void) {
+    redraw_every_map();
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     scene_inspect(true);
     set_cascades(1, 0);
@@ -526,6 +525,7 @@ static void render_with_own_depth(void *, cog_gfx_texture target) {
 }
 
 static void leaving_out(void) {
+    redraw_every_map();
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     scene_inspect(true);
     set_cascades(1, 0);
@@ -622,6 +622,7 @@ static const scene_inspected_pass *step_with_casters(cog_scene_level_choice choi
 }
 
 static void choosing_casters(void) {
+    redraw_every_map();
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     scene_inspect(true);
     set_cascades(1, 0);
@@ -774,6 +775,7 @@ static bool read_with_edge(uint32_t samples, float spacing) {
 }
 
 static void casting(void) {
+    redraw_every_map();
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     scene_api->set_ambient_light(scene, (cog_vec3){.05f, .05f, .05f});
     put(scene_world, scene_camera, scene_api->camera_component(), &(cog_camera){.fov_y = .35f, .far_plane = 40});
@@ -1125,6 +1127,7 @@ static void check_read_cascades(const scene_inspected_pass *picture, uint32_t co
 }
 
 static void sharing_maps(void) {
+    redraw_every_map();
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     scene_inspect(true);
     cog_shadow_settings settings = scene_api->get_shadow_settings();

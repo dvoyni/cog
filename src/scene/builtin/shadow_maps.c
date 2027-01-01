@@ -17,7 +17,7 @@ static struct map_array {
     cog_gfx_texture texture;
     uint32_t size, depth_bits;
     uint32_t layers;       // 0 where there is no texture
-    uint32_t taken_layers; // the most asked for since the last frame ended
+    uint32_t taken_layers; // the most that were used at once since the last frame ended
     double filled_at;      // platform_api->loop_time as all its layers were last taken
     uint64_t losses;       // the device losses taken when it was last asked for
 } arrays[2]; // by scene_map_kind
@@ -32,10 +32,11 @@ static cog_gfx_format get_depth_format(uint32_t depth_bits) {
     return depth_bits == 16 ? COG_GFX_FORMAT_DEPTH16 : COG_GFX_FORMAT_DEPTH32F;
 }
 
-cog_gfx_texture scene_get_maps(scene_map_kind kind, const cog_shadow_settings *settings, uint32_t layers) {
+cog_gfx_texture scene_get_maps(scene_map_kind kind, const cog_shadow_settings *settings, uint32_t layers,
+                               uint32_t taken) {
     struct map_array *maps = &arrays[kind];
     const uint32_t size = kind == SCENE_SUN_MAPS ? settings->sun_size : settings->spot_size;
-    if (maps->taken_layers < layers) maps->taken_layers = layers;
+    if (maps->taken_layers < taken) maps->taken_layers = taken;
     const bool is_lost = gfx_api->lost_since(&maps->losses);
     if (!is_lost && maps->size == size && maps->depth_bits == settings->depth_bits && maps->layers >= layers)
         return maps->texture;
@@ -57,10 +58,12 @@ void scene_release_unused_maps(void *, uint64_t) {
     const double now = platform_api->loop_time(), unused_time = scene_load_shadow_settings().unused_time;
     for (int i = 0; i < 2; i++) {
         struct map_array *maps = &arrays[i];
-        if (maps->taken_layers >= maps->layers)
+        if (maps->taken_layers >= maps->layers) {
             maps->filled_at = now;
-        else if (now - maps->filled_at >= unused_time)
+        } else if (now - maps->filled_at >= unused_time) {
             release_maps(maps);
+            if (i == SCENE_SPOT_MAPS) scene_forget_spot_layers();
+        }
         maps->taken_layers = 0;
     }
 }
@@ -89,9 +92,24 @@ void scene_hold_map_traits(cog_shadow_settings *settings) {
     settings->constant_bias = held_traits.constant_bias;
 }
 
-void scene_draw_map(cog_scene scene, const cog_scene_pass *pass) {
+static bool has_new_traits(void) {
+    return memcmp(&held_traits, &wanted_traits, sizeof held_traits);
+}
+
+scene_map_content scene_lay_out_map(cog_scene scene, cog_scene_pass *pass, const scene_frustum *swept,
+                                    const cog_shadow_settings *settings, uint32_t place, uint64_t *number) {
+    *number = 0;
+    // While there are new traits each is drawn, since drawing asks for their pipelines.
+    const bool may_keep =
+        !settings->always_redraw && !has_new_traits() && scene_find_held_number(place, pass, number);
+    return scene_lay_out_casters(scene, pass, swept, settings->smallest_size, get_depth_format(settings->depth_bits),
+                                 may_keep ? number : nullptr);
+}
+
+void scene_draw_map(cog_scene scene, const cog_scene_pass *pass, uint32_t place, uint64_t number) {
     scene_draw(scene, pass);
-    if (!memcmp(&held_traits, &wanted_traits, sizeof held_traits)) return;
+    scene_hold_map(place, pass, number);
+    if (!has_new_traits()) return;
     cog_scene_pass next = *pass;
     next.depth_bias = wanted_traits.constant_bias;
     next.depth_bias_slope = wanted_traits.slope_bias;
