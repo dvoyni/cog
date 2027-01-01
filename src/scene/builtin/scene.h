@@ -750,19 +750,24 @@ typedef enum scene_fade_state : uint8_t {
     SCENE_FADE_NONE, // its shader does not test IS_FADING, or a variant for it failed: it goes and comes at once
 } scene_fade_state;
 
-// The pipeline that draws mesh with material, its render state, in the pass named pass into targets of those formats
-// and samples, made the first time it is asked for and kept with the material: one for each pass, mesh layout, mirrored
-// or not, fading or not, targets, count of the textures the material sets and flags given with the entity's drawing,
-// from its shader's variant for mesh, it and them. is_fading is for a level of what fades: until the one for it is
-// ready, and for good where that failed, the one that does not fade is given in its place. mirrored is for entities
-// whose world transforms mirror mesh, turning its triangles' winding around: their front faces are clockwise. Its
-// fragment entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only and leaving any
-// colour targets as they are. 0 while the material or that variant is not ready, for 0 silently and a stale handle
-// failing call, and where the material is skipped in the pass: the variant failed, or has no vs_<pass>, silently, or it
+// Whether pass is the one named "depth", which draws what is solid, whatever entry points its shader has.
+bool scene_is_depth_pass(const cog_scene_pass *pass);
+
+// The pipeline that draws mesh with material, its render state, in pass into targets of those formats and samples, made
+// the first time it is asked for and kept with the material: one for each pass's name, whether it shows both faces, its
+// bias, mesh layout, mirrored or not, fading or not, targets, count of the textures the material sets and flags given
+// with the entity's drawing, from its shader's variant for mesh, it and them. is_fading is for a level of what fades:
+// until the one for it is ready, and for good where that failed, the one that does not fade is given in its place.
+// mirrored is for entities whose world transforms mirror mesh, turning its triangles' winding around: their front faces
+// are clockwise. Its fragment entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only
+// and leaving any colour targets as they are. In the pass "depth" those of "color" stand in for the ones the shader
+// lacks, the fragment one only where the material has a cutoff or is_fading. 0 while the material or that variant is
+// not ready, for 0 silently and a stale handle failing call, and where the material is skipped in the pass: the variant
+// failed, or has no vs_<pass>, or the pass is "depth" and the material is blended or writes no depth, silently, or it
 // reads a location mesh does not have, but for 5 and 6, logged once. The render callback's.
-scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
-                                            bool mirrored, bool is_fading, scene_flag_names given,
-                                            const cog_gfx_targets *targets, const char *call);
+scene_mesh_pipeline scene_material_pipeline(cog_material material, const cog_scene_pass *pass,
+                                            const scene_mesh *mesh, bool mirrored, bool is_fading,
+                                            scene_flag_names given, const cog_gfx_targets *targets, const char *call);
 
 // Whether material's shader declares anything in group 3, for what is given with entity's drawing: where it does not, a
 // warning naming both, once for the material. True while the shader is not ready. The render callback's.

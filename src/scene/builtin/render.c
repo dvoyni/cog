@@ -1861,12 +1861,22 @@ static bool rendering(const char *call) {
     return false;
 }
 
+static bool has_color_attachment(const cog_gfx_pass *targets) {
+    for (int i = 0; i < 4; i++)
+        if (targets->color[i].texture.id) return true;
+    return false;
+}
+
 // Whether pass can be drawn, failing call with why if not.
 static bool pass_valid(const cog_scene_pass *pass, const char *call) {
     const char *wrong = !pass            ? "pass is NULL"
                         : !pass->name    ? "pass->name is NULL"
                         : !pass->name[0] ? "pass->name is empty"
-                                         : nullptr;
+                        : !isfinite(pass->depth_bias) || !isfinite(pass->depth_bias_slope)
+                            ? "pass->depth_bias or pass->depth_bias_slope is not finite"
+                        : scene_is_depth_pass(pass) && has_color_attachment(&pass->targets)
+                            ? "pass->targets.color is set, in a pass named \"depth\""
+                            : nullptr;
     if (wrong)
         core_api->fail_at_call(call, "%s", wrong);
     else if (pass->binding_count > 8)
@@ -1980,9 +1990,11 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
         clear_viewport(&targets, clear_color, clear_depth, (gpu_clear){.color = color->clear, .depth = depth->clear.x});
     scene_mesh_pipeline *pipelines = COG_ARENA_ALLOC_ARRAY(arena, scene_mesh_pipeline, l->batch_count);
     memset(pipelines, 0, l->batch_count * sizeof *pipelines);
+    const bool is_depth = scene_is_depth_pass(pass);
     for (uint32_t i = 0; drawn && i < l->batch_count; i++) {
         const look *p = &r->looks[l->batches[i].look];
-        pipelines[i] = scene_material_pipeline(p->material, pass->name, p->drawn, p->mirrored,
+        if (is_depth && is_sprite_or_text(p)) continue;
+        pipelines[i] = scene_material_pipeline(p->material, pass, p->drawn, p->mirrored,
                                                l->batches[i].is_fading,
                                                p->given ? p->given->flags : (scene_flag_names){}, &targets, call);
         if (pipelines[i].pipeline.id && pipelines[i].zeros_slot != scene_no_zeros && !r->zeros.id)

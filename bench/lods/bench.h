@@ -56,10 +56,10 @@ typedef struct model {
 extern model props[PROP_MODEL_COUNT]; // the packs' first
 extern model characters[CHARACTER_MODEL_COUNT];
 
-// lit's with a pass of depth, all of one texture, which everything is drawn with.
+// lit's, all of one texture, which everything is drawn with.
 extern cog_material material;
 
-// Another material of that shader, {0} for no texture, and 0 for no cutoff.
+// Another material of lit's, {0} for no texture, and 0 for no cutoff.
 cog_material create_shaded_material(cog_gfx_texture texture, float alpha_cutoff);
 
 // The characters' joints, and poses they stand in.
@@ -135,9 +135,6 @@ typedef struct drawn_counts {
 drawn_counts count_drawn(void);
 
 extern bool scene_is_sorted_by_mesh; // render.c's, in this benchmark's library alone
-
-// cog:shaders/lit with a pass of depth alone, which cog's own has not yet.
-cog_gfx_shader create_shader(void);
 
 // The levels that cog makes of a mesh, each as a mesh with buffers of its own, its vertices those it uses alone.
 cog_mesh_lods create_separate_lods(cog_mesh_layout layout, size_t vertex_size, cog_bytes vertices, cog_bytes indices);
