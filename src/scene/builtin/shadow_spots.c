@@ -210,18 +210,8 @@ static bool add_light(spot_holder *holder, const scene_light *light, cog_scene_d
     const uint32_t layer = holder->layer ? holder->layer - 1 : find_free_layer();
     const scene_spot_view fitted =
         scene_fit_spot_view(light, settings->spot_near, settings->spot_widest_angle, settings->spot_size, border);
-    cog_scene_pass pass = {
-        .name = "depth",
-        .view = fitted.view,
-        .projection = fitted.projection,
-        .layers = light->layers,
-        .targets.depth = {.texture = mapped.maps, .layer = layer, .clear = {1}},
-        .detail = detail,
-        .level_choice = settings->level_choice,
-        .shows_both_faces = true,
-        .depth_bias = settings->constant_bias,
-        .depth_bias_slope = settings->slope_bias,
-    };
+    cog_scene_pass pass =
+        scene_make_map_pass(mapped.maps, layer, &fitted.view, &fitted.projection, light->layers, &detail, settings);
     uint64_t number;
     const scene_map_content content =
         scene_lay_out_map(holder->scene, &pass, nullptr, settings, first_spot_map + layer, &number);

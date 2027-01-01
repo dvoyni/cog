@@ -160,18 +160,9 @@ static bool draw_cascade(const seen_camera *camera, const cog_scene_pass *pictur
     // One more for the whole texels.
     const float border = scene_find_map_border(settings->sun_edge, settings->normal_bias) + 1;
     const scene_sun_view fitted = scene_fit_sun_view(cascade, sun->direction, settings->sun_size, border);
-    cog_scene_pass pass = {
-        .name = "depth",
-        .view = fitted.view,
-        .projection = fitted.projection,
-        .layers = sun->layers,
-        .targets.depth = {.texture = maps, .layer = place, .clear = {1}},
-        .detail = scene_get_picture_detail(camera->scene, picture, camera->size),
-        .level_choice = settings->level_choice,
-        .shows_both_faces = true,
-        .depth_bias = settings->constant_bias,
-        .depth_bias_slope = settings->slope_bias,
-    };
+    const cog_scene_detail detail = scene_get_picture_detail(camera->scene, picture, camera->size);
+    cog_scene_pass pass =
+        scene_make_map_pass(maps, place, &fitted.view, &fitted.projection, sun->layers, &detail, settings);
     scene_give_own_bindings(&pass, picture);
     // By a matrix of zeros every point is lit, whatever the layer holds.
     shadows.values.maps[place] = (gpu_shadow_map){};

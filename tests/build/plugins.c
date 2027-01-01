@@ -18,6 +18,10 @@
 //   plugins imports <program> <its file> <a DLL's name>
 //       Fails where the Windows program's file names the DLL, as its import table does each it imports, or lacks
 //       kernel32.dll's name, which every one imports.
+//
+//   plugins texts <program> <its file> <a text it holds> <a text it may not hold>
+//       Fails where the program's file holds the text in the last file, which has no symbol to be found by, such as a
+//       shader's, or lacks that of the one before, which its sources embed in the same way: then texts are not found.
 
 #include <ctype.h>
 #include <stdio.h>
@@ -125,26 +129,49 @@ static bool holds_text(const char *bytes, size_t size, const char *text) {
     return false;
 }
 
-static int check_imports(const char *program_name, const char *path, const char *library) {
+// The size bytes of the file at path, and a 0 after them, or NULL, said why, where it cannot be read.
+static char *read_bytes(const char *path, size_t *size) {
     FILE *file = fopen(path, "rb");
     if (!file || fseek(file, 0, SEEK_END) != 0) {
         perror(path);
-        return 2;
+        return nullptr;
     }
-    size_t size = (size_t)ftell(file);
+    *size = (size_t)ftell(file);
     rewind(file);
-    char *bytes = malloc(size);
-    if (!bytes || fread(bytes, 1, size, file) != size) {
+    char *bytes = malloc(*size + 1);
+    if (!bytes || fread(bytes, 1, *size, file) != *size) {
         fprintf(stderr, "%s: could not be read\n", path);
-        return 2;
+        return nullptr;
     }
     fclose(file);
+    bytes[*size] = 0;
+    return bytes;
+}
+
+static int check_imports(const char *program_name, const char *path, const char *library) {
+    size_t size;
+    const char *bytes = read_bytes(path, &size);
+    if (!bytes) return 2;
     if (!holds_text(bytes, size, "kernel32.dll")) {
         fprintf(stderr, "%s: %s names no kernel32.dll: its imports were not read\n", path, program_name);
         return 2;
     }
     if (!holds_text(bytes, size, library)) return 0;
     fprintf(stderr, "%s imports %s\n", program_name, library);
+    return 1;
+}
+
+static int check_texts(const char *program_name, const char *path, const char *held_path, const char *left_out_path) {
+    size_t size, held_size, left_out_size;
+    const char *bytes = read_bytes(path, &size), *held = read_bytes(held_path, &held_size),
+               *left_out = read_bytes(left_out_path, &left_out_size);
+    if (!bytes || !held || !left_out) return 2;
+    if (!holds_text(bytes, size, held)) {
+        fprintf(stderr, "%s: %s lacks the text of %s: none would be found in it\n", path, program_name, held_path);
+        return 2;
+    }
+    if (!holds_text(bytes, size, left_out)) return 0;
+    fprintf(stderr, "%s holds the text of %s\n", program_name, left_out_path);
     return 1;
 }
 
@@ -171,10 +198,12 @@ static int check_without(const char *program_name, const char *text, const char 
 int main(int argc, char **argv) {
     if (argc == 5 && !strcmp(argv[1], "without")) return check_without(argv[2], argv[3], argv[4]);
     if (argc == 5 && !strcmp(argv[1], "imports")) return check_imports(argv[2], argv[3], argv[4]);
+    if (argc == 6 && !strcmp(argv[1], "texts")) return check_texts(argv[2], argv[3], argv[4], argv[5]);
     if (argc < 7 || (argc - 3) % 4) {
         fprintf(stderr, "usage: plugins <program> <its symbols> [<owner> <marker> <text> <a library's symbols>]...\n"
                         "       plugins without <name> <text> <its symbols>\n"
-                        "       plugins imports <program> <its file> <a DLL's name>\n");
+                        "       plugins imports <program> <its file> <a DLL's name>\n"
+                        "       plugins texts <program> <its file> <a text it holds> <a text it may not hold>\n");
         return 2;
     }
     names program = {0};
