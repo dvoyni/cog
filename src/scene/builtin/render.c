@@ -21,8 +21,9 @@
 // lights.
 //
 // The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse it:
-// the entities in its layers whose world bounds reach its frustum, the rest culled, many culled on several threads
-// at once, each that has levels of detail by the one for how large it stands in the view, ordered opaque first, front to
+// the entities in its layers whose world bounds reach its frustum and that do not stand under their smallest size in it,
+// the rest culled, many culled on several threads at once, each that has levels of detail by the one for how large it
+// stands in the view, ordered opaque first, front to
 // back, then the others by cog_draw_order, then back to front, those at one order and depth in tree order. Each has a
 // number that says so, and they are ordered by its bytes, comparing none, neighbours of one number and look as one, or
 // left where tree order is already that, as in a 2D scene at one depth. They are batched into instanced draws of
@@ -111,6 +112,7 @@ typedef struct look {
     cog_mesh mesh;
     cog_material material;
     const scene_mesh *drawn; // NULL for entities with no mesh, which draw only as a subscriber has them drawn
+    float diagonal_squared;  // of its mesh's own box, with a mesh
     bool blended;           // its material blends: drawn by draw order, then back to front
     cog_component instance; // its material's instance component, 0 for none
     scene_atlas atlas;      // what a sprite or text draws from, bound in group 3; zeros for none
@@ -136,7 +138,8 @@ typedef struct prepared {
     uint32_t look;
     int32_t draw_order; // its cog_draw_order's, 0 without one
     uint32_t levels;    // those of its list of levels, by their place among the prepare's plus 1, 0 for none
-    float scale_squared; // of its largest in the world, where it has levels
+    float size_squared; // the diagonal of its full mesh's own box times its largest scale in the world, squared
+    float over_smallest_squared; // find_over_smallest_squared's
     cog_box bounds;
 } prepared;
 
@@ -171,7 +174,7 @@ typedef struct depth_buffer {
 constexpr cog_gfx_format depth_format = COG_GFX_FORMAT_DEPTH32F;
 
 // How a view being laid out sees a node: not at all, being of another layer, at a level with no mesh or drawn no times;
-// outside its frustum; within it with no mesh, which only a subscriber has drawn; or drawn.
+// outside its frustum or under its smallest size; within it with no mesh, which only a subscriber has drawn; or drawn.
 typedef enum node_visibility : uint32_t { UNSEEN, CULLED, UNMESHED, OPAQUE, BLENDED } node_visibility;
 
 // A node as such a view sees it: the key it sorts by, as an entry's, and its look, both for one drawn alone.
@@ -414,6 +417,7 @@ typedef struct found_look {
     bool mirrored;
     uint32_t place;
     uint32_t levels;
+    float diagonal_squared; // its look's
 } found_look;
 
 // The looks one thread's share of a gather found, each at its hash's place, the last to land there: so entities whose
@@ -432,9 +436,16 @@ typedef struct gathering {
     const cog_chunk *chunks;
     const uint32_t *starts;
     cog_material unnamed; // what an entity with a mesh and no material draws
+    float smallest_size;  // of an entity with none of its own
     const char *call;
     cog_mutex looks; // guards render's looks
 } gathering;
+
+// The diagonal of box, squared.
+static inline float get_diagonal_squared(cog_box box) {
+    const cog_vec3 diagonal = cog_vec3_sub(box.max, box.min);
+    return cog_vec3_dot(diagonal, diagonal);
+}
 
 // Looks mesh, 0 for none, and material up, unless found last looked them up: false while either is not ready, a stale
 // one failing call.
@@ -443,6 +454,7 @@ static bool look_up(found_looks *found, cog_mesh mesh, cog_material material, co
     if (mesh.id != l->mesh.id) {
         l->mesh = mesh;
         l->drawn = scene_mesh_ready(mesh, call);
+        if (l->drawn) l->diagonal_squared = get_diagonal_squared(scene_mesh_get_bounds(mesh));
     }
     if (mesh.id && !l->drawn) return false;
     if (material.id != l->material.id) {
@@ -534,10 +546,7 @@ static uint32_t find_levels(const gathering *g, found_looks *found, uint32_t pla
     // The update has told of a stale one.
     const scene_mesh_lods *list = scene_find_mesh_lods(lods, nullptr);
     if (!list || list->items[0].mesh.id != wanted.mesh.id) return 0;
-    const cog_box box = scene_mesh_get_bounds(wanted.mesh);
-    const cog_vec3 diagonal = cog_vec3_sub(box.max, box.min);
     scene_levels levels = {.lods = lods,
-                           .diagonal_squared = cog_vec3_dot(diagonal, diagonal),
                            .next = wanted.first_levels,
                            .count = list->count,
                            .items[0] = {.look = place}};
@@ -574,7 +583,10 @@ static inline const found_look *find_look(gathering *g, found_looks *found, cog_
     core_api->mutex_lock(&g->looks);
     item->place = find_place(g, found, &(look){.mesh = mesh, .material = material, .atlas = *atlas,
                                                .mirrored = mirrored});
-    if (lods.id && item->place != scene_no_look) item->levels = find_levels(g, found, item->place, lods);
+    if (item->place != scene_no_look) {
+        item->diagonal_squared = g->render->looks[item->place].diagonal_squared;
+        if (lods.id) item->levels = find_levels(g, found, item->place, lods);
+    }
     core_api->mutex_unlock(&g->looks);
     return item;
 }
@@ -592,6 +604,7 @@ typedef struct kept_from {
     const cog_draw_order *draw_orders;
     const scene_atlas *atlases;
     const cog_mesh_lods *lods;
+    const cog_smallest_size *smallest_sizes;
     const cog_entity *ids;
 } kept_from;
 
@@ -604,6 +617,13 @@ static inline float get_largest_scale_squared(const cog_mat4 *m) {
         largest = length_squared > largest ? length_squared : largest;
     }
     return largest;
+}
+
+// How many times its smallest size an entity is where a metre covers a pixel, squared, by the diagonal of the box it is
+// culled by and its largest scale, both squared: INFINITY with a smallest size of 0, and for a box of no size, which says
+// nothing of how large its entity is.
+static inline float find_over_smallest_squared(float smallest, float diagonal_squared, float scale_squared) {
+    return smallest > 0 && diagonal_squared > 0 ? diagonal_squared * scale_squared / (smallest * smallest) : INFINITY;
 }
 
 // Whether m mirrors what it transforms, turning a triangle's winding around: its upper 3x3's determinant is negative.
@@ -639,12 +659,21 @@ static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared
                                     scene_mesh_get_bounds(mesh), call);
     }
     if (clipped && scene_clipped_away(own, own_box)) return false;
+    // A sprite, a text and an entity with no mesh are drawn however small they stand.
+    const float smallest = !mesh.id || atlas   ? 0
+                           : c->smallest_sizes ? c->smallest_sizes[row].pixels
+                                               : g->smallest_size;
+    const float scale_squared = smallest > 0 || shown->levels ? get_largest_scale_squared(&world->matrix) : 0;
+    // Of the box scene_get_own_box gives, without the lock that a mesh's bounds take.
+    const float diagonal_squared =
+        c->local_bounds ? get_diagonal_squared(c->local_bounds[row].box) : shown->diagonal_squared;
     *node = (prepared){
         .entity = c->ids[row],
         .layers = own->layers,
         .look = shown->place,
         .levels = shown->levels,
-        .scale_squared = shown->levels ? get_largest_scale_squared(&world->matrix) : 0,
+        .size_squared = shown->diagonal_squared * scale_squared,
+        .over_smallest_squared = find_over_smallest_squared(smallest, diagonal_squared, scale_squared),
         .draw_order = c->draw_orders ? c->draw_orders[row].order : 0,
         // Bounds its update derived, or those under its world transform.
         .bounds = c->bounds ? c->bounds[row].box : scene_box_transform(own_box, world->matrix),
@@ -670,6 +699,7 @@ static void keep_chunks(void *payload, uint32_t first, uint32_t end) {
             .draw_orders = cog_chunk_column(chunk, SCENE_MIRROR_DRAW_ORDER),
             .atlases = cog_chunk_column(chunk, SCENE_MIRROR_ATLAS),
             .lods = cog_chunk_column(chunk, SCENE_MIRROR_MESH_LODS),
+            .smallest_sizes = cog_chunk_column(chunk, SCENE_MIRROR_SMALLEST_SIZE),
             .ids = cog_chunk_ids(chunk),
         };
         prepared *nodes = g->render->nodes + g->starts[i];
@@ -743,7 +773,8 @@ static void gather(scene_render *r, scene_tree *tree, const char *call) {
     if (!world) return;
     scene_tree_settle(tree, world);
     uint32_t tree_count = number_tree(r, world, tree);
-    gathering g = {.render = r, .unnamed = default_material(), .call = call};
+    gathering g = {.render = r, .unnamed = default_material(), .smallest_size = scene_get_smallest_size(),
+                   .call = call};
     uint32_t count, slots = 0;
     g.chunks = scene_mirror_chunks(r->mirror, &g.starts, &count);
     for (uint32_t i = 0; i < count; i++)
@@ -1045,6 +1076,7 @@ constexpr uint32_t nodes_an_item = 4096;
 static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
     const cull_work *work = payload;
     const scene_render *r = work->render;
+    const float pixels_squared = work->v->detail.pixels * work->v->detail.pixels;
     for (uint32_t i = first; i < end; i++) {
         const prepared *p = &r->nodes[r->ordered[i]];
         seen_node *seen = &r->seen_nodes[i];
@@ -1056,9 +1088,14 @@ static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
             seen->visibility = CULLED;
             continue;
         }
+        const float distance_squared = scene_get_distance_squared(&work->v->detail, p->bounds);
+        if (p->over_smallest_squared * pixels_squared < distance_squared) {
+            seen->visibility = CULLED;
+            continue;
+        }
         uint32_t place = p->look;
         if (p->levels) {
-            place = scene_choose_level(&r->levels[p->levels - 1], &work->v->detail, p->bounds, p->scale_squared);
+            place = scene_choose_level(&r->levels[p->levels - 1], p->size_squared * pixels_squared, distance_squared);
             if (place == scene_no_look) {
                 seen->visibility = UNSEEN;
                 continue;

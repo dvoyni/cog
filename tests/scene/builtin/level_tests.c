@@ -1,9 +1,10 @@
 // Which level of detail each view draws (api.md, scene; architecture.md, Scene, Levels of detail), read by a plugin of
 // the test's own from what a view tells its subscribers, in children on headless: by size, with each level's given or
-// worked out, by each of two cameras, at a box's nearest point, and while a level is not ready; and by pixels, a
-// simpler level mirrored, clipped, tinted and ordered as its entity is.
+// worked out, by each of two cameras, at a box's nearest point, and while a level is not ready; what stands under its
+// smallest size, and is not drawn; and by pixels, a simpler level mirrored, clipped, tinted and ordered as its entity is.
 
 #include "cog.h"
+#include "metrics.h"
 #include "offscreen.h"
 #include "run.h"
 #include "test.h"
@@ -35,12 +36,18 @@ static void render_views(void *, cog_gfx_texture target) {
     draw_scene(nullptr, target);
 }
 
+// entity's row among view's, NULL where it has none.
+static const struct told_row *find_row(uint32_t view, cog_entity entity) {
+    for (uint32_t i = 0; i < row_counts[view]; i++)
+        if (same_entity(rows[view][i].entity, entity)) return &rows[view][i];
+    return nullptr;
+}
+
 // Checks that view draws entity by mesh and the default material, or for 0 does not draw it.
 static void check_drawn(uint32_t view, cog_entity entity, cog_mesh mesh) {
-    uint32_t i = 0;
-    while (i < row_counts[view] && !same_entity(rows[view][i].entity, entity)) i++;
-    CHECK_EQ_UINT(mesh.id, i < row_counts[view] ? rows[view][i].mesh.id : 0);
-    if (mesh.id) CHECK_EQ_UINT(scene_api->material_get("cog:materials/default").id, rows[view][i].material.id);
+    const struct told_row *row = find_row(view, entity);
+    CHECK_EQ_UINT(mesh.id, row ? row->mesh.id : 0);
+    if (mesh.id) CHECK_EQ_UINT(scene_api->material_get("cog:materials/default").id, row->material.id);
 }
 
 // ---- meshes and entities
@@ -73,6 +80,7 @@ static cog_entity make_listed(cog_mesh_lods list, cog_vec3 position, cog_vec3 sc
 
 static void run_choosing(cog_test_fn body) {
     test_register_headless();
+    cog_core_metrics_register();
     cog_hook_subscribe(COG_SCENE_DRAW_HOOK, keep_rows, nullptr);
     test_get_apis();
     platform_api->on_render(render_views, nullptr);
@@ -227,6 +235,124 @@ TEST(a_level_that_is_not_ready_or_failed_is_stood_in_for_by_the_one_before_it_an
     CHECK_EQ_INT(0, child.exit_code);
     const char *logged = strstr(child.output, "broken.mesh");
     CHECK(logged && strchr(logged, '\n') && !strchr(logged, '\n')[1]);
+}
+
+// ---- what is too small
+
+// The camera's view, then a light's, in which everything is ten times as large, and which goes by the camera's detail.
+static void render_light_too(void *, cog_gfx_texture target) {
+    render_views(nullptr, target);
+    const cog_scene_pass pass = {
+        .name = "color",
+        .view = cog_mat4_identity(),
+        .projection = cog_mat4_ortho(-target_width / 20.0f, target_width / 20.0f, -target_height / 20.0f,
+                                     target_height / 20.0f, -1000, 1000),
+        .detail = scene_api->camera_get_detail(scene, scene_camera, (cog_size){target_width, target_height}),
+        .targets.color[0] = {.texture = target, .keep = true},
+    };
+    scene_api->draw(scene, &pass);
+}
+
+static void leaving_out_the_small(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    platform_api->on_render(render_light_too, nullptr);
+    const cog_mesh mesh = make_mesh(1, false), other = make_mesh(1, false),
+                   point = make_mesh_into(core_api->new_resource_id(), 1, (cog_vec3){}, false);
+    const cog_mesh_lods list = make_list((cog_mesh_lod[]){{mesh}, {other, 50}}, 2);
+    const cog_local_bounds wide = {{{-15, 0, 0}, {15, 0, 0}}}, narrow = {{{-2, 0, 0}, {2, 0, 0}}};
+    const cog_smallest_size never = {0}, half = {.5f}, twenty = {20};
+    const cog_component bounds = scene_api->local_bounds_component(), smallest = scene_api->smallest_size_component();
+    // By default, at a detail of a half, with 3 pixels the game's smallest size, and with 0.
+    enum { BY_DEFAULT, HALVED, UNDER_3, NONE_LEFT_OUT, SETTING_COUNT };
+    // A metre is a pixel, and both meshes 10 metres across.
+    const struct {
+        cog_mesh mesh; // 0 for the list
+        cog_vec3 scale;
+        cog_component component; // one more, 0 for none
+        const void *value;
+        bool is_drawn[SETTING_COUNT];
+    } cases[] = {
+        {mesh, {.11f, .11f, .11f}, 0, nullptr, {true, false, false, true}},
+        {mesh, {.09f, .09f, .09f}, 0, nullptr, {false, false, false, true}},
+        {mesh, {.01f, .01f, -.5f}, 0, nullptr, {true, true, true, true}},
+        {{}, {.09f, .09f, .09f}, 0, nullptr, {false, false, false, true}},
+        {{}, {.25f, .25f, .25f}, 0, nullptr, {true, true, false, true}},
+        {mesh, {.05f, .05f, .05f}, bounds, &wide, {true, false, false, true}},
+        {mesh, {.2f, .2f, .2f}, bounds, &narrow, {false, false, false, true}},
+        {mesh, {.001f, .001f, .001f}, smallest, &never, {true, true, true, true}},
+        {mesh, {.06f, .06f, .06f}, smallest, &half, {true, false, true, true}},
+        {mesh, {1.9f, 1.9f, 1.9f}, smallest, &twenty, {false, false, false, false}},
+        {point, {1, 1, 1}, 0, nullptr, {true, true, true, true}},
+    };
+    constexpr uint32_t case_count = sizeof cases / sizeof *cases;
+    cog_entity entities[case_count];
+    for (uint32_t i = 0; i < case_count; i++) {
+        const cog_transform transform = {{(float)i * 2, 0, 0}, cog_quat_identity(), cases[i].scale};
+        entities[i] = make_entity(
+            (const cog_component[]){scene_api->transform_component(),
+                                    cases[i].mesh.id ? scene_api->mesh_component() : scene_api->mesh_lods_component()},
+            (const void *const[]){&transform, cases[i].mesh.id ? (const void *)&cases[i].mesh : &list}, 2);
+        if (cases[i].component) put(scene_world, entities[i], cases[i].component, cases[i].value);
+    }
+    // A sprite, a text and an entity with no mesh, however small.
+    const cog_gfx_sprite sprite = gfx_api->atlas_insert(
+        core_api->new_resource_id(),
+        gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB}),
+        COG_BYTES(((const uint8_t[4]){255, 255, 255, 255})), (cog_size){1, 1}, nullptr);
+    const cog_gfx_text text = gfx_api->text_create(
+        core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "-", &(cog_gfx_text_style){.size = 32});
+    const cog_entity always[] = {
+        sprite_entity(scene_world, sprite, (cog_vec2){.01f, .01f}, 0, 0),
+        text_entity(scene_world, text, (cog_color){255, 255, 255, 255}, 0, 0),
+        make_entity((const cog_component[]){scene_api->transform_component(), bounds},
+                    (const void *const[]){&(cog_transform){{}, cog_quat_identity(), {.001f, .001f, .001f}}, &wide}, 2)};
+    write_transform(scene_world, always[1], 0, 0, (cog_vec3){.001f, .001f, .001f});
+    CHECK(step_until_mesh_ready(point) && step_until_sprite_ready(sprite));
+    while (!find_row(0, always[1])) CHECK(platform_api->test_step());
+
+    for (int setting = 0; setting < SETTING_COUNT; setting++) {
+        scene_api->set_detail(setting == HALVED ? .5f : 1);
+        if (setting >= UNDER_3) scene_api->set_smallest_size(setting == UNDER_3 ? 3 : 0);
+        CHECK(platform_api->test_step());
+        uint32_t drawn_count = 2; // the sprite and the text
+        for (uint32_t i = 0; i < case_count; i++) {
+            const bool is_drawn = cases[i].is_drawn[setting];
+            drawn_count += is_drawn;
+            for (uint32_t view = 0; view < 2; view++)
+                if (!find_row(view, entities[i]) == is_drawn) {
+                    printf("case %u, setting %d, view %u\n", i, setting, view);
+                    CHECK(false);
+                }
+        }
+        for (int i = 0; i < 3; i++) CHECK(find_row(0, always[i]) && find_row(1, always[i]));
+        // Each view counts its own.
+        CHECK_EQ_FLOAT(2 * drawn_count, find_metric("cog.scene.drawn").value, 0);
+    }
+
+    // A click hits what is not drawn, and what is refused changes nothing.
+    cog_scene_hit hit;
+    CHECK(scene_api->raycast(scene, (cog_ray){{28, 14, 10}, {0, 0, -1}}, UINT32_MAX, &hit));
+    CHECK(same_entity(entities[9], hit.entity));
+    const float refused[] = {-1, NAN, INFINITY};
+    for (int i = 0; i < 3; i++) scene_api->set_smallest_size(refused[i]);
+    CHECK_EQ_STR("scene_api->set_smallest_size: pixels is inf, not a finite number of 0 or more",
+                 core_api->get_last_error());
+    CHECK(platform_api->test_step());
+    CHECK(find_row(0, entities[1]));
+}
+
+BODY(leaving_out_the_small)
+
+TEST_CHILD(leaves_out_the_small) {
+    run_choosing(body_leaving_out_the_small);
+}
+
+TEST(a_mesh_under_its_own_smallest_size_or_the_games_by_the_box_it_is_culled_by_is_left_out_of_a_view_and_its_light_s) {
+    struct test_child child;
+    SPAWN(leaves_out_the_small, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK(strstr(child.output, "set_smallest_size: pixels is -1"));
+    CHECK(!strstr(child.output, "level_tests.c"));
 }
 
 // ---- by pixels

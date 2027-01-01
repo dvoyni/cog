@@ -119,6 +119,8 @@ static const cog_tint tint_default = {.color = {255, 255, 255, 255}};
 static const cog_field box_fields[] = {COG_FIELD_VEC3(cog_box, min), COG_FIELD_VEC3(cog_box, max)};
 static const cog_field local_bounds_fields[] = {COG_FIELD_STRUCT(cog_local_bounds, box, cog_box, box_fields)};
 
+static const cog_field smallest_size_fields[] = {COG_FIELD_FLOAT(cog_smallest_size, pixels)};
+
 // ---- what scene derives
 
 static const cog_field world_transform_inspected[] = {
@@ -184,6 +186,7 @@ static const struct {
     {&scene_components.tint, "cog_tint", sizeof(cog_tint), {ROWS(tint_fields), .default_value = &tint_default}},
     {&scene_components.local_bounds, "cog_local_bounds", sizeof(cog_local_bounds), {ROWS(local_bounds_fields)}},
     {&scene_components.mesh_lods, "cog_mesh_lods", sizeof(cog_mesh_lods), {ROWS(mesh_lods_fields)}},
+    {&scene_components.smallest_size, "cog_smallest_size", sizeof(cog_smallest_size), {ROWS(smallest_size_fields)}},
     {&scene_components.entity, "cog_scene_entity", sizeof(scene_gpu_entity), {}},
     {&scene_components.atlas, "cog_scene_atlas", sizeof(scene_atlas), {}},
 };
@@ -278,4 +281,8 @@ cog_component scene_local_bounds_component(void) {
 
 cog_component scene_mesh_lods_component(void) {
     return scene_components.mesh_lods;
+}
+
+cog_component scene_smallest_size_component(void) {
+    return scene_components.smallest_size;
 }
