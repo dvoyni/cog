@@ -36,6 +36,12 @@ static inline void gltf_add_to_box(cog_box *box, cog_vec3 point) {
     if (point.z > box->max.z) box->max.z = point.z;
 }
 
+static inline float gltf_measure_determinant(const cog_mat4 *matrix) {
+    const float *m = matrix->m;
+    return cog_vec3_dot(cog_vec3_cross((cog_vec3){m[0], m[1], m[2]}, (cog_vec3){m[4], m[5], m[6]}),
+                        (cog_vec3){m[8], m[9], m[10]});
+}
+
 // Where a structure's memory comes from. alloc never gives NULL, and what it gave stays for as long as the structure is
 // used, whose owner frees it all at once.
 typedef struct gltf_memory {
@@ -552,6 +558,7 @@ typedef struct gltf_simplified {
     const float *weights;    // one an attribute, against the mesh's size as 1; 0 = not weighed
     const uint8_t *locks;    // a vertex's: GLTF_KEEPS_SEAM, or 0
     uint32_t attribute_count;
+    bool keeps_even;         // its triangles are kept a little more even, which bend better
     size_t vertex_count;
 } gltf_simplified;
 

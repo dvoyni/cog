@@ -119,8 +119,9 @@ static_assert(GLTF_KEEPS_SEAM == meshopt_SimplifyVertex_Protect);
 size_t gltf_simplify(uint32_t *indices, size_t index_count, const gltf_simplified *mesh, float error) {
     // Hard edges may move and no fold is merged: without the first a flat-shaded mesh keeps all its triangles, and
     // without the second the first loses whole walls.
-    constexpr unsigned int options = meshopt_SimplifyPermissive | meshopt_SimplifyPreserveFolds |
-                                     meshopt_SimplifyErrorClamped | meshopt_SimplifyErrorAbsolute;
+    const unsigned int options = meshopt_SimplifyPermissive | meshopt_SimplifyPreserveFolds |
+                                 meshopt_SimplifyErrorClamped | meshopt_SimplifyErrorAbsolute |
+                                 (mesh->keeps_even ? meshopt_SimplifyRegularizeLight : 0);
     return meshopt_simplifyWithAttributes(indices, indices, index_count, &mesh->positions->x, mesh->vertex_count,
                                           sizeof *mesh->positions, mesh->attributes,
                                           mesh->attribute_count * sizeof *mesh->attributes, mesh->weights,

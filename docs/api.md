@@ -4584,9 +4584,11 @@ void cog_material_loader_register(void);
 // They share its buffers and go with the list. A mesh of under 100 triangles, or one that loses over a fifth of its area
 // as it is simplified, as leaves and hair do, has fewer, or none, and the list is then of the mesh alone. It is worked
 // out in the call, about 1 ms for 1000 triangles natively. Each level's triangles are in an order of cog's, so a mesh
-// whose own order shows, a blended one, is better given levels of the game's. Refused as mesh_create is;
-// scene_api->mesh_update refuses its meshes. Needs scene and gfx registered. A static or web game that does not call it,
-// and registers no loader of models, carries nothing of what makes them.
+// whose own order shows, a blended one, is better given levels of the game's. What joints bend is made so that it still
+// bends, but its sizes go by its box as it is stored: one that its skin draws much larger or smaller is better stored as
+// large as it is drawn. Refused as mesh_create is; scene_api->mesh_update refuses its meshes. Needs scene and gfx
+// registered. A static or web game that does not call it, and registers no loader of models, carries nothing of what
+// makes them.
 COG_THREADSAFE cog_mesh_lods cog_mesh_lods_make(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices);
 ```
 

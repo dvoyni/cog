@@ -356,18 +356,12 @@ static cog_mat4 *find_matrices(const level_search *search) {
     return matrices;
 }
 
-static float measure_determinant(const cog_mat4 *matrix) {
-    const float *m = matrix->m;
-    return cog_vec3_dot(cog_vec3_cross((cog_vec3){m[0], m[1], m[2]}, (cog_vec3){m[4], m[5], m[6]}),
-                        (cog_vec3){m[8], m[9], m[10]});
-}
-
 // The way from a level's own space to its full mesh's; NULL where they are one, or where one of the two has no size, as
 // what is to grow from nothing.
 static const gltf_placing *make_placing(const level_search *search, const cog_mat4 *full, const cog_mat4 *level) {
     if (memcmp(full, level, sizeof *full) == 0) return nullptr;
     const cog_mat4 between = cog_mat4_mul(cog_mat4_invert(*full), *level);
-    const float determinant = measure_determinant(&between);
+    const float determinant = gltf_measure_determinant(&between);
     for (uint32_t i = 0; i < 16; i++)
         if (!isfinite(between.m[i])) return nullptr;
     const cog_mat4 inverse = cog_mat4_invert(between);
