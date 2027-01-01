@@ -52,6 +52,10 @@
 // once for each time. Its numbers stand where the others' do, and its draw binds nothing that moves vertices, so that
 // a shader bending its mesh by joints leaves it as it is.
 //
+// A sun's view, drawn for a shadow map, is culled with no near plane, so that what stands between the sun and the picture
+// is kept however far off, and its near plane is then put right before the nearest of what casts, before the hook's
+// subscribers are told of it (shadows.c has it drawn).
+//
 // A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
 // material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
 // bindings in group 2. A camera's projection takes its aspect from its viewport's size in pixels.
@@ -1295,9 +1299,9 @@ static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
     __atomic_fetch_add(&work->second_count, second_count, __ATOMIC_RELAXED);
 }
 
-// Finds how v sees r's nodes: those in its layers, culled to its frustum. Gives how many fade.
-static uint32_t cull(scene_render *r, const view *v) {
-    cull_work work = {r, v, scene_frustum_of(cog_mat4_mul(v->projection, v->view))};
+// Finds how v sees r's nodes: those in its layers, culled to frustum. Gives how many fade.
+static uint32_t cull(scene_render *r, const view *v, scene_frustum frustum) {
+    cull_work work = {r, v, frustum};
     const cog_entity camera = v->detail.camera;
     if (r->newest_switching && camera.index) {
         work.last = scene_find_kept_levels(r->kept_levels, camera, r->frame - 1);
@@ -1649,11 +1653,8 @@ static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, c
     if (r->drawings.count) apply_drawings(r, l, arena);
 }
 
-// v's layout in r, scene's, for the frame, culled, laid out and uploaded by its first draw, COG_SCENE_DRAW_HOOK's
-// subscribers called once it is culled.
-static const layout *layout_of(cog_scene scene, scene_render *r, const view *v, cog_arena *arena) {
-    for (uint32_t i = 0; i < r->layout_count; i++)
-        if (is_same_view(&r->layouts[i].v, v)) return &r->layouts[i];
+// A layout for v, culled to frustum, added to r's for the frame.
+static layout *add_layout(scene_render *r, const view *v, scene_frustum frustum) {
     if (r->layout_count == r->layout_capacity) {
         uint32_t capacity = r->layout_capacity ? r->layout_capacity * 2 : 4;
         r->layouts = core_api->realloc(r->layouts, capacity * sizeof *r->layouts);
@@ -1662,11 +1663,24 @@ static const layout *layout_of(cog_scene scene, scene_render *r, const view *v, 
     }
     layout *l = &r->layouts[r->layout_count++];
     l->v = *v;
-    l->second_count = cull(r, v);
+    l->second_count = cull(r, v, frustum);
+    return l;
+}
+
+// Lays out and uploads l, the last that r, scene's, culled, COG_SCENE_DRAW_HOOK's subscribers called first.
+static void finish_layout(cog_scene scene, scene_render *r, layout *l, cog_arena *arena) {
     call_draw_subscribers(scene, r, l, arena);
     lay_out(r, l);
     if (l->batch_count) l->buffer = upload(r, l, arena);
     scene_moved_upload(scene, &r->moved);
+}
+
+// v's layout in r, scene's, for the frame, made by its first draw.
+static const layout *layout_of(cog_scene scene, scene_render *r, const view *v, cog_arena *arena) {
+    for (uint32_t i = 0; i < r->layout_count; i++)
+        if (is_same_view(&r->layouts[i].v, v)) return &r->layouts[i];
+    layout *l = add_layout(r, v, scene_frustum_of(cog_mat4_mul(v->projection, v->view)));
+    finish_layout(scene, r, l, arena);
     return l;
 }
 
@@ -2014,6 +2028,62 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
 
 void scene_draw(cog_scene scene, const cog_scene_pass *pass) {
     draw(scene, pass, 0, false);
+}
+
+// Whether what is drawn by look p casts a shadow. One with no mesh may be drawn by a subscriber.
+static bool is_casting(const look *p, const char *call) {
+    cog_material_desc desc;
+    return !is_sprite_or_text(p) && scene_material_desc(p->material, &desc, call) && scene_is_drawn_in_depth(&desc);
+}
+
+// How far toward what view, which looks down its -Z, looks away from the nearest of what casts among r's seen nodes
+// reaches: -INFINITY where nothing casts.
+static float find_nearest_caster(const scene_render *r, const cog_mat4 *view, cog_arena *arena, const char *call) {
+    bool *casting = COG_ARENA_ALLOC_ARRAY(arena, bool, r->look_count);
+    for (uint32_t i = 0; i < r->look_count; i++) casting[i] = is_casting(&r->looks[i], call);
+    const float x = view->m[2], y = view->m[6], z = view->m[10];
+    float nearest = -INFINITY;
+    for (uint32_t i = 0; i < r->count; i++) {
+        const seen_node *seen = &r->seen_nodes[i], *second = seen->share ? seen + r->count : seen;
+        if (!(seen->visibility >= UNMESHED && casting[seen->look]) &&
+            !(second->visibility >= UNMESHED && casting[second->look]))
+            continue;
+        const cog_box *box = &r->nodes[r->ordered[i]].bounds;
+        nearest = fmaxf(nearest, fmaxf(x * box->min.x, x * box->max.x) + fmaxf(y * box->min.y, y * box->max.y) +
+                                     fmaxf(z * box->min.z, z * box->max.z));
+    }
+    return nearest + view->m[14];
+}
+
+bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass) {
+    static const char call[] = "scene_draw_casters";
+    scene_render *r = scene_get_render(scene, call);
+    view v;
+    cog_rect viewport;
+    if (!r || !view_of(scene, pass, call, &v, &viewport)) return false;
+    prepare(scene, r, call);
+    scene_frustum frustum = scene_frustum_of(cog_mat4_mul(v.projection, v.view));
+    // No near plane, in whose place are zeros, as in those past the six.
+    frustum.x[4] = frustum.y[4] = frustum.z[4] = frustum.offset[4] = 0;
+    cog_arena *arena = core_api->get_thread_arena();
+    const size_t start = core_api->arena_mark(arena);
+    layout *l = add_layout(r, &v, frustum);
+    const float nearest = find_nearest_caster(r, &v.view, arena, call);
+    const bool is_drawn = nearest > -INFINITY;
+    if (is_drawn) {
+        // A thousandth nearer, for what rounding takes.
+        const float far = -1 / pass->projection.m[10], near = -nearest - .001f * fmaxf(far, far + nearest);
+        pass->projection.m[10] = 1 / (near - far);
+        pass->projection.m[14] = near / (near - far);
+        l->v.projection = pass->projection;
+        finish_layout(scene, r, l, arena);
+    } else {
+        r->layout_count--;
+    }
+    core_api->arena_reset_to(arena, start);
+    // By the layout just made, which is that of its view now.
+    if (is_drawn) scene_draw(scene, pass);
+    return is_drawn;
 }
 
 void scene_draw_debug(cog_scene scene, const cog_scene_pass *pass) {

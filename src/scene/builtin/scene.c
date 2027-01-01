@@ -156,6 +156,7 @@ void scene_destroy(cog_scene id) {
     scene_sounds_free(s->sounds);
     for (scene_query which = 0; which < SCENE_QUERY_COUNT; which++) scene_query_destroy(s->world, s->queries[which]);
     scene_render_free(s->render);
+    scene_forget_shadows(id);
     scene_debug_free(&s->debug);
     core_api->free(s);
 }

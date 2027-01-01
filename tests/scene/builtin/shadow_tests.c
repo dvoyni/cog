@@ -1,0 +1,330 @@
+// Shadows that the sun casts (architecture.md, Scene, Shadows), in children stepping an offscreen cog_test_run. On
+// headless, by what the inspection hook and a subscriber of the test's own saw: when a map is drawn and bound, of which
+// light, of what, at which level of detail, and from how far before the picture. By pixels, a picture with shadows
+// against the same with the sun hidden and with a sun that casts none: no stripes under a low sun, a thing's shadow from
+// its foot on, one from far outside the picture, a wall of one side, what is blended, and a layer the camera leaves out.
+
+#include "cog.h"
+#include "offscreen.h"
+#include "run.h"
+#include "test.h"
+
+#include <math.h>
+#include <string.h>
+
+static cog_entity add_sun(cog_quat rotation, cog_light light) {
+    const cog_transform transform = {{}, rotation, {1, 1, 1}};
+    light.type = COG_LIGHT_DIRECTIONAL;
+    return make_entity((const cog_component[]){scene_api->transform_component(), scene_api->light_component(),
+                                               scene_api->visibility_component()},
+                       (const void *const[]){&transform, &light, &(cog_visibility){true, 1}}, 3);
+}
+
+static cog_light *write_light(cog_entity light) {
+    return ecs_api->entity_write(scene_world, light, scene_api->light_component());
+}
+
+static cog_entity add_mesh(const char *mesh_id, cog_vec3 position, cog_quat rotation, cog_vec3 scale,
+                           cog_material material, uint32_t layers) {
+    const cog_transform transform = {position, rotation, scale};
+    const cog_mesh mesh = scene_api->mesh_get(mesh_id);
+    return make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_component(),
+                                               scene_api->material_component(), scene_api->visibility_component()},
+                       (const void *const[]){&transform, &mesh, &material, &(cog_visibility){true, layers}}, 4);
+}
+
+// ---- what is drawn, and when
+
+static cog_mat4 told_projections[4];
+static uint32_t told_count;
+
+static void keep_projection(void *, void *data) {
+    if (told_count < 4) told_projections[told_count++] = ((const cog_scene_draw_data *)data)->projection;
+}
+
+static void render_told(void *, cog_gfx_texture target) {
+    told_count = 0;
+    draw_scene(nullptr, target);
+}
+
+// The one that is drawn into a map of the last frame's two passes, NULL where it drew none.
+static const scene_inspected_pass *get_map_pass(void) {
+    const scene_inspected_pass *passes = passes_drawn(2);
+    return passes && !strcmp(passes[0].name, "depth") && !passes[0].camera.index ? passes : nullptr;
+}
+
+// Checks that the last frame drew the camera's picture alone, and that it read the empty map.
+static void check_no_map(void) {
+    const scene_inspected_pass *pass = passes_drawn(1);
+    CHECK(pass);
+    CHECK_EQ_UINT(8, pass->binding_count);
+    CHECK_EQ_UINT(pass->bindings[6].texture.id, pass->bindings[5].texture.id);
+}
+
+// Checks that the last frame's map was drawn of a light that shines along direction.
+static void check_map_along(cog_vec3 direction) {
+    const scene_inspected_pass *map = get_map_pass();
+    CHECK(map);
+    CHECK_EQ_FLOAT(direction.x, -map->view.m[2], 1e-5f);
+    CHECK_EQ_FLOAT(direction.y, -map->view.m[6], 1e-5f);
+    CHECK_EQ_FLOAT(direction.z, -map->view.m[10], 1e-5f);
+}
+
+// Its mesh where pass draws entity, 0 where it does not.
+static uint64_t find_drawn_mesh(const scene_inspected_pass *pass, cog_entity entity) {
+    for (uint32_t d = 0; d < pass->draw_count; d++)
+        for (uint32_t i = 0; i < pass->draws[d].instance_count; i++)
+            if (same_entity(pass->draws[d].entities[i], entity)) return pass->draws[d].mesh.id;
+    return 0;
+}
+
+static void drawing_maps(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    scene_inspect(true);
+    scene_api->set_detail_fade(0);
+    const cog_quat down = cog_quat_from_euler(-1.57079633f, 0, 0), across = cog_quat_from_euler(0, -1.57079633f, 0);
+    const cog_entity dim = add_sun(down, (cog_light){.intensity = 2, .cast_shadows = true}),
+                     bright = add_sun(across, (cog_light){.intensity = 1, .color = {.5f, 3, 1}, .layers = 6,
+                                                          .cast_shadows = true});
+    add_sun(down, (cog_light){.intensity = 9});
+    // An orthographic camera has no map, nor has one with nothing that casts before it.
+    add_mesh("cog:meshes/cube", (cog_vec3){0, 0, -10}, cog_quat_identity(), (cog_vec3){1, 1, 1}, (cog_material){}, 1);
+    CHECK(settle_id("cog:shaders/lit") && step_until_variants_ready() && platform_api->test_step());
+    check_no_map();
+    cog_camera camera = {.fov_y = 1.57079632679489661923f, .far_plane = 50};
+    put(scene_world, scene_camera, scene_api->camera_component(), &camera);
+
+    // The brighter one shares no layer with the camera yet, and then lights it by one.
+    CHECK(platform_api->test_step());
+    check_map_along((cog_vec3){0, -1, 0});
+    camera.layers = 3;
+    put(scene_world, scene_camera, scene_api->camera_component(), &camera);
+    CHECK(platform_api->test_step());
+    check_no_map(); // since nothing is on its layers
+    // 10 large, 100 pixels a metre away, so 50 pixels at 20 m. It is on a layer of the light's.
+    const cog_mesh_lods lods = scene_api->mesh_lods_create(
+        core_api->new_resource_id(), (cog_mesh_lod[]){{scene_api->mesh_get("cog:meshes/sphere")},
+                                                      {scene_api->mesh_get("cog:meshes/cube"), 120}}, 2);
+    const cog_visibility on_second = {true, 2}, on_third = {true, 4};
+    const cog_transform place = {{0, 0, -20}, cog_quat_identity(), {10, 10, 10}};
+    const cog_entity listed =
+        make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_lods_component(),
+                                            scene_api->visibility_component()},
+                    (const void *const[]){&place, &lods, &on_second}, 3);
+    // Far before the map's own sphere, on a layer of the light's alone.
+    const cog_entity far = add_mesh("cog:meshes/cube", (cog_vec3){-3000, 0, -20}, cog_quat_identity(),
+                                    (cog_vec3){200, 200, 200}, (cog_material){}, on_third.layers);
+    CHECK(platform_api->test_step() && step_until_variants_ready() && platform_api->test_step());
+    check_map_along((cog_vec3){1, 0, 0});
+    const scene_inspected_pass *map = get_map_pass(), *picture = map + 1;
+    CHECK_EQ_UINT(6, map->layers);
+    CHECK_EQ_UINT(scene_api->mesh_get("cog:meshes/cube").id, find_drawn_mesh(picture, listed));
+    CHECK_EQ_UINT(find_drawn_mesh(picture, listed), find_drawn_mesh(map, listed));
+    CHECK_EQ_UINT(0, find_drawn_mesh(picture, far));
+    CHECK(find_drawn_mesh(map, far));
+    CHECK(picture->bindings[5].texture.id != picture->bindings[6].texture.id);
+    // The near plane is right before it, and a subscriber reads the projection that is drawn with.
+    const float depth = cog_mat4_transform_point(cog_mat4_mul(map->projection, map->view), (cog_vec3){-3100, 0, -20}).z;
+    CHECK(depth > 0 && depth < .01f);
+    CHECK_EQ_UINT(2, told_count);
+    CHECK(!memcmp(&told_projections[0], &map->projection, sizeof map->projection));
+
+    // Of two alike the one of the lower index casts.
+    *write_light(bright) = (cog_light){.intensity = 2, .cast_shadows = true};
+    CHECK(dim.index < bright.index);
+    add_mesh("cog:meshes/cube", (cog_vec3){0, 0, -10}, cog_quat_identity(), (cog_vec3){1, 1, 1}, (cog_material){}, 1);
+    CHECK(platform_api->test_step());
+    check_map_along((cog_vec3){0, -1, 0});
+
+    // A scaled camera's far plane is as much farther, and so its map as much wider.
+    const float width = 1 / get_map_pass()->projection.m[0];
+    transform_of(scene_world, scene_camera)->scale = (cog_vec3){2, 2, 2};
+    CHECK(platform_api->test_step());
+    CHECK_EQ_FLOAT(2, 1 / get_map_pass()->projection.m[0] / width, .001f);
+    transform_of(scene_world, scene_camera)->scale = (cog_vec3){1, 1, 1};
+
+    // Two cameras: each one's map is drawn right before its picture.
+    const cog_transform aside = {{0, 0, -5}, cog_quat_from_euler(0, .5f, 0), {1, 1, 1}};
+    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
+                (const void *const[]){&aside, &(cog_camera){.far_plane = 20, .order = 1}}, 2);
+    CHECK(platform_api->test_step());
+    const scene_inspected_pass *passes = passes_drawn(4);
+    CHECK(passes);
+    for (uint32_t i = 0; i < 4; i++) CHECK_EQ_STR(i % 2 ? "color" : "depth", passes[i].name);
+    CHECK(passes[0].projection.m[0] < passes[2].projection.m[0]);
+
+    // One that asks casts though 256 others were there before it.
+    write_light(dim)->cast_shadows = write_light(bright)->cast_shadows = false;
+    for (uint32_t i = 0; i < 256; i++) add_sun(down, (cog_light){});
+    add_sun(across, (cog_light){.cast_shadows = true});
+    CHECK(platform_api->test_step());
+    passes = passes_drawn(4);
+    CHECK(passes);
+    CHECK_EQ_FLOAT(1, -passes[0].view.m[2], 1e-5f);
+}
+
+BODY(drawing_maps)
+
+TEST_CHILD(draws_maps) {
+    test_register_headless();
+    cog_shadows_register();
+    cog_hook_subscribe(COG_SCENE_DRAW_HOOK, keep_projection, nullptr);
+    test_get_apis();
+    platform_api->on_render(render_told, nullptr);
+    run_offscreen(body_drawing_maps);
+}
+
+TEST(the_brightest_sun_of_a_cameras_layers_casts_by_a_map_of_its_own_layers_at_the_cameras_levels_from_however_far) {
+    struct test_child child;
+    SPAWN(draws_maps, &child);
+    check_child(&child);
+}
+
+// ---- by pixels
+
+typedef uint8_t picture[target_width * target_height * 4];
+
+static picture shown, hidden, uncast; // with shadows, with the sun that casts hidden, and with its casting none
+
+static cog_entity low_sun;
+
+static bool settle_lit(void) {
+    return settle_shader(gfx_api->shader_get("cog:shaders/lit"));
+}
+
+// Reads the picture in all three.
+static bool read_pictures(void) {
+    write_light(low_sun)->cast_shadows = false;
+    if (!settle_lit() || !read_whole_target(uncast)) return false;
+    cog_visibility *visibility = ecs_api->entity_write(scene_world, low_sun, scene_api->visibility_component());
+    visibility->visible = false;
+    if (!read_whole_target(hidden)) return false;
+    visibility = ecs_api->entity_write(scene_world, low_sun, scene_api->visibility_component());
+    visibility->visible = true;
+    write_light(low_sun)->cast_shadows = true;
+    return platform_api->test_step() && settle_lit() && read_whole_target(shown);
+}
+
+static void turn_sun(float degrees_up) {
+    // It shines toward +x.
+    transform_of(scene_world, low_sun)->rotation =
+        cog_quat_from_euler(-cog_deg_to_rad(degrees_up), -1.57079633f, 0);
+}
+
+static cog_material make_lit(cog_gfx_blend blend) {
+    return scene_api->material_create(
+        core_api->new_resource_id(),
+        &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/lit"), .cull = COG_GFX_CULL_BACK, .blend = blend,
+                             .vars = (cog_material_var[]){{"roughness", (float[]){1}, 1},
+                                                          {"base_color", (float[]){1, 1, 1, .5f}, 4}},
+                             .var_count = 2});
+}
+
+// Checks that the place in the picture at position is in the sun's shadow, and so as it is without that sun, or lit, as
+// with one that casts none.
+static void check_shadow(cog_vec3 position, bool is_shadowed) {
+    cog_vec2 pixel;
+    CHECK(scene_api->camera_get_target_pixel(scene, scene_camera, position, &pixel));
+    const int32_t x = (int32_t)pixel.x, y = (int32_t)pixel.y;
+    const uint8_t *without = pixel_in(hidden, x, y), *with = pixel_in(uncast, x, y), *is = pixel_in(shown, x, y);
+    CHECK(with[0] > without[0] + 20);
+    char message[96];
+    snprintf(message, sizeof message, "at %g, %g, %g: %u, where it is %u in shadow and %u lit", (double)position.x,
+             (double)position.y, (double)position.z, is[0], without[0], with[0]);
+    CHECK(test_check(probe_near(is, is_shadowed ? without : with, 2), __FILE__, __LINE__, message));
+}
+
+// Checks that from one place in shadow to another to the right of it that is lit, the light comes back by even steps, a
+// few of the map's texels wide.
+static void check_edge(cog_vec3 from, cog_vec3 to) {
+    cog_vec2 start, end;
+    CHECK(scene_api->camera_get_target_pixel(scene, scene_camera, from, &start) &&
+          scene_api->camera_get_target_pixel(scene, scene_camera, to, &end));
+    const int32_t y = (int32_t)start.y;
+    int32_t between = 0;
+    for (int32_t x = (int32_t)start.x; x < (int32_t)end.x; x++) {
+        const int32_t is = pixel_in(shown, x, y)[0], next = pixel_in(shown, x + 1, y)[0];
+        CHECK(next >= is && next <= is + 16); // of some 70
+        between += next > is;
+    }
+    CHECK(between >= 6);
+}
+
+static void casting(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    scene_api->set_ambient_light(scene, (cog_vec3){.05f, .05f, .05f});
+    put(scene_world, scene_camera, scene_api->camera_component(), &(cog_camera){.fov_y = .35f, .far_plane = 40});
+    *transform_of(scene_world, scene_camera) =
+        (cog_transform){{0, 6, 8}, cog_quat_from_euler(-.35f, 0, 0), {1, 1, 1}};
+    // Another that asks, and being the dimmer lights without a shadow.
+    add_sun(cog_quat_from_euler(-1.3f, 0, 0), (cog_light){.intensity = .3f, .cast_shadows = true, .layers = 7});
+    low_sun = add_sun(cog_quat_identity(), (cog_light){.intensity = 3, .layers = 3});
+    const cog_quat unturned = cog_quat_identity();
+    const cog_material solid = make_lit(COG_GFX_BLEND_NONE), blended = make_lit(COG_GFX_BLEND_ALPHA);
+    add_mesh("cog:meshes/cube", (cog_vec3){0, -1, 0}, unturned, (cog_vec3){400, 2, 400}, solid, 1);
+
+    // Ground alone, which casts too: no pixel of it is darker.
+    turn_sun(8);
+    CHECK(read_pictures());
+    CHECK(has_same_pixels(shown, uncast, 1));
+
+    // By 20 degrees a shadow is 2.75 times as long as its thing is high.
+    turn_sun(20);
+    const cog_quat toward_x = cog_quat_from_euler(0, 1.57079633f, 0), up = cog_quat_from_euler(-1.57079633f, 0, 0);
+    const cog_vec3 two = {2, 2, 2};
+    add_mesh("cog:meshes/cube", (cog_vec3){-2, 1, -6}, unturned, two, solid, 1);
+    add_mesh("cog:meshes/quad", (cog_vec3){1, .1f, -6}, up, (cog_vec3){1, 1, 1}, blended, 1);
+    // One whose back the sun shines on.
+    add_mesh("cog:meshes/quad", (cog_vec3){-3, 1, -10}, toward_x, two, solid, 1);
+    // One that the light shows and the camera does not.
+    add_mesh("cog:meshes/cube", (cog_vec3){-3, 1, -14}, unturned, two, solid, 2);
+    add_mesh("cog:meshes/cube", (cog_vec3){-3, 1, -18}, unturned, two, blended, 1);
+    // One 50 m to the left of the picture.
+    add_mesh("cog:meshes/cube", (cog_vec3){-60, 15, -22.5f}, unturned, (cog_vec3){2, 30, 2}, solid, 1);
+    CHECK(read_pictures());
+    check_shadow((cog_vec3){-.9f, 0, -6}, true); // at its foot
+    check_shadow((cog_vec3){4.2f, 0, -6}, true);
+    check_shadow((cog_vec3){4.8f, 0, -6}, false);
+    check_shadow((cog_vec3){-4, 0, -6}, false);
+    check_shadow((cog_vec3){2, 0, -7.3f}, false);
+    check_shadow((cog_vec3){1, .1f, -6}, true); // what is blended, and what shows through it
+    check_shadow((cog_vec3){-.5f, 0, -10}, true);
+    check_shadow((cog_vec3){1, 0, -10}, true);
+    check_shadow((cog_vec3){1, 0, -14}, true);
+    check_shadow((cog_vec3){0, 0, -18}, false);
+    check_shadow((cog_vec3){-5, 0, -22.5f}, true);
+    check_shadow((cog_vec3){5, 0, -22.5f}, true);
+
+    // Across the map's rows, and with the sun behind the camera and texels five times as large, across its columns.
+    check_edge((cog_vec3){4.2f, 0, -6}, (cog_vec3){4.8f, 0, -6});
+
+    // They are back after a device loss.
+    static picture before;
+    memcpy(before, shown, sizeof before);
+    platform_api->test_lose_device();
+    while (gfx_api->shader_get_state(gfx_api->shader_get("cog:shaders/lit")) == COG_RESOURCE_READY)
+        CHECK(platform_api->test_step());
+    CHECK(settle_lit() && read_whole_target(shown));
+    CHECK(has_same_pixels(shown, before, 1));
+
+    transform_of(scene_world, low_sun)->rotation = cog_quat_from_euler(-.35f, 0, 0);
+    put(scene_world, scene_camera, scene_api->camera_component(), &(cog_camera){.fov_y = .35f, .far_plane = 200});
+    CHECK(read_whole_target(shown));
+    check_edge((cog_vec3){-2.5f, 0, -16}, (cog_vec3){-1.5f, 0, -16});
+}
+
+BODY(casting)
+
+TEST_CHILD(casts) {
+    test_register_builtins();
+    cog_shadows_register();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_casting);
+}
+
+TEST(the_suns_shadow_reaches_a_things_foot_with_no_stripes_from_outside_the_picture_and_through_no_wall) {
+    struct test_child child;
+    SPAWN(casts, &child);
+    check_child(&child);
+}

@@ -787,7 +787,7 @@ static scene_mesh_pipeline make_pipeline(const material *m, cog_gfx_shader shade
     const cog_wgsl_entry *entry = find_entry(reflection, COG_WGSL_VERTEX, pass->name),
                          *fragment = find_entry(reflection, COG_WGSL_FRAGMENT, pass->name);
     if (scene_is_depth_pass(pass)) {
-        if (m->desc.blend != COG_GFX_BLEND_NONE || m->desc.no_depth_write) return (scene_mesh_pipeline){};
+        if (!scene_is_drawn_in_depth(&m->desc)) return (scene_mesh_pipeline){};
         // The color pass's stand in for those the shader lacks: its fragment one for what it discards, and then its
         // vertex one too, whose outputs that takes.
         const cog_wgsl_entry *discarding = !fragment && (m->desc.alpha_cutoff != 0 || is_fading)

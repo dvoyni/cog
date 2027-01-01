@@ -495,6 +495,9 @@ const scene_inspected_pass *scene_inspection(uint32_t *count);
 // viewport's height, so one unit is one pixel.
 cog_mat4 scene_camera_projection(const cog_camera *camera, float width, float height);
 
+// camera's near plane in x and its far one in y, its defaults applied.
+cog_vec2 scene_camera_get_planes(const cog_camera *camera);
+
 // The view and projection of camera on its entity of world through viewport, in pixels, and its place in the world:
 // false while the viewport has no size.
 bool scene_camera_get_view(cog_world world, cog_entity entity, const cog_camera *camera, cog_rect viewport,
@@ -585,7 +588,7 @@ static_assert(sizeof(scene_light) == 64);
 // A scene's lights as its update collected them, and each camera's visible ones, kept until its next update with its
 // rendering state, from the scene's create to its destroy.
 typedef struct scene_lights {
-    scene_light *lights;     // in the order the lights query hands them out
+    scene_light *lights;     // in the order the lights query hands them out, but where shadows put first those that ask
     cog_entity *entities;    // each light's entity
     uint32_t count, capacity;
     // Each camera's visible lights' entities: cameras[i]'s are the visible_counts[i] from visible + i * count.
@@ -621,6 +624,8 @@ typedef struct scene_shadow_hooks {
     // What scene_draw_shadows does in a scene with a light that has asked. What pass's bindings point at stays as it is
     // until the next call.
     void (*draw)(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass);
+    void (*forget_scene)(cog_scene scene); // as it is destroyed
+    void (*release)(void);                 // at scene's shutdown
 } scene_shadow_hooks;
 
 // Fills them, for cog_shadows_register, before scene embeds its WGSL: later it ends the process with a fatal log.
@@ -637,6 +642,16 @@ void scene_check_shadows_registered(void);
 // scene's has asked for shadows, and where none are registered. Cameras share what is bound, so each one's pass is drawn
 // before this is called for the next.
 void scene_draw_shadows(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass);
+
+// The hooks' other two, where they are filled.
+void scene_forget_shadows(cog_scene scene);
+void scene_release_shadows(void);
+
+// Draws what casts a shadow in pass, a pass named "depth" of a directional light's view (render.c). Its projection is
+// orthographic, its near plane at 0. However far before that a thing stands, it is drawn: pass is given the projection
+// with its near plane right before the nearest thing that casts, before COG_SCENE_DRAW_HOOK's subscribers read it. False
+// where nothing casts, pass left as it was and nothing drawn. For shadows alone, in the render, outside any pass.
+bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass);
 
 // Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite",
 // "cog:shaders/text", "cog:shaders/clear", "cog:shaders/debug", "cog:materials/default" and the meshes
@@ -760,6 +775,11 @@ COG_THREADSAFE cog_material scene_material_make(cog_resource res, const cog_mate
 // silently, for a stale handle failing call, and for one whose id still loads. What draws are ordered by and pipelines
 // made from. The main thread's.
 bool scene_material_desc(cog_material material, cog_material_desc *desc, const char *call);
+
+// Whether a pass named "depth" draws what has a material of desc.
+static inline bool scene_is_drawn_in_depth(const cog_material_desc *desc) {
+    return desc->blend == COG_GFX_BLEND_NONE && !desc->no_depth_write;
+}
 
 // A pipeline that draws a mesh. Where its shader reads the joints or the weights, locations 5 and 6, that the mesh does
 // not have, it reads zeros in their place, one element of scene_zeros_size bytes for every vertex, from the vertex

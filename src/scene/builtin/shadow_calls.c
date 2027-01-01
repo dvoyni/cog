@@ -38,3 +38,11 @@ void scene_draw_shadows(cog_scene scene, cog_entity camera, cog_size size, cog_s
     const scene_lights *lights = scene_get_lights(scene, "scene_draw_shadows");
     if (lights && lights->has_asked_for_shadows && hooks.draw) hooks.draw(scene, camera, size, pass);
 }
+
+void scene_forget_shadows(cog_scene scene) {
+    if (hooks.forget_scene) hooks.forget_scene(scene);
+}
+
+void scene_release_shadows(void) {
+    if (hooks.release) hooks.release();
+}
