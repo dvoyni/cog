@@ -165,7 +165,7 @@ One of the parts a sun's shadow is split into by distance from the camera, each 
 _Avoid_: split, slice, level, which is a thing's level of detail
 
 **Soft edge**:
-A shadow's border blurred by the same width everywhere, in place of a hard one.
+A shadow's border blurred in place of a hard one, and no wider where what casts is farther off.
 _Avoid_: soft shadow, penumbra, both of which widen with the distance from what casts
 
 ## Worlds
