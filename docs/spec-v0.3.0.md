@@ -3087,7 +3087,7 @@ struct CogShadows {
                                     // in its array is its place here, less 16 for a spot light's
     lights: array<vec4u, 64>,       // for each of the first 256 of lights, 4 to a row: in the low 16 bits its first map's
                                     // place, and 1 more, 0 for none, in the high 16 how strong its shadow is, of 65535
-    cascade_ends: vec4f,            // in metres along the view, those past the last as the last
+    cascade_ends: vec4f,            // along the view, in its units, those past the last as the last
     cascade_count: u32,             // 1 for an orthographic camera, whose one map has no end
     cascade_blend: f32,
     distance_fade: f32,

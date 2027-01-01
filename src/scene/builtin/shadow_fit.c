@@ -1,0 +1,42 @@
+// Where a shadow map lies (architecture.md, Scene, Shadows), by arithmetic alone. The sun's holds a sphere round the part
+// of the view it is for, which is as large whatever way the camera looks, and moves by whole texels: a texel then covers
+// the same part of the world in every frame, and an edge does not crawl as the camera moves.
+//
+// Those texels are counted from a place near the camera. Counted from the world's origin, a sun that turns would sweep
+// them over things far from there by many texels a frame.
+
+#include "scene/builtin/shadows.h"
+#include "cog.h"
+
+#include <math.h>
+
+// Metres between the places that texels are counted from, along each of the world's axes, its origin one of them. The
+// camera's is the nearest. An edge moves by part of a texel each time the camera comes nearer to another.
+constexpr float anchor_spacing = 1024;
+
+static float find_anchor(float position) {
+    return roundf(position / anchor_spacing) * anchor_spacing;
+}
+
+scene_sun_view scene_fit_sun_view(const scene_view_slice *slice, cog_vec3 direction, uint32_t size, float border) {
+    // The least sphere round the slice has its middle along the view where the nearer corners are as far as the farther
+    // ones, and where that is past the slice's end, at the end.
+    const float along = fminf((slice->from + slice->to) / 2 * (1 + slice->spread), slice->to);
+    const float beyond = slice->to - along;
+    const float radius = sqrtf(beyond * beyond + slice->to * slice->to * slice->spread);
+    // At least half of the map is left for the sphere.
+    const float texel = 2 * radius / ((float)size - 2 * fminf(border, (float)size / 4));
+    const float half = texel * (float)size / 2;
+
+    cog_mat4 view = cog_mat4_look_at((cog_vec3){}, direction, (cog_vec3){0, 1, 0});
+    const cog_vec3 anchor = {find_anchor(slice->position.x), find_anchor(slice->position.y),
+                             find_anchor(slice->position.z)};
+    // From there.
+    const cog_vec3 middle = cog_mat4_transform_point(
+        view, cog_vec3_add(cog_vec3_sub(slice->position, anchor), cog_vec3_scale(slice->direction, along)));
+    const cog_vec3 origin = cog_mat4_transform_point(view, anchor);
+    view.m[12] = -(origin.x + roundf(middle.x / texel) * texel);
+    view.m[13] = -(origin.y + roundf(middle.y / texel) * texel);
+    view.m[14] = -(origin.z + roundf(middle.z / texel) * texel);
+    return (scene_sun_view){view, cog_mat4_ortho(-half, half, -half, half, 0, half), texel};
+}

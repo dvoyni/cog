@@ -111,10 +111,15 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
     return (void *)&api;
 }
 
+static void shut_down(void *payload) {
+    scene_release_shadows();
+    scene_mesh_extras_release_every(payload);
+}
+
 void cog_scene_builtin_register(void) {
     scene_register_components();
     cog_api_register(COG_SCENE_API, construct_api, nullptr);
     cog_plugin_register_lifetime(&(cog_plugin_lifetime){.between_updates = scene_mesh_extras_release_let_go,
-                                                        .shutdown = scene_mesh_extras_release_every},
+                                                        .shutdown = shut_down},
                                  nullptr);
 }
