@@ -120,6 +120,7 @@ typedef struct model {
     bool has_motions_alone; // by its traits: beside its skeletons, nothing else of the file is made
     gltf_file file;
     gltf_artist_levels levels;
+    cog_local_bounds *full_boxes; // by a mesh with levels, that of all its parts; NULL where no mesh has any
     uint32_t found_buffer_count; // the first of the file's buffers, whose bytes are found
     const char *path;            // of the one after them, while it is read from a file beside the model
     cog_entity *entities;        // each node's, by its index in the file; {0} for one that has none
@@ -263,6 +264,11 @@ static void add_box_to_box(cog_box *box, cog_box other) {
     add_to_box(box, other.max);
 }
 
+// A box's diagonal.
+static float measure_box(cog_box box) {
+    return cog_vec3_length(cog_vec3_sub(box.max, box.min));
+}
+
 // ---- meshes
 
 static const gltf_primitive *get_primitive(const gltf_file *file, uint32_t mesh, uint32_t index) {
@@ -285,6 +291,11 @@ static cog_mesh get_primitive_mesh(const model *model, uint32_t mesh, uint32_t p
 // The handle of a primitive's list of levels, "hero.glb#mesh_lods/3/0".
 static cog_mesh_lods get_primitive_lods(const model *model, uint32_t mesh, uint32_t primitive) {
     return (cog_mesh_lods){get_part_of_mesh_id(model, "mesh_lods", mesh, primitive).id};
+}
+
+// The handle of the list of those levels' materials, "hero.glb#material_lods/3/0".
+static cog_material_lods get_primitive_material_lods(const model *model, uint32_t mesh, uint32_t primitive) {
+    return (cog_material_lods){get_part_of_mesh_id(model, "material_lods", mesh, primitive).id};
 }
 
 // The handle of the mesh of one of those levels, from 1, "hero.glb#mesh_lods/3/0/1".
@@ -1281,8 +1292,7 @@ static void find_motions(model *model) {
 
 // Whether two boxes touch, or are apart by no more than rounding.
 static bool is_touching(const cog_box *full, const cog_box *box) {
-    const cog_vec3 diagonal = cog_vec3_sub(full->max, full->min);
-    const float margin = 1e-3f * cog_vec3_length(diagonal);
+    const float margin = 1e-3f * measure_box(*full);
     return box->min.x <= full->max.x + margin && box->max.x >= full->min.x - margin &&
            box->min.y <= full->max.y + margin && box->max.y >= full->min.y - margin &&
            box->min.z <= full->max.z + margin && box->max.z >= full->min.z - margin;
@@ -1300,35 +1310,41 @@ static void warn_of_levels_beside(const model *model, uint32_t mesh, const cog_b
     }
 }
 
-// Makes the list of levels of the primitive at index of the mesh.
-static void create_primitive_lods(const model *model, uint32_t mesh, uint32_t index) {
-    const uint32_t level_count = gltf_get_levels(&model->levels, mesh).count;
+// Makes the list of levels of the primitive that part made, of an object whose box full is. A level's size is the whole
+// object's, and scene measures a part by its own box, so each gets that share of it. It measures at the nearest point
+// of the entity's box, which is the whole object's for each of several parts (get_shown), so that all change together.
+static void create_primitive_lods(const model *model, const model_part *part, cog_box full) {
+    const uint32_t mesh = part->mesh, index = part->index;
+    const uint32_t count = gltf_get_levels(&model->levels, mesh).count + 1;
+    const float share = measure_box(part->box) / measure_box(full);
     cog_mesh_lod lods[COG_MESH_MAX_LODS] = {{.mesh = get_primitive_mesh(model, mesh, index)}};
-    for (uint32_t i = 1; i <= level_count; i++) {
+    for (uint32_t i = 1; i < count; i++) {
         const gltf_artist_level *level = gltf_get_level(&model->levels, mesh, i);
-        lods[i].pixels = level->pixels;
+        lods[i].pixels = share > 0 ? level->pixels * share : level->pixels; // no number where the object has no size
         if (level->parts[index] != GLTF_NONE) lods[i].mesh = get_level_mesh(model, mesh, index, i);
     }
-    scene_api->mesh_lods_create((cog_resource){get_primitive_lods(model, mesh, index).id}, lods, level_count + 1);
+    scene_api->mesh_lods_create((cog_resource){get_primitive_lods(model, mesh, index).id}, lods, count);
 }
 
-// Makes the lists of levels, once their meshes are. The parts of a mesh and of its levels stand one after another.
-static void create_mesh_lods(const model *model) {
-    for (uint32_t at = 0; at < model->part_count;) {
-        const model_part *part = &model->parts[at];
-        const uint32_t mesh = part->mesh;
-        if (part->kind != PRIMITIVE_PART || !gltf_get_levels(&model->levels, mesh).count) {
-            at++;
-            continue;
-        }
+// Makes the lists of levels, once their meshes are, and keeps the box of each full mesh's parts together. The parts of
+// a mesh and of its levels stand one after another.
+static void create_mesh_lods(model *model) {
+    if (!model->levels.meshes) return;
+    model->full_boxes = allocate(model, model->file.mesh_count * sizeof *model->full_boxes);
+    for (uint32_t first = 0, end; first < model->part_count; first = end) {
+        const uint32_t mesh = model->parts[first].mesh;
+        end = first + 1;
+        if (model->parts[first].kind != PRIMITIVE_PART || !gltf_get_levels(&model->levels, mesh).count) continue;
         cog_box boxes[COG_MESH_MAX_LODS];
         for (uint32_t i = 0; i < COG_MESH_MAX_LODS; i++) boxes[i] = empty_box;
-        for (; at < model->part_count; at++) {
-            part = &model->parts[at];
+        for (end = first; end < model->part_count; end++) {
+            const model_part *part = &model->parts[end];
             if ((part->kind != PRIMITIVE_PART && part->kind != LEVEL_PART) || part->mesh != mesh) break;
             add_box_to_box(&boxes[part->level], part->box);
-            if (part->kind == PRIMITIVE_PART) create_primitive_lods(model, mesh, part->index);
         }
+        for (uint32_t i = first; i < end; i++)
+            if (model->parts[i].kind == PRIMITIVE_PART) create_primitive_lods(model, &model->parts[i], boxes[0]);
+        model->full_boxes[mesh].box = boxes[0];
         warn_of_levels_beside(model, mesh, boxes);
     }
 }
@@ -1453,6 +1469,34 @@ static cog_material get_material(const model *model, uint32_t index) {
 static cog_material get_drawn_material(const model *model, uint32_t index) {
     const trait_material *given = get_given(model, index);
     return given && given->trait->file ? given->file_handle : get_material(model, index);
+}
+
+// Lists what each level of the primitive at index of the mesh is drawn with, the full one's first. False where that is
+// one material.
+static bool find_level_materials(const model *model, uint32_t mesh, uint32_t index, cog_material *materials) {
+    bool has_others = false;
+    materials[0] = get_drawn_material(model, get_primitive(&model->file, mesh, index)->material);
+    for (uint32_t i = 1; i <= gltf_get_levels(&model->levels, mesh).count; i++) {
+        const gltf_artist_level *level = gltf_get_level(&model->levels, mesh, i);
+        const uint32_t part = level->parts[index];
+        materials[i] = part == GLTF_NONE
+                           ? materials[i - 1]
+                           : get_drawn_material(model, get_primitive(&model->file, level->mesh, part)->material);
+        has_others |= materials[i].id != materials[0].id;
+    }
+    return has_others;
+}
+
+// Makes the lists of materials of the primitives that have a level with another than their own.
+static void create_material_lods(const model *model) {
+    for (uint32_t i = 0; i < model->part_count; i++) {
+        const model_part *part = &model->parts[i];
+        cog_material materials[COG_MESH_MAX_LODS];
+        if (part->kind != PRIMITIVE_PART || !find_level_materials(model, part->mesh, part->index, materials)) continue;
+        scene_api->material_lods_create(
+            (cog_resource){get_primitive_material_lods(model, part->mesh, part->index).id}, materials,
+            gltf_get_levels(&model->levels, part->mesh).count + 1);
+    }
 }
 
 // The one of cog's samplers that is the file's at index, or for GLTF_NONE the specification's default. One whose two
@@ -1737,7 +1781,9 @@ typedef struct shown_primitive {
     cog_mesh mesh;
     cog_mesh_lods lods; // for one with levels, which then has no mesh
     cog_material material;
+    cog_material_lods material_lods; // where a level has a material of its own, which then has no material
     cog_skin skin;
+    const cog_local_bounds *bounds; // of all parts of a mesh with levels, for one of several; NULL for its own
 } shown_primitive;
 
 static bool is_shown(const shown_primitive *shown) {
@@ -1751,16 +1797,24 @@ static shown_primitive get_shown(const model *model, uint32_t node_index, uint32
     if (!gltf_has_triangles(primitive)) return (shown_primitive){};
     const bool is_bent = get_mesh_skeleton(model, node_index) != GLTF_NONE && primitive->joints != GLTF_NONE;
     const bool has_levels = gltf_get_levels(&model->levels, node->mesh).count;
+    cog_material materials[COG_MESH_MAX_LODS];
+    const bool has_level_materials = find_level_materials(model, node->mesh, index, materials);
     return (shown_primitive){.mesh = has_levels ? (cog_mesh){} : get_primitive_mesh(model, node->mesh, index),
                              .lods = has_levels ? get_primitive_lods(model, node->mesh, index) : (cog_mesh_lods){},
-                             .material = get_drawn_material(model, primitive->material),
+                             .material = has_level_materials ? (cog_material){} : materials[0],
+                             .material_lods = has_level_materials
+                                                  ? get_primitive_material_lods(model, node->mesh, index)
+                                                  : (cog_material_lods){},
+                             .bounds = has_levels && model->file.meshes[node->mesh].primitive_count > 1
+                                           ? &model->full_boxes[node->mesh]
+                                           : nullptr,
                              .skin = is_bent ? model->skins[node->skin].handle : (cog_skin){}};
 }
 
 // What the loader gives one entity: its components and, by the same index, where their values are, among those below.
 typedef struct loaded_components {
-    cog_component components[9];
-    const void *values[9];
+    cog_component components[10];
+    const void *values[10];
     uint32_t count;
     cog_node node;
     cog_transform transform;
@@ -1784,7 +1838,10 @@ static void begin_loaded(loaded_components *loaded, cog_entity parent, cog_trans
     if (!is_shown(&shown)) return;
     if (shown.lods.id) add_loaded(loaded, scene_api->mesh_lods_component(), &loaded->shown.lods);
     else add_loaded(loaded, scene_api->mesh_component(), &loaded->shown.mesh);
-    add_loaded(loaded, scene_api->material_component(), &loaded->shown.material);
+    if (shown.material_lods.id)
+        add_loaded(loaded, scene_api->material_lods_component(), &loaded->shown.material_lods);
+    else add_loaded(loaded, scene_api->material_component(), &loaded->shown.material);
+    if (shown.bounds) add_loaded(loaded, scene_api->local_bounds_component(), shown.bounds);
     if (shown.skin.id) add_loaded(loaded, mesh_anim_api->skin_component(), &loaded->shown.skin);
 }
 
@@ -2283,6 +2340,7 @@ static void end_part(model *model) {
         if (model->images[i].path) check_image_file(model, i);
     create_skins(model);
     create_mesh_lods(model);
+    create_material_lods(model);
     create_materials(model);
     create_prefab(model);
 }

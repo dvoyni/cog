@@ -418,12 +418,33 @@ static uint32_t *get_first_part(const level_search *search, const part_matching 
     return &matching->first_parts[part->material == GLTF_NONE ? search->file->material_count : part->material];
 }
 
+// Puts a level's parts that are not taken, whose materials the full mesh lacks, in the places that have none, in their
+// order, and warns of those that find none.
+static void place_other_parts(const level_search *search, const found_level *level, const bool *is_taken,
+                              uint32_t *parts) {
+    const gltf_file *file = search->file;
+    const gltf_mesh *full = &file->meshes[level->full_mesh];
+    const gltf_primitive *full_parts = &file->primitives[full->first_primitive];
+    uint32_t place = 0, left_out_count = 0, first_left_out = 0;
+    for (uint32_t i = 0; i < file->meshes[level->mesh].primitive_count; i++) {
+        if (is_taken[i]) continue;
+        while (place < full->primitive_count && (parts[place] != GLTF_NONE || !gltf_has_triangles(&full_parts[place])))
+            place++;
+        if (place < full->primitive_count) parts[place] = i;
+        else if (!left_out_count++) first_left_out = i;
+    }
+    if (left_out_count)
+        warn_of_level(search, level->node, "has more materials than nodes[%" PRIu32 "], whose level of detail it is, "
+                                           "has places for, so what has them is left out: meshes[%" PRIu32
+                                           "].primitives[%" PRIu32 "], the first of %" PRIu32,
+                      level->full_node, level->mesh, first_left_out, left_out_count);
+}
+
 // Finds which primitive of a level's mesh is drawn in the place of each of the full mesh's: one of its material, the
 // first for the first, and for those that have none the level's others, in their order.
-static uint32_t *match_parts(const level_search *search, uint32_t full_mesh, uint32_t mesh,
-                             const part_matching *matching) {
+static uint32_t *match_parts(const level_search *search, const found_level *found, const part_matching *matching) {
     const gltf_file *file = search->file;
-    const gltf_mesh *full = &file->meshes[full_mesh], *level = &file->meshes[mesh];
+    const gltf_mesh *full = &file->meshes[found->full_mesh], *level = &file->meshes[found->mesh];
     const gltf_primitive *full_parts = &file->primitives[full->first_primitive];
     const gltf_primitive *level_parts = &file->primitives[level->first_primitive];
     uint32_t *parts = allocate(search, full->primitive_count, sizeof *parts);
@@ -440,11 +461,7 @@ static uint32_t *match_parts(const level_search *search, uint32_t full_mesh, uin
         matching->is_taken[parts[i]] = true;
         *head = matching->next_parts[parts[i]];
     }
-    for (uint32_t i = 0, other = 0; i < full->primitive_count; i++) {
-        if (parts[i] != GLTF_NONE || !gltf_has_triangles(&full_parts[i])) continue;
-        while (other < level->primitive_count && matching->is_taken[other]) other++;
-        if (other < level->primitive_count) parts[i] = other++;
-    }
+    place_other_parts(search, found, matching->is_taken, parts);
     for (uint32_t i = 0; i < level->primitive_count; i++)
         *get_first_part(search, matching, &level_parts[i]) = GLTF_NONE;
     return parts;
@@ -506,7 +523,7 @@ static void make_levels(const level_search *search, const found_level *found, ui
             .node = level->node,
             .full_node = level->full_node,
             .placing = make_placing(search, &matrices[level->full_node], &matrices[level->node]),
-            .parts = match_parts(search, level->full_mesh, level->mesh, matching),
+            .parts = match_parts(search, level, matching),
             .pixels = pixels};
         run->count++;
     }
