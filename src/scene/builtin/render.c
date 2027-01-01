@@ -53,8 +53,8 @@
 // a shader bending its mesh by joints leaves it as it is.
 //
 // A sun's view, drawn for a shadow map, is culled with no near plane, so that what stands between the sun and the picture
-// is kept however far off, and its near plane is then put right before the nearest of what casts, before the hook's
-// subscribers are told of it (shadows.c has it drawn).
+// is kept however far off. What has a cog_no_shadow is then left out, and its near plane put right before the nearest
+// of what casts, before the hook's subscribers are told of it (shadows.c has it drawn).
 //
 // A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
 // material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
@@ -195,8 +195,9 @@ typedef struct depth_buffer {
 // The depth buffers' format.
 constexpr cog_gfx_format depth_format = COG_GFX_FORMAT_DEPTH32F;
 
-// How a view being laid out sees a node: not at all, being of another layer, at a level with no mesh or drawn no times;
-// outside its frustum or under its smallest size; within it with no mesh, which only a subscriber has drawn; or drawn.
+// How a view being laid out sees a node: not at all, being of another layer, at a level with no mesh, drawn no times or
+// casting no shadow into its map; outside its frustum or under its smallest size; within it with no mesh, which only a
+// subscriber has drawn; or drawn.
 typedef enum node_visibility : uint8_t { UNSEEN, CULLED, UNMESHED, OPAQUE, BLENDED } node_visibility;
 
 // A node as such a view sees it: the key it sorts by, as an entry's, and its look, both for one drawn alone. One that
@@ -2036,6 +2037,17 @@ static bool is_casting(const look *p, const char *call) {
     return !is_sprite_or_text(p) && scene_material_desc(p->material, &desc, call) && scene_is_drawn_in_depth(&desc);
 }
 
+// Has the view that r's nodes were just culled for see none whose entity has a cog_no_shadow.
+static void leave_out_shadowless(scene_render *r, const char *call) {
+    const cog_world_head *world = ecs_api->world_head(r->world, call);
+    for (uint32_t i = 0; i < r->count; i++) {
+        seen_node *seen = &r->seen_nodes[i], *second = seen->share ? seen + r->count : seen;
+        if (seen->visibility < UNMESHED && second->visibility < UNMESHED) continue;
+        const cog_record *record = cog_world_record(world, r->nodes[r->ordered[i]].entity);
+        if (cog_record_value(record, scene_components.no_shadow)) seen->visibility = second->visibility = UNSEEN;
+    }
+}
+
 // How far toward what view, which looks down its -Z, looks away from the nearest of what casts among r's seen nodes
 // reaches: -INFINITY where nothing casts.
 static float find_nearest_caster(const scene_render *r, const cog_mat4 *view, cog_arena *arena, const char *call) {
@@ -2068,6 +2080,7 @@ bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass) {
     cog_arena *arena = core_api->get_thread_arena();
     const size_t start = core_api->arena_mark(arena);
     layout *l = add_layout(r, &v, frustum);
+    leave_out_shadowless(r, call);
     const float nearest = find_nearest_caster(r, &v.view, arena, call);
     const bool is_drawn = nearest > -INFINITY;
     if (is_drawn) {

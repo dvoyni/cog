@@ -1,8 +1,9 @@
 // Shadows that the sun casts (architecture.md, Scene, Shadows), in children stepping an offscreen cog_test_run. On
 // headless, by what the inspection hook and a subscriber of the test's own saw: when a map is drawn and bound, of which
-// light, of what, at which level of detail, and from how far before the picture. By pixels, a picture with shadows
-// against the same with the sun hidden and with a sun that casts none: no stripes under a low sun, a thing's shadow from
-// its foot on, one from far outside the picture, a wall of one side, what is blended, and a layer the camera leaves out.
+// light, of what, at which level of detail, and from how far before the picture, and that a cog_no_shadow takes its
+// entity out of it and out of nothing else. By pixels, a picture with shadows against the same with the sun hidden and
+// with a sun that casts none: no stripes under a low sun, a thing's shadow from its foot on, one from far outside the
+// picture, a wall of one side, what is blended, a layer the camera leaves out, and what has a cog_no_shadow.
 
 #include "cog.h"
 #include "offscreen.h"
@@ -76,6 +77,15 @@ static uint64_t find_drawn_mesh(const scene_inspected_pass *pass, cog_entity ent
         for (uint32_t i = 0; i < pass->draws[d].instance_count; i++)
             if (same_entity(pass->draws[d].entities[i], entity)) return pass->draws[d].mesh.id;
     return 0;
+}
+
+// How many of pass's instances are entity's.
+static uint32_t count_instances(const scene_inspected_pass *pass, cog_entity entity) {
+    uint32_t count = 0;
+    for (uint32_t d = 0; d < pass->draw_count; d++)
+        for (uint32_t i = 0; i < pass->draws[d].instance_count; i++)
+            count += same_entity(pass->draws[d].entities[i], entity);
+    return count;
 }
 
 static void drawing_maps(void) {
@@ -180,6 +190,111 @@ TEST(the_brightest_sun_of_a_cameras_layers_casts_by_a_map_of_its_own_layers_at_t
     check_child(&child);
 }
 
+// ---- what casts none
+
+static cog_entity unmeshed; // which the subscriber has drawn as a sphere, in every view that tells of it
+static bool is_told_in_map;
+static cog_gfx_texture own_depth;
+
+static void draw_unmeshed(void *, void *data) {
+    const cog_scene_draw_data *draw = data;
+    const bool is_map = fabsf(draw->view.m[0]) < .5f; // the sun's view looks along x, the others along z
+    for (uint32_t i = 0; i < draw->entity_count; i++) {
+        if (!same_entity(draw->entities[i], unmeshed)) continue;
+        is_told_in_map |= is_map;
+        CHECK(scene_api->drawing_add(
+            draw->scene,
+            &(cog_scene_drawing){.entity = i, .mesh = scene_api->mesh_get("cog:meshes/sphere"), .count = 1}));
+    }
+}
+
+// The scene, then a pass named "depth" of the game's own, which shows all before the camera.
+static void render_with_own_depth(void *, cog_gfx_texture target) {
+    draw_scene(nullptr, target);
+    scene_api->draw(scene, &(cog_scene_pass){.name = "depth",
+                                             .view = cog_mat4_identity(),
+                                             .projection = cog_mat4_ortho(-30, 30, -30, 30, 0, 50),
+                                             .targets.depth = {.texture = own_depth, .clear = {1}}});
+}
+
+static void leaving_out(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    scene_inspect(true);
+    own_depth = gfx_api->texture_create(core_api->new_resource_id(),
+                                        &(cog_gfx_texture_desc){.type = COG_GFX_TEXTURE_2D,
+                                                                .format = COG_GFX_FORMAT_DEPTH32F,
+                                                                .size = {64, 64},
+                                                                .render_target = true});
+    put(scene_world, scene_camera, scene_api->camera_component(),
+        &(cog_camera){.fov_y = 1.57079632679489661923f, .far_plane = 50});
+    add_sun(cog_quat_from_euler(0, -1.57079633f, 0), (cog_light){.cast_shadows = true});
+    const cog_component no_shadow = scene_api->no_shadow_component(), transform = scene_api->transform_component(),
+                        node = scene_api->node_component(), mesh = scene_api->mesh_component();
+    const cog_mesh cube = scene_api->mesh_get("cog:meshes/cube");
+    const cog_vec3 whole = {1, 1, 1};
+    // Nearer to the sun than what casts, and with a child that casts, which moves it back.
+    const cog_entity parent = make_entity(
+        (const cog_component[]){transform, node, mesh, no_shadow},
+        (const void *const[]){&(cog_transform){{-20, 0, -25}, cog_quat_identity(), whole}, &(cog_node){}, &cube,
+                              nullptr}, 4);
+    const cog_entity child = make_entity(
+        (const cog_component[]){transform, node, mesh},
+        (const void *const[]){&(cog_transform){{20, 0, 0}, cog_quat_identity(), whole}, &(cog_node){.parent = parent},
+                              &cube}, 3);
+    unmeshed = make_entity(
+        (const cog_component[]){transform, scene_api->local_bounds_component(), no_shadow},
+        (const void *const[]){&(cog_transform){{-10, 0, -25}, cog_quat_identity(), whole},
+                              &(cog_local_bounds){{{-1, -1, -1}, {1, 1, 1}}}, nullptr}, 3);
+    // 100 pixels a metre away, so of 115 pixels at 15 m, the nearest of it: it fades from the sphere into the cube.
+    const cog_mesh sphere = scene_api->mesh_get("cog:meshes/sphere");
+    const cog_mesh_lods lods =
+        scene_api->mesh_lods_create(core_api->new_resource_id(), (cog_mesh_lod[]){{sphere}, {cube, 120}}, 2);
+    const cog_entity fading = make_entity(
+        (const cog_component[]){transform, scene_api->mesh_lods_component(), no_shadow},
+        (const void *const[]){&(cog_transform){{0, 0, -20}, cog_quat_identity(), {10, 10, 10}}, &lods, nullptr}, 3);
+    // The second time for the variants that the map and the fade ask for.
+    for (int i = 0; i < 2; i++)
+        CHECK(step_until_shader_ready(gfx_api->shader_get("cog:shaders/lit")) && platform_api->test_step());
+    const scene_inspected_pass *passes = passes_drawn(3);
+    CHECK(passes);
+    CHECK_EQ_STR("depth", passes[0].name);
+    CHECK(!is_told_in_map);
+    CHECK_EQ_UINT(1, passes[0].draw_count);
+    CHECK_EQ_UINT(1, passes[0].draws[0].instance_count);
+    CHECK_EQ_UINT(cube.id, find_drawn_mesh(&passes[0], child));
+    // The near plane is right before the child.
+    const float depth = cog_mat4_transform_point(cog_mat4_mul(passes[0].projection, passes[0].view),
+                                                 (cog_vec3){-.5f, 0, -25}).z;
+    CHECK(depth > 0 && depth < .01f);
+    for (int i = 1; i < 3; i++) {
+        CHECK(find_drawn_mesh(&passes[i], child) && find_drawn_mesh(&passes[i], parent));
+        CHECK_EQ_UINT(sphere.id, find_drawn_mesh(&passes[i], unmeshed));
+        CHECK(find_drawn_mesh(&passes[i], fading));
+    }
+    CHECK_EQ_UINT(2, count_instances(&passes[1], fading));
+
+    destroy_entity(scene_world, child);
+    CHECK(platform_api->test_step());
+    CHECK(passes_drawn(2)); // no map, with nothing that casts
+}
+
+BODY(leaving_out)
+
+TEST_CHILD(leaves_out_of_maps) {
+    test_register_headless();
+    cog_shadows_register();
+    cog_hook_subscribe(COG_SCENE_DRAW_HOOK, draw_unmeshed, nullptr);
+    test_get_apis();
+    platform_api->on_render(render_with_own_depth, nullptr);
+    run_offscreen(body_leaving_out);
+}
+
+TEST(what_has_a_cog_no_shadow_is_in_no_map_nor_told_to_a_subscriber_but_in_every_other_pass_and_its_children_cast) {
+    struct test_child child;
+    SPAWN(leaves_out_of_maps, &child);
+    check_child(&child);
+}
+
 // ---- by pixels
 
 typedef uint8_t picture[target_width * target_height * 4];
@@ -279,6 +394,11 @@ static void casting(void) {
     // One that the light shows and the camera does not.
     add_mesh("cog:meshes/cube", (cog_vec3){-3, 1, -14}, unturned, two, solid, 2);
     add_mesh("cog:meshes/cube", (cog_vec3){-3, 1, -18}, unturned, two, blended, 1);
+    // One that casts none, and one that lies in a shadow.
+    const cog_component no_shadow = scene_api->no_shadow_component();
+    put(scene_world, add_mesh("cog:meshes/cube", (cog_vec3){3, 1, -18}, unturned, two, solid, 1), no_shadow, &(int){0});
+    put(scene_world, add_mesh("cog:meshes/quad", (cog_vec3){1, .1f, -14}, up, (cog_vec3){1, 1, 1}, solid, 1), no_shadow,
+        &(int){0});
     // One 50 m to the left of the picture.
     add_mesh("cog:meshes/cube", (cog_vec3){-60, 15, -22.5f}, unturned, (cog_vec3){2, 30, 2}, solid, 1);
     CHECK(read_pictures());
@@ -290,8 +410,10 @@ static void casting(void) {
     check_shadow((cog_vec3){1, .1f, -6}, true); // what is blended, and what shows through it
     check_shadow((cog_vec3){-.5f, 0, -10}, true);
     check_shadow((cog_vec3){1, 0, -10}, true);
-    check_shadow((cog_vec3){1, 0, -14}, true);
+    check_shadow((cog_vec3){0, 0, -14}, true);
+    check_shadow((cog_vec3){1, .1f, -14}, true);
     check_shadow((cog_vec3){0, 0, -18}, false);
+    check_shadow((cog_vec3){4.8f, 0, -18}, false);
     check_shadow((cog_vec3){-5, 0, -22.5f}, true);
     check_shadow((cog_vec3){5, 0, -22.5f}, true);
 

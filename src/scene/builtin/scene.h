@@ -78,6 +78,7 @@ COG_THREADSAFE void scene_material_lods_destroy(cog_material_lods lods);
 cog_component scene_smallest_size_component(void);
 COG_THREADSAFE void scene_set_smallest_size(float pixels);
 COG_THREADSAFE void scene_set_detail_fade(float part);
+cog_component scene_no_shadow_component(void);
 void scene_node_set_parent(cog_world world, cog_entity node, cog_entity parent);
 void scene_node_set_parent_after(cog_world world, cog_entity node, cog_entity parent, cog_entity after);
 void scene_node_destroy_subtree(cog_world world, cog_command_buffer buffer, cog_entity node);
@@ -128,7 +129,7 @@ bool scene_is_component_derived(void *payload, cog_world world, cog_entity entit
 typedef struct scene_component_ids {
     cog_component transform, node, visibility, draw_order, mesh, material, camera, light, sprite, text, sound_emitter,
         animation_state, world_transform, bounds, sprite_data, text_data, clip, tint, local_bounds, mesh_lods,
-        material_lods, smallest_size;
+        material_lods, smallest_size, no_shadow;
     // Scene's own, which cog.h leaves out: on each entity carrying cog_transform and cog_mesh, or cog_local_bounds in
     // its place, so cog_world_transform once derived, its scene_gpu_entity, which scene_update derives after packing
     // its animations; and on each entity drawing a sprite or a text, its scene_atlas, which scene_update derives with
@@ -647,7 +648,8 @@ void scene_draw_shadows(cog_scene scene, cog_entity camera, cog_size size, cog_s
 void scene_forget_shadows(cog_scene scene);
 void scene_release_shadows(void);
 
-// Draws what casts a shadow in pass, a pass named "depth" of a directional light's view (render.c). Its projection is
+// Draws what casts a shadow in pass, a pass named "depth" of a directional light's view (render.c): all that such a
+// pass draws but what has a cog_no_shadow, of which COG_SCENE_DRAW_HOOK's subscribers are not told. Its projection is
 // orthographic, its near plane at 0. However far before that a thing stands, it is drawn: pass is given the projection
 // with its near plane right before the nearest thing that casts, before COG_SCENE_DRAW_HOOK's subscribers read it. False
 // where nothing casts, pass left as it was and nothing drawn. For shadows alone, in the render, outside any pass.
