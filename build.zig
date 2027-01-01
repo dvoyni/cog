@@ -2176,8 +2176,8 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// one, nor that of materials' files, nor skeletal animation's builtin, nor
 /// shadows, nor terrain. Another, `tests/build/mesh_anim.c`, registers skeletal animation and
 /// holds neither the loader of models, what makes levels of detail nor shadows. None
-/// reads a PNG exactly, so none holds that code. The web's libcog.a holds no libwebp, libopus, stb_vorbis or
-/// miniaudio, so none of them may. On Windows neither imports winhttp.dll,
+/// reads a PNG exactly, so none holds that code. None of those with scene holds the text of shadows' shader.
+/// The web's libcog.a holds no libwebp, libopus, stb_vorbis or miniaudio, so none of them may. On Windows neither imports winhttp.dll,
 /// network's client; ws2_32.dll, MCP's sockets, they may, since Rust's runtime
 /// does.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
@@ -2243,6 +2243,8 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     mesh_anim.checkModelLoader();
     mesh_anim.checkShadows();
     step.dependOn(&mesh_anim.check.step);
+    // Those with scene, whose shaders have either no_shadows.wgsl or, once shadows are registered, shadows.wgsl.
+    for ([_]PluginsProgram{ no_audio, headless, game, models, mesh_anim }) |program| program.checkShadowsText(step);
     for (decoder_names, 0..) |name, i| {
         const part: SourcesPart = .{ .file = b.fmt("{s}.c", .{name}) };
         const owner = b.fmt("the {s} decoder's", .{name});
@@ -2395,6 +2397,19 @@ const PluginsProgram = struct {
         p.checkPart(.{ .file = "shadow_maps.c" }, "the textures of shadow maps'", "scene_get_maps");
         p.checkPart(.{ .file = "shadow_kept.c" }, "the keeping of shadow maps'", "scene_hold_map");
         p.checkPart(.{ .file = "shadow_spots.c" }, "the spot lights' shadows'", "scene_draw_spot_maps");
+    }
+
+    /// Has `step` check that the program, which has scene, does not hold the text of shadows' shader, whose symbol is
+    /// shadows.c's own, so that another file that embedded it would be found by nothing else.
+    fn checkShadowsText(p: PluginsProgram, step: *std.Build.Step) void {
+        const wgsl = stripWgslSources(p.b);
+        const texts = p.b.addRunArtifact(p.checker);
+        texts.addArgs(&.{ "texts", p.program.name });
+        texts.addFileArg(p.program.getEmittedBin());
+        texts.addFileArg(wgsl.path(p.b, "scene/builtin/wgsl/no_shadows.wgsl"));
+        texts.addFileArg(wgsl.path(p.b, "scene/builtin/wgsl/shadows.wgsl"));
+        texts.expectExitCode(0);
+        step.dependOn(&texts.step);
     }
 
     /// Checks the program against terrain, which no call but its own registers.

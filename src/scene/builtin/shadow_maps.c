@@ -96,6 +96,23 @@ static bool has_new_traits(void) {
     return memcmp(&held_traits, &wanted_traits, sizeof held_traits);
 }
 
+cog_scene_pass scene_make_map_pass(cog_gfx_texture maps, uint32_t layer, const cog_mat4 *view,
+                                   const cog_mat4 *projection, uint32_t layers, const cog_scene_detail *detail,
+                                   const cog_shadow_settings *settings) {
+    return (cog_scene_pass){
+        .name = "depth",
+        .view = *view,
+        .projection = *projection,
+        .layers = layers,
+        .targets.depth = {.texture = maps, .layer = layer, .clear = {1}},
+        .detail = *detail,
+        .level_choice = settings->level_choice,
+        .shows_both_faces = true,
+        .depth_bias = settings->constant_bias,
+        .depth_bias_slope = settings->slope_bias,
+    };
+}
+
 #ifdef COG_SCENE_BENCH_CHOICES
 // For bench/shadows/ alone, whose library has it: things cast by the faces that their materials show, instead of both.
 extern bool scene_casts_by_own_faces;

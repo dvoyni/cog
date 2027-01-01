@@ -137,6 +137,12 @@ void scene_release_maps(void);
 // those that maps are drawn by in it, which stay the old ones until the pipelines of new ones are ready.
 void scene_hold_map_traits(cog_shadow_settings *settings);
 
+// The pass of a light's map into layer of maps, what casts seen by view and projection, in layers, at detail, but for the
+// bindings that are the pipeline's own.
+cog_scene_pass scene_make_map_pass(cog_gfx_texture maps, uint32_t layer, const cog_mat4 *view,
+                                   const cog_mat4 *projection, uint32_t layers, const cog_scene_detail *detail,
+                                   const cog_shadow_settings *settings);
+
 // Lays out the map at place, whose pass has its target, by scene_lay_out_casters, unless it holds what it is to show
 // already, and gives the content number of that, 0 where none was made.
 scene_map_content scene_lay_out_map(cog_scene scene, cog_scene_pass *pass, const scene_frustum *swept,
