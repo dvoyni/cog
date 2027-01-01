@@ -430,6 +430,55 @@ TEST(an_entity_has_a_row_for_each_of_two_levels_from_ones_size_to_a_fifth_less_o
     CHECK(!strstr(child.output, "level_tests.c"));
 }
 
+// ---- while what a level's material binds still loads
+
+static void load_texel(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
+    gfx_api->texture_create(res, &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
+                                                         .size = {1, 1},
+                                                         .data = {(uint8_t[4]){255}, 4}});
+}
+
+static void waiting_for_a_picture(void) {
+    core_api->loader_register("held/*.tex", COG_LOADER_READ_FILE, load_texel, nullptr);
+    mount_held();
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    const cog_mesh full = make_mesh(1, false), one = make_mesh(1, false);
+    cog_material pictured[2];
+    for (int i = 0; i < 2; i++) pictured[i] = make_unlit_into(core_api->new_resource_id());
+    scene_api->material_set_binding(pictured[1], "base_color_texture",
+                                    (cog_gfx_bind){.texture = gfx_api->texture_get("held/card.tex")});
+    const cog_mesh_lods meshes = make_list((cog_mesh_lod[]){{full}, {one, 40}}, 2);
+    const cog_material_lods materials = scene_api->material_lods_create(core_api->new_resource_id(), pictured, 2);
+    const cog_entity far = make_with_materials(meshes, full, 3, materials, (cog_material){}),
+                     fading = make_with_materials(meshes, full, 3.8f, materials, (cog_material){}),
+                     // What far shows in the place of both.
+                     gone = make_with_materials(make_list((cog_mesh_lod[]){{full}, {{}, 40}}, 2), full, 3, materials,
+                                                (cog_material){});
+    scene_api->set_detail_fade(.2f);
+    CHECK(step_until_mesh_ready(one) && settle_shader(gfx_api->shader_get("cog:shaders/unlit")) &&
+          platform_api->test_step());
+    check_drawn_with(0, far, full, pictured[0]);
+    check_drawn_with(0, fading, full, pictured[0]);
+    check_drawn_with(0, gone, full, pictured[0]);
+
+    CHECK(release_read() && settle_id("held/card.tex") && platform_api->test_step());
+    check_drawn_with(0, far, one, pictured[1]);
+    check_fading(0, fading, full, one);
+    check_drawn(0, gone, (cog_mesh){});
+}
+
+BODY(waiting_for_a_picture)
+
+TEST_CHILD(waits_for_a_picture) {
+    run_choosing(body_waiting_for_a_picture);
+}
+
+TEST(a_level_whose_materials_texture_still_loads_is_stood_in_for_and_nothing_fades_into_it_until_it_is_ready) {
+    struct test_child child;
+    SPAWN(waits_for_a_picture, &child);
+    check_child(&child);
+}
+
 // ---- what is too small
 
 // Draws the scene as the camera sees it, scale times as large, in a pass that names no camera, by detail, {} for its

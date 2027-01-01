@@ -589,26 +589,36 @@ static uint32_t find_levels(const gathering *g, found_looks *found, uint32_t pla
                            .next = wanted.first_levels,
                            .count = list->count,
                            .items[0] = {.look = place, .fade = wanted.fade}};
-    const scene_mesh *drawn = wanted.drawn; // the last level's that has one ready
-    float pixels = INFINITY;                // the last level's
+    const scene_mesh *drawn = wanted.drawn;    // the last level's that has one ready
+    cog_material drawn_with = wanted.material; // that level's
+    float pixels = INFINITY;                   // the last level's
     for (uint32_t i = 1; i < list->count; i++) {
         const cog_mesh_lod *lod = &list->items[i];
         const uint32_t triangles = (drawn->index_count ? drawn->index_count : drawn->vertex_count) / 3;
         scene_level *level = &levels.items[i];
         pixels = scene_find_level_pixels(lod->pixels, pixels, triangles);
-        *level = (scene_level){.pixels_squared = pixels * pixels, .look = scene_no_look, .fade = SCENE_FADE_READY};
-        if (!lod->mesh.id) continue;
-        wanted.mesh = lod->mesh;
+        // As the level before it, which stands in for it until it is ready.
+        *level = level[-1];
+        level->pixels_squared = pixels * pixels;
         if (materials) wanted.material = materials->items[i].id ? materials->items[i] : g->unnamed;
-        level->look = find_place(g, found, &wanted);
-        if (level->look == scene_no_look) {
-            level->look = level[-1].look;
-            level->fade = level[-1].fade;
-        } else {
-            drawn = r->looks[level->look].drawn;
-            level->fade = r->looks[level->look].fade;
+        uint32_t found_place = scene_no_look;
+        if (lod->mesh.id) {
+            levels.simplest = i;
+            wanted.mesh = lod->mesh;
+            found_place = find_place(g, found, &wanted);
+            if (found_place == scene_no_look) continue;
         }
-        levels.simplest = i;
+        // Nor is it ready while what its material binds is not, or nothing would be drawn in the place of both; with no
+        // mesh, that is the material of what another entity draws there. One with the material of the level before it
+        // need not be asked about: that one would stand in for it in vain.
+        if (wanted.material.id != drawn_with.id && !scene_material_has_ready_bindings(wanted.material, g->call))
+            continue;
+        level->look = found_place;
+        level->fade = SCENE_FADE_READY;
+        if (!lod->mesh.id) continue;
+        drawn = r->looks[found_place].drawn;
+        drawn_with = wanted.material;
+        level->fade = r->looks[found_place].fade;
     }
     scene_find_level_fades(&levels, r->fade);
     r->levels = scene_make_room(r->levels, &r->levels_capacity, r->levels_count + 1, sizeof *r->levels);

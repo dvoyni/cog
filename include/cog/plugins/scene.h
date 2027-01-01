@@ -800,7 +800,8 @@ typedef struct cog_scene_api {
     // stays. 0 = "cog:materials/default". With a cog_mesh and no list of them, the first is used. Refused, with 0 and
     // the last error: no material, and more than COG_MESH_MAX_LODS. Scene puts the first in the entity's cog_material,
     // where it is derived. While the list is not READY its entity is not drawn, and a level is drawn once its mesh and
-    // its material both are READY.
+    // its material both are READY, with the textures and buffers the material binds. At a level whose mesh is 0 the
+    // material is that of what another entity draws in its place, which it waits for alike.
     COG_THREADSAFE cog_material_lods (*material_lods_create)(cog_resource res, const cog_material *materials, uint32_t count);
     COG_THREADSAFE cog_material_lods (*material_lods_get)(const char *id);   // loads on first use; 0 if the id holds another type
     COG_THREADSAFE uint32_t (*material_lods_get_count)(cog_material_lods lods);   // 0 for one not READY, and for 0

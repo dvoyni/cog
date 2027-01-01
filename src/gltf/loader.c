@@ -1718,17 +1718,17 @@ static cog_material get_drawn_material(const model *model, uint32_t index) {
     return given && given->trait->file ? given->file_handle : get_material(model, index);
 }
 
-// Lists what each level of the primitive at index of the mesh is drawn with, the full one's first. False where that is
-// one material.
+// Lists what each level of the primitive at index of the mesh is drawn with, the full one's first. At a level where it
+// has no part that is what the level's first primitive is drawn with, a card's most often, so that scene keeps the
+// part until what takes its place can be drawn. False where that is one material.
 static bool find_level_materials(const model *model, uint32_t mesh, uint32_t index, cog_material *materials) {
     bool has_others = false;
     materials[0] = get_drawn_material(model, get_primitive(&model->file, mesh, index)->material);
     for (uint32_t i = 1; i <= gltf_get_levels(&model->levels, mesh).count; i++) {
         const gltf_artist_level *level = gltf_get_level(&model->levels, mesh, i);
         const uint32_t part = level->parts[index];
-        materials[i] = part == GLTF_NONE
-                           ? materials[i - 1]
-                           : get_drawn_material(model, get_primitive(&model->file, level->mesh, part)->material);
+        const gltf_primitive *drawn = get_primitive(&model->file, level->mesh, part == GLTF_NONE ? 0 : part);
+        materials[i] = get_drawn_material(model, drawn->material);
         has_others |= materials[i].id != materials[0].id;
     }
     return has_others;
