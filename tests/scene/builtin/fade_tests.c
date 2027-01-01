@@ -1,14 +1,27 @@
 // The pixels of two levels of detail while one fades into the other (api.md, scene and Resources; architecture.md,
 // Scene, Levels of detail), in a child stepping an offscreen cog_test_run: through lit, unlit and a shader of the
 // game's own, opaque and blended, with one of them moved by a joint, at three places of the zone, with multisampling
-// and without: each pixel is one level's, whole, none is neither's or both's, and the simpler one has its share.
+// and without: each pixel is one level's, whole, none is neither's or both's, and the simpler one has its share; and so
+// with each level drawn by number by a subscriber, each as often and where its own numbers say, or not at all.
 
 #include "cog.h"
+#include "metrics.h"
 #include "offscreen.h"
 #include "run.h"
 #include "test.h"
 
-// Its instance component's colour, green or else red, moved by its entity's first joint.
+// What both shaders here draw: their instance component's colour, green or else red.
+#define FS_COLOR                                                                                                       \
+    "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"                                                         \
+    "    cog_fade(in.i, in.position.xy);\n"                                                                            \
+    "//#if IS_GREEN\n"                                                                                                 \
+    "    return instances[cog_slot(in.i)] * vec4f(0.0, 1.0, 0.0, 1.0);\n"                                              \
+    "//#else\n"                                                                                                        \
+    "    return instances[cog_slot(in.i)] * vec4f(1.0, 0.0, 0.0, 1.0);\n"                                              \
+    "//#endif\n"                                                                                                       \
+    "}\n"
+
+// Moved by its entity's first joint.
 static const char own_wgsl[] =
     "#include cog:wgsl/fade\n"
     "#include cog:wgsl/skin\n"
@@ -18,14 +31,7 @@ static const char own_wgsl[] =
     "    let world = cog_world(i) * cog_skin(i, vec4u(0u), vec4f(1.0, 0.0, 0.0, 0.0));\n"
     "    return Out(scene.projection * scene.view * world * vec4f(p, 1.0), i);\n"
     "}\n"
-    "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
-    "    cog_fade(in.i, in.position.xy);\n"
-    "//#if IS_GREEN\n"
-    "    return instances[cog_slot(in.i)] * vec4f(0.0, 1.0, 0.0, 1.0);\n"
-    "//#else\n"
-    "    return instances[cog_slot(in.i)] * vec4f(1.0, 0.0, 0.0, 1.0);\n"
-    "//#endif\n"
-    "}\n";
+    FS_COLOR;
 
 static cog_entity moved;
 
@@ -160,4 +166,121 @@ TEST(each_pixel_is_one_levels_while_it_fades_into_the_next_by_its_share_in_every
     struct test_child child;
     SPAWN(fades_between_levels, &child);
     check_child(&child);
+}
+
+// ---- drawn by number
+
+// The same with no joint, a third of the target further right for each one more in its number.
+static const char numbered_wgsl[] =
+    "#include cog:wgsl/fade\n"
+    "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
+    "struct Out { @builtin(position) position: vec4f, @location(0) @interpolate(flat) i: u32 }\n"
+    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> Out {\n"
+    "    let at = cog_world(i) * vec4f(p, 1.0) + vec4f(f32(cog_number_get(i)) * 210.0 - 150.0, 0.0, 0.0, 0.0);\n"
+    "    return Out(scene.projection * scene.view * at, i);\n"
+    "}\n"
+    FS_COLOR;
+
+// How often each of the two rows is drawn, by the first of its numbers, and whether the second is then given a joint.
+static uint32_t drawn_counts[2];
+static bool is_joint_given;
+
+static void draw_rows(void *, void *data) {
+    const cog_scene_draw_data *draw = data;
+    static const uint32_t numbers[2][3] = {{2, 0}, {0, 1, 2}};
+    for (uint32_t i = 0; i < draw->entity_count; i++) {
+        // Where levels switch, its only row is its simpler level's.
+        const uint32_t row = draw->entity_count - i == 1;
+        const cog_scene_drawing drawing = {.entity = i, .count = drawn_counts[row]};
+        // The second takes the place of the first.
+        CHECK(scene_api->drawing_add(draw->scene, &(cog_scene_drawing){.entity = i, .count = 1}));
+        uint32_t *room = scene_api->drawing_add(draw->scene, &drawing);
+        CHECK(!room == !drawing.count);
+        if (room) memcpy(room, numbers[row], drawing.count * sizeof *room);
+    }
+    if (!is_joint_given) return;
+    CHECK(scene_api->joint_matrices_add(draw->scene, 1, &draw->first_joints[1]));
+    CHECK(!scene_api->drawing_add(draw->scene, &(cog_scene_drawing){.entity = 1, .count = 1}));
+}
+
+// Checks that half the pixels of each square are green as in whole, and the others red, or black in the middle one, which
+// the fuller level is not drawn in; and for no second level, that those which would be green are black.
+static void check_numbered(const uint8_t *fading, const uint8_t *whole, bool has_second) {
+    uint32_t greens[3] = {}, reds[3] = {}, counts[3] = {};
+    for (int32_t y = 0; y < target_height; y++)
+        for (int32_t x = 0; x < target_width; x++) {
+            const uint8_t *is = pixel_in(fading, x, y);
+            const bool is_inside = pixel_in(whole, x, y)[1];
+            const int place = x * 3 / target_width;
+            CHECK_EQ_UINT(0, is[0]);
+            CHECK(!is[1] || !is[2]);
+            CHECK(is_inside || (!is[1] && !is[2]));
+            counts[place] += is_inside;
+            greens[place] += is[1] == 255;
+            reds[place] += is[2] == 255;
+        }
+    for (int i = 0; i < 3; i++) {
+        CHECK(counts[i] > 120 * 120 * 9 / 10);
+        CHECK_EQ_FLOAT(has_second ? .5f : 0, (float)greens[i] / (float)counts[i], .02f);
+        CHECK_EQ_FLOAT(i == 1 ? 0 : .5f, (float)reds[i] / (float)counts[i], .02f);
+    }
+}
+
+static void fading_by_number(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    depth = make_target(COG_GFX_FORMAT_DEPTH32F, 1);
+    const cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), numbered_wgsl, nullptr, 0);
+    const cog_component color = sized_component(16);
+    static uint8_t whole[target_width * target_height * 4], picture[target_width * target_height * 4];
+    static const cog_gfx_blend blends[] = {COG_GFX_BLEND_NONE, COG_GFX_BLEND_ADD};
+    for (int i = 0; i < 2; i++) {
+        const cog_entity entity = make_fading(1, shader, blends[i], "", color);
+        put(scene_world, entity, color, (float[4]){1, 1, 1, 1});
+        drawn_counts[0] = 2, drawn_counts[1] = 3;
+        scene_api->set_detail_fade(0);
+        CHECK(settle_shader(shader));
+        CHECK(read_whole_target(whole));
+        scene_api->set_detail_fade(.2f);
+        CHECK(platform_api->test_step() && settle_variants());
+        CHECK(read_whole_target(picture));
+        check_numbered(picture, whole, true);
+        // However often each level is drawn.
+        CHECK_EQ_FLOAT(1, find_metric("cog.scene.drawn").value, 0);
+        drawn_counts[1] = 0;
+        CHECK(read_whole_target(picture));
+        check_numbered(picture, whole, false);
+        CHECK_EQ_FLOAT(1, find_metric("cog.scene.drawn").value, 0);
+        destroy_entity(scene_world, entity);
+    }
+    // A joint given for either row is the entity's, so neither is drawn by number.
+    const cog_entity entity = make_fading(1, shader, COG_GFX_BLEND_NONE, "", color);
+    put(scene_world, entity, color, (float[4]){1, 1, 1, 1});
+    drawn_counts[0] = drawn_counts[1] = 2;
+    is_joint_given = true;
+    CHECK(platform_api->test_step());
+    CHECK_EQ_FLOAT(1, find_metric("cog.scene.drawn").value, 0);
+}
+
+BODY(fading_by_number)
+
+TEST_CHILD(fades_by_number) {
+    test_register_builtins();
+    cog_core_metrics_register();
+    cog_hook_subscribe(COG_SCENE_DRAW_HOOK, draw_rows, nullptr);
+    test_get_apis();
+    platform_api->on_render(render_into, nullptr);
+    run_offscreen(body_fading_by_number);
+}
+
+TEST(each_level_of_what_fades_is_drawn_by_the_numbers_given_its_row_and_keeps_its_share) {
+    struct test_child child;
+    SPAWN(fades_by_number, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    // Nothing logged but what was refused.
+    bool is_dropped = false;
+    for (char *line = strtok(after_version(&child), "\n"); line; line = strtok(nullptr, "\n")) {
+        CHECK(strstr(line, "ERROR: scene_api->drawing_add: "));
+        is_dropped |= strstr(line, "was given joints or vertices too, so its drawing is dropped") != nullptr;
+    }
+    CHECK(is_dropped);
 }
