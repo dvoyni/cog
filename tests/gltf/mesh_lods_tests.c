@@ -1,7 +1,8 @@
 // The simpler levels that cog makes of a mesh (gltf/mesh_levels.h; architecture.md, Models, Levels in a file, and those
 // cog makes): which a round, textured mesh gets, how far off they are, its buffers and their order; its seams; what
-// gets none; and what is weighed beside the shape. Then, in a child on headless, the list that cog_mesh_lods_make gives
-// of them, by what a view draws at each size, one of the mesh alone, one refused, and its meshes gone with it.
+// gets none, and quickly; and what is weighed beside the shape. Then, in a child on headless, the list that
+// cog_mesh_lods_make gives of them, by what a view draws at each size, one of the mesh alone, one refused, and its
+// meshes gone with it.
 
 #include "gltf/mesh_levels.h"
 #include "cog.h"
@@ -26,7 +27,7 @@ static const cog_mesh_layout full_layout = {{
 
 // The mesh that each test makes anew.
 static vertex vertices[1024];
-static uint32_t indices[6000];
+static uint32_t indices[50400];
 static uint32_t vertex_count, index_count;
 
 // A grid of columns by rows squares, two triangles each, of (columns + 1) * (rows + 1) vertices at 1 from each other in
@@ -64,7 +65,7 @@ static void make_ball(void) {
 
 static bool make_levels(gltf_mesh_levels *levels) {
     return gltf_mesh_levels_make(full_layout, (cog_bytes){vertices, vertex_count * sizeof *vertices},
-                                 (cog_bytes){indices, index_count * sizeof *indices}, levels);
+                                 (cog_bytes){indices, index_count * sizeof *indices}, false, levels);
 }
 
 // How many triangles each level has, the mesh's own first, 0 past the last.
@@ -194,7 +195,30 @@ TEST(a_tree_that_would_go_bald_keeps_its_full_mesh) {
             indices[index_count++] = vertex_count++;
         }
     }
-    CHECK_EQ_UINT(0, count_triangles().of[1]);
+    gltf_mesh_levels levels;
+    CHECK(!make_levels(&levels));
+    CHECK(levels.has_lost_area);
+}
+
+TEST(thousands_of_triangles_at_one_place_get_no_levels_which_would_take_too_long) {
+    // Pages around a spine that they share: 16 800 triangles, and then half of them.
+    enum { PAGES = 840, TURNS = 20 };
+    vertex_count = index_count = 0;
+    vertices[vertex_count++] = (vertex){.normal = {0, 0, 1}};
+    for (uint32_t i = 0; i < PAGES; i++) {
+        const float turn = (float)i * (2 * pi / PAGES);
+        vertices[vertex_count++] = (vertex){.position = {cosf(turn), sinf(turn), 0}, .normal = {0, 0, 1}};
+    }
+    for (uint32_t i = 0; i < PAGES * TURNS; i++) {
+        const uint32_t triangle[3] = {0, 1 + i % PAGES, 1 + (i + 1) % PAGES};
+        memcpy(indices + index_count, triangle, sizeof triangle);
+        index_count += 3;
+    }
+    gltf_mesh_levels levels;
+    CHECK(!make_levels(&levels));
+    index_count /= 2;
+    CHECK(make_levels(&levels));
+    gltf_mesh_levels_free(&levels);
 }
 
 TEST(normals_and_colours_keep_triangles_that_the_shape_alone_would_lose) {
@@ -219,7 +243,7 @@ TEST(a_mesh_with_no_indices_is_joined_first_and_one_with_a_position_that_is_no_n
     static vertex corners[600];
     for (uint32_t i = 0; i < index_count; i++) corners[i] = vertices[indices[i]];
     gltf_mesh_levels levels;
-    CHECK(gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, &levels));
+    CHECK(gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, false, &levels));
     CHECK_EQ_UINT(600, levels.parts[0].index_count);
     const uint32_t *all = levels.indices.ptr;
     for (uint32_t i = 0; i < 600; i++) CHECK_EQ_UINT(i, all[i]);
@@ -230,10 +254,10 @@ TEST(a_mesh_with_no_indices_is_joined_first_and_one_with_a_position_that_is_no_n
     gltf_mesh_levels_free(&levels);
 
     corners[7].normal.x = NAN; // as an exporter writes for a triangle of no area
-    CHECK(gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, &levels));
+    CHECK(gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, false, &levels));
     gltf_mesh_levels_free(&levels);
     corners[7].position.x = NAN;
-    CHECK(!gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, &levels));
+    CHECK(!gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, false, &levels));
 }
 
 // ---- the list, through scene's api

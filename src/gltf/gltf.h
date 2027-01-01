@@ -13,6 +13,7 @@
 #include "cog/json.h"
 #include "cog/math.h"
 
+#include <math.h>
 #include <string.h>
 
 #define GLTF_NONE UINT32_MAX   // the index of nothing: what the file leaves out
@@ -20,6 +21,20 @@
 #define GLTF_LARGEST_BUFFER (256u << 20) // bytes of WebGPU's largest buffer, so a mesh's data is never more
 #define GLTF_MOST_DATA (1u << 30) // bytes of a model's meshes, its unpacked views or its keys, which few bytes ask for
 #define GLTF_MOST_CURVE_STEPS 32 // keys that one of a curve's and the way to the next become
+
+// A box that no point is added to yet: that of the points added to it is theirs alone.
+static inline cog_box gltf_make_empty_box(void) {
+    return (cog_box){{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
+}
+
+static inline void gltf_add_to_box(cog_box *box, cog_vec3 point) {
+    if (point.x < box->min.x) box->min.x = point.x;
+    if (point.y < box->min.y) box->min.y = point.y;
+    if (point.z < box->min.z) box->min.z = point.z;
+    if (point.x > box->max.x) box->max.x = point.x;
+    if (point.y > box->max.y) box->max.y = point.y;
+    if (point.z > box->max.z) box->max.z = point.z;
+}
 
 // Where a structure's memory comes from. alloc never gives NULL, and what it gave stays for as long as the structure is
 // used, whose owner frees it all at once.
@@ -524,6 +539,11 @@ void gltf_join_equal_vertices(uint32_t *indices, size_t index_count, const void 
 
 // Sets for each vertex the first that stands where it does.
 void gltf_find_first_at_place(uint32_t *firsts, const cog_vec3 *positions, size_t vertex_count);
+
+// Whether simplifying a mesh takes a time that grows with its size alone. It does not where thousands of triangles meet
+// at one place, as only a crafted file's do, since each is compared with all of them there.
+bool gltf_is_quick_to_simplify(const uint32_t *indices, size_t index_count, const cog_vec3 *positions,
+                               size_t vertex_count);
 
 // A mesh to simplify, by what counts of each vertex: its place, and the attributes weighed beside it.
 typedef struct gltf_simplified {

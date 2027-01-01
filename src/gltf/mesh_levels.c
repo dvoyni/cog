@@ -65,13 +65,12 @@ static bool read_indices(source_mesh *mesh, const cog_mesh_layout *layout, cog_b
 static float read_positions(source_mesh *mesh, const cog_mesh_layout *layout) {
     const scene_vertex_format *format = scene_get_vertex_format(layout->formats[POSITION_LOCATION]);
     mesh->positions = core_api->alloc(mesh->vertex_count * sizeof *mesh->positions);
-    cog_box box = {{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
+    cog_box box = gltf_make_empty_box();
     for (uint32_t i = 0; i < mesh->vertex_count; i++) {
         const cog_vec3 p = scene_read_vec3(format, mesh->vertices + (size_t)i * mesh->laid.stride);
         mesh->positions[i] = p;
         if (!isfinite(p.x) || !isfinite(p.y) || !isfinite(p.z)) return INFINITY;
-        box.min = (cog_vec3){fminf(box.min.x, p.x), fminf(box.min.y, p.y), fminf(box.min.z, p.z)};
-        box.max = (cog_vec3){fmaxf(box.max.x, p.x), fmaxf(box.max.y, p.y), fmaxf(box.max.z, p.z)};
+        gltf_add_to_box(&box, p);
     }
     return cog_vec3_length(cog_vec3_sub(box.max, box.min));
 }
@@ -144,7 +143,8 @@ typedef struct kept_indices {
 
 // Simplifies mesh step by step and adds the levels worth it to levels, which has the mesh itself, their first_index
 // within the array given. It leaves the last step's in mesh's indices.
-static kept_indices simplify(const source_mesh *mesh, float diagonal, gltf_mesh_levels *levels) {
+static kept_indices simplify(const source_mesh *mesh, float diagonal, bool has_visible_order,
+                             gltf_mesh_levels *levels) {
     // Each level kept has at most most_triangles_kept of the one before, so all together are under 1.5 of the mesh.
     kept_indices kept = {.end = mesh->index_count + mesh->index_count / 2};
     kept.start = kept.end;
@@ -160,35 +160,41 @@ static kept_indices simplify(const source_mesh *mesh, float diagonal, gltf_mesh_
     for (size_t i = 0; i < sizeof errors / sizeof *errors; i++) {
         // From the one before, kept or not. Each is as close as it is asked to be: the errors do not add up.
         count = (uint32_t)gltf_simplify(mesh->indices, count, &simplified, errors[i] * diagonal);
-        if (!count || sum_area(mesh->positions, mesh->indices, count) < least_area * area) break;
+        levels->has_lost_area = !count || sum_area(mesh->positions, mesh->indices, count) < least_area * area;
+        if (levels->has_lost_area) break;
         if (count > most_triangles_kept * levels->parts[levels->count - 1].index_count) continue;
         kept.start -= count;
         memcpy(kept.ptr + kept.start, mesh->indices, count * sizeof *kept.ptr);
-        gltf_order_triangles(kept.ptr + kept.start, count, mesh->vertex_count);
+        if (!has_visible_order) gltf_order_triangles(kept.ptr + kept.start, count, mesh->vertex_count);
         levels->parts[levels->count] = (scene_shared_mesh){.first_index = kept.start, .index_count = count};
         levels->pixels[levels->count++] = 1 / errors[i];
     }
     return kept;
 }
 
-// Puts the mesh, as it was given, and the levels kept of it into one pair of buffers.
-static void pack(gltf_mesh_levels *levels, const source_mesh *mesh, cog_bytes full_indices, const kept_indices *kept) {
+// Puts the mesh, as it was given, and the levels kept of it into one pair of buffers. False where a buffer cannot hold
+// them all, though it holds the mesh.
+static bool pack(gltf_mesh_levels *levels, const source_mesh *mesh, cog_bytes full_indices, const kept_indices *kept) {
     const uint32_t vertex_count = mesh->vertex_count, kept_count = kept->end - kept->start;
     const size_t stride = mesh->laid.stride;
     uint32_t *places = core_api->alloc(vertex_count * sizeof *places);
     const size_t copied_count = gltf_order_vertices(places, kept->ptr + kept->start, kept_count, vertex_count);
 
-    levels->vertices.size = (vertex_count + copied_count) * stride;
-    unsigned char *vertices = core_api->alloc(levels->vertices.size);
-    levels->vertices.ptr = vertices;
+    const size_t vertices_size = (vertex_count + copied_count) * stride;
+    const size_t indices_size = ((size_t)mesh->index_count + kept_count) * sizeof(uint32_t);
+    if (vertices_size > GLTF_LARGEST_BUFFER || indices_size > GLTF_LARGEST_BUFFER) {
+        core_api->free(places);
+        return false;
+    }
+    unsigned char *vertices = core_api->alloc(vertices_size);
+    levels->vertices = (cog_bytes){vertices, vertices_size};
     memcpy(vertices, mesh->vertices, vertex_count * stride);
     for (uint32_t i = 0; i < vertex_count; i++)
         if (places[i] != UINT32_MAX)
             memcpy(vertices + (vertex_count + places[i]) * stride, mesh->vertices + i * stride, stride);
 
-    levels->indices.size = ((size_t)mesh->index_count + kept_count) * sizeof(uint32_t);
-    uint32_t *indices = core_api->alloc(levels->indices.size);
-    levels->indices.ptr = indices;
+    uint32_t *indices = core_api->alloc(indices_size);
+    levels->indices = (cog_bytes){indices, indices_size};
     copy_indices(indices, full_indices, mesh->index_count);
     for (uint32_t level = 1; level < levels->count; level++) {
         scene_shared_mesh *part = &levels->parts[level];
@@ -203,30 +209,34 @@ static void pack(gltf_mesh_levels *levels, const source_mesh *mesh, cog_bytes fu
         }
     }
     core_api->free(places);
+    return true;
 }
 
-bool gltf_mesh_levels_make(cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, gltf_mesh_levels *levels) {
+bool gltf_mesh_levels_make(cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, bool has_visible_order,
+                           gltf_mesh_levels *levels) {
     *levels = (gltf_mesh_levels){};
     source_mesh mesh = {};
+    kept_indices kept = {};
     if (read_indices(&mesh, &layout, vertices, indices)) {
         const float diagonal = read_positions(&mesh, &layout);
-        if (diagonal > 0 && isfinite(diagonal)) {
+        if (diagonal > 0 && isfinite(diagonal) &&
+            gltf_is_quick_to_simplify(mesh.indices, mesh.index_count, mesh.positions, mesh.vertex_count)) {
             read_attributes(&mesh, &layout);
             lock_seams(&mesh, &layout);
             gltf_join_equal_vertices(mesh.indices, mesh.index_count, mesh.vertices, mesh.vertex_count,
                                      mesh.laid.stride);
             levels->parts[0] = (scene_shared_mesh){.vertex_count = mesh.vertex_count, .index_count = mesh.index_count};
             levels->count = 1;
-            const kept_indices kept = simplify(&mesh, diagonal, levels);
-            if (levels->count > 1) pack(levels, &mesh, indices, &kept);
-            core_api->free(kept.ptr);
+            kept = simplify(&mesh, diagonal, has_visible_order, levels);
         }
     }
     core_api->free(mesh.locks);
     core_api->free(mesh.attributes);
     core_api->free(mesh.positions);
     core_api->free(mesh.indices);
-    return levels->count > 1;
+    const bool is_made = levels->count > 1 && pack(levels, &mesh, indices, &kept);
+    core_api->free(kept.ptr);
+    return is_made;
 }
 
 void gltf_mesh_levels_free(gltf_mesh_levels *levels) {

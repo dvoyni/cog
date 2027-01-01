@@ -1902,9 +1902,9 @@ What the researches [lod: what levels save and cost, on a desktop, a phone and i
 - **Triangles drawn:** of 10,000 props from 4 to 800 m away, free packs' draw 36 % of what they did with the levels cog makes, dense ones 10 %, packs' foliage 34 % and dense foliage 22 %.
 - **A level saves nothing more past about 128 pixels a triangle,** and at 32 costs 1.2 to 1.3 times the least, at 4 2.4 to 4.3 times and at 1 4 to 12 times.
 - **Memory:** the levels cog makes add about 30 % to a mesh's vertices and indices, and up to as much again as its targets take.
-- **Loading:** levels for 100,000 triangles take 62 ms natively, shared by the workers, and 93 on the web, so with the default budget a model is ready about 0.4 s later there, and at most 0.6.
+- **Loading:** levels for 100,000 triangles take 34 to 43 ms of one thread natively, shared by the workers where they are in several meshes, and 53 to 97 in Chromium, the most where they are in many small ones, so with the default budget of 4 ms a frame a model is ready at most about 0.4 s later there; it is held to 0.6. One mesh is one step, and one of 100,000 stops a frame on the web for 53 ms. Khronos' 190 files, eight at once, take 4 ms more each at the middle, and ScatterPlant, the slowest to gain, 0.24 s.
 - **On the web** a 2D game with scene grows by at most 8 KB in gzip, raised from 4 while it was built, of which the noise is reckoned at 1.5 and `FACE_CAMERA` takes 0.4, and one that loads models by more for the levels it makes.
-- **Making levels** adds nothing on the web to a game that makes none and loads no model, minimal's 356.8 KB in gzip being the same to the byte, 13.3 KB to one that calls `cog_mesh_lods_make` alone, and 12.5 to one that loads models too. Of those meshoptimizer's simplifying and ordering are 9.8 and 9.1, and the rest is cog's choice of levels, their shared buffers and the list that owns them.
+- **Making levels** adds nothing on the web to a game that makes none and loads no model, minimal's 356.8 KB in gzip being the same to the byte, 13.3 KB to one that calls `cog_mesh_lods_make` alone, and 12.9 to one that loads models, whether it calls it or not. Of those meshoptimizer's simplifying and ordering are 9.8 and 9.1, and the rest is cog's choice of levels, their shared buffers and the list that owns them.
 - **A scene with no levels** pays for the choice alone: its entities are listed, drawn and uploaded as before.
 - **While profiling is on,** `cog.gfx.triangles` tells how many a frame drew (see cog's metrics, in Profiling).
 
@@ -1939,7 +1939,7 @@ ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){.prefab 
   | `hero.glb#motion/Walk` | the clip of that name |
   | `hero.glb#motion/7` | the file's clip 7, where it has no name or one that a clip before it has |
 
-  A game may take one by itself, `scene_api->mesh_get("hero.glb#mesh/3/0")`, which loads the whole file. By a part's name, which outlives an export, it finds the part in the prefab and reads its mesh or its material there with no copy, `ecs_api->prefab_find` then `ecs_api->prefab_read`.
+  A game may take one by itself, `scene_api->mesh_get("hero.glb#mesh/3/0")`, which loads the whole file. By a part's name, which outlives an export, it finds the part in the prefab and reads its mesh, or its `cog_mesh_lods` where it has simpler levels, or its material there with no copy, `ecs_api->prefab_find` then `ecs_api->prefab_read`.
 - **Placing one:** a copy is made, placed, changed and searched as any prefab's (see Prefabs, in ECS). A transform given to a copy replaces the root's whole, as in any prefab, and the root of a file with a single top node is that node, which may have a scale or a rotation of its own. A game that wants to keep them reads the root's transform from the prefab and changes the position alone:
 
   ```c
@@ -1993,7 +1993,8 @@ The reader is cog's own, over the JSON reader. Decided in [gltf: how much of glT
   | Limit | What a file without it could do |
   |---|---|
   | 1 048 576 entities, a node's own and one for each primitive of a mesh of several, and 1 GB of their materials' names | a few nodes that name one mesh of many primitives multiply: 2000 of each, in 120 KB, are 4 million entities and 1.9 GB |
-  | 1 GB of vertices and indices in all its meshes, and 256 MB in one | many primitives name one accessor, which may have no data and be zeros by its count alone: 40 of them, in 1.5 KB, are 10 GB |
+  | 1 GB of vertices and indices in all its meshes, without those of their simpler levels, and 256 MB in one, which gets no levels where they would not fit in that with it | many primitives name one accessor, which may have no data and be zeros by its count alone: 40 of them, in 1.5 KB, are 10 GB |
+  | for the simpler levels that cog makes of a mesh, the squares of the triangles at each of its places add up to 2²⁸, about 16 000 at one; past that the mesh gets none, and the model loads | the simplifier compares each with each: 65 000 at one take 1 to 4 s; different points that its table puts in one place count as one, as for tangents |
   | 1 GB in all its views packed by meshopt, unpacked, and 256 MB in one | a run of equal bytes packs to almost nothing |
   | 1 GB of keys in all its clips, a curve's counted as the 32 that each may become, a morph target's weight as two, and its track as 64 bytes and its name's | many channels name one sampler, and each reads its keys |
   | for its tangents, the squares of the triangles at each vertex add up to 2³⁰, about 32 000 triangles at one vertex | meshoptimizer compares each with each: 65 000 at one take 2 s, and time grows by the square; different points that its table puts in one place count as one vertex, since it compares those too |
@@ -2155,11 +2156,11 @@ What makes a model simpler far away. How a level is picked and drawn is in [Leve
 Those cog makes:
 
 - **Each primitive of 100 triangles or more gets up to 5 simpler levels as the model loads,** by default, and the model is ready once they are made. There is no step to run and no file that can go stale.
-- **On or off:** `cog_gltf_loader_set_make_mesh_lods(false)` for models loaded from then on, and `make_mesh_lods`, `true` or `false`, in a model's traits in its place for that one. There is no other setting: an artist who wants other levels makes them, and `scene_api->set_detail` moves the sizes.
+- **On or off:** `cog_gltf_loader_set_make_mesh_lods(false)` for models loaded from then on, and `make_mesh_lods`, `true` or `false`, in a model's traits in its place for that one. There is no other setting: an artist who wants other levels makes them, and `scene_api->set_detail` moves the sizes. The game's word counts once a model's file is read, and a model loaded keeps its levels, or its lack of them, through a device loss, whatever the game has said since.
 - **Which:** each is made from the one before, off by 0.5, 1, 2, 5 and 10 % of the diagonal of the primitive's box, and takes over under 200, 100, 50, 20 and 10 pixels, where that is a pixel. One with over 60 % of the triangles of the last one kept is skipped.
-- **One with under 80 % of the mesh's area is refused,** and no more are made: a tree that goes bald, hair, ropes. One line in the log for a model names its large meshes that stopped so, since those need an artist's level.
-- **What is kept:** normals and colours are weighed beside the shape, UV seams stay, folds are kept, no vertex is moved and no loose piece dropped as such. Hard edges may move, and the edges between a model's parts are not held, though each part changes by itself.
-- **The full mesh is the file's, as ever:** the same vertices in the same order. Its simpler levels share one copy of those they use, the simplest level's first, in the same buffers, since a GPU is slow over vertices picked from all over. Their triangles are in a good order for it, but for a blended mesh's, whose order shows.
+- **One with under 80 % of the mesh's area is refused,** and no more are made: a tree that goes bald, hair, ropes. One line in the log for a model names the objects whose meshes stopped so with 1000 triangles or more still in the simplest level, since those need an artist's level.
+- **What is kept:** normals and colours are weighed beside the shape, UV seams stay, folds are kept, no vertex is moved and no loose piece dropped as such. Hard edges may move, and the edges between a model's parts are not held, though each part changes by itself. So a thin thing set into a hollow of another part, as the brass plate in the wood of Khronos' FlightHelmet, 0.6 mm below its front, may be covered far away, where the hollow closes: such a model is given `{"make_mesh_lods": false}` or an artist's levels.
+- **The full mesh is the file's, as ever:** the same vertices in the same order. Its simpler levels share one copy of those they use, the simplest level's first, in the same buffers, since a GPU is slow over vertices picked from all over. Their triangles are in a good order for it, but for a blended mesh's, whose order shows. A mesh on a material's file that the traits name keeps its order too, since that file is not looked into.
 - **A skinned mesh's levels** have the joints and weights of the vertices they keep, over the entity's one `cog_skin`. The middle of each vertex's joints is weighed too, and triangles are kept a little more even, so that a straight arm keeps its elbow.
 - **A mesh with morph targets** has levels with targets of their own over the shared copy, so a fat hero stays fat far away. A target that moves nothing a level kept is left out of it. Its targets take up to about twice the memory.
 - **Where a skin draws its mesh larger or smaller than it is stored,** a hundred times in 13 of about 140 files, the loader divides the sizes in its list by that, as the skin has it in the rest pose, artist's levels' too. A game that makes such a mesh in code gives sizes that fit.
@@ -2390,7 +2391,7 @@ Decided in [gltf: Khronos' models compared by eye with their screenshots](https:
   0.8 of the unpacking is its SIMD, which every browser cog runs in has: vertices unpack about 3 times as fast with it, 129 600 of 12 bytes in 0.5 ms and not 1.9 in Node on a desktop, and indices the same.
 - **A game without the loader** pays for what `lit` learned with it, 1.4 KB in gzip: its emissive and occlusion textures 0.6, a material's alpha cutoff 0.4, `cog_tint` 0.3 and the sky and the ground that metals reflect 0.2.
 - **A frame pays nothing for it:** what a model made is drawn as what a game made is.
-- **Simpler levels** are on top of all these: about 12.5 KB in gzip for their making, as a game that loads models and calls `cog_mesh_lods_make` measures it (see What levels cost, in Scene), and, still to be measured, the packing of morph targets, which a game with the loader then carries without `mesh_anim` too.
+- **Simpler levels** are on top of all these: 12.9 KB in gzip for their making (see What levels cost, in Scene), and, still to be measured, the packing of morph targets, which a game with the loader then carries without `mesh_anim` too.
 
 ## Skeletal animation
 

@@ -272,7 +272,7 @@
 +// changes api.md in the same commit.
 +#ifndef COG_PUBLIC_GLTF_H
 +#define COG_PUBLIC_GLTF_H
-+#include "plugin.h"
++#include "core.h"
 +#ifdef __cplusplus
 +extern "C" {
 +#endif

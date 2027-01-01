@@ -2714,8 +2714,9 @@ fn cog_moved_get_first(instance: u32) -> vec3u
 
 ```c
 // Whether models loaded from now on get simpler levels of detail made of their meshes: true by default.
-// {"make_mesh_lods": false}, or true, in a model's traits stands in its place for that model. See architecture.md, Levels
-// in a file, and those cog makes.
+// {"make_mesh_lods": false}, or true, in a model's traits stands in its place for that model. It counts once a model's
+// file is read, so one still loading as it is called may go by either; one loaded stays as it is, through a device loss
+// too. See architecture.md, Levels in a file, and those cog makes.
 COG_API COG_THREADSAFE void cog_gltf_loader_set_make_mesh_lods(bool is_on);
 ```
 

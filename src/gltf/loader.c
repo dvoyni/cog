@@ -19,7 +19,8 @@
 // the pieces, so that the log keeps the file's order.
 //
 // The levels of detail that an artist made (artist_levels.h) are taken out of the file's tree before all of that. Each
-// is a mesh made in the full one's space, and the lists of them are made with the prefab.
+// is a mesh made in the full one's space, and the lists of them are made with the prefab. Those that cog makes of a
+// mesh with none (mesh_levels.h) are made in the mesh's own piece of the work, with their list.
 //
 // A file loaded for its motions alone goes the same way, with the rest of it left out of the structure once its
 // skeletons and its motions are found (leave_out_body).
@@ -32,12 +33,14 @@
 #include "gltf/artist_levels.h"
 #include "gltf/clips.h"
 #include "gltf/gltf.h"
+#include "gltf/mesh_levels.h"
 #include "gltf/targets.h"
 #include "mesh_anim/api.h"
 #include "platform/api.h"
 #include "scene/api.h"
 #include "scene/material_names.h"
 #include "scene/material_parts.h"
+#include "scene/shared_mesh.h"
 #include "scene/vertex_format.h"
 #include "cog/gltf.h"
 
@@ -104,6 +107,12 @@ typedef struct model_skin {
     cog_skin handle;                 // of the first that is alike
 } model_skin;
 
+// What became of a primitive whose levels cog makes, by the piece of the work that makes its mesh.
+typedef struct made_levels {
+    bool has_list;      // it has some, and so a list in place of its mesh
+    bool has_lost_area; // a large one of which no simpler could be made without it losing much of itself
+} made_levels;
+
 // Memory that a thread interleaves vertices in, one primitive's after another's.
 typedef struct vertex_memory {
     uint8_t *bytes;
@@ -121,6 +130,9 @@ typedef struct model {
     gltf_file file;
     gltf_artist_levels levels;
     cog_local_bounds *full_boxes; // by a mesh with levels, that of all its parts; NULL where no mesh has any
+    bool is_making_levels; // for its meshes that have none of the artist's, by its traits, else by the game's call
+    bool is_reloaded;      // its device was lost, so it is to be made again just as it was
+    made_levels *made_levels; // by a primitive
     uint32_t found_buffer_count; // the first of the file's buffers, whose bytes are found
     const char *path;            // of the one after them, while it is read from a file beside the model
     cog_entity *entities;        // each node's, by its index in the file; {0} for one that has none
@@ -179,6 +191,10 @@ static void read_motions_only(cog_json *in, void *payload) {
     ((model *)payload)->has_motions_alone = cog_json_read_bool(in);
 }
 
+static void read_make_mesh_lods(cog_json *in, void *payload) {
+    ((model *)payload)->is_making_levels = cog_json_read_bool(in);
+}
+
 // Text written in the model's memory.
 [[gnu::format(printf, 2, 3)]] static const char *write_text(model *model, const char *fmt, ...) {
     va_list args, again;
@@ -224,6 +240,7 @@ static void read_material_traits(cog_json *in, void *payload) {
 // model.
 static bool read_traits(model *model, cog_bytes traits) {
     static const cog_trait known[] = {{"light_scale", read_light_scale},
+                                      {"make_mesh_lods", read_make_mesh_lods},
                                       {"materials", read_material_traits},
                                       {"motions_only", read_motions_only}};
     model->light_scale = 1 / lumens_per_watt;
@@ -243,25 +260,13 @@ static cog_resource get_part_id(const model *model, const char *kind, uint32_t i
 
 // ---- boxes
 
-static void add_to_box(cog_box *box, cog_vec3 point) {
-    if (point.x < box->min.x) box->min.x = point.x;
-    if (point.y < box->min.y) box->min.y = point.y;
-    if (point.z < box->min.z) box->min.z = point.z;
-    if (point.x > box->max.x) box->max.x = point.x;
-    if (point.y > box->max.y) box->max.y = point.y;
-    if (point.z > box->max.z) box->max.z = point.z;
-}
-
-// What no point is added to: the box of the points added to it is theirs alone.
-static const cog_box empty_box = {{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
-
 static bool has_points(const cog_box *box) {
     return box->min.x <= box->max.x && box->min.y <= box->max.y && box->min.z <= box->max.z;
 }
 
 static void add_box_to_box(cog_box *box, cog_box other) {
-    add_to_box(box, other.min);
-    add_to_box(box, other.max);
+    gltf_add_to_box(box, other.min);
+    gltf_add_to_box(box, other.max);
 }
 
 // A box's diagonal.
@@ -818,12 +823,12 @@ static bool add_tangents(model *model, const char *place, const vertex_attribute
 }
 
 static cog_box measure_vertices(const vertex_attributes *vertices, cog_bytes made) {
-    cog_box box = empty_box;
+    cog_box box = gltf_make_empty_box();
     const uint8_t *bytes = made.ptr;
     for (size_t at = 0; at < made.size; at += vertices->stride) {
         float position[3];
         read_floats(bytes + at, &vertices->at[POSITION], position, 3);
-        add_to_box(&box, (cog_vec3){position[0], position[1], position[2]});
+        gltf_add_to_box(&box, (cog_vec3){position[0], position[1], position[2]});
     }
     return box;
 }
@@ -850,10 +855,74 @@ static bool create_morph_mesh(model *model, cog_mesh handle, uint32_t mesh, uint
     return false;
 }
 
+// How much of a material covers what is behind it, 1 for all. Glass, which lets light through by its transmission, is
+// drawn by plain blending, and the clearest covers this little, so that its colour and its highlights still show.
+static float get_cover(const gltf_material *material) {
+    constexpr float least = 0.25f;
+    // A texture keeps the glass to a part of the surface, and the number alone would make glass of a lamp's stand too.
+    if (material->is_unlit || material->is_scattering || material->has_transmission_texture) return 1;
+    // A metal lets nothing through. Where a texture says what is metal, the glass is what is not.
+    const float metallic = material->all_textures[GLTF_METALLIC_ROUGHNESS] == GLTF_NONE ? material->metallic : 0;
+    // Light takes the glass's colour on its way, so dark glass lets little through.
+    const float *color = material->base_color;
+    const float passed = material->transmission * (1 - metallic) * fmaxf(color[0], fmaxf(color[1], color[2]));
+    return 1 - fminf(fmaxf(passed, 0), 1) * (1 - least);
+}
+
+static bool is_blended(const gltf_material *material) {
+    return material->alpha_mode == GLTF_BLEND || get_cover(material) < 1;
+}
+
+// Whether the order of the triangles on the material at index, or for GLTF_NONE on the default one, shows: where it is
+// blended. What a material's file says is not looked into, so that it may be.
+static bool has_visible_order(const model *model, uint32_t index) {
+    const trait_material *given = get_given(model, index);
+    return (given && (given->trait->file || given->form.desc.blend != COG_GFX_BLEND_NONE)) ||
+           (index != GLTF_NONE && is_blended(&model->file.materials[index]));
+}
+
+// Whether cog makes levels of the mesh of a primitive that has none of the artist's. What a skin bends gets none yet,
+// nor what has targets.
+static bool has_levels_to_make(const model *model, uint32_t mesh, uint32_t index) {
+    const gltf_primitive *primitive = get_primitive(&model->file, mesh, index);
+    if (primitive->joints != GLTF_NONE || (model->targets.meshes && primitive->targets.count)) return false;
+    // The game may have turned them on or off since, and its entities hold what was made then.
+    if (model->is_reloaded) return scene_api->mesh_lods_get_count(get_primitive_lods(model, mesh, index)) > 0;
+    return model->is_making_levels;
+}
+
+// Makes the mesh of a primitive into handle, with its simpler levels and the list of them, or alone where it gets none.
+static void create_mesh_with_levels(model *model, cog_mesh handle, uint32_t mesh, uint32_t index,
+                                    cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices) {
+    constexpr uint32_t least_large = 1000; // triangles, from which one drawn in full far away is worth a word
+    const gltf_primitive *primitive = get_primitive(&model->file, mesh, index);
+    made_levels *made = &model->made_levels[primitive - model->file.primitives];
+    gltf_mesh_levels levels;
+    const bool has_levels =
+        gltf_mesh_levels_make(layout, vertices, indices, has_visible_order(model, primitive->material), &levels);
+    made->has_lost_area = levels.has_lost_area && levels.parts[levels.count - 1].index_count / 3 >= least_large;
+    if (!has_levels) {
+        scene_api->mesh_create((cog_resource){handle.id}, layout, vertices, indices);
+        return;
+    }
+    levels.parts[0].res.id = handle.id;
+    for (uint32_t i = 1; i < levels.count; i++) levels.parts[i].res.id = get_level_mesh(model, mesh, index, i).id;
+    cog_mesh meshes[GLTF_MESH_MAX_LEVELS];
+    const bool is_made =
+        scene_mesh_create_shared(layout, levels.vertices, levels.indices, levels.parts, levels.count, meshes);
+    gltf_mesh_levels_free(&levels);
+    if (!is_made) return;
+    cog_mesh_lod lods[GLTF_MESH_MAX_LEVELS];
+    for (uint32_t i = 0; i < levels.count; i++) lods[i] = (cog_mesh_lod){meshes[i], levels.pixels[i]};
+    const cog_resource list = {get_primitive_lods(model, mesh, index).id};
+    made->has_list = scene_api->mesh_lods_create(list, lods, levels.count).id;
+}
+
 // Makes the mesh of one primitive of triangles into handle, moved by placing, NULL for as it is, and measures it into
-// box, NULL for none. False where its data is wrong, which fails the model.
+// box, NULL for none; with the simpler levels that cog makes of it where with_levels. False where its data is wrong,
+// which fails the model.
 static bool create_mesh(model *model, cog_mesh handle, uint32_t mesh, uint32_t index, const gltf_placing *placing,
-                        cog_box *box) {
+                        bool with_levels, cog_box *box) {
     const gltf_primitive *primitive = get_primitive(&model->file, mesh, index);
     char place[64];
     write_place(place, sizeof place, mesh, index);
@@ -872,6 +941,8 @@ static bool create_mesh(model *model, cog_mesh handle, uint32_t mesh, uint32_t i
     if (is_right && box) *box = measure_vertices(&attributes, vertices);
     if (is_right && model->targets.meshes && primitive->targets.count)
         is_right = create_morph_mesh(model, handle, mesh, index, place, placing, repeats, layout, vertices, indices);
+    else if (is_right && with_levels)
+        create_mesh_with_levels(model, handle, mesh, index, layout, vertices, indices);
     else if (is_right)
         scene_api->mesh_create((cog_resource){handle.id}, layout, vertices, indices);
     core_api->free(repeats.sources);
@@ -882,6 +953,7 @@ static bool create_mesh(model *model, cog_mesh handle, uint32_t mesh, uint32_t i
 static bool create_primitive_mesh(model *model, model_part *part) {
     const bool has_levels = gltf_get_levels(&model->levels, part->mesh).count;
     return create_mesh(model, get_primitive_mesh(model, part->mesh, part->index), part->mesh, part->index, nullptr,
+                       !has_levels && has_levels_to_make(model, part->mesh, part->index),
                        has_levels ? &part->box : nullptr);
 }
 
@@ -889,7 +961,7 @@ static bool create_primitive_mesh(model *model, model_part *part) {
 static bool create_level_mesh(model *model, model_part *part) {
     const gltf_artist_level *level = gltf_get_level(&model->levels, part->mesh, part->level);
     return create_mesh(model, get_level_mesh(model, part->mesh, part->index, part->level), level->mesh,
-                       level->parts[part->index], level->placing, &part->box);
+                       level->parts[part->index], level->placing, false, &part->box);
 }
 
 static void warn_of_primitives(const model *model) {
@@ -1155,9 +1227,9 @@ static bool measure_primitive(model *model, uint32_t skin_index, uint32_t mesh, 
             if (!(weight > 0)) continue;
             const uint32_t joint = gltf_read_index(joints.at + i * joints.stride + c * joint_size, joint_component);
             if (joint < joint_count) {
-                add_to_box(&skin->reaches[joint],
-                           cog_mat4_transform_point(skin->inverse_binds[joint],
-                                                    (cog_vec3){position[0], position[1], position[2]}));
+                gltf_add_to_box(&skin->reaches[joint],
+                                cog_mat4_transform_point(skin->inverse_binds[joint],
+                                                         (cog_vec3){position[0], position[1], position[2]}));
                 continue;
             }
             core_api->resource_fail(model->res, "meshes[%" PRIu32 "].primitives[%" PRIu32 "]: vertex %zu follows joint "
@@ -1199,7 +1271,7 @@ static bool read_skin(model *model, uint32_t index) {
     const uint32_t *nodes = &model->file.node_indices[joints.first];
     skin->hash = hash_words(0xcbf29ce484222325, nodes, joints.count * sizeof *nodes);
     skin->hash = hash_words(skin->hash, skin->inverse_binds, joints.count * sizeof *skin->inverse_binds);
-    for (uint32_t i = 0; i < joints.count; i++) skin->reaches[i] = empty_box;
+    for (uint32_t i = 0; i < joints.count; i++) skin->reaches[i] = gltf_make_empty_box();
     for (uint32_t i = 0; i < skin->mesh_count; i++) {
         const uint32_t mesh = model->skinned_meshes[skin->first_mesh + i];
         for (uint32_t j = 0; j < model->file.meshes[mesh].primitive_count; j++)
@@ -1288,7 +1360,30 @@ static void find_motions(model *model) {
     gltf_find_motions(&model->clips);
 }
 
-// ---- lists of levels
+// ---- levels
+
+// Names in the log, in one line, the objects with large meshes that cog could make no simpler, as many as fit.
+static void log_lost_area(const model *model) {
+    char names[512] = "";
+    for (uint32_t i = 0, used = 0; i < model->file.tree_count && used < sizeof names; i++) {
+        const uint32_t index = model->file.tree[i], mesh = model->file.nodes[index].mesh;
+        if (mesh == GLTF_NONE) continue;
+        bool has_lost_area = false;
+        for (uint32_t k = 0; k < model->file.meshes[mesh].primitive_count; k++) {
+            made_levels *made = &model->made_levels[model->file.meshes[mesh].first_primitive + k];
+            has_lost_area |= made->has_lost_area;
+            made->has_lost_area = false; // told of by the first object with it
+        }
+        if (!has_lost_area) continue;
+        const cog_json_string name = model->file.nodes[index].name;
+        used += (uint32_t)snprintf(names + used, sizeof names - used, "%snodes[%" PRIu32 "] \"%.*s\"", used ? ", " : "",
+                                   index, get_shown_size(name), name.ptr ? name.ptr : "");
+    }
+    if (names[0])
+        core_api->log(COG_LOG_INFO, "\"%s\": simpler levels of detail would lose over a fifth of these objects' "
+                                    "surfaces, so far away they still have many triangles, unless an artist makes "
+                                    "levels of them: %s", model->id, names);
+}
 
 // Whether two boxes touch, or are apart by no more than rounding.
 static bool is_touching(const cog_box *full, const cog_box *box) {
@@ -1336,7 +1431,7 @@ static void create_mesh_lods(model *model) {
         end = first + 1;
         if (model->parts[first].kind != PRIMITIVE_PART || !gltf_get_levels(&model->levels, mesh).count) continue;
         cog_box boxes[COG_MESH_MAX_LODS];
-        for (uint32_t i = 0; i < COG_MESH_MAX_LODS; i++) boxes[i] = empty_box;
+        for (uint32_t i = 0; i < COG_MESH_MAX_LODS; i++) boxes[i] = gltf_make_empty_box();
         for (end = first; end < model->part_count; end++) {
             const model_part *part = &model->parts[end];
             if ((part->kind != PRIMITIVE_PART && part->kind != LEVEL_PART) || part->mesh != mesh) break;
@@ -1554,20 +1649,6 @@ static float get_masked_value(const gltf_material *material, gltf_slot slot, flo
     return material->misplaced_slots & 1u << slot ? 0 : value;
 }
 
-// How much of a material covers what is behind it, 1 for all. Glass, which lets light through by its transmission, is
-// drawn by plain blending, and the clearest covers this little, so that its colour and its highlights still show.
-static float get_cover(const gltf_material *material) {
-    constexpr float least = 0.25f;
-    // A texture keeps the glass to a part of the surface, and the number alone would make glass of a lamp's stand too.
-    if (material->is_unlit || material->is_scattering || material->has_transmission_texture) return 1;
-    // A metal lets nothing through. Where a texture says what is metal, the glass is what is not.
-    const float metallic = material->all_textures[GLTF_METALLIC_ROUGHNESS] == GLTF_NONE ? material->metallic : 0;
-    // Light takes the glass's colour on its way, so dark glass lets little through.
-    const float *color = material->base_color;
-    const float passed = material->transmission * (1 - metallic) * fmaxf(color[0], fmaxf(color[1], color[2]));
-    return 1 - fminf(fmaxf(passed, 0), 1) * (1 - least);
-}
-
 // Sets a material's numbers, all of them at once, and over them the vars of the traits that lie among them, and no
 // others: once the device was lost the model is loaded again, and what the game has set of those stays.
 static void set_values(cog_material handle, const gltf_material *material, const trait_material *given) {
@@ -1610,14 +1691,14 @@ static void make_material(const model *model, uint32_t index, const gltf_materia
     // A cutoff of 0, as one below it, hides nothing, and is none to scene.
     const bool has_cutoff = material->alpha_mode == GLTF_MASK && material->alpha_cutoff > 0;
     const float cover = get_cover(material);
-    const bool is_blended = material->alpha_mode == GLTF_BLEND || cover < 1;
+    const bool blends = is_blended(material);
     const cog_material handle = get_material(model, index);
     cog_material_desc desc = {
         .shader = gfx_api->shader_get(material->is_unlit ? "cog:shaders/unlit" : "cog:shaders/lit"),
-        .blend = is_blended ? COG_GFX_BLEND_ALPHA : COG_GFX_BLEND_NONE,
+        .blend = blends ? COG_GFX_BLEND_ALPHA : COG_GFX_BLEND_NONE,
         .alpha_cutoff = has_cutoff ? material->alpha_cutoff * cover : 0,
         .cull = material->is_double_sided ? COG_GFX_CULL_NONE : COG_GFX_CULL_BACK,
-        .no_depth_write = is_blended,
+        .no_depth_write = blends,
     };
     cog_material_texture textures[GLTF_SLOT_COUNT];
     cog_material_sampler sampler;
@@ -1796,7 +1877,8 @@ static shown_primitive get_shown(const model *model, uint32_t node_index, uint32
     const gltf_primitive *primitive = get_primitive(&model->file, node->mesh, index);
     if (!gltf_has_triangles(primitive)) return (shown_primitive){};
     const bool is_bent = get_mesh_skeleton(model, node_index) != GLTF_NONE && primitive->joints != GLTF_NONE;
-    const bool has_levels = gltf_get_levels(&model->levels, node->mesh).count;
+    const bool has_artist_levels = gltf_get_levels(&model->levels, node->mesh).count;
+    const bool has_levels = has_artist_levels || model->made_levels[primitive - model->file.primitives].has_list;
     cog_material materials[COG_MESH_MAX_LODS];
     const bool has_level_materials = find_level_materials(model, node->mesh, index, materials);
     return (shown_primitive){.mesh = has_levels ? (cog_mesh){} : get_primitive_mesh(model, node->mesh, index),
@@ -1805,7 +1887,7 @@ static shown_primitive get_shown(const model *model, uint32_t node_index, uint32
                              .material_lods = has_level_materials
                                                   ? get_primitive_material_lods(model, node->mesh, index)
                                                   : (cog_material_lods){},
-                             .bounds = has_levels && model->file.meshes[node->mesh].primitive_count > 1
+                             .bounds = has_artist_levels && model->file.meshes[node->mesh].primitive_count > 1
                                            ? &model->full_boxes[node->mesh]
                                            : nullptr,
                              .skin = is_bent ? model->skins[node->skin].handle : (cog_skin){}};
@@ -2341,6 +2423,7 @@ static void end_part(model *model) {
     create_skins(model);
     create_mesh_lods(model);
     create_material_lods(model);
+    log_lost_area(model);
     create_materials(model);
     create_prefab(model);
 }
@@ -2476,6 +2559,7 @@ static void create_parts(model *model) {
     const uint32_t path_count = find_images(model, paths);
     list_packed_views(model);
     list_parts(model);
+    model->made_levels = allocate(model, model->file.primitive_count * sizeof *model->made_levels);
     model->vertex_memories =
         allocate(model, (core_api->job_get_worker_count() + (size_t)1) * sizeof *model->vertex_memories);
     model->open_part_count = model->part_count + 1;
@@ -2593,7 +2677,10 @@ static void take_buffer_file(void *payload, cog_resource res, cog_file_state sta
     if (set_next_buffer(model, bytes)) find_buffers(model);
 }
 
-static void load_model(void *, cog_resource res, const char *, cog_bytes bytes, cog_bytes traits, bool) {
+static bool is_making_mesh_lods = true; // atomically, since models load on any thread
+
+static void load_model(void *, cog_resource res, const char *, cog_bytes bytes, cog_bytes traits,
+                       bool is_reloaded) {
     const char *missing = find_missing_api();
     if (missing) {
         core_api->resource_fail(res, "a model needs %s, which is not registered", missing);
@@ -2602,12 +2689,18 @@ static void load_model(void *, cog_resource res, const char *, cog_bytes bytes, 
     model *model = core_api->resource_alloc(res, sizeof *model);
     model->res = res;
     model->id = core_api->resource_id_of(res.id); // the one given may not outlast this call
+    model->is_reloaded = is_reloaded;
+    model->is_making_levels = __atomic_load_n(&is_making_mesh_lods, __ATOMIC_RELAXED);
     if (!gltf_open(&model->file, bytes, (gltf_memory){.alloc = allocate, .payload = model}))
         core_api->resource_fail(res, "%s", model->file.problem);
     else if (read_traits(model, traits)) {
         if (model->has_motions_alone) gltf_note_clip_views_alone(&model->file);
         find_buffers(model);
     }
+}
+
+void cog_gltf_loader_set_make_mesh_lods(bool is_on) {
+    __atomic_store_n(&is_making_mesh_lods, is_on, __ATOMIC_RELAXED);
 }
 
 void cog_gltf_loader_register(void) {
