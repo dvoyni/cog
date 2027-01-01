@@ -52,7 +52,7 @@ cog_scene_detail scene_detail_measure(const cog_mat4 *view, const cog_mat4 *proj
     // Clip y runs over 2 from the picture's bottom to its top.
     // A view looks down its own -Z.
     const cog_vec3 direction = cog_vec3_normalize((cog_vec3){-view->m[2], -view->m[6], -view->m[10]});
-    return (cog_scene_detail){position, height / 2 * zoom * scale_get(), is_orthographic, direction};
+    return (cog_scene_detail){position, height / 2 * zoom * scale_get(), is_orthographic, direction, {}};
 }
 
 cog_scene_detail scene_camera_get_detail(cog_scene scene, cog_entity camera_entity, cog_size size) {
@@ -65,5 +65,7 @@ cog_scene_detail scene_camera_get_detail(cog_scene scene, cog_entity camera_enti
     cog_vec3 position;
     if (!scene_camera_get_view(world, camera_entity, camera, viewport, &view, &projection, &position))
         return (cog_scene_detail){};
-    return scene_detail_measure(&view, &projection, position, viewport.h);
+    cog_scene_detail detail = scene_detail_measure(&view, &projection, position, viewport.h);
+    detail.camera = camera_entity;
+    return detail;
 }
