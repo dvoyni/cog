@@ -1,6 +1,7 @@
-// The textures that shadow maps are drawn into (architecture.md, Scene, Shadows): the sun's, a layer for each cascade, and
-// the spot lights', each an array of depth, there only once a camera has seen a light of its kind that asks. Cameras
-// share them, and take as many of the sun's layers as they have cascades, so it has as many as the most of any.
+// The textures that shadow maps are drawn into (architecture.md, Scene, Shadows): the suns', a layer for each cascade
+// of each, and the spot lights', each an array of depth, there only once a camera has seen a light of its kind that
+// asks. Cameras share them, and each takes as many of the suns' layers as it has cascades for all its suns, so there
+// are as many as the most of any.
 
 #include "gfx/api.h"
 #include "scene/builtin/shadows.h"

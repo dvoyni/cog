@@ -624,7 +624,8 @@ scene_lights *scene_get_lights(cog_scene scene, const char *call);
 
 // What a file's cog_camera_shadows has for a field it leaves out, and a new game's settings for every camera.
 constexpr cog_camera_shadows scene_default_camera_shadows = {
-    .cascades = 4, .distance = 500, .cascade_split = 1.f / 3, .cascade_blend = .1f, .distance_fade = .1f};
+    .cascades = 4, .distance = 500, .cascade_split = 1.f / 3, .cascade_blend = .1f, .distance_fade = .1f,
+    .suns = 1};
 
 // Shadows (shadow_calls.c): what cog_shadows_register, in shadows.c, gives scene, which names nothing of theirs.
 typedef struct scene_shadow_hooks {

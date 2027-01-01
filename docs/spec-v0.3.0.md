@@ -2947,7 +2947,8 @@ typedef struct cog_camera_shadows {
     float    cascade_blend;     // the last share of a cascade over which it goes over into the next, 0 to 1; 0.1 by default
     float    distance_fade;     // the last share of the last cascade over which the shadows end, 0 to 1; 0.1 by default
     float    caster_distance;   // metres toward the sun from what is seen within which things cast: 0 = all, the default
-    uint32_t suns;              // how many directional lights cast, the brightest first, 0 to 4; 1 by default
+    uint32_t suns;              // how many directional lights that ask cast, the brightest first, 0 to 4; 1 by default. The
+                                // others light without a shadow
     bool     spot_lights;       // whether spot lights do; true by default
 } cog_camera_shadows;
 
@@ -3084,8 +3085,8 @@ struct CogShadowMap {
 }
 
 struct CogShadows {
-    maps: array<CogShadowMap, 80>,  // suns' first, 4 to a sun, a cascade each, then spot lights', from 16 on: a map's layer
-                                    // in its array is its place here, less 16 for a spot light's
+    maps: array<CogShadowMap, 80>,  // suns' first, a cascade each, one sun's after another's, then spot lights', from 16
+                                    // on: a map's layer in its array is its place here, less 16 for a spot light's
     lights: array<vec4u, 64>,       // for each of the first 256 of lights, 4 to a row: in the low 16 bits its first map's
                                     // place, and 1 more, 0 for none, in the high 16 how strong its shadow is, of 65535
     cascade_ends: vec4f,            // along the view, in its units, those past the last as the last

@@ -8,8 +8,9 @@
 // edge, hard, by more samples and by as many read one by one, and from a map of 16 bits; then the shadow of a thing that
 // fades between two levels and of a card turned to the camera.
 // Then the cascades: on headless which have a map and where they end, and by pixels a shadow that goes on from one into
-// the next and fades with the last. And two cameras: on headless each one's own shadows, in the maps of both, and that
-// one which shows nothing that reads shadows has none, and by pixels side by side on one target.
+// the next and fades with the last. Then several suns, in the same two ways: which cast, and into which layers. And two
+// cameras: on headless each one's own shadows, in the maps of both, and that one which shows nothing that reads shadows
+// has none, and by pixels side by side on one target.
 
 #include "cog.h"
 #include "offscreen.h"
@@ -306,6 +307,100 @@ TEST(each_cascade_in_which_something_casts_has_a_map_and_the_picture_reads_where
     check_child(&child);
 }
 
+// ---- several suns
+
+static void set_suns(uint32_t count, uint32_t cascades) {
+    cog_shadow_settings settings = scene_api->get_shadow_settings();
+    settings.camera.suns = count;
+    settings.camera.cascades = cascades;
+    scene_api->set_shadow_settings(&settings);
+}
+
+// Checks that the last frame drew count maps and then a picture, for which each of the four suns reads its maps from
+// the layer at its place in layers on, 0 for the first, or has none for -1, and returns its passes.
+static const scene_inspected_pass *check_suns(uint32_t count, const cog_entity suns[4], const int32_t layers[4]) {
+    const scene_inspected_pass *passes = passes_drawn(count + 1);
+    if (!passes) return nullptr;
+    const read_shadows *read = passes[count].bindings[4].data.ptr;
+    uint32_t light_count;
+    const cog_entity *lights = scene_api->get_visible_lights(scene, scene_camera, &light_count);
+    for (int s = 0; s < 4; s++) {
+        uint32_t place = 0;
+        while (place < light_count && !same_entity(lights[place], suns[s])) place++;
+        const bool is_right = place < light_count && (int32_t)(read->lights[place] & 0xffff) - 1 == layers[s];
+        if (!test_check(is_right, __FILE__, __LINE__, "a sun's maps")) return nullptr;
+    }
+    return passes;
+}
+
+static void drawing_suns(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    scene_inspect(true);
+    set_suns(2, 2);
+    cog_camera camera = {.fov_y = 1, .far_plane = 1000};
+    put(scene_world, scene_camera, scene_api->camera_component(), &camera);
+    const cog_quat down = cog_quat_from_euler(-1.57079633f, 0, 0), across = cog_quat_from_euler(0, -1.57079633f, 0);
+    const cog_entity suns[] = {add_sun(down, (cog_light){.intensity = 1, .cast_shadows = true}),
+                               add_sun(down, (cog_light){.intensity = 2, .cast_shadows = true}),
+                               add_sun(across, (cog_light){.intensity = 3, .cast_shadows = true}),
+                               add_sun(down, (cog_light){.intensity = 4, .layers = 2, .cast_shadows = true})};
+    add_sun(down, (cog_light){.intensity = 9});
+    // In each cascade's map, of each sun.
+    add_mesh("cog:meshes/cube", (cog_vec3){0, 0, -10}, cog_quat_identity(), (cog_vec3){4, 4, 4}, (cog_material){}, 1);
+    // The second time for the variants that the maps ask for.
+    for (int i = 0; i < 2; i++)
+        CHECK(step_until_shader_ready(gfx_api->shader_get("cog:shaders/lit")) && platform_api->test_step());
+    const scene_inspected_pass *passes = check_suns(4, suns, (const int32_t[]){-1, 2, 0, -1});
+    CHECK(passes);
+    CHECK_EQ_FLOAT(1, -passes[0].view.m[2], 1e-5f);
+    CHECK_EQ_FLOAT(-1, -passes[2].view.m[6], 1e-5f);
+    CHECK_EQ_UINT(4, gfx_api->texture_get_layers(passes[4].bindings[5].texture));
+
+    // The first becomes as bright as the third, and goes before it by its lower index, though it is collected later,
+    // being of other components.
+    put(scene_world, suns[0], scene_api->no_shadow_component(), &(int){0});
+    write_light(suns[0])->intensity = 3;
+    CHECK(platform_api->test_step());
+    CHECK(check_suns(4, suns, (const int32_t[]){0, -1, 2, -1}));
+
+    // One that shares a layer with the camera is among the brightest, and yet has no layers where it lights nothing
+    // that is shown.
+    camera.layers = 3;
+    put(scene_world, scene_camera, scene_api->camera_component(), &camera);
+    CHECK(platform_api->test_step());
+    CHECK(check_suns(2, suns, (const int32_t[]){0, -1, -1, -1}));
+
+    // All there may be, and then fewer that ask than may cast, and none.
+    write_light(suns[3])->layers = 1;
+    set_suns(4, 4);
+    CHECK(platform_api->test_step());
+    passes = check_suns(16, suns, (const int32_t[]){4, 12, 8, 0});
+    CHECK(passes);
+    CHECK_EQ_UINT(16, gfx_api->texture_get_layers(passes[16].bindings[5].texture));
+    write_light(suns[3])->cast_shadows = write_light(suns[2])->cast_shadows = false;
+    CHECK(platform_api->test_step());
+    CHECK(check_suns(8, suns, (const int32_t[]){0, 4, -1, -1}));
+    set_suns(0, 4);
+    CHECK(platform_api->test_step());
+    check_no_map();
+}
+
+BODY(drawing_suns)
+
+TEST_CHILD(draws_suns) {
+    test_register_headless();
+    cog_shadows_register();
+    test_get_apis();
+    platform_api->on_render(draw_scene, nullptr);
+    run_offscreen(body_drawing_suns);
+}
+
+TEST(as_many_suns_as_are_set_cast_the_brightest_first_each_into_layers_of_its_own) {
+    struct test_child child;
+    SPAWN(draws_suns, &child);
+    check_child(&child);
+}
+
 // ---- what casts none
 
 static cog_entity unmeshed; // which the subscriber has drawn as a sphere, in every view that tells of it
@@ -537,13 +632,13 @@ static cog_material make_lit(cog_gfx_blend blend) {
                              .var_count = 2});
 }
 
-// Checks that the place at position in camera's part of the picture is in the sun's shadow, and so as it is without that
-// sun, or lit, as with one that casts none.
-static void check_shadow_by(cog_entity camera, cog_vec3 position, bool is_shadowed) {
+// Checks that the place at position in camera's part of the picture is in a sun's shadow, and so as it is in dark, the
+// picture without that sun, or lit, as with one that casts none.
+static void check_shadow_by(cog_entity camera, const picture dark, cog_vec3 position, bool is_shadowed) {
     cog_vec2 pixel;
     CHECK(scene_api->camera_get_target_pixel(scene, camera, position, &pixel));
     const int32_t x = (int32_t)pixel.x, y = (int32_t)pixel.y;
-    const uint8_t *without = pixel_in(hidden, x, y), *with = pixel_in(uncast, x, y), *is = pixel_in(shown, x, y);
+    const uint8_t *without = pixel_in(dark, x, y), *with = pixel_in(uncast, x, y), *is = pixel_in(shown, x, y);
     CHECK(with[0] > without[0] + 20);
     char message[96];
     snprintf(message, sizeof message, "at %g, %g, %g: %u, where it is %u in shadow and %u lit", (double)position.x,
@@ -552,7 +647,7 @@ static void check_shadow_by(cog_entity camera, cog_vec3 position, bool is_shadow
 }
 
 static void check_shadow(cog_vec3 position, bool is_shadowed) {
-    check_shadow_by(scene_camera, position, is_shadowed);
+    check_shadow_by(scene_camera, hidden, position, is_shadowed);
 }
 
 // Checks that from one place in shadow to another to the right of it that is lit, the light comes back evenly, by
@@ -928,7 +1023,8 @@ static void sharing_maps(void) {
     CHECK(step_until_shader_ready(gfx_api->shader_get("cog:shaders/lit")));
 
     // More cascades than there are count as 4, and the maps of both hold as many, and stay.
-    put(scene_world, other, own, &(cog_camera_shadows){.cascades = 9, .distance = 400, .cascade_split = .5f});
+    put(scene_world, other, own,
+        &(cog_camera_shadows){.cascades = 9, .distance = 400, .cascade_split = .5f, .suns = 1});
     uint32_t map_count;
     CHECK(step_to_picture(other, &map_count));
     const uint64_t uploads = scene_group_0_uploads();
@@ -947,7 +1043,7 @@ static void sharing_maps(void) {
     CHECK_EQ_UINT(2 * pass_count, scene_group_0_uploads() - uploads);
 
     // An end that does not rise leaves its cascade out.
-    put(scene_world, other, own, &(cog_camera_shadows){4, 400, .5f, {100, 50, 200}, 0, 0, 0});
+    put(scene_world, other, own, &(cog_camera_shadows){4, 400, .5f, {100, 50, 200}, 0, 0, 0, 1});
     check_read_cascades(step_to_picture(other, &map_count), 3, (const float[]){100, 200, 400, 400});
 
     // All zeros are none, by the empty map, and no other variant is asked for.
@@ -1046,15 +1142,15 @@ static void splitting_the_screen(void) {
     CHECK(read_pictures());
     check_shadow(near, true);
     check_shadow(far, true);
-    check_shadow_by(other, near, false);
-    check_shadow_by(other, far, false);
+    check_shadow_by(other, hidden, near, false);
+    check_shadow_by(other, hidden, far, false);
 
-    put(scene_world, other, own, &(cog_camera_shadows){.cascades = 1, .distance = 20});
+    put(scene_world, other, own, &(cog_camera_shadows){.cascades = 1, .distance = 20, .suns = 1});
     CHECK(read_pictures());
     check_shadow(near, true);
     check_shadow(far, true);
-    check_shadow_by(other, near, true);
-    check_shadow_by(other, far, false);
+    check_shadow_by(other, hidden, near, true);
+    check_shadow_by(other, hidden, far, false);
 }
 
 BODY(splitting_the_screen)
@@ -1070,5 +1166,84 @@ TEST_CHILD(splits_the_screen) {
 TEST(two_cameras_on_one_target_have_each_its_own_shadows_or_none) {
     struct test_child child;
     SPAWN(splits_the_screen, &child);
+    check_child(&child);
+}
+
+static picture without_left, without_right; // the one of two suns hidden that shines from there, and no shadows
+
+static void show_sun(cog_entity sun, bool is_visible) {
+    cog_visibility *visibility = ecs_api->entity_write(scene_world, sun, scene_api->visibility_component());
+    visibility->visible = is_visible;
+}
+
+// Reads the picture of both suns, from the left and from the right, with shadows and without, and without each.
+static bool read_two_suns(cog_entity left, cog_entity right) {
+    write_light(left)->cast_shadows = write_light(right)->cast_shadows = false;
+    if (!settle_lit() || !read_whole_target(uncast)) return false;
+    show_sun(left, false);
+    if (!read_whole_target(without_left)) return false;
+    show_sun(left, true);
+    show_sun(right, false);
+    if (!read_whole_target(without_right)) return false;
+    show_sun(right, true);
+    write_light(left)->cast_shadows = write_light(right)->cast_shadows = true;
+    return platform_api->test_step() && settle_lit() && read_whole_target(shown);
+}
+
+// Checks that of a box in the middle the light from the left casts a shadow to the right, or none, and so the other.
+static void check_two_shadows(bool is_left_casting, bool is_right_casting) {
+    check_shadow_by(scene_camera, without_left, (cog_vec3){3, 0, -6}, is_left_casting);
+    check_shadow_by(scene_camera, without_right, (cog_vec3){-3, 0, -6}, is_right_casting);
+}
+
+static void casting_by_two_suns(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    scene_api->set_ambient_light(scene, (cog_vec3){.05f, .05f, .05f});
+    cog_camera camera = {.fov_y = .35f, .far_plane = 40, .layers = 3};
+    put(scene_world, scene_camera, scene_api->camera_component(), &camera);
+    const cog_transform place = {{0, 6, 8}, cog_quat_from_euler(-.35f, 0, 0), {1, 1, 1}};
+    *transform_of(scene_world, scene_camera) = place;
+    const cog_quat toward_right = cog_quat_from_euler(-.35f, -1.57079633f, 0),
+                   toward_left = cog_quat_from_euler(-.35f, 1.57079633f, 0);
+    const cog_entity left = add_sun(toward_right, (cog_light){.intensity = 1.5f}),
+                     right = add_sun(toward_left, (cog_light){.intensity = 1, .layers = 2});
+    const cog_material solid = make_lit(COG_GFX_BLEND_NONE);
+    add_mesh("cog:meshes/cube", (cog_vec3){0, -1, 0}, cog_quat_identity(), (cog_vec3){400, 2, 400}, solid, 3);
+    add_mesh("cog:meshes/cube", (cog_vec3){0, 1, -6}, cog_quat_identity(), (cog_vec3){2, 2, 2}, solid, 3);
+    CHECK(read_two_suns(left, right));
+    check_two_shadows(true, false);
+    write_light(right)->intensity = 2;
+    CHECK(read_two_suns(left, right));
+    check_two_shadows(false, true);
+
+    // With one of them on no layer of the camera's, and another camera after it, in a corner, for which both cast: the
+    // array grows for that one once the first has drawn.
+    camera.layers = 1;
+    put(scene_world, scene_camera, scene_api->camera_component(), &camera);
+    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
+                (const void *const[]){&place, &(cog_camera){.fov_y = .35f, .far_plane = 40, .layers = 3, .order = 1,
+                                                            .viewport = {.9f, .9f, .1f, .1f}}}, 2);
+    set_suns(2, 4);
+    CHECK(read_whole_target(shown));
+    check_two_shadows(true, false);
+    camera.layers = 3;
+    put(scene_world, scene_camera, scene_api->camera_component(), &camera);
+    CHECK(read_whole_target(shown));
+    check_two_shadows(true, true);
+}
+
+BODY(casting_by_two_suns)
+
+TEST_CHILD(casts_by_two_suns) {
+    test_register_builtins();
+    cog_shadows_register();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_casting_by_two_suns);
+}
+
+TEST(of_two_suns_the_brighter_casts_until_the_other_is_and_both_where_two_may) {
+    struct test_child child;
+    SPAWN(casts_by_two_suns, &child);
     check_child(&child);
 }

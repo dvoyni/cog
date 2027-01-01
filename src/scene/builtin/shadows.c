@@ -1,8 +1,8 @@
 // Shadows, linked only where cog_shadows_register is called (api.md, scene; architecture.md, Scene, Shadows): which
-// light casts for a camera, its maps drawn, and what the camera's colour pass reads them by, group 2's bindings 4 to 7,
-// for each camera before its pass. The brightest sun that a perspective camera sees casts, by a map for each cascade, and
-// so do the spot lights that it sees (shadow_spots.c), each where the camera shows anything that it lights and that reads
-// shadows. Where none does the map bound is empty, and all is lit.
+// lights cast for a camera, their maps drawn, and what the camera's colour pass reads them by, group 2's bindings 4 to
+// 7, for each camera before its pass. The brightest suns of a perspective camera's layers cast, by a map for each
+// cascade of each, and so do the spot lights that it sees (shadow_spots.c), each where the camera shows anything that
+// it lights and that reads shadows. Where none does the map bound is empty, and all is lit.
 
 #include "gfx/api.h"
 #include "scene/builtin/scene.h"
@@ -105,33 +105,44 @@ static bool read_camera(cog_scene scene, cog_entity entity, cog_size size, float
     return true;
 }
 
-// The brightest directional light of lights that asks and shares one of layers, of two alike the one whose entity has
-// the lower index, by its place in lights: false for none.
-static bool find_brightest_sun(const scene_lights *lights, uint32_t layers, uint32_t *found) {
-    float brightest = -INFINITY;
-    for (uint32_t i = 0; i < lights->count; i++) {
-        const scene_light *light = &lights->lights[i];
-        if (light->kind != COG_LIGHT_DIRECTIONAL || !light->cast_shadows || !(light->layers & layers)) continue;
-        const float brightness = light->intensity * fmaxf(light->color.x, fmaxf(light->color.y, light->color.z));
-        if (brightness < brightest ||
-            (brightness == brightest && lights->entities[i].index > lights->entities[*found].index))
-            continue;
-        brightest = brightness;
-        *found = i;
-    }
-    return brightest > -INFINITY;
+// A directional light that casts for a camera.
+typedef struct casting_sun {
+    uint32_t index; // in the scene's lights
+    uint32_t place; // among those that the camera's view sees
+} casting_sun;
+
+static float get_brightness(const scene_light *light) {
+    return light->intensity * fmaxf(light->color.x, fmaxf(light->color.y, light->color.z));
 }
 
-// The place among the lights that camera's view sees of the one at index in lights.
-static uint32_t find_place(const scene_lights *lights, const seen_camera *camera, uint32_t index) {
+// Whether the light at index in lights is brighter than that at other, or of two alike the one whose entity has the
+// lower index, so that they do not change places.
+static bool is_before(const scene_lights *lights, uint32_t index, uint32_t other) {
+    const float brightness = get_brightness(&lights->lights[index]), than = get_brightness(&lights->lights[other]);
+    return brightness > than || (brightness == than && lights->entities[index].index < lights->entities[other].index);
+}
+
+// Finds the directional lights that ask and share a layer with camera, the brightest first, up to most of them, which
+// is 4 or fewer, and counts them.
+static uint32_t find_brightest_suns(const scene_lights *lights, const seen_camera *camera, uint32_t most,
+                                    casting_sun suns[4]) {
     cog_arena *arena = core_api->get_thread_arena();
     const size_t start = core_api->arena_mark(arena);
     uint32_t *indices = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, lights->count);
-    const uint32_t count = scene_lights_cull(lights, camera->view_projection, indices);
-    uint32_t place = 0;
-    while (place < count && indices[place] != index) place++;
+    const uint32_t seen_count = scene_lights_cull(lights, camera->view_projection, indices);
+    uint32_t count = 0;
+    for (uint32_t place = 0; place < seen_count && place < told_light_count; place++) {
+        const scene_light *light = &lights->lights[indices[place]];
+        if (light->kind != COG_LIGHT_DIRECTIONAL || !light->cast_shadows || !(light->layers & camera->layers)) continue;
+        uint32_t rank = count;
+        while (rank && is_before(lights, indices[place], suns[rank - 1].index)) rank--;
+        if (rank == most) continue;
+        if (count < most) count++;
+        for (uint32_t i = count - 1; i > rank; i--) suns[i] = suns[i - 1];
+        suns[rank] = (casting_sun){indices[place], place};
+    }
     core_api->arena_reset_to(arena, start);
-    return place;
+    return count;
 }
 
 // Draws the map of sun for cascade, a part of what camera sees, of what casts up to caster_distance before it, 0 for
@@ -164,31 +175,41 @@ static bool draw_cascade(const seen_camera *camera, const scene_light *sun, cons
     return true;
 }
 
-// Draws the maps of the sun that casts for the camera entity, whose picture pass draws and which shows the shadows shown,
-// and says in the buffer which light it is: the sun's maps, 0 where none casts a shadow.
-static cog_gfx_texture draw_sun(cog_scene scene, cog_entity entity, cog_size size, const cog_scene_pass *pass,
-                                const cog_camera_shadows *shown) {
+// Draws the maps of the suns that cast for the camera entity, whose picture pass draws and which shows the shadows
+// shown, and says in the buffer which lights they are: the suns' maps, 0 where none casts a shadow.
+static cog_gfx_texture draw_suns(cog_scene scene, cog_entity entity, cog_size size, const cog_scene_pass *pass,
+                                 const cog_camera_shadows *shown) {
     const scene_lights *lights = scene_get_lights(scene, "scene_draw_shadows");
-    seen_camera camera;
-    uint32_t sun;
-    if (!read_camera(scene, entity, size, shown->distance, &camera) ||
-        !find_brightest_sun(lights, camera.layers, &sun))
-        return (cog_gfx_texture){};
     const cog_shadow_settings *settings = &shadows.settings;
+    seen_camera camera;
+    if (!read_camera(scene, entity, size, shown->distance, &camera)) return (cog_gfx_texture){};
     scene_view_slice cascades[4];
     const uint32_t count = scene_cut_cascades(&camera.slice, shown, cascades);
-    const uint32_t place = find_place(lights, &camera, sun);
-    gpu_shadows *values = &shadows.values;
-    if (!count || place >= sizeof values->lights / sizeof *values->lights) return (cog_gfx_texture){};
-    if (!scene_shows_receiver(scene, pass, &lights->lights[sun])) return (cog_gfx_texture){};
-    const cog_gfx_texture maps = scene_get_sun_maps(settings->sun_size, settings->depth_bits, shown->cascades);
+    if (!count) return (cog_gfx_texture){};
+    casting_sun suns[4];
+    const uint32_t brightest_count = find_brightest_suns(lights, &camera, shown->suns, suns);
+    // One that lights nothing in the picture takes no layers.
+    uint32_t sun_count = 0;
+    for (uint32_t i = 0; i < brightest_count; i++)
+        if (scene_shows_receiver(scene, pass, &lights->lights[suns[i].index])) suns[sun_count++] = suns[i];
+    if (!sun_count) return (cog_gfx_texture){};
+    const cog_gfx_texture maps =
+        scene_get_sun_maps(settings->sun_size, settings->depth_bits, sun_count * shown->cascades);
     shadows.sun_scene = scene;
-    bool is_drawn = false;
-    for (uint32_t i = 0; i < count; i++)
-        is_drawn |= draw_cascade(&camera, &lights->lights[sun], &cascades[i], shown->caster_distance, maps, i);
-    if (!is_drawn) return (cog_gfx_texture){};
-    // Its first map's place and 1 more, 1, and as strong as can be.
-    values->lights[place] = 1 | 0xffffu << 16;
+    gpu_shadows *values = &shadows.values;
+    bool is_any_drawn = false;
+    for (uint32_t i = 0; i < sun_count; i++) {
+        const uint32_t first = i * shown->cascades;
+        bool is_drawn = false;
+        for (uint32_t c = 0; c < count; c++)
+            is_drawn |= draw_cascade(&camera, &lights->lights[suns[i].index], &cascades[c], shown->caster_distance,
+                                     maps, first + c);
+        if (!is_drawn) continue;
+        // Its first map's place and 1 more, and as strong as can be.
+        values->lights[suns[i].place] = (first + 1) | 0xffffu << 16;
+        is_any_drawn = true;
+    }
+    if (!is_any_drawn) return (cog_gfx_texture){};
     for (uint32_t i = 0; i < 4; i++) values->cascade_ends[i] = cascades[i < count ? i : count - 1].to * camera.scale;
     values->cascade_count = count;
     values->cascade_blend = shown->cascade_blend;
@@ -202,10 +223,11 @@ static cog_gfx_texture draw_sun(cog_scene scene, cog_entity entity, cog_size siz
 static void draw_shadows(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass) {
     const uint64_t frame = platform_api->loop_frames();
     if (shadows.settings_frame != frame) {
-        const uint32_t cascades = shadows.settings.camera.cascades;
+        const cog_camera_shadows before = shadows.settings.camera;
         shadows.settings = scene_load_shadow_settings();
-        // They only grow, for the camera with the most cascades, so this is how they get fewer.
-        if (shadows.settings.camera.cascades != cascades) scene_release_sun_maps();
+        // They only grow, for the camera with the most cascades of all its suns, so this is how they get fewer.
+        if (shadows.settings.camera.cascades * shadows.settings.camera.suns != before.cascades * before.suns)
+            scene_release_sun_maps();
         shadows.settings_frame = frame;
     }
     make_shared();
@@ -214,7 +236,7 @@ static void draw_shadows(cog_scene scene, cog_entity camera, cog_size size, cog_
     cog_camera_shadows shown;
     cog_gfx_texture sun_maps = {}, spot_maps = {};
     if (read_camera_shadows(scene, camera, &shown)) {
-        sun_maps = draw_sun(scene, camera, size, pass, &shown);
+        sun_maps = draw_suns(scene, camera, size, pass, &shown);
         spot_maps = scene_draw_spot_maps(scene, camera, size, pass, &shadows.settings, &shadows.values);
     }
     for (uint32_t i = pass->binding_count; i < 4; i++) pass->bindings[i] = (cog_gfx_bind){};

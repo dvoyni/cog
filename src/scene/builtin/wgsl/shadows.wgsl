@@ -12,8 +12,8 @@ struct CogShadowMap {
 }
 
 struct CogShadows {
-    maps: array<CogShadowMap, 80>, // suns' first, 4 to a sun, a cascade each, then spot lights', from 16 on: a map's
-                                   // layer in its array is its place here, less 16 for a spot light's
+    maps: array<CogShadowMap, 80>, // suns' first, a cascade each, one sun's after another's, then spot lights', from
+                                   // 16 on: a map's layer in its array is its place here, less 16 for a spot light's
     lights: array<vec4u, 64>,      // for each of the first 256 of lights, 4 to a row: in the low 16 bits its first
                                    // map's place, and 1 more, 0 for none, in the high 16 how strong its shadow is, of
                                    // 65535
