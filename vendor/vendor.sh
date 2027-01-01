@@ -225,15 +225,15 @@ libopus() {
 	EOF
 }
 
-# The files that unpack views and make tangents alone (src/gltf/meshopt_config.h).
+# The files alone that unpack views, make tangents, simplify, and order triangles and vertices (src/gltf/meshopt_config.h).
 meshoptimizer() {
 	local d
 	d=$(fresh meshoptimizer)
 	github zeux/meshoptimizer $MESHOPTIMIZER_REV "$d/src" src/meshoptimizer.h \
-		src/{indexcodec,tangentspace,vertexcodec,vertexfilter}.cpp
+		src/{indexcodec,indexgenerator,simplifier,tangentspace,vcacheoptimizer,vertexcodec,vertexfilter,vfetchoptimizer}.cpp
 	github zeux/meshoptimizer $MESHOPTIMIZER_REV "$d" LICENSE.md
 	cat > "$d/VERSION" <<- EOF
-		meshoptimizer 1.3, the files that unpack views and make tangents alone
+		meshoptimizer 1.3, the files alone that unpack views, make tangents, simplify, and order triangles and vertices
 		https://github.com/zeux/meshoptimizer commit $MESHOPTIMIZER_REV
 	EOF
 }

@@ -338,6 +338,8 @@ static bool time_load(const load *timed) {
 }
 
 static int run_benchmark(void *) {
+    // Of the 1000 bodies some would be moved less than a pixel, and so not at all.
+    scene_api->set_detail(100);
     static const load loads[] = {
         {"10 faces, no targets", &face, 10, 5, {1.7f, 2.2f}, FACE_TARGET_COUNT, FACE_TARGETS_ON,
          .at_most = at_most_of_faces},

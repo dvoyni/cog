@@ -17,8 +17,9 @@ struct CogScene {
     time: f32,           // seconds on the scene clock
     ambient_light: vec3f, // linear RGB
     light_count: u32,    // of lights
-    detail: vec4f,       // the view's place, and in w its pixels a metre, times what scene_api->set_detail gave: below
-                         // 0 where it is orthographic, and the same at any distance
+    detail: vec4f,       // the view's place, and in w its pixels a metre, times what scene_api->set_detail gave. Where
+                         // it is orthographic w is below 0, and the same at any distance, and in place of the place is
+                         // the way it looks, of length 1. In a light's view all is its camera's
 }
 
 // An animation an entity plays, all zero for none: where its data starts in animation_data, its start, its speed and
@@ -64,9 +65,9 @@ struct CogLight {
 }
 
 @group(0) @binding(0) var<uniform> scene: CogScene;
-// The view's draws', one after another: each instance's slot in the mirror; then, in a view showing an entity given
-// joints' matrices or moved vertices, or drawn by number, as many again: what leads to each instance's own, which
-// cog:wgsl/moved reads, or its number.
+// The view's draws', one after another: each instance's slot in the mirror, as cog_slot gives it; then, in a view
+// showing an entity given joints' matrices or moved vertices, or drawn by number, as many again: what leads to each
+// instance's own, which cog:wgsl/moved reads, or its number.
 @group(0) @binding(1) var<storage> indices: array<u32>;
 @group(0) @binding(3) var<storage> lights: array<CogLight>;
 @group(0) @binding(4) var<storage> animation_data: array<u32>;
@@ -82,27 +83,28 @@ fn cog_detail_pixels(place: vec3f) -> f32 {
 
 // The slot in the mirror of the draw's instance, where instances holds its material instance data.
 fn cog_slot(instance: u32) -> u32 {
-    return indices[instance];
+    // The top 8 bits are the share of a level that fades (cog:wgsl/fade), 0 for any other.
+    return indices[instance] & 0xffffffu;
 }
 
 // The world transform of the draw's instance.
 fn cog_world(instance: u32) -> mat4x4f {
-    return world_transforms[indices[instance]];
+    return world_transforms[cog_slot(instance)];
 }
 
 // The layers of the draw's instance.
 fn cog_layers(instance: u32) -> u32 {
-    return entities[indices[instance]].layers;
+    return entities[cog_slot(instance)].layers;
 }
 
 // What the draw's instance plays.
 fn cog_animations(instance: u32) -> CogAnimations {
-    return entities[indices[instance]].animations;
+    return entities[cog_slot(instance)].animations;
 }
 
 // The draw's instance's cog_tint, in linear RGB with its alpha: white for none.
 fn cog_tint_get(instance: u32) -> vec4f {
-    let tint = entities[indices[instance]].tint;
+    let tint = entities[cog_slot(instance)].tint;
     return vec4f(unpack2x16float(tint.x), unpack2x16float(tint.y));
 }
 
@@ -115,7 +117,7 @@ fn cog_number_get(instance: u32) -> u32 {
 // Discards the fragment where position, in the draw's instance's local space, lies outside its entity's cog_clip. The
 // fragment stage's, called after anything taking derivatives.
 fn cog_clip(instance: u32, position: vec2f) {
-    let clip = entities[indices[instance]].clip;
+    let clip = entities[cog_slot(instance)].clip;
     if any(position < clip.xy) || any(position > clip.zw) { discard; }
 }
 

@@ -4,8 +4,9 @@
 //
 // The characters are gathered first, by one thread, each with its pose prepared and the skins that its meshes have, and
 // then each is worked out by itself, touching nothing of another's, a crowd on several threads: its pose once, and from
-// it the matrices of each skin once, which the meshes with that skin share. A mesh given its matrices for a view has
-// them for the frame's later ones, so those only add what no view before them showed.
+// it the matrices of each skin once, which the meshes with that skin share, and both levels of one that fades. A mesh
+// given its matrices for a view has them for the frame's later ones, at whichever level, so those only add what no view
+// before them showed.
 
 #include "ecs/api.h"
 #include "mesh_anim/builtin/mesh_anim.h"

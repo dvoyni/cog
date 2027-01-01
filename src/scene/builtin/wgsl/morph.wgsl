@@ -21,9 +21,9 @@ struct CogShape {
 fn cog_morph(instance: u32, vertex: u32, shape: CogShape) -> CogShape {
     var morphed = shape;
 //#if HAS_MORPH_TARGETS
-    let first = cog_moved_get_first(instance).y;
-    if first == 0u { return shape; }
-    let bits = moved[first + vertex];
+    let first = cog_moved_get_first(instance);
+    if first.y == 0u { return shape; }
+    let bits = moved[first.y + vertex - first.z];
     morphed.position = bitcast<vec3f>(bits.xyz);
     if bits.w == cog_no_normal { return morphed; }
     morphed.normal = cog_unpack_normal(bits.w);

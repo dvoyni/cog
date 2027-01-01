@@ -39,13 +39,14 @@
 #include <stdio.h>
 #include <string.h>
 
-// A pipeline made for a pass, a mesh layout and its flag, mirrored or not, the formats of a pass's targets, the count of
-// textures its material set and the flags given with an entity's drawing.
+// A pipeline made for a pass, a mesh layout and its flag, mirrored or not, fading or not, the formats of a pass's
+// targets, the count of textures its material set and the flags given with an entity's drawing.
 typedef struct variant {
     char *pass;
     cog_mesh_layout layout;
     const char *mesh_flag; // NULL too where the shader does not test it, so that it makes no pipeline more
     bool mirrored;
+    bool is_fading;
     cog_gfx_targets targets;
     uint32_t texture_count;
     scene_flag_names given; // its own copy
@@ -88,9 +89,11 @@ struct material {
     // The main thread's.
     variant *variants;
     uint32_t count, capacity;
-    uint64_t losses; // the device losses taken when variants was last emptied
+    scene_fade_state fade; // by its variants alone, whatever its shader tests
+    uint64_t losses; // the device losses taken when drop_lost was last called
     named *bindings;
     uint32_t binding_count, binding_capacity;
+    bool has_ready_bindings; // all were ready once, since one was last set and since the last device loss
     const char **textures; // the names of the bindings it set to a texture, the bindings' own; one stays once in, so
                            // their count tells a material's sets of them apart
     uint32_t texture_count;
@@ -113,6 +116,7 @@ static void free_named(const named *n) {
     core_api->free((void *)n->bind.data.ptr);
 }
 
+// Drops m's pipelines and what it knew of them and of its bindings.
 static void drop_pipelines(material *m) {
     for (uint32_t i = 0; i < m->count; i++) {
         gfx_api->pipeline_destroy(m->variants[i].drawn_with.pipeline);
@@ -120,6 +124,13 @@ static void drop_pipelines(material *m) {
         core_api->free((void *)m->variants[i].given.text);
     }
     m->count = 0;
+    m->fade = SCENE_FADE_AWAITED;
+    m->has_ready_bindings = false;
+}
+
+// Drops what m holds of a device lost since it was last asked.
+static void drop_lost(material *m) {
+    if (gfx_api->lost_since(&m->losses)) drop_pipelines(m);
 }
 
 static void let_go(material *m) {
@@ -279,6 +290,7 @@ static const char *find_default_texture(cog_gfx_shader shader, const char *name)
 
 // Sets n on m, replacing the binding of its name, and resolves a new name once m's shader is ready.
 static void replace_binding(material *m, named n) {
+    m->has_ready_bindings = false;
     uint32_t i = binding_named(m, n.name);
     if (i < m->binding_count) {
         // Replaced: its name and resolved slot stay.
@@ -726,10 +738,7 @@ cog_material scene_material_make(cog_resource res, const cog_material_desc *desc
     uint64_t handle = core_api->resource_put(res, &material_type, m, COG_RESOURCE_PENDING, call);
     if (handle) take_held(m);
     core_api->mutex_unlock(&holding.lock);
-    if (gfx_api->rendering())
-        settle_queued(&m);
-    else
-        platform_api->loop_queue(settle_queued, &m, sizeof m);
+    scene_run_on_main(settle_queued, m);
     return (cog_material){handle};
 }
 
@@ -819,24 +828,20 @@ static bool has_same_flags(scene_flag_names a, scene_flag_names b) {
     return a.size == b.size && (!a.size || !memcmp(a.text, b.text, a.size));
 }
 
-scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
-                                            bool mirrored, scene_flag_names given, const cog_gfx_targets *targets,
-                                            const char *call) {
+// m's variant as scene_material_pipeline describes it, made the first time it is asked for: NULL while its shader's is
+// pending. It stays in place until the next call.
+static const variant *find_variant(material *m, const char *pass, const scene_mesh *mesh, bool mirrored, bool is_fading,
+                                   scene_flag_names given, const cog_gfx_targets *targets) {
     const cog_core_api *core = core_api;
-    cog_resource_state state;
-    struct material *m = core->resource_object(material.id, &material_type, call, &state, nullptr);
-    if (!m || state != COG_RESOURCE_READY) return (scene_mesh_pipeline){};
-    take_waiting(m);
-    // Those made before a device loss went with it.
-    if (gfx_api->lost_since(&m->losses)) drop_pipelines(m);
-    const char *mesh_flag =
-        mesh->flag && scene_flag_is_tested(gfx_api->shader_reflection(m->desc.shader), mesh->flag) ? mesh->flag : nullptr;
+    const cog_wgsl_reflection *reflection = gfx_api->shader_reflection(m->desc.shader);
+    const char *mesh_flag = mesh->flag && scene_flag_is_tested(reflection, mesh->flag) ? mesh->flag : nullptr;
     for (uint32_t i = 0; i < m->count; i++) {
         const variant *v = &m->variants[i];
-        if (v->mirrored == mirrored && v->mesh_flag == mesh_flag && v->texture_count == m->texture_count &&
-            !memcmp(&v->targets, targets, sizeof v->targets) && strcmp(v->pass, pass) == 0 &&
+        if (v->mirrored == mirrored && v->is_fading == is_fading && v->mesh_flag == mesh_flag &&
+            v->texture_count == m->texture_count && !memcmp(&v->targets, targets, sizeof v->targets) &&
+            strcmp(v->pass, pass) == 0 &&
             !memcmp(&v->layout, &mesh->layout, sizeof v->layout) && has_same_flags(v->given, given))
-            return v->drawn_with;
+            return v;
     }
     // Asked for again at the next frame while the variant is pending.
     cog_gfx_shader shader = scene_variant_get(m->desc.shader, &(scene_variant_traits){
@@ -848,8 +853,9 @@ scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *p
                                                                   .feature_count = m->desc.feature_count,
                                                                   .given = given,
                                                                   .mesh_flag = mesh_flag,
+                                                                  .is_fading = is_fading,
                                                               });
-    if (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) return (scene_mesh_pipeline){};
+    if (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) return nullptr;
     if (m->count == m->capacity) {
         m->capacity = m->capacity ? m->capacity * 2 : 4;
         m->variants = core->realloc(m->variants, m->capacity * sizeof *m->variants);
@@ -862,12 +868,37 @@ scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *p
         .layout = mesh->layout,
         .mesh_flag = mesh_flag,
         .mirrored = mirrored,
+        .is_fading = is_fading,
         .targets = *targets,
         .texture_count = m->texture_count,
         .given = given,
         .drawn_with = make_pipeline(m, shader, pass, mesh, mirrored, targets),
     };
-    return v->drawn_with;
+    return v;
+}
+
+scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
+                                            bool mirrored, bool is_fading, scene_flag_names given,
+                                            const cog_gfx_targets *targets, const char *call) {
+    struct material *m = scene_find_ready(material.id, &material_type, call);
+    if (!m) return (scene_mesh_pipeline){};
+    cog_resource_state state = COG_RESOURCE_READY;
+    take_waiting(m);
+    drop_lost(m);
+    if (is_fading && m->fade != SCENE_FADE_NONE) {
+        const variant *fading = find_variant(m, pass, mesh, mirrored, true, given, targets);
+        const cog_gfx_pipeline made = fading ? fading->drawn_with.pipeline : (cog_gfx_pipeline){};
+        state = made.id ? gfx_api->pipeline_get_state(made) : fading ? COG_RESOURCE_FAILED : COG_RESOURCE_PENDING;
+        if (state == COG_RESOURCE_READY) {
+            m->fade = SCENE_FADE_READY;
+            return fading->drawn_with;
+        }
+    }
+    const variant *whole = find_variant(m, pass, mesh, mirrored, false, given, targets);
+    if (!whole) return (scene_mesh_pipeline){};
+    // Where neither has one, m is skipped in the pass, and may fade in another.
+    if (state == COG_RESOURCE_FAILED && whole->drawn_with.pipeline.id) m->fade = SCENE_FADE_NONE;
+    return whole->drawn_with;
 }
 
 bool scene_material_check_group_3(cog_material material, cog_entity entity, const char *call) {
@@ -933,11 +964,13 @@ bool scene_material_desc(cog_material material, cog_material_desc *desc, const c
     return m;
 }
 
-bool scene_material_ready(cog_material material, cog_component *instance_component, const char *call) {
-    cog_resource_state state;
-    struct material *m = core_api->resource_object(material.id, &material_type, call, &state, nullptr);
-    if (!m || state != COG_RESOURCE_READY) return false;
+bool scene_material_ready(cog_material material, cog_component *instance_component, scene_fade_state *fade,
+                          const char *call) {
+    struct material *m = scene_find_ready(material.id, &material_type, call);
+    if (!m) return false;
     *instance_component = m->desc.instance_component;
+    *fade = scene_flag_is_tested(gfx_api->shader_reflection(m->desc.shader), scene_fading_flag) ? m->fade
+                                                                                                : SCENE_FADE_NONE;
     return true;
 }
 
@@ -957,10 +990,27 @@ static cog_gfx_bind find_drawn_bind(const named *n) {
     return (cog_gfx_bind){.texture = gfx_api->texture_get(n->default_texture)};
 }
 
+bool scene_material_has_ready_bindings(cog_material material, const char *call) {
+    struct material *m = scene_find_ready(material.id, &material_type, call);
+    if (!m) return false;
+    drop_lost(m);
+    for (uint32_t i = 0; i < m->binding_count && !m->has_ready_bindings; i++) {
+        const named *n = &m->bindings[i];
+        const bool is_texture = n->bind.texture.id;
+        const uint64_t id = is_texture ? n->bind.texture.id : n->bind.buffer.id;
+        if (!id || n->slot < 0) continue;
+        cog_resource_state state;
+        core_api->resource_object(
+            id, gfx_resource_type_get(is_texture ? COG_GFX_RESOURCE_TEXTURE : COG_GFX_RESOURCE_BUFFER), call, &state,
+            nullptr);
+        if (state == COG_RESOURCE_PENDING || (state == COG_RESOURCE_FAILED && !n->default_texture)) return false;
+    }
+    return m->has_ready_bindings = true;
+}
+
 void scene_material_set_group_1(cog_material material, const char *call) {
-    cog_resource_state state;
-    struct material *m = core_api->resource_object(material.id, &material_type, call, &state, nullptr);
-    if (!m || state != COG_RESOURCE_READY) return;
+    struct material *m = scene_find_ready(material.id, &material_type, call);
+    if (!m) return;
     for (uint32_t i = 0; i < m->binding_count; i++) {
         const named *n = &m->bindings[i];
         if (n->slot >= 0) gfx_api->set_binding((cog_gfx_slot){1, (uint32_t)n->slot}, find_drawn_bind(n));

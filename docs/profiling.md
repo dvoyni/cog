@@ -89,6 +89,7 @@ Then cog's own share of the update and the render:
 | Metric | What it is | What to do about it |
 |---|---|---|
 | `cog.gfx.draws` | Draws, scene's and ui's among them | Sprites draw together while they come one after another with one atlas and one material. Put them in one atlas, share a material, and order them so that they are not mixed |
+| `cog.gfx.triangles` | Triangles of those draws, each times its instances, but for indirect draws', which are not known | Give meshes levels of detail, so that what stands small on the screen is drawn simpler |
 | `cog.gfx.passes` | Render passes and compute dispatches | Each camera and each effect over the screen adds some. They cost most on phones |
 | `cog.gfx.writes`, `cog.gfx.written_bytes` | Writes to the GPU, and their bytes | What changes each frame is sent each frame. Change less, or smaller things |
 | `cog.gfx.pipelines_made` | Pipelines made in this frame | Each makes one long frame, the first time a material or a mesh's kind is drawn. Draw it once while you load |

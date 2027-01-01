@@ -66,6 +66,13 @@ TEST(a_cameras_detail_follows_from_the_distance_the_zoom_the_pictures_height_and
         CHECK_EQ_FLOAT(270, scene_api->camera_get_detail(in, eye, size).pixels, 1e-2);
     }
     CHECK_EQ_STR("scene_api->set_detail: detail is inf, not a number above 0", core_api->get_last_error());
+    // The way it looks, whatever its entity's scale.
+    cog_entity turned = camera_at(world, (cog_vec3){}, 3, (cog_camera){});
+    transform_of(world, turned)->rotation = cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, right_angle);
+    const cog_vec3 direction = scene_api->camera_get_detail(in, turned, size).direction;
+    CHECK_EQ_FLOAT(-1, direction.x, 1e-6);
+    CHECK_EQ_FLOAT(0, direction.y, 1e-6);
+    CHECK_EQ_FLOAT(0, direction.z, 1e-6);
     // None for what is no camera.
     EXPECT_ERROR("scene_api->camera_get_detail: camera has no camera");
     cog_entity plain = entity_in(world, nullptr, nullptr, 0);
@@ -108,6 +115,7 @@ static void render_views(void *, cog_gfx_texture target) {
 // Checks the frame's views, everything as large as scale has it.
 static void check_views(float scale) {
     CHECK_EQ_UINT(5, told_count);
+    for (int i = 0; i < 5; i++) CHECK_EQ_FLOAT(-1, told[i].detail.direction.z, 1e-6);
     // The scene's own camera, a unit a pixel, then each half of the split screen, the right one's height half the
     // target's and its zoom its own.
     CHECK(told[0].detail.is_orthographic);
@@ -125,6 +133,9 @@ static void check_views(float scale) {
     CHECK_EQ_FLOAT(told[1].detail.pixels, told[4].detail.pixels, 0);
     CHECK_EQ_FLOAT(7, told[4].detail.position.x, 1e-4);
     CHECK_EQ_FLOAT(told[3].projection.m[5], told[4].projection.m[5], 0);
+    // Each says whose it is.
+    CHECK(same_entity(scene_camera, told[0].detail.camera) && same_entity(left_eye, told[1].detail.camera));
+    CHECK(!told[3].detail.camera.index && same_entity(left_eye, told[4].detail.camera));
 }
 
 static void telling_of_views(void) {

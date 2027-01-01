@@ -6,6 +6,7 @@
 #include "gfx/api.h"
 #include "platform/api.h"
 #include "scene/api.h"
+#include "scene/nearest_point.h"
 #include "terrain/builtin/terrain.h"
 #include "cog.h"
 #include "core/api.h"
@@ -166,9 +167,7 @@ static float get_square_pixels(const patch_choice *choice, uint32_t level, cog_v
 // by that one's. What is asked is a hundredth more than the vertices need, since the shader rounds a place, and draws a
 // terrain a little off a grid step at it.
 static bool has_left_level(const patch_choice *choice, cog_box box, uint32_t level) {
-    const cog_vec3 view = choice->detail.position;
-    const cog_vec3 nearest = {cog_clamp(view.x, box.min.x, box.max.x), cog_clamp(view.y, box.min.y, box.max.y),
-                              cog_clamp(view.z, box.min.z, box.max.z)};
+    const cog_vec3 nearest = scene_find_nearest_point(box, choice->detail.position);
     return get_square_pixels(choice, level, nearest) <= 0.99f * least_square_pixels;
 }
 

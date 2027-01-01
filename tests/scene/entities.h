@@ -70,6 +70,11 @@ static inline bool is_material_derived(cog_world world, cog_entity entity) {
     return ecs_api->component_is_derived(world, entity, scene_api->material_component());
 }
 
+// A material made into res of "cog:shaders/unlit".
+static inline cog_material make_unlit_into(cog_resource res) {
+    return scene_api->material_create(res, &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit")});
+}
+
 // entity's local position in world, written in place.
 static inline void move_to(cog_world world, cog_entity entity, cog_vec3 position) {
     transform_of(world, entity)->position = position;

@@ -642,13 +642,6 @@ static bool draw_zoomed(float pixels, uint8_t target[target_width * target_heigh
     return read_whole_target(target);
 }
 
-static uint32_t count_other_pixels(const uint8_t *target, const uint8_t *expected) {
-    uint32_t count = 0;
-    for (int32_t i = 0; i < target_width * target_height; i++)
-        count += !probe_near(&target[i * 4], &expected[i * 4], 1);
-    return count;
-}
-
 static void check_zoom(void) {
     make_scene_clearing_to(blue);
     look_down_at((cog_vec3){}, 3);
@@ -672,9 +665,9 @@ static void check_zoom(void) {
     CHECK(draw_zoomed(3 / 0.8505f, beginning) && has_levels(1, 0));
     CHECK(draw_zoomed(3 / 0.9995f, ending) && has_levels(1, 0));
     CHECK(draw_zoomed(2.9f, doubled) && has_levels(2, 1));
-    CHECK_EQ_UINT(0, count_other_pixels(beginning, still));
-    CHECK(count_other_pixels(ending, beginning) > target_width * target_height / 4);
-    CHECK_EQ_UINT(0, count_other_pixels(doubled, ending));
+    CHECK_EQ_UINT(0, count_other_pixels(beginning, still, 1));
+    CHECK(count_other_pixels(ending, beginning, 1) > target_width * target_height / 4);
+    CHECK_EQ_UINT(0, count_other_pixels(doubled, ending, 1));
 }
 
 BODY(check_zoom)
@@ -687,6 +680,53 @@ TEST_CHILD(draws_zoomed) {
 TEST(from_an_orthographic_camera_all_land_is_of_one_level_and_slides_to_the_next_as_it_zooms) {
     struct test_child child;
     SPAWN(draws_zoomed, &child);
+    check_child(&child);
+}
+
+// The camera's view, then a light's, which shows all twice as large and serves the camera, for each way it may take its
+// levels.
+static void render_lights(void *, cog_gfx_texture target) {
+    draw_scene(nullptr, target);
+    const float x = target_width / 12.0f, y = target_height / 12.0f;
+    cog_scene_pass pass = {
+        .name = "color",
+        .view = cog_mat4_look_at((cog_vec3){0, 50, 0}, (cog_vec3){}, (cog_vec3){0, 0, -1}),
+        .projection = cog_mat4_ortho(-x, x, -y, y, 0, 100),
+        .detail = scene_api->camera_get_detail(scene, scene_camera, (cog_size){target_width, target_height}),
+        .targets.color[0] = {.texture = target},
+    };
+    for (int choice = COG_SCENE_LEVEL_FADING; choice <= COG_SCENE_LEVEL_SIMPLEST; choice++) {
+        pass.level_choice = (cog_scene_level_choice)choice;
+        scene_api->draw(scene, &pass);
+    }
+}
+
+static void check_lights(void) {
+    make_scene_clearing_to(blue);
+    look_down_at((cog_vec3){}, 3);
+    cog_gfx_shader shader;
+    const cog_material material = create_material(height_wgsl, &shader);
+    cog_entity shown[4];
+    show_wide_land(give_low_height, (const uint32_t[4]){}, material, shown);
+    CHECK(settle_shader(shader) && step_until_land_drawn(shown));
+    // A square of 2 metres covers 6 pixels for the camera at a level of 1, and would for the light at 0.
+    scene_api->set_detail(1.2f);
+    platform_api->on_render(render_lights, nullptr);
+    CHECK(platform_api->test_step());
+    const scene_inspected_pass *passes = passes_drawn(4);
+    for (int i = 1; passes && i < 4; i++) CHECK(has_level(&passes[i], 320.0f / 6, 100.0f / 6, 1));
+}
+
+BODY(check_lights)
+
+TEST_CHILD(draws_for_lights) {
+    compose_drawn();
+    run_offscreen(body_check_lights);
+}
+
+TEST(a_lights_view_draws_land_by_its_cameras_measure_however_it_takes_levels) {
+    struct test_child child;
+    SPAWN(draws_for_lights, &child);
     check_child(&child);
 }
 

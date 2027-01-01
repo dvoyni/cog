@@ -88,6 +88,16 @@ static inline const uint8_t *pixel_in(const uint8_t *target, int32_t x, int32_t 
     return true;
 }
 
+// How many pixels of target do not read as expected, each byte within tolerance. Both are as read_whole_target reads
+// them.
+[[maybe_unused]] static uint32_t count_other_pixels(const uint8_t *target, const uint8_t *expected,
+                                                    uint8_t tolerance) {
+    uint32_t count = 0;
+    for (int32_t i = 0; i < target_width * target_height; i++)
+        count += !probe_near(&target[i * 4], &expected[i * 4], tolerance);
+    return count;
+}
+
 // The target pixel of world position x, y.
 #define AT(x, y) target_width / 2 + (x), target_height / 2 - (y)
 

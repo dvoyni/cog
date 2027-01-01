@@ -2,9 +2,9 @@
 // Render pipelines), read through scene's inspection hook (spec-v0.1.0.md, Testing Decisions) and at probe pixels: the
 // world bounds of boxes under transforms and the frustum's reach, in this process; then, each in a child stepping an
 // offscreen cog_test_run, a thousand entities as one draw, a crowd over several threads, thousands of many materials,
-// depths and orders, culling to the frustum, entities left out, the order by blend and depth, draws per mesh and
-// material, stale and loading meshes and materials, blended sprites in tree order, and blended sprites by
-// cog_draw_order before depth and the tree.
+// depths and orders, thousands of many looks, culling to the frustum, entities left out, the order by blend and depth,
+// draws per mesh and material, stale and loading meshes and materials, blended sprites in tree order, and blended
+// sprites by cog_draw_order before depth and the tree.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -364,6 +364,84 @@ TEST_CHILD(batch_draws_the_mixed) {
 TEST(thousands_of_many_materials_are_each_drawn_once_opaque_ones_by_material_and_others_by_order_depth_and_index) {
     struct test_child child;
     SPAWN(batch_draws_the_mixed, &child);
+    check_child(&child);
+}
+
+// ---- thousands of entities of many looks, over several threads: each look found once, and in one draw
+
+// Far more than a thread remembers at once: a material for every two, one of them drawn mirrored.
+constexpr uint32_t many_looks = 200;
+
+// The linear colour of look i's material.
+static void get_look_color(uint32_t i, float color[4]) {
+    color[0] = (float)(i / 2 % 10) / 9;
+    color[1] = (float)(i / 20) / 9;
+    color[2] = 0.5f;
+    color[3] = 1;
+}
+
+// The cell in column and row of the grid of a thousand, which shows the look its entities share.
+static probe_point make_look_cell(int column, int row) {
+    float color[4];
+    get_look_color((uint32_t)(row * columns + column) % many_looks, color);
+    return (probe_point){AT(CELL_X(column), CELL_Y(row)),
+                         {srgb_byte(color[2]), srgb_byte(color[1]), srgb_byte(color[0]), 255},
+                         1};
+}
+
+static void drawing_many_looks(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    static cog_transform transforms[crowd];
+    static cog_mesh meshes[crowd];
+    static cog_material materials[crowd];
+    static cog_entity entities[crowd];
+    cog_material colored[many_looks / 2];
+    for (uint32_t i = 0; i < many_looks; i += 2) {
+        float color[4];
+        get_look_color(i, color);
+        const cog_material_var var = {"base_color", color, 4};
+        colored[i / 2] = scene_api->material_create(
+            core_api->new_resource_id(),
+            &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit"), .vars = &var, .var_count = 1});
+    }
+    // The grid again and again, those at one cell of one look, neighbours of different ones.
+    for (uint32_t i = 0; i < crowd; i++) {
+        const uint32_t cell = i % (columns * rows), kind = cell % many_looks;
+        transforms[i] = (cog_transform){{CELL_X((int)cell % columns), CELL_Y((int)cell / columns), 0},
+                                        cog_quat_identity(), {kind % 2 ? -16 : 16, 8, 1}};
+        meshes[i] = scene_api->mesh_get("cog:meshes/quad");
+        materials[i] = colored[kind / 2];
+    }
+    const cog_component components[] = {scene_api->transform_component(), scene_api->mesh_component(),
+                                        scene_api->material_component()};
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_create_entities(buffer, crowd, components, (const void *[]){transforms, meshes, materials},
+                                            3, entities);
+    drain(scene_world, buffer);
+    scene_inspect(true);
+    CHECK(settle_unlit());
+    PROBE(make_look_cell(0, 0), make_look_cell(1, 0), make_look_cell(39, 24), make_look_cell(17, 9),
+          make_look_cell(5, 20));
+    CHECK_EQ_UINT(many_looks, scene_get_look_count(scene));
+    const scene_inspected_pass *pass = only_pass();
+    if (!pass) return;
+    CHECK_EQ_UINT(many_looks, pass->draw_count);
+    for (uint32_t i = 0; i < pass->draw_count; i++)
+        CHECK_EQ_UINT(crowd / many_looks, pass->draws[i].instance_count);
+}
+
+BODY(drawing_many_looks)
+
+TEST_CHILD(batch_draws_many_looks) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_many_looks);
+}
+
+TEST(thousands_of_far_more_looks_than_a_thread_remembers_have_each_found_once_and_drawn_in_one_draw) {
+    struct test_child child;
+    SPAWN(batch_draws_many_looks, &child);
     check_child(&child);
 }
 
