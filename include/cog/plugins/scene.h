@@ -495,9 +495,12 @@ typedef struct cog_shadow_settings {
     float              slope_bias;      // how much deeper a map's triangles are drawn, by their slope to the light, and
     float              constant_bias;   // by a constant, in whole steps, 2^24 either way at most: cog_scene_pass's
                                         // depth_bias_slope and depth_bias; 1, 0
+    cog_scene_level_choice level_choice;   // the level of detail that casts; COG_SCENE_LEVEL_FADING
+    float              smallest_size;   // a thing that stands under so many pixels in the camera's picture, by the
+                                        // measure of cog_smallest_size, casts nothing, 0 or more; 0
 } cog_shadow_settings;
 
-COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 12 && sizeof(cog_shadow_settings) == 40,
+COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 12 && sizeof(cog_shadow_settings) == 48,
                   "the shadows' settings' layouts");
 
 // Picking: nearest first; tests the ray against cog_bounds as the last scene_api->update left them, on the entities it

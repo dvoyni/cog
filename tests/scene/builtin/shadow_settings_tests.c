@@ -51,7 +51,8 @@ TEST_CHILD(takes_and_refuses_settings) {
     check_taken((cog_shadow_settings){.sun_edge = {.samples = 1}, .sun_size = 1, .depth_bits = 16,
                                       .normal_bias = -3, .slope_bias = -2, .constant_bias = -1});
     check_taken((cog_shadow_settings){.camera = {1e9f, 1, 1e9f}, .sun_edge = {9, 16}, .sun_size = 8192,
-                                      .depth_bits = 32, .normal_bias = 50, .slope_bias = 50, .constant_bias = 0x1p24f});
+                                      .depth_bits = 32, .normal_bias = 50, .slope_bias = 50, .constant_bias = 0x1p24f,
+                                      .level_choice = COG_SCENE_LEVEL_SIMPLEST, .smallest_size = 1e9f});
     check_taken(defaults);
 
     CHECK_FIELD_REFUSED(camera.distance, -1, "-1, not a finite number of 0 or more");
@@ -68,6 +69,8 @@ TEST_CHILD(takes_and_refuses_settings) {
     CHECK_FIELD_REFUSED(normal_bias, INFINITY, "inf, not a finite number");
     CHECK_FIELD_REFUSED(slope_bias, INFINITY, "inf, not a finite number");
     CHECK_FIELD_REFUSED(constant_bias, -3e7f, "-3e+07, not a finite number from -16777216 to 16777216");
+    CHECK_FIELD_REFUSED(level_choice, (cog_scene_level_choice)3, "3, not from 0 to 2");
+    CHECK_FIELD_REFUSED(smallest_size, -1, "-1, not a finite number of 0 or more");
     check_refused(nullptr, "settings is NULL");
 }
 
@@ -97,8 +100,8 @@ TEST(without_shadows_registered_the_settings_read_as_zeros_and_none_are_taken) {
 // ---- from another thread
 
 // Two settings with no number alike, for which every mix of them is neither.
-static const cog_shadow_settings low = {{1, .1f, 1}, {1, 1}, 1, 16, 1, 1, 1},
-                                 high = {{2, .2f, 2}, {2, 2}, 2, 32, 2, 2, 2};
+static const cog_shadow_settings low = {{1, .1f, 1}, {1, 1}, 1, 16, 1, 1, 1, COG_SCENE_LEVEL_SWITCHING, 1},
+                                 high = {{2, .2f, 2}, {2, 2}, 2, 32, 2, 2, 2, COG_SCENE_LEVEL_SIMPLEST, 2};
 
 static uint32_t torn_count; // atomically
 

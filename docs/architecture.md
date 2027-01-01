@@ -2087,7 +2087,7 @@ scene_api->set_shadow_settings(&shadows);
 | `spot_widest_angle` | 80° | the widest half-angle a map covers, in radians, as `cog_light`'s angles are |
 | `normal_bias`, `slope_bias`, `constant_bias` | 1, 1, 0 | the last in whole steps, 2^24 either way at most |
 | `level_choice` | `COG_SCENE_LEVEL_FADING` | which level of detail casts (see Levels of detail, above) |
-| `smallest_size` | 0 | pixels in the camera's picture under which a thing that is drawn casts nothing |
+| `smallest_size` | 0 | pixels in the camera's picture under which a thing that is drawn casts nothing, whatever its own `cog_smallest_size`. Its shadow goes at once, with no fade |
 | `unused_time` | 5 | seconds a texture that no light uses is kept |
 | `always_redraw` | `false` | |
 

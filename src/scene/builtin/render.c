@@ -53,9 +53,9 @@
 // a shader bending its mesh by joints leaves it as it is.
 //
 // A sun's view, drawn for a shadow map, is culled with its near plane as far toward the sun as things cast, or none, so
-// that what stands between the sun and the picture is kept however far off. What has a cog_no_shadow is then left out,
-// and that plane put right before the nearest of what casts, before the hook's subscribers are told of it (shadows.c
-// has it drawn).
+// that what stands between the sun and the picture is kept however far off. What has a cog_no_shadow, or stands under
+// the shadows' smallest size in the camera's picture, is then left out, and that plane put right before the nearest of
+// what casts, before the hook's subscribers are told of it (shadows.c has it drawn).
 //
 // A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
 // material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
@@ -158,7 +158,10 @@ typedef struct prepared {
     uint32_t is_level_kept : 1; // for the next frame: where it switches at once, one that has a list, or a smallest
                                 // size that was set
     float size_squared; // the diagonal of its full mesh's own box times its largest scale in the world, squared
-    float over_smallest_squared; // find_over_smallest_squared's
+    float box_size_squared; // the same of the box it is culled by, INFINITY for a thing with no size to go by: one with
+                            // no mesh, a sprite, a text and a box of no size
+    float over_smallest_squared; // how many times its smallest size it is where a metre covers a pixel, squared,
+                                 // INFINITY with a smallest size of 0
     cog_box bounds;
 } prepared;
 
@@ -688,13 +691,6 @@ static inline float get_largest_scale_squared(const cog_mat4 *m) {
     return largest;
 }
 
-// How many times its smallest size an entity is where a metre covers a pixel, squared, by the diagonal of the box it is
-// culled by and its largest scale, both squared: INFINITY with a smallest size of 0, and for a box of no size, which says
-// nothing of how large its entity is.
-static inline float find_over_smallest_squared(float smallest, float diagonal_squared, float scale_squared) {
-    return smallest > 0 && diagonal_squared > 0 ? diagonal_squared * scale_squared / (smallest * smallest) : INFINITY;
-}
-
 // Whether m mirrors what it transforms, turning a triangle's winding around: its upper 3x3's determinant is negative.
 static inline bool is_mirroring(const cog_mat4 *m) {
     const float *x = m->m, *y = x + 4, *z = x + 8;
@@ -732,13 +728,15 @@ static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared
     }
     if (clipped && scene_clipped_away(own, own_box)) return false;
     // A sprite, a text and an entity with no mesh are drawn however small they stand.
-    const float smallest = !mesh.id || atlas   ? 0
+    const bool has_size = mesh.id && !atlas;
+    const float smallest = !has_size           ? 0
                            : c->smallest_sizes ? c->smallest_sizes[row].pixels
                                                : g->smallest_size;
-    const float scale_squared = smallest > 0 || shown->levels ? get_largest_scale_squared(&world->matrix) : 0;
+    const float scale_squared = has_size || shown->levels ? get_largest_scale_squared(&world->matrix) : 0;
     // Of the box scene_get_own_box gives, without the lock that a mesh's bounds take.
     const float diagonal_squared =
         c->local_bounds ? get_diagonal_squared(c->local_bounds[row].box) : shown->diagonal_squared;
+    const float box_size_squared = has_size && diagonal_squared > 0 ? diagonal_squared * scale_squared : INFINITY;
     *node = (prepared){
         .entity = c->ids[row],
         .layers = own->layers,
@@ -746,7 +744,8 @@ static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared
         .levels = shown->levels,
         .is_level_kept = shown->is_switching && (shown->levels || (c->is_smallest_set && smallest > 0)),
         .size_squared = shown->diagonal_squared * scale_squared,
-        .over_smallest_squared = find_over_smallest_squared(smallest, diagonal_squared, scale_squared),
+        .box_size_squared = box_size_squared,
+        .over_smallest_squared = smallest > 0 ? box_size_squared / (smallest * smallest) : INFINITY,
         .draw_order = c->draw_orders ? c->draw_orders[row].order : 0,
         // Bounds its update derived, or those under its world transform.
         .bounds = c->bounds ? c->bounds[row].box : scene_box_transform(own_box, world->matrix),
@@ -2038,14 +2037,21 @@ static bool is_casting(const look *p, const char *call) {
     return !is_sprite_or_text(p) && scene_material_desc(p->material, &desc, call) && scene_is_drawn_in_depth(&desc);
 }
 
-// Has the view that r's nodes were just culled for see none whose entity has a cog_no_shadow.
-static void leave_out_shadowless(scene_render *r, const char *call) {
+// Has the view that r's nodes were just culled for see none whose entity has a cog_no_shadow, or stands under
+// smallest_size pixels large by detail, 0 for none.
+static void leave_out_shadowless(scene_render *r, const cog_scene_detail *detail, float smallest_size,
+                                 const char *call) {
     const cog_world_head *world = ecs_api->world_head(r->world, call);
+    const float pixels_squared = detail->pixels * detail->pixels, smallest_squared = smallest_size * smallest_size;
     for (uint32_t i = 0; i < r->count; i++) {
         seen_node *seen = &r->seen_nodes[i], *second = seen->share ? seen + r->count : seen;
         if (seen->visibility < UNMESHED && second->visibility < UNMESHED) continue;
-        const cog_record *record = cog_world_record(world, r->nodes[r->ordered[i]].entity);
-        if (cog_record_value(record, scene_components.no_shadow)) seen->visibility = second->visibility = UNSEEN;
+        const prepared *p = &r->nodes[r->ordered[i]];
+        const bool is_too_small =
+            smallest_size > 0 &&
+            p->box_size_squared * pixels_squared < smallest_squared * scene_get_distance_squared(detail, p->bounds);
+        if (is_too_small || cog_record_value(cog_world_record(world, p->entity), scene_components.no_shadow))
+            seen->visibility = second->visibility = UNSEEN;
     }
 }
 
@@ -2068,7 +2074,7 @@ static float find_nearest_caster(const scene_render *r, const cog_mat4 *view, co
     return nearest + view->m[14];
 }
 
-bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass, float reach) {
+bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass, float reach, float smallest_size) {
     static const char call[] = "scene_draw_casters";
     scene_render *r = scene_get_render(scene, call);
     view v;
@@ -2084,7 +2090,7 @@ bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass, float reach) {
     cog_arena *arena = core_api->get_thread_arena();
     const size_t start = core_api->arena_mark(arena);
     layout *l = add_layout(r, &v, frustum);
-    leave_out_shadowless(r, call);
+    leave_out_shadowless(r, &v.detail, smallest_size, call);
     const float nearest = find_nearest_caster(r, &v.view, arena, call);
     const bool is_drawn = nearest > -INFINITY;
     if (is_drawn) {
