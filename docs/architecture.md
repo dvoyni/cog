@@ -1903,7 +1903,7 @@ What the researches [lod: what levels save and cost, on a desktop, a phone and i
 - **A level saves nothing more past about 128 pixels a triangle,** and at 32 costs 1.2 to 1.3 times the least, at 4 2.4 to 4.3 times and at 1 4 to 12 times.
 - **Memory:** the levels cog makes add about 30 % to a mesh's vertices and indices, and up to as much again as its targets take.
 - **Loading:** levels for 100,000 triangles take 62 ms natively, shared by the workers, and 93 on the web, so with the default budget a model is ready about 0.4 s later there, and at most 0.6.
-- **On the web** a 2D game with scene grows by at most 4 KB in gzip, of which the noise is reckoned at 1.5 and `FACE_CAMERA` takes 0.4, and one that loads models by more for the levels it makes.
+- **On the web** a 2D game with scene grows by at most 8 KB in gzip, raised from 4 while it was built, of which the noise is reckoned at 1.5 and `FACE_CAMERA` takes 0.4, and one that loads models by more for the levels it makes.
 - **Making levels** adds nothing on the web to a game that makes none and loads no model, minimal's 356.8 KB in gzip being the same to the byte, 13.3 KB to one that calls `cog_mesh_lods_make` alone, and 12.5 to one that loads models too. Of those meshoptimizer's simplifying and ordering are 9.8 and 9.1, and the rest is cog's choice of levels, their shared buffers and the list that owns them.
 - **A scene with no levels** pays for the choice alone: its entities are listed, drawn and uploaded as before.
 - **While profiling is on,** `cog.gfx.triangles` tells how many a frame drew (see cog's metrics, in Profiling).
