@@ -44,7 +44,8 @@ const cog_fade_noise = array<u32, 256>(
 
 // Drops the fragment where the draw's instance, one of two levels of detail that fade into each other, leaves the pixel
 // to the other. position is the fragment's @builtin(position). Called in the fragment stage, after anything that takes
-// derivatives. It tests IS_FADING itself, and does nothing without it. It writes no alpha and needs no blending.
+// derivatives. It tests IS_FADING itself, and does nothing without it. A shader that does not call it has its levels
+// switched at once. It writes no alpha and needs no blending.
 //   cog_fade(in.instance, in.position.xy);
 fn cog_fade(instance: u32, position: vec2f) {
 //#if IS_FADING

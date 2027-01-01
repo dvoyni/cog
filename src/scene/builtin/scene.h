@@ -736,15 +736,24 @@ typedef struct scene_mesh_pipeline {
 
 constexpr uint32_t scene_no_zeros = UINT32_MAX, scene_zeros_size = 16;
 
+// Whether what is drawn with a material can fade: one answer for all its variants, whatever pass and mesh each is for,
+// so READY once the first of them is and NONE once one failed. One not ready beside it is stood in for as it is drawn.
+typedef enum scene_fade_state : uint8_t {
+    SCENE_FADE_AWAITED, // once the variant for it, made as something first fades, is ready
+    SCENE_FADE_READY,
+    SCENE_FADE_NONE, // its shader does not test IS_FADING, or a variant for it failed: it goes and comes at once
+} scene_fade_state;
+
 // The pipeline that draws mesh with material, its render state, in the pass named pass into targets of those formats
 // and samples, made the first time it is asked for and kept with the material: one for each pass, mesh layout, mirrored
-// or not, fading or not where its shader can, targets, count of the textures the material sets and flags given with the
-// entity's drawing, from its shader's variant for mesh, it and them. is_fading is for a level of what fades. mirrored
-// is for entities whose world transforms mirror mesh, turning its triangles' winding around: their front faces are
-// clockwise. Its fragment entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only and
-// leaving any colour targets as they are. 0 while the material or that variant is not ready, for 0 silently and a stale
-// handle failing call, and where the material is skipped in the pass: the variant failed, or has no vs_<pass>,
-// silently, or it reads a location mesh does not have, but for 5 and 6, logged once. The render callback's.
+// or not, fading or not, targets, count of the textures the material sets and flags given with the entity's drawing,
+// from its shader's variant for mesh, it and them. is_fading is for a level of what fades: until the one for it is
+// ready, and for good where that failed, the one that does not fade is given in its place. mirrored is for entities
+// whose world transforms mirror mesh, turning its triangles' winding around: their front faces are clockwise. Its
+// fragment entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only and leaving any
+// colour targets as they are. 0 while the material or that variant is not ready, for 0 silently and a stale handle
+// failing call, and where the material is skipped in the pass: the variant failed, or has no vs_<pass>, silently, or it
+// reads a location mesh does not have, but for 5 and 6, logged once. The render callback's.
 scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
                                             bool mirrored, bool is_fading, scene_flag_names given,
                                             const cog_gfx_targets *targets, const char *call);
@@ -760,9 +769,10 @@ const char *scene_find_bind_problem(const cog_gfx_bind *bind);
 // frames reuse them.
 uint64_t scene_pipelines_made(void);
 
-// Whether material is ready, with the instance component its desc named in *instance_component: false for 0
-// silently, and for a stale handle, failing call. The render callback's.
-bool scene_material_ready(cog_material material, cog_component *instance_component, const char *call);
+// Whether material is ready, with the instance component its desc named in *instance_component and whether it can fade
+// in *fade: false for 0 silently, and for a stale handle, failing call. The render callback's.
+bool scene_material_ready(cog_material material, cog_component *instance_component, scene_fade_state *fade,
+                          const char *call);
 
 // The instance components every material made so far names, each once, in the order first named: up to capacity of
 // them into components, giving how many there are. From any thread.
@@ -1178,11 +1188,14 @@ void scene_lods_derive(cog_scene scene, const char *call);
 // frame, with the looks (render.c).
 typedef struct scene_level {
     float pixels_squared; // of the size it is drawn under; not read of the first's
+    float kept_squared;   // of the size under which it is drawn after one before it: a margin below where it switches
     float end_squared;    // of the size under which it is drawn alone: its own where it does not fade in,
                           // infinite for the first
     uint32_t look;        // what it is drawn with, by its place among the frame's looks: that of the level before it
                           // while it is not ready, scene_no_look for one that draws nothing
     uint32_t look_before; // that of the level it fades in from, which is drawn right above its size
+    scene_fade_state fade; // its look's, READY for none
+    bool is_whole;         // both are drawn whole while it fades, as the variant for it of either is not ready
 } scene_level;
 
 constexpr uint32_t scene_no_look = UINT32_MAX;
@@ -1197,6 +1210,7 @@ typedef struct scene_levels {
     scene_entity_lods lods;
     uint32_t next;          // the next of its look's, as its look's first_levels
     uint32_t count;
+    bool is_switching; // one of them comes at once
     scene_level items[COG_MESH_MAX_LODS];
 } scene_levels;
 
@@ -1208,8 +1222,8 @@ float scene_find_level_pixels(float given, float pixels_before, uint32_t triangl
 // What scene_set_detail_fade gave, and before.
 float scene_get_detail_fade(void);
 
-// Fills the end_squared and look_before of levels, whose sizes and looks are found, for a fade over part of each one's
-// size.
+// Fills the rest of levels, once their sizes, looks and fades are found, for a fade over part of each one's size. One
+// comes at once where it or the one before it cannot fade.
 void scene_find_level_fades(scene_levels *levels, float part);
 
 // What scene_set_smallest_size gave, and before.
@@ -1260,23 +1274,27 @@ static inline float scene_get_distance_squared(const cog_scene_detail *detail, c
     return far > 1e-12f ? far : 1e-12f;
 }
 
-// The level that an entity is drawn by in a view: the last whose size it stands under, or else the first. Its size in
-// pixels, squared, is pixels_squared over distance_squared, scene_get_distance_squared's, or over simpler_squared for
-// those after the one it had, kept_level, as scene_get_kept_level has it. Nothing branches by what it finds.
+// The level that an entity is drawn by in a view: the last whose size it stands under, or else the first, those after
+// the one it had, kept_level, as scene_get_kept_level has it, by their kept_squared. Its size in pixels, squared, is
+// pixels_squared over distance_squared, scene_get_distance_squared's. Nothing branches by what it finds.
 static inline uint32_t scene_choose_level(const scene_levels *levels, float pixels_squared, float distance_squared,
-                                          float simpler_squared, uint32_t kept_level) {
+                                          uint32_t kept_level) {
+    const uint32_t last_kept = kept_level - 1; // past every level for none
     uint32_t chosen = 0;
     for (uint32_t i = 1; i < levels->count; i++) {
-        const float squared = i < kept_level ? distance_squared : simpler_squared;
-        chosen = pixels_squared < levels->items[i].pixels_squared * squared ? i : chosen;
+        const scene_level *level = &levels->items[i];
+        const float squared = i <= last_kept ? level->pixels_squared : level->kept_squared;
+        chosen = pixels_squared < squared * distance_squared ? i : chosen;
     }
     return chosen;
 }
 
 // An instance's slot in the mirror, as a view's indices have it, leaves its top 8 bits for the share of a level that
-// fades, 0 for any other, which cog:wgsl/fade reads and cog_slot takes off: the mirror's world transforms, 64 bytes each
-// in a binding of at most 128 MiB, have no slot past 2 097 152. Of them the top one is set for the level that goes, and
-// the others say how far the simpler one has come, 1 to 127 of 128, the same for both.
+// fades, 0 for any other, which cog:wgsl/fade reads and cog_slot takes off: the mirror's world transforms, 64 bytes
+// each in a binding of at most 128 MiB, have no slot past 2 097 152. Of them the top one is set for the level that
+// goes, and the others say how far the simpler one has come, 1 to 127 of 128, the same for both. Where both are drawn
+// whole the one that goes has 0 there, so that it drops no pixel, and the other the largest, by which it drops 1 in 128
+// at most.
 constexpr uint32_t scene_share_shift = 24, scene_slot_mask = (1u << scene_share_shift) - 1;
 constexpr uint8_t scene_share_going = 1u << 7, scene_largest_share = scene_share_going - 1;
 

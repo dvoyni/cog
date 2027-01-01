@@ -802,7 +802,8 @@ typedef struct cog_scene_api {
 
     // How long one level takes to fade into the next, as a part of the size where it begins, from the next frame drawn:
     // 0.2 by default, so what begins at 200 pixels has ended at 160. It ends at the next level's size at the latest. 0 =
-    // levels switch at once. One below 0, 1 or more, or not finite, is refused, setting the last error.
+    // levels switch at once, as they do where a shader does not call cog:wgsl/fade's cog_fade. One below 0, 1 or more,
+    // or not finite, is refused, setting the last error.
     COG_THREADSAFE void (*set_detail_fade)(float part);
 } cog_scene_api;
 

@@ -2,8 +2,9 @@
 // the test's own from what a view tells its subscribers, in children on headless: by size, with each level's given or
 // worked out, by each of two cameras, at a box's nearest point, and while a level is not ready; with which material;
 // what stands under its smallest size, and is not drawn; which two while one fades into the next, in a row each; which
-// keeps what at a border, where levels switch at once, as in all the others here, in each camera's picture, whatever
-// the order of its passes; and by pixels, a simpler level mirrored, clipped, tinted and ordered as its entity is.
+// keeps what at a border, where levels switch at once, as in all the others here, or where a shader does not fade, in
+// each camera's picture, whatever the order of its passes; and by pixels, a simpler level mirrored, clipped, tinted and
+// ordered as its entity is.
 
 #include "cog.h"
 #include "metrics.h"
@@ -589,6 +590,88 @@ TEST(a_level_and_a_smallest_size_that_was_set_hold_to_a_tenth_below_and_come_bac
     SPAWN(keeps_at_borders, &child);
     check_child(&child);
 }
+
+// ---- by a shader that does not fade
+
+#define DRAWN_WGSL                                                                                                     \
+    "#include cog:wgsl/scene\n"                                                                                        \
+    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> @builtin(position) vec4f {\n"      \
+    "    return scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0);\n"                                       \
+    "}\n"                                                                                                              \
+    "@fragment fn fs_color() -> @location(0) vec4f { return vec4f(1.0); }\n"
+
+static void switching_by_shader(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    const cog_mesh full = make_mesh(1, false), one = make_mesh(1, false), two = make_mesh(1, false), none = {};
+    const cog_mesh_lods list = make_list((cog_mesh_lod[]){{full}, {one, 50}, {two, 20}}, 3);
+    // One that fades, one that does not and one that fails to.
+    static const char *const sources[] = {DRAWN_WGSL "//#if IS_FADING\nconst on = 1;\n//#endif\n", DRAWN_WGSL,
+                                          DRAWN_WGSL "//#if IS_FADING\nstruct Broken;\n//#endif\n"};
+    cog_gfx_shader shaders[3];
+    cog_material materials[3];
+    for (int i = 0; i < 3; i++) {
+        shaders[i] = gfx_api->shader_create(core_api->new_resource_id(), sources[i], nullptr, 0);
+        materials[i] =
+            scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shaders[i]});
+    }
+    const cog_material fading = materials[0], plain = materials[1], broken = materials[2];
+    const cog_material_lods mixed =
+        scene_api->material_lods_create(core_api->new_resource_id(), (cog_material[]){plain, fading}, 2);
+    // At a detail of 1 all are 50 pixels large, the smallest size of the last two, which have no levels.
+    cog_entity entities[] = {
+        make_with_materials(list, none, 5, (cog_material_lods){}, broken),
+        make_with_materials(list, none, 5, (cog_material_lods){}, plain),
+        make_with_materials(list, none, 5, mixed, (cog_material){}),
+        make_with_materials((cog_mesh_lods){}, full, 5, (cog_material_lods){}, plain),
+        make_with_materials((cog_mesh_lods){}, full, 5, (cog_material_lods){}, fading),
+    };
+    for (int i = 3; i < 5; i++)
+        put(scene_world, entities[i], scene_api->smallest_size_component(), &(cog_smallest_size){50});
+    scene_api->set_detail_fade(.2f);
+    scene_api->set_detail(.95f);
+    while (!find_row(0, entities[0]))
+        CHECK(platform_api->test_step() && gfx_api->shader_get_state(shaders[2]) != COG_RESOURCE_FAILED);
+    // Until its variant has failed.
+    check_fading(0, entities[0], full, one);
+    CHECK(step_until_variants_ready() && platform_api->test_step());
+    check_fading(0, entities[0], one, none);
+
+    // What the first two and the third draw, the third in two rows where it has a second, and then the last two.
+    const struct {
+        float detail;
+        cog_mesh switching, mixed, second, plain, fading;
+    } steps[] = {
+        {1.05f, full, full, none, full, full}, {.95f, full, full, none, full, none},
+        {.89f, one, one, none, none, none},    {.99f, one, one, none, none, none},
+        {1.01f, full, full, none, full, full}, {.38f, one, one, two, none, none},
+        {.35f, two, one, two, none, none},     {.39f, two, one, two, none, none},
+        {.41f, one, one, none, none, none},
+    };
+    for (uint32_t i = 0; i < sizeof steps / sizeof *steps; i++) {
+        CHECK(step_at(steps[i].detail));
+        for (int n = 0; n < 2; n++) check_fading(0, entities[n], steps[i].switching, none);
+        check_fading(0, entities[2], steps[i].mixed, steps[i].second);
+        check_fading(0, entities[3], steps[i].plain, none);
+        check_fading(0, entities[4], steps[i].fading, none);
+    }
+}
+
+BODY(switching_by_shader)
+
+TEST_CHILD(switches_by_shader) {
+    run_choosing(body_switching_by_shader);
+}
+
+TEST(what_cannot_fade_by_its_shader_its_neighbours_or_a_failed_variant_switches_by_the_margin_and_the_rest_fades) {
+    struct test_child child;
+    SPAWN(switches_by_shader, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    // Logged once.
+    const char *logged = strstr(after_version(&child), "struct Broken");
+    CHECK(logged && strchr(logged, '\n') && !strchr(logged, '\n')[1]);
+}
+
+// ---- what keeps nothing
 
 static void render_without_camera_too(void *, cog_gfx_texture target) {
     render_views(nullptr, target);
