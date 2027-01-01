@@ -548,7 +548,7 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:wgsl/morph` | WGSL source | `cog_morph`, a vertex's position, normal and tangent, a `CogShape`, as its entity's morph targets have it; it includes `cog:wgsl/moved` and `cog:wgsl/packed_normal` |
 | `cog:wgsl/skin` | WGSL source | `cog_skin`, the matrix an instance's joints bend a vertex by; it includes `cog:wgsl/moved` |
 | `cog:wgsl/face_camera` | WGSL source | `cog_face_camera`, an entity's world transform turned so that its card, a flat mesh, faces the camera; it includes `cog:wgsl/scene` |
-| `cog:wgsl/fade` | WGSL source | `cog_fade`, which drops the pixels that one of two levels of detail leaves to the other while an entity fades between them; it includes `cog:wgsl/scene` |
+| `cog:wgsl/fade` | WGSL source | `cog_fade`, which drops the pixels that one of two levels of detail leaves to the other while an entity fades between them, or those that one too small to be drawn has lost; it includes `cog:wgsl/scene` |
 | `cog:wgsl/packed_normal` | WGSL source | `cog_pack_normal` and `cog_unpack_normal`, a normal in 4 bytes, as a `cog_moved_vertex` has it, and `cog_no_normal`; with no binding, for a compute shader that writes moved vertices too |
 | `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, the atlas in group 3, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
 | `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, the font's and the icons' atlases in group 3, and functions for SDF, bitmap and pixel glyphs and for icons |
@@ -582,7 +582,7 @@ The built-in scene shaders read group 1 of their materials by these names. A bin
 
 `cog:wgsl/face_camera` includes `cog:wgsl/scene` and turns a card, a flat mesh, to the camera on a custom shader as `cog:shaders/lit` does under `FACE_CAMERA`, by one call: `let world = cog_face_camera(cog_world(instance), normal);`, with the vertex's own normal. The world transform it gives is the entity's, turned about the world's upright axis through the entity's place until the normal points to the camera's place, or against the way an orthographic camera looks; in a light's view, whose pass gives its camera's detail, to that camera. The position, `cog_normal_to_world` and `cog_tangent_to_world` then take `world`, and `cog_skin` is multiplied in after it. Where the normal stands upright or is zeros, and where the camera is straight above, the transform comes back as it is. It tests no flag, so the shader calls it under one of its own, or always.
 
-`cog:wgsl/fade` includes `cog:wgsl/scene` and fades a mesh from one level of detail into the next on a custom shader as `cog:shaders/lit` does, by one call in the fragment stage, after anything that takes derivatives: `cog_fade(instance, position.xy);`, with the fragment's `@builtin(position)` and the instance, which the vertex stage passes on flat. While an entity fades scene draws both levels, each in the variant with the flag `IS_FADING`, and each keeps the pixels that the other drops, told by blue noise fixed to the screen. The call tests the flag itself and does nothing without it, so what does not fade has no `discard` of it. A shader that does not call it has its levels switched at once. It writes no alpha, so blended materials fade by it too.
+`cog:wgsl/fade` includes `cog:wgsl/scene` and fades a mesh from one level of detail into the next on a custom shader as `cog:shaders/lit` does, by one call in the fragment stage, after anything that takes derivatives: `cog_fade(instance, position.xy);`, with the fragment's `@builtin(position)` and the instance, which the vertex stage passes on flat. While an entity fades scene draws both levels, each in the variant with the flag `IS_FADING`, and each keeps the pixels that the other drops, told by blue noise fixed to the screen. What gets too small to be drawn goes alone, in the same variant, and loses pixels by the same noise. The call tests the flag itself and does nothing without it, so what does not fade has no `discard` of it. A shader that does not call it has its levels switched at once. It writes no alpha, so blended materials fade by it too.
 
 `cog:shaders/terrain` reads these of its material, each an array with a ground's number as its layer, and each only where it is set: `base_color_texture`, white where it is not, `normal_texture`, `metallic_roughness_texture`, rough and no metal where it is not, whose red darkens the ambient light under the feature `OCCLUSION`, and `height_texture`, whose red is how high a ground stands, by which grounds meet as sharply as the feature `HEIGHT_BLEND=<number>` says, 12 left out; under the feature `HIDE_REPEATS` each is read a second time, laid larger; ground steeper than 45° is laid from the side, from the nearest of 8 directions, or under the feature `TRIPLANAR` mixed from up to three sides; `material_sampler`, as the shaders above; and `repeat_every`, a uniform of 256 numbers, how many metres of land one copy of each ground's textures covers, 4 where it is 0 or not set, which `scene_api->material_set_var` sets.
 
@@ -4559,10 +4559,10 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     // is refused, setting the last error.
     COG_THREADSAFE void (*set_smallest_size)(float pixels);
 
-    // How long one level takes to fade into the next, as a part of the size where it begins, from the next frame drawn:
-    // 0.2 by default, so what begins at 200 pixels has ended at 160. It ends at the next level's size at the latest. 0 =
-    // levels switch at once, as they do where a shader does not call cog:wgsl/fade's cog_fade. One below 0, 1 or more,
-    // or not finite, is refused, setting the last error.
+    // How long one level takes to fade into the next, and a thing too small to vanish, as a part of the size where it
+    // begins, from the next frame drawn: 0.2 by default, so what begins at 200 pixels has ended at 160. It ends at the
+    // next level's size at the latest. 0 = levels switch at once, as they do where a shader does not call
+    // cog:wgsl/fade's cog_fade. One below 0, 1 or more, or not finite, is refused, setting the last error.
     COG_THREADSAFE void (*set_detail_fade)(float part);
 } cog_scene_api;
 ```

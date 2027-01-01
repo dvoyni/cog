@@ -2,8 +2,8 @@
 // Scene, Levels of detail), in a child stepping an offscreen cog_test_run: through lit, unlit and a shader of the
 // game's own, opaque and blended, with one of them moved by a joint, at three places of the zone, with multisampling
 // and without: each pixel is one level's, whole, none is neither's or both's, and the simpler one has its share; and so
-// with each level drawn by number by a subscriber, each as often and where its own numbers say, or not at all. Until
-// the variant for it is ready both are drawn whole.
+// with each level drawn by number by a subscriber, each as often and where its own numbers say, or not at all. What
+// fades alone loses pixels by its share and no others. Until the variant for it is ready all are drawn whole.
 
 #include "cog.h"
 #include "metrics.h"
@@ -266,6 +266,92 @@ TEST_CHILD(fades_first) {
 TEST(both_levels_are_drawn_whole_until_the_variant_that_fades_is_ready_for_each) {
     struct test_child child;
     SPAWN(fades_first, &child);
+    check_child(&child);
+}
+
+// ---- alone
+
+static bool is_drawn_twice;
+
+// Has each row drawn twice in the same place, by number, where it is asked to.
+static void draw_twice(void *, void *data) {
+    const cog_scene_draw_data *draw = data;
+    for (uint32_t i = 0; is_drawn_twice && i < draw->entity_count; i++)
+        CHECK(scene_api->drawing_add(draw->scene, &(cog_scene_drawing){.entity = i, .count = 2}));
+}
+
+// Checks that each pixel of alone is as in whole or black, and how much of each square is drawn.
+static void check_parts(const uint8_t *alone, const uint8_t *whole, const float parts[3]) {
+    uint32_t drawn[3] = {}, counts[3] = {};
+    for (int32_t y = 0; y < target_height; y++)
+        for (int32_t x = 0; x < target_width; x++) {
+            const uint8_t *is = pixel_in(alone, x, y), *wanted = pixel_in(whole, x, y);
+            CHECK(!is[1] || is[1] == wanted[1]);
+            CHECK(!is[0] && !is[2]);
+            const int place = x * 3 / target_width;
+            counts[place] += wanted[1] != 0;
+            drawn[place] += is[1] != 0;
+        }
+    for (int i = 0; i < 3; i++) {
+        CHECK(counts[i] > 120 * 120 * 9 / 10);
+        CHECK_EQ_FLOAT(parts[i], (float)drawn[i] / (float)counts[i], .02f);
+    }
+}
+
+static void fading_alone(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    depth = make_target(COG_GFX_FORMAT_DEPTH32F, 1);
+    const cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");
+    const cog_material green = make_material(unlit, COG_GFX_BLEND_NONE, "base_color", true, 0);
+    const cog_mesh square = scene_api->mesh_get("cog:meshes/quad"), none = {};
+    float begins[3]; // the size where each's fade begins
+    for (int i = 0; i < 3; i++) begins[i] = 120 * 1.41421356f / (1 - .2f * comes[i]);
+    // By its smallest size, into a level with no mesh, and out of one.
+    const cog_mesh_lod levels[3][3] = {{{square}}, {{square}, {none, begins[1]}},
+                                       {{square}, {none, begins[2] * 2}, {square, begins[2]}}};
+    for (uint32_t i = 0; i < 3; i++) {
+        const cog_mesh_lods meshes = scene_api->mesh_lods_create(core_api->new_resource_id(), levels[i], i + 1);
+        const cog_transform transform = {{places[i] + .3f, .4f, 0}, cog_quat_from_euler(0, 0, .3f), {120, 120, 1}};
+        const cog_entity entity =
+            make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_lods_component(),
+                                                scene_api->material_component()},
+                        (const void *const[]){&transform, &meshes, &green}, 3);
+        if (!i) put(scene_world, entity, scene_api->smallest_size_component(), &(cog_smallest_size){begins[0]});
+    }
+    static uint8_t whole[target_width * target_height * 4], picture[target_width * target_height * 4];
+    // While they count as four times as large, and then until the variant that fades is ready.
+    scene_api->set_detail(4);
+    CHECK(settle_shader(unlit) && read_whole_target(whole));
+    scene_api->set_detail(1);
+    CHECK(read_whole_target(picture));
+    check_parts(picture, whole, (float[3]){1, 1, 1});
+    CHECK(settle_variants());
+    const float parts[] = {1 - comes[0], 1 - comes[1], comes[2]};
+    for (int i = 0; i < 2; i++) {
+        is_drawn_twice = i;
+        CHECK(read_whole_target(picture));
+        check_parts(picture, whole, parts);
+        CHECK_EQ_FLOAT(3, find_metric("cog.scene.drawn").value, 0);
+    }
+    scene_api->set_detail_fade(0);
+    CHECK(read_whole_target(picture));
+    check_parts(picture, whole, (float[3]){0, 0, 1});
+}
+
+BODY(fading_alone)
+
+TEST_CHILD(fades_alone) {
+    test_register_builtins();
+    cog_core_metrics_register();
+    cog_hook_subscribe(COG_SCENE_DRAW_HOOK, draw_twice, nullptr);
+    test_get_apis();
+    platform_api->on_render(render_into, nullptr);
+    run_offscreen(body_fading_alone);
+}
+
+TEST(what_gets_too_small_or_has_no_mesh_on_one_side_fades_alone_and_is_whole_until_it_can) {
+    struct test_child child;
+    SPAWN(fades_alone, &child);
     check_child(&child);
 }
 

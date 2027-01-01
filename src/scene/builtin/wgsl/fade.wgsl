@@ -1,6 +1,6 @@
 // cog:wgsl/fade: cog_fade, which drops the pixels that one of two levels of detail leaves to the other while an entity
-// fades between them, for cog:shaders/unlit and cog:shaders/lit and for a game's own shader alike (api.md, scene and
-// Resources; architecture.md, Scene, Levels of detail).
+// fades between them, and those that one too small to be drawn has lost, for cog:shaders/unlit and cog:shaders/lit and
+// for a game's own shader alike (api.md, scene and Resources; architecture.md, Scene, Levels of detail).
 
 #include cog:wgsl/scene
 
@@ -43,9 +43,9 @@ const cog_fade_noise = array<u32, 256>(
 //#endif
 
 // Drops the fragment where the draw's instance, one of two levels of detail that fade into each other, leaves the pixel
-// to the other. position is the fragment's @builtin(position). Called in the fragment stage, after anything that takes
-// derivatives. It tests IS_FADING itself, and does nothing without it. A shader that does not call it has its levels
-// switched at once. It writes no alpha and needs no blending.
+// to the other, and where a thing too small to be drawn goes. position is the fragment's @builtin(position). Called in
+// the fragment stage, after anything that takes derivatives. It tests IS_FADING itself, and does nothing without it. A
+// shader that does not call it has its levels switched at once. It writes no alpha and needs no blending.
 //   cog_fade(in.instance, in.position.xy);
 fn cog_fade(instance: u32, position: vec2f) {
 //#if IS_FADING
