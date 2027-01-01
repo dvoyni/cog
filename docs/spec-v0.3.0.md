@@ -707,22 +707,23 @@ For levels of detail, each with the ticket that builds it. What the decisions le
 
 | What | Ticket |
 |---|---|
-| **The share of the fade lies in the top 8 bits of an instance's slot number,** which leaves 24 for the slot: the mirror's world transforms are 64 bytes each in a binding of at most 128 MiB, so no slot passes 2 097 152. Bits 24 to 30 say how far the simpler level has come, 1 to 127 of 128; bit 31 is 1 for the one that goes. Both rows of a thing have the same 7 bits, and a pixel's noise is one of 0 to 127: the one that comes keeps the pixels where the noise is below the share and the one that goes all others, so each pixel is drawn by exactly one. All 8 bits are 0 where nothing fades, so every other variant reads the number as it is | [scene: one level fades into the next, in lit and in unlit](https://github.com/dvoyni/cog/issues/2456) |
-| **Two flags for it, and not one.** A shader shows that it can fade by testing `IS_FADING`, which `cog:wgsl/fade` does. The slot is masked in `cog:wgsl/scene`, which every scene shader includes, so a test of the same flag there would make each of them look able to fade; it tests `HAS_FADE_SHARE`, which scene gives a variant beside `IS_FADING` and no author writes | [scene: one level fades into the next, in lit and in unlit](https://github.com/dvoyni/cog/issues/2456) |
-| **A share is written for a pass alone that can discard by it.** The instances' numbers are one range that the passes of a view share, and a pipeline that does not fade masks nothing. So scene writes the numbers of the rows that fade twice in the view's one upload, with their share and without, and a pass whose variant that fades is not ready, or whose shader has no fragment entry point for it, draws from the second by its first instance alone, both levels whole. A pass of depth alone fades once its shader has a `fs_<name>` under `IS_FADING`, which [cog: shadows in the forward pipeline, from the sun and from spot lights](https://github.com/dvoyni/cog/issues/2119) adds to cog's for shadows | [scene: one level fades into the next, in lit and in unlit](https://github.com/dvoyni/cog/issues/2456), [scene: a fade whose shader is not ready, and a shader that does not fade](https://github.com/dvoyni/cog/issues/2458) |
+| **The share of the fade lies in the top 8 bits of an instance's slot number,** which leaves 24 for the slot: the mirror's world transforms are 64 bytes each in a binding of at most 128 MiB, so no slot passes 2 097 152. Bits 24 to 30 say how far the simpler level has come, 1 to 127 of 128; bit 31 is 1 for the one that goes. Both rows of a thing have the same 7 bits, and a pixel's noise is one of 0 to 127: the one that comes keeps the pixels where the noise is below the share and the one that goes all others, so each pixel is drawn by exactly one. All 8 bits are 0 where nothing fades | [scene: one level fades into the next, in lit and in unlit](https://github.com/dvoyni/cog/issues/2456) |
+| **The slot is always masked:** `cog_slot` takes the top 8 bits off in every variant of every shader, and every helper of `cog:wgsl/scene` finds the slot by it. That is one `and` a vertex, and less than a flag for it, which each pass would have to have right, and the numbers uploaded a second time without the share. So the fade has one flag, `IS_FADING`, which `cog:wgsl/fade` tests and by which scene knows that a shader can fade | [scene: one level fades into the next, in lit and in unlit](https://github.com/dvoyni/cog/issues/2456) |
+| **The rows that fade are written once, with their share,** for all passes of the view, and nothing more is uploaded. A pass that cannot discard draws the same numbers and leaves the share unread, so both levels whole: one whose variant that fades is not ready, and one of depth alone, whose shader has no fragment entry point for it. A pass of depth alone fades once its shader has a `fs_<name>` under `IS_FADING`, which [cog: shadows in the forward pipeline, from the sun and from spot lights](https://github.com/dvoyni/cog/issues/2119) adds to cog's for shadows | [scene: one level fades into the next, in lit and in unlit](https://github.com/dvoyni/cog/issues/2456), [scene: a fade whose shader is not ready, and a shader that does not fade](https://github.com/dvoyni/cog/issues/2458) |
 | **How a pass picks is `level_choice` in `cog_scene_pass`,** a `cog_scene_level_choice`: `COG_SCENE_LEVEL_FADING`, `COG_SCENE_LEVEL_SWITCHING` or `COG_SCENE_LEVEL_SIMPLEST`. The first is 0, so a pass that says nothing does as its camera | [scene: a shadow's pass takes its camera's level, or the simplest](https://github.com/dvoyni/cog/issues/2457) |
 | **Where the camera's choice comes from:** nothing is handed from view to view. A choice follows from the measure, the entity and, where levels switch, the last frame's byte, and a view that serves a camera has all three, so it comes to the same for what the camera does not show too | [scene: a shadow's pass takes its camera's level, or the simplest](https://github.com/dvoyni/cog/issues/2457) |
 | **A card learns which way an orthographic camera looks from the measure of detail,** which a shadow's pass has from its camera already: `cog_scene_detail` gains `direction`. `CogScene` needs no field for it: nothing reads the place in `detail.xyz` of an orthographic view, so there it holds the direction. The pass's own matrices would give the light's | [scene: a card turned to the camera, by `FACE_CAMERA`](https://github.com/dvoyni/cog/issues/2461) |
 | **Meshes that share a pair of buffers** are made by a private function of scene's, `scene_mesh_create_shared`, in `src/scene/shared_mesh.h`, and not by `scene_mesh_create_placed`, which a text's glyphs use: that one's owner makes, moves and frees the buffers, while these own theirs together and the last to go takes them. All indices count from the buffer's first vertex, since a draw of gfx's has no first vertex to add, and the pair has one index format | [scene: meshes that share one pair of buffers](https://github.com/dvoyni/cog/issues/2465) |
 | **A moved vertex is found by its place in the mesh, not in the buffer:** `@builtin(vertex_index)` of a level starts where the shared copy does, so the pair that leads to an instance's moved vertices, 48 bytes of which two numbers are read, gains a third, where the mesh's vertices begin, and `cog_morph` takes it off | [mesh_anim: simpler levels for meshes with targets](https://github.com/dvoyni/cog/issues/2469) |
 | **`cog_mesh_lods_make` is declared in `cog/plugins/scene.h`** and `cog_morph_mesh_lods_make` in `cog/plugins/mesh_anim.h`, each beside what it gives, as `cog_material_loader_register` is. Both are defined in `src/gltf/`, whose `meshopt.c` alone calls meshoptimizer, each in an object file of its own. So a static or web game that calls neither and loads no model has no simplifier | [lod: `cog_mesh_lods_make`, levels made for a mesh built in code](https://github.com/dvoyni/cog/issues/2466), [mesh_anim: simpler levels for meshes with targets](https://github.com/dvoyni/cog/issues/2469) |
-| **The loader makes a face's levels through `mesh_anim_api`,** since a program with the loader and without `mesh_anim` names nothing of it. That takes one small field, `morph_extras_create`, which packs targets for a run of vertices once and gives each mesh over it its extra. It knows nothing of simplifying, so a game with `mesh_anim` still carries no simplifier. [lod: the levels cog makes, where and when, how many, and what an artist or a game says of them](https://github.com/dvoyni/cog/issues/2433) refused only a field that makes the levels | [mesh_anim: simpler levels for meshes with targets](https://github.com/dvoyni/cog/issues/2469) |
+| **Targets are packed for several meshes by private code at `src/mesh_anim/`'s top,** `morph_extras.c` behind `morph_extras.h`, which the builtin's `morph_mesh_create` and `src/gltf/` both call by name, as scene's `material_form.c` is called. `cog_mesh_anim_api` gains no field. The file holds the packed form, the checks of targets, their packing, the buffer and its letting go, and reading it back from a mesh. It reaches core, gfx and scene by their apis alone, and the builtin through two hooks, which `cog_mesh_anim_builtin_register` fills as it subscribes to scene's: one embeds the dispatch's shader, one drops the boxes kept of a mesh that goes. So a program with the loader and without `mesh_anim` holds the packing, and nothing of the builtin | [mesh_anim: simpler levels for meshes with targets](https://github.com/dvoyni/cog/issues/2469) |
+| **The loader makes levels with targets only where those hooks are filled,** `mesh_anim_is_moving_vertices`, since the same call subscribes the dispatch: what it packs is then moved. That `mesh_anim_api` is registered does not tell it, as a game's own implementation may be there alone. With that one a file's mesh is made by its `morph_mesh_create`, as before, and has no levels made; with no `mesh_anim` at all the targets are left out, as before. `cog_morph_mesh_lods_make` goes by the same, and gives a list of the full mesh alone where they are not filled. A wrapper over the builtin's api does not see the meshes with targets that come with levels | [mesh_anim: simpler levels for meshes with targets](https://github.com/dvoyni/cog/issues/2469) |
 | **A list made by `cog_mesh_lods_make` owns its meshes:** they go with the list, and the list counts as lost with them after a lost device, so that making it again into the same handle brings all back. A list made by `mesh_lods_create` owns none | [scene: meshes that share one pair of buffers](https://github.com/dvoyni/cog/issues/2465), [lod: `cog_mesh_lods_make`, levels made for a mesh built in code](https://github.com/dvoyni/cog/issues/2466) |
 | **`mesh_anim` keeps what a frame gave by entity and mesh,** a short chain for each entity, in place of one mark an entity: where that mesh's moved vertices begin, or that its weights are all 0. For a skip for being under a pixel it keeps how far the targets that are on reach, so that a later view, which may be closer, works the weights out again only where that is over a pixel there, and one that serves the same camera never does | [mesh_anim: characters and faces drawn at the level each view shows](https://github.com/dvoyni/cog/issues/2463), [mesh_anim: targets that move less than a pixel are not moved](https://github.com/dvoyni/cog/issues/2464) |
 | **A level given no size** takes over at 3.5 × √ of the triangles of the last level before it that has a mesh: a thing covers about a third of the square of its size, and half its triangles face away, so each is then about 8 pixels. It is never over half the size of the level before, so that no level is skipped for having more triangles than that one | [scene: each view draws the level for how large a thing stands in it](https://github.com/dvoyni/cog/issues/2452), [gltf: an artist's own levels, told by their objects' names](https://github.com/dvoyni/cog/issues/2470) |
 | **Of a list whose sizes do not fall,** the last level whose size the thing stands under is drawn, so one that a later level covers whole is never seen, with no warning | [scene: each view draws the level for how large a thing stands in it](https://github.com/dvoyni/cog/issues/2452) |
 | **Below its smallest size a thing is one level alone,** the simpler of the two it may have been between, which goes by the smallest size's share | [scene: what becomes too small fades out](https://github.com/dvoyni/cog/issues/2459) |
-| The names the decisions left open: `COG_MESH_MAX_LODS`, `part` of `set_detail_fade`, `cog_scene_level_choice`, `level_choice`, `direction` and `camera` in `cog_scene_detail`, `IS_FADING`, `HAS_FADE_SHARE`, `cog:wgsl/fade` with `cog_fade`, `cog:wgsl/face_camera` with `cog_face_camera`, `morph_extras_create`. Those they gave stay, each a verb first where it is a call, or last in a plain function, as `cog_mesh_lods_make` | [scene: `cog_mesh_lods`, a list of meshes that an entity holds in place of its mesh](https://github.com/dvoyni/cog/issues/2451) on |
+| The names the decisions left open: `COG_MESH_MAX_LODS`, `part` of `set_detail_fade`, `cog_scene_level_choice`, `level_choice`, `direction` and `camera` in `cog_scene_detail`, `IS_FADING`, `cog:wgsl/fade` with `cog_fade`, `cog:wgsl/face_camera` with `cog_face_camera`. Those they gave stay, each a verb first where it is a call, or last in a plain function, as `cog_mesh_lods_make` | [scene: `cog_mesh_lods`, a list of meshes that an entity holds in place of its mesh](https://github.com/dvoyni/cog/issues/2451) on |
 
 Where new code goes, where two tickets built at once would choose apart:
 
@@ -731,14 +732,14 @@ Where new code goes, where two tickets built at once would choose apart:
 | both lists, the resources, their components' tables and what they derive | `src/scene/builtin/lods.c`; the first mesh and material are given by `given.c`, as sprites' and texts' are, which learns to give a part of what it gives them | [scene: `cog_mesh_lods`, a list of meshes that an entity holds in place of its mesh](https://github.com/dvoyni/cog/issues/2451), [scene: `cog_material_lods`, a level with a material of its own](https://github.com/dvoyni/cog/issues/2453) |
 | which level, the sizes, the smallest size, the fade's zone and the bytes kept | `src/scene/builtin/levels.c`, called by `render.c`'s culling. The nearest point of a box is worked out in `src/terrain/builtin/patches.c` already: both take it from one inline beside `vertex_format.h` at scene's top | [scene: each view draws the level for how large a thing stands in it](https://github.com/dvoyni/cog/issues/2452), [scene: what stands under a pixel large is not drawn, and how a game says otherwise](https://github.com/dvoyni/cog/issues/2454), [scene: no flicker where levels switch at once](https://github.com/dvoyni/cog/issues/2455), [scene: one level fades into the next, in lit and in unlit](https://github.com/dvoyni/cog/issues/2456), [scene: a shadow's pass takes its camera's level, or the simplest](https://github.com/dvoyni/cog/issues/2457), [scene: what becomes too small fades out](https://github.com/dvoyni/cog/issues/2459) |
 | the looks of all levels | `src/scene/builtin/render.c`, where the entities' are found, once [scene: each look found once a frame, however many kinds of mesh and material a scene mixes](https://github.com/dvoyni/cog/issues/2442) is in | [scene: each view draws the level for how large a thing stands in it](https://github.com/dvoyni/cog/issues/2452) |
-| the variant that fades, whether a shader can, and a share left out | `src/scene/builtin/variants.c` and `render.c` | [scene: one level fades into the next, in lit and in unlit](https://github.com/dvoyni/cog/issues/2456), [scene: a fade whose shader is not ready, and a shader that does not fade](https://github.com/dvoyni/cog/issues/2458) |
+| the variant that fades, and whether a shader can | `src/scene/builtin/variants.c` and `render.c` | [scene: one level fades into the next, in lit and in unlit](https://github.com/dvoyni/cog/issues/2456), [scene: a fade whose shader is not ready, and a shader that does not fade](https://github.com/dvoyni/cog/issues/2458) |
 | the shaders' part | `src/scene/builtin/wgsl/fade.wgsl` and `face_camera.wgsl`, each embedded as `morph.wgsl` is | [scene: one level fades into the next, in lit and in unlit](https://github.com/dvoyni/cog/issues/2456), [scene: a card turned to the camera, by `FACE_CAMERA`](https://github.com/dvoyni/cog/issues/2461) |
 | the noise | in `fade.wgsl`, written by `src/scene/builtin/wgsl/fade_noise.py`, which is committed beside it and run by hand, the same bytes each run | [scene: one level fades into the next, in lit and in unlit](https://github.com/dvoyni/cog/issues/2456) |
 | rows and a plugin's drawings | `src/scene/builtin/drawing.c` | [scene: a plugin's own drawings of a thing that fades](https://github.com/dvoyni/cog/issues/2460) |
 | meshes over one pair of buffers, and a list that owns its meshes | `src/scene/shared_mesh.h`, at scene's top since `src/gltf/` includes it; defined in `src/scene/builtin/mesh.c` and `lods.c` | [scene: meshes that share one pair of buffers](https://github.com/dvoyni/cog/issues/2465) |
 | the triangles counted | `src/gfx/builtin/base/draw.c`, beside `cog.gfx.draws`, so that headless gfx counts them too | [gfx: `cog.gfx.triangles`, how many were drawn](https://github.com/dvoyni/cog/issues/2462) |
 | which row's mesh is posed and moved, and what is under a pixel | `src/mesh_anim/builtin/draw.c` and `morph_draw.c`; how far a target reaches is `morph_box.c`'s already | [mesh_anim: characters and faces drawn at the level each view shows](https://github.com/dvoyni/cog/issues/2463), [mesh_anim: targets that move less than a pixel are not moved](https://github.com/dvoyni/cog/issues/2464) |
-| targets packed for several meshes | `src/mesh_anim/builtin/morph_mesh.c` | [mesh_anim: simpler levels for meshes with targets](https://github.com/dvoyni/cog/issues/2469) |
+| targets packed for one mesh or several | `src/mesh_anim/morph_extras.c`, behind `morph_extras.h`: what `builtin/morph_pack.c` and the checks, the buffer and the release in `builtin/morph_mesh.c` are now, which keeps `morph_mesh_create` over it. `build.zig`'s `check-plugins` then checks the program with the loader of models against `mesh_anim/builtin`, and the others against all of `mesh_anim` as they are | [mesh_anim: simpler levels for meshes with targets](https://github.com/dvoyni/cog/issues/2469) |
 | the simplifier's calls | `src/gltf/meshopt.c`; `vendor/meshoptimizer/` gains its files that simplify and that order triangles and vertices, under `meshopt_config.h` | [lod: `cog_mesh_lods_make`, levels made for a mesh built in code](https://github.com/dvoyni/cog/issues/2466) |
 | which levels are made, their limits, and the sorted copy | `src/gltf/mesh_levels.c`, behind `mesh_levels.h`, which the loader and both plain functions call; it reads vertices of any layout by `src/scene/vertex_format.h` | [lod: `cog_mesh_lods_make`, levels made for a mesh built in code](https://github.com/dvoyni/cog/issues/2466) |
 | the plain functions | `src/gltf/mesh_lods.c` and `src/gltf/morph_mesh_lods.c` | [lod: `cog_mesh_lods_make`, levels made for a mesh built in code](https://github.com/dvoyni/cog/issues/2466), [mesh_anim: simpler levels for meshes with targets](https://github.com/dvoyni/cog/issues/2469) |
@@ -2644,12 +2645,8 @@ and there is one way to a slot, which every helper goes through, with [scene: on
 ```wgsl
 // The slot in the mirror of the draw's instance, where instances holds its material instance data.
 fn cog_slot(instance: u32) -> u32 {
-//#if HAS_FADE_SHARE
-    // The top 8 bits are the share of a level that fades (cog:wgsl/fade). scene gives the flag with IS_FADING.
+    // The top 8 bits are the share of a level that fades (cog:wgsl/fade), 0 for any other.
     return indices[instance] & 0xffffffu;
-//#else
-    return indices[instance];
-//#endif
 }
 ```
 
@@ -2695,19 +2692,7 @@ fn cog_face_camera(world: mat4x4f, normal: vec3f) -> mat4x4f
 
 `lit` and `unlit` call it where the feature `FACE_CAMERA` is on and the mesh has normals, which `unlit` then reads at location 1. The scene shader contract in `scene.h` names both includes, beside `cog:wgsl/morph`, and `FACE_CAMERA` where it tells of `lit`'s and `unlit`'s flags.
 
-**`cog/plugins/mesh_anim.h`,** with [mesh_anim: simpler levels for meshes with targets](https://github.com/dvoyni/cog/issues/2469). At the end of `cog_mesh_anim_api`:
-
-```c
-    // For a module that makes several meshes of one run of vertices, as levels of detail are: packs target_count targets,
-    // as morph_mesh_create takes them, for the whole run once, and gives in extras, for each of count meshes, what scene
-    // is to make it with: mesh i has the run's first vertex_counts[i] vertices. A target that moves none of those is left
-    // out of it, and a mesh that keeps none gets an extra of zeros. Each extra holds the packed data until its release is
-    // called, once, by the mesh's end or by the caller where no mesh was made with it. False, with the last error, for
-    // what morph_mesh_create refuses, and then extras is not written.
-    COG_THREADSAFE bool (*morph_extras_create)(cog_mesh_layout layout, cog_bytes vertices, const cog_morph_target *targets, uint32_t target_count, const uint32_t *vertex_counts, uint32_t count, cog_mesh_extra *extras);
-```
-
-and after `cog_mesh_anim_builtin_register`:
+**`cog/plugins/mesh_anim.h`,** with [mesh_anim: simpler levels for meshes with targets](https://github.com/dvoyni/cog/issues/2469), gains no field of the api, and after `cog_mesh_anim_builtin_register`:
 
 ```c
 // cog_mesh_lods_make for a mesh with targets: its first level is what mesh_anim_api->morph_mesh_create would make of the
@@ -2768,6 +2753,42 @@ COG_THREADSAFE cog_mesh_lods scene_mesh_lods_create_owning(cog_resource res, con
 ```
 
 The plain functions make the second. The loader gives each mesh its own id and makes an ordinary list, so a reload puts all into the handles they had.
+
+**And** `src/mesh_anim/morph_extras.h`, with [mesh_anim: simpler levels for meshes with targets](https://github.com/dvoyni/cog/issues/2469). It has `mesh_anim_morph_mesh`, what a mesh's extra holds, and its parts too, as `mesh_anim.h` has them now:
+
+```c
+// What this file reaches of mesh_anim's builtin. cog_mesh_anim_builtin_register fills them as it subscribes to scene's
+// hooks; NULL where no game called it.
+typedef struct mesh_anim_morph_hooks {
+    void (*embed_dispatch)(void);              // the shader and the pipeline that move vertices, once
+    void (*drop_boxes)(const void *morphs);    // those kept of a mesh_anim_morph_mesh, just before it is freed
+} mesh_anim_morph_hooks;
+
+extern mesh_anim_morph_hooks mesh_anim_hooks;
+
+// Whether the hooks are filled, so that what is packed here is moved as it is drawn.
+COG_THREADSAFE bool mesh_anim_is_moving_vertices(void);
+
+// Packs target_count targets, as mesh_anim_api->morph_mesh_create takes them, for all of vertices once, and gives in
+// extras, for each of count meshes, what scene is to make it with: mesh i has the first vertex_counts[i] of the
+// vertices. A target that moves none of those is left out of it, and a mesh that keeps none gets an extra of zeros.
+// Each extra holds the packed data until its release is called, once, by the mesh's end or by the caller where no mesh
+// was made with it. False, failing call, the name of the game's call, for what morph_mesh_create refuses, and then
+// extras is not written. The hooks are filled.
+COG_THREADSAFE bool mesh_anim_make_morph_extras(const char *call, cog_mesh_layout layout, cog_bytes vertices, const cog_morph_target *targets, uint32_t target_count, const uint32_t *vertex_counts, uint32_t count, cog_mesh_extra *extras);
+
+// Who makes meshes with extras calls it once they are made, so that the boxes of entities with them are worked out
+// again. An extra's release does so itself.
+COG_THREADSAFE void mesh_anim_tell_morph_mesh_changed(void);
+
+// How many times that was called, for the builtin's boxes.
+COG_THREADSAFE uint32_t mesh_anim_count_morph_mesh_changes(void);
+
+// What is on mesh, or NULL, as the builtin's own of that name is now.
+COG_THREADSAFE const mesh_anim_morph_mesh *mesh_anim_read_morph_mesh(cog_mesh mesh);
+```
+
+The full mesh's targets are packed by one call, over its own vertices, and its simpler levels' by another, over the copy they share, in which the simplest level's vertices come first.
 
 **The metric,** which does not stand, with [gfx: `cog.gfx.triangles`, how many were drawn](https://github.com/dvoyni/cog/issues/2462):
 
